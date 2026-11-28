@@ -1702,6 +1702,13 @@
       "when": 1795869836485,
       "tag": "0306_discord_avatar_checked",
       "breakpoints": true
+    },
+    {
+      "idx": 307,
+      "version": "7",
+      "when": 1795869837485,
+      "tag": "0307_gp_bigint",
+      "breakpoints": true
     }
   ]
 }

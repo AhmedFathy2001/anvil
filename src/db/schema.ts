@@ -689,13 +689,13 @@ export const events = pgTable('events', {
   originalEndDate: text('original_end_date'),
   // Sign-up flow. signupFee is in gp; null = free event. Deadlines are ISO UTC strings;
   // null = signups open as soon as the event exists / no captain-selection cutoff.
-  signupFee: integer('signup_fee'),
+  signupFee: bigint('signup_fee', { mode: 'number' }),
   // What a GUEST pays instead — an entrant with no member seat in the host or an accepted co-host
   // clan (lib/entryFee). Null = guests pay signupFee like everyone else.
-  guestSignupFee: integer('guest_signup_fee'),
+  guestSignupFee: bigint('guest_signup_fee', { mode: 'number' }),
   // Host-added bonus to the prize pool, in gp; null = nothing added. The displayed
   // total pool is this plus signupFee × (count of approved signups) — see lib/prizePool.ts.
-  addedPrizePool: integer('added_prize_pool'),
+  addedPrizePool: bigint('added_prize_pool', { mode: 'number' }),
   signupOpensAt: text('signup_opens_at'),
   signupDeadline: text('signup_deadline'),
   // Off = no public sign-up form; staff add players (by hand, Add them all, or autoEnroll). 0259.
@@ -1779,7 +1779,7 @@ export const weeklyCompetitions = pgTable('weekly_competitions', {
   /** Members enter themselves from the competition's page (lib/weeklySignups); used with hostEntrants 'selected'. */
   selfSignup: boolean('self_signup').notNull().default(false),
   /** gp owed by each person who signs up; null = free. */
-  entryFee: integer('entry_fee'),
+  entryFee: bigint('entry_fee', { mode: 'number' }),
   /** Settled entry fees go into the clan coffer and are paid out on top of the prize ladder (lib/weeklyPrizes feePlaces). */
   feesToPrizes: boolean('fees_to_prizes').notNull().default(false),
   /** Hold the prizes while anyone in a paying place still owes their entry fee (lib/weeklyPrizeSettle). */
@@ -1902,7 +1902,7 @@ export const weeklyParticipants = pgTable('weekly_participants', {
   // A sign-up's entry fee (lib/weeklySignups), in an event fee's states (lib/feeRules):
   // null status = no fee; else 'pending' | 'collected' | 'confirmed'.
   enteredByUserId: integer('entered_by_user_id').references(() => users.id, { onDelete: 'set null' }),
-  feeAmount: integer('fee_amount'),
+  feeAmount: bigint('fee_amount', { mode: 'number' }),
   feeStatus: text('fee_status'),
   feeCollectedByUserId: integer('fee_collected_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   feeCollectedAt: text('fee_collected_at'),
@@ -2691,7 +2691,7 @@ export const eventSignups = pgTable('event_signups', {
 export const signupFees = pgTable('signup_fees', {
   id: serial('id').primaryKey(),
   signupId: integer('signup_id').notNull().references(() => eventSignups.id, { onDelete: 'cascade' }),
-  amount: integer('amount').notNull(),
+  amount: bigint('amount', { mode: 'number' }).notNull(),
   // A staff member set this amount by hand (an invite discount, a comp). Fee changes on the event
   // re-price untouched pending rows to the new member/guest fee, and leave these alone.
   customAmount: boolean('custom_amount').notNull().default(false),
@@ -2735,7 +2735,7 @@ export const payouts = pgTable('payouts', {
   teamId: integer('team_id').references(() => teams.id, { onDelete: 'set null' }),
   teamName: text('team_name'),
   place: integer('place'),
-  amount: integer('amount').notNull().default(0), // gp
+  amount: bigint('amount', { mode: 'number' }).notNull().default(0), // gp
   // pending → paid. Kept as text (not a boolean) for parity with fee statuses and future states.
   status: text('status').notNull().default('pending'),
   // Storage URL of the optional payment-proof screenshot (key prefix `payouts/`). Deleted when the
@@ -5097,7 +5097,7 @@ export const clanEventSignups = pgTable('clan_event_signups', {
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   updatedAt: text('updated_at'),
   /** Null when no fee; otherwise 'pending' | 'collected' | 'confirmed' | 'disputed' | 'closed' (lib/feeRules). */
-  feeAmount: integer('fee_amount'),
+  feeAmount: bigint('fee_amount', { mode: 'number' }),
   feeStatus: text('fee_status'),
   collectedByUserId: integer('collected_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   collectedAt: text('collected_at'),
@@ -5118,7 +5118,7 @@ export const clanEventPayouts = pgTable('clan_event_payouts', {
   clanEventId: integer('clan_event_id').notNull().references(() => clanEvents.id, { onDelete: 'cascade' }),
   occurrence: text('occurrence').notNull(),
   rsn: text('rsn').notNull(),
-  amount: integer('amount').notNull(),
+  amount: bigint('amount', { mode: 'number' }).notNull(),
   /** What it was for — "1st", "biggest drop". */
   note: text('note'),
   /** 'pending' | 'paid' */
