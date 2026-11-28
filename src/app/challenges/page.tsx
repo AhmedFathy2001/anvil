@@ -7,6 +7,7 @@ import { isApexHost } from '@/lib/clanContext';
 import { verifyUser } from '@/lib/auth';
 import { capForPlayer, challengesForPlayer, getH2hPrefsView, myH2hCharacters, openCount, recordForPlayer } from '@/lib/h2h';
 import ChallengesClient from './ChallengesClient';
+import { H2H_KINDS, type H2hKind } from '@/lib/h2hRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +22,18 @@ export default async function ChallengesPage({ searchParams }: { searchParams: P
   const session = await verifyUser();
   const sp = await searchParams;
   const vs = typeof sp.rsn === 'string' ? sp.rsn.slice(0, 20) : '';
+  // From /compare's "Challenge" on a gap: the race is filled in; the sender still checks and sends,
+  // and nothing starts until the other side accepts.
+  const str = (v: unknown, n: number) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const presetKind = (H2H_KINDS as readonly string[]).includes(str(sp.kind, 8)) ? (str(sp.kind, 8) as H2hKind) : null;
+  const presetItemId = Number(str(sp.item, 8));
+  const preset = {
+    kind: presetKind,
+    statKey: presetKind === 'kc' || presetKind === 'xp' ? str(sp.stat, 40).replace(/[^A-Za-z0-9_]/g, '') : '',
+    item: presetKind === 'drop' && Number.isInteger(presetItemId) && presetItemId > 0 && str(sp.itemName, 80)
+      ? { id: presetItemId, name: str(sp.itemName, 80) }
+      : null,
+  };
 
   if (!session?.playerId) {
     return (
@@ -54,6 +67,7 @@ export default async function ChallengesPage({ searchParams }: { searchParams: P
       <ChallengesClient
         initial={{ challenges, record, cap, open, prefs, characters }}
         presetOpponent={vs}
+        preset={preset}
       />
     </div>
   );
