@@ -11,13 +11,16 @@ import { comparePlayers, queryName } from '@/lib/compare';
 import { headToHeadDescription } from '@/lib/linkText';
 import { ChangeSide, SwapSides } from './CompareSwitch';
 import CompareSearch from './CompareSearch';
-import { buildCompareHits } from '@/lib/compareSearch';
+import RoundTabs from './RoundTabs';
+import { BadgeRow, MatchBanner, WithinReach } from './MatchParts';
+import { duelBadges, matchResult, overtakeTargets, type Unlock } from '@/lib/compareMatch';
+import { buildCompareHits, pbSeconds } from '@/lib/compareSearch';
 import { ITEM_ASSET_PREFIX } from '@/lib/assetUrls';
 import { compareInsights } from '@/lib/compareInsights';
 import { getDailySeries } from '@/lib/memberProfile';
-import { clogPageItems } from '@/lib/clogDataset';
+import { clogItemLabels, clogPageItems } from '@/lib/clogDataset';
 import { db } from '@/db';
-import { memberClogItems } from '@/db/schema';
+import { accounts, memberClogItems } from '@/db/schema';
 import { inArray } from 'drizzle-orm';
 import { SKILL_LABELS } from '@/lib/constants';
 import { bossIconForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
@@ -94,7 +97,9 @@ export default async function ComparePlayersPage({
   const sp = await searchParams;
   const { rawA, rawB, a, b } = await resolve(sp);
   // The search box, in review behind ?search=1 until it's switched on for everyone.
-  const searching = sp.search === '1';
+  // The match layout (rounds, targets, titles) is in review behind ?match=1; it carries the search too.
+  const matchView = sp.match === '1';
+  const searching = sp.search === '1' || matchView;
 
   if (!a || !b) {
     // Only names that were actually typed are "missing"; an empty side is just a question not asked.
@@ -123,7 +128,7 @@ export default async function ComparePlayersPage({
     );
   }
 
-  const [cardA, cardB, seriesA, seriesB, ownedRows] = await Promise.all([
+  const [cardA, cardB, seriesA, seriesB, ownedRows, owners, session] = await Promise.all([
     loadPlayerCard(a),
     loadPlayerCard(b),
     getDailySeries(a.accountId, 8),
@@ -131,9 +136,20 @@ export default async function ComparePlayersPage({
     // Both logs' items, for the page-by-page itemized view.
     // clan-scope: global -- two characters' own collection logs, already visibility-checked above.
     db
-      .select({ accountId: memberClogItems.accountId, itemId: memberClogItems.itemId })
+      .select({
+        accountId: memberClogItems.accountId,
+        itemId: memberClogItems.itemId,
+        pageName: memberClogItems.pageName,
+        kcAtUnlock: memberClogItems.kcAtUnlock,
+      })
       .from(memberClogItems)
       .where(inArray(memberClogItems.accountId, [a.accountId, b.accountId])),
+    // Who owns each side, so a target offers a challenge only to the person who can chase it.
+    // clan-scope: global -- the two characters on this page, already visibility-checked above.
+    matchView
+      ? db.select({ id: accounts.id, playerId: accounts.playerId }).from(accounts).where(inArray(accounts.id, [a.accountId, b.accountId]))
+      : Promise.resolve([] as { id: number; playerId: number | null }[]),
+    matchView ? verifyUser() : Promise.resolve(null),
   ]);
   const cmp = comparePlayers(cardA, cardB);
   const weekOf = (series: { ehpGained: number; ehbGained: number }[]) =>
@@ -154,66 +170,52 @@ export default async function ComparePlayersPage({
       })
     : [];
 
-  return (
-    <div className="mx-auto w-full max-w-4xl">
-      <header className="mb-6 grid grid-cols-[1fr_auto_1fr] items-start gap-4">
-        <div className="min-w-0 text-right">
-          <Side card={cardA} align="right" />
-          <ChangeSide basePath="/compare" side="a" current={cardA.rsn} other={cardB.rsn} noun="player" maxLength={12} align="right" />
-        </div>
-        <SwapSides
-          basePath="/compare"
-          a={cardA.rsn}
-          b={cardB.rsn}
-          className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-card-border bg-card-bg font-mono text-[11px] uppercase tracking-widest text-text-muted"
-        />
-        <div className="min-w-0">
-          <Side card={cardB} align="left" />
-          <ChangeSide basePath="/compare" side="b" current={cardB.rsn} other={cardA.rsn} noun="player" maxLength={12} align="left" />
-        </div>
-      </header>
+  const labels = matchView ? clogItemLabels() : new Map<number, string>();
+  const unlocksOf = (accountId: number): Unlock[] =>
+    ownedRows
+      .filter((r) => r.accountId === accountId)
+      .map((r) => ({ itemId: r.itemId, name: labels.get(r.itemId) ?? `Item ${r.itemId}`, page: r.pageName, kc: r.kcAtUnlock }));
+  const match = matchResult(cmp, cardA, cardB);
+  const targets = matchView
+    ? overtakeTargets(cmp, cardA, cardB, { a: ownedA, b: ownedB }, clogPageItems, (k) => SKILL_LABELS[k] ?? k)
+    : [];
+  const badges = matchView ? duelBadges(match, cardA, cardB, { a: unlocksOf(a.accountId), b: unlocksOf(b.accountId) }) : [];
+  const viewerPlayer = session?.playerId ?? null;
+  const owns = (accountId: number) => viewerPlayer != null && owners.some((o) => o.id === accountId && o.playerId === viewerPlayer);
+  const canChallenge = { a: owns(a.accountId), b: owns(b.accountId) };
 
-      <Scoreboard
-        items={[
-          { label: 'skills', a: cmp.skillsAhead.a, b: cmp.skillsAhead.b },
-          { label: 'bosses', a: cmp.bosses.filter((x) => x.leader === 'a').length, b: cmp.bosses.filter((x) => x.leader === 'b').length },
-          { label: 'log pages', a: cmp.logPages.filter((x) => x.leader === 'a').length, b: cmp.logPages.filter((x) => x.leader === 'b').length },
-        ]}
-      />
+  // Every best time either has, the faster one lit. Only the match layout has a round for it.
+  const timeNames = [...new Set([...cardA.times.map((t) => t.name), ...cardB.times.map((t) => t.name)])];
+  const timesSection = timeNames.length > 0 ? (
+    <section>
+      <SectionTitle aside={`${timeNames.length} times either has set`}>Best times</SectionTitle>
+      <div className="rounded-xl border border-card-border bg-card-bg py-2">
+        {timeNames.map((n) => {
+          const ta = cardA.times.find((t) => t.name === n);
+          const tb = cardB.times.find((t) => t.name === n);
+          const sa = pbSeconds(ta?.best);
+          const sb = pbSeconds(tb?.best);
+          const leader = sa && sb ? (sa < sb ? 'a' : sb < sa ? 'b' : 'tie') : sa ? 'a' : sb ? 'b' : null;
+          const fastest = Math.min(...[sa, sb].filter((x): x is number => !!x));
+          return (
+            <MirrorRow
+              key={n}
+              icon={<Sprite src={bossIconForStatKey((ta ?? tb)!.icon)} />}
+              label={n}
+              a={sa}
+              b={sb}
+              leader={leader}
+              scale={(x) => (fastest / x) * 100}
+              format={(x) => (x === sa ? (ta?.best ?? '—') : x === sb ? (tb?.best ?? '—') : '—')}
+            />
+          );
+        })}
+      </div>
+    </section>
+  ) : null;
 
-      <HeadlineTable rows={cmp.headline} />
+  const skillsSection = cmp.skills.length > 0 ? (
 
-      {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} itemPrefix={ITEM_ASSET_PREFIX} />}
-
-      {insights.length > 0 && (
-        <section className="mt-8">
-          <SectionTitle>Analysis</SectionTitle>
-          {/* What the tables say read together — each point marked with whose point it is. */}
-          <ul className="space-y-2 rounded-xl border border-card-border bg-card-bg px-5 py-4">
-            {insights.map((i) => (
-              <li key={i.key} className="flex gap-3 text-sm leading-relaxed">
-                <span
-                  className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${i.lead ? SIDE[i.lead].bg : 'bg-text-dim'}`}
-                  aria-hidden
-                />
-                <span>
-                  {i.parts.map((p, n) =>
-                    typeof p === 'string' ? (
-                      <span key={n}>{p}</span>
-                    ) : (
-                      <span key={n} className={`font-semibold ${SIDE[p.side].text}`}>
-                        {p.side === 'a' ? cardA.rsn : cardB.rsn}
-                      </span>
-                    ),
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {cmp.skills.length > 0 && (
         <section className="mt-8">
           <SectionTitle
             aside={
@@ -249,9 +251,9 @@ export default async function ComparePlayersPage({
               ))}
           </div>
         </section>
-      )}
+      ) : null;
+  const bossesSection = cmp.bosses.length > 0 ? (
 
-      {cmp.bosses.length > 0 && (
         <section className="mt-8">
           <SectionTitle aside={`${cmp.bosses.length} bosses either has killed`}>Bosses</SectionTitle>
           <div className="rounded-xl border border-card-border bg-card-bg py-2">
@@ -269,8 +271,8 @@ export default async function ComparePlayersPage({
             ))}
           </div>
         </section>
-      )}
-
+      ) : null;
+  const logSection = (
       <section className="mt-8">
         <SectionTitle
           aside={
@@ -341,6 +343,89 @@ export default async function ComparePlayersPage({
           </div>
         )}
       </section>
+  );
+
+  return (
+    <div className="mx-auto w-full max-w-4xl">
+      <header className="mb-6 grid grid-cols-[1fr_auto_1fr] items-start gap-4">
+        <div className="min-w-0 text-right">
+          <Side card={cardA} align="right" />
+          {matchView && <BadgeRow badges={badges} side="a" align="right" />}
+          <ChangeSide basePath="/compare" side="a" current={cardA.rsn} other={cardB.rsn} noun="player" maxLength={12} align="right" />
+        </div>
+        <SwapSides
+          basePath="/compare"
+          a={cardA.rsn}
+          b={cardB.rsn}
+          className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-card-border bg-card-bg font-mono text-[11px] uppercase tracking-widest text-text-muted"
+        />
+        <div className="min-w-0">
+          <Side card={cardB} align="left" />
+          {matchView && <BadgeRow badges={badges} side="b" align="left" />}
+          <ChangeSide basePath="/compare" side="b" current={cardB.rsn} other={cardA.rsn} noun="player" maxLength={12} align="left" />
+        </div>
+      </header>
+
+      {matchView ? (
+        <MatchBanner match={match} nameA={cardA.rsn} nameB={cardB.rsn} />
+      ) : (
+      <Scoreboard
+        items={[
+          { label: 'skills', a: cmp.skillsAhead.a, b: cmp.skillsAhead.b },
+          { label: 'bosses', a: cmp.bosses.filter((x) => x.leader === 'a').length, b: cmp.bosses.filter((x) => x.leader === 'b').length },
+          { label: 'log pages', a: cmp.logPages.filter((x) => x.leader === 'a').length, b: cmp.logPages.filter((x) => x.leader === 'b').length },
+        ]}
+      />
+      )}
+
+      {matchView && <div className="mt-4" />}
+      <HeadlineTable rows={cmp.headline} />
+
+      {matchView && <WithinReach targets={targets} names={{ a: cardA.rsn, b: cardB.rsn }} canChallenge={canChallenge} />}
+
+      {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} itemPrefix={ITEM_ASSET_PREFIX} />}
+
+      {insights.length > 0 && (
+        <section className="mt-8">
+          <SectionTitle>Analysis</SectionTitle>
+          {/* What the tables say read together — each point marked with whose point it is. */}
+          <ul className="space-y-2 rounded-xl border border-card-border bg-card-bg px-5 py-4">
+            {insights.map((i) => (
+              <li key={i.key} className="flex gap-3 text-sm leading-relaxed">
+                <span
+                  className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${i.lead ? SIDE[i.lead].bg : 'bg-text-dim'}`}
+                  aria-hidden
+                />
+                <span>
+                  {i.parts.map((p, n) =>
+                    typeof p === 'string' ? (
+                      <span key={n}>{p}</span>
+                    ) : (
+                      <span key={n} className={`font-semibold ${SIDE[p.side].text}`}>
+                        {p.side === 'a' ? cardA.rsn : cardB.rsn}
+                      </span>
+                    ),
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {matchView ? (
+        <RoundTabs
+          rounds={match.rounds}
+          panels={{ skills: skillsSection, bosses: bossesSection, log: logSection, times: timesSection }}
+          initial={(match.rounds.find((r) => r.winner === 'a' || r.winner === 'b') ?? match.rounds[0]).key}
+        />
+      ) : (
+        <>
+          {skillsSection}
+          {bossesSection}
+          {logSection}
+        </>
+      )}
 
       <p className="mt-8 text-xs text-text-dim">
         Compare someone else:{' '}

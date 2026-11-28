@@ -75,7 +75,14 @@ function left(iso: string | null, now: number): string {
   return `${Math.floor(h / 24)}d ${h % 24}h left`;
 }
 
-export default function ChallengesClient({ initial, presetOpponent }: { initial: Data; presetOpponent: string }) {
+/** A challenge opened from /compare: who, and what to race for, filled in for the sender to check and send. */
+export interface ChallengePreset {
+  kind: H2hKind | null;
+  statKey: string;
+  item: { id: number; name: string } | null;
+}
+
+export default function ChallengesClient({ initial, presetOpponent, preset }: { initial: Data; presetOpponent: string; preset?: ChallengePreset }) {
   const [data, setData] = useState<Data>(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -147,7 +154,7 @@ export default function ChallengesClient({ initial, presetOpponent }: { initial:
         </Section>
       )}
 
-      <NewChallenge data={data} presetOpponent={presetOpponent} onSent={reload} />
+      <NewChallenge data={data} presetOpponent={presetOpponent} preset={preset} onSent={reload} />
 
       {waiting.length > 0 && (
         <Section title="Sent">
@@ -312,16 +319,16 @@ function Bar({ label, value, top, unit, lead }: { label: string; value: number; 
   );
 }
 
-function NewChallenge({ data, presetOpponent, onSent }: { data: Data; presetOpponent: string; onSent: () => Promise<void> }) {
+function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; presetOpponent: string; preset?: ChallengePreset; onSent: () => Promise<void> }) {
   const linkHere = useLinkCharacterHere();
   const [opponent, setOpponent] = useState(presetOpponent);
   const [check, setCheck] = useState<{ ok: boolean; rsn?: string; error?: string } | null>(null);
   const [accountId, setAccountId] = useState<number>(data.characters[0]?.accountId ?? 0);
-  const [kind, setKind] = useState<H2hKind | null>(null);
-  const [statKey, setStatKey] = useState('');
-  const [itemQuery, setItemQuery] = useState('');
+  const [kind, setKind] = useState<H2hKind | null>(preset?.kind ?? null);
+  const [statKey, setStatKey] = useState(preset?.statKey ?? '');
+  const [itemQuery, setItemQuery] = useState(preset?.item?.name ?? '');
   const [itemHits, setItemHits] = useState<{ id: number; name: string }[]>([]);
-  const [item, setItem] = useState<{ id: number; name: string } | null>(null);
+  const [item, setItem] = useState<{ id: number; name: string } | null>(preset?.item ?? null);
   const [duration, setDuration] = useState<H2hDuration>(1440);
   const [pub, setPub] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
