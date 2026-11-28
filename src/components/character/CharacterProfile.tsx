@@ -30,7 +30,7 @@ import { buildPlayerShape } from '@/lib/playerShape';
 import PlayerShapeRadar from '@/components/PlayerShapeRadar';
 import type { ProfileLinkState } from '@/lib/profileLink';
 import { bossPagesFor } from '@/lib/clogKillcounts';
-import { momentsForMembers, type MomentRow } from '@/lib/momentsStore';
+import { dropsForAccount, momentsForMembers } from '@/lib/momentsStore';
 import { collapseMomentRuns } from '@/lib/feedRuns';
 import { siteReactions } from '@/lib/siteReactions';
 import { getCollectionLog } from '@/lib/clogRead';
@@ -275,7 +275,11 @@ export default async function CharacterProfile({
     // The drops, pets and combat tasks we watched happen. Keyed by the SEAT: a moment belongs to
     // the clan it happened in, so the platform profile never carries one clan's social content.
     // Back-to-back repeats (a run of deaths) are one line with a count (lib/feedRuns), cut to 20 after.
-    clanCtx ? momentsForMembers([clanCtx.seat.id], 60).then((rows) => collapseMomentRuns(rows).slice(0, 20)) : Promise.resolve([] as MomentRow[]),
+    // On /p/ only their DROPS come along, from every seat: a drop is the player's own news, already
+    // public in game and in their clan's Discord. Deaths, tasks and reactions stay with the clan.
+    clanCtx
+      ? momentsForMembers([clanCtx.seat.id], 60).then((rows) => collapseMomentRuns(rows).slice(0, 20))
+      : dropsForAccount(accountId, 40).then((rows) => collapseMomentRuns(rows).slice(0, 20)),
     // Everyone's totals, for the shape's percentiles — one query for the whole roster.
     clanCtx ? listMembers(clanCtx.clanId) : Promise.resolve([]),
 

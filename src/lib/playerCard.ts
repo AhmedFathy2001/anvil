@@ -1,9 +1,10 @@
-import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 
 import { streakForAccount } from '@/lib/activityStreaks';
 import type { PlayerCardStreak } from '@/lib/playerCardShape';
 import { db } from '@/db';
-import { clanMemberships, memberClog, memberClogItems, memberPersonalBests, moments } from '@/db/schema';
+import { memberClog, memberClogItems, memberPersonalBests } from '@/db/schema';
+import { dropsForAccount } from '@/lib/momentsStore';
 import type { ApexCharacter } from '@/lib/apexProfiles';
 import { clogItemLabels } from '@/lib/clogDataset';
 import { buildClogProfile, titleCaseActivity } from '@/lib/clogProfile';
@@ -39,16 +40,9 @@ export async function loadPlayerCard(c: ApexCharacter): Promise<PlayerCard> {
       .select({ activity: memberPersonalBests.activity, teamSize: memberPersonalBests.teamSize, centis: memberPersonalBests.centis })
       .from(memberPersonalBests)
       .where(eq(memberPersonalBests.accountId, c.accountId)),
-    // Drops the plugin posted, from any of this character's seats: a duplicate isn't a new log slot,
-    // but a second Tbow is still the latest thing that happened to them.
-    // clan-scope: global -- one character's own drops, already announced to their clans; the card is visibility-checked.
-    db
-      .select({ itemId: moments.itemId, name: moments.itemName, valueGp: moments.valueGp, at: moments.occurredAt })
-      .from(moments)
-      .innerJoin(clanMemberships, eq(clanMemberships.id, moments.clanMemberId))
-      .where(and(eq(clanMemberships.accountId, c.accountId), inArray(moments.kind, ['pet', 'unique', 'loot']), isNotNull(moments.itemName)))
-      .orderBy(desc(moments.occurredAt))
-      .limit(6),
+    // Drops the plugin posted, from any of this character's public seats: a duplicate isn't a new log
+    // slot, but a second Tbow is still the latest thing that happened to them.
+    dropsForAccount(c.accountId, 6),
   ]);
 
   const view = buildClogProfile({
@@ -92,10 +86,9 @@ export async function loadPlayerCard(c: ApexCharacter): Promise<PlayerCard> {
     recentItems: recent.flatMap((r) =>
       r.at ? [{ itemId: r.itemId, name: names.get(r.itemId) ?? `Item ${r.itemId}`, at: r.at }] : [],
     ),
-    // One drop seen from two seats (clan + event) is one drop.
-    recentDrops: drops
-      .filter((d, i) => drops.findIndex((o) => o.itemId === d.itemId && o.at === d.at) === i)
-      .map((d) => ({ itemId: d.itemId, name: d.name!, valueGp: d.valueGp == null ? null : Number(d.valueGp), at: d.at })),
+    recentDrops: drops.flatMap((d) =>
+      d.itemName ? [{ itemId: d.itemId, name: d.itemName, valueGp: d.valueGp == null ? null : Number(d.valueGp), at: d.occurredAt }] : [],
+    ),
     milestones,
     // Labelled exactly as the profile page labels them (lib/clogRead), team size and all.
     bests: bests.map((b) => ({
