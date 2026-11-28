@@ -860,6 +860,32 @@ export async function momentsForMembers(clanMemberIds: number[], limit = 20): Pr
     .limit(limit);
 }
 
+/**
+ * One character's own drops (pets, uniques, valuable loot) from every seat they hold, for the platform
+ * profile and the panel card. A drop is the player's, not the clan's: it is already public in game and
+ * in the clan's Discord. Deaths, tasks and reactions stay with the clan. The same drop seen from two
+ * seats (clan + event) is one line.
+ */
+export async function dropsForAccount(accountId: number, limit = 40): Promise<MomentRow[]> {
+  // clan-scope: global -- one character's own drops across their seats; nothing but drops leaves the clan.
+  const rows = await db
+    .select(MOMENT_COLUMNS)
+    .from(moments)
+    .innerJoin(clanMemberships, eq(clanMemberships.id, moments.clanMemberId))
+    .where(and(eq(clanMemberships.accountId, accountId), inArray(moments.kind, ['pet', 'unique', 'loot']), isNull(moments.worldMode)))
+    .orderBy(desc(moments.occurredAt))
+    .limit(limit * 2);
+  const seen = new Set<string>();
+  return rows
+    .filter((r) => {
+      const k = `${r.kind}|${r.itemId ?? r.itemName}|${r.occurredAt}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .slice(0, limit);
+}
+
 /** How close two sightings of one drop land: the source resolving late, a reward chest read twice. */
 const SAME_DROP_MS = 90_000;
 
