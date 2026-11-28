@@ -80,6 +80,22 @@ test('latest mixes items and milestones newest first, across both timestamp form
   assert.equal(card.latest[0].itemId, null);
 });
 
+test('latest: a duplicate drop shows with its value, and a new slot plus its drop show once', () => {
+  const card = shapePlayerCard({
+    ...base,
+    recentItems: [
+      { itemId: 21034, name: 'Dexterous prayer scroll', at: '2026-11-28T12:46:30.000Z' },
+      { itemId: 28281, name: 'Magus vestige', at: '2026-11-23T19:33:45.316Z' },
+    ],
+    recentDrops: [
+      { itemId: 20997, name: 'Twisted bow', valueGp: 1_396_625_499, at: '2026-11-28T13:00:00.000Z' },
+      { itemId: 21034, name: 'Dexterous prayer scroll', valueGp: 14_390_615, at: '2026-11-28T12:46:22.060Z' },
+    ],
+  });
+  assert.deepEqual(card.latest.map((l) => l.label), ['Twisted bow, 1.4b', 'Dexterous prayer scroll, 14.4m', 'Magus vestige']);
+  assert.equal(card.latest[0].itemId, 20997);
+});
+
 test('milestone wording', () => {
   assert.equal(milestoneLabel({ kind: 'level', metric: 'slayer', threshold: 99 }), '99 Slayer');
   assert.equal(milestoneLabel({ kind: 'xp', metric: 'slayer', threshold: 50_000_000 }), '50m Slayer XP');

@@ -21,7 +21,7 @@ export interface PlayerCardGroup {
 }
 
 export interface PlayerCardLatest {
-  /** 'item' = a collection log slot we watched land; 'milestone' = a 99, KC or XP threshold. */
+  /** 'item' = a collection log slot we watched land or a drop the plugin posted; 'milestone' = a 99, KC or XP threshold. */
   kind: 'item' | 'milestone';
   label: string;
   /** Set for items, so the plugin can draw the item's own icon. */
@@ -161,6 +161,8 @@ export interface PlayerCardInput {
   clogHeader: { obtained: number; total: number } | null;
   clogPages: { name: string; obtained: number; total: number }[];
   recentItems: { itemId: number; name: string; at: string }[];
+  /** Drops the plugin reported (pets, uniques, valuable loot), duplicates included: a 2nd Tbow is news too. */
+  recentDrops?: { itemId: number | null; name: string; valueGp: number | null; at: string }[];
   milestones: { kind: string; metric: string | null; threshold: number; noticedAt: string }[];
 }
 
@@ -215,6 +217,14 @@ export function milestoneLabel(m: { kind: string; metric: string | null; thresho
   }
 }
 
+/** 14390615 → "14.4m", 950000 → "950k". */
+function gpShort(gp: number): string {
+  if (gp >= 1e9) return `${(gp / 1e9).toFixed(gp >= 1e10 ? 0 : 1).replace(/\.0$/, '')}b`;
+  if (gp >= 1e6) return `${(gp / 1e6).toFixed(gp >= 1e8 ? 0 : 1).replace(/\.0$/, '')}m`;
+  if (gp >= 1e3) return `${Math.round(gp / 1e3)}k`;
+  return `${gp}`;
+}
+
 /** Timestamps arrive in two formats (SQLite-style space and JS ISO); compare on a normalised form. */
 function sortKey(at: string): string {
   return at.replace(' ', 'T');
@@ -241,8 +251,19 @@ export function shapePlayerCard(input: PlayerCardInput): PlayerCard {
     };
   }
 
+  // A new slot and the drop that filled it are one event: the drop (it carries the value) stands for both.
+  const drops = input.recentDrops ?? [];
+  const near = (a: string, b: string) => Math.abs(Date.parse(sortKey(a)) - Date.parse(sortKey(b))) < 10 * 60_000;
   const latest: PlayerCardLatest[] = [
-    ...input.recentItems.map((i) => ({ kind: 'item' as const, label: i.name, itemId: i.itemId, at: i.at })),
+    ...drops.map((d) => ({
+      kind: 'item' as const,
+      label: d.valueGp && d.valueGp > 0 ? `${d.name}, ${gpShort(d.valueGp)}` : d.name,
+      itemId: d.itemId,
+      at: d.at,
+    })),
+    ...input.recentItems
+      .filter((i) => !drops.some((d) => d.itemId === i.itemId && near(d.at, i.at)))
+      .map((i) => ({ kind: 'item' as const, label: i.name, itemId: i.itemId, at: i.at })),
     ...input.milestones.flatMap((m) => {
       const label = milestoneLabel(m);
       return label ? [{ kind: 'milestone' as const, label, itemId: null, at: m.noticedAt }] : [];
