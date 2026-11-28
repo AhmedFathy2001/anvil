@@ -22,7 +22,7 @@ const KIND_LABEL: Record<HitKind, string> = { page: 'Log page', pb: 'Best time',
  * time's team sizes). The tables below stay as they are; this is the way in for someone who came
  * with a question.
  */
-export default function CompareSearch({ hits, nameA, nameB }: { hits: CompareHit[]; nameA: string; nameB: string }) {
+export default function CompareSearch({ hits, nameA, nameB, itemPrefix }: { hits: CompareHit[]; nameA: string; nameB: string; itemPrefix: string }) {
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState<HitKind | 'all'>('all');
   const [open, setOpen] = useState<string | null>(null);
@@ -122,7 +122,7 @@ export default function CompareSearch({ hits, nameA, nameB }: { hits: CompareHit
               Nothing {nameA} or {nameB} has matches &ldquo;{query}&rdquo;.
             </p>
           ) : (
-            shown.slice(0, 60).map((h) => <HitRow key={h.key} hit={h} open={open === h.key} onToggle={() => setOpen(open === h.key ? null : h.key)} nameA={nameA} nameB={nameB} />)
+            shown.slice(0, 60).map((h) => <HitRow key={h.key} hit={h} open={open === h.key} onToggle={() => setOpen(open === h.key ? null : h.key)} nameA={nameA} nameB={nameB} itemPrefix={itemPrefix} />)
           )}
           {shown.length > 60 && <p className="px-5 pt-2 text-xs text-text-dim">{shown.length - 60} more: type a little more to narrow it.</p>}
         </div>
@@ -131,7 +131,7 @@ export default function CompareSearch({ hits, nameA, nameB }: { hits: CompareHit
   );
 }
 
-function HitRow({ hit: h, open, onToggle, nameA, nameB }: { hit: CompareHit; open: boolean; onToggle: () => void; nameA: string; nameB: string }) {
+function HitRow({ hit: h, open, onToggle, nameA, nameB, itemPrefix }: { hit: CompareHit; open: boolean; onToggle: () => void; nameA: string; nameB: string; itemPrefix: string }) {
   const opens = !!(h.slots?.length || h.sizes?.length);
   const row = (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(9rem,15rem)_minmax(0,1fr)] items-center gap-3 px-3 py-1.5 sm:px-4">
@@ -190,7 +190,7 @@ function HitRow({ hit: h, open, onToggle, nameA, nameB }: { hit: CompareHit; ope
               }`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached */}
-              <img src={s.icon} alt="" loading="lazy" className="max-h-8 max-w-8 object-contain [image-rendering:pixelated]" />
+              <img src={`${itemPrefix}${s.id}.png`} alt="" loading="lazy" className="max-h-8 max-w-8 object-contain [image-rendering:pixelated]" />
             </span>
           ))}
         </div>

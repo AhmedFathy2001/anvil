@@ -9,10 +9,10 @@ import type { PbEntry } from '@/lib/pbGroups';
 
 export type HitKind = 'page' | 'pb' | 'boss' | 'skill' | 'item';
 
+/** A page slot. Its sprite is drawn from `id` on the client: a url per slot was most of the payload. */
 export interface HitSlot {
   id: number;
   name: string;
-  icon: string;
   who: 'both' | 'a' | 'b' | 'none';
 }
 
@@ -168,7 +168,7 @@ export function buildCompareHits(input: SearchInput): CompareHit[] {
       slots: items.map((it) => {
         const hasA = ownedA.has(it.id);
         const hasB = ownedB.has(it.id);
-        return { id: it.id, name: it.name, icon: icons.item(it.id), who: hasA && hasB ? 'both' : hasA ? 'a' : hasB ? 'b' : 'none' };
+        return { id: it.id, name: it.name, who: hasA && hasB ? 'both' : hasA ? 'a' : hasB ? 'b' : 'none' };
       }),
     });
   }
