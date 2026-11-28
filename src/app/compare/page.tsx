@@ -12,6 +12,7 @@ import { headToHeadDescription } from '@/lib/linkText';
 import { ChangeSide, SwapSides } from './CompareSwitch';
 import CompareSearch from './CompareSearch';
 import { buildCompareHits } from '@/lib/compareSearch';
+import { ITEM_ASSET_PREFIX } from '@/lib/assetUrls';
 import { compareInsights } from '@/lib/compareInsights';
 import { getDailySeries } from '@/lib/memberProfile';
 import { clogPageItems } from '@/lib/clogDataset';
@@ -182,7 +183,7 @@ export default async function ComparePlayersPage({
 
       <HeadlineTable rows={cmp.headline} />
 
-      {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} />}
+      {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} itemPrefix={ITEM_ASSET_PREFIX} />}
 
       {insights.length > 0 && (
         <section className="mt-8">
