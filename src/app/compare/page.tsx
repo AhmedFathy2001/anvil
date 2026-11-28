@@ -10,6 +10,8 @@ import type { PlayerCard } from '@/lib/playerCardShape';
 import { comparePlayers, queryName } from '@/lib/compare';
 import { headToHeadDescription } from '@/lib/linkText';
 import { ChangeSide, SwapSides } from './CompareSwitch';
+import CompareSearch from './CompareSearch';
+import { buildCompareHits } from '@/lib/compareSearch';
 import { compareInsights } from '@/lib/compareInsights';
 import { getDailySeries } from '@/lib/memberProfile';
 import { clogPageItems } from '@/lib/clogDataset';
@@ -88,7 +90,10 @@ export default async function ComparePlayersPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   if (!isApexHost((await headers()).get('host'))) notFound();
-  const { rawA, rawB, a, b } = await resolve(await searchParams);
+  const sp = await searchParams;
+  const { rawA, rawB, a, b } = await resolve(sp);
+  // The search box, in review behind ?search=1 until it's switched on for everyone.
+  const searching = sp.search === '1';
 
   if (!a || !b) {
     // Only names that were actually typed are "missing"; an empty side is just a question not asked.
@@ -135,6 +140,18 @@ export default async function ComparePlayersPage({
   const insights = compareInsights(cardA, cardB, cmp, { a: weekOf(seriesA), b: weekOf(seriesB) });
   const ownedA = new Set(ownedRows.filter((r) => r.accountId === a.accountId).map((r) => r.itemId));
   const ownedB = new Set(ownedRows.filter((r) => r.accountId === b.accountId).map((r) => r.itemId));
+  const hits = searching
+    ? buildCompareHits({
+        a: cardA,
+        b: cardB,
+        cmp,
+        ownedA,
+        ownedB,
+        pageItems: clogPageItems,
+        skillLabel: (k) => SKILL_LABELS[k] ?? k,
+        icons: { skill: (k) => skillIconUrl(k), boss: (k) => bossIconForStatKey(k), item: itemIconUrl },
+      })
+    : [];
 
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -164,6 +181,8 @@ export default async function ComparePlayersPage({
       />
 
       <HeadlineTable rows={cmp.headline} />
+
+      {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} />}
 
       {insights.length > 0 && (
         <section className="mt-8">
