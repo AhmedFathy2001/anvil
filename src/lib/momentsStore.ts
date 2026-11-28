@@ -5,7 +5,7 @@ import { countedLuckCandidates } from '@/lib/clogLuckBoard';
 import { getSetting, getSettingMap } from '@/lib/settings';
 // Setting names only; pluginConfig is a heavy module, but momentsStore is server-side already.
 import { DROP_RARITY_FLOOR_SETTING_KEY } from '@/lib/pluginConfig';
-import { clanMemberships, events, moments, eventParticipants, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { clanMemberships, clans, events, moments, eventParticipants, tiles, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { notPracticeEventId } from '@/lib/practiceScope';
 import { type SQL, and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -864,7 +864,7 @@ export async function momentsForMembers(clanMemberIds: number[], limit = 20): Pr
  * One character's own drops (pets, uniques, valuable loot) from every seat they hold, for the platform
  * profile and the panel card. A drop is the player's, not the clan's: it is already public in game and
  * in the clan's Discord. Deaths, tasks and reactions stay with the clan. The same drop seen from two
- * seats (clan + event) is one line.
+ * seats is one line. Only clan-wide drops from public, listed clans: never a board's or a weekly's.
  */
 export async function dropsForAccount(accountId: number, limit = 40): Promise<MomentRow[]> {
   // clan-scope: global -- one character's own drops across their seats; nothing but drops leaves the clan.
@@ -872,7 +872,22 @@ export async function dropsForAccount(accountId: number, limit = 40): Promise<Mo
     .select(MOMENT_COLUMNS)
     .from(moments)
     .innerJoin(clanMemberships, eq(clanMemberships.id, moments.clanMemberId))
-    .where(and(eq(clanMemberships.accountId, accountId), inArray(moments.kind, ['pet', 'unique', 'loot']), isNull(moments.worldMode)))
+    .innerJoin(clans, eq(clans.id, clanMemberships.clanId))
+    .where(
+      and(
+        eq(clanMemberships.accountId, accountId),
+        inArray(moments.kind, ['pet', 'unique', 'loot']),
+        isNull(moments.worldMode),
+        // Clan-wide drops only: one filed to a board or a weekly could tell a hidden board's standings,
+        // or an invited-only board's existence.
+        isNull(moments.eventId),
+        isNull(moments.weeklyCompetitionId),
+        // Only from clans that show themselves: a private or platform-hidden clan's members stay its own.
+        eq(clans.visibility, 'public'),
+        eq(clans.platformHidden, false),
+        eq(clans.kind, 'clan'),
+      ),
+    )
     .orderBy(desc(moments.occurredAt))
     .limit(limit * 2);
   const seen = new Set<string>();
