@@ -98,14 +98,12 @@ export interface FittedClip {
  * The clip as it can be posted under `capBytes`: as sent when it already fits and is an MP4, else
  * cut, else cut and shrunk. Null when it can't be made to fit (or ffmpeg isn't there).
  */
-export function fitClip(file: File, capBytes: number): Promise<FittedClip | null> {
-  const name = (file.name || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
-  return file.arrayBuffer().then((bytes) => {
-    const format = containerOf(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
-    if (!format) return null;
-    if (file.size <= capBytes && format === 'mov' && /\.mp4$/i.test(name)) return { bytes, filename: name };
-    return fitQueued(bytes, format, capBytes, name.replace(/\.[^.]*$/, '') + '.mp4');
-  });
+export async function fitClip(bytes: ArrayBuffer, fileName: string, capBytes: number): Promise<FittedClip | null> {
+  const name = (fileName || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
+  const format = containerOf(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
+  if (!format) return null;
+  if (bytes.byteLength <= capBytes && format === 'mov' && /\.mp4$/i.test(name)) return { bytes, filename: name };
+  return fitQueued(bytes, format, capBytes, name.replace(/\.[^.]*$/, '') + '.mp4');
 }
 
 function fitQueued(bytes: ArrayBuffer, format: 'mov' | 'matroska', capBytes: number, filename: string): Promise<FittedClip | null> {

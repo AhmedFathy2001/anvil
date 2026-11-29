@@ -56,8 +56,30 @@ import { events, practiceBoards, type Clip } from '@/db/schema';
 // TODO: a clip's destination guild may allow more (boost tiers); read its limit and raise this per post.
 const MAX_CLIP_BYTES = 10 * 1024 * 1024;
 // A token clip may arrive bigger: the box cuts it to the moment and shrinks it under MAX_CLIP_BYTES
-// (lib/clipFit). Past this it isn't worth the upload. Matches next.config proxyClientMaxBodySize.
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+// (lib/clipFit). Past this it isn't worth the upload: 20 s of replay at any sane OBS bitrate is well
+// under it, and the plugin keeps (and doesn't send) anything bigger. Matches next.config
+// proxyClientMaxBodySize.
+const MAX_UPLOAD_BYTES = 30 * 1024 * 1024;
+
+// Box-wide budget for clip bodies being read and posted at once. Each upload holds its bytes in
+// memory (a copy or two) until Discord answers, so a crowd of members clipping together could stack
+// up GBs. Past this a new upload is turned away BEFORE the route reads its body, with a 503 the
+// plugin retries a minute later; nothing is spent (the token stays good) and the file stays on disk.
+const IN_FLIGHT_BUDGET_BYTES = 200 * 1024 * 1024;
+let inFlightBytes = 0;
+
+/** Reserve `bytes` of the upload budget, or false when the box is full. The caller frees it. */
+function reserveUpload(bytes: number): boolean {
+  // One upload always fits an empty box, so a single big clip can't be refused forever.
+  if (inFlightBytes > 0 && inFlightBytes + bytes > IN_FLIGHT_BUDGET_BYTES) return false;
+  inFlightBytes += bytes;
+  return true;
+}
+function releaseUpload(bytes: number): void {
+  inFlightBytes = Math.max(0, inFlightBytes - bytes);
+}
+
+const busy = () => NextResponse.json({ error: 'Busy, try later', retryIn: 60 }, { status: 503, headers: { 'Retry-After': '60' } });
 
 const ALLOWED_TYPES = new Set(['video/mp4', 'video/x-matroska', 'video/quicktime', 'video/webm']);
 
@@ -80,6 +102,20 @@ async function posterRsn(request: Request, userId: number): Promise<string | nul
 }
 
 export async function POST(request: Request) {
+  // Declared size, reserved before anything else reads the body (an absent length counts as the cap).
+  const declared = Number(request.headers.get('content-length') || 0) || MAX_UPLOAD_BYTES;
+  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_UPLOAD_BYTES }, { status: 413 });
+  }
+  if (!reserveUpload(declared)) return busy();
+  try {
+    return await receiveClip(request);
+  } finally {
+    releaseUpload(declared);
+  }
+}
+
+async function receiveClip(request: Request): Promise<Response> {
   const clan = await requirePluginClan(request);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) {
@@ -99,13 +135,6 @@ export async function POST(request: Request) {
   const contentType = request.headers.get('content-type') || '';
   if (!contentType.includes('multipart/form-data')) {
     return NextResponse.json({ error: 'Send the clip as multipart/form-data' }, { status: 400 });
-  }
-
-  // Cheap pre-check on the declared length so an oversized upload is refused before its body is
-  // read into memory. The post-read size check below is the one that actually enforces it.
-  const declared = Number(request.headers.get('content-length') || 0);
-  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
-    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_UPLOAD_BYTES }, { status: 413 });
   }
 
   let file: File | null = null;
@@ -252,7 +281,9 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
   }
 
   // The same file again (two clients on one PC, one OBS save): folded into the clip that posted it.
-  const fileHash = createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex');
+  // Read once: the same bytes are hashed, fitted and posted.
+  const bytes = await file.arrayBuffer();
+  const fileHash = createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
   if ((await claimClipFile(clip, fileHash)) != null) return NextResponse.json({ ok: true, duplicate: true });
 
   const moments = parseClipMoments(clip.moments);
@@ -272,12 +303,12 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
   // for this call: read, posted, and let go of when it returns.
   let fitted;
   try {
-    fitted = await fitClip(file, MAX_CLIP_BYTES);
+    fitted = await fitClip(bytes, file.name, MAX_CLIP_BYTES);
   } catch (err) {
     if (!(err instanceof ClipBusyError)) throw err;
-    // Busy: the plugin keeps its file. Not 'failed' for good, but the token is spent either way.
-    await settleClip(clip.id, { status: 'failed' });
-    return NextResponse.json({ error: 'Busy, try later' }, { status: 503 });
+    // Busy: handed back unspent, so the plugin's retry a minute later can still post it.
+    await settleClip(clip.id, { status: 'pending' });
+    return busy();
   }
   if (!fitted) {
     await settleClip(clip.id, { status: 'failed' });
