@@ -896,6 +896,8 @@ export interface HuntRow {
   completeAt: string | null;
   /** Boss Rush: what `count` is made of. */
   rush?: RushTally;
+  /** Boss Rush: each kill, drop, synergy and counted death with its time, as it was scored (the recap's day by day). Server only. */
+  events?: RushEvent[];
 }
 
 /** Kills (or XP) one drop of a row is expected to take, per row stat key: rates[rowId]["boss:generalGraardor"]. */
@@ -1060,7 +1062,7 @@ export function firstClaims(config: HuntConfig, counted: Pick<HuntDrop, 'id' | '
  * A points hunt that scores each item once: a player's drops less the repeats, oldest kept. A rush
  * can also mark single rows "counts once" (a kit claimed once) while the rest score every time.
  */
-function scoringDrops(config: HuntConfig, mine: HuntDrop[]): HuntDrop[] {
+export function scoringDrops(config: HuntConfig, mine: HuntDrop[]): HuntDrop[] {
   if (config.rule !== 'points' && config.rule !== 'rush') return mine;
   const all = config.repeat === 'first';
   const once = new Set(config.rule === 'rush' ? config.items.filter((it) => it.once).map((it) => it.id) : []);
@@ -1295,6 +1297,7 @@ export function rankHunt(
       held: rowsHeld(config, mine),
       completeAt: complete?.get(huntRsnKey(e.rsn)) ?? null,
       ...(rush ? { rush } : {}),
+      ...(events && isRush(config) ? { events: config.rush.deaths ? events : events.filter((ev) => ev.kind !== 'death') } : {}),
     };
   });
 

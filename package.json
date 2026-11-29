@@ -145,6 +145,7 @@
     "test:scoring": "npx tsx --test tests/board-scoring.test.ts tests/points-timeline.test.ts",
     "test:milestone": "npx tsx --test tests/stat-milestone.test.ts",
     "test:baseline": "npx tsx --test tests/stat-baseline.test.ts",
+    "test:huntrecap": "npx tsx --test tests/competition-recap.test.ts tests/hunt-recap.test.ts",
     "test:recap": "node --experimental-strip-types --test tests/recap-derive.test.ts tests/event-day.test.ts",
     "test:schedule": "node --experimental-strip-types --test tests/schedule-lanes.test.ts",
     "test:admin": "node --experimental-strip-types --test tests/admin-attention.test.ts tests/library-shape.test.ts tests/db-time.test.ts",

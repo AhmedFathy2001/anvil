@@ -1245,8 +1245,10 @@ export async function rushDeathShotsOf(competitionId: number, memberIds?: number
 /**
  * A rush's feed facts beyond its drops: each death it took points for, and each kill clanmates
  * finished together (lib/bossRushRules togetherRuns), by entrant name. Opted-out entrants left out.
+ * Deaths newest first. `limit` caps both: the feed shows the latest 40, a finished rush's recap
+ * reads every one.
  */
-export async function rushFeedFacts(competitionId: number): Promise<{ deaths: { rsn: string; source: string | null; at: string }[]; together: { target: string; at: string; who: string[] }[] }> {
+export async function rushFeedFacts(competitionId: number, limit = 40): Promise<{ deaths: { rsn: string; source: string | null; at: string }[]; together: { target: string; at: string; who: string[] }[] }> {
   // clan-scope: global -- one competition the caller already resolved for its clan.
   const seats = await db
     .select({ id: weeklyParticipants.id, rsn: weeklyParticipants.rsn, raids: weeklyParticipants.rushRaids, optedOut: weeklyParticipants.optedOut })
@@ -1260,10 +1262,10 @@ export async function rushFeedFacts(competitionId: number): Promise<{ deaths: { 
     .from(rushDeathShots)
     .where(eq(rushDeathShots.competitionId, competitionId))
     .orderBy(desc(rushDeathShots.occurredAt))
-    .limit(40);
+    .limit(limit);
   const deaths = shots.flatMap((d) => (rsnOf.has(d.participantId) ? [{ rsn: rsnOf.get(d.participantId)!, source: deathCause(d.source, d.sourceKind), at: d.at }] : []));
   const runs = togetherRuns(new Map(live.map((s) => [s.rsn, s.raids ?? []])));
-  const together = runs.slice(-40).map((r) => ({ target: r.target, at: new Date(r.at).toISOString(), who: r.who }));
+  const together = runs.slice(-limit).map((r) => ({ target: r.target, at: new Date(r.at).toISOString(), who: r.who }));
   return { deaths, together };
 }
 
