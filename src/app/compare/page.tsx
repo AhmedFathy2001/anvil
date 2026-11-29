@@ -1,6 +1,7 @@
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
 
 import { apexCharacter, type ApexCharacter } from '@/lib/apexProfiles';
 import { isApexHost } from '@/lib/clanContext';
@@ -11,9 +12,10 @@ import { comparePlayers, queryName } from '@/lib/compare';
 import { headToHeadDescription } from '@/lib/linkText';
 import { ChangeSide, SwapSides } from './CompareSwitch';
 import CompareSearch from './CompareSearch';
-import RoundTabs from './RoundTabs';
-import { BadgeRow, MatchBanner, WithinReach } from './MatchParts';
-import { duelBadges, matchResult, overtakeTargets, type Unlock } from '@/lib/compareMatch';
+import Arena from './Arena';
+import LogBoard from './LogBoard';
+import { BadgeRow, BoardTile, RoundRecap, TaleOfTheTape, WithinReach, edgeOf } from './MatchParts';
+import { duelBadges, matchResult, overtakeTargets, roundHighlights, type Highlight, type RoundKey, type Unlock } from '@/lib/compareMatch';
 import { buildCompareHits, pbSeconds } from '@/lib/compareSearch';
 import { ITEM_ASSET_PREFIX } from '@/lib/assetUrls';
 import { compareInsights } from '@/lib/compareInsights';
@@ -184,35 +186,7 @@ export default async function ComparePlayersPage({
   const owns = (accountId: number) => viewerPlayer != null && owners.some((o) => o.id === accountId && o.playerId === viewerPlayer);
   const canChallenge = { a: owns(a.accountId), b: owns(b.accountId) };
 
-  // Every best time either has, the faster one lit. Only the match layout has a round for it.
   const timeNames = [...new Set([...cardA.times.map((t) => t.name), ...cardB.times.map((t) => t.name)])];
-  const timesSection = timeNames.length > 0 ? (
-    <section>
-      <SectionTitle aside={`${timeNames.length} times either has set`}>Best times</SectionTitle>
-      <div className="rounded-xl border border-card-border bg-card-bg py-2">
-        {timeNames.map((n) => {
-          const ta = cardA.times.find((t) => t.name === n);
-          const tb = cardB.times.find((t) => t.name === n);
-          const sa = pbSeconds(ta?.best);
-          const sb = pbSeconds(tb?.best);
-          const leader = sa && sb ? (sa < sb ? 'a' : sb < sa ? 'b' : 'tie') : sa ? 'a' : sb ? 'b' : null;
-          const fastest = Math.min(...[sa, sb].filter((x): x is number => !!x));
-          return (
-            <MirrorRow
-              key={n}
-              icon={<Sprite src={bossIconForStatKey((ta ?? tb)!.icon)} />}
-              label={n}
-              a={sa}
-              b={sb}
-              leader={leader}
-              scale={(x) => (fastest / x) * 100}
-              format={(x) => (x === sa ? (ta?.best ?? '—') : x === sb ? (tb?.best ?? '—') : '—')}
-            />
-          );
-        })}
-      </div>
-    </section>
-  ) : null;
 
   const skillsSection = cmp.skills.length > 0 ? (
 
@@ -220,8 +194,8 @@ export default async function ComparePlayersPage({
           <SectionTitle
             aside={
               <>
-                {cardA.rsn} ahead in {cmp.skillsAhead.a} · {cardB.rsn} ahead in {cmp.skillsAhead.b}
-                {cmp.skillsAhead.tied > 0 ? ` · ${cmp.skillsAhead.tied} level` : ''}
+                {cardA.rsn} ahead in {cmp.skillsAhead.a}, {cardB.rsn} ahead in {cmp.skillsAhead.b}
+                {cmp.skillsAhead.tied > 0 ? `, ${cmp.skillsAhead.tied} level` : ''}
               </>
             }
           >
@@ -245,7 +219,7 @@ export default async function ComparePlayersPage({
                   <Sprite src={skillIconUrl(x.key)} />
                   <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{SKILL_LABELS[x.key] ?? x.key}</span>
                   <span className={`font-mono text-sm tabular-nums ${leadClass('a', x.leader)}`}>{x.levelA ?? '—'}</span>
-                  <span className="text-[10px] text-text-dim">·</span>
+                  <span className="text-[10px] text-text-dim">:</span>
                   <span className={`font-mono text-sm tabular-nums ${leadClass('b', x.leader)}`}>{x.levelB ?? '—'}</span>
                 </div>
               ))}
@@ -313,30 +287,8 @@ export default async function ComparePlayersPage({
                     format={(n) => `${n ?? 0}/${p.total}`}
                   />
                 </summary>
-                <div className="flex flex-wrap justify-center gap-1.5 px-4 pb-4 pt-2">
-                  {clogPageItems(p.name).map((item) => {
-                    const hasA = ownedA.has(item.id);
-                    const hasB = ownedB.has(item.id);
-                    const who = hasA && hasB ? 'both' : hasA ? cardA.rsn : hasB ? cardB.rsn : 'neither';
-                    return (
-                      <span
-                        key={item.id}
-                        title={`${item.name} — ${who === 'both' ? 'both have it' : who === 'neither' ? 'neither has it' : `only ${who}`}`}
-                        className={`flex h-10 w-10 items-center justify-center rounded-md border-2 ${
-                          hasA && hasB
-                            ? 'border-card-border bg-brown-light/40'
-                            : hasA
-                              ? 'border-gold bg-gold/10'
-                              : hasB
-                                ? 'border-[#8fb4d4] bg-[#8fb4d4]/10'
-                                : 'border-transparent bg-brown-dark/40 opacity-30'
-                        }`}
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached */}
-                        <img src={itemIconUrl(item.id)} alt="" loading="lazy" className="max-h-8 max-w-8 object-contain [image-rendering:pixelated]" />
-                      </span>
-                    );
-                  })}
+                <div className="px-4 pb-4 pt-2">
+                  <SlotGrid items={clogPageItems(p.name)} ownedA={ownedA} ownedB={ownedB} names={{ a: cardA.rsn, b: cardB.rsn }} />
                 </div>
               </details>
             ))}
@@ -344,6 +296,107 @@ export default async function ComparePlayersPage({
         )}
       </section>
   );
+
+  // The match layout's rounds as boards of tiles, each opened by its recap and the two knockouts.
+  const names = { a: cardA.rsn, b: cardB.rsn };
+  const highlights = matchView ? roundHighlights(cmp, cardA, cardB, (k) => SKILL_LABELS[k] ?? k) : [];
+  const pageIcon = new Map(cmp.logPages.map((p) => [p.name, p.iconItemId]));
+  const highlightIcon = (h: Highlight) =>
+    h.round === 'skills' ? skillIconUrl(h.key) : h.round === 'log' ? ((id) => (id != null ? itemIconUrl(id) : null))(pageIcon.get(h.key) ?? null) : bossIconForStatKey(h.key);
+  const recap = (k: RoundKey) => <RoundRecap round={match.rounds.find((r) => r.key === k)!} names={names} highlights={highlights} icon={highlightIcon} />;
+  const boardGrid = 'grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-6';
+  const matchPanels: Partial<Record<RoundKey, ReactNode>> = !matchView
+    ? {}
+    : {
+        skills:
+          cmp.skills.length > 0 ? (
+            <section>
+              {recap('skills')}
+              <div className={boardGrid}>
+                {SKILL_TAB_ORDER.map((key) => cmp.skills.find((x) => x.key === key))
+                  .filter((x): x is NonNullable<typeof x> => !!x)
+                  .map((x) => (
+                    <BoardTile
+                      key={x.key}
+                      src={skillIconUrl(x.key)}
+                      label={SKILL_LABELS[x.key] ?? x.key}
+                      a={x.levelA ?? '—'}
+                      b={x.levelB ?? '—'}
+                      leader={x.leader}
+                      edge={Math.min(1, edgeOf(x.xpA, x.xpB) * 2)}
+                      title={`${SKILL_LABELS[x.key] ?? x.key}: ${x.xpA?.toLocaleString('en-US') ?? '?'} to ${x.xpB?.toLocaleString('en-US') ?? '?'} xp`}
+                    />
+                  ))}
+              </div>
+            </section>
+          ) : null,
+        bosses:
+          cmp.bosses.length > 0 ? (
+            <section>
+              {recap('bosses')}
+              <div className={boardGrid}>
+                {cmp.bosses.map((x) => (
+                  <BoardTile
+                    key={x.key}
+                    src={bossIconForStatKey(x.key)}
+                    label={x.label}
+                    a={x.kcA != null ? x.kcA.toLocaleString('en-US') : '—'}
+                    b={x.kcB != null ? x.kcB.toLocaleString('en-US') : '—'}
+                    leader={x.leader}
+                    edge={edgeOf(x.kcA, x.kcB)}
+                    title={x.label}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null,
+        log:
+          cardA.clog && cardB.clog && cmp.logPages.length > 0 ? (
+            <section>
+              {recap('log')}
+              <p className="mb-2 text-xs text-text-dim">Pages where you differ. Pick one to see it slot by slot.</p>
+              <LogBoard
+                pages={cmp.logPages.map((p) => ({
+                  key: p.name,
+                  tile: (
+                    <BoardTile
+                      src={p.iconItemId != null ? itemIconUrl(p.iconItemId) : null}
+                      label={p.name}
+                      a={p.a}
+                      b={p.b}
+                      leader={p.leader}
+                      edge={p.total > 0 ? Math.min(1, (Math.abs(p.a - p.b) / p.total) * 4) : 0}
+                      title={`${p.name}: ${p.a} to ${p.b} of ${p.total}`}
+                    />
+                  ),
+                  slots: <SlotGrid items={clogPageItems(p.name)} ownedA={ownedA} ownedB={ownedB} names={names} />,
+                }))}
+              />
+            </section>
+          ) : (
+            logSection
+          ),
+        times:
+          timeNames.length > 0 ? (
+            <section>
+              {recap('times')}
+              <div className={boardGrid}>
+                {timeNames.map((n) => {
+                  const ta = cardA.times.find((t) => t.name === n);
+                  const tb = cardB.times.find((t) => t.name === n);
+                  const sa = pbSeconds(ta?.best);
+                  const sb = pbSeconds(tb?.best);
+                  const leader = sa && sb ? (sa < sb ? 'a' : sb < sa ? 'b' : 'tie') : sa ? 'a' : sb ? 'b' : null;
+                  // Seconds are close races: a tenth faster already counts for a lot.
+                  const edge = sa && sb ? Math.min(1, (Math.abs(sa - sb) / Math.max(sa, sb)) * 10) : 1;
+                  return (
+                    <BoardTile key={n} src={bossIconForStatKey((ta ?? tb)!.icon)} label={n} a={ta?.best ?? '—'} b={tb?.best ?? '—'} leader={leader} edge={edge} title={n} />
+                  );
+                })}
+              </div>
+            </section>
+          ) : null,
+      };
 
   return (
     <div className="mx-auto w-full max-w-4xl">
@@ -367,7 +420,13 @@ export default async function ComparePlayersPage({
       </header>
 
       {matchView ? (
-        <MatchBanner match={match} nameA={cardA.rsn} nameB={cardB.rsn} />
+        <Arena
+          match={match}
+          names={names}
+          tape={<TaleOfTheTape rows={cmp.headline} />}
+          panels={matchPanels}
+          initial={(match.rounds.find((r) => (r.winner === 'a' || r.winner === 'b') && matchPanels[r.key]) ?? match.rounds[0]).key}
+        />
       ) : (
       <Scoreboard
         items={[
@@ -378,8 +437,7 @@ export default async function ComparePlayersPage({
       />
       )}
 
-      {matchView && <div className="mt-4" />}
-      <HeadlineTable rows={cmp.headline} />
+      {!matchView && <HeadlineTable rows={cmp.headline} />}
 
       {matchView && <WithinReach targets={targets} names={{ a: cardA.rsn, b: cardB.rsn }} canChallenge={canChallenge} />}
 
@@ -413,13 +471,7 @@ export default async function ComparePlayersPage({
         </section>
       )}
 
-      {matchView ? (
-        <RoundTabs
-          rounds={match.rounds}
-          panels={{ skills: skillsSection, bosses: bossesSection, log: logSection, times: timesSection }}
-          initial={(match.rounds.find((r) => r.winner === 'a' || r.winner === 'b') ?? match.rounds[0]).key}
-        />
-      ) : (
+      {!matchView && (
         <>
           {skillsSection}
           {bossesSection}
@@ -481,6 +533,47 @@ function Side({ card, align }: { card: PlayerCard; align: 'left' | 'right' }) {
         )}
         {accountTypeLabel(card.accountType) ? <span>{accountTypeLabel(card.accountType)}</span> : null}
       </div>
+    </div>
+  );
+}
+
+/** A log page slot by slot: both have it, only one does (in their colour), or neither (faded). */
+function SlotGrid({
+  items,
+  ownedA,
+  ownedB,
+  names,
+}: {
+  items: { id: number; name: string }[];
+  ownedA: Set<number>;
+  ownedB: Set<number>;
+  names: { a: string; b: string };
+}) {
+  return (
+    <div className="flex flex-wrap justify-center gap-1.5">
+      {items.map((item) => {
+        const hasA = ownedA.has(item.id);
+        const hasB = ownedB.has(item.id);
+        const who = hasA && hasB ? 'both have it' : hasA ? `only ${names.a}` : hasB ? `only ${names.b}` : 'neither has it';
+        return (
+          <span
+            key={item.id}
+            title={`${item.name}: ${who}`}
+            className={`flex h-10 w-10 items-center justify-center rounded-md border-2 ${
+              hasA && hasB
+                ? 'border-card-border bg-brown-light/40'
+                : hasA
+                  ? 'border-gold bg-gold/10'
+                  : hasB
+                    ? 'border-[#8fb4d4] bg-[#8fb4d4]/10'
+                    : 'border-transparent bg-brown-dark/40 opacity-30'
+            }`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached */}
+            <img src={itemIconUrl(item.id)} alt="" loading="lazy" className="max-h-8 max-w-8 object-contain [image-rendering:pixelated]" />
+          </span>
+        );
+      })}
     </div>
   );
 }

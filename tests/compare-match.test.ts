@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import type { PlayerComparison } from '../src/lib/compare';
 import type { PlayerCard } from '../src/lib/playerCardShape';
-import { duelBadges, matchResult, overtakeTargets } from '../src/lib/compareMatch';
+import { duelBadges, matchResult, overtakeTargets, roundHighlights } from '../src/lib/compareMatch';
 
 const card = (rsn: string, extra: Partial<PlayerCard> = {}) =>
   ({ rsn, times: [], clogPages: [], bosses: [], ...extra }) as unknown as PlayerCard;
@@ -60,4 +60,19 @@ test('spooned and bone dry read the unlock kill counts', () => {
     ['a', 'spooned', 'Dex at 5 kc (Yakatak: 40)'],
     ['a', 'dry', '92 kc, no Twisted bow (Yakatak: 30)'],
   ]);
+});
+
+test('knockouts: each side\'s most decisive win per round, shutouts weighted up', () => {
+  const a = card('Taurak', { times: [pb('Nex', '2:10'), pb('Vardorvis', '1:02')] as never });
+  const b = card('Yakatak', { times: [pb('Nex', '2:05'), pb('Vardorvis', '1:19')] as never });
+  const h = roundHighlights(cmp, a, b, (k) => k);
+  const get = (round: string, side: string) => h.find((x) => x.round === round && x.side === side);
+  assert.equal(get('bosses', 'a')?.score, '410 to 88');
+  assert.equal(get('bosses', 'b')?.label, 'Zulrah');
+  assert.equal(get('bosses', 'b')?.margin, '890 kills clear');
+  assert.equal(get('skills', 'b')?.margin, '200k xp clear');
+  assert.equal(get('skills', 'a'), undefined);
+  assert.equal(get('log', 'b')?.margin, '1 slot clear');
+  assert.equal(get('times', 'a')?.margin, '17s faster');
+  assert.equal(get('times', 'a')?.key, 'nex');
 });
