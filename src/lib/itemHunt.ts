@@ -419,7 +419,7 @@ function huntV2FromInput(body: Record<string, unknown>, opts: { lenient?: boolea
  * A row with no sources counts from anywhere. It always ends at the end date.
  */
 function rushFromBody(body: Record<string, unknown>, opts: { lenient?: boolean }): { ok: true; config: HuntConfig } | { ok: false; error: string } {
-  const rush = rushFromInput(body.rush);
+  const rush = rushFromInput(body.rush, { stored: !!opts.lenient });
   // Stored before any monster could be a target: hiscores boss keys, read back as their names.
   if (rush.targets.length === 0) {
     const legacy = Array.isArray(body.bosses) ? body.bosses : typeof body.killsOf === 'string' ? body.killsOf.split(',') : [];

@@ -97,11 +97,18 @@ function huntEntrants(config: HuntConfig, participants: EntrantSource[], rates: 
       const mine = rush?.get(huntRsnKey(p.rsn));
       // Plugin only after a switch from every kill: the kills the hiscores had counted by then stay.
       const kc =
-        config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : (mine?.kc ?? 0) + (config.rush.carry?.[huntRsnKey(p.rsn)] ?? 0);
+        config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : (mine?.kc ?? 0) + carriedKills(config.rush.carry, huntRsnKey(p.rsn));
       return { rsn: p.rsn, statGain, rush: { kc, deaths: mine?.deaths ?? 0, synergy: mine?.synergy ?? 0, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, mine) } };
     }
     return { rsn: p.rsn, statGain, ...(config.v === 2 ? { due: huntRowProgress(config, p.huntBaseline, p.huntCurrent, rates).due } : {}) };
   });
+}
+
+/** The kills a switch to plugin only carried for this name: an own, numeric entry or nothing. */
+function carriedKills(carry: Record<string, number> | undefined, key: string): number {
+  if (!carry || !Object.hasOwn(carry, key)) return 0;
+  const n = carry[key];
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**
@@ -863,7 +870,7 @@ async function rushCarry(config: HuntConfig, competitionId: number): Promise<Rec
     .where(eq(weeklyParticipants.competitionId, competitionId));
   const tracked = huntStat(config) != null;
   const off = new Set(config.rush.targets.filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
-  const out: Record<string, number> = {};
+  const out: Record<string, number> = Object.create(null);
   for (const r of rows) {
     const gain = tracked && r.base != null && r.cur != null ? Math.max(0, r.cur - r.base) : 0;
     const offHiscores = Object.entries(r.byTarget ?? {}).reduce((n, [t, v]) => n + (off.has(t.toLowerCase()) && typeof v === 'number' ? v : 0), 0);
@@ -893,10 +900,7 @@ export async function updateHuntSettings(
     next.ends = { kind: 'date' };
     // Its targets are set once it has started: the starting lines were read for them.
     if (input.rush !== undefined) {
-      const { carry: _c, carriedAt: _a, ...posted } = rushFromInput(input.rush);
-      void _c;
-      void _a;
-      next.rush = { ...posted, targets: config.rush.targets };
+      next.rush = { ...rushFromInput(input.rush), targets: config.rush.targets };
       // Every kill -> plugin only while it runs: keep what has counted so far (rushCarry). Back to
       // every kill: the hiscores count it all again, so nothing is carried. Never taken from the post.
       if (next.rush.kcSource === 'plugin') {

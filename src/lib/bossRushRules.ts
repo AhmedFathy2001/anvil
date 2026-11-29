@@ -76,8 +76,11 @@ export function targetsFromInput(raw: unknown): string[] {
   return out;
 }
 
-/** The rules as posted or stored; anything missing is the default. */
-export function rushFromInput(raw: unknown): RushRules {
+/**
+ * The rules as posted or stored; anything missing is the default. `stored` reads back the carry a
+ * switch to plugin only saved (lib/itemHuntDb rushCarry); a post never sets it.
+ */
+export function rushFromInput(raw: unknown, opts: { stored?: boolean } = {}): RushRules {
   const body = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   return {
     kcPoints: int(body.kcPoints, 0, MAX_RUSH_POINTS, DEFAULT_RUSH.kcPoints),
@@ -87,13 +90,14 @@ export function rushFromInput(raw: unknown): RushRules {
     floorZero: body.floorZero !== false,
     synergy: synergyFromInput(body.synergy),
     targets: targetsFromInput(body.targets),
-    ...carryFromInput(body.carry, body.carriedAt),
+    ...(opts.stored ? carryFromInput(body.carry, body.carriedAt) : {}),
   };
 }
 
 function carryFromInput(raw: unknown, at: unknown): Pick<RushRules, 'carry' | 'carriedAt'> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  const carry: Record<string, number> = {};
+  // No prototype: a name like "constructor" is just a name.
+  const carry: Record<string, number> = Object.create(null);
   for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 2000)) {
     if (typeof v === 'number' && Number.isFinite(v) && v > 0) carry[k.slice(0, 40)] = Math.min(1_000_000, Math.round(v));
   }

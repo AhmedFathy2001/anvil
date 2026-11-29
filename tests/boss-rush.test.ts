@@ -366,8 +366,11 @@ test('kill proofs: the 1st kill at a target, then every 25th', () => {
 });
 
 test('kills carried over a switch to plugin only survive a re-read, and junk is dropped', () => {
-  const r = rushFromInput({ kcSource: 'plugin', carry: { yakatak: 12, taurak: 5, nobody: 0, bad: 'x', neg: -3 }, carriedAt: '2026-11-29T10:00:00.000Z' });
-  assert.deepEqual(r.carry, { yakatak: 12, taurak: 5 });
+  const raw = { kcSource: 'plugin', carry: { yakatak: 12, taurak: 5, nobody: 0, bad: 'x', neg: -3 }, carriedAt: '2026-11-29T10:00:00.000Z' };
+  const r = rushFromInput(raw, { stored: true });
+  assert.deepEqual({ ...r.carry }, { yakatak: 12, taurak: 5 });
+  // A post never sets it: only the switch itself does.
+  assert.equal(rushFromInput(raw).carry, undefined);
   assert.equal(r.carriedAt, '2026-11-29T10:00:00.000Z');
   assert.equal(rushFromInput({ kcSource: 'plugin' }).carry, undefined);
 });
