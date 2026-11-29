@@ -17,6 +17,7 @@ import { apexOrigin } from '@/lib/seo';
 import { supporterForUsers, withSupporterAuthor } from '@/lib/supporter';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { postClipMessage } from '@/lib/discord';
+import { fitClip } from '@/lib/clipFit';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
@@ -53,6 +54,9 @@ import { events, practiceBoards, type Clip } from '@/db/schema';
 // here rather than spending the upload — the plugin then tells the player it stayed local.
 // TODO: a clip's destination guild may allow more (boost tiers); read its limit and raise this per post.
 const MAX_CLIP_BYTES = 10 * 1024 * 1024;
+// A token clip may arrive bigger: the box cuts it to the moment and shrinks it under MAX_CLIP_BYTES
+// (lib/clipFit). Past this it isn't worth the upload. Matches next.config proxyClientMaxBodySize.
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set(['video/mp4', 'video/x-matroska', 'video/quicktime', 'video/webm']);
 
@@ -99,8 +103,8 @@ export async function POST(request: Request) {
   // Cheap pre-check on the declared length so an oversized upload is refused before its body is
   // read into memory. The post-read size check below is the one that actually enforces it.
   const declared = Number(request.headers.get('content-length') || 0);
-  if (declared > MAX_CLIP_BYTES + 64 * 1024) {
-    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_CLIP_BYTES }, { status: 413 });
+  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_UPLOAD_BYTES }, { status: 413 });
   }
 
   let file: File | null = null;
@@ -171,8 +175,8 @@ export async function POST(request: Request) {
   if (!file) {
     return NextResponse.json({ error: 'No clip file in the request' }, { status: 400 });
   }
-  if (file.size > MAX_CLIP_BYTES) {
-    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_CLIP_BYTES }, { status: 413 });
+  if (file.size > (token ? MAX_UPLOAD_BYTES : MAX_CLIP_BYTES)) {
+    return NextResponse.json({ error: 'Clip too large', maxBytes: token ? MAX_UPLOAD_BYTES : MAX_CLIP_BYTES }, { status: 413 });
   }
   if (file.type && !ALLOWED_TYPES.has(file.type)) {
     return NextResponse.json({ error: 'Unsupported clip format' }, { status: 415 });
@@ -259,11 +263,17 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     ? withBoosterAuthor(rawEmbed, apexOrigin())
     : withSupporterAuthor(rawEmbed, supporter?.tier.id ?? null, apexOrigin(), supporter?.style ?? null, supporter?.tenure.id ?? null);
 
-  const filename = (file.name || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
-  // The bytes live only for this call: read, posted, and let go of when it returns.
+  // Cut to the moment and shrunk under the limit when it has to be (lib/clipFit). The bytes live only
+  // for this call: read, posted, and let go of when it returns.
+  const fitted = await fitClip(file, MAX_CLIP_BYTES);
+  if (!fitted) {
+    await settleClip(clip.id, { status: 'failed' });
+    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_CLIP_BYTES }, { status: 413 });
+  }
+  const filename = fitted.filename;
   const posted = await postClipMessage(target.url, {
     embed,
-    attachment: { bytes: await file.arrayBuffer(), filename },
+    attachment: { bytes: fitted.bytes, filename },
     clanId: target.clanId,
   });
   if (!posted.ok || !posted.webhookUrl) {

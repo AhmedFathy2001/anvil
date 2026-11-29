@@ -12,13 +12,14 @@
 import { isClanWorthy, momentSentence, type ClanScope } from '@/lib/moments';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
-export const CLIP_KINDS = ['pet', 'drop', 'death', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
+export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
 export type ClipKind = (typeof CLIP_KINDS)[number];
 export const isClipKind = (v: unknown): v is ClipKind => typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v);
 
 export const CLIP_KIND_LABELS: Record<ClipKind, string> = {
   pet: 'Pets',
   drop: 'Notable drops',
+  pk: 'Player kills',
   death: 'Deaths',
   ca: 'Combat tasks',
   level: 'Levels',
@@ -70,7 +71,7 @@ export function clipKindOfMoment(
 ): ClipKind | null {
   if (row.kind === 'unique') return 'drop';
   if (row.kind === 'loot') return isClanWorthy(row, clan) ? 'drop' : null;
-  return isClipKind(row.kind) && row.kind !== 'drop' ? row.kind : null;
+  return isClipKind(row.kind) && row.kind !== 'drop' && row.kind !== 'pk' ? row.kind : null;
 }
 
 /** One moment a clip shows, as stored on the clip and read for its caption. */
@@ -124,6 +125,24 @@ export function clipCandidates(stored: StoredForClip[], sent: Map<string, { key:
     out.set(from.key, { key: from.key, kind, text: momentSentence(row), at: from.at, eventId: row.eventId });
   }
   return [...out.values()];
+}
+
+/**
+ * Player kills from a push, as clip moments. Never stored as feed moments (the kills channel and PvP
+ * tiles have their own paths): a `pk` report exists only so a member can clip it. `source` is the
+ * victim's name.
+ */
+export function pkCandidates(pushed: unknown[]): ClipMoment[] {
+  const out: ClipMoment[] = [];
+  for (const raw of pushed) {
+    if (!raw || typeof raw !== 'object') continue;
+    const r = raw as Record<string, unknown>;
+    if (r.kind !== 'pk' || typeof r.key !== 'string' || !r.key || r.key.length > 64) continue;
+    const victim = typeof r.source === 'string' ? r.source.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
+    const at = typeof r.at === 'string' ? Date.parse(r.at) : NaN;
+    out.push({ key: r.key, kind: 'pk', text: victim ? `killed ${victim}` : 'killed a player', at, eventId: null });
+  }
+  return out;
 }
 
 /** A clip already held for this account (pending, posted or local), for folding and the rate cap. */
@@ -192,6 +211,7 @@ export function clipDestination(opts: { share: boolean; clanId: number | null; c
 const CLIP_EMOJI: Record<ClipKind, string> = {
   pet: '🐾',
   drop: '✨',
+  pk: '🗡️',
   death: '💀',
   ca: '⚔️',
   level: '📈',

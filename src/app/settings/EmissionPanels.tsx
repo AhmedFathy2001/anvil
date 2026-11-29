@@ -84,7 +84,7 @@ export function AnnouncementsGeneral({ initial }: { initial: EmissionSettingsVie
         onChange={(v) => patch({ blockGuestEmissions: !v })}
         disabled={busy}
         label="Post my drops and levels in clans where I am a guest"
-        description="Off unless you turn it on. Covers drops, pets, deaths, levels and achievements. Your own clan always posts, and bingo proofs always reach the board. To allow or mute one clan, use each character's page."
+        description="On unless you turn it off. Covers drops, pets, deaths, levels and achievements. Your own clan always posts, and bingo proofs always reach the board. To allow or mute one clan, use each character's page."
       />
       {/* Level posts in clan channels — stricter-only on top of each clan's own rules. */}
       <div className="flex flex-wrap items-center justify-between gap-3">

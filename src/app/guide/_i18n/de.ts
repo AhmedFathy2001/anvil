@@ -4360,7 +4360,7 @@ const de: PartialGuideDict = {
         },
         {
           term: 'Wohin deine Posts gehen',
-          body: '**Post my drops and levels in clans where I am a guest** (aus, bis du es einschaltest), und **Level posts in clan channels**: **Clan rules**, **Only 99s & max** oder **Off**. **Per character** listet jeden Charakter mit einem Link **Clans →**, um das Posten für einen einzelnen Clan abzuschalten.',
+          body: '**Post my drops and levels in clans where I am a guest** (an, außer du schaltest es aus), und **Level posts in clan channels**: **Clan rules**, **Only 99s & max** oder **Off**. **Per character** listet jeden Charakter mit einem Link **Clans →**, um das Posten für einen einzelnen Clan abzuschalten.',
         },
         {
           term: 'Screenshots pro Art',

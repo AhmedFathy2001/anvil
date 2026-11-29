@@ -1638,7 +1638,7 @@ export const users = pgTable('users', {
   // I am a guest" — the UI shows the inverse of this column), or allow one clan from a character's
   // page. The clan's own veto ("Only announce your own members") still wins. History: 0080 quiet,
   // 0086 announce, 0264 quiet again.
-  blockGuestEmissions: boolean('block_guest_emissions').notNull().default(true),
+  blockGuestEmissions: boolean('block_guest_emissions').notNull().default(false),
   // Level / XP milestone posts (lib/levelRules). On the LOGIN, like the guest toggle above and the
   // personal webhooks, so the choice follows the person into every clan.
   //   level_posts_clan  'clan' | 'ninetyNinesAndMax' | 'off' — what of the clan's level rules this

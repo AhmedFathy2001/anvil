@@ -4339,7 +4339,7 @@ export const en = {
         },
         {
           term: 'Where your posts go',
-          body: '**Post my drops and levels in clans where I am a guest** (off until you turn it on), and **Level posts in clan channels**: **Clan rules**, **Only 99s & max** or **Off**. **Per character** lists each character with a **Clans →** link to switch posting off for one clan.',
+          body: '**Post my drops and levels in clans where I am a guest** (on unless you turn it off), and **Level posts in clan channels**: **Clan rules**, **Only 99s & max** or **Off**. **Per character** lists each character with a **Clans →** link to switch posting off for one clan.',
         },
         {
           term: 'Screenshots per kind',

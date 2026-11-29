@@ -4359,7 +4359,7 @@ const sv: PartialGuideDict = {
         },
         {
           term: 'Vart dina inlägg går',
-          body: '**Post my drops and levels in clans where I am a guest** (av tills du slår på den), och **Level posts in clan channels**: **Clan rules**, **Only 99s & max** eller **Off**. **Per character** listar varje karaktär med en länk **Clans →** för att stänga av inlägg för en klan.',
+          body: '**Post my drops and levels in clans where I am a guest** (på om du inte stänger av den), och **Level posts in clan channels**: **Clan rules**, **Only 99s & max** eller **Off**. **Per character** listar varje karaktär med en länk **Clans →** för att stänga av inlägg för en klan.',
         },
         {
           term: 'Skärmbilder per typ',

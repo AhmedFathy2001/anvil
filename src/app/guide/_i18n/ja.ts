@@ -4344,7 +4344,7 @@ const ja: PartialGuideDict = {
         },
         {
           term: '投稿先',
-          body: '**Post my drops and levels in clans where I am a guest**（オンにするまではオフ）、そして **Level posts in clan channels**：**Clan rules**、**Only 99s & max**、または **Off**。**Per character** には各キャラクターが並び、**Clans →** リンクで、1 つのクランへの投稿をオフにできます。',
+          body: '**Post my drops and levels in clans where I am a guest**（オフにしない限りオン）、そして **Level posts in clan channels**：**Clan rules**、**Only 99s & max**、または **Off**。**Per character** には各キャラクターが並び、**Clans →** リンクで、1 つのクランへの投稿をオフにできます。',
         },
         {
           term: '種類ごとのスクリーンショット',

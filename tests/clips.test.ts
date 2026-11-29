@@ -141,3 +141,18 @@ test('stored moments parse back, junk dropped', () => {
   assert.deepEqual(parseClipMoments([m('a', 'pet', 1), { key: 1 }, null, { key: 'x', kind: 'nope', text: 't' }]), [m('a', 'pet', 1)]);
   assert.deepEqual(parseClipMoments('nope'), []);
 });
+
+test('player kills become pk clip moments, victim named, junk dropped', async () => {
+  const { pkCandidates } = await import('../src/lib/clipRules');
+  const at = '2026-11-29T10:00:00.000Z';
+  const got = pkCandidates([
+    { kind: 'pk', key: 'pk|zezima|1', source: '<col=ff0000>Zezima</col>', at },
+    { kind: 'pk', key: 'pk|x|2', at },
+    { kind: 'pk', source: 'NoKey', at },
+    { kind: 'drop', key: 'd1', source: 'Zulrah', at },
+    null,
+  ]);
+  assert.deepEqual(got.map((m) => [m.kind, m.text]), [['pk', 'killed Zezima'], ['pk', 'killed a player']]);
+  assert.equal(got[0].at, Date.parse(at));
+  assert.equal(clipKindOfMoment({ kind: 'pk' } as never, DEFAULT_CLAN_SCOPE), null);
+});

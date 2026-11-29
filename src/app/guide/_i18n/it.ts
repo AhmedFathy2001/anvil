@@ -4348,7 +4348,7 @@ const it: PartialGuideDict = {
         },
         {
           term: 'Dove vanno i tuoi post',
-          body: '**Post my drops and levels in clans where I am a guest** (disattivato finché non lo attivi), e **Level posts in clan channels**: **Clan rules**, **Only 99s & max** o **Off**. **Per character** elenca ogni personaggio con un link **Clans →** per disattivare la pubblicazione per un solo clan.',
+          body: '**Post my drops and levels in clans where I am a guest** (attivo finché non lo disattivi), e **Level posts in clan channels**: **Clan rules**, **Only 99s & max** o **Off**. **Per character** elenca ogni personaggio con un link **Clans →** per disattivare la pubblicazione per un solo clan.',
         },
         {
           term: 'Screenshot per tipo',
