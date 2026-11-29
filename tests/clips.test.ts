@@ -154,9 +154,9 @@ const ago = (min: number) => NOW - min * 60_000;
 test('limits: one table, free without a tier, more per paid tier, top tier is Patron', () => {
   assert.deepEqual(
     Object.fromEntries(Object.entries(CLIP_LIMITS).map(([k, v]) => [k, [v.capacity, v.ceiling]])),
-    { free: [5, 15], supporter: [8, 25], champion: [12, 40], patron: [20, 60] },
+    { free: [5, 9], supporter: [8, 12], champion: [12, 16], patron: [20, 24] },
   );
-  assert.deepEqual(FREE, { capacity: 5, ceiling: 15, refillMs: CLIP_REFILL_MS, windowMs: CLIP_WINDOW_MS });
+  assert.deepEqual(FREE, { capacity: 5, ceiling: 9, refillMs: CLIP_REFILL_MS, windowMs: CLIP_WINDOW_MS });
   assert.equal(clipLimitsFor('nope' as never).capacity, 5, 'an unknown tier is free');
   assert.equal(clipLimitsFor('patron').capacity, 20);
   assert.equal(CLIP_TOP_TIER, 'patron');

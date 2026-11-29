@@ -225,10 +225,11 @@ export interface ClipLimits {
  * `capacity` is the burst, `ceiling` the most per {@link CLIP_WINDOW_MS}.
  */
 export const CLIP_LIMITS: Record<ClipLimitTier, { capacity: number; ceiling: number; refillMs: number }> = {
-  free: { capacity: 5, ceiling: 15, refillMs: CLIP_REFILL_MS },
-  supporter: { capacity: 8, ceiling: 25, refillMs: CLIP_REFILL_MS },
-  champion: { capacity: 12, ceiling: 40, refillMs: CLIP_REFILL_MS },
-  patron: { capacity: 20, ceiling: 60, refillMs: CLIP_REFILL_MS },
+  // Ceilings equal what the burst + one-per-2-minutes refill can reach in 10 minutes (no dead caps).
+  free: { capacity: 5, ceiling: 9, refillMs: CLIP_REFILL_MS },
+  supporter: { capacity: 8, ceiling: 12, refillMs: CLIP_REFILL_MS },
+  champion: { capacity: 12, ceiling: 16, refillMs: CLIP_REFILL_MS },
+  patron: { capacity: 20, ceiling: 24, refillMs: CLIP_REFILL_MS },
 };
 
 /** The top tier: nothing more to buy, so no "Supporters get more." line. */
