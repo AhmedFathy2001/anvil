@@ -218,7 +218,7 @@ export function milestoneLabel(m: { kind: string; metric: string | null; thresho
 }
 
 /** 14390615 → "14.4m", 950000 → "950k". */
-function gpShort(gp: number): string {
+export function gpShort(gp: number): string {
   if (gp >= 1e9) return `${(gp / 1e9).toFixed(gp >= 1e10 ? 0 : 1).replace(/\.0$/, '')}b`;
   if (gp >= 1e6) return `${(gp / 1e6).toFixed(gp >= 1e8 ? 0 : 1).replace(/\.0$/, '')}m`;
   if (gp >= 1e3) return `${Math.round(gp / 1e3)}k`;

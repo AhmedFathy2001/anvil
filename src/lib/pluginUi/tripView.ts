@@ -555,8 +555,13 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   const ownRow = clanRow ? null : pickedSetup(ownRows, isClanPick(setupPick) ? null : setupPick);
   const own = clanRow?.setup ?? ownRow?.setup ?? null;
   // "Going for a CA?": the player's undone loadout-changing tasks, with Anvil's loadout only.
-  const caOptions: CaOption[] = hasProfile(content.key) && !own ? casFor(content.key, viewer.cas) : [];
-  const ca = caPref != null && caOptions.some((o) => o.id === caPref) ? caPref : null;
+  // Every task by default filtered to the undone ones; `caall` ('1') lists the done ones too, marked. A
+  // done task already picked stays listed (and picked) either way.
+  const caAll = args.caall === '1';
+  const caEvery: CaOption[] = hasProfile(content.key) && !own ? casFor(content.key, null) : [];
+  const caDone = (o: CaOption) => !!viewer.cas?.has(o.name.toLowerCase());
+  const ca = caPref != null && caEvery.some((o) => o.id === caPref) ? caPref : null;
+  const caOptions = caEvery.filter((o) => caAll || !caDone(o) || o.id === ca);
   // The Setup dropdown: the saved setups by name, the clan's, the one in use (or Anvil's loadout).
   const setupList: Pick<TripPanelData, 'setups' | 'clanSetups' | 'setupSel' | 'setupName'> = {
     setups: ownRows.map((r) => ({ id: r.id, name: r.name || r.setup.name })),
@@ -600,7 +605,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     raid: raidLevel != null ? { level: raidLevel, levels: RAID_LEVELS } : null,
     plan: got.plan ? { preset: got.plan.preset, presets: got.plan.presets, blurb: got.plan.blurb } : null,
     defXp: got.plan ? { on: avoidDefXp } : null,
-    ca: got.plan && caOptions.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does })), sel: ca, line: got.caLine ?? null } : null,
+    ca: got.plan && caEvery.length ? { options: caOptions.map((o) => ({ id: o.id, name: o.name, does: o.does, ...(caDone(o) ? { done: true } : {}) })), sel: ca, line: got.caLine ?? null, all: caAll } : null,
     ...withContent,
     ...setupList,
     source,
@@ -693,7 +698,7 @@ async function heldSetup(viewer: GuideViewer & { userId: number; accountId: numb
  * loadout becomes a new setup), 'trip-forget', 'trip-raid' and 'trip-plan'.
  */
 export async function tripAct(request: Request, act: string, args: Args, fields: Args = {}): Promise<View | null> {
-  if (act !== 'trip-save' && act !== 'trip-setup' && act !== 'trip-forget' && act !== 'trip-raid' && act !== 'trip-plan' && act !== 'trip-ca' && act !== 'trip-defxp') return null;
+  if (act !== 'trip-save' && act !== 'trip-setup' && act !== 'trip-forget' && act !== 'trip-raid' && act !== 'trip-plan' && act !== 'trip-ca' && act !== 'trip-caall' && act !== 'trip-defxp') return null;
   if (!tripEnabled()) return message('The pre-trip check is coming soon.');
   const viewer = await tripViewer(request);
   if (viewer === 'not-yours' || !viewer.userId || !viewer.accountId) return message('Sign in with the plugin, on your own character, to save a setup.');
@@ -724,6 +729,9 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     if (args.dx === '1' || args.dx === '0') await saveAvoidDefXp(viewer.accountId, args.dx === '1');
     return tripView(request, again);
   }
+  // "Not done yet" / "All tasks" on the CA picker: a view filter, not saved (each check starts on undone).
+  const caAll: Args = args.caall === '1' ? { caall: '1' } : {};
+  if (act === 'trip-caall') return tripView(request, { ...again, ...caAll });
   if (act === 'trip-ca') {
     // "Going for a CA?": the task picked, remembered per character and trip; 'none' clears it. Only a
     // task the rules know for this boss (fields come from the panel's select, args from chips).
@@ -731,7 +739,7 @@ export async function tripAct(request: Request, act: string, args: Args, fields:
     const id = Number(v);
     if (v === 'none' || v === '') await saveTripCa(viewer.accountId, content.key, null);
     else if (Number.isInteger(id) && hasProfile(content.key) && casFor(content.key, null).some((o) => o.id === id)) await saveTripCa(viewer.accountId, content.key, id);
-    return tripView(request, again);
+    return tripView(request, { ...again, ...caAll });
   }
   const ownKeys = await ownTripKeys(viewer.accountId);
   const mine = await ownSetupsFor(viewer.userId, viewer.accountId, content.key, ownKeys);

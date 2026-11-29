@@ -2,6 +2,7 @@ import type { Node } from './nodes';
 import { type Color, col, icon, muted, nameText, row, text } from './nodes';
 import { GOLD, GREEN, SOFT, clip, more, section, title } from './sections';
 import { rankBestDrops, type DropMoment } from '@/lib/bestDrops';
+import { gpShort } from '@/lib/playerCardShape';
 import { weeklyRsnKey } from '@/lib/weeklyRsn';
 
 // A competition's drops in the side panel, under its standings: "Best drops" (lib/bestDrops, the
@@ -17,6 +18,8 @@ export interface PanelDrop {
   count?: number;
   /** 1 in N, when known. */
   rarity?: number | null;
+  /** What it is worth on the Grand Exchange, when it trades. */
+  valueGp?: number | null;
   /** Kill count at the drop, when the report had it. */
   kc?: number | null;
   /** When, ISO. Drawn by the panel as "2h ago". */
@@ -38,6 +41,8 @@ export interface PanelFeedLine {
   /** What, after the name: "Twisted bow", "died to Zebak", "finished Nex together". */
   text: string;
   itemId?: number | null;
+  /** A kill done together: the boss or raid, drawn by its own picture. */
+  boss?: string | null;
   /** Rush points a drop was worth, when it was worth any. */
   pts?: number | null;
   at: string;
@@ -50,10 +55,20 @@ export function namesWords(names: string[]): string {
 
 const DEATH_RED: Color = '#ff7b6b';
 
+/** Every feed picture sits in the same 24px box, so the names and lines under them line up. */
+const PIC_W = 24;
+
 /** One feed line: picture, who and what, and how long ago. */
 export function feedLineRow(l: PanelFeedLine): Node {
+  const glyph = (g: 'star' | 'close', color: Color) => text('', color, { w: PIC_W, align: 'c', icon: icon({ glyph: g, w: 11, h: 11, color }) });
   const pic =
-    l.kind === 'drop' ? icon({ item: l.itemId ?? undefined, w: 24, h: 22 }) : icon({ glyph: l.kind === 'together' ? 'star' : 'close', w: 12, h: 12, color: l.kind === 'together' ? GOLD : DEATH_RED });
+    l.kind === 'drop'
+      ? icon({ item: l.itemId ?? undefined, w: PIC_W, h: 22 })
+      : l.kind === 'together'
+        ? l.boss
+          ? icon({ boss: l.boss, w: PIC_W, h: 22, alt: '★' })
+          : glyph('star', GOLD)
+        : glyph('close', DEATH_RED);
   const color: Color = l.kind === 'death' ? DEATH_RED : l.kind === 'together' ? GOLD : SOFT;
   return row(
     pic,
@@ -79,7 +94,13 @@ const BEST_SHOWN = 3;
  * Narrow on purpose: the side panel is about 225px wide, so the name and the item are both cut.
  */
 export function dropRow(d: PanelDrop): Node {
-  const facts = [d.rarity ? `1 in ${d.rarity.toLocaleString('en-US')}` : null, d.kc ? `${d.kc.toLocaleString('en-US')} kc` : null].filter(Boolean).join(', ');
+  // Worth first (the order they are ranked in), then the rate only when there is no price to show.
+  const facts = [
+    d.valueGp ? gpShort(d.valueGp) : d.rarity ? `1 in ${d.rarity.toLocaleString('en-US')}` : null,
+    d.kc ? `${d.kc.toLocaleString('en-US')} kc` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
   const item = `${clip(d.itemName, 16)}${d.count && d.count > 1 ? ` ×${d.count}` : ''}`;
   return row(
     icon({ item: d.itemId ?? undefined, w: 24, h: 22 }),
@@ -112,7 +133,7 @@ export function panelHighlights(drops: DropMoment[], onBoard: ReadonlySet<string
   const shown = drops.filter((d) => onBoard.has(weeklyRsnKey(d.rsn)));
   const best: PanelDrop[] = rankBestDrops(shown)
     .slice(0, PANEL_BEST)
-    .map((d) => ({ rsn: d.rsn, itemId: d.itemId, itemName: d.itemName, count: d.count, rarity: d.rarity, kc: d.kc, at: d.occurredAt }));
+    .map((d) => ({ rsn: d.rsn, itemId: d.itemId, itemName: d.itemName, count: d.count, rarity: d.rarity, valueGp: d.valueGp, kc: d.kc, at: d.occurredAt }));
   const latest: PanelDrop[] = shown
     .filter((d) => (d.kind === 'pet' || d.kind === 'unique' || d.kind === 'loot') && (d.itemName || d.kind === 'pet'))
     .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || b.id - a.id)

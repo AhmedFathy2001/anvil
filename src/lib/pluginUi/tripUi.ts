@@ -90,7 +90,8 @@ export interface TripPanelData {
   /** Said in the card only when it isn't what the Setup dropdown shows (picks, items not arrived). */
   sourceNote?: string;
   /** "Going for a CA?" (Anvil's loadout only): the undone tasks that change it, the pick, what it changed. */
-  ca?: { options: { id: number; name: string; does: string }[]; sel: number | null; line: string | null } | null;
+  /** `all`: done tasks listed too (off by default: only the ones still to do). `done` marks those. */
+  ca?: { options: { id: number; name: string; does: string; done?: boolean }[]; sel: number | null; line: string | null; all?: boolean } | null;
   /** The trip is locked (lib/tripTarget): `at` names the other trip whose bank this is, if any. */
   lock?: { at: string | null } | null;
 }
@@ -540,16 +541,20 @@ function defXpLine(d: TripPanelData): Node | null {
  * engine with the task's limits ('trip-ca', remembered per character and trip).
  */
 function caLine(d: TripPanelData): Node | null {
-  if (!d.ca || !d.content || d.setupSel !== 'anvil' || !d.ca.options.length) return null;
+  if (!d.ca || !d.content || d.setupSel !== 'anvil') return null;
   const content = d.content.key;
-  const opts = [{ v: 'none', label: 'None', tip: 'No Combat Achievement: Anvil’s loadout as it is' }, ...d.ca.options.map((o) => ({ v: String(o.id), label: o.name, tip: `${o.name}: ${o.does}` }))];
+  const all = !!d.ca.all;
+  // The filter rides every pick, so choosing a done task doesn't snap the list back.
+  const keep: Record<string, string> = all ? { caall: '1' } : {};
+  const opts = [{ v: 'none', label: 'None', tip: 'No Combat Achievement: Anvil’s loadout as it is' }, ...d.ca.options.map((o) => ({ v: String(o.id), label: o.done ? `✓ ${o.name}` : o.name, tip: `${o.name}: ${o.does}${o.done ? ' (done)' : ''}` }))];
   const sel = d.ca.sel != null ? String(d.ca.sel) : 'none';
-  const label = small('Going for a CA?', FAINT);
+  const toggle = boxChip(all ? 'All tasks' : 'Not done yet', false, { a: 'post', act: 'trip-caall', args: regionArgs(d, { content, caall: all ? '0' : '1' }) }, all ? 'Showing every task here. Click to show only the ones you haven’t done' : 'Showing only tasks you haven’t done. Click to show all of them');
+  const label = row(small('Going for a CA?', FAINT), undefined, toggle, { gap: 4 });
   if (opts.length > 4) {
-    const combo: Node = { t: 'input', name: 'ca', kind: 'select', options: opts.map((o) => ({ v: o.v, label: o.label })), value: sel, on: { a: 'post', act: 'trip-ca', args: regionArgs(d, { content }) }, tip: 'Your undone Combat Achievements here that change the loadout' };
+    const combo: Node = { t: 'input', name: 'ca', kind: 'select', options: opts.map((o) => ({ v: o.v, label: o.label })), value: sel, on: { a: 'post', act: 'trip-ca', args: regionArgs(d, { content, ...keep }) }, tip: all ? 'Combat Achievements here that change the loadout (✓ done)' : 'Your undone Combat Achievements here that change the loadout' };
     return col([label, combo], { gap: 3 });
   }
-  return col([label, { t: 'grid', cols: 2, gap: 3, vgap: 3, c: opts.map((o) => boxChip(o.label, o.v === sel, { a: 'post', act: 'trip-ca', args: regionArgs(d, { content, ca: o.v }) }, o.tip)) }], { gap: 3 });
+  return col([label, { t: 'grid', cols: 2, gap: 3, vgap: 3, c: opts.map((o) => boxChip(o.label, o.v === sel, { a: 'post', act: 'trip-ca', args: regionArgs(d, { content, ca: o.v, ...keep }) }, o.tip)) }], { gap: 3 });
 }
 
 export function tripPanelUi(d: TripPanelData): Node {
