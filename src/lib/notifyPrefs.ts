@@ -409,6 +409,8 @@ export interface PluginMe {
   on: Record<string, number>;
   /** The member's Clips switch: the plugin connects to OBS only when it is on. */
   clips: boolean;
+  /** Each client clips its own window through OBS Source Record (multi-client players). */
+  clipsPerWindow: boolean;
 }
 
 export function pluginMe(
@@ -452,5 +454,6 @@ export function pluginMe(
     noShot: noShotList(prefs.announce, clanKinds),
     on: hookKindsOn(prefs.announce),
     clips: prefs.clips.on,
+    clipsPerWindow: prefs.clips.on && prefs.clips.perWindow,
   };
 }

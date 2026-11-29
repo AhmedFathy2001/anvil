@@ -45,9 +45,11 @@ export interface ClipPrefs {
   kinds: ClipKind[];
   /** Post to the clan's clips channel when it has one. */
   share: boolean;
+  /** Plays on more than one client: each client clips its own window (OBS Source Record), never another's. */
+  perWindow: boolean;
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true };
+export const CLIP_DEFAULTS: ClipPrefs = { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
 
 /** Anything (stored JSON, a PATCH body, nothing) → complete ClipPrefs. */
 export function normalizeClipPrefs(raw: unknown): ClipPrefs {
@@ -57,6 +59,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     on: typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
     kinds,
     share: typeof o.share === 'boolean' ? o.share : CLIP_DEFAULTS.share,
+    perWindow: typeof o.perWindow === 'boolean' ? o.perWindow : CLIP_DEFAULTS.perWindow,
   };
 }
 

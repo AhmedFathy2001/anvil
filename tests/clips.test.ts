@@ -31,11 +31,11 @@ const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
 test('clip prefs: off by default, pet/drop/clog/ca ticked, sharing on', () => {
-  assert.deepEqual(normalizeClipPrefs(null), { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true });
+  assert.deepEqual(normalizeClipPrefs(null), { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false });
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
   assert.deepEqual(normalizeNotifyPrefs(null).clips, CLIP_DEFAULTS);
   // Junk kinds are dropped; an empty list stays empty (nothing ticked).
-  assert.deepEqual(normalizeClipPrefs({ on: true, kinds: ['pet', 'nope', 'death'], share: false }), { on: true, kinds: ['pet', 'death'], share: false });
+  assert.deepEqual(normalizeClipPrefs({ on: true, kinds: ['pet', 'nope', 'death'], share: false }), { on: true, kinds: ['pet', 'death'], share: false, perWindow: false });
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
 });
 

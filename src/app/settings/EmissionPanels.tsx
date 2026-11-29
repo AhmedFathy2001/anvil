@@ -802,6 +802,12 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         >
           <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on} label="Share my clips with my clan" />
         </PrefRow>
+        <PrefRow
+          title="I play on more than one client"
+          hint="OBS records one screen, so a clip could show your other client. Install the free Source Record plugin for OBS (by Exeldro) and each client clips its own window; Anvil sets it up on your RuneLite capture for you. Without it, a client only clips while its window is on screen."
+        >
+          <Switch checked={p.clips.perWindow} onChange={(v) => saveClips({ perWindow: v })} disabled={busy || !p.clips.on} label="I play on more than one client" />
+        </PrefRow>
       </PrefGroup>
 
       <PrefGroup title="Screenshot privacy" summary="Which chat is left out of screenshots." id="screenshot-privacy">

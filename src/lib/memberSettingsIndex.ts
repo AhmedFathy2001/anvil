@@ -125,7 +125,7 @@ export const MEMBER_SETTINGS: readonly MemberSettingEntry[] = [
     id: 'posts-clips',
     label: 'Clips',
     description: 'Save a short OBS video when a pet, drop or other moment happens, and share it with your clan or your own webhooks.',
-    keywords: ['clips', 'clip', 'video', 'obs', 'replay buffer', 'record', 'recording'],
+    keywords: ['clips', 'clip', 'video', 'obs', 'replay buffer', 'record', 'recording', 'multi client', 'two clients', 'source record'],
     href: `${POSTS}#posts-clips`,
     section: POSTS_SECTION,
   },
