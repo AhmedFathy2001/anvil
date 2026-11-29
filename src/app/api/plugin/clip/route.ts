@@ -102,20 +102,7 @@ async function posterRsn(request: Request, userId: number): Promise<string | nul
 }
 
 export async function POST(request: Request) {
-  // Declared size, reserved before anything else reads the body (an absent length counts as the cap).
-  const declared = Number(request.headers.get('content-length') || 0) || MAX_UPLOAD_BYTES;
-  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
-    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_UPLOAD_BYTES }, { status: 413 });
-  }
-  if (!reserveUpload(declared)) return busy();
-  try {
-    return await receiveClip(request);
-  } finally {
-    releaseUpload(declared);
-  }
-}
-
-async function receiveClip(request: Request): Promise<Response> {
+  // Who's asking, before any budget is spent: a stranger can't hold the box's upload budget.
   const clan = await requirePluginClan(request);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) {
@@ -137,6 +124,30 @@ async function receiveClip(request: Request): Promise<Response> {
     return NextResponse.json({ error: 'Send the clip as multipart/form-data' }, { status: 400 });
   }
 
+  // Declared size, reserved before the body is read (an absent length counts as the cap). One upload
+  // at a time per person, so nobody holds more than one share of the budget.
+  const declared = Number(request.headers.get('content-length') || 0) || MAX_UPLOAD_BYTES;
+  if (declared > MAX_UPLOAD_BYTES + 64 * 1024) {
+    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_UPLOAD_BYTES }, { status: 413 });
+  }
+  if (uploading.has(auth.userId) || !reserveUpload(declared)) return busy();
+  uploading.add(auth.userId);
+  try {
+    return await receiveClip(request, clan, auth.userId);
+  } finally {
+    uploading.delete(auth.userId);
+    releaseUpload(declared);
+  }
+}
+
+/** People with an upload in progress right now. */
+const uploading = new Set<number>();
+
+/** A body still arriving after this gives its budget back: a slow sender can't sit on it. */
+const BODY_DEADLINE_MS = 90_000;
+
+async function receiveClip(request: Request, clan: Awaited<ReturnType<typeof requirePluginClan>>, userId: number): Promise<Response> {
+  const auth = { userId };
   let file: File | null = null;
   let moment: string | null = null;
   let eventName: string | null = null;
@@ -146,7 +157,11 @@ async function receiveClip(request: Request): Promise<Response> {
   let standing: { rank: number; points: number; monthly: boolean } | null = null;
   let token: string | null = null;
   try {
-    const form = await request.formData();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const form = await Promise.race([
+      request.formData(),
+      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('body deadline')), BODY_DEADLINE_MS); }),
+    ]).finally(() => clearTimeout(timer));
     const raw = form.get('payload_json');
     if (typeof raw === 'string') {
       const parsed = JSON.parse(raw) as {
