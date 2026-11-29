@@ -128,3 +128,22 @@ test('joined is the earlier of the in-game date and the seat', () => {
   assert.equal(joinedMs('2026-11-20 00:00:00', null), Date.parse('2026-11-20T00:00:00Z'));
   assert.equal(joinedMs(null, null), null);
 });
+
+test('Discord export: title with count, rank and days per member, names escaped, split under the limit', async () => {
+  const { discordText, exportCells } = await import('../src/lib/rosterActivity');
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const act = (at: number | null) => ({ lastPlayed: { at, source: at == null ? null : 'hiscores', rsn: null }, lastPlugin: { at: null, source: null, rsn: null } });
+  const rows = [
+    { rsn: 'Zezima', rank: 'Captain', activity: act(now - 43 * 86_400_000) },
+    { rsn: '@everyone', rank: null, activity: act(null) },
+  ] as never[];
+  const [msg] = discordText('Not played in 30+ days', rows, now);
+  assert.equal(msg, '**Not played in 30+ days (2)**\nZezima, Captain, 43 days\n\\@everyone, never seen');
+  const many = Array.from({ length: 300 }, (_, i) => ({ rsn: `Player${i}`, rank: 'Recruit', activity: act(now - 40 * 86_400_000) })) as never[];
+  const parts = discordText('Roster', many, now);
+  assert.ok(parts.length > 1 && parts.every((p) => p.length <= 1900));
+  assert.equal(parts.join('\n').split('\n').length, 301, 'every member once, plus the title');
+  const cells = exportCells(rows, now);
+  assert.ok(cells[0][3] instanceof Date && cells[0][4] === 43);
+  assert.equal(cells[1][3], null);
+});

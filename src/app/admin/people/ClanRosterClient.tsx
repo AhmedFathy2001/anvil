@@ -26,6 +26,7 @@ import {
   matchesInactivity,
   memberActivity,
   namesText,
+  discordText,
   parseInactivity,
   seenSortKey,
   type InactivityKey,
@@ -383,6 +384,10 @@ function PendingRoleBadge({ m }: { m: ClanMember }) {
 /** Roster rows drawn at a time. */
 const ROSTER_CHUNK = 50;
 
+// Guests (and members who already left) aren't on the clan list, so a cleanup never lists them:
+// every Last played option but "Anyone" counts and shows members only.
+const inCleanup = (m: ClanMember) => !m.isGuest && !m.leftAt;
+
 export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { isAdmin: boolean; canGrantAdmin?: boolean }) {
   // One reading of the clock for the page's lifetime, so "6d ago" and the Idle view can never
   // disagree with each other across a re-render.
@@ -514,13 +519,13 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
   }, [members, search, filter, rankFilter, roleFilter, nowMs, guestSub, useFilter]);
 
   const inactiveCounts = useMemo(
-    () => inactivityCounts(base.map((m) => daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs))),
+    () => ({ ...inactivityCounts(base.filter(inCleanup).map((m) => daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs))), any: base.length }),
     [base, activity, nowMs],
   );
 
   const filtered = useMemo(() => {
     // "Never seen" is its own chip, never one of the quiet ones: no evidence is not inactivity.
-    const list = base.filter((m) => matchesInactivity(daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs), inactive));
+    const list = base.filter((m) => (inactive === 'any' || inCleanup(m)) && matchesInactivity(daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs), inactive));
     if (!sort) return list;
     const statusOf = (m: ClanMember) => (m.leftAt ? 3 : m.provisional ? 1 : m.isGuest ? 2 : 0);
     const val = (m: ClanMember): string | number =>
@@ -547,24 +552,49 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
       notify('Your browser blocked the clipboard. Download the CSV instead.', 'error');
     }
   }
-  function downloadCsv() {
-    const text = activityCsv(
-      filtered.map((m) => ({
-        rsn: m.rsn,
-        rank: m.rank,
-        role: m.userRole ?? null,
-        joined: joinedMs(m.joinedAt, m.ingameJoinedOn),
-        activity: activityOf(m),
-      })),
-      nowMs,
-    );
-    const blob = new Blob([`\uFEFF${text}`], { type: 'text/csv;charset=utf-8' });
+  const exportRows = () =>
+    filtered.map((m) => ({
+      rsn: m.rsn,
+      rank: m.rank,
+      role: m.userRole ?? null,
+      joined: joinedMs(m.joinedAt, m.ingameJoinedOn),
+      activity: activityOf(m),
+    }));
+  const exportName = (ext: string) => `roster-last-active-${new Date(nowMs).toISOString().slice(0, 10)}${inactive === 'any' ? '' : `-${inactive}`}.${ext}`;
+  function save(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `roster-last-active-${new Date(nowMs).toISOString().slice(0, 10)}${inactive === 'any' ? '' : `-${inactive}`}.csv`;
+    a.download = name;
     a.click();
     URL.revokeObjectURL(url);
+  }
+  function downloadCsv() {
+    save(new Blob([`\uFEFF${activityCsv(exportRows(), nowMs)}`], { type: 'text/csv;charset=utf-8' }), exportName('csv'));
+  }
+  async function downloadXlsx() {
+    try {
+      const { rosterXlsx } = await import('./rosterXlsx');
+      save(await rosterXlsx(exportRows(), nowMs), exportName('xlsx'));
+    } catch {
+      notify('Could not build the Excel file. Download the CSV instead.', 'error');
+    }
+  }
+  // Discord takes 2,000 characters a message: a long list is copied one message at a time.
+  // Which message is next, for the list it was counted on: a different list starts again at its first.
+  const [discordPart, setDiscordPart] = useState<{ list: unknown; next: number }>({ list: null, next: 0 });
+  async function copyDiscord() {
+    const title =
+      inactive === 'any' ? 'Roster' : inactive === 'active' ? 'Active this week' : inactive === 'never' ? 'Never seen' : `Not played in ${INACTIVITY_LABEL[inactive]}`;
+    const parts = discordText(title, exportRows(), nowMs);
+    const i = discordPart.list === filtered && discordPart.next < parts.length ? discordPart.next : 0;
+    try {
+      await navigator.clipboard.writeText(parts[i]);
+      setDiscordPart({ list: filtered, next: i + 1 < parts.length ? i + 1 : 0 });
+      notify(parts.length > 1 ? `Copied message ${i + 1} of ${parts.length}. Choose it again for the next.` : 'Copied for Discord.');
+    } catch {
+      notify('Your browser blocked the clipboard. Download the CSV instead.', 'error');
+    }
   }
 
   // Rows are drawn in chunks (173 rows was ten thousand elements, the table and the phone cards both).
@@ -1189,58 +1219,22 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
           over the rows the filters above leave. */}
       <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 mb-4">
         <span className="text-xs text-text-muted">Last played</span>
-        <div className="sm:hidden">
-          <Select
-            value={inactive}
-            onChange={(v) => pickInactive(v as InactivityKey)}
-            ariaLabel="Filter by last played"
-            options={INACTIVITY_KEYS.map((k) => ({ value: k, label: `${INACTIVITY_LABEL[k]} (${inactiveCounts[k]})` }))}
-          />
-        </div>
-        <div className="hidden sm:flex gap-1 border border-card-border rounded-lg p-1 bg-card-bg flex-wrap">
-          {INACTIVITY_KEYS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => pickInactive(k)}
-              aria-pressed={inactive === k}
-              title={
-                k === 'active'
-                  ? `Played in the last ${ACTIVE_DAYS} days`
-                  : k === 'never'
-                    ? NEVER_SEEN_HINT
-                    : k === 'any'
-                      ? undefined
-                      : `No play seen in ${k} days or more`
-              }
-              className={`px-3 py-1 text-xs rounded transition-colors ${
-                inactive === k ? 'bg-gold text-brown-dark font-semibold' : 'text-text-muted hover:text-foreground'
-              }`}
-            >
-              {INACTIVITY_LABEL[k]}
-              <span className="ml-1.5 opacity-70">({inactiveCounts[k]})</span>
-            </button>
-          ))}
-        </div>
+        <Select
+          value={inactive}
+          onChange={(v) => pickInactive(v as InactivityKey)}
+          ariaLabel="Filter by last played"
+          options={INACTIVITY_KEYS.map((k) => ({ value: k, label: `${INACTIVITY_LABEL[k]} (${inactiveCounts[k]})` }))}
+        />
         <div className="flex gap-2 sm:ml-auto">
-          <button
-            type="button"
-            onClick={copyNames}
-            disabled={filtered.length === 0}
-            title="Copy the names in this list, one per line"
-            className="px-3 py-1.5 text-xs border border-card-border rounded-lg hover:border-gold/40 transition-colors disabled:opacity-50"
-          >
-            {copied ? 'Copied' : `Copy names (${filtered.length})`}
-          </button>
-          <button
-            type="button"
-            onClick={downloadCsv}
-            disabled={filtered.length === 0}
-            title="Download this list with last played, last on plugin and join dates"
-            className="px-3 py-1.5 text-xs border border-card-border rounded-lg hover:border-gold/40 transition-colors disabled:opacity-50"
-          >
-            Download CSV
-          </button>
+          <ActionMenu
+            label={copied ? 'Copied' : `Export (${filtered.length})`}
+            items={[
+              { label: 'Copy names', title: 'One name per line', onClick: copyNames, disabled: filtered.length === 0 },
+              { label: 'Copy as a Discord message', title: 'A list with rank and days, ready to paste in a staff channel', onClick: copyDiscord, disabled: filtered.length === 0 },
+              { label: 'Download CSV', separatorBefore: true, title: 'Last played, last on plugin and join dates', onClick: downloadCsv, disabled: filtered.length === 0 },
+              { label: 'Download Excel (.xlsx)', title: 'The same columns, sortable and filterable', onClick: () => void downloadXlsx(), disabled: filtered.length === 0 },
+            ]}
+          />
         </div>
       </div>
       {inactive === 'never' && filtered.length > 0 && (
