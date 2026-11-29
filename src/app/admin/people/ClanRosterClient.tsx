@@ -303,7 +303,7 @@ function StatusBadge({ m }: { m: ClanMember }) {
 }
 
 const NEVER_SEEN_HINT =
-  'No plugin push and no hiscores change seen from any of their characters here. Not being ranked on the hiscores yet, a recent name change, or a new member not checked yet can cause this, so check before removing them.';
+  'No plugin push and no hiscores change seen from any of their characters here. An unranked or banned account, or a name change, can cause this, so check before removing them.';
 
 /**
  * How long ago, as exact days, with the date on hover. `played` is the general signal (plugin or
@@ -1245,7 +1245,7 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
       </div>
       {inactive === 'never' && filtered.length > 0 && (
         <p className="mb-4 text-xs text-yellow-400/80">
-          Nothing is known about these members yet. Not being ranked on the hiscores yet, a recent name change, or a new member not checked yet can cause this, so check with them before removing anyone.
+          Nothing is known about these members yet. An unranked or banned account, or a name change, can cause this, so check with them before removing anyone.
         </p>
       )}
 
