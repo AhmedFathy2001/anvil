@@ -115,10 +115,13 @@ function carriedKills(carry: Record<string, number> | undefined, key: string): n
   return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+/** A hiscores gain seen this soon after a plugin kill is that kill (the sweep reads about every 15 minutes). */
+const RUSH_GAIN_MATCH_MS = 30 * 60_000;
+
 /**
  * When each of an entrant's kills, deaths and synergy happened, for scoring in order (lib/bossRushRules
  * rushTotal). Kills: the hiscores gains as they were seen ("every kill"), or the plugin's kills at group
- * targets; what has no time (gains before times were kept, the plugin's other kills) counts from the
+ * * targets; an "every kill" gain with no time takes the plugin's kill time, and what still has none counts from the
  * start. Deaths: each counted one's own time. Drops are added by rankHunt, which has them.
  */
 function rushTimeline(rules: RushRules, kc: number, mine: RushCounts extends Map<string, infer V> ? V | undefined : never): RushEvent[] {
@@ -130,6 +133,16 @@ function rushTimeline(rules: RushRules, kc: number, mine: RushCounts extends Map
     const n = Math.min(by, kc - known);
     known += n;
     out.push({ at, pts: n * rules.kcPoints, kind: 'kill' });
+  }
+  // "Every kill" kills seen without a time (an older gain): the plugin's own kill times stand in,
+  // oldest first, so a raid finished after a death is not scored before it.
+  if (rules.kcSource === 'any') {
+    for (const at of mine?.killTimes ?? []) {
+      if (known >= kc) break;
+      if (timed.some(([t]) => Math.abs(t - at) <= RUSH_GAIN_MATCH_MS)) continue;
+      known++;
+      out.push({ at, pts: rules.kcPoints, kind: 'kill' });
+    }
   }
   if (kc > known) out.push({ at: 0, pts: (kc - known) * rules.kcPoints, kind: 'kill' });
   const deaths = mine?.deathTimes ?? [];
