@@ -244,6 +244,8 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('user_medal_links', 'user_id', 'linked Medal account', ex('linked_accounts', 'medal_username', 'linked_at')),
   own('user_notices', 'user_id', 'their inbox', ex('notices', 'kind', 'title', 'body', 'created_at', 'read_at')),
   own('user_twitch_links', 'user_id', 'linked Twitch account', ex('linked_accounts', 'twitch_login', 'linked_at', 'clip_my_moments')),
+  own('clips', 'user_id', 'their OBS clips: only where Discord has each one, never the video', ex('clips', 'status', 'moments', 'save_at', 'dest_kind', 'posted_at')),
+  e('clips', 'account_id', 'account', 'delete', 'sql', 'the character each clip is of'),
   own('user_webhooks', 'user_id', 'their personal Discord webhooks', ex('webhooks', 'label', 'kinds', 'created_at')),
   own('user_youtube_links', 'user_id', 'linked YouTube channel', ex('linked_accounts', 'youtube_title', 'linked_at')),
   own('user_youtube_proofs', 'user_id', 'YouTube membership checks'),

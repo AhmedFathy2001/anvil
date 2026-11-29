@@ -1,7 +1,8 @@
 /**
- * What a personal webhook can take, by name: the clan channels (minus clips, which never route
- * per-person) and each newer kind on its own (lib/notifyKinds), so a webhook can take GE offers and
- * nothing else. One list for both webhook routes and the settings page. Pure.
+ * What a personal webhook can take, by name: the clan channels and each newer kind on its own
+ * (lib/notifyKinds), so a webhook can take GE offers and nothing else. Clips go to a personal webhook
+ * only when the member doesn't share them with a clan clips channel (lib/clipRules clipDestination).
+ * One list for both webhook routes and the settings page. Pure.
  */
 export const HOOK_KIND_LABELS = {
   rareDrops: 'Rare drops',
@@ -24,6 +25,7 @@ export const HOOK_KIND_LABELS = {
   storage: 'Group storage',
   ext: 'Other plugins',
   challenges: 'Challenges',
+  clips: 'Clips',
 } as const;
 export type HookKind = keyof typeof HOOK_KIND_LABELS;
 export const HOOK_KINDS = Object.keys(HOOK_KIND_LABELS) as HookKind[];

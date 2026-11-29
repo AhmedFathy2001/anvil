@@ -16,6 +16,11 @@ import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { apexOrigin } from '@/lib/seo';
 import { supporterForUsers, withSupporterAuthor } from '@/lib/supporter';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
+import { postClipMessage } from '@/lib/discord';
+import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { claimClip, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { clipCaption, parseClipMoments } from '@/lib/clipRules';
+import { events, practiceBoards, type Clip } from '@/db/schema';
 
 /**
  * Clip relay — the clan's clips channel, without every member pasting a webhook.
@@ -34,11 +39,19 @@ import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
  *
  * The plugin keeps both fallbacks: a user-pasted webhook when a site doesn't advertise
  * 'clip-relay', and local-only when there's neither.
+ *
+ * TOKEN MODE ('clips' capability, lib/clipRules): `payload_json` is `{ token }`, a token the moments
+ * reply handed out for a clip the SITE picked. The clip's caption comes from the moments stored on
+ * it, and its destination is resolved now (the member's settings may have changed): the clan's clips
+ * channel when they share, else their own webhooks that take clips. It posts with `?wait=true` and
+ * only the message reference is kept; the video is dropped as soon as the post returns.
+ * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file).
  */
 
 // Discord's own webhook upload ceiling for a non-boosted guild is 10MB (boosts raise it, but a
 // clan can't rely on that). Anything bigger cannot be posted no matter what we do, so reject it
 // here rather than spending the upload — the plugin then tells the player it stayed local.
+// TODO: a clip's destination guild may allow more (boost tiers); read its limit and raise this per post.
 const MAX_CLIP_BYTES = 10 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set(['video/mp4', 'video/x-matroska', 'video/quicktime', 'video/webm']);
@@ -97,6 +110,7 @@ export async function POST(request: Request) {
   // Where the clipper stands, as the plugin already computed it for its own sidebar — cheaper and
   // more consistent than re-deriving the board here on the upload path.
   let standing: { rank: number; points: number; monthly: boolean } | null = null;
+  let token: string | null = null;
   try {
     const form = await request.formData();
     const raw = form.get('payload_json');
@@ -107,7 +121,9 @@ export async function POST(request: Request) {
         seconds?: unknown;
         rank?: unknown;
         points?: unknown;
+        token?: unknown;
       };
+      if (typeof parsed.token === 'string' && parsed.token.length > 0 && parsed.token.length <= 128) token = parsed.token;
       if (typeof parsed.rank === 'number' && parsed.rank > 0 && typeof parsed.points === 'number') {
         standing = {
           rank: Math.min(100000, Math.round(parsed.rank)),
@@ -162,6 +178,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unsupported clip format' }, { status: 415 });
   }
 
+  if (token) return postTokenClip(request, auth.userId, token, file);
+
   const webhooks = await getNotificationWebhooks(clan.id);
   const url = pickWebhookUrl(webhooks.clips, 'plugin:clips');
   if (!url) {
@@ -190,5 +208,78 @@ export async function POST(request: Request) {
   if (!ok) {
     return NextResponse.json({ error: 'Discord rejected the clip' }, { status: 502 });
   }
+  return NextResponse.json({ ok: true });
+}
+
+/** The board name a clip's caption may carry: a real board's, never a practice board's. */
+async function clipEventName(eventId: number | null): Promise<string | null> {
+  if (eventId == null) return null;
+  const practice = await db.query.practiceBoards.findFirst({ where: eq(practiceBoards.eventId, eventId), columns: { eventId: true } });
+  if (practice) return null;
+  // clan-scope: global -- the board the site itself stored on this member's own clip; only its name is read.
+  const event = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { name: true } });
+  return event?.name ?? null;
+}
+
+/** Token mode: a clip the site picked (lib/clipRules). See the header. */
+async function postTokenClip(request: Request, userId: number, token: string, file: File): Promise<Response> {
+  const character = await resolvePluginCharacter(request);
+  const found = await clipByToken(token, userId, character?.accountId ?? null, Date.now());
+  if (!found.ok) return NextResponse.json({ error: `Clip token ${found.reason}` }, { status: 410 });
+  const clip = found.clip;
+  // One upload per token, even when two arrive together.
+  if (!(await claimClip(clip.id))) return NextResponse.json({ error: 'Clip token used' }, { status: 410 });
+  try {
+    return await postClaimedClip(request, userId, clip, file);
+  } catch (err) {
+    // Never left mid-upload: a clip that threw is failed, and the plugin keeps its file.
+    await settleClip(clip.id, { status: 'failed' }).catch(() => undefined);
+    throw err;
+  }
+}
+
+async function postClaimedClip(request: Request, userId: number, clip: Clip, file: File): Promise<Response> {
+  const prefs = (await getNotifyPrefs(userId)).clips;
+  const target = prefs.on ? await resolveClipTarget(userId, clip.clanId, prefs) : null;
+  if (!target) {
+    await settleClip(clip.id, { status: 'local' });
+    return new NextResponse(null, { status: 204 });
+  }
+
+  const moments = parseClipMoments(clip.moments);
+  const rsn = await posterRsn(request, userId).catch(() => null);
+  const rawEmbed = clipEmbed({
+    rsn,
+    moment: clipCaption(rsn, moments) || null,
+    eventName: await clipEventName(moments[0]?.eventId ?? null).catch(() => null),
+  }) as unknown as Record<string, unknown>;
+  const supporter = (await supporterForUsers([userId]).catch(() => new Map())).get(userId) ?? null;
+  const boosted = target.destKind === 'clan' && (await boostedClanIdsForAccount(clip.accountId).catch(() => new Set<number>())).has(target.clanId);
+  const embed = boosted
+    ? withBoosterAuthor(rawEmbed, apexOrigin())
+    : withSupporterAuthor(rawEmbed, supporter?.tier.id ?? null, apexOrigin(), supporter?.style ?? null, supporter?.tenure.id ?? null);
+
+  const filename = (file.name || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
+  // The bytes live only for this call: read, posted, and let go of when it returns.
+  const posted = await postClipMessage(target.url, {
+    embed,
+    attachment: { bytes: await file.arrayBuffer(), filename },
+    clanId: target.clanId,
+  });
+  if (!posted.ok || !posted.webhookUrl) {
+    // Discord said no (too big for the guild, webhook gone): the plugin keeps its file.
+    await settleClip(clip.id, { status: 'failed' });
+    if (posted.status === 413) return NextResponse.json({ error: 'Clip too large for that channel' }, { status: 413 });
+    return NextResponse.json({ error: 'Discord rejected the clip' }, { status: 502 });
+  }
+  await settleClip(clip.id, {
+    status: 'posted',
+    destKind: target.destKind,
+    destRef: target.destRef,
+    webhookUrl: posted.webhookUrl,
+    channelId: posted.message?.channel_id ?? null,
+    messageId: posted.message?.id ?? null,
+    filename: posted.message?.attachments?.[0]?.filename ?? filename,
+  });
   return NextResponse.json({ ok: true });
 }

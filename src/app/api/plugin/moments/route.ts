@@ -24,6 +24,9 @@ import { FALLEN_MODE } from '@/lib/hardcoreFall';
 import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
 import { recordHuntReports } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
+import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { clipCandidates } from '@/lib/clipRules';
+import { clipsForPush, type ClipOrder } from '@/lib/clipStore';
 
 // Highlight ingest: the pets, uniques, big hauls, deaths and combat tasks that happen while a competition week or
 // a bingo is running (lib/moments decides which of those it is — see that file for why the rules
@@ -225,6 +228,8 @@ export async function POST(request: Request) {
 
   const now = Date.now();
   const observations: Observation[] = [];
+  // Observation key → the plugin's own key and time, so a stored moment can be clipped (lib/clipRules).
+  const sent = new Map<string, { key: string; at: number }>();
   for (const raw of pushed as Record<string, unknown>[]) {
     const kind = str(raw?.kind, 12);
     if (!kind || !(KINDS as readonly string[]).includes(kind)) continue;
@@ -241,6 +246,7 @@ export async function POST(request: Request) {
     // One achievement, one key, whatever the client called it (lib/moments achievementDedupKey).
     const dedupKey =
       achievementDedupKey(kind, { itemName: str(raw?.itemName), taskName: str(raw?.taskName, 80), tier: str(raw?.tier, 16) }) ?? clientKey;
+    sent.set(dedupKey, { key: clientKey, at: typeof raw?.at === 'string' ? Date.parse(raw.at) : NaN });
     observations.push({
       kind: kind as Observation['kind'],
       itemId: int(raw?.itemId, 100_000_000),
@@ -322,5 +328,19 @@ export async function POST(request: Request) {
   // Stream highlights (lib/highlights): a big drop or pet on a STREAMED board is clipped on a live
   // channel that wants it. Queued, never awaited: Twitch is nobody's reason to hold this reply.
   if (!mode && inserted.length) queueMomentHighlights(member.clanMemberId, inserted);
-  return NextResponse.json({ ok: true, ...result, scoped: !idle, ...huntProofs });
+  // OBS clips (lib/clipRules): which of these new moments the member clips, folded and capped. Main game
+  // only, and never failing the push: a clip is a nice-to-have on top of the feed.
+  let clipOrders: ClipOrder[] = [];
+  if (!mode && inserted.length) {
+    clipOrders = await (async () => {
+      const prefs = (await getNotifyPrefs(member.userId)).clips;
+      if (!prefs.on) return [];
+      const candidates = clipCandidates(inserted, sent, found.clan);
+      return clipsForPush({ userId: member.userId, accountId: member.accountId, clanId: clan.id, prefs, candidates, now });
+    })().catch((err) => {
+      log.warn('moments.clips-failed', { clanId: clan.id }, err);
+      return [];
+    });
+  }
+  return NextResponse.json({ ok: true, ...result, scoped: !idle, ...huntProofs, clips: clipOrders });
 }

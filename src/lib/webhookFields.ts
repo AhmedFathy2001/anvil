@@ -227,7 +227,12 @@ export const WEBHOOK_SECTIONS = [
         label: 'Milestones & more channel',
         help: 'Slayer tasks, clue scrolls, speedruns, kill counts, BA gambles and your chat patterns, for members who turn them on. Blank keeps them with combat achievements.',
       },
-      // Clips (webhook_clips) are hidden while the feature is off; the setting itself is kept.
+      {
+        kind: 'webhook',
+        key: 'webhook_clips',
+        label: 'Clips channel',
+        help: 'Video clips from members who turn Clips on and share them with the clan. Blank posts no clips here; the base channel is never used for them.',
+      },
       {
         kind: 'webhook',
         key: 'webhook_leagues',

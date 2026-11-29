@@ -36,6 +36,7 @@ import ConnectCard from './ConnectCard';
 import LiveForYou from './LiveForYou';
 import RunSoFar from './RunSoFar';
 import { TrophyCase } from './LockerRail';
+import YourClips from './YourClips';
 import { membershipConflicts } from '@/lib/homeClan';
 import { atLeast } from '@/lib/clanRoles';
 import { supporterForUser } from '@/lib/supporter';
@@ -432,6 +433,7 @@ export default async function ProfilePage({
               {/* A creator space has no member pages (lib/creatorSpaces), so no "All events →" into one. */}
               <RunSoFar rows={locker.history} totals={locker.historyTotals} focusRsn={space ? null : locker.focusRsn} />
               <TrophyCase trophies={locker.trophies} />
+              <YourClips userId={session.userId} />
             </div>
           </div>
 

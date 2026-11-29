@@ -72,6 +72,10 @@ export const PLUGIN_CAPABILITIES = [
   // Server-relayed OBS clips: POST /api/plugin/clip uploads the video and the server posts it to the
   // clan's clips channel, so members don't each paste a webhook into their plugin config.
   'clip-relay',
+  // Site-picked OBS clips (lib/clipRules): /api/plugin/moments replies with `clips: [{ key, saveAt,
+  // token }]`, POST /api/plugin/clip takes `payload_json: { token }`, and /api/plugin/config's `me`
+  // carries `clips` (the member's switch). The plugin saves its replay buffer when told and uploads.
+  'clips',
   // Player card: GET /api/players/<rsn>/card — the plugin's Lookup and You tabs. Read-only; a plugin
   // against a site without it opens the profile in the browser instead.
   'player-card',
