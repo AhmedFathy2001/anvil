@@ -225,6 +225,8 @@ export async function POST(request: Request) {
       await applyWeeklyValue({
         parts,
         participantId: participant.id,
+        // A Boss Rush scores in time order: log when this push moved it, as the sweep does.
+        hunt: comp.hunt != null,
         type: comp.type,
         metric: comp.metric,
         value,
