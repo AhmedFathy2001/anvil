@@ -122,6 +122,14 @@ export const MEMBER_SETTINGS: readonly MemberSettingEntry[] = [
     section: POSTS_SECTION,
   },
   {
+    id: 'posts-clips',
+    label: 'Clips',
+    description: 'Save a short OBS video when a pet, drop or other moment happens, and share it with your clan or your own webhooks.',
+    keywords: ['clips', 'clip', 'video', 'obs', 'replay buffer', 'record', 'recording'],
+    href: `${POSTS}#posts-clips`,
+    section: POSTS_SECTION,
+  },
+  {
     id: 'screenshot-privacy',
     label: 'Screenshot privacy',
     description: 'Hide private messages, public chat, clan chat, friends chat or group chat in every screenshot the plugin takes.',

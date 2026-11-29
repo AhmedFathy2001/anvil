@@ -15,6 +15,8 @@ import { HOOK_KIND_LABELS } from '@/lib/webhookKinds';
 import { useUnsavedChanges, UnsavedIndicator } from '@/components/UnsavedChanges';
 import AnnounceKindsEditor from '@/components/AnnounceKindsEditor';
 import type { PersonalKinds } from '@/lib/notifyKinds';
+import { CLIP_KINDS, CLIP_KIND_LABELS, type ClipPrefs } from '@/lib/clipRules';
+import { Switch } from './_client';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
 const KINDS = Object.keys(KIND_LABELS);
@@ -631,6 +633,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
   const { view, busy, error, patch } = useEmissions(initial);
   const p = view.notifyPrefs;
   const save = (change: Partial<NotifyPrefs>) => patch({ notifyPrefs: change });
+  const saveClips = (change: Partial<ClipPrefs>) => patch({ notifyPrefs: { clips: { ...p.clips, ...change } } });
   const toggle = (key: 'drops' | 'pets' | 'deaths' | 'pvp' | 'clog' | 'levels' | 'diaries', label: string, description?: string) => (
     <Checkbox checked={p[key]} onChange={(v) => save({ [key]: v })} disabled={busy} label={label} description={description} />
   );
@@ -773,6 +776,33 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
       </PrefGroup>
 
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
+
+      <PrefGroup title="Clips" summary={p.clips.on ? 'On' : 'Off'} id="posts-clips">
+        <PrefRow
+          title="Clips"
+          hint="Your plugin saves a short video from OBS's replay buffer when one of the moments below happens. Needs OBS running with its replay buffer and WebSocket server on."
+        >
+          <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
+        </PrefRow>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {CLIP_KINDS.map((k) => (
+            <Checkbox
+              key={k}
+              checked={p.clips.kinds.includes(k)}
+              onChange={(v) => saveClips({ kinds: v ? [...p.clips.kinds, k] : p.clips.kinds.filter((x) => x !== k) })}
+              disabled={busy || !p.clips.on}
+              label={CLIP_KIND_LABELS[k]}
+              description={k === 'drop' ? 'Only drops the clan feed would show.' : undefined}
+            />
+          ))}
+        </div>
+        <PrefRow
+          title="Share my clips with my clan"
+          hint="Posts to your clan's clips channel when it has one. Otherwise clips go to your own webhooks that take clips, and with neither they stay on your computer."
+        >
+          <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on} label="Share my clips with my clan" />
+        </PrefRow>
+      </PrefGroup>
 
       <PrefGroup title="Screenshot privacy" summary="Which chat is left out of screenshots." id="screenshot-privacy">
         <p className="max-w-[70ch] text-[12.5px] text-text-muted">

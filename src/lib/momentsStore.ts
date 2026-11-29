@@ -401,6 +401,7 @@ export async function recordMoments(
         worldModeLabel: mode?.label ?? null,
         kc: row.kc,
         occurredAt: rows[0].occurredAt,
+        dedupKey: row.dedupKey,
       });
     }
   }
@@ -620,6 +621,8 @@ export interface StoredMoment {
   worldModeLabel: string | null;
   kc: number | null;
   occurredAt: string;
+  /** The scoped key it was stored under (observation key + ':clan' / ':w<id>' / ':e<id>'); set by recordMoments. */
+  dedupKey?: string;
 }
 
 /** The columns every feed reads. One list so a new one can't quietly drift from the others. */

@@ -19,6 +19,7 @@ import {
   type PersonalKinds,
   type Watch,
 } from '@/lib/notifyKinds';
+import { CLIP_DEFAULTS, normalizeClipPrefs, type ClipPrefs } from '@/lib/clipRules';
 
 export type DropMode = 'or' | 'and';
 export const isDropMode = (v: unknown): v is DropMode => v === 'or' || v === 'and';
@@ -79,6 +80,8 @@ export interface NotifyPrefs {
   hide: ShotHide;
   /** The newer kinds, per-kind screenshots, chat patterns (lib/notifyKinds). Absent fields inherit. */
   announce: PersonalKinds;
+  /** OBS clips (lib/clipRules): the switch, which moments make one, and whether the clan's channel gets them. */
+  clips: ClipPrefs;
 }
 
 /**
@@ -133,6 +136,7 @@ export const NOTIFY_DEFAULTS: NotifyPrefs = {
   quests: null,
   hide: SHOT_HIDE_DEFAULTS,
   announce: NO_PERSONAL_KINDS,
+  clips: CLIP_DEFAULTS,
 };
 
 const MAX_GP = 2_147_483_647;
@@ -172,6 +176,7 @@ export function normalizeNotifyPrefs(raw: unknown): NotifyPrefs {
     quests: storedQuestTier(o.quests),
     hide: normalizeShotHide(o.hide),
     announce: normalizePersonalKinds(o.announce),
+    clips: normalizeClipPrefs(o.clips),
   };
 }
 
@@ -402,6 +407,8 @@ export interface PluginMe {
   noShot: string[];
   /** Private hook kinds that are on, with their floor (GE gp). */
   on: Record<string, number>;
+  /** The member's Clips switch: the plugin connects to OBS only when it is on. */
+  clips: boolean;
 }
 
 export function pluginMe(
@@ -444,5 +451,6 @@ export function pluginMe(
     watch: pluginWatches(watchesFor(prefs.announce, clanKinds)),
     noShot: noShotList(prefs.announce, clanKinds),
     on: hookKindsOn(prefs.announce),
+    clips: prefs.clips.on,
   };
 }

@@ -13,6 +13,7 @@ const JUMPS = [
   { id: 'posts-drops', label: 'Drops & pets' },
   { id: 'posts-deaths', label: 'Deaths & PvP' },
   { id: 'posts-achievements', label: 'Achievements' },
+  { id: 'posts-clips', label: 'Clips' },
   { id: 'screenshot-privacy', label: 'Screenshot privacy' },
   { id: 'posts-templates', label: 'Message templates' },
   { id: 'where-posts-go', label: 'Which clans' },

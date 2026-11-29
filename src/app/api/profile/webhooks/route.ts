@@ -11,7 +11,7 @@ import { HOOK_KINDS } from '@/lib/webhookKinds';
 
 export const dynamic = 'force-dynamic';
 
-// What a hook may subscribe to: lib/webhookKinds (the channels, minus clips, and each newer kind).
+// What a hook may subscribe to: lib/webhookKinds (the channels, each newer kind, and clips).
 const KINDS = HOOK_KINDS;
 
 // A person may hold a handful of destinations, not hundreds — a cap keeps a runaway client honest.

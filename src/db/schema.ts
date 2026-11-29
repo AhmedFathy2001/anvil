@@ -6170,3 +6170,40 @@ export const platformNoticeReads = pgTable('platform_notice_reads', {
   panelHiddenAt: timestamp('panel_hidden_at', { withTimezone: true }),
   briefedAt: timestamp('briefed_at', { withTimezone: true }),
 }, (t) => [primaryKey({ columns: [t.noticeId, t.userId] }), index('platform_notice_reads_user_idx').on(t.userId)]);
+
+/**
+ * OBS clips (lib/clipRules, lib/clipStore). The site picks which moments make a clip and hands the
+ * plugin a single-use token; the plugin uploads the video with it and the site posts to Discord.
+ *
+ * The video is NEVER kept. A posted clip is only its Discord reference: which destination posted it
+ * (`destKind` 'clan' + the clan setting key, or 'personal' + the user_webhooks id), the webhook id
+ * that owns the message, and channel/message ids. Showing it later re-reads the message for a fresh
+ * attachment URL. `status` 'local' = no destination when picked: the plugin keeps the file itself.
+ */
+export const clips = pgTable('clips', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+  /** sha256 of the upload token; null for a 'local' clip, which has none. */
+  tokenHash: text('token_hash').unique(),
+  /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
+  moments: jsonb('moments').notNull().default([]),
+  saveAt: timestamp('save_at', { withTimezone: true }).notNull(),
+  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed'. */
+  status: text('status').notNull().default('pending'),
+  /** 'clan' | 'personal', set when posted. */
+  destKind: text('dest_kind'),
+  /** The clan setting key ('webhook_clips') or the user_webhooks id, as text. */
+  destRef: text('dest_ref'),
+  webhookId: text('webhook_id'),
+  channelId: text('channel_id'),
+  messageId: text('message_id'),
+  filename: text('filename'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  postedAt: timestamp('posted_at', { withTimezone: true }),
+}, (t) => [
+  index('clips_account_save_idx').on(t.accountId, t.saveAt),
+  index('clips_user_posted_idx').on(t.userId, t.postedAt),
+]);
+export type Clip = typeof clips.$inferSelect;

@@ -338,6 +338,55 @@ export async function forwardPluginNotification(
   }
 }
 
+/** What Discord hands back for a posted message (`?wait=true`, or a read of it). */
+export interface PostedWebhookMessage {
+  id?: string;
+  channel_id?: string;
+  webhook_id?: string;
+  attachments?: { id?: string; filename?: string; url?: string; proxy_url?: string; content_type?: string; size?: number }[];
+}
+
+/**
+ * Post a clip (one video file and its embed) and ask Discord for the message back (`?wait=true`), so
+ * the caller can keep only the reference and re-read the message later for a fresh attachment URL.
+ * Mentions are neutralised and the brand footer stamped, as for every other plugin post.
+ */
+export async function postClipMessage(
+  webhookUrl: string,
+  payload: { embed: Record<string, unknown>; attachment: { bytes: ArrayBuffer; filename: string }; clanId?: number | null },
+): Promise<{ ok: boolean; status: number; webhookUrl?: string; message?: PostedWebhookMessage }> {
+  const { embed, attachment, clanId } = payload;
+  try {
+    const payloadJson = JSON.stringify(
+      stampEmbeds({
+        ...(clanId != null ? await webhookIdentity(clanId) : {}),
+        embeds: [embed as unknown as DiscordEmbed],
+        allowed_mentions: { parse: [] },
+      }),
+    );
+    const result = await deliverWebhook(
+      webhookUrl,
+      () => {
+        const form = new FormData();
+        form.append('payload_json', payloadJson);
+        form.append('files[0]', new Blob([attachment.bytes]), attachment.filename);
+        return { method: 'POST', body: form };
+      },
+      { wait: true },
+    );
+    if (!result.ok) {
+      const text = result.response ? await result.response.text().catch(() => '') : '';
+      log.warn('discord.clip-post-fail', { status: result.status, body: text.slice(0, 200) });
+      return { ok: false, status: result.status };
+    }
+    const message = result.response ? ((await result.response.json().catch(() => ({}))) as PostedWebhookMessage) : {};
+    return { ok: true, status: result.status, webhookUrl: result.webhookUrl ?? webhookUrl, message };
+  } catch (error) {
+    log.warn('discord.clip-post-exception', { error: safeError(error) });
+    return { ok: false, status: 0 };
+  }
+}
+
 /** The roster-sync summary: its own channel, else the main one. Off when the clan switched it off. */
 export async function sendRosterWebhook(clanId: number, payload: DiscordWebhookPayload): Promise<boolean> {
   if (await feedOff(clanId, 'roster')) return false;
@@ -442,11 +491,14 @@ async function editableWebhookRequest(url: string, method: 'POST' | 'PATCH' | 'G
  * A message one of our webhooks sent, read back (to edit it in place) — null when it's gone or the
  * webhook no longer works. 429s are waited out like every other webhook call.
  */
-export async function getWebhookMessage(webhookUrl: string, messageId: string): Promise<{ embeds?: DiscordEmbed[]; content?: string | null } | null> {
+export async function getWebhookMessage(
+  webhookUrl: string,
+  messageId: string,
+): Promise<({ embeds?: DiscordEmbed[]; content?: string | null } & PostedWebhookMessage) | null> {
   try {
     const res = await editableWebhookRequest(webhookRequestUrl(webhookUrl, { messageId }), 'GET');
     if (!res.ok) return null;
-    return (await res.json()) as { embeds?: DiscordEmbed[]; content?: string | null };
+    return (await res.json()) as { embeds?: DiscordEmbed[]; content?: string | null } & PostedWebhookMessage;
   } catch {
     return null;
   }

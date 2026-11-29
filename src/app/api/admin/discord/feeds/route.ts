@@ -83,7 +83,7 @@ const CATCH_ALLS = [SITE_CATCH_ALL, GAME_CATCH_ALL];
 /** The in-game kinds a game mode can switch off one by one: the game tab's feeds. */
 // Then the mode's own events (lib/modeLines): relics, areas, pacts, tasks…
 const MODE_KINDS = [
-  ...DISCORD_FEEDS.filter((f) => f.tab === 'game').map((f) => ({ id: f.id, label: f.label, event: false })),
+  ...DISCORD_FEEDS.filter((f) => f.tab === 'game' && f.id !== 'clips').map((f) => ({ id: f.id, label: f.label, event: false })),
   ...MODE_EVENT_KINDS.map((k) => ({ id: k.id, label: k.label, event: true })),
 ];
 const MODE_KIND_IDS = new Set(MODE_KINDS.map((k) => k.id));
@@ -167,7 +167,7 @@ async function view(clanId: number) {
         deathTaunts: map.get(DEATH_TAUNTS_SETTING_KEY) ?? '',
       },
       channels: [
-        ...DISCORD_FEEDS.filter((f) => f.tab === 'game').map((f) => ({ id: f.id, label: f.label, help: f.help, filters: f.filters ?? null })),
+        ...DISCORD_FEEDS.filter((f) => f.tab === 'game' && f.id !== 'clips').map((f) => ({ id: f.id, label: f.label, help: f.help, filters: f.filters ?? null })),
         { id: MODE_EVENTS_CHANNEL, label: 'Mode events', help: "Relics, areas, pacts, masteries and tasks: the mode's own unlocks.", filters: null },
       ],
     },
