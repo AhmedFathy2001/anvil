@@ -95,11 +95,20 @@ function huntEntrants(config: HuntConfig, participants: EntrantSource[], rates: 
       // Kills the plugin reported. "Every kill counts": the hiscores gain at the targets the hiscores
       // keep (the way Boss of the Week reads it), plus the plugin's at the ones they do not.
       const mine = rush?.get(huntRsnKey(p.rsn));
-      const kc = config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : mine?.kc ?? 0;
+      // Plugin only after a switch from every kill: the kills the hiscores had counted by then stay.
+      const kc =
+        config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : (mine?.kc ?? 0) + carriedKills(config.rush.carry, huntRsnKey(p.rsn));
       return { rsn: p.rsn, statGain, rush: { kc, deaths: mine?.deaths ?? 0, synergy: mine?.synergy ?? 0, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, mine) } };
     }
     return { rsn: p.rsn, statGain, ...(config.v === 2 ? { due: huntRowProgress(config, p.huntBaseline, p.huntCurrent, rates).due } : {}) };
   });
+}
+
+/** The kills a switch to plugin only carried for this name: an own, numeric entry or nothing. */
+function carriedKills(carry: Record<string, number> | undefined, key: string): number {
+  if (!carry || !Object.hasOwn(carry, key)) return 0;
+  const n = carry[key];
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 /**
@@ -848,6 +857,30 @@ export async function endHuntNow(comp: Competition, by: { userId: number }): Pro
 }
 
 /**
+ * What each seat had counted under "every kill" beyond the plugin's own kills, at this moment: the
+ * hiscores gain at the targets they keep plus the plugin's at the ones they do not, less every kill
+ * the plugin reported. The plugin's kills keep counting after the switch, so only the rest carries.
+ */
+async function rushCarry(config: HuntConfig, competitionId: number): Promise<Record<string, number>> {
+  if (!isRush(config)) return {};
+  // clan-scope: global -- one competition's seats by its id; the caller settled the owning clan.
+  const rows = await db
+    .select({ rsn: weeklyParticipants.rsnNormalized, base: weeklyParticipants.baselineValue, cur: weeklyParticipants.currentValue, kc: weeklyParticipants.rushKc, byTarget: weeklyParticipants.rushSeen })
+    .from(weeklyParticipants)
+    .where(eq(weeklyParticipants.competitionId, competitionId));
+  const tracked = huntStat(config) != null;
+  const off = new Set(config.rush.targets.filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
+  const out: Record<string, number> = Object.create(null);
+  for (const r of rows) {
+    const gain = tracked && r.base != null && r.cur != null ? Math.max(0, r.cur - r.base) : 0;
+    const offHiscores = Object.entries(r.byTarget ?? {}).reduce((n, [t, v]) => n + (off.has(t.toLowerCase()) && typeof v === 'number' ? v : 0), 0);
+    const extra = gain + offHiscores - (r.kc ?? 0);
+    if (extra > 0) out[huntRsnKey(r.rsn)] = extra;
+  }
+  return out;
+}
+
+/**
  * Change "How it ends" or "Who confirms drops". Audit-logged with the before and after. Switching
  * to automatic confirms nothing after the fact: held reports stay held and the drops already in the
  * standings stay as unconfirmed as they were. It only changes what the next ending needs.
@@ -866,7 +899,15 @@ export async function updateHuntSettings(
     // runs: every score is worked out from them when read, so a change rescores everyone at once.
     next.ends = { kind: 'date' };
     // Its targets are set once it has started: the starting lines were read for them.
-    if (input.rush !== undefined) next.rush = { ...rushFromInput(input.rush), targets: config.rush.targets };
+    if (input.rush !== undefined) {
+      next.rush = { ...rushFromInput(input.rush), targets: config.rush.targets };
+      // Every kill -> plugin only while it runs: keep what has counted so far (rushCarry). Back to
+      // every kill: the hiscores count it all again, so nothing is carried. Never taken from the post.
+      if (next.rush.kcSource === 'plugin') {
+        if (config.rush.kcSource === 'any') Object.assign(next.rush, { carry: await rushCarry(config, comp.id), carriedAt: new Date().toISOString() });
+        else if (config.rush.carry) Object.assign(next.rush, { carry: config.rush.carry, ...(config.rush.carriedAt ? { carriedAt: config.rush.carriedAt } : {}) });
+      }
+    }
     if (input.repeat !== undefined) {
       if (input.repeat === 'first') next.repeat = 'first';
       else delete next.repeat;
