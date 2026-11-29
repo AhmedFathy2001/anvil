@@ -210,3 +210,19 @@ test('card lines: a step-down names the reference, a missing job says what is sk
   assert.ok(info.some((l) => /^Ranged: .+ \(best is Twisted bow\)$/.test(l)), info.join(' | '));
   assert.ok(info.some((l) => /^Spec: .+ \(best is Zaryte crossbow\)$/.test(l)) || info.includes('No Zaryte crossbow: skip the spec, one more food'), info.join(' | '));
 });
+
+test('panel: the CA picker lists undone tasks by default, all tasks (done ticked) on the toggle, and keeps the filter on a pick', () => {
+  const base = {
+    region: '9023', regionName: 'Vorkath', content: { key: 'vorkath', name: 'Vorkath', short: 'Vorkath' }, fromRegion: true, source: 'calc' as const, sourceLine: 'x', guide: null,
+    check: { rows: [], info: [], unknown: [] }, status: 'ready' as const, checkedAt: '05:27', hasOwn: false, canSave: true, options: [], monsters: [], setupSel: 'anvil' as const,
+  };
+  const undone = JSON.stringify(tripPanelUi({ ...base, ca: { options: [{ id: 1, name: 'Dodging the Dragon', does: 'd' }], sel: null, line: null, all: false } }));
+  assert.ok(undone.includes('Not done yet') && undone.includes('"act":"trip-caall"') && undone.includes('"caall":"1"'), 'filtered: a click shows all');
+  assert.ok(!undone.includes('"caall":"1","ca"') && !/"ca":"1","caall"/.test(undone), 'picks carry no filter while filtered');
+  const all = JSON.stringify(tripPanelUi({ ...base, ca: { options: [{ id: 1, name: 'Dodging the Dragon', does: 'd' }, { id: 2, name: 'Zombie Destroyer', does: 'z', done: true }], sel: 2, line: null, all: true } }));
+  assert.ok(all.includes('All tasks') && all.includes('"caall":"0"') && all.includes('✓ Zombie Destroyer'), 'all: done ones ticked, a click filters again');
+  assert.ok(/"ca":"2","caall":"1"/.test(all), 'a pick keeps showing all');
+  const none = JSON.stringify(tripPanelUi({ ...base, ca: { options: [], sel: null, line: null, all: false } }));
+  assert.ok(none.includes('Not done yet'), 'every task done: the toggle is still there to show them');
+  assert.ok(!all.includes(' · '));
+});
