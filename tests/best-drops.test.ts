@@ -31,14 +31,14 @@ test('pets come first, whatever the rest is worth', () => {
   assert.equal(ranked[0].pet, true);
 });
 
-test('then the rarest, a known rate ahead of an unknown one, then the dearest', () => {
+test('then the dearest, then the rarest', () => {
   const ranked = rankBestDrops([
     m({ rsn: 'Priced', itemId: 1, itemName: 'A haul', kind: 'loot', rarityDenominator: null, valueGp: 90_000_000 }),
     m({ rsn: 'Common', itemId: 2, itemName: 'Visage', rarityDenominator: 512 }),
     m({ rsn: 'Rare', itemId: 3, itemName: 'Mutagen', rarityDenominator: 13_107 }),
     m({ rsn: 'Cheap', itemId: 4, itemName: 'A smaller haul', kind: 'loot', rarityDenominator: null, valueGp: 2_000_000 }),
   ]);
-  assert.deepEqual(ranked.map((d) => d.rsn), ['Rare', 'Common', 'Priced', 'Cheap']);
+  assert.deepEqual(ranked.map((d) => d.rsn), ['Priced', 'Rare', 'Common', 'Cheap']);
 });
 
 test('deaths and everything that is not a drop are left out', () => {
