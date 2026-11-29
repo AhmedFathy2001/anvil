@@ -242,7 +242,7 @@ export interface TogetherRun {
 export function togetherRuns(kills: Map<string, [string, number][]>): TogetherRun[] {
   const byTarget = new Map<string, { target: string; who: string; at: number }[]>();
   for (const [who, list] of kills) {
-    for (const [target, at] of list) {
+    for (const [target, at] of oneRaidEach(list)) {
       if (typeof target !== 'string' || !Number.isFinite(at)) continue;
       const key = target.toLowerCase();
       const arr = byTarget.get(key) ?? [];
@@ -267,6 +267,32 @@ export function togetherRuns(kills: Map<string, [string, number][]>): TogetherRu
     }
   }
   return out.sort((a, b) => a.at - b.at);
+}
+
+/**
+ * One raid reaches the site twice: its completion line names the mode ("Tombs of Amascut: Expert
+ * Mode") and its chest's loot, half a minute later, only the raid ("Tombs of Amascut"). No raid is
+ * done in under this, so a second kill in the same raid this soon after the first is that same run.
+ */
+export const RAID_ONE_RUN_MS = 3 * 60_000;
+
+/** The raid a target belongs to, whatever its mode (Entry Mode included), or null. */
+const raidBase = (target: string) => raidOfTarget(target)?.replace(/-entry$/, '') ?? null;
+
+/** Is this kill the same raid run as one already in the list (the first report stands)? */
+export function isRaidRepeat(list: readonly [string, number][], target: string, at: number): boolean {
+  const raid = raidBase(target);
+  if (raid == null) return false;
+  return list.some(([t, when]) => typeof t === 'string' && Number.isFinite(when) && Math.abs(at - when) <= RAID_ONE_RUN_MS && raidBase(t) === raid);
+}
+
+/** One entrant's group kills with each raid run once, oldest first: the first report of a run is kept. */
+export function oneRaidEach(list: readonly [string, number][]): [string, number][] {
+  const out: [string, number][] = [];
+  for (const k of [...list].filter(([t, at]) => typeof t === 'string' && Number.isFinite(at)).sort((a, b) => a[1] - b[1])) {
+    if (!isRaidRepeat(out, k[0], k[1])) out.push(k);
+  }
+  return out;
 }
 
 export function rushSynergy(rules: Pick<RushRules, 'synergy'>, kills: Map<string, [string, number][]>): Map<string, number> {

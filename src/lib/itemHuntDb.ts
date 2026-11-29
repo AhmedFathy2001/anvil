@@ -63,7 +63,7 @@ import {
   serializeHunt,
 } from '@/lib/itemHunt';
 import { huntRates } from '@/lib/huntRates';
-import { MAX_RUSH_ADJUST, RUSH_SAME_DEATH_MS, isGroupTarget, raidOfTarget, rushFromInput, rushSynergy, rushTakesRaidMode, togetherRuns, rushHiscoresCheck, rushKillProofAt, type RushEvent, type RushHeldRow, type RushRules } from '@/lib/bossRushRules';
+import { MAX_RUSH_ADJUST, RUSH_SAME_DEATH_MS, isGroupTarget, isRaidRepeat, oneRaidEach, raidOfTarget, rushFromInput, rushSynergy, rushTakesRaidMode, togetherRuns, rushHiscoresCheck, rushKillProofAt, type RushEvent, type RushHeldRow, type RushRules } from '@/lib/bossRushRules';
 import { bossKeyForName } from '@/lib/pluginStats';
 import { killTargetKeys } from '@/lib/pluginFacts/match';
 import { claimTileFacts, type FactOwner } from '@/lib/pluginFacts/factIdStore';
@@ -98,7 +98,11 @@ function huntEntrants(config: HuntConfig, participants: EntrantSource[], rates: 
       // Plugin only after a switch from every kill: the kills the hiscores had counted by then stay.
       const kc =
         config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : (mine?.kc ?? 0) + carriedKills(config.rush.carry, huntRsnKey(p.rsn));
-      return { rsn: p.rsn, statGain, rush: { kc, deaths: mine?.deaths ?? 0, synergy: mine?.synergy ?? 0, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, mine) } };
+      // Clan Synergy rides a kill that counts: no more kills done together than kills scored.
+      const synergyAt = (mine?.synergyAt ?? []).slice(0, kc);
+      const synergy = synergyAt.reduce((n, [, pts]) => n + pts, 0);
+      const counted = mine ? { ...mine, synergy, synergyAt } : mine;
+      return { rsn: p.rsn, statGain, rush: { kc, deaths: mine?.deaths ?? 0, synergy, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, counted) } };
     }
     return { rsn: p.rsn, statGain, ...(config.v === 2 ? { due: huntRowProgress(config, p.huntBaseline, p.huntCurrent, rates).due } : {}) };
   });
@@ -205,7 +209,7 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
         synergy: synergy.get(huntRsnKey(r.rsn)) ?? 0,
         adjust: r.adjust,
         gains: (r.gains ?? []).filter((g) => Array.isArray(g) && Number.isFinite(g[0]) && Number.isFinite(g[1])),
-        killTimes: (r.raids ?? []).map((x) => x[1]).filter((t) => Number.isFinite(t)),
+        killTimes: oneRaidEach(r.raids ?? []).map((x) => x[1]),
         deathTimes: deathsAt.get(r.id) ?? [],
         synergyAt: synergyAt.get(huntRsnKey(r.rsn)) ?? [],
       },
@@ -738,12 +742,6 @@ export async function creditRushKills(
       }
       if (byTarget.size === 0) continue;
       hit.add(index);
-      const total = [...byTarget.values()].reduce((a, b) => a + b, 0);
-      const group = [...byTarget.keys()].filter((t) => isGroupTarget(t, bossKeyForName(t))).map((t) => [t, now.getTime()] as [string, number]);
-      // Each target's own count, added in the statement itself: two reports racing both land.
-      const counts = [...byTarget.entries()].map(
-        ([t, n]) => sql`jsonb_build_object(${t}::text, coalesce((${weeklyParticipants.rushSeen} ->> ${t}::text)::int, 0) + ${n})`,
-      );
       const cap = await rateLimitByKey('rush-kills', String(seat.id), RUSH_KILL_LIMIT);
       if (!cap.ok) {
         log.warn('rush.rate-limited', { competitionId: comp.id, seatId: seat.id });
@@ -752,6 +750,18 @@ export async function creditRushKills(
       const factId = fact.id;
       const credited = await db.transaction(async (tx) => {
         if (!(await claimTileFacts(tx, owner, [factId], -comp.id))) return null;
+        // A raid's chest loot after its completion line is the same run (lib/bossRushRules
+        // isRaidRepeat): read under the row lock, so two reports racing still count it once.
+        // clan-scope: global -- the member's own seat, found through this clan's running rushes.
+        const [prior] = await tx.select({ raids: weeklyParticipants.rushRaids }).from(weeklyParticipants).where(eq(weeklyParticipants.id, seat.id)).for('update');
+        for (const t of [...byTarget.keys()]) if (isRaidRepeat(prior?.raids ?? [], t, now.getTime())) byTarget.delete(t);
+        if (byTarget.size === 0) return null;
+        const total = [...byTarget.values()].reduce((a, b) => a + b, 0);
+        const group = [...byTarget.keys()].filter((t) => isGroupTarget(t, bossKeyForName(t))).map((t) => [t, now.getTime()] as [string, number]);
+        // Each target's own count, added in the statement itself: two reports racing both land.
+        const counts = [...byTarget.entries()].map(
+          ([t, n]) => sql`jsonb_build_object(${t}::text, coalesce((${weeklyParticipants.rushSeen} ->> ${t}::text)::int, 0) + ${n})`,
+        );
         // clan-scope: global -- the member's own seat, found through this clan's running rushes.
         const [after] = await tx
           .update(weeklyParticipants)
@@ -765,7 +775,7 @@ export async function creditRushKills(
         return after?.seen ?? {};
       });
       if (credited) {
-        done.credited += total;
+        done.credited += [...byTarget.values()].reduce((a, b) => a + b, 0);
         // Kills the hiscores cannot vouch for: the 1st at a target and every RUSH_KILL_PROOF_EVERY-th
         // after ask the plugin for a screenshot, filed under a key it uploads to.
         for (const [t, n] of byTarget) {
@@ -865,7 +875,7 @@ async function rushCarry(config: HuntConfig, competitionId: number): Promise<Rec
   if (!isRush(config)) return {};
   // clan-scope: global -- one competition's seats by its id; the caller settled the owning clan.
   const rows = await db
-    .select({ rsn: weeklyParticipants.rsnNormalized, base: weeklyParticipants.baselineValue, cur: weeklyParticipants.currentValue, kc: weeklyParticipants.rushKc, byTarget: weeklyParticipants.rushSeen })
+    .select({ rsn: weeklyParticipants.rsnNormalized, base: weeklyParticipants.baselineValue, cur: weeklyParticipants.currentValue, kc: weeklyParticipants.rushKc, byTarget: weeklyParticipants.rushSeen, baseParts: weeklyParticipants.baselineParts, hiscoresParts: weeklyParticipants.hiscoresParts })
     .from(weeklyParticipants)
     .where(eq(weeklyParticipants.competitionId, competitionId));
   const tracked = huntStat(config) != null;
@@ -874,7 +884,9 @@ async function rushCarry(config: HuntConfig, competitionId: number): Promise<Rec
   for (const r of rows) {
     const gain = tracked && r.base != null && r.cur != null ? Math.max(0, r.cur - r.base) : 0;
     const offHiscores = Object.entries(r.byTarget ?? {}).reduce((n, [t, v]) => n + (off.has(t.toLowerCase()) && typeof v === 'number' ? v : 0), 0);
-    const extra = gain + offHiscores - (r.kc ?? 0);
+    // Less what plugin only will score of the plugin's own: a kill reported twice (a raid's chest) is held there, so it is not taken off here.
+    const plugin = Math.min(r.kc ?? 0, rushHiscoresCheck(r.byTarget, bossKeyForName, r.baseParts, r.hiscoresParts).scored);
+    const extra = gain + offHiscores - plugin;
     if (extra > 0) out[huntRsnKey(r.rsn)] = extra;
   }
   return out;
