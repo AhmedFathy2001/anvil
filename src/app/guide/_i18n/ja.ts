@@ -269,6 +269,12 @@ const ja: PartialGuideDict = {
         blurb: 'ドロップタイルの確率の意味、運の計算方法、そしてベストな日・週・月・年がどこに表示されるかを説明します。',
         minutes: '約3分',
       },
+      clips: {
+        eyebrow: 'プレイヤー向け',
+        title: 'OBSでクリップ',
+        blurb: 'ペット、ドロップ、その他の瞬間の短い動画を OBS から保存して Discord に投稿します。OBS の設定、複数クライアントでのプレイ、Source Record のインストールについて説明します。',
+        minutes: '約4分',
+      },
     },
   },
 
@@ -1050,6 +1056,7 @@ const ja: PartialGuideDict = {
           },
         ],
       },
+      clips: '投稿と一緒に動画も使いたいですか？同じページの **Clips** は、ペット、ドロップ、その他の瞬間が起きたときに OBS から短いクリップを保存します。OBS の設定と複数クライアントでのプレイは [OBSでクリップ]({clipsGuide}) にあります。',
     },
 
     trouble: {
@@ -5079,6 +5086,125 @@ const ja: PartialGuideDict = {
         '自分の記録は、キャラクターのページの **Records** の下で見られます。クランの記録保持者は **Members → Records** にあります。',
         '**Efficient hours played** は、あなたの成長が良いトレーニング方法で何時間かかるかを示すので、速いスキルと遅いスキルを比べられます。**Efficient hours bossed** は、キルについて同じことをします。レートは OSRS Wiki から取得され、アイアンマンのアカウントは独自のレートを使います。',
       ],
+    },
+  },
+
+  clips: {
+    metaTitle: 'OBSでクリップ — Anvil',
+    metaDescription: 'Anvil クリップの設定：OBS の WebSocket サーバーとリプレイバッファ、RuneLite の設定、Source Record を使った複数クライアントでのプレイ、Windows、macOS、Linux への Source Record のインストール、各警告の意味。',
+    eyebrow: 'プレイヤー向け',
+    title: 'OBSでクリップ',
+    dek: '選んだ瞬間が起きると、Anvil は OBS から直前の数秒を保存し、動画を Discord に投稿します。このページでは、1つのクライアントでも複数のクライアントでも設定方法を説明します。',
+    facts: [
+      {
+        strong: 'OBS 28以降',
+        rest: '必要な機能はすべて組み込み済み',
+      },
+      {
+        strong: 'Source Record',
+        rest: '複数クライアントでプレイする場合のみ',
+      },
+      {
+        strong: '投稿先',
+        rest: 'クランのクリップチャンネル、または自分の Webhook',
+      },
+    ],
+    footnote: 'プラグイン自体のインストールは[プレイヤー向けセットアップガイド]({pluginGuide})にあります。その他の投稿設定は[設定をページごとに]({settingsGuide})を参照してください。',
+    what: {
+      title: 'クリップとは',
+      body: [
+        'OBS は録画中の直前数秒を **Replay Buffer** に保持できます。選んだ瞬間（ペット、目立つドロップ、レベルアップなど）が起きたときや、クリップ用のホットキーを押したときに、Anvil プラグインが OBS にそのバッファを保存させます。その後 Anvil は動画をクランのクリップチャンネル、または自分の Webhook に投稿します。',
+        '[Settings → Posts & alerts → Clips](/settings/posts#posts-clips) で有効にして、必要な瞬間にチェックを入れてください。**Share my clips with my clan** をオンにすると、クランにクリップチャンネルがある場合はそこに送られます。ない場合は、クリップを受け取る自分の Webhook に送られます。どちらもない場合、クリップはパソコンに残ります。',
+      ],
+    },
+    obs: {
+      title: 'OBSを設定する',
+      intro: 'OBS Studio 28以降が必要で、RuneLite と同じパソコンにインストールされている必要があります。Anvil が接続する WebSocket サーバーは組み込まれています。',
+      steps: [
+        'OBS で **Tools → WebSocket Server Settings** を開きます。**Enable WebSocket server** にチェックを入れます。**Server Port** は **4455** のままにし、**Enable Authentication** にチェックを入れてパスワードを設定します。**OK** を押します。',
+        'RuneLite で Anvil プラグインの設定を開き、**Clips (OBS)** セクションを開きます。同じポートとパスワードを **OBS port** と **OBS password** に入力します。**OBS host** は `localhost` のままにします。',
+        'OBS に戻り、**Settings → Output** を開いて **Enable Replay Buffer** にチェックを入れます（詳細モードでは専用の **Replay Buffer** タブがあります）。**Maximum Replay Time** は30秒がおすすめです。**OK** を押します。',
+        'シーンにゲーム画面が表示されていることを確認してください。例えば RuneLite の **Window Capture** または **Game Capture** です。',
+      ],
+      outro: '以上です。Anvil が OBS に接続すると、リプレイバッファを自動的に開始します。手動でもクリップしたい場合は、同じ **Clips (OBS)** セクションで **Clip hotkey** を設定してください。設定で Clips がオンのとき、押すと直前の数秒を保存します。',
+    },
+    clients: {
+      title: '複数クライアントでプレイする',
+      body: [
+        'OBS は1つの画面を録画します。2つのクライアントでプレイしていると、一方のクリップにもう一方が映ってしまうことがあります。',
+        '解決策は **Source Record** です。Exeldro 氏による無料の OBS プラグインです（[インストール方法](#install)）。インストール後、同じ Clips 設定で **I play on more than one client** をオンにします。Anvil は各 RuneLite ウィンドウのキャプチャに **Anvil clips** という Source Record フィルターを追加します。リプレイバッファはオン、録画はオフになるので、各クライアントは自分のウィンドウだけをクリップできます。',
+      ],
+      rows: [
+        {
+          term: 'One capture per client',
+          body: '各クライアントには、自分のウィンドウを指した専用のキャプチャソースが OBS に必要です。',
+        },
+        {
+          term: 'ウィンドウタイトル',
+          body: '各ウィンドウのタイトルに **RuneLite - あなたの名前** が表示される必要があります。これは RuneLite の標準設定です。Anvil はこれで正しいキャプチャを見つけます。',
+        },
+        {
+          term: 'Source Record がない場合',
+          body: 'クライアントは、そのウィンドウが OBS の画面に表示されているときだけクリップできます。',
+        },
+      ],
+    },
+    install: {
+      title: 'Source Record のインストール',
+      intro: '[OBS フォーラムの Source Record ページ](https://obsproject.com/forum/resources/source-record.1285/)または[GitHub のリリース](https://github.com/exeldro/obs-source-record/releases)からダウンロードしてください。先に OBS を閉じてから、お使いのシステムに合うファイルを選んでください。',
+      rows: [
+        {
+          term: 'Windows',
+          body: '**source-record-…-windows-installer.exe** を実行し、画面の指示に従います。または **source-record-…-windows.zip** を解凍し、中のフォルダを OBS のフォルダ（通常は `C:\\Program Files\\obs-studio\\`）にコピーします。既存のフォルダとはマージしてください。OBS がプラグインの読み込みに失敗したと表示する場合は、最新の Microsoft Visual C++ Redistributable をインストールしてください。',
+        },
+        {
+          term: 'macOS',
+          body: '**.pkg** を開いて指示に従います。**macos-universal** はすべての Mac で動作します。**macos-arm64**（Apple Silicon）と **macos-x86_64**（Intel）のビルドもあります。',
+        },
+        {
+          term: 'Linux',
+          body: '**source-record-…-ubuntu-22.04.tar.gz** を `~/.config/obs-studio/plugins/` に展開します（フォルダがなければ作成してください）。最終的に `~/.config/obs-studio/plugins/source-record/bin/64bit/source-record.so` があれば成功です。sudo は不要です。',
+        },
+        {
+          term: 'Linux、OBS が Flatpak の場合',
+          body: 'Source Record は OBS のアドオンとして Flathub にあります。`flatpak install flathub com.obsproject.Studio.Plugin.SourceRecord` を実行してください。',
+        },
+      ],
+      outro: 'その後、OBS を再起動します。任意のソースを右クリックし、**Filters** を開いて **+** を押してください。リストに **Source Record** があります。',
+      note: {
+        tag: 'OBSのバージョンに合わせる',
+        body: 'Source Record の各更新は、対応する OBS のバージョン範囲向けにビルドされており、フォーラムのページにその範囲が書かれています。両方を最新に保ってください。インストール後に OBS が起動しない場合や、一覧に **Source Record** がない場合は、ビルドがお使いの OBS と合っていません。',
+      },
+    },
+    trouble: {
+      title: 'プラグインが警告を出すとき',
+      intro: 'クリップが動作しないときは、プラグインがゲーム内に短い1行を表示します。それぞれの意味は以下のとおりです。',
+      rows: [
+        {
+          term: 'Anvil clips: OBS isn\'t reachable',
+          body: 'OBS が起動していない、WebSocket サーバーがオフになっている、または **Clips (OBS)** のポートが一致していません。OBS の **Tools → WebSocket Server Settings** を確認してください。',
+        },
+        {
+          term: 'Anvil clips: OBS replay buffer is off',
+          body: 'リプレイバッファが動いていません。OBS の **Controls** にある **Start Replay Buffer** を押してください。Anvil は接続時に開始しますが、自分で止めた場合はそのまま停止したままになります。',
+        },
+        {
+          term: 'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
+          body: 'Anvil がリプレイバッファを開始しようとしましたが、有効になっていないため OBS が拒否しました。**Settings → Output** の **Enable Replay Buffer** にチェックを入れてください。',
+        },
+        {
+          term: 'Anvil clips: OBS refused the password',
+          body: 'RuneLite のパスワードが OBS のものと一致しません。OBS の WebSocket 設定にある **Show Connect Info** に表示されるので、そこからコピーしてください。',
+        },
+        {
+          term: 'Anvil clips: install Source Record in OBS for per-client clips',
+          body: '**I play on more than one client** がオンですが、OBS に Source Record がありません。[インストール](#install)して OBS を再起動するか、このスイッチをオフにしてください。',
+        },
+      ],
+      note: {
+        tag: '大きなクリップ',
+        body: 'Discord で投稿できるファイルは 10 MB までです。それより大きいクリップは、投稿前に該当の瞬間に切り詰められ、自動的に縮小されます。',
+      },
     },
   },
 };

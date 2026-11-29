@@ -67,7 +67,7 @@ export default async function PluginGuide({ lang }: { lang: string }) {
   // that mention it stop rendering without ripping the strings out of fifteen locales.
   const federationEnabled = false;
 
-  const v = { origin, clanName, panelGuide: guideHref(locale.code, 'side-panel') };
+  const v = { origin, clanName, panelGuide: guideHref(locale.code, 'side-panel'), clipsGuide: guideHref(locale.code, 'clips') };
 
   const discordLink = discordInvite ? (
     <a href={discordInvite} target="_blank" rel="noopener noreferrer" className="text-gold hover:text-gold-light">
@@ -307,6 +307,8 @@ export default async function PluginGuide({ lang }: { lang: string }) {
           caption={p.notifications.caFigure.caption}
           legend={legend(p.notifications.caFigure.legend, v)}
         />
+
+        <p className="text-text-muted">{rt(p.notifications.clips, v)}</p>
       </Section>
 
       {/* ---------------------------------------------------------------- 7, 8 */}

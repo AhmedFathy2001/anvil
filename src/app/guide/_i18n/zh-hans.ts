@@ -267,6 +267,12 @@ const zhHans: PartialGuideDict = {
         blurb: '了解掉落格的概率含义、运气如何计算，以及你的最佳日、周、月、年在哪里显示。',
         minutes: '约 3 分钟',
       },
+      clips: {
+        eyebrow: '给玩家',
+        title: '用 OBS 录制片段',
+        blurb: '从 OBS 保存宠物、掉落和其他精彩时刻的短视频，并发布到 Discord。包括设置 OBS、在多个客户端上游玩，以及安装 Source Record。',
+        minutes: '约 4 分钟',
+      },
     },
   },
 
@@ -1047,6 +1053,7 @@ const zhHans: PartialGuideDict = {
           },
         ],
       },
+      clips: '想让帖子带上视频？同一页的 **Clips** 会在宠物、掉落或其他时刻出现时，从 OBS 保存一段短片段。设置 OBS 以及在多个客户端上游玩的说明，请看 [用 OBS 录制片段]({clipsGuide})。',
     },
 
     trouble: {
@@ -5071,6 +5078,125 @@ const zhHans: PartialGuideDict = {
         '你可以在角色页面的 **Records** 下看到自己的记录。团队的记录保持者在 **Members → Records**。',
         '**Efficient hours played** 是你的收益按优良训练方式需要多长时间，以便比较快速技能与慢速技能。**Efficient hours bossed** 对击杀做同样的事情。比率来自 OSRS Wiki，ironman 账号使用各自的比率。',
       ],
+    },
+  },
+
+  clips: {
+    metaTitle: '用 OBS 录制片段 — Anvil',
+    metaDescription: '设置 Anvil 片段：OBS 的 WebSocket 服务器和回放缓冲、RuneLite 设置、使用 Source Record 在多个客户端上游玩、在 Windows、macOS 和 Linux 上安装 Source Record，以及每条警告的含义。',
+    eyebrow: '给玩家',
+    title: '用 OBS 录制片段',
+    dek: '当你选定的时刻发生时，Anvil 会从 OBS 保存最后几秒，并把视频发布到 Discord。本页说明如何设置，单个客户端或多个客户端都适用。',
+    facts: [
+      {
+        strong: 'OBS 28 或更新版本',
+        rest: '已内置所有功能',
+      },
+      {
+        strong: 'Source Record',
+        rest: '仅当你在多个客户端上游玩时需要',
+      },
+      {
+        strong: '发布',
+        rest: '到你 clan 的片段频道，或你自己的 webhook',
+      },
+    ],
+    footnote: '插件本身的安装见[玩家设置指南]({pluginGuide})。你的其他发布开关见[逐页设置]({settingsGuide})。',
+    what: {
+      title: '什么是片段',
+      body: [
+        'OBS 可以在它的 **Replay Buffer** 中保留所录内容的最后几秒。当你选定的时刻发生（如宠物、稀有掉落、等级等），或你按下片段快捷键时，Anvil 插件会让 OBS 保存这段缓冲。随后 Anvil 会把视频发布到你 clan 的片段频道，或你自己的 webhook。',
+        '在 [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) 中开启并勾选你想要的时刻。开启 **Share my clips with my clan** 后，如果 clan 设有片段频道，片段会发到那里；否则发到你自己接收片段的 webhook。两者都没有时，片段只保存在你的电脑上。',
+      ],
+    },
+    obs: {
+      title: '设置 OBS',
+      intro: '你需要 OBS Studio 28 或更新版本，并且与 RuneLite 在同一台电脑上。Anvil 连接的 WebSocket 服务器已内置。',
+      steps: [
+        '在 OBS 中打开 **Tools → WebSocket Server Settings**。勾选 **Enable WebSocket server**。保持 **Server Port** 为 **4455**，勾选 **Enable Authentication** 并设置密码。点击 **OK**。',
+        '在 RuneLite 中打开 Anvil 插件设置里的 **Clips (OBS)** 部分。在 **OBS port** 和 **OBS password** 中填入相同的端口和密码。**OBS host** 保持 `localhost`。',
+        '回到 OBS，打开 **Settings → Output** 并勾选 **Enable Replay Buffer**（在高级模式下，它有自己的 **Replay Buffer** 标签页）。**Maximum Replay Time** 设为 30 秒较为合适。点击 **OK**。',
+        '确保你的场景显示游戏画面，例如对 RuneLite 使用 **Window Capture** 或 **Game Capture**。',
+      ],
+      outro: '设置完成。Anvil 连接到 OBS 时会自动为你启动回放缓冲。想手动录制？在同一个 **Clips (OBS)** 部分设置 **Clip hotkey**。只要你的设置中开启了 Clips，按下它就会保存最后几秒。',
+    },
+    clients: {
+      title: '在多个客户端上游玩',
+      body: [
+        'OBS 只录制一个画面。如果你同时玩两个客户端，其中一个的片段可能会显示另一个。',
+        '解决方法是 **Source Record**，这是 Exeldro 制作的免费 OBS 插件（[安装方法](#install)）。安装后，在同一个 Clips 设置中开启 **I play on more than one client**。Anvil 会为每个 RuneLite 窗口的捕获添加一个 **Anvil clips** Source Record 滤镜，回放缓冲开启、录制关闭，这样每个客户端只录制自己的窗口。',
+      ],
+      rows: [
+        {
+          term: 'One capture per client',
+          body: '每个客户端需要在 OBS 中有自己的捕获源，指向自己的窗口。',
+        },
+        {
+          term: '窗口标题',
+          body: '每个窗口的标题都要显示 **RuneLite - 你的名字**，这是 RuneLite 的默认格式。Anvil 通过它找到正确的捕获。',
+        },
+        {
+          term: '没有 Source Record',
+          body: '客户端只有在其窗口显示在 OBS 画面中时才会录制。',
+        },
+      ],
+    },
+    install: {
+      title: '安装 Source Record',
+      intro: '可以从 [OBS 论坛上的 Source Record 页面](https://obsproject.com/forum/resources/source-record.1285/)或[其 GitHub 发布页](https://github.com/exeldro/obs-source-record/releases)下载。先关闭 OBS，然后选择适合你系统的文件。',
+      rows: [
+        {
+          term: 'Windows',
+          body: '运行 **source-record-…-windows-installer.exe** 并按提示操作。或解压 **source-record-…-windows.zip**，把其中的文件夹复制到你的 OBS 文件夹（通常是 `C:\\Program Files\\obs-studio\\`），与现有内容合并。如果 OBS 提示插件加载失败，请安装最新的 Microsoft Visual C++ Redistributable。',
+        },
+        {
+          term: 'macOS',
+          body: '打开 **.pkg** 并按提示操作。**macos-universal** 适用于所有 Mac。另有 **macos-arm64**（Apple Silicon）和 **macos-x86_64**（Intel）版本。',
+        },
+        {
+          term: 'Linux',
+          body: '把 **source-record-…-ubuntu-22.04.tar.gz** 解压到 `~/.config/obs-studio/plugins/`（如果没有该文件夹，请先创建）。最终应有 `~/.config/obs-studio/plugins/source-record/bin/64bit/source-record.so`。无需 sudo。',
+        },
+        {
+          term: 'Linux，OBS 为 Flatpak',
+          body: 'Source Record 已作为 OBS 插件上架 Flathub。运行 `flatpak install flathub com.obsproject.Studio.Plugin.SourceRecord`。',
+        },
+      ],
+      outro: '然后重新启动 OBS。右键点击任意来源，打开 **Filters** 并按 **+**：列表中就有 **Source Record**。',
+      note: {
+        tag: '与 OBS 版本匹配',
+        body: '每个 Source Record 更新都针对一定范围的 OBS 版本构建，论坛页面会说明具体范围。请同时保持两者更新。如果安装后 OBS 无法启动，或列表中找不到 **Source Record**，说明构建版本与你的 OBS 不匹配。',
+      },
+    },
+    trouble: {
+      title: '插件发出警告时',
+      intro: '当片段无法工作时，插件会在游戏中显示一行简短提示。以下是每条提示的含义。',
+      rows: [
+        {
+          term: 'Anvil clips: OBS isn\'t reachable',
+          body: 'OBS 没有运行、其 WebSocket 服务器已关闭，或 **Clips (OBS)** 中的端口不一致。请检查 OBS 中的 **Tools → WebSocket Server Settings**。',
+        },
+        {
+          term: 'Anvil clips: OBS replay buffer is off',
+          body: '回放缓冲没有运行。请在 OBS 的 **Controls** 下按 **Start Replay Buffer**。Anvil 连接时会启动它，但如果你自己停止了，它就会保持停止。',
+        },
+        {
+          term: 'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
+          body: 'Anvil 尝试启动回放缓冲，但 OBS 拒绝了，因为它没有启用。请在 **Settings → Output** 下勾选 **Enable Replay Buffer**。',
+        },
+        {
+          term: 'Anvil clips: OBS refused the password',
+          body: 'RuneLite 中的密码与 OBS 的不一致。OBS 的 WebSocket 设置中的 **Show Connect Info** 会显示密码，请从那里复制。',
+        },
+        {
+          term: 'Anvil clips: install Source Record in OBS for per-client clips',
+          body: '**I play on more than one client** 已开启，但 OBS 没有 Source Record。[安装它](#install)并重启 OBS，或关闭该开关。',
+        },
+      ],
+      note: {
+        tag: '大片段',
+        body: 'Discord 最大支持 10 MB 的文件。更大的片段会在发布前自动裁剪到该时刻并压缩。',
+      },
     },
   },
 };

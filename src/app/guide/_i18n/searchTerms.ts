@@ -176,6 +176,12 @@ export const SEARCH_TERMS: Record<Exclude<GuidePage, ''>, string[]> = {
     'records', 'best day', 'best week', 'best month', 'best year', 'efficient hours', 'ehp', 'ehb',
     'hours played', 'hours bossed', 'wiki', 'whats new', "what's new", 'changelog', 'release notes',
   ],
+  clips: [
+    'clips', 'clip', 'video', 'videos', 'obs', 'obs studio', 'replay buffer', 'replay', 'websocket',
+    'source record', 'exeldro', 'two clients', 'multi client', 'multiple clients', 'more than one client', 'hotkey',
+    'clip hotkey', 'recording', 'flatpak', 'linux', 'mac', 'windows', 'install source record',
+    "obs isn't reachable", 'refused the password', 'replay buffer is off', 'too big', '10 mb',
+  ],
   'clan-events': [
     'clan event', 'clan events', 'mass', 'masses', 'raid night', 'drop party', 'meetup', 'rsvp', "i'm going",
     'going', 'schedule', 'calendar', 'fill the gap', 'reminder', 'recurring', 'every week', 'sign-ups', 'spots',

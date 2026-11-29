@@ -52,6 +52,31 @@ export interface ClipPrefs {
 
 export const CLIP_DEFAULTS: ClipPrefs = { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
 
+/** The public guide for clips (/guide/clips), and its Source Record install section. */
+export const CLIPS_GUIDE_HREF = '/guide/clips';
+export const SOURCE_RECORD_GUIDE_HREF = '/guide/clips#install';
+
+/**
+ * Turning "I play on more than one client" ON asks first: it only works with Source Record installed
+ * in OBS, and a player who skips that gets a warning and no clips from a hidden window. Turning it
+ * off never asks.
+ */
+export const perWindowNeedsConfirm = (current: boolean, next: boolean): boolean => !current && next;
+
+/** The words of that confirmation (settings/EmissionPanels). */
+export const PER_WINDOW_CONFIRM = {
+  title: 'Turn on clips for more than one client?',
+  body: 'This needs the free Source Record plugin installed in OBS, by Exeldro.',
+  points: [
+    'Anvil adds an "Anvil clips" filter to each RuneLite capture in OBS, with its replay buffer on and recording off.',
+    'Each client needs its own capture source in OBS, showing its window titled "RuneLite - <your name>".',
+    'Without Source Record, a client only clips while its window is on screen.',
+  ],
+  guideLabel: 'How to install Source Record',
+  confirmLabel: 'Turn on',
+  cancelLabel: 'Cancel',
+} as const;
+
 /** Anything (stored JSON, a PATCH body, nothing) → complete ClipPrefs. */
 export function normalizeClipPrefs(raw: unknown): ClipPrefs {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};

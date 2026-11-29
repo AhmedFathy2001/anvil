@@ -272,6 +272,12 @@ const fr: PartialGuideDict = {
           'Ce que signifient les probabilités d’une case de drop, comment la chance est calculée, et où apparaissent vos meilleurs jour, semaine, mois et année.',
         minutes: '~3 min',
       },
+      clips: {
+        eyebrow: 'Pour les joueurs',
+        title: 'Clips avec OBS',
+        blurb: 'Enregistre une courte vidéo de tes pets, drops et autres moments depuis OBS, puis publie-la sur Discord. Configurer OBS, jouer sur plusieurs clients et installer Source Record.',
+        minutes: '~4 min',
+      },
     },
   },
 
@@ -1055,6 +1061,7 @@ const fr: PartialGuideDict = {
           },
         ],
       },
+      clips: 'Tu veux une vidéo avec tes posts ? **Clips**, sur la même page, enregistre un court clip depuis OBS quand un pet, un drop ou un autre moment se produit. La configuration d\'OBS, et le jeu sur plusieurs clients, se trouvent dans [Clips avec OBS]({clipsGuide}).',
     },
 
     trouble: {
@@ -5103,6 +5110,125 @@ const fr: PartialGuideDict = {
         'Vous voyez les vôtres sur la page de votre personnage, sous **Records**. Les détenteurs de records de votre clan sont dans **Members → Records**.',
         '**Efficient hours played** correspond au temps que vos gains prendraient avec de bonnes méthodes d’entraînement, pour pouvoir comparer une compétence rapide et une lente. **Efficient hours bossed** fait la même chose pour les kills. Les taux viennent de l’OSRS Wiki, et les comptes ironman utilisent leurs propres taux.',
       ],
+    },
+  },
+
+  clips: {
+    metaTitle: 'Clips avec OBS — Anvil',
+    metaDescription: 'Configure les clips Anvil : le serveur WebSocket et le replay buffer d\'OBS, les réglages RuneLite, jouer sur plusieurs clients avec Source Record, installer Source Record sur Windows, macOS et Linux, et ce que signifie chaque avertissement.',
+    eyebrow: 'Pour les joueurs',
+    title: 'Clips avec OBS',
+    dek: 'Quand un de tes moments choisis se produit, Anvil enregistre les dernières secondes depuis OBS et publie la vidéo sur Discord. Cette page explique comment le configurer, sur un client ou sur plusieurs.',
+    facts: [
+      {
+        strong: 'OBS 28 ou plus récent',
+        rest: 'a tout intégré',
+      },
+      {
+        strong: 'Source Record',
+        rest: 'seulement si tu joues sur plusieurs clients',
+      },
+      {
+        strong: 'Posts',
+        rest: 'vers le salon de clips de ton clan ou ton propre webhook',
+      },
+    ],
+    footnote: 'L\'installation de la plugin elle-même est dans le [guide de configuration joueur]({pluginGuide}). Tes autres interrupteurs de posts sont dans [Paramètres, page par page]({settingsGuide}).',
+    what: {
+      title: 'Ce qu\'est un clip',
+      body: [
+        'OBS peut conserver les dernières secondes de ce qu\'il enregistre dans son **Replay Buffer**. Quand un de tes moments choisis se produit (un pet, un drop notable, un niveau, etc.), ou que tu appuies sur ta touche de clip, le plugin Anvil demande à OBS d\'enregistrer ce buffer. Anvil publie ensuite la vidéo dans le salon de clips de ton clan, ou dans ton propre webhook.',
+        'Active-le dans [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) et coche les moments que tu veux. Avec **Share my clips with my clan** activé, les clips vont dans le salon de clips de ton clan s\'il en a un. Sinon, ils vont dans tes propres webhooks qui acceptent les clips. Si aucun des deux n\'est activé, ils restent sur ton ordinateur.',
+      ],
+    },
+    obs: {
+      title: 'Configurer OBS',
+      intro: 'Il te faut OBS Studio 28 ou plus récent, sur le même ordinateur que RuneLite. Le serveur WebSocket auquel Anvil se connecte est déjà intégré.',
+      steps: [
+        'Dans OBS, ouvre **Tools → WebSocket Server Settings**. Coche **Enable WebSocket server**. Laisse **Server Port** sur **4455**, coche **Enable Authentication** et définis un mot de passe. Appuie sur **OK**.',
+        'Dans RuneLite, ouvre les réglages du plugin Anvil et la section **Clips (OBS)**. Mets le même port et le même mot de passe dans **OBS port** et **OBS password**. **OBS host** reste `localhost`.',
+        'De retour dans OBS, ouvre **Settings → Output** et coche **Enable Replay Buffer** (en mode avancé, il a son propre onglet **Replay Buffer**). 30 secondes est une bonne **Maximum Replay Time**. Appuie sur **OK**.',
+        'Vérifie que ta scène affiche le jeu, par exemple une **Window Capture** ou une **Game Capture** de RuneLite.',
+      ],
+      outro: 'C\'est tout. Quand Anvil se connecte à OBS, il démarre le replay buffer pour toi. Tu veux aussi clipper à la main ? Définis **Clip hotkey** dans la même section **Clips (OBS)**. Elle clippe les dernières secondes dès que Clips est activé dans tes réglages.',
+    },
+    clients: {
+      title: 'Jouer sur plusieurs clients',
+      body: [
+        'OBS enregistre une seule image. Si tu joues avec deux clients, un clip de l\'un pourrait montrer l\'autre.',
+        'La solution est **Source Record**, un plugin OBS gratuit d\'Exeldro ([comment l\'installer](#install)). Installe-le, puis active **I play on more than one client** dans les mêmes réglages Clips. Anvil ajoute alors un filtre Source Record **Anvil clips** à la capture de chaque fenêtre RuneLite, avec le replay buffer activé et l\'enregistrement désactivé, pour que chaque client clippe sa propre fenêtre.',
+      ],
+      rows: [
+        {
+          term: 'Une capture par client',
+          body: 'chaque client a besoin de sa propre source de capture dans OBS, pointée sur sa propre fenêtre.',
+        },
+        {
+          term: 'Le titre de la fenêtre',
+          body: 'chaque fenêtre doit afficher **RuneLite - votre nom** dans son titre, ce que RuneLite fait par défaut. C\'est ainsi qu\'Anvil trouve la bonne capture.',
+        },
+        {
+          term: 'Sans Source Record',
+          body: 'un client ne clippe que pendant que sa fenêtre est à l\'écran dans OBS.',
+        },
+      ],
+    },
+    install: {
+      title: 'Installer Source Record',
+      intro: 'Télécharge-le sur la [page Source Record du forum OBS](https://obsproject.com/forum/resources/source-record.1285/) ou sur [ses releases GitHub](https://github.com/exeldro/obs-source-record/releases). Ferme d\'abord OBS, puis choisis le fichier pour ton système.',
+      rows: [
+        {
+          term: 'Windows',
+          body: 'lance **source-record-…-windows-installer.exe** et suis les étapes. Ou décompresse **source-record-…-windows.zip** et copie ses dossiers dans ton dossier OBS, généralement `C:\\Program Files\\obs-studio\\`, en les fusionnant avec ce qui s\'y trouve. Si OBS indique que le plugin n\'a pas pu se charger, installe la dernière Microsoft Visual C++ Redistributable.',
+        },
+        {
+          term: 'macOS',
+          body: 'ouvre le **.pkg** et suis les étapes. **macos-universal** fonctionne sur tous les Mac. Il existe aussi les builds **macos-arm64** (Apple Silicon) et **macos-x86_64** (Intel).',
+        },
+        {
+          term: 'Linux',
+          body: 'extrais **source-record-…-ubuntu-22.04.tar.gz** dans `~/.config/obs-studio/plugins/` (crée le dossier s\'il n\'existe pas). Tu dois obtenir `~/.config/obs-studio/plugins/source-record/bin/64bit/source-record.so`. Pas besoin de sudo.',
+        },
+        {
+          term: 'Linux, OBS en Flatpak',
+          body: 'Source Record est disponible sur Flathub en tant qu\'add-on OBS. Lance `flatpak install flathub com.obsproject.Studio.Plugin.SourceRecord`.',
+        },
+      ],
+      outro: 'Ensuite, relance OBS. Fais un clic droit sur une source, ouvre **Filters** et appuie sur **+** : **Source Record** figure dans la liste.',
+      note: {
+        tag: 'Adapte ta version d\'OBS',
+        body: 'Chaque mise à jour de Source Record est compilée pour une plage de versions d\'OBS, et la page du forum indique laquelle. Garde les deux à jour. Si OBS ne démarre plus après l\'installation, ou si **Source Record** n\'apparaît pas dans la liste, le build ne correspond pas à ton OBS.',
+      },
+    },
+    trouble: {
+      title: 'Quand le plugin t\'avertit',
+      intro: 'Quand les clips ne peuvent pas fonctionner, le plugin affiche une courte ligne dans le jeu. Voici ce que signifie chacune.',
+      rows: [
+        {
+          term: 'Anvil clips: OBS isn\'t reachable',
+          body: 'OBS n\'est pas lancé, son serveur WebSocket est désactivé, ou le port dans **Clips (OBS)** ne correspond pas. Vérifie **Tools → WebSocket Server Settings** dans OBS.',
+        },
+        {
+          term: 'Anvil clips: OBS replay buffer is off',
+          body: 'le replay buffer ne tourne pas. Appuie sur **Start Replay Buffer** sous **Controls** dans OBS. Anvil le démarre à la connexion, mais si tu l\'arrêtes toi-même, il reste arrêté.',
+        },
+        {
+          term: 'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
+          body: 'Anvil a essayé de démarrer le replay buffer, mais OBS a refusé car il n\'est pas activé. Coche **Enable Replay Buffer** sous **Settings → Output**.',
+        },
+        {
+          term: 'Anvil clips: OBS refused the password',
+          body: 'le mot de passe dans RuneLite n\'est pas celui d\'OBS. **Show Connect Info** dans les réglages WebSocket d\'OBS l\'affiche, copie-le à partir de là.',
+        },
+        {
+          term: 'Anvil clips: install Source Record in OBS for per-client clips',
+          body: '**I play on more than one client** est activé, mais OBS n\'a pas Source Record. [Installe-le](#install) et relance OBS, ou désactive l\'interrupteur.',
+        },
+      ],
+      note: {
+        tag: 'Gros clips',
+        body: 'Discord accepte les fichiers jusqu\'à 10 Mo. Un clip plus gros est réduit au moment voulu et compressé automatiquement avant d\'être publié.',
+      },
     },
   },
 };

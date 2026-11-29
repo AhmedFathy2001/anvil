@@ -15,7 +15,9 @@ import { HOOK_KIND_LABELS } from '@/lib/webhookKinds';
 import { useUnsavedChanges, UnsavedIndicator } from '@/components/UnsavedChanges';
 import AnnounceKindsEditor from '@/components/AnnounceKindsEditor';
 import type { PersonalKinds } from '@/lib/notifyKinds';
-import { CLIP_KINDS, CLIP_KIND_LABELS, type ClipPrefs } from '@/lib/clipRules';
+import { CLIP_KINDS, CLIP_KIND_LABELS, CLIPS_GUIDE_HREF, PER_WINDOW_CONFIRM, SOURCE_RECORD_GUIDE_HREF, perWindowNeedsConfirm, type ClipPrefs } from '@/lib/clipRules';
+import ClanLink from '@/components/ClanLink';
+import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
@@ -606,7 +608,7 @@ function DropModeRow({
   );
 }
 
-function PrefRow({ title, hint, children }: { title: string; hint: string; children: React.ReactNode }) {
+function PrefRow({ title, hint, children }: { title: string; hint: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
@@ -634,6 +636,40 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
   const p = view.notifyPrefs;
   const save = (change: Partial<NotifyPrefs>) => patch({ notifyPrefs: change });
   const saveClips = (change: Partial<ClipPrefs>) => patch({ notifyPrefs: { clips: { ...p.clips, ...change } } });
+  const { confirm } = useDialog();
+  // On asks first (it needs Source Record in OBS); off never does. Cancel leaves it off.
+  const savePerWindow = async (next: boolean) => {
+    if (perWindowNeedsConfirm(p.clips.perWindow, next)) {
+      const c = PER_WINDOW_CONFIRM;
+      const ok = await confirm({
+        title: c.title,
+        body: c.body,
+        tone: 'gold',
+        confirmLabel: c.confirmLabel,
+        cancelLabel: c.cancelLabel,
+        details: (
+          <>
+            <ul className="list-disc space-y-1 ps-5">
+              {c.points.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            <ClanLink
+              href={SOURCE_RECORD_GUIDE_HREF}
+              target="_blank"
+              rel="noopener"
+              className="mt-4 flex items-center justify-between gap-2 rounded-lg border border-gold/50 bg-gold/10 px-3 py-2.5 font-semibold text-gold hover:bg-gold/20 hover:text-gold-light"
+            >
+              {c.guideLabel}
+              <span aria-hidden>&rarr;</span>
+            </ClanLink>
+          </>
+        ),
+      });
+      if (!ok) return;
+    }
+    saveClips({ perWindow: next });
+  };
   const toggle = (key: 'drops' | 'pets' | 'deaths' | 'pvp' | 'clog' | 'levels' | 'diaries', label: string, description?: string) => (
     <Checkbox checked={p[key]} onChange={(v) => save({ [key]: v })} disabled={busy} label={label} description={description} />
   );
@@ -780,7 +816,14 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
       <PrefGroup title="Clips" summary={p.clips.on ? 'On' : 'Off'} id="posts-clips">
         <PrefRow
           title="Clips"
-          hint="Your plugin saves a short video from OBS's replay buffer when one of the moments below happens. Needs OBS running with its replay buffer and WebSocket server on."
+          hint={
+            <>
+              Your plugin saves a short video from OBS&rsquo;s replay buffer when one of the moments below happens. Needs OBS running with its replay buffer and WebSocket server on.{' '}
+              <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
+                Set up OBS
+              </ClanLink>
+            </>
+          }
         >
           <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
         </PrefRow>
@@ -804,9 +847,16 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         </PrefRow>
         <PrefRow
           title="I play on more than one client"
-          hint="OBS records one screen, so a clip could show your other client. Install the free Source Record plugin for OBS (by Exeldro) and each client clips its own window; Anvil sets it up on your RuneLite capture for you. Without it, a client only clips while its window is on screen."
+          hint={
+            <>
+              OBS records one screen, so a clip could show your other client. Install the free Source Record plugin for OBS (by Exeldro) and each client clips its own window; Anvil sets it up on your RuneLite capture for you. Without it, a client only clips while its window is on screen.{' '}
+              <ClanLink href={SOURCE_RECORD_GUIDE_HREF} className="text-gold hover:text-gold-light">
+                Install Source Record
+              </ClanLink>
+            </>
+          }
         >
-          <Switch checked={p.clips.perWindow} onChange={(v) => saveClips({ perWindow: v })} disabled={busy || !p.clips.on} label="I play on more than one client" />
+          <Switch checked={p.clips.perWindow} onChange={(v) => void savePerWindow(v)} disabled={busy || !p.clips.on} label="I play on more than one client" />
         </PrefRow>
       </PrefGroup>
 

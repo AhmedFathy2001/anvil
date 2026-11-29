@@ -113,6 +113,7 @@ export const GUIDE_PAGES = [
   'team-competitions',
   'clan-events',
   'luck-and-records',
+  'clips',
 ] as const;
 
 // A VALUE, not just a type, because the sitemap has to walk it — 12 pages times 16 locales is 192
