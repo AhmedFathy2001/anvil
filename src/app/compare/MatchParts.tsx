@@ -1,41 +1,11 @@
+import type { ReactNode } from 'react';
+
 import ClanLink from '@/components/ClanLink';
-import type { Badge, MatchResult, Side, Target, TargetChallenge } from '@/lib/compareMatch';
+import { formatCompareValue, type CompareRow, type Leader } from '@/lib/compare';
+import type { Badge, Highlight, Round, Side, Target, TargetChallenge } from '@/lib/compareMatch';
 import { SIDE } from './CompareParts';
-import { Crown } from './RoundTabs';
 
 // The match's server-drawn pieces: the scoreline, the titles each side earned, and what's within reach.
-
-/** The scoreline across the top: rounds won, the crown on the winner, and the verdict in words. */
-export function MatchBanner({ match, nameA, nameB }: { match: MatchResult; nameA: string; nameB: string }) {
-  const verdict =
-    match.winner === 'a'
-      ? `${nameA} takes it ${match.a}-${match.b}`
-      : match.winner === 'b'
-        ? `${nameB} takes it ${match.b}-${match.a}`
-        : match.winner === 'tie'
-          ? `All square at ${match.a}-${match.b}`
-          : 'Nothing to settle yet';
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-card-border bg-card-bg px-4 py-5 text-center">
-      {/* The winner's colour washes in from their side. */}
-      {match.winner === 'a' && <div className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-gold/15 to-transparent" aria-hidden />}
-      {match.winner === 'b' && <div className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#8fb4d4]/15 to-transparent" aria-hidden />}
-      <div className="relative text-[11px] uppercase tracking-[0.3em] text-text-dim">Match</div>
-      <div className="relative mt-1 flex items-center justify-center gap-4 font-mono text-5xl font-bold tabular-nums">
-        <span className={match.winner === 'a' ? SIDE.a.text : 'text-text-muted'}>
-          {match.winner === 'a' && <Crown className="!h-6 !w-6" />}
-          {match.a}
-        </span>
-        <span className="text-2xl text-text-dim">:</span>
-        <span className={match.winner === 'b' ? SIDE.b.text : 'text-text-muted'}>
-          {match.b}
-          {match.winner === 'b' && <Crown className="!h-6 !w-6" />}
-        </span>
-      </div>
-      <div className="relative mt-1 text-sm text-text-muted">{verdict}, best of {match.rounds.length} rounds</div>
-    </div>
-  );
-}
 
 /** The titles one side earned, as small plaques under their name. */
 export function BadgeRow({ badges, side, align }: { badges: Badge[]; side: Side; align: 'left' | 'right' }) {
@@ -123,4 +93,138 @@ export function WithinReach({
       </div>
     </section>
   );
+}
+
+const RGB = { a: '224,170,30', b: '143,180,212' } as const;
+
+/** The headline numbers as a fight poster's tale of the tape: small, both sides, the bigger one lit. */
+export function TaleOfTheTape({ rows }: { rows: CompareRow[] }) {
+  return (
+    <div className="grid grid-cols-2 gap-px sm:grid-cols-3">
+      {rows.map((r) => (
+        <div key={r.label} className="px-4 py-2.5 text-center">
+          <div className="text-[10px] uppercase tracking-[0.2em] text-text-dim">{r.label}</div>
+          <div className="mt-0.5 flex items-baseline justify-center gap-2 font-mono text-sm tabular-nums">
+            <span className={r.leader === 'a' ? `${SIDE.a.text} font-bold` : 'text-text-muted'}>{formatCompareValue(r.a, r.format)}</span>
+            <span className="text-[10px] text-text-dim">:</span>
+            <span className={r.leader === 'b' ? `${SIDE.b.text} font-bold` : 'text-text-muted'}>{formatCompareValue(r.b, r.format)}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A round's headline: who took it and by how much, then each side's knockout, the place they won by
+ * the most, drawn big.
+ */
+export function RoundRecap({
+  round,
+  names,
+  highlights,
+  icon,
+}: {
+  round: Round;
+  names: { a: string; b: string };
+  highlights: Highlight[];
+  icon: (h: Highlight) => string | null;
+}) {
+  const w = round.winner;
+  const line =
+    w === 'a' || w === 'b'
+      ? `${names[w]} takes ${round.label.toLowerCase()}, ${round[w]} to ${round[w === 'a' ? 'b' : 'a']}`
+      : w === 'tie'
+        ? `${round.label} is a draw, ${round.a} each`
+        : `No ${round.label.toLowerCase()} to fight over yet`;
+  const mine = highlights.filter((h) => h.round === round.key);
+  return (
+    <div className="mb-4">
+      <h2 className={`display text-xl font-semibold ${w === 'a' ? SIDE.a.text : w === 'b' ? SIDE.b.text : ''}`}>{line}</h2>
+      {mine.length > 0 && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {(['a', 'b'] as const).map((s) => {
+            const h = mine.find((x) => x.side === s);
+            if (!h) return <div key={s} className="hidden sm:block" />;
+            const src = icon(h);
+            return (
+              <div
+                key={s}
+                className={`arena-rise relative flex items-center gap-4 overflow-hidden rounded-xl border px-4 py-3 ${s === 'a' ? 'border-gold/40' : 'border-[#8fb4d4]/40'} ${s === 'b' ? 'sm:flex-row-reverse sm:text-right' : ''}`}
+                style={{ background: `linear-gradient(${s === 'a' ? '90deg' : '270deg'}, rgba(${RGB[s]},0.18), rgba(${RGB[s]},0.02))`, animationDelay: s === 'b' ? '120ms' : '0ms' }}
+              >
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-brown-dark/60">
+                  {src ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached
+                    <img src={src} alt="" className="max-h-10 max-w-10 object-contain [image-rendering:pixelated]" />
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <div className={`text-[10px] font-semibold uppercase tracking-[0.25em] ${SIDE[s].text}`}>{names[s]}&apos;s knockout</div>
+                  <div className="truncate text-sm font-semibold">{h.label}</div>
+                  <div className="font-mono text-lg font-bold tabular-nums">{h.score}</div>
+                  <div className="text-xs text-text-dim">{h.margin}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * One square of a round's board: the sprite, both numbers, and the tile washed in the leader's
+ * colour, stronger the wider the margin. `edge` is 0 (level) to 1 (a shutout).
+ */
+export function BoardTile({
+  src,
+  label,
+  a,
+  b,
+  leader,
+  edge,
+  title,
+}: {
+  src: string | null;
+  label: ReactNode;
+  a: ReactNode;
+  b: ReactNode;
+  leader: Leader | null;
+  edge: number;
+  title?: string;
+}) {
+  const side = leader === 'a' || leader === 'b' ? leader : null;
+  const alpha = side ? 0.08 + Math.min(1, Math.max(0, edge)) * 0.32 : 0;
+  return (
+    <div
+      title={title}
+      className={`flex h-full flex-col items-center gap-1 rounded-lg border px-1.5 pb-1.5 pt-2 text-center ${
+        side === 'a' ? 'border-gold/40' : side === 'b' ? 'border-[#8fb4d4]/40' : 'border-card-border bg-card-bg'
+      }`}
+      style={side ? { background: `rgba(${RGB[side]},${alpha.toFixed(2)})` } : undefined}
+    >
+      <span className="flex h-8 items-center">
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached
+          <img src={src} alt="" loading="lazy" className="max-h-8 max-w-8 object-contain [image-rendering:pixelated]" />
+        ) : null}
+      </span>
+      <span className="w-full truncate text-[11px] text-text-muted">{label}</span>
+      <span className="flex items-baseline gap-1 font-mono text-xs tabular-nums">
+        <span className={leader === 'a' ? `${SIDE.a.text} font-bold` : 'text-text-muted'}>{a}</span>
+        <span className="text-[9px] text-text-dim">:</span>
+        <span className={leader === 'b' ? `${SIDE.b.text} font-bold` : 'text-text-muted'}>{b}</span>
+      </span>
+    </div>
+  );
+}
+
+/** How decisive a win is, 0 (level) to 1 (the other side has none). */
+export function edgeOf(a: number | null | undefined, b: number | null | undefined): number {
+  const x = Math.max(0, a ?? 0);
+  const y = Math.max(0, b ?? 0);
+  const hi = Math.max(x, y);
+  return hi > 0 ? Math.abs(x - y) / hi : 0;
 }

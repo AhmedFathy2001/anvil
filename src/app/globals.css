@@ -569,3 +569,13 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
     );
   }
 }
+
+/* Compare arena: each round's rope pulls in from its own end on load. */
+@keyframes arena-pull { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.arena-pull-a { transform-origin: left; animation: arena-pull 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.arena-pull-b { transform-origin: right; animation: arena-pull 0.7s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+@keyframes arena-rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.arena-rise { animation: arena-rise 0.45s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .arena-pull-a, .arena-pull-b, .arena-rise { animation: none; }
+}

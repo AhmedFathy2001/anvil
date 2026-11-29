@@ -71,7 +71,7 @@ function sharedTimes(a: PlayerCard, b: PlayerCard) {
     const t = tb.get(ta.name);
     const sa = pbSeconds(ta.best);
     const sb = pbSeconds(t?.best);
-    return t && sa && sb ? [{ name: ta.name, a: ta.best, b: t.best, sa, sb }] : [];
+    return t && sa && sb ? [{ name: ta.name, icon: ta.icon, a: ta.best, b: t.best, sa, sb }] : [];
   });
 }
 
@@ -226,4 +226,78 @@ export function duelBadges(
   if (dry) out.push({ side: dry.s, key: 'dry', title: 'Bone dry', why: `${fmt(dry.mine)} kc, no ${dry.u.name} (${name[other(dry.s)]}: ${fmt(dry.u.kc!)})` });
 
   return out;
+}
+
+/** A round's best moment for one side: the boss, skill, page or time they won by the most. */
+export interface Highlight {
+  round: RoundKey;
+  side: Side;
+  /** Skill or boss stat key, or log page name, so the page can draw its sprite. */
+  key: string;
+  label: string;
+  /** "432 to 0", "99 to 91", "47/49 to 30/49", "1:13.0 to 1:13.8" */
+  score: string;
+  /** "16.0M xp clear", "17 slots clear", "0.8s faster" */
+  margin: string;
+}
+
+/**
+ * The knockout each side landed in each round: where they won by the most. Weighted toward
+ * shutouts, so 432 to 0 beats 1,600 to 1,400.
+ */
+export function roundHighlights(cmp: PlayerComparison, a: PlayerCard, b: PlayerCard, skillLabel: (key: string) => string): Highlight[] {
+  const out: Highlight[] = [];
+  const best = <T,>(rows: T[], score: (r: T) => number) => {
+    let top: T | null = null;
+    let s = 0;
+    for (const r of rows) {
+      const v = score(r);
+      if (v > s) [top, s] = [r, v];
+    }
+    return top;
+  };
+  const crush = (mine: number, theirs: number) => (mine <= theirs ? 0 : (mine - theirs) * (1 - theirs / mine));
+  for (const s of ['a', 'b'] as const) {
+    const o = other(s);
+    const boss = best(cmp.bosses.filter((x) => x.leader === s), (x) => crush((s === 'a' ? x.kcA : x.kcB) ?? 0, (o === 'a' ? x.kcA : x.kcB) ?? 0));
+    if (boss) {
+      const m = (s === 'a' ? boss.kcA : boss.kcB) ?? 0;
+      const t = (o === 'a' ? boss.kcA : boss.kcB) ?? 0;
+      out.push({ round: 'bosses', side: s, key: boss.key, label: boss.label, score: `${fmt(m)} to ${fmt(t)}`, margin: `${fmt(m - t)} kills clear` });
+    }
+    const skill = best(cmp.skills.filter((x) => x.leader === s), (x) => ((s === 'a' ? x.xpA : x.xpB) ?? 0) - ((o === 'a' ? x.xpA : x.xpB) ?? 0));
+    if (skill) {
+      const gap = ((s === 'a' ? skill.xpA : skill.xpB) ?? 0) - ((o === 'a' ? skill.xpA : skill.xpB) ?? 0);
+      out.push({
+        round: 'skills', side: s, key: skill.key, label: skillLabel(skill.key),
+        score: `${(s === 'a' ? skill.levelA : skill.levelB) ?? '?'} to ${(o === 'a' ? skill.levelA : skill.levelB) ?? '?'}`,
+        margin: `${xpShort(gap)} xp clear`,
+      });
+    }
+    const page = best(cmp.logPages.filter((p) => p.leader === s), (p) => (s === 'a' ? p.a - p.b : p.b - p.a));
+    if (page) {
+      const m = s === 'a' ? page.a : page.b;
+      const t = s === 'a' ? page.b : page.a;
+      out.push({ round: 'log', side: s, key: page.name, label: page.name, score: `${m} to ${t} of ${page.total}`, margin: `${m - t} ${m - t === 1 ? 'slot' : 'slots'} clear` });
+    }
+    const time = best(
+      sharedTimes(a, b).filter((t) => (s === 'a' ? t.sa < t.sb : t.sb < t.sa)),
+      (t) => (s === 'a' ? t.sb / t.sa : t.sa / t.sb) - 1,
+    );
+    if (time) {
+      const off = Math.abs(time.sa - time.sb);
+      out.push({
+        round: 'times', side: s, key: time.icon, label: time.name,
+        score: `${s === 'a' ? time.a : time.b} to ${s === 'a' ? time.b : time.a}`,
+        margin: `${off < 10 ? off.toFixed(1) : Math.round(off)}s faster`,
+      });
+    }
+  }
+  return out;
+}
+
+function xpShort(n: number): string {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${Math.round(n / 1e3)}k`;
+  return fmt(n);
 }
