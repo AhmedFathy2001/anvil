@@ -39,6 +39,14 @@ export interface RushRules {
   synergy: RushSynergy;
   /** What counts: the names the game reports kills by ("Tormented Demon", "Theatre of Blood: Entry Mode"). */
   targets: string[];
+  /**
+   * Kills carried over when a running rush went from every kill to plugin only, by normalised name:
+   * what the hiscores had counted beyond the plugin's own up to then. Kept on top of the plugin's
+   * kills from there on, so the switch takes nobody's score away. Set by the site, never posted.
+   */
+  carry?: Record<string, number>;
+  /** When that switch happened, ISO. */
+  carriedAt?: string;
 }
 
 export const MAX_RUSH_POINTS = 1000;
@@ -79,7 +87,17 @@ export function rushFromInput(raw: unknown): RushRules {
     floorZero: body.floorZero !== false,
     synergy: synergyFromInput(body.synergy),
     targets: targetsFromInput(body.targets),
+    ...carryFromInput(body.carry, body.carriedAt),
   };
+}
+
+function carryFromInput(raw: unknown, at: unknown): Pick<RushRules, 'carry' | 'carriedAt'> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const carry: Record<string, number> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 2000)) {
+    if (typeof v === 'number' && Number.isFinite(v) && v > 0) carry[k.slice(0, 40)] = Math.min(1_000_000, Math.round(v));
+  }
+  return { carry, ...(typeof at === 'string' && at ? { carriedAt: at.slice(0, 40) } : {}) };
 }
 
 function synergyFromInput(raw: unknown): RushSynergy {
@@ -393,7 +411,7 @@ export function rushRuleLines(rules: RushRules): RushRuleRow[] {
     });
   }
   rows.push({ k: 'Drops', v: 'listed below' });
-  rows.push(rules.kcSource === 'plugin' ? { k: 'Kills', v: 'plugin only', note: 'Plugin off, or another client: they do not count.' } : { k: 'Kills', v: 'all count', note: 'Hiscores too.' });
+  rows.push(rules.kcSource === 'plugin' ? { k: 'Kills', v: 'plugin only', note: rules.carriedAt ? 'Plugin off, or another client: they do not count. Kills before the switch to plugin only are kept.' : 'Plugin off, or another client: they do not count.' } : { k: 'Kills', v: 'all count', note: 'Hiscores too.' });
   if (rules.floorZero) rows.push({ k: 'Score', v: 'never below 0' });
   return rows;
 }

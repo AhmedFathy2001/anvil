@@ -1108,7 +1108,7 @@ export function RushFields({
         <p className="mb-1.5 text-sm font-medium text-foreground/70">Whose kills count</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {([
-            ['plugin', 'Only kills the plugin sees', 'Kills done with the plugin off, or on another client, do not count. Turning it off to hide deaths hides the kills too.'],
+            ['plugin', 'Only kills the plugin sees', 'Kills done with the plugin off, or on another client, do not count. Turning it off to hide deaths hides the kills too. Switching to this mid-rush keeps every kill counted so far.'],
             ['any', 'Every kill', 'Kills on the hiscores count too, so players without the plugin can take part. Their deaths are not seen.'],
           ] as const).map(([key, title, blurb]) => (
             <label key={key} className={`flex cursor-pointer gap-2.5 rounded-lg border p-3 text-sm ${rules.kcSource === key ? 'border-gold/60 bg-gold/[0.06]' : 'border-card-border bg-brown-dark/30'}`}>
