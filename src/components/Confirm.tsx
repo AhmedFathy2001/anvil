@@ -41,6 +41,8 @@ interface BaseRequest {
   title: string;
   /** The consequence, in a sentence. This is the half a native dialog had no room for. */
   body?: string;
+  /** More than a sentence: a short list, a link to a guide. Rendered under `body`. */
+  details?: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   tone?: Tone;
@@ -198,6 +200,7 @@ function DialogBox({ pending, onSettle }: { pending: Pending; onSettle: (v: bool
         {pending.req.body && (
           <p className="mt-2 text-sm text-text-muted leading-relaxed">{pending.req.body}</p>
         )}
+        {pending.req.details && <div className="mt-3 text-sm text-text-muted leading-relaxed">{pending.req.details}</div>}
 
         {askReq && (
           <div className="mt-4">

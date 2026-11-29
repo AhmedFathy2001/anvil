@@ -6,7 +6,7 @@ import { pluginParticipantScope, resolvePluginMember } from '@/lib/auth';
 import { rateLimitByKey, rateLimitHeaders } from '@/lib/rate-limit';
 import { activeScopesFor, recordModeMoments, recordSeatMoments, settleUnnamedPets } from '@/lib/momentsStore';
 import { unnamedPetFills, type PetSighting } from '@/lib/petName';
-import { achievementDedupKey, BOARD_COPY_KINDS, caTierRank, diaryTier, type Observation } from '@/lib/moments';
+import { achievementDedupKey, BOARD_COPY_KINDS, caTierRank, DEFAULT_CLAN_SCOPE, diaryTier, type ClanScope, type Observation } from '@/lib/moments';
 import { stripChatTags } from '@/lib/chatTags';
 import { labQuarantine } from '@/lib/lab';
 import { worldModeOf } from '@/lib/worldModeRequest';
@@ -25,8 +25,8 @@ import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
 import { recordHuntReports } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { clipCandidates, pkCandidates } from '@/lib/clipRules';
-import { clipsForPush, type ClipOrder } from '@/lib/clipStore';
+import { clipBoardsOf, observedClipCandidates, pkCandidates, type ClipMoment } from '@/lib/clipRules';
+import { clipsForPush, type ClipReply } from '@/lib/clipStore';
 
 // Highlight ingest: the pets, uniques, big hauls, deaths and combat tasks that happen while a competition week or
 // a bingo is running (lib/moments decides which of those it is — see that file for why the rules
@@ -166,6 +166,92 @@ function nearNames(v: unknown[]): string[] {
   return [...out];
 }
 
+/** The push's reports a feed can store, validated, and each one's plugin key and time by its observation key. */
+function observationsOf(pushed: unknown[], now: number, fallen: boolean): { observations: Observation[]; sent: Map<string, { key: string; at: number }> } {
+  const observations: Observation[] = [];
+  // Observation key → the plugin's own key and time, so a stored moment can be clipped (lib/clipRules).
+  const sent = new Map<string, { key: string; at: number }>();
+  for (const raw of pushed as Record<string, unknown>[]) {
+    const kind = str(raw?.kind, 12);
+    if (!kind || !(KINDS as readonly string[]).includes(kind)) continue;
+    // Without a key we can't tell a retry from a second drop, and the same pet would pile up a row
+    // per chat line. A client that doesn't send one is too old to trust with a feed.
+    const clientKey = str(raw?.key, 64);
+    if (!clientKey) continue;
+    // A combat task is a name AND a tier; without both there is nothing to judge it by and nothing
+    // worth a feed line. The plugin always sends both, so this only ever catches a hand-rolled call.
+    if (kind === 'ca' && (!str(raw?.taskName, 80) || !caTier(raw?.tier))) continue;
+    // A log slot or quest is its name; a diary its area and tier. Nothing to show without them.
+    if ((kind === 'clog' || kind === 'quest') && !str(raw?.itemName)) continue;
+    if (kind === 'diary' && (!str(raw?.itemName) || !diaryTier(str(raw?.tier, 16)))) continue;
+    // One achievement, one key, whatever the client called it (lib/moments achievementDedupKey).
+    const dedupKey =
+      achievementDedupKey(kind, { itemName: str(raw?.itemName), taskName: str(raw?.taskName, 80), tier: str(raw?.tier, 16) }) ?? clientKey;
+    sent.set(dedupKey, { key: clientKey, at: typeof raw?.at === 'string' ? Date.parse(raw.at) : NaN });
+    observations.push({
+      kind: kind as Observation['kind'],
+      itemId: int(raw?.itemId, 100_000_000),
+      itemName: str(raw?.itemName),
+      quantity: int(raw?.quantity, MAX_QUANTITY) ?? 1,
+      valueGp: int(raw?.valueGp, MAX_VALUE_GP),
+      source: str(raw?.source),
+      sourceKind: str(raw?.sourceKind, 16),
+      // Set by settleDeathSource above, never by the client: the name it was read from is the client's.
+      ...(kind === 'death' && typeof raw?.raid === 'string' ? { raid: raw.raid } : {}),
+      // Where it happened, for analytics only (lib/momentPlace): region, and raid mode/level/party.
+      place: raw && typeof raw === 'object' ? momentPlace(raw as Record<string, unknown>) : null,
+      // Monsters the plugin saw close by as it died: a Boss Rush counts a minion's or mechanic's death at its boss.
+      ...(kind === 'death' && Array.isArray(raw?.near) ? { near: nearNames(raw.near) } : {}),
+      kc: int(raw?.kc, MAX_KC),
+      // Combat tasks: the task as the completion line named it, and the tier that line claimed.
+      // Both are only ever read for kind 'ca' — the tier is the fallback for a task our own dataset
+      // doesn't carry yet, which is the one thing the client knows and we don't.
+      // Same markup the notify hook strips — cleaned here too, so the highlight feed shows a clean
+      // name AND lib/moments' caByName lookup (which resolves the boss/tier) matches.
+      taskName: stripChatTags(str(raw?.taskName, 80)),
+      // A death has no tier, except a Hardcore Worlds one, marked fallen (lib/hardcoreFall).
+      tier: kind === 'diary' ? diaryTier(str(raw?.tier, 16)) : kind === 'death' ? (fallen ? FALLEN_MODE : null) : caTier(raw?.tier),
+      occurredAt: occurredAt(raw?.at, now),
+      dedupKey,
+    });
+  }
+  return { observations, sent };
+}
+
+const NO_CLIPS: ClipReply = { clips: [], clipSkips: [] };
+
+/**
+ * OBS clips (lib/clipRules) for one push: the member's ticked kinds from what the plugin saw (drops
+ * judged by `scope`), plus kills and hotkey presses, folded and held to their allowance. Never fails
+ * the push: a clip is a nice-to-have on top of the feed.
+ */
+async function clipReply(opts: {
+  who: { userId: number; accountId: number; rsn: string };
+  clanId: number | null;
+  scope: ClanScope | null;
+  observations: Observation[];
+  sent: Map<string, { key: string; at: number }>;
+  kills: ClipMoment[];
+  boards?: Map<string, number>;
+  now: number;
+}): Promise<ClipReply> {
+  const { who, clanId, observations, sent, kills, now } = opts;
+  if (observations.length === 0 && kills.length === 0) return NO_CLIPS;
+  try {
+    const prefs = (await getNotifyPrefs(who.userId)).clips;
+    if (!prefs.on) return NO_CLIPS;
+    const observed = observations.flatMap((obs) => {
+      const from = sent.get(obs.dedupKey);
+      return from ? [{ obs, key: from.key, at: from.at }] : [];
+    });
+    const candidates = [...observedClipCandidates(observed, opts.scope, opts.boards), ...kills].map((m) => ({ ...m, who: who.rsn }));
+    return await clipsForPush({ userId: who.userId, accountId: who.accountId, clanId, prefs, candidates, now });
+  } catch (err) {
+    log.warn('moments.clips-failed', { clanId }, err);
+    return NO_CLIPS;
+  }
+}
+
 export async function POST(request: Request) {
   // A separate save never becomes main-game progression. Its notable moments are retained only for
   // the opt-in Modes timeline; a Hardcore death is additionally marked Fallen there.
@@ -224,60 +310,23 @@ export async function POST(request: Request) {
     const fills = unnamedPetFills(pushed.map((r) => rawSighting(r, Date.now())));
     void feedFrom(character, fills.size ? pushed.map((r, i) => (fills.has(i) ? { ...(r as object), ...fills.get(i) } : r)) : (pushed as unknown[]));
   }
-  if (!member) return NextResponse.json({ ok: true, stored: 0, matched: 0, scoped: false });
-
   const now = Date.now();
-  const observations: Observation[] = [];
-  // Observation key → the plugin's own key and time, so a stored moment can be clipped (lib/clipRules).
-  const sent = new Map<string, { key: string; at: number }>();
-  for (const raw of pushed as Record<string, unknown>[]) {
-    const kind = str(raw?.kind, 12);
-    if (!kind || !(KINDS as readonly string[]).includes(kind)) continue;
-    // Without a key we can't tell a retry from a second drop, and the same pet would pile up a row
-    // per chat line. A client that doesn't send one is too old to trust with a feed.
-    const clientKey = str(raw?.key, 64);
-    if (!clientKey) continue;
-    // A combat task is a name AND a tier; without both there is nothing to judge it by and nothing
-    // worth a feed line. The plugin always sends both, so this only ever catches a hand-rolled call.
-    if (kind === 'ca' && (!str(raw?.taskName, 80) || !caTier(raw?.tier))) continue;
-    // A log slot or quest is its name; a diary its area and tier. Nothing to show without them.
-    if ((kind === 'clog' || kind === 'quest') && !str(raw?.itemName)) continue;
-    if (kind === 'diary' && (!str(raw?.itemName) || !diaryTier(str(raw?.tier, 16)))) continue;
-    // One achievement, one key, whatever the client called it (lib/moments achievementDedupKey).
-    const dedupKey =
-      achievementDedupKey(kind, { itemName: str(raw?.itemName), taskName: str(raw?.taskName, 80), tier: str(raw?.tier, 16) }) ?? clientKey;
-    sent.set(dedupKey, { key: clientKey, at: typeof raw?.at === 'string' ? Date.parse(raw.at) : NaN });
-    observations.push({
-      kind: kind as Observation['kind'],
-      itemId: int(raw?.itemId, 100_000_000),
-      itemName: str(raw?.itemName),
-      quantity: int(raw?.quantity, MAX_QUANTITY) ?? 1,
-      valueGp: int(raw?.valueGp, MAX_VALUE_GP),
-      source: str(raw?.source),
-      sourceKind: str(raw?.sourceKind, 16),
-      // Set by settleDeathSource above, never by the client: the name it was read from is the client's.
-      ...(kind === 'death' && typeof raw?.raid === 'string' ? { raid: raw.raid } : {}),
-      // Where it happened, for analytics only (lib/momentPlace): region, and raid mode/level/party.
-      place: raw && typeof raw === 'object' ? momentPlace(raw as Record<string, unknown>) : null,
-      // Monsters the plugin saw close by as it died: a Boss Rush counts a minion's or mechanic's death at its boss.
-      ...(kind === 'death' && Array.isArray(raw?.near) ? { near: nearNames(raw.near) } : {}),
-      kc: int(raw?.kc, MAX_KC),
-      // Combat tasks: the task as the completion line named it, and the tier that line claimed.
-      // Both are only ever read for kind 'ca' — the tier is the fallback for a task our own dataset
-      // doesn't carry yet, which is the one thing the client knows and we don't.
-      // Same markup the notify hook strips — cleaned here too, so the highlight feed shows a clean
-      // name AND lib/moments' caByName lookup (which resolves the boss/tier) matches.
-      taskName: stripChatTags(str(raw?.taskName, 80)),
-      // A death has no tier, except a Hardcore Worlds one, marked fallen (lib/hardcoreFall).
-      tier: kind === 'diary' ? diaryTier(str(raw?.tier, 16)) : kind === 'death' ? (fallen ? FALLEN_MODE : null) : caTier(raw?.tier),
-      occurredAt: occurredAt(raw?.at, now),
-      dedupKey,
-    });
-  }
-  // Player kills are clip-only (lib/clipRules pkCandidates): main game, never stored as moments.
+  const { observations, sent } = observationsOf(pushed, now, fallen);
+  // Player kills and hotkey presses are clip-only (lib/clipRules pkCandidates): main game, never stored as moments.
   const kills = mode ? [] : pkCandidates(pushed);
+  // No seat anywhere: nothing is stored, but the player's own clips still are, judged by the site's
+  // defaults and posted only to their own webhooks (no clan). Main game only.
+  if (!member) {
+    if (!mode && observations.some((o) => o.kind === 'pet')) {
+      const fills = unnamedPetFills(observations.map((o) => ({ ...o, at: Date.parse(o.occurredAt) })));
+      for (const [i, fill] of fills) Object.assign(observations[i], fill);
+    }
+    const clipped = mode ? NO_CLIPS : await clipReply({ who: character, clanId: null, scope: DEFAULT_CLAN_SCOPE, observations, sent, kills, now });
+    return NextResponse.json({ ok: true, stored: 0, matched: 0, scoped: false, ...clipped });
+  }
+
   if (observations.length === 0 && kills.length === 0) {
-    return NextResponse.json({ ok: true, stored: 0, matched: 0 });
+    return NextResponse.json({ ok: true, stored: 0, matched: 0, ...NO_CLIPS });
   }
 
   // See lib/pluginNoClan: a moment with no clan to tell has nobody to tell.
@@ -330,19 +379,10 @@ export async function POST(request: Request) {
   // Stream highlights (lib/highlights): a big drop or pet on a STREAMED board is clipped on a live
   // channel that wants it. Queued, never awaited: Twitch is nobody's reason to hold this reply.
   if (!mode && inserted.length) queueMomentHighlights(member.clanMemberId, inserted);
-  // OBS clips (lib/clipRules): which of these new moments the member clips, folded and capped. Main game
-  // only, and never failing the push: a clip is a nice-to-have on top of the feed.
-  let clipOrders: ClipOrder[] = [];
-  if (!mode && (inserted.length || kills.length)) {
-    clipOrders = await (async () => {
-      const prefs = (await getNotifyPrefs(member.userId)).clips;
-      if (!prefs.on) return [];
-      const candidates = [...clipCandidates(inserted, sent, found.clan), ...kills].map((m) => ({ ...m, who: member.rsn }));
-      return clipsForPush({ userId: member.userId, accountId: member.accountId, clanId: clan.id, prefs, candidates, now });
-    })().catch((err) => {
-      log.warn('moments.clips-failed', { clanId: clan.id }, err);
-      return [];
-    });
-  }
-  return NextResponse.json({ ok: true, ...result, scoped: !idle, ...huntProofs, clips: clipOrders });
+  // OBS clips (lib/clipRules): from what the member's plugin saw, not what the clan feed kept, so a
+  // ticked kind clips whatever the clan's floors and an idle clan still clips. Main game only.
+  const clipped = mode
+    ? NO_CLIPS
+    : await clipReply({ who: member, clanId: clan.id, scope: found.clan ?? DEFAULT_CLAN_SCOPE, observations, sent, kills, boards: clipBoardsOf(inserted, sent), now });
+  return NextResponse.json({ ok: true, ...result, scoped: !idle, ...huntProofs, ...clipped });
 }

@@ -269,6 +269,12 @@ const ar: PartialGuideDict = {
         blurb: 'ماذا تعني احتمالات بطاقة الإسقاط، وكيف يُحسب الحظ، وأين تظهر أفضل يوم وأسبوع وشهر وسنة لديك.',
         minutes: '~3 دقائق',
       },
+      clips: {
+        eyebrow: 'للاعبين',
+        title: 'المقاطع مع OBS',
+        blurb: 'احفظ مقطعًا قصيرًا من حيواناتك الأليفة وغنائمك ولحظاتك الأخرى من OBS وانشره على Discord. يشمل إعداد OBS، واللعب على أكثر من عميل، وتثبيت Source Record.',
+        minutes: '~4 دقائق',
+      },
     },
   },
 
@@ -1050,6 +1056,7 @@ const ar: PartialGuideDict = {
           },
         ],
       },
+      clips: 'تريد فيديو مع منشوراتك؟ **Clips** في الصفحة نفسها يحفظ مقطعًا قصيرًا من OBS عندما تحدث لحظة مثل حيوان أليف أو غنيمة أو لحظة أخرى. إعداد OBS واللعب على أكثر من عميل موجودان في [المقاطع مع OBS]({clipsGuide}).',
     },
 
     trouble: {
@@ -5091,6 +5098,145 @@ const ar: PartialGuideDict = {
         'ترى سجلاتك على صفحة شخصيتك، تحت **Records**. أما أصحاب سجلات كلانك فموجودون في **Members → Records**.',
         '**Efficient hours played** هي المدة التي تستغرقها مكاسبك بأساليب التدريب الجيدة، لتتم مقارنة مهارة سريعة بأخرى بطيئة. و**Efficient hours bossed** تفعل الشيء نفسه للقتلات. وتأتي المعدلات من OSRS Wiki، ولحسابات Ironman معدلاتها الخاصة.',
       ],
+    },
+  },
+
+  clips: {
+    metaTitle: 'المقاطع مع OBS — Anvil',
+    metaDescription: 'إعداد مقاطع Anvil: خادم WebSocket وذاكرة إعادة التشغيل في OBS، وإعدادات RuneLite، واللعب على أكثر من عميل باستخدام Source Record، وتثبيت Source Record على Windows وmacOS وLinux، ومعنى كل تحذير.',
+    eyebrow: 'للاعبين',
+    title: 'المقاطع مع OBS',
+    dek: 'عندما تحدث إحدى اللحظات التي اخترتها، يحفظ Anvil آخر بضع ثوانٍ من OBS وينشر الفيديو على Discord. تشرح هذه الصفحة الإعداد، على عميل واحد أو على عدة عملاء.',
+    facts: [
+      {
+        strong: 'OBS 28 أو أحدث',
+        rest: 'يحتوي على كل شيء مدمج',
+      },
+      {
+        strong: 'Source Record',
+        rest: 'فقط إذا كنت تلعب على أكثر من عميل',
+      },
+      {
+        strong: 'النشر',
+        rest: 'إلى قناة المقاطع في clan الخاص بك أو إلى webhook الخاص بك',
+      },
+    ],
+    footnote: 'تثبيت الإضافة نفسها موجود في [دليل إعداد اللاعب]({pluginGuide}). بقية خيارات النشر لديك موجودة في [الإعدادات، صفحة بصفحة]({settingsGuide}).',
+    what: {
+      title: 'ما هو المقطع',
+      body: [
+        'يمكن لـ OBS الاحتفاظ بآخر بضع ثوانٍ مما يسجله في **Replay Buffer**. عندما تحدث إحدى اللحظات التي اخترتها (حيوان أليف، أو غنيمة مهمة، أو مستوى، وهكذا)، أو تضغط مفتاح اختصار المقاطع، تطلب إضافة Anvil من OBS حفظ هذه الذاكرة. ثم ينشر Anvil الفيديو في قناة المقاطع في clan الخاص بك، أو في webhook الخاص بك.',
+        'فعّله من [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) وحدد اللحظات التي تريدها. مع تفعيل **Share my clips with my clan**، تذهب المقاطع إلى قناة المقاطع في clan عندما تكون لديه قناة. وإلا تذهب إلى webhooks الخاصة بك التي تقبل المقاطع. وإذا لم يكن أيٌّ منهما موجودًا، تبقى المقاطع على جهازك.',
+      ],
+    },
+    obs: {
+      title: 'إعداد OBS',
+      intro: 'تحتاج إلى OBS Studio 28 أو أحدث، على الكمبيوتر نفسه الذي يعمل عليه RuneLite. خادم WebSocket الذي يتصل به Anvil مدمج.',
+      steps: [
+        'في OBS، افتح **Tools → WebSocket Server Settings**. فعّل **Enable WebSocket server**. اترك **Server Port** على **4455**، وفعّل **Enable Authentication** واضبط كلمة مرور. اضغط **OK**.',
+        'في RuneLite، افتح إعدادات إضافة Anvil وقسم **Clips (OBS)**. ضع المنفذ وكلمة المرور نفسيهما في **OBS port** و**OBS password**. قيمة **OBS host** هي `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه. لا يمكن استخدام OBS على كمبيوتر آخر، لأن الإضافة تحتاج إلى قراءة ملف المقطع المحفوظ.',
+        'عُد إلى OBS، وافتح **Settings → Output** وفعّل **Enable Replay Buffer** (في الوضع المتقدم يكون لها تبويب **Replay Buffer** خاص بها). 30 ثانية قيمة جيدة لـ **Maximum Replay Time**. اضغط **OK**.',
+        'تأكد من أن مشهدك يعرض اللعبة، مثل **Window Capture** أو **Game Capture** لنافذة RuneLite.',
+      ],
+      outro: 'هذا كل شيء. عندما يتصل Anvil بـ OBS يبدأ ذاكرة إعادة التشغيل لك تلقائيًا. تريد أن تقطع مقاطع يدويًا أيضًا؟ اضبط **Clip hotkey** في القسم نفسه **Clips (OBS)**. يقطع آخر بضع ثوانٍ كلما كانت Clips مفعّلة في إعداداتك.',
+    },
+    clients: {
+      title: 'اللعب على أكثر من عميل',
+      body: [
+        'يسجل OBS صورة واحدة. إذا كنت تلعب بعميلين، فقد يُظهر مقطع من أحدهما العميل الآخر.',
+        'الحل هو **Source Record**، وهي إضافة مجانية لـ OBS من Exeldro ([كيفية تثبيتها](#install)). ثبّتها، ثم فعّل **I play on more than one client** في إعدادات المقاطع نفسها. يضيف Anvil فلتر **Anvil clips** من Source Record إلى التقاط كل نافذة RuneLite، مع تشغيل ذاكرة إعادة التشغيل وإيقاف التسجيل، فيقطع كل عميل نافذته فقط.',
+      ],
+      rows: [
+        {
+          term: 'التقاط واحد لكل عميل',
+          body: 'يحتاج كل عميل إلى **Window Capture** خاص به في OBS، يشير إلى نافذته الخاصة.',
+        },
+        {
+          term: 'عنوان النافذة',
+          body: 'يجب أن تُظهر كل نافذة **RuneLite - اسمك** في عنوانها، وهذا ما يفعله RuneLite افتراضيًا. بهذه الطريقة يجد Anvil الالتقاط الصحيح.',
+        },
+        {
+          term: 'على Windows',
+          body: 'يضيف Anvil الالتقاطات لك. إذا لم يكن لدى OBS التقاط لنافذة عميل، ينشئ Anvil مشهدًا باسم **Anvil captures** يحتوي على **Window Capture** باسم **Anvil اسمك** لذلك العميل. لست بحاجة أبدًا إلى عرض هذا المشهد.',
+        },
+        {
+          term: 'على Linux وmacOS',
+          body: 'أضف الالتقاطات بنفسك بالطريقة نفسها: أنشئ مشهدًا لن تنتقل إليه أبدًا، وضع فيه **Window Capture** واحدًا لكل عميل. يستمر Source Record في تسجيلها حتى عندما لا يكون ذلك المشهد مباشرًا، لذا يبقى تخطيط بثك كما هو.',
+        },
+        {
+          term: 'مكان حفظ المقاطع',
+          body: 'تُحفظ مقاطع كل عميل في `.runelite/plugin-data/anvil/clips/<اسم الشخصية>/` داخل مجلد المستخدم لديك: `C:\\Users\\<أنت>\\.runelite\\…` على Windows، و`/Users/<أنت>/.runelite/…` على macOS، و`/home/<أنت>/.runelite/…` على Linux. يضبط Anvil هذا في مرشح **Anvil clips** في كل مرة يتصل فيها، لذا يكون صحيحًا على كل حاسوب. تُحذف المقاطع الأقدم من 7 أيام من هذا المكان تلقائيًا. مع عميل واحد، تذهب المقاطع إلى مجلد التسجيل الخاص بـ OBS.',
+        },
+        {
+          term: 'بدون Source Record',
+          body: 'لا يقوم العميل بالتقاط المقاطع إلا عندما تكون نافذته ظاهرة على الشاشة في OBS.',
+        },
+      ],
+    },
+    install: {
+      title: 'تثبيت Source Record',
+      intro: 'نزّله من [صفحة Source Record في منتدى OBS](https://obsproject.com/forum/resources/source-record.1285/) أو من [إصدارات GitHub الخاصة به](https://github.com/exeldro/obs-source-record/releases). أغلق OBS أولًا، ثم اختر الملف المناسب لنظامك.',
+      rows: [
+        {
+          term: 'Windows',
+          body: 'شغّل **source-record-…-windows-installer.exe** واتبع خطواته. أو فك ضغط **source-record-…-windows.zip** وانسخ مجلداته إلى مجلد OBS، وغالبًا `C:\\Program Files\\obs-studio\\`، ودمجها مع ما هو موجود. إذا أخبرك OBS أن الإضافة فشلت في التحميل، فثبّت أحدث Microsoft Visual C++ Redistributable.',
+        },
+        {
+          term: 'macOS',
+          body: 'افتح **.pkg** واتبع خطواته. يعمل **macos-universal** على كل جهاز Mac. وتوجد أيضًا نسختا **macos-arm64** (Apple Silicon) و**macos-x86_64** (Intel).',
+        },
+        {
+          term: 'Linux',
+          body: 'فك ضغط **source-record-…-ubuntu-22.04.tar.gz** داخل `~/.config/obs-studio/plugins/` (أنشئ المجلد إن لم يكن موجودًا). يجب أن يوجد الملف `~/.config/obs-studio/plugins/source-record/bin/64bit/source-record.so` في النهاية. لا حاجة إلى sudo.',
+        },
+        {
+          term: 'Linux، مع OBS كـ Flatpak',
+          body: 'Source Record متوفر على Flathub كإضافة لـ OBS. شغّل `flatpak install flathub com.obsproject.Studio.Plugin.SourceRecord`.',
+        },
+      ],
+      outro: 'ثم أعد تشغيل OBS. انقر بالزر الأيمن على أي مصدر، وافتح **Filters** واضغط **+**: **Source Record** موجود في القائمة.',
+      note: {
+        tag: 'طابق إصدار OBS',
+        body: 'كل تحديث لـ Source Record مبني لنطاق من إصدارات OBS، وصفحة المنتدى تذكر هذا النطاق. حافظ على تحديث الاثنين. إذا لم يبدأ OBS بعد التثبيت، أو كان **Source Record** غير موجود في القائمة، فالنسخة المبنية لا تطابق OBS لديك.',
+      },
+    },
+    trouble: {
+      title: 'عندما تحذرك الإضافة',
+      intro: 'عندما لا تستطيع المقاطع العمل، تعرض الإضافة سطرًا قصيرًا داخل اللعبة. هذا ما يعنيه كل سطر.',
+      rows: [
+        {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: 'حقل **OBS host** فارغ في إعدادات **Clips (OBS)** لإضافة Anvil. ضع فيه `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه.',
+        },
+        {
+          term: 'Anvil clips: OBS isn\'t reachable',
+          body: 'OBS غير مشغّل، أو خادم WebSocket الخاص به متوقف، أو المنفذ في **Clips (OBS)** لا يطابق. تحقق من **Tools → WebSocket Server Settings** في OBS.',
+        },
+        {
+          term: 'Anvil clips: OBS replay buffer is off',
+          body: 'ذاكرة إعادة التشغيل غير مشغّلة. اضغط **Start Replay Buffer** تحت **Controls** في OBS. يشغّلها Anvil عند الاتصال، لكن إذا أوقفتها بنفسك تبقى متوقفة.',
+        },
+        {
+          term: 'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
+          body: 'حاول Anvil تشغيل ذاكرة إعادة التشغيل، لكن OBS رفض لأنها غير مفعّلة. فعّل **Enable Replay Buffer** تحت **Settings → Output**.',
+        },
+        {
+          term: 'Anvil clips: OBS refused the password',
+          body: 'كلمة المرور في RuneLite ليست كلمة المرور التي يملكها OBS. **Show Connect Info** في إعدادات WebSocket في OBS تعرضها، فانسخها من هناك.',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'خادم WebSocket في OBS يحتاج إلى كلمة مرور، وحقل **OBS password** في RuneLite فارغ. في OBS افتح **Tools → WebSocket Server Settings**، واضغط **Show Connect Info**، ثم انسخ كلمة المرور إلى RuneLite.',
+        },
+        {
+          term: 'Anvil clips: install Source Record in OBS for per-client clips',
+          body: '**I play on more than one client** مفعّل، لكن OBS لا يملك Source Record. [ثبّته](#install) ثم أعد تشغيل OBS، أو أطفئ هذا المفتاح.',
+        },
+      ],
+      note: {
+        tag: 'مقاطع كبيرة',
+        body: 'يقبل Discord الملفات حتى 10 MB. المقطع الأكبر يُقتطع إلى اللحظة ويُصغَّر تلقائيًا قبل النشر.',
+      },
     },
   },
 };

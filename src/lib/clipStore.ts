@@ -5,13 +5,18 @@ import { db } from '@/db';
 import { clips, userWebhooks, type Clip } from '@/db/schema';
 import {
   clipDestination,
+  clipLabel,
+  clipLimitsFor,
   CLIP_TOKEN_TTL_MS,
-  CLIP_RATE,
+  CLIP_WINDOW_MS,
   planClips,
   type ClipDestination,
   type ClipMoment,
   type ClipPrefs,
+  type ClipSkip,
 } from '@/lib/clipRules';
+import { supporterForUser } from '@/lib/supporter';
+import type { SupporterTierId } from '@/lib/supporterTiers';
 import { getSettingMap } from '@/lib/settings';
 import { FEEDS_OFF_KEY, parseFeedsOff } from '@/lib/discordFeeds';
 import { isHiddenHost } from '@/lib/friendEventsSql';
@@ -75,12 +80,29 @@ export interface ClipOrder {
   key: string;
   saveAt: number;
   token: string | null;
+  /** The anchor moment's caption text without the player's name ("killed Zezima"), for the plugin's "Anvil: clipping: <label>". */
+  label: string;
+}
+
+/** The person's own Supporter tier for their clip allowance; free when it can't be read. */
+export async function clipTierFor(userId: number): Promise<SupporterTierId | null> {
+  return supporterForUser(userId)
+    .then((s) => s?.tier.id ?? null)
+    .catch(() => null);
+}
+
+/** What a push's clip step answers: the clips to save, and why the other wanted moments made none. */
+export interface ClipReply {
+  clips: ClipOrder[];
+  clipSkips: ClipSkip[];
 }
 
 /**
  * Turn a push's clip-worthy moments into clip orders for the plugin. Moments close to a clip already
- * held fold into it and order nothing new; the rest start clips, up to the rate cap. With no
- * destination the clip is kept as 'local' (token null): the plugin saves it and uploads nothing.
+ * held fold into it and order nothing new; the rest start clips while the person's allowance
+ * (lib/clipRules clipAllowance, by their own Supporter tier) has room. A moment already on one of
+ * their clips (a retried push) orders nothing again. With no destination the clip is kept as
+ * 'local' (token null): the plugin saves it and uploads nothing.
  */
 export async function clipsForPush(opts: {
   userId: number;
@@ -89,50 +111,59 @@ export async function clipsForPush(opts: {
   prefs: ClipPrefs;
   candidates: ClipMoment[];
   now: number;
-}): Promise<ClipOrder[]> {
+}): Promise<ClipReply> {
   const { userId, accountId, clanId, prefs, candidates, now } = opts;
-  if (!prefs.on || candidates.length === 0) return [];
+  if (!prefs.on || candidates.length === 0) return { clips: [], clipSkips: [] };
   // Per PERSON, not per character: two clients on one PC share one OBS, which tells every client
   // about every save. A second character's moment near a held clip folds into it, so only one client
   // is ever asked to save. Locked per person so two clients' pushes landing together can't both start one.
-  const dest = await resolveClipDestination(userId, clanId, prefs);
+  const [dest, tier] = await Promise.all([resolveClipDestination(userId, clanId, prefs), clipTierFor(userId)]);
+  const since = new Date(now - CLIP_WINDOW_MS);
+  const keys = [...new Set(candidates.map((c) => c.key))];
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('clips'), ${userId})`);
     const held = await tx
-      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt })
+      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
       .from(clips)
       // Same clan only: one character's moments never ride into another clan's channel.
-      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, new Date(now - CLIP_RATE.windowMs)), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
-  const plan = planClips(
-    candidates,
-    held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime() })),
-    prefs,
-    now,
-  );
+      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
+    // A retried push resends the same keys: any of this person's clips, in any clan, already holding
+    // one is that moment's clip.
+    const taken = await tx.execute<{ key: string }>(sql`
+      select distinct m->>'key' as key
+      from ${clips}, jsonb_array_elements(${clips.moments}) m
+      where ${clips.userId} = ${userId} and ${clips.createdAt} >= ${since}
+        and m->>'key' in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`);
+    const plan = planClips(
+      candidates,
+      held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime(), status: c.status, kind: c.kind ?? undefined })),
+      prefs,
+      now,
+      { limits: clipLimitsFor(tier), taken: new Set(taken.rows.map((r) => r.key)) },
+    );
 
-  for (const fold of plan.folds) {
-    await tx
-      .update(clips)
-      .set({ moments: sql`${clips.moments} || ${JSON.stringify(fold.moments)}::jsonb` })
-      .where(and(eq(clips.id, fold.clipId), eq(clips.userId, userId), sameClan(clanId)));
-  }
-  if (plan.fresh.length === 0) return [];
+    for (const fold of plan.folds) {
+      await tx
+        .update(clips)
+        .set({ moments: sql`${clips.moments} || ${JSON.stringify(fold.moments)}::jsonb` })
+        .where(and(eq(clips.id, fold.clipId), eq(clips.userId, userId), sameClan(clanId)));
+    }
 
-  const orders: ClipOrder[] = [];
-  for (const c of plan.fresh) {
-    const token = dest ? randomBytes(24).toString('base64url') : null;
-    await tx.insert(clips).values({
-      userId,
-      accountId,
-      clanId,
-      tokenHash: token ? hashClipToken(token) : null,
-      moments: c.moments,
-      saveAt: new Date(c.saveAt),
-      status: token ? 'pending' : 'local',
-    });
-    orders.push({ key: c.key, saveAt: c.saveAt, token });
-  }
-  return orders;
+    const orders: ClipOrder[] = [];
+    for (const c of plan.fresh) {
+      const token = dest ? randomBytes(24).toString('base64url') : null;
+      await tx.insert(clips).values({
+        userId,
+        accountId,
+        clanId,
+        tokenHash: token ? hashClipToken(token) : null,
+        moments: c.moments,
+        saveAt: new Date(c.saveAt),
+        status: token ? 'pending' : 'local',
+      });
+      orders.push({ key: c.key, saveAt: c.saveAt, token, label: clipLabel(c.moments) });
+    }
+    return { clips: orders, clipSkips: plan.skips };
   });
 }
 

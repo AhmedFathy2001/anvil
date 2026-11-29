@@ -86,6 +86,8 @@ export const GUIDE_OUTLINES: Record<string, GuideOutline> = {
   weekly: { ns: 'weekly', page: 'weekly', sections: ['schedule', 'counting', 'manage', 'prizes', 'players'] },
   // Mirrors TEAM_COMPS_SECTIONS in _pages/TeamCompsGuide.
   luckrecords: { ns: 'luckRecords', page: 'luck-and-records', sections: ['odds', 'luck', 'source', 'records'] },
+  // Mirrors CLIPS_SECTIONS in _pages/ClipsGuide.
+  clips: { ns: 'clips', page: 'clips', sections: ['what', 'obs', 'clients', 'install', 'trouble'] },
   teamcomps: { ns: 'teamComps', page: 'team-competitions', sections: ['teams', 'clans', 'scoring', 'players', 'faq'] },
   clanevents: { ns: 'clanEvents', page: 'clan-events', sections: ['create', 'discord', 'manage', 'players', 'calendar'] },
   // Mirrors TilesGuide: one section per registry group that has entries.

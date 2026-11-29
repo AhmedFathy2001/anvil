@@ -27,6 +27,7 @@ export function GET(): Response {
     `- [Event formats](${absoluteUrl('/guide/formats')}): every format and how it scores`,
     `- [Clan vs clan](${absoluteUrl('/guide/clan-vs-clan')}): hosting a visiting clan`,
     `- [Drop odds, luck and records](${absoluteUrl('/guide/luck-and-records')}): what drop odds mean, luck, and best day/week/month/year records`,
+    `- [Clips with OBS](${absoluteUrl('/guide/clips')}): OBS replay buffer clips, more than one client with Source Record, and installing Source Record on Windows, macOS and Linux`,
     `- [Team competitions](${absoluteUrl('/guide/team-competitions')}): skill and boss competitions as teams or clan vs clan`,
     `- [Discord](${absoluteUrl('/guide/discord')}): the bot, channels and slash commands`,
     '',
