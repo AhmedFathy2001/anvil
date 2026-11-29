@@ -46,6 +46,7 @@ const CARD_KEY = {
   'team-competitions': 'teamComps',
   'clan-events': 'clanEvents',
   'luck-and-records': 'luckRecords',
+  clips: 'clips',
 } as const;
 
 const ITEMS = (Object.keys(SEARCH_TERMS) as (keyof typeof SEARCH_TERMS)[]).map((page) => {

@@ -286,6 +286,7 @@ export const SETUP_TOPICS: { name: string; value: string }[] = [
   { name: 'Team competitions & clan vs clan weeklies', value: 'teamcomps' },
   { name: 'Clan events & the schedule', value: 'clanevents' },
   { name: 'Drop odds, luck & records', value: 'luckrecords' },
+  { name: 'Clips with OBS & Source Record', value: 'clips' },
   { name: 'Settings, page by page', value: 'settings' },
   { name: 'Your profile, Wrapped & Compare', value: 'profile' },
   { name: 'Challenges & friends events', value: 'challenges' },

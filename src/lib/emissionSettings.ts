@@ -7,6 +7,8 @@ import { dropGates, isDropMode, NO_CLAN_DROPS, parseNotifyPrefs, tierGates, type
 import { getClanDropDefaults, getClanKindDefaults } from '@/lib/pluginConfig';
 import { NO_CLAN_KINDS, type ClanKinds } from '@/lib/notifyKinds';
 import { isLevelPostsChoice, parseMilestoneRules, type LevelPostsChoice, type MilestoneRules } from '@/lib/levelRules';
+import { supporterForUser } from '@/lib/supporter';
+import type { SupporterTierId } from '@/lib/supporterTiers';
 
 /**
  * The read + write side of a PERSON's emission settings — the /profile surface behind
@@ -83,6 +85,8 @@ export interface EmissionSettingsView {
   dropDefaults: DropDefaultRow[];
   /** The newer kinds' default from the person's (first) member clan; none = Anvil's (lib/notifyKinds). */
   clanKinds: ClanKinds;
+  /** The person's own Supporter tier, for their clip allowance (lib/clipRules clipLimitsFor); null = free. */
+  clipTier: SupporterTierId | null;
 }
 
 export async function emissionSettingsView(userId: number, playerId: number): Promise<EmissionSettingsView> {
@@ -201,6 +205,10 @@ export async function emissionSettingsView(userId: number, playerId: number): Pr
       const c = accountRows.find((a) => a.memberClan)?.memberClan;
       return c ? getClanKindDefaults(c.clanId) : NO_CLAN_KINDS;
     })(),
+    // A failed read shows the free allowance, the one the moments route falls back to as well.
+    clipTier: await supporterForUser(userId)
+      .then((s) => s?.tier.id ?? null)
+      .catch(() => null),
     dropDefaults: await Promise.all(
       accountRows
         .slice()

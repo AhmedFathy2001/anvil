@@ -578,6 +578,41 @@ export function mappedPetNames(): string[] {
 }
 
 /**
+ * The row columns one observation is stored under, before any scope is chosen: what classifyObservation
+ * puts on every copy, and what an OBS clip's caption (lib/clipRules) reads through momentSentence.
+ */
+export function momentFields(obs: Observation) {
+  // A combat task has no item and no loot source, so it borrows the two columns that mean "what
+  // happened" and "what it was about": the task's name, and the monster our dataset files it under.
+  const ca = obs.kind === 'ca' ? caFacts(obs) : null;
+  return {
+    // A log slot arrives by name (the chat line); the log's own id gives the feed its icon.
+    // A pet arrives by name too (its collection-log line); the log's own id gives it its picture.
+    itemId: obs.itemId ?? (obs.kind === 'clog' || obs.kind === 'pet' ? clogItemIdByName(obs.itemName) : null),
+    itemName: obs.kind === 'ca' ? obs.taskName ?? null : obs.itemName ?? null,
+    quantity: Math.max(1, obs.quantity ?? 1),
+    valueGp: obs.valueGp ?? null,
+    source: (obs.kind === 'ca' ? ca?.monster : obs.source) ?? null,
+    sourceKind: obs.kind === 'ca' ? 'ca' : obs.sourceKind ?? null,
+    kc: obs.kc ?? null,
+    tier: obs.kind === 'diary' ? diaryTier(obs.tier) : obs.kind === 'death' ? (obs.tier === FALLEN_MODE ? FALLEN_MODE : null) : ca?.tier ?? null,
+    place: obs.place ?? null,
+    occurredAt: obs.occurredAt,
+  };
+}
+
+/**
+ * A drop as the clan feed would judge it with nothing running (the clan backstop of
+ * classifyObservation): 'unique' when rare enough, 'loot' when over the clan's value floor, else null.
+ * Null for anything that isn't a drop.
+ */
+export function clanDropKind(obs: Observation, clan: ClanScope): 'unique' | 'loot' | null {
+  if (obs.kind !== 'drop') return null;
+  const kind = clanKindFor(obs, clan, dropInfo(obs.source, obs.itemId));
+  return kind === 'unique' || kind === 'loot' ? kind : null;
+}
+
+/**
  * Decide where one observation belongs — nowhere, one board, or several.
  *
  * A moment can legitimately land twice: a pet during a Runecrafting week that is also mid-bingo is
@@ -595,23 +630,7 @@ export function classifyObservation(
   },
 ): PlannedMoment[] {
   const planned: PlannedMoment[] = [];
-  // A combat task has no item and no loot source, so it borrows the two columns that mean "what
-  // happened" and "what it was about": the task's name, and the monster our dataset files it under.
-  const ca = obs.kind === 'ca' ? caFacts(obs) : null;
-  const base = {
-    // A log slot arrives by name (the chat line); the log's own id gives the feed its icon.
-    // A pet arrives by name too (its collection-log line); the log's own id gives it its picture.
-    itemId: obs.itemId ?? (obs.kind === 'clog' || obs.kind === 'pet' ? clogItemIdByName(obs.itemName) : null),
-    itemName: obs.kind === 'ca' ? obs.taskName ?? null : obs.itemName ?? null,
-    quantity: Math.max(1, obs.quantity ?? 1),
-    valueGp: obs.valueGp ?? null,
-    source: (obs.kind === 'ca' ? ca?.monster : obs.source) ?? null,
-    sourceKind: obs.kind === 'ca' ? 'ca' : obs.sourceKind ?? null,
-    kc: obs.kc ?? null,
-    tier: obs.kind === 'diary' ? diaryTier(obs.tier) : obs.kind === 'death' ? (obs.tier === FALLEN_MODE ? FALLEN_MODE : null) : ca?.tier ?? null,
-    place: obs.place ?? null,
-    occurredAt: obs.occurredAt,
-  };
+  const base = momentFields(obs);
   const info = dropInfo(obs.source, obs.itemId);
   // Displayed rarity is for the item itself, so a lucky stack size never claims to be a 1-in-1,594
   // drop on a feed line that names the item.

@@ -270,6 +270,12 @@ const sv: PartialGuideDict = {
           'Vad oddsen på en droppruta betyder, hur turen räknas ut och var din bästa dag, vecka, månad och år visas.',
         minutes: '~3 min',
       },
+      clips: {
+        eyebrow: 'För spelare',
+        title: 'Klipp med OBS',
+        blurb: 'Spara en kort video av dina husdjur, drops och andra ögonblick från OBS och posta den på Discord. Konfigurera OBS, spela på fler än en klient och installera Source Record.',
+        minutes: '~4 min',
+      },
     },
   },
 
@@ -1053,6 +1059,7 @@ const sv: PartialGuideDict = {
           },
         ],
       },
+      clips: 'Vill du ha en video till dina inlägg? **Clips** på samma sida sparar ett kort klipp från OBS när ett husdjur, en drop eller ett annat ögonblick inträffar. Konfigurationen av OBS och att spela på fler än en klient finns i [Klipp med OBS]({clipsGuide}).',
     },
 
     trouble: {
@@ -5097,6 +5104,145 @@ const sv: PartialGuideDict = {
         'Du ser dina egna på din karaktärs sida, under **Records**. Din klans rekordinnehavare finns under **Members → Records**.',
         '**Efficient hours played** är hur lång tid dina vinster skulle ta med bra träningsmetoder, så en snabb och en långsam skill kan jämföras. **Efficient hours bossed** gör samma sak för dödanden. Raterna kommer från OSRS Wiki, och ironman-konton använder egna rater.',
       ],
+    },
+  },
+
+  clips: {
+    metaTitle: 'Klipp med OBS — Anvil',
+    metaDescription: 'Konfigurera Anvil-klipp: OBS:s WebSocket-server och replay-buffert, RuneLite-inställningarna, spel på fler än en klient med Source Record, installation av Source Record på Windows, macOS och Linux samt vad varje varning betyder.',
+    eyebrow: 'För spelare',
+    title: 'Klipp med OBS',
+    dek: 'När ett av dina valda ögonblick inträffar sparar Anvil de senaste sekunderna från OBS och postar videon på Discord. Den här sidan konfigurerar det, på en klient eller på flera.',
+    facts: [
+      {
+        strong: 'OBS 28 eller nyare',
+        rest: 'har allt inbyggt',
+      },
+      {
+        strong: 'Source Record',
+        rest: 'bara om du spelar på fler än en klient',
+      },
+      {
+        strong: 'Inlägg',
+        rest: 'till din klans klippkanal eller din egen webhook',
+      },
+    ],
+    footnote: 'Installationen av själva pluginet finns i [spelarens installationsguide]({pluginGuide}). Dina andra inläggsreglage finns i [Inställningar, sida för sida]({settingsGuide}).',
+    what: {
+      title: 'Vad ett klipp är',
+      body: [
+        'OBS kan spara de senaste sekunderna av det som spelas in i sin **Replay Buffer**. När ett av dina valda ögonblick inträffar (ett husdjur, en värdefull drop, en nivå och så vidare), eller du trycker på din klippgenväg, säger Anvil-pluginet åt OBS att spara bufferten. Anvil postar sedan videon i din klans klippkanal eller på din egen webhook.',
+        'Slå på det under [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) och bocka i de ögonblick du vill ha. Med **Share my clips with my clan** på går klipp till din klans klippkanal när en sådan finns. Annars går de till dina egna webhooks som tar emot klipp. Utan något av dem stannar klippen på din dator.',
+      ],
+    },
+    obs: {
+      title: 'Konfigurera OBS',
+      intro: 'Du behöver OBS Studio 28 eller nyare på samma dator som RuneLite. WebSocket-servern som Anvil pratar med är inbyggd.',
+      steps: [
+        'Öppna **Tools → WebSocket Server Settings** i OBS. Bocka i **Enable WebSocket server**. Lämna **Server Port** på **4455**, bocka i **Enable Authentication** och ange ett lösenord. Tryck på **OK**.',
+        'Öppna Anvil-pluginets inställningar i RuneLite och avsnittet **Clips (OBS)**. Skriv samma port och lösenord i **OBS port** och **OBS password**. **OBS host** är `localhost`, eller datorns egna nätverksadress. OBS på en annan dator går inte att använda, eftersom pluginet måste läsa den sparade klippfilen.',
+        'Gå tillbaka till OBS, öppna **Settings → Output** och bocka i **Enable Replay Buffer** (i avancerat läge har den en egen flik **Replay Buffer**). 30 sekunder är en bra **Maximum Replay Time**. Tryck på **OK**.',
+        'Se till att din scen visar spelet, till exempel en **Window Capture** eller **Game Capture** av RuneLite.',
+      ],
+      outro: 'Så var det. När Anvil ansluter till OBS startar den replay-bufferten åt dig. Vill du klippa för hand också? Ställ in **Clip hotkey** i samma avsnitt **Clips (OBS)**. Den klipper de senaste sekunderna när Clips är på i dina inställningar.',
+    },
+    clients: {
+      title: 'Spela på fler än en klient',
+      body: [
+        'OBS spelar in en bild. Om du spelar två klienter kan ett klipp från den ena visa den andra.',
+        'Lösningen är **Source Record**, ett gratis OBS-plugin av Exeldro ([så installerar du det](#install)). Installera det och slå sedan på **I play on more than one client** i samma Clips-inställningar. Anvil lägger till ett **Anvil clips**-filter från Source Record på varje RuneLite-fönsters capture, med replay-bufferten på och inspelningen av, så att varje klient klipper sitt eget fönster.',
+      ],
+      rows: [
+        {
+          term: 'En inspelning per klient',
+          body: 'varje klient behöver sin egen **Window Capture** i OBS, riktad mot sitt eget fönster.',
+        },
+        {
+          term: 'Fönstrets titel',
+          body: 'varje fönster måste visa **RuneLite - ditt namn** i sin titel, vilket RuneLite gör som standard. Så hittar Anvil rätt inspelning.',
+        },
+        {
+          term: 'På Windows',
+          body: 'Anvil lägger till inspelningarna åt dig. Om OBS inte har någon inspelning av en klients fönster skapar Anvil en scen som heter **Anvil captures** med en **Window Capture** som heter **Anvil ditt namn** för den klienten. Du behöver aldrig visa den scenen.',
+        },
+        {
+          term: 'På Linux och macOS',
+          body: 'lägg till inspelningarna själv på samma sätt: skapa en scen du aldrig byter till och lägg in en **Window Capture** per klient i den. Source Record fortsätter spela in dem även om scenen inte är live, så din streamlayout förblir som den är.',
+        },
+        {
+          term: 'Var klipp sparas',
+          body: 'klipp per klient hamnar i `.runelite/plugin-data/anvil/clips/<karaktärsnamn>/` i din användarmapp: `C:\\Users\\<du>\\.runelite\\…` på Windows, `/Users/<du>/.runelite/…` på macOS och `/home/<du>/.runelite/…` på Linux. Anvil anger detta för filtret **Anvil clips** varje gång den ansluter, så det stämmer på varje dator. Klipp äldre än 7 dagar raderas automatiskt därifrån. Med en klient hamnar klippen i OBS egen inspelningsmapp.',
+        },
+        {
+          term: 'Utan Source Record',
+          body: 'en klient klipper bara medan dess fönster syns på skärmen i OBS.',
+        },
+      ],
+    },
+    install: {
+      title: 'Installera Source Record',
+      intro: 'Ladda ner det från [Source Record-sidan på OBS-forumet](https://obsproject.com/forum/resources/source-record.1285/) eller från [dess GitHub-releaser](https://github.com/exeldro/obs-source-record/releases). Stäng OBS först och välj sedan filen för ditt system.',
+      rows: [
+        {
+          term: 'Windows',
+          body: 'kör **source-record-…-windows-installer.exe** och följ anvisningarna. Eller packa upp **source-record-…-windows.zip** och kopiera mapparna till din OBS-mapp, vanligtvis `C:\\Program Files\\obs-studio\\`, och slå ihop dem med det som redan finns. Om OBS säger att pluginet inte kunde laddas, installera den senaste Microsoft Visual C++ Redistributable.',
+        },
+        {
+          term: 'macOS',
+          body: 'öppna **.pkg** och följ anvisningarna. **macos-universal** fungerar på alla Mac-datorer. Det finns också **macos-arm64** (Apple Silicon) och **macos-x86_64** (Intel)-byggen.',
+        },
+        {
+          term: 'Linux',
+          body: 'packa upp **source-record-…-ubuntu-22.04.tar.gz** i `~/.config/obs-studio/plugins/` (skapa mappen om den saknas). Du bör få `~/.config/obs-studio/plugins/source-record/bin/64bit/source-record.so`. Ingen sudo behövs.',
+        },
+        {
+          term: 'Linux, OBS som Flatpak',
+          body: 'Source Record finns på Flathub som tillägg till OBS. Kör `flatpak install flathub com.obsproject.Studio.Plugin.SourceRecord`.',
+        },
+      ],
+      outro: 'Starta sedan OBS igen. Högerklicka på en källa, öppna **Filters** och tryck på **+**: **Source Record** finns i listan.',
+      note: {
+        tag: 'Matcha din OBS-version',
+        body: 'Varje uppdatering av Source Record är byggd för ett intervall av OBS-versioner, och forumsidan anger vilka. Håll båda uppdaterade. Om OBS inte startar efter installationen, eller **Source Record** saknas i listan, passar bygget inte din OBS.',
+      },
+    },
+    trouble: {
+      title: 'När pluginet varnar dig',
+      intro: 'När klipp inte kan fungera visar pluginet en kort rad i spelet. Här är vad var och en betyder.',
+      rows: [
+        {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: '**OBS host** är tomt i Anvil-pluginets inställningar för **Clips (OBS)**. Skriv `localhost` där, eller datorns egna nätverksadress.',
+        },
+        {
+          term: 'Anvil clips: OBS isn\'t reachable',
+          body: 'OBS kör inte, dess WebSocket-server är av, eller porten i **Clips (OBS)** stämmer inte. Kontrollera **Tools → WebSocket Server Settings** i OBS.',
+        },
+        {
+          term: 'Anvil clips: OBS replay buffer is off',
+          body: 'replay-bufferten kör inte. Tryck på **Start Replay Buffer** under **Controls** i OBS. Anvil startar den när den ansluter, men om du stoppar den själv förblir den stoppad.',
+        },
+        {
+          term: 'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
+          body: 'Anvil försökte starta replay-bufferten och OBS sa nej eftersom den inte är aktiverad. Bocka i **Enable Replay Buffer** under **Settings → Output**.',
+        },
+        {
+          term: 'Anvil clips: OBS refused the password',
+          body: 'lösenordet i RuneLite är inte det OBS har. **Show Connect Info** i OBS:s WebSocket-inställningar visar det, så kopiera det därifrån.',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'OBS:s WebSocket-server kräver ett lösenord och **OBS password** i RuneLite är tomt. Öppna **Tools → WebSocket Server Settings** i OBS, tryck på **Show Connect Info** och kopiera lösenordet till RuneLite.',
+        },
+        {
+          term: 'Anvil clips: install Source Record in OBS for per-client clips',
+          body: '**I play on more than one client** är på, men OBS har inte Source Record. [Installera det](#install) och starta om OBS, eller stäng av reglaget.',
+        },
+      ],
+      note: {
+        tag: 'Stora klipp',
+        body: 'Discord tar emot filer upp till 10 MB. Ett större klipp skärs ner till ögonblicket och krymps automatiskt innan det postas.',
+      },
     },
   },
 };
