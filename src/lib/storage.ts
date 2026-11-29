@@ -110,7 +110,24 @@ async function s3Put(key: string, body: StorageBody, contentType?: string): Prom
   headers['content-length'] = String(bytes.byteLength);
 
   const u = new URL(target);
-  await new Promise<void>((resolve, reject) => {
+  // R2 now and then hangs and then 500s (seen: ~40 s). Each try gives up after S3_PUT_TIMEOUT_MS, and a
+  // 5xx, timeout or network error is tried once more; a 4xx is our fault and isn't.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await putOnce(u, headers, bytes, objectKey);
+      break;
+    } catch (err) {
+      const status = (err as { status?: number }).status ?? 0;
+      if (attempt >= 2 || (status >= 400 && status < 500)) throw err;
+    }
+  }
+  return { url: `${cfg.publicBase}/${objectKey}` };
+}
+
+const S3_PUT_TIMEOUT_MS = 15_000;
+
+function putOnce(u: URL, headers: Record<string, string>, bytes: Buffer, objectKey: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
     // The endpoint's own scheme and port: R2 is https on 443, a local MinIO is http on its own port.
     const plain = u.protocol === 'http:';
     const req = (plain ? http : https).request(
@@ -121,14 +138,14 @@ async function s3Put(key: string, body: StorageBody, contentType?: string): Prom
         res.on('end', () => {
           const status = res.statusCode ?? 0;
           if (status >= 200 && status < 300) resolve();
-          else reject(new Error(`S3 put failed (${status}) for ${objectKey}: ${Buffer.concat(chunks).toString()}`));
+          else reject(Object.assign(new Error(`S3 put failed (${status}) for ${objectKey}: ${Buffer.concat(chunks).toString()}`), { status }));
         });
       },
     );
+    req.setTimeout(S3_PUT_TIMEOUT_MS, () => req.destroy(new Error(`S3 put timed out after ${S3_PUT_TIMEOUT_MS / 1000}s for ${objectKey}`)));
     req.on('error', reject);
     req.end(bytes);
   });
-  return { url: `${cfg.publicBase}/${objectKey}` };
 }
 
 /** Recover the object key from a stored public URL so we can address it for deletion. */
