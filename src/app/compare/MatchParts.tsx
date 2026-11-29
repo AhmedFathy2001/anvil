@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import ClanLink from '@/components/ClanLink';
 import { formatCompareValue, type CompareRow, type Leader } from '@/lib/compare';
 import type { Badge, Highlight, Round, Side, Target, TargetChallenge } from '@/lib/compareMatch';
+import type { Insight } from '@/lib/compareInsights';
+import { bossIconForStatKey, itemIconUrl, skillIconUrl } from '@/lib/tileIcons';
 import { SIDE } from './CompareParts';
 
 // The match's server-drawn pieces: the scoreline, the titles each side earned, and what's within reach.
@@ -38,9 +40,16 @@ function challengeHref(rsn: string, c: TargetChallenge): string {
   return `/challenges?${q.toString()}`;
 }
 
+function targetIcon(t: Target): string | null {
+  const i = t.icon;
+  if (i.kind === 'item') return i.id != null ? itemIconUrl(i.id) : null;
+  return i.kind === 'skill' ? skillIconUrl(i.key) : bossIconForStatKey(i.key);
+}
+
 /**
- * What each side could take back soon, side by side. A target the viewer can chase themselves (it is
- * their character) offers a head-to-head on it: the other player still has to accept.
+ * Next moves: what each side could take back soon, as cards with the gap drawn big and a bar for how
+ * close it already is. A target the viewer can chase themselves (it is their character) offers a
+ * head-to-head on it: the other player still has to accept.
  */
 export function WithinReach({
   targets,
@@ -53,43 +62,91 @@ export function WithinReach({
 }) {
   if (targets.length === 0) return null;
   return (
-    <section className="mt-8">
-      <h2 className="mb-3 flex items-center gap-2.5 text-lg font-semibold">
-        <span className="h-5 w-1 rounded-full bg-gold" />
-        Within reach
-      </h2>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <section className="mt-10">
+      <h2 className="display mb-1 text-xl font-semibold">Next moves</h2>
+      <p className="mb-3 text-xs text-text-dim">The closest gaps on the board: one good session flips each of these.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
         {(['a', 'b'] as const).map((s) => {
           const mine = targets.filter((t) => t.side === s);
           return (
             <div key={s} className="flex flex-col gap-2">
-              <div className={`text-xs font-semibold ${SIDE[s].text}`}>{names[s]} can</div>
+              <div className={`text-[11px] font-semibold uppercase tracking-[0.2em] ${SIDE[s].text}`}>{names[s]}</div>
               {mine.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-card-border px-4 py-3 text-xs text-text-dim">Nothing close: every gap is a long one.</p>
               ) : (
-                mine.map((t) => (
-                  <div key={t.text} className="flex items-center gap-3 rounded-xl border border-card-border bg-card-bg px-4 py-2.5">
-                    <div className="flex h-9 w-1 shrink-0 flex-col justify-end overflow-hidden rounded-full bg-brown-light/60" aria-hidden>
-                      <div className={`w-full ${SIDE[s].bg}`} style={{ height: `${Math.round(Math.min(1, Math.max(0.1, t.close)) * 100)}%`}} />
+                mine.map((t, i) => {
+                  const src = targetIcon(t);
+                  const pct = Math.round(Math.min(1, Math.max(0.05, t.close)) * 100);
+                  return (
+                    <div
+                      key={t.text}
+                      className="arena-rise relative overflow-hidden rounded-xl border border-card-border bg-card-bg px-3 py-2.5"
+                      style={{ animationDelay: `${i * 80}ms` }}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-brown-dark/60">
+                          {src ? (
+                            // eslint-disable-next-line @next/next/no-img-element -- remote game sprites, tiny and cached
+                            <img src={src} alt="" loading="lazy" className="max-h-7 max-w-7 object-contain [image-rendering:pixelated]" />
+                          ) : null}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className={`font-mono text-lg font-bold leading-tight tabular-nums ${SIDE[s].text}`}>{t.gap}</div>
+                          <div className="truncate text-xs text-text-muted" title={t.text}>
+                            {t.text.replace(/^[\d.,]+s?\s*(kc|xp|slots?)?\s*/, '')}
+                          </div>
+                        </div>
+                        {t.challenge && canChallenge[s] && (
+                          <ClanLink
+                            href={challengeHref(names[s === 'a' ? 'b' : 'a'], t.challenge)}
+                            className="shrink-0 rounded-lg border border-gold/40 px-2.5 py-1 text-xs font-semibold text-gold hover:bg-gold/10"
+                          >
+                            Challenge
+                          </ClanLink>
+                        )}
+                      </div>
+                      {/* How much of the way there they already are. */}
+                      <div className="mt-2 h-1 overflow-hidden rounded-full bg-brown-light/40">
+                        <div className={`arena-pull-a h-full ${SIDE[s].bg}`} style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="mt-1 font-mono text-[10px] text-text-dim">{t.detail}</div>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm">{t.text}</div>
-                      <div className="font-mono text-xs text-text-dim">{t.detail}</div>
-                    </div>
-                    {t.challenge && canChallenge[s] && (
-                      <ClanLink
-                        href={challengeHref(names[s === 'a' ? 'b' : 'a'], t.challenge)}
-                        className="shrink-0 rounded-lg border border-gold/40 px-2.5 py-1 text-xs text-gold hover:bg-gold/10"
-                      >
-                        Challenge
-                      </ClanLink>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           );
         })}
+      </div>
+    </section>
+  );
+}
+
+/** The analysis as commentary: a strip of short calls, each edged in the colour of whose point it is. */
+export function Commentary({ insights, names }: { insights: Insight[]; names: { a: string; b: string } }) {
+  if (insights.length === 0) return null;
+  return (
+    <section className="mt-10">
+      <h2 className="display mb-3 text-xl font-semibold">From the commentary box</h2>
+      <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-2">
+        {insights.map((i) => (
+          <figure
+            key={i.key}
+            className={`w-64 shrink-0 snap-start rounded-xl border-l-4 border-y border-r border-card-border bg-card-bg px-4 py-3 text-sm leading-relaxed ${
+              i.lead === 'a' ? '!border-l-gold' : i.lead === 'b' ? '!border-l-[#8fb4d4]' : '!border-l-text-dim'
+            }`}
+          >
+            {i.parts.map((p, n) =>
+              typeof p === 'string' ? (
+                <span key={n}>{p}</span>
+              ) : (
+                <span key={n} className={`font-semibold ${SIDE[p.side].text}`}>
+                  {names[p.side]}
+                </span>
+              ),
+            )}
+          </figure>
+        ))}
       </div>
     </section>
   );
