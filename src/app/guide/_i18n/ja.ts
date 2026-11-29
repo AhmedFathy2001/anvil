@@ -5122,7 +5122,7 @@ const ja: PartialGuideDict = {
       intro: 'OBS Studio 28以降が必要で、RuneLite と同じパソコンにインストールされている必要があります。Anvil が接続する WebSocket サーバーは組み込まれています。',
       steps: [
         'OBS で **Tools → WebSocket Server Settings** を開きます。**Enable WebSocket server** にチェックを入れます。**Server Port** は **4455** のままにし、**Enable Authentication** にチェックを入れてパスワードを設定します。**OK** を押します。',
-        'RuneLite で Anvil プラグインの設定を開き、**Clips (OBS)** セクションを開きます。同じポートとパスワードを **OBS port** と **OBS password** に入力します。**OBS host** は `localhost` のままにします。',
+        'RuneLite で Anvil プラグインの設定を開き、**Clips (OBS)** の項目を見つけてください。**OBS port** と **OBS password** に同じポートとパスワードを入力します。**OBS host** は `localhost` か、このパソコン自身のネットワークアドレスです。別のパソコンの OBS は、プラグインが保存済みのクリップファイルを読む必要があるため使えません。',
         'OBS に戻り、**Settings → Output** を開いて **Enable Replay Buffer** にチェックを入れます（詳細モードでは専用の **Replay Buffer** タブがあります）。**Maximum Replay Time** は30秒がおすすめです。**OK** を押します。',
         'シーンにゲーム画面が表示されていることを確認してください。例えば RuneLite の **Window Capture** または **Game Capture** です。',
       ],
@@ -5193,6 +5193,10 @@ const ja: PartialGuideDict = {
       intro: 'クリップが動作しないときは、プラグインがゲーム内に短い1行を表示します。それぞれの意味は以下のとおりです。',
       rows: [
         {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: 'Anvil プラグインの **Clips (OBS)** 設定で **OBS host** が空になっています。そこに `localhost` か、このパソコン自身のネットワークアドレスを入力してください。',
+        },
+        {
           term: 'Anvil clips: OBS isn\'t reachable',
           body: 'OBS が起動していない、WebSocket サーバーがオフになっている、または **Clips (OBS)** のポートが一致していません。OBS の **Tools → WebSocket Server Settings** を確認してください。',
         },
@@ -5207,6 +5211,10 @@ const ja: PartialGuideDict = {
         {
           term: 'Anvil clips: OBS refused the password',
           body: 'RuneLite のパスワードが OBS のものと一致しません。OBS の WebSocket 設定にある **Show Connect Info** に表示されるので、そこからコピーしてください。',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'OBS の WebSocket サーバーにはパスワードが必要ですが、RuneLite の **OBS password** が空です。OBS で **Tools → WebSocket Server Settings** を開き、**Show Connect Info** を押して、パスワードを RuneLite にコピーしてください。',
         },
         {
           term: 'Anvil clips: install Source Record in OBS for per-client clips',

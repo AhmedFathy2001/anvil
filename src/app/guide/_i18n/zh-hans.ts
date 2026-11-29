@@ -5114,7 +5114,7 @@ const zhHans: PartialGuideDict = {
       intro: '你需要 OBS Studio 28 或更新版本，并且与 RuneLite 在同一台电脑上。Anvil 连接的 WebSocket 服务器已内置。',
       steps: [
         '在 OBS 中打开 **Tools → WebSocket Server Settings**。勾选 **Enable WebSocket server**。保持 **Server Port** 为 **4455**，勾选 **Enable Authentication** 并设置密码。点击 **OK**。',
-        '在 RuneLite 中打开 Anvil 插件设置里的 **Clips (OBS)** 部分。在 **OBS port** 和 **OBS password** 中填入相同的端口和密码。**OBS host** 保持 `localhost`。',
+        '在 RuneLite 中打开 Anvil 插件的设置，找到 **Clips (OBS)** 部分。在 **OBS port** 和 **OBS password** 中填写相同的端口和密码。**OBS host** 填 `localhost`，或者本机的网络地址。无法使用其他电脑上的 OBS，因为插件需要读取保存的剪辑文件。',
         '回到 OBS，打开 **Settings → Output** 并勾选 **Enable Replay Buffer**（在高级模式下，它有自己的 **Replay Buffer** 标签页）。**Maximum Replay Time** 设为 30 秒较为合适。点击 **OK**。',
         '确保你的场景显示游戏画面，例如对 RuneLite 使用 **Window Capture** 或 **Game Capture**。',
       ],
@@ -5185,6 +5185,10 @@ const zhHans: PartialGuideDict = {
       intro: '当片段无法工作时，插件会在游戏中显示一行简短提示。以下是每条提示的含义。',
       rows: [
         {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: 'Anvil 插件的 **Clips (OBS)** 设置中，**OBS host** 是空的。在那里填入 `localhost`，或者本机的网络地址。',
+        },
+        {
           term: 'Anvil clips: OBS isn\'t reachable',
           body: 'OBS 没有运行、其 WebSocket 服务器已关闭，或 **Clips (OBS)** 中的端口不一致。请检查 OBS 中的 **Tools → WebSocket Server Settings**。',
         },
@@ -5199,6 +5203,10 @@ const zhHans: PartialGuideDict = {
         {
           term: 'Anvil clips: OBS refused the password',
           body: 'RuneLite 中的密码与 OBS 的不一致。OBS 的 WebSocket 设置中的 **Show Connect Info** 会显示密码，请从那里复制。',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'OBS 的 WebSocket 服务器需要密码，而 RuneLite 中的 **OBS password** 是空的。在 OBS 中打开 **Tools → WebSocket Server Settings**，点击 **Show Connect Info**，然后把密码复制到 RuneLite 中。',
         },
         {
           term: 'Anvil clips: install Source Record in OBS for per-client clips',

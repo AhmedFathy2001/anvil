@@ -5123,7 +5123,7 @@ const ko: PartialGuideDict = {
       intro: 'OBS Studio 28 이상이 필요하며, RuneLite와 같은 컴퓨터에 있어야 합니다. Anvil이 연결하는 WebSocket 서버는 이미 내장되어 있습니다.',
       steps: [
         'OBS에서 **Tools → WebSocket Server Settings**를 엽니다. **Enable WebSocket server**를 체크합니다. **Server Port**는 **4455**로 두고, **Enable Authentication**을 체크한 뒤 비밀번호를 설정합니다. **OK**를 누릅니다.',
-        'RuneLite에서 Anvil 플러그인 설정과 **Clips (OBS)** 섹션을 엽니다. 같은 포트와 비밀번호를 **OBS port**와 **OBS password**에 입력합니다. **OBS host**는 `localhost`로 둡니다.',
+        'RuneLite에서 Anvil 플러그인 설정의 **Clips (OBS)** 항목을 여세요. **OBS port**와 **OBS password**에 같은 포트와 비밀번호를 입력하세요. **OBS host**는 `localhost`이거나 이 컴퓨터 자체의 네트워크 주소예요. 플러그인이 저장된 클립 파일을 읽어야 해서, 다른 컴퓨터의 OBS는 사용할 수 없어요.',
         '다시 OBS에서 **Settings → Output**을 열고 **Enable Replay Buffer**를 체크합니다(고급 모드에서는 별도의 **Replay Buffer** 탭이 있습니다). **Maximum Replay Time**은 30초가 적당합니다. **OK**를 누릅니다.',
         '장면에 게임 화면이 보이는지 확인하세요. 예를 들어 RuneLite의 **Window Capture** 또는 **Game Capture**입니다.',
       ],
@@ -5194,6 +5194,10 @@ const ko: PartialGuideDict = {
       intro: '클립이 작동할 수 없을 때는 플러그인이 게임 안에 짧은 한 줄을 표시합니다. 각 경고의 의미는 다음과 같습니다.',
       rows: [
         {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: 'Anvil 플러그인의 **Clips (OBS)** 설정에서 **OBS host**가 비어 있어요. 거기에 `localhost` 또는 이 컴퓨터 자체의 네트워크 주소를 입력하세요.',
+        },
+        {
           term: 'Anvil clips: OBS isn\'t reachable',
           body: 'OBS가 실행 중이 아니거나, WebSocket 서버가 꺼져 있거나, **Clips (OBS)**의 포트가 맞지 않습니다. OBS에서 **Tools → WebSocket Server Settings**를 확인하세요.',
         },
@@ -5208,6 +5212,10 @@ const ko: PartialGuideDict = {
         {
           term: 'Anvil clips: OBS refused the password',
           body: 'RuneLite에 입력된 비밀번호가 OBS의 비밀번호와 다릅니다. OBS의 WebSocket 설정에 있는 **Show Connect Info**에서 확인해 그대로 복사하세요.',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'OBS의 WebSocket 서버에는 비밀번호가 필요한데, RuneLite의 **OBS password**가 비어 있어요. OBS에서 **Tools → WebSocket Server Settings**를 열고 **Show Connect Info**를 누른 다음, 비밀번호를 RuneLite에 복사하세요.',
         },
         {
           term: 'Anvil clips: install Source Record in OBS for per-client clips',

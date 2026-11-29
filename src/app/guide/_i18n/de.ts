@@ -5143,7 +5143,7 @@ const de: PartialGuideDict = {
       intro: 'Du brauchst OBS Studio 28 oder neuer auf demselben Computer wie RuneLite. Der WebSocket-Server, mit dem Anvil spricht, ist eingebaut.',
       steps: [
         'Öffne in OBS **Tools → WebSocket Server Settings**. Hake **Enable WebSocket server** an. Lass **Server Port** auf **4455**, hake **Enable Authentication** an und setze ein Passwort. Drücke **OK**.',
-        'Öffne in RuneLite die Einstellungen des Anvil-Plugins und den Bereich **Clips (OBS)**. Trage denselben Port und dasselbe Passwort bei **OBS port** und **OBS password** ein. **OBS host** bleibt auf `localhost`.',
+        'Öffne in RuneLite die Einstellungen des Anvil-Plugins und den Bereich **Clips (OBS)**. Trage denselben Port und dasselbe Passwort in **OBS port** und **OBS password** ein. **OBS host** ist `localhost` oder die eigene Netzwerkadresse dieses Computers. OBS auf einem anderen Computer kann nicht verwendet werden, weil das Plugin die gespeicherte Clip-Datei lesen muss.',
         'Geh zurück zu OBS, öffne **Settings → Output** und hake **Enable Replay Buffer** an (im erweiterten Modus hat es einen eigenen Tab **Replay Buffer**). 30 Sekunden sind eine gute **Maximum Replay Time**. Drücke **OK**.',
         'Stell sicher, dass deine Szene das Spiel zeigt, zum Beispiel eine **Window Capture** oder **Game Capture** von RuneLite.',
       ],
@@ -5214,6 +5214,10 @@ const de: PartialGuideDict = {
       intro: 'Wenn Clips nicht funktionieren können, zeigt das Plugin eine kurze Zeile im Spiel. Hier steht, was jede bedeutet.',
       rows: [
         {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: '**OBS host** ist in den **Clips (OBS)**-Einstellungen des Anvil-Plugins leer. Trage dort `localhost` ein oder die eigene Netzwerkadresse dieses Computers.',
+        },
+        {
           term: 'Anvil clips: OBS isn\'t reachable',
           body: 'OBS läuft nicht, sein WebSocket-Server ist aus oder der Port in **Clips (OBS)** stimmt nicht. Prüfe **Tools → WebSocket Server Settings** in OBS.',
         },
@@ -5228,6 +5232,10 @@ const de: PartialGuideDict = {
         {
           term: 'Anvil clips: OBS refused the password',
           body: 'das Passwort in RuneLite ist nicht das, das OBS hat. **Show Connect Info** in den WebSocket-Einstellungen von OBS zeigt es, also kopiere es von dort.',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'Der WebSocket-Server von OBS braucht ein Passwort, und **OBS password** in RuneLite ist leer. Öffne in OBS **Tools → WebSocket Server Settings**, klicke auf **Show Connect Info** und kopiere das Passwort in RuneLite.',
         },
         {
           term: 'Anvil clips: install Source Record in OBS for per-client clips',

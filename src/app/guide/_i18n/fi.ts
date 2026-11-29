@@ -5141,7 +5141,7 @@ const fi: PartialGuideDict = {
       intro: 'Tarvitset OBS Studion 28 tai uudemman version samalle tietokoneelle kuin RuneLite. Anvilin käyttämä WebSocket-palvelin on sisäänrakennettu.',
       steps: [
         'Avaa OBS:ssä **Tools → WebSocket Server Settings**. Valitse **Enable WebSocket server**. Jätä **Server Port** arvoon **4455**, valitse **Enable Authentication** ja aseta salasana. Paina **OK**.',
-        'Avaa Anvil-pluginin asetukset RuneLitessa ja osio **Clips (OBS)**. Kirjoita sama portti ja salasana kenttiin **OBS port** ja **OBS password**. **OBS host** pysyy arvossa `localhost`.',
+        'Avaa RuneLitessa Anvil-pluginin asetukset ja osio **Clips (OBS)**. Kirjoita sama portti ja salasana kenttiin **OBS port** ja **OBS password**. **OBS host** on `localhost` tai tämän tietokoneen oma verkko-osoite. Toisella tietokoneella olevaa OBS:ää ei voi käyttää, koska plugin lukee tallennetun klippitiedoston.',
         'Palaa OBS:ään, avaa **Settings → Output** ja valitse **Enable Replay Buffer** (Advanced-tilassa sillä on oma välilehti **Replay Buffer**). 30 sekuntia on hyvä **Maximum Replay Time**. Paina **OK**.',
         'Varmista, että kohtauksesi näyttää pelin, esimerkiksi RuneLiten **Window Capture** tai **Game Capture**.',
       ],
@@ -5212,6 +5212,10 @@ const fi: PartialGuideDict = {
       intro: 'Kun klipit eivät voi toimia, plugin näyttää pelissä lyhyen rivin. Tässä on, mitä kukin tarkoittaa.',
       rows: [
         {
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+          body: 'Kenttä **OBS host** on tyhjä Anvil-pluginin **Clips (OBS)** -asetuksissa. Kirjoita sinne `localhost` tai tämän tietokoneen oma verkko-osoite.',
+        },
+        {
           term: 'Anvil clips: OBS isn\'t reachable',
           body: 'OBS ei ole käynnissä, sen WebSocket-palvelin on pois päältä tai portti kohdassa **Clips (OBS)** ei täsmää. Tarkista **Tools → WebSocket Server Settings** OBS:ssä.',
         },
@@ -5226,6 +5230,10 @@ const fi: PartialGuideDict = {
         {
           term: 'Anvil clips: OBS refused the password',
           body: 'RuneLitessa oleva salasana ei ole sama kuin OBS:n. OBS:n WebSocket-asetuksissa oleva **Show Connect Info** näyttää sen, joten kopioi se sieltä.',
+        },
+        {
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          body: 'OBS:n WebSocket-palvelin tarvitsee salasanan, ja kenttä **OBS password** RuneLitessa on tyhjä. Avaa OBS:ssä **Tools → WebSocket Server Settings**, paina **Show Connect Info** ja kopioi salasana RuneLiteen.',
         },
         {
           term: 'Anvil clips: install Source Record in OBS for per-client clips',
