@@ -98,14 +98,14 @@ type ClipListRow = { id: number; clanId: number | null; accountId: number; statu
 /** Rows → FeedClips, for viewers already answered per clan. */
 async function toFeedClips(
   rows: ClipListRow[],
-  per: (clanId: number) => { viewable: boolean; insider: boolean; ownerHidden: boolean },
+  per: (row: ClipListRow) => { viewable: boolean; insider: boolean; ownerHidden: boolean },
 ): Promise<FeedClip[]> {
   const parsed = rows.map((r) => ({ r, moments: parseClipMoments(r.moments) }));
   const hidden = await hiddenBoardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
   const out: FeedClip[] = [];
   for (const { r, moments } of parsed) {
     if (r.clanId == null) continue;
-    const v = per(r.clanId);
+    const v = per(r);
     if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
     const caption = publicClipCaption(moments, r.rsn, v.insider);
     out.push({ id: r.id, rsn: r.rsn, at: r.saveAt.toISOString(), kind: clipFeedKind(moments[0]?.kind), caption, src: `/api/clips/${r.id}` });
@@ -142,7 +142,11 @@ export async function clanFeedClips(
     .orderBy(desc(clips.saveAt))
     .limit(opts.kinds ? limit * 3 : limit);
   const named = rows.filter((r) => !isHiddenName(opts.hidden, r.rsn));
-  const list = await toFeedClips(named, () => ({ ...access, ownerHidden: false }));
+  // The same per-account gate as the profile list and the play route (a renamed character's old
+  // name is no longer in `hidden`), asked once per account on the page.
+  const accountIds = [...new Set(named.map((r) => r.accountId))];
+  const hiddenOwner = new Map(await Promise.all(accountIds.map(async (id) => [id, await characterHiddenFromViewer(clanId, id, access.insider)] as const)));
+  const list = await toFeedClips(named, (r) => ({ ...access, ownerHidden: hiddenOwner.get(r.accountId) ?? true }));
   return (opts.kinds ? list.filter((c) => opts.kinds!.includes(c.kind)) : list).slice(0, limit);
 }
 
@@ -172,7 +176,7 @@ export async function profileClips(accountId: number, viewer: ClipViewer | null,
       }),
     ),
   );
-  const list = await toFeedClips(rows, (id) => answers.get(id) ?? { viewable: false, insider: false, ownerHidden: true });
+  const list = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? { viewable: false, insider: false, ownerHidden: true });
   return list.slice(0, limit);
 }
 
