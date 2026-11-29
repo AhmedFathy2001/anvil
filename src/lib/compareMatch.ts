@@ -36,6 +36,10 @@ export interface Target {
   text: string;
   /** "35 vs 37" */
   detail: string;
+  /** The gap alone, drawn big: "3 kc", "231k xp", "1 slot", "0.2s". */
+  gap: string;
+  /** What to draw it by: a skill or boss stat key, or a log page's icon item. */
+  icon: { kind: 'skill' | 'boss'; key: string } | { kind: 'item'; id: number | null };
   /** How close, 0 (far) to 1 (level): orders the list. */
   close: number;
   challenge: TargetChallenge | null;
@@ -117,6 +121,7 @@ export function overtakeTargets(
     out.push({
       side: s, round: 'bosses', text: `${fmt(gap)} kc to pass ${name[x.leader]} at ${x.label}`, detail: `${fmt(mine)} vs ${fmt(theirs)}`,
       close: mine / (theirs + 1), challenge: { kind: 'kc', stat: x.key },
+      gap: `${fmt(gap)} kc`, icon: { kind: 'boss', key: x.key },
     });
   }
 
@@ -130,6 +135,7 @@ export function overtakeTargets(
     out.push({
       side: s, round: 'skills', text: `${fmt(gap)} xp to pass ${name[x.leader]} in ${skillLabel(x.key)}`,
       detail: `${fmt(mine)} vs ${fmt(theirs)} xp`, close: mine / theirs, challenge: { kind: 'xp', stat: x.key },
+      gap: `${xpShort(gap)} xp`, icon: { kind: 'skill', key: x.key },
     });
   }
 
@@ -146,6 +152,7 @@ export function overtakeTargets(
       side: s, round: 'log', text: `${gap === 1 ? '1 slot' : `${gap} slots`} to tie ${name[p.leader]} on ${p.name}`,
       detail: `${mine}/${p.total} vs ${theirs}/${p.total}`, close: 1 - gap / Math.max(3, p.total),
       challenge: want ? { kind: 'drop', item: want } : null,
+      gap: gap === 1 ? '1 slot' : `${gap} slots`, icon: { kind: 'item', id: p.iconItemId },
     });
   }
 
@@ -156,9 +163,11 @@ export function overtakeTargets(
     const theirs = s === 'a' ? t.sb : t.sa;
     if (mine - theirs > theirs * 0.08) continue;
     const off = mine - theirs;
+    const secs = `${off < 10 ? off.toFixed(1) : Math.round(off)}s`;
     out.push({
       side: s, round: 'times', text: `${off < 10 ? off.toFixed(1) : Math.round(off)}s off ${name[other(s)]}'s ${t.name} time`,
       detail: `${s === 'a' ? t.a : t.b} vs ${s === 'a' ? t.b : t.a}`, close: theirs / mine, challenge: null,
+      gap: secs, icon: { kind: 'boss', key: t.icon },
     });
   }
 
@@ -270,7 +279,11 @@ export function roundHighlights(cmp: PlayerComparison, a: PlayerCard, b: PlayerC
       const gap = ((s === 'a' ? skill.xpA : skill.xpB) ?? 0) - ((o === 'a' ? skill.xpA : skill.xpB) ?? 0);
       out.push({
         round: 'skills', side: s, key: skill.key, label: skillLabel(skill.key),
-        score: `${(s === 'a' ? skill.levelA : skill.levelB) ?? '?'} to ${(o === 'a' ? skill.levelA : skill.levelB) ?? '?'}`,
+        // Two 99s are told apart by xp, so a level tie shows the xp instead.
+        score:
+          skill.levelA === skill.levelB
+            ? `${xpShort((s === 'a' ? skill.xpA : skill.xpB) ?? 0)} to ${xpShort((o === 'a' ? skill.xpA : skill.xpB) ?? 0)} xp`
+            : `${(s === 'a' ? skill.levelA : skill.levelB) ?? '?'} to ${(o === 'a' ? skill.levelA : skill.levelB) ?? '?'}`,
         margin: `${xpShort(gap)} xp clear`,
       });
     }

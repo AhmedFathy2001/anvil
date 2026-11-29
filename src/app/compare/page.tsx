@@ -14,7 +14,7 @@ import { ChangeSide, SwapSides } from './CompareSwitch';
 import CompareSearch from './CompareSearch';
 import Arena from './Arena';
 import LogBoard from './LogBoard';
-import { BadgeRow, BoardTile, RoundRecap, TaleOfTheTape, WithinReach, edgeOf } from './MatchParts';
+import { BadgeRow, BoardTile, Commentary, RoundRecap, TaleOfTheTape, WithinReach, edgeOf } from './MatchParts';
 import { duelBadges, matchResult, overtakeTargets, roundHighlights, type Highlight, type RoundKey, type Unlock } from '@/lib/compareMatch';
 import { buildCompareHits, pbSeconds } from '@/lib/compareSearch';
 import { ITEM_ASSET_PREFIX } from '@/lib/assetUrls';
@@ -443,7 +443,9 @@ export default async function ComparePlayersPage({
 
       {searching && <CompareSearch hits={hits} nameA={cardA.rsn} nameB={cardB.rsn} itemPrefix={ITEM_ASSET_PREFIX} />}
 
-      {insights.length > 0 && (
+      {matchView && <Commentary insights={insights} names={names} />}
+
+      {!matchView && insights.length > 0 && (
         <section className="mt-8">
           <SectionTitle>Analysis</SectionTitle>
           {/* What the tables say read together — each point marked with whose point it is. */}
