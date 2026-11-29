@@ -389,6 +389,12 @@ export interface DropVerdict {
   /** It would also post at Anvil's own minimums: a clan the person only guests in takes nothing looser. */
   shared: boolean;
   hooks: number[];
+  /**
+   * Would THIS clan's own rules post it (its default bars, hard floor and always-post list)? Asked of a
+   * clan the person only guests in: their drops are judged by their own clan's rules, which say nothing
+   * about the host's channel. Absent on verdicts built without it (tests).
+   */
+  takesClan?: (clanId: number) => Promise<boolean>;
 }
 
 /**
@@ -422,7 +428,7 @@ export function judgeDropFor(c: DropCandidate, ctx: JudgeContext, hooks: HookDro
 }
 
 /** Would the clan's own rules (no personal numbers) post this? An always-post item only from the clan's list. */
-function clanTakes(c: DropCandidate, ctx: JudgeContext): boolean {
+export function clanTakes(c: DropCandidate, ctx: JudgeContext): boolean {
   if (c.notable === 'loot' && ctx.clanAlways) {
     // An item on the person's own list and not the clan's posts to their own webhooks only.
     const it = c.items[0];

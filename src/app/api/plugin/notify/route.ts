@@ -417,6 +417,11 @@ export async function POST(request: Request) {
       declined++;
       continue;
     }
+    // And never past the host clan's own drop rules: the verdict was judged by the guest's own clan's.
+    if (dropVerdict?.takesClan && ec.kind === 'guest' && !(await dropVerdict.takesClan(ec.clanId).catch(() => false))) {
+      declined++;
+      continue;
+    }
     // A main-game level post follows the clan's rules; a game mode's follows the mode's own (below).
     if (levelPost && levelPrefs && !mode) {
       const rules = effectiveClanRules(await getClanMilestoneRules(ec.clanId), levelPrefs.clanChoice);
