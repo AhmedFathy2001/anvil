@@ -1,8 +1,8 @@
 // Pure core of lib/emissionRouting: does ONE clan announce one character's drop, death, pet or level?
 // No database import, so the rule is testable on its own (tests/emission-rule.test.ts).
 
-/** The value `users.block_guest_emissions` takes for an account nobody has touched: quiet in guest clans. */
-export const GUEST_POSTS_BLOCKED_BY_DEFAULT = true;
+/** The value `users.block_guest_emissions` takes for an account nobody has touched: posting in guest clans (0309). */
+export const GUEST_POSTS_BLOCKED_BY_DEFAULT = false;
 
 export interface EmissionRuleInput {
   /**
