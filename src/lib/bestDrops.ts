@@ -51,8 +51,9 @@ export const BEST_DROPS_IN_RESULTS = 3;
  * Rank a competition's drops, best first.
  *
  *   1. pets, always: a pet is the thing people open the page for;
- *   2. then by rarity, rarest first, a drop with a known rate ahead of one without;
- *   3. then by value, dearest first;
+ *   2. then by value, dearest first: a raid's purples are not all equal, and a twisted bow is the
+ *      one everybody wants to see;
+ *   3. then by rarity, rarest first, a drop with a known rate ahead of one without;
  *   4. then whoever got theirs first, then by name, so the order is the same on every load.
  *
  * Deaths and every other non-drop kind are left out. One line per person and item: the same item
@@ -98,8 +99,8 @@ export function rankBestDrops(moments: readonly DropMoment[]): BestDrop[] {
   return [...lines.values()].sort(
     (a, b) =>
       Number(b.pet) - Number(a.pet) ||
-      (b.rarity ?? 0) - (a.rarity ?? 0) ||
       (b.valueGp ?? 0) - (a.valueGp ?? 0) ||
+      (b.rarity ?? 0) - (a.rarity ?? 0) ||
       Date.parse(a.occurredAt) - Date.parse(b.occurredAt) ||
       a.rsn.localeCompare(b.rsn),
   );

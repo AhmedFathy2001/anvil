@@ -11,6 +11,7 @@ import { dropIsPet, firstDoneWords, huntPanelLine, huntStat, isRush, rushDropPoi
 import { deathCause } from '@/lib/deathSource';
 import { bestDropMoments, momentsForCompetition } from '@/lib/momentsStore';
 import { PANEL_FEED, type PanelFeedLine, type PanelHighlights, namesWords, panelHighlights } from '@/lib/pluginUi/highlightsUi';
+import { getItemPrices } from '@/lib/itemPrices';
 import { weeklyRsnKey } from '@/lib/weeklyRsn';
 
 export async function competitionHighlights(
@@ -44,7 +45,8 @@ async function competitionFeedLines(comp: { id: number; type: string }, hunt: Hu
       for (const d of facts.deaths) if (shown(d.rsn)) lines.push({ kind: 'death', who: d.rsn, text: d.source ? `died to ${d.source}` : 'died', at: d.at });
       for (const t of facts.together) {
         const who = t.who.filter(shown);
-        if (who.length >= 2) lines.push({ kind: 'together', who: namesWords(who), text: `finished ${t.target} together`, at: t.at });
+        // The boss's own picture says what; the line only has to say it was together.
+        if (who.length >= 2) lines.push({ kind: 'together', who: namesWords(who), text: `${t.target}, together`, boss: t.target, at: t.at });
       }
     }
   } else if (comp.type !== 'efficiency') {
@@ -66,6 +68,8 @@ async function highlightsOnly(
 ): Promise<PanelHighlights | null> {
   if (hunt) {
     const rsnOf = new Map(hunt.participants.map((p) => [weeklyRsnKey(p.rsn), p.rsn]));
+    // Best drops rank by worth, so a hunt's drops carry their Grand Exchange price (none when it fails).
+    const prices = await getItemPrices().catch(() => new Map<number, number>());
     return panelHighlights(
       hunt.drops.map((d) => ({
         id: d.id,
@@ -73,7 +77,7 @@ async function highlightsOnly(
         kind: dropIsPet(hunt.config, d.itemId) ? 'pet' : 'unique',
         itemId: d.itemId,
         itemName: d.itemName,
-        valueGp: null,
+        valueGp: d.itemId != null && prices.get(d.itemId) ? prices.get(d.itemId)! * Math.max(1, d.quantity) : null,
         kc: d.kc,
         rarityDenominator: null,
         occurredAt: d.occurredAt,
