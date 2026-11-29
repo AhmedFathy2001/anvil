@@ -13,10 +13,11 @@ import { isClanWorthy, momentSentence, type ClanScope } from '@/lib/moments';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
 export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
-export type ClipKind = (typeof CLIP_KINDS)[number];
-export const isClipKind = (v: unknown): v is ClipKind => typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v);
+/** 'manual': the player's clip hotkey. Always clipped while Clips is on; never a tick box. */
+export type ClipKind = (typeof CLIP_KINDS)[number] | 'manual';
+export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v));
 
-export const CLIP_KIND_LABELS: Record<ClipKind, string> = {
+export const CLIP_KIND_LABELS: Record<(typeof CLIP_KINDS)[number], string> = {
   pet: 'Pets',
   drop: 'Notable drops',
   pk: 'Player kills',
@@ -54,7 +55,7 @@ export const CLIP_DEFAULTS: ClipPrefs = { on: false, kinds: ['pet', 'drop', 'clo
 /** Anything (stored JSON, a PATCH body, nothing) → complete ClipPrefs. */
 export function normalizeClipPrefs(raw: unknown): ClipPrefs {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
-  const kinds = Array.isArray(o.kinds) ? CLIP_KINDS.filter((k) => (o.kinds as unknown[]).includes(k)) : [...CLIP_DEFAULTS.kinds];
+  const kinds: ClipKind[] = Array.isArray(o.kinds) ? CLIP_KINDS.filter((k) => (o.kinds as unknown[]).includes(k)) : [...CLIP_DEFAULTS.kinds];
   return {
     on: typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
     kinds,
@@ -74,7 +75,7 @@ export function clipKindOfMoment(
 ): ClipKind | null {
   if (row.kind === 'unique') return 'drop';
   if (row.kind === 'loot') return isClanWorthy(row, clan) ? 'drop' : null;
-  return isClipKind(row.kind) && row.kind !== 'drop' && row.kind !== 'pk' ? row.kind : null;
+  return isClipKind(row.kind) && row.kind !== 'drop' && row.kind !== 'pk' && row.kind !== 'manual' ? row.kind : null;
 }
 
 /** One moment a clip shows, as stored on the clip and read for its caption. */
@@ -133,7 +134,7 @@ export function clipCandidates(stored: StoredForClip[], sent: Map<string, { key:
 }
 
 /**
- * Player kills from a push, as clip moments. Never stored as feed moments (the kills channel and PvP
+ * Player kills and clip-hotkey presses ('clip') from a push, as clip moments. Never stored as feed moments (the kills channel and PvP
  * tiles have their own paths): a `pk` report exists only so a member can clip it. `source` is the
  * victim's name.
  */
@@ -142,12 +143,32 @@ export function pkCandidates(pushed: unknown[]): ClipMoment[] {
   for (const raw of pushed) {
     if (!raw || typeof raw !== 'object') continue;
     const r = raw as Record<string, unknown>;
-    if (r.kind !== 'pk' || typeof r.key !== 'string' || !r.key || r.key.length > 64) continue;
-    const victim = typeof r.source === 'string' ? r.source.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
+    if ((r.kind !== 'pk' && r.kind !== 'clip') || typeof r.key !== 'string' || !r.key || r.key.length > 64) continue;
     const at = typeof r.at === 'string' ? Date.parse(r.at) : NaN;
+    // The clip hotkey: the player asked for this one. Captioned with what they were doing, when the
+    // plugin knew: the raid they stood in, else who they were fighting.
+    if (r.kind === 'clip') {
+      out.push({ key: r.key, kind: 'manual', text: `clipped this${clipContext(r)}`, at, eventId: null });
+      continue;
+    }
+    const victim = typeof r.source === 'string' ? r.source.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
     out.push({ key: r.key, kind: 'pk', text: victim ? `killed ${victim}` : 'killed a player', at, eventId: null });
   }
   return out;
+}
+
+const RAID_NAMES: Record<string, string> = { cox: 'the Chambers of Xeric', tob: 'the Theatre of Blood', toa: 'the Tombs of Amascut' };
+const RAID_MODES: Record<string, string> = { entry: 'Entry', hard: 'Hard', cm: 'Challenge Mode', expert: 'Expert' };
+
+/** " in the Theatre of Blood (Hard)" / " fighting Vorkath" / "", from a hotkey report's raid and source. */
+export function clipContext(r: Record<string, unknown>): string {
+  const raid = typeof r.raid === 'string' ? RAID_NAMES[r.raid.replace(/-entry$/, '')] : undefined;
+  if (raid) {
+    const mode = typeof r.raidMode === 'string' ? RAID_MODES[r.raidMode] : typeof r.raid === 'string' && r.raid.endsWith('-entry') ? 'Entry' : undefined;
+    return ` in ${raid}${mode ? ` (${mode})` : ''}`;
+  }
+  const foe = typeof r.source === 'string' ? r.source.replace(/<[^>]*>/g, '').trim().slice(0, 40) : '';
+  return foe ? ` fighting ${foe}` : '';
 }
 
 /** A clip already held for this account (pending, posted or local), for folding and the rate cap. */
@@ -173,7 +194,7 @@ export function planClips(candidates: ClipMoment[], recent: RecentClip[], prefs:
   const plan: ClipPlan = { fresh: [], folds: [] };
   if (!prefs.on) return plan;
   const wanted = candidates
-    .filter((m) => prefs.kinds.includes(m.kind) && Number.isFinite(m.at) && m.at <= now + 5_000 && now - m.at <= CLIP_MAX_AGE_MS)
+    .filter((m) => (m.kind === 'manual' || prefs.kinds.includes(m.kind)) && Number.isFinite(m.at) && m.at <= now + 5_000 && now - m.at <= CLIP_MAX_AGE_MS)
     .sort((a, b) => a.at - b.at);
   const seen = new Set<string>();
   let created = recent.filter((c) => now - c.createdAt < CLIP_RATE.windowMs).length;
@@ -217,6 +238,7 @@ const CLIP_EMOJI: Record<ClipKind, string> = {
   pet: '🐾',
   drop: '✨',
   pk: '🗡️',
+  manual: '🎬',
   death: '💀',
   ca: '⚔️',
   level: '📈',

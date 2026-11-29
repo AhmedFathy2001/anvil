@@ -156,3 +156,19 @@ test('player kills become pk clip moments, victim named, junk dropped', async ()
   assert.equal(got[0].at, Date.parse(at));
   assert.equal(clipKindOfMoment({ kind: 'pk' } as never, DEFAULT_CLAN_SCOPE), null);
 });
+
+test('the clip hotkey is always clipped and captioned with what the player was doing', async () => {
+  const { pkCandidates, planClips } = await import('../src/lib/clipRules');
+  const at = new Date().toISOString();
+  const got = pkCandidates([
+    { kind: 'clip', key: 'c1', at, raid: 'tob', raidMode: 'hard', source: 'Verzik Vitur' },
+    { kind: 'clip', key: 'c2', at, source: 'Vorkath' },
+    { kind: 'clip', key: 'c3', at },
+    { kind: 'clip', key: 'c4', at, raid: 'toa-entry' },
+  ]);
+  assert.deepEqual(got.map((m) => m.text), ['clipped this in the Theatre of Blood (Hard)', 'clipped this fighting Vorkath', 'clipped this', 'clipped this in the Tombs of Amascut (Entry)']);
+  assert.ok(got.every((m) => m.kind === 'manual'));
+  const plan = planClips(got.slice(0, 1), [], { on: true, kinds: [], share: true, perWindow: false }, Date.now());
+  assert.equal(plan.fresh.length, 1, 'clipped with no kinds ticked');
+  assert.equal(planClips(got.slice(0, 1), [], { on: false, kinds: [], share: true, perWindow: false }, Date.now()).fresh.length, 0, 'never with Clips off');
+});
