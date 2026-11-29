@@ -14,6 +14,24 @@ import { useGuardedClose } from '@/components/UnsavedChanges';
 import GuideLink from '@/components/GuideLink';
 import { ROLE_BLURB } from '@/lib/clanRoles';
 import type { ClanReportView } from '@/lib/characterReports';
+import {
+  ACTIVE_DAYS,
+  INACTIVITY_KEYS,
+  INACTIVITY_LABEL,
+  activityCsv,
+  agoLabel,
+  daysSince,
+  inactivityCounts,
+  joinedMs,
+  matchesInactivity,
+  memberActivity,
+  namesText,
+  parseInactivity,
+  seenSortKey,
+  type InactivityKey,
+  type MemberActivity,
+  type Seen,
+} from '@/lib/rosterActivity';
 
 import AnvilReportStatus from './AnvilReportStatus';
 
@@ -82,6 +100,10 @@ interface ClanMember {
   unseenPlayAt?: string | null;
   /** A guest whose owner also has a member account here: somebody's alt. */
   memberAlt?: boolean;
+  /** The person who owns the character; their other characters here share one last-played time. */
+  playerId?: number | null;
+  /** When they joined the clan in game ('YYYY-MM-DD'), from the roster sync. */
+  ingameJoinedOn?: string | null;
 }
 
 /** The later of two timestamps (either may be missing), as ms. */
@@ -111,27 +133,7 @@ const PLUGIN_USE_LABEL: Record<Exclude<PluginUse, null>, string> = {
 type PendingRole = 'admin' | 'moderator' | 'editor' | 'treasurer';
 type PendingRoleValue = PendingRole | 'none';
 
-type FilterMode = 'active' | 'review' | 'vouch' | 'quiet' | 'guests' | 'left' | 'linked' | 'unlinked' | 'all';
-
-const QUIET_DAYS = 7;
-
-/**
- * Days since the member last PLAYED.
- *
- * Deliberately not lastSeenInClan: clan-sync bumps that column for every member of the roster on
- * every sync, so it answers "are they still in the clan" and reads as today for everyone — as a
- * "last seen" column it showed the same value on all 135 rows. liveStatsAt is written only by the
- * plugin's stat push, which happens while someone is actually in game.
- *
- * Null means no plugin data at all, which is a different thing from being inactive and must not be
- * counted as either.
- */
-function daysSincePlayed(m: { liveStatsAt: string | null; statsChangedAt?: string | null }, now: number): number | null {
-  // The plugin's push, or the hiscores moving between two sweeps — whichever is later. The second
-  // catches mobile play and a plugin that's off; it is only as fresh as the sweep that saw it.
-  const ms = latestMs(m.liveStatsAt, m.statsChangedAt);
-  return Number.isFinite(ms) ? Math.floor((now - ms) / 86_400_000) : null;
-}
+type FilterMode = 'active' | 'review' | 'vouch' | 'guests' | 'left' | 'linked' | 'unlinked' | 'all';
 
 // Site roles a member can hold (or be queued for). 'staff' is the catch-all — anything above a
 // plain member — because "show me everyone with power" is the question staff actually ask.
@@ -253,7 +255,7 @@ function Composition({
           </ClanLink>
         )}
         <span className="text-[11px] text-text-muted tabular-nums">
-          {counts.linked} linked · {counts.quiet} quiet {QUIET_DAYS}d+ · {counts.noPluginData} no plugin data
+          {counts.linked} linked, {counts.quiet} quiet {ACTIVE_DAYS}+ days, {counts.noPluginData} never seen
         </span>
       </div>
     </div>
@@ -300,53 +302,47 @@ function StatusBadge({ m }: { m: ClanMember }) {
   );
 }
 
+const NEVER_SEEN_HINT =
+  'No plugin push and no hiscores change seen from any of their characters here. Private hiscores or no plugin can cause this, so check before removing them.';
+
 /**
- * How long ago the member last played, as an age rather than a date.
- *
- * This column used to show lastSeenInClan, which clan-sync bumps for the whole roster at once — so
- * every row read the same value and the column carried no information at all. It now reads the
- * plugin's stat push, and says plainly when there is no plugin data rather than implying absence.
+ * How long ago, as exact days, with the date on hover. `played` is the general signal (plugin or
+ * hiscores) and says which; the plugin time says only when the plugin last pushed. Either names the
+ * character it came from when that is another of the person's characters.
  */
-function LastPlayed({
-  m,
-  now,
-}: {
-  m: { liveStatsAt: string | null; lastSeenInClan: string | null; statsChangedAt?: string | null };
-  now: number;
-}) {
-  const days = daysSincePlayed(m, now);
-  const fromHiscores = latestMs(m.statsChangedAt) > latestMs(m.liveStatsAt);
+function SeenCell({ seen, rsn, now, kind }: { seen: Seen; rsn: string; now: number; kind: 'played' | 'plugin' }) {
+  const days = daysSince(seen.at, now);
   if (days === null) {
-    return (
-      <span
-        className="text-text-muted/50"
-        title={
-          m.lastSeenInClan
-            ? `No plugin data. Last roster sync: ${new Date(m.lastSeenInClan).toLocaleString()}`
-            : 'No plugin data.'
-        }
-      >
-        no data yet
+    return kind === 'played' ? (
+      <span className="text-yellow-400/80 underline decoration-dotted" title={NEVER_SEEN_HINT}>
+        Never seen
+      </span>
+    ) : (
+      <span className="text-text-muted/50" title="No plugin push from any of their characters here.">
+        Never
       </span>
     );
   }
-
-  const tone = days >= 30 ? 'bg-accent-red' : days >= QUIET_DAYS ? 'bg-yellow-500' : 'bg-accent-green';
-  const label =
-    days === 0 ? 'today' : days === 1 ? 'yesterday' : days < 30 ? `${days}d ago` : `${Math.floor(days / 30)}mo ago`;
-
+  const tone = days >= 30 ? 'bg-accent-red' : days >= ACTIVE_DAYS ? 'bg-yellow-500' : 'bg-accent-green';
+  const other = seen.rsn && seen.rsn !== rsn ? seen.rsn : null;
   return (
-    <span
-      className="inline-flex items-center gap-2 text-text-muted tabular-nums"
-      title={[
-        m.liveStatsAt ? `Plugin: ${new Date(m.liveStatsAt).toLocaleString()}` : 'Plugin: never',
-        m.statsChangedAt ? `Hiscores moved: ${new Date(m.statsChangedAt).toLocaleString()}` : null,
-      ].filter(Boolean).join('\n')}
-    >
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-text-muted tabular-nums" title={new Date(seen.at!).toLocaleString()}>
       <span className={`w-1.5 h-1.5 rounded-full ${tone}`} />
-      {label}
-      {fromHiscores && <span className="text-[10px] text-text-muted/60">hiscores</span>}
+      <span className="text-foreground/90">{agoLabel(days)}</span>
+      {kind === 'played' && seen.source && <span className="text-[10px] text-text-muted/60">{seen.source}</span>}
+      {other && <span className="text-[10px] text-text-muted/60">on {other}</span>}
     </span>
+  );
+}
+
+/** "joined 3 days ago", in gold while they are newer than the shortest quiet chip. */
+function JoinedLine({ at, now }: { at: number | null; now: number }) {
+  const days = daysSince(at, now);
+  if (days === null) return null;
+  return (
+    <div className={`text-[10px] ${days < ACTIVE_DAYS * 2 ? 'text-gold' : 'text-text-muted/60'}`} title={new Date(at!).toLocaleDateString()}>
+      joined {agoLabel(days)}
+    </div>
   );
 }
 
@@ -402,9 +398,25 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
   const [guestSub, setGuestSub] = useState<'all' | 'account' | 'noaccount' | 'alt' | 'notalt'>('all');
   const [useFilter, setUseFilter] = useState<'any' | Exclude<PluginUse, null> | 'none'>('any');
   // Click a column head to sort by it; again to flip. Null = the roster's own order (newest first).
-  const [sort, setSort] = useState<{ key: 'rsn' | 'rank' | 'status' | 'source' | 'played'; dir: 1 | -1 } | null>(null);
+  // The two time columns sort oldest first on the first click: that is the cleanup view.
+  const [sort, setSort] = useState<{ key: 'rsn' | 'rank' | 'status' | 'source' | 'played' | 'plugin'; dir: 1 | -1 } | null>(null);
   const sortBy = (key: NonNullable<typeof sort>['key']) =>
-    setSort((s) => (s?.key === key ? (s.dir === 1 ? { key, dir: -1 } : null) : { key, dir: key === 'played' ? -1 : 1 }));
+    setSort((s) => (s?.key === key ? (s.dir === 1 ? { key, dir: -1 } : null) : { key, dir: 1 }));
+  // How long since they last played (plugin or hiscores), as chips. `?inactive=30` opens on one.
+  const [inactive, setInactive] = useState<InactivityKey>('any');
+  const pickInactive = (k: InactivityKey) => {
+    setInactive(k);
+    // A quiet chip is a cleanup: longest quiet first, unless a sort was already picked.
+    if (k !== 'any' && k !== 'active') setSort((s) => s ?? { key: 'played', dir: 1 });
+    try {
+      const url = new URL(window.location.href);
+      if (k === 'any') url.searchParams.delete('inactive');
+      else url.searchParams.set('inactive', k);
+      window.history.replaceState(window.history.state, '', url);
+    } catch {
+      // The URL is a convenience; the chip still applies.
+    }
+  };
 
   // Bulk selection — ids only, so a refetch keeps whatever is still on screen selected.
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -452,23 +464,27 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot mount fetch
     fetchAll();
+    // Read after mount, not during render, so the server and client draw the same first frame.
+    const fromUrl = parseInactivity(new URLSearchParams(window.location.search).get('inactive'));
+    if (fromUrl !== 'any') {
+      setInactive(fromUrl);
+      if (fromUrl !== 'active') setSort((s) => s ?? { key: 'played', dir: 1 });
+    }
   }, []);
 
-  const filtered = useMemo(() => {
+  // Last played and last on plugin per row: the newest across the person's characters on this roster.
+  const activity = useMemo(() => memberActivity(members), [members]);
+  const activityOf = (m: ClanMember): MemberActivity => activity.get(m.id) ?? { lastPlayed: { at: null, rsn: null, source: null }, lastPlugin: { at: null, rsn: null, source: null } };
+
+  // Everything but the last-played chips, so each chip can count what it would show.
+  const base = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = members.filter((m) => {
+    return members.filter((m) => {
       if (filter === 'active' && (m.leftAt || m.isGuest)) return false;
       // Everyone the plugin reported but no mod has confirmed yet — the queue this page exists
       // to clear, previously only reachable from another route entirely.
       if (filter === 'review' && (m.leftAt || !m.provisional)) return false;
       if (filter === 'vouch' && (m.leftAt || m.path !== 'manual')) return false;
-      // "Quiet", not "idle": someone who has never run the plugin isn't inactive, we simply have
-      // no evidence either way, so they belong in neither bucket.
-      if (filter === 'quiet') {
-        if (m.leftAt || m.isGuest) return false;
-        const days = daysSincePlayed(m, nowMs);
-        if (days === null || days < QUIET_DAYS) return false;
-      }
       if (filter === 'guests' && (!m.isGuest || m.leftAt)) return false;
       if (filter === 'left' && !m.leftAt) return false;
       // linked/unlinked cut across the current roster (exclude left members) by whether the RSN
@@ -495,6 +511,16 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
       }
       return true;
     });
+  }, [members, search, filter, rankFilter, roleFilter, nowMs, guestSub, useFilter]);
+
+  const inactiveCounts = useMemo(
+    () => inactivityCounts(base.map((m) => daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs))),
+    [base, activity, nowMs],
+  );
+
+  const filtered = useMemo(() => {
+    // "Never seen" is its own chip, never one of the quiet ones: no evidence is not inactivity.
+    const list = base.filter((m) => matchesInactivity(daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs), inactive));
     if (!sort) return list;
     const statusOf = (m: ClanMember) => (m.leftAt ? 3 : m.provisional ? 1 : m.isGuest ? 2 : 0);
     const val = (m: ClanMember): string | number =>
@@ -502,13 +528,44 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
       : sort.key === 'rank' ? (m.rank || '\uffff').toLowerCase()
       : sort.key === 'status' ? statusOf(m)
       : sort.key === 'source' ? (SOURCE_LABEL[m.source] ?? m.source)
-      : latestMs(m.liveStatsAt, m.statsChangedAt);
+      : seenSortKey((sort.key === 'plugin' ? activity.get(m.id)?.lastPlugin : activity.get(m.id)?.lastPlayed)?.at ?? null);
     return [...list].sort((a, b) => {
       const x = val(a);
       const y = val(b);
       return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || a.rsn.localeCompare(b.rsn);
     });
-  }, [members, search, filter, rankFilter, roleFilter, nowMs, guestSub, useFilter, sort]);
+  }, [base, activity, inactive, nowMs, sort]);
+
+  // Export what the filters show: every matching row, not just the drawn chunk.
+  const [copied, setCopied] = useState(false);
+  async function copyNames() {
+    try {
+      await navigator.clipboard.writeText(namesText(filtered));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      notify('Your browser blocked the clipboard. Download the CSV instead.', 'error');
+    }
+  }
+  function downloadCsv() {
+    const text = activityCsv(
+      filtered.map((m) => ({
+        rsn: m.rsn,
+        rank: m.rank,
+        role: m.userRole ?? null,
+        joined: joinedMs(m.joinedAt, m.ingameJoinedOn),
+        activity: activityOf(m),
+      })),
+      nowMs,
+    );
+    const blob = new Blob([`\uFEFF${text}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `roster-last-active-${new Date(nowMs).toISOString().slice(0, 10)}${inactive === 'any' ? '' : `-${inactive}`}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   // Rows are drawn in chunks (173 rows was ten thousand elements, the table and the phone cards both).
   // Search and filters above still run over every member; "Show more" draws the next chunk.
@@ -561,14 +618,14 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
         if (m.path === 'manual') vouch++;
         if (STAFF_ROLES.has(m.userRole ?? '')) staff++;
         if (!m.isGuest) {
-          const days = daysSincePlayed(m, nowMs);
+          const days = daysSince(activity.get(m.id)?.lastPlayed.at ?? null, nowMs);
           if (days === null) noPluginData++;
-          else if (days >= QUIET_DAYS) quiet++;
+          else if (days >= ACTIVE_DAYS) quiet++;
         }
       }
     }
     return { active, guests, left, linked, unlinked, review, quiet, staff, noPluginData, vouch, total: members.length };
-  }, [members, nowMs]);
+  }, [members, activity, nowMs]);
 
   // ── Bulk selection ────────────────────────────────────────────────────────
   // Selection is by id and survives filter changes, so you can stage a few names from one filter,
@@ -973,7 +1030,6 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
     // Only while somebody is waiting: the people who asked your staff to vouch and are held until
     // someone does. The rows carry the chip, which opens Needs review where the vouch is one click.
     ...(counts.vouch > 0 ? [{ key: 'vouch' as const, label: 'Awaiting vouch', count: counts.vouch, attn: true }] : []),
-    { key: 'quiet', label: `Quiet ${QUIET_DAYS}d+`, count: counts.quiet },
     { key: 'guests', label: 'Guests', count: counts.guests },
     { key: 'unlinked', label: 'Roster only', count: counts.unlinked },
     { key: 'left', label: 'Departed', count: counts.left },
@@ -1128,6 +1184,70 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
           className="w-full sm:flex-1 sm:max-w-xs px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm"
         />
       </div>
+
+      {/* Last played: for clan cleanups. Filters on the general signal (plugin or hiscores), counted
+          over the rows the filters above leave. */}
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 mb-4">
+        <span className="text-xs text-text-muted">Last played</span>
+        <div className="sm:hidden">
+          <Select
+            value={inactive}
+            onChange={(v) => pickInactive(v as InactivityKey)}
+            ariaLabel="Filter by last played"
+            options={INACTIVITY_KEYS.map((k) => ({ value: k, label: `${INACTIVITY_LABEL[k]} (${inactiveCounts[k]})` }))}
+          />
+        </div>
+        <div className="hidden sm:flex gap-1 border border-card-border rounded-lg p-1 bg-card-bg flex-wrap">
+          {INACTIVITY_KEYS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => pickInactive(k)}
+              aria-pressed={inactive === k}
+              title={
+                k === 'active'
+                  ? `Played in the last ${ACTIVE_DAYS} days`
+                  : k === 'never'
+                    ? NEVER_SEEN_HINT
+                    : k === 'any'
+                      ? undefined
+                      : `No play seen in ${k} days or more`
+              }
+              className={`px-3 py-1 text-xs rounded transition-colors ${
+                inactive === k ? 'bg-gold text-brown-dark font-semibold' : 'text-text-muted hover:text-foreground'
+              }`}
+            >
+              {INACTIVITY_LABEL[k]}
+              <span className="ml-1.5 opacity-70">({inactiveCounts[k]})</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex gap-2 sm:ml-auto">
+          <button
+            type="button"
+            onClick={copyNames}
+            disabled={filtered.length === 0}
+            title="Copy the names in this list, one per line"
+            className="px-3 py-1.5 text-xs border border-card-border rounded-lg hover:border-gold/40 transition-colors disabled:opacity-50"
+          >
+            {copied ? 'Copied' : `Copy names (${filtered.length})`}
+          </button>
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={filtered.length === 0}
+            title="Download this list with last played, last on plugin and join dates"
+            className="px-3 py-1.5 text-xs border border-card-border rounded-lg hover:border-gold/40 transition-colors disabled:opacity-50"
+          >
+            Download CSV
+          </button>
+        </div>
+      </div>
+      {inactive === 'never' && filtered.length > 0 && (
+        <p className="mb-4 text-xs text-yellow-400/80">
+          Nothing is known about these members yet. Private hiscores or no plugin can cause this, so check with them before removing anyone.
+        </p>
+      )}
 
       {/* Bulk actions — admin-only (the endpoint is too). Appears as soon as anything is ticked. */}
       {isAdmin && (selectedCount > 0 || bulkNotice) && (
@@ -1294,6 +1414,7 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
                 <SortHead label="Status" k="status" sort={sort} onSort={sortBy} />
                 <SortHead label="Source" k="source" sort={sort} onSort={sortBy} />
                 <SortHead label="Last played" k="played" sort={sort} onSort={sortBy} />
+                <SortHead label="Last on plugin" k="plugin" sort={sort} onSort={sortBy} />
                 <th className="px-4 py-3 font-medium text-right">Actions</th>
               </tr>
             </thead>
@@ -1334,7 +1455,11 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
                   <td className="px-4 py-3"><StatusBadge m={m} /></td>
                   <td className="px-4 py-3 text-text-muted text-xs">{SOURCE_LABEL[m.source] ?? m.source}</td>
                   <td className="px-4 py-3 text-xs">
-                    <LastPlayed m={m} now={nowMs} />
+                    <SeenCell seen={activityOf(m).lastPlayed} rsn={m.rsn} now={nowMs} kind="played" />
+                    <JoinedLine at={joinedMs(m.joinedAt, m.ingameJoinedOn)} now={nowMs} />
+                  </td>
+                  <td className="px-4 py-3 text-xs">
+                    <SeenCell seen={activityOf(m).lastPlugin} rsn={m.rsn} now={nowMs} kind="plugin" />
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex gap-2 justify-end">
@@ -1354,7 +1479,7 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="px-4 py-8 text-center text-text-muted">
+                  <td colSpan={isAdmin ? 8 : 7} className="px-4 py-8 text-center text-text-muted">
                     No members match this filter.
                   </td>
                 </tr>
@@ -1415,10 +1540,17 @@ export default function ClanRosterClient({ isAdmin, canGrantAdmin = false }: { i
                 <StatusBadge m={m} />
                 {m.rank && <span className="text-foreground/90">{m.rank}</span>}
                 <span>{SOURCE_LABEL[m.source] ?? m.source}</span>
-                <span className="inline-flex items-center gap-1">
-                  <span className="sr-only">Last played</span>
-                  <LastPlayed m={m} now={nowMs} />
-                </span>
+              </div>
+              <div className="mt-1.5 grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <div className="text-[10px] text-text-muted/70">Last played</div>
+                  <SeenCell seen={activityOf(m).lastPlayed} rsn={m.rsn} now={nowMs} kind="played" />
+                  <JoinedLine at={joinedMs(m.joinedAt, m.ingameJoinedOn)} now={nowMs} />
+                </div>
+                <div>
+                  <div className="text-[10px] text-text-muted/70">Last on plugin</div>
+                  <SeenCell seen={activityOf(m).lastPlugin} rsn={m.rsn} now={nowMs} kind="plugin" />
+                </div>
               </div>
             </div>
           ))}
