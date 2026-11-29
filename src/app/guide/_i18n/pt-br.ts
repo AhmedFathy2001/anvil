@@ -4348,7 +4348,7 @@ const ptBr: PartialGuideDict = {
         },
         {
           term: 'Para onde vão os seus posts',
-          body: '**Post my drops and levels in clans where I am a guest** (desligado até você ligar), e **Level posts in clan channels**: **Clan rules**, **Only 99s & max** ou **Off**. **Per character** lista cada personagem com um link **Clans →** para desligar as postagens em um só clã.',
+          body: '**Post my drops and levels in clans where I am a guest** (ligado até você desligar), e **Level posts in clan channels**: **Clan rules**, **Only 99s & max** ou **Off**. **Per character** lista cada personagem com um link **Clans →** para desligar as postagens em um só clã.',
         },
         {
           term: 'Capturas por tipo',

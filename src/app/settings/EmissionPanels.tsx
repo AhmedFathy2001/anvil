@@ -84,7 +84,7 @@ export function AnnouncementsGeneral({ initial }: { initial: EmissionSettingsVie
         onChange={(v) => patch({ blockGuestEmissions: !v })}
         disabled={busy}
         label="Post my drops and levels in clans where I am a guest"
-        description="Off unless you turn it on. Covers drops, pets, deaths, levels and achievements. Your own clan always posts, and bingo proofs always reach the board. To allow or mute one clan, use each character's page."
+        description="On unless you turn it off. Covers drops, pets, deaths, levels and achievements. Your own clan always posts, and bingo proofs always reach the board. To allow or mute one clan, use each character's page."
       />
       {/* Level posts in clan channels — stricter-only on top of each clan's own rules. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -801,6 +801,12 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           hint="Posts to your clan's clips channel when it has one. Otherwise clips go to your own webhooks that take clips, and with neither they stay on your computer."
         >
           <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on} label="Share my clips with my clan" />
+        </PrefRow>
+        <PrefRow
+          title="I play on more than one client"
+          hint="OBS records one screen, so a clip could show your other client. Install the free Source Record plugin for OBS (by Exeldro) and each client clips its own window; Anvil sets it up on your RuneLite capture for you. Without it, a client only clips while its window is on screen."
+        >
+          <Switch checked={p.clips.perWindow} onChange={(v) => saveClips({ perWindow: v })} disabled={busy || !p.clips.on} label="I play on more than one client" />
         </PrefRow>
       </PrefGroup>
 

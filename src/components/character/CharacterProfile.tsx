@@ -31,6 +31,8 @@ import PlayerShapeRadar from '@/components/PlayerShapeRadar';
 import type { ProfileLinkState } from '@/lib/profileLink';
 import { bossPagesFor } from '@/lib/clogKillcounts';
 import { dropsForAccount, momentsForMembers } from '@/lib/momentsStore';
+import { profileClips } from '@/lib/clipFeed';
+import MemberClips from '@/components/ClipCard';
 import { collapseMomentRuns } from '@/lib/feedRuns';
 import { siteReactions } from '@/lib/siteReactions';
 import { getCollectionLog } from '@/lib/clogRead';
@@ -199,6 +201,12 @@ export default async function CharacterProfile({
   const accountId = profile.accountId;
   // Started now, read after the big batch below: decoration, so a failed read is no chip.
   const streakP = streakForAccount(accountId).catch(() => null);
+  // Clips posted to a clan's clips channel (lib/clipFeed): in a clan's view that clan's only, on /p/
+  // every clan this viewer may read. Never a personal webhook's. Not in the locker, which has its
+  // own card of every clip (app/profile/YourClips). Decoration: a failed read is no section.
+  const clipsP = embedded
+    ? Promise.resolve([])
+    : profileClips(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => []);
   const rsn = profile.rsn;
   const viewerPlayerId = viewer?.playerId ?? null;
 
@@ -289,7 +297,7 @@ export default async function CharacterProfile({
     // ever the viewer's OWN list — it says these accounts are one person.
     show.publicSwitcher && !embedded ? characterList(viewerPlayerId) : Promise.resolve([]),
   ]);
-  const streak = await streakP;
+  const [streak, clips] = await Promise.all([streakP, clipsP]);
 
   // In a clan, its drops / pets / deaths in "Lately" take the clan feed's reactions (lib/siteReactions).
   const reactions = clanCtx ? await siteReactions(moments, { clanId: clanCtx.clanId }, viewer?.userId ?? null).catch(() => undefined) : undefined;
@@ -559,6 +567,7 @@ export default async function CharacterProfile({
       {/* The owner's streams and their Supporter display case. */}
       <ConnectedAccounts links={connected} className="-mt-3 mb-6" />
       <DisplayCase entries={showcase} showRsn={false} className="mb-6" />
+      <MemberClips clips={clips} />
       {streak && streak.best > 0 && !embedded && <StreakHistory streak={streak} />}
 
       {/* One human, several accounts. Null for a single linked account, and for a signed-out visitor. */}

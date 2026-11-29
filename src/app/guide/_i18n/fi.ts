@@ -4359,7 +4359,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Minne julkaisusi menevät',
-          body: '**Post my drops and levels in clans where I am a guest** (pois päältä, kunnes kytket sen päälle), ja **Level posts in clan channels**: **Clan rules**, **Only 99s & max** tai **Off**. **Per character** listaa jokaisen hahmon linkillä **Clans →**, jolla julkaisun voi kytkeä pois yhdeltä klaanilta.',
+          body: '**Post my drops and levels in clans where I am a guest** (päällä, ellet kytke sitä pois), ja **Level posts in clan channels**: **Clan rules**, **Only 99s & max** tai **Off**. **Per character** listaa jokaisen hahmon linkillä **Clans →**, jolla julkaisun voi kytkeä pois yhdeltä klaanilta.',
         },
         {
           term: 'Kuvakaappaukset tyypeittäin',

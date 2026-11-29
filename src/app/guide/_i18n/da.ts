@@ -4368,7 +4368,7 @@ const da: PartialGuideDict = {
         },
         {
           term: 'Hvor dine opslag går',
-          body: '**Post my drops and levels in clans where I am a guest** (slået fra, indtil du slår den til), og **Level posts in clan channels**: **Clan rules**, **Only 99s & max** eller **Off**. **Per character** lister hver karakter med et **Clans →**-link, så du kan slå opslag fra for én klan.',
+          body: '**Post my drops and levels in clans where I am a guest** (slået til, medmindre du slår den fra), og **Level posts in clan channels**: **Clan rules**, **Only 99s & max** eller **Off**. **Per character** lister hver karakter med et **Clans →**-link, så du kan slå opslag fra for én klan.',
         },
         {
           term: 'Skærmbilleder pr. type',

@@ -45,6 +45,7 @@ ENV NODE_ENV=production \
 #
 # Version-matched on purpose: pg_dump refuses to dump from a server NEWER than itself, and bookworm
 # ships client 15 against our 18 server. So it comes from PGDG, pinned to the server's major.
+# ffmpeg: OBS clips are cut to the moment and shrunk under Discord's upload limit (lib/clipFit).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates gnupg \
  && install -d /usr/share/postgresql-common/pgdg \
@@ -53,10 +54,10 @@ RUN apt-get update \
  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] \
 http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-18 \
+ && apt-get install -y --no-install-recommends postgresql-client-18 ffmpeg \
  && apt-get purge -y --auto-remove gnupg curl \
  && rm -rf /var/lib/apt/lists/* \
- && pg_dump --version
+ && pg_dump --version && ffmpeg -version | head -1
 
 # Run as non-root; /data holds pre-migration pg_dump snapshots and must be writable by it.
 RUN groupadd --system --gid 1001 nodejs \

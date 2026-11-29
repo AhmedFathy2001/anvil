@@ -1638,7 +1638,7 @@ export const users = pgTable('users', {
   // I am a guest" — the UI shows the inverse of this column), or allow one clan from a character's
   // page. The clan's own veto ("Only announce your own members") still wins. History: 0080 quiet,
   // 0086 announce, 0264 quiet again.
-  blockGuestEmissions: boolean('block_guest_emissions').notNull().default(true),
+  blockGuestEmissions: boolean('block_guest_emissions').notNull().default(false),
   // Level / XP milestone posts (lib/levelRules). On the LOGIN, like the guest toggle above and the
   // personal webhooks, so the choice follows the person into every clan.
   //   level_posts_clan  'clan' | 'ninetyNinesAndMax' | 'off' — what of the clan's level rules this
@@ -6190,7 +6190,7 @@ export const clips = pgTable('clips', {
   /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
   moments: jsonb('moments').notNull().default([]),
   saveAt: timestamp('save_at', { withTimezone: true }).notNull(),
-  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed'. */
+  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed' | 'duplicate' (same file as another clip). */
   status: text('status').notNull().default('pending'),
   /** 'clan' | 'personal', set when posted. */
   destKind: text('dest_kind'),
@@ -6200,10 +6200,13 @@ export const clips = pgTable('clips', {
   channelId: text('channel_id'),
   messageId: text('message_id'),
   filename: text('filename'),
+  /** sha256 of the uploaded file, to spot one OBS save uploaded by two clients. */
+  fileHash: text('file_hash'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   postedAt: timestamp('posted_at', { withTimezone: true }),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
+  index('clips_user_file_idx').on(t.userId, t.fileHash),
 ]);
 export type Clip = typeof clips.$inferSelect;

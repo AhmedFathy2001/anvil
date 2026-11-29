@@ -25,7 +25,7 @@ import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
 import { recordHuntReports } from '@/lib/itemHuntDb';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { clipCandidates } from '@/lib/clipRules';
+import { clipCandidates, pkCandidates } from '@/lib/clipRules';
 import { clipsForPush, type ClipOrder } from '@/lib/clipStore';
 
 // Highlight ingest: the pets, uniques, big hauls, deaths and combat tasks that happen while a competition week or
@@ -274,7 +274,9 @@ export async function POST(request: Request) {
       dedupKey,
     });
   }
-  if (observations.length === 0) {
+  // Player kills are clip-only (lib/clipRules pkCandidates): main game, never stored as moments.
+  const kills = mode ? [] : pkCandidates(pushed);
+  if (observations.length === 0 && kills.length === 0) {
     return NextResponse.json({ ok: true, stored: 0, matched: 0 });
   }
 
@@ -331,11 +333,11 @@ export async function POST(request: Request) {
   // OBS clips (lib/clipRules): which of these new moments the member clips, folded and capped. Main game
   // only, and never failing the push: a clip is a nice-to-have on top of the feed.
   let clipOrders: ClipOrder[] = [];
-  if (!mode && inserted.length) {
+  if (!mode && (inserted.length || kills.length)) {
     clipOrders = await (async () => {
       const prefs = (await getNotifyPrefs(member.userId)).clips;
       if (!prefs.on) return [];
-      const candidates = clipCandidates(inserted, sent, found.clan);
+      const candidates = [...clipCandidates(inserted, sent, found.clan), ...kills].map((m) => ({ ...m, who: member.rsn }));
       return clipsForPush({ userId: member.userId, accountId: member.accountId, clanId: clan.id, prefs, candidates, now });
     })().catch((err) => {
       log.warn('moments.clips-failed', { clanId: clan.id }, err);

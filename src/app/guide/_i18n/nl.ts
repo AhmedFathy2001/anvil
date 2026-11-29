@@ -4360,7 +4360,7 @@ const nl: PartialGuideDict = {
         },
         {
           term: 'Waar je berichten naartoe gaan',
-          body: '**Post my drops and levels in clans where I am a guest** (uit tot je het aanzet), en **Level posts in clan channels**: **Clan rules**, **Only 99s & max** of **Off**. **Per character** toont elk character met een link **Clans →** om het posten voor één clan uit te zetten.',
+          body: '**Post my drops and levels in clans where I am a guest** (aan tenzij je het uitzet), en **Level posts in clan channels**: **Clan rules**, **Only 99s & max** of **Off**. **Per character** toont elk character met een link **Clans →** om het posten voor één clan uit te zetten.',
         },
         {
           term: 'Screenshots per soort',

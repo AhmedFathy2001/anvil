@@ -11,15 +11,16 @@ import { emissionDecision, GUEST_POSTS_BLOCKED_BY_DEFAULT } from '../src/lib/emi
 
 const base = { override: undefined, clanBlocksGuests: false, userBlocksGuests: GUEST_POSTS_BLOCKED_BY_DEFAULT };
 
-test('the default is quiet in guest clans, and the schema default agrees', () => {
-  assert.equal(GUEST_POSTS_BLOCKED_BY_DEFAULT, true);
+test('the default posts in guest clans (0309), and the schema default agrees', () => {
+  assert.equal(GUEST_POSTS_BLOCKED_BY_DEFAULT, false);
   const schema = readFileSync(new URL('../src/db/schema.ts', import.meta.url), 'utf-8');
-  assert.match(schema, /boolean\('block_guest_emissions'\)\.notNull\(\)\.default\(true\)/);
+  assert.match(schema, /boolean\('block_guest_emissions'\)\.notNull\(\)\.default\(false\)/);
 });
 
-test('a player who changed nothing: own clan posts, guest clan does not', () => {
+test('a player who changed nothing: own clan posts, and so does a guest clan', () => {
   assert.equal(emissionDecision({ ...base, seat: 'member' }), 'member');
-  assert.equal(emissionDecision({ ...base, seat: 'guest' }), null);
+  assert.equal(emissionDecision({ ...base, seat: 'guest' }), 'guest');
+  assert.equal(emissionDecision({ ...base, seat: 'guest', userBlocksGuests: true }), null, 'switched off: quiet there');
 });
 
 test('turning guest-clan posting on posts in clans where they hold a guest seat', () => {

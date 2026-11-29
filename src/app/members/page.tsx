@@ -24,6 +24,8 @@ import { getLuckBoards } from '@/lib/clogLuckBoard';
 import { momentsForClan } from '@/lib/momentsStore';
 import { collapseMomentRuns } from '@/lib/feedRuns';
 import MomentsFeed from '@/components/MomentsFeed';
+import { clanFeedClips } from '@/lib/clipFeed';
+import { clipPageWindow } from '@/lib/clipFeedRules';
 import { KINDS_OF } from '@/lib/pluginUi/feedLists';
 import { LATELY_FILTERS, LatelyFilters, LatelyPaging } from './LatelyNav';
 import { supporterLooksByName } from '@/lib/supporter';
@@ -133,7 +135,17 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   // The next page starts below this one's oldest entry (a run's first, when the last row is a run).
   const latelyOlder = moments.length > LATELY_PAGE && latelyLast ? (latelyLast.run?.firstAt ?? latelyLast.occurredAt) : null;
   const session = await verifyUser();
-  const reactions = await siteReactions(latelyRows, { clanId: clan.id }, session?.userId ?? null);
+  // Clips posted to the clan's clips channel over this page's span (lib/clipFeed), placed among the
+  // moments by time. Decoration: a failed read is a feed without them.
+  const clipWindow = clipPageWindow(latelyBefore, latelyOlder);
+  const [reactions, latelyClips] = await Promise.all([
+    siteReactions(latelyRows, { clanId: clan.id }, session?.userId ?? null),
+    clanFeedClips(clan.id, session ? { playerId: session.playerId, userId: session.userId } : null, {
+      ...clipWindow,
+      hidden,
+      kinds: latelyFilter === 'all' ? undefined : KINDS_OF[latelyFilter],
+    }).catch(() => []),
+  ]);
 
   return (
     <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
@@ -169,6 +181,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <LatelyFilters filter={latelyFilter} />
           <MomentsFeed
             moments={latelyRows}
+            clips={latelyClips}
             reactions={reactions}
             boosters={boosters}
             looks={supporterLooks}

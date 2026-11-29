@@ -6,7 +6,7 @@
 // trusted to read correctly at the call site.
 //
 //   member clan       announces (default on); silenced only by an explicit per-clan off.
-//   guest             announces once the person turned guest-clan posting ON (off by default, 0263).
+//   guest             announces unless the person turned guest-clan posting OFF (on by default, 0309).
 //                     Every case below that expects a guest post has it switched on (clearOverrides).
 //   clan block        RECEIVER VETO — a clan that refuses guest noise gets none, whitelist or not.
 //   user block        the person stops ALL guest emissions, except a whitelisted (account, clan).
@@ -43,7 +43,7 @@ async function seat(accountId: number, clanId: number, kind: 'member' | 'guest')
 async function clearOverrides() {
   const { db, schema: s } = await loadDb();
   await db.delete(s.accountClanEmission);
-  // Guest-clan posting switched ON: the column defaults to true (quiet) since drizzle/0263.
+  // Guest-clan posting ON (the default again since drizzle/0309); set explicitly so a test that flips it can't leak.
   await db.update(s.users).set({ blockGuestEmissions: false }).where(eq(s.users.id, login));
   await db.delete(s.settings);
 }
@@ -111,10 +111,10 @@ test('an account announces to its member clan and every clan it guests in', asyn
   assert.equal(targets.find((t) => t.clanId === clanMember)!.kind, 'member');
 });
 
-test('a brand-new person announces in its own clan only — guest clans stay quiet until they turn it on', async () => {
-  // THE DEFAULT ITSELF (drizzle/0263). users.block_guest_emissions now defaults to true: nothing is
-  // posted in a clan where the person only holds a guest seat until they switch it on in Settings
-  // (or allow that one clan). Nothing here is configured; this is what somebody gets for doing nothing.
+test('a brand-new person announces in its own clan and its guest clans until they turn guest posting off', async () => {
+  // THE DEFAULT ITSELF (drizzle/0309). users.block_guest_emissions defaults to false again: a guest clan
+  // announces until the person switches it off in Settings (or mutes that one clan). Nothing here is
+  // configured; this is what somebody gets for doing nothing.
   const { db, schema: s } = await loadDb();
   const [person] = await db.insert(s.players).values({ displayName: 'Fresh' }).returning();
   await db.insert(s.users).values({ playerId: person.id, displayName: 'Fresh', discordId: 'fresh-1' });
@@ -129,14 +129,13 @@ test('a brand-new person announces in its own clan only — guest clans stay qui
   ]);
 
   const targets = await R.socialEmissionClans(acct.id);
-  assert.deepEqual(clanIds(targets), [clanMember], 'only its own clan announces');
-  assert.equal(targets[0].kind, 'member');
+  assert.deepEqual(clanIds(targets), [clanMember, clanGuestA].sort((a, b) => a - b), 'its own clan and the guest clan');
+  assert.equal(targets.find((t) => t.clanId === clanGuestA)!.kind, 'guest');
 
-  // Turning the switch on is what makes the guest clan announce.
-  await db.update(s.users).set({ blockGuestEmissions: false }).where(eq(s.users.playerId, person.id));
+  // Turning the switch off keeps the guest clan quiet.
+  await db.update(s.users).set({ blockGuestEmissions: true }).where(eq(s.users.playerId, person.id));
   const after = await R.socialEmissionClans(acct.id);
-  assert.deepEqual(clanIds(after), [clanMember, clanGuestA].sort((a, b) => a - b), 'switched on: the guest clan too');
-  assert.equal(after.find((t) => t.clanId === clanGuestA)!.kind, 'guest');
+  assert.deepEqual(clanIds(after), [clanMember], 'switched off: only its own clan');
 });
 
 test('a clanless account routes to NO clan — not to whichever one addressed it', async () => {
