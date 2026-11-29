@@ -17,9 +17,10 @@ import { apexOrigin } from '@/lib/seo';
 import { supporterForUsers, withSupporterAuthor } from '@/lib/supporter';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { postClipMessage } from '@/lib/discord';
-import { fitClip } from '@/lib/clipFit';
+import { ClipBusyError, fitClip } from '@/lib/clipFit';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { claimClip, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { claimClip, claimClipFile, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
 import { events, practiceBoards, type Clip } from '@/db/schema';
 
@@ -250,6 +251,10 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     return new NextResponse(null, { status: 204 });
   }
 
+  // The same file again (two clients on one PC, one OBS save): folded into the clip that posted it.
+  const fileHash = createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex');
+  if ((await claimClipFile(clip, fileHash)) != null) return NextResponse.json({ ok: true, duplicate: true });
+
   const moments = parseClipMoments(clip.moments);
   const rsn = await posterRsn(request, userId).catch(() => null);
   const rawEmbed = clipEmbed({
@@ -265,7 +270,15 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
 
   // Cut to the moment and shrunk under the limit when it has to be (lib/clipFit). The bytes live only
   // for this call: read, posted, and let go of when it returns.
-  const fitted = await fitClip(file, MAX_CLIP_BYTES);
+  let fitted;
+  try {
+    fitted = await fitClip(file, MAX_CLIP_BYTES);
+  } catch (err) {
+    if (!(err instanceof ClipBusyError)) throw err;
+    // Busy: the plugin keeps its file. Not 'failed' for good, but the token is spent either way.
+    await settleClip(clip.id, { status: 'failed' });
+    return NextResponse.json({ error: 'Busy, try later' }, { status: 503 });
+  }
   if (!fitted) {
     await settleClip(clip.id, { status: 'failed' });
     return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_CLIP_BYTES }, { status: 413 });

@@ -35,15 +35,29 @@ export function shrinkVideoKbps(capBytes: number, seconds: number): number | nul
   return video >= 300 ? Math.min(video, 8000) : null;
 }
 
+/**
+ * The container an upload really is, from its first bytes: MP4/MOV ('ftyp' box) or Matroska/WebM
+ * (EBML). Anything else is refused before ffmpeg sees it: a playlist or concat list renamed to .mkv
+ * would otherwise have ffmpeg open other files or URLs from the box.
+ */
+export function containerOf(head: Uint8Array): 'mov' | 'matroska' | null {
+  if (head.length >= 8 && head[4] === 0x66 && head[5] === 0x74 && head[6] === 0x79 && head[7] === 0x70) return 'mov';
+  if (head.length >= 4 && head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return 'matroska';
+  return null;
+}
+
+/** Input options: the one demuxer the header named, local files only. */
+const inputFrom = (format: string, input: string) => ['-protocol_whitelist', 'file', '-f', format, '-i', input];
+
 /** Step 1: the last {@link CLIP_TAIL_S} seconds, stream-copied into an MP4. */
-export function trimArgs(input: string, output: string): string[] {
-  return ['-hide_banner', '-loglevel', 'error', '-y', '-sseof', `-${CLIP_TAIL_S}`, '-i', input, '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', output];
+export function trimArgs(input: string, output: string, format: 'mov' | 'matroska' = 'mov'): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-y', '-sseof', `-${CLIP_TAIL_S}`, ...inputFrom(format, input), '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', output];
 }
 
 /** Step 2: one re-encode, at most 720p, at `videoKbps`. */
 export function encodeArgs(input: string, output: string, videoKbps: number): string[] {
   return [
-    '-hide_banner', '-loglevel', 'error', '-y', '-i', input,
+    '-hide_banner', '-loglevel', 'error', '-y', ...inputFrom('mov', input),
     '-map', '0:v:0', '-map', '0:a?',
     '-vf', "scale=-2:'min(720,ih)'",
     '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${videoKbps}k`, '-maxrate', `${videoKbps}k`, '-bufsize', `${videoKbps * 2}k`,
@@ -62,12 +76,18 @@ function run(cmd: string, args: string[]): Promise<string> {
 }
 
 async function seconds(file: string): Promise<number> {
-  const out = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
+  const out = await run('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
   return Number(out.trim());
 }
 
-// One clip at a time, box-wide for this process.
+// One clip at a time, box-wide for this process, and only a few waiting: each holds its upload in
+// memory, so a burst past this is refused (the plugin keeps the file) rather than queued.
 let queue: Promise<unknown> = Promise.resolve();
+let queued = 0;
+export const CLIP_QUEUE_MAX = 3;
+
+/** Thrown when the box already has {@link CLIP_QUEUE_MAX} clips waiting. */
+export class ClipBusyError extends Error {}
 
 export interface FittedClip {
   bytes: ArrayBuffer;
@@ -80,20 +100,29 @@ export interface FittedClip {
  */
 export function fitClip(file: File, capBytes: number): Promise<FittedClip | null> {
   const name = (file.name || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
-  const isMp4 = /\.mp4$/i.test(name);
-  if (file.size <= capBytes && isMp4) return file.arrayBuffer().then((bytes) => ({ bytes, filename: name }));
-  const job = queue.then(() => fitOnDisk(file, capBytes, name.replace(/\.[^.]*$/, '') + '.mp4'));
+  return file.arrayBuffer().then((bytes) => {
+    const format = containerOf(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
+    if (!format) return null;
+    if (file.size <= capBytes && format === 'mov' && /\.mp4$/i.test(name)) return { bytes, filename: name };
+    return fitQueued(bytes, format, capBytes, name.replace(/\.[^.]*$/, '') + '.mp4');
+  });
+}
+
+function fitQueued(bytes: ArrayBuffer, format: 'mov' | 'matroska', capBytes: number, filename: string): Promise<FittedClip | null> {
+  if (queued >= CLIP_QUEUE_MAX) return Promise.reject(new ClipBusyError('clip queue full'));
+  queued++;
+  const job = queue.then(() => fitOnDisk(bytes, format, capBytes, filename)).finally(() => queued--);
   queue = job.catch(() => undefined);
   return job;
 }
 
-async function fitOnDisk(file: File, capBytes: number, filename: string): Promise<FittedClip | null> {
+async function fitOnDisk(bytes: ArrayBuffer, format: 'mov' | 'matroska', capBytes: number, filename: string): Promise<FittedClip | null> {
   const dir = await mkdtemp(join(tmpdir(), 'anvil-clip-'));
   try {
     const input = join(dir, 'in');
-    await writeFile(input, Buffer.from(await file.arrayBuffer()));
+    await writeFile(input, Buffer.from(bytes));
     const cut = join(dir, 'cut.mp4');
-    await run('ffmpeg', trimArgs(input, cut));
+    await run('ffmpeg', trimArgs(input, cut, format));
     if ((await stat(cut)).size <= capBytes) return { bytes: toArrayBuffer(await readFile(cut)), filename };
     const kbps = shrinkVideoKbps(capBytes, await seconds(cut));
     if (kbps == null) return null;

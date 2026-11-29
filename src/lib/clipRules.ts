@@ -84,6 +84,8 @@ export interface ClipMoment {
   /** Epoch ms the plugin says it happened. */
   at: number;
   eventId: number | null;
+  /** The character it happened to. Clips group per person, so one clip can show two characters. */
+  who?: string | null;
 }
 
 /** A moment as lib/momentsStore just stored it (StoredMoment), with the scoped key it went under. */
@@ -224,7 +226,10 @@ const CLIP_EMOJI: Record<ClipKind, string> = {
 export function clipCaption(rsn: string | null, moments: ClipMoment[]): string {
   return moments
     .slice(0, 8)
-    .map((m) => `${CLIP_EMOJI[m.kind] ?? '🎬'} ${rsn ? `${rsn} ` : ''}${m.text}`.slice(0, 200))
+    .map((m) => {
+      const name = m.who || rsn;
+      return `${CLIP_EMOJI[m.kind] ?? '🎬'} ${name ? `${name} ` : ''}${m.text}`.slice(0, 200);
+    })
     .join('\n');
 }
 
@@ -242,6 +247,7 @@ export function parseClipMoments(raw: unknown): ClipMoment[] {
       text: o.text,
       at: typeof o.at === 'number' ? o.at : 0,
       eventId: typeof o.eventId === 'number' ? o.eventId : null,
+      ...(typeof o.who === 'string' ? { who: o.who.slice(0, 12) } : {}),
     });
   }
   return out;

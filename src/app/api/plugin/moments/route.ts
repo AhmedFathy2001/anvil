@@ -337,7 +337,7 @@ export async function POST(request: Request) {
     clipOrders = await (async () => {
       const prefs = (await getNotifyPrefs(member.userId)).clips;
       if (!prefs.on) return [];
-      const candidates = [...clipCandidates(inserted, sent, found.clan), ...kills];
+      const candidates = [...clipCandidates(inserted, sent, found.clan), ...kills].map((m) => ({ ...m, who: member.rsn }));
       return clipsForPush({ userId: member.userId, accountId: member.accountId, clanId: clan.id, prefs, candidates, now });
     })().catch((err) => {
       log.warn('moments.clips-failed', { clanId: clan.id }, err);

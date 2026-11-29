@@ -92,10 +92,16 @@ export async function clipsForPush(opts: {
 }): Promise<ClipOrder[]> {
   const { userId, accountId, clanId, prefs, candidates, now } = opts;
   if (!prefs.on || candidates.length === 0) return [];
-  const held = await db
-    .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt })
-    .from(clips)
-    .where(and(eq(clips.accountId, accountId), gte(clips.createdAt, new Date(now - CLIP_RATE.windowMs)), inArray(clips.status, ['pending', 'posted', 'local'])));
+  // Per PERSON, not per character: two clients on one PC share one OBS, which tells every client
+  // about every save. A second character's moment near a held clip folds into it, so only one client
+  // is ever asked to save. Locked per person so two clients' pushes landing together can't both start one.
+  const dest = await resolveClipDestination(userId, clanId, prefs);
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('clips'), ${userId})`);
+    const held = await tx
+      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt })
+      .from(clips)
+      .where(and(eq(clips.userId, userId), gte(clips.createdAt, new Date(now - CLIP_RATE.windowMs)), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
   const plan = planClips(
     candidates,
     held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime() })),
@@ -104,18 +110,17 @@ export async function clipsForPush(opts: {
   );
 
   for (const fold of plan.folds) {
-    await db
+    await tx
       .update(clips)
       .set({ moments: sql`${clips.moments} || ${JSON.stringify(fold.moments)}::jsonb` })
-      .where(and(eq(clips.id, fold.clipId), eq(clips.accountId, accountId)));
+      .where(and(eq(clips.id, fold.clipId), eq(clips.userId, userId)));
   }
   if (plan.fresh.length === 0) return [];
 
-  const dest = await resolveClipDestination(userId, clanId, prefs);
   const orders: ClipOrder[] = [];
   for (const c of plan.fresh) {
     const token = dest ? randomBytes(24).toString('base64url') : null;
-    await db.insert(clips).values({
+    await tx.insert(clips).values({
       userId,
       accountId,
       clanId,
@@ -127,6 +132,42 @@ export async function clipsForPush(opts: {
     orders.push({ key: c.key, saveAt: c.saveAt, token });
   }
   return orders;
+  });
+}
+
+/** How long the same file from one person counts as a repeat. */
+const SAME_FILE_MS = 10 * 60_000;
+
+/**
+ * The same video uploaded again by this person (OBS told two clients about one save): the clip it
+ * repeats, after folding this clip's moments into it and marking this one 'duplicate'. Null when
+ * the file is new, after recording its hash on this clip. Locked per person and file, so of two
+ * uploads of one file arriving together exactly one posts.
+ */
+export async function claimClipFile(clip: Clip, fileHash: string): Promise<number | null> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'clipfile:' + fileHash}), ${clip.userId})`);
+    const [prior] = await tx
+      .select({ id: clips.id })
+      .from(clips)
+      .where(
+        and(
+          eq(clips.userId, clip.userId),
+          eq(clips.fileHash, fileHash),
+          inArray(clips.status, ['posting', 'posted']),
+          gte(clips.createdAt, new Date(Date.now() - SAME_FILE_MS)),
+          sql`${clips.id} <> ${clip.id}`,
+        ),
+      )
+      .limit(1);
+    if (prior) {
+      await tx.update(clips).set({ moments: sql`${clips.moments} || ${JSON.stringify(clip.moments ?? [])}::jsonb` }).where(eq(clips.id, prior.id));
+      await tx.update(clips).set({ status: 'duplicate', fileHash }).where(eq(clips.id, clip.id));
+      return prior.id;
+    }
+    await tx.update(clips).set({ fileHash }).where(eq(clips.id, clip.id));
+    return null;
+  });
 }
 
 export type TokenClip = { ok: true; clip: Clip } | { ok: false; reason: 'unknown' | 'expired' | 'used' };
