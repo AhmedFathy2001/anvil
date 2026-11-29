@@ -26,6 +26,7 @@
     "test": "node scripts/test-all.mjs",
     "test:clips": "npx tsx --test tests/clips.test.ts",
     "test:clipfit": "npx tsx --test tests/clip-fit.test.ts",
+    "test:clipfeed": "npx tsx --test tests/clip-feed.test.ts",
     "seo:indexnow": "node scripts/indexnow.mjs",
     "test:rolesafety": "npx tsx --test tests/discord-role-safety.test.ts",
     "test:linksource": "npx tsx --test tests/discord-link-source-db.test.ts",

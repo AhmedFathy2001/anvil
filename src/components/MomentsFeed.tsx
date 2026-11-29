@@ -8,6 +8,9 @@ import SupporterName from '@/components/SupporterName';
 import type { SupporterLook } from '@/lib/supporterStyle';
 import MomentReactions from './MomentReactions';
 import MomentRows from './MomentRows';
+import { ClipFigure } from '@/components/ClipCard';
+import type { FeedClip } from '@/lib/clipFeed';
+import { interleaveByTime } from '@/lib/clipFeedRules';
 
 /**
  * What actually happened — the pets, the drops, the deaths.
@@ -34,7 +37,10 @@ export default function MomentsFeed({
   reactions,
   boosters,
   looks,
+  clips = [],
 }: {
+  /** Clips posted to the clan's clips channel over the same span (lib/clipFeed clanFeedClips), placed by time. */
+  clips?: FeedClip[];
   /** Names' Supporter looks (lib/supporter supporterLooksByName): their colours and tenure badge. */
   looks?: Record<string, SupporterLook>;
   /** This clan's boosting characters by name (lib/clanBoosts boosterMarks): the Booster mark. */
@@ -49,7 +55,8 @@ export default function MomentsFeed({
   /** The rows' GZ / Sad / Sit (lib/siteReactions): counts for anyone, names and presses for those who may. */
   reactions?: SiteReactions;
 }) {
-  if (moments.length === 0 && !emptyNote) return null;
+  const empty = moments.length === 0 && clips.length === 0;
+  if (empty && !emptyNote) return null;
 
   return (
     <section className="mb-6">
@@ -61,15 +68,29 @@ export default function MomentsFeed({
         <span className="text-[11.5px] text-text-muted">{blurb}</span>
       </div>
 
-      {moments.length === 0 && (
+      {empty && (
         <p className="rounded-xl border border-card-border bg-card-bg px-4 py-6 text-center text-[13px] text-text-muted">
           {emptyNote}
         </p>
       )}
 
-      {moments.length > 0 && (
+      {!empty && (
         <MomentRows
-          items={moments.map((m) => ({
+          items={interleaveByTime(moments, (m) => m.occurredAt, clips, (c) => c.at).map((x) => {
+            if (x.c) return {
+            // Negative: a clip's id never collides with a moment's in the list's keys.
+            id: -x.c.id,
+            kind: x.c.kind,
+            node: (
+              <div className="py-3">
+                <div className="max-w-md">
+                  <ClipFigure clip={x.c} compact />
+                </div>
+              </div>
+            ),
+          };
+            const m = x.m;
+            return {
             id: m.id,
             kind: m.kind,
             node: (
@@ -101,7 +122,8 @@ export default function MomentsFeed({
                 <span className="shrink-0 font-mono text-[10.5px] text-text-muted">{when(m.occurredAt)}</span>
               </div>
             ),
-          }))}
+          };
+          })}
         />
       )}
     </section>

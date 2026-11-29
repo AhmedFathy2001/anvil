@@ -1,0 +1,154 @@
+/**
+ * Clips in public (lib/clipFeed reads, this decides). The owner's rule:
+ *
+ *   A clip posted to a CLAN's clips channel shows on that clan's feed and on the member's profile,
+ *   to whoever may read that clan. A clip that went to a member's PERSONAL webhook is theirs alone:
+ *   it shows in their own locker (app/profile/YourClips) and nowhere else, ever.
+ *
+ * "May read that clan" is the clan pages' own gate (lib/clanAccess canSeeClan) with the platform's
+ * hiding on top, the way lib/clanAddress holds it: a public, unhidden clan is open to anyone; a
+ * members-only clan, or one the platform hid (/staff/clans), only to a seat or a staff grant there.
+ * A host that never posts (the tile lab, a friends host) shows none. Inside that, the clan feed's own
+ * rules (lib/momentsStore momentsForClan, lib/rosterVisibility) still apply: a platform-banned owner's
+ * character is not named to outsiders, a moment on a board with hidden standings stays off the feed,
+ * and a practice board never reaches it.
+ *
+ * Pure: no database. Tested in tests/clip-feed.
+ */
+
+import { parseStamp } from '@/lib/dbTime';
+import { clipCaption, type ClipKind, type ClipMoment } from '@/lib/clipRules';
+
+/** The clan a clip posted to, as far as who may see it goes. */
+export interface ClipClan {
+  visibility: string | null | undefined;
+  platformHidden: boolean | null | undefined;
+  /** The tile lab or a friends host (lib/friendEventsSql isHiddenHost): never posts, never shows. */
+  hiddenHost: boolean;
+}
+
+/** Open to anyone, signed in or not: a public clan the platform has not hidden. */
+export function clipClanOpenToAll(clan: ClipClan): boolean {
+  return !clan.hiddenHost && clan.visibility === 'public' && !clan.platformHidden;
+}
+
+/**
+ * May this viewer see this clan's clips at all? `seatOrGrant`: they hold a seat or a staff grant
+ * there (lib/clanAccess canSeeClan asked as members-only). Asked only when the clan isn't open.
+ */
+export function clipClanViewable(clan: ClipClan, seatOrGrant: boolean): boolean {
+  if (clan.hiddenHost) return false;
+  return clipClanOpenToAll(clan) || seatOrGrant;
+}
+
+/** A stored clip, as much of it as decides whether it is a public one. */
+export interface ClipRowFacts {
+  status: string;
+  destKind: string | null;
+  clanId: number | null;
+  messageId: string | null;
+}
+
+/** Posted, to a clan's channel, with a message to play it from. Personal clips never qualify. */
+export function isPublicClip(c: ClipRowFacts): c is ClipRowFacts & { clanId: number; messageId: string } {
+  return c.status === 'posted' && c.destKind === 'clan' && c.clanId != null && !!c.messageId;
+}
+
+/**
+ * Should this one clip show to this viewer? Every input is already answered for the viewer:
+ * `clanViewable` (clipClanViewable), `ownerHidden` (the character's owner is banned from the platform
+ * or it was left by a deleted account, and the viewer is outside the clan: lib/clanInsider),
+ * `clanBanned` (the clan has barred its owner: lib/clanBans), `hiddenBoard` (one of its moments is on
+ * a board whose standings are hidden right now, or on a practice board).
+ */
+export function clipShown(opts: {
+  clip: ClipRowFacts;
+  clanViewable: boolean;
+  ownerHidden: boolean;
+  clanBanned: boolean;
+  hiddenBoard: boolean;
+}): boolean {
+  return isPublicClip(opts.clip) && opts.clanViewable && !opts.ownerHidden && !opts.clanBanned && !opts.hiddenBoard;
+}
+
+/** The boards a clip's moments were filed on, to ask which of them hide their standings. */
+export function clipEventIds(moments: readonly ClipMoment[]): number[] {
+  return [...new Set(moments.map((m) => m.eventId).filter((e): e is number => e != null))];
+}
+
+/** True when any of the clip's moments sits on a board in `hidden`. */
+export function clipOnHiddenBoard(moments: readonly ClipMoment[], hidden: ReadonlySet<number>): boolean {
+  return hidden.size > 0 && moments.some((m) => m.eventId != null && hidden.has(m.eventId));
+}
+
+/**
+ * The moments a public clip is captioned with (lib/clipRules clipCaption). A clip groups per PERSON,
+ * so one can hold two of their characters' moments, each with its own `who`. Naming both on a public
+ * page would tell a stranger those two characters are one person, which is exactly what the persona
+ * keeps to the clan (components/character). So an outsider sees only the moments of the character
+ * the clip is filed under, named as that character; an insider sees them all, each under its own name.
+ */
+export function publicClipMoments(moments: readonly ClipMoment[], rsn: string, insider: boolean): ClipMoment[] {
+  const key = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  const own = key(rsn);
+  return moments
+    .filter((m) => insider || !m.who || key(m.who) === own)
+    .map((m) => (insider ? m : { ...m, who: rsn }));
+}
+
+/** The caption's lines for a public clip: clipCaption over the moments this viewer may see. */
+export function publicClipCaption(moments: readonly ClipMoment[], rsn: string, insider: boolean): string[] {
+  const shown = publicClipMoments(moments, rsn, insider);
+  return shown.length ? clipCaption(rsn, shown).split('\n') : [];
+}
+
+/**
+ * The feed kind a clip files under, for the Lately filters (lib/pluginUi/feedLists KINDS_OF) and the
+ * feed's own chips (lib/momentFilter): its anchor moment's kind, in the moments table's words.
+ * A player kill or a hotkey press is 'clip', which only the unfiltered feed shows.
+ */
+export function clipFeedKind(anchor: ClipKind | undefined): string {
+  switch (anchor) {
+    case 'drop':
+      return 'unique';
+    case 'pet':
+    case 'death':
+    case 'ca':
+    case 'level':
+    case 'clog':
+    case 'diary':
+    case 'quest':
+      return anchor;
+    default:
+      return 'clip';
+  }
+}
+
+/**
+ * The span of time one page of the clan feed covers, for the clips that go on it. The page's moments
+ * run from `before` (exclusive; null on the newest page) down to `older` (inclusive: the next page
+ * starts strictly below it; null on the last page, which takes everything older).
+ */
+export function clipPageWindow(before: string | null, older: string | null): { before: Date | null; from: Date | null } {
+  const b = parseStamp(before);
+  const o = parseStamp(older);
+  return { before: b == null ? null : new Date(b), from: o == null ? null : new Date(o) };
+}
+
+/**
+ * Moments and clips in one list, newest first. Moments carry the feed's text stamp (either stored
+ * format: lib/dbTime), clips an ISO time. A tie keeps the moment first. Unparseable stamps sink.
+ */
+export function interleaveByTime<M, C>(
+  moments: readonly M[],
+  momentAt: (m: M) => string,
+  clips: readonly C[],
+  clipAt: (c: C) => string,
+): ({ m: M; c?: undefined } | { c: C; m?: undefined })[] {
+  const items = [
+    ...moments.map((m, i) => ({ at: parseStamp(momentAt(m)) ?? -Infinity, order: 0, i, item: { m } as { m: M; c?: undefined } })),
+    ...clips.map((c, i) => ({ at: parseStamp(clipAt(c)) ?? -Infinity, order: 1, i, item: { c } as { c: C; m?: undefined } })),
+  ];
+  items.sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1) || a.order - b.order || a.i - b.i);
+  return items.map((x) => x.item);
+}
