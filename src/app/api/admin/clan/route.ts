@@ -94,6 +94,17 @@ export async function GET(request: Request) {
     ? await db.select({ id: accounts.id, statsChangedAt: accounts.statsChangedAt, unseenPlayAt: accounts.unseenPlayAt }).from(accounts).where(inArray(accounts.id, accountIds))
     : [];
   const activityOf = new Map(activity.map((a) => [a.id, a]));
+  // The in-game join date the roster sync carries, so a brand-new member at no activity is not read
+  // as inactive (lib/rosterActivity joinedMs).
+  const seatIds = rows.map((r) => r.id);
+  // clan-scope: this clan -- its own seats, read just above.
+  const joinRows = seatIds.length
+    ? await db
+        .select({ id: clanMemberships.id, d: clanMemberships.ingameJoinedOn })
+        .from(clanMemberships)
+        .where(and(eq(clanMemberships.clanId, clan.id), inArray(clanMemberships.id, seatIds)))
+    : [];
+  const ingameJoinedOf = new Map(joinRows.map((j) => [j.id, j.d]));
   // A guest seat whose person also holds a member seat here, still in: somebody's alt.
   const memberPeople = new Set(rows.filter((r) => r.kind === 'member' && !r.leftAt && r.playerId != null).map((r) => r.playerId));
 
@@ -115,6 +126,7 @@ export async function GET(request: Request) {
         path: r.claimedAt ? pathOf(r) : null,
         statsChangedAt: activityOf.get(r.accountId)?.statsChangedAt ?? null,
         unseenPlayAt: activityOf.get(r.accountId)?.unseenPlayAt ?? null,
+        ingameJoinedOn: ingameJoinedOf.get(r.id) ?? null,
         memberAlt: r.kind === 'guest' && r.playerId != null && memberPeople.has(r.playerId),
       };
     }),

@@ -30,6 +30,7 @@
     "test:clipfeed": "npx tsx --test tests/clip-feed.test.ts",
     "seo:indexnow": "node scripts/indexnow.mjs",
     "test:rolesafety": "npx tsx --test tests/discord-role-safety.test.ts",
+    "test:rosteractivity": "npx tsx --test tests/roster-activity.test.ts",
     "test:linksource": "npx tsx --test tests/discord-link-source-db.test.ts",
     "test:discordnoping": "npx tsx --test tests/discord-no-ping-default.test.ts",
     "test:redactpath": "npx tsx --test tests/redact-path.test.ts",
