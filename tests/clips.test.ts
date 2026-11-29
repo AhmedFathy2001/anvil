@@ -355,3 +355,27 @@ test('a clip order is labelled with its anchor moment, no player name, at most 8
   assert.ok(long.endsWith('…'));
   assert.equal(clipLabel([]), '');
 });
+
+test('ally deaths: no name, a wipe is one clip (60 s), and one ally clip per 2 minutes', async () => {
+  const { pkCandidates, planClips, ALLY_COOLDOWN_MS } = await import('../src/lib/clipRules');
+  const now = Date.parse('2026-11-29T12:00:00Z');
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const got = pkCandidates([
+    { kind: 'ally', key: 'ally|1', at: iso(now - 50_000), sourceKind: 'clan', source: 'Zezima' },
+    { kind: 'ally', key: 'ally|2', at: iso(now - 15_000), sourceKind: 'friend' },
+  ]);
+  assert.deepEqual(got.map((m) => m.text), ['saw a clanmate die', 'saw a friend die']);
+  assert.ok(!JSON.stringify(got).includes('Zezima'), 'no name, even if one were sent');
+  const prefs = { on: true, kinds: ['ally' as const], share: true, perWindow: false };
+  const plan = planClips(got, [], prefs, now);
+  assert.equal(plan.fresh.length, 1, '35 s apart: one clip');
+  assert.equal(plan.fresh[0].moments.length, 2);
+  // A minute later another wipe: inside the ally cooldown, refused with the wait.
+  const later = planClips([{ key: 'ally|3', kind: 'ally', text: 'saw a clanmate die', at: now + 60_000, eventId: null }],
+    [{ id: 1, saveAt: now - 47_000, createdAt: now, status: 'posted', kind: 'ally' }], prefs, now + 70_000);
+  assert.equal(later.fresh.length, 0);
+  assert.equal(later.skips[0].why, 'limit');
+  assert.ok(later.skips[0].retryIn! > 0 && later.skips[0].retryIn! <= ALLY_COOLDOWN_MS / 1000);
+  // Unticked: nothing.
+  assert.equal(planClips(got, [], { ...prefs, kinds: [] }, now).fresh.length, 0);
+});

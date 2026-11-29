@@ -123,7 +123,7 @@ export async function clipsForPush(opts: {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('clips'), ${userId})`);
     const held = await tx
-      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status })
+      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
       .from(clips)
       // Same clan only: one character's moments never ride into another clan's channel.
       .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
@@ -136,7 +136,7 @@ export async function clipsForPush(opts: {
         and m->>'key' in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`);
     const plan = planClips(
       candidates,
-      held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime(), status: c.status })),
+      held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime(), status: c.status, kind: c.kind ?? undefined })),
       prefs,
       now,
       { limits: clipLimitsFor(tier), taken: new Set(taken.rows.map((r) => r.key)) },

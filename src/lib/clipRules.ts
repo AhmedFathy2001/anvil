@@ -13,7 +13,7 @@ import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type Cl
 import type { SupporterTierId } from '@/lib/supporterTiers';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
-export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
+export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
 /** 'manual': the player's clip hotkey. Always clipped while Clips is on; never a tick box. */
 export type ClipKind = (typeof CLIP_KINDS)[number] | 'manual';
 export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v));
@@ -22,6 +22,7 @@ export const CLIP_KIND_LABELS: Record<(typeof CLIP_KINDS)[number], string> = {
   pet: 'Pets',
   drop: 'Notable drops',
   pk: 'Player kills',
+  ally: 'Clanmate or friend deaths',
   death: 'Deaths',
   ca: 'Combat tasks',
   level: 'Levels',
@@ -172,12 +173,18 @@ export function pkCandidates(pushed: unknown[]): ClipMoment[] {
   for (const raw of pushed) {
     if (!raw || typeof raw !== 'object') continue;
     const r = raw as Record<string, unknown>;
-    if ((r.kind !== 'pk' && r.kind !== 'clip') || typeof r.key !== 'string' || !r.key || r.key.length > 64) continue;
+    if ((r.kind !== 'pk' && r.kind !== 'clip' && r.kind !== 'ally') || typeof r.key !== 'string' || !r.key || r.key.length > 64) continue;
     const at = typeof r.at === 'string' ? Date.parse(r.at) : NaN;
     // The clip hotkey: the player asked for this one. Captioned with what they were doing, when the
     // plugin knew: the raid they stood in, else who they were fighting.
     if (r.kind === 'clip') {
       out.push({ key: r.key, kind: 'manual', text: `clipped this${clipContext(r)}`, at, eventId: null });
+      continue;
+    }
+    // A clanmate or friend died near the player. The plugin sends no name (nothing about other players
+    // leaves the client); the video shows who.
+    if (r.kind === 'ally') {
+      out.push({ key: r.key, kind: 'ally', text: r.sourceKind === 'friend' ? 'saw a friend die' : 'saw a clanmate die', at, eventId: null });
       continue;
     }
     const victim = typeof r.source === 'string' ? r.source.replace(/<[^>]*>/g, '').trim().slice(0, 12) : '';
@@ -207,7 +214,14 @@ export interface RecentClip {
   createdAt: number;
   /** Its status (lib/clipStore). Absent reads as a real clip. */
   status?: string;
+  /** Its first moment's kind, for the per-kind surge rules. */
+  kind?: string;
 }
+
+/** Clanmate/friend deaths come in waves (a wipe): within this of a clip they join it, not the usual 20 s... */
+export const ALLY_FOLD_MS = 60_000;
+/** ...and one ally-death clip per this long at most, whatever the allowance. */
+export const ALLY_COOLDOWN_MS = 2 * 60_000;
 
 /** Who gets which allowance: everyone free, more for the PERSON's own Supporter tier. */
 export type ClipLimitTier = 'free' | SupporterTierId;
@@ -327,7 +341,8 @@ export function planClips(
       continue;
     }
     const saveAt = m.at + CLIP_WAIT_MS;
-    const near = (s: number) => Math.abs(s - saveAt) <= CLIP_FOLD_MS;
+    const ally = m.kind === 'ally';
+    const near = (s: number) => Math.abs(s - saveAt) <= (ally ? ALLY_FOLD_MS : CLIP_FOLD_MS);
     const fresh = plan.fresh.find((c) => near(c.saveAt));
     if (fresh) {
       fresh.moments.push(m);
@@ -341,6 +356,13 @@ export function planClips(
       else plan.folds.push({ clipId: held.id, moments: [m] });
       plan.skips.push({ key: m.key, why: 'joined' });
       continue;
+    }
+    if (ally) {
+      const last = Math.max(0, ...recent.filter((c) => c.kind === 'ally' && countsTowardLimit(c, now)).map((c) => c.createdAt), ...plan.fresh.filter((c) => c.moments[0].kind === 'ally').map(() => now));
+      if (now - last < ALLY_COOLDOWN_MS) {
+        plan.skips.push({ key: m.key, why: 'limit', retryIn: Math.ceil((last + ALLY_COOLDOWN_MS - now) / 1000) });
+        continue;
+      }
     }
     const allowed = clipAllowance(counted, now, limits);
     if (!allowed.ok) {
@@ -369,6 +391,7 @@ const CLIP_EMOJI: Record<ClipKind, string> = {
   pet: '🐾',
   drop: '✨',
   pk: '🗡️',
+  ally: '🪦',
   manual: '🎬',
   death: '💀',
   ca: '⚔️',

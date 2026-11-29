@@ -858,7 +858,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
               onChange={(v) => saveClips({ kinds: v ? [...p.clips.kinds, k] : p.clips.kinds.filter((x) => x !== k) })}
               disabled={busy || !p.clips.on}
               label={CLIP_KIND_LABELS[k]}
-              description={k === 'drop' ? 'Only drops the clan feed would show.' : undefined}
+              description={k === 'drop' ? 'Only drops the clan feed would show.' : k === 'ally' ? 'Someone in your clan or friends list dying near you. A wipe is one clip, and at most one every 2 minutes.' : undefined}
             />
           ))}
         </div>
