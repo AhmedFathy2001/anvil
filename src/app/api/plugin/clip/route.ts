@@ -132,21 +132,31 @@ export async function POST(request: Request) {
   }
   if (uploading.has(auth.userId) || !reserveUpload(declared)) return busy();
   uploading.add(auth.userId);
-  try {
-    return await receiveClip(request, clan, auth.userId);
-  } finally {
+  // The reservation lasts until the body has really stopped arriving, not just until this answers:
+  // a read cut off by the deadline below may still be pulling bytes in.
+  const body = request.formData();
+  body.catch(() => undefined);
+  const work = receiveClip(request, clan, auth.userId, body);
+  void Promise.allSettled([work, body]).then(() => {
     uploading.delete(auth.userId);
     releaseUpload(declared);
-  }
+  });
+  return work;
 }
 
 /** People with an upload in progress right now. */
 const uploading = new Set<number>();
 
-/** A body still arriving after this gives its budget back: a slow sender can't sit on it. */
+/** A body still arriving after this is refused. Its budget stays held until it stops (see POST), and
+ * that's one share per person at most. */
 const BODY_DEADLINE_MS = 90_000;
 
-async function receiveClip(request: Request, clan: Awaited<ReturnType<typeof requirePluginClan>>, userId: number): Promise<Response> {
+async function receiveClip(
+  request: Request,
+  clan: Awaited<ReturnType<typeof requirePluginClan>>,
+  userId: number,
+  body: Promise<FormData>,
+): Promise<Response> {
   const auth = { userId };
   let file: File | null = null;
   let moment: string | null = null;
@@ -159,7 +169,7 @@ async function receiveClip(request: Request, clan: Awaited<ReturnType<typeof req
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const form = await Promise.race([
-      request.formData(),
+      body,
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('body deadline')), BODY_DEADLINE_MS); }),
     ]).finally(() => clearTimeout(timer));
     const raw = form.get('payload_json');
