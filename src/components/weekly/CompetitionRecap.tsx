@@ -1,4 +1,4 @@
-import type { CompetitionRecap, DeathTally, RecapDrop } from '@/lib/competitionRecap';
+import type { CompetitionRecap, DeathTally, HuntRecap, RecapDrop } from '@/lib/competitionRecap';
 import type { CompetitionType } from '@/lib/competitionInsights';
 import { ordinal } from '@/lib/yourTeam';
 
@@ -26,6 +26,18 @@ function Stat({ label, value, note }: { label: string; value: string; note?: str
 
 const splitWords = (t: DeathTally) => t.split.map((s) => `${s.count} ${s.source}`).join(', ');
 
+/**
+ * How an item hunt or a Boss Rush says the recap's numbers: its score is drops or points, not KC or
+ * XP, and it can run for weeks, so its days are dates. Left out, the cards read as a week.
+ */
+export interface RecapWords {
+  /** 'hunt' / 'rush': "Your hunt", "The rush in numbers", "Cleanest rush". */
+  period: string;
+  /** 12 -> "12 pts", "3 drops". */
+  score: (n: number) => string;
+  day: (day: string) => string;
+}
+
 /** The gold bar: the viewer's own week, now that it is over. */
 export function RecapYourWeek({
   rsn,
@@ -36,6 +48,9 @@ export function RecapYourWeek({
   days,
   type,
   unit,
+  words,
+  best,
+  deaths = type === 'boss',
 }: {
   rsn: string;
   rank: number;
@@ -45,21 +60,32 @@ export function RecapYourWeek({
   days: string[];
   type: CompetitionType;
   unit: string;
+  /** An item hunt or a rush: its own words for the score and the days. */
+  words?: RecapWords;
+  /** The viewer's best moment: their rarest drop. */
+  best?: RecapDrop | null;
+  /** Show their deaths (a boss week, a rush). */
+  deaths?: boolean;
 }) {
+  const score = (n: number) => (words ? words.score(n) : `+${withUnit(n, type, unit)}`);
+  const day = (d: string) => (words ? words.day(d) : weekdayLabel(d));
   return (
-    <section aria-label="Your week" className="mb-6 grid items-center gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[240px_minmax(0,1fr)]">
+    <section aria-label={`Your ${words?.period ?? 'week'}`} className="mb-6 grid items-center gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[240px_minmax(0,1fr)]">
       <div className="min-w-0">
-        <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">Your week · {rsn}</div>
+        <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">
+          Your {words?.period ?? 'week'}, {rsn}
+        </div>
         <div className="mt-1.5 flex items-baseline gap-2">
           <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(rank)}</span>
           <span className="text-sm text-text-muted">of {of.toLocaleString()}</span>
         </div>
-        <div className="mt-2 text-sm tabular-nums text-foreground/90">+{withUnit(gained, type, unit)}</div>
+        <div className="mt-2 text-sm tabular-nums text-foreground/90">{score(gained)}</div>
       </div>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-        {mine.bestDay && <Stat label="Your best day" value={`+${withUnit(mine.bestDay.value, type, unit)}`} note={weekdayLabel(days[mine.bestDay.day])} />}
+        {best && <Stat label="Your best drop" value={best.itemName} note={best.rarity && best.rarity >= 100 ? `1 in ${best.rarity.toLocaleString()}, ${dateLabel(best.day)}` : dateLabel(best.day)} />}
+        {mine.bestDay && <Stat label="Your best day" value={score(mine.bestDay.value)} note={day(days[mine.bestDay.day])} />}
         {type !== 'efficiency' && <Stat label={type === 'skill' ? 'Pets' : 'Drops'} value={mine.drops.toLocaleString()} />}
-        {type === 'boss' && <Stat label="Deaths" value={mine.deaths.toLocaleString()} />}
+        {deaths && <Stat label="Deaths" value={mine.deaths.toLocaleString()} />}
         {mine.killsPerDeath != null && <Stat label="Kills per death" value={mine.killsPerDeath.toLocaleString()} />}
       </div>
     </section>
@@ -72,33 +98,47 @@ export function RecapNumbers({
   days,
   type,
   unit,
+  words,
+  extra = [],
 }: {
   recap: CompetitionRecap;
   clanTotal: number;
   days: string[];
   type: CompetitionType;
   unit: string;
+  /** An item hunt or a rush: no clan total, its own words for the score and the days. */
+  words?: RecapWords;
+  /** More numbers after the week's own (a rush's deaths and points lost). */
+  extra?: { label: string; value: string; note?: string | null }[];
 }) {
+  const score = (n: number) => (words ? words.score(n) : `+${withUnit(n, type, unit)}`);
+  const day = (d: string) => (words ? words.day(d) : weekdayLabel(d));
   const lead =
-    recap.leadChanges == null || !recap.leader
+    !recap.leader
       ? null
-      : recap.leadChanges === 0
-        ? { value: 'Never', note: `${recap.leader.rsn} led all the way` }
-        : { value: recap.leadChanges === 1 ? 'Once' : `${recap.leadChanges} times`, note: `${recap.leader.rsn} led from ${weekdayLabel(days[recap.leader.sinceDay])}` };
+      : recap.leadChanges == null
+        ? words ? { value: recap.leader.rsn, note: `in 1st from ${day(days[recap.leader.sinceDay])}`, label: 'Winner' } : null
+        : recap.leadChanges === 0
+          ? { value: 'Never', note: `${recap.leader.rsn} led all the way`, label: '1st changed hands' }
+          : { value: recap.leadChanges === 1 ? 'Once' : `${recap.leadChanges} times`, note: `${recap.leader.rsn} led from ${day(days[recap.leader.sinceDay])}`, label: '1st changed hands' };
+  const title = `The ${words?.period ?? 'week'} in numbers`;
   return (
-    <section aria-label="The week in numbers" className={`${card} mb-6`}>
+    <section aria-label={title} className={`${card} mb-6`}>
       <h2 className={heading}>
         {bar}
-        The week in numbers
+        {title}
       </h2>
       <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-5">
-        <Stat label={type === 'boss' ? 'Clan kills' : type === 'skill' ? 'Clan XP' : 'Clan hours'} value={withUnit(clanTotal, type, unit)} />
-        {recap.biggestDay && <Stat label="Biggest day" value={`+${withUnit(recap.biggestDay.value, type, unit)}`} note={`${recap.biggestDay.rsn}, ${weekdayLabel(days[recap.biggestDay.day])}`} />}
-        {lead && <Stat label="1st changed hands" value={lead.value} note={lead.note} />}
+        {!words && <Stat label={type === 'boss' ? 'Clan kills' : type === 'skill' ? 'Clan XP' : 'Clan hours'} value={withUnit(clanTotal, type, unit)} />}
+        {recap.biggestDay && <Stat label="Biggest day" value={score(recap.biggestDay.value)} note={`${recap.biggestDay.rsn}, ${day(days[recap.biggestDay.day])}`} />}
+        {lead && <Stat label={lead.label} value={lead.value} note={lead.note} />}
         {type !== 'efficiency' && recap.drops > 0 && (
           <Stat label={type === 'skill' ? 'Pets' : 'Drops'} value={recap.drops.toLocaleString()} note={type === 'boss' && recap.pets > 0 ? `${recap.pets} ${recap.pets === 1 ? 'pet' : 'pets'}` : null} />
         )}
         {recap.deaths > 0 && <Stat label="Deaths" value={recap.deaths.toLocaleString()} note={recap.killsPerDeath != null ? `one every ${recap.killsPerDeath.toLocaleString()} kills` : null} />}
+        {extra.map((x) => (
+          <Stat key={x.label} label={x.label} value={x.value} note={x.note} />
+        ))}
       </div>
     </section>
   );
@@ -107,7 +147,17 @@ export function RecapNumbers({
 const MEDAL = ['text-gold-light', 'text-foreground/80', 'text-[#d9a273]'];
 
 /** Who died where. The top three stand together, so nobody carries it alone. */
-export function RecapDeaths({ board, metricLabel }: { board: NonNullable<CompetitionRecap['deathBoard']>; metricLabel: string }) {
+export function RecapDeaths({
+  board,
+  metricLabel,
+  words,
+}: {
+  board: NonNullable<CompetitionRecap['deathBoard']>;
+  metricLabel: string;
+  /** A rush: "Cleanest rush", dates for days. */
+  words?: RecapWords;
+}) {
+  const day = (d: string) => (words ? words.day(d) : weekdayLabel(d));
   return (
     <section aria-label="Deaths" className={`${card} mb-6`}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -115,7 +165,7 @@ export function RecapDeaths({ board, metricLabel }: { board: NonNullable<Competi
           {bar}
           Deaths
         </h2>
-        <span className="text-xs text-text-muted">at {metricLabel}</span>
+        <span className="text-xs text-text-muted">{words ? `in this ${words.period}` : `at ${metricLabel}`}</span>
       </div>
 
       <div className="mt-3 grid gap-2.5 sm:grid-cols-3">
@@ -127,6 +177,7 @@ export function RecapDeaths({ board, metricLabel }: { board: NonNullable<Competi
               {t.mine && <span className="ml-1.5 text-[10px] font-bold text-accent-green">YOU</span>}
             </div>
             <div className="mt-1 font-mono text-lg font-bold tabular-nums text-red-300">{t.count.toLocaleString()}</div>
+            {t.lost != null && t.lost > 0 && <div className="mt-0.5 text-xs tabular-nums text-text-muted">-{t.lost.toLocaleString()} pts</div>}
             {t.split.length > 1 && <div className="mt-0.5 truncate text-xs text-text-muted">{splitWords(t)}</div>}
           </div>
         ))}
@@ -154,7 +205,7 @@ export function RecapDeaths({ board, metricLabel }: { board: NonNullable<Competi
                   <td className="py-2 pr-3 font-semibold">{s.source}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{s.deaths.toLocaleString()}</td>
                   <td className="py-2">
-                    {s.most.rsn} <span className="text-text-muted">· {s.most.count}</span>
+                    {s.most.rsn} <span className="text-text-muted">({s.most.count})</span>
                   </td>
                 </tr>
               ))}
@@ -166,13 +217,13 @@ export function RecapDeaths({ board, metricLabel }: { board: NonNullable<Competi
       <div className="mt-3 space-y-1 text-sm text-foreground/90">
         {board.cleanest && (
           <p>
-            <b>Cleanest week:</b> {board.cleanest.rsn}, {board.cleanest.kills.toLocaleString()} kills and{' '}
+            <b>Cleanest {words?.period ?? 'week'}:</b> {board.cleanest.rsn}, {board.cleanest.kills.toLocaleString()} kills and{' '}
             {board.cleanest.deaths === 0 ? 'no deaths' : board.cleanest.deaths === 1 ? '1 death' : `${board.cleanest.deaths} deaths`}.
           </p>
         )}
         {board.worstDay && (
           <p>
-            <b>Worst day:</b> {board.worstDay.rsn} died {board.worstDay.count} times{board.worstDay.source ? ` to ${board.worstDay.source}` : ''} on {weekdayLabel(board.worstDay.day)}.
+            <b>Worst day:</b> {board.worstDay.rsn} died {board.worstDay.count} times{board.worstDay.source ? ` to ${board.worstDay.source}` : ''} on {day(board.worstDay.day)}.
           </p>
         )}
       </div>
@@ -182,7 +233,7 @@ export function RecapDeaths({ board, metricLabel }: { board: NonNullable<Competi
 }
 
 function DropLine({ d }: { d: RecapDrop }) {
-  const detail = [d.rarity && d.rarity >= 100 ? `1 in ${d.rarity.toLocaleString()}` : null, d.kc ? `${d.kc.toLocaleString()} KC` : null, d.xp ? `at ${d.xp.toLocaleString()} XP` : null].filter(Boolean).join(' · ');
+  const detail = [d.rarity && d.rarity >= 100 ? `1 in ${d.rarity.toLocaleString()}` : null, d.kc ? `${d.kc.toLocaleString()} KC` : null, d.xp ? `at ${d.xp.toLocaleString()} XP` : null].filter(Boolean).join(', ');
   return (
     <li className="flex items-baseline justify-between gap-3 border-t border-card-border/60 py-2 text-sm">
       <span className="min-w-0">
@@ -233,6 +284,39 @@ export function RecapLuck({ luck, total, feedHref, pets }: { luck: NonNullable<C
         ))}
       </ul>
       {total > luck.list.length && <div className="mt-2 text-sm">{feedHref}</div>}
+    </section>
+  );
+}
+
+const names = (who: string[]) => (who.length <= 1 ? (who[0] ?? '') : `${who.slice(0, -1).join(', ')} and ${who[who.length - 1]}`);
+
+/** A Boss Rush's kills clanmates finished together: how many, who was in the most, the latest few. */
+export function RecapTogether({ together }: { together: NonNullable<HuntRecap['together']> }) {
+  return (
+    <section aria-label="Kills together" className={`${card} mb-6`}>
+      <h2 className={heading}>
+        {bar}
+        Kills together
+      </h2>
+      <p className="mt-3 text-sm text-foreground/90">
+        Clanmates finished {together.count === 1 ? '1 kill' : `${together.count.toLocaleString()} kills`} together.
+        {together.most && together.most.count > 1 && (
+          <>
+            {' '}
+            {together.most.rsn} was in the most, {together.most.count.toLocaleString()}.
+          </>
+        )}
+      </p>
+      <ul className="mt-3">
+        {together.latest.map((t, i) => (
+          <li key={`${t.at}-${i}`} className="flex items-baseline justify-between gap-3 border-t border-card-border/60 py-2 text-sm">
+            <span className="min-w-0">
+              <b>{names(t.who)}</b> finished {t.target}
+            </span>
+            <span className="shrink-0 text-xs text-text-muted">{dateLabel(t.at.slice(0, 10))}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
