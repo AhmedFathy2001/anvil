@@ -36,16 +36,16 @@ import { MAIN_AND_HARDCORE, parseCountsOn } from '@/lib/competitionGame';
 import SelfEntry from '@/components/weekly/SelfEntry';
 import { myEntry, signupOpen, weeklyFeePotGp } from '@/lib/weeklySignups';
 import { HuntClaim, HuntHero, HuntStandingsTable } from '@/components/weekly/HuntBoard';
-import { loadHuntView } from '@/lib/itemHuntView';
+import { loadHuntPage } from '@/lib/itemHuntView';
 import { huntScoresPoints } from '@/lib/itemHunt';
 import { buildCompetitionFeed, buildHuntFeed, rushFeedExtra, watchedPlaces, type FeedFilter } from '@/lib/competitionFeed';
 import CompetitionFeed, { CompetitionLatest, CompetitionTabs, WhatCounts } from '@/components/weekly/CompetitionFeed';
 import { momentsForCompetition } from '@/lib/momentsStore';
 import { parseWeeklyPrizes } from '@/lib/weeklyPrizes';
-import { withUnit } from '@/components/weekly/format';
+import { dateLabel, withUnit } from '@/components/weekly/format';
 import { ordinal } from '@/lib/yourTeam';
-import { buildCompetitionRecap, huntLuck } from '@/lib/competitionRecap';
-import { LuckFacts, RecapDeaths, RecapLuck, RecapNumbers, RecapYourWeek } from '@/components/weekly/CompetitionRecap';
+import { buildCompetitionRecap, buildHuntRecap, huntLuck } from '@/lib/competitionRecap';
+import { LuckFacts, RecapDeaths, RecapLuck, RecapNumbers, RecapTogether, RecapYourWeek, type RecapWords } from '@/components/weekly/CompetitionRecap';
 
 export const dynamic = 'force-dynamic';
 
@@ -174,17 +174,30 @@ export default async function WeeklyLeaderboardPage({
   ) : null;
   // An item hunt has its own page: a list of drops, not a week of gains (lib/itemHuntView).
   if (competition.type === 'hunt') {
-    const hunt = await loadHuntView(competition, myMemberIds);
-    if (!hunt) notFound();
+    const huntPage = await loadHuntPage(competition, myMemberIds);
+    if (!huntPage) notFound();
+    const hunt = huntPage.view;
     const running = hunt.status === 'active';
+    // Once it has ended the page opens on the recap, as a week does; the standings are one tab over.
+    const huntEnded = hunt.status === 'completed';
+    const rush = hunt.rule === 'rush';
     const [huntEntry, seats] = await Promise.all([
       session?.playerId && hunt.status !== 'completed' ? entryStatus(compId, { playerId: session.playerId }) : null,
       session?.playerId && running ? myHuntSeats(compId, session.playerId) : [],
     ]);
     // A hunt's feed is its drops, day by day (lib/competitionFeed buildHuntFeed).
     // A rush also reads its deaths and the kills clanmates finished together.
-    const rushExtra = hunt.rule === 'rush' ? rushFeedExtra(await rushFeedFacts(compId), new Set(hunt.rows.filter((r) => r.isMe).map((r) => r.rsn))) : [];
+    // The feed shows the latest 40; a finished rush's recap counts every death.
+    const facts = rush ? await rushFeedFacts(compId, huntEnded ? 5000 : 40) : null;
+    const rushExtra = facts
+      ? rushFeedExtra({ deaths: facts.deaths.slice(0, 40), together: facts.together.slice(-40) }, new Set(hunt.rows.filter((r) => r.isMe).map((r) => r.rsn)))
+      : [];
     const huntFeed = buildHuntFeed(hunt.rows, competition.startDate, rushExtra);
+    const huntHero = (
+      <div className="contents" style={accentStyle(clan.accentColor)}>
+        <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
+      </div>
+    );
     if (feedTab) {
       return (
         <div>
@@ -192,10 +205,8 @@ export default async function WeeklyLeaderboardPage({
           <ClanLink href="/events" className="mb-3 inline-block text-sm text-text-muted transition-colors hover:text-gold max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
             ← All competitions
           </ClanLink>
-          <div className="contents" style={accentStyle(clan.accentColor)}>
-            <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
-          </div>
-          <CompetitionTabs competitionId={compId} active="feed" />
+          {huntHero}
+          <CompetitionTabs competitionId={compId} active="feed" recap={huntEnded} />
           <CompetitionFeed
             days={huntFeed}
             title={hunt.rule === 'rush' ? 'Drops, deaths and kills together' : 'Drops in this hunt'}
@@ -206,16 +217,78 @@ export default async function WeeklyLeaderboardPage({
         </div>
       );
     }
+    if (huntPage.recap && viewParam !== 'standings') {
+      const recap = buildHuntRecap({ ...huntPage.recap, deaths: facts?.deaths ?? [], together: facts?.together ?? [] });
+      const scoresPoints = rush || hunt.rule === 'points';
+      const words: RecapWords = {
+        period: rush ? 'rush' : 'hunt',
+        score: (n) => (scoresPoints ? `${n.toLocaleString()} pts` : `${n.toLocaleString()} ${n === 1 ? 'drop' : 'drops'}`),
+        day: dateLabel,
+      };
+      // The lead card names the winner when the lead cannot change hands (first to get it, or to hold them all).
+      const winnerShown = recap.leadChanges == null && !!recap.leader;
+      const extra = [
+        ...(recap.winner && !winnerShown ? [{ label: 'Winner', value: recap.winner.rsn, note: words.score(recap.winner.count) }] : []),
+        ...(scoresPoints && recap.total > 0 ? [{ label: 'Points scored', value: recap.total.toLocaleString() }] : []),
+        ...(recap.pointsLost ? [{ label: 'Points lost to deaths', value: `-${recap.pointsLost.toLocaleString()}` }] : []),
+      ];
+      const feedHref = `/weekly/${compId}?view=feed`;
+      return (
+        <div>
+          <ClanLink href="/events" className="mb-3 inline-block text-sm text-text-muted transition-colors hover:text-gold max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+            ← All competitions
+          </ClanLink>
+          {huntHero}
+          <CompetitionTabs competitionId={compId} active="recap" recap />
+          <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} hunt feePot={feePot} />
+          {hunt.me && recap.mine && (
+            <RecapYourWeek
+              rsn={hunt.me.rsn}
+              rank={hunt.me.rank}
+              of={hunt.rows.length}
+              gained={hunt.me.count}
+              mine={recap.mine}
+              days={huntPage.recap.days}
+              type="boss"
+              unit=""
+              words={words}
+              best={recap.myBest}
+              deaths={rush}
+            />
+          )}
+          <RecapNumbers recap={recap} clanTotal={0} days={huntPage.recap.days} type="boss" unit="" words={words} extra={extra} />
+          <div className="grid items-start gap-7 lg:grid-cols-[1.15fr_0.85fr]">
+            <div className="min-w-0">
+              {recap.deathBoard && <RecapDeaths board={recap.deathBoard} metricLabel={hunt.statLabel ?? ''} words={words} />}
+              {recap.luck && (
+                <RecapLuck
+                  luck={recap.luck}
+                  total={recap.drops}
+                  pets={false}
+                  feedHref={
+                    <ClanLink href={feedHref} className="text-gold hover:text-gold-light">
+                      All {recap.drops} in the feed
+                    </ClanLink>
+                  }
+                />
+              )}
+            </div>
+            <div className="min-w-0 [&>div]:mt-0">
+              {recap.together && <RecapTogether together={recap.together} />}
+              <CompetitionLatest days={huntFeed} href={feedHref} />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div>
         <LiveRefresher url={`/api/weekly/${compId}/pulse`} />
         <ClanLink href="/events" className="mb-3 inline-block text-sm text-text-muted transition-colors hover:text-gold max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
           ← All competitions
         </ClanLink>
-        <div className="contents" style={accentStyle(clan.accentColor)}>
-          <HuntHero title={competition.title} view={hunt} startDate={competition.startDate} endDate={competition.endDate} countsOn={competition.countsOn} />
-        </div>
-        <CompetitionTabs competitionId={compId} active="standings" />
+        {huntHero}
+        <CompetitionTabs competitionId={compId} active="standings" recap={huntEnded} />
         <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} hunt feePot={feePot} />
         {selfEntry}
         {huntEntry?.entered && <OptOutToggle competitionId={compId} initialOptedOut={huntEntry.optedOut} seats={huntEntry.seats} />}

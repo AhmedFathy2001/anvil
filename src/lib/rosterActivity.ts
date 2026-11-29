@@ -220,3 +220,53 @@ export function activityCsv(rows: ExportRow[], now: number): string {
     }),
   );
 }
+
+/** Discord's message limit, with room to spare. */
+const DISCORD_MAX = 1900;
+
+/**
+ * The list as Discord messages for a staff channel: a bold title, then one line per member
+ * ("Zezima, Captain, 43 days"), split so no message passes Discord's limit. Plain text, no mentions.
+ */
+export function discordText(title: string, rows: ExportRow[], now: number): string[] {
+  const lines = rows.map((r) => {
+    const d = daysSince(r.activity.lastPlayed.at, now);
+    const when = d == null ? 'never seen' : d === 0 ? 'today' : `${d} day${d === 1 ? '' : 's'}`;
+    // An @ or a markdown character in a name must not ping or format anything.
+    const name = r.rsn.replace(/[@*_`~|>\\]/g, (c) => `\\${c}`);
+    return `${name}${r.rank ? `, ${r.rank}` : ''}, ${when}`;
+  });
+  const out: string[] = [];
+  let cur = `**${title} (${rows.length})**`;
+  for (const l of lines) {
+    if (cur.length + 1 + l.length > DISCORD_MAX) {
+      out.push(cur);
+      cur = l;
+    } else cur += `\n${l}`;
+  }
+  out.push(cur);
+  return out;
+}
+
+/** The export's rows as spreadsheet cells: dates as real dates, days as numbers. */
+export function exportCells(rows: ExportRow[], now: number): (string | number | Date | null)[][] {
+  const date = (at: number | null) => (at == null ? null : new Date(at));
+  return rows.map((r) => {
+    const { lastPlayed: p, lastPlugin: g } = r.activity;
+    const joined = r.joined ?? null;
+    return [
+      r.rsn,
+      r.rank ?? null,
+      r.role ?? null,
+      date(p.at),
+      daysSince(p.at, now),
+      p.source ?? null,
+      p.rsn ?? null,
+      date(g.at),
+      daysSince(g.at, now),
+      g.rsn ?? null,
+      date(joined),
+      daysSince(joined, now),
+    ];
+  });
+}

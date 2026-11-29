@@ -26,8 +26,12 @@ import {
   firstClaims,
   isRush,
   rushTallyWords,
+  scoringDrops,
   type HuntRowProgress,
 } from '@/lib/itemHunt';
+import { clogItemRarity } from '@/lib/clogRarity';
+import { dayRange } from '@/lib/competitionInsights';
+import type { HuntRecapRow } from '@/lib/competitionRecap';
 import { parsePrizeCurrency, type PrizeCurrency } from '@/lib/competitionGame';
 import { huntStandings, rushDeathShotsOf, type HuntStandings } from '@/lib/itemHuntDb';
 import { weeklyStatus } from '@/lib/weeklyStage';
@@ -256,13 +260,64 @@ export function buildHuntView(
   };
 }
 
-export async function loadHuntView(
-  comp: { id: number; type: string; metric: string; hunt?: string | null; startDate: string; endDate: string; status: string; countsOn?: string | null },
-  viewerMemberIds: number[] = [],
-): Promise<HuntView | null> {
+/** What a finished hunt's recap reads (lib/competitionRecap buildHuntRecap), less the rush's deaths and kills together. */
+export interface HuntRecapSource {
+  rule: HuntRule;
+  endsAll: boolean;
+  floorZero: boolean;
+  days: string[];
+  rows: HuntRecapRow[];
+}
+
+/** Every hunter's timed score, drops and kills, in the standings' order. Hunts run past a month, so the days do too. */
+export function huntRecapSource(comp: { startDate: string; endDate: string }, standings: HuntStandings, view: HuntView): HuntRecapSource {
+  const { config } = standings;
+  const stat = huntStat(config);
+  const rarity = clogItemRarity();
+  const petIds = new Set(view.targets.filter((t) => t.pet).map((t) => t.id));
+  const allPets = config.target === 'pets';
+  const iso = (ms: number) => (ms > 0 ? new Date(ms).toISOString() : '');
+  const rows = standings.rows.map((r, i): HuntRecapRow => {
+    const events = r.events
+      ? r.events.map((e) => ({ at: iso(e.at), pts: e.pts }))
+      : scoringDrops(config, r.drops).map((d) => ({ at: d.occurredAt, pts: dropScore(config, d) }));
+    return {
+      rsn: r.rsn,
+      isMe: view.rows[i]?.isMe ?? false,
+      count: r.count,
+      kills: r.rush ? r.rush.kc : stat?.type === 'boss' ? r.statGain : null,
+      events,
+      drops: r.drops.map((d) => ({
+        id: d.id,
+        itemName: d.itemName,
+        source: d.source,
+        occurredAt: d.occurredAt,
+        rarity: d.itemId != null ? (rarity.get(d.itemId)?.denominator ?? null) : null,
+        kc: d.kc,
+        pet: allPets || (d.itemId != null && petIds.has(d.itemId)),
+      })),
+      decidedAt: config.ends.kind === 'all' ? r.completeAt : config.rule === 'first' ? r.firstAt : null,
+      ...(r.rush ? { deaths: r.rush.deaths, pointsLost: Math.max(0, r.rush.deathPts - r.rush.floor) } : {}),
+    };
+  });
+  return {
+    rule: config.rule,
+    endsAll: config.ends.kind === 'all',
+    floorZero: isRush(config) ? config.rush.floorZero : false,
+    days: dayRange(comp.startDate, comp.endDate, 400),
+    rows,
+  };
+}
+
+type HuntComp = { id: number; type: string; metric: string; hunt?: string | null; startDate: string; endDate: string; status: string; countsOn?: string | null };
+
+/** The hunt page: its view, and once it has ended what the recap reads. */
+export async function loadHuntPage(comp: HuntComp, viewerMemberIds: number[] = []): Promise<{ view: HuntView; recap: HuntRecapSource | null } | null> {
   const standings = await huntStandings(comp);
   if (!standings) return null;
   // A rush's death screenshots go to the player who died (staff see everyone's on the admin page).
   const shots = isRush(standings.config) && viewerMemberIds.length ? await rushDeathShotsOf(comp.id, viewerMemberIds) : new Map<string, RushDeathShot[]>();
-  return buildHuntView(comp, standings, viewerMemberIds, shots);
+  const view = buildHuntView(comp, standings, viewerMemberIds, shots);
+  return { view, recap: view.status === 'completed' ? huntRecapSource(comp, standings, view) : null };
 }
+
