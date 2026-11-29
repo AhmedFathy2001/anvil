@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clips, userWebhooks, type Clip } from '@/db/schema';
@@ -101,7 +101,8 @@ export async function clipsForPush(opts: {
     const held = await tx
       .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt })
       .from(clips)
-      .where(and(eq(clips.userId, userId), gte(clips.createdAt, new Date(now - CLIP_RATE.windowMs)), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
+      // Same clan only: one character's moments never ride into another clan's channel.
+      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, new Date(now - CLIP_RATE.windowMs)), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
   const plan = planClips(
     candidates,
     held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime() })),
@@ -113,7 +114,7 @@ export async function clipsForPush(opts: {
     await tx
       .update(clips)
       .set({ moments: sql`${clips.moments} || ${JSON.stringify(fold.moments)}::jsonb` })
-      .where(and(eq(clips.id, fold.clipId), eq(clips.userId, userId)));
+      .where(and(eq(clips.id, fold.clipId), eq(clips.userId, userId), sameClan(clanId)));
   }
   if (plan.fresh.length === 0) return [];
 
@@ -135,6 +136,9 @@ export async function clipsForPush(opts: {
   });
 }
 
+/** Clips of the same clan (or both clanless): the only ones moments may fold between. */
+const sameClan = (clanId: number | null) => (clanId == null ? isNull(clips.clanId) : eq(clips.clanId, clanId));
+
 /** How long the same file from one person counts as a repeat. */
 const SAME_FILE_MS = 10 * 60_000;
 
@@ -154,6 +158,7 @@ export async function claimClipFile(clip: Clip, fileHash: string): Promise<numbe
         and(
           eq(clips.userId, clip.userId),
           eq(clips.fileHash, fileHash),
+          sameClan(clip.clanId),
           inArray(clips.status, ['posting', 'posted']),
           gte(clips.createdAt, new Date(Date.now() - SAME_FILE_MS)),
           sql`${clips.id} <> ${clip.id}`,
