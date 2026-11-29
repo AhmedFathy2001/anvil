@@ -15,10 +15,22 @@ import { HOOK_KIND_LABELS } from '@/lib/webhookKinds';
 import { useUnsavedChanges, UnsavedIndicator } from '@/components/UnsavedChanges';
 import AnnounceKindsEditor from '@/components/AnnounceKindsEditor';
 import type { PersonalKinds } from '@/lib/notifyKinds';
-import { CLIP_KINDS, CLIP_KIND_LABELS, CLIPS_GUIDE_HREF, PER_WINDOW_CONFIRM, SOURCE_RECORD_GUIDE_HREF, perWindowNeedsConfirm, type ClipPrefs } from '@/lib/clipRules';
+import {
+  CLIP_KINDS,
+  CLIP_KIND_LABELS,
+  CLIP_TOP_TIER,
+  CLIPS_GUIDE_HREF,
+  PER_WINDOW_CONFIRM,
+  SOURCE_RECORD_GUIDE_HREF,
+  clipLimitsFor,
+  clipsPerWindow,
+  perWindowNeedsConfirm,
+  type ClipPrefs,
+} from '@/lib/clipRules';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
+import { SUPPORTER_HREF } from './_ui';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
 const KINDS = Object.keys(KIND_LABELS);
@@ -827,6 +839,17 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         >
           <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
         </PrefRow>
+        <p className="text-[12.5px] text-text-muted">
+          Up to {clipsPerWindow(clipLimitsFor(view.clipTier))} clips per 10 minutes.
+          {view.clipTier !== CLIP_TOP_TIER && (
+            <>
+              {' '}
+              <ClanLink href={SUPPORTER_HREF} className="text-gold hover:text-gold-light">
+                Supporters get more.
+              </ClanLink>
+            </>
+          )}
+        </p>
         <div className="grid gap-2 sm:grid-cols-2">
           {CLIP_KINDS.map((k) => (
             <Checkbox

@@ -2,14 +2,15 @@
  * OBS clips: which moments make one, how close moments fold into one clip, and where it posts.
  *
  * The plugin only keeps a replay buffer running and saves it when told to. Everything else is
- * decided here: the member's own switches, the site's existing judgement of a moment (a drop is
- * clip-worthy only when lib/moments already kept it as a unique or as over the clan's floor), the
- * fold window, the rate cap, and the destination.
+ * decided here: the member's own switches (a ticked kind clips whatever the clan feed keeps), the
+ * site's judgement of a drop (rare enough or over the clan's value floor, lib/moments clanDropKind),
+ * the fold window, the allowance, and the destination.
  *
  * Pure: no database. The store is lib/clipStore.
  */
 
-import { isClanWorthy, momentSentence, type ClanScope } from '@/lib/moments';
+import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type ClanScope, type Observation } from '@/lib/moments';
+import type { SupporterTierId } from '@/lib/supporterTiers';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
 export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
@@ -35,8 +36,12 @@ export const CLIP_WAIT_MS = 3_000;
 export const CLIP_FOLD_MS = 20_000;
 /** Older than this, the replay buffer no longer holds the moment. */
 export const CLIP_MAX_AGE_MS = 60_000;
-/** Clips per account per window. */
-export const CLIP_RATE = { limit: 6, windowMs: 10 * 60_000 } as const;
+/** The allowance's window: clips older than this are neither counted nor folded into. */
+export const CLIP_WINDOW_MS = 10 * 60_000;
+/** One clip's worth of allowance comes back this often. */
+export const CLIP_REFILL_MS = 2 * 60_000;
+/** A pending clip whose upload hasn't come this long after it was ordered no longer counts. */
+export const CLIP_PENDING_GRACE_MS = 2 * 60_000;
 /** An upload token is good for this long after it is handed out. */
 export const CLIP_TOKEN_TTL_MS = 10 * 60_000;
 
@@ -89,20 +94,6 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
   };
 }
 
-/**
- * The clip kind of a moment the site has just stored, or null when it doesn't make a clip.
- * 'unique' and 'loot' are both drops; loot (kept for a board's sake) also has to clear the clan's
- * own bar (lib/moments isClanWorthy), so a board-only drop under the floor is never clipped.
- */
-export function clipKindOfMoment(
-  row: { kind: string; tier?: string | null; itemId?: number | null; itemName?: string | null; source?: string | null; sourceKind?: string | null; quantity?: number | null; valueGp?: number | null },
-  clan: ClanScope,
-): ClipKind | null {
-  if (row.kind === 'unique') return 'drop';
-  if (row.kind === 'loot') return isClanWorthy(row, clan) ? 'drop' : null;
-  return isClipKind(row.kind) && row.kind !== 'drop' && row.kind !== 'pk' && row.kind !== 'manual' ? row.kind : null;
-}
-
 /** One moment a clip shows, as stored on the clip and read for its caption. */
 export interface ClipMoment {
   /** The moment's own key from the plugin's request. */
@@ -117,45 +108,58 @@ export interface ClipMoment {
   who?: string | null;
 }
 
-/** A moment as lib/momentsStore just stored it (StoredMoment), with the scoped key it went under. */
-export interface StoredForClip {
-  kind: string;
-  itemId: number | null;
-  itemName: string | null;
-  quantity: number;
-  valueGp: number | null;
-  source: string | null;
-  sourceKind: string | null;
-  tier: string | null;
-  eventId: number | null;
-  dedupKey?: string;
+/** One observation of a push, with the plugin's own key and time for it. */
+export interface ObservedForClip {
+  obs: Observation;
+  key: string;
+  at: number;
+}
+
+/** The feed kinds a member ticks to clip, as they are (drops are judged instead). */
+const TICKED_KINDS: ReadonlySet<string> = new Set(['pet', 'death', 'ca', 'level', 'clog', 'diary', 'quest']);
+
+/**
+ * The clip-worthy moments of one push, from what the member's plugin saw rather than what the clan
+ * feed kept: a ticked kind clips whatever the clan's floors say (a death in a clan that hides
+ * deaths, a Hard combat task under a Master floor). A drop is still judged, by the clan's scope or,
+ * with no clan, the site's defaults (lib/moments clanDropKind). Captions are the feed's own sentence.
+ * Whether a kind is ticked is planClips' call.
+ */
+export function observedClipCandidates(observed: ObservedForClip[], clan: ClanScope | null, boards?: ReadonlyMap<string, number>): ClipMoment[] {
+  const out = new Map<string, ClipMoment>();
+  for (const { obs, key, at } of observed) {
+    if (!key || out.has(key)) continue;
+    let kind: ClipKind;
+    let rowKind: string = obs.kind;
+    if (obs.kind === 'drop') {
+      const judged = clanDropKind(obs, clan ?? DEFAULT_CLAN_SCOPE);
+      if (!judged) continue;
+      kind = 'drop';
+      rowKind = judged;
+    } else if (TICKED_KINDS.has(obs.kind)) {
+      kind = obs.kind as ClipKind;
+    } else continue;
+    out.set(key, { key, kind, text: momentSentence({ ...momentFields(obs), kind: rowKind }), at, eventId: boards?.get(key) ?? null });
+  }
+  return [...out.values()];
 }
 
 /** The scope suffix lib/moments classifyObservation puts on a stored key. */
 const SCOPE_SUFFIX = /:(clan|w\d+|e\d+)$/;
 
 /**
- * The clip-worthy moments of one push: each newly stored row, mapped back to the plugin's own key
- * and time through the observation key it was stored under (`sent`: observation key → what the
- * plugin sent). A moment stored on several scopes (the clan's copy and a board's) is one moment.
+ * The board each clipped moment was filed on, by the plugin's key: read off the rows this push just
+ * stored (`sent`: observation key → what the plugin sent), so a clip names its board and a hidden
+ * board's clip stays hidden (lib/clipFeedRules).
  */
-export function clipCandidates(stored: StoredForClip[], sent: Map<string, { key: string; at: number }>, clan: ClanScope): ClipMoment[] {
-  const out = new Map<string, ClipMoment>();
+export function clipBoardsOf(stored: { eventId: number | null; dedupKey?: string }[], sent: ReadonlyMap<string, { key: string }>): Map<string, number> {
+  const out = new Map<string, number>();
   for (const row of stored) {
-    if (!row.dedupKey) continue;
+    if (row.eventId == null || !row.dedupKey) continue;
     const from = sent.get(row.dedupKey.replace(SCOPE_SUFFIX, ''));
-    if (!from) continue;
-    const kind = clipKindOfMoment(row, clan);
-    if (!kind) continue;
-    const prior = out.get(from.key);
-    // A board's copy names the board; keep it over the clan copy's null.
-    if (prior) {
-      if (prior.eventId == null && row.eventId != null) prior.eventId = row.eventId;
-      continue;
-    }
-    out.set(from.key, { key: from.key, kind, text: momentSentence(row), at: from.at, eventId: row.eventId });
+    if (from && !out.has(from.key)) out.set(from.key, row.eventId);
   }
-  return [...out.values()];
+  return out;
 }
 
 /**
@@ -196,11 +200,91 @@ export function clipContext(r: Record<string, unknown>): string {
   return foe ? ` fighting ${foe}` : '';
 }
 
-/** A clip already held for this account (pending, posted or local), for folding and the rate cap. */
+/** A clip already held for this person (in this clan scope), for folding and the allowance. */
 export interface RecentClip {
   id: number;
   saveAt: number;
   createdAt: number;
+  /** Its status (lib/clipStore). Absent reads as a real clip. */
+  status?: string;
+}
+
+/** Who gets which allowance: everyone free, more for the PERSON's own Supporter tier. */
+export type ClipLimitTier = 'free' | SupporterTierId;
+
+/** A clip allowance: a bucket of `capacity` that refills one per `refillMs`, never more than `ceiling` per `windowMs`. */
+export interface ClipLimits {
+  capacity: number;
+  ceiling: number;
+  refillMs: number;
+  windowMs: number;
+}
+
+/**
+ * The allowance per tier (the one table to change). Paid tiers buy MORE clips, nothing else:
+ * `capacity` is the burst, `ceiling` the most per {@link CLIP_WINDOW_MS}.
+ */
+export const CLIP_LIMITS: Record<ClipLimitTier, { capacity: number; ceiling: number; refillMs: number }> = {
+  free: { capacity: 5, ceiling: 15, refillMs: CLIP_REFILL_MS },
+  supporter: { capacity: 8, ceiling: 25, refillMs: CLIP_REFILL_MS },
+  champion: { capacity: 12, ceiling: 40, refillMs: CLIP_REFILL_MS },
+  patron: { capacity: 20, ceiling: 60, refillMs: CLIP_REFILL_MS },
+};
+
+/** The top tier: nothing more to buy, so no "Supporters get more." line. */
+export const CLIP_TOP_TIER: SupporterTierId = 'patron';
+
+/** The limits for a tier; no tier (or one we don't know) is free. */
+export function clipLimitsFor(tier: SupporterTierId | null | undefined): ClipLimits {
+  const row = (tier && CLIP_LIMITS[tier]) || CLIP_LIMITS.free;
+  return { ...row, windowMs: CLIP_WINDOW_MS };
+}
+
+/**
+ * The most clips any one window can actually hold under these limits, for "Up to N clips per 10
+ * minutes.": the full burst, then one per refill while the burst is still inside the window, capped
+ * by the ceiling.
+ */
+export function clipsPerWindow(l: ClipLimits): number {
+  return Math.min(l.ceiling, l.capacity + Math.ceil(l.windowMs / l.refillMs) - 1);
+}
+
+/** Whether a held clip uses up allowance: a real clip, or one ordered so recently its upload may still come. */
+export function countsTowardLimit(c: { status?: string; createdAt: number }, now: number): boolean {
+  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'local') return true;
+  return c.status === 'pending' && now - c.createdAt < CLIP_PENDING_GRACE_MS;
+}
+
+/**
+ * May one more clip start now, given the creation times of the clips that count? A token bucket
+ * (full at the window's first clip, one back per refill) plus the hard ceiling per window. When not,
+ * `retryInSec` is how long until it may (whole seconds, at least 1).
+ */
+export function clipAllowance(times: readonly number[], now: number, limits: ClipLimits): { ok: boolean; retryInSec: number } {
+  const inWindow = times
+    .filter((t) => Number.isFinite(t) && now - t < limits.windowMs)
+    .map((t) => Math.min(t, now))
+    .sort((a, b) => a - b);
+  let tokens = limits.capacity;
+  let last: number | null = null;
+  for (const t of inWindow) {
+    if (last != null) tokens = Math.min(limits.capacity, tokens + (t - last) / limits.refillMs);
+    tokens -= 1;
+    last = t;
+  }
+  if (last != null) tokens = Math.min(limits.capacity, tokens + (now - last) / limits.refillMs);
+  let waitMs = tokens >= 1 ? 0 : (1 - tokens) * limits.refillMs;
+  // At the ceiling: wait for enough of the oldest to leave the window.
+  if (inWindow.length >= limits.ceiling) waitMs = Math.max(waitMs, inWindow[inWindow.length - limits.ceiling] + limits.windowMs - now);
+  return waitMs <= 0 ? { ok: true, retryInSec: 0 } : { ok: false, retryInSec: Math.max(1, Math.ceil(waitMs / 1000)) };
+}
+
+/** Why a candidate moment got no new clip: it rides on another clip, or the allowance is spent. */
+export interface ClipSkip {
+  key: string;
+  why: 'limit' | 'joined';
+  /** 'limit' only: seconds until a clip may start again. */
+  retryIn?: number;
 }
 
 export interface ClipPlan {
@@ -208,29 +292,45 @@ export interface ClipPlan {
   fresh: { key: string; saveAt: number; moments: ClipMoment[] }[];
   /** Moments folded into clips already held. */
   folds: { clipId: number; moments: ClipMoment[] }[];
+  /** The wanted moments that started no clip, and why. */
+  skips: ClipSkip[];
 }
 
 /**
  * Which of a push's moments make a clip, given the member's switches and the clips already held.
- * Moments are taken in time order: one within {@link CLIP_FOLD_MS} of a clip (held or new in this
- * push) joins it; otherwise it starts a new clip if the rate cap allows.
+ * Moments are taken in time order: one already on a held clip (`taken`: a retried push) or within
+ * {@link CLIP_FOLD_MS} of a clip (held or new in this push) joins it; otherwise it starts a new
+ * clip if the allowance ({@link clipAllowance}) has room. Pending clips whose upload never came
+ * still take folds but don't use allowance ({@link countsTowardLimit}).
  */
-export function planClips(candidates: ClipMoment[], recent: RecentClip[], prefs: ClipPrefs, now: number): ClipPlan {
-  const plan: ClipPlan = { fresh: [], folds: [] };
+export function planClips(
+  candidates: ClipMoment[],
+  recent: RecentClip[],
+  prefs: ClipPrefs,
+  now: number,
+  opts: { limits?: ClipLimits; taken?: ReadonlySet<string> } = {},
+): ClipPlan {
+  const plan: ClipPlan = { fresh: [], folds: [], skips: [] };
   if (!prefs.on) return plan;
+  const limits = opts.limits ?? clipLimitsFor(null);
   const wanted = candidates
     .filter((m) => (m.kind === 'manual' || prefs.kinds.includes(m.kind)) && Number.isFinite(m.at) && m.at <= now + 5_000 && now - m.at <= CLIP_MAX_AGE_MS)
     .sort((a, b) => a.at - b.at);
   const seen = new Set<string>();
-  let created = recent.filter((c) => now - c.createdAt < CLIP_RATE.windowMs).length;
+  const counted = recent.filter((c) => countsTowardLimit(c, now)).map((c) => c.createdAt);
   for (const m of wanted) {
     if (seen.has(m.key)) continue;
     seen.add(m.key);
+    if (opts.taken?.has(m.key)) {
+      plan.skips.push({ key: m.key, why: 'joined' });
+      continue;
+    }
     const saveAt = m.at + CLIP_WAIT_MS;
     const near = (s: number) => Math.abs(s - saveAt) <= CLIP_FOLD_MS;
     const fresh = plan.fresh.find((c) => near(c.saveAt));
     if (fresh) {
       fresh.moments.push(m);
+      plan.skips.push({ key: m.key, why: 'joined' });
       continue;
     }
     const held = recent.find((c) => near(c.saveAt));
@@ -238,10 +338,15 @@ export function planClips(candidates: ClipMoment[], recent: RecentClip[], prefs:
       const fold = plan.folds.find((f) => f.clipId === held.id);
       if (fold) fold.moments.push(m);
       else plan.folds.push({ clipId: held.id, moments: [m] });
+      plan.skips.push({ key: m.key, why: 'joined' });
       continue;
     }
-    if (created >= CLIP_RATE.limit) continue;
-    created++;
+    const allowed = clipAllowance(counted, now, limits);
+    if (!allowed.ok) {
+      plan.skips.push({ key: m.key, why: 'limit', retryIn: allowed.retryInSec });
+      continue;
+    }
+    counted.push(now);
     plan.fresh.push({ key: m.key, saveAt, moments: [m] });
   }
   return plan;
