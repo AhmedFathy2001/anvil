@@ -5,6 +5,7 @@ import { db } from '@/db';
 import { clips, userWebhooks, type Clip } from '@/db/schema';
 import {
   clipDestination,
+  clipLabel,
   clipLimitsFor,
   CLIP_TOKEN_TTL_MS,
   CLIP_WINDOW_MS,
@@ -79,6 +80,8 @@ export interface ClipOrder {
   key: string;
   saveAt: number;
   token: string | null;
+  /** The anchor moment's caption text without the player's name ("killed Zezima"), for the plugin's "Anvil: clipping: <label>". */
+  label: string;
 }
 
 /** The person's own Supporter tier for their clip allowance; free when it can't be read. */
@@ -158,7 +161,7 @@ export async function clipsForPush(opts: {
         saveAt: new Date(c.saveAt),
         status: token ? 'pending' : 'local',
       });
-      orders.push({ key: c.key, saveAt: c.saveAt, token });
+      orders.push({ key: c.key, saveAt: c.saveAt, token, label: clipLabel(c.moments) });
     }
     return { clips: orders, clipSkips: plan.skips };
   });

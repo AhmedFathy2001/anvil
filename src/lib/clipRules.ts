@@ -388,6 +388,15 @@ export function clipCaption(rsn: string | null, moments: ClipMoment[]): string {
     .join('\n');
 }
 
+/** The longest label the plugin is handed for a clip. */
+export const CLIP_LABEL_MAX = 80;
+
+/** A new clip's label: its anchor moment's text as the caption reads it, without the player's name. */
+export function clipLabel(moments: ClipMoment[]): string {
+  const text = (moments[0]?.text ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > CLIP_LABEL_MAX ? `${text.slice(0, CLIP_LABEL_MAX - 1).trimEnd()}…` : text;
+}
+
 /** A stored clip's moments column → ClipMoments, junk dropped. */
 export function parseClipMoments(raw: unknown): ClipMoment[] {
   if (!Array.isArray(raw)) return [];

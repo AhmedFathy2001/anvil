@@ -19,6 +19,8 @@ import {
   clipAllowance,
   clipBoardsOf,
   clipCaption,
+  clipLabel,
+  CLIP_LABEL_MAX,
   clipDestination,
   clipLimitsFor,
   clipsPerWindow,
@@ -26,6 +28,7 @@ import {
   normalizeClipPrefs,
   observedClipCandidates,
   parseClipMoments,
+  pkCandidates,
   planClips,
   type ClipLimits,
   type ClipMoment,
@@ -114,7 +117,7 @@ test('stored moments parse back, junk dropped', () => {
 });
 
 test('player kills become pk clip moments, victim named, junk dropped', async () => {
-  const { pkCandidates } = await import('../src/lib/clipRules');
+
   const at = '2026-11-29T10:00:00.000Z';
   const got = pkCandidates([
     { kind: 'pk', key: 'pk|zezima|1', source: '<col=ff0000>Zezima</col>', at },
@@ -335,4 +338,20 @@ test('candidates: one per plugin key; a board stored this push names the clip', 
   );
   assert.deepEqual([...boards], [['k1', 7]]);
   assert.equal(observedClipCandidates([a], null, boards)[0].eventId, 7);
+});
+
+test('a clip order is labelled with its anchor moment, no player name, at most 80 chars', () => {
+  const at = new Date(NOW).toISOString();
+  const [kill, press] = pkCandidates([
+    { kind: 'pk', key: 'pk1', source: 'Zezima', at },
+    { kind: 'clip', key: 'c1', source: 'Vorkath', at },
+  ]);
+  assert.equal(clipLabel([kill, m('b', 'drop', NOW)]), 'killed Zezima');
+  assert.equal(clipLabel([press]), 'clipped this fighting Vorkath');
+  const [pet] = observedClipCandidates([obs({ kind: 'pet', itemName: 'Baby mole', source: 'Giant Mole' })], null);
+  assert.equal(clipLabel([{ ...pet, who: 'Zezima' }]), 'got Baby mole from Giant Mole');
+  const long = clipLabel([{ ...m('x', 'clog', NOW), text: 'y'.repeat(200) }]);
+  assert.equal(long.length, CLIP_LABEL_MAX);
+  assert.ok(long.endsWith('…'));
+  assert.equal(clipLabel([]), '');
 });

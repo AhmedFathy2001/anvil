@@ -48,6 +48,7 @@ test('clanless: a clip with nowhere to post is kept local; a retried push orders
   assert.equal(first.clips.length, 1);
   assert.equal(first.clips[0].key, 'p1');
   assert.equal(first.clips[0].token, null, 'no clan, no webhook: local');
+  assert.equal(first.clips[0].label, 'got p1');
   assert.deepEqual(first.clipSkips, []);
   const [row] = await db.select().from(s.clips).where(eq(s.clips.userId, who.userId));
   assert.equal(row.clanId, null);
