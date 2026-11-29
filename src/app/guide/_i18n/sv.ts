@@ -5154,16 +5154,28 @@ const sv: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'En capture per klient',
-          body: 'varje klient behöver sin egen capture-källa i OBS, riktad mot sitt eget fönster.',
+          term: 'En inspelning per klient',
+          body: 'varje klient behöver sin egen **Window Capture** i OBS, riktad mot sitt eget fönster.',
         },
         {
-          term: 'Fönstertiteln',
-          body: 'varje fönster måste visa **RuneLite - ditt namn** i sin titel, vilket RuneLite gör som standard. Så hittar Anvil rätt capture.',
+          term: 'Fönstrets titel',
+          body: 'varje fönster måste visa **RuneLite - ditt namn** i sin titel, vilket RuneLite gör som standard. Så hittar Anvil rätt inspelning.',
+        },
+        {
+          term: 'På Windows',
+          body: 'Anvil lägger till inspelningarna åt dig. Om OBS inte har någon inspelning av en klients fönster skapar Anvil en scen som heter **Anvil captures** med en **Window Capture** som heter **Anvil ditt namn** för den klienten. Du behöver aldrig visa den scenen.',
+        },
+        {
+          term: 'På Linux och macOS',
+          body: 'lägg till inspelningarna själv på samma sätt: skapa en scen du aldrig byter till och lägg in en **Window Capture** per klient i den. Source Record fortsätter spela in dem även om scenen inte är live, så din streamlayout förblir som den är.',
+        },
+        {
+          term: 'Var klipp sparas',
+          body: 'klipp per klient hamnar i `.runelite/plugin-data/anvil/clips/<karaktärsnamn>/` i din användarmapp: `C:\\Users\\<du>\\.runelite\\…` på Windows, `/Users/<du>/.runelite/…` på macOS och `/home/<du>/.runelite/…` på Linux. Anvil anger detta för filtret **Anvil clips** varje gång den ansluter, så det stämmer på varje dator. Klipp äldre än 7 dagar raderas automatiskt därifrån. Med en klient hamnar klippen i OBS egen inspelningsmapp.',
         },
         {
           term: 'Utan Source Record',
-          body: 'en klient klipper bara medan dess fönster är synligt i OBS.',
+          body: 'en klient klipper bara medan dess fönster syns på skärmen i OBS.',
         },
       ],
     },

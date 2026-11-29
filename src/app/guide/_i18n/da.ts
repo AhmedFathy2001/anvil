@@ -5163,12 +5163,24 @@ const da: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'Ét capture pr. klient',
-          body: 'hver klient skal have sin egen capture-kilde i OBS, rettet mod sit eget vindue.',
+          term: 'Én optagelse pr. klient',
+          body: 'hver klient skal have sin egen **Window Capture** i OBS, rettet mod sit eget vindue.',
         },
         {
-          term: 'Vinduestitlen',
-          body: 'hvert vindue skal vise **RuneLite - dit navn** i sin titel, hvilket RuneLite gør som standard. Sådan finder Anvil den rigtige capture.',
+          term: 'Vinduets titel',
+          body: 'hvert vindue skal vise **RuneLite - dit navn** i sin titel, hvilket RuneLite gør som standard. Sådan finder Anvil den rigtige optagelse.',
+        },
+        {
+          term: 'På Windows',
+          body: 'Anvil tilføjer optagelserne for dig. Hvis OBS ikke har en optagelse af en klients vindue, laver Anvil en scene kaldet **Anvil captures** med en **Window Capture** ved navn **Anvil dit navn** for den klient. Du behøver aldrig at vise den scene.',
+        },
+        {
+          term: 'På Linux og macOS',
+          body: 'tilføj optagelserne selv, på samme måde: lav en scene, du aldrig skifter til, og læg en **Window Capture** pr. klient i den. Source Record bliver ved med at optage dem, selvom scenen ikke er live, så din streaming-layout forbliver, som den er.',
+        },
+        {
+          term: 'Hvor klip gemmes',
+          body: 'klip pr. klient gemmes i `.runelite/plugin-data/anvil/clips/<karakternavn>/` i din brugermappe: `C:\\Users\\<du>\\.runelite\\…` på Windows, `/Users/<du>/.runelite/…` på macOS og `/home/<du>/.runelite/…` på Linux. Anvil sætter dette på filteret **Anvil clips** hver gang den forbinder, så det er rigtigt på hver computer. Klip ældre end 7 dage slettes automatisk derfra. Med én klient går klip til OBS\' egen optagelsesmappe.',
         },
         {
           term: 'Uden Source Record',

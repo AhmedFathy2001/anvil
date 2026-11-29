@@ -5128,16 +5128,28 @@ const zhHans: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'One capture per client',
-          body: '每个客户端需要在 OBS 中有自己的捕获源，指向自己的窗口。',
+          term: '每个客户端一个捕获',
+          body: '每个客户端都需要在 OBS 中有自己的 **Window Capture**，并指向它自己的窗口。',
         },
         {
           term: '窗口标题',
-          body: '每个窗口的标题都要显示 **RuneLite - 你的名字**，这是 RuneLite 的默认格式。Anvil 通过它找到正确的捕获。',
+          body: '每个窗口的标题都必须显示 **RuneLite - 你的名字**，这是 RuneLite 默认的行为。Anvil 靠它找到正确的捕获。',
         },
         {
-          term: '没有 Source Record',
-          body: '客户端只有在其窗口显示在 OBS 画面中时才会录制。',
+          term: '在 Windows 上',
+          body: 'Anvil 会自动为你添加捕获。如果 OBS 中没有某个客户端窗口的捕获，Anvil 会为该客户端创建一个名为 **Anvil captures** 的场景，其中包含一个名为 **Anvil 你的名字** 的 **Window Capture**。你无需显示该场景。',
+        },
+        {
+          term: '在 Linux 和 macOS 上',
+          body: '请按同样的方式自行添加捕获：创建一个你不切换到的场景，并在其中为每个客户端放置一个 **Window Capture**。即使该场景未在直播中，Source Record 仍会继续录制它们，因此你的直播布局保持不变。',
+        },
+        {
+          term: '剪辑保存位置',
+          body: '每个客户端的剪辑保存到用户文件夹中的 `.runelite/plugin-data/anvil/clips/<角色名>/`：Windows 上为 `C:\\Users\\<你>\\.runelite\\…`，macOS 上为 `/Users/<你>/.runelite/…`，Linux 上为 `/home/<你>/.runelite/…`。Anvil 每次连接时都会在 **Anvil clips** 过滤器中设置此路径，因此在每台电脑上都是正确的。超过 7 天的剪辑会自动从该位置删除。只有一个客户端时，剪辑保存到 OBS 自己的录制文件夹。',
+        },
+        {
+          term: '没有 Source Record 时',
+          body: '客户端只有在其窗口于 OBS 中显示时才会剪辑。',
         },
       ],
     },

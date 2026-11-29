@@ -5144,16 +5144,28 @@ const ptBr: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'One capture per client',
-          body: 'cada cliente precisa da sua própria fonte de captura no OBS, apontada para a sua própria janela.',
+          term: 'Uma captura por cliente',
+          body: 'cada cliente precisa do seu próprio **Window Capture** no OBS, apontado para a sua própria janela.',
         },
         {
           term: 'O título da janela',
-          body: 'cada janela precisa mostrar **RuneLite - seu nome** no título, que é o padrão do RuneLite. É assim que o Anvil encontra a captura certa.',
+          body: 'cada janela precisa mostrar **RuneLite - seu nome** no título, que é o que o RuneLite faz por padrão. É assim que o Anvil encontra a captura certa.',
+        },
+        {
+          term: 'No Windows',
+          body: 'o Anvil adiciona as capturas para você. Se o OBS não tiver uma captura da janela de um cliente, o Anvil cria uma cena chamada **Anvil captures** com um **Window Capture** chamado **Anvil seu nome** para aquele cliente. Você nunca precisa exibir essa cena.',
+        },
+        {
+          term: 'No Linux e no macOS',
+          body: 'adicione as capturas você mesmo, do mesmo jeito: crie uma cena para a qual você nunca troca e coloque nela um **Window Capture** por cliente. O Source Record continua gravando todas, mesmo que essa cena não esteja ao vivo, então o layout da sua transmissão continua igual.',
+        },
+        {
+          term: 'Onde os cortes são salvos',
+          body: 'os cortes de cada cliente vão para `.runelite/plugin-data/anvil/clips/<nome do personagem>/` na sua pasta de usuário: `C:\\Users\\<você>\\.runelite\\…` no Windows, `/Users/<você>/.runelite/…` no macOS e `/home/<você>/.runelite/…` no Linux. O Anvil define isso no filtro **Anvil clips** toda vez que se conecta, então funciona em qualquer computador. Cortes com mais de 7 dias são apagados dali automaticamente. Com um só cliente, os cortes vão para a própria pasta de gravação do OBS.',
         },
         {
           term: 'Sem o Source Record',
-          body: 'um cliente só clipa enquanto a sua janela estiver na tela do OBS.',
+          body: 'um cliente só gera cortes enquanto a sua janela estiver na tela do OBS.',
         },
       ],
     },

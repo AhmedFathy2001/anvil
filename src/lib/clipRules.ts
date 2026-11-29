@@ -69,7 +69,7 @@ export const PER_WINDOW_CONFIRM = {
   body: 'This needs the free Source Record plugin installed in OBS, by Exeldro.',
   points: [
     'Anvil adds an "Anvil clips" filter to each RuneLite capture in OBS, with its replay buffer on and recording off.',
-    'Each client needs its own capture source in OBS, showing its window titled "RuneLite - <your name>".',
+    'Each client needs its own capture source in OBS, showing its window titled "RuneLite - <your name>". On Windows, Anvil adds the capture for you.',
     'Without Source Record, a client only clips while its window is on screen.',
   ],
   guideLabel: 'How to install Source Record',

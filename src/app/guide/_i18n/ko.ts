@@ -5137,16 +5137,28 @@ const ko: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'One capture per client',
-          body: '각 클라이언트는 OBS에 자기 창을 가리키는 고유한 캡처 소스가 필요합니다.',
+          term: '클라이언트당 캡처 하나',
+          body: '각 클라이언트마다 OBS에 자신의 창을 가리키는 고유한 **Window Capture**가 필요합니다.',
         },
         {
           term: '창 제목',
-          body: '각 창 제목에 **RuneLite - 내 이름**이 표시되어야 합니다. RuneLite의 기본 설정입니다. Anvil은 이것으로 올바른 캡처를 찾습니다.',
+          body: '각 창의 제목에는 **RuneLite - 내 이름**이 표시되어야 합니다. RuneLite는 기본적으로 이렇게 표시합니다. Anvil은 이를 통해 올바른 캡처를 찾습니다.',
         },
         {
-          term: 'Source Record가 없을 때',
-          body: '클라이언트는 자기 창이 OBS 화면에 보이는 동안에만 클립할 수 있습니다.',
+          term: 'Windows에서는',
+          body: 'Anvil이 캡처를 자동으로 추가해 줍니다. OBS에 클라이언트 창의 캡처가 없으면 Anvil이 **Anvil captures**라는 장면을 만들고, 해당 클라이언트를 위해 **Anvil 내 이름**이라는 **Window Capture**를 넣어 둡니다. 이 장면을 표시할 필요는 전혀 없습니다.',
+        },
+        {
+          term: 'Linux와 macOS에서는',
+          body: '같은 방식으로 직접 캡처를 추가하세요. 전환하지 않을 장면을 만들고 그 안에 클라이언트마다 **Window Capture**를 하나씩 넣습니다. 그 장면이 라이브가 아니더라도 Source Record가 계속 녹화하므로 방송 레이아웃은 그대로 유지됩니다.',
+        },
+        {
+          term: '클립 저장 위치',
+          body: '클라이언트별 클립은 사용자 폴더의 `.runelite/plugin-data/anvil/clips/<캐릭터 이름>/`에 저장됩니다. Windows에서는 `C:\\Users\\<사용자>\\.runelite\\…`, macOS에서는 `/Users/<사용자>/.runelite/…`, Linux에서는 `/home/<사용자>/.runelite/…`입니다. Anvil은 연결할 때마다 **Anvil clips** 필터에 이 위치를 설정하므로 어느 컴퓨터에서든 올바릅니다. 7일이 지난 클립은 자동으로 삭제됩니다. 클라이언트가 하나뿐이면 클립은 OBS 자체 녹화 폴더에 저장됩니다.',
+        },
+        {
+          term: 'Source Record 없이',
+          body: '클라이언트는 해당 창이 OBS 화면에 보이는 동안에만 클립을 만듭니다.',
         },
       ],
     },

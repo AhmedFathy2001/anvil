@@ -5159,15 +5159,27 @@ const es: PartialGuideDict = {
       rows: [
         {
           term: 'Una captura por cliente',
-          body: 'cada cliente necesita su propia fuente de captura en OBS, apuntando a su propia ventana.',
+          body: 'cada cliente necesita su propia **Window Capture** en OBS, apuntando a su propia ventana.',
         },
         {
           term: 'El título de la ventana',
-          body: 'cada ventana tiene que mostrar **RuneLite - tu nombre** en el título, que es lo que RuneLite hace por defecto. Así Anvil encuentra la captura correcta.',
+          body: 'cada ventana tiene que mostrar **RuneLite - tu nombre** en su título, que es lo que RuneLite hace por defecto. Así es como Anvil encuentra la captura correcta.',
+        },
+        {
+          term: 'En Windows',
+          body: 'Anvil añade las capturas por ti. Si OBS no tiene ninguna captura de la ventana de un cliente, Anvil crea una escena llamada **Anvil captures** con una **Window Capture** llamada **Anvil tu nombre** para ese cliente. Nunca necesitas mostrar esa escena.',
+        },
+        {
+          term: 'En Linux y macOS',
+          body: 'añade las capturas tú mismo, de la misma forma: crea una escena a la que nunca cambies y pon en ella una **Window Capture** por cliente. Source Record seguirá grabándolas aunque esa escena no esté en directo, así que la disposición de tu stream no cambia.',
+        },
+        {
+          term: 'Dónde se guardan los clips',
+          body: 'los clips por cliente van a `.runelite/plugin-data/anvil/clips/<nombre del personaje>/` en tu carpeta de usuario: `C:\\Users\\<tú>\\.runelite\\…` en Windows, `/Users/<tú>/.runelite/…` en macOS y `/home/<tú>/.runelite/…` en Linux. Anvil configura esto en el filtro **Anvil clips** cada vez que se conecta, así que es correcto en cualquier ordenador. Los clips de más de 7 días se eliminan de allí automáticamente. Con un solo cliente, los clips van a la carpeta de grabación propia de OBS.',
         },
         {
           term: 'Sin Source Record',
-          body: 'un cliente solo clipa mientras su ventana está en pantalla en OBS.',
+          body: 'un cliente solo crea clips mientras su ventana está en pantalla en OBS.',
         },
       ],
     },

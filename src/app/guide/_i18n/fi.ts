@@ -5155,16 +5155,28 @@ const fi: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'Yksi capture per client',
-          body: 'jokainen client tarvitsee oman capture-lähteen OBS:ssä, joka osoittaa omaan ikkunaan.',
+          term: 'Yksi tallennus per asiakas',
+          body: 'jokainen asiakas tarvitsee oman **Window Capture** -lähteensä OBS:ssä, osoitettuna omaan ikkunaansa.',
         },
         {
           term: 'Ikkunan otsikko',
-          body: 'jokaisen ikkunan otsikossa pitää näkyä **RuneLite - nimesi**, mitä RuneLite tekee oletuksena. Näin Anvil löytää oikean captureen.',
+          body: 'jokaisen ikkunan otsikossa pitää näkyä **RuneLite - sinun nimesi**, mitä RuneLite tekee oletuksena. Sen avulla Anvil löytää oikean tallennuksen.',
+        },
+        {
+          term: 'Windowsissa',
+          body: 'Anvil lisää tallennukset puolestasi. Jos OBS:llä ei ole tallennusta asiakkaan ikkunasta, Anvil luo kohtauksen nimeltä **Anvil captures**, jossa on **Window Capture** nimeltä **Anvil sinun nimesi** kyseiselle asiakkaalle. Sinun ei koskaan tarvitse näyttää tuota kohtausta.',
+        },
+        {
+          term: 'Linuxissa ja macOS:ssä',
+          body: 'lisää tallennukset itse samalla tavalla: tee kohtaus, johon et koskaan vaihda, ja lisää siihen yksi **Window Capture** per asiakas. Source Record tallentaa ne silti, vaikka kohtaus ei ole live, joten striimisi asettelu pysyy ennallaan.',
+        },
+        {
+          term: 'Minne klipit tallennetaan',
+          body: 'asiakaskohtaiset klipit menevät kansioon `.runelite/plugin-data/anvil/clips/<hahmon nimi>/` käyttäjäkansiossasi: `C:\\Users\\<sinä>\\.runelite\\…` Windowsissa, `/Users/<sinä>/.runelite/…` macOS:ssä ja `/home/<sinä>/.runelite/…` Linuxissa. Anvil asettaa tämän **Anvil clips** -suodattimelle joka kerta kun se yhdistää, joten se on oikein jokaisella tietokoneella. Yli 7 päivää vanhat klipit poistetaan sieltä automaattisesti. Yhdellä asiakkaalla klipit menevät OBS:n omaan tallennuskansioon.',
         },
         {
           term: 'Ilman Source Recordia',
-          body: 'client leikkaa vain silloin, kun sen ikkuna on näkyvissä OBS:ssä.',
+          body: 'asiakas klippaa vain silloin, kun sen ikkuna on näkyvissä OBS:ssä.',
         },
       ],
     },

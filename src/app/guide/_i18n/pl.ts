@@ -5142,16 +5142,28 @@ const pl: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'Jedno przechwytywanie na klienta',
-          body: 'każdy klient potrzebuje własnego źródła przechwytywania w OBS, wskazującego na jego własne okno.',
+          term: 'Jedno nagranie na klienta',
+          body: 'każdy klient potrzebuje własnego **Window Capture** w OBS, wskazującego na własne okno.',
         },
         {
           term: 'Tytuł okna',
-          body: 'każde okno musi pokazywać w tytule **RuneLite - twoja nazwa**, co RuneLite robi domyślnie. Dzięki temu Anvil znajduje właściwe przechwytywanie.',
+          body: 'każde okno musi pokazywać **RuneLite - twoje imię** w tytule, co RuneLite robi domyślnie. Dzięki temu Anvil znajduje właściwe nagranie.',
+        },
+        {
+          term: 'W Windows',
+          body: 'Anvil dodaje nagrania za ciebie. Jeśli OBS nie ma nagrania okna klienta, Anvil tworzy scenę o nazwie **Anvil captures** z **Window Capture** o nazwie **Anvil twoje imię** dla tego klienta. Nigdy nie musisz pokazywać tej sceny.',
+        },
+        {
+          term: 'W Linux i macOS',
+          body: 'dodaj nagrania samodzielnie, w ten sam sposób: utwórz scenę, na którą nigdy nie przełączasz, i umieść w niej jeden **Window Capture** na klienta. Source Record nadal je nagrywa, mimo że scena nie jest na żywo, więc układ twojego streamu pozostaje bez zmian.',
+        },
+        {
+          term: 'Gdzie zapisywane są klipy',
+          body: 'klipy dla poszczególnych klientów trafiają do `.runelite/plugin-data/anvil/clips/<nazwa postaci>/` w folderze użytkownika: `C:\\Users\\<ty>\\.runelite\\…` w Windows, `/Users/<ty>/.runelite/…` w macOS i `/home/<ty>/.runelite/…` w Linux. Anvil ustawia to na filtrze **Anvil clips** przy każdym połączeniu, więc jest poprawnie na każdym komputerze. Klipy starsze niż 7 dni są stamtąd automatycznie usuwane. Przy jednym kliencie klipy trafiają do własnego folderu nagrań OBS.',
         },
         {
           term: 'Bez Source Record',
-          body: 'klient klipuje tylko wtedy, gdy jego okno jest widoczne na ekranie w OBS.',
+          body: 'klient nagrywa klipy tylko wtedy, gdy jego okno jest widoczne na ekranie w OBS.',
         },
       ],
     },

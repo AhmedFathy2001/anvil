@@ -5157,15 +5157,27 @@ const nl: PartialGuideDict = {
       rows: [
         {
           term: 'Eén opname per client',
-          body: 'elke client heeft zijn eigen opnamebron in OBS nodig, gericht op zijn eigen venster.',
+          body: 'elke client heeft zijn eigen **Window Capture** in OBS nodig, gericht op zijn eigen venster.',
         },
         {
-          term: 'De vensternaam',
-          body: 'elk venster moet **RuneLite - jouw naam** in de titel tonen, wat RuneLite standaard doet. Zo vindt Anvil de juiste opname.',
+          term: 'De venstertitel',
+          body: 'elk venster moet **RuneLite - je naam** in de titel tonen, wat RuneLite standaard doet. Zo vindt Anvil de juiste opname.',
+        },
+        {
+          term: 'Op Windows',
+          body: 'Anvil maakt de opnames zelf aan. Als OBS geen opname van het venster van een client heeft, maakt Anvil een scène met de naam **Anvil captures** en daarin een **Window Capture** genaamd **Anvil je naam** voor die client. Je hoeft die scène nooit te tonen.',
+        },
+        {
+          term: 'Op Linux en macOS',
+          body: 'voeg de opnames zelf toe, op dezelfde manier: maak een scène waar je nooit naar overschakelt en zet daarin per client één **Window Capture**. Source Record blijft ze opnemen ook al staat die scène niet live, zodat de indeling van je stream gewoon blijft zoals hij is.',
+        },
+        {
+          term: 'Waar clips worden opgeslagen',
+          body: 'clips per client gaan naar `.runelite/plugin-data/anvil/clips/<naam van personage>/` in je gebruikersmap: `C:\\Users\\<jij>\\.runelite\\…` op Windows, `/Users/<jij>/.runelite/…` op macOS en `/home/<jij>/.runelite/…` op Linux. Anvil zet dit bij elke verbinding op de filter **Anvil clips**, dus het klopt op elke computer. Clips die ouder zijn dan 7 dagen worden daar automatisch verwijderd. Met één client gaan clips naar de eigen opnamemap van OBS.',
         },
         {
           term: 'Zonder Source Record',
-          body: 'een client clipt alleen terwijl zijn venster in OBS op het scherm staat.',
+          body: 'een client maakt alleen clips terwijl zijn venster in OBS op het scherm staat.',
         },
       ],
     },

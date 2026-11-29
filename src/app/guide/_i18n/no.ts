@@ -5158,16 +5158,28 @@ const no: PartialGuideDict = {
       ],
       rows: [
         {
-          term: 'Én capture per klient',
-          body: 'hver klient trenger sin egen capture-kilde i OBS, rettet mot sitt eget vindu.',
+          term: 'Ett opptak per klient',
+          body: 'hver klient trenger sin egen **Window Capture** i OBS, rettet mot sitt eget vindu.',
         },
         {
-          term: 'Vindustittelen',
-          body: 'hvert vindu må vise **RuneLite - ditt navn** i tittelen, noe RuneLite gjør som standard. Slik finner Anvil riktig capture.',
+          term: 'Vindutittelen',
+          body: 'hvert vindu må vise **RuneLite - ditt navn** i tittelen, noe RuneLite gjør som standard. Slik finner Anvil riktig opptak.',
+        },
+        {
+          term: 'På Windows',
+          body: 'Anvil legger til opptakene for deg. Hvis OBS ikke har et opptak av en klients vindu, lager Anvil en scene kalt **Anvil captures** med en **Window Capture** kalt **Anvil ditt navn** for den klienten. Du trenger aldri å vise den scenen.',
+        },
+        {
+          term: 'På Linux og macOS',
+          body: 'legg til opptakene selv, på samme måte: lag en scene du aldri bytter til, og legg inn en **Window Capture** per klient i den. Source Record fortsetter å ta opp dem selv om scenen ikke er live, så oppsettet i strømmen din blir som det er.',
+        },
+        {
+          term: 'Hvor klipp lagres',
+          body: 'klipp per klient havner i `.runelite/plugin-data/anvil/clips/<karakternavn>/` i brukermappen din: `C:\\Users\\<du>\\.runelite\\…` på Windows, `/Users/<du>/.runelite/…` på macOS og `/home/<du>/.runelite/…` på Linux. Anvil setter dette på filteret **Anvil clips** hver gang den kobler til, så det stemmer på alle datamaskiner. Klipp eldre enn 7 dager slettes automatisk derfra. Med én klient havner klippene i OBS sin egen opptaksmappe.',
         },
         {
           term: 'Uten Source Record',
-          body: 'en klient klipper bare mens vinduet er synlig i OBS.',
+          body: 'en klient klipper bare mens vinduet er på skjermen i OBS.',
         },
       ],
     },

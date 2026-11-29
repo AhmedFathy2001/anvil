@@ -4799,8 +4799,20 @@ export const en = {
         'The fix is **Source Record**, a free OBS plugin by Exeldro ([how to install it](#install)). Install it, then turn on **I play on more than one client** in the same Clips settings. Anvil adds an **Anvil clips** Source Record filter to each RuneLite window’s capture, with its replay buffer on and recording off, so each client clips its own window.',
       ],
       rows: [
-        { term: 'One capture per client', body: 'each client needs its own capture source in OBS, pointed at its own window.' },
+        { term: 'One capture per client', body: 'each client needs its own **Window Capture** in OBS, pointed at its own window.' },
         { term: 'The window title', body: 'each window has to show **RuneLite - your name** in its title, which is what RuneLite does by default. That is how Anvil finds the right capture.' },
+        {
+          term: 'On Windows',
+          body: 'Anvil adds the captures for you. If OBS has no capture of a client’s window, Anvil makes a scene called **Anvil captures** with a **Window Capture** named **Anvil your name** for that client. You never need to show that scene.',
+        },
+        {
+          term: 'On Linux and macOS',
+          body: 'add the captures yourself, the same way: make a scene you never switch to, and put one **Window Capture** per client in it. Source Record keeps recording them even though that scene isn’t live, so your stream layout stays as it is.',
+        },
+        {
+          term: 'Where clips are saved',
+          body: 'per-client clips go to `.runelite/plugin-data/anvil/clips/<character name>/` in your user folder: `C:\\Users\\<you>\\.runelite\\…` on Windows, `/Users/<you>/.runelite/…` on macOS and `/home/<you>/.runelite/…` on Linux. Anvil sets this on the **Anvil clips** filter every time it connects, so it is right on every computer. Clips older than 7 days are deleted from there automatically. With one client, clips go to OBS’s own recording folder.',
+        },
         { term: 'Without Source Record', body: 'a client only clips while its window is on screen in OBS.' },
       ],
     },
