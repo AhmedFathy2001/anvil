@@ -39,7 +39,7 @@ const nextConfig: NextConfig = {
 
   // The middleware buffers request bodies up to this (default 10 MB). OBS clips upload bigger and are
   // cut and shrunk on the box (api/plugin/clip, lib/clipFit); every other route checks its own size.
-  experimental: { proxyClientMaxBodySize: 100 * 1024 * 1024 },
+  experimental: { proxyClientMaxBodySize: 30 * 1024 * 1024 },
 
   async headers() {
     return [
