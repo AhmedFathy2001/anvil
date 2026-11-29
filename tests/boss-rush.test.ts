@@ -11,6 +11,8 @@ import {
   DEFAULT_RUSH,
   SYNERGY_WINDOW_MS,
   isGroupTarget,
+  isRaidRepeat,
+  oneRaidEach,
   raidOfTarget,
   rushFromInput,
   rushRuleLines,
@@ -306,6 +308,23 @@ test('kills finished together: same target, within the window, two or more peopl
   assert.equal(runs.length, 1);
   assert.equal(runs[0].target, 'Nex');
   assert.deepEqual(runs[0].who, ['Ann', 'Bob']);
+});
+
+test("a raid's chest after its completion line is the same run: one kill, one Clan Synergy", () => {
+  // Two entrants' ToA Expert run as prod saw it: each completion line, then each chest's loot as plain ToA.
+  const t = 1795953229519;
+  const djole: [string, number][] = [['Tombs of Amascut: Expert Mode', t], ['Tombs of Amascut', t + 23_417]];
+  const dead: [string, number][] = [['Tombs of Amascut: Expert Mode', t + 15], ['Tombs of Amascut', t + 36_057]];
+  assert.deepEqual(oneRaidEach(djole), [['Tombs of Amascut: Expert Mode', t]]);
+  const runs = togetherRuns(new Map([['djole', djole], ['dead', dead]]));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].target, 'Tombs of Amascut: Expert Mode');
+  assert.equal(rushSynergy(DEFAULT_RUSH, new Map([['djole', djole], ['dead', dead]])).get('dead'), 1);
+  // The next run, and other raids and bosses, are their own kills.
+  assert.equal(isRaidRepeat(djole, 'Tombs of Amascut: Expert Mode', t + 30 * 60_000), false);
+  assert.equal(isRaidRepeat(djole, 'Chambers of Xeric', t + 60_000), false);
+  assert.equal(isRaidRepeat([['Nex', t]], 'Nex', t + 1_000), false);
+  assert.equal(isRaidRepeat(djole, 'Tombs of Amascut', t + 60_000), true);
 });
 
 test('never below 0, played in order: deaths at 0 cost nothing, the next kill counts', () => {
