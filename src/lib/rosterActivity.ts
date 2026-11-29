@@ -9,7 +9,7 @@
 // so an alt that is played every day keeps the main off the cleanup list. A character nobody has
 // claimed is its own person.
 //
-// "Never seen" is not "inactive": a member with private hiscores and no plugin leaves no trace at all.
+// "Never seen" is not "inactive": a member not yet ranked on the hiscores, renamed, or not swept yet, and without the plugin, leaves no trace.
 
 import { toCsv } from './csv';
 
