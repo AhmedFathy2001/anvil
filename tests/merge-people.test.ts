@@ -321,6 +321,7 @@ test('no table references a person without mergePeople knowing about it', () => 
     'accountOwnershipClaims',
     'h2hChallenges',
     'h2hPrefs',
+    'staffAccessLog',
   ];
   assert.deepEqual(
     [...new Set(tables)].sort(),

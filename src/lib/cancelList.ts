@@ -14,7 +14,8 @@
 import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { billingLedger, clanFundPledges, clanStaff, clans, supporterSubscriptions, userNotices } from '@/db/schema';
+import { latestSaleIds } from '@/lib/moneyLedger';
+import { clanFundPledges, clanStaff, clans, supporterSubscriptions, userNotices } from '@/db/schema';
 import { isFreePlanId } from '@/lib/billingCatalog';
 import { reminderDue, reminderTag, reminderText, waitedFor, type ToCancel } from '@/lib/cancelListRules';
 import { listOpenExtras } from '@/lib/extraMemberships';
@@ -41,18 +42,7 @@ const ms = (v: Date | string | null | undefined): number | null => {
 };
 
 /** The latest sale Gumroad sent for each of these memberships (for staff's dashboard link). */
-async function salesFor(subscriptionIds: string[]): Promise<Map<string, string>> {
-  const out = new Map<string, string>();
-  if (subscriptionIds.length === 0) return out;
-  // clan-scope: global -- billing is the platform's; looked up by subscription id only.
-  const rows = await db
-    .select({ sub: billingLedger.subscriptionId, sale: billingLedger.saleId })
-    .from(billingLedger)
-    .where(and(inArray(billingLedger.subscriptionId, subscriptionIds), isNotNull(billingLedger.saleId)))
-    .orderBy(desc(billingLedger.occurredAt));
-  for (const r of rows) if (r.sub && r.sale && !out.has(r.sub)) out.set(r.sub, r.sale);
-  return out;
-}
+const salesFor = (subscriptionIds: string[]) => latestSaleIds(subscriptionIds);
 
 /** Every open membership to cancel, with its holder(s). */
 export async function allToCancel(): Promise<ToCancel[]> {
