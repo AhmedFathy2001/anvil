@@ -261,6 +261,7 @@ export const en = {
 
   // Top-level command descriptions, shown in Discord's picker (localized in buildLocalizedCommands).
   commands: {
+    events: 'Everything running in the clan: boards, weeklies, hunts. Pick one to see it',
     sotw: 'Skill of the Week — live standings',
     botw: 'Boss of the Week — live standings',
     eff: 'Efficiency (hours played/hours bossed) leaderboard, and where you rank',
@@ -295,6 +296,25 @@ export const en = {
     youNone: "You're not entered — join in the plugin or on the site.",
     fieldMetric: 'Metric',
     fieldEntries: 'Entered',
+  },
+
+  // /events
+  events: {
+    none: 'Nothing is running in {clan} right now.',
+    gone: 'That one isn’t running any more. Run /events again to see what is.',
+    overviewTitle: '📅 Running in {clan}',
+    overviewIntro: '{n} things are running. Pick one below.',
+    pickPlaceholder: 'Pick an event',
+    optionEvent: 'Which one (leave blank to list everything running)',
+    tip: 'Tip: /events shows everything running now.',
+    views: {
+      leaderboard: 'Standings',
+      board: 'Board',
+      me: 'Me',
+      rules: 'Rules',
+      next: 'Next',
+      apply: 'Join',
+    },
   },
 
   // /eff
