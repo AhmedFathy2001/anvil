@@ -16,7 +16,7 @@ import { and, desc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { db } from '@/db';
 import { billingLedger, clanFundPledges, clanStaff, clans, supporterSubscriptions, userNotices } from '@/db/schema';
 import { isFreePlanId } from '@/lib/billingCatalog';
-import { reminderDue, reminderTag, reminderText, type ToCancel } from '@/lib/cancelListRules';
+import { reminderDue, reminderTag, reminderText, waitedFor, type ToCancel } from '@/lib/cancelListRules';
 import { listOpenExtras } from '@/lib/extraMemberships';
 import { log } from '@/lib/logger';
 import { canPayForPlan } from '@/lib/planPayers';
@@ -199,6 +199,11 @@ export async function allToCancel(): Promise<ToCancel[]> {
   const sales = await salesFor(missing);
   for (const i of out) i.saleId ??= sales.get(i.subscriptionId) ?? null;
   return out;
+}
+
+/** Staff's list: every open one, with how long each has waited ("3 days"). */
+export async function staffToCancel(now = Date.now()): Promise<(ToCancel & { waited: string | null })[]> {
+  return (await allToCancel()).map((i) => ({ ...i, waited: waitedFor(i.since, now) }));
 }
 
 /** The memberships this person holds and should cancel. */

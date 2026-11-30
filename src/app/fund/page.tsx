@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import ClanFundProgress from '@/components/ClanFundProgress';
+import CancelOnGumroad from '@/components/CancelOnGumroad';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
@@ -9,8 +10,8 @@ import { hasClanPresence } from '@/lib/clanGrants';
 import { fundCheckoutUrl } from '@/lib/clanFundRules';
 import { creatorPublicAway } from '@/lib/creatorGuard';
 import { db } from '@/db';
-import { clans } from '@/db/schema';
-import { eq } from 'drizzle-orm';
+import { clanFundPledges, clans } from '@/db/schema';
+import { and, eq } from 'drizzle-orm';
 import { ensureSupporterRef } from '@/lib/supporter';
 
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,14 @@ export default async function FundPage() {
   const configured = fundConfigured();
   // The chip-in link carries the fund's own token, and only signed-in members of the clan get it.
   const member = !!session && (await hasClanPresence(clan.id, session.userId));
+  // The viewer's own chip-ins that would still renew while the fund closes: theirs to cancel, one click each.
+  const mineRenewing =
+    view?.closingUntil != null && session
+      ? await db
+          .select({ sub: clanFundPledges.gumroadSubscriptionId })
+          .from(clanFundPledges)
+          .where(and(eq(clanFundPledges.clanId, clan.id), eq(clanFundPledges.userId, session.userId), eq(clanFundPledges.status, 'active')))
+      : [];
   const chipUrl =
     view && configured && !view.totals.funded && view.closingUntil == null && member && session
       ? fundCheckoutUrl(process.env.GUMROAD_URL_CLAN_FUND, await ensureFundRef(clan.id), await ensureSupporterRef(session.userId))
@@ -57,6 +66,16 @@ export default async function FundPage() {
                 The fund is closing. The clan keeps {view.planName} until{' '}
                 {new Date(view.closingUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}, then
                 moves to the free plan. Chip-ins are closed, and nobody is charged again.
+                {mineRenewing.some((m) => m.sub) && (
+                  <span className="mt-2 block">
+                    Your chip-in is still set to renew, and a renewal would not count toward anything. Cancel it on Gumroad:
+                    {mineRenewing.filter((m) => m.sub).map((m) => (
+                      <span key={m.sub} className="mt-2 block">
+                        <CancelOnGumroad subscriptionId={m.sub!} label="Cancel my chip-in on Gumroad" />
+                      </span>
+                    ))}
+                  </span>
+                )}
               </p>
             ) : view.totals.funded ? (
               <p className="rounded-lg border border-accent-green/30 bg-accent-green/10 px-3 py-2 text-[13.5px] text-accent-green-light">Fully funded. Thank you to everyone who chipped in.</p>

@@ -35,7 +35,7 @@ export function payerStoppedText(args: { clanName: string; payerName: string; re
       title: `You no longer pay for ${args.clanName}'s plan`,
       body: args.cancelled
         ? `Your membership is already cancelled, so it ends${until} and nothing more is charged.`
-        : `Your membership is still active and will keep charging you${args.renews ? ` on ${args.renews}` : ''} unless you cancel it on Gumroad. Only you can cancel it.`,
+        : `Your membership is still active and will keep charging you${args.renews ? ` on ${args.renews}` : ''} unless you cancel it on Gumroad. Only you can cancel it: Settings, Account has the button.`,
     },
     owner: args.cancelled
       ? `${args.payerName} can no longer pay for the plan. Their membership is cancelled and keeps the plan${until}. Choose who pays next before then.`
