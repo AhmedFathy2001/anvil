@@ -40,6 +40,7 @@ import {
   type GroupDef,
   type GroupStandingsView,
 } from '@/lib/competitionTeams';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 type Competition = typeof weeklyCompetitions.$inferSelect;
 
@@ -805,7 +806,7 @@ export async function buildGroupStandings(
     .select({
       rsn: weeklyParticipants.rsn,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
       gainAt: weeklyParticipants.gainAt,
       teamId: weeklyParticipants.teamId,
       clanId: weeklyParticipants.clanId,

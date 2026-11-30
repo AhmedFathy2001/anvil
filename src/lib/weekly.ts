@@ -162,6 +162,7 @@ export async function probeRsnForAccount(
  * because this is where all thirteen call sites already look for them.
  */
 import { readMetricFromSnapshot } from '@/lib/weeklyMetric';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 import type { CompetitionType, FetchResult } from '@/lib/weeklyMetric';
 
 export { readMetricFromSnapshot };
@@ -348,6 +349,8 @@ export interface LeaderboardEntry {
   baselineValue: number | null;
   currentValue: number | null;
   gained: number;
+  /** Staff corrected the gain (lib/weeklyCorrections): the board says so. */
+  adjusted?: boolean;
 }
 
 /**
@@ -615,7 +618,9 @@ export async function getEffectiveParticipants(competitionId: number) {
       id: weeklyParticipants.id,
       rsn: weeklyParticipants.rsn,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
+      // Staff gain corrections (lib/weeklyCorrections), already inside currentValue: boards mark the row.
+      gainAdjust: weeklyParticipants.gainAdjust,
       // The split of a sum over several bosses or skills (lib/weeklyMetric gainParts); null otherwise.
       baselineParts: weeklyParticipants.baselineParts,
       currentParts: weeklyParticipants.currentParts,
@@ -650,7 +655,7 @@ export async function getEffectiveParticipants(competitionId: number) {
  * is the same every time, which is what a leaderboard has to be.
  */
 export function computeLeaderboard(
-  participants: { rsn: string; baselineValue: number | null; currentValue: number | null }[],
+  participants: { rsn: string; baselineValue: number | null; currentValue: number | null; gainAdjust?: number | null }[],
 ): LeaderboardEntry[] {
   return participants
     .map((p) => ({
@@ -658,6 +663,7 @@ export function computeLeaderboard(
       baselineValue: p.baselineValue,
       currentValue: p.currentValue,
       gained: (p.currentValue ?? 0) - (p.baselineValue ?? 0),
+      ...((p.gainAdjust ?? 0) !== 0 ? { adjusted: true } : {}),
     }))
     .sort((a, b) => b.gained - a.gained || a.rsn.localeCompare(b.rsn));
 }

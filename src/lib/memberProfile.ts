@@ -34,6 +34,7 @@ import { snapshotFromLiveStats } from '@/lib/liveSnapshot';
 import { overlaySnapshot } from '@/lib/liveHistory';
 import { parsePluginStats } from '@/lib/pluginStats';
 import { isPlausibleRsn, normalizeRsn } from '@/lib/auth';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 export interface MemberListRow {
   /** The SEAT — this member's place on this clan's roster. */
@@ -1249,7 +1250,7 @@ export async function getCompetitionHistory(
     .select({
       competitionId: weeklyParticipants.competitionId,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
       title: weeklyCompetitions.title,
       metric: weeklyCompetitions.metric,
       type: weeklyCompetitions.type,
@@ -1271,7 +1272,7 @@ export async function getCompetitionHistory(
         clanMemberId: weeklyParticipants.clanMemberId,
         rsn: weeklyParticipants.rsn,
         baselineValue: weeklyParticipants.baselineValue,
-        currentValue: weeklyParticipants.currentValue,
+        currentValue: ADJUSTED_CURRENT,
       })
       .from(weeklyParticipants)
       .where(inArray(weeklyParticipants.competitionId, compIds));

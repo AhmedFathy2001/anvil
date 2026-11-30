@@ -11,6 +11,7 @@ import { competitionBoard, huntPrizeBoard } from '@/lib/itemHuntDb';
 import { huntBountyRows, huntRowPlaced, huntRsnKey, parseHunt } from '@/lib/itemHunt';
 import { parseWeeklyPrizes, winnersFor, feePlaces } from '@/lib/weeklyPrizes';
 import { ordinal } from '@/lib/utils';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 // Paying out a Skill or Boss of the Week.
 //
@@ -71,7 +72,7 @@ export async function settleWeeklyPrizes(competitionId: number): Promise<SettleR
       rsn: weeklyParticipants.rsn,
       clanMemberId: weeklyParticipants.clanMemberId,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
       seatKind: clanRoster.kind,
       feeStatus: weeklyParticipants.feeStatus,
     })

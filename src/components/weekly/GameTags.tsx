@@ -36,12 +36,22 @@ export function FellTag() {
   );
 }
 
-/** Both marks for one entrant, in the order they read. */
-export function EntrantTags({ hcw, stopped }: { hcw?: boolean; stopped?: boolean }) {
+/** Staff corrected this entrant's numbers (lib/weeklyCorrections): said, never hidden. */
+export function AdjustedTag() {
+  return (
+    <span className="ml-1.5 align-middle text-[10px] font-semibold uppercase tracking-wider text-text-dim" title="Staff corrected this entrant's numbers. The reason is in the clan's audit log.">
+      adjusted by staff
+    </span>
+  );
+}
+
+/** The marks for one entrant, in the order they read. */
+export function EntrantTags({ hcw, stopped, adjusted }: { hcw?: boolean; stopped?: boolean; adjusted?: boolean }) {
   return (
     <>
       {hcw && <HcwTag />}
       {stopped && <FellTag />}
+      {adjusted && <AdjustedTag />}
     </>
   );
 }

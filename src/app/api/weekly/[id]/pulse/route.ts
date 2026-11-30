@@ -44,7 +44,7 @@ async function computeWeeklyToken(_request: Request, compId: number): Promise<st
   const [agg] = await db
     .select({
       count: sql<number>`count(*)`,
-      cur: sql<number>`coalesce(sum(${weeklyParticipants.currentValue}), 0)`,
+      cur: sql<number>`coalesce(sum(${weeklyParticipants.currentValue} + ${weeklyParticipants.gainAdjust}), 0)`,
       base: sql<number>`coalesce(sum(${weeklyParticipants.baselineValue}), 0)`,
     })
     .from(weeklyParticipants)

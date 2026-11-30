@@ -195,7 +195,7 @@ function Row({ row, view, pinned }: { row: HuntViewRow; view: HuntView; pinned?:
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">
             {row.rsn}
-            <EntrantTags hcw={row.hcw} stopped={row.stopped} />
+            <EntrantTags hcw={row.hcw} stopped={row.stopped} adjusted={row.adjusted} />
             {row.isMe && <span className="ml-2 text-[10px] font-bold uppercase tracking-wider text-accent-green-light">you</span>}
           </span>
           {/* "2 of 3": the rows they hold, as their icons. */}

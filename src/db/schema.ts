@@ -1943,6 +1943,9 @@ export const weeklyParticipants = pgTable('weekly_participants', {
   finalReadAt: text('final_read_at'),
   // Each raid the plugin saw them finish during the rush, [[key, atMs], ...]: Clan Synergy (lib/bossRushRules rushSynergy).
   rushRaids: jsonb('rush_raids').$type<[string, number][]>(),
+  /** Staff corrections to the gain (XP or KC) of a skill or boss week, summed from weekly_corrections
+   *  rows still in force (lib/weeklyCorrections). Added on top of current - baseline wherever standings are read. */
+  gainAdjust: integer('gain_adjust').notNull().default(0),
 }, (table) => [
   index('weekly_participants_team_idx').on(table.teamId),
   uniqueIndex('weekly_participant_unique').on(table.competitionId, table.rsnNormalized),
@@ -1993,9 +1996,36 @@ export const rushDeathShots = pgTable('rush_death_shots', {
   /** The frame as the plugin took it, before the site drew its stamp (lib/huntStamp). */
   cleanScreenshotUrl: text('clean_screenshot_url'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  /** Staff took this death out (lib/weeklyCorrections); it no longer costs points. Undo clears it. */
+  removedAt: text('removed_at'),
 }, (table) => [
   index('rush_death_shots_comp_idx').on(table.competitionId, table.participantId),
   uniqueIndex('rush_death_shots_proof_key_unique').on(table.proofKey).where(sql`proof_key is not null`),
+]);
+
+/**
+ * Staff corrections to a weekly (lib/weeklyCorrections): every one with its reason, who made it, and
+ * whether it was undone. Nothing is overwritten: the standings read the rows still in force.
+ *   kind 'gain'        a skill or boss week's gain, +/- `delta` (XP or KC)
+ *   kind 'kc'          a Boss Rush entrant's kill count, +/- `delta`
+ *   kind 'deaths'      a Boss Rush entrant's deaths with no screenshot row, +/- `delta`
+ *   kind 'death_shot'  one counted death taken out; `ref` = rush_death_shots.id
+ *   kind 'raid_kill'   one raid kill taken out; `ref` = "target|atMs" from rush_raids
+ */
+export const weeklyCorrections = pgTable('weekly_corrections', {
+  id: serial('id').primaryKey(),
+  competitionId: integer('competition_id').notNull().references(() => weeklyCompetitions.id, { onDelete: 'cascade' }),
+  participantId: integer('participant_id').notNull().references(() => weeklyParticipants.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  ref: text('ref'),
+  delta: integer('delta').notNull().default(0),
+  reason: text('reason').notNull(),
+  createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  undoneAt: text('undone_at'),
+  undoneByUserId: integer('undone_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+}, (table) => [
+  index('weekly_corrections_comp_idx').on(table.competitionId, table.participantId),
 ]);
 
 /**

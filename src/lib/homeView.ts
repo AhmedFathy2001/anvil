@@ -27,6 +27,7 @@ import { eventParticipants as playersTable, submissions as submissionsTable } fr
 import { totalXpLabel } from '@/lib/totalXpMilestones';
 import { listClanEvents } from '@/lib/clanEvents';
 import { takesNames } from '@/lib/clanEventModules';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 /**
  * Everything the home page shows, assembled once.
@@ -188,7 +189,7 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
           rsn: weeklyParticipants.rsn,
           optedOut: weeklyParticipants.optedOut,
           baselineValue: weeklyParticipants.baselineValue,
-          currentValue: weeklyParticipants.currentValue,
+          currentValue: ADJUSTED_CURRENT,
         })
         .from(weeklyParticipants)
         .where(inArray(weeklyParticipants.competitionId, railIds))

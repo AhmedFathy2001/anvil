@@ -16,6 +16,8 @@ import { weeklyGain } from '@/lib/weeklyLabels';
 import { SKILL_LABELS } from '@/lib/constants';
 import { idParam } from '@/lib/routeIds';
 import { parsePrizeCurrency } from '@/lib/competitionGame';
+import { correctionsPanel } from '@/lib/weeklyCorrections';
+import CorrectionsPanel from './CorrectionsPanel';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +52,9 @@ export default async function WeeklyHomePage({ params }: { params: Promise<{ wee
   const prizes = parseWeeklyPrizes(comp.prizes);
   // Once it has finished and settled: who won what, and whether it has been sent (the coffer's own rows).
   const winners = comp.prizesSettledAt ? await weeklyWinners(clan.id, comp.id) : [];
+  // Staff corrections for every kind (lib/weeklyCorrections); screenshots go through the display proxy.
+  const fixes = await correctionsPanel(comp);
+  const fixesView = { ...fixes, entrants: fixes.entrants.map((e) => ({ ...e, deaths: e.deaths.map((d) => ({ ...d, url: displayImageUrl(d.url) })) })) };
 
   // An item hunt has its own home: the drops staff have to decide about, "Add a drop", "End now and
   // post results", and the standings by its rule (lib/itemHuntDb). Not a table of gains.
@@ -108,12 +113,18 @@ export default async function WeeklyHomePage({ params }: { params: Promise<{ wee
         prizes={{ initial: prizes, cofferAvailable: balance.available + held, held: held > 0, settledAt: comp.prizesSettledAt, canEdit: Boolean(feeCollector), hasCoffer, hcw: comp.prizeCurrency === 'hcw', winners }}
         prizesWaiting={comp.status === 'completed' && !comp.prizesSettledAt && prizeHolds.length > 0}
       />
+      <CorrectionsPanel
+        competitionId={comp.id}
+        data={fixesView}
+        huntDrops={hunt.all.filter((d) => d.status === 'counted').map((d) => ({ id: d.id, rsn: d.rsn, itemName: d.itemName, occurredAt: d.occurredAt }))}
+      />
       <HuntMediaNote comp={comp} now={renderedAt} />
       </>
     );
   }
 
   return (
+    <>
     <WeeklyHomeClient
       comp={{
         id: comp.id,
@@ -140,5 +151,7 @@ export default async function WeeklyHomePage({ params }: { params: Promise<{ wee
         winners,
       }}
     />
+    <CorrectionsPanel competitionId={comp.id} data={fixesView} />
+    </>
   );
 }

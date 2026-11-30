@@ -876,6 +876,8 @@ export interface HuntEntrant {
   statGain: number | null;
   /** v2: Due, as a fraction (1 = one drop expected by now; huntRowProgress). Null: no rate, or not read yet. */
   due?: number | null;
+  /** Staff corrected this entrant's count (lib/weeklyCorrections): boards say so. */
+  corrected?: boolean;
 }
 
 export interface HuntRow {
@@ -898,6 +900,8 @@ export interface HuntRow {
   rush?: RushTally;
   /** Boss Rush: each kill, drop, synergy and counted death with its time, as it was scored (the recap's day by day). Server only. */
   events?: RushEvent[];
+  /** Staff corrected this entrant (lib/weeklyCorrections): boards say "adjusted by staff". */
+  corrected?: boolean;
 }
 
 /** Kills (or XP) one drop of a row is expected to take, per row stat key: rates[rowId]["boss:generalGraardor"]. */
@@ -1297,6 +1301,7 @@ export function rankHunt(
       held: rowsHeld(config, mine),
       completeAt: complete?.get(huntRsnKey(e.rsn)) ?? null,
       ...(rush ? { rush } : {}),
+      ...(e.corrected ? { corrected: true } : {}),
       ...(events && isRush(config) ? { events: config.rush.deaths ? events : events.filter((ev) => ev.kind !== 'death') } : {}),
     };
   });

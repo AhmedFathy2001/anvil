@@ -38,6 +38,7 @@ import {
   ingameJoinDates,
   listMembers,
 } from '@/lib/memberProfile';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 /**
  * Everything /profile shows, assembled once.
@@ -561,7 +562,7 @@ export async function buildLocker(
         clanMemberId: weeklyParticipants.clanMemberId,
         rsn: weeklyParticipants.rsn,
         baselineValue: weeklyParticipants.baselineValue,
-        currentValue: weeklyParticipants.currentValue,
+        currentValue: ADJUSTED_CURRENT,
       })
       .from(weeklyParticipants)
       .where(inArray(weeklyParticipants.competitionId, activeComps.map((c) => c.id)));
@@ -953,7 +954,7 @@ async function finishedWeekliesFor(memberIdSet: Set<number>, myRsns: Set<string>
         clanMemberId: weeklyParticipants.clanMemberId,
         rsn: weeklyParticipants.rsn,
         baselineValue: weeklyParticipants.baselineValue,
-        currentValue: weeklyParticipants.currentValue,
+        currentValue: ADJUSTED_CURRENT,
       })
       .from(weeklyParticipants)
       .where(inArray(weeklyParticipants.competitionId, compIds)),
