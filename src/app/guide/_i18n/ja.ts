@@ -2719,6 +2719,10 @@ const ja: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'チームのカード：スコア、メンバー、最近のマス。名前を省略すると自分のチームになります。',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'クランで開催中のものすべて（ボードも週間イベントも）。複数ある場合はメニューが出るので、ひとつ選び、ボタンで順位・ボード・ルール・自分の進捗を切り替えられます。',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: '開催中のすべての Skill of the Week、それぞれの上位、そしてあなたの順位。',

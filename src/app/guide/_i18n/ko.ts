@@ -2720,6 +2720,10 @@ const ko: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: '팀 카드: 점수, 명단, 최근 칸. 이름을 빼면 내 팀입니다.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: '클랜에서 진행 중인 모든 것, 보드와 주간 대회 모두. 여러 개가 진행 중이면 메뉴가 나오니 하나를 고른 뒤 버튼으로 순위, 보드, 규칙, 내 진행 상황을 오가세요.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: '진행 중인 모든 Skill of the Week, 각각의 상위권, 그리고 내 순위.',

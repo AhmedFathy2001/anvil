@@ -152,3 +152,80 @@ export function interleaveByTime<M, C>(
   items.sort((a, b) => (a.at === b.at ? 0 : b.at > a.at ? 1 : -1) || a.order - b.order || a.i - b.i);
   return items.map((x) => x.item);
 }
+
+// ── A profile's Clips tab ────────────────────────────────────────────────────────────────────────
+//
+// The tab lists a character's public clips a page at a time, newest first, with a text search over
+// what the viewer can read of each caption and a filter on the clip's anchor kind. The database
+// narrows by a pattern on the stored moments; the final word is the caption THIS viewer sees
+// (publicClipCaption), so a search never finds a clip by a line it would not show them.
+
+/** Clips per page in the tab. */
+export const PROFILE_CLIPS_PAGE = 12;
+/** The most a profile counts for its tab label; past it the label says "N+". */
+export const PROFILE_CLIPS_COUNT_CAP = 200;
+const SEARCH_MAX = 60;
+
+/** The tab's kind filter: the anchor kinds a clip can file under, in the settings' own words. */
+export const PROFILE_CLIP_FILTERS: readonly { value: ClipKind; label: string }[] = [
+  { value: 'death', label: 'Deaths' },
+  { value: 'drop', label: 'Notable drops' },
+  { value: 'pet', label: 'Pets' },
+  { value: 'pk', label: 'Player kills' },
+  { value: 'ally', label: 'Clanmate or friend deaths' },
+  { value: 'manual', label: 'Hotkey clips' },
+  { value: 'ca', label: 'Combat tasks' },
+  { value: 'level', label: 'Levels' },
+  { value: 'clog', label: 'Collection log' },
+  { value: 'diary', label: 'Diaries' },
+  { value: 'quest', label: 'Quests' },
+];
+
+export interface ProfileClipQuery {
+  q: string | null;
+  kind: ClipKind | null;
+  /** Only clips saved strictly before this (the last card's time): the next page. */
+  before: Date | null;
+}
+
+/** The tab's query string → a query, anything unknown dropped. */
+export function parseProfileClipQuery(sp: { get(name: string): string | null }): ProfileClipQuery {
+  const q = (sp.get('q') ?? '').replace(/\s+/g, ' ').trim().slice(0, SEARCH_MAX);
+  const kind = sp.get('kind');
+  const before = Date.parse(sp.get('before') ?? '');
+  return {
+    q: q.length >= 2 ? q : null,
+    kind: PROFILE_CLIP_FILTERS.some((f) => f.value === kind) ? (kind as ClipKind) : null,
+    before: Number.isFinite(before) ? new Date(before) : null,
+  };
+}
+
+/** An ILIKE pattern for `q`: its own %, _ and \ taken literally. */
+export function clipLikePattern(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+/** Does the caption this viewer sees mention `q` (any case)? No query matches everything. */
+export function clipCaptionMatches(caption: readonly string[], q: string | null): boolean {
+  if (!q) return true;
+  const needle = q.toLowerCase();
+  return caption.some((line) => line.toLowerCase().includes(needle));
+}
+
+/**
+ * A still of the video, from Discord's media proxy: an attachment's `proxy_url` asked for a JPEG
+ * frame at a card's width. Null when the link isn't the proxy's (nothing else turns video into a frame).
+ */
+export function clipPosterUrl(proxyUrl: string | null | undefined, width = 480): string | null {
+  if (!proxyUrl) return null;
+  let u: URL;
+  try {
+    u = new URL(proxyUrl);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.hostname !== 'media.discordapp.net') return null;
+  u.searchParams.set('format', 'jpeg');
+  u.searchParams.set('width', String(width));
+  return u.toString();
+}

@@ -2729,6 +2729,10 @@ const nl: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'De kaart van een team: score, opstelling en recente vakjes. Laat de naam weg voor je eigen team.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'Alles wat je clan nu draait, boards en weekcompetities. Lopen er meerdere, dan krijg je een menu; kies er één en wissel daarna met de knoppen tussen stand, board, regels en je eigen voortgang.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'Elke actieve Skill of the Week, de top van elk, en waar jij staat.',

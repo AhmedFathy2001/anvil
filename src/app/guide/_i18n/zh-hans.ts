@@ -2715,6 +2715,10 @@ const zhHans: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: '一支队伍的卡片：分数、成员和最近完成的格子。不填名字就是你自己的队伍。',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: '你的部落正在进行的一切，无论是棋盘还是每周比赛。同时有多个时会出现菜单；选一个，然后用按钮在排名、棋盘、规则和你自己的进度之间切换。',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: '所有进行中的 Skill of the Week、每项的前几名，以及你的排名。',

@@ -2727,6 +2727,10 @@ const fi: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'Joukkueen kortti: pisteet, kokoonpano ja viimeisimmät ruudut. Jätä nimi pois nähdäksesi oman joukkueesi.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'Kaikki, mitä klaanillasi on käynnissä, sekä laudat että viikkokisat. Jos käynnissä on useampi, saat valikon; valitse yksi ja vaihda painikkeilla tulosten, laudan, sääntöjen ja oman edistymisesi välillä.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'Jokainen aktiivinen Skill of the Week, kunkin kärki ja oma sijoituksesi.',

@@ -2596,6 +2596,10 @@ const es: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'La ficha de un equipo: puntuación, plantilla y casillas recientes. Omite el nombre para ver tu propio equipo.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'Todo lo que tu clan tiene en marcha, tableros y competiciones semanales por igual. Si hay varios, verás un menú; elige uno y cambia con los botones entre la clasificación, el tablero, las reglas y tu propio progreso.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'Cada Skill of the Week activo, los primeros de cada uno y en qué puesto vas tú.',
