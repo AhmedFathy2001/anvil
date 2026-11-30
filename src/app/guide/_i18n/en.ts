@@ -2716,6 +2716,10 @@ export const en = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'A team’s card: score, roster and recent tiles. Leave the name out for your own team.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'Everything your clan is running, boards and weeklies alike. With several running you get a menu; pick one, then switch between its standings, board, rules and your own progress with the buttons.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'Every active Skill of the Week, the top of each, and where you rank.',

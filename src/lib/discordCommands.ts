@@ -56,6 +56,7 @@ import {
   resolveForeignClan,
   pickEvent,
   listLiveEvents,
+  loadEvent,
   getCrossClanContext,
   contextLine,
   resolveInvoker,
@@ -70,10 +71,31 @@ import {
   CLAN_COMMANDS,
   CLAN_WRITE_SUBS,
   suggestClogPages,
+  activeWeeklies,
+  weeklyCard,
+  type Competition,
   type ClanCommand,
   type ClanCommandCtx,
 } from '@/lib/discordClanCommands';
-import { COMMAND_NAME, SETUP_TOPICS, SUBCOMMAND_ORDER } from '@/lib/discordCommandDefs';
+import { COMMAND_NAME, EVENTS_COMMAND, SETUP_TOPICS, SUBCOMMAND_ORDER } from '@/lib/discordCommandDefs';
+import {
+  BOARD_VIEWS,
+  defaultView,
+  endsInWords,
+  eventKey,
+  orderActive,
+  parseEventKey,
+  parseEventsComponent,
+  pickRow,
+  shareEventId,
+  suggestActive,
+  viewRows,
+  type ActiveItem,
+  type ActiveKind,
+} from '@/lib/discordEventsPick';
+import { weeklyBadge } from '@/lib/weeklyStage';
+import { parseStamp } from '@/lib/dbTime';
+import { weeklyCompetitions } from '@/db/schema';
 import {
   embedReply,
   textReply,
@@ -83,6 +105,8 @@ import {
   readFocusedOption,
   autocompleteReply,
   shareRow,
+  CALLBACK_TYPE,
+  type ActionRow,
   type Interaction,
   type InteractionResponse,
 } from '@/lib/discordInteractions';
@@ -978,6 +1002,182 @@ function reply(result: SubResult, opts: { t: DiscordDict; ephemeral: boolean; sh
   return response;
 }
 
+// ── /events ─────────────────────────────────────────────────────────────────────────────────────
+//
+// One command for everything running: boards (bingo, races, point hunts…) and weekly competitions
+// (SOTW, BOTW, efficiency, item hunts, Boss Rush). One thing running opens straight on its card;
+// several give a short list and a menu. A board's card has buttons for its other views, which are
+// the /bingo subcommands bound to THAT board rather than the clan's primary one. Every pick and view
+// rewrites the same private message (UPDATE_MESSAGE); Share posts the open view to the channel.
+// Ids, labels and component packing: lib/discordEventsPick.
+
+const plainPlural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** What is running in the clan right now, as menu items: boards first, then weeklies ending soonest. */
+async function activeItems(clanId: number, nowMs: number = Date.now()): Promise<ActiveItem[]> {
+  const [boards, weeklies] = await Promise.all([listLiveEvents(clanId, new Date(nowMs)), activeWeeklies(clanId, nowMs)]);
+  const boardItems = boards.map((e): ActiveItem => ({
+    key: eventKey('e', e.id),
+    kind: 'e',
+    id: e.id,
+    label: `${eventShapeBadge(e.format, e.scoringMode, null, e.rules)}: ${e.name}`,
+    detail: [plainPlural(e.teamCount, 'team', 'teams'), endsInWords(parseStamp(e.endDate), nowMs)].filter(Boolean).join(', '),
+  }));
+  const weekItems = weeklies.map((c) => ({
+    key: eventKey('w', c.id),
+    kind: 'w' as const,
+    id: c.id,
+    label: `${weeklyBadge(c.type, c.hunt)}: ${c.title}`,
+    detail: endsInWords(parseStamp(c.endDate), nowMs),
+    endMs: parseStamp(c.endDate),
+  }));
+  return orderActive(boardItems, weekItems);
+}
+
+/** The private, rewritable answer: a result plus the menu, view buttons and Share under it. */
+interface EventsCard {
+  result: SubResult;
+  key: string;
+  kind: ActiveKind;
+  view: string;
+}
+
+/**
+ * One running thing's card, in `view`. Null when the key names nothing of this clan's (a stale menu,
+ * a hand-typed id, another clan's board): every id is checked against the clan here.
+ */
+async function eventsCard(
+  interaction: Interaction,
+  clan: ClanContext,
+  t: DiscordDict,
+  target: { kind: ActiveKind; id: number },
+  view: string,
+  shared = false,
+): Promise<EventsCard | null> {
+  const discordId = invokerId(interaction);
+  const identity = discordId ? await resolveInvoker(discordId, clan.clanId) : null;
+  const key = eventKey(target.kind, target.id);
+  // Only what is running now: a typed or replayed id must not reach a draft, practice or finished board
+  // (or an upcoming weekly) that the list itself would never offer.
+  if (!(await activeItems(clan.clanId)).some((i) => i.key === key)) return null;
+  if (target.kind === 'w') {
+    // clan-scope: this clan -- by id AND clan, so a menu from another server can't read this one's week.
+    const comp: Competition | undefined = await db.query.weeklyCompetitions.findFirst({
+      where: and(eq(weeklyCompetitions.id, target.id), eq(weeklyCompetitions.clanId, clan.clanId)),
+    });
+    if (!comp) return null;
+    return { result: { embeds: [await weeklyCard({ t, clan, identity, shared }, comp)] }, key, kind: 'w', view: defaultView('w') };
+  }
+  const event = await loadEvent(target.id, clan.clanId);
+  if (!event) return null;
+  const sub = (BOARD_VIEWS as readonly string[]).includes(view) ? view : defaultView('e');
+  const result = await SUBCOMMANDS[sub]({
+    t,
+    clan,
+    event,
+    cross: await getCrossClanContext(event.id),
+    // This board alone: board and standings never fold into the several-boards summary here.
+    liveEvents: [event],
+    memberIds: identity?.memberIds ?? [],
+    accountIds: identity?.accountIds ?? [],
+    unconfirmedLink: identity?.unconfirmedLink,
+    who: invokerName(interaction),
+    options: {},
+    shared,
+  });
+  return { result, key, kind: 'e', view: sub };
+}
+
+function viewLabels(t: DiscordDict): Record<(typeof BOARD_VIEWS)[number], string> {
+  return t.events.views;
+}
+
+/** The private card with its controls: the menu (when there's a choice), a board's views, and Share. */
+function eventsCardReply(card: EventsCard, items: readonly ActiveItem[], t: DiscordDict): InteractionResponse {
+  const rows: ActionRow[] = [];
+  const pick = pickRow(items, t.events.pickPlaceholder, card.key);
+  if (pick) rows.push(pick);
+  if (card.kind === 'e') rows.push(...viewRows(card.key, card.view, viewLabels(t)));
+  if ('text' in card.result) {
+    return { type: CALLBACK_TYPE.CHANNEL_MESSAGE, data: { content: card.result.text, flags: 1 << 6, components: rows } };
+  }
+  rows.push(shareRow(t.common.shareButton, shareEventId(card.key, card.view)));
+  return embedReply(card.result.embeds, { ephemeral: true, components: rows });
+}
+
+/** The short list shown when several things run: one line each, and the menu under it. */
+function eventsOverview(items: readonly ActiveItem[], clan: ClanContext, t: DiscordDict): InteractionResponse {
+  const lines = items.slice(0, 25).map((it) => `**${clamp(it.label, 80)}**${it.detail ? `\n-# ${it.detail}` : ''}`);
+  const embed: DiscordEmbed = {
+    title: clamp(fmt(t.events.overviewTitle, { clan: clan.name }), LIMIT.title),
+    description: clamp([fmt(t.events.overviewIntro, { n: items.length }), '', ...lines, '', `-# ${clamp(clan.name, 80)}`].join('\n'), LIMIT.description),
+    color: EMBED_COLOR.gold,
+  };
+  const pick = pickRow(items, t.events.pickPlaceholder);
+  return embedReply([embed], { ephemeral: true, components: pick ? [pick] : undefined });
+}
+
+/** A component's answer that rewrites the message it was pressed on. */
+function asUpdate(r: InteractionResponse): InteractionResponse {
+  // An update keeps the message's own flags (it stays private); sending them again is refused.
+  const data = { ...r.data };
+  delete data.flags;
+  return { type: CALLBACK_TYPE.UPDATE_MESSAGE, data: { content: '', embeds: [], components: [], ...data } };
+}
+
+/** `/events [event]`. */
+async function handleEventsCommand(interaction: Interaction, clan: ClanContext, t: DiscordDict): Promise<InteractionResponse> {
+  const { options } = readSubcommand(interaction);
+  const items = await activeItems(clan.clanId);
+  const asked = typeof options.event === 'string' ? options.event.trim() : '';
+  if (asked) {
+    // A picked suggestion is a key; typed words are matched against what's running.
+    const needle = asked.toLowerCase();
+    const target = parseEventKey(asked) ?? items.find((it) => it.label.toLowerCase().includes(needle)) ?? null;
+    if (!target) return textReply(t.events.gone);
+    const card = await eventsCard(interaction, clan, t, target, defaultView(target.kind));
+    return card ? eventsCardReply(card, items, t) : textReply(t.events.gone);
+  }
+  if (items.length === 0) return textReply(fmt(t.events.none, { clan: clan.name }));
+  if (items.length === 1) {
+    const card = await eventsCard(interaction, clan, t, items[0], defaultView(items[0].kind));
+    return card ? eventsCardReply(card, items, t) : textReply(fmt(t.events.none, { clan: clan.name }));
+  }
+  return eventsOverview(items, clan, t);
+}
+
+/** The menu, a view button, or Share, on an /events answer. Null when the custom_id isn't one of ours. */
+async function handleEventsComponent(interaction: Interaction): Promise<InteractionResponse | null> {
+  const parsed = parseEventsComponent(interaction.data?.custom_id ?? '');
+  if (!parsed) return null;
+  // The private rewrites speak the member's language; a channel post speaks the server's.
+  const shared = parsed.action === 'share';
+  const base = await resolveClan(interaction, resolveLocale(shared ? (interaction.guild_locale ?? interaction.locale) : interaction.locale));
+  if (!base.ok) return base.response;
+  const { clan, t } = base;
+  if (parseCommandsOff(await getSetting(clan.clanId, COMMANDS_OFF_KEY).catch(() => null)).has(EVENTS_COMMAND)) {
+    return textReply(fmt(t.errors.commandOff, { clan: clan.name, command: code(`/${EVENTS_COMMAND}`) }));
+  }
+  const target = parsed.action === 'pick' ? parseEventKey(interaction.data?.values?.[0]) : parsed;
+  if (!target) return textReply(t.events.gone);
+  const view = parsed.action === 'pick' ? defaultView(target.kind) : parsed.view;
+  const card = await eventsCard(interaction, clan, t, target, view, shared);
+  if (shared) {
+    if (!card) return textReply(t.events.gone);
+    return reply(card.result, { t, ephemeral: false, sharedBy: invokerName(interaction) });
+  }
+  if (!card) return asUpdate(textReply(t.events.gone));
+  return asUpdate(eventsCardReply(card, await activeItems(clan.clanId), t));
+}
+
+/** The one-line pointer to /events under the commands it replaces (kept for this release). */
+function withEventsTip(r: InteractionResponse, t: DiscordDict): InteractionResponse {
+  if (!r.data) return r;
+  const tip = `-# ${t.events.tip}`;
+  r.data.content = r.data.content ? `${r.data.content}\n${tip}` : tip;
+  return r;
+}
+
 // ── Entry points ────────────────────────────────────────────────────────────────────────────────
 
 /**
@@ -1198,8 +1398,11 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
     const resolved = await resolveBingo(interaction, clan, t);
     if (!resolved.ok) return resolved.response;
     const result = await handler({ ...resolved.ctx, options });
-    return reply(result, { t, ephemeral: true, shareId: shareId(sub!, options) });
+    return withEventsTip(reply(result, { t, ephemeral: true, shareId: shareId(sub!, options) }), t);
   }
+
+  // /events — everything running, boards and weeklies alike.
+  if (name === EVENTS_COMMAND) return handleEventsCommand(interaction, clan, t);
 
   // The clan-wide commands — no event needed, just the clan and who is asking.
   const clanHandler = CLAN_COMMANDS[name];
@@ -1208,11 +1411,12 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
     const discordId = invokerId(interaction);
     const identity = discordId ? await resolveInvoker(discordId, clan.clanId) : null;
     const lang = await applyLanguage(options, { t, locale: dictLocale });
-    return replyClanCommand(
+    const answer = await replyClanCommand(
       clanHandler,
       { t: lang.t, clan, identity, sub, options, who: invokerName(interaction), locale: lang.locale },
       { name, ephemeral: true },
     );
+    return name === 'sotw' || name === 'botw' ? withEventsTip(answer, lang.t) : answer;
   }
 
   // A name we don't answer — a stale registration from an older deploy.
@@ -1229,6 +1433,10 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
  * outcome than Sven reading English for one message.
  */
 export async function handleComponent(interaction: Interaction): Promise<InteractionResponse> {
+  // /events' menu and buttons: their own ids, their own language rules.
+  const events = await handleEventsComponent(interaction);
+  if (events) return events;
+
   const locale = resolveLocale(interaction.guild_locale ?? interaction.locale);
 
   const base = await resolveClan(interaction, locale);
@@ -1289,6 +1497,14 @@ export async function handleAutocomplete(interaction: Interaction): Promise<Inte
   if (!focused) return autocompleteReply([]);
 
   if (focused.name === 'page') return autocompleteReply(suggestClogPages(focused.value));
+
+  // /events: what's running, matched on what's typed.
+  if (focused.name === 'event') {
+    const clan =
+      (await getClanContext(interaction.guild_id ?? null)) ??
+      (interaction.guild_id ? await resolveForeignClan(interaction.guild_id, invokerId(interaction)) : null);
+    return autocompleteReply(clan ? suggestActive(await activeItems(clan.clanId), focused.value) : []);
+  }
 
   // /setup's guides: more than Discord's 25 static choices, so matched on what's typed.
   if (focused.name === 'topic') return autocompleteReply(suggestSetupTopics(focused.value));

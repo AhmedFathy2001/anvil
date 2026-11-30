@@ -40,7 +40,9 @@ import { killcountsForPage } from '@/lib/clogKillcounts';
 import { resolveClogPage, searchClogPages } from '@/lib/clogPageSearch';
 import { statSnapshotOf } from '@/lib/roster';
 import { getEffectiveParticipants } from '@/lib/weekly';
-import { weeklyMetricLabel } from '@/lib/weeklyLabels';
+import { competitionBoard } from '@/lib/itemHuntDb';
+import { huntIconFor, huntScoresPoints } from '@/lib/itemHunt';
+import { weeklyGain, weeklyMetricLabel } from '@/lib/weeklyLabels';
 import { weeklyStatus, weeklyUnit } from '@/lib/weeklyStage';
 import { listMembers, getAccountProfile } from '@/lib/memberProfile';
 import { formatPersonalBest } from '@/lib/clogRead';
@@ -223,91 +225,103 @@ export function suggestClogPages(query: string): { name: string; value: string }
   return searchClogPages(query, 25).map((m) => ({ name: m.via ? `${m.page} (${m.via})` : m.page, value: m.page }));
 }
 
-// ── /sotw + /botw ─────────────────────────────────────────────────────────────────────────────────
+// ── /sotw + /botw (and /events' weekly cards) ───────────────────────────────────────────────────
 //
 // A clan can run a SOTW and a BOTW at once, and even more than one of a kind, so these list EVERY
 // active competition of their type rather than picking one — one embed each, up to a sane cap.
+// /events draws one competition at a time with the same card, whatever its kind (an efficiency race,
+// an item hunt, a Boss Rush too).
 
-/** A competition's ranked standings, keeping the account id so we can find the invoker in it. */
-async function rankWeekly(competitionId: number) {
-  const parts = await getEffectiveParticipants(competitionId);
-  const ranked = parts
-    .map((p) => ({
-      rsn: p.rsn,
-      accountId: p.accountId,
-      gained: (p.currentValue ?? 0) - (p.baselineValue ?? 0),
-    }))
-    .sort((a, b) => b.gained - a.gained || a.rsn.localeCompare(b.rsn));
+/** A competition's ranked board, keeping the account id so we can find the invoker in it. */
+async function rankWeekly(comp: Competition) {
+  const parts = await getEffectiveParticipants(comp.id);
+  // Every kind ranked its own way (lib/itemHuntDb competitionBoard): a hunt by its rule, the rest by the gain.
+  const board = await competitionBoard(comp, parts);
+  const accountOf = new Map(parts.map((p) => [p.rsn.toLowerCase(), p.accountId] as const));
   // A member holding two seats would otherwise appear twice; keep their best line only.
   const seen = new Set<string>();
-  return ranked.filter((e) => {
-    const key = e.rsn.toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+  return board
+    .map((e) => ({ rsn: e.rsn, accountId: accountOf.get(e.rsn.toLowerCase()) ?? null, gained: e.gained }))
+    .filter((e) => {
+      const key = e.rsn.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+export type Competition = typeof weeklyCompetitions.$inferSelect;
+
+const WEEKLY_ICON: Record<string, string> = { skill: '📈', boss: '⚔️', efficiency: '⚡', hunt: '🎯' };
+
+/** One competition's card: its standings, where the asker stands, when it ends. */
+export async function weeklyCard(ctx: Pick<ClanCommandCtx, 't' | 'clan' | 'identity' | 'shared'>, c: Competition): Promise<DiscordEmbed> {
+  const { t, clan, identity } = ctx;
+  const board = await rankWeekly(c);
+  const points = c.type === 'hunt' && huntScoresPoints(c.hunt);
+  const gain = (n: number) => (c.type === 'skill' || c.type === 'boss' ? `${n.toLocaleString()} ${weeklyUnit(c.type)}` : weeklyGain(c.type, n, points));
+  const mine = new Set(identity?.accountIds ?? []);
+  const body: string[] = [];
+  const ends = relativeTs(c.endDate);
+  if (ends) body.push(fmt(t.weekly.ends, { when: ends }));
+
+  if (board.length === 0) {
+    body.push('', t.weekly.noEntries);
+  } else {
+    const idx = board.findIndex((e) => e.accountId != null && mine.has(e.accountId));
+    const N = 10;
+    const row = (e: (typeof board)[number], i: number, own: boolean) =>
+      `${placeMark(i)} **${clamp(e.rsn, 40)}** — ${code(gain(e.gained))}${own ? ' 🔸' : ''}`;
+    body.push('', ...board.slice(0, N).map((e, i) => row(e, i, i === idx)));
+    // The asker's own standing. Private (a mirror) says "you"; a shared post never does — the 🔸
+    // row carries it, and a rank below the cut is appended so the sharer still appears.
+    if (!ctx.shared) {
+      body.push('', idx >= 0 ? fmt(t.weekly.you, { place: placeMark(idx), total: board.length }) : t.weekly.youNone);
+    } else if (idx >= N) {
+      body.push('', row(board[idx], idx, true));
+    }
+    if (board.length > N) {
+      const url = pathUrl(clan, '/weekly');
+      const more = fmt(t.common.moreOnSite, { n: board.length - N });
+      body.push('', `-# ${url ? `[${more}](${url})` : more}`);
+    }
+  }
+  body.push('', clanLine(clan));
+
+  const title =
+    c.type === 'skill' ? fmt(t.weekly.sotwTitle, { title: c.title })
+    : c.type === 'boss' ? fmt(t.weekly.botwTitle, { title: c.title })
+    : `${WEEKLY_ICON[c.type] ?? '🏆'} ${c.title}`;
+  return {
+    title: clamp(title, LIMIT.title),
+    url: pathUrl(clan, '/weekly'),
+    description: clamp(body.join('\n'), LIMIT.description),
+    color: EMBED_COLOR.gold,
+    author: authorOf(clan),
+    ...thumb(c.type === 'hunt' ? huntIconFor(c.hunt) : competitionIconUrl(c.type, c.metric)),
+    fields: [
+      field(t.weekly.fieldMetric, weeklyMetricLabel(c.type, c.metric)),
+      statField(t.weekly.fieldEntries, board.length),
+    ],
+  };
+}
+
+/** Every competition of any kind running in the clan right now, by its dates. */
+export async function activeWeeklies(clanId: number, nowMs: number = Date.now()): Promise<Competition[]> {
+  const rows = await db.query.weeklyCompetitions.findMany({
+    where: and(eq(weeklyCompetitions.clanId, clanId), ne(weeklyCompetitions.status, 'completed')),
   });
+  return rows.filter((c) => weeklyStatus(c, nowMs) === 'active');
 }
 
 async function weeklyResult(ctx: ClanCommandCtx, kind: 'skill' | 'boss'): Promise<ClanResult> {
-  const { t, clan, identity } = ctx;
-  const candidates = await db.query.weeklyCompetitions.findMany({
-    where: and(
-      eq(weeklyCompetitions.clanId, clan.clanId),
-      ne(weeklyCompetitions.status, 'completed'),
-      eq(weeklyCompetitions.type, kind),
-    ),
-  });
-  const nowMs = Date.now();
-  const comps = candidates.filter((c) => weeklyStatus(c, nowMs) === 'active');
+  const { t, clan } = ctx;
+  const comps = (await activeWeeklies(clan.clanId)).filter((c) => c.type === kind);
   if (comps.length === 0) {
     return { text: fmt(kind === 'skill' ? t.weekly.sotwEmpty : t.weekly.botwEmpty, { clan: clan.name }) };
   }
-
-  const mine = new Set(identity?.accountIds ?? []);
   const embeds: DiscordEmbed[] = [];
-  for (const c of comps.slice(0, 4)) {
-    const board = await rankWeekly(c.id);
-    const unit = weeklyUnit(c.type);
-    const body: string[] = [];
-    const ends = relativeTs(c.endDate);
-    if (ends) body.push(fmt(t.weekly.ends, { when: ends }));
-
-    if (board.length === 0) {
-      body.push('', t.weekly.noEntries);
-    } else {
-      const idx = board.findIndex((e) => e.accountId != null && mine.has(e.accountId));
-      const N = 10;
-      const row = (e: (typeof board)[number], i: number, own: boolean) =>
-        `${placeMark(i)} **${clamp(e.rsn, 40)}** — ${code(`${e.gained.toLocaleString()} ${unit}`)}${own ? ' 🔸' : ''}`;
-      body.push('', ...board.slice(0, N).map((e, i) => row(e, i, i === idx)));
-      // The asker's own standing. Private (a mirror) says "you"; a shared post never does — the 🔸
-      // row carries it, and a rank below the cut is appended so the sharer still appears.
-      if (!ctx.shared) {
-        body.push('', idx >= 0 ? fmt(t.weekly.you, { place: placeMark(idx), total: board.length }) : t.weekly.youNone);
-      } else if (idx >= N) {
-        body.push('', row(board[idx], idx, true));
-      }
-      if (board.length > N) {
-        const url = pathUrl(clan, '/weekly');
-        const more = fmt(t.common.moreOnSite, { n: board.length - N });
-        body.push('', `-# ${url ? `[${more}](${url})` : more}`);
-      }
-    }
-    body.push('', clanLine(clan));
-
-    embeds.push({
-      title: clamp(fmt(kind === 'skill' ? t.weekly.sotwTitle : t.weekly.botwTitle, { title: c.title }), LIMIT.title),
-      url: pathUrl(clan, '/weekly'),
-      description: clamp(body.join('\n'), LIMIT.description),
-      color: EMBED_COLOR.gold,
-      author: authorOf(clan),
-      ...thumb(competitionIconUrl(c.type, c.metric)),
-      fields: [
-        field(t.weekly.fieldMetric, weeklyMetricLabel(c.type, c.metric)),
-        statField(t.weekly.fieldEntries, board.length),
-      ],
-    });
-  }
+  for (const c of comps.slice(0, 4)) embeds.push(await weeklyCard(ctx, c));
   return { embeds, shareable: true };
 }
 
