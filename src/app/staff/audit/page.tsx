@@ -1,6 +1,9 @@
 import { allClans, platformActions, type PlatformAction } from '@/lib/platformView';
 import ClanLink from '@/components/ClanLink';
 import { clanBasePath } from '@/lib/clanScopedPaths';
+import { staffAccessActors, staffAccessRows } from '@/lib/staffAccess';
+import { STAFF_ACCESS_KINDS, type StaffAccessKind } from '@/lib/staffAccessRules';
+import StaffAccessLog from './StaffAccessLog';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,9 +65,28 @@ const SEVERE = new Set(['platform_banned', 'platform_role_changed', 'platform_cl
 export default async function StaffAuditPage({
   searchParams,
 }: {
-  searchParams: Promise<{ clan?: string; type?: string; scope?: string }>;
+  searchParams: Promise<{ clan?: string; type?: string; scope?: string; view?: string; who?: string; kind?: string }>;
 }) {
   const sp = await searchParams;
+  // Staff views (lib/staffAccess): who looked at which roster, person or name. Its own tab.
+  if (sp.view === 'access') {
+    const who = sp.who && /^\d+$/.test(sp.who) ? Number(sp.who) : null;
+    const kind = (STAFF_ACCESS_KINDS as readonly string[]).includes(sp.kind ?? '') ? (sp.kind as StaffAccessKind) : null;
+    const [rows, actors] = await Promise.all([staffAccessRows(300, { actorUserId: who, kind }), staffAccessActors()]);
+    const hrefFor = (next: Record<string, string | null>) => {
+      const p = new URLSearchParams({ view: 'access' });
+      const merged: Record<string, string | null> = { who: who ? String(who) : null, kind, ...next };
+      for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
+      return `/staff/audit?${p.toString()}`;
+    };
+    return (
+      <div>
+        <h1 className="text-2xl font-semibold">Operator log</h1>
+        <AuditTabs view="access" />
+        <StaffAccessLog rows={rows} actors={actors} hrefFor={hrefFor} actorId={who} kind={kind} />
+      </div>
+    );
+  }
   const scope = sp.scope === 'moderation' ? 'moderation' : 'all';
   const clanId = sp.clan ? Number(sp.clan) : null;
   const type = sp.type && sp.type in WHAT ? sp.type : null;
@@ -91,6 +113,7 @@ export default async function StaffAuditPage({
   return (
     <div>
       <h1 className="text-2xl font-semibold">Operator log</h1>
+      <AuditTabs view="actions" />
       <p className="mt-1.5 max-w-[70ch] text-sm text-gray-400">
         Every action taken with platform authority, newest first. Platform actions belong to no clan,
         so they appear on no clan&rsquo;s own history — this is the only place they are visible.
@@ -242,5 +265,15 @@ function Chip({
     >
       {children}
     </ClanLink>
+  );
+}
+
+/** Actions taken, or staff views. */
+function AuditTabs({ view }: { view: 'actions' | 'access' }) {
+  return (
+    <div className="mt-3 flex gap-1.5 text-xs">
+      <Chip href="/staff/audit" active={view === 'actions'}>Actions</Chip>
+      <Chip href="/staff/audit?view=access" active={view === 'access'}>Staff views</Chip>
+    </div>
   );
 }

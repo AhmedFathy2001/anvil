@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import Select from '@/components/Select';
+import ClanLink from '@/components/ClanLink';
 import { useRouter } from 'next/navigation';
 
 import type { PersonHit, PeopleBrowseRow, PeopleSort } from '@/lib/platformView';
@@ -84,6 +85,9 @@ function PersonCard({
         {person.platformRole !== 'none' && <Pill tone="gold">platform {person.platformRole}</Pill>}
         {person.platformGuideEditor && <Pill tone="gold">guide editor</Pill>}
         <span className="text-xs text-gray-600">#{person.playerId}</span>
+        <ClanLink href={`/staff/people/${person.playerId}`} className="ml-auto text-xs text-gold hover:underline">
+          Full page
+        </ClanLink>
       </div>
 
       {person.banned && person.bannedReason && (
@@ -569,7 +573,7 @@ export default function PeopleClient({
                       >
                         {row.name ?? `Person #${row.playerId}`}
                       </button>
-                      <span className="ml-2 text-xs text-gray-600">#{row.playerId}</span>
+                      <ClanLink href={`/staff/people/${row.playerId}`} className="ml-2 text-xs text-gray-500 hover:text-gold">#{row.playerId}</ClanLink>
                       {row.banned && <span className="ml-2"><Pill tone="red">banned</Pill></span>}
                     </td>
                     <td className="px-2 sm:px-4 py-2.5 text-right tabular-nums">{row.accounts}</td>

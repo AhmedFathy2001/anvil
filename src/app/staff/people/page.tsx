@@ -2,6 +2,8 @@ import { notFound } from 'next/navigation';
 
 import { allClans, browsePeople, PEOPLE_SORTS, personDetail, SUPPORTER_FILTERS, type PeopleSort } from '@/lib/platformView';
 import { requirePlatformPage } from '@/lib/platformAccess';
+import { logStaffAccess } from '@/lib/staffAccess';
+import ClanLink from '@/components/ClanLink';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import PeopleClient from './PeopleClient';
 import DeletedAccountBans from './DeletedAccountBans';
@@ -29,6 +31,8 @@ export default async function StaffPeoplePage({
 
   const sp = await searchParams;
   const q = sp.q ?? '';
+  // A search for somebody is a look at somebody: written down like the person page (lib/staffAccess).
+  if (q.trim()) await logStaffAccess(actor.user.userId, { kind: 'rsn_search', term: q });
   const sort: PeopleSort = PEOPLE_SORTS.includes(sp.sort as PeopleSort)
     ? (sp.sort as PeopleSort)
     : 'connected';
@@ -75,6 +79,11 @@ export default async function StaffPeoplePage({
       <p className="mt-1 text-sm text-gray-400">
         One human, all their accounts, every clan they are in. The platform ban here bars someone
         everywhere — a clan removing someone is a different thing entirely, and stays the clan&rsquo;s.
+      </p>
+      <p className="mt-2 text-sm">
+        <ClanLink href="/staff/people/find" className="text-gold hover:underline">
+          Find a character by name, past names included
+        </ClanLink>
       </p>
       <div className="mt-6">
         <PeopleClient
