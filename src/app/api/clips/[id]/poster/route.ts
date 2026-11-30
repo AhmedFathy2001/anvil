@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
-import { freshClipMedia, publicClipFor } from '@/lib/clipFeed';
+import { clipMedia, publicClipFor } from '@/lib/clipFeed';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -23,9 +23,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const session = await verifyUser();
   const clip = await publicClipFor(id, session ? { playerId: session.playerId, userId: session.userId } : null);
   if (!clip) return notFound();
-  const media = await freshClipMedia(clip);
-  if (!media?.poster) return notFound();
-  return NextResponse.redirect(media.poster, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
+  const media = await clipMedia(clip);
+  // 410 tells the card the clip itself is gone (it shows "no longer available"); 404 is just no still.
+  if (media.state === 'gone') return NextResponse.json({ error: 'Gone' }, { status: 410, headers: { 'Cache-Control': 'private, no-store' } });
+  if (media.state !== 'ok' || !media.media.poster) return notFound();
+  return NextResponse.redirect(media.media.poster, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
 }
 
 function notFound() {

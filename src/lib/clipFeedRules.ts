@@ -229,3 +229,56 @@ export function clipPosterUrl(proxyUrl: string | null | undefined, width = 480):
   u.searchParams.set('width', String(width));
   return u.toString();
 }
+
+// ── Gone, hidden, removed (drizzle/0311) ─────────────────────────────────────────────────────────
+
+/**
+ * What a read of a clip's Discord message says about the clip. Only a definite answer from Discord
+ * removes a clip: 404 (Unknown Message 10008, Unknown Webhook 10015) or a webhook token Discord no
+ * longer takes (401, 50027). Anything else (5xx, 429, a timeout, no answer) is 'error', and the clip
+ * stays: a Discord outage must never empty everyone's clips.
+ */
+export type ClipReadState = 'ok' | 'gone' | 'error';
+export function clipReadState(status: number, code?: number | null): ClipReadState {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 404) return 'gone';
+  if (status === 401 && code === 50027) return 'gone';
+  return 'error';
+}
+
+/** A clip's own visibility facts. */
+export interface ClipVisibility {
+  removed: boolean;
+  /** Its owner hid it. */
+  hidden: boolean;
+  /** The clan's staff hid it from the clan's feed. */
+  clanHidden: boolean;
+}
+
+/**
+ * Does this clip show in a list for this viewer? Removed: never. On the clan feed a hidden or
+ * clan-hidden clip shows to nobody (the feed is the clan's page). On a profile its owner still sees
+ * their own hidden and clan-hidden clips, marked, so they can show them again; everyone else doesn't.
+ */
+export function clipVisibleTo(v: ClipVisibility, where: 'feed' | 'profile', viewerIsOwner: boolean): boolean {
+  if (v.removed) return false;
+  if (!v.hidden && !v.clanHidden) return true;
+  return where === 'profile' && viewerIsOwner;
+}
+
+/** What each viewer may do to a clip from its card. */
+export function clipActions(o: { viewerIsOwner: boolean; viewerIsClanStaff: boolean; where: 'feed' | 'profile'; hidden: boolean; clanHidden: boolean }) {
+  return {
+    hide: o.viewerIsOwner && !o.hidden,
+    show: o.viewerIsOwner && o.hidden,
+    remove: o.viewerIsOwner,
+    clanHide: o.viewerIsClanStaff && o.where === 'feed' && !o.clanHidden,
+    clanShow: o.viewerIsClanStaff && o.clanHidden,
+  };
+}
+
+/** The sweep re-asks Discord about a posted clip at most this often. */
+export const CLIP_RECHECK_MS = 7 * 24 * 60 * 60_000;
+/** Clips one sweep run asks about, and the gap between asks (Discord's webhook limits are per route). */
+export const CLIP_SWEEP_BATCH = 40;
+export const CLIP_SWEEP_GAP_MS = 500;

@@ -6204,6 +6204,16 @@ export const clips = pgTable('clips', {
   fileHash: text('file_hash'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   postedAt: timestamp('posted_at', { withTimezone: true }),
+  // drizzle/0311. A removed clip stays 'posted' (it still counts toward the limit) and leaves every list.
+  /** Its Discord message is gone (deleted there, or by its owner here). */
+  removedAt: timestamp('removed_at', { withTimezone: true }),
+  /** Its owner hid it from their profile and the clan feed; they still see it on their own profile. */
+  hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+  /** The clan's staff hid it from the clan feed and public profile; its owner can't undo this one. */
+  clanHiddenAt: timestamp('clan_hidden_at', { withTimezone: true }),
+  clanHiddenBy: integer('clan_hidden_by').references(() => users.id, { onDelete: 'set null' }),
+  /** When the sweep last asked Discord whether the message is still there. */
+  checkedAt: timestamp('checked_at', { withTimezone: true }),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),

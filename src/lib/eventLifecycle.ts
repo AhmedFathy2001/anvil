@@ -48,6 +48,7 @@ import { runFootprintChecks } from '@/lib/footprintCheck';
 import { settleOwnershipClaims } from '@/lib/ownershipClaims';
 import { settleOwnershipTransfers } from '@/lib/ownershipTransfers';
 import { runSharedWebhookScan } from '@/lib/sharedWebhooks';
+import { runClipSweep } from '@/lib/clipFeed';
 import { runWeeklyDayRanks } from '@/lib/rankMoves';
 import { closeFinishedEventSeats } from '@/lib/eventPlayers';
 import { queueWinnerHighlight } from '@/lib/highlights/store';
@@ -471,6 +472,9 @@ export async function processEventLifecycleNotifications(): Promise<void> {
   await settleOwnershipTransfers(nowMs).catch((err) => log.warn('event-lifecycle.ownership-transfers-failed', { err: String(err) }));
   // The same Discord webhook set up by two clans, raised to staff (lib/sharedWebhooks). Hourly, bounded.
   await runSharedWebhookScan(nowMs).catch((err) => log.warn('event-lifecycle.shared-webhooks-failed', { err: String(err) }));
+  // Clips whose Discord message is gone leave every list (lib/clipFeed). Hourly, bounded, and not
+  // awaited: it spaces its Discord reads out and must never hold the tick up.
+  void runClipSweep(nowMs).catch((err) => log.warn('event-lifecycle.clip-sweep-failed', { err: String(err) }));
   await runHalfwayReports().catch((err) => log.warn('event-lifecycle.halfway-failed', { err: String(err) }));
   await runDailyDigests().catch((err) => log.warn('event-lifecycle.digest-failed', { err: String(err) }));
   // Each running weekly's ranks as the UTC day began (lib/rankMoves): once a day, for "▲3 today".

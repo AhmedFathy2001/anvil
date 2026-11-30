@@ -53,6 +53,7 @@ import { loadClanPostDefaults, loadEventDiscordPrefs, loadPartnerDiscordPrefs } 
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { emitTileCompletion } from '@/lib/chatFeed';
 import { queueBoardHighlight, queueStartHighlight } from '@/lib/highlights/store';
+import { clipReadState } from '@/lib/clipFeedRules';
 import { clans, completions, events, teams, tiles } from '@/db/schema';
 import {
   EMBED_COLOR,
@@ -501,6 +502,39 @@ export async function getWebhookMessage(
     return (await res.json()) as { embeds?: DiscordEmbed[]; content?: string | null } & PostedWebhookMessage;
   } catch {
     return null;
+  }
+}
+
+/**
+ * getWebhookMessage, telling a message Discord says is GONE (404, or a webhook token it no longer
+ * takes) from one it couldn't answer about right now (5xx, 429 past the wait, a timeout). Only 'gone'
+ * may remove anything (lib/clipFeedRules clipReadState).
+ */
+export async function readWebhookMessage(
+  webhookUrl: string,
+  messageId: string,
+): Promise<{ state: 'ok'; message: PostedWebhookMessage } | { state: 'gone' | 'error' }> {
+  try {
+    const res = await editableWebhookRequest(webhookRequestUrl(webhookUrl, { messageId }), 'GET');
+    if (res.ok) return { state: 'ok', message: (await res.json()) as PostedWebhookMessage };
+    const code = res.status === 401 ? (((await res.json().catch(() => ({}))) as { code?: number }).code ?? null) : null;
+    const state = clipReadState(res.status, code);
+    return { state: state === 'ok' ? 'error' : state };
+  } catch {
+    return { state: 'error' };
+  }
+}
+
+/**
+ * Delete a message one of our webhooks sent, saying what happened: 'deleted' (or it was already gone:
+ * 404), or 'error' (anything else; the caller keeps its record of the message).
+ */
+export async function deleteWebhookMessageState(webhookUrl: string, messageId: string): Promise<'deleted' | 'error'> {
+  try {
+    const res = await editableWebhookRequest(webhookRequestUrl(webhookUrl, { messageId }), 'DELETE');
+    return res.ok || res.status === 404 ? 'deleted' : 'error';
+  } catch {
+    return 'error';
   }
 }
 

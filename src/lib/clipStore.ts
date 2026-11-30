@@ -123,7 +123,7 @@ export async function clipsForPush(opts: {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('clips'), ${userId})`);
     const held = await tx
-      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
+      .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, removedAt: clips.removedAt, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
       .from(clips)
       // Same clan only: one character's moments never ride into another clan's channel.
       .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
@@ -136,7 +136,7 @@ export async function clipsForPush(opts: {
         and m->>'key' in (${sql.join(keys.map((k) => sql`${k}`), sql`, `)})`);
     const plan = planClips(
       candidates,
-      held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime(), status: c.status, kind: c.kind ?? undefined })),
+      held.map((c) => ({ id: c.id, saveAt: c.saveAt.getTime(), createdAt: c.createdAt.getTime(), status: c.status, kind: c.kind ?? undefined, removed: c.removedAt != null })),
       prefs,
       now,
       { limits: clipLimitsFor(tier), taken: new Set(taken.rows.map((r) => r.key)) },
@@ -191,6 +191,7 @@ export async function claimClipFile(clip: Clip, fileHash: string): Promise<numbe
           eq(clips.fileHash, fileHash),
           sameClan(clip.clanId),
           inArray(clips.status, ['posting', 'posted']),
+          isNull(clips.removedAt),
           gte(clips.createdAt, new Date(Date.now() - SAME_FILE_MS)),
           sql`${clips.id} <> ${clip.id}`,
         ),
@@ -261,7 +262,7 @@ export async function postedClipsFor(userId: number, limit = 6): Promise<Clip[]>
   return db
     .select()
     .from(clips)
-    .where(and(eq(clips.userId, userId), eq(clips.status, 'posted')))
+    .where(and(eq(clips.userId, userId), eq(clips.status, 'posted'), isNull(clips.removedAt)))
     .orderBy(desc(clips.postedAt))
     .limit(limit);
 }

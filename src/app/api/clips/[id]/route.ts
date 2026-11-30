@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
-import { freshClipUrl, publicClipFor } from '@/lib/clipFeed';
+import { clipMedia, publicClipFor } from '@/lib/clipFeed';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -28,10 +28,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const clip = await publicClipFor(id, session ? { playerId: session.playerId, userId: session.userId } : null);
   if (!clip) return notFound();
 
-  const url = await freshClipUrl(clip);
-  if (!url) return NextResponse.json({ error: 'That clip is no longer on Discord.' }, { status: 410 });
+  // Gone from Discord: marked removed (lib/clipFeed clipMedia), so the list drops it. A Discord error
+  // is only a "try again".
+  const media = await clipMedia(clip);
+  if (media.state !== 'ok') {
+    return media.state === 'gone'
+      ? NextResponse.json({ error: 'That clip is no longer on Discord.' }, { status: 410, headers: { 'Cache-Control': 'private, no-store' } })
+      : NextResponse.json({ error: 'Discord didn’t answer, try again.' }, { status: 502, headers: { 'Cache-Control': 'private, no-store' } });
+  }
   // private: the answer depends on who is asking, so no shared cache may keep it.
-  return NextResponse.redirect(url, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
+  return NextResponse.redirect(media.media.url, { status: 302, headers: { 'Cache-Control': 'private, max-age=300' } });
 }
 
 function notFound() {

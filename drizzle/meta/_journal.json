@@ -1730,6 +1730,13 @@
       "when": 1795945990707,
       "tag": "0310_clip_file_hash",
       "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "7",
+      "when": 1795946050707,
+      "tag": "0311_clip_visibility",
+      "breakpoints": true
     }
   ]
 }

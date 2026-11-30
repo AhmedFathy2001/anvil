@@ -216,6 +216,8 @@ export interface RecentClip {
   status?: string;
   /** Its first moment's kind, for the per-kind surge rules. */
   kind?: string;
+  /** Gone from Discord (drizzle/0311): still counts toward the limit, takes no folds. */
+  removed?: boolean;
 }
 
 /** Clanmate/friend deaths come in waves (a wipe): within this of a clip they join it, not the usual 20 s... */
@@ -349,7 +351,8 @@ export function planClips(
       plan.skips.push({ key: m.key, why: 'joined' });
       continue;
     }
-    const held = recent.find((c) => near(c.saveAt));
+    // A clip gone from Discord (drizzle/0311) still counts toward the limit but takes no new moments.
+    const held = recent.find((c) => !c.removed && near(c.saveAt));
     if (held) {
       const fold = plan.folds.find((f) => f.clipId === held.id);
       if (fold) fold.moments.push(m);

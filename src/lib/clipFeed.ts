@@ -2,11 +2,13 @@
 // The rules are lib/clipFeedRules (pure); this is the reading. No video is stored, ever: a clip plays
 // from the Discord message it was posted as.
 
-import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clans, clips, events, type Clip } from '@/db/schema';
 import { canSeeClan } from '@/lib/clanAccess';
+import { clanGrant } from '@/lib/clanGrants';
+import { atLeast } from '@/lib/clanRoles';
 import { characterHiddenFromViewer, viewerIsClanInsider } from '@/lib/clanInsider';
 import { clipWebhookUrl } from '@/lib/clipStore';
 import { parseClipMoments } from '@/lib/clipRules';
@@ -20,12 +22,18 @@ import {
   clipCaptionMatches,
   clipLikePattern,
   clipPosterUrl,
+  clipActions,
+  clipVisibleTo,
+  CLIP_RECHECK_MS,
+  CLIP_SWEEP_BATCH,
+  CLIP_SWEEP_GAP_MS,
   PROFILE_CLIPS_COUNT_CAP,
   PROFILE_CLIPS_PAGE,
   publicClipCaption,
   type ProfileClipQuery,
 } from '@/lib/clipFeedRules';
-import { getWebhookMessage } from '@/lib/discord';
+import { deleteWebhookMessageState, readWebhookMessage } from '@/lib/discord';
+import { log } from '@/lib/logger';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
@@ -47,6 +55,11 @@ export interface FeedClip {
   /** The clan it was posted in, and the board its anchor moment was on, when there is one. */
   clan?: string | null;
   board?: string | null;
+  /** For the card's menu (lib/clipFeedRules clipActions), only what this viewer may do. */
+  actions?: { hide: boolean; show: boolean; remove: boolean; clanHide: boolean; clanShow: boolean };
+  /** Shown to its owner only, on their own profile: they hid it, or the clan's staff did. */
+  hidden?: boolean;
+  clanHidden?: boolean;
 }
 
 export interface ClipViewer {
@@ -100,12 +113,21 @@ async function boardsAmong(eventIds: number[]): Promise<{ hidden: Set<number>; n
  */
 const notClanBanned = sql`not exists (select 1 from "clan_bans" cb where cb."clan_id" = "clips"."clan_id" and cb."player_id" = "accounts"."player_id" and cb."lifted_at" is null)`;
 
-const PUBLIC_CLIP = and(eq(clips.status, 'posted'), eq(clips.destKind, 'clan'), isNotNull(clips.messageId), isNotNull(clips.clanId), notClanBanned);
+const PUBLIC_CLIP = and(eq(clips.status, 'posted'), isNull(clips.removedAt), eq(clips.destKind, 'clan'), isNotNull(clips.messageId), isNotNull(clips.clanId), notClanBanned);
+
+/** Neither its owner nor the clan's staff hid it (drizzle/0311). */
+const NOT_HIDDEN = and(isNull(clips.hiddenAt), isNull(clips.clanHiddenAt));
+/** On a profile its owner also sees their own hidden ones (lib/clipFeedRules clipVisibleTo). */
+const profileVisible = (viewer: ClipViewer | null) => (viewer?.userId != null ? or(NOT_HIDDEN, eq(clips.userId, viewer.userId)) : NOT_HIDDEN);
 
 const CLIP_COLUMNS = {
   id: clips.id,
   clanId: clips.clanId,
   accountId: clips.accountId,
+  userId: clips.userId,
+  hiddenAt: clips.hiddenAt,
+  clanHiddenAt: clips.clanHiddenAt,
+  removedAt: clips.removedAt,
   status: clips.status,
   destKind: clips.destKind,
   messageId: clips.messageId,
@@ -113,12 +135,13 @@ const CLIP_COLUMNS = {
   saveAt: clips.saveAt,
   rsn: accounts.rsn,
 };
-type ClipListRow = { id: number; clanId: number | null; accountId: number; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; rsn: string };
+type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; rsn: string };
 
 /** Rows → FeedClips, for viewers already answered per clan. */
 async function toFeedClips(
   rows: ClipListRow[],
   per: (row: ClipListRow) => { viewable: boolean; insider: boolean; ownerHidden: boolean },
+  ctx: { where: 'feed' | 'profile'; viewerUserId: number | null; staffOf: ReadonlySet<number> },
 ): Promise<FeedClip[]> {
   const parsed = rows.map((r) => ({ r, moments: parseClipMoments(r.moments) }));
   const { hidden, names } = await boardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
@@ -132,6 +155,10 @@ async function toFeedClips(
     if (r.clanId == null) continue;
     const v = per(r);
     if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
+    const mine = ctx.viewerUserId != null && r.userId === ctx.viewerUserId;
+    const vis = { removed: r.removedAt != null, hidden: r.hiddenAt != null, clanHidden: r.clanHiddenAt != null };
+    if (!clipVisibleTo(vis, ctx.where, mine)) continue;
+    const actions = clipActions({ viewerIsOwner: mine, viewerIsClanStaff: ctx.staffOf.has(r.clanId), where: ctx.where, hidden: vis.hidden, clanHidden: vis.clanHidden });
     const caption = publicClipCaption(moments, r.rsn, v.insider);
     const anchorBoard = moments[0]?.eventId != null ? (names.get(moments[0].eventId) ?? null) : null;
     out.push({
@@ -144,6 +171,9 @@ async function toFeedClips(
       poster: `/api/clips/${r.id}/poster`,
       clan: clanNames.get(r.clanId) ?? null,
       board: anchorBoard,
+      ...(Object.values(actions).some(Boolean) ? { actions } : {}),
+      ...(mine && vis.hidden ? { hidden: true } : {}),
+      ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
     });
   }
   return out;
@@ -171,6 +201,7 @@ export async function clanFeedClips(
         // clan-scope: this clan -- clips posted to its own clips channel.
         eq(clips.clanId, clanId),
         PUBLIC_CLIP,
+        NOT_HIDDEN,
         opts.before ? lt(clips.saveAt, opts.before) : undefined,
         opts.from ? gte(clips.saveAt, opts.from) : undefined,
       ),
@@ -182,7 +213,8 @@ export async function clanFeedClips(
   // name is no longer in `hidden`), asked once per account on the page.
   const accountIds = [...new Set(named.map((r) => r.accountId))];
   const hiddenOwner = new Map(await Promise.all(accountIds.map(async (id) => [id, await characterHiddenFromViewer(clanId, id, access.insider)] as const)));
-  const list = await toFeedClips(named, (r) => ({ ...access, ownerHidden: hiddenOwner.get(r.accountId) ?? true }));
+  const staffOf = new Set<number>(viewer?.userId != null && (await isClipStaff(clanId, viewer.userId)) ? [clanId] : []);
+  const list = await toFeedClips(named, (r) => ({ ...access, ownerHidden: hiddenOwner.get(r.accountId) ?? true }), { where: 'feed', viewerUserId: viewer?.userId ?? null, staffOf });
   return (opts.kinds ? list.filter((c) => opts.kinds!.includes(c.kind)) : list).slice(0, limit);
 }
 
@@ -201,6 +233,15 @@ async function profileAnswers(accountId: number, clanIds: number[], viewer: Clip
 
 const NO_ACCESS = { viewable: false, insider: false, ownerHidden: true };
 
+/** A profile's lists: hidden ones only to their owner; no clan-staff actions off the clan's own feed. */
+const profileCtx = (viewer: ClipViewer | null) => ({ where: 'profile' as const, viewerUserId: viewer?.userId ?? null, staffOf: new Set<number>() });
+
+/** Moderator or above in this clan: may hide a clip from the clan's feed. */
+export async function isClipStaff(clanId: number, userId: number): Promise<boolean> {
+  const grant = await clanGrant(clanId, userId);
+  return !!grant && (grant.isOwner || atLeast(grant.role, 'moderator'));
+}
+
 /**
  * How many of one character's clips this viewer may see, for the profile's Clips tab label (capped at
  * PROFILE_CLIPS_COUNT_CAP). 0 hides the tab. The same gates as the list: nothing is counted that
@@ -212,12 +253,12 @@ export async function profileClipCount(accountId: number, viewer: ClipViewer | n
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     // clan-scope: global -- one character's clips; each clan's are then counted only where it may be read.
-    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
+    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, profileVisible(viewer), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
     .orderBy(desc(clips.saveAt))
     .limit(PROFILE_CLIPS_COUNT_CAP);
   if (rows.length === 0) return 0;
   const answers = await profileAnswers(accountId, [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))], viewer);
-  return (await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS)).length;
+  return (await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer))).length;
 }
 
 /**
@@ -248,6 +289,7 @@ export async function profileClipPage(
           // clan-scope: global -- one character's clips; each clan's are then shown only where it may be read.
           eq(clips.accountId, accountId),
           PUBLIC_CLIP,
+          profileVisible(viewer),
           opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined,
           before ? lt(clips.saveAt, before) : undefined,
           query.kind ? sql`${clips.moments}->0->>'kind' = ${query.kind}` : undefined,
@@ -259,7 +301,7 @@ export async function profileClipPage(
     if (rows.length === 0) break;
     const unknown = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null && !answers.has(c)))];
     for (const [id, a] of await profileAnswers(accountId, unknown, viewer)) answers.set(id, a);
-    const shown = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS);
+    const shown = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
     out.push(...shown.filter((c) => clipCaptionMatches(c.caption, query.q)));
     before = rows[rows.length - 1].saveAt;
     if (rows.length < batch) {
@@ -283,7 +325,7 @@ export async function publicClipFor(id: number, viewer: ClipViewer | null): Prom
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
     // clan-scope: global -- one clip by id; its own clan is checked below.
-    .where(and(eq(clips.id, id), PUBLIC_CLIP))
+    .where(and(eq(clips.id, id), PUBLIC_CLIP, profileVisible(viewer)))
     .limit(1);
   const clip = row?.clip;
   if (!clip || clip.clanId == null) return null;
@@ -314,26 +356,139 @@ const fresh = new Map<number, { url: string; poster: string | null; until: numbe
  * Ask only after the viewer's check.
  */
 export async function freshClipMedia(clip: Clip, now = Date.now()): Promise<{ url: string; poster: string | null } | null> {
+  const r = await clipMedia(clip, now);
+  return r.state === 'ok' ? r.media : null;
+}
+
+/**
+ * freshClipMedia, saying why there is none: 'gone' (Discord says the message or its webhook is no
+ * more, and the clip has just been marked removed) or 'error' (Discord couldn't answer; nothing changes).
+ */
+export async function clipMedia(
+  clip: Clip,
+  now = Date.now(),
+): Promise<{ state: 'ok'; media: { url: string; poster: string | null } } | { state: 'gone' | 'error' }> {
   const hit = fresh.get(clip.id);
   if (hit && hit.until > now) {
     fresh.delete(clip.id);
     fresh.set(clip.id, hit);
-    return hit;
+    return { state: 'ok', media: hit };
   }
-  if (!clip.messageId) return null;
-  const hook = await clipWebhookUrl(clip);
-  const message = hook ? await getWebhookMessage(hook, clip.messageId) : null;
-  const attachment = message?.attachments?.find((a) => a.filename === clip.filename) ?? message?.attachments?.[0];
-  const url = attachment?.url ?? null;
   fresh.delete(clip.id);
-  if (!url) return null;
+  if (!clip.messageId) return { state: 'gone' };
+  const hook = await clipWebhookUrl(clip);
+  // The webhook it posted through is no longer set anywhere: nothing can read the message again.
+  if (!hook) {
+    await markClipRemoved(clip.id, 'webhook-unset');
+    return { state: 'gone' };
+  }
+  const read = await readWebhookMessage(hook, clip.messageId);
+  if (read.state !== 'ok') {
+    if (read.state === 'gone') await markClipRemoved(clip.id, 'discord-404');
+    return { state: read.state };
+  }
+  const attachment = read.message.attachments?.find((a) => a.filename === clip.filename) ?? read.message.attachments?.[0];
+  // The message is there but its video isn't (edited away): as good as gone.
+  if (!attachment?.url) {
+    await markClipRemoved(clip.id, 'no-attachment');
+    return { state: 'gone' };
+  }
   while (fresh.size >= FRESH_MAX) fresh.delete(fresh.keys().next().value!);
-  const entry = { url, poster: clipPosterUrl(attachment?.proxy_url), until: now + FRESH_MS };
+  const entry = { url: attachment.url, poster: clipPosterUrl(attachment.proxy_url), until: now + FRESH_MS };
   fresh.set(clip.id, entry);
-  return entry;
+  return { state: 'ok', media: entry };
+}
+
+/** Out of every list for good (it still counts toward its owner's clip limit: the post happened). */
+export async function markClipRemoved(id: number, why: string): Promise<void> {
+  fresh.delete(id);
+  await db.update(clips).set({ removedAt: new Date() }).where(and(eq(clips.id, id), isNull(clips.removedAt)));
+  log.info('clips.removed', { id, why });
 }
 
 /** A playable link for a posted clip (freshClipMedia's video), or null when it is no longer on Discord. */
 export async function freshClipUrl(clip: Clip, now = Date.now()): Promise<string | null> {
   return (await freshClipMedia(clip, now))?.url ?? null;
+}
+
+// ── Hide, show, delete (drizzle/0311) ────────────────────────────────────────────────────────────
+
+/** A posted clan clip by id, not removed: what the card's menu acts on. */
+export async function clipForAction(id: number): Promise<Clip | null> {
+  // clan-scope: global -- one clip by id; who may act on it is checked by the caller.
+  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.status, 'posted'), isNull(clips.removedAt)) });
+  return clip ?? null;
+}
+
+export async function setClipHidden(id: number, hidden: boolean): Promise<void> {
+  await db.update(clips).set({ hiddenAt: hidden ? new Date() : null }).where(eq(clips.id, id));
+}
+
+export async function setClipClanHidden(id: number, hidden: boolean, byUserId: number): Promise<void> {
+  await db
+    .update(clips)
+    .set(hidden ? { clanHiddenAt: new Date(), clanHiddenBy: byUserId } : { clanHiddenAt: null, clanHiddenBy: null })
+    .where(eq(clips.id, id));
+}
+
+/**
+ * Delete the clip's Discord message through the webhook that posted it, then mark it removed.
+ * 'unreachable': the webhook is no longer set, so the message can't be deleted from here; the clip is
+ * still removed from Anvil. 'error': Discord refused or didn't answer; nothing changes.
+ */
+export async function deleteClip(clip: Clip): Promise<'deleted' | 'unreachable' | 'error'> {
+  const hook = clip.messageId ? await clipWebhookUrl(clip) : null;
+  if (!hook || !clip.messageId) {
+    await markClipRemoved(clip.id, 'owner-delete-unreachable');
+    return 'unreachable';
+  }
+  const res = await deleteWebhookMessageState(hook, clip.messageId);
+  if (res === 'error') return 'error';
+  await markClipRemoved(clip.id, 'owner-delete');
+  return 'deleted';
+}
+
+// ── The sweep ────────────────────────────────────────────────────────────────────────────────────
+
+let sweeping = false;
+let lastSweep = 0;
+
+/**
+ * Re-ask Discord about posted clips not checked in CLIP_RECHECK_MS, a small batch at most once an hour
+ * per process, spaced out. A clip whose message is gone is marked removed; a Discord error changes
+ * nothing (the clip is asked again next run). Detached from the lifecycle tick: never holds it up.
+ */
+export async function runClipSweep(nowMs: number = Date.now()): Promise<{ checked: number; removed: number }> {
+  if (sweeping || nowMs - lastSweep < 60 * 60_000) return { checked: 0, removed: 0 };
+  sweeping = true;
+  lastSweep = nowMs;
+  let checked = 0;
+  let removed = 0;
+  try {
+    const due = await db
+      .select()
+      .from(clips)
+      // clan-scope: global -- the platform's own upkeep of posted clips, by age of the last check.
+      .where(
+        and(
+          eq(clips.status, 'posted'),
+          isNull(clips.removedAt),
+          isNotNull(clips.messageId),
+          or(isNull(clips.checkedAt), lt(clips.checkedAt, new Date(nowMs - CLIP_RECHECK_MS))),
+        ),
+      )
+      .orderBy(sql`${clips.checkedAt} asc nulls first`, asc(clips.id))
+      .limit(CLIP_SWEEP_BATCH);
+    for (const clip of due) {
+      const r = await clipMedia(clip, Date.now());
+      checked++;
+      if (r.state === 'gone') removed++;
+      if (r.state !== 'error') await db.update(clips).set({ checkedAt: new Date() }).where(eq(clips.id, clip.id));
+      await new Promise((res) => setTimeout(res, CLIP_SWEEP_GAP_MS));
+    }
+  } finally {
+    sweeping = false;
+  }
+  if (checked) log.info('clips.sweep', { checked, removed });
+  return { checked, removed };
 }

@@ -1,0 +1,62 @@
+import { NextResponse } from 'next/server';
+
+import { verifyUser } from '@/lib/auth';
+import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden } from '@/lib/clipFeed';
+import { rateLimit } from '@/lib/rate-limit';
+
+export const dynamic = 'force-dynamic';
+
+const PER_USER = { limit: 30, windowMs: 60_000 };
+const ACTIONS = ['hide', 'show', 'clan-hide', 'clan-show'] as const;
+type Action = (typeof ACTIONS)[number];
+
+const noStore = { 'Cache-Control': 'private, no-store' };
+const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, headers: noStore });
+
+/**
+ * POST /api/clips/:id/manage {action} — hide or show a clip (drizzle/0311).
+ *   hide / show: its owner, off their profile and the clan feed (they still see it, marked).
+ *   clan-hide / clan-show: the clan's moderators and up, off the clan's feed and public profiles.
+ * DELETE /api/clips/:id/manage — its owner deletes it: the Discord message, then the clip.
+ * Someone who may not act gets the same 404 as a clip that isn't there.
+ */
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await verifyUser();
+  if (!session?.userId) return NextResponse.json({ error: 'Sign in first.' }, { status: 401, headers: noStore });
+  if (!(await rateLimit(request, `clip-manage:${session.userId}`, PER_USER)).ok) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
+  }
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) return notFound();
+  const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
+  const action = ACTIONS.find((a) => a === body?.action) as Action | undefined;
+  if (!action) return NextResponse.json({ error: 'Unknown action' }, { status: 400, headers: noStore });
+
+  const clip = await clipForAction(id);
+  if (!clip) return notFound();
+  if (action === 'hide' || action === 'show') {
+    if (clip.userId !== session.userId) return notFound();
+    await setClipHidden(clip.id, action === 'hide');
+  } else {
+    if (clip.clanId == null || !(await isClipStaff(clip.clanId, session.userId))) return notFound();
+    await setClipClanHidden(clip.id, action === 'clan-hide', session.userId);
+  }
+  return NextResponse.json({ ok: true }, { headers: noStore });
+}
+
+export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await verifyUser();
+  if (!session?.userId) return NextResponse.json({ error: 'Sign in first.' }, { status: 401, headers: noStore });
+  if (!(await rateLimit(request, `clip-manage:${session.userId}`, PER_USER)).ok) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Retry-After': '60' } });
+  }
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) return notFound();
+  const clip = await clipForAction(id);
+  if (!clip || clip.userId !== session.userId) return notFound();
+  const result = await deleteClip(clip);
+  if (result === 'error') {
+    return NextResponse.json({ error: 'Discord didn’t delete it, try again in a minute.' }, { status: 502, headers: noStore });
+  }
+  return NextResponse.json({ ok: true, result }, { headers: noStore });
+}
