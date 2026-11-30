@@ -6,6 +6,7 @@ import { SKILL_LABELS, BOSSES } from '@/lib/constants';
 import { progressToLevel } from '@/lib/xp';
 import CollectionLog, { type CollectionLogProps } from './CollectionLog';
 import PersonalLuck from './PersonalLuck';
+import ProfileClipsTab from './ProfileClipsTab';
 import StatsBrowser, { hasBrowsableStats } from './StatsBrowser';
 import { levelUps, statTrends } from '@/lib/statTrends';
 import { setUrlParams } from '@/lib/urlState';
@@ -57,6 +58,8 @@ const TABS: { key: Tab; label: string }[] = [
   // and has its own per-item breakdown, which was never going to fit above the grid.
   { key: 'luck', label: 'Luck' },
   { key: 'trophies', label: 'Trophies' },
+  // Only when this viewer can see at least one (lib/clipFeed profileClipCount); fetched when opened.
+  { key: 'clips', label: 'Clips' },
 ];
 
 const bossLabel = (key: string) => BOSSES.find((b) => b.key === key)?.label ?? key;
@@ -208,6 +211,7 @@ export default function ProfileTabs({
   records,
   initial,
   bossPages,
+  clips,
 }: {
   /**
    * ACCOUNT-level, not seat-level. Everything drawn here — skills, bosses, activities, efficiency —
@@ -234,8 +238,11 @@ export default function ProfileTabs({
   initial?: ProfileLinkState;
   /** Boss key → its collection log page, so a boss in the stats links to its log. */
   bossPages?: Record<string, string>;
+  /** The Clips tab: how many this viewer may see (0 hides it), and whose. The list loads when opened. */
+  clips?: { count: number; capped: boolean; accountId: number; clanId?: number };
 }) {
-  const [tab, setTabState] = useState<Tab>(initial?.tab ?? 'stats');
+  const hasClips = (clips?.count ?? 0) > 0;
+  const [tab, setTabState] = useState<Tab>(initial?.tab === 'clips' && !hasClips ? 'stats' : (initial?.tab ?? 'stats'));
   // The tab is part of the address: copy the URL and the person you send it to lands here too.
   const setTab = (next: Tab) => {
     setTabState(next);
@@ -246,10 +253,11 @@ export default function ProfileTabs({
   // copy of the page still carries the tab it was first rendered with — so coming Back to it showed
   // that tab under an address naming another. On mount, the address wins.
   useEffect(() => {
-    const fromUrl = profileLinkState(Object.fromEntries(new URLSearchParams(window.location.search))).tab ?? 'stats';
+    const linked = profileLinkState(Object.fromEntries(new URLSearchParams(window.location.search))).tab ?? 'stats';
+    const fromUrl = linked === 'clips' && !hasClips ? 'stats' : linked;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from the address bar once, on mount
     setTabState((cur) => (cur === fromUrl ? cur : fromUrl));
-  }, []);
+  }, [hasClips]);
   const trends = useMemo(() => statTrends(series), [series]);
   const levels = useMemo(() => levelUps(series), [series]);
   // The log page the Collection tab opens on: the link's, or one a boss in the stats asked for.
@@ -438,7 +446,7 @@ export default function ProfileTabs({
       {/* Wraps rather than scrolls: an overflow container renders a scrollbar gutter across the whole
           strip, which on a five-tab row that already fits is a scrollbar for nothing. */}
       <div className="flex flex-wrap gap-1 border-b border-card-border mb-6" role="tablist">
-        {TABS.map((t) => (
+        {TABS.filter((t) => t.key !== 'clips' || hasClips).map((t) => (
           <button
             key={t.key}
             role="tab"
@@ -454,12 +462,20 @@ export default function ProfileTabs({
             {t.key === 'records' && milestones.length > 0 && (
               <span className="ml-1.5 text-[10px] text-text-muted">{milestones.length}</span>
             )}
+            {t.key === 'clips' && clips && (
+              <span className="ml-1.5 text-[10px] text-text-muted">
+                {clips.count}
+                {clips.capped ? '+' : ''}
+              </span>
+            )}
             {t.key === 'trophies' && totalWins > 0 && (
               <span className="ml-1.5 text-[10px] text-gold">{totalWins}🏆</span>
             )}
           </button>
         ))}
       </div>
+
+      {tab === 'clips' && clips && hasClips && <ProfileClipsTab accountId={clips.accountId} clanId={clips.clanId} />}
 
       {tab === 'luck' &&
         // PersonalLuck draws nothing when no item has a rate to compare against, so the empty state

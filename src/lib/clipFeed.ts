@@ -2,7 +2,7 @@
 // The rules are lib/clipFeedRules (pure); this is the reading. No video is stored, ever: a clip plays
 // from the Discord message it was posted as.
 
-import { and, desc, eq, gte, inArray, isNotNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNotNull, lt, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clans, clips, events, type Clip } from '@/db/schema';
@@ -17,7 +17,13 @@ import {
   clipFeedKind,
   clipOnHiddenBoard,
   clipShown,
+  clipCaptionMatches,
+  clipLikePattern,
+  clipPosterUrl,
+  PROFILE_CLIPS_COUNT_CAP,
+  PROFILE_CLIPS_PAGE,
   publicClipCaption,
+  type ProfileClipQuery,
 } from '@/lib/clipFeedRules';
 import { getWebhookMessage } from '@/lib/discord';
 import { isHiddenHost } from '@/lib/friendEventsSql';
@@ -36,6 +42,11 @@ export interface FeedClip {
   caption: string[];
   /** The public playback route. */
   src: string;
+  /** A still of it (a redirect to Discord's media proxy frame); the card falls back to the video's own first frame. */
+  poster: string;
+  /** The clan it was posted in, and the board its anchor moment was on, when there is one. */
+  clan?: string | null;
+  board?: string | null;
 }
 
 export interface ClipViewer {
@@ -61,17 +72,26 @@ export async function clanClipAccess(clanId: number, viewer: ClipViewer | null):
 
 /** Of these boards, the ones a clip must stay off public pages for: hidden standings right now, or practice. */
 async function hiddenBoardsAmong(eventIds: number[]): Promise<Set<number>> {
+  return (await boardsAmong(eventIds)).hidden;
+}
+
+/** These boards' curtain (hiddenBoardsAmong) and their names, for a card's caption. */
+async function boardsAmong(eventIds: number[]): Promise<{ hidden: Set<number>; names: Map<number, string> }> {
   const out = new Set<number>();
-  if (eventIds.length === 0) return out;
+  const names = new Map<number, string>();
+  if (eventIds.length === 0) return { hidden: out, names };
   const now = Date.now();
   // clan-scope: global -- the boards a clip's own moments name, read by id for their curtain.
   const rows = await db
-    .select({ id: events.id, endDate: events.endDate, forceEndedAt: events.forceEndedAt, rules: events.rules, practice: events.practice })
+    .select({ id: events.id, name: events.name, endDate: events.endDate, forceEndedAt: events.forceEndedAt, rules: events.rules, practice: events.practice })
     .from(events)
     .where(inArray(events.id, eventIds));
-  for (const b of rows) if (b.practice || standingsHidden(b, now)) out.add(b.id);
+  for (const b of rows) {
+    if (b.practice || standingsHidden(b, now)) out.add(b.id);
+    else names.set(b.id, b.name);
+  }
   // A board that no longer exists names nothing; one we could not find is not hidden.
-  return out;
+  return { hidden: out, names };
 }
 
 /**
@@ -101,14 +121,30 @@ async function toFeedClips(
   per: (row: ClipListRow) => { viewable: boolean; insider: boolean; ownerHidden: boolean },
 ): Promise<FeedClip[]> {
   const parsed = rows.map((r) => ({ r, moments: parseClipMoments(r.moments) }));
-  const hidden = await hiddenBoardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
+  const { hidden, names } = await boardsAmong([...new Set(parsed.flatMap((p) => clipEventIds(p.moments)))]);
+  const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
+  // clan-scope: global -- the names of the clans these clips were posted in, each already gated below.
+  const clanNames = new Map(
+    clanIds.length ? (await db.select({ id: clans.id, name: clans.name }).from(clans).where(inArray(clans.id, clanIds))).map((c) => [c.id, c.name] as const) : [],
+  );
   const out: FeedClip[] = [];
   for (const { r, moments } of parsed) {
     if (r.clanId == null) continue;
     const v = per(r);
     if (!clipShown({ clip: r, clanViewable: v.viewable, ownerHidden: v.ownerHidden, clanBanned: false, hiddenBoard: clipOnHiddenBoard(moments, hidden) })) continue;
     const caption = publicClipCaption(moments, r.rsn, v.insider);
-    out.push({ id: r.id, rsn: r.rsn, at: r.saveAt.toISOString(), kind: clipFeedKind(moments[0]?.kind), caption, src: `/api/clips/${r.id}` });
+    const anchorBoard = moments[0]?.eventId != null ? (names.get(moments[0].eventId) ?? null) : null;
+    out.push({
+      id: r.id,
+      rsn: r.rsn,
+      at: r.saveAt.toISOString(),
+      kind: clipFeedKind(moments[0]?.kind),
+      caption,
+      src: `/api/clips/${r.id}`,
+      poster: `/api/clips/${r.id}/poster`,
+      clan: clanNames.get(r.clanId) ?? null,
+      board: anchorBoard,
+    });
   }
   return out;
 }
@@ -150,24 +186,9 @@ export async function clanFeedClips(
   return (opts.kinds ? list.filter((c) => opts.kinds!.includes(c.kind)) : list).slice(0, limit);
 }
 
-/**
- * One character's public clips, newest first: posted to a clan's channel, from clans this viewer may
- * read. `clanId`: a clan's view of its member (/c/<clan>/members/<rsn>) shows that clan's clips only,
- * since a moment belongs to the clan it happened in; without it (/p/<rsn>) every clan the viewer may read.
- */
-export async function profileClips(accountId: number, viewer: ClipViewer | null, opts: { clanId?: number; limit?: number } = {}): Promise<FeedClip[]> {
-  const limit = opts.limit ?? 6;
-  const rows = await db
-    .select(CLIP_COLUMNS)
-    .from(clips)
-    .innerJoin(accounts, eq(accounts.id, clips.accountId))
-    // clan-scope: global -- one character's clips; each clan's are then shown only where it may be read.
-    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
-    .orderBy(desc(clips.saveAt))
-    .limit(limit * 2);
-  if (rows.length === 0) return [];
-  const clanIds = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))];
-  const answers = new Map(
+/** Per clan, this viewer's answer for one character's clips (shared by the list, the count and the tab). */
+async function profileAnswers(accountId: number, clanIds: number[], viewer: ClipViewer | null) {
+  return new Map(
     await Promise.all(
       clanIds.map(async (id) => {
         const access = await clanClipAccess(id, viewer);
@@ -176,8 +197,79 @@ export async function profileClips(accountId: number, viewer: ClipViewer | null,
       }),
     ),
   );
-  const list = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? { viewable: false, insider: false, ownerHidden: true });
-  return list.slice(0, limit);
+}
+
+const NO_ACCESS = { viewable: false, insider: false, ownerHidden: true };
+
+/**
+ * How many of one character's clips this viewer may see, for the profile's Clips tab label (capped at
+ * PROFILE_CLIPS_COUNT_CAP). 0 hides the tab. The same gates as the list: nothing is counted that
+ * the tab would not show.
+ */
+export async function profileClipCount(accountId: number, viewer: ClipViewer | null, opts: { clanId?: number } = {}): Promise<number> {
+  const rows = await db
+    .select(CLIP_COLUMNS)
+    .from(clips)
+    .innerJoin(accounts, eq(accounts.id, clips.accountId))
+    // clan-scope: global -- one character's clips; each clan's are then counted only where it may be read.
+    .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
+    .orderBy(desc(clips.saveAt))
+    .limit(PROFILE_CLIPS_COUNT_CAP);
+  if (rows.length === 0) return 0;
+  const answers = await profileAnswers(accountId, [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))], viewer);
+  return (await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS)).length;
+}
+
+/**
+ * One page of the profile's Clips tab: this character's clips this viewer may see, newest first,
+ * narrowed by the tab's search and kind. The database narrows by the anchor kind and a pattern on the
+ * stored moments; the caption this viewer actually sees decides the search. `next` is the cursor for
+ * "Load more" (the last card's time), null at the end.
+ */
+export async function profileClipPage(
+  accountId: number,
+  viewer: ClipViewer | null,
+  query: ProfileClipQuery,
+  opts: { clanId?: number; limit?: number } = {},
+): Promise<{ clips: FeedClip[]; next: string | null }> {
+  const limit = opts.limit ?? PROFILE_CLIPS_PAGE;
+  const batch = limit * 3;
+  const answers = new Map<number, { viewable: boolean; insider: boolean; ownerHidden: boolean }>();
+  const out: FeedClip[] = [];
+  let before = query.before;
+  // A few batches at most: a search on a long history stops rather than reading it all.
+  for (let round = 0; round < 4 && out.length <= limit; round++) {
+    const rows = await db
+      .select(CLIP_COLUMNS)
+      .from(clips)
+      .innerJoin(accounts, eq(accounts.id, clips.accountId))
+      .where(
+        and(
+          // clan-scope: global -- one character's clips; each clan's are then shown only where it may be read.
+          eq(clips.accountId, accountId),
+          PUBLIC_CLIP,
+          opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined,
+          before ? lt(clips.saveAt, before) : undefined,
+          query.kind ? sql`${clips.moments}->0->>'kind' = ${query.kind}` : undefined,
+          query.q ? ilike(sql`${clips.moments}::text`, clipLikePattern(query.q)) : undefined,
+        ),
+      )
+      .orderBy(desc(clips.saveAt))
+      .limit(batch);
+    if (rows.length === 0) break;
+    const unknown = [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null && !answers.has(c)))];
+    for (const [id, a] of await profileAnswers(accountId, unknown, viewer)) answers.set(id, a);
+    const shown = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS);
+    out.push(...shown.filter((c) => clipCaptionMatches(c.caption, query.q)));
+    before = rows[rows.length - 1].saveAt;
+    if (rows.length < batch) {
+      before = null;
+      break;
+    }
+  }
+  const page = out.slice(0, limit);
+  const more = out.length > limit || before != null;
+  return { clips: page, next: more && page.length > 0 ? page[page.length - 1].at : null };
 }
 
 /**
@@ -214,15 +306,19 @@ export async function publicClipFor(id: number, viewer: ClipViewer | null): Prom
 const FRESH_MS = 5 * 60_000;
 const FRESH_MAX = 500;
 /** Least recently used first: a hit moves to the end, the front goes when full. */
-const fresh = new Map<number, { url: string; until: number }>();
+const fresh = new Map<number, { url: string; poster: string | null; until: number }>();
 
-/** A playable link for a posted clip, or null when it is no longer on Discord. Ask only after the viewer's check. */
-export async function freshClipUrl(clip: Clip, now = Date.now()): Promise<string | null> {
+/**
+ * A posted clip's fresh links: the video, and a still of it from Discord's media proxy (the same
+ * message read gives both: the attachment's `proxy_url`). Null when it is no longer on Discord.
+ * Ask only after the viewer's check.
+ */
+export async function freshClipMedia(clip: Clip, now = Date.now()): Promise<{ url: string; poster: string | null } | null> {
   const hit = fresh.get(clip.id);
   if (hit && hit.until > now) {
     fresh.delete(clip.id);
     fresh.set(clip.id, hit);
-    return hit.url;
+    return hit;
   }
   if (!clip.messageId) return null;
   const hook = await clipWebhookUrl(clip);
@@ -232,6 +328,12 @@ export async function freshClipUrl(clip: Clip, now = Date.now()): Promise<string
   fresh.delete(clip.id);
   if (!url) return null;
   while (fresh.size >= FRESH_MAX) fresh.delete(fresh.keys().next().value!);
-  fresh.set(clip.id, { url, until: now + FRESH_MS });
-  return url;
+  const entry = { url, poster: clipPosterUrl(attachment?.proxy_url), until: now + FRESH_MS };
+  fresh.set(clip.id, entry);
+  return entry;
+}
+
+/** A playable link for a posted clip (freshClipMedia's video), or null when it is no longer on Discord. */
+export async function freshClipUrl(clip: Clip, now = Date.now()): Promise<string | null> {
+  return (await freshClipMedia(clip, now))?.url ?? null;
 }

@@ -2,7 +2,7 @@
 // client tab component — because the server pages read it from searchParams, and a server component
 // can't call into a 'use client' module.
 
-export type ProfileTab = 'stats' | 'records' | 'collection' | 'luck' | 'trophies';
+export type ProfileTab = 'stats' | 'records' | 'collection' | 'luck' | 'trophies' | 'clips';
 export type ProfileStatKind = 'skills' | 'bosses' | 'clues' | 'minigames';
 
 /** The URL spelling of each tab — "overview" reads better in a link than the internal "stats". */
@@ -12,6 +12,7 @@ export const TAB_SLUG: Record<ProfileTab, string> = {
   collection: 'collection',
   luck: 'luck',
   trophies: 'trophies',
+  clips: 'clips',
 };
 
 export interface ProfileLinkState {
