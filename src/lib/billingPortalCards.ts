@@ -34,6 +34,10 @@ export interface OwnedBillingRow {
   siteTrial?: { tier: string; endsAt: number } | null;
   /** Its other open Gumroad memberships (lib/extraMemberships): the older one to cancel, or one waiting for its first charge. */
   extras?: { state: string; subscriptionId: string; plan: string; trialEndsAt: number | null; reason?: string | null; cancelledAt?: number | null; periodEndsAt?: number | null }[];
+  /** The viewer holds its extra memberships, as Anvil knows it (lib/cancelList): they are its recorded payer, or there is none. */
+  holdsExtras?: boolean;
+  /** Its recorded payer (clans.plan_paid_by_user_id). */
+  paidBy?: number | null;
 }
 
 /** A checkout button as the portal draws it. */
@@ -81,7 +85,7 @@ export interface BillingCardModel {
   /** A trial from Anvil running on it: the tier lent, and when it ends (the admin plan page has the detail). */
   siteTrial: { tierName: string; endsAt: number } | null;
   /** Older memberships still charging after an upgrade purchase: each needs cancelling on Gumroad. */
-  toCancel: { subscriptionId: string; tierName: string; lead: string; link: string; askCancel: boolean }[];
+  toCancel: { subscriptionId: string; tierName: string; lead: string; link: string; askCancel: boolean; held: boolean }[];
   /** A second membership in Gumroad's free period that takes over at its first payment. */
   waiting: { subscriptionId: string; tierName: string; startsAt: number | null } | null;
   /** When a held membership's first payment is due (`held`). */
@@ -100,6 +104,7 @@ function extrasOf(row: OwnedBillingRow, now: number): Pick<BillingCardModel, 'si
       .map((e) => ({
         subscriptionId: e.subscriptionId,
         tierName: tierNameOf(row.kind, e.plan),
+        held: row.holdsExtras !== false,
         ...extraMembershipNotice({ tierName: tierNameOf(row.kind, e.plan), keptTierName: tierNameOf(row.kind, row.plan), reason: e.reason ?? null, cancelledAt: e.cancelledAt ?? null, periodEndsAt: e.periodEndsAt ?? null }),
       })),
     waiting: wait ? { subscriptionId: wait.subscriptionId, tierName: tierNameOf(row.kind, wait.plan), startsAt: wait.trialEndsAt } : null,

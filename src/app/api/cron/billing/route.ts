@@ -5,6 +5,7 @@ import { sweepLapsedBilling } from '@/lib/billingLapse';
 import { sweepLapsedSupporters } from '@/lib/supporterBilling';
 import { sweepPlanPayers } from '@/lib/planPayers';
 import { sweepClanFunds } from '@/lib/clanFund';
+import { sweepCancelReminders } from '@/lib/cancelList';
 import { sweepSupporterMoments } from '@/lib/supporterMoments';
 import { startDueQueuedGifts } from '@/lib/supporterGifts';
 import { sendTrialReminders } from '@/lib/trialReminders';
@@ -52,6 +53,9 @@ export async function GET(request: Request) {
   // Clan funds (lib/clanFund): failed renewals, the grace and drop to free, and the week-ahead warning.
   const funds = await sweepClanFunds().catch((e) => { log.error('clan-funds.failed', { error: String(e) }); return { checked: 0, failed: 0, errors: 1, warned: 0 }; });
   log.info('clan-funds.done', { ...funds });
+  // A membership still to cancel that charges again within three days: its holder is reminded (lib/cancelList).
+  const cancels = await sweepCancelReminders().catch((e) => { log.error('cancel-reminders.failed', { error: String(e) }); return { reminded: 0 }; });
+  log.info('cancel-reminders.done', { ...cancels });
   log.info('billing-cron.followups', { reminders: reminders.sent, queuedGiftsStarted: started.started });
   log.info('billing-cron.done', { ...result, ended: result.ended.length });
   // Daily too, but after the answer: tenure steps and streak milestones walk every clan, and the

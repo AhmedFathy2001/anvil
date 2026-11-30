@@ -37,6 +37,7 @@ export async function billingPortalForUser(userId: number, now = Date.now()): Pr
       cancelAtPeriodEnd: clans.cancelAtPeriodEnd,
       subscriptionId: clans.gumroadSubscriptionId,
       gumroadRef: clans.gumroadRef,
+      paidBy: clans.planPaidByUserId,
     })
     .from(clanStaff)
     .innerJoin(clans, eq(clans.id, clanStaff.clanId))
@@ -53,6 +54,8 @@ export async function billingPortalForUser(userId: number, now = Date.now()): Pr
   ]);
   for (const c of owned) {
     c.trialUsed = used.has(c.id);
+    // An owner holds the extras unless someone else is the recorded payer (lib/cancelList).
+    c.holdsExtras = c.paidBy == null || c.paidBy === userId;
     c.siteTrial = trials.get(c.id) ?? null;
     c.extras = extras
       .filter((e) => e.clanId === c.id)
