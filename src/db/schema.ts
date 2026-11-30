@@ -2648,6 +2648,27 @@ export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
  * per (account, version) by lib/pluginSeen, read by the tile viewer's "Before you start" checks
  * (lib/tileReadiness) — "your plugin is too old for this tile".
  */
+/**
+ * Platform staff looking at someone (lib/staffAccess): a clan's roster, a person's page, an RSN search.
+ * Read-only views, but views of people, so each is written down: who looked, at what, when. One row
+ * per staff member and target per ten minutes. Shown on /staff/audit and, to root, on the person page.
+ */
+export const staffAccessLog = pgTable('staff_access_log', {
+  id: serial('id').primaryKey(),
+  actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** 'clan_roster' | 'person' | 'rsn_search' */
+  kind: text('kind').notNull(),
+  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),
+  /** The search typed, for an RSN search. */
+  term: text('term'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('staff_access_log_at_idx').on(t.at),
+  index('staff_access_log_actor_idx').on(t.actorUserId, t.at),
+  index('staff_access_log_player_idx').on(t.playerId, t.at),
+]);
+
 export const accountPluginSeen = pgTable('account_plugin_seen', {
   accountId: integer('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
   pluginVersion: text('plugin_version').notNull(),

@@ -172,6 +172,13 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
         )}
       </Section>
 
+      <Section title="Members">
+        <ClanLink href={`/staff/clans/${clan.id}/members`} className="text-sm text-gold hover:underline">
+          Open the full roster: members, guests and departed seats, with activity and bans
+        </ClanLink>
+        <p className="mt-1 text-xs text-text-muted">Opening it is recorded under Staff views in the operator log.</p>
+      </Section>
+
       {/* Ownership transfer requests (lib/ownershipTransfers): block or let through (completes now), as on
           /staff/ownership — and, for recovery, hand it to an admin now without a request. */}
       <Section title="Ownership transfers">
