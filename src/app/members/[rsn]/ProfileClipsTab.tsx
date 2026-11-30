@@ -74,7 +74,7 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
       {clips.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {clips.map((c) => (
-            <ClipFigure key={c.id} clip={c} />
+            <ClipFigure key={c.id} clip={c} onGone={(id) => setClips((cur) => cur.filter((x) => x.id !== id))} />
           ))}
         </div>
       )}

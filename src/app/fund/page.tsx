@@ -24,14 +24,14 @@ export const metadata: Metadata = { title: 'Clan fund' };
 export default async function FundPage() {
   const clan = await requireClan();
   await creatorPublicAway('/fund', clan);
-  const row = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, name: true, fundPlan: true, fundFunded: true, fundShortSince: true } });
+  const row = await db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, name: true, plan: true, fundPlan: true, fundFunded: true, fundShortSince: true, fundClosingAt: true } });
   const view = row ? await fundView(row) : null;
   const session = await verifyUser();
   const configured = fundConfigured();
   // The chip-in link carries the fund's own token, and only signed-in members of the clan get it.
   const member = !!session && (await hasClanPresence(clan.id, session.userId));
   const chipUrl =
-    view && configured && !view.totals.funded && member && session
+    view && configured && !view.totals.funded && view.closingUntil == null && member && session
       ? fundCheckoutUrl(process.env.GUMROAD_URL_CLAN_FUND, await ensureFundRef(clan.id), await ensureSupporterRef(session.userId))
       : null;
 
@@ -51,8 +51,14 @@ export default async function FundPage() {
               {view.planName} lets the clan keep more members on Anvil. If you&rsquo;d like to help pay for it, chip in once a year. It&rsquo;s
               optional, and nothing in the clan depends on it.
             </p>
-            <ClanFundProgress planName={view.planName} totals={view.totals} graceEndsAt={view.granted && !view.totals.funded ? view.graceEndsAt : null} />
-            {view.totals.funded ? (
+            <ClanFundProgress planName={view.planName} totals={view.totals} graceEndsAt={view.granted && !view.totals.funded && view.closingUntil == null ? view.graceEndsAt : null} />
+            {view.closingUntil != null ? (
+              <p className="rounded-lg border border-orange-400/30 bg-orange-400/10 px-3 py-2 text-[13.5px] leading-relaxed text-orange-100">
+                The fund is closing. The clan keeps {view.planName} until{' '}
+                {new Date(view.closingUntil).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}, then
+                moves to the free plan. Chip-ins are closed, and nobody is charged again.
+              </p>
+            ) : view.totals.funded ? (
               <p className="rounded-lg border border-accent-green/30 bg-accent-green/10 px-3 py-2 text-[13.5px] text-accent-green-light">Fully funded. Thank you to everyone who chipped in.</p>
             ) : chipUrl ? (
               <>

@@ -34,7 +34,7 @@ import { isPayerRole } from '@/lib/planPayerRules';
 import FundControls from './FundControls';
 import ClanFundProgress from '@/components/ClanFundProgress';
 import { ensureFundRef, fundConfigured, fundView, membershipPaysPlan } from '@/lib/clanFund';
-import { FUND_PLANS, fundCheckoutUrl, goalCents, usd as usdCents } from '@/lib/clanFundRules';
+import { FUND_PLANS, fundCheckoutUrl, goalCents, stillRenewingText, usd as usdCents } from '@/lib/clanFundRules';
 import { canPayForPlan, payerCandidates, planPayerView } from '@/lib/planPayers';
 import { removePayerConfirm } from '@/lib/planPayerRules';
 import { ensureSupporterRef } from '@/lib/supporter';
@@ -89,7 +89,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
   // membership is only ever sent to the pay-now product, charged that day. Every clan made since
   // automatic trials began has had one, so "Start free trial" is for older clans that never did.
   const [billingRow, extras] = await Promise.all([
-    db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, plan: true, trialEndsAt: true, gumroadSubscriptionId: true, planPaidByUserId: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, fundPlan: true, fundFunded: true, fundShortSince: true } }),
+    db.query.clans.findFirst({ where: eq(clans.id, clan.id), columns: { id: true, plan: true, trialEndsAt: true, gumroadSubscriptionId: true, planPaidByUserId: true, currentPeriodEnd: true, cancelAtPeriodEnd: true, fundPlan: true, fundFunded: true, fundShortSince: true, fundClosingAt: true } }),
     openExtrasForClans([clan.id]),
   ]);
   const trialUsed = billingRow ? await clanTrialUsed(billingRow) : true;
@@ -105,7 +105,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
   const fundOn = fundConfigured();
   const fundBlocked = billingRow && membershipPaysPlan(billingRow) ? 'A membership already pays for the plan. To fund it with chip-ins instead, cancel that membership on Gumroad first, so nobody pays twice.' : null;
   const coverUrl =
-    fund && fundOn && canPay && !fund.totals.funded && session
+    fund && fundOn && canPay && !fund.totals.funded && fund.closingUntil == null && session
       ? fundCheckoutUrl(process.env.GUMROAD_URL_CLAN_FUND, await ensureFundRef(clan.id), payerRef, true)
       : null;
   const renewsMs = billingRow?.currentPeriodEnd ? Date.parse(billingRow.currentPeriodEnd.includes('T') ? billingRow.currentPeriodEnd : `${billingRow.currentPeriodEnd.replace(' ', 'T')}Z`) : NaN;
@@ -382,7 +382,13 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
             Members chip in once a year, from $6, and it renews until they cancel. Once chip-ins reach the plan&rsquo;s yearly price the
             clan is on it; whoever pays for the plan covers the rest.
           </p>
-          {fund && <ClanFundProgress planName={fund.planName} totals={fund.totals} graceEndsAt={fund.granted && !fund.totals.funded ? fund.graceEndsAt : null} />}
+          {fund && <ClanFundProgress planName={fund.planName} totals={fund.totals} graceEndsAt={fund.granted && !fund.totals.funded && fund.closingUntil == null ? fund.graceEndsAt : null} />}
+          {fund?.closingUntil != null && (
+            <p className="rounded-lg border border-orange-400/30 bg-orange-400/10 px-3 py-2 text-[13.5px] leading-relaxed text-orange-100">
+              The fund is closing. The clan keeps {fund.planName} until {dayMonth(fund.closingUntil)}, when the last paid chip-in runs out, then
+              moves to the free plan. Chip-ins are closed. Nobody is refunded and nobody is charged again.
+            </p>
+          )}
           {coverUrl && fund && (
             <a
               href={coverUrl}
@@ -402,6 +408,16 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
             <FundControls
               current={fund?.plan ?? null}
               locked={!!fund?.granted}
+              closingUntil={fund?.closingUntil != null ? dayMonth(fund.closingUntil) : null}
+              turnOff={
+                !fund
+                  ? null
+                  : fund.turnOff.kind === 'refuse'
+                    ? { kind: 'refuse', text: stillRenewingText(fund.turnOff.renewing) }
+                    : fund.turnOff.kind === 'close'
+                      ? { kind: 'close', planName: fund.planName, until: dayMonth(fund.turnOff.until) }
+                      : { kind: 'end' }
+              }
               blockedReason={fundBlocked}
               options={FUND_PLANS.map((id) => ({ id, label: PLANS[id].name, goal: usdCents(goalCents(id)) }))}
             />

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clips } from '@/db/schema';
@@ -23,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.userId, session.userId), eq(clips.status, 'posted')) });
+  const clip = await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.userId, session.userId), eq(clips.status, 'posted'), isNull(clips.removedAt)) });
   if (!clip?.messageId) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const url = await freshClipUrl(clip);

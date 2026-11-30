@@ -9,6 +9,10 @@
 //   funded     counting total ≥ goal → the clan gets the plan, collection closes ("Fully funded").
 //   short      a funded clan whose total drops below the goal keeps the plan GRACE_DAYS, then goes
 //              to free. Nothing is deleted. Back over the goal inside the grace, nothing happens.
+//   turn off   the owner may, once no chip-in still RENEWS ('active'). Paid, cancelled ones don't block
+//              it: turning off refunds nobody and charges nobody again (Ahmed, 2026-11-30). A fund not
+//              paying for the plan ends at once. One paying for it CLOSES: collection stops now, the
+//              clan keeps the plan until the last paid chip-in runs out, then goes to free.
 
 import { yearlyPriceUsd } from './billingInterval.ts';
 import { PLANS } from './plans.ts';
@@ -112,6 +116,55 @@ export function fundStep(args: { funded: boolean; granted: boolean; shortSince: 
   const since = shortSince ?? now;
   const graceEndsAt = since + GRACE_DAYS * DAY;
   return now >= graceEndsAt ? { kind: 'drop' } : { kind: 'short', graceEndsAt };
+}
+
+/** When the last chip-in that counts now runs out (ms), or null when none counts or none has an end. */
+export function lastPaidEnd(pledges: PledgeLike[], now: number): number | null {
+  let last: number | null = null;
+  for (const p of pledges) {
+    if (!counts(p, now)) continue;
+    const end = stampMs(p.currentPeriodEnd);
+    if (Number.isFinite(end) && end > now && (last == null || end > last)) last = end;
+  }
+  return last;
+}
+
+export type TurnOff = { kind: 'refuse'; renewing: number } | { kind: 'end' } | { kind: 'close'; until: number };
+
+/**
+ * What turning the fund off does now. `paysPlan`: the plan in force is the fund's (fundPaysPlan).
+ * Refused while a chip-in still renews; else it ends at once, or closes until the last paid one ends.
+ */
+export function turnOffPlan(args: { pledges: PledgeLike[]; paysPlan: boolean; now: number; funded?: boolean; shortSince?: number | null }): TurnOff {
+  const renewing = args.pledges.filter((p) => p.status === 'active').length;
+  if (renewing > 0) return { kind: 'refuse', renewing };
+  if (!args.paysPlan) return { kind: 'end' };
+  const last = lastPaidEnd(args.pledges, args.now);
+  if (last == null) return { kind: 'end' };
+  // A fund already short of its goal keeps only the grace it had anyway: turning it off never buys
+  // more plan time than staying on would have.
+  const short = args.funded === false || args.shortSince != null;
+  if (!short) return { kind: 'close', until: last };
+  const graceEnd = (args.shortSince ?? args.now) + GRACE_DAYS * DAY;
+  return graceEnd <= args.now ? { kind: 'end' } : { kind: 'close', until: Math.min(last, graceEnd) };
+}
+
+/** The owner's words when a chip-in still renews. */
+export function stillRenewingText(n: number): string {
+  return `${n} chip-in${n === 1 ? '' : 's'} still renew${n === 1 ? 's' : ''}. ${n === 1 ? 'It has' : 'They have'} to be cancelled on Gumroad before the fund can be turned off: members cancel their own there.`;
+}
+
+/**
+ * A closing fund (turned off while it paid for the plan): kept until `until`, finished then, or sooner
+ * when nothing counts any more or the plan is no longer the fund's. A chip-in bought while closing
+ * never reopens it: only the owner can.
+ */
+export function closingStep(args: { until: number; pledges: PledgeLike[]; paysPlan: boolean; now: number; funded?: boolean; shortSince?: number | null }): 'keep' | 'finish' {
+  const { until, pledges, paysPlan, now } = args;
+  if (!paysPlan || !Number.isFinite(until) || now >= until) return 'finish';
+  // Short of the goal while closing: the same grace as an open fund, then free.
+  if (args.funded === false && args.shortSince != null && now >= args.shortSince + GRACE_DAYS * DAY) return 'finish';
+  return pledges.some((p) => counts(p, now)) ? 'keep' : 'finish';
 }
 
 /**

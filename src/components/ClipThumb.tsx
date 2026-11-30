@@ -2,25 +2,61 @@
 
 import { useState } from 'react';
 
+import { clanFetch } from '@/lib/clanFetch';
+
+/** Did the clip's own route say it is gone (410)? A redirect (the usual answer) reads as not gone. */
+async function saysGone(url: string): Promise<boolean> {
+  try {
+    const res = await clanFetch(url, { redirect: 'manual', cache: 'no-store' });
+    return res.status === 410;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A clip as a still with a play button; the video itself loads only when pressed. The still is the
  * clip's poster route (Discord's media proxy frame, lib/clipFeedRules clipPosterUrl); if that gives
- * nothing, the card falls back to the video's own first frame (preload="metadata", `#t=0.1`).
+ * nothing, the card falls back to the video's own first frame (preload="metadata", `#t=0.1`). When the
+ * routes say the clip is gone from Discord (410), `onGone` tells the card; anything else that fails
+ * shows a plain "couldn't load" box rather than a black one.
  */
-export default function ClipThumb({ src, poster, label }: { src: string; poster: string; label: string }) {
+export default function ClipThumb({ src, poster, label, onGone }: { src: string; poster: string; label: string; onGone?: () => void }) {
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [broken, setBroken] = useState(false);
   const box = 'relative block aspect-video w-full overflow-hidden rounded-lg border border-card-border bg-brown-dark/60';
+
+  const failed = async (url: string, then: () => void) => {
+    if (await saysGone(url)) onGone?.();
+    else then();
+  };
+
+  if (broken) {
+    return (
+      <div className={`${box} flex items-center justify-center border-dashed text-[13px] text-text-muted`}>
+        Couldn&rsquo;t load this clip right now
+      </div>
+    );
+  }
   if (playing) {
-    return <video controls autoPlay src={src} aria-label={label} className={box} />;
+    return <video controls autoPlay src={src} aria-label={label} className={box} onError={() => void failed(src, () => setBroken(true))} />;
   }
   return (
     <button type="button" onClick={() => setPlaying(true)} aria-label={`Play: ${label}`} className={`${box} group`}>
       {posterFailed ? (
-        <video preload="metadata" muted playsInline src={`${src}#t=0.1`} aria-hidden className="h-full w-full object-cover" />
+        <video
+          preload="metadata"
+          muted
+          playsInline
+          src={`${src}#t=0.1`}
+          aria-hidden
+          className="h-full w-full object-cover"
+          onError={() => void failed(src, () => setBroken(true))}
+        />
       ) : (
         // eslint-disable-next-line @next/next/no-img-element -- a redirect to Discord's proxy, not an optimisable asset
-        <img src={poster} alt="" loading="lazy" onError={() => setPosterFailed(true)} className="h-full w-full object-cover" />
+        <img src={poster} alt="" loading="lazy" onError={() => void failed(poster, () => setPosterFailed(true))} className="h-full w-full object-cover" />
       )}
       <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/35">
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/30 transition-transform group-hover:scale-105">
