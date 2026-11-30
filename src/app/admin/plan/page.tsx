@@ -6,9 +6,11 @@ import ClanLink from '@/components/ClanLink';
 import { ensureClanCheckoutRef } from '@/lib/billing';
 import { requireClan } from '@/lib/clanContext';
 import { freemiumEnforced } from '@/lib/entitlements';
-import { PLANS, planOf, truthfulFeatures, type Plan } from '@/lib/plans';
+import { PLANS, checkoutUrlWithRef, planOf, truthfulFeatures, type Plan } from '@/lib/plans';
+import { offerYearlySwitch, withSwitch, yearlySavingUsd } from '@/lib/yearlySwitch';
+import { membershipTerm } from '@/lib/yearlySwitchDb';
 import { SITE } from '@/lib/site';
-import { parseBillingInterval, usd, withBilling, yearlyPriceUsd, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
+import { parseBillingInterval, usd, withBilling, withPayer, yearlyPriceUsd, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
 import { redirect } from 'next/navigation';
 import { clanHref } from '@/lib/clanPath';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -108,6 +110,13 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
         .sort((a, b) => (a.interval === billing ? -1 : b.interval === billing ? 1 : 0))
     : [];
   const checkoutYearly = offers.some((o) => o.interval === 'yearly');
+  // Monthly → yearly in the last week before a renewal, for whoever holds the membership (lib/yearlySwitch).
+  const holdsIt = !!session && !!billingRow?.gumroadSubscriptionId && paying && !fund && (payerView.payer ? payerView.payer.userId === session.userId : isOwner);
+  const term = holdsIt ? await membershipTerm(billingRow!.gumroadSubscriptionId) : null;
+  const switchUrl =
+    term && plan.priceUsd != null && offerYearlySwitch({ ...term, renewsAtMs: renewsMs, cancelAtPeriodEnd: !!billingRow?.cancelAtPeriodEnd }, Date.now())
+      ? withSwitch(withPayer(checkoutUrlWithRef(plan, ref, 'yearly', 'now'), payerRef))
+      : null;
   const toCancel = extras.filter((e) => e.state === 'to_cancel');
   const waiting = extras.find((e) => e.state === 'waiting') ?? null;
   const held = !paying && !!billingRow?.gumroadSubscriptionId && !!billingRow.trialEndsAt && Date.parse(billingRow.trialEndsAt) > Date.now();
@@ -220,6 +229,21 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                   </span>
                 )}
               </p>
+            )}
+            {switchUrl && plan.priceUsd != null && (
+              <div className="mt-3 rounded-lg border border-gold/40 bg-background/40 p-3">
+                <p className="text-[14px] font-semibold">
+                  Switch to yearly: {usd(yearlyPerMonthUsd(plan.priceUsd))}/mo, <span className="text-gold">{YEARLY_PITCH}</span>
+                </p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
+                  {usd(yearlyPriceUsd(plan.priceUsd) ?? 0)} a year saves {usd(yearlySavingUsd(plan.priceUsd, yearlyPriceUsd(plan.priceUsd) ?? 0))} over paying
+                  monthly. Your monthly renews {dayMonth(renewsMs)}: subscribe yearly now, then cancel the monthly on Gumroad
+                  before that date so it doesn&rsquo;t charge again. We&rsquo;ll remind you here.
+                </p>
+                <a href={switchUrl} className="mt-2 inline-block rounded-lg bg-gold px-3 py-1.5 text-[13px] font-semibold text-brown-dark hover:bg-gold-light">
+                  Switch to yearly
+                </a>
+              </div>
             )}
             <p className="mt-2 text-[14px] leading-relaxed text-text-muted">
               Your plan keeps Anvil running for every small clan that can&rsquo;t pay. Change it or see invoices any

@@ -29,6 +29,9 @@ import { operatorDiscordId } from '@/lib/welcomeDm';
 import { BOOST_SLOTS, boostSlotsFor } from '@/lib/clanBoosts';
 import { SUPPORTER_TIERS, SUPPORTER_TIER_ORDER, type SupporterTierId } from '@/lib/supporterTiers';
 import AnvilMark from '@/components/AnvilMark';
+import { manageUrl } from '@/lib/gumroadLinks';
+import { offerYearlySwitch, yearlySavingUsd } from '@/lib/yearlySwitch';
+import { supporterSwitchState } from '@/lib/yearlySwitchDb';
 import ClanLink from '@/components/ClanLink';
 import SupporterName from '@/components/SupporterName';
 import HoverHint from '@/components/HoverHint';
@@ -79,6 +82,9 @@ export default async function SupporterPage({ searchParams }: { searchParams: Pr
 
   const session = await verifyUser();
   const current = session ? await supporterForUser(session.userId) : null;
+  // Monthly → yearly near a renewal (lib/yearlySwitch): on Gumroad's own page, where Supporter's term is picked.
+  const sw = current && session ? await supporterSwitchState(session.userId).catch(() => null) : null;
+  const switchTo = sw && current && offerYearlySwitch(sw.state, Date.now()) ? { url: manageUrl(sw.subscriptionId), tier: SUPPORTER_TIERS[current.tier.id as SupporterTierId] } : null;
   // Paid slots only (invite time has none), for the one line that says they can boost.
   const boostSlots = current && session ? (await boostSlotsFor(session.userId).catch(() => ({ slots: 0 }))).slots : 0;
   const viaCookie = (await cookies()).get(REFERRAL_COOKIE)?.value ?? null;
@@ -144,6 +150,20 @@ export default async function SupporterPage({ searchParams }: { searchParams: Pr
             <SupporterName name={`Anvil ${current.tier.name}`} tier={current.tier.id} style={current.style} className="font-semibold" plain />
             <span className="-ml-1">. Thank you.</span>
           </p>
+        )}
+        {switchTo && (
+          <div className="relative mx-auto mt-4 max-w-md rounded-lg border border-gold/40 bg-gold/[0.06] p-3 text-left">
+            <p className="text-[14px] font-semibold">
+              Switch to yearly: ${switchTo.tier.yearlyUsd} a year, <span className="text-gold">two months free</span>
+            </p>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
+              That saves ${yearlySavingUsd(switchTo.tier.monthlyUsd, switchTo.tier.yearlyUsd)} over paying monthly. Your month renews soon, so it&rsquo;s a
+              good time: change your billing to yearly on Gumroad, and it takes over from your next renewal.
+            </p>
+            <a href={switchTo.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-[13px] font-semibold text-gold hover:text-gold-light">
+              Switch on Gumroad →
+            </a>
+          </div>
         )}
         {current && (() => {
           const tp = tenureProgress(current.tenureMonths, current.tenure, current.nextTenure);
