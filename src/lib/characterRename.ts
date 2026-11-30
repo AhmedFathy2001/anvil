@@ -102,6 +102,25 @@ export async function corroborateRename(accountId: number, newRsn: string): Prom
   return verdict.ok ? 'ok' : 'mismatch';
 }
 
+/**
+ * The new name's own say for a hash-proven rename: 'ok' when its hiscores XP matches this character's,
+ * 'absent' when the name is not on the hiscores at all (unranked: nothing to take), 'mismatch' when it
+ * is a different account's, 'unknown' when it can't be told (no XP on record to compare, a lookup error).
+ */
+async function newNameProof(accountId: number, newRsn: string): Promise<'ok' | 'absent' | 'mismatch' | 'unknown'> {
+  const { fetchSnapshotWithRetry } = await import('@/lib/hiscores');
+  const res = await fetchSnapshotWithRetry(newRsn);
+  if (res.kind === 'unranked') return 'absent';
+  if (res.kind !== 'value') return 'unknown';
+  const account = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { statsOverallXp: true } });
+  const lastXp = account?.statsOverallXp ?? null;
+  if (lastXp == null || lastXp <= 0) return 'unknown';
+  const { xpVerdict } = await import('@/lib/renameDetection');
+  const verdict = xpVerdict(lastXp, res.snapshot.skills?.overall?.xp ?? undefined);
+  if (!verdict) return 'unknown';
+  return verdict.ok ? 'ok' : 'mismatch';
+}
+
 function parsePrevious(raw: string | null | undefined): string[] {
   if (!raw) return [];
   try {
@@ -423,6 +442,18 @@ async function renameByHash(
     holder: holder ? { claimed: holder.claimedAt != null, playerId: holder.playerId, accountHash: holder.accountHash } : null,
   });
   if (verdict.kind === 'old') return null;
+  // The hash proves WHICH character this is; it says nothing about the new name, which the client
+  // reports. So the new name still has to agree: its hiscores match this character's XP, or it has no
+  // hiscores at all (an unranked name has no gains to take). Anything else is the old path.
+  const proof = await newNameProof(accountId, newRsn);
+  if (proof === 'mismatch') {
+    await raise(accountId, opts, newRsn, `The plugin proved by account hash which character this is, but ${newRsn}'s hiscores XP does not match ${account.rsn}'s. Not applied.`);
+    return false;
+  }
+  if (proof === 'unknown') return null;
+  // Absorbing another account's seats needs more than our own hash: the holder must carry the SAME
+  // hash, or the roster-split evidence the old path asks for.
+  const absorb: AbsorbPolicy = holder?.accountHash && holder.accountHash === opts.reportingHash ? 'hash' : 'split';
   if (verdict.kind === 'refuse') {
     await raise(
       accountId,
@@ -438,7 +469,7 @@ async function renameByHash(
     actorUserId: opts.userId,
     via: 'plugin-hash',
     note: `${opts.note} (${HASH_RENAME_NOTE})`,
-    absorb: 'hash',
+    absorb,
     reportingHash: opts.reportingHash,
   });
   if (!res.ok) {
