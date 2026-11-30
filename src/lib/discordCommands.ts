@@ -1057,6 +1057,9 @@ async function eventsCard(
   const discordId = invokerId(interaction);
   const identity = discordId ? await resolveInvoker(discordId, clan.clanId) : null;
   const key = eventKey(target.kind, target.id);
+  // Only what is running now: a typed or replayed id must not reach a draft, practice or finished board
+  // (or an upcoming weekly) that the list itself would never offer.
+  if (!(await activeItems(clan.clanId)).some((i) => i.key === key)) return null;
   if (target.kind === 'w') {
     // clan-scope: this clan -- by id AND clan, so a menu from another server can't read this one's week.
     const comp: Competition | undefined = await db.query.weeklyCompetitions.findFirst({
