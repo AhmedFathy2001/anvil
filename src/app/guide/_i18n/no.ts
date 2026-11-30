@@ -2595,6 +2595,10 @@ const no: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'Et lags kort: poeng, lagoppstilling og siste ruter. Utelat navnet for ditt eget lag.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'Alt klanen din kjører, både brett og ukentlige konkurranser. Kjører det flere, får du en meny; velg én, og bytt så mellom stillingen, brettet, reglene og din egen fremgang med knappene.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'Hver aktive Skill of the Week, toppen av hver, og hvor du ligger.',

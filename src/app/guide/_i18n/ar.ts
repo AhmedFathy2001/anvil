@@ -2590,6 +2590,10 @@ const ar: PartialGuideDict = {
         examples: ['/bingo team', '/bingo team name:Iron Wolves'],
         tip: 'بطاقة فريق: النتيجة، والتشكيلة، وآخر المربعات. اترك الاسم لترى فريقك أنت.',
       },
+      events: {
+        examples: ['/events', '/events event:SOTW: Woodcutting'],
+        tip: 'كل ما تديره عشيرتك، من اللوحات إلى المنافسات الأسبوعية. إذا كان هناك أكثر من واحد ستظهر لك قائمة؛ اختر واحدًا ثم انتقل بين الترتيب واللوحة والقواعد وتقدّمك أنت بالأزرار.',
+      },
       sotw: {
         examples: ['/sotw', '/sotw language:Deutsch'],
         tip: 'كل Skill of the Week نشط، ومتصدّرو كلٍّ منها، وأين ترتيبك.',
