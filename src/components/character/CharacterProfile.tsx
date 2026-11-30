@@ -31,8 +31,8 @@ import PlayerShapeRadar from '@/components/PlayerShapeRadar';
 import type { ProfileLinkState } from '@/lib/profileLink';
 import { bossPagesFor } from '@/lib/clogKillcounts';
 import { dropsForAccount, momentsForMembers } from '@/lib/momentsStore';
-import { profileClips } from '@/lib/clipFeed';
-import MemberClips from '@/components/ClipCard';
+import { profileClipCount } from '@/lib/clipFeed';
+import { PROFILE_CLIPS_COUNT_CAP } from '@/lib/clipFeedRules';
 import { collapseMomentRuns } from '@/lib/feedRuns';
 import { siteReactions } from '@/lib/siteReactions';
 import { getCollectionLog } from '@/lib/clogRead';
@@ -203,10 +203,11 @@ export default async function CharacterProfile({
   const streakP = streakForAccount(accountId).catch(() => null);
   // Clips posted to a clan's clips channel (lib/clipFeed): in a clan's view that clan's only, on /p/
   // every clan this viewer may read. Never a personal webhook's. Not in the locker, which has its
-  // own card of every clip (app/profile/YourClips). Decoration: a failed read is no section.
+  // own card of every clip (app/profile/YourClips). Only the count here, for the Clips tab's label
+  // (0 hides it); the tab fetches its pages when opened. Decoration: a failed read is no tab.
   const clipsP = embedded
-    ? Promise.resolve([])
-    : profileClips(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => []);
+    ? Promise.resolve(0)
+    : profileClipCount(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => 0);
   const rsn = profile.rsn;
   const viewerPlayerId = viewer?.playerId ?? null;
 
@@ -567,7 +568,6 @@ export default async function CharacterProfile({
       {/* The owner's streams and their Supporter display case. */}
       <ConnectedAccounts links={connected} className="-mt-3 mb-6" />
       <DisplayCase entries={showcase} showRsn={false} className="mb-6" />
-      <MemberClips clips={clips} />
       {streak && streak.best > 0 && !embedded && <StreakHistory streak={streak} />}
 
       {/* One human, several accounts. Null for a single linked account, and for a signed-out visitor. */}
@@ -602,6 +602,7 @@ export default async function CharacterProfile({
         // the tab state so the requested collection page opens instead of preserving a stale tab.
         key={`${progressTab && !link.tab ? 'collection' : link.tab ?? 'stats'}:${link.page ?? ''}`}
         bossPages={bossPagesFor(profile.bosses)}
+        clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId }}
         initial={progressTab && !link.tab ? { ...link, tab: 'collection' } : link}
         profile={profile}
         series={series}
