@@ -169,7 +169,13 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
   if (clan.fundClosingAt) {
     // Turned off while it paid for the plan: kept until the last paid chip-in runs out, never reopened
     // by a chip-in (only the owner reopens it), then gone and the clan on free.
-    if (closingStep({ until: stampMs(clan.fundClosingAt), pledges, paysPlan: fundPaysPlan(clan), now }) === 'keep') return { step: 'closing', totals };
+    const closingShort = clan.fundShortSince ? stampMs(clan.fundShortSince) : totals.funded ? null : now;
+    if (closingStep({ until: stampMs(clan.fundClosingAt), pledges, paysPlan: fundPaysPlan(clan), now, funded: totals.funded, shortSince: closingShort }) === 'keep') {
+      // The grace clock runs while closing too: started when it falls short, cleared when it is back.
+      const want = totals.funded ? null : new Date(closingShort ?? now).toISOString();
+      if ((clan.fundShortSince ?? null) !== want && !(want && clan.fundShortSince)) await db.update(clans).set({ fundShortSince: want }).where(eq(clans.id, clan.id));
+      return { step: 'closing', totals };
+    }
     const free = PLANS.free;
     await db
       .update(clans)
@@ -236,10 +242,10 @@ export async function setFundPlan(clanId: number, actorUserId: number, plan: Fun
   if (plan === null) {
     if (!clan.fundPlan || clan.fundClosingAt) return { ok: true };
     // Turning off refunds nobody and charges nobody again: it waits only for chip-ins that still renew.
-    const step = turnOffPlan({ pledges, paysPlan: fundPaysPlan(clan), now });
+    const step = turnOffPlan({ pledges, paysPlan: fundPaysPlan(clan), now, funded: fundTotals(clan.fundPlan as FundPlanId, pledges, now).funded, shortSince: clan.fundShortSince ? stampMs(clan.fundShortSince) : null });
     if (step.kind === 'refuse') return { ok: false, error: stillRenewingText(step.renewing), status: 409 };
     if (step.kind === 'close') {
-      await db.update(clans).set({ fundClosingAt: new Date(step.until).toISOString(), fundShortSince: null }).where(eq(clans.id, clanId));
+      await db.update(clans).set({ fundClosingAt: new Date(step.until).toISOString() }).where(eq(clans.id, clanId));
       await audit(clanId, 'fund_closing', { plan: clan.fundPlan, until: new Date(step.until).toISOString() }, actorUserId);
       return { ok: true };
     }

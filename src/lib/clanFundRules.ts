@@ -135,12 +135,18 @@ export type TurnOff = { kind: 'refuse'; renewing: number } | { kind: 'end' } | {
  * What turning the fund off does now. `paysPlan`: the plan in force is the fund's (fundPaysPlan).
  * Refused while a chip-in still renews; else it ends at once, or closes until the last paid one ends.
  */
-export function turnOffPlan(args: { pledges: PledgeLike[]; paysPlan: boolean; now: number }): TurnOff {
+export function turnOffPlan(args: { pledges: PledgeLike[]; paysPlan: boolean; now: number; funded?: boolean; shortSince?: number | null }): TurnOff {
   const renewing = args.pledges.filter((p) => p.status === 'active').length;
   if (renewing > 0) return { kind: 'refuse', renewing };
   if (!args.paysPlan) return { kind: 'end' };
-  const until = lastPaidEnd(args.pledges, args.now);
-  return until == null ? { kind: 'end' } : { kind: 'close', until };
+  const last = lastPaidEnd(args.pledges, args.now);
+  if (last == null) return { kind: 'end' };
+  // A fund already short of its goal keeps only the grace it had anyway: turning it off never buys
+  // more plan time than staying on would have.
+  const short = args.funded === false || args.shortSince != null;
+  if (!short) return { kind: 'close', until: last };
+  const graceEnd = (args.shortSince ?? args.now) + GRACE_DAYS * DAY;
+  return graceEnd <= args.now ? { kind: 'end' } : { kind: 'close', until: Math.min(last, graceEnd) };
 }
 
 /** The owner's words when a chip-in still renews. */
@@ -153,9 +159,11 @@ export function stillRenewingText(n: number): string {
  * when nothing counts any more or the plan is no longer the fund's. A chip-in bought while closing
  * never reopens it: only the owner can.
  */
-export function closingStep(args: { until: number; pledges: PledgeLike[]; paysPlan: boolean; now: number }): 'keep' | 'finish' {
+export function closingStep(args: { until: number; pledges: PledgeLike[]; paysPlan: boolean; now: number; funded?: boolean; shortSince?: number | null }): 'keep' | 'finish' {
   const { until, pledges, paysPlan, now } = args;
   if (!paysPlan || !Number.isFinite(until) || now >= until) return 'finish';
+  // Short of the goal while closing: the same grace as an open fund, then free.
+  if (args.funded === false && args.shortSince != null && now >= args.shortSince + GRACE_DAYS * DAY) return 'finish';
   return pledges.some((p) => counts(p, now)) ? 'keep' : 'finish';
 }
 

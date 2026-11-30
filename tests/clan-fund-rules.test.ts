@@ -95,3 +95,16 @@ test('a closing fund keeps the plan until the last paid end, then finishes; a ne
   // A membership took the plan over: the fund just ends, it never touches that plan.
   assert.equal(closingStep({ until, pledges: [paid], paysPlan: false, now: NOW }), 'finish');
 });
+
+test('turning off a fund already short of its goal keeps only the grace it had, never the paid year', () => {
+  const cancelled = { status: 'cancelling', cents: 3000, currentPeriodEnd: iso(NOW + 300 * DAY) };
+  // Short for 2 days: 5 grace days left, not 300.
+  assert.deepEqual(turnOffPlan({ pledges: [cancelled], paysPlan: true, now: NOW, funded: false, shortSince: NOW - 2 * DAY }), { kind: 'close', until: NOW + 5 * DAY });
+  // Just fell short (sweep not run yet): a fresh 7-day grace.
+  assert.deepEqual(turnOffPlan({ pledges: [cancelled], paysPlan: true, now: NOW, funded: false, shortSince: null }), { kind: 'close', until: NOW + 7 * DAY });
+  // Grace already over: ends now.
+  assert.deepEqual(turnOffPlan({ pledges: [cancelled], paysPlan: true, now: NOW, funded: false, shortSince: NOW - 8 * DAY }), { kind: 'end' });
+  // Closing, then falls short: finishes when the grace runs out.
+  assert.equal(closingStep({ until: NOW + 300 * DAY, pledges: [cancelled], paysPlan: true, now: NOW, funded: false, shortSince: NOW - 8 * DAY }), 'finish');
+  assert.equal(closingStep({ until: NOW + 300 * DAY, pledges: [cancelled], paysPlan: true, now: NOW, funded: false, shortSince: NOW - 1 * DAY }), 'keep');
+});
