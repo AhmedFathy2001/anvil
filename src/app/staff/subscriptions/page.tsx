@@ -20,6 +20,7 @@ import {
 import ClanLink from '@/components/ClanLink';
 import UnmatchedPurchases from './UnmatchedPurchases';
 import OpenMemberships from './OpenMemberships';
+import ToCancelList from './ToCancelList';
 
 export const dynamic = 'force-dynamic';
 
@@ -164,6 +165,7 @@ export default async function StaffSubscriptionsPage({
       <UnmatchedPurchases open={unmatched.open} resolved={unmatched.resolved} canResolve={hasPlatformRole(actor.role, CAN_BILL)} />
 
       {/* Two memberships at once, and memberships waiting for their first charge (lib/extraMemberships). */}
+      <ToCancelList />
       <OpenMemberships />
 
       <div className="mt-5 flex gap-1 border-b border-card-border overflow-x-auto overflow-y-hidden scroll-quiet">

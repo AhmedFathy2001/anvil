@@ -112,7 +112,7 @@ async function tellPayerStopped(clan: typeof clans.$inferSelect, payerUserId: nu
     .insert(userNotices)
     .values({ userId: payerUserId, kind: NOTICE_KIND, refId: clan.id, title: text.payer.title, body: `${text.payer.body} ${tag}`, createdAt: new Date().toISOString() })
     .catch(() => {});
-  payerDeps.dm(payerUserId, { title: text.payer.title, description: text.payer.body }, '/settings').catch(() => false);
+  payerDeps.dm(payerUserId, { title: text.payer.title, description: text.payer.body }, '/settings/account#cancel').catch(() => false);
   return true;
 }
 

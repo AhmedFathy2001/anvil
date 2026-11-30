@@ -1,3 +1,4 @@
+import CancelOnGumroad from '@/components/CancelOnGumroad';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
 import TrialCard from '@/components/TrialCard';
 import { SUPPORTER_CHECKOUT } from '@/lib/buyOffer';
@@ -22,11 +23,10 @@ export default function SupporterPlanNotes({ notes, earlyBird = true }: { notes:
     <div className="mb-6 flex flex-col gap-3">
       {notes.toCancel.map((m) => (
         <div key={m.rowId} role="status" className="rounded-xl border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-[13.5px] leading-relaxed text-orange-200">
-          {TWO_MEMBERSHIPS_NOTICE}:{' '}
-          <a href={manageUrl(m.subscriptionId)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-            manage your older {m.tierName} membership on Gumroad
-          </a>
-          . Gumroad emails a sign-in link to the address you paid with. This notice goes away once Gumroad tells us it is cancelled.
+          {TWO_MEMBERSHIPS_NOTICE}: your older {m.tierName} membership. This notice goes away once Gumroad tells us it is cancelled.
+          <div className="mt-2">
+            <CancelOnGumroad subscriptionId={m.subscriptionId} label={`Cancel the older ${m.tierName} one on Gumroad`} />
+          </div>
         </div>
       ))}
       {notes.held && (

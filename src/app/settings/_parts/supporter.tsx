@@ -17,6 +17,7 @@ import { supporterPlanNotes } from '@/lib/supporterPlanNotes';
 import { SECOND_MEMBERSHIP_WARNING } from '@/lib/supporterDuplicates';
 import { Pill, SettingsGroup, SettingsRow } from '../_ui';
 import { settingsSession } from '@/app/settings/settingsSession';
+import { CancelGroups } from './cancel';
 
 /**
  * Your plan (the top of Account): the subscription, every perk once with the tier it needs,
@@ -67,6 +68,9 @@ export async function PlanGroups() {
           <span className="text-text-muted">Boost any clan you&rsquo;re a member of →</span>
         </ClanLink>
       )}
+
+      {/* Memberships this person holds that should be cancelled, one click each (lib/cancelList). */}
+      <CancelGroups />
 
       {/* A trial or gift from Anvil, a membership waiting for its first payment, two memberships at once. */}
       <SupporterPlanNotes notes={notes} earlyBird={false} />

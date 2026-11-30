@@ -1,3 +1,4 @@
+import CancelOnGumroad from '@/components/CancelOnGumroad';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
@@ -219,11 +220,24 @@ function PlanCard({ card, earlyBird = true }: { card: BillingCardModel; earlyBir
           role="status"
           className={`mt-3 rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed ${m.askCancel ? 'border-orange-500/40 bg-orange-500/10 text-orange-200' : 'border-card-border text-text-muted'}`}
         >
-          {m.lead}:{' '}
-          <a href={manageUrl(m.subscriptionId)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-            {m.link}
-          </a>
-          .{m.askCancel && ' Gumroad emails a sign-in link to the address you paid with. This notice goes away once that membership has ended.'}
+          {m.askCancel ? (
+            <>
+              {m.lead}. {m.held ? 'This notice goes away once that membership has ended.' : 'Whoever pays for the plan has to cancel it on Gumroad.'}
+              {m.held && (
+                <div className="mt-2">
+                  <CancelOnGumroad subscriptionId={m.subscriptionId} />
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {m.lead}:{' '}
+              <a href={manageUrl(m.subscriptionId)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                {m.link}
+              </a>
+              .
+            </>
+          )}
         </div>
       ))}
 

@@ -24,6 +24,7 @@ import { manageUrl } from '@/lib/gumroadLinks';
 import { clanTrialUsed } from '@/lib/planTrials';
 import { SECOND_MEMBERSHIP_WARNING, extraMembershipNotice } from '@/lib/supporterDuplicates';
 import BuyButtons from '@/components/BuyButtons';
+import CancelOnGumroad from '@/components/CancelOnGumroad';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
 import PlanTrialPanel from '@/components/PlanTrialPanel';
 import PlanPayers from './PlanPayers';
@@ -126,6 +127,8 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
       ? withSwitch(withPayer(checkoutUrlWithRef(plan, ref, 'yearly', 'now'), payerRef))
       : null;
   const toCancel = extras.filter((e) => e.state === 'to_cancel');
+  // Who holds an extra membership, as Anvil knows it (lib/cancelList): the recorded payer, else the owner.
+  const holdsExtras = !!session && (billingRow?.planPaidByUserId != null ? billingRow.planPaidByUserId === session.userId : isOwner);
   const waiting = extras.find((e) => e.state === 'waiting') ?? null;
   const held = !paying && !!billingRow?.gumroadSubscriptionId && !!billingRow.trialEndsAt && Date.parse(billingRow.trialEndsAt) > Date.now();
   const dayMonth = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -183,11 +186,25 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
             role="status"
             className={`mt-5 rounded-xl border px-4 py-3 text-[13.5px] leading-relaxed ${n.askCancel ? 'border-orange-500/40 bg-orange-500/10 text-orange-200' : 'border-card-border text-text-muted'}`}
           >
-            {n.lead}:{' '}
-            <a href={manageUrl(m.gumroadSubscriptionId)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
-              {n.link}
-            </a>
-            .{n.askCancel && ' Gumroad emails a sign-in link to the address you paid with. This notice goes away once that membership has ended.'}
+            {n.askCancel ? (
+              <>
+                {n.lead}.{' '}
+                {holdsExtras ? 'This notice goes away once that membership has ended.' : 'Whoever pays for the plan has to cancel it on Gumroad; they see the button here.'}
+                {holdsExtras && (
+                  <div className="mt-2">
+                    <CancelOnGumroad subscriptionId={m.gumroadSubscriptionId} />
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {n.lead}:{' '}
+                <a href={manageUrl(m.gumroadSubscriptionId)} target="_blank" rel="noopener noreferrer" className="font-semibold underline">
+                  {n.link}
+                </a>
+                .
+              </>
+            )}
           </div>
         );
       })}
