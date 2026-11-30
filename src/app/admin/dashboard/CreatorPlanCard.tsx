@@ -11,7 +11,7 @@ import { clans } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import BuyButtons from '@/components/BuyButtons';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
-import { usd, withBilling, yearlyPriceUsd, type BillingInterval } from '@/lib/billingInterval';
+import { usd, withBilling, yearlyPriceUsd, type BillingInterval, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
 
 /**
  * A creator's plan, in plain words, on their dashboard (lib/creatorPlans): which plan, the most
@@ -138,7 +138,7 @@ export default async function CreatorPlanCard({
           <p className="text-[15px] font-semibold">
             {next.name}: ${next.priceUsd} a month
             {checkoutYearly && yearly != null && (
-              <span className="font-normal text-text-muted"> or {usd(yearly)} a year (12 months for the price of 10)</span>
+              <span className="font-normal text-text-muted"> or {usd(yearlyPerMonthUsd(next.priceUsd ?? 0))} a month billed yearly ({usd(yearly)} a year, {YEARLY_PITCH})</span>
             )}
           </p>
           <EarlyBirdBadge className="mt-1.5" />

@@ -20,7 +20,7 @@ test('the yearly rule is the Supporter one: ten months for a year', () => {
   assert.equal(yearlyPriceUsd(null), null);
   assert.equal(yearlyPerMonthUsd(2.99), 2.49);
   assert.equal(priceLine(2.99, 'monthly'), '$2.99/mo');
-  assert.equal(priceLine(2.99, 'yearly'), '$29.90/yr · $2.49/mo');
+  assert.equal(priceLine(2.99, 'yearly'), '$2.49/mo, billed $29.90 yearly');
 });
 
 test('?billing= parsing and links', () => {

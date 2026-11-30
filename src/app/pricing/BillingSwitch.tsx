@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTransition } from 'react';
 
 import { Segmented } from '@/app/admin/events/[eventId]/settings/controls';
-import { withBilling, type BillingInterval } from '@/lib/billingInterval';
+import { withBilling, YEARLY_PITCH, type BillingInterval } from '@/lib/billingInterval';
 
 /**
  * Monthly / Yearly for the whole of /pricing. The choice lives in the URL (?billing=yearly) and the
@@ -25,7 +25,7 @@ export default function BillingSwitch({ value }: { value: BillingInterval }) {
         showHint={false}
         options={[
           { value: 'monthly', label: 'Monthly' },
-          { value: 'yearly', label: 'Yearly · 12 months for the price of 10' },
+          { value: 'yearly', label: `Yearly, ${YEARLY_PITCH}` },
         ]}
         onChange={(v) =>
           start(() => {

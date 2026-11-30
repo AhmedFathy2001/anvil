@@ -38,13 +38,17 @@ export function yearlyPerMonthUsd(monthlyUsd: number): number {
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
 
+/** How yearly is pitched everywhere: the saving in months, not "the price of 10". */
+export const YEARLY_PITCH = `${12 - YEARLY_MONTHS_CHARGED} months free`;
+
 /**
- * The price line for a paid tier at an interval: "$2.99/mo", or "$29.90/yr · $2.49/mo".
+ * The price line for a paid tier at an interval: "$2.99/mo", or "$2.49/mo, billed $29.90 yearly". Yearly
+ * leads with its per-month price: the number people compare against the monthly one.
  * Free (0) and negotiated (null) are the caller's own words.
  */
 export function priceLine(monthlyUsd: number, interval: BillingInterval): string {
   if (interval === 'monthly') return `${usd(monthlyUsd)}/mo`;
-  return `${usd(yearlyPriceUsd(monthlyUsd) ?? 0)}/yr · ${usd(yearlyPerMonthUsd(monthlyUsd))}/mo`;
+  return `${usd(yearlyPerMonthUsd(monthlyUsd))}/mo, billed ${usd(yearlyPriceUsd(monthlyUsd) ?? 0)} yearly`;
 }
 
 /**

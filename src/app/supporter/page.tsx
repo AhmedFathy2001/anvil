@@ -250,7 +250,7 @@ export default async function SupporterPage({ searchParams }: { searchParams: Pr
 
       <p className="mt-6 text-center text-[13px] text-text-dim">
         Billed through Gumroad, monthly or yearly: you pick at checkout. Cancel any time and your perks last to the
-        end of the term you paid for. A year costs the same as ten months.
+        end of the term you paid for. Yearly is two months free.
       </p>
     </div>
   );

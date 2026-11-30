@@ -8,7 +8,7 @@ import { requireClan } from '@/lib/clanContext';
 import { freemiumEnforced } from '@/lib/entitlements';
 import { PLANS, planOf, truthfulFeatures, type Plan } from '@/lib/plans';
 import { SITE } from '@/lib/site';
-import { parseBillingInterval, usd, withBilling, yearlyPriceUsd } from '@/lib/billingInterval';
+import { parseBillingInterval, usd, withBilling, yearlyPriceUsd, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
 import { redirect } from 'next/navigation';
 import { clanHref } from '@/lib/clanPath';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -276,7 +276,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
               </h2>
               <p className="text-[14px] text-text-muted">
                 ${fits.priceUsd} a month
-                {checkoutYearly && yearly != null && <> or {usd(yearly)} a year (12 months for the price of 10)</>}
+                {checkoutYearly && yearly != null && <> or {usd(yearlyPerMonthUsd(fits!.priceUsd ?? 0))} a month billed yearly ({usd(yearly)} a year, {YEARLY_PITCH})</>}
               </p>
               <EarlyBirdBadge />
               <p className="text-[13px] leading-relaxed text-text-muted">
