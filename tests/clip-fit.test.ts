@@ -39,7 +39,7 @@ test('a 40 s noisy 1080p clip over the cap comes back cut to the tail and under 
     const bytes = readFileSync(src);
     assert.ok(bytes.length > 10 * MB, `source ${bytes.length}`);
     const file = new File([bytes], 'replay.mkv', { type: 'video/x-matroska' });
-    const fitted = await fitClip(file, 10 * MB);
+    const fitted = await fitClip(await file.arrayBuffer(), file.name, 10 * MB);
     assert.ok(fitted, 'fitted');
     assert.ok(fitted!.bytes.byteLength <= 10 * MB, String(fitted!.bytes.byteLength));
     assert.equal(fitted!.filename, 'replay.mp4');
@@ -53,13 +53,13 @@ test('only real MP4/MOV or Matroska headers reach ffmpeg; local files only', asy
   assert.equal(containerOf(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0])), 'matroska');
   assert.equal(containerOf(new TextEncoder().encode('#EXTM3U\nfile:///etc/passwd')), null);
   const playlist = new File([new TextEncoder().encode('#EXTM3U\n#EXT-X-TARGETDURATION:1\nfile:///etc/passwd\n')], 'replay.mkv');
-  assert.equal(await fitClip(playlist, 10 * MB), null, 'a playlist renamed .mkv is refused');
+  assert.equal(await fitClip(await playlist.arrayBuffer(), playlist.name, 10 * MB), null, 'a playlist renamed .mkv is refused');
   const t = trimArgs('in', 'out.mp4', 'matroska');
   assert.deepEqual(t.slice(t.indexOf('-protocol_whitelist'), t.indexOf('-i') + 1), ['-protocol_whitelist', 'file', '-f', 'matroska', '-i']);
 });
 
 test('a small MP4 is posted as sent', async () => {
   const file = new File([new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, ...new Array(992).fill(0)])], 'clip.mp4', { type: 'video/mp4' });
-  const fitted = await fitClip(file, 10 * MB);
+  const fitted = await fitClip(await file.arrayBuffer(), file.name, 10 * MB);
   assert.equal(fitted!.bytes.byteLength, 1000);
 });

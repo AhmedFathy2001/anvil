@@ -2,13 +2,14 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, accountStatSnapshots, memberClogItems } from '@/db/schema';
 import { parseStatKeyTimes } from '@/lib/liveStats';
-import { dropRarity, enrichNotable, freshSiteKc, judgeDropFor, type CandidateItem, type DropCandidate, type DropVerdict } from '@/lib/notifyDrops';
+import { clanTakes, dropRarity, enrichNotable, freshSiteKc, judgeDropFor, type CandidateItem, type DropCandidate, type DropVerdict } from '@/lib/notifyDrops';
 import { parsePluginStats } from '@/lib/pluginStats';
 import { jsonStatValue } from '@/lib/statTracking';
 import { characterClanDrops, dropHookFilters } from '@/lib/notifyDefaults';
 import { itemNameIndex } from '@/lib/notifyDropItems';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { clanPluginSettings } from '@/lib/pluginConfigEnrolled';
+import { getClanDropDefaults } from '@/lib/pluginConfig';
 import { pluginModeThresholds } from '@/lib/worldModeStore';
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
@@ -63,16 +64,28 @@ export async function judgeDropRequest(
     dropHookFilters(userId),
   ]);
   const clan = await characterClanDrops(accountId, clanId, settings.dropRarityFloor);
-  return judgeDropFor(candidate, {
+  const ctx = {
     prefs,
     clan,
     mode,
     guaranteed: settings.facts?.guaranteed,
     nameOf: names.nameOf,
     // The clan's own list: an item only on the person's list posts to their own webhooks, not here.
-    clanAlways: new Set((settings.alwaysNotifyItems ?? []).map((n: string) => n.trim().toLowerCase())),
-  }, hooks);
+    clanAlways: alwaysSet(settings.alwaysNotifyItems),
+  };
+  const verdict = judgeDropFor(candidate, ctx, hooks);
+  if (!verdict) return null;
+  // A host clan judges a guest's drop by ITS rules (Ahmed, 2026-11-30: a 150k shard at 1/1,524 reached
+  // a 1/128-and-1m channel because only the guest's own clan's rules and Anvil's minimums were asked).
+  verdict.takesClan = async (hostId: number) => {
+    const [host, defaults] = await Promise.all([clanPluginSettings(hostId), getClanDropDefaults(hostId)]);
+    const floor = host.dropRarityFloor != null && host.dropRarityFloor > 0 ? host.dropRarityFloor : null;
+    return clanTakes(candidate, { ...ctx, clan: { ...defaults, hardFloor: floor }, clanAlways: alwaysSet(host.alwaysNotifyItems) });
+  };
+  return verdict;
 }
+
+const alwaysSet = (items: string[] | null | undefined) => new Set((items ?? []).map((n: string) => n.trim().toLowerCase()));
 
 /**
  * A notable item's facts with what the site knows added (lib/notifyDrops enrichNotable): an unlock's

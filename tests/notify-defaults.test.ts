@@ -15,7 +15,7 @@ import {
   prefsFromRuneLite,
   type ClanDropSettings,
 } from '../src/lib/notifyPrefs';
-import { dropPasses, judgeDrop, judgeDropFor, keepDropDestinations, type JudgeContext } from '../src/lib/notifyDrops';
+import { clanTakes, dropPasses, judgeDrop, judgeDropFor, keepDropDestinations, type JudgeContext } from '../src/lib/notifyDrops';
 
 const clan = (over: Partial<ClanDropSettings> = {}): ClanDropSettings => ({ ...NO_CLAN_DROPS, ...over });
 const ctx = (over: Partial<JudgeContext> = {}): JudgeContext => ({
@@ -243,4 +243,15 @@ test("rule 2 can't be set below Anvil's value minimum, and a guest clan never ge
   const v = judgeDropFor(zulrah([cheap]), ctx({ clan: clan({ value: 100_000, big: 200_000 }) }), []);
   assert.ok(v && v.clan, 'their own clan takes it');
   assert.equal(v?.shared, false, 'a clan they only guest in does not');
+});
+
+test("a guest's drop is held to the host clan's own rules, not just their own clan's", () => {
+  // The person's own clan takes 1/1,000 alone: a worthless 1/4,000 pet posts there.
+  const own = ctx({ clan: clan({ value: 1_000_000, rarity: 1_000, mode: 'or' }) });
+  assert.ok(judgeDropFor(zulrah([jar]), own, [])?.clan);
+  // A host asking 1/128 AND 1m takes none of it...
+  assert.equal(clanTakes(zulrah([jar]), { ...own, clan: clan({ value: 1_000_000, rarity: 128, mode: 'and' }) }), false);
+  // ...but does take a rare drop worth the value too.
+  const rich = { ...jar, value: 60_000_000 };
+  assert.equal(clanTakes(zulrah([rich]), { ...own, clan: clan({ value: 1_000_000, rarity: 128, mode: 'and' }) }), true);
 });
