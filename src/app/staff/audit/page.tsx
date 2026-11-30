@@ -38,6 +38,7 @@ const WHAT: Record<string, string> = {
   platform_clan_deleted: 'Clan deleted',
   // A person deleting their own account (lib/erasePerson). Counts only, never who.
   platform_account_deleted: 'Account deleted by its holder',
+  platform_rename_auto: 'Rename auto-approved (account hash)',
   platform_act_as_granted: 'Borrowed a grant in this clan',
   platform_act_as_revoked: 'Handed back a borrowed grant',
   // The reports inbox (/staff/promotions, lib/platformReports). Never the reporter.
