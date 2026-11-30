@@ -1737,6 +1737,13 @@
       "when": 1795946050707,
       "tag": "0311_clip_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1795946110707,
+      "tag": "0312_clan_fund_closing",
+      "breakpoints": true
     }
   ]
 }

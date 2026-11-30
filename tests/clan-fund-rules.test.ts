@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { counts, fundCheckoutUrl, fundStep, fundTotals, goalCents, totalIn, usd, yearlyCents } from '../src/lib/clanFundRules.ts';
+import { closingStep, counts, fundCheckoutUrl, fundStep, fundTotals, goalCents, lastPaidEnd, stillRenewingText, totalIn, turnOffPlan, usd, yearlyCents } from '../src/lib/clanFundRules.ts';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-11-23T12:00:00Z');
@@ -63,4 +63,35 @@ test('checkout carries the clan ref, the person, and cover for the payer', () =>
   assert.equal(fundCheckoutUrl(null, 'cref', 'p'), null);
   assert.equal(usd(6990), '$69.90');
   assert.equal(usd(600), '$6');
+});
+
+test('turning off: only cancelled, paid chip-ins left → allowed; anything still renewing → refused with the count', () => {
+  const cancelled = { status: 'cancelling', cents: 3000, currentPeriodEnd: iso(NOW + 300 * DAY) };
+  // Not paying for the plan: ends at once, paid ones just run out.
+  assert.deepEqual(turnOffPlan({ pledges: [cancelled], paysPlan: false, now: NOW }), { kind: 'end' });
+  // Paying for it: closes until the last paid one ends.
+  const later = { ...cancelled, currentPeriodEnd: iso(NOW + 350 * DAY) };
+  assert.deepEqual(turnOffPlan({ pledges: [cancelled, later], paysPlan: true, now: NOW }), { kind: 'close', until: NOW + 350 * DAY });
+  // Nothing counts any more: ends at once even if it paid.
+  assert.deepEqual(turnOffPlan({ pledges: [{ status: 'ended', cents: 600 }], paysPlan: true, now: NOW }), { kind: 'end' });
+  // Still renewing: refused, counted.
+  const r = turnOffPlan({ pledges: [cancelled, { status: 'active', cents: 600 }, { status: 'active', cents: 900 }], paysPlan: true, now: NOW });
+  assert.deepEqual(r, { kind: 'refuse', renewing: 2 });
+  assert.match(stillRenewingText(2), /^2 chip-ins still renew\./);
+  assert.match(stillRenewingText(1), /^1 chip-in still renews\./);
+  assert.equal(lastPaidEnd([{ status: 'cancelling', cents: 600, currentPeriodEnd: iso(NOW - DAY) }], NOW), null);
+});
+
+test('a closing fund keeps the plan until the last paid end, then finishes; a new chip-in never reopens it', () => {
+  const until = NOW + 30 * DAY;
+  const paid = { status: 'cancelling', cents: 3000, currentPeriodEnd: iso(until) };
+  assert.equal(closingStep({ until, pledges: [paid], paysPlan: true, now: NOW }), 'keep');
+  assert.equal(closingStep({ until, pledges: [paid], paysPlan: true, now: until }), 'finish');
+  // A chip-in bought while closing counts, but the fund still finishes on the day it said.
+  const fresh = { status: 'active', cents: 6000 };
+  assert.equal(closingStep({ until, pledges: [paid, fresh], paysPlan: true, now: until + DAY }), 'finish');
+  // Everything refunded early: finishes at once.
+  assert.equal(closingStep({ until, pledges: [{ ...paid, status: 'refunded' }], paysPlan: true, now: NOW }), 'finish');
+  // A membership took the plan over: the fund just ends, it never touches that plan.
+  assert.equal(closingStep({ until, pledges: [paid], paysPlan: false, now: NOW }), 'finish');
 });

@@ -27,7 +27,10 @@ import { canPayForPlan } from '@/lib/planPayers';
 import {
   FUND_PLANS,
   WARN_DAYS,
+  closingStep,
   fundPaysPlan,
+  stillRenewingText,
+  turnOffPlan,
   fundStep,
   fundTotals,
   isFundPlan,
@@ -36,6 +39,7 @@ import {
   usd,
   type FundPlanId,
   type FundTotals,
+  type TurnOff,
 } from '@/lib/clanFundRules';
 
 type Clan = typeof clans.$inferSelect;
@@ -158,10 +162,22 @@ export async function recomputeFund(clanId: number, now = Date.now()): Promise<{
   const plan = isFundPlan(clan.fundPlan) ? clan.fundPlan : null;
   const pledges = await pledgesFor(clanId);
   if (!plan) {
-    // No fund: nothing it can grant. (Turning it off is refused while chip-ins count, lib setFundPlan.)
+    // No fund: nothing it can grant. A chip-in bought for a fund that's off is only recorded.
     return { step: 'none', totals: null };
   }
   const totals = fundTotals(plan, pledges, now);
+  if (clan.fundClosingAt) {
+    // Turned off while it paid for the plan: kept until the last paid chip-in runs out, never reopened
+    // by a chip-in (only the owner reopens it), then gone and the clan on free.
+    if (closingStep({ until: stampMs(clan.fundClosingAt), pledges, paysPlan: fundPaysPlan(clan), now }) === 'keep') return { step: 'closing', totals };
+    const free = PLANS.free;
+    await db
+      .update(clans)
+      .set({ fundPlan: null, fundFunded: false, fundShortSince: null, fundClosingAt: null, ...(fundPaysPlan(clan) ? { plan: free.id, memberCap: free.memberCap } : {}) })
+      .where(eq(clans.id, clan.id));
+    await audit(clan.id, 'fund_off', { plan, closed: true, total: totals.total });
+    return { step: 'closed', totals };
+  }
   const shortSince = clan.fundShortSince ? stampMs(clan.fundShortSince) : null;
   // Granted = the plan in force is the fund's own (a membership or staff edit clears fundFunded).
   const step = fundStep({ funded: totals.funded, granted: fundPaysPlan(clan), shortSince, blocked: membershipPaysPlan(clan), now });
@@ -218,13 +234,25 @@ export async function setFundPlan(clanId: number, actorUserId: number, plan: Fun
   const pledges = await pledgesFor(clanId);
   const now = Date.now();
   if (plan === null) {
-    if (!clan.fundPlan) return { ok: true };
-    const t = fundTotals(clan.fundPlan as FundPlanId, pledges, now);
-    if (t.total > 0) {
-      return { ok: false, error: 'Chip-ins are still running. The fund can be turned off once members have cancelled theirs.', status: 409 };
+    if (!clan.fundPlan || clan.fundClosingAt) return { ok: true };
+    // Turning off refunds nobody and charges nobody again: it waits only for chip-ins that still renew.
+    const step = turnOffPlan({ pledges, paysPlan: fundPaysPlan(clan), now });
+    if (step.kind === 'refuse') return { ok: false, error: stillRenewingText(step.renewing), status: 409 };
+    if (step.kind === 'close') {
+      await db.update(clans).set({ fundClosingAt: new Date(step.until).toISOString(), fundShortSince: null }).where(eq(clans.id, clanId));
+      await audit(clanId, 'fund_closing', { plan: clan.fundPlan, until: new Date(step.until).toISOString() }, actorUserId);
+      return { ok: true };
     }
-    await db.update(clans).set({ fundPlan: null, fundShortSince: null, ...(clan.fundFunded ? { plan: PLANS.free.id, memberCap: PLANS.free.memberCap, fundFunded: false } : {}) }).where(eq(clans.id, clanId));
+    await db.update(clans).set({ fundPlan: null, fundShortSince: null, fundClosingAt: null, ...(clan.fundFunded ? { plan: PLANS.free.id, memberCap: PLANS.free.memberCap, fundFunded: false } : {}) }).where(eq(clans.id, clanId));
     await audit(clanId, 'fund_off', { plan: clan.fundPlan }, actorUserId);
+    return { ok: true };
+  }
+  // A closing fund reopens only for its own plan: the owner changed their mind.
+  if (clan.fundClosingAt) {
+    if (plan !== clan.fundPlan) return { ok: false, error: 'The fund is closing. Reopen it for the same plan, or wait until it has ended to start another.', status: 409 };
+    await db.update(clans).set({ fundClosingAt: null }).where(eq(clans.id, clanId));
+    await audit(clanId, 'fund_reopened', { plan }, actorUserId);
+    await recomputeFund(clanId, now);
     return { ok: true };
   }
   if (!(FUND_PLANS as readonly string[]).includes(plan)) return { ok: false, error: 'Pick Bronze, Silver or Gold.', status: 400 };
@@ -249,18 +277,29 @@ export interface FundView {
   granted: boolean;
   /** When the grace ends, if the fund is short of a plan it was paying for. */
   graceEndsAt: number | null;
+  /** Turned off while it paid for the plan: when the plan ends. Collection is closed. */
+  closingUntil: number | null;
+  /** What turning it off would do now (the owner's confirm says it). */
+  turnOff: TurnOff;
 }
 
-export async function fundView(clan: Pick<Clan, 'id' | 'fundPlan' | 'fundFunded' | 'fundShortSince'>, now = Date.now()): Promise<FundView | null> {
+export async function fundView(
+  clan: Pick<Clan, 'id' | 'plan' | 'fundPlan' | 'fundFunded' | 'fundShortSince' | 'fundClosingAt'>,
+  now = Date.now(),
+): Promise<FundView | null> {
   if (!isFundPlan(clan.fundPlan)) return null;
-  const totals = fundTotals(clan.fundPlan, await pledgesFor(clan.id), now);
+  const pledges = await pledgesFor(clan.id);
+  const totals = fundTotals(clan.fundPlan, pledges, now);
   const since = clan.fundShortSince ? stampMs(clan.fundShortSince) : NaN;
+  const closing = clan.fundClosingAt ? stampMs(clan.fundClosingAt) : NaN;
   return {
     plan: clan.fundPlan,
     planName: PLANS[clan.fundPlan].name,
     totals,
     granted: clan.fundFunded,
     graceEndsAt: Number.isFinite(since) ? since + 7 * DAY : null,
+    closingUntil: Number.isFinite(closing) ? closing : null,
+    turnOff: turnOffPlan({ pledges, paysPlan: fundPaysPlan(clan), now }),
   };
 }
 
@@ -435,7 +474,8 @@ export async function sweepClanFunds(now = Date.now()): Promise<FundSweepResult>
   const funds = await db.select().from(clans).where(isNotNull(clans.fundPlan));
   for (const clan of funds) {
     await recomputeFund(clan.id, now);
-    if (!clan.fundFunded || !isFundPlan(clan.fundPlan)) continue;
+    // A closing fund collects nothing more: no "cover the rest" warning.
+    if (!clan.fundFunded || !isFundPlan(clan.fundPlan) || clan.fundClosingAt) continue;
     const pledges = await pledgesFor(clan.id);
     const t = fundTotals(clan.fundPlan, pledges, now);
     const ahead = totalIn(pledges, now, WARN_DAYS);

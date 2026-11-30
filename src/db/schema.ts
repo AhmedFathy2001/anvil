@@ -175,6 +175,9 @@ export const clans = pgTable('clans', {
   fundPlan: text('fund_plan'),
   fundFunded: boolean('fund_funded').notNull().default(false),
   fundShortSince: text('fund_short_since'),
+  // A fund the owner turned off while it paid for the plan (lib/clanFundRules turnOffPlan): when the
+  // last paid chip-in runs out. Collection is closed; the plan stays until then, then goes to free.
+  fundClosingAt: text('fund_closing_at'),
   // The fund's own checkout token (lib/clanFund), never the plan's `gumroadRef`: the fund page is shown
   // to members, and the plan webhook refuses a sale carrying it.
   fundRef: text('fund_ref'),
