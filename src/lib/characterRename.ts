@@ -26,7 +26,7 @@ import { memberSeatElsewhere } from '@/lib/guestAdmission';
 import { clanSeat } from '@/lib/seatScope';
 import { isEventSeat } from '@/lib/seatKinds';
 
-export type RenameVia = 'plugin' | 'roster' | 'staff';
+export type RenameVia = 'plugin' | 'plugin-hash' | 'roster' | 'staff';
 
 export type RenameOutcome =
   | { ok: true; changed: boolean; absorbed: number }
@@ -44,8 +44,10 @@ export type RenameOutcome =
  *    the holder's seat logged `joined` within one sync (rosterSplitEvidence). That is the only shape a
  *    genuine rename leaves behind; without it, "absorb whoever holds the name" is a way to take over
  *    an unclaimed roster entry by claiming its name from a modified client.
+ *  - 'hash': the plugin proved the character by the account hash stored on it before (lib/characterRenameRules).
+ *    The holder still has to be unclaimed or the same person's, and carry no hash or the same one.
  */
-export type AbsorbPolicy = 'staff' | 'split';
+export type AbsorbPolicy = 'staff' | 'split' | 'hash';
 
 const SPLIT_WINDOW_MS = 10 * 60 * 1000;
 
@@ -95,6 +97,25 @@ export async function corroborateRename(accountId: number, newRsn: string): Prom
   const { xpVerdict } = await import('@/lib/renameDetection');
   const res = await fetchSnapshotWithRetry(newRsn);
   if (res.kind !== 'value') return 'unknown';
+  const verdict = xpVerdict(lastXp, res.snapshot.skills?.overall?.xp ?? undefined);
+  if (!verdict) return 'unknown';
+  return verdict.ok ? 'ok' : 'mismatch';
+}
+
+/**
+ * The new name's own say for a hash-proven rename: 'ok' when its hiscores XP matches this character's,
+ * 'absent' when the name is not on the hiscores at all (unranked: nothing to take), 'mismatch' when it
+ * is a different account's, 'unknown' when it can't be told (no XP on record to compare, a lookup error).
+ */
+async function newNameProof(accountId: number, newRsn: string): Promise<'ok' | 'absent' | 'mismatch' | 'unknown'> {
+  const { fetchSnapshotWithRetry } = await import('@/lib/hiscores');
+  const res = await fetchSnapshotWithRetry(newRsn);
+  if (res.kind === 'unranked') return 'absent';
+  if (res.kind !== 'value') return 'unknown';
+  const account = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { statsOverallXp: true } });
+  const lastXp = account?.statsOverallXp ?? null;
+  if (lastXp == null || lastXp <= 0) return 'unknown';
+  const { xpVerdict } = await import('@/lib/renameDetection');
   const verdict = xpVerdict(lastXp, res.snapshot.skills?.overall?.xp ?? undefined);
   if (!verdict) return 'unknown';
   return verdict.ok ? 'ok' : 'mismatch';
@@ -357,8 +378,17 @@ export async function renameFromPlugin(
   recentChecks.set(key, Date.now());
   if (recentChecks.size > 5000) recentChecks.clear();
 
-  const account = await db.query.accounts.findFirst({ where: eq(accounts.id, accountId), columns: { rsn: true } });
+  const account = await db.query.accounts.findFirst({
+    where: eq(accounts.id, accountId),
+    columns: { rsn: true, accountHash: true, claimedAt: true, playerId: true },
+  });
   if (!account) return false;
+
+  // HASH PROOF (lib/characterRenameRules): the hash stored on this character, by an earlier play, is the
+  // one this play reports, and the character is this person's. That is the same Jagex account, so the
+  // rename applies without the hiscores, which cannot vouch for an unranked or new account.
+  const proven = await renameByHash(accountId, account, newRsn, newNorm, opts);
+  if (proven != null) return proven;
 
   // PROOF OR NOTHING. A character with no XP on record cannot be compared, and that is not a pass:
   // renaming a never-polled account to a stronger player's name would make that player's gains this
@@ -385,6 +415,99 @@ export async function renameFromPlugin(
       : `The plugin reports ${account.rsn} is now ${newRsn}; the hiscores could not confirm it yet. Not applied automatically.`,
   );
   return false;
+}
+
+/**
+ * The hash-proven rename, or null when the hash proves nothing here (the hiscores path decides then).
+ * Logged twice: the clan audit entries renameCharacter writes (note: auto-approved), and a platform row
+ * (`platform_rename_auto`) on /staff/audit with old name, new name, account, login and what was absorbed.
+ */
+async function renameByHash(
+  accountId: number,
+  account: { rsn: string; accountHash: string | null; claimedAt: string | null; playerId: number | null },
+  newRsn: string,
+  newNorm: string,
+  opts: { userId: number; reportingHash: string | null; clanId: number | null; note: string },
+): Promise<boolean | null> {
+  const { hashRenameVerdict, HASH_RENAME_NOTE, HASH_RENAME_RESOLUTION } = await import('@/lib/characterRenameRules');
+  const { personOf } = await import('@/lib/roster');
+  const holder = await db.query.accounts.findFirst({
+    where: and(eq(accounts.rsnNormalized, newNorm), ne(accounts.id, accountId)),
+    columns: { claimedAt: true, playerId: true, accountHash: true },
+  });
+  const verdict = hashRenameVerdict({
+    account: { storedHash: account.accountHash, claimed: account.claimedAt != null, playerId: account.playerId },
+    reportingHash: opts.reportingHash,
+    me: await personOf(opts.userId),
+    holder: holder ? { claimed: holder.claimedAt != null, playerId: holder.playerId, accountHash: holder.accountHash } : null,
+  });
+  if (verdict.kind === 'old') return null;
+  // The hash proves WHICH character this is; it says nothing about the new name, which the client
+  // reports. So the new name still has to agree: its hiscores match this character's XP, or it has no
+  // hiscores at all (an unranked name has no gains to take). Anything else is the old path.
+  const proof = await newNameProof(accountId, newRsn);
+  if (proof === 'mismatch') {
+    await raise(accountId, opts, newRsn, `The plugin proved by account hash which character this is, but ${newRsn}'s hiscores XP does not match ${account.rsn}'s. Not applied.`);
+    return false;
+  }
+  if (proof === 'unknown') return null;
+  // Absorbing another account's seats needs more than our own hash: the holder must carry the SAME
+  // hash, or the roster-split evidence the old path asks for.
+  const absorb: AbsorbPolicy = holder?.accountHash && holder.accountHash === opts.reportingHash ? 'hash' : 'split';
+  if (verdict.kind === 'refuse') {
+    await raise(
+      accountId,
+      opts,
+      newRsn,
+      verdict.why === 'owned_by_other'
+        ? `The plugin proved by account hash that ${account.rsn} is now ${newRsn}, but ${newRsn} belongs to another player on Anvil. Not applied.`
+        : `The plugin proved by account hash that ${account.rsn} is now ${newRsn}, but ${newRsn} is anchored to a different account hash. Not applied.`,
+    );
+    return false;
+  }
+  const res = await renameCharacter(accountId, newRsn, {
+    actorUserId: opts.userId,
+    via: 'plugin-hash',
+    note: `${opts.note} (${HASH_RENAME_NOTE})`,
+    absorb,
+    reportingHash: opts.reportingHash,
+  });
+  if (!res.ok) {
+    await raise(accountId, opts, newRsn, `The plugin proved by account hash that ${account.rsn} is now ${newRsn}, but it could not be applied: ${res.error}`);
+    return false;
+  }
+  if (!res.changed) return true;
+  const { settleRenameRequests } = await import('@/lib/characterReports');
+  await settleRenameRequests(accountId, newRsn, 'approved', HASH_RENAME_RESOLUTION).catch(() => {});
+  await settleRenameReports(accountId, newRsn, HASH_RENAME_RESOLUTION).catch(() => {});
+  await db
+    .insert(clanAuditLog)
+    .values({
+      clanId: null,
+      eventType: 'platform_rename_auto',
+      oldValue: JSON.stringify({ rsn: account.rsn, accountId }),
+      newValue: JSON.stringify({ rsn: newRsn, accountId, absorbed: res.absorbed, reportedInClanId: opts.clanId }),
+      notes: HASH_RENAME_NOTE,
+      actorUserId: opts.userId,
+    })
+    .catch(() => {});
+  return true;
+}
+
+/** Open staff 'rename' reports for this character and name: answered by the plugin's proof. */
+async function settleRenameReports(accountId: number, newRsn: string, resolution: string): Promise<void> {
+  const { characterReports } = await import('@/db/schema');
+  const open = await db
+    .select({ id: characterReports.id, requested: characterReports.requestedRsn })
+    .from(characterReports)
+    .where(and(eq(characterReports.accountId, accountId), eq(characterReports.kind, 'rename'), eq(characterReports.status, 'open')));
+  const norm = normalizeRsn(newRsn);
+  const ids = open.filter((r) => r.requested && normalizeRsn(r.requested) === norm).map((r) => r.id);
+  if (ids.length === 0) return;
+  await db
+    .update(characterReports)
+    .set({ status: 'applied', resolution, resolvedAt: new Date().toISOString() })
+    .where(inArray(characterReports.id, ids));
 }
 
 async function raise(accountId: number, opts: { userId: number; clanId: number | null }, newRsn: string, body: string) {

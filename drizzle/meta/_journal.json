@@ -1744,6 +1744,20 @@
       "when": 1795946110707,
       "tag": "0312_clan_fund_closing",
       "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1795946170707,
+      "tag": "0313_weekly_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1795946171707,
+      "tag": "0314_staff_access_log",
+      "breakpoints": true
     }
   ]
 }

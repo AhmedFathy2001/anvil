@@ -22,6 +22,7 @@ import {
   weeklyCompetitions,
   weeklyParticipants,
 } from '@/db/schema';
+import { ADJUSTED_GAIN } from '@/lib/weeklyGain';
 import { clanSeat } from '@/lib/seatScope';
 
 // ── The arena ────────────────────────────────────────────────────────────────────────────────────
@@ -62,7 +63,7 @@ export interface Arena {
 }
 
 /** Gain for a participant row: current minus the frozen baseline, floored at zero. */
-const gainExpr = sql<number>`GREATEST(COALESCE(${weeklyParticipants.currentValue}, 0) - COALESCE(${weeklyParticipants.baselineValue}, 0), 0)`;
+const gainExpr = ADJUSTED_GAIN;
 
 /**
  * The live competition this person is doing best in, as a race.

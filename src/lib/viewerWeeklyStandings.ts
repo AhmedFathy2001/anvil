@@ -9,6 +9,7 @@ import { competitionMode, groupStandingsFromRows, teamColour, type GroupDef } fr
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import { computeLeaderboard, countsTowardLeaderboard } from '@/lib/weekly';
 import { viewerPlace } from '@/lib/weeklyPlace';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 import { competitionBoard } from '@/lib/itemHuntDb';
 
 /**
@@ -46,7 +47,7 @@ export async function viewerWeeklyStandings(
       competitionId: weeklyParticipants.competitionId,
       rsn: weeklyParticipants.rsn,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
       gainAt: weeklyParticipants.gainAt,
       teamId: weeklyParticipants.teamId,
       clanId: weeklyParticipants.clanId,

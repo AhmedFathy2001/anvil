@@ -71,6 +71,8 @@ export interface HuntViewRow {
   rank: number;
   rsn: string;
   count: number;
+  /** Staff corrected this entrant (lib/weeklyCorrections): the board says so. */
+  adjusted?: boolean;
   /** Boss Rush: "312 kc, 9 drops (+55), 4 deaths", what the score is made of. */
   rushWords: string | null;
   isMe: boolean;
@@ -195,6 +197,7 @@ export function buildHuntView(
     rank: r.rank,
     rsn: r.rsn,
     count: r.count,
+    ...(r.corrected ? { adjusted: true } : {}),
     rushWords: r.rush ? rushTallyWords(r.rush) : null,
     isMe: mine.has(r.rsn),
     statGain: stat ? r.statGain : null,

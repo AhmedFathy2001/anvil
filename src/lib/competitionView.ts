@@ -67,6 +67,8 @@ export interface CompetitionEntry {
   hcw: boolean;
   /** A Hardcore Worlds character that died mid-way: keeps what it gained, scores nothing more. */
   stopped: boolean;
+  /** Staff corrected the gain (lib/weeklyCorrections). */
+  adjusted?: boolean;
   isMe: boolean;
 }
 
@@ -312,6 +314,7 @@ export async function buildCompetitionView(
       flagReason: flag?.reason ?? null,
       hcw: gameByRsn.get(b.rsn)?.hcw ?? false,
       stopped: gameByRsn.get(b.rsn)?.stopped ?? false,
+      ...(b.adjusted ? { adjusted: true } : {}),
       isMe: myRsns.has(b.rsn),
     };
   });

@@ -312,11 +312,12 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['promo_blocked_domains', 'added_by_user_id'], ['promo_reports', 'reporter_user_id'], ['promo_reports', 'resolved_by_user_id'],
     ['practice_boards', 'created_by_user_id'], ['clans', 'plan_paid_by_user_id'], ['race_lifelines', 'used_by_user_id'], ['race_road_picks', 'picked_by_user_id'], ['shared_webhooks', 'decided_by_user_id'], ['signup_fees', 'collected_by_user_id'],
     ['signup_fees', 'confirmed_by_user_id'], ['signup_fees', 'reported_collector_user_id'], ['space_panels', 'staff_hidden_by_user_id'],
-    ['clips', 'clan_hidden_by'], ['space_profiles', 'hidden_by_user_id'], ['stream_highlights', 'staff_hidden_by_user_id'], ['supporter_subscriptions', 'gifted_by_user_id'],
+    ['clips', 'clan_hidden_by'], ['staff_access_log', 'actor_user_id'], ['weekly_corrections', 'created_by_user_id'], ['weekly_corrections', 'undone_by_user_id'], ['space_profiles', 'hidden_by_user_id'], ['stream_highlights', 'staff_hidden_by_user_id'], ['supporter_subscriptions', 'gifted_by_user_id'],
     ['team_invites', 'created_by_user_id'], ['teams', 'captain_user_id'], ['team_staff', 'granted_by_user_id'], ['tile_audit_log', 'actor_user_id'],
     ['tile_library', 'created_by_user_id'], ['tile_suggestions', 'decided_by_user_id'], ['unmatched_purchases', 'resolved_by_user_id'],
     ['weekly_competition_clans', 'decided_by_user_id'], ['weekly_competition_clans', 'invited_by_user_id'], ['weekly_competitions', 'created_by_id'],
   ].map(([t, c]) => actor(t, c)),
+  e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
 ];
 
 /**

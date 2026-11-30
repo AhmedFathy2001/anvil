@@ -1943,6 +1943,9 @@ export const weeklyParticipants = pgTable('weekly_participants', {
   finalReadAt: text('final_read_at'),
   // Each raid the plugin saw them finish during the rush, [[key, atMs], ...]: Clan Synergy (lib/bossRushRules rushSynergy).
   rushRaids: jsonb('rush_raids').$type<[string, number][]>(),
+  /** Staff corrections to the gain (XP or KC) of a skill or boss week, summed from weekly_corrections
+   *  rows still in force (lib/weeklyCorrections). Added on top of current - baseline wherever standings are read. */
+  gainAdjust: integer('gain_adjust').notNull().default(0),
 }, (table) => [
   index('weekly_participants_team_idx').on(table.teamId),
   uniqueIndex('weekly_participant_unique').on(table.competitionId, table.rsnNormalized),
@@ -1993,9 +1996,36 @@ export const rushDeathShots = pgTable('rush_death_shots', {
   /** The frame as the plugin took it, before the site drew its stamp (lib/huntStamp). */
   cleanScreenshotUrl: text('clean_screenshot_url'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  /** Staff took this death out (lib/weeklyCorrections); it no longer costs points. Undo clears it. */
+  removedAt: text('removed_at'),
 }, (table) => [
   index('rush_death_shots_comp_idx').on(table.competitionId, table.participantId),
   uniqueIndex('rush_death_shots_proof_key_unique').on(table.proofKey).where(sql`proof_key is not null`),
+]);
+
+/**
+ * Staff corrections to a weekly (lib/weeklyCorrections): every one with its reason, who made it, and
+ * whether it was undone. Nothing is overwritten: the standings read the rows still in force.
+ *   kind 'gain'        a skill or boss week's gain, +/- `delta` (XP or KC)
+ *   kind 'kc'          a Boss Rush entrant's kill count, +/- `delta`
+ *   kind 'deaths'      a Boss Rush entrant's deaths with no screenshot row, +/- `delta`
+ *   kind 'death_shot'  one counted death taken out; `ref` = rush_death_shots.id
+ *   kind 'raid_kill'   one raid kill taken out; `ref` = "target|atMs" from rush_raids
+ */
+export const weeklyCorrections = pgTable('weekly_corrections', {
+  id: serial('id').primaryKey(),
+  competitionId: integer('competition_id').notNull().references(() => weeklyCompetitions.id, { onDelete: 'cascade' }),
+  participantId: integer('participant_id').notNull().references(() => weeklyParticipants.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  ref: text('ref'),
+  delta: integer('delta').notNull().default(0),
+  reason: text('reason').notNull(),
+  createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  undoneAt: text('undone_at'),
+  undoneByUserId: integer('undone_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+}, (table) => [
+  index('weekly_corrections_comp_idx').on(table.competitionId, table.participantId),
 ]);
 
 /**
@@ -2618,6 +2648,27 @@ export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
  * per (account, version) by lib/pluginSeen, read by the tile viewer's "Before you start" checks
  * (lib/tileReadiness) — "your plugin is too old for this tile".
  */
+/**
+ * Platform staff looking at someone (lib/staffAccess): a clan's roster, a person's page, an RSN search.
+ * Read-only views, but views of people, so each is written down: who looked, at what, when. One row
+ * per staff member and target per ten minutes. Shown on /staff/audit and, to root, on the person page.
+ */
+export const staffAccessLog = pgTable('staff_access_log', {
+  id: serial('id').primaryKey(),
+  actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** 'clan_roster' | 'person' | 'rsn_search' */
+  kind: text('kind').notNull(),
+  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),
+  /** The search typed, for an RSN search. */
+  term: text('term'),
+  at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  index('staff_access_log_at_idx').on(t.at),
+  index('staff_access_log_actor_idx').on(t.actorUserId, t.at),
+  index('staff_access_log_player_idx').on(t.playerId, t.at),
+]);
+
 export const accountPluginSeen = pgTable('account_plugin_seen', {
   accountId: integer('account_id').primaryKey().references(() => accounts.id, { onDelete: 'cascade' }),
   pluginVersion: text('plugin_version').notNull(),

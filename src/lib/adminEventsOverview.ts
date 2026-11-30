@@ -21,6 +21,7 @@ import { weeklyStatus } from '@/lib/weeklyStage';
 import { getTeamStandings } from '@/lib/statStandings';
 import { computeStartReadiness, startBlockerLabel } from '@/lib/eventReadiness';
 import { formatGp, SPARK_DAYS } from '@/lib/adminEventsFormat';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 /** A player counts as "active" if they've been credited inside this window. */
 const ACTIVE_WINDOW_DAYS = 7;
@@ -600,7 +601,7 @@ export async function getPastWeeklyResults(
       competitionId: weeklyParticipants.competitionId,
       rsn: weeklyParticipants.rsn,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
     })
     .from(weeklyParticipants)
     .where(inArray(weeklyParticipants.competitionId, competitionIds));

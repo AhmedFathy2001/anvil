@@ -9,6 +9,7 @@ import { db } from '@/db';
 import { clanRoster, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import type { WeeklyCounts } from '@/lib/weeklyStage';
+import { ADJUSTED_CURRENT } from '@/lib/weeklyGain';
 
 /**
  * One competition, by id, within a clan.
@@ -61,7 +62,7 @@ export const getWeeklyStandings = cache(async (competitionId: number): Promise<W
       id: weeklyParticipants.id,
       rsn: weeklyParticipants.rsn,
       baselineValue: weeklyParticipants.baselineValue,
-      currentValue: weeklyParticipants.currentValue,
+      currentValue: ADJUSTED_CURRENT,
       baselineParts: weeklyParticipants.baselineParts,
       currentParts: weeklyParticipants.currentParts,
       flagged: weeklyParticipants.flagged,

@@ -1,19 +1,15 @@
-import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { billingLedger, supporterSubscriptions } from '@/db/schema';
+import { supporterSubscriptions } from '@/db/schema';
+import { membershipTermFromLedger } from '@/lib/moneyLedger';
 import { supporterSubscriptionIdForUser } from '@/lib/supporter';
 import type { SwitchState } from '@/lib/yearlySwitch';
 
-/** A membership's term and how many paid charges it has had, from the billing ledger (lib/yearlySwitch). */
+/** A membership's term and how many paid charges it has had (lib/yearlySwitch), via the ledger's narrow read. */
 export async function membershipTerm(subscriptionId: string | null | undefined): Promise<{ recurrence: string | null; paidCharges: number }> {
   if (!subscriptionId) return { recurrence: null, paidCharges: 0 };
-  const rows = await db
-    .select({ recurrence: billingLedger.recurrence })
-    .from(billingLedger)
-    .where(and(eq(billingLedger.subscriptionId, subscriptionId), inArray(billingLedger.kind, ['sale', 'recurring_charge']), gt(billingLedger.amountCents, 0)))
-    .orderBy(desc(billingLedger.occurredAt));
-  return { recurrence: rows[0]?.recurrence ?? null, paidCharges: rows.length };
+  return membershipTermFromLedger(subscriptionId);
 }
 
 /**

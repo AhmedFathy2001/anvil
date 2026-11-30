@@ -75,6 +75,8 @@ import { rateLimitByKey } from '@/lib/rate-limit';
 import { clogItemIdByName } from '@/lib/moments';
 import { computeLeaderboard, countsTowardLeaderboard, getEffectiveParticipants, type LeaderboardEntry } from '@/lib/weekly';
 import { weeklyStatus } from '@/lib/weeklyStage';
+import { correctionsBySeat } from '@/lib/weeklyCorrections';
+import { NO_CORRECTIONS, correctedRush, keptRaids } from '@/lib/weeklyCorrectionsRules';
 
 type Competition = typeof weeklyCompetitions.$inferSelect;
 type CompetitionLike = Pick<Competition, 'id' | 'type' | 'startDate' | 'endDate'> & { hunt?: string | null };
@@ -96,13 +98,15 @@ function huntEntrants(config: HuntConfig, participants: EntrantSource[], rates: 
       // keep (the way Boss of the Week reads it), plus the plugin's at the ones they do not.
       const mine = rush?.get(huntRsnKey(p.rsn));
       // Plugin only after a switch from every kill: the kills the hiscores had counted by then stay.
-      const kc =
+      const raw =
         config.rush.kcSource === 'any' ? (statGain ?? 0) + (mine?.offHiscores ?? 0) : (mine?.kc ?? 0) + carriedKills(config.rush.carry, huntRsnKey(p.rsn));
+      // Staff corrections (lib/weeklyCorrections): raid kills taken out and the kill count moved by hand.
+      const kc = Math.max(0, raw - (mine?.removedRaidKills ?? 0) + (mine?.kcAdjust ?? 0));
       // Clan Synergy rides a kill that counts: no more kills done together than kills scored.
       const synergyAt = (mine?.synergyAt ?? []).slice(0, kc);
       const synergy = synergyAt.reduce((n, [, pts]) => n + pts, 0);
       const counted = mine ? { ...mine, synergy, synergyAt } : mine;
-      return { rsn: p.rsn, statGain, rush: { kc, deaths: mine?.deaths ?? 0, synergy, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, counted) } };
+      return { rsn: p.rsn, statGain, ...(mine?.corrected ? { corrected: true } : {}), rush: { kc, deaths: mine?.deaths ?? 0, synergy, adjust: mine?.adjust ?? 0, held: mine?.held ?? 0, events: rushTimeline(config.rush, kc, counted) } };
     }
     return { rsn: p.rsn, statGain, ...(config.v === 2 ? { due: huntRowProgress(config, p.huntBaseline, p.huntCurrent, rates).due } : {}) };
   });
@@ -170,6 +174,10 @@ type RushCounts = Map<
     killTimes: number[];
     deathTimes: number[];
     synergyAt: [number, number][];
+    /** Staff corrections in force: raid kills taken out of the raw count, and the kill count moved by hand. */
+    removedRaidKills: number;
+    kcAdjust: number;
+    corrected: boolean;
   }
 >;
 
@@ -186,13 +194,30 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
     .where(eq(weeklyParticipants.competitionId, competitionId));
   // clan-scope: global -- the same competition's own counted deaths, for when each happened.
   const shots = await db
-    .select({ participantId: rushDeathShots.participantId, at: rushDeathShots.occurredAt })
+    .select({ participantId: rushDeathShots.participantId, at: rushDeathShots.occurredAt, removedAt: rushDeathShots.removedAt })
     .from(rushDeathShots)
     .where(eq(rushDeathShots.competitionId, competitionId));
   const deathsAt = new Map<number, number[]>();
+  // Deaths staff took out: each was one of the counter's increments, so it comes off the count too.
+  const removedDeaths = new Map<number, number>();
   for (const s of shots) {
+    if (s.removedAt) {
+      removedDeaths.set(s.participantId, (removedDeaths.get(s.participantId) ?? 0) + 1);
+      continue;
+    }
     const ms = Date.parse(s.at);
     if (Number.isFinite(ms)) deathsAt.set(s.participantId, [...(deathsAt.get(s.participantId) ?? []), ms]);
+  }
+  // Staff corrections (lib/weeklyCorrections): raid kills taken out leave the raid list itself, so their
+  // time and their Clan Synergy go with them.
+  const fixes = await correctionsBySeat(competitionId);
+  const removedRaidCount = new Map<number, number>();
+  for (const r of rows) {
+    const c = fixes.get(r.id);
+    if (!c || c.removedRaids.size === 0) continue;
+    const before = oneRaidEach(r.raids ?? []).length;
+    r.raids = keptRaids(r.raids ?? [], c.removedRaids);
+    removedRaidCount.set(r.id, before - oneRaidEach(r.raids).length);
   }
   const s = config.rush.synergy;
   const synergyAt = new Map<string, [number, number][]>();
@@ -218,13 +243,16 @@ async function rushCounts(config: HuntConfig, competitionId: number): Promise<Ru
         held: checked(r).held,
         heldRows: checked(r).rows,
         offHiscores: offOf(r.byTarget),
-        deaths: r.deaths,
+        deaths: correctedRush({ kc: 0, deaths: r.deaths }, fixes.get(r.id) ?? NO_CORRECTIONS, removedDeaths.get(r.id) ?? 0, 0).deaths,
         synergy: synergy.get(huntRsnKey(r.rsn)) ?? 0,
         adjust: r.adjust,
         gains: (r.gains ?? []).filter((g) => Array.isArray(g) && Number.isFinite(g[0]) && Number.isFinite(g[1])),
         killTimes: oneRaidEach(r.raids ?? []).map((x) => x[1]),
         deathTimes: deathsAt.get(r.id) ?? [],
         synergyAt: synergyAt.get(huntRsnKey(r.rsn)) ?? [],
+        removedRaidKills: removedRaidCount.get(r.id) ?? 0,
+        kcAdjust: fixes.get(r.id)?.kc ?? 0,
+        corrected: (fixes.get(r.id)?.any ?? false) || (removedDeaths.get(r.id) ?? 0) > 0,
       },
     ]),
   );
@@ -1234,7 +1262,7 @@ export async function rushDeathShotsOf(competitionId: number, memberIds?: number
     .select({ rsn: weeklyParticipants.rsn, at: rushDeathShots.occurredAt, source: rushDeathShots.source, sourceKind: rushDeathShots.sourceKind, url: rushDeathShots.screenshotUrl })
     .from(rushDeathShots)
     .innerJoin(weeklyParticipants, eq(weeklyParticipants.id, rushDeathShots.participantId))
-    .where(and(eq(rushDeathShots.competitionId, competitionId), memberIds ? inArray(weeklyParticipants.clanMemberId, memberIds) : undefined))
+    .where(and(eq(rushDeathShots.competitionId, competitionId), isNull(rushDeathShots.removedAt), memberIds ? inArray(weeklyParticipants.clanMemberId, memberIds) : undefined))
     .orderBy(desc(rushDeathShots.occurredAt));
   const out = new Map<string, { at: string; source: string | null; url: string | null }[]>();
   // `source` reads as the cause: "Zebak", "poison (Lizardman shaman)" (lib/deathSource deathCause).
@@ -1260,11 +1288,13 @@ export async function rushFeedFacts(competitionId: number, limit = 40): Promise<
   const shots = await db
     .select({ participantId: rushDeathShots.participantId, source: rushDeathShots.source, sourceKind: rushDeathShots.sourceKind, at: rushDeathShots.occurredAt })
     .from(rushDeathShots)
-    .where(eq(rushDeathShots.competitionId, competitionId))
+    .where(and(eq(rushDeathShots.competitionId, competitionId), isNull(rushDeathShots.removedAt)))
     .orderBy(desc(rushDeathShots.occurredAt))
     .limit(limit);
   const deaths = shots.flatMap((d) => (rsnOf.has(d.participantId) ? [{ rsn: rsnOf.get(d.participantId)!, source: deathCause(d.source, d.sourceKind), at: d.at }] : []));
-  const runs = togetherRuns(new Map(live.map((s) => [s.rsn, s.raids ?? []])));
+  // Raid kills staff took out (lib/weeklyCorrections) were not done together either.
+  const fixes = await correctionsBySeat(competitionId);
+  const runs = togetherRuns(new Map(live.map((s) => [s.rsn, keptRaids(s.raids ?? [], fixes.get(s.id)?.removedRaids ?? new Set())])));
   const together = runs.slice(-limit).map((r) => ({ target: r.target, at: new Date(r.at).toISOString(), who: r.who }));
   return { deaths, together };
 }
