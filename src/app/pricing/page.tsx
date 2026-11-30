@@ -31,6 +31,7 @@ import { creatorPricingCta, type CreatorCta, type CreatorCtaViewer } from '@/lib
 import {
   parseBillingInterval,
   priceLine,
+  YEARLY_PITCH,
   usd,
   withBilling,
   yearlyPerMonthUsd,
@@ -244,7 +245,7 @@ function TierCard({ plan, enforced, interval, own, trialDays }: { plan: Plan; en
       ? 'Free'
       : plan.priceUsd == null
         ? '—'
-        : usd(yearly ? (yearlyPriceUsd(plan.priceUsd) ?? 0) : plan.priceUsd);
+        : usd(yearly ? yearlyPerMonthUsd(plan.priceUsd) : plan.priceUsd);
   // A NEW clan starts with Anvil's own trial and no card (trialDays > 0), so no card here leads to a
   // checkout: it subscribes later from its plan page. Only with automatic trials switched off does a
   // paid card go on to that tier's checkout, and then only once caps bite. Yearly then needs its own
@@ -265,10 +266,12 @@ function TierCard({ plan, enforced, interval, own, trialDays }: { plan: Plan; en
       <h3 className="display text-[19px] font-semibold">{plan.name}</h3>
       <div className="mt-2 flex items-baseline gap-1">
         <span className="font-mono text-[26px] font-medium tabular-nums tracking-tight">{price}</span>
-        {paid && <span className="text-[12.5px] text-text-muted">{yearly ? '/yr' : '/mo'}</span>}
+        {paid && <span className="text-[12.5px] text-text-muted">/mo</span>}
       </div>
       {yearly && plan.priceUsd != null && (
-        <p className="text-[12px] text-text-muted">{usd(yearlyPerMonthUsd(plan.priceUsd))}/mo · 12 months for the price of 10</p>
+        <p className="text-[12px] text-text-muted">
+          Billed {usd(yearlyPriceUsd(plan.priceUsd) ?? 0)} yearly, <span className="font-medium text-gold">{YEARLY_PITCH}</span>
+        </p>
       )}
       <p className="mt-1 text-[12.5px] font-medium text-gold">{plan.capLabel}</p>
       <p className="mt-2.5 text-[13px] leading-relaxed text-text-muted">{plan.blurb}</p>

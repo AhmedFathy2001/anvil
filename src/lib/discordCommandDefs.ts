@@ -152,7 +152,24 @@ const PB_SIZE_OPTION = {
 } as const;
 
 
+/** /events: everything running, boards and weeklies alike, by a type-ahead over what's live (lib/discordEventsPick). */
+export const EVENTS_COMMAND = 'events';
+
 const CLAN_DEFINITIONS = [
+  {
+    name: EVENTS_COMMAND,
+    description: 'Everything running in the clan: boards, weeklies, hunts. Pick one to see it',
+    contexts: [0],
+    options: [
+      {
+        name: 'event',
+        description: 'Which one (leave blank to list everything running)',
+        type: OPTION_TYPE.STRING,
+        required: false,
+        autocomplete: true,
+      },
+    ],
+  },
   { name: 'sotw', description: 'Skill of the Week — live standings', contexts: [0], options: [LANGUAGE_OPTION] },
   { name: 'botw', description: 'Boss of the Week — live standings', contexts: [0], options: [LANGUAGE_OPTION] },
   {

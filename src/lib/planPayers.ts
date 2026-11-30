@@ -134,6 +134,8 @@ export async function setPlanPayer(clanId: number, actorUserId: number, targetUs
   if (row.canPayPlan === on) return { ok: true };
   await db.update(clanStaff).set({ canPayPlan: on }).where(eq(clanStaff.id, row.id));
   await audit(clanId, on ? 'plan_payer_granted' : 'plan_payer_removed', actorUserId, { userId: targetUserId });
+  // Granted: they're told, which also answers an ask they made (lib/planPayRequests).
+  if (on) await (await import('@/lib/planPayRequests')).tellPayGranted(clanId, targetUserId).catch(() => {});
   if (!on) {
     const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId) });
     if (clan && clan.planPaidByUserId === targetUserId && liveMembership(clan)) await tellPayerStopped(clan, targetUserId);

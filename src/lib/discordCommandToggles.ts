@@ -6,6 +6,7 @@ export const COMMANDS_OFF_KEY = 'discord_commands_off';
 
 /** The commands a clan can switch off, as Discord names them. */
 export const TOGGLEABLE_COMMANDS = [
+  { name: 'events', label: '/events', help: 'Everything running: boards, weeklies, hunts' },
   { name: 'bingo', label: '/bingo', help: 'The running board, standings, rules, your team' },
   { name: 'stats', label: '/stats', help: 'Profiles, levels, collection log, PBs, luck' },
   { name: 'sotw', label: '/sotw', help: 'Skill of the week standings' },
@@ -18,12 +19,13 @@ export const TOGGLEABLE_COMMANDS = [
 
 /**
  * What each command can be asked, as a member types it. The card on the Discord page lists these so
- * an admin can see everything the eight commands cover; tests/discord-command-toggles.test.ts pins
+ * an admin can see everything the commands cover; tests/discord-command-toggles.test.ts pins
  * the subcommand names to the registered definitions (lib/discordCommandDefs), so a new subcommand
  * can't ship without a line here. Kept as plain data: the definitions pull in the dictionaries, and
  * this is read by a client component.
  */
 export const COMMAND_USES: Record<(typeof TOGGLEABLE_COMMANDS)[number]['name'], { form: string; sub: string | null; help: string }[]> = {
+  events: [{ form: '/events [event]', sub: null, help: 'Everything running now, one menu: pick a board or a weekly to see its standings' }],
   bingo: [
     { form: '/bingo board', sub: 'board', help: 'The board that is running right now' },
     { form: '/bingo leaderboard', sub: 'leaderboard', help: 'Team standings' },
@@ -58,11 +60,31 @@ export const COMMAND_USES: Record<(typeof TOGGLEABLE_COMMANDS)[number]['name'], 
 
 const NAMES = new Set<string>(TOGGLEABLE_COMMANDS.map((c) => c.name));
 
+/**
+ * /events took over from /bingo, /sotw and /botw (2026-11-30). A clan that had switched all three off
+ * didn't want board or weekly answers in its server, so /events starts off there too. An admin who
+ * then turns /events on is remembered by this marker in the stored list, since "off" alone can't say
+ * "on despite the other three".
+ */
+const EVENTS_ON_MARKER = '+events';
+const EVENTS_PREDECESSORS = ['bingo', 'sotw', 'botw'] as const;
+
 export function parseCommandsOff(raw: string | null | undefined): Set<string> {
+  let v: unknown;
   try {
-    const v = JSON.parse(raw ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && NAMES.has(x)) : []);
+    v = JSON.parse(raw ?? '[]');
   } catch {
     return new Set();
   }
+  if (!Array.isArray(v)) return new Set();
+  const off = new Set(v.filter((x): x is string => typeof x === 'string' && NAMES.has(x)));
+  if (!v.includes(EVENTS_ON_MARKER) && EVENTS_PREDECESSORS.every((n) => off.has(n))) off.add('events');
+  return off;
+}
+
+/** What to store for this set of switched-off commands: the set, plus the marker when /events is on despite its predecessors. */
+export function storeCommandsOff(off: ReadonlySet<string>): string {
+  const list = [...off].filter((n) => NAMES.has(n));
+  if (!off.has('events') && EVENTS_PREDECESSORS.every((n) => off.has(n))) list.push(EVENTS_ON_MARKER);
+  return JSON.stringify(list);
 }

@@ -6,9 +6,11 @@ import ClanLink from '@/components/ClanLink';
 import { ensureClanCheckoutRef } from '@/lib/billing';
 import { requireClan } from '@/lib/clanContext';
 import { freemiumEnforced } from '@/lib/entitlements';
-import { PLANS, planOf, truthfulFeatures, type Plan } from '@/lib/plans';
+import { PLANS, checkoutUrlWithRef, planOf, truthfulFeatures, type Plan } from '@/lib/plans';
+import { offerYearlySwitch, withSwitch, yearlySavingUsd } from '@/lib/yearlySwitch';
+import { membershipTerm } from '@/lib/yearlySwitchDb';
 import { SITE } from '@/lib/site';
-import { parseBillingInterval, usd, withBilling, yearlyPriceUsd } from '@/lib/billingInterval';
+import { parseBillingInterval, usd, withBilling, withPayer, yearlyPriceUsd, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
 import { redirect } from 'next/navigation';
 import { clanHref } from '@/lib/clanPath';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
@@ -25,6 +27,10 @@ import BuyButtons from '@/components/BuyButtons';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
 import PlanTrialPanel from '@/components/PlanTrialPanel';
 import PlanPayers from './PlanPayers';
+import AskToPay from './AskToPay';
+import { openPayRequests, payRequestStatesFor } from '@/lib/planPayRequests';
+import { canAskToPay } from '@/lib/planPayRequestRules';
+import { isPayerRole } from '@/lib/planPayerRules';
 import FundControls from './FundControls';
 import ClanFundProgress from '@/components/ClanFundProgress';
 import { ensureFundRef, fundConfigured, fundView, membershipPaysPlan } from '@/lib/clanFund';
@@ -89,7 +95,11 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
   const trialUsed = billingRow ? await clanTrialUsed(billingRow) : true;
   // Who pays (lib/planPayers): shown to everyone on this page; the owner manages who may.
   const payerView = billingRow ? await planPayerView(billingRow) : { payer: null, payerStopped: false };
-  const candidates = isOwner ? await payerCandidates(clan.id) : [];
+  const [candidates, payRequests] = isOwner ? await Promise.all([payerCandidates(clan.id), openPayRequests(clan.id)]) : [[], []];
+  // An admin, treasurer or moderator who can't pay can ask the owner to let them (lib/planPayRequests).
+  const askState = session && !isOwner && !canPay && isPayerRole(session.role) ? (await payRequestStatesFor(clan.id)).get(session.userId) : undefined;
+  const mayAsk = !!session && !isOwner && !canPay && isPayerRole(session.role);
+  const askProps = { askedAt: askState ? new Date(askState.askedAtMs).toISOString() : null, canAsk: canAskToPay(askState, Date.now()) };
   // The clan fund (lib/clanFund): members chip in toward one plan; the payer covers the rest.
   const fund = billingRow ? await fundView(billingRow) : null;
   const fundOn = fundConfigured();
@@ -108,6 +118,13 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
         .sort((a, b) => (a.interval === billing ? -1 : b.interval === billing ? 1 : 0))
     : [];
   const checkoutYearly = offers.some((o) => o.interval === 'yearly');
+  // Monthly → yearly in the last week before a renewal, for whoever holds the membership (lib/yearlySwitch).
+  const holdsIt = !!session && !!billingRow?.gumroadSubscriptionId && paying && !fund && (payerView.payer ? payerView.payer.userId === session.userId : isOwner);
+  const term = holdsIt ? await membershipTerm(billingRow!.gumroadSubscriptionId) : null;
+  const switchUrl =
+    term && plan.priceUsd != null && offerYearlySwitch({ ...term, renewsAtMs: renewsMs, cancelAtPeriodEnd: !!billingRow?.cancelAtPeriodEnd }, Date.now())
+      ? withSwitch(withPayer(checkoutUrlWithRef(plan, ref, 'yearly', 'now'), payerRef))
+      : null;
   const toCancel = extras.filter((e) => e.state === 'to_cancel');
   const waiting = extras.find((e) => e.state === 'waiting') ?? null;
   const held = !paying && !!billingRow?.gumroadSubscriptionId && !!billingRow.trialEndsAt && Date.parse(billingRow.trialEndsAt) > Date.now();
@@ -221,6 +238,22 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                 )}
               </p>
             )}
+            {switchUrl && plan.priceUsd != null && (
+              <div className="mt-3 rounded-lg border border-gold/40 bg-background/40 p-3">
+                <p className="text-[14px] font-semibold">
+                  Switch to yearly: {usd(yearlyPerMonthUsd(plan.priceUsd))}/mo, <span className="text-gold">{YEARLY_PITCH}</span>
+                </p>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
+                  {usd(yearlyPriceUsd(plan.priceUsd) ?? 0)} a year saves {usd(yearlySavingUsd(plan.priceUsd, yearlyPriceUsd(plan.priceUsd) ?? 0))} over paying
+                  monthly. Your monthly renews {dayMonth(renewsMs)}: subscribe yearly now, then cancel the monthly on Gumroad
+                  before that date so it doesn&rsquo;t charge again. We&rsquo;ll remind you here.
+                </p>
+                {/* eslint-disable-next-line clan-scope/clan-prefix -- an absolute Gumroad checkout URL, not a clan path */}
+                <a href={switchUrl} className="mt-2 inline-block rounded-lg bg-gold px-3 py-1.5 text-[13px] font-semibold text-brown-dark hover:bg-gold-light">
+                  Switch to yearly
+                </a>
+              </div>
+            )}
             <p className="mt-2 text-[14px] leading-relaxed text-text-muted">
               Your plan keeps Anvil running for every small clan that can&rsquo;t pay. Change it or see invoices any
               time.
@@ -264,6 +297,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                 })}
               </div>
             )}
+            {mayAsk && !fund && <AskToPay {...askProps} compact />}
           </section>
         ) : (
           fits && (
@@ -276,7 +310,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
               </h2>
               <p className="text-[14px] text-text-muted">
                 ${fits.priceUsd} a month
-                {checkoutYearly && yearly != null && <> or {usd(yearly)} a year (12 months for the price of 10)</>}
+                {checkoutYearly && yearly != null && <> or {usd(yearlyPerMonthUsd(fits!.priceUsd ?? 0))} a month billed yearly ({usd(yearly)} a year, {YEARLY_PITCH})</>}
               </p>
               <EarlyBirdBadge />
               <p className="text-[13px] leading-relaxed text-text-muted">
@@ -313,7 +347,11 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                   ) : null;
                 })
               ) : (
-                <p className="text-[13px] text-text-muted">The owner, or someone they choose, pays for the plan.</p>
+                mayAsk ? (
+                  <AskToPay {...askProps} />
+                ) : (
+                  <p className="text-[13px] text-text-muted">The owner, or someone they choose, pays for the plan.</p>
+                )
               )}
               {choices.length > 1 && (
                 <p className="text-center text-[13px] text-text-muted">
@@ -379,6 +417,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
         <PlanPayers
           candidates={candidates}
           payingUserId={payerView.payer && !payerView.payerStopped ? payerView.payer.userId : null}
+          requests={payRequests}
           confirmText={payerView.payer ? removePayerConfirm({ payerName: payerView.payer.name, renews: Number.isFinite(renewsMs) ? dayMonth(renewsMs) : null }) : null}
         />
       )}

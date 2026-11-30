@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifyAdmin } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { refuseCreatorSpace } from '@/lib/creatorGuard';
-import { COMMANDS_OFF_KEY, TOGGLEABLE_COMMANDS, parseCommandsOff } from '@/lib/discordCommandToggles';
+import { COMMANDS_OFF_KEY, TOGGLEABLE_COMMANDS, parseCommandsOff, storeCommandsOff } from '@/lib/discordCommandToggles';
 import { getSetting, setSetting } from '@/lib/settings';
 import { discordCommandNotes } from '@/lib/discordCommandPermissionsDb';
 
@@ -31,6 +31,6 @@ export async function PUT(request: Request) {
   const off = parseCommandsOff(await getSetting(clan.id, COMMANDS_OFF_KEY));
   if (body.on) off.delete(body.name as string);
   else off.add(body.name as string);
-  await setSetting(clan.id, COMMANDS_OFF_KEY, JSON.stringify([...off]));
+  await setSetting(clan.id, COMMANDS_OFF_KEY, storeCommandsOff(off));
   return NextResponse.json({ off: [...off] });
 }

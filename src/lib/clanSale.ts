@@ -7,6 +7,7 @@
 // Gumroad's own word on the sale); this is only what applying it means.
 
 import { refundUnusedTrial } from '@/lib/trialRefund';
+import { isYearlySwitchSale } from '@/lib/yearlySwitch';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -139,7 +140,10 @@ export async function applyClanSale(
   //     the higher whichever notification arrives first. Not while the live one is already cancelled:
   //     then the purchase is its replacement and applies (see the report on that case).
   const liveOther = !current.free && !!clan.gumroadSubscriptionId && !ownMembership;
-  if (liveOther && !opts.replaceConfirmed && !clan.cancelAtPeriodEnd && tierRankOf(clan.kind, plan.id) <= tierRankOf(clan.kind, current.id)) {
+  //     Except a SWITCH TO YEARLY (lib/yearlySwitch): the same tier, yearly, from the plan page's switch
+  //     checkout. That one replaces the monthly, which becomes the one to cancel (below).
+  const yearlySwitch = isYearlySwitchSale(ev, plan.id === current.id);
+  if (liveOther && !opts.replaceConfirmed && !yearlySwitch && !clan.cancelAtPeriodEnd && tierRankOf(clan.kind, plan.id) <= tierRankOf(clan.kind, current.id)) {
     if (ev.subscriptionId) {
       await noteToCancel(clan.id, ev.subscriptionId, plan.id, { reason: 'lower_tier', periodEndsAt: nextChargeDue(ev.recurrence, chargedAt(ev.saleTimestamp)) });
     }

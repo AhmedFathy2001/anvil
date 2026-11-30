@@ -38,6 +38,8 @@ export const CALLBACK_TYPE = {
   CHANNEL_MESSAGE: 4,
   /** "Anvil is thinking…" — buys 15 minutes to PATCH the real answer in. */
   DEFERRED_CHANNEL_MESSAGE: 5,
+  /** A component's answer that rewrites the message it sits on (a menu pick, a view button). */
+  UPDATE_MESSAGE: 7,
   /** Suggestions for the option the member is typing (docs: Autocomplete). */
   AUTOCOMPLETE_RESULT: 8,
 } as const;
@@ -46,7 +48,7 @@ export const CALLBACK_TYPE = {
 export const MESSAGE_FLAGS = { EPHEMERAL: 1 << 6 } as const;
 
 /** Component types (docs: Message Components). A button must sit inside an action row. */
-export const COMPONENT_TYPE = { ACTION_ROW: 1, BUTTON: 2 } as const;
+export const COMPONENT_TYPE = { ACTION_ROW: 1, BUTTON: 2, STRING_SELECT: 3 } as const;
 
 /** Button styles. SECONDARY is the grey one — a share button shouldn't shout. */
 export const BUTTON_STYLE = { PRIMARY: 1, SECONDARY: 2 } as const;
@@ -104,6 +106,8 @@ export interface Interaction {
     /** Present on MESSAGE_COMPONENT: the id we put on the button when we sent it. */
     custom_id?: string;
     component_type?: number;
+    /** Present on a STRING_SELECT pick: the chosen option values. */
+    values?: string[];
   };
 }
 
@@ -259,10 +263,14 @@ export interface ActionRow {
   type: number;
   components: {
     type: number;
-    style: number;
-    label: string;
+    /** Buttons only. */
+    style?: number;
+    label?: string;
     custom_id: string;
     emoji?: { name: string };
+    /** STRING_SELECT only. */
+    placeholder?: string;
+    options?: { label: string; value: string; description?: string; default?: boolean }[];
   }[];
 }
 
