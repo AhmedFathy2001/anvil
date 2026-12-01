@@ -6,7 +6,9 @@
 import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, submissions, teams, tiles } from '@/db/schema';
+import { completions, events, submissions, teams, tiles } from '@/db/schema';
+import { standingsScopeForPlugin } from '@/lib/standingsAccess';
+import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { type CompeteMeasure, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
@@ -99,13 +101,20 @@ export async function unsettleCompeteTiles(eventId: number): Promise<void> {
 export async function competeLines(eventId: number, teamId: number, labels: Map<number, string>): Promise<string[]> {
   const board = (await competeStandings(eventId)).filter((t) => labels.has(t.tileId));
   if (board.length === 0) return [];
+  // Hidden standings (lib/standingsVisibility): another team's result is theirs to keep.
+  const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
+  const scope = event ? await standingsScopeForPlugin(event, { userId: null, teamId }) : null;
+  const visible = (id: number) => id === teamId || (scope != null && canSeeTeamProgress(scope, id));
   const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.eventId, eventId))).map((t) => [t.id, t.name]));
   return board.map((t) => {
     const label = labels.get(t.tileId)!;
-    const lead = t.standings[0];
-    const mine = t.standings.find((s) => s.teamId === teamId);
+    const seen = t.standings.filter((s) => visible(s.teamId));
+    const lead = seen[0];
+    const mine = seen.find((s) => s.teamId === teamId);
     const words = (v: number) => resultWords(t.measure, v, formatGp);
     if (!lead || !mine) return `${label}: counted.`;
+    // Hidden standings: only the team's own result, never whether it leads.
+    if (scope?.hidden) return `${label}: your team's best is ${words(mine.value)}.`;
     if (lead.teamId === teamId) return `${label}: your team leads with ${words(lead.value)}.`;
     return `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`;
   });
