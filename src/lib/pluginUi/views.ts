@@ -599,7 +599,8 @@ const unitFor = (t: { statType: string | null; tileType: string | null }) =>
 async function proofsView(request: Request, a: Args): Promise<View> {
   const ps = await proofScope(request, positive(a.ev));
   const tileId = positive(a.tile);
-  if (!ps || !tileId) return { ui: gap(0) };
+  // Never an empty box: the tile pane has already drawn the card this fills.
+  if (!ps || !tileId) return { ui: col([text('Proofs', 'brand'), muted('Proofs aren’t available for this board here. Open it on Anvil to see them.', { wrap: true })]) };
   const n = Math.min(PROOFS_MAX, Math.max(PROOFS_STEP, positive(a.n) ?? PROOFS_STEP));
   const [list, tile] = await Promise.all([
     listTileProofs(ps.event, tileId, ps.viewer, n, a.mine === '1'),
