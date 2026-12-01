@@ -1,0 +1,92 @@
+/**
+ * A competitive tile from a sentence ("fastest toa 500 4 man no deaths under 50m each"): the measure,
+ * a score preset, gear and fight limits. The raid part ("toa 500 4 man no deaths") is the raid finder's
+ * own (lib/raidQuery parseRaidQuery); this reads the rest. Pure.
+ */
+import type { CompeteMeasure } from '@/lib/competeRules';
+import { PRESETS, type ScoreRule } from '@/lib/competeScore';
+import type { GearRules } from '@/lib/gearRules';
+import { parseGpInput } from '@/lib/adminEventsFormat';
+
+export interface CompeteQuery {
+  compete: CompeteMeasure | null;
+  scoring: ScoreRule | null;
+  gear: GearRules;
+  /** What was understood, as chips ("Fastest", "No food", "Gear ≤ 50m each"). */
+  chips: string[];
+}
+
+const SIZE_WORDS: Record<string, number> = { solo: 1, duo: 2, trio: 3 };
+
+export function parseCompeteQuery(text: string): CompeteQuery {
+  const t = ` ${text.toLowerCase().replace(/[^a-z0-9.' ]+/g, ' ').replace(/\s+/g, ' ')} `;
+  const chips: string[] = [];
+  const gear: GearRules = {};
+  let compete: CompeteMeasure | null = null;
+  let scoring: ScoreRule | null = null;
+
+  if (/ (on a )?budget | speed on a budget /.test(t)) {
+    compete = 'score';
+    scoring = { ...PRESETS.budget.rule };
+    chips.push('Speed on a budget');
+  } else if (/ iron( style)? /.test(t)) {
+    compete = 'score';
+    scoring = { ...PRESETS.iron.rule };
+    chips.push('Iron-style');
+  } else if (/ (fastest|quickest|speed ?run|speedrun) /.test(t)) {
+    compete = 'fastest';
+    chips.push('Fastest');
+  } else if (/ cheapest /.test(t)) {
+    compete = 'cheapest';
+    chips.push('Cheapest gear');
+  } else if (/ most /.test(t)) {
+    compete = 'most';
+    chips.push('Most');
+  }
+
+  if (/ no (healing|heals|brews?) /.test(t)) {
+    gear.noHealing = true;
+    chips.push('No healing');
+  } else if (/ no (food|eating) /.test(t)) {
+    gear.noFood = true;
+    chips.push('No food');
+  }
+  if (/ no (pots|potions|prayer pots) /.test(t)) {
+    gear.noPotions = true;
+    chips.push('No potions');
+  }
+  if (/ no (raid )?supplies /.test(t)) {
+    gear.noRaidSupplies = true;
+    chips.push('No raid supplies');
+  }
+  if (/ untradeables?( only| gear)? /.test(t)) {
+    gear.untradeable = true;
+    chips.push('Untradeable gear only');
+  }
+  // "under 50m each" / "50m each" / "under 150m team" / "150m budget team".
+  for (const m of t.matchAll(/(?<= )(?:under |below |max |at most )?(\d+(?:\.\d+)?[kmb])(?: (each|per (?:person|player)|team|total))?(?= )/g)) {
+    const gp = parseGpInput(m[1]);
+    if (!gp) continue;
+    if (m[2] === 'team' || m[2] === 'total') {
+      gear.maxTeamGp = gp;
+      chips.push(`Team gear ≤ ${m[1]}`);
+    } else {
+      gear.maxGp = gp;
+      chips.push(`Gear ≤ ${m[1]}${m[2] ? ' each' : ''}`);
+    }
+  }
+  // A boss team size ("3 man nex", "duo royal titans"); a raid's party is the raid finder's.
+  const man = / (\d{1,2}) ?(?:man|men|players?|people) /.exec(t);
+  const word = Object.keys(SIZE_WORDS).find((w) => t.includes(` ${w} `));
+  const n = man ? Number(man[1]) : word ? SIZE_WORDS[word] : null;
+  if (n && n >= 1 && n <= 100) {
+    gear.team = { op: 'eq', n };
+    chips.push(n === 1 ? 'Solo' : `Exactly ${n}`);
+  }
+  const scaled = / (\d{1,2}) extra scale /.exec(t) ?? / scaled? (\d{1,2}) (?:above|over|extra) /.exec(t);
+  if (scaled) {
+    gear.minExtraScale = Number(scaled[1]);
+    chips.push(`${scaled[1]}+ extra scale`);
+  }
+  return { compete, scoring, gear, chips };
+}

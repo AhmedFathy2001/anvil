@@ -4001,6 +4001,7 @@ function TileTrackingEditor({
           gear={gearRules}
           onGear={setGearRules}
           onRaidPick={isRaid ? (p) => setConditions((c) => ({ ...c, raids: [p] })) : undefined}
+          onRaidQuery={isRaid ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
           disabled={locked}
         />
       )}
