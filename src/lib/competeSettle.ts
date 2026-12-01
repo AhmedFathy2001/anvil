@@ -102,6 +102,7 @@ export async function competeLines(eventId: number, teamId: number, labels: Map<
   const board = (await competeStandings(eventId)).filter((t) => labels.has(t.tileId));
   if (board.length === 0) return [];
   // Hidden standings (lib/standingsVisibility): another team's result is theirs to keep.
+  // clan-scope: this clan -- the event the caller's credit was filed on, by its id.
   const [event] = await db.select().from(events).where(eq(events.id, eventId)).limit(1);
   const scope = event ? await standingsScopeForPlugin(event, { userId: null, teamId }) : null;
   const visible = (id: number) => id === teamId || (scope != null && canSeeTeamProgress(scope, id));
