@@ -24,7 +24,7 @@ export default async function H2hCard({ accountId, rsn, viewerPlayerId }: { acco
           {card.lastWin
             ? `Won vs ${card.lastWin.rsn} · ${card.lastWin.label}`
             : card.owner
-              ? 'Challenge a friend: first to a drop, or most kills or XP in a set time.'
+              ? 'Challenge a friend: first to a drop, most kills or XP, or the best run in a set time.'
               : played === 0
                 ? 'No public results yet. Just for bragging rights.'
                 : 'Just for bragging rights.'}
