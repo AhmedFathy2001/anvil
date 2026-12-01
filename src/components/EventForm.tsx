@@ -646,6 +646,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             : {}),
           ...(startDate ? { startDate } : {}),
           ...(endDate ? { endDate } : {}),
+          // A challenge event: a points board whose tiles are all competitive (lib/competeRules).
+          ...(mode === 'challenge' ? { rules: { challenge: true } } : {}),
           ...(effectivePolicy
             ? {
                 rules: {

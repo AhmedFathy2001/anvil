@@ -224,6 +224,11 @@ export type BalanceMode = 'off' | 'advisory' | 'tiered-snake' | 'dynamic-order' 
 export interface EventRules {
   revealPolicy: RevealPolicy;
   /**
+   * A CHALLENGE event (lib/eventModes 'challenge'): every tile is competitive (lib/competeRules), the
+   * best result holds it and the placings score when it ends. A points board under the hood.
+   */
+  challenge?: boolean;
+  /**
    * Game modes (lib/worldModes keys: 'leagues', 'deadman', …) whose worlds COUNT on this board.
    * Empty, the default: a kill or drop on any game-mode world is another save's, and the board
    * ignores it. A clan running its bingo on Leagues names Leagues here, and then only Leagues counts
@@ -732,6 +737,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     raceEase: parseRaceEase(obj.raceEase),
     raceLifelines: parseRaceLifelines(obj.raceLifelines),
     chatTag: cleanChatTag(obj.chatTag),
+    ...(obj.challenge === true ? { challenge: true } : {}),
   };
 }
 
@@ -971,6 +977,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     canonical.raceEase === null &&
     canonical.raceLifelines === null &&
     canonical.chatTag == null &&
+    !canonical.challenge &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said
     // something that null cannot hold — so it has to be asked about like every other key.
