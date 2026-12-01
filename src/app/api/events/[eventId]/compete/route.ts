@@ -1,11 +1,17 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { eventParticipants, teams, tiles } from '@/db/schema';
+import { eventParticipants, submissions, teams, tiles } from '@/db/schema';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { competeStandings } from '@/lib/competeSettle';
+import { resultWords } from '@/lib/competeRules';
+import type { RunRef } from '@/lib/competeRuns';
+import { scoreSentence } from '@/lib/competeScore';
+import { kitOf } from '@/lib/competeKit';
+import { itemNames } from '@/lib/gearCheck';
+import { formatGp, getItemPrices } from '@/lib/itemPrices';
 import { readableEventForRequest } from '@/lib/eventScope';
 import { standingsScopeForRequest } from '@/lib/standingsAccess';
 import { filterToVisibleTeams } from '@/lib/standingsVisibility';
@@ -13,7 +19,9 @@ import { ttlMemo } from '@/lib/ttlMemo';
 
 /**
  * Competitive tiles' standings (lib/competeRules): per tile, each team's best result, leader first,
- * with who set it. Read by the tile popup; hidden standings are cut per request, after the memo.
+ * with who set it, the result in words (a score's breakdown) and the kit of the run that set it, and
+ * the runs that didn't count. Read by the tile popup; hidden standings (kits and the runs that didn't
+ * count included) are cut per request, after the memo.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ eventId: string }> }) {
   const eId = parseInt((await params).eventId, 10);
@@ -25,7 +33,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   const shown = new Set((await tilesForViewer(scopedEvent, await db.query.tiles.findMany({ where: eq(tiles.eventId, eId) }))).filter((t) => !isRaceHidden(t)).map((t) => t.id));
   const scope = await standingsScopeForRequest(request, scopedEvent);
   return NextResponse.json({
-    tiles: board.filter((t) => shown.has(t.tileId)).map((t) => ({ ...t, standings: filterToVisibleTeams(scope, t.standings, (s) => s.teamId) })),
+    tiles: board
+      .filter((t) => shown.has(t.tileId))
+      .map((t) => ({ ...t, standings: filterToVisibleTeams(scope, t.standings, (s) => s.teamId), out: filterToVisibleTeams(scope, t.out, (o) => o.teamId) })),
   });
 }
 
@@ -37,9 +47,40 @@ async function load(eId: number) {
   ]);
   const team = new Map(teamRows.map((t) => [t.id, t.name]));
   const rsn = new Map(people.map((p) => [p.id, p.name]));
+  // The run behind each standing: its first row's encounter is the kit it was set in.
+  const rowOf = (ref: unknown) => (ref as RunRef | undefined)?.rows?.[0];
+  const rowIds = [...new Set(board.flatMap((t) => t.standings.map((s) => rowOf(s.ref)).filter((id): id is number => id != null)))];
+  const [encRows, prices, names] = rowIds.length
+    ? await Promise.all([
+        db.select({ id: submissions.id, encounter: submissions.encounter }).from(submissions).where(inArray(submissions.id, rowIds)),
+        getItemPrices().catch(() => new Map<number, number>()),
+        itemNames().catch(() => new Map<number, string>()),
+      ])
+    : [[], new Map<number, number>(), new Map<number, string>()];
+  const encOf = new Map(encRows.map((r) => [r.id, r.encounter]));
+  const look = { price: (id: number) => prices.get(id), name: (id: number) => names.get(id) };
+  const kit = (ref: unknown) => {
+    const id = rowOf(ref);
+    const k = id != null ? kitOf(encOf.get(id) ?? null, look) : null;
+    return k ? { ...k, priced: prices.size > 0 } : null;
+  };
   return board.map((t) => ({
     tileId: t.tileId,
     measure: t.measure,
-    standings: t.standings.map((s) => ({ teamId: s.teamId, team: team.get(s.teamId) ?? '', value: s.value, by: s.playerId != null ? rsn.get(s.playerId) ?? null : null, at: s.at })),
+    rule: t.rule,
+    standings: t.standings.map((s) => {
+      const parts = (s.ref as RunRef | undefined)?.parts;
+      return {
+        teamId: s.teamId,
+        team: team.get(s.teamId) ?? '',
+        value: s.value,
+        by: s.playerId != null ? rsn.get(s.playerId) ?? null : null,
+        at: s.at,
+        words: resultWords(t.measure, s.value, formatGp, t.rule),
+        sentence: t.measure === 'score' && t.rule && parts ? scoreSentence(t.rule, s.value, parts) : null,
+        kit: kit(s.ref),
+      };
+    }),
+    out: t.out.map((o) => ({ teamId: o.teamId, team: team.get(o.teamId) ?? '', by: o.playerId != null ? rsn.get(o.playerId) ?? null : null, at: o.at, why: o.why })),
   }));
 }
