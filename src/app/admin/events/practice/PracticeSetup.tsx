@@ -399,11 +399,14 @@ export default function PracticeSetup({
   ownSeats,
   maxPlayers,
   maxTiles,
+  fromBoardId = null,
 }: {
   clanName: string;
   ownSeats: { id: number; rsn: string }[];
   maxPlayers: number;
   maxTiles: number;
+  /** "Test this board" from an event's menu: start on a copy of that board. Ignored if it isn't in the list. */
+  fromBoardId?: number | null;
 }) {
   const router = useRouter();
   // Null while loading: "no boards" is an answer, not a placeholder.
@@ -431,10 +434,10 @@ export default function PracticeSetup({
         }
         setBoards(d.boards);
         if (d.boards.length === 0) setMode('library');
-        else setBoardId(d.boards[0].id);
+        else setBoardId(d.boards.some((b) => b.id === fromBoardId) ? fromBoardId : d.boards[0].id);
       })
       .catch(() => setBoards([]));
-  }, [router]);
+  }, [router, fromBoardId]);
 
   // An empty board is built in the tile editor, so it needs no tiles to start.
   const tilesReady = mode === 'copy' ? copyIds.length > 0 : mode === 'library' ? libraryId != null : mode === 'pick' ? picked.length > 0 : true;

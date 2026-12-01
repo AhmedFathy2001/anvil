@@ -37,6 +37,7 @@ const COPY: Record<TileKindKey, { label: string; blurb: string; icon: string }> 
   diary: { label: 'Diaries', blurb: 'Achievement diary tiers, as they complete', icon: wikiImageUrl('Achievement_Diaries_icon.png') },
   ca: { label: 'Combat tasks', blurb: 'Combat achievements earned during the event', icon: wikiImageUrl('Combat_Achievements_icon.png') },
   clog: { label: 'Collection log', blurb: 'New log slots, or whole pages finished', icon: itemIconUrl(22711) },
+  combo: { label: 'Combos', blurb: 'Any mixture of the others in one tile', icon: itemIconUrl(19835) },
   standard: { label: 'Anything else', blurb: 'A captain marks it, with the proof attached', icon: itemIconUrl(19835) },
 };
 
@@ -50,7 +51,8 @@ const ORDER: TileKindKey[] = [
 /** Every key, in reading order, with anything new appended rather than silently dropped. */
 const KEYS = [
   ...ORDER,
-  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k)),
+  // A combo is a mixture of the others, not a kind of its own to sell.
+  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k) && k !== 'combo'),
 ];
 
 export const TILE_KIND_COUNT = KEYS.length;

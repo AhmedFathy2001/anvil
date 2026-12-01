@@ -395,7 +395,7 @@ export default async function EventScoreboardPage({
   const startedAt = event.startDate ? Date.parse(event.startDate) : NaN;
   // Only on boards with plugin-counted tiles: a skills-and-bosses board counts off the hiscores.
   const boardNeedsPlugin = allTileRows.some(
-    (t) => !isManualTile(t) && !['standard', 'skill', 'boss'].includes(tileKindKey(t)),
+    (t) => !isManualTile(t) && !['standard', 'skill', 'boss', 'combo'].includes(tileKindKey(t)),
   );
   if (boardNeedsPlugin && myPlayerIds.length > 0 && startedAt <= Date.now() && !isEventEnded(event)) {
     const pushes = await db

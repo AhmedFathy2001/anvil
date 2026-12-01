@@ -144,7 +144,7 @@ export function statLabel(trackedStat: string | null | undefined, statType?: str
 /** The one canonical kind of a tile, as the authoring surfaces group them. */
 export type TileKindKey =
   | 'standard' | 'skill' | 'boss' | 'drop' | 'collection' | 'kill' | 'lap' | 'pvp'
-  | 'gain' | 'timed' | 'deathless' | 'raid' | 'lms' | 'value' | 'diary' | 'ca' | 'clog';
+  | 'gain' | 'timed' | 'deathless' | 'raid' | 'lms' | 'value' | 'diary' | 'ca' | 'clog' | 'combo';
 
 /** Shape the kind badge/summary helpers read — a superset of TileKindLike. */
 export interface TileSummaryLike extends TileKindLike {
@@ -162,6 +162,8 @@ export interface TileSummaryLike extends TileKindLike {
 export function tileKindKey(tile: TileKindLike): TileKindKey {
   // 'kills' is the authoring alias a library/CSV row may still carry before it's saved as one of the
   // two stored shapes (lib/killSource); it reads as Kills either way.
+  // A combo (lib/combo) is its own kind: it counts through its parts, each tracked its own way.
+  if (tile.tileType === 'combo') return 'combo';
   if (tile.tileType === 'kill' || tile.tileType === 'kills') return 'kill';
   if (tile.tileType === 'lap') return 'lap';
   if (tile.tileType === 'pvp') return 'pvp';
@@ -206,6 +208,7 @@ export const TILE_KIND_BADGES: Record<TileKindKey, { label: string; cls: string;
   diary: { label: 'Diary', cls: 'bg-amber-500/20 text-amber-300', blurb: 'Complete achievement-diary tiers during the event. Plugin-detected off the completion message.' },
   clog: { label: 'Collection log', cls: 'bg-indigo-500/20 text-indigo-300', blurb: 'New collection-log slots during the event (any page or chosen pages), or finish whole log pages. Credited off the in-game “New item added to your collection log” message.' },
   ca: { label: 'Combat task', cls: 'bg-orange-500/20 text-orange-300', blurb: 'Complete Combat Achievement tasks during the event. Plugin-detected off the completion message.' },
+  combo: { label: 'Combo', cls: 'bg-gold/15 text-gold', blurb: 'Made of parts, each an ordinary tile tracked its own way. Done when the parts meet the combo’s rule.' },
 };
 
 /**
@@ -217,6 +220,9 @@ export const TILE_KIND_BADGES: Record<TileKindKey, { label: string; cls: string;
  * looks at a screenshot.
  */
 export function howTileCounts(kind: TileKindKey, manualOnly: boolean): { auto: boolean; text: string } {
+  if (kind === 'combo') {
+    return { auto: true, text: 'Counts through its parts below: each part is tracked its own way (XP, kills, drops), and the tile is done when the parts meet its rule.' };
+  }
   if (manualOnly || kind === 'standard') {
     return { auto: false, text: 'Needs a screenshot: upload one below, and your team’s captain or the clan staff confirm it.' };
   }
@@ -277,7 +283,7 @@ export const TILE_KIND_FILTERS: { key: 'all' | TileKindKey; label: string }[] = 
   { key: 'all', label: 'All' },
   // The badge's own label: the filter used to call the same kind "Kill" / "Laps" / "Gain" while the
   // badge on the tile said "Kill count" / "Agility laps" / "Item gain".
-  ...(['standard', 'skill', 'kill', 'drop', 'collection', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'lms', 'value', 'diary', 'ca', 'clog'] as const).map(
+  ...(['standard', 'skill', 'kill', 'drop', 'collection', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'lms', 'value', 'diary', 'ca', 'clog', 'combo'] as const).map(
     (key) => ({ key, label: TILE_KIND_BADGES[key].label }),
   ),
 ];

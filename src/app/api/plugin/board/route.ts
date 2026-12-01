@@ -7,6 +7,7 @@ import { raceGraph, teamRoute, rankRaceTeams, roadOf } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicks } from '@/lib/raceRoutePicks';
 import { NextResponse } from 'next/server';
 import { primaryCredit } from '@/lib/comboSql';
+import { partAmountPrefix } from '@/lib/comboPartGoal';
 import { clogTileLooseSpec, clogTileRule } from '@/lib/clogTileWords';
 import { eventForPluginRequest } from '@/lib/eventScope';
 import { db } from '@/db';
@@ -323,7 +324,8 @@ export async function buildBoard(
   // takes when the name doesn't already say (the items, else its requirement).
   const childLine = (p: (typeof allEventTiles)[number]) => {
     const items = allItemIds(p.trackedItemIds, p.itemRequirements).map((id) => trackedItemNames.get(id) ?? `Item ${id}`);
-    const what = items.length ? `${items.slice(0, 8).join(', ')}${items.length > 8 ? ` +${items.length - 8} more` : ''}` : tileRequirement(p);
+    // Item parts say how many in front of the items ("1,024× Raw jumbo squid, …"); the rest say it in their requirement.
+    const what = items.length ? `${partAmountPrefix(p)}${items.slice(0, 8).join(', ')}${items.length > 8 ? ` +${items.length - 8} more` : ''}` : tileRequirement(p);
     return { tileId: p.id, label: p.label, ...(what && what.trim().toLowerCase() !== p.label.trim().toLowerCase() ? { what } : {}) };
   };
   // A combo's parts name their items too (the tile page lists what each part takes).

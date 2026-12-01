@@ -40,6 +40,7 @@ import { clogTileLooseSpec, clogTileSetupNote } from '@/lib/clogTileWords';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { comboSentence, comboWeightOf, isComboTile, parseComboRule } from '@/lib/combo';
 import { partProgressText, type ComboView } from '@/lib/comboProgress';
+import { partGoalText } from '@/lib/comboPartGoal';
 import { ProofExtrasEditor, ProofExtrasList, StartShotDraft } from './ProofExtras';
 import type { ProofAttachmentInput } from '@/lib/proofAttachments';
 
@@ -1023,7 +1024,9 @@ export default function TileDetailModal({
                             <span key={t.teamName} title={`${t.teamName} did this part`} className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color }} />
                           ))}
                         </div>
-                        <div className="pl-6 pt-1 text-[11px] text-text-muted">
+                        <div className="pl-6 pt-1 text-[11px] text-text-muted space-y-1">
+                          {/* How many: the part's own row says what counts, this says how much of it. */}
+                          {partGoalText(p) && <p className="text-foreground/80">{partGoalText(p)}</p>}
                           <TileTargets tile={p} />
                         </div>
                       </li>
