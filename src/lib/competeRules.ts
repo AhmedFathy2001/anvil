@@ -1,0 +1,104 @@
+/**
+ * Competitive tiles: the best result holds the tile, and anyone can take it by beating it.
+ *
+ * A tile's `compete` measure says what "best" is: the most kills or clears, the fastest clear, or the
+ * cheapest gear. Nothing completes during the event; when it ends the leader gets the tile (a tiles
+ * board), its points (a points board) or its place (a challenge). Pure, so the board, the plugin
+ * panel, the settle step and the tests all rank the same way.
+ */
+import { clockWords } from '@/lib/tileConditions';
+
+export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest'] as const;
+export type CompeteMeasure = (typeof COMPETE_MEASURES)[number];
+
+export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
+  return typeof v === 'string' && (COMPETE_MEASURES as readonly string[]).includes(v);
+}
+
+/** The tile kinds each measure works on: kills count, timed and raid clears have a time and a fight. */
+const KINDS: Record<CompeteMeasure, string[]> = {
+  most: ['kill', 'timed', 'raid'],
+  fastest: ['timed', 'raid'],
+  cheapest: ['timed', 'raid', 'kill'],
+};
+
+export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
+  most: 'Most',
+  fastest: 'Fastest',
+  cheapest: 'Cheapest gear',
+};
+
+/** Why a tile can't compete on this measure, or null. */
+export function competeError(tileType: string | null | undefined, measure: CompeteMeasure): string | null {
+  if (KINDS[measure].includes(tileType ?? '')) return null;
+  if (measure === 'fastest') return 'Fastest needs a timed or raid tile: those have a clear time.';
+  return 'A competitive tile has to be a kill, timed or raid tile.';
+}
+
+/** Lower is better for time and gear; higher for counts. */
+export function lowerWins(m: CompeteMeasure): boolean {
+  return m !== 'most';
+}
+
+/** A result in words: "37 kills", "22:41", "1.2m gear". */
+export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, noun = { one: 'kill', many: 'kills' }): string {
+  if (m === 'fastest') return clockWords(value);
+  if (m === 'cheapest') return `${fmtGp(value)} gear`;
+  return `${value.toLocaleString('en-US')} ${value === 1 ? noun.one : noun.many}`;
+}
+
+/** One credited run (a submission) on a competitive tile. */
+export interface CompeteRun {
+  teamId: number;
+  playerId: number | null;
+  /** 'most': the amount; 'fastest': seconds; 'cheapest': gp. Null = not a result for this measure. */
+  value: number | null;
+  /** When it was credited, ms. */
+  at: number;
+}
+
+/** A team's standing on one tile: its best result, who set it, and when it was reached. */
+export interface CompeteStanding {
+  teamId: number;
+  value: number;
+  playerId: number | null;
+  at: number;
+}
+
+/**
+ * Each team's result, best first. 'most' adds a team's runs up (each player's own, when the tile is
+ * Solo: the best player's total stands for the team); the others take a team's single best run.
+ * Ties go to whoever got there first.
+ */
+export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false): CompeteStanding[] {
+  const sorted = [...runs].filter((r) => r.value != null && Number.isFinite(r.value)).sort((a, b) => a.at - b.at);
+  const best = new Map<number, CompeteStanding>();
+  if (m === 'most') {
+    // Running totals per team (or per player, Solo), in time order: `at` is when the total was reached.
+    const totals = new Map<string, CompeteStanding>();
+    for (const r of sorted) {
+      const key = solo ? `${r.teamId}:${r.playerId ?? 0}` : String(r.teamId);
+      const had = totals.get(key);
+      totals.set(key, { teamId: r.teamId, value: (had?.value ?? 0) + (r.value as number), playerId: r.playerId, at: r.at });
+    }
+    for (const s of totals.values()) {
+      const had = best.get(s.teamId);
+      if (!had || s.value > had.value || (s.value === had.value && s.at < had.at)) best.set(s.teamId, s);
+    }
+  } else {
+    for (const r of sorted) {
+      const had = best.get(r.teamId);
+      // Sorted by time, so a tie keeps the earlier run.
+      if (!had || (r.value as number) < had.value) best.set(r.teamId, { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at });
+    }
+  }
+  const low = lowerWins(m);
+  return [...best.values()].filter((s) => m !== 'most' || s.value > 0).sort((a, b) => (a.value === b.value ? a.at - b.at : low ? a.value - b.value : b.value - a.value));
+}
+
+/** The value a submission row carries for this measure. */
+export function runValue(m: CompeteMeasure, row: { amount: number; durationSeconds: number | null; gearValue: number | null }): number | null {
+  if (m === 'most') return row.amount;
+  if (m === 'fastest') return row.durationSeconds && row.durationSeconds > 0 ? row.durationSeconds : null;
+  return row.gearValue != null && row.gearValue >= 0 ? row.gearValue : null;
+}

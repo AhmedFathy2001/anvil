@@ -119,6 +119,7 @@ function raidBody(c: Credit, board: FactBoard, img: string | null, proof: Record
     imageUrl: img,
     ...(!img && pendingKey ? { proofKey: pendingKey } : {}),
     ...(f.sec != null ? { durationSeconds: f.sec } : {}),
+    ...gearFields(c),
     // "Counted once per raid" (lib/coopRuns): the reports of one raid merge on these.
     ...(coop?.teammates?.length ? { coopGroup: coop.teammates } : {}),
     ...(party > 1 ? { coopPartySize: party } : {}),
@@ -143,6 +144,7 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
     imageUrl: img,
     ...(!img && pendingKey ? { proofKey: pendingKey } : {}),
     ...(f.sec != null ? { durationSeconds: f.sec } : {}),
+    ...gearFields(c),
     ...(f.item != null ? { itemId: f.item } : {}),
     ...(f.inf ? { inferred: f.inf } : {}),
     ...(coopNeeded && coop
@@ -153,6 +155,11 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
       : {}),
     ...(shot && proof ? { proof: text ? { ...proof, title: text.title, detail: text.detail } : proof } : {}),
   };
+}
+
+/** The encounter's gear value and the encounter (lib/gearRules), when the site judged one. */
+function gearFields(c: Credit): Record<string, unknown> {
+  return c.gp != null ? { gearValue: c.gp, ...(c.enc ? { encounter: c.enc } : {}) } : {};
 }
 
 function note(c: Credit, unit: string): string {
@@ -198,6 +205,7 @@ export function planSubmissions(
       note: note(c, unit),
       ...(c.itemId != null ? { itemId: c.itemId } : {}),
       ...(c.inferred ? { inferred: c.inferred } : {}),
+      ...gearFields(c),
       ...(c.kind === 'kill' && c.coop && coop
         ? {
             ...(coop.teammates?.length ? { coopGroup: coop.teammates } : {}),

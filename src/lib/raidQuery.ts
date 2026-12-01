@@ -22,6 +22,7 @@ import {
   type TileConditions,
   type ToaBar,
 } from '@/lib/tileConditions';
+import { normalizeGearRules } from '@/lib/gearRules';
 import { RAID_OPTIONS, defaultRaidSelection, raidModeKey, raidTileConfig, type RaidSelection } from '@/lib/tileCreatorConfig';
 import type { TileConfig } from '@/lib/types';
 
@@ -868,6 +869,8 @@ export function normalizeConditions(c: TileConditions): TileConditions {
   if (c.shared === 'together') out.shared = 'together';
   if (c.startCount) out.startCount = { op: c.startCount.op, n: c.startCount.n };
   if (c.toaLevel) out.toaLevel = { min: c.toaLevel.min, entry: !!c.toaLevel.entry, ...(c.toaLevel.op && c.toaLevel.op !== 'gte' ? { op: c.toaLevel.op } : {}) };
+  const gear = normalizeGearRules(c.gear);
+  if (gear) out.gear = gear;
   return out;
 }
 

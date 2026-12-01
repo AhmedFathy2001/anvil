@@ -1,6 +1,7 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
 import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { coalesce, matchFacts, type Credit } from '@/lib/pluginFacts/match';
+import { loadGearCheck } from '@/lib/gearCheck';
 import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
@@ -98,7 +99,9 @@ export async function POST(request: Request) {
   if (!loaded.ok) return Response.json({ error: 'No config' }, { status: loaded.status });
   const cfg = loaded.cfg;
 
-  const matched = matchFacts(facts, cfg);
+  // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
+  const gear = facts.some((f) => f.enc != null) ? await loadGearCheck().catch(() => undefined) : undefined;
+  const matched = matchFacts(facts, cfg, gear);
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {

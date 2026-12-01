@@ -1,4 +1,5 @@
 import { parseFactId } from '@/lib/pluginFacts/factIds';
+import { parseEncounter } from '@/lib/gearRules';
 import type { Fact, SourceKind } from '@/lib/pluginFacts/match';
 
 const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog']);
@@ -82,6 +83,11 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
       if (done.length) out[n].done = done;
     }
     // Its id, when it carries a well-formed one; a malformed id is no id (never a refused batch).
+    // The fight behind a kill or a clear (lib/gearRules), cleaned to its id lists.
+    if (out.length > n && o.k !== 'loot' && o.k !== 'value') {
+      const enc = parseEncounter(o.enc);
+      if (enc) out[n].enc = enc;
+    }
     const id = out.length > n ? parseFactId(o.id) : null;
     if (id) out[n].id = id;
   }

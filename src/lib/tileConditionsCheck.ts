@@ -4,6 +4,7 @@
  *
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
+import { normalizeGearRules } from '@/lib/gearRules';
 import { RAID_OPTIONS, type RaidId, type RaidModeId } from '@/lib/tileCreatorConfig';
 import { hiscoresKeyForMonster } from '@/lib/killSource';
 import { compareVersions } from '@/lib/tileRequirementChecks';
@@ -138,7 +139,11 @@ export function validateConditions(raw: unknown): Check<TileConditions | null> {
     if (!bar.ok) return bar;
     out.toaLevel = bar.value;
   }
-  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel;
+  if (v.gear != null) {
+    const gear = normalizeGearRules(v.gear);
+    if (gear) out.gear = gear;
+  }
+  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear;
   return { ok: true, value: empty ? null : out };
 }
 
@@ -165,6 +170,8 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
     } else if (tileType !== 'kill') return 'Only raid, kill and collection log tiles can ask for a count at the start.';
   }
   if (c.toaLevel && tileType !== 'drop') return 'Only drop tiles can ask for a ToA raid level.';
+  if (c.gear && tileType !== 'kill' && tileType !== 'timed') return 'Gear rules are for kill, timed and raid tiles.';
+  if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
   return null;
 }
 
@@ -352,5 +359,5 @@ export function conditionedForPlugin(tile: { tileType?: string | null; condition
   if (tile.tileType === RAID_TILE_TYPE) return true;
   const c = parseStored(tile.conditions ?? null);
   // A log tile's "first" is proven by the slot line itself (see conditionsKindError).
-  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel);
+  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel || !!c.gear);
 }

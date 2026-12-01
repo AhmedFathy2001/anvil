@@ -49,6 +49,7 @@ import { provenClanSlug } from '@/lib/requestHeaderProof';
 import { decideFactClaim, parseFactIds } from '@/lib/pluginFacts/factIds';
 import { claimTileFacts, tileFactIds, type FactOwner } from '@/lib/pluginFacts/factIdStore';
 import { isJudged } from '@/lib/pluginFacts/judged';
+import { parseEncounter } from '@/lib/gearRules';
 import { conditionedForPlugin } from '@/lib/tileConditionsCheck';
 
 /** Thrown inside the credit's transaction to roll it back: one of its fact ids was already taken. */
@@ -203,7 +204,7 @@ export async function POST(
   // Finished events are read-only unless explicitly unlocked (lib/eventLock).
   const lockedResponse = await assertEventEditable(eId);
   if (lockedResponse) return lockedResponse;
-  const { tileId: rawTileId, teamId, amount, imageUrl, note, creditPlayerId, itemId: rawItemId, durationSeconds, coopGroup, coopPartySize, inferred, proof, attachments: rawAttachments, proofKey: rawProofKey, factIds: rawFactIds } = await request.json();
+  const { tileId: rawTileId, teamId, amount, imageUrl, note, creditPlayerId, itemId: rawItemId, durationSeconds, coopGroup, coopPartySize, inferred, proof, attachments: rawAttachments, proofKey: rawProofKey, factIds: rawFactIds, gearValue: rawGearValue, encounter: rawEncounter } = await request.json();
 
   // CAPPED counter tiles (lib/tileCaps): the plugin config hands out VIRTUAL negative tile ids for a
   // tile's cap counters (slots 1..n). Every plugin build credits them like any kill tile, so they
@@ -797,6 +798,10 @@ export async function POST(
     note: creditNote,
     itemId: itemId || null,
     durationSeconds: durationSecondsValue,
+    // An encounter's gear value (lib/gearRules): only from a credit the site judged from the plugin's facts.
+    ...(isJudged(request) && Number.isSafeInteger(rawGearValue) && rawGearValue >= 0
+      ? { gearValue: rawGearValue, encounter: parseEncounter(rawEncounter) ? JSON.stringify(parseEncounter(rawEncounter)) : null }
+      : {}),
     coopGroup: coopGroupJson,
     coopPartySize: coopPartySizeValue,
     flaggedReason,

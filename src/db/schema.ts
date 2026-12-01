@@ -1013,6 +1013,10 @@ export const tiles = pgTable('tiles', {
   // tile-wide rules (nobody dies, teammates inside, the count when the event started, a ToA level for
   // a drop). Judged on the site from the plugin's facts. NULL = none.
   conditions: text('conditions'),
+  // COMPETITIVE tiles (lib/competeRules): 'most' | 'fastest' | 'cheapest'. The tile never completes
+  // during the event; the team with the best result holds it, and when the event ends it completes for
+  // them alone (lib/competeSettle). NULL = an ordinary pass/fail tile.
+  compete: text('compete'),
   // PVP tiles (tile_type='pvp'). Minimum loot value in gp a kill must yield to count toward the
   // tile — an anti-farm floor so killing naked alts/teammates doesn't credit. NULL/0 = no minimum
   // (every attributed kill counts, matching legacy behaviour and still crediting loot-key kills).
@@ -1367,6 +1371,11 @@ export const submissions = pgTable('submissions', {
   // (and baked onto the screenshot) by the plugin. NULL for drop/kill submissions. The
   // tile completes when any submission's durationSeconds ≤ tile.timeThresholdSeconds.
   durationSeconds: integer('duration_seconds'),
+  // The encounter's gear value in gp (lib/gearRules gearValue), for a 'cheapest' competitive tile.
+  // NULL when the plugin sent no encounter.
+  gearValue: bigint('gear_value', { mode: 'number' }),
+  // The encounter as the plugin reported it (lib/gearRules Encounter), JSON, for staff to check.
+  encounter: text('encounter'),
   // What the submitting client could see of its company at kill time, for shared-kill correlation
   // (lib/coopRuns). `coopGroup` is a JSON array of lowercased roster RSNs it saw — reliable for a
   // single-arena boss, empty inside raids where the party splits across rooms; `coopPartySize` is

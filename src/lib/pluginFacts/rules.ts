@@ -8,6 +8,7 @@
  *
  * Built from the exact config the plugin tracks (the config route's body), so the two never disagree.
  */
+import { isCompeteMeasure } from '@/lib/competeRules';
 import { boardLabel } from '@/lib/pluginBoardTiles';
 import { statKeys } from '@/lib/tileKinds';
 import { kcNamesForKey } from '@/lib/pluginStats';
@@ -186,8 +187,13 @@ export interface RuleTable {
   say: Record<string, string>;
   /** Every drop tile is done (and there is at least one): the client stops counting item gains. */
   blackout: boolean;
+  /** A tile judges the fight: kill and clear facts carry the encounter (lib/gearRules). */
+  enc?: true;
   events: EventRule[];
 }
+
+/** A competitive kill tile's `of`: never reached, so the client keeps sending every kill. */
+export const COMPETE_OPEN = 1_000_000_000;
 
 /** Where a sustained-activity gate sits for XP lines: gains in 5 distinct minutes of the last 10. */
 export const XP_ACTIVE: [number, number] = [5, 10];
@@ -264,7 +270,8 @@ export function buildEventRules(cfg: RulesConfigIn, opts: RulesOpts = {}): Event
       have: runs > 1 ? r.currentAmount ?? 0 : 0,
       of: runs > 1 ? runs : 0,
       keys: [r.activity],
-      ...(trial ? {} : { max: r.thresholdSeconds ?? 0, party: r.partySize ?? 0 }),
+      // A competitive tile takes every clear (its cap, if any, still applies).
+      ...(trial ? {} : { max: r.thresholdSeconds ?? (isCompeteMeasure(r.compete) ? undefined : 0), party: r.partySize ?? 0 }),
       lvl: r.minRaidLevel ?? 0,
       ...(runs > 1 ? { say: 'timedRuns' } : {}),
     });
@@ -320,7 +327,7 @@ export function buildEventRules(cfg: RulesConfigIn, opts: RulesOpts = {}): Event
   // can't keep; its panel row says the tile needs the latest plugin instead.
   if (opts.raidFacts !== false) {
     for (const r of cfg.trackedRaids ?? []) {
-      if (r.needsPlugin || r.completed || done.has(r.tileId) || r.currentAmount >= Math.max(1, r.requiredAmount) || !r.keys?.length) continue;
+      if (r.needsPlugin || r.completed || done.has(r.tileId) || (!isCompeteMeasure(r.compete) && r.currentAmount >= Math.max(1, r.requiredAmount)) || !r.keys?.length) continue;
       // Known from the event start that this player can't take it: nothing to report.
       if (r.conditions?.startCount && r.startCount != null && !startCountAllows(r.conditions.startCount, r.startCount)) continue;
       out.push({ ...base(r, 'raid'), label: named(r), keys: r.keys, site: true });
@@ -367,7 +374,8 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
 
   const kills: Record<string, KillRule[]> = {};
   for (const k of cfg.trackedKills ?? []) {
-    if (k.currentAmount >= k.requiredAmount) continue;
+    const compete = isCompeteMeasure(k.compete);
+    if (!compete && k.currentAmount >= k.requiredAmount) continue;
     // A start-count tile this player is known to be out of (lib/tileConditions): not watched at all.
     if (k.conditions?.startCount && k.startCount != null && !startCountAllows(k.conditions.startCount, k.startCount)) continue;
     const cap = k.capOf != null && k.capOf > 0;
@@ -375,10 +383,12 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
     const rule: KillRule = {
       t: k.tileId,
       label: named(k),
-      have: k.currentAmount,
-      of: k.requiredAmount,
+      // A competitive tile never fills: every kill is sent, with no line of its own (the site's reply
+      // says where the team stands) and no screenshot milestones.
+      have: compete ? 0 : k.currentAmount,
+      of: compete ? COMPETE_OPEN : k.requiredAmount,
       unit: k.unit?.trim() || 'kill',
-      ...(cap ? { quiet: true } : {}),
+      ...(cap || compete ? { quiet: true } : {}),
       ...((k.coopCredit ?? '').toLowerCase() === 'per-kill' || (k.coopMinMembers ?? 0) > 0 ? { coop: true } : {}),
     };
     for (const target of k.targetNpcs ?? []) {
@@ -423,8 +433,12 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
   }
 
   const allDrops = cfg.trackedDrops ?? [];
+  // A competitive or gear-ruled tile is judged on the fight: the plugin sends its encounter (lib/gearRules).
+  const fights = [...(cfg.trackedKills ?? []), ...(cfg.trackedTimed ?? []), ...(cfg.trackedRaids ?? [])];
+  const enc = fights.some((r) => isCompeteMeasure(r.compete) || !!r.conditions?.gear);
   return {
     v: 1,
+    ...(enc ? { enc: true } : {}),
     blackout: allDrops.length > 0 && allDrops.every((d) => d.currentAmount >= d.requiredAmount),
     drops,
     kills,
