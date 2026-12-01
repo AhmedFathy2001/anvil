@@ -166,7 +166,8 @@ export async function eventForPluginRequest(
   eventId: number,
 ): Promise<{ event: ScopedEvent; viaCohost: boolean } | null> {
   const clan = await resolvePluginClan(request);
-  if (!clan) return null;
+  // A lab board needs no clan: a staffer testing one may have none picked ("All clans"), or none at all.
+  if (!clan) return labEventForPluginRequest(request, eventId);
   const own = await eventInClan(clan.id, eventId);
   if (own) return { event: own, viaCohost: false };
   if (!Number.isInteger(eventId)) return null;

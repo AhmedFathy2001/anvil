@@ -81,6 +81,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
 import { racePageUi } from './raceUi';
 import { boardFeedLinks } from './feedUi';
+import { section } from './sections';
 import { type Action, type Node, type View, applyFlair, backRow, button, card, col, gap, message, muted, namesIn, text } from './nodes';
 import { notFoundUi, playerCardUi } from './playerCardUi';
 import { bingoSignupAct, bingoSignupForm, bingoSignupState, bingoWithdrawAct, clanEventForm, clanEventSignupAct, weeklyEntryState, weeklyOptAct } from './signupPanel';
@@ -599,7 +600,17 @@ const unitFor = (t: { statType: string | null; tileType: string | null }) =>
 async function proofsView(request: Request, a: Args): Promise<View> {
   const ps = await proofScope(request, positive(a.ev));
   const tileId = positive(a.tile);
-  if (!ps || !tileId) return { ui: gap(0) };
+  // `box`: the board's tile pane, which leaves the card to this answer, so a tile with nothing to show
+  // shows no card at all (an empty one read as broken). The race page draws its own card around it.
+  const boxed = a.box === '1';
+  const nothing = (): View => {
+    const ui = col([]);
+    ui.k = `proofs:${tileId ?? 0}:${Date.now()}`;
+    return { ui };
+  };
+  if (!ps || !tileId) {
+    return boxed ? nothing() : { ui: col([text('Proofs', 'brand'), muted('Proofs aren’t available for this board here. Open it on Anvil to see them.', { wrap: true })]) };
+  }
   const n = Math.min(PROOFS_MAX, Math.max(PROOFS_STEP, positive(a.n) ?? PROOFS_STEP));
   const [list, tile] = await Promise.all([
     listTileProofs(ps.event, tileId, ps.viewer, n, a.mine === '1'),
@@ -620,9 +631,12 @@ async function proofsView(request: Request, a: Args): Promise<View> {
     canDelete: p.canDelete,
   }));
   const empty = ps.viewer.teamId == null && !list.allTeams ? 'Proofs show for your own team.' : 'No proofs yet.';
-  const ui = proofsUi(rows, { args: a, n, more: list.more, images, unit: tile ? unitFor(tile) : '', teams: list.allTeams, ...(list.allTeams && ps.viewer.teamId != null ? { scope: a.mine === '1' ? 'mine' as const : 'all' as const } : {}) }, empty);
+  // Nothing to show and no team switch to offer: no card.
+  if (boxed && rows.length === 0 && !(list.allTeams && ps.viewer.teamId != null)) return nothing();
+  const inner = proofsUi(rows, { args: a, n, more: list.more, images, unit: tile ? unitFor(tile) : '', teams: list.allTeams, ...(list.allTeams && ps.viewer.teamId != null ? { scope: a.mine === '1' ? 'mine' as const : 'all' as const } : {}) }, empty);
   // An older plugin skips an answer equal to the last one in this slot, even into a new tile's empty
   // slot — so reopening a tile would sit on "Loading proofs…". A plugin that draws images doesn't.
+  const ui = boxed ? section([inner]) : inner;
   if (!images && ui.t === 'col') ui.k = `proofs:${tileId}:${Date.now()}`;
   return { ui };
 }
