@@ -81,10 +81,12 @@ interface Props {
   /** Points by place on a points board, as typed ("5, 3, 1"). */
   places?: string;
   onPlaces?: (v: string) => void;
+  /** A challenge event: no "First to finish" choice. */
+  required?: boolean;
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, places, onPlaces, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, places, onPlaces, required = false, disabled }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
@@ -171,7 +173,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
       <div className="space-y-1.5">
         <label className="block text-xs text-text-muted">How do teams win it?</label>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
-          {[{ key: '' as Choice, label: 'First to finish' }, ...CHOICES]
+          {[...(required ? [] : [{ key: '' as Choice, label: 'First to finish' }]), ...CHOICES]
             .filter((c) => {
               const m: CompeteMeasure | null = c.key === '' ? null : c.key === 'fastest' || c.key === 'cheapest' || c.key === 'most' ? c.key : 'score';
               return m == null || !competeError(tileType, m);
