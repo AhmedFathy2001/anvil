@@ -147,7 +147,7 @@ function copyOf(t: TileRow, eventId: number, position: number, shiftMs: number |
  * `eventId`, from `startPosition` on. Race links between copied tiles are kept. Returns how many
  * board tiles landed.
  */
-async function copyTiles(
+export async function copyTiles(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   source: EventRow,
   tileIds: number[],
