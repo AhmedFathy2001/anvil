@@ -46,7 +46,7 @@ async function facts(rsn: string, list: unknown[]) {
   const req = new Request('https://example.test/api/plugin/facts', { method: 'POST', headers: headers(rsn), body: JSON.stringify({ facts: list }) });
   const res = await inRequest(req, () => POST(req));
   assert.equal(res.status, 200, await res.clone().text());
-  return (await res.json()) as { credits: { t: number; ok?: boolean; completed?: boolean }[]; notes: string[] };
+  return (await res.json()) as { credits: { t: number; ok?: boolean; completed?: boolean }[]; notes: string[]; pops?: string[][] };
 }
 
 const kill = (n: number, enc: unknown) => ({ k: 'kill', n: { "Phosani's Nightmare": n }, enc });
@@ -86,6 +86,7 @@ test('a kill that kept to the rules counts and says where the team stands; one t
   assert.equal(good.credits.find((c) => c.t === ids.tile)?.ok, true, JSON.stringify(good));
   assert.equal(good.credits.find((c) => c.t === ids.tile)?.completed, false, 'a held tile never completes mid-event');
   assert.ok(good.notes.includes('Phosani no food: your team leads with 1 kill.'), JSON.stringify(good.notes));
+  assert.deepEqual(good.pops, [['Anvil Bingo', 'Your team leads!', 'Phosani no food: 1 kill']]);
 
   const ate = await facts('Blue', [kill(1, { g: [VOID_TOP], e: [SHARK] })]);
   assert.deepEqual(ate.credits, []);
@@ -101,6 +102,7 @@ test('the other team overtakes, and the end of the event hands the tile to the l
   const blue = await facts('Blue', [kill(1, { g: [VOID_TOP] })]);
   // Blue reaches 2 later than Red did: a tie goes to whoever got there first.
   assert.ok(blue.notes.includes('Phosani no food: Team Red leads with 2 kills; yours is 2 kills.'), JSON.stringify(blue.notes));
+  assert.deepEqual(blue.pops, [['Anvil Bingo', 'Run counted', 'Phosani no food: 2 kills']]);
 
   const { db, schema: s } = await loadDb();
   const { eq } = await import('drizzle-orm');

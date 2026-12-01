@@ -744,8 +744,8 @@ export async function creditRushKills(
   now: Date = new Date(),
   /** The game mode the kills came from (lib/worldModes key); null = the main game. */
   modeKey: string | null = null,
-): Promise<{ credited: number; factIndexes: number[]; shots: string[] }> {
-  const done = { credited: 0, factIndexes: [] as number[], shots: [] as string[] };
+): Promise<{ credited: number; factIndexes: number[]; shots: string[]; pops?: [string, string, string][] }> {
+  const done = { credited: 0, factIndexes: [] as number[], shots: [] as string[], pops: [] as [string, string, string][] };
   // Only facts with an id: the id is what makes a resent fact count once (every current plugin sends one).
   if (owner == null || !facts.some((f) => f.id)) return done;
   // Only the rushes that count this world: the main game, or the mode a rush is set to (lib/competitionGame).
@@ -817,6 +817,9 @@ export async function creditRushKills(
       });
       if (credited) {
         done.credited += [...byTarget.values()].reduce((a, b) => a + b, 0);
+        // The in-game popup: what this report added, with each target's count in the rush so far.
+        const got = [...byTarget.values()].reduce((a, b) => a + b, 0);
+        done.pops.push([comp.title?.trim() || 'Boss Rush', got === 1 ? '+1 kill' : `+${got} kills`, [...byTarget].map(([t]) => `${t} (${credited[t] ?? byTarget.get(t)})`).join(', ').slice(0, 60)]);
         // Kills the hiscores cannot vouch for: the 1st at a target and every RUSH_KILL_PROOF_EVERY-th
         // after ask the plugin for a screenshot, filed under a key it uploads to.
         for (const [t, n] of byTarget) {

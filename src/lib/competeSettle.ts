@@ -98,7 +98,7 @@ export async function unsettleCompeteTiles(eventId: number): Promise<void> {
  * What the plugin says after a competitive credit lands: where the team stands on each tile.
  * "Fastest Inferno: your team leads with 58:12." / "…: Team Blue leads with 55:40; yours is 58:12."
  */
-export async function competeLines(eventId: number, teamId: number, labels: Map<number, string>): Promise<string[]> {
+export async function competeLines(eventId: number, teamId: number, labels: Map<number, string>): Promise<{ text: string; pop: [string, string, string] | null }[]> {
   const board = (await competeStandings(eventId)).filter((t) => labels.has(t.tileId));
   if (board.length === 0) return [];
   // Hidden standings (lib/standingsVisibility): another team's result is theirs to keep.
@@ -113,10 +113,12 @@ export async function competeLines(eventId: number, teamId: number, labels: Map<
     const lead = seen[0];
     const mine = seen.find((s) => s.teamId === teamId);
     const words = (v: number) => resultWords(t.measure, v, formatGp);
-    if (!lead || !mine) return `${label}: counted.`;
+    // The in-game popup (the plugin's tile banner): the lead taken, or the run counted.
+    const counted = (v: number): [string, string, string] => ['Anvil Bingo', 'Run counted', `${label}: ${words(v)}`];
+    if (!lead || !mine) return { text: `${label}: counted.`, pop: null };
     // Hidden standings: only the team's own result, never whether it leads.
-    if (scope?.hidden) return `${label}: your team's best is ${words(mine.value)}.`;
-    if (lead.teamId === teamId) return `${label}: your team leads with ${words(lead.value)}.`;
-    return `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`;
+    if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.`, pop: counted(mine.value) };
+    if (lead.teamId === teamId) return { text: `${label}: your team leads with ${words(lead.value)}.`, pop: ['Anvil Bingo', 'Your team leads!', `${label}: ${words(lead.value)}`] };
+    return { text: `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`, pop: counted(mine.value) };
   });
 }
