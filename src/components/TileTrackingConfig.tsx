@@ -31,7 +31,8 @@ import { ROLL_TABLES } from '@/lib/rollTables';
 import { PET_GROUPS } from '@/lib/petGroups';
 import { MAX_TRACKED_ITEMS } from '@/lib/tileItemLimits';
 import Checkbox from '@/components/Checkbox';
-import { TRIAL_RANK_ACTIVITIES, parseTrialRankTile, trialRankLevel } from '@/lib/barracudaTrials';
+import { parseTrialRankTile, trialRankLevel } from '@/lib/barracudaTrials';
+import { TIMED_ACTIVITY_SUGGESTIONS } from '@/lib/timedActivities';
 import type { ComboPartConfig, TileConfig, TileMissionRules } from '@/lib/types';
 import { parseTileMissionRules, type MissionReward } from '@/lib/eventRules';
 import MissionRewardEditor from '@/components/MissionRewardEditor';
@@ -190,64 +191,12 @@ function trackedKeyLabel(key: string): string {
   return TRACKABLE_KC_LABELS.get(key) ?? key;
 }
 
-// Activity hints for timed tiles. The free-text field accepts any name the plugin can time —
-// anything that prints a "duration:" / "completion time:" / "Time:" / "Subdued in" chat line
-// works when the tile's activity text appears in the adjacent kill/completion-count message
-// (or the plugin's alias table covers it). Nearly every boss has an in-game kill timer these
-// days, so derive the list from the boss-KC picker's BOSSES constant instead of hand-curating.
-// A few labels need fixing up first: display shorthands ("Thermy") don't appear in the game's
-// count line, "The …" names drop the article there, boss-name duplicates of a named activity
-// (TzKal-Zuk vs Inferno) would just be noise, and a couple of activities end without any
-// duration line the plugin can parse.
-const TIMED_LABEL_FIXES: Record<string, string | null> = {
-  'TzKal-Zuk': null,       // covered by 'Inferno'
-  'TzTok-Jad': null,       // covered by 'Fight Caves'
-  'Sol Heredit': null,     // covered by 'Fortis Colosseum'
-  'Thermy': 'Thermonuclear Smoke Devil',
-  // Raids (base + every mode) are appended from RAID_MODE_VARIANTS below — the single source of truth
-  // for the exact game strings (CoX CM has NO colon; ToB/ToA modes DO). Drop them here so they aren't
-  // listed twice, once here and once from that constant.
-  'Chambers of Xeric': null,
-  'CoX: CM': null,
-  'Theatre of Blood': null,
-  'ToB: HM': null,
-  'Tombs of Amascut': null,
-  'ToA: Expert': null,
-  'The Fractured Archive': null,
-  'The Leviathan': 'Leviathan',       // "Your Leviathan kill count is: N" — no article
-  'The Whisperer': 'Whisperer',
-  'The Hueycoatl': 'Hueycoatl',
-  'The Royal Titans': 'Royal Titans',
-  'Lunar Chests': null,    // Moons of Peril has no timer — a chest count line, no duration to pair
-  'Wintertodt': null,      // no duration line
-  'Zalcano': null,         // no in-game kill timer
-};
+// Timed-activity hints live in lib/timedActivities (shared with the head-to-head best-run picker).
 // Sailing level shown beside each Barracuda Trials entry in the timed activity picker.
 const trialSuggestionHint = (activity: string): string | null => {
   const level = trialRankLevel(activity);
   return level ? `Sailing ${level}` : null;
 };
-const TIMED_ACTIVITY_SUGGESTIONS = [
-  ...new Set([
-    // Named activities first — the usual phrasing on timed tiles.
-    'Inferno',
-    'Fight Caves',
-    'Fortis Colosseum',
-    'TzHaar-Ket-Rak',
-    // Sailing's Barracuda Trials: each course awards one of three ranks by time, and the ranks are
-    // SEPARATE challenges — so tiles target an exact course + rank ("Gwenith Glide — Marlin"), gated
-    // on the rank the game reports (not a time cap). The nine combos come from lib/barracudaTrials.
-    ...TRIAL_RANK_ACTIVITIES,
-    // Hallowed Sepulchre ("Overall time:" on the exit).
-    'Hallowed Sepulchre',
-    // Raids — base + every mode, from RAID_MODE_VARIANTS (the same strings the deathless/kill pickers
-    // use), so the exact game spelling for each raid mode lives in exactly one place.
-    ...RAID_MODE_VARIANTS.flatMap((r) => [r.base, ...r.modes]),
-    ...BOSSES
-      .map((b) => (b.label in TIMED_LABEL_FIXES ? TIMED_LABEL_FIXES[b.label] : b.label))
-      .filter((s): s is string => !!s),
-  ]),
-];
 
 // Autocomplete hints for the source filter. The plugin matches entries EXACTLY
 // (case-insensitive) against the name RuneLite reports — a misspelled source silently never
