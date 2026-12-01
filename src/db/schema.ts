@@ -5853,9 +5853,9 @@ export type DisplayCaseItem = typeof displayCaseItems.$inferSelect;
  */
 export const h2hChallenges = pgTable('h2h_challenges', {
   id: serial('id').primaryKey(),
-  /** 'drop' | 'kc' | 'xp'. */
+  /** 'drop' | 'kc' | 'xp' | 'run'. */
   kind: text('kind').notNull(),
-  /** kc: hiscores boss key; xp: skill key; null for a drop race. */
+  /** kc: hiscores boss key; xp: skill key; run: the activity; null for a drop race. */
   statKey: text('stat_key'),
   /** drop: JSON `[{ i: itemId, n: name }]`, any one of which wins (the name matches a log unlock). */
   itemIds: text('item_ids'),
@@ -5889,6 +5889,18 @@ export const h2hChallenges = pgTable('h2h_challenges', {
   opponentPublic: boolean('opponent_public').notNull().default(false),
   /** An active challenge ends early only when both agree: the person who asked first. */
   cancelRequestedBy: integer('cancel_requested_by').references(() => players.id, { onDelete: 'set null' }),
+  /**
+   * 'run' (0317): what "best" is, JSON `{ measure: 'fastest' | 'cheapest' | 'score', gear?: GearRules,
+   * scoring?: ScoreRule }` (lib/h2hRules H2hRunRule). statKey holds the activity (a timed activity
+   * name, or a raid clear key). Null for every other kind.
+   */
+  rule: text('rule'),
+  /** 'run': each side's best so far (seconds, gp or score; lower wins). Null = no run counted yet. */
+  challengerBest: doublePrecision('challenger_best'),
+  opponentBest: doublePrecision('opponent_best'),
+  /** 'run': how that best was set, JSON `{ facts: RunFacts, enc?: Encounter, at }`. */
+  challengerBestFacts: text('challenger_best_facts'),
+  opponentBestFacts: text('opponent_best_facts'),
 }, (t) => [
   index('h2h_challenger_idx').on(t.challengerPlayerId, t.status),
   index('h2h_opponent_idx').on(t.opponentPlayerId, t.status),

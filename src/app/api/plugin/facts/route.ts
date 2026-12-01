@@ -17,6 +17,9 @@ import { rateLimit } from '@/lib/rate-limit';
 import { setProvenClan } from '@/lib/requestHeaderProof';
 import { resolvePluginMember } from '@/lib/auth';
 import { creditRushKills } from '@/lib/itemHuntDb';
+import { creditH2hRuns } from '@/lib/h2h';
+import { h2hRunChallengeId } from '@/lib/h2hRules';
+import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { worldModeOf } from '@/lib/worldModeRequest';
 
 export const dynamic = 'force-dynamic';
@@ -93,23 +96,46 @@ export async function POST(request: Request) {
       if ("pops" in done && done.pops) pops.push(...done.pops);
     }
   }
-  if (facts.length === 0) {
-    return Response.json({ credits: [], notes: [], ...(overflow.length ? { retry: overflow } : {}), ...(duplicate.size ? { duplicates: duplicate.size } : {}), ...(rushShots.length ? { rushShots } : {}), ...(pops.length ? { pops } : {}) });
+  // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
+  const gear = facts.some((f) => f.enc != null) ? await loadGearCheck().catch(() => undefined) : undefined;
+  // Head-to-head best runs (lib/h2h creditH2hRuns), board or no board, like a rush: a `tile` fact on a
+  // run challenge's virtual id (lib/h2hRules H2H_RUN_TILE_BASE) is only ever a head-to-head run, and a
+  // `raid` fact may be one as well as a board's. A failure here never stands in the way of a board.
+  const h2hHit = new Set<number>();
+  const h2hNotes: string[] = [];
+  if (facts.some((f) => (f.k === 'tile' && h2hRunChallengeId(f.t) != null) || f.k === 'raid')) {
+    const who = await resolvePluginCharacter(request).catch(() => null);
+    if (who) {
+      const done = await creditH2hRuns(who.accountId, facts, gear, new Date()).catch((err) => {
+        console.warn('[plugin/facts] h2h run credit failed', err);
+        return null;
+      });
+      for (const i of done?.handled ?? []) h2hHit.add(i);
+      h2hNotes.push(...(done?.notes ?? []));
+      pops.push(...(done?.pops ?? []));
+    }
+  }
+  // Only head-to-head runs here: nothing for a board to look at.
+  const onlyH2h = facts.every((f) => f.k === 'tile' && h2hRunChallengeId(f.t) != null);
+  if (facts.length === 0 || onlyH2h) {
+    return Response.json({ credits: [], notes: h2hNotes, ...(overflow.length ? { retry: overflow } : {}), ...(duplicate.size ? { duplicates: duplicate.size } : {}), ...(rushShots.length ? { rushShots } : {}), ...(pops.length ? { pops: pops.slice(0, 3) } : {}) });
   }
 
   mark('read');
   const loaded = await loadTrackedConfig(request);
   mark('config');
-  if (!loaded.ok) return Response.json({ error: 'No config' }, { status: loaded.status });
+  if (!loaded.ok) {
+    // A clear that counted for a head-to-head still says so when there is no board to file on.
+    if (h2hNotes.length) return Response.json({ credits: [], notes: h2hNotes, ...(pops.length ? { pops: pops.slice(0, 3) } : {}) });
+    return Response.json({ error: 'No config' }, { status: loaded.status });
+  }
   const cfg = loaded.cfg;
 
-  // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
-  const gear = facts.some((f) => f.enc != null) ? await loadGearCheck().catch(() => undefined) : undefined;
   const matched = matchFacts(facts, cfg, gear);
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {
-    if (!hit.has(i) && !rushHit.has(i)) console.warn('[plugin/facts] unmatched', { k: f.k, t: (f as { t?: number }).t ?? null });
+    if (!hit.has(i) && !rushHit.has(i) && !h2hHit.has(i)) console.warn('[plugin/facts] unmatched', { k: f.k, t: (f as { t?: number }).t ?? null });
   });
   const credits = coalesce(matched.credits);
   let img = typeof body?.img === 'string' && body.img.length <= 512 ? body.img : null;
@@ -224,7 +250,7 @@ export async function POST(request: Request) {
     });
   }
   // A proof the plugin filed for one tile used to end on "Submitted: <tile>"; it is said from here now.
-  const notes = [...matched.notes];
+  const notes = [...h2hNotes, ...matched.notes];
   for (const c of credits) if (c.kind === 'tile' && (img || pendingKey) && byTile.get(c.tileId)?.ok) notes.push(`Submitted: ${c.label}`);
   // A raid tile is judged here (lib/tileConditions), so the plugin says nothing of its own: its
   // progress line is said from here, once the credit is actually in.
