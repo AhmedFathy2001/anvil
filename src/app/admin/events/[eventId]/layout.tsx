@@ -35,6 +35,11 @@ import { idParam } from '@/lib/routeIds';
 
 export const dynamic = 'force-dynamic';
 
+/** Has this event started (or been ended)? The test link only makes sense before. */
+function eventStartedForRail(e: { startDate: string | null; forceEndedAt: string | null }): boolean {
+  return !!e.forceEndedAt || (!!e.startDate && new Date(e.startDate) <= new Date());
+}
+
 export default async function EventLayout({
   children,
   params,
@@ -142,6 +147,10 @@ export default async function EventLayout({
     taskNounPlural: nounPlural,
     surveyOn: (await getClanFeatures(event.clanId)).on('survey'),
     homeSettings: await homeSettingsFor(session?.role, event.clanId),
+    // A practice copy of this board (lib/practice) — admins only, before the start, never from a practice board.
+    testBoardHref: atLeast(session?.role, 'admin') && !event.practice && !eventStartedForRail(event)
+      ? `/admin/events/practice?from=${id}`
+      : null,
   });
 
   const heroIcon = eventIconUrl(event, await resolveClanById(event.clanId));

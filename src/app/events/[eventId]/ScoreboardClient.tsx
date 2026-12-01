@@ -309,6 +309,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           done: !!c,
           doneBy: (c as { creditPlayerId?: number | null } | undefined)?.creditPlayerId ?? null,
           subs: submissions.filter((x) => x.tileId === id && x.teamId === lensTeamId),
+          // An XP / KC part: the team's gain on it (one row, so the team sum is that gain).
+          stat: [{ playerId: 0, gained: teamGains.find((g) => g.teamId === lensTeamId)?.tileGains[id] ?? 0 }],
         };
       })
     : null;
@@ -327,7 +329,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
 
   const refetchGains = useCallback(() => {
     const statTiles = tiles.filter((t) => t.trackedStat && t.statGoal);
-    if (statTiles.length === 0) return;
+    // A combo's XP / KC parts (lib/combo) count the same way; their gains feed the combo's part rows only,
+    // never the team's "XP gained" total (that stays the board cells').
+    const partStatTiles = tiles.flatMap((t) => ((t as { parts?: FullTile[] }).parts ?? []).filter((p) => p.trackedStat && p.statGoal));
+    if (statTiles.length === 0 && partStatTiles.length === 0) return;
     // One event-wide read (the route without `teamId`: same auth, same hidden-standings cut), split by
     // team here — a solo board of 170 used to make 170 requests on every refresh.
     type GainRow = { teamId: number | null; playerName: string; baseline?: Record<string, number>; current?: Record<string, number>; gains?: Record<string, number>; tileGains?: Record<number, number> };
@@ -346,7 +351,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         const data = byTeam.get(team.id) ?? [];
         const tileGains: Record<number, number> = {};
         const tileMembers: Record<number, { name: string; gained: number }[]> = {};
-        for (const tile of statTiles) {
+        for (const tile of [...statTiles, ...partStatTiles]) {
           let tileTotal = 0;
           const members: { name: string; gained: number }[] = [];
           if (tile.statBasis === 'milestone') {
@@ -391,7 +396,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   // A finished event can't change: no polling at all. The stats pulse is a second token for stat tiles
   // only, so a board without any doesn't ask for it.
   const finished = eventStage({ startDate: event.startDate ?? null, endDate: event.endDate ?? null, forceEndedAt: event.forceEndedAt ?? null }) === 'wrap';
-  const hasStatTiles = tiles.some((t) => t.trackedStat && t.statGoal);
+  const hasStatTiles = tiles.some((t) => (t.trackedStat && t.statGoal) || ((t as { parts?: FullTile[] }).parts ?? []).some((p) => p.trackedStat && p.statGoal));
   useLiveRefresh({ url: `/api/events/${event.id}/pulse`, onChange: onBoardChange, enabled: !finished });
   // KC/XP moves without the board changing (a plugin push, a hiscores fetch): a second, equally cheap
   // pulse that only refetches the progress numbers — not the page — when a stat reading lands.

@@ -14,7 +14,9 @@ import PracticeSetup from './PracticeSetup';
 export const dynamic = 'force-dynamic';
 
 /** Start a practice board (lib/practice): one screen, for this clan's admins. */
-export default async function PracticeSetupPage() {
+export default async function PracticeSetupPage({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
+  // "Test this board" (the event menu) names the board to copy; the setup only honours one of the clan's own.
+  const from = Number.parseInt((await searchParams).from ?? '', 10);
   const clan = await requireClan();
   const session = await verifyUser();
   if (!session || !atLeast(session.role, 'admin') || !practiceAllowedForPlan(clan.plan)) notFound();
@@ -39,7 +41,7 @@ export default async function PracticeSetupPage() {
 
   return (
     <div className="max-w-3xl">
-      <PracticeSetup clanName={clan.name} ownSeats={own.slice(0, 1)} maxPlayers={PRACTICE_MAX_PLAYERS} maxTiles={PRACTICE_MAX_TILES} />
+      <PracticeSetup clanName={clan.name} ownSeats={own.slice(0, 1)} maxPlayers={PRACTICE_MAX_PLAYERS} maxTiles={PRACTICE_MAX_TILES} fromBoardId={Number.isInteger(from) ? from : null} />
     </div>
   );
 }

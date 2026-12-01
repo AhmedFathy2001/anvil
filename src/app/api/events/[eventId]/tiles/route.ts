@@ -18,6 +18,8 @@ import { isRaidEffortMode, parseTileEffortConfig } from '@/lib/tileEffortConfig'
 import { track } from '@/lib/analytics';
 import { captureRevealStats } from '@/lib/revealStatsCapture';
 import { MAX_TRACKED_ITEMS } from '@/lib/tileItemLimits';
+import { nestParts } from '@/lib/combo';
+import { withSearchText } from '@/lib/tileSearchText';
 import { capEligible, serializeCapBy, validateCapBy } from '@/lib/tileCaps';
 import { COMBO_TILE_TYPE, MAX_COMBO_PARTS, MIN_COMBO_PARTS, serializeComboRule, validateComboRule, validateComboWeight } from '@/lib/combo';
 import { syncPartRevealState } from '@/lib/comboSql';
@@ -48,7 +50,10 @@ export async function GET(
   const event = await db.query.events.findFirst({ where: eq(events.id, eId) });
   if (!event) return NextResponse.json([]);
   const eventTiles = await db.query.tiles.findMany({ where: eq(tiles.eventId, eId) });
-  return NextResponse.json(await tilesForViewer(event, eventTiles));
+  // Board cells with their combo parts (and race easier options) nested inside, the same shape every
+  // board page hands its client (nestParts). A flat list here made a combo's parts show up as their own
+  // cells after any client re-sync (the tile editor after a move, the admin Home's live refresh).
+  return NextResponse.json(withSearchText(nestParts(await tilesForViewer(event, eventTiles))));
 }
 
 export async function PUT(

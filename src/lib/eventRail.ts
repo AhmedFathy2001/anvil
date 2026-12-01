@@ -26,8 +26,10 @@ export function eventRailGroups(opts: {
   surveyOn?: boolean;
   /** For an admin: a way back to the space's / clan's own settings ("Space settings"), where `!join` lives. */
   homeSettings?: { href: string; label: string } | null;
+  /** For an admin before the start: a practice copy of this board (lib/practice), to watch its tiles count. */
+  testBoardHref?: string | null;
 }): SidebarGroup[] {
-  const { eventId, stage, counts, tilesOnly, moneyOnly, taskNounPlural = 'tiles', surveyOn = true, homeSettings } = opts;
+  const { eventId, stage, counts, tilesOnly, moneyOnly, taskNounPlural = 'tiles', surveyOn = true, homeSettings, testBoardHref } = opts;
   const base = `/admin/events/${eventId}`;
 
   const tiles = {
@@ -91,6 +93,7 @@ export function eventRailGroups(opts: {
     items: [
       { href: '/admin/events', label: 'All events', icon: '↩' },
       { href: `/events/${eventId}`, label: 'Player view', icon: '↗' },
+      ...(testBoardHref && !tilesOnly && !moneyOnly ? [{ href: testBoardHref, label: 'Test this board', icon: '⚑' }] : []),
       ...(homeSettings ? [{ ...homeSettings, icon: '⚙' }] : []),
     ],
   };
