@@ -7,8 +7,9 @@
  * panel, the settle step and the tests all rank the same way.
  */
 import { clockWords } from '@/lib/tileConditions';
+import { type ScoreRule, scoreWords } from '@/lib/competeScore';
 
-export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest'] as const;
+export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score'] as const;
 export type CompeteMeasure = (typeof COMPETE_MEASURES)[number];
 
 export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
@@ -20,18 +21,20 @@ const KINDS: Record<CompeteMeasure, string[]> = {
   most: ['kill', 'timed', 'raid'],
   fastest: ['timed', 'raid'],
   cheapest: ['timed', 'raid', 'kill'],
+  score: ['timed', 'raid'],
 };
 
 export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
   most: 'Most',
   fastest: 'Fastest',
   cheapest: 'Cheapest gear',
+  score: 'Best score',
 };
 
 /** Why a tile can't compete on this measure, or null. */
 export function competeError(tileType: string | null | undefined, measure: CompeteMeasure): string | null {
   if (KINDS[measure].includes(tileType ?? '')) return null;
-  if (measure === 'fastest') return 'Fastest needs a timed or raid tile: those have a clear time.';
+  if (measure === 'fastest' || measure === 'score') return 'This needs a timed or raid tile: those have a clear time.';
   return 'A competitive tile has to be a kill, timed or raid tile.';
 }
 
@@ -40,11 +43,12 @@ export function lowerWins(m: CompeteMeasure): boolean {
   return m !== 'most';
 }
 
-/** A result in words: "37 kills", "22:41", "1.2m gear". */
-export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, noun = { one: 'kill', many: 'kills' }): string {
+/** A result in words: "37 kills", "22:41", "1.2m gear", or a custom score ("24:22"). */
+export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, rule?: ScoreRule | null): string {
+  if (m === 'score') return scoreWords(rule ?? {}, value);
   if (m === 'fastest') return clockWords(value);
   if (m === 'cheapest') return `${fmtGp(value)} gear`;
-  return `${value.toLocaleString('en-US')} ${value === 1 ? noun.one : noun.many}`;
+  return `${value.toLocaleString('en-US')} ${value === 1 ? 'kill' : 'kills'}`;
 }
 
 /** One credited run (a submission) on a competitive tile. */
@@ -57,6 +61,10 @@ export interface CompeteRun {
   at: number;
   /** Order of filing (the submission id): breaks a tie inside the same second. */
   seq?: number;
+  /** Tie-breaks before "first": lower wins, compared in order (a score's cheaper gear, fewer deaths). */
+  tie?: number[];
+  /** Carried onto the standing it sets (the run's breakdown, for the leaderboard). */
+  ref?: unknown;
 }
 
 /** A team's standing on one tile: its best result, who set it, and when it was reached. */
@@ -66,6 +74,8 @@ export interface CompeteStanding {
   playerId: number | null;
   at: number;
   seq?: number;
+  tie?: number[];
+  ref?: unknown;
 }
 
 /**
@@ -75,7 +85,14 @@ export interface CompeteStanding {
  */
 export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false): CompeteStanding[] {
   const sorted = [...runs].filter((r) => r.value != null && Number.isFinite(r.value)).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
-  const first = (a: CompeteStanding, b: CompeteStanding) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0);
+  const ties = (a: CompeteStanding, b: CompeteStanding) => {
+    for (let i = 0; i < Math.max(a.tie?.length ?? 0, b.tie?.length ?? 0); i++) {
+      const d = (a.tie?.[i] ?? 0) - (b.tie?.[i] ?? 0);
+      if (d) return d;
+    }
+    return 0;
+  };
+  const first = (a: CompeteStanding, b: CompeteStanding) => ties(a, b) || a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0);
   const best = new Map<number, CompeteStanding>();
   if (m === 'most') {
     // Running totals per team (or per player, Solo), in time order: `at` is when the total was reached.
@@ -93,7 +110,8 @@ export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false)
     for (const r of sorted) {
       const had = best.get(r.teamId);
       // Sorted by time, so a tie keeps the earlier run.
-      if (!had || (r.value as number) < had.value) best.set(r.teamId, { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at, seq: r.seq });
+      const run = { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at, seq: r.seq, tie: r.tie, ref: r.ref };
+      if (!had || run.value < had.value || (run.value === had.value && ties(run, had) < 0)) best.set(r.teamId, run);
     }
   }
   const low = lowerWins(m);

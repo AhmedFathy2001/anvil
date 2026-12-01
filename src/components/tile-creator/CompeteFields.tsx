@@ -17,6 +17,7 @@ const HOW: Record<CompeteMeasure, string> = {
   most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
   fastest: 'The fastest clear at the end wins the tile. Beat the leader’s time to take it.',
   cheapest: 'The clear in the cheapest gear (GE value, untradeables free) wins the tile.',
+  score: 'The best score wins: the clear time plus what you weigh (gear, healing, deaths…).',
 };
 
 interface Props {

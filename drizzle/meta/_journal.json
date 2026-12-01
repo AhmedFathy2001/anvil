@@ -1765,6 +1765,13 @@
       "when": 1795946172707,
       "tag": "0315_competitive_tiles",
       "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1795946173707,
+      "tag": "0316_compete_scoring",
+      "breakpoints": true
     }
   ]
 }

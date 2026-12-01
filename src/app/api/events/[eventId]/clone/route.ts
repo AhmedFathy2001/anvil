@@ -136,6 +136,7 @@ export async function POST(
         partyTeamOnly: t.partyTeamOnly,
         conditions: t.conditions,
         compete: t.compete,
+        scoring: t.scoring,
         pvpMinLootValue: t.pvpMinLootValue,
         category: t.category,
         points: t.points,

@@ -159,7 +159,7 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
 
 /** The encounter's gear value and the encounter (lib/gearRules), when the site judged one. */
 function gearFields(c: Credit): Record<string, unknown> {
-  return c.gp != null ? { gearValue: c.gp, ...(c.enc ? { encounter: c.enc } : {}) } : {};
+  return { ...(c.gp != null ? { gearValue: c.gp, ...(c.enc ? { encounter: c.enc } : {}) } : {}), ...(c.runFacts ? { runFacts: c.runFacts } : {}) };
 }
 
 function note(c: Credit, unit: string): string {
