@@ -103,6 +103,7 @@ function tileToTrackingInitial(tile: Tile): TileConfig {
     partyTeamOnly: !!tile.partyTeamOnly,
     // Raid picks and tile-wide rules (lib/tileConditions); the row keeps them as JSON.
     conditions: parseConditions(tile.conditions),
+    compete: tile.compete ?? null,
     pvpMinLootValue: tile.pvpMinLootValue ?? null,
     mission: !!tile.mission,
     missionRules: tile.rules ? parseTileMissionRules(tile.rules) : null,

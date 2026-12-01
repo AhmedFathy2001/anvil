@@ -1,4 +1,5 @@
 import { parseStamp } from '@/lib/dbTime';
+import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
 import { NextResponse } from 'next/server';
@@ -165,6 +166,8 @@ export async function PATCH(
       })
       .where(eq(events.id, id))
       .returning();
+    // Competitive tiles (lib/competeRules) go to their leaders before the standings below are read.
+    await settleCompeteTiles(id).catch((err) => console.warn('[events] compete settle failed', err));
 
     // Compute standings for Discord notification
     const eventTeams = await db.select().from(teams).where(eq(teams.eventId, id));
@@ -285,6 +288,8 @@ export async function PATCH(
             .where(eq(events.id, id))
             .returning(),
       );
+      // Back in play: its competitive tiles are held, not won.
+      await unsettleCompeteTiles(id).catch((err) => console.warn('[events] compete unsettle failed', err));
       return NextResponse.json(updated);
     } catch (e) {
       if (e instanceof PlanLimitError) return NextResponse.json({ error: e.message, reason: 'plan' }, { status: 403 });

@@ -1,4 +1,6 @@
 import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
+import { competeStandings } from '@/lib/competeSettle';
+import { isCompeteMeasure } from '@/lib/competeRules';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { easeLiveForTeam, loadEaseContext } from '@/lib/raceEaseDb';
 import { missionTileState } from '@/lib/tileState';
@@ -501,6 +503,14 @@ export async function buildBoard(
   // Sort by board position so `index` (0..N-1) is the tile-race order and the grid's row/col math
   // lines up with the web BingoBoard.
   const sortedTiles = [...eventTiles].sort((a, b) => a.position - b.position);
+  // Competitive tiles (lib/competeRules): each team's best result, cut like every other standing.
+  const competeOf = new Map(
+    (eventTiles.some((t) => isCompeteMeasure(t.compete)) ? await competeStandings(event.id).catch(() => []) : []).map((c) => [
+      c.tileId,
+      { measure: c.measure, standings: c.standings.filter((x) => canSeeTeamProgress(standingsScope, x.teamId)) },
+    ]),
+  );
+  const teamName = new Map(eventTeams.map((tm) => [tm.id, tm.name]));
   const cols = event.boardSize > 0 ? event.boardSize : 1;
 
   // A BRANCHING tile race (lib/raceRoutes): each tile's step and links, and — for the caller's team —
@@ -615,6 +625,16 @@ export async function buildBoard(
         })),
         requiredAmount: t.requiredAmount ?? 1,
         requirement: withConditions(t, tileRequirement(t)),
+        // A race tile hidden ahead (lib/raceHideAhead) says nothing of itself, standings included.
+        ...(competeOf.has(t.id) && !isRaceHidden(t)
+          ? {
+              compete: {
+                measure: competeOf.get(t.id)!.measure,
+                top: competeOf.get(t.id)!.standings.slice(0, 5).map((x) => ({ team: teamName.get(x.teamId) ?? '', value: x.value, mine: x.teamId === callerTeamId })),
+                mine: competeOf.get(t.id)!.standings.find((x) => x.teamId === callerTeamId)?.value ?? null,
+              },
+            }
+          : {}),
         // A combo says its rule over its parts ("Done when the team does any one of: …").
         howItCounts: isComboTile(t)
           ? comboSentence(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).map((p) => p.label), isIndividualMode(t.trackingMode))

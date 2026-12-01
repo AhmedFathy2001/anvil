@@ -6,6 +6,8 @@ import { BLUE, CARD_W, FAINT, GOLD, GREEN, PROGRESS, SOFT, chip, clip, goldCard,
 import { namesCard, raceWhoCards, roadBadge, whereItGoes } from './raceUi';
 import { ROADS_OPEN_NOTE, raceGraph, raceTileInfo, roadChoiceLine, roadOf, type RaceGraph, type TeamRoute, type RaceTileState } from '@/lib/raceRoutes';
 import { orderLinesBy, panelSteps, raceLines, raceSummaryLine } from '@/lib/raceSummary';
+import { COMPETE_LABEL, resultWords } from '@/lib/competeRules';
+import { formatGp } from '@/lib/itemPrices';
 
 // The board's "All tiles" page in the plugin's side panel (was the catalogue in AnvilSidebarPanel):
 // search, a status filter, fifteen rows a page, and a tile's detail with claiming and pinning. Pure;
@@ -702,7 +704,10 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
   const meta = [t.tier?.trim() ? `Tier: ${t.tier.trim()}` : null, t.category?.trim() ? t.category.trim().replace(/,/g, ',') : null].filter(Boolean).join(', ');
   const race = s.pre ? null : raceDetail(board, t);
   const locked = !!race?.locked;
-  const state = s.pre ? (isManual(t) ? chip('Manual', 'blue') : null) : race && !t.complete ? race.chip : t.complete ? chip('Done', 'green') : closedUndone(t) ? chip('Closed', 'grey') : moving && p!.current > 0 ? chip('In progress', 'gold') : chip(stateText(t, false) ?? 'Open', 'grey');
+  // A competitive tile (lib/competeRules) is held, not done, until the event ends.
+  const cmp = 'compete' in t ? t.compete : undefined;
+  const held = cmp && !t.complete ? (cmp.top[0]?.mine ? chip('Leading', 'green') : cmp.mine != null ? chip('Behind', 'gold') : chip('No result yet', 'grey')) : null;
+  const state = s.pre ? (isManual(t) ? chip('Manual', 'blue') : null) : race && !t.complete ? race.chip : held ? held : t.complete ? chip('Done', 'green') : closedUndone(t) ? chip('Closed', 'grey') : moving && p!.current > 0 ? chip('In progress', 'gold') : chip(stateText(t, false) ?? 'Open', 'grey');
   out.push(col([
     ...(race ? [muted(race.where)] : []),
     ...(meta ? [muted(clip(meta, 40))] : []),
@@ -770,6 +775,17 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
   if (p?.sets) what.push(muted(p.sets, { wrap: CARD_W }));
   if (what.length > 1) out.push(section(what));
   if (race) out.push(race.goes);
+  if (cmp && !s.pre) {
+    const words = (v: number) => resultWords(cmp.measure, v, formatGp);
+    out.push(section([
+      title(`${COMPETE_LABEL[cmp.measure]} wins`),
+      muted(t.complete ? 'The leader at the end took this tile.' : 'The leader holds this tile until the event ends.', { wrap: CARD_W }),
+      ...(cmp.top.length
+        ? cmp.top.map((x, i) => row(undefined, text(`${i + 1}. ${clip(x.team, 22)}`, x.mine ? 'brand' : SOFT), text(words(x.value), x.mine ? 'brand' : SOFT), { gap: 6 }))
+        : [muted('No results yet.')]),
+      ...(cmp.mine != null && !cmp.top.some((x) => x.mine) ? [muted(`Your team: ${words(cmp.mine)}`)] : []),
+    ]));
+  }
 
   // Who: on it (and who's planning it), finished by, teams done.
   const who = (head: string, list: { name: string; amount: number }[] | undefined, extra: number | undefined, color: Color, foot: Node[] = []): Node | null => {

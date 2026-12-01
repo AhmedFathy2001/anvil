@@ -36,6 +36,7 @@
 //    Routes that credit every board a character is on (a clog unlock, a tile submission per board)
 //    reach the lab board the ordinary way, with nothing extra.
 
+import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { slugIn } from '@/lib/clanSlugLookup';
 import { and, desc, eq, gt, inArray, isNull, lte, ne, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { NextResponse } from 'next/server';
@@ -484,6 +485,8 @@ export async function setLabSessionEnd(eventId: number, endIso: string | null): 
     .update(events)
     .set(ended ? { forceEndedAt: new Date().toISOString(), endNotified: 1 } : { endDate: endIso, forceEndedAt: null })
     .where(eq(events.id, eventId));
+  // Competitive tiles (lib/competeRules): ended → their leaders get them; reopened → back in play.
+  await (ended ? settleCompeteTiles(eventId) : unsettleCompeteTiles(eventId)).catch(() => undefined);
   forgetLabSessions();
   notifyBoardPeople(eventId);
 }

@@ -1,4 +1,5 @@
 import { branchingRaceWin, bankRaceCredit, afterRaceCompletion } from '@/lib/raceRoutesDb';
+import { isCompeteMeasure } from '@/lib/competeRules';
 import { db } from '@/db';
 import { emitCompletionRow } from '@/lib/panelRows';
 import { queueTileHighlight } from '@/lib/highlights/store';
@@ -135,6 +136,9 @@ export async function syncDropTileCompletion(
   // don't insert/revert a completion here. A captain/admin completes it via the completions
   // route instead. Bail before the delete branch so an existing manual completion is left intact.
   if (tile.autoTrackDisabled) return null;
+  // A competitive tile (lib/competeRules) never completes from a credit: the best result holds it, and
+  // the event's end settles it (lib/competeSettle).
+  if (isCompeteMeasure(tile.compete)) return null;
 
   let totalAmount = 0;
   let isComplete = false;

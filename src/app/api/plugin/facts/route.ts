@@ -1,6 +1,8 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
 import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
-import { coalesce, matchFacts, type Credit } from '@/lib/pluginFacts/match';
+import { coalesce, crossesProofMilestone, matchFacts, type Credit } from '@/lib/pluginFacts/match';
+import { loadGearCheck } from '@/lib/gearCheck';
+import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
@@ -75,6 +77,8 @@ export async function POST(request: Request) {
   const rushHit = new Set<number>();
   // Kill proofs a rush asks for (lib/itemHuntDb creditRushKills): the plugin screenshots now and uploads under each key.
   let rushShots: string[] = [];
+  // In-game popups (the plugin's tile banner, [top, middle, bottom]): Boss Rush kills, tile progress.
+  const pops: [string, string, string][] = [];
   const kills = facts.flatMap((f, i) => (f.k === 'kill' ? [{ i, fact: { id: f.id, n: f.n } }] : []));
   if (kills.length) {
     const member = await resolvePluginMember(request).catch(() => null);
@@ -86,10 +90,11 @@ export async function POST(request: Request) {
       });
       for (const j of done.factIndexes) rushHit.add(kills[j].i);
       rushShots = done.shots;
+      if ("pops" in done && done.pops) pops.push(...done.pops);
     }
   }
   if (facts.length === 0) {
-    return Response.json({ credits: [], notes: [], ...(overflow.length ? { retry: overflow } : {}), ...(duplicate.size ? { duplicates: duplicate.size } : {}), ...(rushShots.length ? { rushShots } : {}) });
+    return Response.json({ credits: [], notes: [], ...(overflow.length ? { retry: overflow } : {}), ...(duplicate.size ? { duplicates: duplicate.size } : {}), ...(rushShots.length ? { rushShots } : {}), ...(pops.length ? { pops } : {}) });
   }
 
   mark('read');
@@ -98,7 +103,9 @@ export async function POST(request: Request) {
   if (!loaded.ok) return Response.json({ error: 'No config' }, { status: loaded.status });
   const cfg = loaded.cfg;
 
-  const matched = matchFacts(facts, cfg);
+  // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
+  const gear = facts.some((f) => f.enc != null) ? await loadGearCheck().catch(() => undefined) : undefined;
+  const matched = matchFacts(facts, cfg, gear);
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {
@@ -222,13 +229,39 @@ export async function POST(request: Request) {
   // A raid tile is judged here (lib/tileConditions), so the plugin says nothing of its own: its
   // progress line is said from here, once the credit is actually in.
   for (const c of credits) {
-    if (c.kind !== 'raid' || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
+    if (c.kind !== 'raid' || c.compete || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
     notes.push(`Tile progress: ${named(c)} (${Math.min(c.have, c.of)}/${c.of})`);
+  }
+  // A competitive tile (lib/competeRules) has no progress: where the team stands is said instead.
+  const competed = new Map<string, { eventId: number; teamId: number; playerId: number | null; labels: Map<number, string> }>();
+  for (const c of credits) {
+    if (!c.compete || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
+    const b = boardFor(cfg, c.board);
+    if (!b) continue;
+    const key = `${b.eventId}:${b.teamId}`;
+    const at = competed.get(key) ?? { eventId: b.eventId, teamId: b.teamId, playerId: b.playerId ?? null, labels: new Map() };
+    at.labels.set(c.tileId, named(c));
+    competed.set(key, at);
+  }
+  for (const g of competed.values()) {
+    for (const l of await competeLines(g.eventId, g.teamId, g.playerId, g.labels).catch(() => [])) {
+      notes.push(l.text);
+      if (l.pop) pops.push(l.pop);
+    }
+  }
+  // Progress popups for what the plugin can't judge itself: a raid clear, and a kill tile's 25% steps
+  // (a drop tile's own popup is the plugin's; a completed tile gets "Tile complete!" from its own path).
+  for (const c of credits) {
+    if (c.compete || c.quiet || replayed.has(c) || !byTile.get(c.tileId)?.ok || c.have >= c.of) continue;
+    if (c.kind === 'raid' || (c.kind === 'kill' && c.of > 1 && crossesProofMilestone(c.amount, c.have, c.of))) {
+      pops.push(['Anvil Bingo', 'Progress:', `${named(c)} (${Math.min(c.have, c.of)}/${c.of})`]);
+    }
   }
   // Credits whose picture never came, reversed on the way out (the lifecycle tick does it too).
   afterReply(() => sweepOverdueProofs(Date.now(), 10));
   return Response.json({
     ...(rushShots.length ? { rushShots } : {}),
+    ...(pops.length ? { pops: pops.slice(0, 3) } : {}),
     // A replayed older proof on a drop/kill/value tile has no count of the plugin's rule to correct.
     credits: credits.filter((c) => !(c.kind === 'tile' && (c.tileKind === 'drop' || c.tileKind === 'kill' || c.tileKind === 'value'))).map((c) => ({
       t: c.tileId,

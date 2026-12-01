@@ -25,6 +25,7 @@
 // member of the clan, up to five — may VIEW it while it runs (lib/eventAccess canSeeEvent), and
 // nobody else sees it at all.
 
+import { settleCompeteTiles } from '@/lib/competeSettle';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -460,7 +461,8 @@ export async function lowerPracticeTarget(eventId: number, tileId: number, targe
 
 /** End a practice board now. It stays readable (to its admins) until the sweep deletes it. */
 export async function endPracticeBoard(eventId: number): Promise<void> {
-  await db.update(events).set({ forceEndedAt: new Date().toISOString(), endNotified: 1 }).where(and(eq(events.id, eventId), eq(events.practice, true)));
+  const [ended] = await db.update(events).set({ forceEndedAt: new Date().toISOString(), endNotified: 1 }).where(and(eq(events.id, eventId), eq(events.practice, true))).returning({ id: events.id });
+  if (ended) await settleCompeteTiles(eventId).catch(() => undefined);
   notifyBoardPeople(eventId);
 }
 

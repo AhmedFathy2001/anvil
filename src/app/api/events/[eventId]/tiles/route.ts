@@ -1,4 +1,5 @@
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
+import { competeError, isCompeteMeasure } from '@/lib/competeRules';
 import { isAssetPath } from '@/lib/assetUrls';
 import { NextResponse } from 'next/server';
 import { parseJsonArray, tileKindLabel } from '@/lib/tileKinds';
@@ -199,6 +200,7 @@ function blankPartRow(parent: TileRow): TileRow {
     minRaidLevel: null,
     partyTeamOnly: null,
     conditions: null,
+    compete: null,
     pvpMinLootValue: null,
     revealStats: null,
     comboRule: null,
@@ -319,7 +321,7 @@ async function applyTileUpdate(
 ): Promise<NextResponse> {
   const { eId, editor, event, eventStarted, liveOverrideActive } = ctx;
   const tileId = tile.id;
-  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
   // Tile conditions (lib/tileConditions): checked whole and rebuilt from the known fields; null clears.
   let conditionsJson: string | null | undefined;
@@ -327,6 +329,10 @@ async function applyTileUpdate(
     const parsed = validateConditions(conditions);
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
     conditionsJson = parsed.value ? JSON.stringify(parsed.value) : null;
+  }
+  // Competitive measure (lib/competeRules): null/'' clears.
+  if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
+    return NextResponse.json({ error: "compete must be 'most', 'fastest' or 'cheapest'." }, { status: 400 });
   }
 
   // Validate inputs
@@ -747,6 +753,8 @@ async function applyTileUpdate(
     if (comboWeightValue !== undefined) updateSet.comboWeight = comboWeightValue;
     // What a clear must do to count is the tile's rule, frozen with its kind and amount.
     if (conditionsJson !== undefined) updateSet.conditions = conditionsJson;
+    // Competing for the best result is how the tile is won, frozen with its rules.
+    if (compete !== undefined) updateSet.compete = isCompeteMeasure(compete) ? compete : null;
   }
 
   // Cross-validate the FINAL persisted state so a tile is always exactly one kind.
@@ -906,6 +914,10 @@ async function applyTileUpdate(
   const mergedConditions = parseConditions(merged.conditions);
   const conditionsError = conditionsKindError(merged.tileType, mergedConditions, hasStat);
   if (conditionsError) return NextResponse.json({ error: conditionsError }, { status: 400 });
+  if (isCompeteMeasure(merged.compete)) {
+    const competeErr = hasStat ? 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.' : competeError(merged.tileType, merged.compete);
+    if (competeErr) return NextResponse.json({ error: competeErr }, { status: 400 });
+  }
   if (isRaid) {
     if (dropItemFields || hasKillFields || hasTimedFields || merged.minRaidLevel != null) {
       return NextResponse.json({ error: 'A raid tile’s raids and bars are its conditions; clear the other tracking fields.' }, { status: 400 });

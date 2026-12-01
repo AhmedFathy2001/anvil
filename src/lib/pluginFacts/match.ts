@@ -21,6 +21,8 @@ import {
   type TileConditions,
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
+import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter } from '@/lib/gearRules';
+import { isCompeteMeasure } from '@/lib/competeRules';
 
 export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog';
 
@@ -37,6 +39,8 @@ export interface FactBoard {
 interface TrackedBase {
   tileId: number;
   label: string;
+  /** A competitive tile (lib/competeRules): every run is a result, nothing completes mid-event. */
+  compete?: string | null;
   partOf?: number | null;
   board?: FactBoard | null;
 }
@@ -241,6 +245,8 @@ export interface TileFact {
  */
 export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact) & {
   done?: number[];
+  /** The fight behind a kill or a clear (lib/gearRules Encounter), from a plugin that tracks one. */
+  enc?: unknown;
   /** The plugin's own id for this fact (lib/pluginFacts/factIds): made once, sent again unchanged. */
   id?: string;
 };
@@ -279,14 +285,55 @@ export interface Credit {
   fact?: TileFact;
   tileKind?: TileKind | 'drop' | 'kill' | 'value' | 'raid';
   row?: PlainTile;
+  /** A competitive tile (lib/competeRules). */
+  compete?: true;
   /** Indices (in the posted array) of the facts this credit came from. */
   fi?: number[];
+  /** The encounter's gear value and the encounter itself, when the fact carried one. */
+  gp?: number;
+  enc?: Encounter;
 }
 
 export interface MatchResult {
   credits: Credit[];
   /** Lines for the player that are not credits (a party-size refusal). */
   notes: string[];
+  /** Prices and names for judging gear rules; absent = no fact here carries a gear-ruled tile. */
+  gear?: GearCheck;
+}
+
+/** What judging an encounter needs (lib/gearRules), loaded by the facts route. */
+export interface GearCheck extends GearLookup {
+  fmt(n: number): string;
+}
+
+function competing(row: { compete?: string | null }): boolean {
+  return isCompeteMeasure(row.compete);
+}
+
+/**
+ * The tile's gear rules against the fact's encounter: the credit's extras when it passes (the gear
+ * value and the encounter, kept for a 'cheapest' tile and for staff), null with a note when not.
+ */
+function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult): { gp?: number; enc?: Encounter; judged?: true } | null {
+  const rules = row.conditions?.gear ?? null;
+  const enc = parseEncounter(raw);
+  const needed = hasGearRules(rules) || row.compete === 'cheapest';
+  if (!needed) return {};
+  if (!enc) {
+    out.notes.push(notCounted(row, "your gear wasn't seen; update the Anvil plugin"));
+    return null;
+  }
+  if (!out.gear) {
+    out.notes.push(notCounted(row, "gear prices couldn't be read just now, so it wasn't counted"));
+    return null;
+  }
+  const v = judgeGear(rules, enc, out.gear, out.gear.fmt);
+  if (!v.ok) {
+    out.notes.push(notCounted(row, v.why.join('; ')));
+    return null;
+  }
+  return { gp: v.gp, enc, judged: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -573,7 +620,8 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
     }
   }
   for (const [kill, moved] of amountByTile) {
-    if (kill.currentAmount >= kill.requiredAmount || skip?.has(kill.tileId)) continue;
+    const compete = competing(kill);
+    if ((!compete && kill.currentAmount >= kill.requiredAmount) || skip?.has(kill.tileId)) continue;
     // "First 5 CoX" / "over 50 kills": the count when the event started, else the kill's own count line.
     const bar = kill.conditions?.startCount;
     if (bar) {
@@ -583,8 +631,11 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
         continue;
       }
     }
+    const gear = gearPass(kill, (fact as Fact).enc, out);
+    if (!gear) continue;
     // Never more than the tile still needs: an inflated count must not fan out into a flood of pings.
-    const amount = Math.min(moved, kill.requiredAmount - kill.currentAmount);
+    // A competitive tile has no "needs": every kill is its result.
+    const amount = compete ? moved : Math.min(moved, kill.requiredAmount - kill.currentAmount);
     const cap = kill.capOf != null && kill.capOf > 0;
     if (cap && done.has(kill.capOf!)) continue;
     kill.currentAmount += amount;
@@ -601,6 +652,8 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
       quiet: cap,
       coop: (kill.coopCredit ?? '').toLowerCase() === 'per-kill' || (kill.coopMinMembers ?? 0) > 0,
       pingMax: kill.pingMax,
+      ...(compete ? { compete: true as const } : {}),
+      ...gear,
       ...(bar ? { judged: true as const } : {}),
     });
   }
@@ -629,11 +682,14 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
       return;
     }
     if (kind === 'timed' && !fact.sec) return;
+    // Gear rules and gear value are the site's to judge, from the clear's encounter.
+    const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out) : {};
+    if (!gear) return;
     const combo = row.partOf ? t.trackedCombos?.find((c) => c.tileId === row.partOf) : undefined;
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
     const of = Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
-    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row });
+    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}) });
     return;
   }
 }
@@ -696,7 +752,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     if (!(r.keys ?? []).includes(fact.key.toLowerCase())) continue;
     const c = r.conditions;
     if (!c) continue;
-    if (r.currentAmount >= r.requiredAmount) continue;
+    const compete = competing(r);
+    if (!compete && r.currentAmount >= r.requiredAmount) continue;
     const verdict = judgeRaidRun(c, run);
     if (!verdict.ok) {
       out.notes.push(notCounted(r, verdict.why));
@@ -709,8 +766,10 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
         continue;
       }
     }
+    const gear = gearPass(r, (fact as Fact).enc, out);
+    if (!gear) continue;
     r.currentAmount += 1;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), judged: true });
   }
 }
 
@@ -718,8 +777,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
 export const UNVERIFIED_COUNTER = 'unverified_counter';
 
 /** Run a batch of facts in order against one player's tracked tiles. */
-export function matchFacts(facts: Fact[], t: Tracked): MatchResult {
-  const out: MatchResult = { credits: [], notes: [] };
+export function matchFacts(facts: Fact[], t: Tracked, gear?: GearCheck): MatchResult {
+  const out: MatchResult = { credits: [], notes: [], gear };
   const index = killIndex(t);
   facts.forEach((f, i) => {
     const from = out.credits.length;
@@ -769,6 +828,8 @@ export function planPings(parts: number[], total: number, pingMax: number | unde
 
 /** Does this kill credit want a screenshot proof (milestone, completion, or too big for a ping)? */
 export function killWantsProof(c: Credit): boolean {
+  // A competitive tile's kills are results, not progress toward a goal: pings.
+  if (c.compete) return false;
   if (c.have >= c.of) return true;
   if (crossesProofMilestone(c.amount, c.have, c.of)) return true;
   return planPings(c.parts ?? [c.amount], c.amount, c.pingMax) == null;
@@ -792,6 +853,11 @@ export function coalesce(credits: Credit[]): Credit[] {
     had.of = c.of;
     if (c.parts) had.parts = [...(had.parts ?? []), ...c.parts];
     if (c.inferred) had.inferred = c.inferred;
+    // A batch of kills from several fights: the cheapest of them is its result (each passed its rules).
+    if (c.gp != null && (had.gp == null || c.gp < had.gp)) {
+      had.gp = c.gp;
+      had.enc = c.enc;
+    }
     for (const i of c.fi ?? []) if (!had.fi?.includes(i)) (had.fi ??= []).push(i);
   }
   return out;

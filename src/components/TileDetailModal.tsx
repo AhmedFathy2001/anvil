@@ -43,6 +43,7 @@ import { partProgressText, type ComboView } from '@/lib/comboProgress';
 import { partGoalText } from '@/lib/comboPartGoal';
 import { ProofExtrasEditor, ProofExtrasList, StartShotDraft } from './ProofExtras';
 import type { ProofAttachmentInput } from '@/lib/proofAttachments';
+import CompeteStandings from '@/components/board/CompeteStandings';
 
 // mm:ss / h:mm:ss / bare-seconds → seconds. Returns null for unparseable input.
 function clockToSeconds(value: string): number | null {
@@ -912,6 +913,7 @@ export default function TileDetailModal({
           {/* What the tile tracks — the admin-configured items/NPCs/raid. Item lists are
               suppressed when the per-item progress section below already names them. */}
           <TileTargets tile={tile} hideItems={!!perItemProgress?.length} />
+          <CompeteStandings eventId={eventId} tileId={tile.id} measure={tile.compete} ended={ended} myTeamId={teamId} />
 
           {/* Course laps only (the Sepulchre prints its own floor lines, no counter to toggle). */}
           {!ended && isLap && countNoun === 'lap' && !manualOnly && <LapCounterTip />}

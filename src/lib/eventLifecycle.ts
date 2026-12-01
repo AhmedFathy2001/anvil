@@ -1,4 +1,5 @@
 import { eventReadsDone, liveAtEnd } from '@/lib/finalReadGate';
+import { settleCompeteTiles } from '@/lib/competeSettle';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { parsePluginStats } from '@/lib/pluginStats';
 import { isBranchingRoute, roadBlockers, routeEntries } from '@/lib/raceRoutes';
@@ -366,6 +367,8 @@ export async function processEventLifecycleNotifications(): Promise<void> {
         .returning({ id: events.id });
       if (flipped.length === 0) continue;
       notifyBoardPeople(event.id);
+      // Competitive tiles (lib/competeRules) go to their leaders now, before the final standings are read.
+      await settleCompeteTiles(event.id).catch((err) => log.warn('event-lifecycle.compete-settle-failed', { eventId: event.id }, err));
 
       const eventTeams = await db.select().from(teams).where(eq(teams.eventId, event.id));
       const eventTiles = await db.select().from(tiles).where(eventBoardTiles(event.id));

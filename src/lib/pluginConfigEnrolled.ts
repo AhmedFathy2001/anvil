@@ -1052,7 +1052,9 @@ export async function buildEnrolledConfig(args: {
   const myStartStats = playerId != null ? teamPlayers.find((p) => p.id === playerId)?.statsSnapshot ?? null : null;
   const conditionFields = (t: (typeof trackedTiles)[number]) => {
     const c = parseConditions(t.conditions);
-    if (!c) return {};
+    // A competitive tile (lib/competeRules): never complete mid-event, every run a result.
+    const compete = t.compete ? { compete: t.compete } : {};
+    if (!c) return compete;
     const factsNeeded = needsRaidFacts(c) || !!c.toaLevel;
     let startCount: number | null = null;
     let take: string | undefined;
@@ -1061,7 +1063,7 @@ export async function buildEnrolledConfig(args: {
       take = takeLine(c.startCount, startCount, tileStartWhat(t).noun).line;
     }
     if (factsNeeded && !raidFacts) take = NEEDS_PLUGIN_LINE;
-    return { conditions: c, ...(c.startCount ? { startCount } : {}), ...(take ? { take } : {}), ...(factsNeeded && !raidFacts ? { needsPlugin: true } : {}) };
+    return { ...compete, conditions: c, ...(c.startCount ? { startCount } : {}), ...(take ? { take } : {}), ...(factsNeeded && !raidFacts ? { needsPlugin: true } : {}) };
   };
 
   const body = {
@@ -1457,6 +1459,8 @@ export async function buildEnrolledConfig(args: {
         requiredAmount: parseTrialRankTile(t.timedActivity) ? Math.max(1, t.requiredAmount ?? 1) : 1,
         currentAmount: parseTrialRankTile(t.timedActivity) ? currentFor(t) : 0,
         completed: completedTileIdSet.has(t.id),
+        // Gear rules and a competitive measure: judged on the site from the clear's encounter.
+        ...conditionFields(t),
       })),
 
     // LMS placement tiles — the plugin watches Last Man Standing games and submits a baked

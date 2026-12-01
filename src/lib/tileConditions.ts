@@ -9,6 +9,7 @@
  * The plugin reports what it saw on every raid clear ({@link RaidRun}); the site decides. Nothing
  * here is judged in the client, so a rule change never needs a plugin release.
  */
+import type { GearRules } from '@/lib/gearRules';
 import type { RaidId, RaidModeId } from '@/lib/tileCreatorConfig';
 
 export type { RaidId, RaidModeId };
@@ -70,6 +71,8 @@ export interface TileConditions {
   startCount?: StartCount | null;
   /** Drop tiles whose items come from ToA: the raid the drop came from ended at this level or more. */
   toaLevel?: ToaBar | null;
+  /** Kill, timed and raid tiles: what the encounter may use (lib/gearRules), judged on the site. */
+  gear?: GearRules | null;
 }
 
 // ─── The game's numbers ──────────────────────────────────────────────────────────────────────
