@@ -799,8 +799,9 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
   if (!claimed && pinNode) out.push(pinNode);
   // The team's proofs, fetched when this tile is opened (one tile's, not every pane's): lib/pluginUi proofsUi.
   if (!s.pre && ctx.eventId > 0) {
-    const load: Action = { a: 'load', v: 'proofs', args: { ...args(s), ev: String(ctx.eventId), tile: String(t.tileId) } };
-    out.push(section([{ t: 'slot', id: 'proofs', c: muted('Loading proofs…'), load }]));
+    // The answer brings its own card (`box`), and none when the tile has no proofs.
+    const load: Action = { a: 'load', v: 'proofs', args: { ...args(s), ev: String(ctx.eventId), tile: String(t.tileId), box: '1' } };
+    out.push({ t: 'slot', id: 'proofs', c: col([]), load });
   }
   if (ctx.boardPath) out.push(text('Open on Anvil', 'brand', { font: 'small', tip: 'Open this tile on the Anvil site', on: { a: 'site', path: `${ctx.boardPath}?tile=${t.tileId}` }, icon: { t: 'icon', glyph: 'external', w: 11, h: 11, color: 'brand' }, iconAfter: true }));
   return col(out, { gap: 10 });
