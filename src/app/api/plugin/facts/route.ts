@@ -233,18 +233,18 @@ export async function POST(request: Request) {
     notes.push(`Tile progress: ${named(c)} (${Math.min(c.have, c.of)}/${c.of})`);
   }
   // A competitive tile (lib/competeRules) has no progress: where the team stands is said instead.
-  const competed = new Map<string, { eventId: number; teamId: number; labels: Map<number, string> }>();
+  const competed = new Map<string, { eventId: number; teamId: number; playerId: number | null; labels: Map<number, string> }>();
   for (const c of credits) {
     if (!c.compete || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
     const b = boardFor(cfg, c.board);
     if (!b) continue;
     const key = `${b.eventId}:${b.teamId}`;
-    const at = competed.get(key) ?? { eventId: b.eventId, teamId: b.teamId, labels: new Map() };
+    const at = competed.get(key) ?? { eventId: b.eventId, teamId: b.teamId, playerId: b.playerId ?? null, labels: new Map() };
     at.labels.set(c.tileId, named(c));
     competed.set(key, at);
   }
   for (const g of competed.values()) {
-    for (const l of await competeLines(g.eventId, g.teamId, g.labels).catch(() => [])) {
+    for (const l of await competeLines(g.eventId, g.teamId, g.playerId, g.labels).catch(() => [])) {
       notes.push(l.text);
       if (l.pop) pops.push(l.pop);
     }

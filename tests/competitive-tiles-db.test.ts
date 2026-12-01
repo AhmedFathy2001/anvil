@@ -99,10 +99,11 @@ test('a kill that kept to the rules counts and says where the team stands; one t
 test('the other team overtakes, and the end of the event hands the tile to the leader alone', async () => {
   const red = await facts('Red', [kill(2, { g: [TBOW] })]);
   assert.ok(red.notes.includes('Phosani no food: your team leads with 2 kills.'), JSON.stringify(red.notes));
+  assert.deepEqual(red.pops, [['Anvil Bingo', 'You took the lead!', 'Phosani no food: 2 kills']]);
   const blue = await facts('Blue', [kill(1, { g: [VOID_TOP] })]);
   // Blue reaches 2 later than Red did: a tie goes to whoever got there first.
   assert.ok(blue.notes.includes('Phosani no food: Team Red leads with 2 kills; yours is 2 kills.'), JSON.stringify(blue.notes));
-  assert.deepEqual(blue.pops, [['Anvil Bingo', 'Run counted', 'Phosani no food: 2 kills']]);
+  assert.equal(blue.pops, undefined, 'a count that ties but does not lead: no popup (a count has no PB)');
 
   const { db, schema: s } = await loadDb();
   const { eq } = await import('drizzle-orm');

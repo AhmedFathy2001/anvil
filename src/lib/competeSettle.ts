@@ -10,7 +10,7 @@ import { completions, events, submissions, teams, tiles } from '@/db/schema';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
 import { log } from '@/lib/logger';
 
@@ -26,8 +26,15 @@ export interface CompeteTile {
   standings: CompeteStanding[];
 }
 
-/** Every competitive tile on the event's board, with each team's best result, leader first. */
-export async function competeStandings(eventId: number): Promise<CompeteTile[]> {
+interface TileRuns {
+  tileId: number;
+  measure: CompeteMeasure;
+  solo: boolean;
+  runs: CompeteRun[];
+}
+
+/** Each competitive tile's credited runs: what the plugin measured (or staff set), never a typed-in web time. */
+async function competeRuns(eventId: number): Promise<TileRuns[]> {
   const rows = await db
     .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode })
     .from(tiles)
@@ -45,26 +52,25 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
       durationSeconds: submissions.durationSeconds,
       gearValue: submissions.gearValue,
       createdAt: submissions.createdAt,
-      proofKey: submissions.proofKey,
-      imageUrl: submissions.imageUrl,
       source: submissions.source,
     })
     .from(submissions)
-    // A tile's own credits only (a cap counter's rows are another counter).
+    // A tile's own credits only (a cap counter's rows are another counter). A run whose screenshot is
+    // still on its way counts: if it never comes, the credit is reversed and the run goes with it.
     .where(and(inArray(submissions.tileId, live.map((t) => t.id)), isNull(submissions.goal)));
   return live.map((t) => ({
     tileId: t.id,
     measure: t.compete,
-    standings: rankCompete(
-      t.compete,
-      runs
-        // Results the plugin measured (or staff set), never a time typed into a web upload; and a run
-        // still waiting on its screenshot (lib/proofAfter) isn't a result yet.
-        .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff') && !(r.proofKey && !r.imageUrl))
-        .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt), seq: r.id })),
-      t.trackingMode === 'solo',
-    ),
+    solo: t.trackingMode === 'solo',
+    runs: runs
+      .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'))
+      .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt), seq: r.id })),
   }));
+}
+
+/** Every competitive tile on the event's board, with each team's best result, leader first. */
+export async function competeStandings(eventId: number): Promise<CompeteTile[]> {
+  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, standings: rankCompete(t.measure, t.runs, t.solo) }));
 }
 
 /**
@@ -95,11 +101,13 @@ export async function unsettleCompeteTiles(eventId: number): Promise<void> {
 }
 
 /**
- * What the plugin says after a competitive credit lands: where the team stands on each tile.
+ * What the plugin says after a competitive credit lands: where the team stands on each tile, and a
+ * popup when this player's run took or bettered the lead, or beat their own best this event (a PB
+ * for a time or a gear bill; a count has none).
  * "Fastest Inferno: your team leads with 58:12." / "…: Team Blue leads with 55:40; yours is 58:12."
  */
-export async function competeLines(eventId: number, teamId: number, labels: Map<number, string>): Promise<{ text: string; pop: [string, string, string] | null }[]> {
-  const board = (await competeStandings(eventId)).filter((t) => labels.has(t.tileId));
+export async function competeLines(eventId: number, teamId: number, playerId: number | null, labels: Map<number, string>): Promise<{ text: string; pop: [string, string, string] | null }[]> {
+  const board = (await competeRuns(eventId)).filter((t) => labels.has(t.tileId));
   if (board.length === 0) return [];
   // Hidden standings (lib/standingsVisibility): another team's result is theirs to keep.
   // clan-scope: this clan -- the event the caller's credit was filed on, by its id.
@@ -109,16 +117,26 @@ export async function competeLines(eventId: number, teamId: number, labels: Map<
   const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.eventId, eventId))).map((t) => [t.id, t.name]));
   return board.map((t) => {
     const label = labels.get(t.tileId)!;
-    const seen = t.standings.filter((s) => visible(s.teamId));
-    const lead = seen[0];
-    const mine = seen.find((s) => s.teamId === teamId);
     const words = (v: number) => resultWords(t.measure, v, formatGp);
-    // The in-game popup (the plugin's tile banner): the lead taken, or the run counted.
-    const counted = (v: number): [string, string, string] => ['Anvil Bingo', 'Run counted', `${label}: ${words(v)}`];
+    const after = rankCompete(t.measure, t.runs, t.solo).filter((s) => visible(s.teamId));
+    // This player's newest run: the one just filed. The standings without it say what it changed.
+    const own = t.runs.filter((r) => r.teamId === teamId && r.playerId === playerId);
+    const newest = own.reduce<CompeteRun | null>((a, r) => (!a || (r.seq ?? 0) > (a.seq ?? 0) ? r : a), null);
+    const before = rankCompete(t.measure, t.runs.filter((r) => r !== newest), t.solo).filter((s) => visible(s.teamId));
+    const lead = after[0];
+    const mine = after.find((s) => s.teamId === teamId);
     if (!lead || !mine) return { text: `${label}: counted.`, pop: null };
+    let pop: [string, string, string] | null = null;
+    const ahead = !scope?.hidden && lead.teamId === teamId;
+    if (ahead && newest && (before[0]?.teamId !== teamId || before[0].value !== lead.value)) {
+      pop = ['Anvil Bingo', before[0] && before[0].teamId !== teamId ? 'You took the lead!' : 'Your team leads!', `${label}: ${words(lead.value)}`];
+    } else if (newest?.value != null && t.measure !== 'most') {
+      const prev = own.filter((r) => r !== newest && r.value != null).map((r) => r.value as number);
+      if (prev.length === 0 || newest.value < Math.min(...prev)) pop = ['Anvil Bingo', 'New event PB!', `${label}: ${words(newest.value)}`];
+    }
     // Hidden standings: only the team's own result, never whether it leads.
-    if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.`, pop: counted(mine.value) };
-    if (lead.teamId === teamId) return { text: `${label}: your team leads with ${words(lead.value)}.`, pop: ['Anvil Bingo', 'Your team leads!', `${label}: ${words(lead.value)}`] };
-    return { text: `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`, pop: counted(mine.value) };
+    if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.`, pop };
+    if (ahead) return { text: `${label}: your team leads with ${words(lead.value)}.`, pop };
+    return { text: `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`, pop };
   });
 }
