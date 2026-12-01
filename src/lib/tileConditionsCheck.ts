@@ -4,7 +4,7 @@
  *
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
-import { normalizeGearRules } from '@/lib/gearRules';
+import { normalizeGearRules, roomsError } from '@/lib/gearRules';
 import { RAID_OPTIONS, type RaidId, type RaidModeId } from '@/lib/tileCreatorConfig';
 import { hiscoresKeyForMonster } from '@/lib/killSource';
 import { compareVersions } from '@/lib/tileRequirementChecks';
@@ -157,7 +157,7 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   if (tileType === RAID_TILE_TYPE) {
     if (!c.raids?.length) return 'A raid tile needs at least one raid.';
     if (c.toaLevel) return 'The ToA drop level is for drop tiles; put the level on the ToA raid instead.';
-    return null;
+    return c.gear?.rooms ? roomsError(c.gear.rooms) : null;
   }
   if (raidOnly) return 'Raids, deaths and teammates are conditions of a raid tile.';
   if (c.startCount) {
@@ -172,6 +172,8 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   if (c.toaLevel && tileType !== 'drop') return 'Only drop tiles can ask for a ToA raid level.';
   if (c.gear && tileType !== 'kill' && tileType !== 'timed') return 'Gear rules are for kill, timed and raid tiles.';
   if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
+  if (c.gear?.rooms && tileType !== RAID_TILE_TYPE) return 'Raid rooms are a rule of a raid tile.';
+  if (c.gear?.rooms) return roomsError(c.gear.rooms);
   return null;
 }
 

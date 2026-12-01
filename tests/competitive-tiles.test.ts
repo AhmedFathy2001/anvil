@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { competeError, rankCompete, resultWords, runValue } from '@/lib/competeRules';
-import { type GearLookup, gearValue, isRaidSupply, judgeGear, normalizeGearRules, parseEncounter } from '@/lib/gearRules';
+import { type GearLookup, gearValue, isRaidSupply, judgeGear, normalizeGearRules, parseEncounter, roomsError } from '@/lib/gearRules';
 import { formatGp } from '@/lib/itemPrices';
 import { type GearCheck, matchFacts, killWantsProof, type Tracked } from '@/lib/pluginFacts/match';
 import { buildRuleTable, COMPETE_OPEN } from '@/lib/pluginFacts/rules';
@@ -116,4 +116,22 @@ test('rule table: the plugin sends encounters when a tile judges the fight, and 
   assert.equal(rule.of, COMPETE_OPEN);
   assert.equal(rule.quiet, true);
   assert.equal(buildRuleTable(killTile()).enc, undefined);
+});
+
+test('fight rules: team size at a boss, and raid rooms from the scout or the bosses hit', () => {
+  const j = (rules: Parameters<typeof judgeGear>[0], enc: Parameters<typeof judgeGear>[1]) => judgeGear(rules, enc, look, formatGp);
+  assert.equal(j({ team: { op: 'eq', n: 3 } }, { g: [], p: 3 }).ok, true);
+  assert.match(j({ team: { op: 'eq', n: 3 } }, { g: [], p: 4 }).why[0], /^4 players fought it, needs exactly 3$/);
+  // CoX: a full scout decides both ways.
+  const full = { g: [], r: ['Tekton', 'Vasa', 'Crabs', 'Shamans', 'Thieving', 'Guardians'] };
+  assert.equal(j({ rooms: { need: ['cox:tekton'], avoid: ['cox:vespula'] } }, full).ok, true);
+  assert.match(j({ rooms: { avoid: ['cox:vasa'] } }, full).why[0], /the raid had Vasa/);
+  // An incomplete scout: a boss hit still proves a room; an absence can't be known.
+  const part = { g: [], r: ['Tekton', 'Unknown (combat)'], n: ['Vespula'] };
+  assert.equal(j({ rooms: { need: ['cox:vespula'] } }, part).ok, true);
+  assert.match(j({ rooms: { avoid: ['cox:vasa'] } }, part).why[0], /wasn't fully scouted, so Vasa couldn't be checked/);
+  assert.equal(j({ rooms: { avoid: ['cox:vasa'] }, unsure: true }, part).ok, true);
+  // TFA: the choice bosses from the NPCs hit; one per level.
+  assert.equal(j({ rooms: { need: ['tfa:bork'], avoid: ['tfa:xarth'] } }, { g: [], n: ['Archive Guardian', 'Bork', "Dagon'hai Elder"] }).ok, true);
+  assert.match(roomsError({ need: ['tfa:bork', 'tfa:ezekiel'] }) ?? '', /same level's choice/);
 });

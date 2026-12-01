@@ -22,6 +22,42 @@ export interface GearRules {
   noRaidSupplies?: boolean;
   /** The gear's GE value at most this many gp. */
   maxGp?: number | null;
+  /**
+   * Fight rules, judged from the same encounter. Team size at a boss: the players seen fighting what
+   * you fought (you included). Best effort: a late joiner can be missed, a tagger counted.
+   */
+  team?: { op: 'eq' | 'gte' | 'lte'; n: number } | null;
+  /** Raid rooms (ROOMS keys): ones the raid must have, and ones it must not. */
+  rooms?: { need?: string[]; avoid?: string[] } | null;
+  /** A run whose rooms couldn't all be confirmed (a CoX scout with unknown rooms) counts anyway. */
+  unsure?: boolean;
+}
+
+/**
+ * Rooms a raid tile can ask for. CoX from RuneLite's own Chambers of Xeric scouting (exact, when that
+ * plugin is on); TFA's choice bosses from the NPCs the player hit (one of each level's pair is fought).
+ */
+export const ROOMS: { key: string; raid: 'cox' | 'tfa'; label: string; match: string; npc?: string; level?: number }[] = [
+  // CoX: RuneLite's room name, and the NPC that proves the room when the scout missed it (puzzles have none).
+  ...([
+    ['Tekton', 'tekton'], ['Muttadiles', 'muttadile'], ['Guardians', 'guardian'], ['Vespula', 'vespula'], ['Shamans', 'lizardman shaman'],
+    ['Vasa', 'vasa nistirio'], ['Vanguards', 'vanguard'], ['Mystics', 'skeletal mystic'], ['Ice Demon', 'ice demon'], ['Crabs'], ['Tightrope'], ['Thieving'],
+  ] as [string, string?][]).map(([n, npc]) => ({ key: `cox:${n.toLowerCase()}`, raid: 'cox' as const, label: n, match: n.toLowerCase(), ...(npc ? { npc } : {}) })),
+  { key: 'tfa:ezekiel', raid: 'tfa', label: 'Ezekiel', match: 'ezekiel', level: 2 },
+  { key: 'tfa:bork', raid: 'tfa', label: 'Bork and the Smorks', match: 'bork', level: 2 },
+  { key: 'tfa:moia', raid: 'tfa', label: 'Moia', match: 'moia', level: 3 },
+  { key: 'tfa:dreadnoth', raid: 'tfa', label: 'Dreadnoth the Jellied', match: 'dreadnoth', level: 3 },
+  { key: 'tfa:dagonhai', raid: 'tfa', label: "The Dagon'hai", match: "dagon'hai", level: 4 },
+  { key: 'tfa:xarth', raid: 'tfa', label: 'Xarth', match: 'xarth', level: 4 },
+];
+const ROOM = new Map(ROOMS.map((r) => [r.key, r]));
+
+/** Why a room rule can't be met (both bosses of one TFA level asked for), or null. */
+export function roomsError(rooms: GearRules['rooms']): string | null {
+  const need = (rooms?.need ?? []).map((k) => ROOM.get(k)).filter((r) => r?.level != null);
+  for (const a of need) for (const b of need) if (a !== b && a!.level === b!.level) return `${a!.label} and ${b!.label} are the same level's choice: a raid has one or the other.`;
+  const both = (rooms?.need ?? []).find((k) => (rooms?.avoid ?? []).includes(k));
+  return both ? `${ROOM.get(both)?.label ?? both} can't be both needed and avoided.` : null;
 }
 
 /** One encounter as the plugin reports it (the `enc` of a kill, raid or timed fact). */
@@ -34,6 +70,12 @@ export interface Encounter {
   e?: number[];
   /** Drunk. */
   d?: number[];
+  /** NPC names the player hit. */
+  n?: string[];
+  /** Players fighting what they fought, themselves included. */
+  p?: number;
+  /** CoX: the raid's rooms as RuneLite scouted them. */
+  r?: string[];
 }
 
 export interface GearLookup {
@@ -51,7 +93,7 @@ export interface GearVerdict {
 }
 
 export function hasGearRules(r: GearRules | null | undefined): r is GearRules {
-  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0));
+  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
 }
 
 /** Keep only known fields; null when no rule is on. */
@@ -65,6 +107,16 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   if (r.noRaidSupplies === true) out.noRaidSupplies = true;
   const cap = Number(r.maxGp);
   if (Number.isFinite(cap) && cap > 0) out.maxGp = Math.floor(cap);
+  const t = r.team as Record<string, unknown> | null | undefined;
+  if (t && (t.op === 'eq' || t.op === 'gte' || t.op === 'lte') && Number.isInteger(t.n) && (t.n as number) >= 1 && (t.n as number) <= 100) out.team = { op: t.op, n: t.n as number };
+  const rm = r.rooms as Record<string, unknown> | null | undefined;
+  const keys = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((k): k is string => typeof k === 'string' && ROOM.has(k)))] : []);
+  if (r.unsure === true) out.unsure = true;
+  if (rm) {
+    const need = keys(rm.need);
+    const avoid = keys(rm.avoid);
+    if (need.length || avoid.length) out.rooms = { ...(need.length ? { need } : {}), ...(avoid.length ? { avoid } : {}) };
+  }
   return hasGearRules(out) ? out : null;
 }
 
@@ -75,7 +127,9 @@ export function parseEncounter(raw: unknown): Encounter | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
   if (!Array.isArray(r.g)) return null;
-  return { g: ids(r.g), s: ids(r.s), e: ids(r.e), d: ids(r.d) };
+  const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 64).slice(0, 60) : undefined);
+  const p = Number.isInteger(r.p) && (r.p as number) >= 1 && (r.p as number) <= 500 ? (r.p as number) : undefined;
+  return { g: ids(r.g), s: ids(r.s), e: ids(r.e), d: ids(r.d), ...(names(r.n) ? { n: names(r.n) } : {}), ...(p ? { p } : {}), ...(names(r.r) ? { r: names(r.r) } : {}) };
 }
 
 // The items raids hand out inside them. ToA's supply chest; CoX's brewed potions and cooked fish and
@@ -119,6 +173,40 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
     if (used != null) why.push(`you had ${an(nm(used))} (raid supplies aren't allowed)`);
   }
   if (rules.maxGp != null && rules.maxGp > 0 && gp > rules.maxGp) why.push(`your gear was worth ${fmtGp(gp)}, over the ${fmtGp(rules.maxGp)} cap`);
+  if (rules.team) {
+    const t = rules.team;
+    if (enc.p == null) why.push("the team size wasn't seen; update the Anvil plugin");
+    else if (!(t.op === 'eq' ? enc.p === t.n : t.op === 'gte' ? enc.p >= t.n : enc.p <= t.n)) {
+      why.push(`${enc.p} ${enc.p === 1 ? 'player' : 'players'} fought it, needs ${t.op === 'eq' ? 'exactly' : t.op === 'gte' ? 'at least' : 'at most'} ${t.n}`);
+    }
+  }
+  if (rules.rooms) {
+    const hit = (enc.n ?? []).map((n) => n.toLowerCase());
+    const scout = enc.r?.map((n) => n.toLowerCase());
+    // A CoX scout can leave rooms "unknown": then a room's absence isn't known, only its presence.
+    const fullScout = !!scout && !scout.some((n) => n.includes('unknown'));
+    const unsure: string[] = [];
+    // true: it was there; false: it wasn't; null: can't tell.
+    const had = (key: string): boolean | null => {
+      const room = ROOM.get(key)!;
+      if (room.raid === 'tfa') return hit.some((n) => n.includes(room.match));
+      if (scout?.includes(room.match) || (room.npc && hit.some((n) => n.includes(room.npc!)))) return true;
+      return fullScout ? false : null;
+    };
+    for (const k of rules.rooms.need ?? []) {
+      const h = had(k);
+      if (h === false) why.push(`the raid had no ${ROOM.get(k)!.label}${ROOM.get(k)!.raid === 'tfa' ? ' (or you never hit it)' : ''}`);
+      else if (h === null) unsure.push(ROOM.get(k)!.label);
+    }
+    for (const k of rules.rooms.avoid ?? []) {
+      const h = had(k);
+      if (h === true) why.push(`the raid had ${ROOM.get(k)!.label}`);
+      else if (h === null) unsure.push(ROOM.get(k)!.label);
+    }
+    if (unsure.length && !rules.unsure) {
+      why.push(scout ? `the layout wasn't fully scouted, so ${unsure.join(', ')} couldn't be checked` : "the raid's rooms weren't seen; turn on RuneLite's Chambers of Xeric plugin");
+    }
+  }
   return { ok: why.length === 0, why, gp };
 }
 
@@ -131,5 +219,8 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.noPotions) parts.push('no potions');
   if (r.noRaidSupplies) parts.push('no raid supplies');
   if (r.maxGp) parts.push(`gear under ${fmtGp(r.maxGp)}`);
+  if (r.team) parts.push(`${r.team.op === 'eq' ? 'exactly' : r.team.op === 'gte' ? 'at least' : 'at most'} ${r.team.n} fighting`);
+  if (r.rooms?.need?.length) parts.push(`with ${r.rooms.need.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
+  if (r.rooms?.avoid?.length) parts.push(`without ${r.rooms.avoid.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
   return parts.join(', ');
 }
