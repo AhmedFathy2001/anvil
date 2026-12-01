@@ -122,6 +122,8 @@ export interface Tile extends TileRevealState {
   compete?: string | null;
   /** A 'score' tile's weights, JSON (lib/competeScore). */
   scoring?: string | null;
+  /** Points by place, JSON ([5,3,1]). */
+  places?: string | null;
   partyTeamOnly?: number | null; // deathless tiles — 1 = every player in the raid is on the team
   pvpMinLootValue?: number | null; // pvp tiles — min loot value (gp) a kill must yield (null/0 = none)
   /** Combo PART (lib/combo): the combo this tile is a piece of. Parts are never board cells. */
@@ -318,6 +320,8 @@ export interface TileConfig {
   compete?: string | null;
   // A 'score' tile's weights (lib/competeScore ScoreRule). null otherwise.
   scoring?: unknown;
+  // Points by place on a points board ([5,3,1]). null: the leader alone scores.
+  places?: number[] | null;
   // Deathless tiles: every player in the raid must be on the team.
   partyTeamOnly?: boolean | null;
   // PvP tiles: minimum loot value (gp) a kill must yield to count. null/0 = no minimum.

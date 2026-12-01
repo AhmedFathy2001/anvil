@@ -1,5 +1,6 @@
 'use client';
 
+import { parsePlaces } from '@/lib/competeRules';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
 import DateTimePicker from '@/components/DateTimePicker';
@@ -105,6 +106,7 @@ function tileToTrackingInitial(tile: Tile): TileConfig {
     conditions: parseConditions(tile.conditions),
     compete: tile.compete ?? null,
     scoring: parseScoring(tile.scoring),
+    places: parsePlaces(tile.places),
     pvpMinLootValue: tile.pvpMinLootValue ?? null,
     mission: !!tile.mission,
     missionRules: tile.rules ? parseTileMissionRules(tile.rules) : null,

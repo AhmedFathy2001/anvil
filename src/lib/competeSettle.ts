@@ -3,14 +3,14 @@
 //
 // clan-scope: these read and write one event's own tiles, by the event id the caller already holds.
 
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { completions, events, submissions, teams, tiles } from '@/db/schema';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
@@ -104,16 +104,31 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
  */
 export async function settleCompeteTiles(eventId: number): Promise<number> {
   const board = await competeStandings(eventId);
+  if (board.length === 0) return 0;
+  // clan-scope: this clan -- the event being settled, by its id.
+  const [event] = await db.select({ scoringMode: events.scoringMode }).from(events).where(eq(events.id, eventId)).limit(1);
+  const placesOf = new Map((await db.select({ id: tiles.id, places: tiles.places }).from(tiles).where(inArray(tiles.id, board.map((t) => t.tileId)))).map((t) => [t.id, parsePlaces(t.places)]));
   let settled = 0;
   for (const t of board) {
     const lead = t.standings[0];
     if (!lead) continue;
-    // The leader's alone: any other completion on the tile (a hand-made one) goes.
+    // A points board may pay by place ([5,3,1]): each placed team's completion carries its points. Else
+    // the leader's alone, worth the tile's own points.
+    const places = event?.scoringMode === 'points' ? placesOf.get(t.tileId) ?? null : null;
+    const placed = places ? t.standings.slice(0, places.length).map((s, i) => ({ s, pts: places[i] as number | null })).filter((w) => (w.pts ?? 0) > 0) : [];
+    const winners = placed.length ? placed : [{ s: lead, pts: null as number | null }];
+    const keep = winners.map((w) => w.s.teamId);
     const added = await db.transaction(async (tx) => {
-      await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), ne(completions.teamId, lead.teamId)));
-      return tx.insert(completions).values({ teamId: lead.teamId, tileId: t.tileId, creditPlayerId: lead.playerId }).onConflictDoNothing().returning({ id: completions.id });
+      // The placed teams' alone: any other completion on the tile (a hand-made one) goes.
+      await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), notInArray(completions.teamId, keep)));
+      let n = 0;
+      for (const w of winners) {
+        const row = await tx.insert(completions).values({ teamId: w.s.teamId, tileId: t.tileId, creditPlayerId: w.s.playerId, ...(w.pts != null ? { awardedPoints: w.pts } : {}) }).onConflictDoNothing().returning({ id: completions.id });
+        n += row.length;
+      }
+      return n;
     });
-    if (added.length) settled++;
+    if (added) settled++;
   }
   if (settled) log.info('compete.settled', { eventId, tiles: settled });
   return settled;

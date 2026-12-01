@@ -1019,6 +1019,9 @@ export const tiles = pgTable('tiles', {
   compete: text('compete'),
   // A 'score' competitive tile's weights (lib/competeScore ScoreRule), JSON. NULL otherwise.
   scoring: text('scoring'),
+  // A competitive tile on a POINTS board can pay by place: JSON points per place, best first ([5,3,1]).
+  // NULL: only the leader scores, the tile's own points.
+  places: text('places'),
   // PVP tiles (tile_type='pvp'). Minimum loot value in gp a kill must yield to count toward the
   // tile — an anti-farm floor so killing naked alts/teammates doesn't credit. NULL/0 = no minimum
   // (every attributed kill counts, matching legacy behaviour and still crediting loot-key kills).

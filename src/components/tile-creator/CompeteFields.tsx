@@ -78,10 +78,13 @@ interface Props {
   onGear: (g: GearRules) => void;
   /** A raid tile: a template sets the raid it is about. */
   onRaidPick?: (p: RaidPick) => void;
+  /** Points by place on a points board, as typed ("5, 3, 1"). */
+  places?: string;
+  onPlaces?: (v: string) => void;
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, places, onPlaces, disabled }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
@@ -189,8 +192,22 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
         </div>
         <p className="text-xs text-text-muted">
           {HOW[choice]}
-          {compete && ' On a points board the leader gets the points.'}
+          {compete && !places?.trim() && ' On a points board the leader gets the points.'}
         </p>
+        {compete && onPlaces && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <label htmlFor="compete-places" className="text-xs text-text-muted">Points by place (points boards)</label>
+            <Input
+              id="compete-places"
+              value={places ?? ''}
+              onChange={(e) => onPlaces(e.target.value)}
+              placeholder="e.g. 5, 3, 1"
+              disabled={disabled}
+              className="w-32 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+            />
+            <span className="text-xs text-text-muted">{places?.trim() ? 'Each placed team scores its place’s points when the event ends.' : 'Blank: only the leader scores.'}</span>
+          </div>
+        )}
       </div>
 
       {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}

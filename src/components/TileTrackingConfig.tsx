@@ -50,7 +50,7 @@ import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileC
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, parseConditions, type TileConditions } from '@/lib/tileConditions';
 import CompeteFields from '@/components/tile-creator/CompeteFields';
-import { isCompeteMeasure, type CompeteMeasure } from '@/lib/competeRules';
+import { isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
 import { factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
 import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
@@ -1107,6 +1107,7 @@ function TileTrackingEditor({
   const [gearRules, setGearRules] = useState<GearRules>(() => parseConditions(initial.conditions)?.gear ?? {});
   // A 'score' tile's weights (lib/competeScore), saved only while the measure is 'score'.
   const [scoring, setScoring] = useState<ScoreRule>(() => normalizeScoreRule(initial.scoring) ?? {});
+  const [places, setPlaces] = useState<string>(() => (initial.places ?? []).join(', '));
   // ToA raid-level floor (timed + deathless): blank = any level.
   const [minRaidLevel, setMinRaidLevel] = useState<string>(initial.minRaidLevel ? String(initial.minRaidLevel) : '');
   // Deathless: who may be in the raid. 'all' rides partyTeamOnly, 'min' rides coopMinMembers.
@@ -2075,6 +2076,7 @@ function TileTrackingEditor({
     payload.compete = fights ? compete : null;
     // Only the factors that fit the tile's content are kept (a raid's deaths go on an Inferno).
     const fightKind = isRaid ? 'raid' : isTimed ? 'timed' : 'kill';
+    payload.places = fights && compete ? parsePlaces(places) : null;
     payload.scoring = fights && compete === 'score' ? normalizeScoreRule(fitRule(scoring, factorsFor(contentFor(fightKind, conditions, timedActivity)))) : null;
     const gear = fights ? normalizeGearRules(gearRules) : null;
     // The gear rules come from their own fields, never left over in the raid draft.
@@ -2203,6 +2205,7 @@ function TileTrackingEditor({
           partyTeamOnly: !!updated.partyTeamOnly,
           conditions: parseConditions(updated.conditions),
           compete: updated.compete ?? null,
+          places: parsePlaces(updated.places),
           scoring: updated.scoring ? JSON.parse(updated.scoring) : null,
           mission: !!updated.mission,
           missionRules: updated.rules ? parseTileMissionRules(updated.rules) : null,
@@ -4032,6 +4035,8 @@ function TileTrackingEditor({
 
       {(isRaid || isTimed || (isKill && !listActive)) && (
         <CompeteFields
+          places={places}
+          onPlaces={setPlaces}
           tileType={isRaid ? 'raid' : isTimed ? 'timed' : 'kill'}
           compete={compete}
           onCompete={setCompete}

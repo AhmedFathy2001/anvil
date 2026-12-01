@@ -124,3 +124,19 @@ export function runValue(m: CompeteMeasure, row: { amount: number; durationSecon
   if (m === 'fastest') return row.durationSeconds && row.durationSeconds > 0 ? row.durationSeconds : null;
   return row.gearValue != null && row.gearValue >= 0 ? row.gearValue : null;
 }
+
+/** Points per place, best first (a points board's competitive tile): whole numbers 0 to 1000, at most 10. */
+export function parsePlaces(raw: unknown): number[] | null {
+  let v = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      v = raw.split(/[\s,]+/).filter(Boolean).map(Number);
+    }
+  }
+  if (!Array.isArray(v)) return null;
+  const out = v.slice(0, 10).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 1000);
+  while (out.length && out[out.length - 1] === 0) out.pop();
+  return out.length ? out : null;
+}

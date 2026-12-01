@@ -59,3 +59,10 @@ test('ties: equal scores go to cheaper gear, then whoever finished first', () =>
   const { runs } = buildRuns('fastest', null, null, rows, formatGp);
   assert.deepEqual(rankCompete('fastest', runs).map((s) => s.teamId), [2, 1]);
 });
+
+test('points by place: typed or stored, trailing zeros dropped', async () => {
+  const { parsePlaces } = await import('@/lib/competeRules');
+  assert.deepEqual(parsePlaces('5, 3, 1'), [5, 3, 1]);
+  assert.deepEqual(parsePlaces('[10,0,0]'), [10]);
+  assert.equal(parsePlaces(''), null);
+});
