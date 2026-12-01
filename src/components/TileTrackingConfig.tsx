@@ -49,6 +49,9 @@ import { listKillKey, listRule, readListTile } from '@/lib/listTile';
 import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileCaps';
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, parseConditions, type TileConditions } from '@/lib/tileConditions';
+import CompeteFields from '@/components/tile-creator/CompeteFields';
+import { isCompeteMeasure, type CompeteMeasure } from '@/lib/competeRules';
+import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
 import { conditionsFromSelection, normalizeConditions } from '@/lib/raidQuery';
 import { RaidCardGrid, StartCountField, TileRules, ToaLevelField } from '@/components/tile-creator/ConditionFields';
 
@@ -1097,6 +1100,9 @@ function TileTrackingEditor({
   const [conditions, setConditions] = useState<TileConditions>(
     () => parseConditions(initial.conditions) ?? (initial.tileType === 'raid' ? conditionsFromSelection(undefined) : { v: 1 }),
   );
+  // Competitive measure (lib/competeRules) and gear rules (lib/gearRules): kill, timed and raid tiles.
+  const [compete, setCompete] = useState<CompeteMeasure | null>(isCompeteMeasure(initial.compete) ? initial.compete : null);
+  const [gearRules, setGearRules] = useState<GearRules>(() => parseConditions(initial.conditions)?.gear ?? {});
   // ToA raid-level floor (timed + deathless): blank = any level.
   const [minRaidLevel, setMinRaidLevel] = useState<string>(initial.minRaidLevel ? String(initial.minRaidLevel) : '');
   // Deathless: who may be in the raid. 'all' rides partyTeamOnly, 'min' rides coopMinMembers.
@@ -2060,6 +2066,14 @@ function TileTrackingEditor({
     } else if (kind === 'drop' && conditions.toaLevel) {
       payload.conditions = normalizeConditions({ v: 1, toaLevel: conditions.toaLevel });
     }
+    // A kill, timed or raid tile may compete and set gear rules; every other kind clears them.
+    const fights = isRaid || isTimed || (isKill && !listActive);
+    payload.compete = fights ? compete : null;
+    const gear = fights ? normalizeGearRules(gearRules) : null;
+    // The gear rules come from their own fields, never left over in the raid draft.
+    const rest = payload.conditions as TileConditions | null | undefined;
+    if (rest) delete rest.gear;
+    if (gear) payload.conditions = { ...(rest ?? { v: 1 }), gear };
 
     if (isDrop || isValue) {
       const npcs = sourceNpcsText.split(',').map((s) => s.trim()).filter(Boolean);
@@ -2181,6 +2195,7 @@ function TileTrackingEditor({
           minRaidLevel: updated.minRaidLevel ?? null,
           partyTeamOnly: !!updated.partyTeamOnly,
           conditions: parseConditions(updated.conditions),
+          compete: updated.compete ?? null,
           mission: !!updated.mission,
           missionRules: updated.rules ? parseTileMissionRules(updated.rules) : null,
           capBy: updated.capBy ? JSON.parse(updated.capBy) : null,
@@ -4004,6 +4019,17 @@ function TileTrackingEditor({
         <StartCountField
           value={conditions.startCount}
           onChange={(sc) => setConditions((c) => ({ ...c, startCount: sc }))}
+        />
+      )}
+
+      {(isRaid || isTimed || (isKill && !listActive)) && (
+        <CompeteFields
+          tileType={isRaid ? 'raid' : isTimed ? 'timed' : 'kill'}
+          compete={compete}
+          onCompete={setCompete}
+          gear={gearRules}
+          onGear={setGearRules}
+          disabled={locked}
         />
       )}
 

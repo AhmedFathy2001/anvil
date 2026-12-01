@@ -3,12 +3,13 @@
 //
 // clan-scope: these read and write one event's own tiles, by the event id the caller already holds.
 
-import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, submissions, tiles } from '@/db/schema';
+import { completions, submissions, teams, tiles } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteStanding, isCompeteMeasure, rankCompete, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { formatGp } from '@/lib/itemPrices';
 import { log } from '@/lib/logger';
 
 /** A stored timestamp in either of the two formats (SQL "YYYY-MM-DD HH:MM:SS" UTC, or ISO). */
@@ -43,6 +44,7 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
       createdAt: submissions.createdAt,
       proofKey: submissions.proofKey,
       imageUrl: submissions.imageUrl,
+      source: submissions.source,
     })
     .from(submissions)
     // A tile's own credits only (a cap counter's rows are another counter).
@@ -53,8 +55,9 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
     standings: rankCompete(
       t.compete,
       runs
-        // A run still waiting on its screenshot (lib/proofAfter) isn't a result yet.
-        .filter((r) => r.tileId === t.id && !(r.proofKey && !r.imageUrl))
+        // Results the plugin measured (or staff set), never a time typed into a web upload; and a run
+        // still waiting on its screenshot (lib/proofAfter) isn't a result yet.
+        .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff') && !(r.proofKey && !r.imageUrl))
         .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt) })),
       t.trackingMode === 'solo',
     ),
@@ -63,7 +66,7 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
 
 /**
  * The event is over: each competitive tile completes for its leader and nobody else, credited to the
- * player who set the result. Idempotent (a completion already there stays, nothing is added twice).
+ * player who set the result. Idempotent: the leader's completion is added once, any other removed.
  */
 export async function settleCompeteTiles(eventId: number): Promise<number> {
   const board = await competeStandings(eventId);
@@ -71,10 +74,12 @@ export async function settleCompeteTiles(eventId: number): Promise<number> {
   for (const t of board) {
     const lead = t.standings[0];
     if (!lead) continue;
-    const had = await db.select({ teamId: completions.teamId }).from(completions).where(eq(completions.tileId, t.tileId));
-    if (had.length > 0) continue;
-    await db.insert(completions).values({ teamId: lead.teamId, tileId: t.tileId, creditPlayerId: lead.playerId }).onConflictDoNothing();
-    settled++;
+    // The leader's alone: any other completion on the tile (a hand-made one) goes.
+    const added = await db.transaction(async (tx) => {
+      await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), ne(completions.teamId, lead.teamId)));
+      return tx.insert(completions).values({ teamId: lead.teamId, tileId: t.tileId, creditPlayerId: lead.playerId }).onConflictDoNothing().returning({ id: completions.id });
+    });
+    if (added.length) settled++;
   }
   if (settled) log.info('compete.settled', { eventId, tiles: settled });
   return settled;
@@ -84,4 +89,23 @@ export async function settleCompeteTiles(eventId: number): Promise<number> {
 export async function unsettleCompeteTiles(eventId: number): Promise<void> {
   const ids = (await db.select({ id: tiles.id }).from(tiles).where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)))).map((t) => t.id);
   if (ids.length) await db.delete(completions).where(inArray(completions.tileId, ids));
+}
+
+/**
+ * What the plugin says after a competitive credit lands: where the team stands on each tile.
+ * "Fastest Inferno: your team leads with 58:12." / "…: Team Blue leads with 55:40; yours is 58:12."
+ */
+export async function competeLines(eventId: number, teamId: number, labels: Map<number, string>): Promise<string[]> {
+  const board = (await competeStandings(eventId)).filter((t) => labels.has(t.tileId));
+  if (board.length === 0) return [];
+  const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.eventId, eventId))).map((t) => [t.id, t.name]));
+  return board.map((t) => {
+    const label = labels.get(t.tileId)!;
+    const lead = t.standings[0];
+    const mine = t.standings.find((s) => s.teamId === teamId);
+    const words = (v: number) => resultWords(t.measure, v, formatGp);
+    if (!lead || !mine) return `${label}: counted.`;
+    if (lead.teamId === teamId) return `${label}: your team leads with ${words(lead.value)}.`;
+    return `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`;
+  });
 }

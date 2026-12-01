@@ -135,6 +135,7 @@ export async function POST(
         minRaidLevel: t.minRaidLevel,
         partyTeamOnly: t.partyTeamOnly,
         conditions: t.conditions,
+        compete: t.compete,
         pvpMinLootValue: t.pvpMinLootValue,
         category: t.category,
         points: t.points,

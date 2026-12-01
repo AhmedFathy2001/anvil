@@ -689,7 +689,7 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
     const of = Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
-    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear });
+    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}) });
     return;
   }
 }
@@ -769,7 +769,7 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     const gear = gearPass(r, (fact as Fact).enc, out);
     if (!gear) continue;
     r.currentAmount += 1;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), judged: true });
   }
 }
 

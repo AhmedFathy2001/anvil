@@ -2,6 +2,7 @@ import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/rout
 import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { coalesce, matchFacts, type Credit } from '@/lib/pluginFacts/match';
 import { loadGearCheck } from '@/lib/gearCheck';
+import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
@@ -225,9 +226,21 @@ export async function POST(request: Request) {
   // A raid tile is judged here (lib/tileConditions), so the plugin says nothing of its own: its
   // progress line is said from here, once the credit is actually in.
   for (const c of credits) {
-    if (c.kind !== 'raid' || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
+    if (c.kind !== 'raid' || c.compete || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
     notes.push(`Tile progress: ${named(c)} (${Math.min(c.have, c.of)}/${c.of})`);
   }
+  // A competitive tile (lib/competeRules) has no progress: where the team stands is said instead.
+  const competed = new Map<string, { eventId: number; teamId: number; labels: Map<number, string> }>();
+  for (const c of credits) {
+    if (!c.compete || replayed.has(c) || !byTile.get(c.tileId)?.ok) continue;
+    const b = boardFor(cfg, c.board);
+    if (!b) continue;
+    const key = `${b.eventId}:${b.teamId}`;
+    const at = competed.get(key) ?? { eventId: b.eventId, teamId: b.teamId, labels: new Map() };
+    at.labels.set(c.tileId, named(c));
+    competed.set(key, at);
+  }
+  for (const g of competed.values()) notes.push(...(await competeLines(g.eventId, g.teamId, g.labels).catch(() => [])));
   // Credits whose picture never came, reversed on the way out (the lifecycle tick does it too).
   afterReply(() => sweepOverdueProofs(Date.now(), 10));
   return Response.json({
