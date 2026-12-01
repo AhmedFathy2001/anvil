@@ -50,6 +50,7 @@ import { decideFactClaim, parseFactIds } from '@/lib/pluginFacts/factIds';
 import { claimTileFacts, tileFactIds, type FactOwner } from '@/lib/pluginFacts/factIdStore';
 import { isJudged } from '@/lib/pluginFacts/judged';
 import { parseEncounter } from '@/lib/gearRules';
+import { isCompeteMeasure } from '@/lib/competeRules';
 import { conditionedForPlugin } from '@/lib/tileConditionsCheck';
 
 /** Thrown inside the credit's transaction to roll it back: one of its fact ids was already taken. */
@@ -692,7 +693,8 @@ export async function POST(
         }
       }
     }
-  } else if (tile.requiredAmount) {
+  } else if (tile.requiredAmount && !isCompeteMeasure(tile.compete)) {
+    // (A competitive tile has no count to fill: every run is a result, lib/competeRules.)
     // Count tiles. Team Total caps against the team's summed progress; Solo caps against the
     // SUBMITTER's own — otherwise the first member to reach the count would lock everyone else out
     // of a tile that each of them is supposed to be racing independently.

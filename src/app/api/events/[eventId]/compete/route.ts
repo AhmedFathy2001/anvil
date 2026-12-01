@@ -2,7 +2,9 @@ import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { eventParticipants, teams } from '@/db/schema';
+import { eventParticipants, teams, tiles } from '@/db/schema';
+import { tilesForViewer } from '@/lib/tilesForViewer';
+import { isRaceHidden } from '@/lib/raceHideAhead';
 import { competeStandings } from '@/lib/competeSettle';
 import { readableEventForRequest } from '@/lib/eventScope';
 import { standingsScopeForRequest } from '@/lib/standingsAccess';
@@ -18,9 +20,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   const scopedEvent = await readableEventForRequest(request, eId);
   if (!scopedEvent) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const board = await ttlMemo(`compete:${eId}`, () => load(eId), 10_000);
+  // Per request, after the memo: only tiles this caller may see (lib/tilesForViewer), and only the
+  // teams whose standings they may see.
+  const shown = new Set((await tilesForViewer(scopedEvent, await db.query.tiles.findMany({ where: eq(tiles.eventId, eId) }))).filter((t) => !isRaceHidden(t)).map((t) => t.id));
   const scope = await standingsScopeForRequest(request, scopedEvent);
   return NextResponse.json({
-    tiles: board.map((t) => ({ ...t, standings: filterToVisibleTeams(scope, t.standings, (s) => s.teamId) })),
+    tiles: board.filter((t) => shown.has(t.tileId)).map((t) => ({ ...t, standings: filterToVisibleTeams(scope, t.standings, (s) => s.teamId) })),
   });
 }
 

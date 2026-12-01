@@ -87,7 +87,7 @@ export function isRaidSupply(name: string | undefined): boolean {
   return RAID_SUPPLY_NAMES.test(name.trim()) && !/\b(bow|staff|wand|sceptre|robe|hat|top|bottom)\b/i.test(name);
 }
 
-const an = (name: string) => (/^[aeiou]/i.test(name) ? `an ${name}` : `a ${name}`);
+const an = (name: string) => (name.startsWith('#') ? `item ${name}` : /^[aeiou]/i.test(name) ? `an ${name}` : `a ${name}`);
 
 /** The gear's GE value: untradeables count nothing. */
 export function gearValue(enc: Encounter, look: GearLookup): number {
@@ -106,7 +106,8 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
   const gp = gearValue(enc, look);
   if (!hasGearRules(rules)) return { ok: true, why: [], gp };
   const why: string[] = [];
-  const nm = (id: number) => look.name(id) ?? `item ${id}`;
+  // "a Shark"; an item with no known name is said by its id, with no article.
+  const nm = (id: number) => look.name(id) ?? `#${id}`;
   if (rules.untradeable) {
     const traded = [...new Set(enc.g)].filter((id) => look.price(id) != null);
     if (traded.length) why.push(`you had ${an(nm(traded[0]))}${traded.length > 1 ? ` and ${traded.length - 1} more tradeable` : ''} (only untradeable gear is allowed)`);

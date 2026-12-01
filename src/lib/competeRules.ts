@@ -55,6 +55,8 @@ export interface CompeteRun {
   value: number | null;
   /** When it was credited, ms. */
   at: number;
+  /** Order of filing (the submission id): breaks a tie inside the same second. */
+  seq?: number;
 }
 
 /** A team's standing on one tile: its best result, who set it, and when it was reached. */
@@ -63,6 +65,7 @@ export interface CompeteStanding {
   value: number;
   playerId: number | null;
   at: number;
+  seq?: number;
 }
 
 /**
@@ -71,7 +74,8 @@ export interface CompeteStanding {
  * Ties go to whoever got there first.
  */
 export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false): CompeteStanding[] {
-  const sorted = [...runs].filter((r) => r.value != null && Number.isFinite(r.value)).sort((a, b) => a.at - b.at);
+  const sorted = [...runs].filter((r) => r.value != null && Number.isFinite(r.value)).sort((a, b) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0));
+  const first = (a: CompeteStanding, b: CompeteStanding) => a.at - b.at || (a.seq ?? 0) - (b.seq ?? 0);
   const best = new Map<number, CompeteStanding>();
   if (m === 'most') {
     // Running totals per team (or per player, Solo), in time order: `at` is when the total was reached.
@@ -79,21 +83,21 @@ export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false)
     for (const r of sorted) {
       const key = solo ? `${r.teamId}:${r.playerId ?? 0}` : String(r.teamId);
       const had = totals.get(key);
-      totals.set(key, { teamId: r.teamId, value: (had?.value ?? 0) + (r.value as number), playerId: r.playerId, at: r.at });
+      totals.set(key, { teamId: r.teamId, value: (had?.value ?? 0) + (r.value as number), playerId: r.playerId, at: r.at, seq: r.seq });
     }
     for (const s of totals.values()) {
       const had = best.get(s.teamId);
-      if (!had || s.value > had.value || (s.value === had.value && s.at < had.at)) best.set(s.teamId, s);
+      if (!had || s.value > had.value || (s.value === had.value && first(s, had) < 0)) best.set(s.teamId, s);
     }
   } else {
     for (const r of sorted) {
       const had = best.get(r.teamId);
       // Sorted by time, so a tie keeps the earlier run.
-      if (!had || (r.value as number) < had.value) best.set(r.teamId, { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at });
+      if (!had || (r.value as number) < had.value) best.set(r.teamId, { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at, seq: r.seq });
     }
   }
   const low = lowerWins(m);
-  return [...best.values()].filter((s) => m !== 'most' || s.value > 0).sort((a, b) => (a.value === b.value ? a.at - b.at : low ? a.value - b.value : b.value - a.value));
+  return [...best.values()].filter((s) => m !== 'most' || s.value > 0).sort((a, b) => (a.value === b.value ? first(a, b) : low ? a.value - b.value : b.value - a.value));
 }
 
 /** The value a submission row carries for this measure. */

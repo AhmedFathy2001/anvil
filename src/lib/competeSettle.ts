@@ -34,6 +34,7 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
   if (live.length === 0) return [];
   const runs = await db
     .select({
+      id: submissions.id,
       tileId: submissions.tileId,
       teamId: submissions.teamId,
       playerId: submissions.playerId,
@@ -58,7 +59,7 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
         // Results the plugin measured (or staff set), never a time typed into a web upload; and a run
         // still waiting on its screenshot (lib/proofAfter) isn't a result yet.
         .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff') && !(r.proofKey && !r.imageUrl))
-        .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt) })),
+        .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt), seq: r.id })),
       t.trackingMode === 'solo',
     ),
   }));

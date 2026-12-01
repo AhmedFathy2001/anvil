@@ -625,7 +625,8 @@ export async function buildBoard(
         })),
         requiredAmount: t.requiredAmount ?? 1,
         requirement: withConditions(t, tileRequirement(t)),
-        ...(competeOf.has(t.id)
+        // A race tile hidden ahead (lib/raceHideAhead) says nothing of itself, standings included.
+        ...(competeOf.has(t.id) && !isRaceHidden(t)
           ? {
               compete: {
                 measure: competeOf.get(t.id)!.measure,
