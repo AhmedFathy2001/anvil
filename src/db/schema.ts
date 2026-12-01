@@ -2656,7 +2656,7 @@ export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
 export const staffAccessLog = pgTable('staff_access_log', {
   id: serial('id').primaryKey(),
   actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
-  /** 'clan_roster' | 'person' | 'rsn_search' */
+  /** lib/staffAccessRules STAFF_ACCESS_KINDS */
   kind: text('kind').notNull(),
   clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
   playerId: integer('player_id').references(() => players.id, { onDelete: 'cascade' }),

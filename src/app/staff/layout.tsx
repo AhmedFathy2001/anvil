@@ -127,6 +127,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         // Anvil's own server (lib/anvilDiscord) and the plugin event-chat switch.
         { href: '/staff/discord', label: 'Discord & chat', icon: '✉', matchPrefix: true, alsoMatch: ['/staff/event-chat'] },
         // Test any tile kind on your own account without a real bingo (lib/lab).
+        { href: '/staff/boards', label: 'Boards', icon: '▦', matchPrefix: true },
         { href: '/staff/lab', label: 'Tile lab', icon: '⚗', matchPrefix: true },
         // The chat lines every plugin parses (lib/chatPatterns) and game-mode lines (lib/modeLines): tabs.
         { href: '/staff/chat-patterns', label: 'Chat lines', icon: '✎', matchPrefix: true, alsoMatch: ['/staff/mode-lines'] },

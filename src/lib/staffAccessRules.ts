@@ -4,13 +4,15 @@
 // the access someone would abuse, so every such view is written down (who looked, at what, when) and
 // shown on /staff/audit. Pure: no database import, so the rules are testable without Postgres.
 
-export const STAFF_ACCESS_KINDS = ['clan_roster', 'person', 'rsn_search'] as const;
+export const STAFF_ACCESS_KINDS = ['clan_roster', 'person', 'rsn_search', 'clan_board', 'board_to_lab'] as const;
 export type StaffAccessKind = (typeof STAFF_ACCESS_KINDS)[number];
 
 export const STAFF_ACCESS_LABEL: Record<StaffAccessKind, string> = {
   clan_roster: 'Viewed a clan roster',
   person: 'Viewed a person',
   rsn_search: 'Searched a name',
+  clan_board: 'Viewed a clan board',
+  board_to_lab: 'Copied a board into the lab',
 };
 
 /** One row per staff member and target in this window: a page reload isn't a second look. */
