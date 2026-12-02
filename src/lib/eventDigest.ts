@@ -1,4 +1,6 @@
 import { notPractice } from '@/lib/practiceScope';
+import { competeStandings } from '@/lib/competeSettle';
+import { resultWords } from '@/lib/competeRules';
 import { db } from '@/db';
 import { clans, completions, eventDaySnapshots, eventParticipants, events, moments, teams, tiles } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
@@ -494,6 +496,16 @@ export async function endOfEventFacts(event: typeof events.$inferSelect): Promis
     const sides = await clanSides(eventTeams);
     if (last?.clanDayWins && sides.size >= 2) {
       facts.push(`👑 **Days won:** ${daysWonLine(sides, last.clanDayWins)}`);
+    }
+    // Competitive tiles (lib/competeRules): who took each, with the result that won it. The end post goes
+    // out once the board's standings are public, so a hidden board's results are told here first.
+    const won = (await competeStandings(event.id)).filter((t) => t.standings[0]).slice(0, 5);
+    if (won.length) {
+      const labels = new Map((await db.select({ id: tiles.id, label: tiles.label }).from(tiles).where(inArray(tiles.id, won.map((t) => t.tileId)))).map((t) => [t.id, t.label]));
+      for (const t of won) {
+        const lead = t.standings[0];
+        facts.push(`🏆 **${labels.get(t.tileId) ?? 'Competitive tile'}:** ${teamById.get(lead.teamId)?.name ?? 'A team'} (${resultWords(t.measure, lead.value, formatGp, t.rule)})`);
+      }
     }
     const m = await momentTally(event.id, null, null);
     if (m.nemesis) facts.push(`⚰️ **Nemesis:** ${m.nemesis.name} — ${m.nemesis.count} kills on us`);

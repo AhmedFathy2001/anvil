@@ -50,6 +50,7 @@ import { decideFactClaim, parseFactIds } from '@/lib/pluginFacts/factIds';
 import { claimTileFacts, tileFactIds, type FactOwner } from '@/lib/pluginFacts/factIdStore';
 import { isJudged } from '@/lib/pluginFacts/judged';
 import { parseEncounter } from '@/lib/gearRules';
+import { parseRunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure } from '@/lib/competeRules';
 import { conditionedForPlugin } from '@/lib/tileConditionsCheck';
 
@@ -205,7 +206,7 @@ export async function POST(
   // Finished events are read-only unless explicitly unlocked (lib/eventLock).
   const lockedResponse = await assertEventEditable(eId);
   if (lockedResponse) return lockedResponse;
-  const { tileId: rawTileId, teamId, amount, imageUrl, note, creditPlayerId, itemId: rawItemId, durationSeconds, coopGroup, coopPartySize, inferred, proof, attachments: rawAttachments, proofKey: rawProofKey, factIds: rawFactIds, gearValue: rawGearValue, encounter: rawEncounter } = await request.json();
+  const { tileId: rawTileId, teamId, amount, imageUrl, note, creditPlayerId, itemId: rawItemId, durationSeconds, coopGroup, coopPartySize, inferred, proof, attachments: rawAttachments, proofKey: rawProofKey, factIds: rawFactIds, gearValue: rawGearValue, encounter: rawEncounter, runFacts: rawRunFacts } = await request.json();
 
   // CAPPED counter tiles (lib/tileCaps): the plugin config hands out VIRTUAL negative tile ids for a
   // tile's cap counters (slots 1..n). Every plugin build credits them like any kill tile, so they
@@ -804,6 +805,8 @@ export async function POST(
     ...(isJudged(request) && Number.isSafeInteger(rawGearValue) && rawGearValue >= 0
       ? { gearValue: rawGearValue, encounter: parseEncounter(rawEncounter) ? JSON.stringify(parseEncounter(rawEncounter)) : null }
       : {}),
+    // A competitive run's facts (lib/competeScore): likewise only from a credit the site judged.
+    ...(isJudged(request) && parseRunFacts(rawRunFacts) ? { runFacts: JSON.stringify(parseRunFacts(rawRunFacts)) } : {}),
     coopGroup: coopGroupJson,
     coopPartySize: coopPartySizeValue,
     flaggedReason,

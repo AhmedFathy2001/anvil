@@ -116,3 +116,15 @@ test('the other team overtakes, and the end of the event hands the tile to the l
   assert.deepEqual(done.map((c) => c.teamId), [ids.team1]);
   assert.equal(await settleCompeteTiles(ids.event), 0, 'settling twice adds nothing');
 });
+
+test('a points board can pay by place: each placed team scores its place', async () => {
+  const { db, schema: s } = await loadDb();
+  const { eq } = await import('drizzle-orm');
+  const { settleCompeteTiles, unsettleCompeteTiles } = await import('../src/lib/competeSettle.ts');
+  await unsettleCompeteTiles(ids.event);
+  await db.update(s.events).set({ scoringMode: 'points' }).where(eq(s.events.id, ids.event));
+  await db.update(s.tiles).set({ places: JSON.stringify([5, 3]) }).where(eq(s.tiles.id, ids.tile));
+  await settleCompeteTiles(ids.event);
+  const done = await db.select().from(s.completions).where(eq(s.completions.tileId, ids.tile));
+  assert.deepEqual(done.map((c) => [c.teamId, c.awardedPoints]).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0)), [[ids.team1, 5], [ids.team0, 3]]);
+});

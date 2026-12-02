@@ -507,7 +507,7 @@ export async function buildBoard(
   const competeOf = new Map(
     (eventTiles.some((t) => isCompeteMeasure(t.compete)) ? await competeStandings(event.id).catch(() => []) : []).map((c) => [
       c.tileId,
-      { measure: c.measure, standings: c.standings.filter((x) => canSeeTeamProgress(standingsScope, x.teamId)) },
+      { measure: c.measure, rule: c.rule, standings: c.standings.filter((x) => canSeeTeamProgress(standingsScope, x.teamId)) },
     ]),
   );
   const teamName = new Map(eventTeams.map((tm) => [tm.id, tm.name]));
@@ -630,6 +630,7 @@ export async function buildBoard(
           ? {
               compete: {
                 measure: competeOf.get(t.id)!.measure,
+                rule: competeOf.get(t.id)!.rule,
                 top: competeOf.get(t.id)!.standings.slice(0, 5).map((x) => ({ team: teamName.get(x.teamId) ?? '', value: x.value, mine: x.teamId === callerTeamId })),
                 mine: competeOf.get(t.id)!.standings.find((x) => x.teamId === callerTeamId)?.value ?? null,
               },

@@ -5,7 +5,8 @@ import type { GearCheck } from '@/lib/pluginFacts/match';
 
 let names: { at: number; map: Map<number, string> } | null = null;
 
-async function itemNames(): Promise<Map<number, string>> {
+/** Item id to its in-game name, cached for six hours. */
+export async function itemNames(): Promise<Map<number, string>> {
   if (names && Date.now() - names.at < 6 * 60 * 60 * 1000) return names.map;
   const map = new Map((await getItemMapping()).map((i) => [i.id, i.gameName ?? i.name] as [number, string]));
   names = { at: Date.now(), map };

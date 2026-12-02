@@ -776,7 +776,7 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
   if (what.length > 1) out.push(section(what));
   if (race) out.push(race.goes);
   if (cmp && !s.pre) {
-    const words = (v: number) => resultWords(cmp.measure, v, formatGp);
+    const words = (v: number) => resultWords(cmp.measure, v, formatGp, cmp.rule);
     out.push(section([
       title(`${COMPETE_LABEL[cmp.measure]} wins`),
       muted(t.complete ? 'The leader at the end took this tile.' : 'The leader holds this tile until the event ends.', { wrap: CARD_W }),

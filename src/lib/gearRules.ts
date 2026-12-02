@@ -18,6 +18,12 @@ export interface GearRules {
   noFood?: boolean;
   /** Nothing drunk. */
   noPotions?: boolean;
+  /** Nothing that heals: no bite, and no healing sip (brews, nectar, ambrosia, Guthix rest…). */
+  noHealing?: boolean;
+  /** CoX: scaled at least this many above the players inside (1 scaled to 100 = 99). */
+  minExtraScale?: number | null;
+  /** The team's gear for one run (every member's report added up), gp. Judged once all have reported. */
+  maxTeamGp?: number | null;
   /** No item a raid hands out inside it (ToA's supplies, CoX's potions and fish). */
   noRaidSupplies?: boolean;
   /** The gear's GE value at most this many gp. */
@@ -93,7 +99,7 @@ export interface GearVerdict {
 }
 
 export function hasGearRules(r: GearRules | null | undefined): r is GearRules {
-  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
+  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
 }
 
 /** Keep only known fields; null when no rule is on. */
@@ -104,6 +110,11 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   if (r.untradeable === true) out.untradeable = true;
   if (r.noFood === true) out.noFood = true;
   if (r.noPotions === true) out.noPotions = true;
+  if (r.noHealing === true) out.noHealing = true;
+  const teamCap = Number(r.maxTeamGp);
+  if (Number.isFinite(teamCap) && teamCap > 0) out.maxTeamGp = Math.floor(teamCap);
+  const extra = Number(r.minExtraScale);
+  if (Number.isInteger(extra) && extra > 0 && extra <= 99) out.minExtraScale = extra;
   if (r.noRaidSupplies === true) out.noRaidSupplies = true;
   const cap = Number(r.maxGp);
   if (Number.isFinite(cap) && cap > 0) out.maxGp = Math.floor(cap);
@@ -120,7 +131,7 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   return hasGearRules(out) ? out : null;
 }
 
-const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0).slice(0, 200) : []);
+const ids = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => Number.isInteger(n) && n > 0).slice(0, 500) : []);
 
 /** The `enc` of a posted fact, cleaned; null when absent or not an encounter. */
 export function parseEncounter(raw: unknown): Encounter | null {
@@ -135,6 +146,20 @@ export function parseEncounter(raw: unknown): Encounter | null {
 // The items raids hand out inside them. ToA's supply chest; CoX's brewed potions and cooked fish and
 // bats. Matched by name: the variants (doses, (+)/(-), (1)–(4)) are many and all named alike.
 const RAID_SUPPLY_NAMES = /^(honey locust|nectar|tears of elidinis|ambrosia|silk dressing|blessed crystal scarab|liquid adrenaline|smelling salts|xeric's aid|revitalisation|prayer enhance|overload|elder|twisted|kodai|(pysk|suphi|leckish|brawk|mycil|roqed|kyren) fish|(guanic|prael|giral|phluxia|kryket|murng|psykk) bat)\b/i;
+
+// Drinks that heal: a sip of one counts as healing, like a bite.
+const HEALING_SIPS = /^(saradomin brew|xeric's aid|nectar|ambrosia|guthix rest|jug of wine|tears of elidinis|egniol potion)\b/i;
+
+export function isHealingSip(name: string | undefined): boolean {
+  return !!name && HEALING_SIPS.test(name.trim());
+}
+
+/** Bites plus healing sips, and the other doses drunk, in one encounter (each click is one). */
+export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; pots: number } {
+  const d = enc.d ?? [];
+  const sips = d.filter((id) => isHealingSip(look.name(id))).length;
+  return { heal: (enc.e ?? []).length + sips, pots: d.length - sips };
+}
 
 export function isRaidSupply(name: string | undefined): boolean {
   if (!name) return false;
@@ -151,7 +176,7 @@ export function gearValue(enc: Encounter, look: GearLookup): number {
 }
 
 /** Judge one encounter. `enc` null (an older plugin) fails a tile with rules, and says how to fix it. */
-export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | null, look: GearLookup, fmtGp: (n: number) => string): GearVerdict {
+export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | null, look: GearLookup, fmtGp: (n: number) => string, run?: { party?: number | null; scale?: number | null }): GearVerdict {
   if (!enc) {
     return hasGearRules(rules)
       ? { ok: false, why: ["your gear wasn't seen; update the Anvil plugin"], gp: 0 }
@@ -168,6 +193,16 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
   }
   if (rules.noFood && enc.e?.length) why.push(`you ate ${an(nm(enc.e[0]))} (no food is allowed)`);
   if (rules.noPotions && enc.d?.length) why.push(`you drank ${an(nm(enc.d[0]))} (no potions are allowed)`);
+  if (rules.noHealing) {
+    const sip = enc.d?.find((id) => isHealingSip(look.name(id)));
+    if (enc.e?.length) why.push(`you ate ${an(nm(enc.e[0]))} (no healing is allowed)`);
+    else if (sip != null) why.push(`you drank ${an(nm(sip))} (no healing is allowed)`);
+  }
+  if (rules.minExtraScale && run) {
+    const extra = run.scale != null && run.party != null ? run.scale - run.party : null;
+    if (extra == null) why.push("the raid's scale wasn't seen");
+    else if (extra < rules.minExtraScale) why.push(`scaled ${run.party}+${Math.max(0, extra)}, needs ${rules.minExtraScale} or more above the party`);
+  }
   if (rules.noRaidSupplies) {
     const used = [...enc.g, ...(enc.s ?? []), ...(enc.e ?? []), ...(enc.d ?? [])].find((id) => isRaidSupply(look.name(id)));
     if (used != null) why.push(`you had ${an(nm(used))} (raid supplies aren't allowed)`);
@@ -217,6 +252,9 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.untradeable) parts.push('untradeable gear only');
   if (r.noFood) parts.push('no food');
   if (r.noPotions) parts.push('no potions');
+  if (r.noHealing) parts.push('no healing (food or brews)');
+  if (r.minExtraScale) parts.push(`scaled ${r.minExtraScale}+ above the party`);
+  if (r.maxTeamGp) parts.push(`team gear under ${fmtGp(r.maxTeamGp)}`);
   if (r.noRaidSupplies) parts.push('no raid supplies');
   if (r.maxGp) parts.push(`gear under ${fmtGp(r.maxGp)}`);
   if (r.team) parts.push(`${r.team.op === 'eq' ? 'exactly' : r.team.op === 'gte' ? 'at least' : 'at most'} ${r.team.n} fighting`);

@@ -12,6 +12,7 @@ import { boardLabel } from '@/lib/pluginBoardTiles';
 import { bossKeyForName, kcNamesForKey } from '@/lib/pluginStats';
 import { itemCap } from '@/lib/collectionSets';
 import {
+  challengeSeconds,
   countLineAllows,
   judgeRaidRun,
   startCountAllows,
@@ -21,7 +22,8 @@ import {
   type TileConditions,
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
-import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter } from '@/lib/gearRules';
+import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure } from '@/lib/competeRules';
 
 export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog';
@@ -287,6 +289,8 @@ export interface Credit {
   row?: PlainTile;
   /** A competitive tile (lib/competeRules). */
   compete?: true;
+  /** A competitive run's facts, for a custom score (lib/competeScore). */
+  runFacts?: RunFacts;
   /** Indices (in the posted array) of the facts this credit came from. */
   fi?: number[];
   /** The encounter's gear value and the encounter itself, when the fact carried one. */
@@ -307,6 +311,12 @@ export interface GearCheck extends GearLookup {
   fmt(n: number): string;
 }
 
+/** A run's facts for a custom score: what the fact said, plus the encounter's gear and supply counts. */
+function factsOf(gear: { gp?: number; enc?: Encounter }, out: MatchResult, base: RunFacts): RunFacts {
+  const counts = gear.enc && out.gear ? supplyCounts(gear.enc, out.gear) : null;
+  return { ...base, ...(gear.gp != null ? { gp: gear.gp } : {}), ...(counts ? counts : {}) };
+}
+
 function competing(row: { compete?: string | null }): boolean {
   return isCompeteMeasure(row.compete);
 }
@@ -315,10 +325,10 @@ function competing(row: { compete?: string | null }): boolean {
  * The tile's gear rules against the fact's encounter: the credit's extras when it passes (the gear
  * value and the encounter, kept for a 'cheapest' tile and for staff), null with a note when not.
  */
-function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult): { gp?: number; enc?: Encounter; judged?: true } | null {
+function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
-  const needed = hasGearRules(rules) || row.compete === 'cheapest';
+  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score';
   if (!needed) return {};
   if (!enc) {
     out.notes.push(notCounted(row, "your gear wasn't seen; update the Anvil plugin"));
@@ -328,7 +338,7 @@ function gearPass(row: { label: string; board?: FactBoard | null; conditions?: T
     out.notes.push(notCounted(row, "gear prices couldn't be read just now, so it wasn't counted"));
     return null;
   }
-  const v = judgeGear(rules, enc, out.gear, out.gear.fmt);
+  const v = judgeGear(rules, enc, out.gear, out.gear.fmt, run);
   if (!v.ok) {
     out.notes.push(notCounted(row, v.why.join('; ')));
     return null;
@@ -683,13 +693,14 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     }
     if (kind === 'timed' && !fact.sec) return;
     // Gear rules and gear value are the site's to judge, from the clear's encounter.
-    const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out) : {};
+    const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out, { party: fact.party ?? null }) : {};
     if (!gear) return;
+    const runFacts = kind === 'timed' && competing(row) ? factsOf(gear, out, { sec: fact.sec ?? null, party: fact.party ?? null, lvl: fact.lvl ?? null }) : undefined;
     const combo = row.partOf ? t.trackedCombos?.find((c) => c.tileId === row.partOf) : undefined;
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
     const of = Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
-    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}) });
+    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
     return;
   }
 }
@@ -766,10 +777,14 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
         continue;
       }
     }
-    const gear = gearPass(r, (fact as Fact).enc, out);
+    const gear = gearPass(r, (fact as Fact).enc, out, { party: run.party, scale: run.scale });
     if (!gear) continue;
     r.currentAmount += 1;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), judged: true });
+    // A competitive raid's run: what a custom score can weigh (lib/competeScore).
+    const runFacts = compete
+      ? factsOf(gear, out, { sec: run.sec, deaths: run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: run.sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
+      : undefined;
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
   }
 }
 

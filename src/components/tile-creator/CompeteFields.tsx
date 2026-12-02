@@ -1,105 +1,458 @@
 'use client';
 
-// A kill, timed or raid tile's competitive measure (lib/competeRules) and gear rules (lib/gearRules).
-// Both are judged on the site from the fight the plugin reports, so a rule change needs no plugin release.
+// A kill, timed or raid tile's competitive box: how teams win it (lib/competeRules), a custom score's
+// weights (lib/competeScore), its tie-breaks, and the hard limits a run must keep (lib/gearRules).
+// All judged on the site from the fight the plugin reports, so a rule change needs no plugin release.
 
 import { useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
+import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { parseGpInput } from '@/lib/adminEventsFormat';
-import { COMPETE_LABEL, COMPETE_MEASURES, type CompeteMeasure, competeError } from '@/lib/competeRules';
-import { ROOMS, roomsError, type GearRules } from '@/lib/gearRules';
+import { COMPETE_LABEL, type CompeteMeasure, competeError } from '@/lib/competeRules';
+import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, factorsFor, normalizeScoreRule, scoreRuleSentence, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
+import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
+import { ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
 import { formatGp } from '@/lib/itemPrices';
+import { pickWords, type RaidPick } from '@/lib/tileConditions';
 
-const HOW: Record<CompeteMeasure, string> = {
+const HOW: Record<string, string> = {
+  '': 'The first team to finish it gets it.',
   most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
   fastest: 'The fastest clear at the end wins the tile. Beat the leader’s time to take it.',
   cheapest: 'The clear in the cheapest gear (GE value, untradeables free) wins the tile.',
+  budget: PRESETS.budget.note,
+  iron: PRESETS.iron.note,
+  custom: 'The lowest score wins: the clear time plus a time cost for each thing you weigh below.',
 };
+
+type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'budget' | 'iron' | 'custom';
+const CHOICES: { key: Choice; label: string }[] = [
+  { key: 'fastest', label: 'Fastest' },
+  { key: 'cheapest', label: 'Cheapest gear' },
+  { key: 'most', label: 'Most' },
+  { key: 'budget', label: PRESETS.budget.label },
+  { key: 'iron', label: PRESETS.iron.label },
+  { key: 'custom', label: 'Custom' },
+];
+
+type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | 'scale' | 'size' | 'under';
+
+/** Each factor's row: its name, a one-line hint, the rate's unit and how sure the site is of it. */
+function factorMeta(k: RateKey, content: CompeteContent): { name: string; hint: string; unit: string; acc: string } {
+  switch (k) {
+    case 'gear':
+      return { name: 'Your gear', hint: 'The GE value of what you wore and held; untradeables are free.', unit: 'per 100m', acc: 'Exact' };
+    case 'team':
+      return { name: 'Team gear', hint: 'Every member’s gear for the run, added up.', unit: 'per 100m', acc: 'Needs every member’s report' };
+    case 'heal':
+      return { name: 'Healing', hint: 'Each bite, and each sip of a brew, nectar or other healing drink.', unit: 'per bite or sip', acc: 'Exact' };
+    case 'pots':
+      return { name: 'Potions', hint: 'Each other potion dose drunk.', unit: 'per dose', acc: 'Exact' };
+    case 'deaths':
+      return { name: 'Deaths', hint: 'Each death in the party.', unit: 'per death', acc: 'Exact' };
+    case 'level':
+      return { name: 'Raid level', hint: 'Time off for each 10 levels above', unit: 'off per 10 levels', acc: 'Exact' };
+    case 'scale':
+      return { name: 'Extra scale', hint: 'Time off for each player the raid is scaled above the party.', unit: 'off per extra player', acc: 'Exact' };
+    case 'size':
+      return { name: 'Smaller team', hint: 'Time off for each player under', unit: 'off per player', acc: content.raid ? 'Exact' : 'Best effort' };
+    case 'under':
+      return { name: 'Under the challenge time', hint: 'Seconds off for each second under the game’s challenge time (0.5 is half).', unit: 's off per second under', acc: 'Exact' };
+  }
+}
 
 interface Props {
   /** The tile kind as the API names it: kill, timed or raid. */
-  tileType: 'kill' | 'timed' | 'raid';
+  tileType: CompeteKind;
   compete: CompeteMeasure | null;
   onCompete: (m: CompeteMeasure | null) => void;
+  /** A 'score' tile's weights. */
+  scoring: ScoreRule;
+  onScoring: (r: ScoreRule) => void;
+  /** What the tile is fought in: picks the factors that fit (lib/competeEditor contentFor). */
+  content: CompeteContent;
   gear: GearRules;
   onGear: (g: GearRules) => void;
+  /** A raid tile: a template sets the raid it is about. */
+  onRaidPick?: (p: RaidPick) => void;
+  /** Points by place on a points board, as typed ("5, 3, 1"). */
+  places?: string;
+  onPlaces?: (v: string) => void;
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, gear, onGear, disabled }: Props) {
-  const [capText, setCapText] = useState(gear.maxGp ? formatGp(gear.maxGp) : '');
-  const options = [
-    { value: '', label: 'No, first to finish it' },
-    ...COMPETE_MEASURES.filter((m) => !competeError(tileType, m)).map((m) => ({ value: m, label: `${COMPETE_LABEL[m]} wins` })),
-  ];
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, places, onPlaces, disabled }: Props) {
+  const factors = factorsFor(content);
+  const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
+  const [showStart, setShowStart] = useState(!compete);
+  const [note, setNote] = useState<string | null>(null);
+  const choice: Choice = compete == null ? '' : compete === 'score' ? (mode as Choice) : compete;
   const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
-  const capBad = capText.trim() !== '' && parseGpInput(capText) == null;
+  const rule = fitRule(scoring, factors);
+  const editRule = (r: ScoreRule) => {
+    onScoring(r);
+    setMode('custom');
+  };
+
+  const pickChoice = (c: Choice) => {
+    setNote(null);
+    if (c === '') return onCompete(null);
+    if (c === 'fastest' || c === 'cheapest' || c === 'most') return onCompete(c);
+    onCompete('score');
+    setMode(c);
+    if (c === 'custom') {
+      if (!normalizeScoreRule(rule)) onScoring(fitRule({ gear: 0.6, ties: ['gear', 'first'] }, factors));
+    } else onScoring(fitRule(PRESETS[c].rule, factors));
+  };
+
+  const applyTemplate = (t: CompeteTemplate) => {
+    onCompete(t.measure);
+    if (t.scoring) {
+      onScoring(t.scoring);
+      setMode(presetOf(t.scoring, factors));
+    }
+    onGear({ ...t.gear });
+    const lines: string[] = [];
+    if (t.pick && onRaidPick) {
+      onRaidPick(t.pick);
+      lines.push(`Raid set to ${pickWords(t.pick)}.`);
+    } else if (t.pick) lines.push(`Now pick ${pickWords(t.pick)} as the raid.`);
+    if (t.note) lines.push(t.note);
+    setNote(lines.join(' ') || null);
+    setShowStart(false);
+  };
+
+  const templates = templatesFor(tileType);
+  const scored = compete === 'score';
+  const lead = scored ? `Lowest score wins: ${scoreRuleSentence(rule)}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
+  const limits = gearRulesSentence(gear, formatGp);
+
   return (
-    <div className="space-y-3 rounded-lg border border-card-border bg-brown-dark/40 p-3">
-      <div>
-        <label className="block text-xs text-text-muted mb-1">Competitive</label>
-        <Select
-          ariaLabel="Competitive"
-          value={compete ?? ''}
-          onChange={(v) => onCompete(v ? (v as CompeteMeasure) : null)}
-          options={options}
-          disabled={disabled}
-        />
-        {compete && <p className="mt-1 text-xs text-text-muted">{HOW[compete]} On a points board the leader gets the points.</p>}
+    <div className="space-y-4 rounded-lg border border-card-border bg-brown-dark/40 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium text-foreground">Competitive</p>
+        {templates.length > 0 && !showStart && (
+          <button type="button" onClick={() => setShowStart(true)} disabled={disabled} className="text-xs text-gold/80 hover:text-gold disabled:opacity-50">
+            Quick start
+          </button>
+        )}
       </div>
+
+      {templates.length > 0 && showStart && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-text-muted">Start from a common one, then change anything:</p>
+            {compete && (
+              <button type="button" onClick={() => setShowStart(false)} className="text-xs text-text-muted hover:text-foreground">
+                Hide
+              </button>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {templates.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => applyTemplate(t)}
+                disabled={disabled}
+                className="rounded-full border border-card-border bg-card-bg px-3 py-1 text-xs text-foreground/85 hover:border-gold/50 hover:text-gold disabled:opacity-50"
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {note && <p className="text-xs text-gold/90">{note}</p>}
+
       <div className="space-y-1.5">
-        <p className="text-xs text-text-muted">Gear rules: each kill or clear only counts if the fight kept to them.</p>
+        <label className="block text-xs text-text-muted">How do teams win it?</label>
+        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
+          {[{ key: '' as Choice, label: 'First to finish' }, ...CHOICES]
+            .filter((c) => {
+              const m: CompeteMeasure | null = c.key === '' ? null : c.key === 'fastest' || c.key === 'cheapest' || c.key === 'most' ? c.key : 'score';
+              return m == null || !competeError(tileType, m);
+            })
+            .map((c) => (
+              <button
+                key={c.key || 'none'}
+                type="button"
+                role="radio"
+                aria-checked={choice === c.key}
+                onClick={() => pickChoice(c.key)}
+                disabled={disabled}
+                className={`rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-50 ${choice === c.key ? 'border-gold bg-gold/15 text-gold' : 'border-card-border bg-card-bg text-foreground/80 hover:border-gold/40'}`}
+              >
+                {c.label}
+              </button>
+            ))}
+        </div>
+        <p className="text-xs text-text-muted">
+          {HOW[choice]}
+          {compete && !places?.trim() && ' On a points board the leader gets the points.'}
+        </p>
+        {compete && onPlaces && (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <label htmlFor="compete-places" className="text-xs text-text-muted">Points by place (points boards)</label>
+            <Input
+              id="compete-places"
+              value={places ?? ''}
+              onChange={(e) => onPlaces(e.target.value)}
+              placeholder="e.g. 5, 3, 1"
+              disabled={disabled}
+              className="w-32 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+            />
+            <span className="text-xs text-text-muted">{places?.trim() ? 'Each placed team scores its place’s points when the event ends.' : 'Blank: only the leader scores.'}</span>
+          </div>
+        )}
+      </div>
+
+      {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}
+      {scored && <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={(r) => onScoring(r)} disabled={disabled} />}
+
+      <div className="space-y-1.5">
+        <p className="text-xs font-medium text-foreground/85">Hard limits</p>
+        <p className="text-xs text-text-muted">Each kill or clear only counts if the fight kept to these.</p>
         <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
         <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
         <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
+        <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
         <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />
-        <div className="flex items-center gap-2 pt-1">
-          <label className="text-xs text-text-muted">Gear worth at most</label>
-          <Input
-            value={capText}
-            onChange={(e) => {
-              setCapText(e.target.value);
-              const n = parseGpInput(e.target.value);
-              set({ maxGp: n && n > 0 ? n : null });
-            }}
-            disabled={disabled}
-            placeholder="any"
-            className="w-28 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-          />
-          {capBad && <span className="text-xs text-red-400">Like 5m or 500k</span>}
-        </div>
+        <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
+        {content.group && (
+          <>
+            <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
+            {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
+          </>
+        )}
+        {content.raid === 'cox' && (
+          <div className="flex items-center gap-2 pt-1">
+            <label className="text-xs text-text-muted">Scaled above the party by at least</label>
+            <NumberInput
+              value={gear.minExtraScale ?? 0}
+              onChange={(n) => set({ minExtraScale: n > 0 ? Math.min(99, Math.floor(n)) : null })}
+              min={0}
+              max={99}
+              disabled={disabled}
+              aria-label="CoX extra scale at least"
+              className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+            />
+          </div>
+        )}
         <p className="text-xs text-text-muted">The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.</p>
       </div>
-      {tileType !== 'raid' && (
-        <div className="space-y-1">
-          <label className="block text-xs text-text-muted">Team size at the boss</label>
-          <div className="flex items-center gap-2">
-            <Select
-              ariaLabel="Team size rule"
-              value={gear.team?.op ?? ''}
-              onChange={(v) => set({ team: v ? { op: v as 'eq' | 'gte' | 'lte', n: gear.team?.n ?? 1 } : null })}
-              options={[{ value: '', label: 'Any size' }, { value: 'eq', label: 'Exactly' }, { value: 'gte', label: 'At least' }, { value: 'lte', label: 'At most' }]}
-              disabled={disabled}
-            />
-            {gear.team && (
-              <Input
-                type="number"
-                min="1"
-                max="100"
-                value={String(gear.team.n)}
-                onChange={(e) => set({ team: { op: gear.team!.op, n: Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 1)) } })}
-                disabled={disabled}
-                className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-              />
-            )}
-          </div>
-          {gear.team && <p className="text-xs text-text-muted">Best effort: counted from the players seen attacking the same boss, you included. A late joiner can be missed or someone who only tagged it counted, so close calls are worth a look.</p>}
-        </div>
-      )}
+
+      {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
       {tileType === 'raid' && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+
+      <p className="text-xs text-foreground/85 leading-relaxed">
+        <span className="text-text-muted">Reads as: </span>
+        {lead}
+        {limits ? `. Limits: ${limits}.` : '.'}
+      </p>
+      {scored && <TryIt rule={rule} content={content} />}
+    </div>
+  );
+}
+
+function FactorTable({ rule, factors, content, onRule, disabled }: { rule: ScoreRule; factors: (keyof ScoreRule)[]; content: CompeteContent; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-foreground/85">What adds to the score</p>
+      <Checkbox
+        checked={rule.time !== false}
+        onChange={(on: boolean) => onRule({ ...rule, time: on ? undefined : false })}
+        disabled={disabled}
+        label="The clear time counts"
+        description="Off: a pure gear contest, scored in points."
+        className="text-xs"
+      />
+      <ul className="divide-y divide-card-border/60 rounded border border-card-border">
+        {(factors as RateKey[]).map((k) => {
+          const meta = factorMeta(k, content);
+          return (
+            <li key={k} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1.5">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="text-xs text-foreground">{meta.name}</p>
+                <p className="text-[11px] text-text-muted">
+                  {meta.hint}
+                  {k === 'level' && (
+                    <>
+                      {' '}
+                      <InlineNumber value={rule.levelFrom ?? 0} max={600} label="Levels counted above" onChange={(n) => onRule({ ...rule, levelFrom: n })} disabled={disabled} />.
+                    </>
+                  )}
+                  {k === 'size' && (
+                    <>
+                      {' '}
+                      <InlineNumber value={rule.sizeFrom ?? 4} max={100} label="Players counted under" onChange={(n) => onRule({ ...rule, sizeFrom: n })} disabled={disabled} />.
+                    </>
+                  )}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <RateField k={k} value={rule[k] as number | undefined} onChange={(v) => onRule({ ...rule, [k]: v || undefined, ...(k === 'size' && v && rule.sizeFrom == null ? { sizeFrom: 4 } : {}) })} disabled={disabled} />
+                <span className="text-[11px] text-text-muted w-28">{meta.unit}</span>
+              </div>
+              <span className={`text-[11px] shrink-0 ${meta.acc === 'Exact' ? 'text-accent-green/80' : 'text-amber-300/80'}`}>{meta.acc}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[11px] text-text-muted">Times as m:ss or seconds. Blank is not weighed.</p>
+    </div>
+  );
+}
+
+function RateField({ k, value, onChange, disabled }: { k: RateKey; value: number | undefined; onChange: (v: number) => void; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const bad = draft != null && inputToRate(k, draft) == null;
+  return (
+    <Input
+      value={draft ?? rateToInput(k, value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const v = inputToRate(k, e.target.value);
+        if (v != null) onChange(v);
+      }}
+      onBlur={() => setDraft(null)}
+      disabled={disabled}
+      placeholder={k === 'under' ? '0' : '0:00'}
+      aria-label={`${k} rate`}
+      aria-invalid={bad}
+      className={`w-20 px-2 py-1 bg-brown-dark border rounded text-sm text-foreground tabular-nums disabled:opacity-50 ${bad ? 'border-red-400' : 'border-card-border'}`}
+    />
+  );
+}
+
+function InlineNumber({ value, max, label, onChange, disabled }: { value: number; max: number; label: string; onChange: (n: number) => void; disabled?: boolean }) {
+  return (
+    <NumberInput
+      value={value}
+      onChange={(n) => onChange(Math.max(0, Math.min(max, Math.floor(n))))}
+      min={0}
+      max={max}
+      disabled={disabled}
+      aria-label={label}
+      className="inline-block w-16 px-1.5 py-0.5 bg-brown-dark border border-card-border rounded text-xs text-foreground disabled:opacity-50"
+    />
+  );
+}
+
+function TieBreaks({ rule, withDeaths, onRule, disabled }: { rule: ScoreRule; withDeaths: boolean; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
+  const list = tieChoices(rule.ties, withDeaths);
+  const save = (next: { tie: Tie; on: boolean }[]) => onRule({ ...rule, ties: [...next.filter((x) => x.on).map((x) => x.tie), 'first'] });
+  const move = (i: number, d: -1 | 1) => {
+    const next = [...list];
+    const j = i + d;
+    if (j < 0 || j >= next.length) return;
+    [next[i], next[j]] = [next[j], next[i]];
+    save(next);
+  };
+  const btn = 'h-6 w-6 rounded border border-card-border text-xs text-text-muted hover:text-gold hover:border-gold/40 disabled:opacity-30';
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-foreground/85">Ties</p>
+      <ol className="space-y-1 text-xs">
+        <li className="flex items-center gap-2 text-text-muted">
+          <span className="w-4 tabular-nums">1.</span> Lower score first
+        </li>
+        {list.map((x, i) => (
+          <li key={x.tie} className="flex items-center gap-2">
+            <span className="w-4 tabular-nums text-text-muted">{i + 2}.</span>
+            <Checkbox checked={x.on} onChange={(on: boolean) => save(list.map((y) => (y.tie === x.tie ? { ...y, on } : y)))} disabled={disabled} label={TIE_LABEL[x.tie]} className="text-xs" />
+            <span className="ml-auto flex gap-1">
+              <button type="button" className={btn} onClick={() => move(i, -1)} disabled={disabled || i === 0} aria-label={`Move ${TIE_LABEL[x.tie]} up`}>
+                ↑
+              </button>
+              <button type="button" className={btn} onClick={() => move(i, 1)} disabled={disabled || i === list.length - 1} aria-label={`Move ${TIE_LABEL[x.tie]} down`}>
+                ↓
+              </button>
+            </span>
+          </li>
+        ))}
+        <li className="flex items-center gap-2 text-text-muted">
+          <span className="w-4 tabular-nums">{list.length + 2}.</span> {TIE_LABEL.first}
+        </li>
+      </ol>
+    </div>
+  );
+}
+
+function TryIt({ rule, content }: { rule: ScoreRule; content: CompeteContent }) {
+  if (!normalizeScoreRule(rule)) return <p className="text-xs text-amber-300/90">Weigh at least one thing, or pick Fastest instead.</p>;
+  const runs = sampleRuns(rule, content).map((r) => ({ ...r, s: scoreRun(rule, r.facts) }));
+  const totals = runs.map((r) => (r.s && !r.s.missing ? r.s.total : null));
+  const best = totals.every((t) => t != null) ? (totals[0]! === totals[1]! ? -1 : totals[0]! < totals[1]! ? 0 : 1) : null;
+  return (
+    <div className="space-y-1 rounded border border-card-border bg-card-bg/50 p-2">
+      <p className="text-xs font-medium text-foreground/85">Try it</p>
+      {runs.map((r, i) => (
+        <div key={i} className="text-xs">
+          <p className="text-foreground/85">
+            {r.label}
+            {best === i && <span className="ml-2 text-gold">wins</span>}
+            {best === -1 && <span className="ml-2 text-text-muted">level</span>}
+          </p>
+          {r.s && !r.s.missing && <p className="text-[11px] text-text-muted tabular-nums">{r.s.parts.length ? scoreSentence(rule, r.s.total, r.s.parts) : scoreWords(rule, r.s.total)}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GpField({ label, value, onChange, disabled }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const bad = draft != null && draft.trim() !== '' && parseGpInput(draft) == null;
+  return (
+    <div className="flex items-center gap-2 pt-1">
+      <label className="text-xs text-text-muted">{label}</label>
+      <Input
+        value={draft ?? (value ? formatGp(value) : '')}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          const n = parseGpInput(e.target.value);
+          if (e.target.value.trim() === '' || n != null) onChange(n && n > 0 ? n : null);
+        }}
+        onBlur={() => setDraft(null)}
+        disabled={disabled}
+        placeholder="any"
+        aria-label={label}
+        className="w-28 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+      />
+      {bad && <span className="text-xs text-red-400">Like 5m or 500k</span>}
+    </div>
+  );
+}
+
+function TeamSize({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
+  return (
+    <div className="space-y-1">
+      <label className="block text-xs text-text-muted">Team size at the boss</label>
+      <div className="flex items-center gap-2">
+        <Select
+          ariaLabel="Team size rule"
+          value={gear.team?.op ?? ''}
+          onChange={(v) => set({ team: v ? { op: v as 'eq' | 'gte' | 'lte', n: gear.team?.n ?? 1 } : null })}
+          options={[{ value: '', label: 'Any size' }, { value: 'eq', label: 'Exactly' }, { value: 'gte', label: 'At least' }, { value: 'lte', label: 'At most' }]}
+          disabled={disabled}
+        />
+        {gear.team && (
+          <NumberInput
+            value={gear.team.n}
+            onChange={(n) => set({ team: { op: gear.team!.op, n: Math.max(1, Math.min(100, Math.floor(n) || 1)) } })}
+            min={1}
+            max={100}
+            disabled={disabled}
+            aria-label="Team size"
+            className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+          />
+        )}
+      </div>
+      {gear.team && <p className="text-xs text-text-muted">Best effort: counted from the players seen attacking the same boss, you included. A late joiner can be missed or someone who only tagged it counted, so close calls are worth a look.</p>}
     </div>
   );
 }

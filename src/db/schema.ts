@@ -1017,6 +1017,11 @@ export const tiles = pgTable('tiles', {
   // during the event; the team with the best result holds it, and when the event ends it completes for
   // them alone (lib/competeSettle). NULL = an ordinary pass/fail tile.
   compete: text('compete'),
+  // A 'score' competitive tile's weights (lib/competeScore ScoreRule), JSON. NULL otherwise.
+  scoring: text('scoring'),
+  // A competitive tile on a POINTS board can pay by place: JSON points per place, best first ([5,3,1]).
+  // NULL: only the leader scores, the tile's own points.
+  places: text('places'),
   // PVP tiles (tile_type='pvp'). Minimum loot value in gp a kill must yield to count toward the
   // tile — an anti-farm floor so killing naked alts/teammates doesn't credit. NULL/0 = no minimum
   // (every attributed kill counts, matching legacy behaviour and still crediting loot-key kills).
@@ -1376,6 +1381,9 @@ export const submissions = pgTable('submissions', {
   gearValue: bigint('gear_value', { mode: 'number' }),
   // The encounter as the plugin reported it (lib/gearRules Encounter), JSON, for staff to check.
   encounter: text('encounter'),
+  // What this run brings to a competitive score (lib/competeScore RunFacts), JSON: time, gear, healing,
+  // doses, deaths, raid level, party, scale, the challenge target. NULL on anything else.
+  runFacts: text('run_facts'),
   // What the submitting client could see of its company at kill time, for shared-kill correlation
   // (lib/coopRuns). `coopGroup` is a JSON array of lowercased roster RSNs it saw — reliable for a
   // single-arena boss, empty inside raids where the party splits across rooms; `coopPartySize` is

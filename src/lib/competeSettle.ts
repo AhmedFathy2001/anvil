@@ -3,15 +3,18 @@
 //
 // clan-scope: these read and write one event's own tiles, by the event id the caller already holds.
 
-import { and, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { completions, events, submissions, teams, tiles } from '@/db/schema';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
+import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
+import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
+import { parseConditions } from '@/lib/tileConditions';
 import { log } from '@/lib/logger';
 
 /** A stored timestamp in either of the two formats (SQL "YYYY-MM-DD HH:MM:SS" UTC, or ISO). */
@@ -23,20 +26,26 @@ function ms(s: string): number {
 export interface CompeteTile {
   tileId: number;
   measure: CompeteMeasure;
+  /** A 'score' tile's weights. */
+  rule: ScoreRule | null;
   standings: CompeteStanding[];
+  /** Runs that didn't count, and why (a team budget broken or unknown, a fact a score needs missing). */
+  out: RunOut[];
 }
 
 interface TileRuns {
   tileId: number;
   measure: CompeteMeasure;
   solo: boolean;
+  rule: ScoreRule | null;
   runs: CompeteRun[];
+  out: RunOut[];
 }
 
-/** Each competitive tile's credited runs: what the plugin measured (or staff set), never a typed-in web time. */
+/** Each competitive tile's ranked runs: what the plugin measured (or staff set), never a typed-in web time. */
 async function competeRuns(eventId: number): Promise<TileRuns[]> {
   const rows = await db
-    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode })
+    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions })
     .from(tiles)
     .where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)));
   const live = rows.filter((t): t is typeof t & { compete: CompeteMeasure } => isCompeteMeasure(t.compete));
@@ -51,6 +60,7 @@ async function competeRuns(eventId: number): Promise<TileRuns[]> {
       amount: submissions.amount,
       durationSeconds: submissions.durationSeconds,
       gearValue: submissions.gearValue,
+      runFacts: submissions.runFacts,
       createdAt: submissions.createdAt,
       source: submissions.source,
     })
@@ -58,19 +68,34 @@ async function competeRuns(eventId: number): Promise<TileRuns[]> {
     // A tile's own credits only (a cap counter's rows are another counter). A run whose screenshot is
     // still on its way counts: if it never comes, the credit is reversed and the run goes with it.
     .where(and(inArray(submissions.tileId, live.map((t) => t.id)), isNull(submissions.goal)));
-  return live.map((t) => ({
-    tileId: t.id,
-    measure: t.compete,
-    solo: t.trackingMode === 'solo',
-    runs: runs
-      .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'))
-      .map((r) => ({ teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, value: runValue(t.compete, r), at: ms(r.createdAt), seq: r.id })),
-  }));
+  return live.map((t) => {
+    const rule = t.compete === 'score' ? normalizeScoreRule(parseJson(t.scoring)) : null;
+    const teamCap = parseConditions(t.conditions)?.gear?.maxTeamGp ?? null;
+    const built = buildRuns(
+      t.compete,
+      rule,
+      teamCap,
+      runs
+        .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'))
+        .map((r) => ({ id: r.id, teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue, facts: parseRunFacts(r.runFacts), at: ms(r.createdAt) })),
+      formatGp,
+    );
+    return { tileId: t.id, measure: t.compete, solo: t.trackingMode === 'solo', rule, ...built };
+  });
+}
+
+function parseJson(s: string | null): unknown {
+  if (!s) return null;
+  try {
+    return JSON.parse(s);
+  } catch {
+    return null;
+  }
 }
 
 /** Every competitive tile on the event's board, with each team's best result, leader first. */
 export async function competeStandings(eventId: number): Promise<CompeteTile[]> {
-  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, standings: rankCompete(t.measure, t.runs, t.solo) }));
+  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, rule: t.rule, standings: rankCompete(t.measure, t.runs, t.solo), out: t.out }));
 }
 
 /**
@@ -79,16 +104,31 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
  */
 export async function settleCompeteTiles(eventId: number): Promise<number> {
   const board = await competeStandings(eventId);
+  if (board.length === 0) return 0;
+  // clan-scope: this clan -- the event being settled, by its id.
+  const [event] = await db.select({ scoringMode: events.scoringMode }).from(events).where(eq(events.id, eventId)).limit(1);
+  const placesOf = new Map((await db.select({ id: tiles.id, places: tiles.places }).from(tiles).where(inArray(tiles.id, board.map((t) => t.tileId)))).map((t) => [t.id, parsePlaces(t.places)]));
   let settled = 0;
   for (const t of board) {
     const lead = t.standings[0];
     if (!lead) continue;
-    // The leader's alone: any other completion on the tile (a hand-made one) goes.
+    // A points board may pay by place ([5,3,1]): each placed team's completion carries its points. Else
+    // the leader's alone, worth the tile's own points.
+    const places = event?.scoringMode === 'points' ? placesOf.get(t.tileId) ?? null : null;
+    const placed = places ? t.standings.slice(0, places.length).map((s, i) => ({ s, pts: places[i] as number | null })).filter((w) => (w.pts ?? 0) > 0) : [];
+    const winners = placed.length ? placed : [{ s: lead, pts: null as number | null }];
+    const keep = winners.map((w) => w.s.teamId);
     const added = await db.transaction(async (tx) => {
-      await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), ne(completions.teamId, lead.teamId)));
-      return tx.insert(completions).values({ teamId: lead.teamId, tileId: t.tileId, creditPlayerId: lead.playerId }).onConflictDoNothing().returning({ id: completions.id });
+      // The placed teams' alone: any other completion on the tile (a hand-made one) goes.
+      await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), notInArray(completions.teamId, keep)));
+      let n = 0;
+      for (const w of winners) {
+        const row = await tx.insert(completions).values({ teamId: w.s.teamId, tileId: t.tileId, creditPlayerId: w.s.playerId, ...(w.pts != null ? { awardedPoints: w.pts } : {}) }).onConflictDoNothing().returning({ id: completions.id });
+        n += row.length;
+      }
+      return n;
     });
-    if (added.length) settled++;
+    if (added) settled++;
   }
   if (settled) log.info('compete.settled', { eventId, tiles: settled });
   return settled;
@@ -117,7 +157,7 @@ export async function competeLines(eventId: number, teamId: number, playerId: nu
   const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.eventId, eventId))).map((t) => [t.id, t.name]));
   return board.map((t) => {
     const label = labels.get(t.tileId)!;
-    const words = (v: number) => resultWords(t.measure, v, formatGp);
+    const words = (v: number) => resultWords(t.measure, v, formatGp, t.rule);
     const after = rankCompete(t.measure, t.runs, t.solo).filter((s) => visible(s.teamId));
     // This player's newest run: the one just filed. The standings without it say what it changed.
     const own = t.runs.filter((r) => r.teamId === teamId && r.playerId === playerId);
@@ -125,7 +165,16 @@ export async function competeLines(eventId: number, teamId: number, playerId: nu
     const before = rankCompete(t.measure, t.runs.filter((r) => r !== newest), t.solo).filter((s) => visible(s.teamId));
     const lead = after[0];
     const mine = after.find((s) => s.teamId === teamId);
+    // The run just filed didn't make the standings (a team budget, a fact a score needs): say why. A
+    // team's gear is known only once every member's report is in, which may be seconds away.
+    const lastOut = t.out.filter((o) => o.teamId === teamId && o.playerId === playerId).sort((a, b) => b.at - a.at)[0];
+    if (lastOut && (!newest || lastOut.at >= newest.at)) {
+      return { text: lastOut.why.startsWith('team gear unknown') ? `${label}: waiting on your team's gear reports; it counts once everyone's is in.` : `Not counted: ${label}: ${lastOut.why}.`, pop: null };
+    }
     if (!lead || !mine) return { text: `${label}: counted.`, pop: null };
+    // A custom score says how it was reached.
+    const ref = newest?.ref as RunRef | undefined;
+    const how = t.measure === 'score' && t.rule && ref?.parts && newest?.value != null ? ` Your run: ${scoreSentence(t.rule, newest.value, ref.parts)}.` : '';
     let pop: [string, string, string] | null = null;
     const ahead = !scope?.hidden && lead.teamId === teamId;
     if (ahead && newest && (before[0]?.teamId !== teamId || before[0].value !== lead.value)) {
@@ -135,8 +184,8 @@ export async function competeLines(eventId: number, teamId: number, playerId: nu
       if (prev.length === 0 || newest.value < Math.min(...prev)) pop = ['Anvil Bingo', 'New event PB!', `${label}: ${words(newest.value)}`];
     }
     // Hidden standings: only the team's own result, never whether it leads.
-    if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.`, pop };
-    if (ahead) return { text: `${label}: your team leads with ${words(lead.value)}.`, pop };
-    return { text: `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.`, pop };
+    if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.${how}`, pop };
+    if (ahead) return { text: `${label}: your team leads with ${words(lead.value)}.${how}`, pop };
+    return { text: `${label}: ${names.get(lead.teamId) ?? 'another team'} leads with ${words(lead.value)}; yours is ${words(mine.value)}.${how}`, pop };
   });
 }

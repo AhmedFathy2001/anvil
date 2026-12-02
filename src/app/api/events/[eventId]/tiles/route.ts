@@ -1,5 +1,6 @@
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
-import { competeError, isCompeteMeasure } from '@/lib/competeRules';
+import { competeError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
+import { normalizeScoreRule } from '@/lib/competeScore';
 import { isAssetPath } from '@/lib/assetUrls';
 import { NextResponse } from 'next/server';
 import { parseJsonArray, tileKindLabel } from '@/lib/tileKinds';
@@ -201,6 +202,8 @@ function blankPartRow(parent: TileRow): TileRow {
     partyTeamOnly: null,
     conditions: null,
     compete: null,
+    scoring: null,
+    places: null,
     pvpMinLootValue: null,
     revealStats: null,
     comboRule: null,
@@ -321,7 +324,7 @@ async function applyTileUpdate(
 ): Promise<NextResponse> {
   const { eId, editor, event, eventStarted, liveOverrideActive } = ctx;
   const tileId = tile.id;
-  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
   // Tile conditions (lib/tileConditions): checked whole and rebuilt from the known fields; null clears.
   let conditionsJson: string | null | undefined;
@@ -755,6 +758,16 @@ async function applyTileUpdate(
     if (conditionsJson !== undefined) updateSet.conditions = conditionsJson;
     // Competing for the best result is how the tile is won, frozen with its rules.
     if (compete !== undefined) updateSet.compete = isCompeteMeasure(compete) ? compete : null;
+    // Points by place on a points board (lib/competeRules parsePlaces); cleared with the measure.
+    if (places !== undefined || compete !== undefined) {
+      const p = isCompeteMeasure(compete ?? tile.compete) ? parsePlaces(places === undefined ? tile.places : places) : null;
+      updateSet.places = p ? JSON.stringify(p) : null;
+    }
+    // A custom score's weights (lib/competeScore): kept only from known fields; cleared with the measure.
+    if (scoring !== undefined || compete !== undefined) {
+      const rule = (compete ?? tile.compete) === 'score' ? normalizeScoreRule(scoring === undefined ? (tile.scoring ? JSON.parse(tile.scoring) : null) : scoring) : null;
+      updateSet.scoring = rule ? JSON.stringify(rule) : null;
+    }
   }
 
   // Cross-validate the FINAL persisted state so a tile is always exactly one kind.
@@ -917,6 +930,7 @@ async function applyTileUpdate(
   if (isCompeteMeasure(merged.compete)) {
     const competeErr = hasStat ? 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.' : competeError(merged.tileType, merged.compete);
     if (competeErr) return NextResponse.json({ error: competeErr }, { status: 400 });
+    if (merged.compete === 'score' && !merged.scoring) return NextResponse.json({ error: 'A scored tile needs at least one thing to weigh, or pick Fastest instead.' }, { status: 400 });
   }
   if (isRaid) {
     if (dropItemFields || hasKillFields || hasTimedFields || merged.minRaidLevel != null) {
