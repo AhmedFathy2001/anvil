@@ -22,8 +22,8 @@ export const H2H_KINDS: readonly H2hKind[] = ['drop', 'kc', 'xp', 'run'];
 // ── Best run ─────────────────────────────────────────────────────────────────────────────────────
 
 /** What "best" is in a run challenge. Lower always wins: seconds, gp, or a score in seconds. */
-export type H2hRunMeasure = 'fastest' | 'cheapest' | 'score';
-export const H2H_RUN_MEASURES: readonly H2hRunMeasure[] = ['fastest', 'cheapest', 'score'];
+export type H2hRunMeasure = 'fastest' | 'cheapest' | 'score' | 'supplies';
+export const H2H_RUN_MEASURES: readonly H2hRunMeasure[] = ['fastest', 'cheapest', 'score', 'supplies'];
 
 export interface H2hRunRule {
   measure: H2hRunMeasure;
@@ -79,7 +79,7 @@ export function normalizeRunRule(raw: unknown): H2hRunRule | null {
   return out;
 }
 
-const MEASURE_WORD: Record<H2hRunMeasure, string> = { fastest: 'Fastest', cheapest: 'Cheapest-gear', score: 'Best score on' };
+const MEASURE_WORD: Record<H2hRunMeasure, string> = { fastest: 'Fastest', cheapest: 'Cheapest-gear', score: 'Best score on', supplies: 'Fewest-supplies' };
 
 /** A run's value in words: "22:41", "1.2m gear", or a score ("24:22"). */
 export function runWords(rule: H2hRunRule, value: number): string {
@@ -207,7 +207,7 @@ export function parseTarget(
     const act = runActivity(str(body.activity ?? body.statKey, 64));
     if (!act) return { ok: false, error: 'Pick an activity from the list.' };
     const rule = normalizeRunRule({ measure: body.measure, gear: body.gear, scoring: body.scoring });
-    if (!rule) return { ok: false, error: 'Pick what the best run is: fastest, cheapest gear or speed on a budget.' };
+    if (!rule) return { ok: false, error: 'Pick what the best run is: fastest, cheapest gear, fewest supplies or speed on a budget.' };
     return { ok: true, target: { kind, statKey: act.key, itemIds: [], label: act.short, durationMin, rule } };
   }
 
@@ -325,7 +325,7 @@ function runResultSentence(
   run?: { rule: H2hRunRule; challenger: number | null; opponent: number | null },
 ): string {
   const rule = run?.rule ?? { measure: 'fastest' as const };
-  const what = rule.measure === 'fastest' ? `the fastest ${label}` : rule.measure === 'cheapest' ? `the cheapest-gear ${label}` : `the best ${label} score`;
+  const what = rule.measure === 'fastest' ? `the fastest ${label}` : rule.measure === 'cheapest' ? `the cheapest-gear ${label}` : rule.measure === 'supplies' ? `the fewest-supplies ${label}` : `the best ${label} score`;
   const words = (v: number | null | undefined) => (v == null ? null : runWords(rule, v));
   const a = words(run?.challenger);
   const b = words(run?.opponent);

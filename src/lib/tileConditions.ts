@@ -73,6 +73,8 @@ export interface TileConditions {
   toaLevel?: ToaBar | null;
   /** Kill, timed and raid tiles: what the encounter may use (lib/gearRules), judged on the site. */
   gear?: GearRules | null;
+  /** Kill tiles: the kills in a row with no death between them (lib/deathlessStreak). */
+  streak?: { anyDeath?: boolean } | null;
 }
 
 // ─── The game's numbers ──────────────────────────────────────────────────────────────────────

@@ -20,6 +20,12 @@ export interface GearRules {
   noPotions?: boolean;
   /** Nothing that heals: no bite, and no healing sip (brews, nectar, ambrosia, Guthix rest…). */
   noHealing?: boolean;
+  /** At most this many bites (every click to eat is one, repeats included). */
+  maxFood?: number | null;
+  /** At most this many potion doses drunk (every sip is one, brews included). */
+  maxPotionDoses?: number | null;
+  /** At most this many heals: bites plus healing sips (brews, nectar…). */
+  maxHealing?: number | null;
   /** CoX: scaled at least this many above the players inside (1 scaled to 100 = 99). */
   minExtraScale?: number | null;
   /** The team's gear for one run (every member's report added up), gp. Judged once all have reported. */
@@ -99,8 +105,11 @@ export interface GearVerdict {
 }
 
 export function hasGearRules(r: GearRules | null | undefined): r is GearRules {
-  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
+  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || r.maxFood || r.maxPotionDoses || r.maxHealing || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
 }
+
+/** The highest supply limit a tile can set (bites, doses or heals in one fight). */
+export const MAX_SUPPLY_LIMIT = 1000;
 
 /** Keep only known fields; null when no rule is on. */
 export function normalizeGearRules(raw: unknown): GearRules | null {
@@ -111,6 +120,10 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   if (r.noFood === true) out.noFood = true;
   if (r.noPotions === true) out.noPotions = true;
   if (r.noHealing === true) out.noHealing = true;
+  for (const k of ['maxFood', 'maxPotionDoses', 'maxHealing'] as const) {
+    const n = Number(r[k]);
+    if (r[k] != null && Number.isInteger(n) && n >= 1 && n <= MAX_SUPPLY_LIMIT) out[k] = n;
+  }
   const teamCap = Number(r.maxTeamGp);
   if (Number.isFinite(teamCap) && teamCap > 0) out.maxTeamGp = Math.floor(teamCap);
   const extra = Number(r.minExtraScale);
@@ -154,11 +167,15 @@ export function isHealingSip(name: string | undefined): boolean {
   return !!name && HEALING_SIPS.test(name.trim());
 }
 
-/** Bites plus healing sips, and the other doses drunk, in one encounter (each click is one). */
-export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; pots: number } {
+/**
+ * Bites plus healing sips, and the other doses drunk, in one encounter (each click is one), and the
+ * bites alone (`food`). heal + pots is every bite and sip: the "fewest supplies" count.
+ */
+export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; pots: number; food: number } {
   const d = enc.d ?? [];
   const sips = d.filter((id) => isHealingSip(look.name(id))).length;
-  return { heal: (enc.e ?? []).length + sips, pots: d.length - sips };
+  const food = (enc.e ?? []).length;
+  return { heal: food + sips, pots: d.length - sips, food };
 }
 
 export function isRaidSupply(name: string | undefined): boolean {
@@ -197,6 +214,15 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
     const sip = enc.d?.find((id) => isHealingSip(look.name(id)));
     if (enc.e?.length) why.push(`you ate ${an(nm(enc.e[0]))} (no healing is allowed)`);
     else if (sip != null) why.push(`you drank ${an(nm(sip))} (no healing is allowed)`);
+  }
+  // Amount limits: every bite and sip the plugin saw in the fight, repeats included.
+  const bites = enc.e?.length ?? 0;
+  const doses = enc.d?.length ?? 0;
+  if (rules.maxFood && bites > rules.maxFood) why.push(`you ate ${bites} times, the limit is ${rules.maxFood}`);
+  if (rules.maxPotionDoses && doses > rules.maxPotionDoses) why.push(`you drank ${doses} doses, the limit is ${rules.maxPotionDoses}`);
+  if (rules.maxHealing) {
+    const heals = bites + (enc.d ?? []).filter((id) => isHealingSip(look.name(id))).length;
+    if (heals > rules.maxHealing) why.push(`you healed ${heals} times (bites and healing sips), the limit is ${rules.maxHealing}`);
   }
   if (rules.minExtraScale && run) {
     const extra = run.scale != null && run.party != null ? run.scale - run.party : null;
@@ -253,6 +279,9 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.noFood) parts.push('no food');
   if (r.noPotions) parts.push('no potions');
   if (r.noHealing) parts.push('no healing (food or brews)');
+  if (r.maxFood) parts.push(`at most ${r.maxFood} ${r.maxFood === 1 ? 'bite' : 'bites'} of food`);
+  if (r.maxPotionDoses) parts.push(`at most ${r.maxPotionDoses} potion ${r.maxPotionDoses === 1 ? 'dose' : 'doses'}`);
+  if (r.maxHealing) parts.push(`at most ${r.maxHealing} ${r.maxHealing === 1 ? 'heal' : 'heals'} (bites and brew sips)`);
   if (r.minExtraScale) parts.push(`scaled ${r.minExtraScale}+ above the party`);
   if (r.maxTeamGp) parts.push(`team gear under ${fmtGp(r.maxTeamGp)}`);
   if (r.noRaidSupplies) parts.push('no raid supplies');

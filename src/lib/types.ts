@@ -118,7 +118,7 @@ export interface Tile extends TileRevealState {
   minRaidLevel?: number | null; // ToA timed/deathless tiles — raid level the run must END at (null = any)
   /** JSON TileConditions (lib/tileConditions): raids + per-raid bars, deaths, teammates, start count. */
   conditions?: string | null;
-  /** Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score'; null = pass/fail. */
+  /** Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score' | 'supplies' | 'food'; null = pass/fail. */
   compete?: string | null;
   /** A 'score' tile's weights, JSON (lib/competeScore). */
   scoring?: string | null;
@@ -316,7 +316,7 @@ export interface TileConfig {
   minRaidLevel?: number | null;
   // Raid / kill / drop / log tiles: conditions judged on the site (lib/tileConditions). null = none.
   conditions?: TileConditions | null;
-  // Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score'. null = pass/fail.
+  // Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score' | 'supplies' | 'food'. null = pass/fail.
   compete?: string | null;
   // A 'score' tile's weights (lib/competeScore ScoreRule). null otherwise.
   scoring?: unknown;

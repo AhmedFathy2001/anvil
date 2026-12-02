@@ -38,7 +38,7 @@ test('every factor: healing, doses, deaths, ToA level, CoX extra scale, fewer pl
 test('healing: bites and healing sips count, other doses do not', () => {
   const names: Record<number, string> = { 1: 'Shark', 2: 'Saradomin brew(3)', 3: 'Super combat potion(4)', 4: 'Nectar (2)' };
   const look = { price: () => undefined, name: (id: number) => names[id] };
-  assert.deepEqual(supplyCounts({ g: [], e: [1, 1], d: [2, 2, 3, 4] }, look), { heal: 5, pots: 1 });
+  assert.deepEqual(supplyCounts({ g: [], e: [1, 1], d: [2, 2, 3, 4] }, look), { heal: 5, pots: 1, food: 2 });
   assert.equal(isHealingSip('Prayer potion(4)'), false);
 });
 

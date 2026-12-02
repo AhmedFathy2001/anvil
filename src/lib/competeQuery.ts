@@ -36,6 +36,12 @@ export function parseCompeteQuery(text: string): CompeteQuery {
   } else if (/ (fastest|quickest|speed ?run|speedrun) /.test(t)) {
     compete = 'fastest';
     chips.push('Fastest');
+  } else if (/ (fewest|least) food /.test(t)) {
+    compete = 'food';
+    chips.push('Least food');
+  } else if (/ (fewest|least) (supplies|supply) /.test(t)) {
+    compete = 'supplies';
+    chips.push('Fewest supplies');
   } else if (/ cheapest /.test(t)) {
     compete = 'cheapest';
     chips.push('Cheapest gear');
@@ -58,6 +64,16 @@ export function parseCompeteQuery(text: string): CompeteQuery {
   if (/ no (raid )?supplies /.test(t)) {
     gear.noRaidSupplies = true;
     chips.push('No raid supplies');
+  }
+  const bites = / (?:max |at most |under )?(\d{1,3}) (?:bites|food) /.exec(t);
+  if (bites && !/ (fewest|least) food /.test(t)) {
+    gear.maxFood = Number(bites[1]) || undefined;
+    if (gear.maxFood) chips.push(`At most ${gear.maxFood} bites`);
+  }
+  const doses = / (?:max |at most |under )?(\d{1,3}) (?:doses|sips|pots|potions) /.exec(t);
+  if (doses) {
+    gear.maxPotionDoses = Number(doses[1]) || undefined;
+    if (gear.maxPotionDoses) chips.push(`At most ${gear.maxPotionDoses} doses`);
   }
   if (/ untradeables?( only| gear)? /.test(t)) {
     gear.untradeable = true;

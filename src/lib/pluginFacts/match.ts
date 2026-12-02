@@ -25,7 +25,7 @@ import {
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
 import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
 import type { RunFacts } from '@/lib/competeScore';
-import { isCompeteMeasure } from '@/lib/competeRules';
+import { isCompeteMeasure, isSupplyMeasure } from '@/lib/competeRules';
 
 export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog';
 
@@ -329,10 +329,11 @@ function competing(row: { compete?: string | null }): boolean {
 function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
-  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score';
+  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score' || isSupplyMeasure(row.compete);
   if (!needed) return {};
   if (!enc) {
-    out.notes.push(notCounted(row, "your gear wasn't seen; update the Anvil plugin"));
+    // A fewest-supplies tile can't rank a run whose eating and drinking wasn't seen.
+    out.notes.push(notCounted(row, isSupplyMeasure(row.compete) && !hasGearRules(rules) ? "what you ate and drank wasn't seen, so it can't rank on fewest supplies; update the Anvil plugin" : "your gear wasn't seen; update the Anvil plugin"));
     return null;
   }
   if (!out.gear) {
@@ -676,6 +677,8 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
       pingMax: kill.pingMax,
       ...(compete ? { compete: true as const } : {}),
       ...gear,
+      // A fewest-supplies kill tile ranks each kill on its bites and sips (lib/competeRuns).
+      ...(isSupplyMeasure(kill.compete) && gear.enc ? { runFacts: factsOf(gear, out, {}) } : {}),
       ...(bar ? { judged: true as const } : {}),
     });
   }
