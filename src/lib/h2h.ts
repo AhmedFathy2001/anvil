@@ -5,6 +5,10 @@
 //     exact reading a stat tile scores off (lib/statTracking computeGain). The plugin pushes every
 //     skill's XP and every boss KC whatever is being watched, and the hiscores sweep fills in for a
 //     player without it. The start line is the effective snapshot at acceptance.
+//   • run: the plugin's `tile` facts on a virtual tile id (lib/h2hRules h2hRunTileId) for a timed
+//     activity, or its `raid` facts for a raid clear key, each with the fight (lib/gearRules); the
+//     rule table hands the plugin those rules (h2hRunRulesForAccount) and the facts route credits
+//     them (creditH2hRuns). Each side keeps its best; the lower best wins at the end.
 //   • drop: the plugin's moment reports (POST /api/plugin/moments): a 'drop' for the item id, or a
 //     live 'clog' unlock by name. The plugin reports any drop whose id is in the config's
 //     `luckItemIds` whatever it sells for, so /api/plugin/config adds the ids of the character's
@@ -27,14 +31,20 @@ import { discordRest, sharedBotToken } from '@/lib/discord-roles';
 import {
   type H2hKind,
   type H2hResult,
+  type H2hRunRule,
   type H2hStatus,
   type H2hTarget,
   MAX_CREATED_PER_DAY,
   OPEN_STATUSES,
   RESPOND_WINDOW_MS,
+  decideByBest,
   decideByDrop,
   decideByScore,
   describe,
+  h2hRunChallengeId,
+  h2hRunTileId,
+  normalizeRunRule,
+  runWords,
   dropCounts,
   h2hCap,
   isPublic,
@@ -50,6 +60,12 @@ import { absoluteUrl } from '@/lib/seo';
 import { computeGainFromJson, effectiveSnapshotJson } from '@/lib/statTracking';
 import { supporterForPlayer } from '@/lib/supporter';
 import { queueH2hHighlight } from '@/lib/highlights/store';
+import { type Encounter, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { type RunFacts, parseRunFacts, scoreRun, scoreSentence } from '@/lib/competeScore';
+import { clockWords } from '@/lib/tileConditions';
+import type { EventRule } from '@/lib/pluginFacts/rules';
+import type { Fact, GearCheck } from '@/lib/pluginFacts/match';
+import { raidFamilyKeys, runActivity } from '@/lib/timedActivities';
 
 type Row = typeof h2hChallenges.$inferSelect;
 
@@ -254,6 +270,7 @@ export async function createChallenge(args: {
       kind: args.target.kind,
       statKey: args.target.statKey,
       itemIds: args.target.kind === 'drop' ? JSON.stringify(items) : null,
+      rule: args.target.kind === 'run' && args.target.rule ? JSON.stringify(args.target.rule) : null,
       label: args.target.label,
       durationMin: args.target.durationMin,
       challengerPlayerId: args.playerId,
@@ -268,7 +285,7 @@ export async function createChallenge(args: {
     })
     .returning({ id: h2hChallenges.id });
 
-  const sentence = describe(args.target.kind, args.target.label, args.target.durationMin);
+  const sentence = describe(args.target.kind, args.target.label, args.target.durationMin, args.target.rule);
   void tellPerson(them.playerId, `${mine.rsn} challenged you: ${sentence}. Accept or decline on Anvil.`, 'info', {
     dm: `**${mine.rsn}** challenged you on Anvil: ${sentence}.\nJust for bragging rights. Accept or decline within 24 hours: ${absoluteUrl('/challenges')}`,
   });
@@ -313,7 +330,7 @@ export async function respondToChallenge(args: {
 
   let challengerBaseline: string | null = null;
   let opponentBaseline: string | null = null;
-  if (row.kind !== 'drop') {
+  if (row.kind === 'kc' || row.kind === 'xp') {
     const read = await readings([row.challengerAccountId, row.opponentAccountId]);
     challengerBaseline = baselineOf(read.get(row.challengerAccountId));
     opponentBaseline = baselineOf(read.get(row.opponentAccountId));
@@ -331,7 +348,7 @@ export async function respondToChallenge(args: {
     .where(and(eq(h2hChallenges.id, row.id), eq(h2hChallenges.status, 'pending')))
     .returning({ id: h2hChallenges.id });
   if (!updated.length) return { ok: false, error: 'That invitation was already answered.' };
-  void tellPerson(row.challengerPlayerId, `${theirName} accepted: ${describe(row.kind as H2hKind, row.label, row.durationMin)}. Go!`, 'near');
+  void tellPerson(row.challengerPlayerId, `${theirName} accepted: ${sentenceOf(row)}. Go!`, 'near');
   if (isPublic({ challengerPublic: row.challengerPublic, opponentPublic: !!args.public })) {
     void postToClans(row, 'start').catch((err) => log.warn('h2h.clan-post-failed', { id: row.id, message: (err as Error).message }));
     void postToPlayers(row, 'start').catch((err) => log.warn('h2h.personal-post-failed', { id: row.id, message: (err as Error).message }));
@@ -378,6 +395,11 @@ export async function setChallengePublic(args: { id: number; playerId: number; o
   return { ok: true, id: row.id };
 }
 
+/** The challenge's sentence, its run rule included. */
+function sentenceOf(r: Pick<Row, 'kind' | 'label' | 'durationMin' | 'rule'>): string {
+  return describe(r.kind as H2hKind, r.label, r.durationMin, r.kind === 'run' ? normalizeRunRule(r.rule) : null);
+}
+
 function sideOf(row: Pick<Row, 'challengerPlayerId' | 'opponentPlayerId'>, playerId: number): 'challenger' | 'opponent' | null {
   return row.challengerPlayerId === playerId ? 'challenger' : row.opponentPlayerId === playerId ? 'opponent' : null;
 }
@@ -421,7 +443,7 @@ function gainOf(row: Pick<Row, 'kind' | 'statKey'>, baseline: string | null, r: 
 async function refreshAndSettle(rows: Row[], now: Date): Promise<number[]> {
   const finished: number[] = [];
   const nowMs = now.getTime();
-  const stat = rows.filter((r) => r.status === 'active' && r.kind !== 'drop');
+  const stat = rows.filter((r) => r.status === 'active' && (r.kind === 'kc' || r.kind === 'xp'));
   const read = await readings(stat.flatMap((r) => [r.challengerAccountId, r.opponentAccountId]));
   for (const r of rows) {
     if (r.status === 'pending' && r.respondBy.getTime() <= nowMs) {
@@ -438,6 +460,11 @@ async function refreshAndSettle(rows: Row[], now: Date): Promise<number[]> {
         const result = decideByDrop(r.challengerHitAt?.getTime() ?? null, r.opponentHitAt?.getTime() ?? null, true);
         if (await finish(r, result ?? 'tie', now)) finished.push(r.id);
       }
+      continue;
+    }
+    // A best run: each side's best is kept as runs arrive (creditH2hRuns); the end only compares them.
+    if (r.kind === 'run') {
+      if (due && (await finish(r, decideByBest(r.challengerBest, r.opponentBest), now))) finished.push(r.id);
       continue;
     }
 
@@ -488,7 +515,8 @@ export async function settleDueH2h(now = new Date()): Promise<number> {
     .where(
       or(
         and(eq(h2hChallenges.status, 'pending'), lte(h2hChallenges.respondBy, now)),
-        and(eq(h2hChallenges.status, 'active'), or(lte(h2hChallenges.endsAt, now), sql`${h2hChallenges.kind} <> 'drop'`)),
+        // kc / xp refresh every minute; a drop or a run only needs looking at once it is due.
+        and(eq(h2hChallenges.status, 'active'), or(lte(h2hChallenges.endsAt, now), inArray(h2hChallenges.kind, ['kc', 'xp']))),
       ),
     )
     .limit(2000);
@@ -568,6 +596,195 @@ export async function recordH2hDrops(accountId: number, drops: ReportedDrop[], n
   return ended;
 }
 
+// ── Best runs ────────────────────────────────────────────────────────────────────────────────────
+
+/** Running run challenges this character is in, inside their window. */
+async function activeRuns(accountId: number, now: Date): Promise<Row[]> {
+  return db
+    .select()
+    .from(h2hChallenges)
+    .where(
+      and(
+        eq(h2hChallenges.status, 'active'),
+        eq(h2hChallenges.kind, 'run'),
+        or(eq(h2hChallenges.challengerAccountId, accountId), eq(h2hChallenges.opponentAccountId, accountId)),
+        lte(h2hChallenges.startedAt, now),
+        gte(h2hChallenges.endsAt, now),
+      ),
+    );
+}
+
+/** Does this character have a run challenge going? (The clanless plugin config answers for it.) */
+export async function hasActiveH2hRun(accountId: number, now = new Date()): Promise<boolean> {
+  return (await activeRuns(accountId, now)).length > 0;
+}
+
+/**
+ * The plugin rules for this character's running run challenges: a timed rule on the challenge's
+ * virtual tile id (any clear, no cap: every run is weighed), or for a raid a site-judged raid rule
+ * listing every mode of that raid. The caller sets the table's `enc` so each clear carries its fight.
+ */
+export async function h2hRunRulesForAccount(accountId: number, opts: { raidFacts?: boolean; now?: Date } = {}): Promise<EventRule[]> {
+  const rows = await activeRuns(accountId, opts.now ?? new Date());
+  if (!rows.length) return [];
+  const names = await rsnsOf(rows.flatMap((r) => [r.challengerAccountId, r.opponentAccountId]));
+  const out: EventRule[] = [];
+  for (const r of rows) {
+    const act = runActivity(r.statKey);
+    if (!act) continue;
+    const them = names.get(r.challengerAccountId === accountId ? r.opponentAccountId : r.challengerAccountId) ?? '?';
+    const base = { t: h2hRunTileId(r.id), label: `H2H vs ${them}: ${r.label}`, have: 0, of: 0 };
+    if (act.raid) {
+      if (opts.raidFacts !== false) out.push({ ...base, on: 'raid', keys: raidFamilyKeys(act.key), site: true });
+    } else {
+      out.push({ ...base, on: 'timed', keys: [act.key], party: 0, lvl: 0 });
+    }
+  }
+  return out;
+}
+
+interface BestFacts {
+  facts: RunFacts;
+  enc?: Encounter;
+  at: string;
+}
+
+function parseBest(raw: string | null | undefined): BestFacts | null {
+  try {
+    const v = JSON.parse(raw ?? 'null') as BestFacts | null;
+    if (!v || typeof v !== 'object') return null;
+    return { facts: parseRunFacts(v.facts) ?? {}, enc: parseEncounter(v.enc) ?? undefined, at: String(v.at ?? '') };
+  } catch {
+    return null;
+  }
+}
+
+/** How a best was set, in a line: "26:41 = 25:00 clear + 1:20 gear (80m)", "in 22:41, 1.2m gear". */
+export function bestHow(rule: H2hRunRule, best: BestFacts | null): string | null {
+  if (!best) return null;
+  const f = best.facts;
+  if (rule.measure === 'score' && rule.scoring) {
+    const s = scoreRun(rule.scoring, f);
+    return s && !s.missing ? scoreSentence(rule.scoring, s.total, s.parts) : null;
+  }
+  const bits: string[] = [];
+  if (rule.measure !== 'fastest' && f.sec != null) bits.push(`in ${clockWords(f.sec)}`);
+  if (rule.measure !== 'cheapest' && f.gp != null) bits.push(`${runWords({ measure: 'cheapest' }, f.gp)}`);
+  return bits.length ? bits.join(', ') : null;
+}
+
+export interface H2hRunCredit {
+  /** Indexes (into the facts passed) that were head-to-head runs: never "unmatched". */
+  handled: number[];
+  /** Lines for the plugin reply. */
+  notes: string[];
+  /** In-game popups ([top, middle, bottom]) for a new best. */
+  pops: [string, string, string][];
+}
+
+/**
+ * A character's clears arrived (the facts route): weigh each against its running run challenges. A
+ * `tile` fact on a challenge's virtual id is a timed clear of its activity; a `raid` fact whose key
+ * is the challenge's raid mode is a raid clear. The run must keep to the challenge's gear rules
+ * (judged from its fight); its value is the clear time, the gear's GE value, or the custom score.
+ * A side keeps its best: only a strictly better run replaces it. Nothing here touches any board.
+ */
+export async function creditH2hRuns(accountId: number, facts: Fact[], gear: GearCheck | undefined, now = new Date()): Promise<H2hRunCredit> {
+  const out: H2hRunCredit = { handled: [], notes: [], pops: [] };
+  // A virtual tile id is ours whatever happens next: it is never a board's.
+  facts.forEach((f, i) => {
+    if (f.k === 'tile' && h2hRunChallengeId(f.t) != null) out.handled.push(i);
+  });
+  const relevant = facts.some((f) => (f.k === 'tile' && h2hRunChallengeId(f.t) != null) || f.k === 'raid');
+  if (!relevant) return out;
+  const rows = await activeRuns(accountId, now);
+  if (!rows.length) return out;
+  const names = await rsnsOf(rows.flatMap((r) => [r.challengerAccountId, r.opponentAccountId]));
+  const handled = new Set(out.handled);
+
+  for (const r of rows) {
+    const rule = normalizeRunRule(r.rule);
+    const act = runActivity(r.statKey);
+    if (!rule || !act) continue;
+    const mine = r.challengerAccountId === accountId;
+    const them = names.get(mine ? r.opponentAccountId : r.challengerAccountId) ?? '?';
+    const tag = `H2H vs ${them}`;
+    for (const [i, f] of facts.entries()) {
+      const hit = act.raid ? f.k === 'raid' && f.key === act.key.toLowerCase() : f.k === 'tile' && h2hRunChallengeId(f.t) === r.id;
+      if (!hit) continue;
+      handled.add(i);
+      const enc = parseEncounter(f.enc);
+      const run = f.k === 'raid' ? { party: f.party ?? null, scale: f.scale ?? null } : { party: f.k === 'tile' ? f.party ?? null : null };
+      const needsPrices = rule.measure !== 'fastest' || !!rule.gear;
+      if (needsPrices && !enc) {
+        out.notes.push(`${tag}: not counted, your gear wasn't seen; update the Anvil plugin.`);
+        continue;
+      }
+      if (needsPrices && !gear) {
+        out.notes.push(`${tag}: not counted, gear prices couldn't be read right now.`);
+        continue;
+      }
+      const verdict = gear ? judgeGear(rule.gear, enc, gear, gear.fmt, run) : { ok: true, why: [] as string[], gp: 0 };
+      if (!verdict.ok) {
+        out.notes.push(`${tag}: not counted, ${verdict.why.join('; ')}.`);
+        continue;
+      }
+      const sec = f.k === 'tile' || f.k === 'raid' ? f.sec ?? null : null;
+      const counts = enc && gear ? supplyCounts(enc, gear) : null;
+      const runFacts: RunFacts = {
+        ...(sec != null && sec > 0 ? { sec } : {}),
+        ...(enc ? { gp: verdict.gp } : {}),
+        ...(counts ?? {}),
+        ...(f.k === 'raid' && f.deaths != null ? { deaths: f.deaths } : {}),
+        ...((f.k === 'raid' || f.k === 'tile') && f.lvl != null ? { lvl: f.lvl } : {}),
+        ...(run.party != null ? { party: run.party } : {}),
+        ...(f.k === 'raid' && f.scale != null ? { scale: f.scale } : {}),
+      };
+      let value: number | null = null;
+      let why = '';
+      if (rule.measure === 'fastest') {
+        value = runFacts.sec ?? null;
+        if (value == null) why = "the clear time wasn't seen";
+      } else if (rule.measure === 'cheapest') {
+        value = enc ? verdict.gp : null;
+        if (value == null) why = "your gear wasn't seen; update the Anvil plugin";
+      } else {
+        const s = scoreRun(rule.scoring ?? {}, runFacts);
+        if (!s || s.missing) why = `${s?.missing ?? 'the run'} wasn't seen`;
+        else value = Math.round(s.total * 10) / 10;
+      }
+      if (value == null) {
+        out.notes.push(`${tag}: not counted, ${why}.`);
+        continue;
+      }
+      const prev = mine ? r.challengerBest : r.opponentBest;
+      const theirs = mine ? r.opponentBest : r.challengerBest;
+      const theirWords = theirs == null ? 'none yet' : runWords(rule, theirs);
+      if (prev != null && value >= prev) {
+        out.notes.push(`${tag}: ${runWords(rule, value)}, your best stays ${runWords(rule, prev)} (theirs ${theirWords})`);
+        continue;
+      }
+      const best: BestFacts = { facts: runFacts, ...(enc ? { enc } : {}), at: now.toISOString() };
+      const set = mine ? { challengerBest: value, challengerBestFacts: JSON.stringify(best) } : { opponentBest: value, opponentBestFacts: JSON.stringify(best) };
+      // Only if it is still the better one: two clears filed at once keep the lower.
+      const col = mine ? h2hChallenges.challengerBest : h2hChallenges.opponentBest;
+      const done = await db
+        .update(h2hChallenges)
+        .set(set)
+        .where(and(eq(h2hChallenges.id, r.id), eq(h2hChallenges.status, 'active'), or(isNull(col), sql`${col} > ${value}`)))
+        .returning({ id: h2hChallenges.id });
+      if (!done.length) continue;
+      if (mine) r.challengerBest = value;
+      else r.opponentBest = value;
+      out.notes.push(`${tag}: your best ${runWords(rule, value)} (theirs ${theirWords})`);
+      const leads = theirs == null || value < theirs;
+      out.pops.push(['Head-to-head', leads ? 'You lead!' : 'New best!', `vs ${them}: ${runWords(rule, value)}`]);
+    }
+  }
+  out.handled = [...handled].sort((a, b) => a - b);
+  return out;
+}
+
 // ── Reading for the page, the profile and the panel ─────────────────────────────────────────────
 
 export interface H2hView {
@@ -578,8 +795,10 @@ export interface H2hView {
   status: H2hStatus;
   durationMin: number;
   side: 'challenger' | 'opponent';
-  me: { rsn: string; score: number; hitAt: string | null };
-  them: { rsn: string; playerId: number; score: number; hitAt: string | null };
+  me: { rsn: string; score: number; hitAt: string | null } & Partial<RunSide>;
+  them: { rsn: string; playerId: number; score: number; hitAt: string | null } & Partial<RunSide>;
+  /** run: what "best" is. */
+  rule?: H2hRunRule | null;
   createdAt: string;
   respondBy: string;
   startedAt: string | null;
@@ -593,6 +812,32 @@ export interface H2hView {
   cancelAsked: 'me' | 'them' | null;
   itemIds: number[];
   statKey: string | null;
+}
+
+/** run: one side's best so far, in words, and how it was set. All null for other kinds. */
+interface RunSide {
+  best: number | null;
+  bestWords: string | null;
+  bestHow: string | null;
+}
+
+function runSide(rule: H2hRunRule | null, best: number | null, facts: string | null): RunSide {
+  if (!rule || best == null) return { best: null, bestWords: null, bestHow: null };
+  return { best, bestWords: runWords(rule, best), bestHow: bestHow(rule, parseBest(facts)) };
+}
+
+/** The result line of a finished challenge. */
+function resultLineOf(r: Row, result: H2hResult, names: Map<number, string>): string {
+  const who = { challenger: names.get(r.challengerAccountId) ?? '?', opponent: names.get(r.opponentAccountId) ?? '?' };
+  const rule = r.kind === 'run' ? normalizeRunRule(r.rule) : null;
+  return resultSentence(
+    r.kind as H2hKind,
+    r.label,
+    result,
+    who,
+    r.kind === 'kc' || r.kind === 'xp' ? { challenger: r.challengerScore, opponent: r.opponentScore } : undefined,
+    rule ? { rule, challenger: r.challengerBest, opponent: r.opponentBest } : undefined,
+  );
 }
 
 async function rsnsOf(accountIds: number[]): Promise<Map<number, string>> {
@@ -609,32 +854,36 @@ function viewOf(r: Row, playerId: number, names: Map<number, string>): H2hView {
   const theirAcct = mine ? r.opponentAccountId : r.challengerAccountId;
   const result = (r.result as H2hResult | null) ?? null;
   const outcome = !result ? null : result === 'tie' ? 'tie' : result === side ? 'won' : 'lost';
-  const challengerName = names.get(r.challengerAccountId) ?? '?';
-  const opponentName = names.get(r.opponentAccountId) ?? '?';
+  const rule = r.kind === 'run' ? normalizeRunRule(r.rule) : null;
   return {
     id: r.id,
     kind: r.kind as H2hKind,
     label: r.label,
-    sentence: describe(r.kind as H2hKind, r.label, r.durationMin),
+    sentence: sentenceOf(r),
     status: r.status as H2hStatus,
     durationMin: r.durationMin,
     side,
-    me: { rsn: names.get(myAcct) ?? '?', score: mine ? r.challengerScore : r.opponentScore, hitAt: (mine ? r.challengerHitAt : r.opponentHitAt)?.toISOString() ?? null },
+    me: {
+      rsn: names.get(myAcct) ?? '?',
+      score: mine ? r.challengerScore : r.opponentScore,
+      hitAt: (mine ? r.challengerHitAt : r.opponentHitAt)?.toISOString() ?? null,
+      ...runSide(rule, mine ? r.challengerBest : r.opponentBest, mine ? r.challengerBestFacts : r.opponentBestFacts),
+    },
     them: {
       rsn: names.get(theirAcct) ?? '?',
       playerId: mine ? r.opponentPlayerId : r.challengerPlayerId,
       score: mine ? r.opponentScore : r.challengerScore,
       hitAt: (mine ? r.opponentHitAt : r.challengerHitAt)?.toISOString() ?? null,
+      ...runSide(rule, mine ? r.opponentBest : r.challengerBest, mine ? r.opponentBestFacts : r.challengerBestFacts),
     },
+    rule,
     createdAt: r.createdAt.toISOString(),
     respondBy: r.respondBy.toISOString(),
     startedAt: r.startedAt?.toISOString() ?? null,
     endsAt: r.endsAt?.toISOString() ?? null,
     finishedAt: r.finishedAt?.toISOString() ?? null,
     outcome,
-    resultLine: result
-      ? resultSentence(r.kind as H2hKind, r.label, result, { challenger: challengerName, opponent: opponentName }, r.kind === 'drop' ? undefined : { challenger: r.challengerScore, opponent: r.opponentScore })
-      : null,
+    resultLine: result ? resultLineOf(r, result, names) : null,
     myPublic: mine ? r.challengerPublic : r.opponentPublic,
     isPublic: isPublic(r),
     cancelAsked: r.cancelRequestedBy == null ? null : r.cancelRequestedBy === playerId ? 'me' : 'them',
@@ -800,13 +1049,7 @@ async function tellPerson(playerId: number, text: string, tone: 'info' | 'near' 
  */
 async function announceResult(r: Row): Promise<void> {
   const names = await rsnsOf([r.challengerAccountId, r.opponentAccountId]);
-  const sentence = resultSentence(
-    r.kind as H2hKind,
-    r.label,
-    (r.result as H2hResult) ?? 'tie',
-    { challenger: names.get(r.challengerAccountId) ?? '?', opponent: names.get(r.opponentAccountId) ?? '?' },
-    r.kind === 'drop' ? undefined : { challenger: r.challengerScore, opponent: r.opponentScore },
-  );
+  const sentence = resultLineOf(r, (r.result as H2hResult) ?? 'tie', names);
   const players = await loginsOf([r.challengerPlayerId, r.opponentPlayerId]);
   await pushLine(players.map((p) => p.id), line(`${sentence}.`, 'done'));
   if (!isPublic(r)) return;
@@ -823,7 +1066,7 @@ async function announceResult(r: Row): Promise<void> {
  * one clan's post; across clans, each clan's post names the other side's clan, so "both clans
  * allow it" is simply both clans having the channel set. Only clans a stranger may see named.
  */
-async function postToClans(r: Pick<Row, 'id' | 'kind' | 'label' | 'durationMin' | 'challengerAccountId' | 'opponentAccountId'>, phase: 'start' | 'result', sentence?: string): Promise<void> {
+async function postToClans(r: Pick<Row, 'id' | 'kind' | 'label' | 'durationMin' | 'rule' | 'challengerAccountId' | 'opponentAccountId'>, phase: 'start' | 'result', sentence?: string): Promise<void> {
   // clan-scope: global -- the clans are found from these two characters' own member seats.
   const seats = await db
     .select({ accountId: clanMemberships.accountId, clanId: clans.id, clanName: clans.name })
@@ -845,21 +1088,21 @@ async function postToClans(r: Pick<Row, 'id' | 'kind' | 'label' | 'durationMin' 
     const b = who(r.opponentAccountId, clanId);
     const embed =
       phase === 'start'
-        ? { title: '⚔️ Challenge on', description: `**${a}** vs **${b}**\n${describe(r.kind as H2hKind, r.label, r.durationMin)}.`, color: 0xe0aa1e, url }
+        ? { title: '⚔️ Challenge on', description: `**${a}** vs **${b}**\n${sentenceOf(r)}.`, color: 0xe0aa1e, url }
         : { title: '🏆 Challenge over', description: `${sentence}.`, color: 0x23a55a, url };
     await sendChallengesWebhook(clanId, { embeds: [embed] });
   }
 }
 
 /** Each player's own webhooks that take 'challenges' (Settings → Your webhooks), once per URL. */
-async function postToPlayers(r: Pick<Row, 'kind' | 'label' | 'durationMin' | 'challengerAccountId' | 'opponentAccountId' | 'challengerPlayerId' | 'opponentPlayerId'>, phase: 'start' | 'result', sentence?: string): Promise<void> {
+async function postToPlayers(r: Pick<Row, 'kind' | 'label' | 'durationMin' | 'rule' | 'challengerAccountId' | 'opponentAccountId' | 'challengerPlayerId' | 'opponentPlayerId'>, phase: 'start' | 'result', sentence?: string): Promise<void> {
   const names = await rsnsOf([r.challengerAccountId, r.opponentAccountId]);
   const a = names.get(r.challengerAccountId) ?? '?';
   const b = names.get(r.opponentAccountId) ?? '?';
   const url = absoluteUrl('/challenges');
   const embed =
     phase === 'start'
-      ? { title: '⚔️ Challenge on', description: `**${a}** vs **${b}**\n${describe(r.kind as H2hKind, r.label, r.durationMin)}.`, color: 0xe0aa1e, url }
+      ? { title: '⚔️ Challenge on', description: `**${a}** vs **${b}**\n${sentenceOf(r)}.`, color: 0xe0aa1e, url }
       : { title: '🏆 Challenge over', description: `${sentence}.`, color: 0x23a55a, url };
   const sent = new Set<string>();
   for (const u of await loginsOf([r.challengerPlayerId, r.opponentPlayerId])) {

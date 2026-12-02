@@ -22,7 +22,7 @@ import { NOTIFY_CHANNELS, personalBestActivities } from '@/lib/pluginConfig';
 import { combatTaskVarps } from '@/lib/combatTasks';
 import { pluginRollTables } from '@/lib/pluginConfigEnrolled';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
-import { h2hDropItemIdsForAccount } from '@/lib/h2h';
+import { h2hDropItemIdsForAccount, hasActiveH2hRun } from '@/lib/h2h';
 import { pluginVersionHeader } from '@/lib/pluginSeen';
 import { compareVersions } from '@/lib/tileRequirementChecks';
 
@@ -98,7 +98,8 @@ export function clanlessConfigBody(luckItemIds: number[]): Record<string, unknow
 
 /**
  * The clanless config for this request, or null when the 404 still stands: no character the token
- * owns, an older plugin, or no drop race running. Never throws.
+ * owns, an older plugin, or no drop race or best-run challenge running. A best run needs the config
+ * only so the plugin fetches its rule table (/api/plugin/rules adds the run's rules). Never throws.
  */
 export async function clanlessPluginConfig(request: Request): Promise<Record<string, unknown> | null> {
   try {
@@ -106,7 +107,8 @@ export async function clanlessPluginConfig(request: Request): Promise<Record<str
     const character = await resolvePluginCharacter(request);
     if (!character) return null;
     const ids = await h2hDropItemIdsForAccount(character.accountId);
-    return ids.length ? clanlessConfigBody(ids) : null;
+    if (ids.length) return clanlessConfigBody(ids);
+    return (await hasActiveH2hRun(character.accountId)) ? clanlessConfigBody([]) : null;
   } catch {
     return null;
   }

@@ -17,6 +17,14 @@ function versus(v: H2hView): Node[] {
       row(nameText(v.them.rsn), undefined, text(them, v.them.hitAt ? 'done' : 'muted')),
     ];
   }
+  if (v.kind === 'run') {
+    // A best run: lower wins, and any run beats none.
+    const leads = (a?: number | null, b?: number | null) => a != null && (b == null || a < b);
+    return [
+      row(text('You', 'white'), undefined, text(v.me.bestWords ?? 'No run yet', leads(v.me.best, v.them.best) ? GOLD : 'muted')),
+      row(nameText(v.them.rsn), undefined, text(v.them.bestWords ?? 'No run yet', leads(v.them.best, v.me.best) ? GOLD : 'muted')),
+    ];
+  }
   const top = Math.max(1, v.me.score, v.them.score);
   const unit = v.kind === 'kc' ? 'kc' : 'xp';
   return [
@@ -68,5 +76,6 @@ export function h2hUi(views: H2hView[], error: string | null = null): Node {
 }
 
 function headIcon(v: H2hView): Node | undefined {
+  if (v.kind === 'run') return undefined;
   return v.kind === 'drop' && v.itemIds[0] ? icon({ item: v.itemIds[0], w: 18, h: 18 }) : v.kind === 'kc' && v.statKey ? icon({ boss: v.statKey, w: 16, h: 16 }) : v.statKey ? icon({ skill: v.statKey, w: 16, h: 16 }) : undefined;
 }

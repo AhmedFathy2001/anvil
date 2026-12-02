@@ -1,7 +1,8 @@
 // Head-to-head challenges: the pure half (no database), so tests and client components can import it.
 //
-// One player challenges another, one on one: first to an item drop, or most kills of a boss or most
-// XP in a skill inside a set time. Anvil tracks both sides off the same signals a bingo tile uses and
+// One player challenges another, one on one: first to an item drop, most kills of a boss or most
+// XP in a skill inside a set time, or the best run of an activity (fastest, cheapest gear, or a
+// custom score) inside a set time. Anvil tracks both sides off the same signals a bingo tile uses and
 // calls the winner. BRAGGING RIGHTS ONLY: there is no stake, no wager, no prize, nothing paid and
 // nothing random — a win/loss record and a "Won vs X" line are the whole reward. Nothing here may
 // ever grow a field that holds gp, items or money.
@@ -10,9 +11,93 @@
 
 import { BOSSES, SKILLS } from './constants.ts';
 import type { SupporterTierId } from './supporterTiers.ts';
+import { type GearRules, gearRulesSentence, normalizeGearRules } from './gearRules.ts';
+import { PRESETS, type ScoreRule, normalizeScoreRule } from './competeScore.ts';
+import { resultWords } from './competeRules.ts';
+import { runActivity } from './timedActivities.ts';
 
-export type H2hKind = 'drop' | 'kc' | 'xp';
-export const H2H_KINDS: readonly H2hKind[] = ['drop', 'kc', 'xp'];
+export type H2hKind = 'drop' | 'kc' | 'xp' | 'run';
+export const H2H_KINDS: readonly H2hKind[] = ['drop', 'kc', 'xp', 'run'];
+
+// ── Best run ─────────────────────────────────────────────────────────────────────────────────────
+
+/** What "best" is in a run challenge. Lower always wins: seconds, gp, or a score in seconds. */
+export type H2hRunMeasure = 'fastest' | 'cheapest' | 'score';
+export const H2H_RUN_MEASURES: readonly H2hRunMeasure[] = ['fastest', 'cheapest', 'score'];
+
+export interface H2hRunRule {
+  measure: H2hRunMeasure;
+  /** Rules a run must keep to count (lib/gearRules). */
+  gear?: GearRules;
+  /** measure 'score': the weights (lib/competeScore). */
+  scoring?: ScoreRule;
+}
+
+/**
+ * The plugin's rule table gets one timed rule per running run challenge, on a VIRTUAL tile id that is
+ * never a real tile: H2H_RUN_TILE_BASE + the challenge id. Real tile ids are a serial far below two
+ * billion; the other virtual ids (cap counters, Boss Rush, item hunts) are all negative. The facts
+ * route reads a `tile` fact in this range as a head-to-head run and never offers it to a board.
+ */
+export const H2H_RUN_TILE_BASE = 2_000_000_000;
+const MAX_INT = 2_147_483_647;
+
+export function h2hRunTileId(challengeId: number): number {
+  return H2H_RUN_TILE_BASE + challengeId;
+}
+
+/** The challenge id behind a virtual run tile id, or null for any other id. */
+export function h2hRunChallengeId(tileId: number): number | null {
+  return Number.isInteger(tileId) && tileId > H2H_RUN_TILE_BASE && tileId <= MAX_INT ? tileId - H2H_RUN_TILE_BASE : null;
+}
+
+/** A stored or posted run rule, cleaned; null when it isn't one. */
+export function normalizeRunRule(raw: unknown): H2hRunRule | null {
+  let v = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const measure = r.measure as H2hRunMeasure;
+  if (!H2H_RUN_MEASURES.includes(measure)) return null;
+  const out: H2hRunRule = { measure };
+  const gear = normalizeGearRules(r.gear);
+  // A best-run challenge is one player against another: team and raid-room rules don't apply.
+  if (gear) {
+    delete gear.team;
+    delete gear.rooms;
+    delete gear.unsure;
+    delete gear.maxTeamGp;
+    if (Object.keys(gear).length) out.gear = gear;
+  }
+  if (measure === 'score') out.scoring = normalizeScoreRule(r.scoring) ?? PRESETS.budget.rule;
+  return out;
+}
+
+const MEASURE_WORD: Record<H2hRunMeasure, string> = { fastest: 'Fastest', cheapest: 'Cheapest-gear', score: 'Best score on' };
+
+/** A run's value in words: "22:41", "1.2m gear", or a score ("24:22"). */
+export function runWords(rule: H2hRunRule, value: number): string {
+  return resultWords(rule.measure, value, fmt, rule.scoring);
+}
+
+/**
+ * The run challenge's result: lower best wins, equal bests tie; a side with no counted run loses to
+ * one with a run; nobody with a run is a tie.
+ */
+export function decideByBest(challenger: number | null, opponent: number | null): H2hResult {
+  const a = challenger != null && Number.isFinite(challenger) ? challenger : null;
+  const b = opponent != null && Number.isFinite(opponent) ? opponent : null;
+  if (a == null && b == null) return 'tie';
+  if (a == null) return 'opponent';
+  if (b == null) return 'challenger';
+  return a < b ? 'challenger' : b < a ? 'opponent' : 'tie';
+}
 
 export type H2hStatus = 'pending' | 'active' | 'finished' | 'declined' | 'expired' | 'cancelled';
 /** Statuses that hold a slot against the active-challenge cap. */
@@ -73,13 +158,15 @@ export function statTargetLabel(kind: 'kc' | 'xp', key: string): string | null {
 /** What a create request asks for, already cleaned. */
 export interface H2hTarget {
   kind: H2hKind;
-  /** kc: a hiscores boss key; xp: a skill key; drop: null. */
+  /** kc: a hiscores boss key; xp: a skill key; run: the activity key; drop: null. */
   statKey: string | null;
   /** drop: the item ids that count (any one of them wins). */
   itemIds: number[];
   /** What the page and the plugin print: "Dragon pickaxe", "Zulrah", "Slayer". */
   label: string;
   durationMin: H2hDuration;
+  /** run: what "best" is. */
+  rule?: H2hRunRule;
 }
 
 function str(v: unknown, max: number): string {
@@ -95,7 +182,7 @@ export function parseTarget(
   items: { nameOf: (id: number) => string | null; isDrop: (id: number) => boolean },
 ): { ok: true; target: H2hTarget } | { ok: false; error: string } {
   const kind = str(body.kind, 8) as H2hKind;
-  if (!H2H_KINDS.includes(kind)) return { ok: false, error: 'Pick what the challenge is: a drop, kills or XP.' };
+  if (!H2H_KINDS.includes(kind)) return { ok: false, error: 'Pick what the challenge is: a drop, kills, XP or a best run.' };
   const duration = Number(body.durationMin);
   if (!(H2H_DURATIONS as readonly number[]).includes(duration)) return { ok: false, error: 'Pick 1 hour, 24 hours or 7 days.' };
   const durationMin = duration as H2hDuration;
@@ -116,15 +203,31 @@ export function parseTarget(
     return { ok: true, target: { kind, statKey: null, itemIds: ids, label, durationMin } };
   }
 
+  if (kind === 'run') {
+    const act = runActivity(str(body.activity ?? body.statKey, 64));
+    if (!act) return { ok: false, error: 'Pick an activity from the list.' };
+    const rule = normalizeRunRule({ measure: body.measure, gear: body.gear, scoring: body.scoring });
+    if (!rule) return { ok: false, error: 'Pick what the best run is: fastest, cheapest gear or speed on a budget.' };
+    return { ok: true, target: { kind, statKey: act.key, itemIds: [], label: act.short, durationMin, rule } };
+  }
+
   const key = str(body.statKey, 48);
   const label = statTargetLabel(kind, key);
   if (!label) return { ok: false, error: kind === 'kc' ? 'Pick a boss from the list.' : 'Pick a skill from the list.' };
   return { ok: true, target: { kind, statKey: key, itemIds: [], label, durationMin } };
 }
 
-/** The sentence a challenge is: "First to a Dragon pickaxe", "Most Zulrah kills in 24 hours". */
-export function describe(kind: H2hKind, label: string, durationMin: number): string {
+/**
+ * The sentence a challenge is: "First to a Dragon pickaxe", "Most Zulrah kills in 24 hours",
+ * "Fastest Inferno in 7 days, no food".
+ */
+export function describe(kind: H2hKind, label: string, durationMin: number, rule?: H2hRunRule | null): string {
   const span = DURATION_LABEL[durationMin as H2hDuration] ?? `${Math.round(durationMin / 60)} hours`;
+  if (kind === 'run') {
+    const r = rule ?? { measure: 'fastest' as const };
+    const rules = gearRulesSentence(r.gear, (n) => `${fmt(n)} gp`);
+    return `${MEASURE_WORD[r.measure]} ${label} in ${span}${rules ? `, ${rules}` : ''}`;
+  }
   if (kind === 'drop') return `First to ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} within ${span}`;
   if (kind === 'kc') return `Most ${label} kills in ${span}`;
   return `Most ${label} XP in ${span}`;
@@ -199,7 +302,9 @@ export function resultSentence(
   result: H2hResult,
   names: { challenger: string; opponent: string },
   scores?: { challenger: number; opponent: number },
+  run?: { rule: H2hRunRule; challenger: number | null; opponent: number | null },
 ): string {
+  if (kind === 'run') return runResultSentence(label, result, names, run);
   if (result === 'tie') {
     if (kind === 'drop') return `${names.challenger} and ${names.opponent} drew: nobody got ${/^[aeiou]/i.test(label) ? 'an' : 'a'} ${label} in time`;
     return `${names.challenger} and ${names.opponent} tied on ${label}${scores ? ` (${fmt(scores.challenger)} each)` : ''}`;
@@ -213,7 +318,31 @@ export function resultSentence(
   return `${winner} beat ${loser} on ${unit}${w != null && l != null ? ` (${fmt(w)} to ${fmt(l)})` : ''}`;
 }
 
+function runResultSentence(
+  label: string,
+  result: H2hResult,
+  names: { challenger: string; opponent: string },
+  run?: { rule: H2hRunRule; challenger: number | null; opponent: number | null },
+): string {
+  const rule = run?.rule ?? { measure: 'fastest' as const };
+  const what = rule.measure === 'fastest' ? `the fastest ${label}` : rule.measure === 'cheapest' ? `the cheapest-gear ${label}` : `the best ${label} score`;
+  const words = (v: number | null | undefined) => (v == null ? null : runWords(rule, v));
+  const a = words(run?.challenger);
+  const b = words(run?.opponent);
+  if (result === 'tie') {
+    if (a == null && b == null) return `${names.challenger} and ${names.opponent} drew: no ${label} run counted for either`;
+    return `${names.challenger} and ${names.opponent} tied on ${what}${a ? ` (${a} each)` : ''}`;
+  }
+  const winner = result === 'challenger' ? names.challenger : names.opponent;
+  const loser = result === 'challenger' ? names.opponent : names.challenger;
+  const w = result === 'challenger' ? a : b;
+  const l = result === 'challenger' ? b : a;
+  if (!run || w == null) return `${winner} beat ${loser} on ${what}`;
+  return `${winner} beat ${loser} on ${what} (${w} to ${l ?? 'no run'})`;
+}
+
 export function fmt(n: number): string {
+  if (n >= 1_000_000_000) return `${Number((n / 1_000_000_000).toFixed(2))}b`;
   if (n >= 1_000_000) return `${Number((n / 1_000_000).toFixed(n < 10_000_000 ? 2 : 1))}m`;
   if (n >= 10_000) return `${Number((n / 1_000).toFixed(1))}k`;
   return Math.max(0, Math.floor(n)).toLocaleString('en-US');

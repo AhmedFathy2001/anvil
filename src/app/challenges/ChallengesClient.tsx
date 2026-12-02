@@ -21,7 +21,13 @@ import {
   type H2hDuration,
   type H2hKind,
   type H2hRecord,
+  type H2hRunRule,
 } from '@/lib/h2hRules';
+import type { GearRules } from '@/lib/gearRules';
+import { PRESETS } from '@/lib/competeScore';
+import { RUN_ACTIVITIES, runActivity } from '@/lib/timedActivities';
+import Checkbox from '@/components/Checkbox';
+import Input from '@/components/Input';
 import { DELETED_ACCOUNT, type BlockedPerson } from '@/lib/h2hBlocked';
 import { CheckboxBox } from '@/components/Checkbox';
 import Select from '@/components/Select';
@@ -39,7 +45,38 @@ const KIND_CARDS: { kind: H2hKind; title: string; blurb: string }[] = [
   { kind: 'drop', title: 'First to a drop', blurb: 'Race to an item. The first one to land it wins.' },
   { kind: 'kc', title: 'Most kills', blurb: 'Most kills of one boss before the clock runs out.' },
   { kind: 'xp', title: 'Most XP', blurb: 'Most XP in one skill before the clock runs out.' },
+  { kind: 'run', title: 'Best run', blurb: 'Fastest clear, cheapest gear, or speed on a budget. Best run wins.' },
 ];
+
+/** The "best run" measures as the form offers them: a budget run is a score with the budget preset. */
+type RunPick = 'fastest' | 'cheapest' | 'budget';
+const RUN_PICKS: { id: RunPick; label: string; note: string }[] = [
+  { id: 'fastest', label: 'Fastest', note: 'The quickest clear wins.' },
+  { id: 'cheapest', label: 'Cheapest gear', note: 'The clear in the cheapest gear (GE value) wins.' },
+  { id: 'budget', label: PRESETS.budget.label, note: PRESETS.budget.note },
+];
+
+const RUN_OPTIONS = RUN_ACTIVITIES.map((a) => ({ value: a.key, label: a.label, keywords: a.short !== a.label ? [a.short.toLowerCase()] : undefined }));
+
+interface GearPick {
+  noFood: boolean;
+  noHealing: boolean;
+  untradeable: boolean;
+  /** Gear at most this many million gp, or '' for no cap. */
+  capM: string;
+}
+const NO_GEAR: GearPick = { noFood: false, noHealing: false, untradeable: false, capM: '' };
+
+function runRule(pick: RunPick, g: GearPick): H2hRunRule {
+  const gear: GearRules = {};
+  if (g.noFood) gear.noFood = true;
+  if (g.noHealing) gear.noHealing = true;
+  if (g.untradeable) gear.untradeable = true;
+  const cap = Number(g.capM);
+  if (g.capM.trim() && Number.isFinite(cap) && cap > 0) gear.maxGp = Math.round(cap * 1_000_000);
+  const measure = pick === 'budget' ? 'score' : pick;
+  return { measure, ...(Object.keys(gear).length ? { gear } : {}), ...(pick === 'budget' ? { scoring: PRESETS.budget.rule } : {}) };
+}
 
 async function send(path: string, method: string, body: unknown): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -121,7 +158,7 @@ export default function ChallengesClient({ initial, presetOpponent, preset }: { 
         <p className="font-mono text-[10.5px] uppercase tracking-[0.22em] text-gold/85">Head-to-head</p>
         <h1 className="display display-lg mt-1 text-[clamp(1.7rem,4vw,2.2rem)] font-semibold">Challenge a friend</h1>
         <p className="mt-2 max-w-[60ch] text-text-muted">
-          First to a drop, or most kills or XP in a set time. Anvil tracks you both and calls the winner. Just for
+          First to a drop, most kills or XP, or the best run in a set time. Anvil tracks you both and calls the winner. Just for
           bragging rights, never for stakes.
         </p>
         <div className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
@@ -282,6 +319,11 @@ function Running({ c, now, busy, act }: { c: H2hView; now: number; busy: boolean
           <div>You: {c.me.hitAt ? <span className="text-accent-green-light">got it</span> : <span className="text-text-dim">not yet</span>}</div>
           <div>{c.them.rsn}: {c.them.hitAt ? <span className="text-accent-green-light">got it</span> : <span className="text-text-dim">not yet</span>}</div>
         </div>
+      ) : c.kind === 'run' ? (
+        <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+          <RunBest label="You" words={c.me.bestWords ?? null} how={c.me.bestHow ?? null} leads={leadsRun(c.me.best, c.them.best)} />
+          <RunBest label={c.them.rsn} words={c.them.bestWords ?? null} how={c.them.bestHow ?? null} leads={leadsRun(c.them.best, c.me.best)} />
+        </div>
       ) : (
         <div className="mt-2 space-y-1.5">
           <Bar label="You" value={c.me.score} top={top} unit={c.kind === 'kc' ? 'kills' : 'XP'} lead />
@@ -301,6 +343,24 @@ function Running({ c, now, busy, act }: { c: H2hView; now: number; busy: boolean
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Is this best ahead of the other one? Lower wins; any run beats none. */
+function leadsRun(mine: number | null | undefined, theirs: number | null | undefined): boolean {
+  return mine != null && (theirs == null || mine < theirs);
+}
+
+function RunBest({ label, words, how, leads }: { label: string; words: string | null; how: string | null; leads: boolean }) {
+  return (
+    <div className={`rounded-lg border px-3 py-2 ${leads ? 'border-gold/50' : 'border-card-border'}`}>
+      <div className="flex justify-between gap-2 text-xs">
+        <span>{label}</span>
+        {leads && <span className="text-gold">Leads</span>}
+      </div>
+      <div className={`font-mono tabular-nums ${words ? '' : 'text-text-dim'}`}>{words ?? 'No run yet'}</div>
+      {how && <div className="text-xs text-text-dim">{how}</div>}
     </div>
   );
 }
@@ -330,6 +390,9 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
   const [itemHits, setItemHits] = useState<{ id: number; name: string }[]>([]);
   const [item, setItem] = useState<{ id: number; name: string } | null>(preset?.item ?? null);
   const [duration, setDuration] = useState<H2hDuration>(1440);
+  const [activity, setActivity] = useState('');
+  const [runPick, setRunPick] = useState<RunPick>('fastest');
+  const [gearPick, setGearPick] = useState<GearPick>(NO_GEAR);
   const [pub, setPub] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -377,8 +440,10 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
     if (kind === 'drop') return item?.name ?? '';
     if (kind === 'kc') return H2H_BOSSES.find((b) => b.key === statKey)?.label ?? '';
     if (kind === 'xp') return statKey ? (statKey === 'overall' ? 'Overall' : skillLabel(statKey)) : '';
+    if (kind === 'run') return runActivity(activity)?.short ?? '';
     return '';
-  }, [kind, item, statKey]);
+  }, [kind, item, statKey, activity]);
+  const rule = kind === 'run' ? runRule(runPick, gearPick) : null;
 
   const ready = !!shownCheck?.ok && accountId > 0 && !!kind && !!label;
   const full = data.cap != null && data.open >= data.cap;
@@ -405,8 +470,9 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
       accountId,
       opponentRsn: opponent.trim(),
       kind,
-      statKey: kind === 'drop' ? undefined : statKey,
+      statKey: kind === 'drop' || kind === 'run' ? undefined : statKey,
       itemIds: kind === 'drop' && item ? [item.id] : undefined,
+      ...(kind === 'run' && rule ? { activity, measure: rule.measure, gear: rule.gear, scoring: rule.scoring } : {}),
       durationMin: duration,
       public: pub,
     });
@@ -420,6 +486,8 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
     setItem(null);
     setItemQuery('');
     setStatKey('');
+    setActivity('');
+    setGearPick(NO_GEAR);
     await onSent();
   }
 
@@ -463,7 +531,7 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
           </label>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {KIND_CARDS.map((k) => (
             <button
               key={k.kind}
@@ -538,6 +606,61 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
           </label>
         )}
 
+        {kind === 'run' && (
+          <div className="space-y-4">
+            <label className="block">
+              <span className="text-xs uppercase tracking-[0.12em] text-text-dim">Activity</span>
+              <Select
+                value={activity}
+                onChange={setActivity}
+                options={RUN_OPTIONS}
+                placeholder="Pick an activity…"
+                searchable
+                ariaLabel="Activity"
+                className="mt-1"
+              />
+            </label>
+            <div>
+              <span className="text-xs uppercase tracking-[0.12em] text-text-dim">Best means</span>
+              <div className="mt-1 flex flex-wrap gap-2">
+                {RUN_PICKS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setRunPick(m.id)}
+                    className={`rounded-lg border px-3 py-1.5 text-sm ${runPick === m.id ? 'border-gold bg-gold/10' : 'border-card-border hover:border-gold/40'}`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-text-dim">{RUN_PICKS.find((m) => m.id === runPick)?.note}</p>
+            </div>
+            <div>
+              <span className="text-xs uppercase tracking-[0.12em] text-text-dim">Rules</span>
+              <div className="mt-1 grid gap-2 sm:grid-cols-2">
+                <Checkbox checked={gearPick.noFood} onChange={(v) => setGearPick({ ...gearPick, noFood: v })} label="No food" />
+                <Checkbox checked={gearPick.noHealing} onChange={(v) => setGearPick({ ...gearPick, noHealing: v })} label="No healing" description="No food, and no brews or other healing sips" />
+                <Checkbox checked={gearPick.untradeable} onChange={(v) => setGearPick({ ...gearPick, untradeable: v })} label="Untradeable gear only" />
+                <div className="flex items-center gap-2 text-sm">
+                  <span className="shrink-0 font-medium">Gear at most</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    inputMode="decimal"
+                    value={gearPick.capM}
+                    onChange={(e) => setGearPick({ ...gearPick, capM: e.target.value.slice(0, 8) })}
+                    placeholder="any"
+                    aria-label="Gear value cap, millions of gp"
+                    className="w-24"
+                  />
+                  <span className="text-text-dim">m gp</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {kind && (
           <div>
             <span className="text-xs uppercase tracking-[0.12em] text-text-dim">{kind === 'drop' ? 'Time limit' : 'How long'}</span>
@@ -563,7 +686,7 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
             onClick={submit}
             className="rounded-lg bg-gold px-4 py-2 font-semibold text-brown-dark transition-colors hover:bg-gold-light disabled:opacity-40"
           >
-            {ready && kind ? `Challenge ${check?.rsn}: ${describe(kind, label, duration)}` : 'Send challenge'}
+            {ready && kind ? `Challenge ${check?.rsn}: ${describe(kind, label, duration, rule)}` : 'Send challenge'}
           </button>
           <label className="flex items-center gap-2 text-xs text-text-dim" title="Shown on both profiles and to your clans only when you both say yes">
             <CheckboxBox checked={pub} onChange={(e) => setPub(e.target.checked)} />
@@ -573,7 +696,7 @@ function NewChallenge({ data, presetOpponent, preset, onSent }: { data: Data; pr
         {msg && <p className={`text-sm ${msg.ok ? 'text-accent-green-light' : 'text-red-300'}`}>{msg.text}</p>}
         <p className="text-xs text-text-dim">
           Counts only what happens after they accept. Kills and XP come from the Anvil plugin, with the OSRS hiscores as a
-          backup; drops need the plugin running. No stakes, no prizes: just the win.
+          backup; drops and best runs need the plugin running. No stakes, no prizes: just the win.
         </p>
       </div>
     </Section>

@@ -6,6 +6,8 @@ import { pluginViewerRsn, verifyPluginTokenUser, resolvePluginClan, resolvePlugi
 import { rareTableFor } from '@/lib/notifyDropItems';
 import { pluginVersionHeader } from '@/lib/pluginSeen';
 import { huntPopupsSupportedBy, raidFactsSupportedBy } from '@/lib/tileConditionsCheck';
+import { h2hRunRulesForAccount } from '@/lib/h2h';
+import { resolvePluginCharacter } from '@/lib/pluginAccount';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +34,20 @@ export async function GET(request: Request) {
   // their kills come back as facts, board or no board (lib/itemHuntDb creditRushKills).
   const rush: Awaited<ReturnType<typeof rushKillRules>> = await rushRulesForCaller(request).catch(() => ({}));
   for (const [name, rules] of Object.entries(rush)) table.kills[name] = [...(table.kills[name] ?? []), ...rules];
+  // This character's running best-run head-to-heads (lib/h2h): a timed rule on each challenge's
+  // virtual tile id (lib/h2hRules H2H_RUN_TILE_BASE + id, never a real tile), or a site-judged raid
+  // rule, with the fight attached to every clear. Board or no board, clan or no clan.
+  const runs = await h2hRunRulesForCaller(request, raidFacts).catch(() => []);
+  if (runs.length) {
+    table.events = [...table.events, ...runs];
+    table.enc = true;
+  }
   return jsonWithEtag(request, { ...table, rare: await rareTableFor(floor) });
+}
+
+async function h2hRunRulesForCaller(request: Request, raidFacts: boolean) {
+  const who = await resolvePluginCharacter(request);
+  return who ? h2hRunRulesForAccount(who.accountId, { raidFacts }) : [];
 }
 
 async function rushRulesForCaller(request: Request) {
