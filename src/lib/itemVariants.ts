@@ -54,6 +54,24 @@ function apart(a: number, b: number): boolean {
   return true;
 }
 
+/**
+ * One loot's items with the forms of one item folded into a single stack (the larger amount). The
+ * plugin names a drop it read off a chat line ("Fire cape", Jad's kill line) and sends a stack under
+ * every tracked id of that name, so one cape arrived as 6570 and 10566 and counted twice. No real
+ * loot holds two forms of one item at once.
+ */
+export function foldItemForms(items: readonly [number, number][]): [number, number][] {
+  load();
+  const out: [number, number][] = [];
+  for (const [id, q] of items) {
+    const g = clogShared!.has(id) ? undefined : groupOf!.get(id);
+    const i = g ? out.findIndex(([o]) => o !== id && g.includes(o) && !apart(id, o)) : -1;
+    if (i >= 0) out[i] = [out[i][0], Math.max(out[i][1], q)];
+    else out.push([id, q]);
+  }
+  return out;
+}
+
 /** Every id the tracked ones stand for, the tracked ones first. */
 export function withItemVariants(ids: readonly number[]): number[] {
   load();

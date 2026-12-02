@@ -9,6 +9,7 @@
  * request see each other's progress the way the plugin's in-memory copies did.
  */
 import { boardLabel } from '@/lib/pluginBoardTiles';
+import { foldItemForms } from '@/lib/itemVariants';
 import { bossKeyForName, kcNamesForKey } from '@/lib/pluginStats';
 import { itemCap } from '@/lib/collectionSets';
 import {
@@ -517,7 +518,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
   if (drops.length === 0 || fact.items.length === 0) return;
   const done = completedSet(t);
   const creditedThisKill = new Map<number, number>();
-  for (const [itemId, qty] of fact.items) {
+  for (const [itemId, qty] of foldItemForms(fact.items)) {
     for (const drop of drops) {
       if (skip?.has(drop.tileId)) continue;
       const tracks = drop.itemRequirements?.length

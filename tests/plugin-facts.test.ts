@@ -843,3 +843,16 @@ test('matchFacts: a fire cape off the Jad kill line and again from the loot even
   run({ trackedDrops: [tile] }, [{ k: 'kill', n: { 'tztok-jad': 1 } }, loot([[6570, 1]], { src: 'TzTok-Jad' }), loot([[6570, 1]], { src: 'TzHaar Fight Cave', kind: 'event' })]);
   assert.equal(tile.currentAmount, 1);
 });
+
+test('matchFacts: one drop sent under every id of its name (a cape off the kill line, a sword off the drop line) counts once', () => {
+  const cape = drop({ tileId: 1, itemIds: [6570, 10566, 24223], requiredAmount: 5 });
+  run({ trackedDrops: [cape] }, [loot([[6570, 1], [10566, 1]], { src: 'TzTok-Jad' })]);
+  assert.equal(cape.currentAmount, 1);
+  const kq = drop({ tileId: 2, itemIds: [7158, 3140, 20559], requiredAmount: 5 });
+  run({ trackedDrops: [kq] }, [loot([[7158, 1], [20559, 1]], { src: 'Kalphite Queen' })]);
+  assert.equal(kq.currentAmount, 1);
+  // Two different items in one loot still count twice.
+  const two = drop({ tileId: 3, itemIds: [7158, 3140], requiredAmount: 5 });
+  run({ trackedDrops: [two] }, [loot([[7158, 1], [3140, 1]], { src: 'Kalphite Queen' })]);
+  assert.equal(two.currentAmount, 2);
+});
