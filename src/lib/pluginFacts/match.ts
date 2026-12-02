@@ -340,9 +340,13 @@ export interface MatchResult {
   gear?: GearCheck;
 }
 
-/** What judging an encounter needs (lib/gearRules), loaded by the facts route. */
+/** What judging an encounter needs (lib/gearRules), loaded by the facts route (lib/gearCheck). */
 export interface GearCheck extends GearLookup {
   fmt(n: number): string;
+  /** The check for one tile, priced as the market stood when it opened (lib/frozenPrices); absent = this one. */
+  forTile?(tileId: number): GearCheck | undefined;
+  /** Priced on a snapshot taken before the opening (false: no snapshot, current prices). */
+  frozen?: boolean;
 }
 
 /** A run's facts for a custom score: what the fact said, plus the encounter's gear and supply counts. */
@@ -359,7 +363,7 @@ function competing(row: { compete?: string | null }): boolean {
  * The tile's gear rules against the fact's encounter: the credit's extras when it passes (the gear
  * value and the encounter, kept for a 'cheapest' tile and for staff), null with a note when not.
  */
-function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
+function gearPass(row: { tileId?: number; label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
   const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score' || isSupplyMeasure(row.compete) || row.compete === 'longest';
@@ -373,7 +377,9 @@ function gearPass(row: { label: string; board?: FactBoard | null; conditions?: T
     out.notes.push(notCounted(row, "gear prices couldn't be read just now, so it wasn't counted"));
     return null;
   }
-  const v = judgeGear(rules, enc, out.gear, out.gear.fmt, run);
+  // Prices as they stood when this tile opened.
+  const look = (row.tileId != null ? out.gear.forTile?.(row.tileId) : undefined) ?? out.gear;
+  const v = judgeGear(rules, enc, look, look.fmt, run);
   if (!v.ok) {
     out.notes.push(notCounted(row, v.why.join('; ')));
     return null;
@@ -960,6 +966,16 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
 export const UNVERIFIED_COUNTER = 'unverified_counter';
 
 /** Run a batch of facts in order against one player's tracked tiles. */
+/** Every tile id the config tracks, for pricing each one's gear as of its opening (lib/gearCheck gearCheckForTiles). */
+export function trackedTileIds(t: Tracked): number[] {
+  const ids = new Set<number>();
+  for (const [k, v] of Object.entries(t)) {
+    if (!k.startsWith('tracked') || !Array.isArray(v)) continue;
+    for (const row of v as { tileId?: unknown }[]) if (typeof row?.tileId === 'number') ids.add(row.tileId);
+  }
+  return [...ids];
+}
+
 export function matchFacts(facts: Fact[], t: Tracked, gear?: GearCheck): MatchResult {
   const out: MatchResult = { credits: [], notes: [], gear };
   const index = killIndex(t);

@@ -1,7 +1,7 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
 import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
-import { coalesce, crossesProofMilestone, matchFacts, type Credit } from '@/lib/pluginFacts/match';
-import { loadGearCheck } from '@/lib/gearCheck';
+import { coalesce, crossesProofMilestone, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
+import { gearCheckForTiles, loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
@@ -131,7 +131,9 @@ export async function POST(request: Request) {
   }
   const cfg = loaded.cfg;
 
-  const matched = matchFacts(facts, cfg, gear);
+  // Each tile's gear is valued on the prices as they stood when it opened (lib/frozenPrices).
+  const tileGear = gear ? await gearCheckForTiles(gear, trackedTileIds(cfg)).catch(() => gear) : undefined;
+  const matched = matchFacts(facts, cfg, tileGear);
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {

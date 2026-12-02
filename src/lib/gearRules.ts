@@ -10,6 +10,7 @@
  * lifesteal heal too, and would fail runs that never touched food. A healing weapon is a gear rule.
  */
 
+import type { ItemWorth } from '@/lib/gearWorth';
 import { isSpellFamily, judgeSpells, spellRulesWords } from '@/lib/spellRules';
 
 /** What a tile allows. Every field off = no rule. */
@@ -107,16 +108,25 @@ export interface Encounter {
 }
 
 export interface GearLookup {
-  /** GE price of an item, or undefined when it has none (untradeable). */
+  /**
+   * GE price of an item, or undefined when it has none (untradeable). The `untradeable` rule reads
+   * this and only this: a kitted or charged copy the game won't let you trade is untradeable here
+   * too, whatever its base item costs.
+   */
   price(id: number): number | undefined;
   name(id: number): string | undefined;
+  /**
+   * What the item counts for in the gear's value (lib/gearWorth): its price, or for an untradeable
+   * copy of a tradeable item, that item plus its kit. Absent = the price, untradeables 0.
+   */
+  worth?(id: number): ItemWorth;
 }
 
 export interface GearVerdict {
   ok: boolean;
   /** Plain reasons, one per broken rule ("you ate a Shark, and food isn't allowed"). */
   why: string[];
-  /** The gear's GE value (untradeables 0). */
+  /** The gear's GE value (gearValue). */
   gp: number;
 }
 
@@ -230,10 +240,13 @@ export function isRaidSupply(name: string | undefined): boolean {
 
 const an = (name: string) => (name.startsWith('#') ? `item ${name}` : /^[aeiou]/i.test(name) ? `an ${name}` : `a ${name}`);
 
-/** The gear's GE value: untradeables count nothing. */
+/**
+ * The gear's GE value: each item's worth (an untradeable copy of a tradeable item counts as that
+ * item and its kit, lib/gearWorth); an item that is untradeable through and through counts nothing.
+ */
 export function gearValue(enc: Encounter, look: GearLookup): number {
   let gp = 0;
-  for (const id of new Set(enc.g)) gp += look.price(id) ?? 0;
+  for (const id of new Set(enc.g)) gp += look.worth ? look.worth(id).gp : look.price(id) ?? 0;
   return gp;
 }
 

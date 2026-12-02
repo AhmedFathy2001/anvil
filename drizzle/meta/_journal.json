@@ -1786,6 +1786,13 @@
       "when": 1795946175707,
       "tag": "0318_clip_archive",
       "breakpoints": true
+    },
+    {
+      "idx": 319,
+      "version": "7",
+      "when": 1795946176707,
+      "tag": "0319_item_price_snapshots",
+      "breakpoints": true
     }
   ]
 }

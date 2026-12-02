@@ -61,6 +61,7 @@ import { computeGainFromJson, effectiveSnapshotJson } from '@/lib/statTracking';
 import { supporterForPlayer } from '@/lib/supporter';
 import { queueH2hHighlight } from '@/lib/highlights/store';
 import { type Encounter, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { gearCheckAt } from '@/lib/gearCheck';
 import { type RunFacts, parseRunFacts, scoreRun, scoreSentence } from '@/lib/competeScore';
 import { clockWords } from '@/lib/tileConditions';
 import type { EventRule } from '@/lib/pluginFacts/rules';
@@ -725,13 +726,15 @@ export async function creditH2hRuns(accountId: number, facts: Fact[], gear: Gear
         out.notes.push(`${tag}: not counted, gear prices couldn't be read right now.`);
         continue;
       }
-      const verdict = gear ? judgeGear(rule.gear, enc, gear, gear.fmt, run) : { ok: true, why: [] as string[], gp: 0 };
+      // Prices as they stood when the challenge started (lib/frozenPrices).
+      const look = gear ? await gearCheckAt(gear, r.startedAt?.getTime() ?? null) : undefined;
+      const verdict = look ? judgeGear(rule.gear, enc, look, look.fmt, run) : { ok: true, why: [] as string[], gp: 0 };
       if (!verdict.ok) {
         out.notes.push(`${tag}: not counted, ${verdict.why.join('; ')}.`);
         continue;
       }
       const sec = f.k === 'tile' || f.k === 'raid' ? f.sec ?? null : null;
-      const counts = enc && gear ? supplyCounts(enc, gear) : null;
+      const counts = enc && look ? supplyCounts(enc, look) : null;
       const runFacts: RunFacts = {
         ...(sec != null && sec > 0 ? { sec } : {}),
         ...(enc ? { gp: verdict.gp } : {}),

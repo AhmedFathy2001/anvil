@@ -6313,3 +6313,17 @@ export const clips = pgTable('clips', {
   index('clips_user_file_idx').on(t.userId, t.fileHash),
 ]);
 export type Clip = typeof clips.$inferSelect;
+
+/**
+ * The market's prices once a day (lib/priceSnapshots), so a gear-budget tile judges every run on the
+ * prices as they stood when the tile opened (lib/gearCheck): two players doing the same run a day apart
+ * get the same numbers, and a mid-event spike can't fail a run. Taken by the per-minute cron's first
+ * tick of each UTC day. `prices` is { itemId: gp } (the mid of the latest high and low, lib/itemPrices).
+ * drizzle/0319.
+ */
+export const itemPriceSnapshots = pgTable('item_price_snapshots', {
+  /** The UTC day, 'YYYY-MM-DD'. */
+  day: text('day').primaryKey(),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
+  prices: jsonb('prices').$type<Record<string, number>>().notNull(),
+}, (t) => [index('item_price_snapshots_taken_idx').on(t.takenAt)]);
