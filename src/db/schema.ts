@@ -6297,6 +6297,16 @@ export const clips = pgTable('clips', {
   clanHiddenBy: integer('clan_hidden_by').references(() => users.id, { onDelete: 'set null' }),
   /** When the sweep last asked Discord whether the message is still there. */
   checkedAt: timestamp('checked_at', { withTimezone: true }),
+  // drizzle/0318. The second copy in Anvil's own archive server (lib/clipArchive): played when the
+  // clan's or personal copy is gone, deleted with it when the owner deletes the clip.
+  archiveWebhookId: text('archive_webhook_id'),
+  archiveChannelId: text('archive_channel_id'),
+  archiveMessageId: text('archive_message_id'),
+  archiveAttachmentId: text('archive_attachment_id'),
+  archiveFilename: text('archive_filename'),
+  /** Archive posts tried and failed so far; the retry stops after a few. */
+  archiveTries: integer('archive_tries').notNull().default(0),
+  archiveTriedAt: timestamp('archive_tried_at', { withTimezone: true }),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
