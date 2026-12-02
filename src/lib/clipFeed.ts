@@ -442,11 +442,27 @@ export async function setClipHidden(id: number, hidden: boolean): Promise<void> 
   await db.update(clips).set({ hiddenAt: hidden ? new Date() : null }).where(eq(clips.id, id));
 }
 
-export async function setClipClanHidden(id: number, hidden: boolean, byUserId: number): Promise<void> {
+/**
+ * The clan's staff hide (or show again) a clip. Hiding also deletes its archive copy (lib/clipArchive)
+ * and forgets it, so site moderation can't be undone by the archive: a hidden clip never falls back to
+ * it (lib/clipArchiveRules clipCopies) and is never copied there again while hidden. The clan's own
+ * copy stays, so "show" still works. 'error': hidden, but Discord didn't delete the archive copy.
+ */
+export async function setClipClanHidden(id: number, hidden: boolean, byUserId: number): Promise<'ok' | 'error'> {
   await db
     .update(clips)
     .set(hidden ? { clanHiddenAt: new Date(), clanHiddenBy: byUserId } : { clanHiddenAt: null, clanHiddenBy: null })
     .where(eq(clips.id, id));
+  fresh.delete(id);
+  if (!hidden) return 'ok';
+  const clip = await db.query.clips.findFirst({ where: eq(clips.id, id) });
+  if (!clip?.archiveMessageId) return 'ok';
+  if ((await deleteArchiveCopy(clip)) === 'error') return 'error';
+  await db
+    .update(clips)
+    .set({ archiveMessageId: null, archiveWebhookId: null, archiveChannelId: null, archiveAttachmentId: null, archiveFilename: null })
+    .where(eq(clips.id, id));
+  return 'ok';
 }
 
 /**

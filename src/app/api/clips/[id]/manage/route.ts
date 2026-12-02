@@ -39,7 +39,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await setClipHidden(clip.id, action === 'hide');
   } else {
     if (clip.clanId == null || !(await isClipStaff(clip.clanId, session.userId))) return notFound();
-    await setClipClanHidden(clip.id, action === 'clan-hide', session.userId);
+    // Hiding also deletes the archive copy (lib/clipFeed). Hidden either way; a failed archive delete
+    // only asks to press again (the copy can't play while hidden).
+    if ((await setClipClanHidden(clip.id, action === 'clan-hide', session.userId)) === 'error') {
+      return NextResponse.json({ error: 'Hidden, but Discord didn’t delete the archive copy. Press hide again in a minute.' }, { status: 502, headers: noStore });
+    }
   }
   return NextResponse.json({ ok: true }, { headers: noStore });
 }

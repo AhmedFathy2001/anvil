@@ -65,11 +65,15 @@ export function archiveChannelOrder(hookCounts: number[], turn: number): number[
 export type CopyKind = 'primary' | 'archive';
 export type CopyState = 'ok' | 'gone' | 'error';
 
-/** The copies a clip has, in the order they are tried: its clan or personal copy, then the archive's. */
-export function clipCopies(clip: { messageId: string | null; archiveMessageId: string | null }): CopyKind[] {
+/**
+ * The copies a clip has, in the order they are tried: its clan or personal copy, then the archive's.
+ * A clip the clan's staff took down on the site never falls back to the archive: only a message
+ * deleted on Discord's side does.
+ */
+export function clipCopies(clip: { messageId: string | null; archiveMessageId: string | null; clanHiddenAt?: Date | string | null }): CopyKind[] {
   const out: CopyKind[] = [];
   if (clip.messageId) out.push('primary');
-  if (clip.archiveMessageId) out.push('archive');
+  if (clip.archiveMessageId && clip.clanHiddenAt == null) out.push('archive');
   return out;
 }
 

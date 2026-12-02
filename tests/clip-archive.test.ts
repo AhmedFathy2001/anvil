@@ -77,6 +77,10 @@ test('playback: the clan copy first, the archive when it is gone; gone only when
   assert.deepEqual(clipCopies({ messageId: '1', archiveMessageId: null }), ['primary']);
   assert.deepEqual(clipCopies({ messageId: null, archiveMessageId: '2' }), ['archive']);
   assert.deepEqual(clipCopies({ messageId: null, archiveMessageId: null }), []);
+  // Taken down by the clan's staff on the site: the archive never stands in for it.
+  assert.deepEqual(clipCopies({ messageId: '1', archiveMessageId: '2', clanHiddenAt: new Date() }), ['primary']);
+  assert.deepEqual(clipCopies({ messageId: null, archiveMessageId: '2', clanHiddenAt: '2026-12-02T00:00:00Z' }), []);
+  assert.deepEqual(clipCopies({ messageId: null, archiveMessageId: '2', clanHiddenAt: null }), ['archive'], 'deleted on Discord only: the archive plays');
   assert.equal(copiesOutcome(['ok']), 'ok');
   assert.equal(copiesOutcome(['gone', 'ok']), 'ok');
   assert.equal(copiesOutcome(['gone', 'gone']), 'gone');

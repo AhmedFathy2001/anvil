@@ -253,7 +253,7 @@ async function archiveNow(clipId: number, file: { bytes: ArrayBuffer; filename: 
     return false;
   }
   const attachment = posted.message.attachments?.[0];
-  // Only onto a clip that is still there: one its owner deleted meanwhile gets its copy taken back.
+  // Only onto a clip that is still there: one its owner deleted (or the clan took down) meanwhile gets its copy taken back.
   const kept = await db
     .update(clips)
     .set({
@@ -264,7 +264,7 @@ async function archiveNow(clipId: number, file: { bytes: ArrayBuffer; filename: 
       archiveFilename: attachment?.filename ?? file.filename,
       archiveTriedAt: new Date(),
     })
-    .where(and(eq(clips.id, clipId), isNull(clips.removedAt), isNull(clips.archiveMessageId)))
+    .where(and(eq(clips.id, clipId), isNull(clips.removedAt), isNull(clips.clanHiddenAt), isNull(clips.archiveMessageId)))
     .returning({ id: clips.id });
   if (kept.length === 0) await deleteWebhookMessageState(posted.webhookUrl, posted.message.id!).catch(() => undefined);
   return true;
@@ -342,6 +342,8 @@ export async function runClipArchiveRetry(nowMs: number = Date.now()): Promise<{
           eq(clips.status, 'posted'),
           isNull(clips.removedAt),
           isNull(clips.archiveMessageId),
+          // Taken down by the clan's staff on the site: never copied into the archive.
+          isNull(clips.clanHiddenAt),
           isNotNull(clips.messageId),
           lt(clips.archiveTries, ARCHIVE_MAX_TRIES),
           gt(clips.postedAt, new Date(nowMs - ARCHIVE_RETRY_WINDOW_MS)),
