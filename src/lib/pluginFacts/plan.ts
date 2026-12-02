@@ -177,6 +177,11 @@ function gearFields(c: Credit): Record<string, unknown> {
   return { ...(c.gp != null ? { gearValue: c.gp, ...(c.enc ? { encounter: c.enc } : {}) } : {}), ...(c.runFacts ? { runFacts: c.runFacts } : {}) };
 }
 
+/** A timed fight on a kill tile (a survival rule, 'longest'): how long it lasted, and how it ended. */
+function fightNote(c: Credit, unit: string): string {
+  return `[Auto] ${c.label}: ${c.died ? 'died after' : `${unit} after`} ${clock(c.sec ?? 0)} (from your first hit), counted by RuneLite plugin`;
+}
+
 function note(c: Credit, unit: string): string {
   if (c.kind === 'value') return `[Auto] loot worth ${formatGp(c.amount)} (${c.label}) counted by RuneLite plugin`;
   if (c.kind === 'kill') return `[Auto] ${c.label} ${unit}(s) counted by RuneLite plugin`;
@@ -217,7 +222,8 @@ export function planSubmissions(
       tileId: c.tileId,
       teamId: board.teamId,
       creditPlayerId: board.playerId,
-      note: note(c, unit),
+      note: c.sec != null ? fightNote(c, unit) : note(c, unit),
+      ...(c.sec != null && c.sec > 0 ? { durationSeconds: c.sec } : {}),
       ...(c.itemId != null ? { itemId: c.itemId } : {}),
       ...(c.inferred ? { inferred: c.inferred } : {}),
       ...gearFields(c),

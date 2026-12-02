@@ -62,6 +62,9 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
           {m === 'food' ? 'Each bite' : 'Each bite and each potion sip'} the plugin saw in the fight counts as one. A fight it didn’t see eat or drink can’t rank; equal counts go to whoever did it first.
         </p>
       )}
+      {m === 'longest' && (
+        <p className="text-[11px] text-text-muted">Each fight is timed from the player’s first hit to the kill or their death, so a time can read a little short. Fights with the plugin off aren’t seen.</p>
+      )}
       {rows == null ? (
         <p className="text-xs text-text-muted">Loading the standings…</p>
       ) : rows.length === 0 ? (

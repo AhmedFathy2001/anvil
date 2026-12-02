@@ -336,7 +336,7 @@ async function applyTileUpdate(
   }
   // Competitive measure (lib/competeRules): null/'' clears.
   if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
-    return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies' or 'food'." }, { status: 400 });
+    return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
   }
 
   // Validate inputs

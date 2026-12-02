@@ -42,6 +42,9 @@ export function parseCompeteQuery(text: string): CompeteQuery {
   } else if (/ (fewest|least) (supplies|supply) /.test(t)) {
     compete = 'supplies';
     chips.push('Fewest supplies');
+  } else if (/ (longest|survive|survived|survival) /.test(t)) {
+    compete = 'longest';
+    chips.push('Longest survived');
   } else if (/ cheapest /.test(t)) {
     compete = 'cheapest';
     chips.push('Cheapest gear');
@@ -74,6 +77,21 @@ export function parseCompeteQuery(text: string): CompeteQuery {
   if (doses) {
     gear.maxPotionDoses = Number(doses[1]) || undefined;
     if (gear.maxPotionDoses) chips.push(`At most ${gear.maxPotionDoses} doses`);
+  }
+  // "no shadow spells", "no ice or blood", "no ancients", "no magic".
+  const fams: string[] = [];
+  if (/ no (spells|magic|casting) /.test(t)) fams.push('any');
+  else {
+    const m = / no ((?:(?:shadow|ice|blood|smoke|ancients?|ancient magicks|standard|arceuus)(?: or | and |,? ))+)(?:spells? )?/.exec(t.replace(/ ,/g, ','));
+    for (const [w, k] of [['shadow', 'shadow'], ['ice', 'ice'], ['blood', 'blood'], ['smoke', 'smoke'], ['ancient', 'ancient'], ['standard', 'standard'], ['arceuus', 'arceuus']]) if (m && m[1].includes(w)) fams.push(k);
+  }
+  if (fams.length) {
+    gear.noSpells = fams;
+    chips.push(fams[0] === 'any' ? 'No spells' : `No ${fams.map((f) => f[0].toUpperCase() + f.slice(1)).join(', ')} spells`);
+  }
+  if (/ no (spec|specs|special attacks?) /.test(t)) {
+    gear.noSpec = true;
+    chips.push('No special attacks');
   }
   if (/ untradeables?( only| gear)? /.test(t)) {
     gear.untradeable = true;

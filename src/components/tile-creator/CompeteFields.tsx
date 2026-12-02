@@ -18,6 +18,8 @@ import { parseRaidQuery } from '@/lib/raidQuery';
 import type { TileConditions } from '@/lib/tileConditions';
 import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
 import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
+import { SPELL_FAMILIES } from '@/lib/spellRules';
+import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
 import { pickWords, type RaidPick } from '@/lib/tileConditions';
 
@@ -30,14 +32,17 @@ const HOW: Record<string, string> = {
   budget: PRESETS.budget.note,
   iron: PRESETS.iron.note,
   custom: 'The lowest score wins: the clear time plus a time cost for each thing you weigh below.',
+  longest: 'The longest fight at this boss wins, ended by the kill or by your death. Timed from your first hit to the end, so time spent before you attack isn’t counted, and a fight with the plugin off isn’t seen.',
 };
 
-type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'budget' | 'iron' | 'custom';
+type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
+const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
 const CHOICES: { key: Choice; label: string }[] = [
   { key: 'fastest', label: 'Fastest' },
   { key: 'cheapest', label: 'Cheapest gear' },
   { key: 'supplies', label: 'Fewest supplies' },
   { key: 'most', label: 'Most' },
+  { key: 'longest', label: 'Longest survived' },
   { key: 'budget', label: PRESETS.budget.label },
   { key: 'iron', label: PRESETS.iron.label },
   { key: 'custom', label: 'Custom' },
@@ -111,7 +116,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
   const pickChoice = (c: Choice) => {
     setNote(null);
     if (c === '') return onCompete(null);
-    if (c === 'fastest' || c === 'cheapest' || c === 'most' || c === 'supplies') return onCompete(c);
+    if (PLAIN.includes(c)) return onCompete(c as CompeteMeasure);
     onCompete('score');
     setMode(c);
     if (c === 'custom') {
@@ -233,7 +238,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
           {[...(required ? [] : [{ key: '' as Choice, label: 'First to finish' }]), ...CHOICES]
             .filter((c) => {
-              const m: CompeteMeasure | null = c.key === '' ? null : c.key === 'fastest' || c.key === 'cheapest' || c.key === 'most' || c.key === 'supplies' ? c.key : 'score';
+              const m: CompeteMeasure | null = c.key === '' ? null : PLAIN.includes(c.key) ? (c.key as CompeteMeasure) : 'score';
               return m == null || !competeError(tileType, m);
             })
             .map((c) => (
@@ -318,6 +323,9 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
         )}
         <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
       </div>
+
+      <SpellRules gear={gear} set={set} disabled={disabled} />
+      {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
 
       {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
       {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
@@ -592,6 +600,91 @@ function RoomRules({ gear, onGear, disabled }: { gear: GearRules; onGear: (g: Ge
         className="text-xs"
       />
       {err && <p className="text-xs text-red-400">{err}</p>}
+    </div>
+  );
+}
+
+function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
+  const on = new Set(gear.noSpells ?? []);
+  const any = on.has('any');
+  const toggle = (k: string, v: boolean) => {
+    const next = new Set(on);
+    if (v) next.add(k);
+    else next.delete(k);
+    set({ noSpells: next.size ? (next.has('any') ? ['any'] : [...next]) : null });
+  };
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium text-foreground/85">Spells and special attacks</p>
+      <p className="text-xs text-text-muted">
+        Best effort: read from the spells you click and from your autocast setting when you attack while autocasting. A spell cast any other way isn’t seen.
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+        {SPELL_FAMILIES.map((f) => (
+          <Checkbox
+            key={f.key}
+            checked={any || on.has(f.key)}
+            onChange={(v: boolean) => toggle(f.key, v)}
+            disabled={disabled || (any && f.key !== 'any')}
+            label={f.key === 'any' ? 'No spells at all' : `No ${f.label}`}
+            className="text-xs"
+          />
+        ))}
+      </div>
+      {on.size > 0 && !any && (
+        <Checkbox
+          checked={!!gear.spellsUnsure}
+          onChange={(v: boolean) => set({ spellsUnsure: v || undefined })}
+          disabled={disabled}
+          label="Count a fight whose autocast spell couldn’t be named"
+          description="Off: a fight autocasting a spell Anvil doesn’t know yet is refused and says why."
+          className="text-xs"
+        />
+      )}
+      <Checkbox checked={!!gear.noSpec} onChange={(v: boolean) => set({ noSpec: v || undefined })} disabled={disabled} label="No special attacks (read from your special attack energy dropping)" className="text-xs" />
+    </div>
+  );
+}
+
+/** "m:ss" or minutes ("5") → seconds; null when unreadable. */
+function parseClock(v: string): number | null {
+  const t = v.trim();
+  if (!t) return null;
+  const m = /^(\d{1,3}):([0-5]\d)$/.exec(t);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 60) : null;
+}
+
+function SurviveField({ gear, set, longest, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; longest: boolean; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const bad = draft != null && draft.trim() !== '' && parseClock(draft) == null;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="survive-at-least" className="text-xs text-text-muted">{longest ? 'Only fights lasting at least' : 'Survive at least'}</label>
+        <Input
+          id="survive-at-least"
+          value={draft ?? (gear.survive ? clockWords(gear.survive) : '')}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = parseClock(e.target.value);
+            if (e.target.value.trim() === '' || n != null) set({ survive: n && n <= 86_400 ? n : null });
+          }}
+          onBlur={() => setDraft(null)}
+          disabled={disabled}
+          placeholder="m:ss"
+          aria-label="Survive at least"
+          className="w-24 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground tabular-nums disabled:opacity-50"
+        />
+        {bad && <span className="text-xs text-red-400">Like 5:00 or 5</span>}
+      </div>
+      {(gear.survive || longest) && (
+        <p className="text-xs text-text-muted">
+          {gear.survive && !longest ? 'A fight counts once it lasts this long, whether it ends in the kill or your death. ' : ''}
+          Timed from your first hit to the kill or your death, so it can read a little short. A fight with the plugin off isn’t seen.
+        </p>
+      )}
     </div>
   );
 }

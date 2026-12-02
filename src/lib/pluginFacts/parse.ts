@@ -107,6 +107,9 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
         ...(stepCounts(o.se) ? { se: stepCounts(o.se) } : {}),
         ...(stepCounts(o.sd) ? { sd: stepCounts(o.sd) } : {}),
       });
+    } else if (o.k === 'fight' && o.out === 'death' && str(o.n, 64)) {
+      // A death in a boss fight (lib/pluginFacts/match matchFight): only its encounter says anything.
+      if (parseEncounter(o.enc)) out.push({ k: 'fight', n: o.n as string, out: 'death' });
     }
     // A re-sent fact: the tiles it already landed on.
     if (out.length > n && Array.isArray(o.done)) {

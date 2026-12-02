@@ -416,6 +416,9 @@ export async function POST(
       );
     }
     durationSecondsValue = durationSeconds;
+  } else if (isJudged(request) && Number.isInteger(durationSeconds) && durationSeconds >= 1 && durationSeconds <= 86400) {
+    // A kill tile timing its fights (a survival rule, 'longest'): the fight's length as the site judged it.
+    durationSecondsValue = durationSeconds;
   }
 
   // Verify team belongs to event
