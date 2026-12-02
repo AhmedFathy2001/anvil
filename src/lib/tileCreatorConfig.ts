@@ -18,7 +18,14 @@ import type { TileConditions } from '@/lib/tileConditions';
 
 // ─── Raids ───────────────────────────────────────────────────────────────────────────────────
 
-export type RaidId = 'cox' | 'tob' | 'toa' | 'tfa';
+/**
+ * A raid, or a run (lib/runKinds: Doom of Mokhaiotl delves, Colosseum / Inferno / Fight Caves waves).
+ * Runs share the raid plumbing (the plugin's `raid` fact, raid tile keys, raid judging) but are never
+ * shown to people as raids.
+ */
+export type RaidId = 'cox' | 'tob' | 'toa' | 'tfa' | RunId;
+export type RunId = 'doom' | 'colo' | 'inferno' | 'caves';
+export const RUN_IDS: readonly RunId[] = ['doom', 'colo', 'inferno', 'caves'];
 export type RaidModeId = 'entry' | 'normal' | 'cm' | 'hard' | 'expert';
 
 export interface RaidModeOption {
@@ -83,7 +90,21 @@ export const RAID_OPTIONS: RaidOption[] = [
     short: 'TFA',
     modes: [{ id: 'normal', label: 'Normal', short: 'TFA', name: RAID_MODE_VARIANTS.find((r) => r.base === 'Fractured Archive')!.base }],
   },
+  // Runs (lib/runKinds), never raids to people. Each `name`, lower-cased, is the key the plugin's
+  // `raid` fact comes back under when one run ends. Solo, no clear count line, so never a plain
+  // hiscores tile, never part of "any raid" and never on the raid pickers (ANY_RAID_IDS).
+  run('doom', 'Doom of Mokhaiotl', 'Doom'),
+  run('colo', 'Fortis Colosseum', 'Colosseum'),
+  run('inferno', 'Inferno', 'Inferno'),
+  run('caves', 'Fight Caves', 'Fight Caves'),
 ];
+
+function run(id: RunId, label: string, short: string): RaidOption {
+  return { id, label, short, modes: [{ id: 'normal', label: 'Any run', short, name: label }] };
+}
+
+/** The raids "any raid" and the raid pickers mean: every raid option but the runs. */
+export const ANY_RAID_IDS: RaidId[] = RAID_OPTIONS.filter((r) => !RUN_IDS.includes(r.id as RunId)).map((r) => r.id);
 
 /** Ticked modes, keyed "<raid>:<mode>" ("tob:hard"). */
 export type RaidSelection = Record<string, boolean>;
@@ -172,7 +193,7 @@ export function raidTitle(sel: RaidSelection, n: number): string {
   // Say "no Entry" only where it is a choice someone might have assumed the other way: a whole
   // ToB/ToA ticked without its Entry mode.
   const noEntry = whole.some((r) => r === 'tob' || r === 'toa');
-  if (whole.length === RAID_OPTIONS.length) return n > 1 ? `${prefix}raids (any raid${noEntry ? ', no Entry' : ''})` : `Any raid${noEntry ? ' (no Entry)' : ''}`;
+  if (ANY_RAID_IDS.every((r) => whole.includes(r))) return n > 1 ? `${prefix}raids (any raid${noEntry ? ', no Entry' : ''})` : `Any raid${noEntry ? ' (no Entry)' : ''}`;
   return `${prefix}${parts.join(' + ')}${noEntry ? ' (no Entry)' : ''}`;
 }
 

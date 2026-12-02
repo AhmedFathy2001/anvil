@@ -37,6 +37,7 @@ import { homeBoardForUser } from '@/lib/pluginHomeBoard';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { conditionsSentence, parseConditions, toaBarWords } from '@/lib/tileConditions';
+import { isRunConditions, runTileSentence } from '@/lib/runKinds';
 
 // GET /api/plugin/board — the board for an event: every tile with its grid slot, a representative
 // OSRS item icon, and which tiles each team has completed. Backs the Anvil clog tab's classic
@@ -190,6 +191,8 @@ function tileRequirement(t: typeof tiles.$inferSelect): string | null {
     case 'raid': {
       // A raid tile's whole rule is its conditions (lib/tileConditions).
       const c = parseConditions(t.conditions);
+      // A run tile (lib/runKinds) never reads as a raid.
+      if (c && isRunConditions(c)) return runTileSentence(c, t.requiredAmount ?? 1);
       return c ? `Clear ${amt || '1'}: ${conditionsSentence(c)}` : null;
     }
     case 'deathless': {

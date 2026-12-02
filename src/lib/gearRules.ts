@@ -161,6 +161,24 @@ export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; 
   return { heal: (enc.e ?? []).length + sips, pots: d.length - sips };
 }
 
+/**
+ * A run's encounter cut to a depth (lib/runKinds): the first `bites` eaten and `sips` drunk, the
+ * plugin's running counts at that delve / wave (its `se` / `sd`). Eaten and drunk are kept in the
+ * order they happened, so the cut is what was used up to that depth; gear stays whole. A count of
+ * -1 or none means the fight wasn't followed there: `unseen` names which, and that list is kept whole.
+ */
+export function encounterUpTo(enc: Encounter, bites: number | null | undefined, sips: number | null | undefined): { enc: Encounter; unseen: ('food' | 'drinks')[] } {
+  const unseen: ('food' | 'drinks')[] = [];
+  const cut = (list: number[] | undefined, n: number | null | undefined, what: 'food' | 'drinks') => {
+    if (n == null || n < 0) {
+      unseen.push(what);
+      return list;
+    }
+    return (list ?? []).slice(0, n);
+  };
+  return { enc: { ...enc, e: cut(enc.e, bites, 'food'), d: cut(enc.d, sips, 'drinks') }, unseen };
+}
+
 export function isRaidSupply(name: string | undefined): boolean {
   if (!name) return false;
   return RAID_SUPPLY_NAMES.test(name.trim()) && !/\b(bow|staff|wand|sceptre|robe|hat|top|bottom)\b/i.test(name);

@@ -11,9 +11,9 @@
  */
 import type { GearRules } from '@/lib/gearRules';
 import type { InvocationRule } from '@/lib/toaInvocations';
-import type { RaidId, RaidModeId } from '@/lib/tileCreatorConfig';
+import type { RaidId, RaidModeId, RunId } from '@/lib/tileCreatorConfig';
 
-export type { RaidId, RaidModeId };
+export type { RaidId, RaidModeId, RunId };
 
 /** Party size against a number: exactly, at least or at most. */
 export interface PartyBar {
@@ -33,8 +33,13 @@ export interface RaidPick {
    * (`op` absent or 'gte'), exactly it ('eq') or at most it ('lte') — and whether Entry (<150) counts.
    */
   toa?: ToaBar;
-  /** Under this many seconds. */
+  /**
+   * Under this many seconds. A run (lib/runKinds): at most this many, on the time the `depth` was
+   * cleared (the game's own delve / wave times added up), not the whole run.
+   */
   under?: number | null;
+  /** A run only: it reached at least this delve / wave in one run (RUN_DEPTH's range). */
+  depth?: number | null;
   /** CoX CM / ToB HM only: inside the game's challenge time for the party (see challengeSeconds). */
   challenge?: boolean;
   party?: PartyBar | null;
@@ -50,7 +55,21 @@ export interface ToaBar {
 }
 
 /** The most players each raid takes: the party-size field stops there. */
-export const RAID_PARTY_MAX: Record<RaidId, number> = { cox: 100, tob: 5, toa: 8, tfa: 8 };
+export const RAID_PARTY_MAX: Record<RaidId, number> = { cox: 100, tob: 5, toa: 8, tfa: 8, doom: 1, colo: 1, inferno: 1, caves: 1 };
+
+/**
+ * A run's depth: what one step is called and the range a tile can ask for. Doom's deep delves (8+)
+ * go on with no cap; the wave runs end at their last wave (Colosseum 12, Inferno 69, Fight Caves 63).
+ */
+/** A run's id (lib/runKinds), not a raid's. Kept here so this file imports types only. */
+export const isRunId = (id: string | null | undefined): id is RunId => !!id && Object.prototype.hasOwnProperty.call(RUN_DEPTH, id);
+
+export const RUN_DEPTH: Record<RunId, { word: 'delve' | 'wave'; min: number; max: number; start: number }> = {
+  doom: { word: 'delve', min: 1, max: 50, start: 8 },
+  colo: { word: 'wave', min: 1, max: 12, start: 12 },
+  inferno: { word: 'wave', min: 1, max: 69, start: 69 },
+  caves: { word: 'wave', min: 1, max: 63, start: 63 },
+};
 
 /** The player's own count of the thing when the event started: under or over a number. */
 export interface StartCount {
@@ -115,10 +134,12 @@ export function challengeSeconds(raid: RaidId, mode: RaidModeId, size: number): 
 }
 
 /** Which conditions a raid card can offer: the menu lists only these. */
-export function raidOffers(raid: RaidId, modes: RaidModeId[]): { under: true; party: true; challenge: boolean; scale: boolean } {
+export function raidOffers(raid: RaidId, modes: RaidModeId[]): { under: true; party: boolean; challenge: boolean; scale: boolean; depth: boolean } {
   return {
     under: true,
-    party: true,
+    // Runs are solo, and go by depth.
+    party: !isRunId(raid),
+    depth: isRunId(raid),
     challenge: (raid === 'cox' && modes.includes('cm')) || (raid === 'tob' && modes.includes('hard')),
     scale: raid === 'cox',
   };
@@ -147,6 +168,10 @@ export interface RaidRun {
   mates?: number | null;
   /** Everyone inside is on the team. */
   allMates?: boolean | null;
+  /** A run: the deepest delve / wave cleared (on a death, the last one cleared before it). */
+  dl?: number | null;
+  /** A run: seconds after each delve / wave cleared, added up (index 0 = after the first). */
+  sp?: number[] | null;
 }
 
 export type Refusal = { ok: false; why: string };
@@ -173,6 +198,7 @@ export function clockWords(sec: number): string {
 /** Does this one raid pick take the run? The first refusal, in plain words, when not. */
 export function pickAccepts(pick: RaidPick, run: RaidRun): { ok: true } | Refusal {
   if (pick.raid !== run.raid) return no('a different raid');
+  if (isRunId(run.raid)) return runAccepts(pick, run, run.raid);
   if (run.raid === 'toa') {
     const bar = pick.toa ?? { min: 150, entry: false };
     if (run.lvl == null) return no('the raid level was not seen');
@@ -201,6 +227,37 @@ export function pickAccepts(pick: RaidPick, run: RaidRun): { ok: true } | Refusa
     if (run.sec > limit) return no(`${clockWords(run.sec)}, the challenge time is ${clockWords(limit)}`);
   }
   return { ok: true };
+}
+
+/**
+ * A run against a pick, judged at the pick's depth only: deep enough (at least the first step, or
+ * the pick's depth), then the time that depth was cleared at, at most the pick's time. Going deeper
+ * never hurts: what happened after the depth is not looked at.
+ */
+function runAccepts(pick: RaidPick, run: RaidRun, id: RunId): { ok: true } | Refusal {
+  const word = RUN_DEPTH[id].word;
+  const need = pick.depth ?? null;
+  if (run.dl == null) return no(`the ${word} reached was not seen`);
+  if (run.dl < (need ?? 1)) return no(need ? `reached ${word} ${run.dl}, needs ${need}` : `no ${word} was cleared`);
+  if (pick.under != null) {
+    const sec = runSeconds(pick, run);
+    if (sec == null) return no(`the ${word} times weren't all seen`);
+    if (sec > pick.under) return no(`${need ? `${word} ${need}` : 'the run'} took ${clockWords(sec)}, needs ${clockWords(pick.under)} or less`);
+  }
+  return { ok: true };
+}
+
+/**
+ * The time a run is judged and ranked on: the game's own delve / wave times added up to the moment
+ * the pick's depth was cleared (walking and loot choices between them don't count). No depth on the
+ * pick: the whole run's. Null when not seen.
+ */
+export function runSeconds(pick: Pick<RaidPick, 'depth'>, run: Pick<RaidRun, 'sec' | 'sp'>): number | null {
+  const need = pick.depth ?? null;
+  if (need == null) return run.sec ?? null;
+  const sp = run.sp ?? [];
+  const t = sp.length >= need ? sp[need - 1] : null;
+  return t != null && Number.isFinite(t) && t > 0 ? t : null;
 }
 
 export function toaBarWords(bar: ToaBar): string {
@@ -244,7 +301,9 @@ export function judgeRaidRun(c: TileConditions, run: RaidRun): Verdict {
       first ??= r;
       continue;
     }
-    const tile = runPassesTileRules(c, run);
+    // A run that reached its depth was deathless up to it: a death ends the run, and `dl` is the
+    // last step cleared before it. Only a run with no depth asked is refused for its deaths.
+    const tile = runPassesTileRules(isRunId(run.raid) && pick.depth != null ? { ...c, noDeaths: false } : c, run);
     if (!tile.ok) return tile;
     return { ok: true, pick };
   }
@@ -268,10 +327,26 @@ export function countLineAllows(bar: StartCount, count: number): boolean {
 
 // ─── Words ───────────────────────────────────────────────────────────────────────────────────
 
-const RAID_SHORT: Record<RaidId, string> = { cox: 'CoX', tob: 'ToB', toa: 'ToA', tfa: 'TFA' };
+const RAID_SHORT: Record<RaidId, string> = { cox: 'CoX', tob: 'ToB', toa: 'ToA', tfa: 'TFA', doom: 'Doom', colo: 'Colosseum', inferno: 'Inferno', caves: 'Fight Caves' };
+
+/** "Delve run" / "Wave run": what a run is called to people (never a raid). */
+export function runKindLabel(id: RunId): string {
+  return RUN_DEPTH[id].word === 'delve' ? 'Delve run' : 'Wave run';
+}
+
+/** "Doom of Mokhaiotl delve run to delve 16, in 20:00 or less" / "Inferno wave run to wave 69". */
+export function runPickWords(p: RaidPick): string {
+  const id = p.raid as RunId;
+  const word = RUN_DEPTH[id].word;
+  const place = { doom: 'Doom of Mokhaiotl', colo: 'Fortis Colosseum', inferno: 'Inferno', caves: 'Fight Caves' }[id];
+  const parts = [`${place} ${word} run${p.depth != null ? ` to ${word} ${p.depth}` : ''}`];
+  if (p.under != null) parts.push(`${p.depth != null ? `${word} ${p.depth} ` : ''}in ${clockWords(p.under)} or less`);
+  return parts.join(', ');
+}
 
 /** "CoX CM inside its challenge time" / "solo ToA at 300+" / "ToB Hard Mode, 4+ players, under 30:00". */
 export function pickWords(p: RaidPick): string {
+  if (isRunId(p.raid)) return runPickWords(p);
   const parts: string[] = [];
   let name = RAID_SHORT[p.raid];
   if (p.raid === 'toa') {

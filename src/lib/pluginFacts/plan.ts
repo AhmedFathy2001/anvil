@@ -3,6 +3,9 @@
  * ping, so the submissions route (validation, caps, completions, live push) stays the only writer.
  * Pure — the facts route sends what this returns.
  */
+import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
+import { RUN_DEPTH, isRunId } from '@/lib/tileConditions';
+import { RAID_OPTIONS } from '@/lib/tileCreatorConfig';
 import { killWantsProof, MAX_PING_AMOUNT, planPings, type Credit, type Fact, type FactBoard } from '@/lib/pluginFacts/match';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 
@@ -95,10 +98,22 @@ export function tileText(c: Credit, withImage: boolean): { title: string; detail
 /** A raid clear's proof banner and note (lib/tileConditions): what was seen, then the tile's count. */
 export function raidText(c: Credit): { title: string; detail: string; note: string } {
   const f = c.raid!;
+  const run = RAID_KEY_MODES.get(f.key.toLowerCase());
+  if (run && isRunId(run.raid)) {
+    // A run (lib/runKinds): its time is the game's delve / wave times added up to the tile's depth.
+    const word = RUN_DEPTH[run.raid].word;
+    const place = RAID_OPTIONS.find((r) => r.id === run.raid)!.label;
+    const bits = [f.dl != null ? `${word} ${f.dl}` : null, f.sec != null ? `${f.to != null ? `${word} ${f.to} in ` : ''}${clock(f.sec)}` : null].filter(Boolean);
+    return {
+      title: 'BINGO RUN',
+      detail: `${c.label}  ${bits.join('  ')}${bits.length ? '  ' : ''}(${c.have}/${c.of})`,
+      note: `[Auto] ${place} ${word} run${f.dl != null ? ` to ${word} ${f.dl}` : ''}${f.sec == null ? '' : f.to != null ? `, ${word} ${f.to} cleared at ${clock(f.sec)} of ${word} time` : `, ${clock(f.sec)} of ${word} time`}, checked and counted by the site from the RuneLite plugin`,
+    };
+  }
   const bits = [f.sec != null ? clock(f.sec) : null, f.party ? `party ${f.party}` : null, f.lvl != null ? `level ${f.lvl}` : null].filter(Boolean);
   const name = f.key.replace(/\b\w/g, (ch) => ch.toUpperCase());
   return {
-    title: 'BINGO RAID',
+    title: 'BINGO RUN',
     detail: `${c.label}  ${bits.join('  ')}${bits.length ? '  ' : ''}(${c.have}/${c.of})`,
     note: `[Auto] ${name} clear${f.sec != null ? ` in ${clock(f.sec)}` : ''} checked and counted by the site from the RuneLite plugin`,
   };

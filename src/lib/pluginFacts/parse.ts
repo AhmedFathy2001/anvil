@@ -10,6 +10,28 @@ const str = (v: unknown, max = 96) => (typeof v === 'string' && v.length <= max 
 const int = (v: unknown, max = 2_147_483_647) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : null);
 const opt = <T>(v: T | null): T | undefined => (v == null ? undefined : v);
 
+/**
+ * A Doom descent's cumulative delve seconds: non-negative, never going down, else absent. A part
+ * second rounds up, so a time is never read as faster than the game showed.
+ */
+function splits(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 1_000) return undefined;
+  const out: number[] = [];
+  for (const x of v) {
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 86_400) return undefined;
+    const s = Math.ceil(x);
+    if (out.length && s < out[out.length - 1]) return undefined;
+    out.push(s);
+  }
+  return out;
+}
+
+/** A run's running supply counts after each step (`se` bites, `sd` sips): whole, -1 = not followed. */
+function stepCounts(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 1_000) return undefined;
+  return v.every((x) => Number.isInteger(x) && (x as number) >= -1 && (x as number) <= 100_000) ? (v as number[]) : undefined;
+}
+
 /** Only well-formed facts survive; anything else is dropped, never trusted. */
 export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
   if (!Array.isArray(raw)) return [];
@@ -78,6 +100,12 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
         mates: opt(int(o.mates, 255)),
         all: o.all === true || undefined,
         kc: opt(int(o.kc, 10_000_000)),
+        // A run (lib/runKinds): the deepest delve / wave cleared, the added-up seconds after each,
+        // and the running bites and sips after each.
+        ...(int(o.dl, 1_000) != null ? { dl: int(o.dl, 1_000)! } : {}),
+        ...(splits(o.sp) ? { sp: splits(o.sp) } : {}),
+        ...(stepCounts(o.se) ? { se: stepCounts(o.se) } : {}),
+        ...(stepCounts(o.sd) ? { sd: stepCounts(o.sd) } : {}),
       });
     }
     // A re-sent fact: the tiles it already landed on.

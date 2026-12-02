@@ -3,7 +3,7 @@
 
 import { BOSSES, RAID_MODE_VARIANTS } from '@/lib/constants';
 import { TRIAL_RANK_ACTIVITIES } from '@/lib/barracudaTrials';
-import { RAID_OPTIONS } from '@/lib/tileCreatorConfig';
+import { ANY_RAID_IDS, RAID_OPTIONS } from '@/lib/tileCreatorConfig';
 
 // The free-text field accepts any name the plugin can time: anything that prints a "duration:" /
 // "completion time:" / "Time:" / "Subdued in" chat line works when the tile's activity text appears
@@ -79,7 +79,8 @@ export interface RunActivity {
  */
 export const RUN_ACTIVITIES: RunActivity[] = [
   ...[...new Set([...NAMED_TIMED, ...TIMED_BOSSES])].map((name) => ({ key: name, label: name, short: name, raid: false })),
-  ...RAID_OPTIONS.flatMap((r) =>
+  // Raids only: a run's (lib/runKinds) time is per delve / wave, judged on its own tile.
+  ...RAID_OPTIONS.filter((r) => ANY_RAID_IDS.includes(r.id)).flatMap((r) =>
     r.modes.map((m) => ({
       key: m.name.toLowerCase(),
       label: r.modes.length > 1 ? `${r.label} (${m.label})` : r.label,

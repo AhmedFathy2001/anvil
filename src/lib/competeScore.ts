@@ -4,7 +4,7 @@
  * 25:00" is one number (100m of gear = 1:00). Lower wins. Pure, so the editor's preview, the
  * leaderboard, the settle step and the tests all score the same way.
  */
-import { clockWords } from '@/lib/tileConditions';
+import { clockWords, isRunId, type RaidId } from '@/lib/tileConditions';
 
 /** What one run brings to the score, as the site judged it. Absent = not known for this run. */
 export interface RunFacts {
@@ -62,13 +62,16 @@ export const PRESETS: Record<string, { label: string; note: string; rule: ScoreR
 };
 
 /** The factors that make sense for a tile's content: the editor lists only these. */
-export function factorsFor(content: { raid?: 'cox' | 'tob' | 'toa' | 'tfa' | null; group?: boolean; challenge?: boolean }): (keyof ScoreRule)[] {
+export function factorsFor(content: { raid?: RaidId | null; group?: boolean; challenge?: boolean }): (keyof ScoreRule)[] {
   const out: (keyof ScoreRule)[] = ['gear', 'heal', 'pots'];
-  if (content.raid || content.group) out.splice(1, 0, 'team');
-  if (content.raid) out.push('deaths');
+  // A run (lib/runKinds) is solo: no team gear or size.
+  const team = !isRunId(content.raid) && (!!content.raid || content.group);
+  if (team) out.splice(1, 0, 'team');
+  // A run is judged at its depth, which it only reaches alive: deaths say nothing.
+  if (content.raid && !isRunId(content.raid)) out.push('deaths');
   if (content.raid === 'toa') out.push('level');
   if (content.raid === 'cox') out.push('scale');
-  if (content.raid || content.group) out.push('size');
+  if (team) out.push('size');
   if (content.challenge) out.push('under');
   return out;
 }

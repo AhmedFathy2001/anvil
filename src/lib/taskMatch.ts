@@ -35,6 +35,7 @@ import { clogTileTitle } from '@/lib/clogTileWords';
 import { listNames, shortPage } from '@/lib/tileNames';
 import { allowedEdits, editDistance, fuzzySearch } from '@/lib/fuzzySearch';
 import {
+  ANY_RAID_IDS,
   RAID_OPTIONS,
   TRIAL_COURSE_OPTIONS,
   TRIAL_RANK_OPTIONS_UI,
@@ -816,7 +817,7 @@ function challengeDrafts(q: ParsedQuery | null): (Draft & Named)[] {
       source: 'deathless',
       badge: 'Deathless',
       names: [`deathless ${r.base}`],
-      aliases: ['deathless', 'flawless', 'death', 'deaths', 'die', 'zero', 'raid', ...(raidId ? RAID_TOKENS[raidId] : [])],
+      aliases: ['deathless', 'flawless', 'death', 'deaths', 'die', 'zero', 'raid', ...((raidId && RAID_TOKENS[raidId]) || [])],
       titleTemplate: `{n} deathless ${r.base}`,
       titleOne: `Deathless ${r.base}`,
       verb: 'Finish',
@@ -900,7 +901,8 @@ function challengeDrafts(q: ParsedQuery | null): (Draft & Named)[] {
 
 // ─── Raids and trials: parsed, not catalogued ────────────────────────────────────────────────
 
-const RAID_TOKENS: Record<RaidId, string[]> = {
+// Runs (lib/runKinds) are left out: "doom" or "inferno" in a task is the boss tile; a run tile is made in the editor.
+const RAID_TOKENS: Partial<Record<RaidId, string[]>> = {
   cox: ['cox', 'chamber', 'xeric', 'olm'],
   tob: ['tob', 'theatre', 'theater', 'blood'],
   toa: ['toa', 'tomb', 'amascut'],
@@ -915,9 +917,9 @@ const MODE_TOKENS: Record<string, string[]> = {
 function raidCandidate(q: ParsedQuery): TaskCandidate | null {
   const all = q.all;
   const has = (t: string) => all.includes(t);
-  let raids = (Object.keys(RAID_TOKENS) as RaidId[]).filter((r) => RAID_TOKENS[r].some(has));
+  let raids = (Object.keys(RAID_TOKENS) as RaidId[]).filter((r) => RAID_TOKENS[r]!.some(has));
   const raidWord = has('raid');
-  if (raids.length === 0 && raidWord) raids = RAID_OPTIONS.map((r) => r.id);
+  if (raids.length === 0 && raidWord) raids = [...ANY_RAID_IDS];
   // "hmt" only ever means Theatre of Blood.
   if (raids.length === 0 && has('hmt')) raids = ['tob'];
   if (raids.length === 0) return null;

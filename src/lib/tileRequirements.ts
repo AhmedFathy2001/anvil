@@ -9,7 +9,7 @@ import { PET_GROUPS } from '@/lib/petGroups';
 import { isIndividualMode } from '@/lib/statTracking';
 import { isGotrEnergyCapped, parseCapBy } from '@/lib/tileCaps';
 import { parseJsonArray, statLabel, tileKindKey, type TileKindKey } from '@/lib/tileKinds';
-import { conditionsSentence, parseConditions, toaBarWords, type TileConditions } from '@/lib/tileConditions';
+import { conditionsSentence, isRunId, parseConditions, toaBarWords, type TileConditions } from '@/lib/tileConditions';
 import { RAID_FACTS_MIN_PLUGIN } from '@/lib/tileConditionsCheck';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -223,6 +223,17 @@ const DEFS = {
     text: 'A clear counts only when it meets the tile’s bar.',
     more: 'Each raid on the tile can have its own bar: a mode, a time to beat, the game’s challenge time, a party size, a scale. The site checks every clear the plugin reports and says in chat why one didn’t count.',
   },
+  'run-plugin-version': {
+    kind: 'requirement', group: 'raids', title: 'Plugin for run tiles',
+    text: 'Run the latest Anvil plugin while you do the run.',
+    more: 'The plugin reports each run when it ends (the deepest delve or wave, the game’s time for each, what you ate and drank) and the site decides whether it counts.',
+    check: 'raid-plugin-version',
+  },
+  'run-conditions': {
+    kind: 'requirement', group: 'raids', title: 'What a run must do',
+    text: 'A run counts only when it reaches the tile’s depth.',
+    more: 'It is judged at that delve or wave: the time is the game’s own delve or wave times added up to it, and the gear and supply rules count up to it too. Going deeper, or dying later, never undoes it.',
+  },
   'raid-no-deaths': {
     kind: 'requirement', group: 'raids', title: 'Nobody dies',
     text: 'Nobody in the party can die during the raid.',
@@ -343,7 +354,7 @@ const CHAMPION_SCROLL_IDS: ReadonlySet<number> = new Set([6798, 6799, 6800, 6801
 const DT2_NORMAL = new Set(['duke sucellus', 'vardorvis', 'the leviathan', 'leviathan', 'the whisperer', 'whisperer']);
 const UNCONFIRMED_COUNTERS = new Map(GAME_COUNTERS.filter((c) => !c.confirmed).map((c) => [c.name.toLowerCase(), c.name]));
 
-const PLUGIN_KINDS: ReadonlySet<TileKindKey> = new Set(['drop', 'collection', 'kill', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'lms', 'value', 'diary', 'ca']);
+const PLUGIN_KINDS: ReadonlySet<TileKindKey> = new Set(['drop', 'collection', 'kill', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'run', 'lms', 'value', 'diary', 'ca']);
 const PING_KINDS: ReadonlySet<TileKindKey> = new Set(['kill', 'lap', 'pvp', 'gain', 'lms']);
 
 function need(id: NeedId, text?: string): TileNeed {
@@ -369,6 +380,7 @@ function kindOf(tile: TileNeedsLike): TileKindKey {
     statType: tile.statType ?? null,
     itemRequirements: Array.isArray(reqs) ? (reqs.length > 0 ? JSON.stringify(reqs) : null) : reqs ?? null,
     targetNpcs: tile.targetNpcs ?? null,
+    conditions: typeof tile.conditions === 'string' ? tile.conditions : tile.conditions ? JSON.stringify(tile.conditions) : null,
   });
 }
 
@@ -478,7 +490,10 @@ export function tileNeeds(tile: TileNeedsLike): TileNeeds {
 /** The lines a tile's conditions add (lib/tileConditions): raid bars, deaths, teammates, the start count. */
 function conditionNeeds(c: TileConditions | null, req: TileNeed[], lim: TileNeed[]): void {
   if (!c) return;
-  if (c.raids?.length) {
+  if (c.raids?.length && c.raids.every((p) => isRunId(p.raid))) {
+    // A run tile (lib/runKinds): never worded as a raid.
+    req.push(need('run-plugin-version'), need('run-conditions', conditionsSentence({ v: 1, raids: c.raids })));
+  } else if (c.raids?.length) {
     req.push(need('raid-plugin-version'), need('raid-conditions', conditionsSentence({ v: 1, raids: c.raids })));
     if (c.noDeaths) req.push(need('raid-no-deaths'));
     if (c.mates && 'all' in c.mates) req.push(need('raid-team-only'));

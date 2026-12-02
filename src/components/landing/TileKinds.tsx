@@ -29,6 +29,7 @@ const COPY: Record<TileKindKey, { label: string; blurb: string; icon: string }> 
   lap: { label: 'Agility laps', blurb: 'Laps, Sepulchre floors, full runs', icon: wikiImageUrl('Agility_icon.png') },
   timed: { label: 'Timed clears', blurb: 'Inferno, raids, Colosseum — under a cap', icon: itemIconUrl(21295) },
   deathless: { label: 'Deathless', blurb: 'Raids finished with nobody dying', icon: wikiImageUrl('Hitpoints_icon.png') },
+  run: { label: 'Runs', blurb: 'Delve and wave runs: reach a depth, inside a time', icon: itemIconUrl(21295) },
   raid: { label: 'Raids', blurb: 'Clears of any of several raids, each with its own bar', icon: itemIconUrl(20851) },
   pvp: { label: 'PvP kills', blurb: 'Anyone, a rival team, or a named bounty', icon: wikiImageUrl('Skull_(status)_icon.png') },
   lms: { label: 'LMS', blurb: 'Place top-N in Last Man Standing', icon: itemIconUrl(12746) },
@@ -52,7 +53,7 @@ const ORDER: TileKindKey[] = [
 const KEYS = [
   ...ORDER,
   // A combo is a mixture of the others, not a kind of its own to sell.
-  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k) && k !== 'combo'),
+  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k) && k !== 'combo' && k !== 'run'),
 ];
 
 export const TILE_KIND_COUNT = KEYS.length;

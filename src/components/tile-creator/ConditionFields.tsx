@@ -21,7 +21,7 @@ import {
   type TileConditions,
   type ToaBar,
 } from '@/lib/tileConditions';
-import { RAID_OPTIONS } from '@/lib/tileCreatorConfig';
+import { ANY_RAID_IDS, RAID_OPTIONS } from '@/lib/tileCreatorConfig';
 import { DEFAULT_TOA, RAID_NAME, defaultModes, newPick } from '@/lib/raidQuery';
 
 // ─── Small inputs ────────────────────────────────────────────────────────────────────────────
@@ -427,7 +427,8 @@ export function RaidCardGrid({ conditions, onChange }: { conditions: TileConditi
   const picks = conditions.raids ?? [];
   const setPicks = (raids: RaidPick[]) => onChange({ ...conditions, raids });
   const cards: { raid: RaidId; index: number | null }[] = [];
-  for (const r of RAID_OPTIONS) {
+  // Runs (lib/runKinds) have their own section, never a raid card.
+  for (const r of RAID_OPTIONS.filter((x) => ANY_RAID_IDS.includes(x.id))) {
     const mine = picks.map((p, i) => ({ p, i })).filter((x) => x.p.raid === r.id);
     if (mine.length === 0) cards.push({ raid: r.id, index: null });
     else for (const m of mine) cards.push({ raid: r.id, index: m.i });

@@ -83,6 +83,8 @@ interface Props {
   onRaidPick?: (p: RaidPick) => void;
   /** A raid tile: a described sentence sets the raid and its rules (lib/raidQuery). */
   onRaidQuery?: (c: TileConditions) => void;
+  /** A run tile (lib/runKinds): stored as a raid tile, but no raid templates, raid supplies or rooms. */
+  run?: boolean;
   /** Points by place on a points board, as typed ("5, 3, 1"). */
   places?: string;
   onPlaces?: (v: string) => void;
@@ -91,7 +93,7 @@ interface Props {
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, places, onPlaces, required = false, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, run = false, places, onPlaces, required = false, disabled }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
@@ -154,7 +156,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
     setShowStart(false);
   };
 
-  const templates = templatesFor(tileType);
+  const templates = run ? [] : templatesFor(tileType);
   const scored = compete === 'score';
   const lead = scored ? `Lowest score wins: ${scoreRuleSentence(rule)}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
   const limits = gearRulesSentence(gear, formatGp);
@@ -271,12 +273,12 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
 
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-foreground/85">Hard limits</p>
-        <p className="text-xs text-text-muted">Each kill or clear only counts if the fight kept to these.</p>
+        <p className="text-xs text-text-muted">{run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}</p>
         <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
         <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
         <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
         <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
-        <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />
+        {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
         <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
         {content.group && (
           <>
@@ -298,11 +300,11 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
             />
           </div>
         )}
-        <p className="text-xs text-text-muted">The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.</p>
+        <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
       </div>
 
       {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
-      {tileType === 'raid' && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+      {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
 
       <p className="text-xs text-foreground/85 leading-relaxed">
         <span className="text-text-muted">Reads as: </span>

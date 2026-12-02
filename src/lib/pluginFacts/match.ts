@@ -15,6 +15,10 @@ import { itemCap } from '@/lib/collectionSets';
 import {
   challengeSeconds,
   countLineAllows,
+  RUN_DEPTH,
+  isRunId,
+  runSeconds,
+  type RunId,
   judgeRaidRun,
   startCountAllows,
   toaLevelAllows,
@@ -23,7 +27,7 @@ import {
   type TileConditions,
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
-import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { type Encounter, type GearLookup, encounterUpTo, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
 import { type InvocationRead, hasInvocationRule, judgeInvocations } from '@/lib/toaInvocations';
 import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure } from '@/lib/competeRules';
@@ -213,6 +217,16 @@ export interface RaidFact {
   all?: true;
   /** The raid's count line ("Your completed … count is: N"). */
   kc?: number;
+  /** A run (lib/runKinds): the deepest delve / wave cleared. */
+  dl?: number;
+  /** A run: seconds after each delve / wave cleared, added up (index 0 = after the first). */
+  sp?: number[];
+  /** A run: bites eaten so far after each step (-1 = not followed there). */
+  se?: number[];
+  /** A run: sips drunk so far after each step (-1 = not followed there). */
+  sd?: number[];
+  /** Set by the site on a run's credit: the depth its time (`sec`) was judged at. */
+  to?: number;
 }
 
 /**
@@ -797,6 +811,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     lvl: fact.lvl ?? null,
     mates: fact.mates ?? null,
     allMates: fact.all ?? null,
+    dl: fact.dl ?? null,
+    sp: fact.sp ?? null,
   };
   for (const r of t.trackedRaids ?? []) {
     if (skip?.has(r.tileId) || r.completed || done.has(r.tileId)) continue;
@@ -819,14 +835,38 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     }
     // A ToA clear only: the tile's other raids have no invocations.
     if (run.raid === 'toa' && !invosPass(r, fact as Fact, run.lvl, out)) continue;
-    const gear = gearPass(r, (fact as Fact).enc, out, { party: run.party, scale: run.scale });
+    // A run with a depth: food and drink are judged up to that depth only (the plugin's running
+    // counts), so eating at wave 40 doesn't fail a "wave 30, no food" tile.
+    // TODO: max-food / max-doses limits (another branch) should read these same cut counts.
+    let enc: unknown = (fact as Fact).enc;
+    const depth = isRunId(run.raid) ? verdict.pick.depth ?? null : null;
+    const parsed = depth != null ? parseEncounter(enc) : null;
+    if (depth != null && parsed) {
+      const cut = encounterUpTo(parsed, fact.se?.[depth - 1], fact.sd?.[depth - 1]);
+      const rules = c.gear;
+      const word = RUN_DEPTH[run.raid as RunId].word;
+      const food = !!(rules?.noFood || rules?.noHealing) && cut.unseen.includes('food');
+      const drink = !!(rules?.noPotions || rules?.noHealing) && cut.unseen.includes('drinks');
+      if (food || drink) {
+        out.notes.push(notCounted(r, `what you ${food && drink ? 'ate and drank' : food ? 'ate' : 'drank'} by ${word} ${depth} wasn't seen`));
+        continue;
+      }
+      enc = cut.enc;
+    }
+    const gear = gearPass(r, enc, out, { party: run.party, scale: run.scale });
     if (!gear) continue;
     r.currentAmount += 1;
+    // A run (lib/runKinds): the time is the one at the tile's own depth (delve / wave N cleared), so
+    // the proof, the submission's duration and a fastest tile's ranking all carry it, not the whole
+    // run's. Each tile reads its own depth, so one deep run can count on a 10 and a 16 tile at once.
+    const isRun = isRunId(run.raid);
+    const sec = isRun ? runSeconds(verdict.pick, run) : run.sec;
+    const raid = isRun ? { ...fact, sec: sec ?? undefined, ...(verdict.pick.depth != null ? { to: verdict.pick.depth } : {}) } : fact;
     // A competitive raid's run: what a custom score can weigh (lib/competeScore).
     const runFacts = compete
-      ? factsOf(gear, out, { sec: run.sec, deaths: run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: run.sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
+      ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
       : undefined;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
   }
 }
 
