@@ -6,6 +6,7 @@
  */
 import { normalizeGearRules, roomsError } from '@/lib/gearRules';
 import { invocationRuleError, normalizeInvocationRule } from '@/lib/toaInvocations';
+import { normalizeStreak } from '@/lib/deathlessStreak';
 import { RAID_OPTIONS, type RaidId, type RaidModeId } from '@/lib/tileCreatorConfig';
 import { hiscoresKeyForMonster } from '@/lib/killSource';
 import { compareVersions } from '@/lib/tileRequirementChecks';
@@ -162,7 +163,12 @@ export function validateConditions(raw: unknown): Check<TileConditions | null> {
       out.toaInvos = inv;
     }
   }
-  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear && !out.toaInvos;
+  if (v.streak != null && v.streak !== false) {
+    const streak = normalizeStreak(v.streak);
+    if (!streak) return bad('A deathless streak is on or off, and may count every death.');
+    out.streak = streak;
+  }
+  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear && !out.toaInvos && !out.streak;
   return { ok: true, value: empty ? null : out };
 }
 
@@ -196,6 +202,8 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
     } else if (tileType !== 'kill') return 'Only raid, kill and collection log tiles can ask for a count at the start.';
   }
   if (c.toaLevel && tileType !== 'drop') return 'Only drop tiles can ask for a ToA raid level.';
+  if (c.streak && tileType !== 'kill') return 'Only kill tiles can ask for kills in a row.';
+  if (c.streak && hasStat) return 'Kills in a row need the plugin to count the kills: switch the tile to the plugin.';
   if (c.gear && tileType !== 'kill' && tileType !== 'timed') return 'Gear rules are for kill, timed and raid tiles.';
   if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
   if (c.gear?.rooms && tileType !== RAID_TILE_TYPE) return 'Raid rooms are a rule of a raid tile.';

@@ -19,6 +19,7 @@ import { claimFeedItem, emitPersonalItem } from '@/lib/chatFeed';
 import { feedItemFromMoment } from '@/lib/chatFeedRules';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { settleDeathSource } from '@/lib/deathSource';
+import { breakStreaksOnDeaths } from '@/lib/deathlessStreakDb';
 import { momentPlace } from '@/lib/momentPlace';
 import { FALLEN_MODE } from '@/lib/hardcoreFall';
 import { recordH2hDrops, type ReportedDrop } from '@/lib/h2h';
@@ -312,6 +313,11 @@ export async function POST(request: Request) {
   }
   const now = Date.now();
   const { observations, sent } = observationsOf(pushed, now, fallen);
+  // A death breaks the player's kills-in-a-row streaks on a running board (lib/deathlessStreak), seat
+  // or no seat. Main game only. Never fails the push.
+  if (!mode && observations.some((o) => o.kind === 'death')) {
+    await breakStreaksOnDeaths(character.accountId, observations.filter((o) => o.kind === 'death'), now);
+  }
   // Player kills and hotkey presses are clip-only (lib/clipRules pkCandidates): main game, never stored as moments.
   const kills = mode ? [] : pkCandidates(pushed);
   // No seat anywhere: nothing is stored, but the player's own clips still are, judged by the site's

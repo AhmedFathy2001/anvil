@@ -51,6 +51,7 @@ import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileC
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, parseConditions, type TileConditions } from '@/lib/tileConditions';
 import CompeteFields from '@/components/tile-creator/CompeteFields';
+import StreakField from '@/components/tile-creator/StreakField';
 import { competeError, isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
 import { factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
@@ -2045,8 +2046,8 @@ function TileTrackingEditor({
     if (isRaid) {
       payload.requiredAmount = requiredAmount ? parseInt(requiredAmount, 10) : 1;
       payload.conditions = normalizeConditions(conditions);
-    } else if (kind === 'kills' && !listActive && conditions.startCount) {
-      payload.conditions = { v: 1, startCount: conditions.startCount };
+    } else if (kind === 'kills' && !listActive && (conditions.startCount || conditions.streak)) {
+      payload.conditions = { v: 1, ...(conditions.startCount ? { startCount: conditions.startCount } : {}), ...(conditions.streak ? { streak: conditions.streak } : {}) };
     } else if (kind === 'drop' && conditions.toaLevel) {
       payload.conditions = normalizeConditions({ v: 1, toaLevel: conditions.toaLevel });
     }
@@ -4015,6 +4016,15 @@ function TileTrackingEditor({
         <StartCountField
           value={conditions.startCount}
           onChange={(sc) => setConditions((c) => ({ ...c, startCount: sc }))}
+        />
+      )}
+      {kind === 'kills' && !listActive && frozenKillSource !== 'hiscores' && (
+        <StreakField
+          value={conditions.streak}
+          onChange={(st) => setConditions((c) => ({ ...c, streak: st }))}
+          solo={trackingMode === 'individual'}
+          onSolo={() => setTrackingMode('individual')}
+          competitive={!!compete}
         />
       )}
 

@@ -98,6 +98,8 @@ export interface TileConditions {
    * (lib/toaInvocations), read from the party's Invocations tab and judged on the site.
    */
   toaInvos?: InvocationRule | null;
+  /** Kill tiles: the kills in a row with no death between them (lib/deathlessStreak). */
+  streak?: { anyDeath?: boolean } | null;
 }
 
 // ─── The game's numbers ──────────────────────────────────────────────────────────────────────

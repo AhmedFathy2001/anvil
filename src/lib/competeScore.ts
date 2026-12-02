@@ -17,6 +17,8 @@ export interface RunFacts {
   /** Bites and healing sips (brews, nectar…), and other doses drunk. */
   heal?: number | null;
   pots?: number | null;
+  /** Bites alone (food eaten), for a 'food' competitive tile. */
+  food?: number | null;
   /** Party deaths in a raid. */
   deaths?: number | null;
   /** ToA raid level. */
@@ -89,7 +91,7 @@ export function parseRunFacts(raw: unknown): RunFacts | null {
   if (!v || typeof v !== 'object') return null;
   const r = v as Record<string, unknown>;
   const out: RunFacts = {};
-  const caps: Record<keyof RunFacts, number> = { sec: 86_400, gp: 1e12, teamGp: 1e13, heal: 10_000, pots: 10_000, deaths: 255, lvl: 1_000, party: 255, scale: 255, target: 86_400 };
+  const caps: Record<keyof RunFacts, number> = { sec: 86_400, gp: 1e12, teamGp: 1e13, heal: 10_000, pots: 10_000, food: 10_000, deaths: 255, lvl: 1_000, party: 255, scale: 255, target: 86_400 };
   for (const k of Object.keys(caps) as (keyof RunFacts)[]) {
     const n = r[k];
     if (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= caps[k]) out[k] = n;
