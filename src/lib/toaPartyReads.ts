@@ -10,7 +10,11 @@
  *  - a read counts only when fresh: seen at most FRESH_READ_SECONDS before entering;
  *  - the pool is this player's own reads, plus reads from players named in this run's `pt` whose own
  *    `pt` names this player back, entered within SAME_RAID_SECONDS of this run, at the same level;
- *  - the newest fresh read (smallest `ia`) is the one judged;
+ *  - the player's own fresh, confirmed read decides; only when it is missing or stale does the
+ *    newest fresh teammate read (smallest `ia`) decide, so a teammate can never turn a failing run
+ *    into a pass;
+ *  - teammates' reads count only from accounts on the same board team as the player (the facts route);
+ *  - stored entry times must be near the server clock, and reads are pruned by when they arrived;
  *  - fresh reads that disagree on the set mean the invocations changed in the lobby: the run goes to
  *    staff review (the facts route flags the credit) rather than passing on its own;
  *  - no fresh read anywhere: not confirmed, refused unless the tile allows it.
@@ -20,13 +24,13 @@
  *
  * Pure: no database (the facts route loads and stores the pool, lib/toaPartyReadsDb).
  */
-import { invocationName, judgeInvocations, hasInvocationRule, type InvocationRead, type InvocationRule } from '@/lib/toaInvocations';
+import { invocationConfirmation, invocationName, judgeInvocations, hasInvocationRule, type InvocationRead, type InvocationRule } from '@/lib/toaInvocations';
 
 /** A read counts when the tab was seen at most this long before entering. */
 export const FRESH_READ_SECONDS = 120;
 /** Two members' runs are the same raid when they entered at most this far apart. */
 export const SAME_RAID_SECONDS = 60;
-/** Reads older than this are of no more use (lib/toaPartyReadsDb prunes them). */
+/** Reads received longer ago than this are of no more use (lib/toaPartyReadsDb prunes them). */
 export const KEEP_READS_SECONDS = 2 * 86_400;
 /** The flag a credit carries when the party's fresh reads disagree (submissions.flaggedReason). */
 export const TOA_READS_DISAGREE_FLAG = 'toa_reads_disagree';
@@ -64,6 +68,19 @@ export interface PartyVerdict {
   disagree: boolean;
   /** Fresh reads looked at. */
   fresh: number;
+  /** The read judged is the player's own. */
+  own: boolean;
+}
+
+/** A stored read's entry time must be this close to the server's clock (it is the client's word). */
+export const ENTRY_PAST_SECONDS = 6 * 3_600;
+export const ENTRY_FUTURE_SECONDS = 5 * 60;
+/** At most this many raid entries stored per request: one raid, a couple of retries at most. */
+export const MAX_READS_PER_REQUEST = 4;
+
+/** The entry time is plausible against the server clock: within 6 hours before, 5 minutes after. */
+export function entryInWindow(e0: number, nowSec: number): boolean {
+  return e0 >= nowSec - ENTRY_PAST_SECONDS && e0 <= nowSec + ENTRY_FUTURE_SECONDS;
 }
 
 /** A plugin read as the pool holds it, or null when it can't be placed (an older plugin: no e0, or no l0). */
@@ -84,6 +101,19 @@ export function toPartyRead(who: { accountId: number; rsn: string }, inv: Invoca
   };
 }
 
+/** The reads worth storing: placed, entered near the server clock, the latest few entries only. */
+export function storableReads(who: { accountId: number; rsn: string }, reads: InvocationRead[], nowSec: number): PartyRead[] {
+  const byEntry = new Map<number, PartyRead>();
+  for (const inv of reads) {
+    const r = toPartyRead(who, inv);
+    if (!r || !entryInWindow(r.e0, nowSec)) continue;
+    // The richest read of each entry wins within a batch: a fresher look over none.
+    const had = byEntry.get(r.e0);
+    if (!had || (r.i && (!had.i || (r.ia ?? Infinity) < (had.ia ?? Infinity)))) byEntry.set(r.e0, r);
+  }
+  return [...byEntry.values()].sort((a, b) => b.e0 - a.e0).slice(0, MAX_READS_PER_REQUEST);
+}
+
 /** A fresh read: a set seen, at most FRESH_READ_SECONDS before entering. */
 export function isFreshRead(r: Pick<PartyRead, 'ia' | 'i'>): boolean {
   return r.ia != null && r.ia >= 0 && r.ia <= FRESH_READ_SECONDS && Array.isArray(r.i);
@@ -100,10 +130,20 @@ function setKey(names: string[]): string {
   return [...new Set(names.map((n) => n.trim().toLowerCase()))].sort().join('|');
 }
 
+/** The read adds up: the tab's level is the level entered, and the names seen add up to it. */
+function confirmed(r: PartyRead): boolean {
+  return invocationConfirmation({ i: r.i ?? undefined, il: r.il ?? undefined, l0: r.l0 }).ok;
+}
+
 /**
  * The read to judge `mine` on, from `mine` itself and the stored pool (anything; only same-raid
- * fresh reads are looked at). The newest fresh read wins: the smallest `ia`, then the one that is
- * this player's own, then the later entry.
+ * fresh reads are looked at).
+ *
+ * TRUST. The player's own fresh, confirmed read always decides their run: a teammate's read never
+ * overrides it, so it can never turn a run the player's own read fails into a pass (a teammate's
+ * read that disagrees only adds the disagreement: a refusal stays a refusal, a pass is held for
+ * staff). A teammate's read decides only when the player's own is missing, stale or doesn't add
+ * up; then the newest fresh one wins (confirmed before unconfirmed, then the smallest `ia`).
  */
 export function pickPartyRead(mine: PartyRead, pool: PartyRead[]): PartyVerdict {
   const seen = new Set<string>();
@@ -115,9 +155,11 @@ export function pickPartyRead(mine: PartyRead, pool: PartyRead[]): PartyVerdict 
     seen.add(id);
     fresh.push(r);
   }
-  if (!fresh.length) return { read: null, by: null, age: null, disagree: false, fresh: 0 };
-  fresh.sort((a, b) => a.ia! - b.ia! || Number(b.accountId === mine.accountId) - Number(a.accountId === mine.accountId) || b.e0 - a.e0);
-  const best = fresh[0];
+  if (!fresh.length) return { read: null, by: null, age: null, disagree: false, fresh: 0, own: false };
+  const ownDecides = isFreshRead(mine) && confirmed(mine);
+  const best = ownDecides
+    ? mine
+    : [...fresh].sort((a, b) => Number(confirmed(b)) - Number(confirmed(a)) || a.ia! - b.ia! || Number(b.accountId === mine.accountId) - Number(a.accountId === mine.accountId) || b.e0 - a.e0)[0];
   const sets = new Set(fresh.map((r) => setKey(r.i!)));
   return {
     read: { i: best.i!, ...(best.il != null ? { il: best.il } : {}), l0: mine.l0 },
@@ -125,6 +167,7 @@ export function pickPartyRead(mine: PartyRead, pool: PartyRead[]): PartyVerdict 
     age: best.ia!,
     disagree: sets.size > 1,
     fresh: fresh.length,
+    own: best.accountId === mine.accountId,
   };
 }
 

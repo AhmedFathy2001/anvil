@@ -26,7 +26,8 @@ const SWAP = ['Walk the Path', 'Pathmaster'];
 
 test('the party pool: stored, found by name, newest fresh read wins, disagreement seen, pruned', async () => {
   const { db, schema: s } = await loadDb();
-  const { poolToaReads, pruneToaReads } = await import('../src/lib/toaPartyReadsDb.ts');
+  const { storeToaReads, loadToaPool, accountsOnTeams, pruneToaReads } = await import('../src/lib/toaPartyReadsDb.ts');
+  const { pickPartyRead, toPartyRead } = await import('../src/lib/toaPartyReads.ts');
   const account = async (rsn: string) => {
     const [p] = await db.insert(s.players).values({}).returning();
     const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn, rsnNormalized: rsn.toLowerCase() }).returning();
@@ -35,28 +36,39 @@ test('the party pool: stored, found by name, newest fresh read wins, disagreemen
   const ann = await account('Ann B');
   const bob = await account('Bob');
 
+  const who = (accountId: number, rsn: string) => ({ accountId, rsn });
   // Bob's `toa` fact: he saw the swap 30s before entering. His party saw Ann.
-  await poolToaReads(bob, [{ i: SWAP, il: 100, l0: 100, ia: 30, e0: E0 + 2, pt: ['Ann_B', 'Bob'] }]);
+  await storeToaReads(who(bob, 'Bob'), [{ i: SWAP, il: 100, l0: 100, ia: 30, e0: E0 + 2, pt: ['Ann_B', 'Bob'] }]);
   // A later fact of Bob's from the same raid, with no read, never wipes his read.
-  await poolToaReads(bob, [{ l0: 100, e0: E0 + 2, pt: ['Ann B'] }]);
+  await storeToaReads(who(bob, 'Bob'), [{ l0: 100, e0: E0 + 2, pt: ['Ann B'] }]);
+  // A far-future entry time is never stored (it could never be pruned by e0).
+  await storeToaReads(who(bob, 'Bob'), [{ i: SWAP, il: 100, l0: 100, ia: 30, e0: 3_999_999_999, pt: ['Ann B'] }]);
   const rows = await db.select().from(s.toaPartyReads);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].ia, 30);
 
-  // Ann's kill: her own read is 90s old, Bob's 30s: Bob's wins, and they disagree.
-  const mine = { i: PATH, il: 100, l0: 100, ia: 90, e0: E0, pt: ['Bob', 'Ann B'] };
-  const v = (await poolToaReads(ann, [mine])).get(mine)!;
+  // Ann's kill: her own read is stale (300s); Bob's 30s read is found by name.
+  const mine = toPartyRead(who(ann, 'Ann B'), { i: PATH, il: 100, l0: 100, ia: 300, e0: E0, pt: ['Bob', 'Ann B'] })!;
+  await storeToaReads(who(ann, 'Ann B'), [{ i: PATH, il: 100, l0: 100, ia: 300, e0: E0, pt: ['Bob', 'Ann B'] }]);
+  const pool = await loadToaPool(ann, [mine]);
+  assert.deepEqual(pool.map((r) => r.accountId), [ann, bob]); // own rows first
+  const v = pickPartyRead(mine, pool);
   assert.equal(v.by, 'Bob');
   assert.equal(v.age, 30);
-  assert.equal(v.disagree, true);
   assert.deepEqual(v.read?.i, SWAP);
 
-  // An older plugin's read (no e0) is neither stored nor pooled.
-  const old = { i: PATH, il: 100, l0: 100 };
-  assert.equal((await poolToaReads(ann, [old])).size, 0);
-  assert.equal((await db.select().from(s.toaPartyReads)).length, 2);
+  // Bob counts only when he is on the same team as Ann on a board being credited.
+  const [clan] = await db.insert(s.clans).values({ slug: 'toa-clan', name: 'ToA clan', status: 'active' }).returning();
+  const [event] = await db.insert(s.events).values({ clanId: clan.id, name: 'ToA bingo', boardSize: 3 }).returning();
+  const [t1] = await db.insert(s.teams).values({ eventId: event.id, name: 'One', color: '#fff' }).returning();
+  const [t2] = await db.insert(s.teams).values({ eventId: event.id, name: 'Two', color: '#000' }).returning();
+  await db.insert(s.eventParticipants).values({ eventId: event.id, teamId: t2.id, accountId: bob, name: 'Bob' });
+  assert.deepEqual([...await accountsOnTeams([{ eventId: event.id, teamId: t1.id }], [bob])], []);
+  assert.deepEqual([...await accountsOnTeams([{ eventId: event.id, teamId: t2.id }], [bob])], [bob]);
 
-  // Two days on, both are pruned.
-  await pruneToaReads(E0 + 2 * 86_400 + 61);
+  // Pruned two days after arriving, whatever the entry time says.
+  await pruneToaReads(new Date(Date.now() + 2 * 86_400_000 - 60_000));
+  assert.equal((await db.select().from(s.toaPartyReads)).length, 2);
+  await pruneToaReads(new Date(Date.now() + 2 * 86_400_000 + 60_000));
   assert.equal((await db.select().from(s.toaPartyReads)).length, 0);
 });

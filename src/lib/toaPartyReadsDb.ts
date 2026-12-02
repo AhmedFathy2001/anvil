@@ -1,12 +1,19 @@
 /**
  * The ToA read pool's storage (lib/toaPartyReads for the rules): store every read a current plugin
  * sends, load the reads that may be the same raid, prune old ones on the notifications tick.
+ *
+ * `e0` is the client's word: a read is stored only when its entry time is near the server clock
+ * (entryInWindow), at most MAX_READS_PER_REQUEST entries per request, and pruned by the server-set
+ * `received_at`, so no client value can keep a row alive.
  */
 import { and, eq, gte, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { accounts, toaPartyReads } from '@/db/schema';
+import { accounts, eventParticipants, toaPartyReads } from '@/db/schema';
 import type { InvocationRead } from '@/lib/toaInvocations';
-import { KEEP_READS_SECONDS, SAME_RAID_SECONDS, pickPartyRead, toPartyRead, type PartyRead, type PartyVerdict } from '@/lib/toaPartyReads';
+import { KEEP_READS_SECONDS, SAME_RAID_SECONDS, storableReads, type PartyRead } from '@/lib/toaPartyReads';
+
+/** Most rows one pool load looks at: the requester's own first, then the closest entry times. */
+const POOL_LIMIT = 100;
 
 /** The character the plugin request speaks for, as the pool names it. */
 export async function poolMember(accountId: number): Promise<{ accountId: number; rsn: string } | null> {
@@ -14,16 +21,9 @@ export async function poolMember(accountId: number): Promise<{ accountId: number
   return row ? { accountId: row.id, rsn: row.rsn } : null;
 }
 
-/** Store (or refresh) this character's reads, one row per raid entry. */
-export async function storeToaReads(reads: PartyRead[]): Promise<void> {
-  const byEntry = new Map<string, PartyRead>();
-  // The richest read of each entry wins within a batch: a fresher look over none.
-  for (const r of reads) {
-    const k = `${r.accountId}:${r.e0}`;
-    const had = byEntry.get(k);
-    if (!had || (r.i && (!had.i || (r.ia ?? Infinity) < (had.ia ?? Infinity)))) byEntry.set(k, r);
-  }
-  for (const r of byEntry.values()) {
+/** Store (or refresh) a character's reads, one row per raid entry (see storableReads). */
+export async function storeToaReads(who: { accountId: number; rsn: string }, reads: InvocationRead[], nowSec = Math.floor(Date.now() / 1000)): Promise<void> {
+  for (const r of storableReads(who, reads, nowSec)) {
     const row = {
       accountId: r.accountId,
       rsn: r.rsn,
@@ -66,43 +66,42 @@ function fromRow(r: typeof toaPartyReads.$inferSelect): PartyRead {
   return { accountId: r.accountId, rsn: r.rsn, key: r.rsnKey, e0: r.e0, l0: r.l0, il: r.il, i: list(r.invocations), ia: r.ia, pt: list(r.party) ?? [] };
 }
 
-/** Stored reads that may be the same raid as any of `mine`: own, or by a name in its party. */
-export async function loadToaPool(mine: PartyRead[]): Promise<PartyRead[]> {
+/**
+ * Stored reads that may be the same raid as any of `mine`: the requester's own, or by a name in its
+ * party. Bounded: the requester's own rows first, then the entry times closest to its own.
+ */
+export async function loadToaPool(requester: number, mine: PartyRead[]): Promise<PartyRead[]> {
   if (!mine.length) return [];
-  const lo = Math.min(...mine.map((m) => m.e0)) - SAME_RAID_SECONDS;
-  const hi = Math.max(...mine.map((m) => m.e0)) + SAME_RAID_SECONDS;
+  const e0s = mine.map((m) => m.e0);
+  const lo = Math.min(...e0s) - SAME_RAID_SECONDS;
+  const hi = Math.max(...e0s) + SAME_RAID_SECONDS;
+  const centre = Math.round((Math.min(...e0s) + Math.max(...e0s)) / 2);
   const names = [...new Set(mine.flatMap((m) => m.pt))];
-  const accountIds = [...new Set(mine.map((m) => m.accountId))];
+  const own = eq(toaPartyReads.accountId, requester);
   const rows = await db
     .select()
     .from(toaPartyReads)
-    .where(and(gte(toaPartyReads.e0, lo), lte(toaPartyReads.e0, hi), names.length ? or(inArray(toaPartyReads.accountId, accountIds), inArray(toaPartyReads.rsnKey, names)) : inArray(toaPartyReads.accountId, accountIds)))
-    .limit(200);
+    .where(and(gte(toaPartyReads.e0, lo), lte(toaPartyReads.e0, hi), names.length ? or(own, inArray(toaPartyReads.rsnKey, names)) : own))
+    .orderBy(sql`(${toaPartyReads.accountId} = ${requester}) desc`, sql`abs(${toaPartyReads.e0} - ${centre})`)
+    .limit(POOL_LIMIT);
   return rows.map(fromRow);
 }
 
 /**
- * The pooled verdict for each of a request's ToA reads, after storing them: keyed by the read
- * object. Reads an older plugin sent (no e0) get none and are judged as before.
+ * Of `accountIds`, those seated on one of `boards`' teams (event_participants): a teammate's read
+ * may confirm a run only when they are on the same team as the player on a board being credited.
  */
-export async function poolToaReads(accountId: number | null, reads: InvocationRead[]): Promise<Map<InvocationRead, PartyVerdict>> {
-  const out = new Map<InvocationRead, PartyVerdict>();
-  if (accountId == null || !reads.some((r) => r.e0 != null)) return out;
-  const who = await poolMember(accountId);
-  if (!who) return out;
-  const mine = new Map<InvocationRead, PartyRead>();
-  for (const r of reads) {
-    const p = toPartyRead(who, r);
-    if (p) mine.set(r, p);
-  }
-  if (!mine.size) return out;
-  await storeToaReads([...mine.values()]);
-  const pool = await loadToaPool([...mine.values()]);
-  for (const [r, p] of mine) out.set(r, pickPartyRead(p, pool));
-  return out;
+export async function accountsOnTeams(boards: { eventId: number; teamId: number }[], accountIds: number[]): Promise<Set<number>> {
+  if (!boards.length || !accountIds.length) return new Set();
+  const pairs = [...new Map(boards.map((b) => [`${b.eventId}:${b.teamId}`, b])).values()];
+  const rows = await db
+    .selectDistinct({ accountId: eventParticipants.accountId })
+    .from(eventParticipants)
+    .where(and(inArray(eventParticipants.accountId, accountIds), or(...pairs.map((b) => and(eq(eventParticipants.eventId, b.eventId), eq(eventParticipants.teamId, b.teamId))))));
+  return new Set(rows.flatMap((r) => (r.accountId != null ? [r.accountId] : [])));
 }
 
-/** Drop reads past their use (the notifications tick). */
-export async function pruneToaReads(nowSec = Math.floor(Date.now() / 1000)): Promise<void> {
-  await db.delete(toaPartyReads).where(lt(toaPartyReads.e0, nowSec - KEEP_READS_SECONDS));
+/** Drop reads received longer ago than KEEP_READS_SECONDS (the notifications tick). */
+export async function pruneToaReads(now = new Date()): Promise<void> {
+  await db.delete(toaPartyReads).where(lt(toaPartyReads.receivedAt, new Date(now.getTime() - KEEP_READS_SECONDS * 1000)));
 }

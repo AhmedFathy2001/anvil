@@ -6317,8 +6317,8 @@ export type Clip = typeof clips.$inferSelect;
 /**
  * ToA Invocations-tab reads, pooled per raid (lib/toaPartyReads): one row per character per raid
  * entry, from every ToA fact a current plugin sends (its `enc` i / il / ia / l0 / e0 / pt). A
- * member's run is judged on the newest fresh read anyone in the same party made. Pruned after two
- * days (lib/toaPartyReadsDb pruneToaReads). drizzle/0320.
+ * member's run is judged on their own fresh read, else the newest fresh read a teammate in the same
+ * party made. Pruned two days after arriving (lib/toaPartyReadsDb pruneToaReads). drizzle/0320.
  */
 export const toaPartyReads = pgTable('toa_party_reads', {
   id: serial('id').primaryKey(),
@@ -6340,4 +6340,5 @@ export const toaPartyReads = pgTable('toa_party_reads', {
 }, (table) => [
   uniqueIndex('toa_party_reads_account_e0_idx').on(table.accountId, table.e0),
   index('toa_party_reads_e0_idx').on(table.e0),
+  index('toa_party_reads_received_idx').on(table.receivedAt),
 ]);
