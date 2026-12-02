@@ -55,6 +55,8 @@ import { competeError, isCompeteMeasure, parsePlaces, type CompeteMeasure } from
 import { factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
 import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
+import { invocationRuleError, normalizeInvocationRule, type InvocationRule } from '@/lib/toaInvocations';
+import InvocationFields from '@/components/tile-creator/InvocationFields';
 import { conditionsFromSelection, normalizeConditions } from '@/lib/raidQuery';
 import { RaidCardGrid, StartCountField, TileRules, ToaLevelField } from '@/components/tile-creator/ConditionFields';
 
@@ -1058,6 +1060,8 @@ function TileTrackingEditor({
   // A challenge event's fight tile starts competitive: Fastest until the host picks otherwise.
   const [compete, setCompete] = useState<CompeteMeasure | null>(isCompeteMeasure(initial.compete) ? initial.compete : challenge ? 'fastest' : null);
   const [gearRules, setGearRules] = useState<GearRules>(() => parseConditions(initial.conditions)?.gear ?? {});
+  // ToA invocation rules (lib/toaInvocations): raid, kill, drop and timed tiles from ToA.
+  const [toaInvos, setToaInvos] = useState<InvocationRule>(() => parseConditions(initial.conditions)?.toaInvos ?? {});
   // A 'score' tile's weights (lib/competeScore), saved only while the measure is 'score'.
   const [scoring, setScoring] = useState<ScoreRule>(() => normalizeScoreRule(initial.scoring) ?? {});
   const [places, setPlaces] = useState<string>(() => (initial.places ?? []).join(', '));
@@ -1263,6 +1267,10 @@ function TileTrackingEditor({
   const isTimed = kind === 'timed';
   const isDeathless = kind === 'deathless';
   const isRaid = kind === 'raid';
+  // Where ToA invocation rules may go: a raid tile with ToA among its raids, a ToA timed tile, a
+  // plugin kill tile, a drop tile (the server checks the same kinds, lib/tileConditionsCheck).
+  const invosApply =
+    (isRaid && !!conditions.raids?.some((p) => p.raid === 'toa')) || (isTimed && activityIsToa(timedActivity)) || (isKill && !listActive) || kind === 'drop';
   const isLms = kind === 'lms';
   const isValue = kind === 'value';
   const isDiary = kind === 'diary';
@@ -1680,6 +1688,10 @@ function TileTrackingEditor({
       }
       return null;
     }
+    if (invosApply) {
+      const invErr = invocationRuleError(toaInvos);
+      if (invErr) return invErr;
+    }
     if (kind === 'raid') {
       if (!conditions.raids?.length) return 'Pick at least one raid.';
       if (conditions.raids.some((p) => p.raid !== 'toa' && !(p.modes ?? []).length)) return 'Pick at least one mode for each raid.';
@@ -2037,6 +2049,11 @@ function TileTrackingEditor({
     const rest = payload.conditions as TileConditions | null | undefined;
     if (rest) delete rest.gear;
     if (gear) payload.conditions = { ...(rest ?? { v: 1 }), gear };
+    // ToA invocation rules, likewise from their own fields; any other kind clears them.
+    const invos = invosApply ? normalizeInvocationRule(toaInvos) : null;
+    const withInvos = payload.conditions as TileConditions | null | undefined;
+    if (withInvos) delete withInvos.toaInvos;
+    if (invos) payload.conditions = { ...(withInvos ?? { v: 1 }), toaInvos: invos };
 
     if (isDrop || isValue) {
       const npcs = sourceNpcsText.split(',').map((s) => s.trim()).filter(Boolean);
@@ -4004,6 +4021,21 @@ function TileTrackingEditor({
           onRaidQuery={isRaid ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
           disabled={locked}
         />
+      )}
+
+      {invosApply && (
+        <details className="rounded-lg border border-card-border/60 p-2.5 group" open={!!(toaInvos.need?.length || toaInvos.avoid?.length)}>
+          <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
+            <span className="transition-transform group-open:rotate-90">▸</span>
+            ToA invocations: ones the raid must have on, or must not
+          </summary>
+          <div className="mt-2 space-y-2">
+            {!isRaid && !isTimed && (
+              <p className="text-xs text-text-muted">For {kind === 'drop' ? 'drops' : 'kills'} from inside Tombs of Amascut. One from anywhere else has no invocations to read, so it is refused as not confirmed unless the box below counts those.</p>
+            )}
+            <InvocationFields rule={toaInvos} onChange={setToaInvos} disabled={locked} />
+          </div>
+        </details>
       )}
 
       {/* ---- RAID KIND (raids with per-raid bars and tile-wide rules) ---- */}

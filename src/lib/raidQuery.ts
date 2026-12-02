@@ -23,6 +23,7 @@ import {
   type ToaBar,
 } from '@/lib/tileConditions';
 import { normalizeGearRules } from '@/lib/gearRules';
+import { normalizeInvocationRule } from '@/lib/toaInvocations';
 import { RAID_OPTIONS, defaultRaidSelection, raidModeKey, raidTileConfig, type RaidSelection } from '@/lib/tileCreatorConfig';
 import type { TileConfig } from '@/lib/types';
 
@@ -871,6 +872,8 @@ export function normalizeConditions(c: TileConditions): TileConditions {
   if (c.toaLevel) out.toaLevel = { min: c.toaLevel.min, entry: !!c.toaLevel.entry, ...(c.toaLevel.op && c.toaLevel.op !== 'gte' ? { op: c.toaLevel.op } : {}) };
   const gear = normalizeGearRules(c.gear);
   if (gear) out.gear = gear;
+  const invos = normalizeInvocationRule(c.toaInvos);
+  if (invos) out.toaInvos = invos;
   return out;
 }
 

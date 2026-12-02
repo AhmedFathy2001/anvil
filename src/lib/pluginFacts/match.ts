@@ -24,6 +24,7 @@ import {
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
 import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { type InvocationRead, hasInvocationRule, judgeInvocations } from '@/lib/toaInvocations';
 import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure } from '@/lib/competeRules';
 
@@ -192,6 +193,8 @@ export interface KillFact {
   inf?: string | null;
   /** The absolute count the game's count line read for a name ("kill 3"), when the plugin read one. */
   c?: Record<string, number>;
+  /** Inside ToA: the raid level at the kill. */
+  lvl?: number;
 }
 
 /**
@@ -252,6 +255,8 @@ export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact) & {
   enc?: unknown;
   /** The plugin's own id for this fact (lib/pluginFacts/factIds): made once, sent again unchanged. */
   id?: string;
+  /** Inside ToA: the invocations read off the party's tab (lib/toaInvocations), from the fact's `enc`. */
+  inv?: InvocationRead;
 };
 
 export type CreditKind = 'drop' | 'value' | 'kill' | 'tile' | 'raid';
@@ -345,6 +350,21 @@ function gearPass(row: { label: string; board?: FactBoard | null; conditions?: T
     return null;
   }
   return { gp: v.gp, enc, judged: true };
+}
+
+/**
+ * The tile's ToA invocation rule (lib/toaInvocations) against the fact's read: {} when the tile has
+ * none, the `judged` mark when it passed, null with a note when refused.
+ */
+function invosPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null }, fact: Fact, lvl: number | null | undefined, out: MatchResult): { judged?: true } | null {
+  const rule = row.conditions?.toaInvos;
+  if (!hasInvocationRule(rule)) return {};
+  const v = judgeInvocations(rule, fact.inv, lvl);
+  if (!v.ok) {
+    out.notes.push(notCounted(row, v.why));
+    return null;
+  }
+  return { judged: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -542,6 +562,9 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
           continue;
         }
       }
+      // Invocations the raid must have on, or not (lib/toaInvocations).
+      const invos = invosPass(drop, fact as Fact, fact.lvl, out);
+      if (!invos) continue;
       if ((drop.partySize ?? 0) > 0) {
         const seen = fact.party ?? 0;
         if (fact.party == null || seen !== drop.partySize) {
@@ -584,7 +607,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
       const [have, of] = perItem
         ? collectionProgress(drop.itemRequirements!, drop.groupMode, drop.setsRequired)
         : [drop.currentAmount, drop.requiredAmount];
-      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}) });
+      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
     }
   }
 }
@@ -653,6 +676,8 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
         continue;
       }
     }
+    const invos = invosPass(kill, fact as Fact, fact.lvl, out);
+    if (!invos) continue;
     const gear = gearPass(kill, (fact as Fact).enc, out);
     if (!gear) continue;
     // Never more than the tile still needs: an inflated count must not fan out into a flood of pings.
@@ -676,6 +701,7 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
       pingMax: kill.pingMax,
       ...(compete ? { compete: true as const } : {}),
       ...gear,
+      ...invos,
       ...(bar ? { judged: true as const } : {}),
     });
   }
@@ -699,12 +725,14 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     // The plugin judged this one itself, and it can't have judged conditions only the site checks
     // (a start count, a ToA level, raid bars): such a tile counts only through its own facts.
     const c = row.conditions;
-    if (c && (c.startCount || c.toaLevel || c.raids?.length)) {
+    if (c && (c.startCount || c.toaLevel || c.raids?.length || (c.toaInvos && kind !== 'timed'))) {
       out.notes.push(notCounted(row, 'this tile counts only clears and kills the site has checked'));
       return;
     }
     if (kind === 'timed' && !fact.sec) return;
     // Gear rules and gear value are the site's to judge, from the clear's encounter.
+    const invos = kind === 'timed' ? invosPass(row, fact as Fact, fact.lvl, out) : {};
+    if (!invos) return;
     const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out, { party: fact.party ?? null }) : {};
     if (!gear) return;
     const runFacts = kind === 'timed' && competing(row) ? factsOf(gear, out, { sec: fact.sec ?? null, party: fact.party ?? null, lvl: fact.lvl ?? null }) : undefined;
@@ -712,7 +740,7 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
     const of = Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
-    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
+    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...invos, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
     return;
   }
 }
@@ -789,6 +817,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
         continue;
       }
     }
+    // A ToA clear only: the tile's other raids have no invocations.
+    if (run.raid === 'toa' && !invosPass(r, fact as Fact, run.lvl, out)) continue;
     const gear = gearPass(r, (fact as Fact).enc, out, { party: run.party, scale: run.scale });
     if (!gear) continue;
     r.currentAmount += 1;

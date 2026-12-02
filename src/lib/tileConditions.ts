@@ -10,6 +10,7 @@
  * here is judged in the client, so a rule change never needs a plugin release.
  */
 import type { GearRules } from '@/lib/gearRules';
+import type { InvocationRule } from '@/lib/toaInvocations';
 import type { RaidId, RaidModeId } from '@/lib/tileCreatorConfig';
 
 export type { RaidId, RaidModeId };
@@ -73,6 +74,11 @@ export interface TileConditions {
   toaLevel?: ToaBar | null;
   /** Kill, timed and raid tiles: what the encounter may use (lib/gearRules), judged on the site. */
   gear?: GearRules | null;
+  /**
+   * Raid, kill, drop and timed tiles from ToA: invocations the run must have on and must not
+   * (lib/toaInvocations), read from the party's Invocations tab and judged on the site.
+   */
+  toaInvos?: InvocationRule | null;
 }
 
 // ─── The game's numbers ──────────────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
 import { parseFactId } from '@/lib/pluginFacts/factIds';
 import { parseEncounter } from '@/lib/gearRules';
+import { parseInvocationRead } from '@/lib/toaInvocations';
 import type { Fact, SourceKind } from '@/lib/pluginFacts/match';
 
 const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog']);
@@ -42,7 +43,9 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
           if (str(name) && int(count, 10_000_000) != null && (count as number) > 0) (c ??= {})[name] = count as number;
         }
       }
-      if (Object.keys(n).length) out.push({ k: 'kill', n, unv, inf: str(o.inf, 48), ...(c ? { c } : {}) });
+      // Inside ToA: the raid level at the kill (lib/toaInvocations judges a timer from it).
+      const lvl = int(o.lvl, 1_000);
+      if (Object.keys(n).length) out.push({ k: 'kill', n, unv, inf: str(o.inf, 48), ...(c ? { c } : {}), ...(lvl != null ? { lvl } : {}) });
     } else if (o.k === 'tile' && Number.isInteger(o.t) && o.t !== 0 && Math.abs(o.t as number) <= 2_147_483_647 && int(o.n, typeof o.note === 'string' ? undefined : 10_000)) {
       // A replayed older proof (`note`) may carry a value tile's gp as its amount.
       out.push({
@@ -87,6 +90,11 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
     if (out.length > n && o.k !== 'loot' && o.k !== 'value') {
       const enc = parseEncounter(o.enc);
       if (enc) out[n].enc = enc;
+    }
+    // Inside ToA, any fact: the invocations the party's tab last showed (lib/toaInvocations).
+    if (out.length > n) {
+      const inv = parseInvocationRead(o.enc);
+      if (inv) out[n].inv = inv;
     }
     const id = out.length > n ? parseFactId(o.id) : null;
     if (id) out[n].id = id;

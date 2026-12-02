@@ -288,6 +288,8 @@ export async function foldOtherBoards(
     });
     if (!built.ok) continue;
     appendBoardTiles(body, built.body as unknown as Record<string, unknown>, b);
+    // Any board's ToA invocation rules turn the plugin's Invocations reading on (lib/toaInvocations).
+    if ((built.body as { toaInvos?: boolean }).toaInvos) body.toaInvos = true;
     // clan-scope: global -- multi-board tracking spans a character's clans by design; b.eventId came from that character's own live seats.
     const ev = await db.query.events.findFirst({ where: eq(events.id, b.eventId) });
     const place = ev?.tilesRevealed ? await boardPlace(ev, b.teamId, args.userId).catch(() => null) : null;

@@ -5,6 +5,7 @@
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
 import { normalizeGearRules, roomsError } from '@/lib/gearRules';
+import { invocationRuleError, normalizeInvocationRule } from '@/lib/toaInvocations';
 import { RAID_OPTIONS, type RaidId, type RaidModeId } from '@/lib/tileCreatorConfig';
 import { hiscoresKeyForMonster } from '@/lib/killSource';
 import { compareVersions } from '@/lib/tileRequirementChecks';
@@ -143,7 +144,15 @@ export function validateConditions(raw: unknown): Check<TileConditions | null> {
     const gear = normalizeGearRules(v.gear);
     if (gear) out.gear = gear;
   }
-  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear;
+  if (v.toaInvos != null) {
+    const inv = normalizeInvocationRule(v.toaInvos);
+    if (inv) {
+      const err = invocationRuleError(inv);
+      if (err) return bad(err);
+      out.toaInvos = inv;
+    }
+  }
+  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear && !out.toaInvos;
   return { ok: true, value: empty ? null : out };
 }
 
@@ -157,6 +166,11 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   if (tileType === RAID_TILE_TYPE) {
     if (!c.raids?.length) return 'A raid tile needs at least one raid.';
     if (c.toaLevel) return 'The ToA drop level is for drop tiles; put the level on the ToA raid instead.';
+    if (c.toaInvos && !c.raids.some((p) => p.raid === 'toa')) return 'ToA invocations need ToA among the raid tile\'s raids.';
+    if (c.toaInvos) {
+      const err = invocationRuleError(c.toaInvos);
+      if (err) return err;
+    }
     return c.gear?.rooms ? roomsError(c.gear.rooms) : null;
   }
   if (raidOnly) return 'Raids, deaths and teammates are conditions of a raid tile.';
@@ -174,6 +188,11 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
   if (c.gear?.rooms && tileType !== RAID_TILE_TYPE) return 'Raid rooms are a rule of a raid tile.';
   if (c.gear?.rooms) return roomsError(c.gear.rooms);
+  if (c.toaInvos) {
+    if (tileType !== 'kill' && tileType !== 'drop' && tileType !== 'timed') return 'ToA invocations are a rule of raid, kill, drop and timed tiles.';
+    if (hasStat) return 'ToA invocations need the plugin to see the raid: switch the tile to the plugin.';
+    return invocationRuleError(c.toaInvos);
+  }
   return null;
 }
 
@@ -355,11 +374,11 @@ export function raidFactsSupportedBy(version: string | null | undefined): boolea
 
 /**
  * A tile only site-judged facts may credit from the plugin: a raid tile, or one whose conditions the
- * plugin can't be trusted to have checked (a start count, a ToA level).
+ * plugin can't be trusted to have checked (a start count, a ToA level, gear, ToA invocations).
  */
 export function conditionedForPlugin(tile: { tileType?: string | null; conditions?: string | null }): boolean {
   if (tile.tileType === RAID_TILE_TYPE) return true;
   const c = parseStored(tile.conditions ?? null);
   // A log tile's "first" is proven by the slot line itself (see conditionsKindError).
-  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel || !!c.gear);
+  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel || !!c.gear || !!c.toaInvos);
 }
