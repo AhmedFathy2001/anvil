@@ -49,12 +49,12 @@ const dateShort = (iso: string) =>
 const WEEK_KIND: Record<string, HubKind> = { skill: 'sotw', boss: 'botw', efficiency: 'eff' };
 
 function unitFor(w: HomeWeekly): string {
-  if (w.hunt) return 'drops';
+  if (w.hunt) return w.huntPoints ? 'points' : 'drops';
   return w.type === 'skill' ? 'XP' : w.type === 'boss' ? 'KC' : 'h';
 }
 
 function weeklyValue(w: HomeWeekly, value: number): string {
-  if (w.hunt) return `${value.toLocaleString()} ${value === 1 ? 'drop' : 'drops'}`;
+  if (w.hunt) return `${value.toLocaleString()} ${w.huntPoints ? (value === 1 ? 'point' : 'points') : value === 1 ? 'drop' : 'drops'}`;
   if (w.type === 'efficiency') return `${(value / 1000).toFixed(1)}h`;
   return `${short(value)} ${unitFor(w)}`;
 }
@@ -412,7 +412,7 @@ function WeeklyLiveCard({ w }: { w: HomeWeekly }) {
           </span>
           <h3 className="mt-1.5 truncate text-xl font-extrabold">{w.title}</h3>
           <p className="mt-0.5 text-[12.5px] text-text-muted">
-            {scoredOfEntered(w.scoring, w.entrants)} · ends {dateShort(w.endDate)}
+            {scoredOfEntered(w.scoring, w.entrants)}, ends {dateShort(w.endDate)}
           </p>
         </div>
       </div>
@@ -477,7 +477,7 @@ function EventLiveCard({ e }: { e: HomeEvent }) {
           <h3 className="truncate text-xl font-extrabold">{e.name}</h3>
           <p className="mt-0.5 text-[12.5px] text-text-muted">
             {e.shape}
-            {e.chips.length > 0 && <> · {e.chips.join(' · ')}</>}
+            {e.chips.length > 0 && <>, {e.chips.join(', ')}</>}
           </p>
         </div>
       </div>

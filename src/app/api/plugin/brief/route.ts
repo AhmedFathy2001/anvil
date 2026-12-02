@@ -90,7 +90,7 @@ export async function GET(request: Request) {
         const kind = w.type === 'skill' ? 'SOTW' : w.type === 'efficiency' ? 'EOTW' : w.type === 'hunt' ? 'Item hunt' : 'BOTW';
         return {
           label: `${kind} ${w.metricLabel}`,
-          unit: w.type === 'skill' ? ('XP' as const) : w.type === 'efficiency' ? ('h' as const) : w.type === 'hunt' ? ('drops' as const) : ('KC' as const),
+          unit: w.type === 'skill' ? ('XP' as const) : w.type === 'efficiency' ? ('h' as const) : w.type === 'hunt' ? (w.rushRules?.length ? ('points' as const) : ('drops' as const)) : ('KC' as const),
           rank: you?.rank ?? null,
           gained: you?.gained ?? 0,
           ahead,
