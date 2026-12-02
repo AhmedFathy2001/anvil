@@ -243,10 +243,21 @@ export interface TileFact {
 }
 
 /**
+ * A boss fight that ended in the player's death (no kill, no screenshot). Its `enc` says how long it
+ * lasted (`t`): a survival tile (lib/gearRules `survive`, or a 'longest' competitive tile) takes it.
+ */
+export interface FightFact {
+  k: 'fight';
+  /** The NPC fought, as the game names it. */
+  n: string;
+  out: 'death';
+}
+
+/**
  * `done`: a fact the plugin re-sends after a transient filing failure carries the tiles it already
  * landed on (or was refused by), so only the ones that failed are filed again.
  */
-export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact) & {
+export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact | FightFact) & {
   done?: number[];
   /** The fight behind a kill or a clear (lib/gearRules Encounter), from a plugin that tracks one. */
   enc?: unknown;
@@ -297,6 +308,9 @@ export interface Credit {
   /** The encounter's gear value and the encounter itself, when the fact carried one. */
   gp?: number;
   enc?: Encounter;
+  /** Kill tiles timing a fight (survival, 'longest'): how long it lasted, s; `died` for a death. */
+  sec?: number;
+  died?: true;
 }
 
 export interface MatchResult {
@@ -329,7 +343,7 @@ function competing(row: { compete?: string | null }): boolean {
 function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
-  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score';
+  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score' || row.compete === 'longest';
   if (!needed) return {};
   if (!enc) {
     out.notes.push(notCounted(row, "your gear wasn't seen; update the Anvil plugin"));
@@ -655,6 +669,11 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
     }
     const gear = gearPass(kill, (fact as Fact).enc, out);
     if (!gear) continue;
+    const sec = timesFight(kill) ? gear.enc?.t : undefined;
+    if (kill.compete === 'longest' && sec == null) {
+      out.notes.push(notCounted(kill, "the fight's length wasn't seen; update the Anvil plugin"));
+      continue;
+    }
     // Never more than the tile still needs: an inflated count must not fan out into a flood of pings.
     // A competitive tile has no "needs": every kill is its result.
     const amount = compete ? moved : Math.min(moved, kill.requiredAmount - kill.currentAmount);
@@ -676,7 +695,71 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
       pingMax: kill.pingMax,
       ...(compete ? { compete: true as const } : {}),
       ...gear,
+      ...(sec != null ? { sec } : {}),
       ...(bar ? { judged: true as const } : {}),
+    });
+  }
+}
+
+/** A kill tile that times its fights: a survival rule, or ranked on the longest fight. */
+function timesFight(k: KillTile): boolean {
+  return k.compete === 'longest' || (k.conditions?.gear?.survive ?? 0) > 0;
+}
+
+/** The kill tiles a fought NPC's name reaches: by its own name, else by the boss it names. */
+function fightTiles(name: string, index: Map<string, KillTile[]>): KillTile[] {
+  const own = index.get(name.trim().toLowerCase());
+  if (own?.length) return own;
+  const boss = bossKeyForName(name);
+  const out: KillTile[] = [];
+  if (boss) for (const n of kcNamesForKey(boss)) for (const k of index.get(n) ?? []) if (!out.includes(k)) out.push(k);
+  return out;
+}
+
+/**
+ * A death in a boss fight: one fight on each survival tile for that boss (a 'longest' tile ranks it by
+ * how long it lasted; a "survive N minutes" tile counts it when it lasted long enough). The fight's
+ * other rules (gear, spells) hold as for a kill. Any other kill tile ignores a death.
+ */
+export function matchFight(fact: FightFact, t: Tracked, out: MatchResult, index = killIndex(t), skip?: Set<number>): void {
+  if (fact.out !== 'death') return;
+  for (const kill of fightTiles(fact.n, index)) {
+    if (!timesFight(kill) || skip?.has(kill.tileId)) continue;
+    const compete = competing(kill);
+    if (!compete && kill.currentAmount >= kill.requiredAmount) continue;
+    // A death has no count line: a start-count tile takes it only when the start count is known.
+    const bar = kill.conditions?.startCount;
+    if (bar) {
+      const why = startCountRefusal(bar, kill.startCount ?? null, null, 1, KILL_WORDS);
+      if (why) {
+        out.notes.push(notCounted(kill, why));
+        continue;
+      }
+    }
+    const gear = gearPass(kill, (fact as Fact).enc, out);
+    if (!gear) continue;
+    const sec = gear.enc?.t;
+    if (sec == null) {
+      out.notes.push(notCounted(kill, "the fight's length wasn't seen; update the Anvil plugin"));
+      continue;
+    }
+    if (kill.capOf != null && kill.capOf > 0) continue;
+    kill.currentAmount += 1;
+    out.credits.push({
+      kind: 'kill',
+      tileId: kill.tileId,
+      label: kill.label,
+      amount: 1,
+      have: kill.currentAmount,
+      of: kill.requiredAmount,
+      board: kill.board,
+      parts: [1],
+      pingMax: kill.pingMax,
+      ...(compete ? { compete: true as const } : {}),
+      ...gear,
+      sec,
+      died: true,
+      judged: true,
     });
   }
 }
@@ -819,6 +902,7 @@ export function matchFacts(facts: Fact[], t: Tracked, gear?: GearCheck): MatchRe
     else if (f.k === 'kill') matchKill(f, t, out, index, skip);
     else if (f.k === 'tile') matchTile(f, t, out, skip);
     else if (f.k === 'raid') matchRaid(f, t, out, skip);
+    else if (f.k === 'fight') matchFight(f, t, out, index, skip);
     for (const c of out.credits.slice(from)) c.fi = [i];
   });
   return out;
@@ -873,7 +957,8 @@ export function coalesce(credits: Credit[]): Credit[] {
   for (const c of credits) {
     const key = `${c.kind}:${c.tileId}:${c.itemId ?? '-'}`;
     const had = byKey.get(key);
-    if (!had || c.kind === 'value' || c.kind === 'tile' || c.kind === 'raid') {
+    // A timed fight (survival, 'longest') is its own run, with its own length: never merged.
+    if (!had || c.kind === 'value' || c.kind === 'tile' || c.kind === 'raid' || c.sec != null) {
       const copy = { ...c, parts: c.parts ? [...c.parts] : undefined, fi: c.fi ? [...c.fi] : undefined };
       if (!had) byKey.set(key, copy);
       out.push(copy);

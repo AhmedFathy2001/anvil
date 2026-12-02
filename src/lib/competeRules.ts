@@ -9,7 +9,7 @@
 import { clockWords } from '@/lib/tileConditions';
 import { type ScoreRule, scoreWords } from '@/lib/competeScore';
 
-export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score'] as const;
+export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score', 'longest'] as const;
 export type CompeteMeasure = (typeof COMPETE_MEASURES)[number];
 
 export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
@@ -22,6 +22,8 @@ const KINDS: Record<CompeteMeasure, string[]> = {
   fastest: ['timed', 'raid'],
   cheapest: ['timed', 'raid', 'kill'],
   score: ['timed', 'raid'],
+  // How long a boss fight lasted (first hit to the kill or the death): a kill tile's boss.
+  longest: ['kill'],
 };
 
 export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
@@ -29,24 +31,26 @@ export const COMPETE_LABEL: Record<CompeteMeasure, string> = {
   fastest: 'Fastest',
   cheapest: 'Cheapest gear',
   score: 'Best score',
+  longest: 'Longest survived',
 };
 
 /** Why a tile can't compete on this measure, or null. */
 export function competeError(tileType: string | null | undefined, measure: CompeteMeasure): string | null {
   if (KINDS[measure].includes(tileType ?? '')) return null;
   if (measure === 'fastest' || measure === 'score') return 'This needs a timed or raid tile: those have a clear time.';
+  if (measure === 'longest') return 'This needs a kill tile on a boss: the fight is timed from your first hit.';
   return 'A competitive tile has to be a kill, timed or raid tile.';
 }
 
-/** Lower is better for time and gear; higher for counts. */
+/** Lower is better for time and gear; higher for counts and for how long a fight was survived. */
 export function lowerWins(m: CompeteMeasure): boolean {
-  return m !== 'most';
+  return m !== 'most' && m !== 'longest';
 }
 
 /** A result in words: "37 kills", "22:41", "1.2m gear", or a custom score ("24:22"). */
 export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, rule?: ScoreRule | null): string {
   if (m === 'score') return scoreWords(rule ?? {}, value);
-  if (m === 'fastest') return clockWords(value);
+  if (m === 'fastest' || m === 'longest') return clockWords(value);
   if (m === 'cheapest') return `${fmtGp(value)} gear`;
   return `${value.toLocaleString('en-US')} ${value === 1 ? 'kill' : 'kills'}`;
 }
@@ -55,7 +59,7 @@ export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number)
 export interface CompeteRun {
   teamId: number;
   playerId: number | null;
-  /** 'most': the amount; 'fastest': seconds; 'cheapest': gp. Null = not a result for this measure. */
+  /** 'most': the amount; 'fastest' / 'longest': seconds; 'cheapest': gp. Null = not a result for this measure. */
   value: number | null;
   /** When it was credited, ms. */
   at: number;
@@ -107,11 +111,12 @@ export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false)
       if (!had || s.value > had.value || (s.value === had.value && first(s, had) < 0)) best.set(s.teamId, s);
     }
   } else {
+    const low = lowerWins(m);
     for (const r of sorted) {
       const had = best.get(r.teamId);
       // Sorted by time, so a tie keeps the earlier run.
       const run = { teamId: r.teamId, value: r.value as number, playerId: r.playerId, at: r.at, seq: r.seq, tie: r.tie, ref: r.ref };
-      if (!had || run.value < had.value || (run.value === had.value && ties(run, had) < 0)) best.set(r.teamId, run);
+      if (!had || (low ? run.value < had.value : run.value > had.value) || (run.value === had.value && ties(run, had) < 0)) best.set(r.teamId, run);
     }
   }
   const low = lowerWins(m);
@@ -121,7 +126,7 @@ export function rankCompete(m: CompeteMeasure, runs: CompeteRun[], solo = false)
 /** The value a submission row carries for this measure. */
 export function runValue(m: CompeteMeasure, row: { amount: number; durationSeconds: number | null; gearValue: number | null }): number | null {
   if (m === 'most') return row.amount;
-  if (m === 'fastest') return row.durationSeconds && row.durationSeconds > 0 ? row.durationSeconds : null;
+  if (m === 'fastest' || m === 'longest') return row.durationSeconds && row.durationSeconds > 0 ? row.durationSeconds : null;
   return row.gearValue != null && row.gearValue >= 0 ? row.gearValue : null;
 }
 

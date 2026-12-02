@@ -57,6 +57,9 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
         <span className="font-semibold text-gold">{COMPETE_LABEL[m]} wins.</span>{' '}
         {ended ? 'The leader at the end took this tile.' : 'The leader holds this tile until the event ends; beat their result to take it.'}
       </p>
+      {m === 'longest' && (
+        <p className="text-[11px] text-text-muted">Each fight is timed from the player’s first hit to the kill or their death, so a time can read a little short. Fights with the plugin off aren’t seen.</p>
+      )}
       {rows == null ? (
         <p className="text-xs text-text-muted">Loading the standings…</p>
       ) : rows.length === 0 ? (
