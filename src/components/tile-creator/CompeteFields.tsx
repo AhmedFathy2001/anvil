@@ -617,7 +617,7 @@ function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial
     <div className="space-y-1">
       <p className="text-xs font-medium text-foreground/85">Spells and special attacks</p>
       <p className="text-xs text-text-muted">
-        Best effort: read from the spells you click and from your autocast setting when you attack while autocasting. A spell cast any other way isn’t seen.
+        Read from the plugin: a manual cast is the spell you click on the monster, an autocast is your autocast setting when you attack. Best effort: a spell the plugin didn’t see being cast won’t count against the rule.
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
         {SPELL_FAMILIES.map((f) => (

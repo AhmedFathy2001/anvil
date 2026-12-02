@@ -107,7 +107,7 @@ export function raidText(c: Credit): { title: string; detail: string; note: stri
     return {
       title: 'BINGO RUN',
       detail: `${c.label}  ${bits.join('  ')}${bits.length ? '  ' : ''}(${c.have}/${c.of})`,
-      note: `[Auto] ${place} ${word} run${f.dl != null ? ` to ${word} ${f.dl}` : ''}${f.sec == null ? '' : f.to != null ? `, ${word} ${f.to} cleared at ${clock(f.sec)} of ${word} time` : `, ${clock(f.sec)} of ${word} time`}, checked and counted by the site from the RuneLite plugin`,
+      note: `[Auto] ${place}${f.dl != null ? `, reached ${word} ${f.dl}` : ''}${f.sec == null ? '' : f.to != null ? `, ${word} ${f.to} cleared at ${clock(f.sec)} of ${word} time` : `, ${clock(f.sec)} of ${word} time`}, checked and counted by the site from the RuneLite plugin`,
     };
   }
   const bits = [f.sec != null ? clock(f.sec) : null, f.party ? `party ${f.party}` : null, f.lvl != null ? `level ${f.lvl}` : null].filter(Boolean);

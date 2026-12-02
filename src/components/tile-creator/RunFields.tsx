@@ -1,6 +1,6 @@
 'use client';
 
-// A run tile's fields (lib/runKinds): which run (a delve run or a wave run), the delve / wave to
+// A run tile's fields (lib/runKinds): which kind (a delve level or a wave reached), the delve / wave to
 // reach in one run, and an optional time at that depth. Stored as a raid tile, never shown as one.
 
 import { AddChip, Chip, ClockInput, ConditionRow, NumberInput } from '@/components/tile-creator/ConditionFields';

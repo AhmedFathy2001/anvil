@@ -146,7 +146,7 @@ const KINDS: { key: TileKind; label: string; blurb: string }[] = [
   { key: 'timed', label: 'Timed clear', blurb: 'Clear an activity under a time cap (Inferno, raids, Colosseum). Plugin times it and bakes the result.' },
   { key: 'deathless', label: 'Deathless raid', blurb: 'Complete a raid with ZERO party deaths, N times. Plugin counts deaths in the instance and credits off the completion message.' },
   { key: 'raid', label: 'Raid with conditions', blurb: 'N clears of the raids you pick, each with its own bar (time, party size, scale, challenge time, ToA level), plus nobody dies / teammates / count at the start. The plugin reports each clear; the site checks it.' },
-  { key: 'run', label: 'Runs (delves, waves)', blurb: 'N runs that reach a depth in one go: a delve run (Doom of Mokhaiotl) or a wave run (Fortis Colosseum, Inferno, Fight Caves), with an optional time at that depth and the gear rules. The plugin reports each run when it ends; the site checks it.' },
+  { key: 'run', label: 'Reach a wave or delve', blurb: 'Get to a delve level at Doom of Mokhaiotl, or a wave at the Fortis Colosseum, Inferno or Fight Caves, in one go, with an optional time limit and the gear rules. The plugin reports each attempt when it ends; the site checks it.' },
   { key: 'lms', label: 'LMS placement', blurb: 'Place top-N in Last Man Standing (1 = win), M times. Plugin-detected at game end, baked screenshot.' },
   { key: 'value', label: 'Loot value', blurb: 'Loot worth X gp — one big haul, or hauls summing to a target. Loot keys, PvP kills, any drop. Plugin prices the haul and bakes proof.' },
   { key: 'diary', label: 'Diary', blurb: 'Complete achievement-diary tiers during the event — a specific diary or any diary of a tier. Plugin-detected off the completion message.' },
@@ -4063,7 +4063,7 @@ function TileTrackingEditor({
         </details>
       )}
 
-      {/* ---- RUN KIND (delve / wave runs: stored as a raid tile, never shown as one) ---- */}
+      {/* ---- RUN KIND (delve levels / waves reached: stored as a raid tile, never shown as one) ---- */}
       {isRun && (
         <div className="space-y-3 rounded-lg border border-accent-green/20 bg-accent-green/5 p-3">
           <div>
