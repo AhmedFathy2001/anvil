@@ -834,6 +834,12 @@ test('matchFacts: the same item from two kills with anything between them counts
   assert.equal(tile.currentAmount, 2);
   // A different stack, another source or an inferred one is never folded.
   const t2 = drop({ tileId: 2, itemIds: [100], requiredAmount: 9 });
-  run({ trackedDrops: [t2] }, [loot([[100, 1]]), loot([[100, 2]]), loot([[100, 2]], { src: 'Vorkath' }), loot([[100, 2]], { src: 'Vorkath', inf: 'x' })]);
-  assert.equal(t2.currentAmount, 7);
+  run({ trackedDrops: [t2] }, [loot([[100, 1]]), loot([[100, 2]]), loot([[100, 3]], { src: 'Vorkath' }), loot([[100, 3]], { src: 'Vorkath', inf: 'x' })]);
+  assert.equal(t2.currentAmount, 9);
+});
+
+test('matchFacts: a fire cape off the Jad kill line and again from the loot event counts once', () => {
+  const tile = drop({ tileId: 1, itemIds: [6570], requiredAmount: 5 });
+  run({ trackedDrops: [tile] }, [{ k: 'kill', n: { 'tztok-jad': 1 } }, loot([[6570, 1]], { src: 'TzTok-Jad' }), loot([[6570, 1]], { src: 'TzHaar Fight Cave', kind: 'event' })]);
+  assert.equal(tile.currentAmount, 1);
 });

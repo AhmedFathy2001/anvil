@@ -490,10 +490,13 @@ function completedSet(t: Tracked): Set<number> {
   return new Set((t.completedTiles ?? []).map((c) => c.tileId));
 }
 
-/** The same loot fact twice: same source, same tracked items and amounts (an inferred one never folds). */
+/**
+ * The same loot fact twice: the same tracked items and amounts (an inferred one never folds). The
+ * source may differ: a fire cape is credited off Jad's kill line, then reported again by the loot
+ * event under the minigame's name.
+ */
 export function sameLoot(a: Fact, b: Fact): boolean {
   if (a.k !== 'loot' || b.k !== 'loot' || a.inf || b.inf) return false;
-  if ((a.src ?? '').toLowerCase() !== (b.src ?? '').toLowerCase()) return false;
   const key = (f: LootFact) => f.items.map(([id, q]) => `${id}x${q}`).sort().join(',');
   return key(a) === key(b);
 }

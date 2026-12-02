@@ -1106,6 +1106,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
       who = (await db.query.users.findFirst({ where: eq(users.id, actingUser!.userId) }))?.displayName || actingUser!.username || 'an admin';
     } else {
       if (amount > row.amount) return NextResponse.json({ error: 'Only a clan admin can raise a credit’s amount' }, { status: 403 });
+      // As DELETE: a finished or locked event is the clan admin's to correct, nobody else's.
+      const locked = await assertEventEditable(eId);
+      if (locked) return locked;
       who = await lowerAmountBy(row, eId, actingUser);
       if (!who) return NextResponse.json({ error: 'You can only change credits you could delete' }, { status: 403 });
     }
