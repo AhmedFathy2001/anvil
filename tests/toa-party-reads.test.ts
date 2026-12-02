@@ -1,0 +1,190 @@
+// Pure tests for pooling the party's ToA Invocations-tab reads (lib/toaPartyReads): fresh reads, the
+// same-raid match, the newest read winning, a disagreement held for staff, the older-plugin path,
+// the `toa` fact parse, and the credit's flag and note through match and plan. No database.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  FRESH_READ_SECONDS,
+  NO_FRESH_READ,
+  READS_DISAGREE,
+  TOA_READS_DISAGREE_FLAG,
+  isFreshRead,
+  judgeToaRun,
+  partyNote,
+  pickPartyRead,
+  readLine,
+  rsnKey,
+  sameRaid,
+  toPartyRead,
+  type PartyRead,
+} from '@/lib/toaPartyReads';
+import { parseInvocationRead } from '@/lib/toaInvocations';
+import { parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
+import { matchFacts, type FactBoard, type RaidTile } from '@/lib/pluginFacts/match';
+import { planSubmissions } from '@/lib/pluginFacts/plan';
+import type { TileConditions } from '@/lib/tileConditions';
+
+const E0 = 1_796_000_000;
+const PATH = ['Walk the Path', 'Insanity']; // 100
+const SWAP = ['Walk the Path', 'Pathmaster']; // 100 too: the same level, another set
+
+/** Ann's own read; Bob and Cy are her party. */
+const ann = (o: Partial<PartyRead> = {}): PartyRead => ({ accountId: 1, rsn: 'Ann', key: 'ann', e0: E0, l0: 100, il: 100, i: PATH, ia: 300, pt: ['ann', 'bob', 'cy'], ...o });
+const bob = (o: Partial<PartyRead> = {}): PartyRead => ({ accountId: 2, rsn: 'Bob', key: 'bob', e0: E0 + 1, l0: 100, il: 100, i: PATH, ia: 40, pt: ['ann', 'bob', 'cy'], ...o });
+const cy = (o: Partial<PartyRead> = {}): PartyRead => ({ accountId: 3, rsn: 'Cy', key: 'cy', e0: E0 + 2, l0: 100, il: 100, i: PATH, ia: 10, pt: ['ann', 'bob', 'cy'], ...o });
+
+test('names fold like the rest of the site: case, spaces, underscores, non-breaking spaces', () => {
+  assert.equal(rsnKey(' GIM_Nis Bro '), 'gim nis bro');
+});
+
+test('a read is fresh only when the tab was seen at most 2 minutes before entering', () => {
+  assert.equal(FRESH_READ_SECONDS, 120);
+  assert.equal(isFreshRead({ ia: 120, i: [] }), true);
+  assert.equal(isFreshRead({ ia: 121, i: PATH }), false);
+  assert.equal(isFreshRead({ ia: null, i: PATH }), false);
+  assert.equal(isFreshRead({ ia: 5, i: null }), false);
+});
+
+test('same raid: own reads, or a member named in the party who names this player back, same level, within 60s', () => {
+  const me = ann();
+  assert.equal(sameRaid(me, bob()), true);
+  assert.equal(sameRaid(me, ann({ e0: E0 + 30 })), true);
+  assert.equal(sameRaid(me, bob({ e0: E0 + 61 })), false);
+  assert.equal(sameRaid(me, bob({ l0: 150 })), false);
+  // Bob's instance didn't have Ann in it: another raid.
+  assert.equal(sameRaid(me, bob({ pt: ['bob', 'cy'] })), false);
+  // Dee claims Ann, but Ann never saw Dee.
+  assert.equal(sameRaid(me, { ...bob(), accountId: 4, rsn: 'Dee', key: 'dee' }), false);
+});
+
+test('the newest fresh read wins, and the pool agreeing is no flag', () => {
+  const v = pickPartyRead(ann({ ia: 90 }), [bob(), cy()]);
+  assert.equal(v.by, 'Cy');
+  assert.equal(v.age, 10);
+  assert.equal(v.disagree, false);
+  assert.equal(v.fresh, 3);
+  assert.deepEqual(v.read, { i: PATH, il: 100, l0: 100 });
+  // Stale reads never count, however many.
+  const stale = pickPartyRead(ann(), [bob({ ia: 500 }), cy({ ia: 121 })]);
+  assert.equal(stale.read, null);
+  // Reads from another raid are ignored even when fresh.
+  assert.equal(pickPartyRead(ann(), [bob({ e0: E0 + 400 })]).read, null);
+});
+
+test('the stale-read hole: Ann looked 5 minutes before entering, the leader swapped, Bob saw the swap', () => {
+  const rule = { need: ['Insanity'] };
+  // Before: Ann's own old read alone, level unchanged, would have passed (the old check).
+  const own = { i: PATH, il: 100, l0: 100, ia: 300, e0: E0, pt: ['Bob', 'Cy'] };
+  assert.deepEqual(judgeToaRun(rule, own, pickPartyRead(ann(), []), 100), { ok: false, why: `Invocations not confirmed: ${NO_FRESH_READ}` });
+  // Bob's fresh read says Insanity was off: refused on the newest read.
+  const v = pickPartyRead(ann(), [bob({ i: SWAP })]);
+  assert.equal(v.disagree, false); // Ann's read isn't fresh, so it doesn't disagree
+  assert.deepEqual(judgeToaRun(rule, own, v, 100), { ok: false, why: 'Insanity was not on' });
+});
+
+test('fresh reads that disagree: judged on the newest, held for staff with the reason', () => {
+  const v = pickPartyRead(ann({ ia: 100 }), [bob({ i: SWAP, ia: 30 })]);
+  assert.equal(v.disagree, true);
+  assert.equal(v.by, 'Bob');
+  const own = { i: PATH, il: 100, l0: 100, ia: 100, e0: E0, pt: ['Bob'] };
+  const passes = judgeToaRun({ need: ['Pathmaster'] }, own, v, 100);
+  assert.equal(passes.ok, true);
+  assert.equal(passes.ok && passes.flag, TOA_READS_DISAGREE_FLAG);
+  assert.equal(passes.ok && passes.note, `Invocations: Walk the Path, Pathmaster. Read by Bob 30s before entering. The party's reads disagree: invocations changed in the lobby.`);
+  // The newest read failing is a refusal, with the disagreement said.
+  assert.deepEqual(judgeToaRun({ need: ['Insanity'] }, own, v, 100), { ok: false, why: `Insanity was not on (${READS_DISAGREE})` });
+});
+
+test('no fresh read: refused, unless the tile counts unconfirmed runs (then the own last read is judged)', () => {
+  const own = { i: PATH, il: 100, l0: 100, ia: 600, e0: E0, pt: [] };
+  const none = pickPartyRead(toPartyRead({ accountId: 1, rsn: 'Ann' }, own)!, []);
+  assert.equal(none.read, null);
+  assert.equal(judgeToaRun({ need: ['Insanity'] }, own, none, 100).ok, false);
+  assert.deepEqual(judgeToaRun({ need: ['Insanity'], unconfirmed: 'allow' }, own, none, 100), { ok: true });
+  assert.deepEqual(judgeToaRun({ need: ['Pathmaster'], unconfirmed: 'allow' }, own, none, 100), { ok: false, why: 'Pathmaster was not on' });
+  // A run with no pooled verdict at all is the same as none.
+  assert.equal(judgeToaRun({ need: ['Insanity'] }, own, undefined, 100).ok, false);
+});
+
+test('the level checks stay: the tab level must match the entry level, and a failed timer lowers the end level', () => {
+  const tabOff = pickPartyRead(ann({ ia: 10, il: 95 }), []);
+  const own = { i: PATH, il: 95, l0: 100, ia: 10, e0: E0 };
+  const r = judgeToaRun({ need: ['Insanity'] }, own, tabOff, 100);
+  assert.equal(r.ok, false);
+  assert.match(!r.ok ? r.why : '', /adds up to 95, the raid started at 100/);
+  const timer = ['Walk for It', 'Walk the Path', 'Insanity']; // 110
+  const t = pickPartyRead(ann({ ia: 10, il: 110, l0: 110, i: timer }), []);
+  const own2 = { i: timer, il: 110, l0: 110, ia: 10, e0: E0 };
+  assert.deepEqual(judgeToaRun({ need: ['Walk for It'] }, own2, t, 100), { ok: false, why: 'the timer failed: the raid ended at 100 instead of 110' });
+  assert.equal(judgeToaRun({ need: ['Walk for It'] }, own2, t, 110).ok, true);
+});
+
+test('an older plugin (no entry time, no ia) is judged exactly as before', () => {
+  const old = { i: PATH, il: 100, l0: 100 };
+  assert.deepEqual(judgeToaRun({ need: ['Insanity'] }, old, undefined, 100), { ok: true });
+  assert.equal(judgeToaRun({ need: ['Insanity'] }, { i: PATH, il: 90, l0: 100 }, undefined, 100).ok, false);
+  // Its reads never join a pool.
+  assert.equal(toPartyRead({ accountId: 1, rsn: 'Ann' }, old), null);
+});
+
+test('toPartyRead: names folded, invocation names in the game spelling, no ia without a set', () => {
+  const r = toPartyRead({ accountId: 7, rsn: 'Ann_B' }, { i: ['insanity'], il: 50, l0: 50, ia: 12, e0: E0, pt: ['Bob Two', 'bob two', 'CY'] })!;
+  assert.deepEqual(r, { accountId: 7, rsn: 'Ann_B', key: 'ann b', e0: E0, l0: 50, il: 50, i: ['Insanity'], ia: 12, pt: ['bob two', 'cy'] });
+  assert.equal(toPartyRead({ accountId: 7, rsn: 'A' }, { l0: 50, e0: E0, ia: 5 })!.ia, null);
+});
+
+test('readLine and partyNote: plain words, no middle dots', () => {
+  assert.equal(readLine('Bob', 40), 'Read by Bob 40s before entering');
+  assert.equal(readLine('Bob', 65), 'Read by Bob 1m 5s before entering');
+  assert.equal(readLine('Bob', 120), 'Read by Bob 2m before entering');
+  const note = partyNote(pickPartyRead(ann({ ia: 40, i: [] , il: 0, l0: 0}), []));
+  assert.equal(note, 'Invocations: none. Read by Ann 40s before entering.');
+  assert.ok(!note!.includes('·'));
+});
+
+test('parse: the new enc fields, and `toa` facts are kept apart from the facts that credit', () => {
+  const enc = { i: PATH, il: 100, l0: 100, ia: 40, e0: E0, pt: ['Bob', 'Cy', 42, ''] };
+  assert.deepEqual(parseInvocationRead(enc), { i: PATH, il: 100, l0: 100, ia: 40, e0: E0, pt: ['Bob', 'Cy'] });
+  assert.deepEqual(parseInvocationRead({ ...enc, ia: -1, e0: 12 }), { i: PATH, il: 100, l0: 100, pt: ['Bob', 'Cy'] });
+  const raw = [
+    { k: 'toa', enc: { i: PATH, il: 100, ia: 40, l0: 100, e0: E0, pt: ['Bob'] } },
+    { k: 'toa', enc: { l0: 100, e0: E0, pt: [] } }, // no read: kept, it still places the player
+    { k: 'toa', enc: { i: PATH } }, // no entry: not a pool read
+    { k: 'raid', key: 'tombs of amascut', lvl: 100, enc },
+  ];
+  // The `toa` facts never reach matching and never error.
+  const facts = parseFacts(raw);
+  assert.equal(facts.length, 1);
+  assert.equal(facts[0].k, 'raid');
+  assert.equal(facts[0].inv?.e0, E0);
+  const reads = parseToaReads(raw);
+  assert.equal(reads.length, 2);
+  assert.equal(reads[0].ia, 40);
+  assert.equal(reads[1].i, undefined);
+});
+
+const invos = (rule: object): TileConditions => ({ v: 1, toaInvos: rule });
+const board: FactBoard = { eventId: 1, teamId: 2, playerId: 3 };
+
+test('match and plan: a disagreeing pool files the credit flagged, with whose read in the note', () => {
+  const raid = (): RaidTile => ({ tileId: 1, label: 'Path raid', requiredAmount: 1, currentAmount: 0, keys: ['tombs of amascut'], conditions: { ...invos({ need: ['Walk the Path'] }), raids: [{ raid: 'toa', toa: { min: 0, entry: true } }] }, board });
+  const inv = { i: PATH, il: 100, l0: 100, ia: 100, e0: E0, pt: ['Bob'] };
+  const toa = pickPartyRead(ann({ ia: 100 }), [bob({ i: SWAP, ia: 30 })]);
+  const m = matchFacts([{ k: 'raid', key: 'tombs of amascut', lvl: 100, inv, toa }], { trackedRaids: [raid()] });
+  assert.equal(m.credits.length, 1);
+  assert.equal(m.credits[0].inferred, TOA_READS_DISAGREE_FLAG);
+  const [plan] = planSubmissions(m.credits, () => board, null, null, null);
+  assert.equal(plan.body.inferred, TOA_READS_DISAGREE_FLAG);
+  assert.match(String(plan.body.note), /Read by Bob 30s before entering\. The party's reads disagree: invocations changed in the lobby\.$/);
+
+  // Agreeing: no flag, the note still says whose read it was.
+  const agree = pickPartyRead(ann({ ia: 100 }), [bob()]);
+  const ok = matchFacts([{ k: 'raid', key: 'tombs of amascut', lvl: 100, inv, toa: agree }], { trackedRaids: [raid()] });
+  assert.equal(ok.credits[0].inferred, undefined);
+  assert.equal(String(planSubmissions(ok.credits, () => board, null, null, null)[0].body.note), '[Auto] Tombs Of Amascut clear checked and counted by the site from the RuneLite plugin. Invocations: Walk the Path, Insanity. Read by Bob 40s before entering.');
+
+  // A current plugin with nobody's fresh read: refused in plain words.
+  const none = matchFacts([{ k: 'raid', key: 'tombs of amascut', lvl: 100, inv: { ...inv, ia: 400 }, toa: pickPartyRead(ann(), []) }], { trackedRaids: [raid()] });
+  assert.deepEqual(none.notes, [`Not counted: Path raid: Invocations not confirmed: ${NO_FRESH_READ}.`]);
+});

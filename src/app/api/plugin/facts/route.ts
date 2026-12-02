@@ -3,7 +3,10 @@ import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { coalesce, crossesProofMilestone, matchFacts, type Credit } from '@/lib/pluginFacts/match';
 import { loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
-import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
+import { MAX_FACTS, parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
+import { poolToaReads } from '@/lib/toaPartyReadsDb';
+import { pickPartyRead, toPartyRead } from '@/lib/toaPartyReads';
+import { playedCharacter } from '@/lib/pluginAccount';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
 import { creditOutcome, planSubmissions, retryFacts, type Coop, type Outcome } from '@/lib/pluginFacts/plan';
@@ -75,6 +78,26 @@ export async function POST(request: Request) {
   const settled = owner ? await settledFactIds(owner, sentIds).catch(() => new Set<string>()) : new Set<string>();
   const { fresh: facts, duplicateIds } = splitDuplicates(sent, settled);
   const duplicate = new Set(duplicateIds);
+  // ToA invocations (lib/toaPartyReads): store this character's Invocations-tab reads (from its ToA
+  // facts and its `toa` facts, which credit nothing) and pool the party's, so each ToA fact is judged
+  // on the newest fresh read anyone in the raid made. An older plugin sends no entry time: its facts
+  // get no pooled read and are judged as before. If the pool can't be reached, each fact falls back
+  // to its own read (fresh or not), never to a refusal for the outage alone.
+  const toaReads = [...facts.flatMap((f) => (f.inv?.e0 != null ? [f.inv] : [])), ...parseToaReads(body?.facts)];
+  if (toaReads.length) {
+    const who = await resolvePluginCharacter(request).catch(() => null);
+    const pooled = await poolToaReads(who?.accountId ?? null, toaReads).catch((err) => {
+      console.warn('[plugin/facts] toa read pool failed', (err as Error).message);
+      return null;
+    });
+    const self = { accountId: who?.accountId ?? 0, rsn: playedCharacter(request)?.rsn ?? '' };
+    for (const f of facts) {
+      if (f.inv?.e0 == null) continue;
+      const own = toPartyRead(self, f.inv);
+      const v = pooled?.get(f.inv) ?? (own ? pickPartyRead(own, []) : null);
+      if (v) f.toa = v;
+    }
+  }
   // A running Boss Rush counts kill facts first, board or no board (lib/itemHuntDb creditRushKills):
   // each fact once per rush, by its id. A failure here never stands in the way of a board's credit.
   const rushHit = new Set<number>();
@@ -225,7 +248,10 @@ export async function POST(request: Request) {
   }
   console.info('[plugin/facts] timing', { ms: Date.now() - t0, ...marks, facts: facts.length, filings: plans.length });
   const retry = [
-    ...retryFacts(facts, credits, (c) => (outcomes.has(c) ? creditOutcome(outcomes.get(c)!) : undefined)).map((f) => {
+    ...retryFacts(facts, credits, (c) => (outcomes.has(c) ? creditOutcome(outcomes.get(c)!) : undefined)).map((sentBack) => {
+      // The pooled ToA read is the site's own working: worked out again when the fact comes back.
+      const f = { ...sentBack };
+      delete f.toa;
       const on = f.id ? alreadyOn.get(f.id) : undefined;
       return on ? { ...f, done: [...new Set([...(f.done ?? []), ...on])] } : f;
     }),

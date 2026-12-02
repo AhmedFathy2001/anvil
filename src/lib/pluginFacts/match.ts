@@ -28,7 +28,8 @@ import {
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
 import { type Encounter, type GearLookup, encounterUpTo, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
-import { type InvocationRead, hasInvocationRule, judgeInvocations } from '@/lib/toaInvocations';
+import { type InvocationRead, hasInvocationRule } from '@/lib/toaInvocations';
+import { judgeToaRun, type PartyVerdict } from '@/lib/toaPartyReads';
 import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure, isSupplyMeasure } from '@/lib/competeRules';
 
@@ -282,6 +283,11 @@ export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact | Figh
   id?: string;
   /** Inside ToA: the invocations read off the party's tab (lib/toaInvocations), from the fact's `enc`. */
   inv?: InvocationRead;
+  /**
+   * Inside ToA, from a current plugin: the party's pooled read for this run (lib/toaPartyReads),
+   * worked out by the facts route before matching. Absent = an older plugin, or none to work out.
+   */
+  toa?: PartyVerdict;
 };
 
 export type CreditKind = 'drop' | 'value' | 'kill' | 'tile' | 'raid';
@@ -330,6 +336,8 @@ export interface Credit {
   /** Kill tiles timing a fight (survival, 'longest'): how long it lasted, s; `died` for a death. */
   sec?: number;
   died?: true;
+  /** A ToA run judged on invocations: the set, whose read and its age, for staff (lib/toaPartyReads partyNote). */
+  invNote?: string;
 }
 
 export interface MatchResult {
@@ -385,15 +393,16 @@ function gearPass(row: { label: string; board?: FactBoard | null; conditions?: T
  * The tile's ToA invocation rule (lib/toaInvocations) against the fact's read: {} when the tile has
  * none, the `judged` mark when it passed, null with a note when refused.
  */
-function invosPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null }, fact: Fact, lvl: number | null | undefined, out: MatchResult): { judged?: true } | null {
+function invosPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null }, fact: Fact, lvl: number | null | undefined, out: MatchResult): { judged?: true; inferred?: string; invNote?: string } | null {
   const rule = row.conditions?.toaInvos;
   if (!hasInvocationRule(rule)) return {};
-  const v = judgeInvocations(rule, fact.inv, lvl);
+  const v = judgeToaRun(rule, fact.inv, fact.toa, lvl);
   if (!v.ok) {
     out.notes.push(notCounted(row, v.why));
     return null;
   }
-  return { judged: true };
+  // The party's reads disagreeing is a soft hold: the credit carries the flag for staff review.
+  return { judged: true, ...(v.flag ? { inferred: v.flag } : {}), ...(v.note ? { invNote: v.note } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -920,7 +929,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
       }
     }
     // A ToA clear only: the tile's other raids have no invocations.
-    if (run.raid === 'toa' && !invosPass(r, fact as Fact, run.lvl, out)) continue;
+    const invos = run.raid === 'toa' ? invosPass(r, fact as Fact, run.lvl, out) : {};
+    if (!invos) continue;
     // A run with a depth: food and drink are judged up to that depth only (the plugin's running
     // counts), so eating at wave 40 doesn't fail a "wave 30, no food" tile.
     // TODO: max-food / max-doses limits (another branch) should read these same cut counts.
@@ -952,7 +962,7 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     const runFacts = compete
       ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
       : undefined;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), ...invos, judged: true });
   }
 }
 
@@ -1042,6 +1052,7 @@ export function coalesce(credits: Credit[]): Credit[] {
     had.of = c.of;
     if (c.parts) had.parts = [...(had.parts ?? []), ...c.parts];
     if (c.inferred) had.inferred = c.inferred;
+    if (c.invNote && !had.invNote?.includes(c.invNote)) had.invNote = had.invNote ? `${had.invNote} ${c.invNote}` : c.invNote;
     // A batch of kills from several fights: the cheapest of them is its result (each passed its rules).
     if (c.gp != null && (had.gp == null || c.gp < had.gp)) {
       had.gp = c.gp;

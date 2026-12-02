@@ -6313,3 +6313,31 @@ export const clips = pgTable('clips', {
   index('clips_user_file_idx').on(t.userId, t.fileHash),
 ]);
 export type Clip = typeof clips.$inferSelect;
+
+/**
+ * ToA Invocations-tab reads, pooled per raid (lib/toaPartyReads): one row per character per raid
+ * entry, from every ToA fact a current plugin sends (its `enc` i / il / ia / l0 / e0 / pt). A
+ * member's run is judged on the newest fresh read anyone in the same party made. Pruned after two
+ * days (lib/toaPartyReadsDb pruneToaReads). drizzle/0320.
+ */
+export const toaPartyReads = pgTable('toa_party_reads', {
+  id: serial('id').primaryKey(),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  /** The character's name when the read came in, and folded (lib/toaPartyReads rsnKey). */
+  rsn: text('rsn').notNull(),
+  rsnKey: text('rsn_key').notNull(),
+  /** Raid entry time, unix seconds; the raid level at entry. */
+  e0: bigint('e0', { mode: 'number' }).notNull(),
+  l0: integer('l0').notNull(),
+  /** The tab's level and the invocations seen on (JSON array); null when the tab was never seen. */
+  il: integer('il'),
+  invocations: text('invocations'),
+  /** Seconds between the last look at the tab and entering; null when it was never seen. */
+  ia: integer('ia'),
+  /** The names seen in the raid instance, folded, JSON array. */
+  party: text('party').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('toa_party_reads_account_e0_idx').on(table.accountId, table.e0),
+  index('toa_party_reads_e0_idx').on(table.e0),
+]);
