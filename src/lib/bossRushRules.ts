@@ -96,11 +96,14 @@ export function rushFromInput(raw: unknown, opts: { stored?: boolean } = {}): Ru
 
 function carryFromInput(raw: unknown, at: unknown): Pick<RushRules, 'carry' | 'carriedAt'> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-  // No prototype: a name like "constructor" is just a name.
-  const carry: Record<string, number> = Object.create(null);
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>).slice(0, 2000)) {
-    if (typeof v === 'number' && Number.isFinite(v) && v > 0) carry[k.slice(0, 40)] = Math.min(1_000_000, Math.round(v));
-  }
+  // A plain object (it goes to the settings page as is), built from entries so a name like
+  // "constructor" or "__proto__" is just an own key; readers check Object.hasOwn (lib/itemHuntDb).
+  const carry: Record<string, number> = Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>)
+      .slice(0, 2000)
+      .filter((e): e is [string, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0)
+      .map(([k, v]) => [k.slice(0, 40), Math.min(1_000_000, Math.round(v))]),
+  );
   return { carry, ...(typeof at === 'string' && at ? { carriedAt: at.slice(0, 40) } : {}) };
 }
 

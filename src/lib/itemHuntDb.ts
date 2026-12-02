@@ -924,16 +924,16 @@ async function rushCarry(config: HuntConfig, competitionId: number): Promise<Rec
     .where(eq(weeklyParticipants.competitionId, competitionId));
   const tracked = huntStat(config) != null;
   const off = new Set(config.rush.targets.filter((t) => bossKeyForName(t) == null).map((t) => t.toLowerCase()));
-  const out: Record<string, number> = Object.create(null);
+  const out: [string, number][] = [];
   for (const r of rows) {
     const gain = tracked && r.base != null && r.cur != null ? Math.max(0, r.cur - r.base) : 0;
     const offHiscores = Object.entries(r.byTarget ?? {}).reduce((n, [t, v]) => n + (off.has(t.toLowerCase()) && typeof v === 'number' ? v : 0), 0);
     // Less what plugin only will score of the plugin's own: a kill reported twice (a raid's chest) is held there, so it is not taken off here.
     const plugin = Math.min(r.kc ?? 0, rushHiscoresCheck(r.byTarget, bossKeyForName, r.baseParts, r.hiscoresParts).scored);
     const extra = gain + offHiscores - plugin;
-    if (extra > 0) out[huntRsnKey(r.rsn)] = extra;
+    if (extra > 0) out.push([huntRsnKey(r.rsn), extra]);
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 /**
