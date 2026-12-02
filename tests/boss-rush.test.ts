@@ -393,3 +393,15 @@ test('kills carried over a switch to plugin only survive a re-read, and junk is 
   assert.equal(r.carriedAt, '2026-11-29T10:00:00.000Z');
   assert.equal(rushFromInput({ kcSource: 'plugin' }).carry, undefined);
 });
+
+test('carried kills are a plain object, so the settings page can be sent them', () => {
+  const r = rushFromInput({ kcSource: 'plugin', carry: { constructor: 3, __proto__x: 1, yakatak: 2 } }, { stored: true });
+  // Server Components refuse objects without Object.prototype (the prod crash on 2026-12-02).
+  assert.equal(Object.getPrototypeOf(r.carry), Object.prototype);
+  assert.equal(Object.hasOwn(r.carry!, 'constructor'), true);
+  assert.equal(r.carry!.constructor as unknown, 3);
+  const evil = JSON.parse('{"__proto__": 9, "ok": 1}');
+  const e = rushFromInput({ kcSource: 'plugin', carry: evil }, { stored: true });
+  assert.equal(Object.getPrototypeOf(e.carry), Object.prototype);
+  assert.equal(({} as Record<string, unknown>).ok, undefined);
+});
