@@ -1080,31 +1080,36 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
   const actingUser = await verifyUser();
-  if (!atLeast(actingUser?.role, 'moderator')) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
   const body = await request.json().catch(() => null);
   const sId = parseInt(new URL(request.url).searchParams.get('submissionId') ?? '', 10);
   if (!Number.isInteger(sId)) return NextResponse.json({ error: 'submissionId required' }, { status: 400 });
 
-  // CORRECT A CREDIT'S AMOUNT in place (clan admins): the plugin counted 1 of a 450 stack, or a typo.
-  // The row keeps its picture, player and time; the change is written into its note, and the tile's
-  // completion is worked out again either way (up to done, or back to not done).
+  // CORRECT A CREDIT'S AMOUNT in place: the plugin counted 1 of a 450 stack, one drop three times, or
+  // a typo. A clan admin may set any amount. Anyone who could delete the credit (a moderator, the
+  // team's captain or staff, the player who filed it) may only LOWER it: taking part of it off is
+  // less than deleting it all. The row keeps its picture, player and time; the change is written into
+  // its note, and the tile's completion is worked out again either way (up to done, or back to not done).
   if (body?.action === 'set-amount') {
-    if (!atLeast(actingUser?.role, 'admin')) return NextResponse.json({ error: 'Only a clan admin can change a credit’s amount' }, { status: 403 });
     const amount = body.amount;
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > 2_147_483_647) {
       return NextResponse.json({ error: 'amount must be a whole number of at least 1' }, { status: 400 });
     }
     const [row] = await db
-      .select({ id: submissions.id, tileId: submissions.tileId, teamId: submissions.teamId, amount: submissions.amount, note: submissions.note })
+      .select({ id: submissions.id, tileId: submissions.tileId, teamId: submissions.teamId, amount: submissions.amount, note: submissions.note, playerId: submissions.playerId, creditPlayerId: submissions.creditPlayerId })
       .from(submissions)
       .innerJoin(tiles, eq(tiles.id, submissions.tileId))
       .where(and(eq(submissions.id, sId), eq(tiles.eventId, eId)))
       .limit(1);
     if (!row) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
+    let who: string | null = null;
+    if (atLeast(actingUser?.role, 'admin')) {
+      who = (await db.query.users.findFirst({ where: eq(users.id, actingUser!.userId) }))?.displayName || actingUser!.username || 'an admin';
+    } else {
+      if (amount > row.amount) return NextResponse.json({ error: 'Only a clan admin can raise a credit’s amount' }, { status: 403 });
+      who = await lowerAmountBy(row, eId, actingUser);
+      if (!who) return NextResponse.json({ error: 'You can only change credits you could delete' }, { status: 403 });
+    }
     if (row.amount !== amount) {
-      const who = (await db.query.users.findFirst({ where: eq(users.id, actingUser!.userId) }))?.displayName || actingUser!.username || 'an admin';
       const trail = `[Staff] amount ${row.amount} → ${amount} by ${who}`;
       await db
         .update(submissions)
@@ -1114,6 +1119,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
     }
     return NextResponse.json({ ok: true, amount });
   }
+
+  if (!atLeast(actingUser?.role, 'moderator')) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
   // Which piece of an item set a credit is. A credit filed while the tile was a plain drop pool (or
   // by an older plugin) names no item, and an item set counts nothing without one: staff link it here.
   if (body?.action === 'set-item') {
@@ -1164,4 +1174,28 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   if (updated.length === 0) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
   track('proof.reviewed', { userId: actingUser?.userId });
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * Who may lower a credit without being a clan admin, named for its note: a moderator, or whoever
+ * DELETE would let remove it (the team's captain or staff, the player who filed it). Null: nobody.
+ */
+async function lowerAmountBy(
+  row: { teamId: number; playerId: number | null; creditPlayerId: number | null },
+  eId: number,
+  actingUser: Awaited<ReturnType<typeof verifyUser>>,
+): Promise<string | null> {
+  if (await verifyAdminOrModerator()) {
+    if (!actingUser) return 'a moderator';
+    return (await db.query.users.findFirst({ where: eq(users.id, actingUser.userId) }))?.displayName || actingUser.username || 'a moderator';
+  }
+  const captain = await verifyCaptain();
+  const player = await verifyPlayer();
+  const resolved = !teamCredentialCovers(row.teamId, captain) ? await resolveTeamManagement(row.teamId) : null;
+  const membership = resolved && resolved.eventId === eId ? resolved : null;
+  if (!captain && !player && !membership) return null;
+  if (decideDeleteAccess(row, { captain, player, membership }) === 'denied') return null;
+  if (captain && captain.teamId === row.teamId) return 'the captain';
+  if (membership?.canManage) return membership.isCaptain ? 'the captain' : 'team staff';
+  return 'the player';
 }

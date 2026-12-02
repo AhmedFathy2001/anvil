@@ -818,3 +818,22 @@ test('fact keys: per person, per tile, and read back to their id', () => {
   assert.equal(factIdOfKey(7, 'fact:8:abcdefgh'), null, 'another person\'s key');
   assert.equal(factIdOfKey(7, 'drop:abcdefgh'), null, 'a chat feed key');
 });
+
+test('matchFacts: one kill reported three times in a row (loot event + a drop line per item) counts once', () => {
+  // Prod 2026-12-01: a KQ kill with sharks, a Dragon 2h sword and magic seeds credited the sword ×3.
+  const tile = drop({ tileId: 1, itemIds: [7158], requiredAmount: 5, sourceNpcs: ['Kalphite Queen'] });
+  const sword = () => loot([[7158, 1]], { src: 'Kalphite Queen' });
+  const out = run({ trackedDrops: [tile] }, [sword(), sword(), sword()]);
+  assert.equal(out.credits.reduce((n, c) => n + c.amount, 0), 1);
+  assert.equal(tile.currentAmount, 1);
+});
+
+test('matchFacts: the same item from two kills with anything between them counts twice', () => {
+  const tile = drop({ tileId: 1, itemIds: [7158], requiredAmount: 5 });
+  const out = run({ trackedDrops: [tile] }, [loot([[7158, 1]]), { k: 'kill', n: { 'kalphite queen': 1 } }, loot([[7158, 1]])]);
+  assert.equal(tile.currentAmount, 2);
+  // A different stack, another source or an inferred one is never folded.
+  const t2 = drop({ tileId: 2, itemIds: [100], requiredAmount: 9 });
+  run({ trackedDrops: [t2] }, [loot([[100, 1]]), loot([[100, 2]]), loot([[100, 2]], { src: 'Vorkath' }), loot([[100, 2]], { src: 'Vorkath', inf: 'x' })]);
+  assert.equal(t2.currentAmount, 7);
+});
