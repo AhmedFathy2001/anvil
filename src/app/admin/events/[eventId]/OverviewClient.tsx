@@ -182,6 +182,21 @@ export default function OverviewClient({
         })
     : [];
 
+  // Correcting a credit's amount in place: a clan admin sets any amount, a captain or team staff may
+  // only lower one (the route decides).
+  async function handleSetAmount(submissionId: number, amount: number) {
+    const res = await clanFetch(`/api/events/${event.id}/submissions?submissionId=${submissionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set-amount', amount }),
+    });
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.error || 'Could not change that amount.');
+    }
+    setSubmissions((list) => list.map((s) => (s.id === submissionId ? { ...s, amount } : s)));
+  }
+
   async function deleteSubmission(submissionId: number, reason: string) {
     await clanFetch(
       `/api/events/${event.id}/submissions?submissionId=${submissionId}&reason=${encodeURIComponent(reason)}`,
@@ -335,6 +350,7 @@ export default function OverviewClient({
           canManage={true}
           canToggle={false}
           onDelete={deleteSubmission}
+          onSetAmount={handleSetAmount}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
           teamNameById={teamNameById}

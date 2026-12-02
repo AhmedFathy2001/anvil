@@ -500,6 +500,17 @@ function completedSet(t: Tracked): Set<number> {
   return new Set((t.completedTiles ?? []).map((c) => c.tileId));
 }
 
+/**
+ * The same loot fact twice: the same tracked items and amounts (an inferred one never folds). The
+ * source may differ: a fire cape is credited off Jad's kill line, then reported again by the loot
+ * event under the minigame's name.
+ */
+export function sameLoot(a: Fact, b: Fact): boolean {
+  if (a.k !== 'loot' || b.k !== 'loot' || a.inf || b.inf) return false;
+  const key = (f: LootFact) => f.items.map(([id, q]) => `${id}x${q}`).sort().join(',');
+  return key(a) === key(b);
+}
+
 /** Drops: processLoot. Every tile tracking an item is credited (a sunfire piece on two tiles counts on both). */
 export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: Set<number>): void {
   const drops = t.trackedDrops ?? [];
@@ -798,6 +809,10 @@ export function matchFacts(facts: Fact[], t: Tracked, gear?: GearCheck): MatchRe
   facts.forEach((f, i) => {
     const from = out.credits.length;
     const skip = f.done?.length ? new Set(f.done) : undefined;
+    // One kill's tracked item reported again straight after (the loot event, then a "received a
+    // drop" line per item of that loot): the same drop, counted once. Two real kills between
+    // flushes each bring their own kill line or other loot in between.
+    if (f.k === 'loot' && i > 0 && sameLoot(facts[i - 1], f)) return;
     if (f.k === 'loot') matchLoot(f, t, out, skip);
     else if (f.k === 'value') matchValue(f, t, out, skip);
     else if (f.k === 'kill') matchKill(f, t, out, index, skip);
