@@ -774,7 +774,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         {me && ownRace && (
           <section aria-label={solo ? 'Your race' : 'Your team'} className="mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[220px_minmax(0,1fr)]">
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'} · {me.team.name}</div>
+              <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
                 {!curtain && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
                 {!curtain && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
