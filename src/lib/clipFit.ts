@@ -1,12 +1,13 @@
 /**
  * Fit an OBS clip under Discord's upload limit, on the box, without keeping it.
  *
- * A replay buffer is often 30 s or more at a high bitrate, far past the 10 MB an unboosted server's
+ * A replay buffer is often 30 s or more at a high bitrate, often past the ~20 MB an unboosted server's
  * webhook takes. Two steps, cheapest first, each only when still needed:
  *   1. Cut to the moment: the last {@link CLIP_TAIL_S} seconds (the plugin saves the buffer a few
  *      seconds after the moment, so the moment sits near the end). Stream copy, no re-encode, and it
  *      also remuxes MKV/MOV/WebM to an MP4 Discord plays inline.
- *   2. Shrink: one re-encode, at most 720p, at the bitrate that lands under the limit.
+ *   2. Shrink: one re-encode at the bitrate that lands under the limit, at the source's size when that
+ *      bitrate carries it, else 720p.
  * Still too big after that (a very long tail, a broken file) → null, and the plugin keeps the file.
  *
  * Runs one clip at a time at low priority with two threads: the box also serves the site. Temp
@@ -17,6 +18,8 @@ import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+import { encodeHeight } from './clipArchiveRules.ts';
 
 /** Seconds kept from the end of the replay: ~12 s before the moment, ~3 s after. */
 export const CLIP_TAIL_S = 15;
@@ -54,12 +57,15 @@ export function trimArgs(input: string, output: string, format: 'mov' | 'matrosk
   return ['-hide_banner', '-loglevel', 'error', '-y', '-sseof', `-${CLIP_TAIL_S}`, ...inputFrom(format, input), '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', output];
 }
 
-/** Step 2: one re-encode, at most 720p, at `videoKbps`. */
-export function encodeArgs(input: string, output: string, videoKbps: number): string[] {
+/**
+ * Step 2: one re-encode at `videoKbps`. `height` scales down to that height (never up); null keeps the
+ * source's own size (lib/clipArchiveRules encodeHeight: only when the bitrate carries it).
+ */
+export function encodeArgs(input: string, output: string, videoKbps: number, height: number | null = 720): string[] {
   return [
     '-hide_banner', '-loglevel', 'error', '-y', ...inputFrom('mov', input),
     '-map', '0:v:0', '-map', '0:a?',
-    '-vf', "scale=-2:'min(720,ih)'",
+    ...(height != null ? ['-vf', `scale=-2:'min(${height},ih)'`] : []),
     '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${videoKbps}k`, '-maxrate', `${videoKbps}k`, '-bufsize', `${videoKbps * 2}k`,
     '-c:a', 'aac', '-b:a', `${AUDIO_KBPS}k`,
     '-threads', '2', '-movflags', '+faststart', output,
@@ -80,6 +86,13 @@ async function seconds(file: string): Promise<number> {
   return Number(out.trim());
 }
 
+/** The first video stream's height, or null when ffprobe can't say. */
+async function height(file: string): Promise<number | null> {
+  const out = await run('ffprobe', ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-select_streams', 'v:0', '-show_entries', 'stream=height', '-of', 'default=nw=1:nk=1', file]).catch(() => '');
+  const h = Number(out.trim().split('\n')[0]);
+  return Number.isFinite(h) && h > 0 ? h : null;
+}
+
 // One clip at a time, box-wide for this process, and only a few waiting: each holds its upload in
 // memory, so a burst past this is refused (the plugin keeps the file) rather than queued.
 let queue: Promise<unknown> = Promise.resolve();
@@ -95,14 +108,15 @@ export interface FittedClip {
 }
 
 /**
- * The clip as it can be posted under `capBytes`: as sent when it already fits and is an MP4, else
- * cut, else cut and shrunk. Null when it can't be made to fit (or ffmpeg isn't there).
+ * The clip as it can be posted under `capBytes`: as sent when it is an MP4 no bigger than `asIsBytes`
+ * (default `capBytes`), else cut, else cut and shrunk. Null when it can't be made to fit (or ffmpeg
+ * isn't there).
  */
-export async function fitClip(bytes: ArrayBuffer, fileName: string, capBytes: number): Promise<FittedClip | null> {
+export async function fitClip(bytes: ArrayBuffer, fileName: string, capBytes: number, asIsBytes: number = capBytes): Promise<FittedClip | null> {
   const name = (fileName || 'clip.mp4').replace(/[^\w.-]+/g, '_').slice(0, 80) || 'clip.mp4';
   const format = containerOf(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
   if (!format) return null;
-  if (bytes.byteLength <= capBytes && format === 'mov' && /\.mp4$/i.test(name)) return { bytes, filename: name };
+  if (bytes.byteLength <= asIsBytes && format === 'mov' && /\.mp4$/i.test(name)) return { bytes, filename: name };
   return fitQueued(bytes, format, capBytes, name.replace(/\.[^.]*$/, '') + '.mp4');
 }
 
@@ -125,7 +139,8 @@ async function fitOnDisk(bytes: ArrayBuffer, format: 'mov' | 'matroska', capByte
     const kbps = shrinkVideoKbps(capBytes, await seconds(cut));
     if (kbps == null) return null;
     const small = join(dir, 'small.mp4');
-    await run('ffmpeg', encodeArgs(cut, small, kbps));
+    // The source's own size when the bitrate carries it, else 720p.
+    await run('ffmpeg', encodeArgs(cut, small, kbps, encodeHeight(await height(cut), kbps)));
     return (await stat(small)).size <= capBytes ? { bytes: toArrayBuffer(await readFile(small)), filename } : null;
   } catch {
     return null;

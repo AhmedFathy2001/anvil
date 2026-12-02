@@ -32,7 +32,9 @@ import {
   publicClipCaption,
   type ProfileClipQuery,
 } from '@/lib/clipFeedRules';
-import { deleteWebhookMessageState, readWebhookMessage } from '@/lib/discord';
+import { deleteWebhookMessageState, readWebhookMessage, type PostedWebhookMessage } from '@/lib/discord';
+import { deleteArchiveCopy, readArchiveCopy } from '@/lib/clipArchive';
+import { clipCopies, copiesOutcome, FRESH_LINK_MS, type CopyKind, type CopyState } from '@/lib/clipArchiveRules';
 import { log } from '@/lib/logger';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
@@ -342,11 +344,14 @@ export async function publicClipFor(id: number, viewer: ClipViewer | null): Prom
 // ── Playing one ──────────────────────────────────────────────────────────────────────────────────
 //
 // Discord's attachment links expire after about a day, so a play re-reads the message through the
-// webhook that posted it, which hands back a fresh link. That link is kept a few minutes per clip,
-// so a busy feed (or a page of seeks) reads each message once, not once per viewer.
+// webhook that posted it, which hands back a fresh link. That link is kept ~20 hours per clip, so a
+// busy feed (or a page of seeks) reads each message about once a day, not once per viewer.
+//
+// Two copies (lib/clipArchive): the clan's or personal one first, then Anvil's archive copy. A clip
+// is gone only when both are.
 
-const FRESH_MS = 5 * 60_000;
-const FRESH_MAX = 500;
+const FRESH_MS = FRESH_LINK_MS;
+const FRESH_MAX = 2000;
 /** Least recently used first: a hit moves to the end, the front goes when full. */
 const fresh = new Map<number, { url: string; poster: string | null; until: number }>();
 
@@ -360,9 +365,23 @@ export async function freshClipMedia(clip: Clip, now = Date.now()): Promise<{ ur
   return r.state === 'ok' ? r.media : null;
 }
 
+type CopyRead = { state: 'ok'; message: PostedWebhookMessage; filename: string | null } | { state: 'gone' | 'error' };
+
+async function readCopy(clip: Clip, kind: CopyKind): Promise<CopyRead> {
+  if (kind === 'archive') {
+    const r = await readArchiveCopy(clip);
+    return r.state === 'ok' ? { ...r, filename: clip.archiveFilename } : r;
+  }
+  const hook = clip.messageId ? await clipWebhookUrl(clip) : null;
+  // The webhook it posted through is no longer set anywhere: nothing can read that message again.
+  if (!hook || !clip.messageId) return { state: 'gone' };
+  const r = await readWebhookMessage(hook, clip.messageId);
+  return r.state === 'ok' ? { ...r, filename: clip.filename } : r;
+}
+
 /**
- * freshClipMedia, saying why there is none: 'gone' (Discord says the message or its webhook is no
- * more, and the clip has just been marked removed) or 'error' (Discord couldn't answer; nothing changes).
+ * freshClipMedia, saying why there is none: 'gone' (every copy's message or webhook is no more, and
+ * the clip has just been marked removed) or 'error' (Discord couldn't answer; nothing changes).
  */
 export async function clipMedia(
   clip: Clip,
@@ -375,28 +394,27 @@ export async function clipMedia(
     return { state: 'ok', media: hit };
   }
   fresh.delete(clip.id);
-  if (!clip.messageId) return { state: 'gone' };
-  const hook = await clipWebhookUrl(clip);
-  // The webhook it posted through is no longer set anywhere: nothing can read the message again.
-  if (!hook) {
-    await markClipRemoved(clip.id, 'webhook-unset');
-    return { state: 'gone' };
+  const states: CopyState[] = [];
+  for (const kind of clipCopies(clip)) {
+    const read = await readCopy(clip, kind);
+    if (read.state !== 'ok') {
+      states.push(read.state);
+      continue;
+    }
+    const attachment = read.message.attachments?.find((a) => a.filename === read.filename) ?? read.message.attachments?.[0];
+    // The message is there but its video isn't (edited away): that copy is as good as gone.
+    if (!attachment?.url) {
+      states.push('gone');
+      continue;
+    }
+    while (fresh.size >= FRESH_MAX) fresh.delete(fresh.keys().next().value!);
+    const entry = { url: attachment.url, poster: clipPosterUrl(attachment.proxy_url), until: now + FRESH_MS };
+    fresh.set(clip.id, entry);
+    return { state: 'ok', media: entry };
   }
-  const read = await readWebhookMessage(hook, clip.messageId);
-  if (read.state !== 'ok') {
-    if (read.state === 'gone') await markClipRemoved(clip.id, 'discord-404');
-    return { state: read.state };
-  }
-  const attachment = read.message.attachments?.find((a) => a.filename === clip.filename) ?? read.message.attachments?.[0];
-  // The message is there but its video isn't (edited away): as good as gone.
-  if (!attachment?.url) {
-    await markClipRemoved(clip.id, 'no-attachment');
-    return { state: 'gone' };
-  }
-  while (fresh.size >= FRESH_MAX) fresh.delete(fresh.keys().next().value!);
-  const entry = { url: attachment.url, poster: clipPosterUrl(attachment.proxy_url), until: now + FRESH_MS };
-  fresh.set(clip.id, entry);
-  return { state: 'ok', media: entry };
+  const outcome = copiesOutcome(states);
+  if (outcome === 'gone' && states.length > 0) await markClipRemoved(clip.id, 'every-copy-gone');
+  return { state: outcome === 'ok' ? 'error' : outcome };
 }
 
 /** Out of every list for good (it still counts toward its owner's clip limit: the post happened). */
@@ -432,20 +450,28 @@ export async function setClipClanHidden(id: number, hidden: boolean, byUserId: n
 }
 
 /**
- * Delete the clip's Discord message through the webhook that posted it, then mark it removed.
- * 'unreachable': the webhook is no longer set, so the message can't be deleted from here; the clip is
- * still removed from Anvil. 'error': Discord refused or didn't answer; nothing changes.
+ * Delete both of the clip's Discord messages (its clan or personal copy through the webhook that
+ * posted it, then the archive copy), then mark it removed and forget the references. 'unreachable':
+ * no copy's webhook is known any more, so nothing could be deleted from here; the clip is still
+ * removed from Anvil. 'error': Discord refused or didn't answer; nothing changes, and a second try
+ * is safe (a message already gone counts as deleted).
  */
 export async function deleteClip(clip: Clip): Promise<'deleted' | 'unreachable' | 'error'> {
   const hook = clip.messageId ? await clipWebhookUrl(clip) : null;
-  if (!hook || !clip.messageId) {
-    await markClipRemoved(clip.id, 'owner-delete-unreachable');
-    return 'unreachable';
+  let reached = false;
+  if (hook && clip.messageId) {
+    if ((await deleteWebhookMessageState(hook, clip.messageId)) === 'error') return 'error';
+    reached = true;
   }
-  const res = await deleteWebhookMessageState(hook, clip.messageId);
-  if (res === 'error') return 'error';
-  await markClipRemoved(clip.id, 'owner-delete');
-  return 'deleted';
+  const archive = await deleteArchiveCopy(clip);
+  if (archive === 'error') return 'error';
+  if (archive === 'deleted') reached = true;
+  await markClipRemoved(clip.id, reached ? 'owner-delete' : 'owner-delete-unreachable');
+  await db
+    .update(clips)
+    .set({ messageId: null, webhookId: null, archiveMessageId: null, archiveWebhookId: null, archiveChannelId: null, archiveAttachmentId: null })
+    .where(eq(clips.id, clip.id));
+  return reached ? 'deleted' : 'unreachable';
 }
 
 // ── The sweep ────────────────────────────────────────────────────────────────────────────────────

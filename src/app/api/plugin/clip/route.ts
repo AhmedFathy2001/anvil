@@ -17,7 +17,9 @@ import { apexOrigin } from '@/lib/seo';
 import { supporterForUsers, withSupporterAuthor } from '@/lib/supporter';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { postClipMessage } from '@/lib/discord';
-import { ClipBusyError, fitClip } from '@/lib/clipFit';
+import { ClipBusyError, fitClip, type FittedClip } from '@/lib/clipFit';
+import { archiveClipSoon } from '@/lib/clipArchive';
+import { CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES, nextSmallerTarget } from '@/lib/clipArchiveRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, claimClipFile, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
 import { createHash } from 'node:crypto';
@@ -55,7 +57,7 @@ import { events, practiceBoards, type Clip } from '@/db/schema';
 // here rather than spending the upload — the plugin then tells the player it stayed local.
 // TODO: a clip's destination guild may allow more (boost tiers); read its limit and raise this per post.
 const MAX_CLIP_BYTES = 10 * 1024 * 1024;
-// A token clip may arrive bigger: the box cuts it to the moment and shrinks it under MAX_CLIP_BYTES
+// A token clip may arrive bigger: the box cuts it to the moment and shrinks it under 19 MB (lib/clipArchiveRules CLIP_FIT_BYTES)
 // (lib/clipFit). Past this it isn't worth the upload: 20 s of replay at any sane OBS bitrate is well
 // under it, and the plugin keeps (and doesn't send) anything bigger. Matches next.config
 // proxyClientMaxBodySize.
@@ -324,11 +326,12 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     ? withBoosterAuthor(rawEmbed, apexOrigin())
     : withSupporterAuthor(rawEmbed, supporter?.tier.id ?? null, apexOrigin(), supporter?.style ?? null, supporter?.tenure.id ?? null);
 
-  // Cut to the moment and shrunk under the limit when it has to be (lib/clipFit). The bytes live only
-  // for this call: read, posted, and let go of when it returns.
-  let fitted;
+  // Sent as it is up to 19.5 MB; past that cut to the moment and shrunk under 19 MB (lib/clipFit,
+  // lib/clipArchiveRules). The bytes live only for this call and the archive copy after it: read,
+  // posted, and let go of. Nothing is written to disk past the fitter's own temp folder.
+  let fitted: FittedClip | null;
   try {
-    fitted = await fitClip(bytes, file.name, MAX_CLIP_BYTES);
+    fitted = await fitClip(bytes, file.name, CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES);
   } catch (err) {
     if (!(err instanceof ClipBusyError)) throw err;
     // Busy: handed back unspent, so the plugin's retry a minute later can still post it.
@@ -337,14 +340,24 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
   }
   if (!fitted) {
     await settleClip(clip.id, { status: 'failed' });
-    return NextResponse.json({ error: 'Clip too large', maxBytes: MAX_CLIP_BYTES }, { status: 413 });
+    return NextResponse.json({ error: 'Clip too large', maxBytes: CLIP_FIT_BYTES }, { status: 413 });
   }
-  const filename = fitted.filename;
-  const posted = await postClipMessage(target.url, {
-    embed,
-    attachment: { bytes: fitted.bytes, filename },
-    clanId: target.clanId,
-  });
+  let sent = fitted;
+  let posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId });
+  // The clan's server takes less than the usual limit: shrink to the next size down and try again.
+  // The archive still gets the bigger file.
+  for (let target2 = nextSmallerTarget(sent.bytes.byteLength); posted.status === 413 && target2 != null; target2 = nextSmallerTarget(sent.bytes.byteLength)) {
+    let smaller: FittedClip | null = null;
+    try {
+      smaller = await fitClip(sent.bytes, sent.filename, target2, 0);
+    } catch (err) {
+      if (!(err instanceof ClipBusyError)) throw err;
+    }
+    if (!smaller || smaller.bytes.byteLength >= sent.bytes.byteLength) break;
+    sent = smaller;
+    posted = await postClipMessage(target.url, { embed, attachment: { bytes: sent.bytes, filename: sent.filename }, clanId: target.clanId });
+  }
+  const filename = sent.filename;
   if (!posted.ok || !posted.webhookUrl) {
     // Discord said no (too big for the guild, webhook gone): the plugin keeps its file.
     await settleClip(clip.id, { status: 'failed' });
@@ -360,5 +373,8 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     messageId: posted.message?.id ?? null,
     filename: posted.message?.attachments?.[0]?.filename ?? filename,
   });
+  // The second copy, in Anvil's own archive server (lib/clipArchive): in the background, after the
+  // clan post, never failing it. The biggest file that fit, not one shrunk for this clan's server.
+  archiveClipSoon(clip.id, fitted, embed);
   return NextResponse.json({ ok: true });
 }
