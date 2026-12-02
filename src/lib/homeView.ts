@@ -51,6 +51,8 @@ export interface HomeWeekly {
   type: CompetitionType;
   /** An item hunt (lib/itemHunt): ranked by drops, so `top.value` is a count and there is no daily shape. */
   hunt?: boolean;
+  /** A hunt scored in points (a points hunt or a Boss Rush), not in drops. */
+  huntPoints?: boolean;
   metricLabel: string;
   iconUrl: string | null;
   status: 'active' | 'upcoming' | 'completed';
@@ -315,6 +317,7 @@ export async function buildHomeView(clanId: number, viewerMemberIds: number[] = 
       kind: KIND[c.type] ?? 'SOTW',
       type,
       hunt: c.type === 'hunt',
+      huntPoints: c.type === 'hunt' && ['points', 'rush'].includes(String(parseHunt(c.hunt)?.rule ?? '')),
       // "Uncut onyx from Zulrah · most by the end"
       metricLabel: c.type === 'hunt' ? huntLine(parseHunt(c.hunt), c.metric) : metricLabel(c.type, c.metric),
       iconUrl: c.type === 'hunt' ? huntIconFor(c.hunt) : competitionIconUrl(c.type, c.metric),
