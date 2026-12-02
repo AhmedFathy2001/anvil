@@ -13,6 +13,9 @@ import Select from '@/components/Select';
 import { parseGpInput } from '@/lib/adminEventsFormat';
 import { COMPETE_LABEL, type CompeteMeasure, competeError } from '@/lib/competeRules';
 import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, factorsFor, normalizeScoreRule, scoreRuleSentence, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
+import { parseCompeteQuery } from '@/lib/competeQuery';
+import { parseRaidQuery } from '@/lib/raidQuery';
+import type { TileConditions } from '@/lib/tileConditions';
 import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
 import { ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
 import { formatGp } from '@/lib/itemPrices';
@@ -78,13 +81,17 @@ interface Props {
   onGear: (g: GearRules) => void;
   /** A raid tile: a template sets the raid it is about. */
   onRaidPick?: (p: RaidPick) => void;
+  /** A raid tile: a described sentence sets the raid and its rules (lib/raidQuery). */
+  onRaidQuery?: (c: TileConditions) => void;
   /** Points by place on a points board, as typed ("5, 3, 1"). */
   places?: string;
   onPlaces?: (v: string) => void;
+  /** A challenge event: no "First to finish" choice. */
+  required?: boolean;
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, places, onPlaces, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, places, onPlaces, required = false, disabled }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
@@ -125,6 +132,28 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
     setShowStart(false);
   };
 
+  // "Describe it": a sentence fills the measure, the score, the limits and (a raid tile) the raid.
+  const [said, setSaid] = useState('');
+  const understood = said.trim() ? parseCompeteQuery(said) : null;
+  const applySaid = () => {
+    if (!understood) return;
+    if (understood.compete && !competeError(tileType, understood.compete)) onCompete(understood.compete);
+    if (understood.scoring) {
+      onScoring(fitRule(understood.scoring, factors));
+      setMode(presetOf(understood.scoring, factors));
+    }
+    // A raid's party is the raid's own rule: the boss team size is for kill and timed tiles.
+    const g = { ...understood.gear };
+    if (tileType === 'raid') delete g.team;
+    onGear(g);
+    if (tileType === 'raid' && onRaidQuery) {
+      const raid = parseRaidQuery(said);
+      if (raid.conditions.raids?.length) onRaidQuery(raid.conditions);
+    }
+    setNote(understood.chips.length ? `Set: ${understood.chips.join(', ')}.` : null);
+    setShowStart(false);
+  };
+
   const templates = templatesFor(tileType);
   const scored = compete === 'score';
   const lead = scored ? `Lowest score wins: ${scoreRuleSentence(rule)}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
@@ -143,6 +172,33 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
 
       {templates.length > 0 && showStart && (
         <div className="space-y-1.5">
+          <label htmlFor="compete-say" className="block text-xs text-text-muted">Describe it</label>
+          <div className="flex gap-2">
+            <Input
+              id="compete-say"
+              value={said}
+              onChange={(e) => setSaid(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  applySaid();
+                }
+              }}
+              placeholder={tileType === 'raid' ? 'fastest toa 500 4 man no deaths under 50m each' : 'fastest no food untradeables'}
+              disabled={disabled}
+              className="flex-1 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+            />
+            <button type="button" onClick={applySaid} disabled={disabled || !understood} className="rounded border border-gold/50 px-3 py-1.5 text-xs text-gold disabled:opacity-40">
+              Use
+            </button>
+          </div>
+          {understood && understood.chips.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {understood.chips.map((c) => (
+                <span key={c} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-0.5 text-[11px] text-foreground/85">{c}</span>
+              ))}
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-text-muted">Start from a common one, then change anything:</p>
             {compete && (
@@ -171,7 +227,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
       <div className="space-y-1.5">
         <label className="block text-xs text-text-muted">How do teams win it?</label>
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
-          {[{ key: '' as Choice, label: 'First to finish' }, ...CHOICES]
+          {[...(required ? [] : [{ key: '' as Choice, label: 'First to finish' }]), ...CHOICES]
             .filter((c) => {
               const m: CompeteMeasure | null = c.key === '' ? null : c.key === 'fastest' || c.key === 'cheapest' || c.key === 'most' ? c.key : 'score';
               return m == null || !competeError(tileType, m);

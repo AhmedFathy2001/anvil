@@ -51,7 +51,7 @@ import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileC
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, parseConditions, type TileConditions } from '@/lib/tileConditions';
 import CompeteFields from '@/components/tile-creator/CompeteFields';
-import { isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
+import { competeError, isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
 import { factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
 import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
@@ -72,6 +72,8 @@ interface Props {
   initial: TileConfig;
   onSaved: (updated: TileConfig) => void;
   eventStarted?: boolean;
+  /** A challenge event (lib/eventModes 'challenge'): a fight tile is competitive, never first-to-finish. */
+  challenge?: boolean;
   /** Current user is an admin — gates the live-event override that unlocks frozen fields. */
   isAdmin?: boolean;
   /**
@@ -777,6 +779,7 @@ function TileTrackingEditor({
   initial: given,
   onSaved,
   eventStarted,
+  challenge = false,
   isAdmin,
   pointsMode,
   tierBands,
@@ -1052,7 +1055,8 @@ function TileTrackingEditor({
     () => parseConditions(initial.conditions) ?? (initial.tileType === 'raid' ? conditionsFromSelection(undefined) : { v: 1 }),
   );
   // Competitive measure (lib/competeRules) and gear rules (lib/gearRules): kill, timed and raid tiles.
-  const [compete, setCompete] = useState<CompeteMeasure | null>(isCompeteMeasure(initial.compete) ? initial.compete : null);
+  // A challenge event's fight tile starts competitive: Fastest until the host picks otherwise.
+  const [compete, setCompete] = useState<CompeteMeasure | null>(isCompeteMeasure(initial.compete) ? initial.compete : challenge ? 'fastest' : null);
   const [gearRules, setGearRules] = useState<GearRules>(() => parseConditions(initial.conditions)?.gear ?? {});
   // A 'score' tile's weights (lib/competeScore), saved only while the measure is 'score'.
   const [scoring, setScoring] = useState<ScoreRule>(() => normalizeScoreRule(initial.scoring) ?? {});
@@ -2022,9 +2026,10 @@ function TileTrackingEditor({
     }
     // A kill, timed or raid tile may compete and set gear rules; every other kind clears them.
     const fights = isRaid || isTimed || (isKill && !listActive);
-    payload.compete = fights ? compete : null;
     // Only the factors that fit the tile's content are kept (a raid's deaths go on an Inferno).
     const fightKind = isRaid ? 'raid' : isTimed ? 'timed' : 'kill';
+    // A measure this kind can't take (a challenge's default Fastest on a kill tile) falls back to Most.
+    payload.compete = fights && compete ? (competeError(fightKind, compete) ? (competeError(fightKind, 'most') ? null : 'most') : compete) : null;
     payload.places = fights && compete ? parsePlaces(places) : null;
     payload.scoring = fights && compete === 'score' ? normalizeScoreRule(fitRule(scoring, factorsFor(contentFor(fightKind, conditions, timedActivity)))) : null;
     const gear = fights ? normalizeGearRules(gearRules) : null;
@@ -3984,6 +3989,7 @@ function TileTrackingEditor({
 
       {(isRaid || isTimed || (isKill && !listActive)) && (
         <CompeteFields
+          required={challenge}
           places={places}
           onPlaces={setPlaces}
           tileType={isRaid ? 'raid' : isTimed ? 'timed' : 'kill'}
@@ -3995,6 +4001,7 @@ function TileTrackingEditor({
           gear={gearRules}
           onGear={setGearRules}
           onRaidPick={isRaid ? (p) => setConditions((c) => ({ ...c, raids: [p] })) : undefined}
+          onRaidQuery={isRaid ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
           disabled={locked}
         />
       )}

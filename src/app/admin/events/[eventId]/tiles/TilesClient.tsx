@@ -1097,6 +1097,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // the rotation all pick tiles, and until now only Cards rendered anything when they did.
   const renderInspector = (docked: boolean) => editingTile ? (
     <TileConfigDrawer
+    challenge={eventRules.challenge === true}
     docked={docked}
     noun={editingTile.easeLevel != null ? 'Easier option for tile' : model.Noun}
     key={editingTile.id}
@@ -2278,6 +2279,8 @@ interface DrawerProps {
   docked?: boolean;
   eventId: number;
   eventStarted: boolean;
+  /** A challenge event (lib/eventModes): every tile is competitive. */
+  challenge?: boolean;
   isAdmin?: boolean;
   pointsMode: boolean;
   canDelete?: boolean;
@@ -2312,7 +2315,7 @@ interface DrawerProps {
   raceEasier?: { onOpen: (tileId: number) => void; onChanged: (parentId: number, easier: Tile[]) => void } | null;
 }
 
-function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null }: DrawerProps) {
+function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "More options".
@@ -2432,6 +2435,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   onSaved={onSaved}
                   onAutoSaved={onAutoSaved}
                   eventStarted={eventStarted}
+                  challenge={challenge}
                   isAdmin={isAdmin}
                   pointsMode={pointsMode}
                   tierBands={tierBands}
@@ -2452,6 +2456,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             onSaved={onSaved}
             onAutoSaved={onAutoSaved}
             eventStarted={eventStarted}
+            challenge={challenge}
             isAdmin={isAdmin}
             unlockedLive={isEase}
             pointsMode={pointsMode}

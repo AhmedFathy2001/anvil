@@ -12,7 +12,7 @@ import { parseEventRules, type EventRules, type RevealPolicy } from '@/lib/event
 //   • bounty    — points list, ONE open tile at a time; first team to finish claims it
 // 'ladder' = points-scored task list rendered as an INDIVIDUAL leaderboard (teams optional); tasks
 // rotate via a reveal policy sub-choice (progressive/one-at-a-time/rotating). DMM All-Stars feel.
-export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder';
+export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder' | 'challenge';
 
 export interface EventModeMeta {
   key: EventMode;
@@ -153,6 +153,25 @@ export const EVENT_MODES: EventModeMeta[] = [
     ],
   },
   {
+    key: 'challenge',
+    label: 'Challenge',
+    blurb: 'A few hard challenges over hours or days: fastest, cheapest gear or a custom score. The best result holds each one, anyone can take it, and the placings score when it ends.',
+    format: 'bingo',
+    scoringMode: 'points',
+    sizeLabel: 'Number of challenges',
+    sizeHelp: (n) => `${n} challenge${n !== 1 ? 's' : ''}`,
+    min: 1,
+    max: 20,
+    default: 3,
+    square: false,
+    chips: ['teams', 'placings', 'best result'],
+    how: [
+      'Each challenge is a competitive tile: fastest, cheapest gear, most, or a score you weigh.',
+      'The best result holds it until the end; beat it to take it.',
+      'When it ends each challenge pays its places (5, 3, 1 by default).',
+    ],
+  },
+  {
     key: 'ladder',
     label: 'Ladder',
     blurb: 'A points-scored task list ranked as an individual leaderboard (teams optional). Tasks rotate — progressive, one-at-a-time or a rotating window — and can decay in value. Monthly-ladder style.',
@@ -188,6 +207,7 @@ export function modeKeyFor(
   // Ladder is a FORMAT, and a ladder can use any rotation policy — so it wins over the reveal-policy
   // resolution below (which maps bingo+policy to showdown/luckydraw/bounty).
   if (format === 'ladder') return 'ladder';
+  if (parsed.challenge) return 'challenge';
   if (parsed.revealPolicy === 'scheduled') return 'showdown';
   if (parsed.revealPolicy === 'interval') return 'luckydraw';
   if (parsed.revealPolicy === 'bounty') return 'bounty';

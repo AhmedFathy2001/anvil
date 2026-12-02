@@ -15,6 +15,10 @@ import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
 import { parseConditions } from '@/lib/tileConditions';
+import { parseEventRules } from '@/lib/eventRules';
+
+/** What a challenge event's tile pays by place when it sets nothing itself. */
+export const CHALLENGE_PLACES = [5, 3, 1];
 import { log } from '@/lib/logger';
 
 /** A stored timestamp in either of the two formats (SQL "YYYY-MM-DD HH:MM:SS" UTC, or ISO). */
@@ -106,7 +110,9 @@ export async function settleCompeteTiles(eventId: number): Promise<number> {
   const board = await competeStandings(eventId);
   if (board.length === 0) return 0;
   // clan-scope: this clan -- the event being settled, by its id.
-  const [event] = await db.select({ scoringMode: events.scoringMode }).from(events).where(eq(events.id, eventId)).limit(1);
+  const [event] = await db.select({ scoringMode: events.scoringMode, rules: events.rules }).from(events).where(eq(events.id, eventId)).limit(1);
+  // A challenge event pays its places by default (5, 3, 1) when a tile doesn't say otherwise.
+  const challenge = parseEventRules(event?.rules ?? null).challenge === true;
   const placesOf = new Map((await db.select({ id: tiles.id, places: tiles.places }).from(tiles).where(inArray(tiles.id, board.map((t) => t.tileId)))).map((t) => [t.id, parsePlaces(t.places)]));
   let settled = 0;
   for (const t of board) {
@@ -114,7 +120,7 @@ export async function settleCompeteTiles(eventId: number): Promise<number> {
     if (!lead) continue;
     // A points board may pay by place ([5,3,1]): each placed team's completion carries its points. Else
     // the leader's alone, worth the tile's own points.
-    const places = event?.scoringMode === 'points' ? placesOf.get(t.tileId) ?? null : null;
+    const places = event?.scoringMode === 'points' ? placesOf.get(t.tileId) ?? (challenge ? CHALLENGE_PLACES : null) : null;
     const placed = places ? t.standings.slice(0, places.length).map((s, i) => ({ s, pts: places[i] as number | null })).filter((w) => (w.pts ?? 0) > 0) : [];
     const winners = placed.length ? placed : [{ s: lead, pts: null as number | null }];
     const keep = winners.map((w) => w.s.teamId);
