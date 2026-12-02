@@ -17,7 +17,9 @@ import { parseCompeteQuery } from '@/lib/competeQuery';
 import { parseRaidQuery } from '@/lib/raidQuery';
 import type { TileConditions } from '@/lib/tileConditions';
 import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
-import { ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
+import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
+import { SPELL_FAMILIES } from '@/lib/spellRules';
+import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
 import { pickWords, type RaidPick } from '@/lib/tileConditions';
 
@@ -26,16 +28,21 @@ const HOW: Record<string, string> = {
   most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
   fastest: 'The fastest clear at the end wins the tile. Beat the leader’s time to take it.',
   cheapest: 'The clear in the cheapest gear (GE value, untradeables free) wins the tile.',
+  supplies: 'The fight with the fewest supplies used wins the tile: every bite and every potion sip the plugin saw counts as one. Ties go to whoever did it first. A fight the plugin didn’t see eat or drink can’t rank.',
   budget: PRESETS.budget.note,
   iron: PRESETS.iron.note,
   custom: 'The lowest score wins: the clear time plus a time cost for each thing you weigh below.',
+  longest: 'The longest fight at this boss wins, ended by the kill or by your death. Timed from your first hit to the end, so time spent before you attack isn’t counted, and a fight with the plugin off isn’t seen.',
 };
 
-type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'budget' | 'iron' | 'custom';
+type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
+const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
 const CHOICES: { key: Choice; label: string }[] = [
   { key: 'fastest', label: 'Fastest' },
   { key: 'cheapest', label: 'Cheapest gear' },
+  { key: 'supplies', label: 'Fewest supplies' },
   { key: 'most', label: 'Most' },
+  { key: 'longest', label: 'Longest survived' },
   { key: 'budget', label: PRESETS.budget.label },
   { key: 'iron', label: PRESETS.iron.label },
   { key: 'custom', label: 'Custom' },
@@ -83,6 +90,8 @@ interface Props {
   onRaidPick?: (p: RaidPick) => void;
   /** A raid tile: a described sentence sets the raid and its rules (lib/raidQuery). */
   onRaidQuery?: (c: TileConditions) => void;
+  /** A run tile (lib/runKinds): stored as a raid tile, but no raid templates, raid supplies or rooms. */
+  run?: boolean;
   /** Points by place on a points board, as typed ("5, 3, 1"). */
   places?: string;
   onPlaces?: (v: string) => void;
@@ -91,12 +100,12 @@ interface Props {
   disabled?: boolean;
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, places, onPlaces, required = false, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, run = false, places, onPlaces, required = false, disabled }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
   const [note, setNote] = useState<string | null>(null);
-  const choice: Choice = compete == null ? '' : compete === 'score' ? (mode as Choice) : compete;
+  const choice: Choice = compete == null ? '' : compete === 'score' ? (mode as Choice) : compete === 'food' ? 'supplies' : compete;
   const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
   const rule = fitRule(scoring, factors);
   const editRule = (r: ScoreRule) => {
@@ -107,7 +116,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
   const pickChoice = (c: Choice) => {
     setNote(null);
     if (c === '') return onCompete(null);
-    if (c === 'fastest' || c === 'cheapest' || c === 'most') return onCompete(c);
+    if (PLAIN.includes(c)) return onCompete(c as CompeteMeasure);
     onCompete('score');
     setMode(c);
     if (c === 'custom') {
@@ -154,7 +163,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
     setShowStart(false);
   };
 
-  const templates = templatesFor(tileType);
+  const templates = run ? [] : templatesFor(tileType);
   const scored = compete === 'score';
   const lead = scored ? `Lowest score wins: ${scoreRuleSentence(rule)}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
   const limits = gearRulesSentence(gear, formatGp);
@@ -229,7 +238,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
         <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
           {[...(required ? [] : [{ key: '' as Choice, label: 'First to finish' }]), ...CHOICES]
             .filter((c) => {
-              const m: CompeteMeasure | null = c.key === '' ? null : c.key === 'fastest' || c.key === 'cheapest' || c.key === 'most' ? c.key : 'score';
+              const m: CompeteMeasure | null = c.key === '' ? null : PLAIN.includes(c.key) ? (c.key as CompeteMeasure) : 'score';
               return m == null || !competeError(tileType, m);
             })
             .map((c) => (
@@ -250,6 +259,16 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
           {HOW[choice]}
           {compete && !places?.trim() && ' On a points board the leader gets the points.'}
         </p>
+        {choice === 'supplies' && (
+          <Checkbox
+            checked={compete === 'food'}
+            onChange={(on: boolean) => onCompete(on ? 'food' : 'supplies')}
+            disabled={disabled}
+            label="Count food only"
+            description="Only bites count; potions and brews are free."
+            className="text-xs"
+          />
+        )}
         {compete && onPlaces && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <label htmlFor="compete-places" className="text-xs text-text-muted">Points by place (points boards)</label>
@@ -271,12 +290,16 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
 
       <div className="space-y-1.5">
         <p className="text-xs font-medium text-foreground/85">Hard limits</p>
-        <p className="text-xs text-text-muted">Each kill or clear only counts if the fight kept to these.</p>
+        <p className="text-xs text-text-muted">{run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}</p>
         <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
         <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
         <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
         <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
-        <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />
+        <SupplyLimit label="Bites of food at most" value={gear.maxFood ?? 0} onChange={(n) => set({ maxFood: n })} disabled={disabled} />
+        <SupplyLimit label="Potion doses at most" value={gear.maxPotionDoses ?? 0} onChange={(n) => set({ maxPotionDoses: n })} disabled={disabled} />
+        <SupplyLimit label="Heals at most (bites and brew sips)" value={gear.maxHealing ?? 0} onChange={(n) => set({ maxHealing: n })} disabled={disabled} />
+        <p className="text-xs text-text-muted">0 is no limit. Counted from what the plugin saw you eat and drink during the fight: every bite and every sip, repeats included.</p>
+        {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
         <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
         {content.group && (
           <>
@@ -298,11 +321,14 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
             />
           </div>
         )}
-        <p className="text-xs text-text-muted">The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.</p>
+        <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
       </div>
 
+      <SpellRules gear={gear} set={set} disabled={disabled} />
+      {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
+
       {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
-      {tileType === 'raid' && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+      {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
 
       <p className="text-xs text-foreground/85 leading-relaxed">
         <span className="text-text-muted">Reads as: </span>
@@ -460,6 +486,24 @@ function TryIt({ rule, content }: { rule: ScoreRule; content: CompeteContent }) 
   );
 }
 
+/** A bite, dose or heal limit: 0 is no limit (lib/gearRules MAX_SUPPLY_LIMIT tops it). */
+function SupplyLimit({ label, value, onChange, disabled }: { label: string; value: number; onChange: (n: number | null) => void; disabled?: boolean }) {
+  return (
+    <div className="flex items-center gap-2 pt-1">
+      <label className="text-xs text-text-muted">{label}</label>
+      <NumberInput
+        value={value}
+        onChange={(n) => onChange(n > 0 ? Math.min(MAX_SUPPLY_LIMIT, Math.floor(n)) : null)}
+        min={0}
+        max={MAX_SUPPLY_LIMIT}
+        disabled={disabled}
+        aria-label={label}
+        className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+      />
+    </div>
+  );
+}
+
 function GpField({ label, value, onChange, disabled }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const bad = draft != null && draft.trim() !== '' && parseGpInput(draft) == null;
@@ -556,6 +600,91 @@ function RoomRules({ gear, onGear, disabled }: { gear: GearRules; onGear: (g: Ge
         className="text-xs"
       />
       {err && <p className="text-xs text-red-400">{err}</p>}
+    </div>
+  );
+}
+
+function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
+  const on = new Set(gear.noSpells ?? []);
+  const any = on.has('any');
+  const toggle = (k: string, v: boolean) => {
+    const next = new Set(on);
+    if (v) next.add(k);
+    else next.delete(k);
+    set({ noSpells: next.size ? (next.has('any') ? ['any'] : [...next]) : null });
+  };
+  return (
+    <div className="space-y-1">
+      <p className="text-xs font-medium text-foreground/85">Spells and special attacks</p>
+      <p className="text-xs text-text-muted">
+        Best effort: read from the spells you click and from your autocast setting when you attack while autocasting. A spell cast any other way isn’t seen.
+      </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+        {SPELL_FAMILIES.map((f) => (
+          <Checkbox
+            key={f.key}
+            checked={any || on.has(f.key)}
+            onChange={(v: boolean) => toggle(f.key, v)}
+            disabled={disabled || (any && f.key !== 'any')}
+            label={f.key === 'any' ? 'No spells at all' : `No ${f.label}`}
+            className="text-xs"
+          />
+        ))}
+      </div>
+      {on.size > 0 && !any && (
+        <Checkbox
+          checked={!!gear.spellsUnsure}
+          onChange={(v: boolean) => set({ spellsUnsure: v || undefined })}
+          disabled={disabled}
+          label="Count a fight whose autocast spell couldn’t be named"
+          description="Off: a fight autocasting a spell Anvil doesn’t know yet is refused and says why."
+          className="text-xs"
+        />
+      )}
+      <Checkbox checked={!!gear.noSpec} onChange={(v: boolean) => set({ noSpec: v || undefined })} disabled={disabled} label="No special attacks (read from your special attack energy dropping)" className="text-xs" />
+    </div>
+  );
+}
+
+/** "m:ss" or minutes ("5") → seconds; null when unreadable. */
+function parseClock(v: string): number | null {
+  const t = v.trim();
+  if (!t) return null;
+  const m = /^(\d{1,3}):([0-5]\d)$/.exec(t);
+  if (m) return Number(m[1]) * 60 + Number(m[2]);
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 60) : null;
+}
+
+function SurviveField({ gear, set, longest, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; longest: boolean; disabled?: boolean }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const bad = draft != null && draft.trim() !== '' && parseClock(draft) == null;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <label htmlFor="survive-at-least" className="text-xs text-text-muted">{longest ? 'Only fights lasting at least' : 'Survive at least'}</label>
+        <Input
+          id="survive-at-least"
+          value={draft ?? (gear.survive ? clockWords(gear.survive) : '')}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            const n = parseClock(e.target.value);
+            if (e.target.value.trim() === '' || n != null) set({ survive: n && n <= 86_400 ? n : null });
+          }}
+          onBlur={() => setDraft(null)}
+          disabled={disabled}
+          placeholder="m:ss"
+          aria-label="Survive at least"
+          className="w-24 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground tabular-nums disabled:opacity-50"
+        />
+        {bad && <span className="text-xs text-red-400">Like 5:00 or 5</span>}
+      </div>
+      {(gear.survive || longest) && (
+        <p className="text-xs text-text-muted">
+          {gear.survive && !longest ? 'A fight counts once it lasts this long, whether it ends in the kill or your death. ' : ''}
+          Timed from your first hit to the kill or your death, so it can read a little short. A fight with the plugin off isn’t seen.
+        </p>
+      )}
     </div>
   );
 }

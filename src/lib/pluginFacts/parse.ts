@@ -1,5 +1,6 @@
 import { parseFactId } from '@/lib/pluginFacts/factIds';
 import { parseEncounter } from '@/lib/gearRules';
+import { parseInvocationRead } from '@/lib/toaInvocations';
 import type { Fact, SourceKind } from '@/lib/pluginFacts/match';
 
 const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog']);
@@ -8,6 +9,28 @@ const MAX_ITEMS = 100;
 const str = (v: unknown, max = 96) => (typeof v === 'string' && v.length <= max ? v : null);
 const int = (v: unknown, max = 2_147_483_647) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? (v as number) : null);
 const opt = <T>(v: T | null): T | undefined => (v == null ? undefined : v);
+
+/**
+ * A Doom descent's cumulative delve seconds: non-negative, never going down, else absent. A part
+ * second rounds up, so a time is never read as faster than the game showed.
+ */
+function splits(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 1_000) return undefined;
+  const out: number[] = [];
+  for (const x of v) {
+    if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 86_400) return undefined;
+    const s = Math.ceil(x);
+    if (out.length && s < out[out.length - 1]) return undefined;
+    out.push(s);
+  }
+  return out;
+}
+
+/** A run's running supply counts after each step (`se` bites, `sd` sips): whole, -1 = not followed. */
+function stepCounts(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || v.length === 0 || v.length > 1_000) return undefined;
+  return v.every((x) => Number.isInteger(x) && (x as number) >= -1 && (x as number) <= 100_000) ? (v as number[]) : undefined;
+}
 
 /** Only well-formed facts survive; anything else is dropped, never trusted. */
 export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
@@ -42,7 +65,9 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
           if (str(name) && int(count, 10_000_000) != null && (count as number) > 0) (c ??= {})[name] = count as number;
         }
       }
-      if (Object.keys(n).length) out.push({ k: 'kill', n, unv, inf: str(o.inf, 48), ...(c ? { c } : {}) });
+      // Inside ToA: the raid level at the kill (lib/toaInvocations judges a timer from it).
+      const lvl = int(o.lvl, 1_000);
+      if (Object.keys(n).length) out.push({ k: 'kill', n, unv, inf: str(o.inf, 48), ...(c ? { c } : {}), ...(lvl != null ? { lvl } : {}) });
     } else if (o.k === 'tile' && Number.isInteger(o.t) && o.t !== 0 && Math.abs(o.t as number) <= 2_147_483_647 && int(o.n, typeof o.note === 'string' ? undefined : 10_000)) {
       // A replayed older proof (`note`) may carry a value tile's gp as its amount.
       out.push({
@@ -75,7 +100,16 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
         mates: opt(int(o.mates, 255)),
         all: o.all === true || undefined,
         kc: opt(int(o.kc, 10_000_000)),
+        // A run (lib/runKinds): the deepest delve / wave cleared, the added-up seconds after each,
+        // and the running bites and sips after each.
+        ...(int(o.dl, 1_000) != null ? { dl: int(o.dl, 1_000)! } : {}),
+        ...(splits(o.sp) ? { sp: splits(o.sp) } : {}),
+        ...(stepCounts(o.se) ? { se: stepCounts(o.se) } : {}),
+        ...(stepCounts(o.sd) ? { sd: stepCounts(o.sd) } : {}),
       });
+    } else if (o.k === 'fight' && o.out === 'death' && str(o.n, 64)) {
+      // A death in a boss fight (lib/pluginFacts/match matchFight): only its encounter says anything.
+      if (parseEncounter(o.enc)) out.push({ k: 'fight', n: o.n as string, out: 'death' });
     }
     // A re-sent fact: the tiles it already landed on.
     if (out.length > n && Array.isArray(o.done)) {
@@ -87,6 +121,11 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
     if (out.length > n && o.k !== 'loot' && o.k !== 'value') {
       const enc = parseEncounter(o.enc);
       if (enc) out[n].enc = enc;
+    }
+    // Inside ToA, any fact: the invocations the party's tab last showed (lib/toaInvocations).
+    if (out.length > n) {
+      const inv = parseInvocationRead(o.enc);
+      if (inv) out[n].inv = inv;
     }
     const id = out.length > n ? parseFactId(o.id) : null;
     if (id) out[n].id = id;

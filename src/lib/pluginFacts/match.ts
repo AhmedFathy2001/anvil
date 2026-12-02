@@ -15,6 +15,10 @@ import { itemCap } from '@/lib/collectionSets';
 import {
   challengeSeconds,
   countLineAllows,
+  RUN_DEPTH,
+  isRunId,
+  runSeconds,
+  type RunId,
   judgeRaidRun,
   startCountAllows,
   toaLevelAllows,
@@ -23,9 +27,10 @@ import {
   type TileConditions,
 } from '@/lib/tileConditions';
 import { RAID_KEY_MODES } from '@/lib/tileConditionsCheck';
-import { type Encounter, type GearLookup, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { type Encounter, type GearLookup, encounterUpTo, hasGearRules, judgeGear, parseEncounter, supplyCounts } from '@/lib/gearRules';
+import { type InvocationRead, hasInvocationRule, judgeInvocations } from '@/lib/toaInvocations';
 import type { RunFacts } from '@/lib/competeScore';
-import { isCompeteMeasure } from '@/lib/competeRules';
+import { isCompeteMeasure, isSupplyMeasure } from '@/lib/competeRules';
 
 export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog';
 
@@ -192,6 +197,8 @@ export interface KillFact {
   inf?: string | null;
   /** The absolute count the game's count line read for a name ("kill 3"), when the plugin read one. */
   c?: Record<string, number>;
+  /** Inside ToA: the raid level at the kill. */
+  lvl?: number;
 }
 
 /**
@@ -210,6 +217,16 @@ export interface RaidFact {
   all?: true;
   /** The raid's count line ("Your completed … count is: N"). */
   kc?: number;
+  /** A run (lib/runKinds): the deepest delve / wave cleared. */
+  dl?: number;
+  /** A run: seconds after each delve / wave cleared, added up (index 0 = after the first). */
+  sp?: number[];
+  /** A run: bites eaten so far after each step (-1 = not followed there). */
+  se?: number[];
+  /** A run: sips drunk so far after each step (-1 = not followed there). */
+  sd?: number[];
+  /** Set by the site on a run's credit: the depth its time (`sec`) was judged at. */
+  to?: number;
 }
 
 /**
@@ -243,15 +260,28 @@ export interface TileFact {
 }
 
 /**
+ * A boss fight that ended in the player's death (no kill, no screenshot). Its `enc` says how long it
+ * lasted (`t`): a survival tile (lib/gearRules `survive`, or a 'longest' competitive tile) takes it.
+ */
+export interface FightFact {
+  k: 'fight';
+  /** The NPC fought, as the game names it. */
+  n: string;
+  out: 'death';
+}
+
+/**
  * `done`: a fact the plugin re-sends after a transient filing failure carries the tiles it already
  * landed on (or was refused by), so only the ones that failed are filed again.
  */
-export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact) & {
+export type Fact = (LootFact | ValueFact | KillFact | TileFact | RaidFact | FightFact) & {
   done?: number[];
   /** The fight behind a kill or a clear (lib/gearRules Encounter), from a plugin that tracks one. */
   enc?: unknown;
   /** The plugin's own id for this fact (lib/pluginFacts/factIds): made once, sent again unchanged. */
   id?: string;
+  /** Inside ToA: the invocations read off the party's tab (lib/toaInvocations), from the fact's `enc`. */
+  inv?: InvocationRead;
 };
 
 export type CreditKind = 'drop' | 'value' | 'kill' | 'tile' | 'raid';
@@ -297,6 +327,9 @@ export interface Credit {
   /** The encounter's gear value and the encounter itself, when the fact carried one. */
   gp?: number;
   enc?: Encounter;
+  /** Kill tiles timing a fight (survival, 'longest'): how long it lasted, s; `died` for a death. */
+  sec?: number;
+  died?: true;
 }
 
 export interface MatchResult {
@@ -329,10 +362,11 @@ function competing(row: { compete?: string | null }): boolean {
 function gearPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null; compete?: string | null }, raw: unknown, out: MatchResult, run?: { party?: number | null; scale?: number | null }): { gp?: number; enc?: Encounter; judged?: true } | null {
   const rules = row.conditions?.gear ?? null;
   const enc = parseEncounter(raw);
-  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score';
+  const needed = hasGearRules(rules) || row.compete === 'cheapest' || row.compete === 'score' || isSupplyMeasure(row.compete) || row.compete === 'longest';
   if (!needed) return {};
   if (!enc) {
-    out.notes.push(notCounted(row, "your gear wasn't seen; update the Anvil plugin"));
+    // A fewest-supplies tile can't rank a run whose eating and drinking wasn't seen.
+    out.notes.push(notCounted(row, isSupplyMeasure(row.compete) && !hasGearRules(rules) ? "what you ate and drank wasn't seen, so it can't rank on fewest supplies; update the Anvil plugin" : "your gear wasn't seen; update the Anvil plugin"));
     return null;
   }
   if (!out.gear) {
@@ -345,6 +379,21 @@ function gearPass(row: { label: string; board?: FactBoard | null; conditions?: T
     return null;
   }
   return { gp: v.gp, enc, judged: true };
+}
+
+/**
+ * The tile's ToA invocation rule (lib/toaInvocations) against the fact's read: {} when the tile has
+ * none, the `judged` mark when it passed, null with a note when refused.
+ */
+function invosPass(row: { label: string; board?: FactBoard | null; conditions?: TileConditions | null }, fact: Fact, lvl: number | null | undefined, out: MatchResult): { judged?: true } | null {
+  const rule = row.conditions?.toaInvos;
+  if (!hasInvocationRule(rule)) return {};
+  const v = judgeInvocations(rule, fact.inv, lvl);
+  if (!v.ok) {
+    out.notes.push(notCounted(row, v.why));
+    return null;
+  }
+  return { judged: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -542,6 +591,9 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
           continue;
         }
       }
+      // Invocations the raid must have on, or not (lib/toaInvocations).
+      const invos = invosPass(drop, fact as Fact, fact.lvl, out);
+      if (!invos) continue;
       if ((drop.partySize ?? 0) > 0) {
         const seen = fact.party ?? 0;
         if (fact.party == null || seen !== drop.partySize) {
@@ -584,7 +636,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
       const [have, of] = perItem
         ? collectionProgress(drop.itemRequirements!, drop.groupMode, drop.setsRequired)
         : [drop.currentAmount, drop.requiredAmount];
-      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}) });
+      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
     }
   }
 }
@@ -653,8 +705,15 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
         continue;
       }
     }
+    const invos = invosPass(kill, fact as Fact, fact.lvl, out);
+    if (!invos) continue;
     const gear = gearPass(kill, (fact as Fact).enc, out);
     if (!gear) continue;
+    const sec = timesFight(kill) ? gear.enc?.t : undefined;
+    if (kill.compete === 'longest' && sec == null) {
+      out.notes.push(notCounted(kill, "the fight's length wasn't seen; update the Anvil plugin"));
+      continue;
+    }
     // Never more than the tile still needs: an inflated count must not fan out into a flood of pings.
     // A competitive tile has no "needs": every kill is its result.
     const amount = compete ? moved : Math.min(moved, kill.requiredAmount - kill.currentAmount);
@@ -676,7 +735,74 @@ export function matchKill(fact: KillFact, t: Tracked, out: MatchResult, index = 
       pingMax: kill.pingMax,
       ...(compete ? { compete: true as const } : {}),
       ...gear,
+      ...invos,
+      // A fewest-supplies kill tile ranks each kill on its bites and sips (lib/competeRuns).
+      ...(isSupplyMeasure(kill.compete) && gear.enc ? { runFacts: factsOf(gear, out, {}) } : {}),
+      ...(sec != null ? { sec } : {}),
       ...(bar ? { judged: true as const } : {}),
+    });
+  }
+}
+
+/** A kill tile that times its fights: a survival rule, or ranked on the longest fight. */
+function timesFight(k: KillTile): boolean {
+  return k.compete === 'longest' || (k.conditions?.gear?.survive ?? 0) > 0;
+}
+
+/** The kill tiles a fought NPC's name reaches: by its own name, else by the boss it names. */
+function fightTiles(name: string, index: Map<string, KillTile[]>): KillTile[] {
+  const own = index.get(name.trim().toLowerCase());
+  if (own?.length) return own;
+  const boss = bossKeyForName(name);
+  const out: KillTile[] = [];
+  if (boss) for (const n of kcNamesForKey(boss)) for (const k of index.get(n) ?? []) if (!out.includes(k)) out.push(k);
+  return out;
+}
+
+/**
+ * A death in a boss fight: one fight on each survival tile for that boss (a 'longest' tile ranks it by
+ * how long it lasted; a "survive N minutes" tile counts it when it lasted long enough). The fight's
+ * other rules (gear, spells) hold as for a kill. Any other kill tile ignores a death.
+ */
+export function matchFight(fact: FightFact, t: Tracked, out: MatchResult, index = killIndex(t), skip?: Set<number>): void {
+  if (fact.out !== 'death') return;
+  for (const kill of fightTiles(fact.n, index)) {
+    if (!timesFight(kill) || skip?.has(kill.tileId)) continue;
+    const compete = competing(kill);
+    if (!compete && kill.currentAmount >= kill.requiredAmount) continue;
+    // A death has no count line: a start-count tile takes it only when the start count is known.
+    const bar = kill.conditions?.startCount;
+    if (bar) {
+      const why = startCountRefusal(bar, kill.startCount ?? null, null, 1, KILL_WORDS);
+      if (why) {
+        out.notes.push(notCounted(kill, why));
+        continue;
+      }
+    }
+    const gear = gearPass(kill, (fact as Fact).enc, out);
+    if (!gear) continue;
+    const sec = gear.enc?.t;
+    if (sec == null) {
+      out.notes.push(notCounted(kill, "the fight's length wasn't seen; update the Anvil plugin"));
+      continue;
+    }
+    if (kill.capOf != null && kill.capOf > 0) continue;
+    kill.currentAmount += 1;
+    out.credits.push({
+      kind: 'kill',
+      tileId: kill.tileId,
+      label: kill.label,
+      amount: 1,
+      have: kill.currentAmount,
+      of: kill.requiredAmount,
+      board: kill.board,
+      parts: [1],
+      pingMax: kill.pingMax,
+      ...(compete ? { compete: true as const } : {}),
+      ...gear,
+      sec,
+      died: true,
+      judged: true,
     });
   }
 }
@@ -699,12 +825,14 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     // The plugin judged this one itself, and it can't have judged conditions only the site checks
     // (a start count, a ToA level, raid bars): such a tile counts only through its own facts.
     const c = row.conditions;
-    if (c && (c.startCount || c.toaLevel || c.raids?.length)) {
+    if (c && (c.startCount || c.toaLevel || c.raids?.length || (c.toaInvos && kind !== 'timed'))) {
       out.notes.push(notCounted(row, 'this tile counts only clears and kills the site has checked'));
       return;
     }
     if (kind === 'timed' && !fact.sec) return;
     // Gear rules and gear value are the site's to judge, from the clear's encounter.
+    const invos = kind === 'timed' ? invosPass(row, fact as Fact, fact.lvl, out) : {};
+    if (!invos) return;
     const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out, { party: fact.party ?? null }) : {};
     if (!gear) return;
     const runFacts = kind === 'timed' && competing(row) ? factsOf(gear, out, { sec: fact.sec ?? null, party: fact.party ?? null, lvl: fact.lvl ?? null }) : undefined;
@@ -712,7 +840,7 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
     const of = Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
-    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
+    out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...invos, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
     return;
   }
 }
@@ -769,6 +897,8 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     lvl: fact.lvl ?? null,
     mates: fact.mates ?? null,
     allMates: fact.all ?? null,
+    dl: fact.dl ?? null,
+    sp: fact.sp ?? null,
   };
   for (const r of t.trackedRaids ?? []) {
     if (skip?.has(r.tileId) || r.completed || done.has(r.tileId)) continue;
@@ -789,14 +919,40 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
         continue;
       }
     }
-    const gear = gearPass(r, (fact as Fact).enc, out, { party: run.party, scale: run.scale });
+    // A ToA clear only: the tile's other raids have no invocations.
+    if (run.raid === 'toa' && !invosPass(r, fact as Fact, run.lvl, out)) continue;
+    // A run with a depth: food and drink are judged up to that depth only (the plugin's running
+    // counts), so eating at wave 40 doesn't fail a "wave 30, no food" tile.
+    // TODO: max-food / max-doses limits (another branch) should read these same cut counts.
+    let enc: unknown = (fact as Fact).enc;
+    const depth = isRunId(run.raid) ? verdict.pick.depth ?? null : null;
+    const parsed = depth != null ? parseEncounter(enc) : null;
+    if (depth != null && parsed) {
+      const cut = encounterUpTo(parsed, fact.se?.[depth - 1], fact.sd?.[depth - 1]);
+      const rules = c.gear;
+      const word = RUN_DEPTH[run.raid as RunId].word;
+      const food = !!(rules?.noFood || rules?.noHealing) && cut.unseen.includes('food');
+      const drink = !!(rules?.noPotions || rules?.noHealing) && cut.unseen.includes('drinks');
+      if (food || drink) {
+        out.notes.push(notCounted(r, `what you ${food && drink ? 'ate and drank' : food ? 'ate' : 'drank'} by ${word} ${depth} wasn't seen`));
+        continue;
+      }
+      enc = cut.enc;
+    }
+    const gear = gearPass(r, enc, out, { party: run.party, scale: run.scale });
     if (!gear) continue;
     r.currentAmount += 1;
+    // A run (lib/runKinds): the time is the one at the tile's own depth (delve / wave N cleared), so
+    // the proof, the submission's duration and a fastest tile's ranking all carry it, not the whole
+    // run's. Each tile reads its own depth, so one deep run can count on a 10 and a 16 tile at once.
+    const isRun = isRunId(run.raid);
+    const sec = isRun ? runSeconds(verdict.pick, run) : run.sec;
+    const raid = isRun ? { ...fact, sec: sec ?? undefined, ...(verdict.pick.depth != null ? { to: verdict.pick.depth } : {}) } : fact;
     // A competitive raid's run: what a custom score can weigh (lib/competeScore).
     const runFacts = compete
-      ? factsOf(gear, out, { sec: run.sec, deaths: run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: run.sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
+      ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
       : undefined;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid: fact, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), judged: true });
   }
 }
 
@@ -819,6 +975,7 @@ export function matchFacts(facts: Fact[], t: Tracked, gear?: GearCheck): MatchRe
     else if (f.k === 'kill') matchKill(f, t, out, index, skip);
     else if (f.k === 'tile') matchTile(f, t, out, skip);
     else if (f.k === 'raid') matchRaid(f, t, out, skip);
+    else if (f.k === 'fight') matchFight(f, t, out, index, skip);
     for (const c of out.credits.slice(from)) c.fi = [i];
   });
   return out;
@@ -873,7 +1030,8 @@ export function coalesce(credits: Credit[]): Credit[] {
   for (const c of credits) {
     const key = `${c.kind}:${c.tileId}:${c.itemId ?? '-'}`;
     const had = byKey.get(key);
-    if (!had || c.kind === 'value' || c.kind === 'tile' || c.kind === 'raid') {
+    // A timed fight (survival, 'longest') is its own run, with its own length: never merged.
+    if (!had || c.kind === 'value' || c.kind === 'tile' || c.kind === 'raid' || c.sec != null) {
       const copy = { ...c, parts: c.parts ? [...c.parts] : undefined, fi: c.fi ? [...c.fi] : undefined };
       if (!had) byKey.set(key, copy);
       out.push(copy);

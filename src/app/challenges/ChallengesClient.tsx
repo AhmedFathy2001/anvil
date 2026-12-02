@@ -45,14 +45,15 @@ const KIND_CARDS: { kind: H2hKind; title: string; blurb: string }[] = [
   { kind: 'drop', title: 'First to a drop', blurb: 'Race to an item. The first one to land it wins.' },
   { kind: 'kc', title: 'Most kills', blurb: 'Most kills of one boss before the clock runs out.' },
   { kind: 'xp', title: 'Most XP', blurb: 'Most XP in one skill before the clock runs out.' },
-  { kind: 'run', title: 'Best run', blurb: 'Fastest clear, cheapest gear, or speed on a budget. Best run wins.' },
+  { kind: 'run', title: 'Best run', blurb: 'Fastest clear, cheapest gear, fewest supplies, or speed on a budget. Best run wins.' },
 ];
 
 /** The "best run" measures as the form offers them: a budget run is a score with the budget preset. */
-type RunPick = 'fastest' | 'cheapest' | 'budget';
+type RunPick = 'fastest' | 'cheapest' | 'supplies' | 'budget';
 const RUN_PICKS: { id: RunPick; label: string; note: string }[] = [
   { id: 'fastest', label: 'Fastest', note: 'The quickest clear wins.' },
   { id: 'cheapest', label: 'Cheapest gear', note: 'The clear in the cheapest gear (GE value) wins.' },
+  { id: 'supplies', label: 'Fewest supplies', note: 'The clear with the fewest bites and potion sips wins, counted from what the plugin saw you eat and drink. A clear it didn’t see can’t count.' },
   { id: 'budget', label: PRESETS.budget.label, note: PRESETS.budget.note },
 ];
 

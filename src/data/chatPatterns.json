@@ -607,6 +607,61 @@
       ]
     },
     {
+      "key": "run.colosseum_wave",
+      "description": "Fortis Colosseum wave cleared, with the run's own running time. Feeds wave run tiles (deepest wave and the time at each).",
+      "types": [
+        "GAMEMESSAGE",
+        "SPAM"
+      ],
+      "input": "plain",
+      "match": "find",
+      "regex": "^Wave (?<wave>\\d+) completed!",
+      "groups": [
+        "wave"
+      ],
+      "samples": [
+        {
+          "line": "Wave 12 completed! Wave duration: 33:32.40",
+          "expect": {
+            "wave": "12"
+          }
+        },
+        {
+          "line": "Wave 6 completed! Wave duration: 12:05",
+          "expect": {
+            "wave": "6"
+          }
+        }
+      ]
+    },
+    {
+      "key": "run.cave_wave",
+      "description": "Inferno or Fight Caves wave starting (the one before it cleared). Feeds wave run tiles; which cave comes from the map region.",
+      "types": [
+        "GAMEMESSAGE"
+      ],
+      "input": "plain",
+      "match": "find",
+      "regex": "^Wave: (?<wave>\\d+)$",
+      "groups": [
+        "wave"
+      ],
+      "samples": [
+        {
+          "line": "Wave: 30",
+          "expect": {
+            "wave": "30"
+          }
+        },
+        {
+          "line": "Wave: 1",
+          "expect": {
+            "wave": "1"
+          }
+        }
+      ]
+    },
+    {
       "key": "counter.gotr_energy",
       "description": "End of a Guardians of the Rift game: energy attuned this game. Amount = N per line (elemental, catalytic, and their sum).",
       "types": [

@@ -1,7 +1,7 @@
 import { activityFor } from '@/lib/hiscoresActivities';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { AGILITY_COURSES, BOSSES, SEPULCHRE_TARGETS, SKILL_LABELS, lapUnitNoun } from './constants';
-import { conditionsSentence, parseConditions } from '@/lib/tileConditions';
+import { conditionsSentence, parseConditions, isRunId } from '@/lib/tileConditions';
 
 // Structural subset of a tile row that the kind/target helpers need — board clients keep
 // their own narrowed Tile interfaces, so we type against the shape, not the shared Tile.
@@ -12,6 +12,8 @@ export interface TileKindLike {
   itemRequirements?: string | null;
   // Lap tiles only: the courses / Sepulchre floors, which decide the tile's countable noun.
   targetNpcs?: string | string[] | null;
+  /** JSON tile conditions (lib/tileConditions): a raid tile whose picks are all runs is a run tile. */
+  conditions?: string | null;
 }
 
 // The stored tile types, so a catalog of kinds can be read off tileKindLabel instead of retyped
@@ -40,7 +42,7 @@ export function tileKindLabel(tile: TileKindLike): string {
     case 'deathless':
       return 'Deathless raid';
     case 'raid':
-      return 'Raid';
+      return isRunTile(tile) ? 'Runs' : 'Raid';
     case 'lms':
       return 'LMS placement';
     case 'value':
@@ -80,7 +82,7 @@ export function tileCountNoun(tile: TileKindLike): string {
       return 'run';
     // A raid tile (lib/tileConditions) counts clears that met its bars.
     case 'raid':
-      return 'clear';
+      return isRunTile(tile) ? 'run' : 'clear';
     case 'lms':
       return 'game';
     // Collection-log tiles credit one new slot per row (lib/clogTiles).
@@ -144,7 +146,7 @@ export function statLabel(trackedStat: string | null | undefined, statType?: str
 /** The one canonical kind of a tile, as the authoring surfaces group them. */
 export type TileKindKey =
   | 'standard' | 'skill' | 'boss' | 'drop' | 'collection' | 'kill' | 'lap' | 'pvp'
-  | 'gain' | 'timed' | 'deathless' | 'raid' | 'lms' | 'value' | 'diary' | 'ca' | 'clog' | 'combo';
+  | 'gain' | 'timed' | 'deathless' | 'raid' | 'run' | 'lms' | 'value' | 'diary' | 'ca' | 'clog' | 'combo';
 
 /** Shape the kind badge/summary helpers read — a superset of TileKindLike. */
 export interface TileSummaryLike extends TileKindLike {
@@ -170,7 +172,7 @@ export function tileKindKey(tile: TileKindLike): TileKindKey {
   if (tile.tileType === 'gain') return 'gain';
   if (tile.tileType === 'timed') return 'timed';
   if (tile.tileType === 'deathless') return 'deathless';
-  if (tile.tileType === 'raid') return 'raid';
+  if (tile.tileType === 'raid') return isRunTile(tile) ? 'run' : 'raid';
   if (tile.tileType === 'lms') return 'lms';
   if (tile.tileType === 'value' || tile.tileType === 'valuetotal') return 'value';
   if (tile.tileType === 'diary') return 'diary';
@@ -203,6 +205,7 @@ export const TILE_KIND_BADGES: Record<TileKindKey, { label: string; cls: string;
   timed: { label: 'Timed clear', cls: 'bg-cyan-500/20 text-cyan-300', blurb: 'Clear an activity under a time cap (Inferno, raids, Colosseum). Plugin times it.' },
   deathless: { label: 'Deathless raid', cls: 'bg-fuchsia-500/20 text-fuchsia-300', blurb: 'Complete a raid with ZERO party deaths, N times. Plugin counts deaths in the instance.' },
   raid: { label: 'Raid', cls: 'bg-fuchsia-500/20 text-fuchsia-200', blurb: 'Clear one of several raids N times, each with its own bar (time, party, mode, ToA level), plus nobody dies or teammates inside. The plugin reports each clear; the site judges it.' },
+  run: { label: 'Runs', cls: 'bg-violet-500/20 text-violet-200', blurb: 'N runs that reach a depth in one go: a delve run (Doom of Mokhaiotl) or a wave run (Fortis Colosseum, Inferno, Fight Caves), with an optional time at that depth. The plugin reports each run; the site judges it.' },
   lms: { label: 'LMS placement', cls: 'bg-rose-500/20 text-rose-300', blurb: 'Place top-N in Last Man Standing (1 = win), M times. Plugin-detected at game end.' },
   value: { label: 'Loot value', cls: 'bg-amber-500/20 text-amber-200', blurb: 'Loot worth X gp — one haul or hauls summing to a target. Plugin prices the haul.' },
   diary: { label: 'Diary', cls: 'bg-amber-500/20 text-amber-300', blurb: 'Complete achievement-diary tiers during the event. Plugin-detected off the completion message.' },
@@ -283,7 +286,7 @@ export const TILE_KIND_FILTERS: { key: 'all' | TileKindKey; label: string }[] = 
   { key: 'all', label: 'All' },
   // The badge's own label: the filter used to call the same kind "Kill" / "Laps" / "Gain" while the
   // badge on the tile said "Kill count" / "Agility laps" / "Item gain".
-  ...(['standard', 'skill', 'kill', 'drop', 'collection', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'lms', 'value', 'diary', 'ca', 'clog', 'combo'] as const).map(
+  ...(['standard', 'skill', 'kill', 'drop', 'collection', 'lap', 'pvp', 'gain', 'timed', 'deathless', 'raid', 'run', 'lms', 'value', 'diary', 'ca', 'clog', 'combo'] as const).map(
     (key) => ({ key, label: TILE_KIND_BADGES[key].label }),
   ),
 ];
@@ -343,6 +346,11 @@ export function tileConfigSummary(tile: TileSummaryLike, noun = 'tile'): string 
       const n = tile.requiredAmount ?? 1;
       return `Raid${n > 1 ? ` ×${n}` : ''}${c ? ` · ${conditionsSentence(c)}` : ''}`;
     }
+    case 'run': {
+      const c = parseConditions(tile.conditions);
+      const n = tile.requiredAmount ?? 1;
+      return `Runs${n > 1 ? ` ×${n}` : ''}${c ? `, ${conditionsSentence(c)}` : ''}`;
+    }
     case 'timed':
       if (parseTrialRankTile(tile.timedActivity)) {
         return `${tile.timedActivity}${tile.requiredAmount && tile.requiredAmount > 1 ? ` ×${tile.requiredAmount}` : ''}`;
@@ -391,4 +399,11 @@ export function parseJsonArray<T>(raw: string | T[] | null | undefined): T[] {
   } catch {
     return [];
   }
+}
+
+/** A raid tile whose picks are all runs (lib/runKinds): shown as a run tile, never as a raid. */
+export function isRunTile(tile: { tileType?: string | null; conditions?: string | null }): boolean {
+  if (tile.tileType !== 'raid') return false;
+  const picks = parseConditions(tile.conditions)?.raids ?? [];
+  return picks.length > 0 && picks.every((p) => isRunId(p.raid));
 }

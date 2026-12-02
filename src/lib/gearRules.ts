@@ -10,6 +10,8 @@
  * lifesteal heal too, and would fail runs that never touched food. A healing weapon is a gear rule.
  */
 
+import { isSpellFamily, judgeSpells, spellRulesWords } from '@/lib/spellRules';
+
 /** What a tile allows. Every field off = no rule. */
 export interface GearRules {
   /** Every gear item untradeable; supplies are exempt. */
@@ -20,6 +22,12 @@ export interface GearRules {
   noPotions?: boolean;
   /** Nothing that heals: no bite, and no healing sip (brews, nectar, ambrosia, Guthix rest…). */
   noHealing?: boolean;
+  /** At most this many bites (every click to eat is one, repeats included). */
+  maxFood?: number | null;
+  /** At most this many potion doses drunk (every sip is one, brews included). */
+  maxPotionDoses?: number | null;
+  /** At most this many heals: bites plus healing sips (brews, nectar…). */
+  maxHealing?: number | null;
   /** CoX: scaled at least this many above the players inside (1 scaled to 100 = 99). */
   minExtraScale?: number | null;
   /** The team's gear for one run (every member's report added up), gp. Judged once all have reported. */
@@ -37,6 +45,14 @@ export interface GearRules {
   rooms?: { need?: string[]; avoid?: string[] } | null;
   /** A run whose rooms couldn't all be confirmed (a CoX scout with unknown rooms) counts anyway. */
   unsure?: boolean;
+  /** Spell families not allowed (lib/spellRules SPELL_FAMILIES keys). Best effort: clicks and autocast. */
+  noSpells?: string[] | null;
+  /** A fight whose autocast spell Anvil doesn't know counts anyway for a family rule. */
+  spellsUnsure?: boolean;
+  /** No special attack used. */
+  noSpec?: boolean;
+  /** The fight lasted at least this many seconds (first hit to the kill, or to your death). */
+  survive?: number | null;
 }
 
 /**
@@ -82,6 +98,12 @@ export interface Encounter {
   p?: number;
   /** CoX: the raid's rooms as RuneLite scouted them. */
   r?: string[];
+  /** Spells cast, in order: a clicked spell's name, or "autocast N" (varbit 276, lib/spellRules). */
+  c?: string[];
+  /** Special attacks used. */
+  sa?: number;
+  /** Fight length in seconds: first hit to the kill, or to the player's death. */
+  t?: number;
 }
 
 export interface GearLookup {
@@ -99,8 +121,11 @@ export interface GearVerdict {
 }
 
 export function hasGearRules(r: GearRules | null | undefined): r is GearRules {
-  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length);
+  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || r.maxFood || r.maxPotionDoses || r.maxHealing || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length || r.noSpells?.length || r.noSpec || (r.survive != null && r.survive > 0));
 }
+
+/** The highest supply limit a tile can set (bites, doses or heals in one fight). */
+export const MAX_SUPPLY_LIMIT = 1000;
 
 /** Keep only known fields; null when no rule is on. */
 export function normalizeGearRules(raw: unknown): GearRules | null {
@@ -111,6 +136,10 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   if (r.noFood === true) out.noFood = true;
   if (r.noPotions === true) out.noPotions = true;
   if (r.noHealing === true) out.noHealing = true;
+  for (const k of ['maxFood', 'maxPotionDoses', 'maxHealing'] as const) {
+    const n = Number(r[k]);
+    if (r[k] != null && Number.isInteger(n) && n >= 1 && n <= MAX_SUPPLY_LIMIT) out[k] = n;
+  }
   const teamCap = Number(r.maxTeamGp);
   if (Number.isFinite(teamCap) && teamCap > 0) out.maxTeamGp = Math.floor(teamCap);
   const extra = Number(r.minExtraScale);
@@ -128,6 +157,14 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
     const avoid = keys(rm.avoid);
     if (need.length || avoid.length) out.rooms = { ...(need.length ? { need } : {}), ...(avoid.length ? { avoid } : {}) };
   }
+  if (Array.isArray(r.noSpells)) {
+    const fams = [...new Set(r.noSpells.filter(isSpellFamily))];
+    if (fams.length) out.noSpells = fams.includes('any') ? ['any'] : fams;
+  }
+  if (r.spellsUnsure === true) out.spellsUnsure = true;
+  if (r.noSpec === true) out.noSpec = true;
+  const survive = Number(r.survive);
+  if (Number.isInteger(survive) && survive > 0 && survive <= 86_400) out.survive = survive;
   return hasGearRules(out) ? out : null;
 }
 
@@ -140,7 +177,10 @@ export function parseEncounter(raw: unknown): Encounter | null {
   if (!Array.isArray(r.g)) return null;
   const names = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length <= 64).slice(0, 60) : undefined);
   const p = Number.isInteger(r.p) && (r.p as number) >= 1 && (r.p as number) <= 500 ? (r.p as number) : undefined;
-  return { g: ids(r.g), s: ids(r.s), e: ids(r.e), d: ids(r.d), ...(names(r.n) ? { n: names(r.n) } : {}), ...(p ? { p } : {}), ...(names(r.r) ? { r: names(r.r) } : {}) };
+  const cast = Array.isArray(r.c) ? r.c.filter((x): x is string => typeof x === 'string' && x.length <= 48).slice(0, 300) : undefined;
+  const sa = Number.isInteger(r.sa) && (r.sa as number) >= 0 && (r.sa as number) <= 10_000 ? (r.sa as number) : undefined;
+  const t = Number.isInteger(r.t) && (r.t as number) >= 0 && (r.t as number) <= 86_400 ? (r.t as number) : undefined;
+  return { g: ids(r.g), s: ids(r.s), e: ids(r.e), d: ids(r.d), ...(names(r.n) ? { n: names(r.n) } : {}), ...(p ? { p } : {}), ...(names(r.r) ? { r: names(r.r) } : {}), ...(cast ? { c: cast } : {}), ...(sa != null ? { sa } : {}), ...(t != null ? { t } : {}) };
 }
 
 // The items raids hand out inside them. ToA's supply chest; CoX's brewed potions and cooked fish and
@@ -154,11 +194,33 @@ export function isHealingSip(name: string | undefined): boolean {
   return !!name && HEALING_SIPS.test(name.trim());
 }
 
-/** Bites plus healing sips, and the other doses drunk, in one encounter (each click is one). */
-export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; pots: number } {
+/**
+ * Bites plus healing sips, and the other doses drunk, in one encounter (each click is one), and the
+ * bites alone (`food`). heal + pots is every bite and sip: the "fewest supplies" count.
+ */
+export function supplyCounts(enc: Encounter, look: GearLookup): { heal: number; pots: number; food: number } {
   const d = enc.d ?? [];
   const sips = d.filter((id) => isHealingSip(look.name(id))).length;
-  return { heal: (enc.e ?? []).length + sips, pots: d.length - sips };
+  const food = (enc.e ?? []).length;
+  return { heal: food + sips, pots: d.length - sips, food };
+}
+
+/**
+ * A run's encounter cut to a depth (lib/runKinds): the first `bites` eaten and `sips` drunk, the
+ * plugin's running counts at that delve / wave (its `se` / `sd`). Eaten and drunk are kept in the
+ * order they happened, so the cut is what was used up to that depth; gear stays whole. A count of
+ * -1 or none means the fight wasn't followed there: `unseen` names which, and that list is kept whole.
+ */
+export function encounterUpTo(enc: Encounter, bites: number | null | undefined, sips: number | null | undefined): { enc: Encounter; unseen: ('food' | 'drinks')[] } {
+  const unseen: ('food' | 'drinks')[] = [];
+  const cut = (list: number[] | undefined, n: number | null | undefined, what: 'food' | 'drinks') => {
+    if (n == null || n < 0) {
+      unseen.push(what);
+      return list;
+    }
+    return (list ?? []).slice(0, n);
+  };
+  return { enc: { ...enc, e: cut(enc.e, bites, 'food'), d: cut(enc.d, sips, 'drinks') }, unseen };
 }
 
 export function isRaidSupply(name: string | undefined): boolean {
@@ -197,6 +259,15 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
     const sip = enc.d?.find((id) => isHealingSip(look.name(id)));
     if (enc.e?.length) why.push(`you ate ${an(nm(enc.e[0]))} (no healing is allowed)`);
     else if (sip != null) why.push(`you drank ${an(nm(sip))} (no healing is allowed)`);
+  }
+  // Amount limits: every bite and sip the plugin saw in the fight, repeats included.
+  const bites = enc.e?.length ?? 0;
+  const doses = enc.d?.length ?? 0;
+  if (rules.maxFood && bites > rules.maxFood) why.push(`you ate ${bites} times, the limit is ${rules.maxFood}`);
+  if (rules.maxPotionDoses && doses > rules.maxPotionDoses) why.push(`you drank ${doses} doses, the limit is ${rules.maxPotionDoses}`);
+  if (rules.maxHealing) {
+    const heals = bites + (enc.d ?? []).filter((id) => isHealingSip(look.name(id))).length;
+    if (heals > rules.maxHealing) why.push(`you healed ${heals} times (bites and healing sips), the limit is ${rules.maxHealing}`);
   }
   if (rules.minExtraScale && run) {
     const extra = run.scale != null && run.party != null ? run.scale - run.party : null;
@@ -242,6 +313,7 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
       why.push(scout ? `the layout wasn't fully scouted, so ${unsure.join(', ')} couldn't be checked` : "the raid's rooms weren't seen; turn on RuneLite's Chambers of Xeric plugin");
     }
   }
+  why.push(...judgeFight(rules, enc));
   return { ok: why.length === 0, why, gp };
 }
 
@@ -253,6 +325,9 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.noFood) parts.push('no food');
   if (r.noPotions) parts.push('no potions');
   if (r.noHealing) parts.push('no healing (food or brews)');
+  if (r.maxFood) parts.push(`at most ${r.maxFood} ${r.maxFood === 1 ? 'bite' : 'bites'} of food`);
+  if (r.maxPotionDoses) parts.push(`at most ${r.maxPotionDoses} potion ${r.maxPotionDoses === 1 ? 'dose' : 'doses'}`);
+  if (r.maxHealing) parts.push(`at most ${r.maxHealing} ${r.maxHealing === 1 ? 'heal' : 'heals'} (bites and brew sips)`);
   if (r.minExtraScale) parts.push(`scaled ${r.minExtraScale}+ above the party`);
   if (r.maxTeamGp) parts.push(`team gear under ${fmtGp(r.maxTeamGp)}`);
   if (r.noRaidSupplies) parts.push('no raid supplies');
@@ -260,5 +335,32 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.team) parts.push(`${r.team.op === 'eq' ? 'exactly' : r.team.op === 'gte' ? 'at least' : 'at most'} ${r.team.n} fighting`);
   if (r.rooms?.need?.length) parts.push(`with ${r.rooms.need.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
   if (r.rooms?.avoid?.length) parts.push(`without ${r.rooms.avoid.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
+  if (r.noSpells?.length) parts.push(spellRulesWords(r.noSpells));
+  if (r.noSpec) parts.push('no special attacks');
+  if (r.survive) parts.push(`lasting ${clock(r.survive)} or more`);
   return parts.join(', ');
+}
+
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
+/**
+ * Spell, special attack and fight-length rules (lib/spellRules). A plugin that reports any of the
+ * fight's new fields (`c`, `sa`, `t`) reports them all, so one missing there means none happened;
+ * none of them at all is an older plugin.
+ */
+function judgeFight(rules: GearRules, enc: Encounter): string[] {
+  const why: string[] = [];
+  const seen = enc.c != null || enc.sa != null || enc.t != null;
+  if ((rules.noSpells?.length || rules.noSpec) && !seen) return ["your spells and special attacks weren't seen; update the Anvil plugin"];
+  if (rules.noSpells?.length) {
+    const v = judgeSpells(rules.noSpells, enc.c ?? []);
+    why.push(...v.why);
+    if (v.unsure.length && !rules.spellsUnsure) why.push(`you autocast a spell Anvil doesn't know yet, so the ${v.unsure.join(', ')} rule couldn't be checked`);
+  }
+  if (rules.noSpec && (enc.sa ?? 0) > 0) why.push('you used a special attack');
+  if (rules.survive) {
+    if (enc.t == null) why.push("the fight's length wasn't seen; update the Anvil plugin");
+    else if (enc.t < rules.survive) why.push(`the fight lasted ${clock(enc.t)}, needs ${clock(rules.survive)} or more`);
+  }
+  return why;
 }

@@ -670,6 +670,7 @@ export function bestHow(rule: H2hRunRule, best: BestFacts | null): string | null
   const bits: string[] = [];
   if (rule.measure !== 'fastest' && f.sec != null) bits.push(`in ${clockWords(f.sec)}`);
   if (rule.measure !== 'cheapest' && f.gp != null) bits.push(`${runWords({ measure: 'cheapest' }, f.gp)}`);
+  if (rule.measure === 'supplies' && f.heal != null && f.pots != null) bits.push(`${f.heal} ${f.heal === 1 ? 'heal' : 'heals'} and ${f.pots} ${f.pots === 1 ? 'dose' : 'doses'}`);
   return bits.length ? bits.join(', ') : null;
 }
 
@@ -748,6 +749,10 @@ export async function creditH2hRuns(accountId: number, facts: Fact[], gear: Gear
       } else if (rule.measure === 'cheapest') {
         value = enc ? verdict.gp : null;
         if (value == null) why = "your gear wasn't seen; update the Anvil plugin";
+      } else if (rule.measure === 'supplies') {
+        // Every bite and sip the plugin saw in the fight.
+        value = counts ? counts.heal + counts.pots : null;
+        if (value == null) why = "what you ate and drank wasn't seen, so it can't rank on fewest supplies; update the Anvil plugin";
       } else {
         const s = scoreRun(rule.scoring ?? {}, runFacts);
         if (!s || s.missing) why = `${s?.missing ?? 'the run'} wasn't seen`;

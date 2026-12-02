@@ -11,6 +11,7 @@
 
 import {
   RAID_PARTY_MAX,
+  isRunId,
   challengeSeconds,
   clockWords,
   raidOffers,
@@ -23,7 +24,8 @@ import {
   type ToaBar,
 } from '@/lib/tileConditions';
 import { normalizeGearRules } from '@/lib/gearRules';
-import { RAID_OPTIONS, defaultRaidSelection, raidModeKey, raidTileConfig, type RaidSelection } from '@/lib/tileCreatorConfig';
+import { normalizeInvocationRule } from '@/lib/toaInvocations';
+import { ANY_RAID_IDS, RAID_OPTIONS, defaultRaidSelection, raidModeKey, raidTileConfig, type RaidSelection } from '@/lib/tileCreatorConfig';
 import type { TileConfig } from '@/lib/types';
 
 export interface RaidQueryProblem {
@@ -42,7 +44,7 @@ export interface RaidQueryResult {
   problems: RaidQueryProblem[];
 }
 
-export const RAID_NAME: Record<RaidId, string> = { cox: 'CoX', tob: 'ToB', toa: 'ToA', tfa: 'TFA' };
+export const RAID_NAME: Record<RaidId, string> = { cox: 'CoX', tob: 'ToB', toa: 'ToA', tfa: 'TFA', doom: 'Doom', colo: 'Colosseum', inferno: 'Inferno', caves: 'Fight Caves' };
 
 /** Every mode of a raid except Entry: what naming the raid alone means (defaultRaidSelection). */
 export function defaultModes(raid: RaidId): RaidModeId[] {
@@ -278,7 +280,7 @@ export function parseRaidQuery(text: string): RaidQueryResult {
       continue;
     }
     if ((seq('any', 'raid') || seq('any', 'raids') || seq('all', 'raids') || seq('every', 'raid')) && w(2) !== '4') {
-      const g = RAID_OPTIONS.map((r) => newPick(r.id));
+      const g = ANY_RAID_IDS.map((r) => newPick(r));
       picks.push(...g);
       sawRaidWord = true;
       startGroup(g);
@@ -528,7 +530,7 @@ export function parseRaidQuery(text: string): RaidQueryResult {
 
   // "5 raids solo": "raids" named no raid in particular, so it means any of them.
   if (picks.length === 0 && (sawRaidWord || toks.some((t) => t.w === 'raid' || t.w === 'raids'))) {
-    const g = RAID_OPTIONS.map((r) => newPick(r.id));
+    const g = ANY_RAID_IDS.map((r) => newPick(r));
     picks.push(...g);
     startGroup(g);
   }
@@ -553,9 +555,11 @@ export function cleanPick(p: RaidPick): RaidPick {
   } else {
     out.modes = sortModes(p.modes?.length ? p.modes : defaultModes(p.raid));
   }
+  // A run (lib/runKinds): its depth, and never a party (solo).
+  if (isRunId(p.raid) && p.depth != null) out.depth = p.depth;
   if (p.under != null) out.under = p.under;
   if (p.challenge) out.challenge = true;
-  if (p.party) out.party = { op: p.party.op, n: p.party.n };
+  if (p.party && !isRunId(p.raid)) out.party = { op: p.party.op, n: p.party.n };
   if (p.scale != null && p.raid === 'cox') out.scale = p.scale;
   return out;
 }
@@ -751,6 +755,8 @@ export function applySuggestion(text: string, s: RaidSuggestion): string {
 /** A pick as the raid picker's mode keys ("tob:hard"). ToA: 150+ = Normal + Expert, 300+ = Expert. */
 export function pickSelection(p: RaidPick): RaidSelection | null {
   const sel: RaidSelection = {};
+  // A run has no clear count line or hiscores clear count: it is always a judged tile.
+  if (isRunId(p.raid)) return null;
   if (p.raid === 'toa') {
     const bar = p.toa ?? DEFAULT_TOA;
     if ((bar.op ?? 'gte') !== 'gte' || (bar.min !== 150 && bar.min !== 300)) return null;
@@ -871,6 +877,8 @@ export function normalizeConditions(c: TileConditions): TileConditions {
   if (c.toaLevel) out.toaLevel = { min: c.toaLevel.min, entry: !!c.toaLevel.entry, ...(c.toaLevel.op && c.toaLevel.op !== 'gte' ? { op: c.toaLevel.op } : {}) };
   const gear = normalizeGearRules(c.gear);
   if (gear) out.gear = gear;
+  const invos = normalizeInvocationRule(c.toaInvos);
+  if (invos) out.toaInvos = invos;
   return out;
 }
 

@@ -51,12 +51,17 @@ import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileC
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, parseConditions, type TileConditions } from '@/lib/tileConditions';
 import CompeteFields from '@/components/tile-creator/CompeteFields';
+import StreakField from '@/components/tile-creator/StreakField';
 import { competeError, isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
 import { factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
 import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
+import { invocationRuleError, normalizeInvocationRule, type InvocationRule } from '@/lib/toaInvocations';
+import InvocationFields from '@/components/tile-creator/InvocationFields';
 import { conditionsFromSelection, normalizeConditions } from '@/lib/raidQuery';
 import { RaidCardGrid, StartCountField, TileRules, ToaLevelField } from '@/components/tile-creator/ConditionFields';
+import RunFields from '@/components/tile-creator/RunFields';
+import { isRunConditions, newRunPick, runTileSentence } from '@/lib/runKinds';
 
 interface Props {
   /** Board editing: the tile row being edited. Omit when `onSave` takes over the write. */
@@ -127,7 +132,7 @@ interface Props {
 // hold a nonsensical combo (e.g. a 10M-XP goal on a drop tile).
 // 'kills' is ONE authoring kind over two stored shapes — a hiscores boss-stat tile or a plugin kill
 // tile — and the shape is picked from the monsters chosen (lib/killSource), not by the admin.
-type TileKind = 'standard' | 'skill' | 'kills' | 'drop' | 'collection' | 'lap' | 'pvp' | 'timed' | 'lms' | 'value' | 'diary' | 'ca' | 'gain' | 'deathless' | 'raid' | 'clog' | 'combo';
+type TileKind = 'standard' | 'skill' | 'kills' | 'drop' | 'collection' | 'lap' | 'pvp' | 'timed' | 'lms' | 'value' | 'diary' | 'ca' | 'gain' | 'deathless' | 'raid' | 'run' | 'clog' | 'combo';
 
 const KINDS: { key: TileKind; label: string; blurb: string }[] = [
   { key: 'standard', label: 'Standard', blurb: 'Manual tile — a captain marks it done. No auto-tracking.' },
@@ -141,6 +146,7 @@ const KINDS: { key: TileKind; label: string; blurb: string }[] = [
   { key: 'timed', label: 'Timed clear', blurb: 'Clear an activity under a time cap (Inferno, raids, Colosseum). Plugin times it and bakes the result.' },
   { key: 'deathless', label: 'Deathless raid', blurb: 'Complete a raid with ZERO party deaths, N times. Plugin counts deaths in the instance and credits off the completion message.' },
   { key: 'raid', label: 'Raid with conditions', blurb: 'N clears of the raids you pick, each with its own bar (time, party size, scale, challenge time, ToA level), plus nobody dies / teammates / count at the start. The plugin reports each clear; the site checks it.' },
+  { key: 'run', label: 'Runs (delves, waves)', blurb: 'N runs that reach a depth in one go: a delve run (Doom of Mokhaiotl) or a wave run (Fortis Colosseum, Inferno, Fight Caves), with an optional time at that depth and the gear rules. The plugin reports each run when it ends; the site checks it.' },
   { key: 'lms', label: 'LMS placement', blurb: 'Place top-N in Last Man Standing (1 = win), M times. Plugin-detected at game end, baked screenshot.' },
   { key: 'value', label: 'Loot value', blurb: 'Loot worth X gp — one big haul, or hauls summing to a target. Loot keys, PvP kills, any drop. Plugin prices the haul and bakes proof.' },
   { key: 'diary', label: 'Diary', blurb: 'Complete achievement-diary tiers during the event — a specific diary or any diary of a tier. Plugin-detected off the completion message.' },
@@ -360,7 +366,8 @@ function deriveKind(initial: TileConfig): TileKind {
   if (initial.tileType === 'gain') return 'gain';
   if (initial.tileType === 'timed') return 'timed';
   if (initial.tileType === 'deathless') return 'deathless';
-  if (initial.tileType === 'raid') return 'raid';
+  // A run (lib/runKinds) is stored as a raid tile whose picks are all runs.
+  if (initial.tileType === 'raid') return isRunConditions(parseConditions(initial.conditions)) ? 'run' : 'raid';
   if (initial.tileType === 'lms') return 'lms';
   if (initial.tileType === 'value' || initial.tileType === 'valuetotal') return 'value';
   if (initial.tileType === 'diary') return 'diary';
@@ -1058,6 +1065,8 @@ function TileTrackingEditor({
   // A challenge event's fight tile starts competitive: Fastest until the host picks otherwise.
   const [compete, setCompete] = useState<CompeteMeasure | null>(isCompeteMeasure(initial.compete) ? initial.compete : challenge ? 'fastest' : null);
   const [gearRules, setGearRules] = useState<GearRules>(() => parseConditions(initial.conditions)?.gear ?? {});
+  // ToA invocation rules (lib/toaInvocations): raid, kill, drop and timed tiles from ToA.
+  const [toaInvos, setToaInvos] = useState<InvocationRule>(() => parseConditions(initial.conditions)?.toaInvos ?? {});
   // A 'score' tile's weights (lib/competeScore), saved only while the measure is 'score'.
   const [scoring, setScoring] = useState<ScoreRule>(() => normalizeScoreRule(initial.scoring) ?? {});
   const [places, setPlaces] = useState<string>(() => (initial.places ?? []).join(', '));
@@ -1262,7 +1271,13 @@ function TileTrackingEditor({
   const isGain = kind === 'gain';
   const isTimed = kind === 'timed';
   const isDeathless = kind === 'deathless';
-  const isRaid = kind === 'raid';
+  // A run tile is stored and judged as a raid tile (lib/runKinds); only what it shows differs.
+  const isRun = kind === 'run';
+  const isRaid = kind === 'raid' || isRun;
+  // Where ToA invocation rules may go: a raid tile with ToA among its raids, a ToA timed tile, a
+  // plugin kill tile, a drop tile (the server checks the same kinds, lib/tileConditionsCheck).
+  const invosApply =
+    (isRaid && !isRun && !!conditions.raids?.some((p) => p.raid === 'toa')) || (isTimed && activityIsToa(timedActivity)) || (isKill && !listActive) || kind === 'drop';
   const isLms = kind === 'lms';
   const isValue = kind === 'value';
   const isDiary = kind === 'diary';
@@ -1479,8 +1494,11 @@ function TileTrackingEditor({
   function changeKind(next: TileKind) {
     setKind(next);
     setError(null);
-    if (next === 'raid') {
-      if (!conditions.raids?.length) setConditions((c) => ({ ...c, ...conditionsFromSelection(undefined) }));
+    if (next === 'raid' || next === 'run') {
+      // Raids and runs never share a tile: switching between them starts the picks over.
+      const runs = isRunConditions(conditions);
+      if (next === 'run' && !runs) setConditions((c) => ({ v: 1, ...(c.startCount ? { startCount: c.startCount } : {}), raids: [newRunPick()] }));
+      else if (next === 'raid' && (runs || !conditions.raids?.length)) setConditions((c) => ({ ...c, ...conditionsFromSelection(undefined) }));
       setTrackedStat("");
       setStatGoal("");
       setTrackedItems([]);
@@ -1679,6 +1697,15 @@ function TileTrackingEditor({
         }
       }
       return null;
+    }
+    if (invosApply) {
+      const invErr = invocationRuleError(toaInvos);
+      if (invErr) return invErr;
+    }
+    if (kind === 'run') {
+      if (!isRunConditions(conditions)) return 'Pick a run.';
+      const amt = parseInt(requiredAmount || '1', 10);
+      if (!Number.isInteger(amt) || amt < 1) return 'Set how many runs are needed (at least 1).';
     }
     if (kind === 'raid') {
       if (!conditions.raids?.length) return 'Pick at least one raid.';
@@ -2019,8 +2046,8 @@ function TileTrackingEditor({
     if (isRaid) {
       payload.requiredAmount = requiredAmount ? parseInt(requiredAmount, 10) : 1;
       payload.conditions = normalizeConditions(conditions);
-    } else if (kind === 'kills' && !listActive && conditions.startCount) {
-      payload.conditions = { v: 1, startCount: conditions.startCount };
+    } else if (kind === 'kills' && !listActive && (conditions.startCount || conditions.streak)) {
+      payload.conditions = { v: 1, ...(conditions.startCount ? { startCount: conditions.startCount } : {}), ...(conditions.streak ? { streak: conditions.streak } : {}) };
     } else if (kind === 'drop' && conditions.toaLevel) {
       payload.conditions = normalizeConditions({ v: 1, toaLevel: conditions.toaLevel });
     }
@@ -2037,6 +2064,11 @@ function TileTrackingEditor({
     const rest = payload.conditions as TileConditions | null | undefined;
     if (rest) delete rest.gear;
     if (gear) payload.conditions = { ...(rest ?? { v: 1 }), gear };
+    // ToA invocation rules, likewise from their own fields; any other kind clears them.
+    const invos = invosApply ? normalizeInvocationRule(toaInvos) : null;
+    const withInvos = payload.conditions as TileConditions | null | undefined;
+    if (withInvos) delete withInvos.toaInvos;
+    if (invos) payload.conditions = { ...(withInvos ?? { v: 1 }), toaInvos: invos };
 
     if (isDrop || isValue) {
       const npcs = sourceNpcsText.split(',').map((s) => s.trim()).filter(Boolean);
@@ -3986,6 +4018,15 @@ function TileTrackingEditor({
           onChange={(sc) => setConditions((c) => ({ ...c, startCount: sc }))}
         />
       )}
+      {kind === 'kills' && !listActive && frozenKillSource !== 'hiscores' && (
+        <StreakField
+          value={conditions.streak}
+          onChange={(st) => setConditions((c) => ({ ...c, streak: st }))}
+          solo={trackingMode === 'individual'}
+          onSolo={() => setTrackingMode('individual')}
+          competitive={!!compete}
+        />
+      )}
 
       {(isRaid || isTimed || (isKill && !listActive)) && (
         <CompeteFields
@@ -4000,14 +4041,55 @@ function TileTrackingEditor({
           content={contentFor(isRaid ? 'raid' : isTimed ? 'timed' : 'kill', conditions, timedActivity)}
           gear={gearRules}
           onGear={setGearRules}
-          onRaidPick={isRaid ? (p) => setConditions((c) => ({ ...c, raids: [p] })) : undefined}
-          onRaidQuery={isRaid ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
+          onRaidPick={isRaid && !isRun ? (p) => setConditions((c) => ({ ...c, raids: [p] })) : undefined}
+          onRaidQuery={isRaid && !isRun ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
+          run={isRun}
           disabled={locked}
         />
       )}
 
+      {invosApply && (
+        <details className="rounded-lg border border-card-border/60 p-2.5 group" open={!!(toaInvos.need?.length || toaInvos.avoid?.length)}>
+          <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
+            <span className="transition-transform group-open:rotate-90">▸</span>
+            ToA invocations: ones the raid must have on, or must not
+          </summary>
+          <div className="mt-2 space-y-2">
+            {!isRaid && !isTimed && (
+              <p className="text-xs text-text-muted">For {kind === 'drop' ? 'drops' : 'kills'} from inside Tombs of Amascut. One from anywhere else has no invocations to read, so it is refused as not confirmed unless the box below counts those.</p>
+            )}
+            <InvocationFields rule={toaInvos} onChange={setToaInvos} disabled={locked} />
+          </div>
+        </details>
+      )}
+
+      {/* ---- RUN KIND (delve / wave runs: stored as a raid tile, never shown as one) ---- */}
+      {isRun && (
+        <div className="space-y-3 rounded-lg border border-accent-green/20 bg-accent-green/5 p-3">
+          <div>
+            <label className="block text-xs text-text-muted mb-1">Runs needed</label>
+            <Input
+              type="number"
+              value={requiredAmount}
+              onChange={(e) => setRequiredAmount(e.target.value)}
+              disabled={locked}
+              placeholder="1"
+              className="w-28 px-3 py-2 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+              min="1"
+            />
+          </div>
+          <RunFields conditions={conditions} onChange={setConditions} disabled={locked} />
+          {isRunConditions(conditions) && (
+            <p className="text-xs text-foreground/85 leading-relaxed">
+              <span className="text-text-muted">Reads as: </span>
+              {runTileSentence(conditions, parseInt(requiredAmount || '1', 10) || 1)}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* ---- RAID KIND (raids with per-raid bars and tile-wide rules) ---- */}
-      {isRaid && (
+      {isRaid && !isRun && (
         <div className="space-y-3 rounded-lg border border-accent-green/20 bg-accent-green/5 p-3">
           <div>
             <label className="block text-xs text-text-muted mb-1">Clears needed</label>

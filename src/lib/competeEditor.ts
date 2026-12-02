@@ -6,7 +6,7 @@
 import { type CompeteMeasure } from '@/lib/competeRules';
 import { PRESETS, type RunFacts, type ScoreRule, type Tie, TIES } from '@/lib/competeScore';
 import { type GearRules } from '@/lib/gearRules';
-import { clockWords, raidOffers, type RaidPick, type TileConditions } from '@/lib/tileConditions';
+import { clockWords, isRunId, raidOffers, type RaidPick, type TileConditions } from '@/lib/tileConditions';
 import type { RaidId } from '@/lib/tileCreatorConfig';
 
 export type CompeteKind = 'kill' | 'timed' | 'raid';
@@ -34,7 +34,7 @@ function activityRaid(activity: string | null | undefined): CompeteContent {
 export function contentFor(kind: CompeteKind, conditions: TileConditions | null | undefined, timedActivity?: string | null): CompeteContent {
   if (kind === 'raid') {
     const picks = conditions?.raids ?? [];
-    return { raid: picks[0]?.raid ?? null, group: true, challenge: picks.some((p) => raidOffers(p.raid, p.modes ?? []).challenge) };
+    return { raid: picks[0]?.raid ?? null, group: !picks.every((p) => isRunId(p.raid)), challenge: picks.some((p) => raidOffers(p.raid, p.modes ?? []).challenge) };
   }
   if (kind === 'timed') {
     const c = activityRaid(timedActivity);

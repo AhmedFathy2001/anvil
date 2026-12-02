@@ -31,6 +31,7 @@ import { afterEaseOptionSaved } from '@/lib/raceEaseDb';
 import { STAFF_HIDE_ERROR, raceTileHiddenForSession } from '@/lib/raceHideAheadDb';
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
 import { parseConditions } from '@/lib/tileConditions';
+import { isIndividualMode } from '@/lib/statTracking';
 
 export async function GET(
   request: Request,
@@ -335,7 +336,7 @@ async function applyTileUpdate(
   }
   // Competitive measure (lib/competeRules): null/'' clears.
   if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
-    return NextResponse.json({ error: "compete must be 'most', 'fastest' or 'cheapest'." }, { status: 400 });
+    return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
   }
 
   // Validate inputs
@@ -927,6 +928,12 @@ async function applyTileUpdate(
   const mergedConditions = parseConditions(merged.conditions);
   const conditionsError = conditionsKindError(merged.tileType, mergedConditions, hasStat);
   if (conditionsError) return NextResponse.json({ error: conditionsError }, { status: 400 });
+  // Kills in a row (lib/deathlessStreak) are one player's: a Solo tile, never a competitive or capped one.
+  if (mergedConditions?.streak) {
+    if (!isIndividualMode(merged.trackingMode)) return NextResponse.json({ error: 'Kills in a row are one player’s streak: set the tile to Solo.' }, { status: 400 });
+    if (isCompeteMeasure(merged.compete)) return NextResponse.json({ error: 'A kills-in-a-row tile can’t also be competitive.' }, { status: 400 });
+    if (merged.capBy) return NextResponse.json({ error: 'A kills-in-a-row tile can’t be capped.' }, { status: 400 });
+  }
   if (isCompeteMeasure(merged.compete)) {
     const competeErr = hasStat ? 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.' : competeError(merged.tileType, merged.compete);
     if (competeErr) return NextResponse.json({ error: competeErr }, { status: 400 });

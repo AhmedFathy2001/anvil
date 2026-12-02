@@ -58,6 +58,9 @@ const WHAT: Record<string, string> = {
   // The unmatched Gumroad purchases inbox (/staff/subscriptions, lib/unmatchedPurchaseActions).
   platform_purchase_attached: 'Unmatched purchase attached',
   platform_purchase_dismissed: 'Unmatched purchase dismissed',
+  // The clip archive server (/staff/discord, lib/clipArchive).
+  platform_clip_archive_set: 'Clip archive server set',
+  platform_clip_archive_webhooks: 'Clip archive webhooks made',
 };
 
 /** The ones that change who can sign in, or cannot be undone. Worth spotting in a long list. */

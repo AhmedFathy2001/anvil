@@ -10,7 +10,7 @@ import { completions, events, submissions, teams, tiles } from '@/db/schema';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, type CompeteStanding, isCompeteMeasure, lowerWins, parsePlaces, rankCompete, resultWords, runValue } from '@/lib/competeRules';
 import { formatGp } from '@/lib/itemPrices';
 import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
@@ -187,7 +187,7 @@ export async function competeLines(eventId: number, teamId: number, playerId: nu
       pop = ['Anvil Bingo', before[0] && before[0].teamId !== teamId ? 'You took the lead!' : 'Your team leads!', `${label}: ${words(lead.value)}`];
     } else if (newest?.value != null && t.measure !== 'most') {
       const prev = own.filter((r) => r !== newest && r.value != null).map((r) => r.value as number);
-      if (prev.length === 0 || newest.value < Math.min(...prev)) pop = ['Anvil Bingo', 'New event PB!', `${label}: ${words(newest.value)}`];
+      if (prev.length === 0 || (lowerWins(t.measure) ? newest.value < Math.min(...prev) : newest.value > Math.max(...prev))) pop = ['Anvil Bingo', 'New event PB!', `${label}: ${words(newest.value)}`];
     }
     // Hidden standings: only the team's own result, never whether it leads.
     if (scope?.hidden) return { text: `${label}: your team's best is ${words(mine.value)}.${how}`, pop };

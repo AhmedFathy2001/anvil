@@ -67,6 +67,7 @@ import crypto from 'crypto';
 import { playedCharacter } from '@/lib/pluginAccount';
 import { activeNow, panelSchedule, panelTiles, ACTIVE_WINDOW_MS, type WorkSighting } from '@/lib/pluginPanel';
 import { needsRaidFacts, parseConditions } from '@/lib/tileConditions';
+import { hasInvocationRule } from '@/lib/toaInvocations';
 import { NEEDS_PLUGIN_LINE, RAID_TILE_TYPE, raidFactsSupportedBy, raidKeys, startCountOfSnapshot, takeLine, tileStartKeys, tileStartWhat } from '@/lib/tileConditionsCheck';
 import { pluginVersionHeader } from '@/lib/pluginSeen';
 import { parseStamp } from '@/lib/dbTime';
@@ -1055,7 +1056,7 @@ export async function buildEnrolledConfig(args: {
     // A competitive tile (lib/competeRules): never complete mid-event, every run a result.
     const compete = t.compete ? { compete: t.compete } : {};
     if (!c) return compete;
-    const factsNeeded = needsRaidFacts(c) || !!c.toaLevel;
+    const factsNeeded = needsRaidFacts(c) || !!c.toaLevel || hasInvocationRule(c.toaInvos);
     let startCount: number | null = null;
     let take: string | undefined;
     if (c.startCount && playerId != null) {
@@ -1066,7 +1067,12 @@ export async function buildEnrolledConfig(args: {
     return { ...compete, conditions: c, ...(c.startCount ? { startCount } : {}), ...(take ? { take } : {}), ...(factsNeeded && !raidFacts ? { needsPlugin: true } : {}) };
   };
 
+  // A tracked tile with ToA invocation rules (lib/toaInvocations): the plugin reads the party's
+  // Invocations tab and nudges in the lobby to open it. Absent when no tile asks, so answers are unchanged.
+  const toaInvos = trackedTiles.some((t) => hasInvocationRule(parseConditions(t.conditions)?.toaInvos));
+
   const body = {
+    ...(toaInvos ? { toaInvos: true as const } : {}),
     server: serverInfo(),
     // Resolved to an entry, so the logged-in character is this login's own (null on a hint-only read).
     accountStanding: viewer && playedCharacter(viewer.request) ? 'yours' : null,

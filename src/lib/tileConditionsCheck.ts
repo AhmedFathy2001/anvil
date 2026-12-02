@@ -5,11 +5,16 @@
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
 import { normalizeGearRules, roomsError } from '@/lib/gearRules';
+import { invocationRuleError, normalizeInvocationRule } from '@/lib/toaInvocations';
+import { normalizeStreak } from '@/lib/deathlessStreak';
 import { RAID_OPTIONS, type RaidId, type RaidModeId } from '@/lib/tileCreatorConfig';
 import { hiscoresKeyForMonster } from '@/lib/killSource';
 import { compareVersions } from '@/lib/tileRequirementChecks';
 import {
   RAID_PARTY_MAX,
+  RUN_DEPTH,
+  isRunId,
+  runKindLabel,
   raidOffers,
   startCountAllows,
   type PartyBar,
@@ -74,7 +79,14 @@ function pick(v: unknown): Check<RaidPick> {
     if (!isInt(v.under, 1, MAX_SECONDS)) return bad(`${opt.label}: the time must be between 1 second and 6 hours.`);
     out.under = v.under;
   }
-  const party = partyBar(v.party, raid);
+  if (v.depth != null) {
+    if (!isRunId(raid)) return bad(`${opt.label}: a delve or wave to reach is a rule of a run.`);
+    const d = RUN_DEPTH[raid];
+    if (!isInt(v.depth, d.min, d.max)) return bad(`${runKindLabel(raid)}, ${opt.label}: the ${d.word} must be a whole number from ${d.min} to ${d.max}.`);
+    out.depth = v.depth;
+  }
+  // A run is solo: no party rule to keep.
+  const party = isRunId(raid) ? ({ ok: true, value: null } as const) : partyBar(v.party, raid);
   if (!party.ok) return party;
   if (party.value) out.party = party.value;
   const offers = raidOffers(raid, out.modes ?? []);
@@ -143,7 +155,20 @@ export function validateConditions(raw: unknown): Check<TileConditions | null> {
     const gear = normalizeGearRules(v.gear);
     if (gear) out.gear = gear;
   }
-  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear;
+  if (v.toaInvos != null) {
+    const inv = normalizeInvocationRule(v.toaInvos);
+    if (inv) {
+      const err = invocationRuleError(inv);
+      if (err) return bad(err);
+      out.toaInvos = inv;
+    }
+  }
+  if (v.streak != null && v.streak !== false) {
+    const streak = normalizeStreak(v.streak);
+    if (!streak) return bad('A deathless streak is on or off, and may count every death.');
+    out.streak = streak;
+  }
+  const empty = !out.raids && !out.noDeaths && !out.mates && !out.shared && !out.startCount && !out.toaLevel && !out.gear && !out.toaInvos && !out.streak;
   return { ok: true, value: empty ? null : out };
 }
 
@@ -156,7 +181,14 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   const raidOnly = !!(c.raids?.length || c.noDeaths || c.mates || c.shared);
   if (tileType === RAID_TILE_TYPE) {
     if (!c.raids?.length) return 'A raid tile needs at least one raid.';
+    // A run tile (lib/runKinds) is stored as a raid tile, but never mixes with raids.
+    if (c.raids.some((p) => isRunId(p.raid)) && !c.raids.every((p) => isRunId(p.raid))) return 'A tile holds raids or a run, not both.';
     if (c.toaLevel) return 'The ToA drop level is for drop tiles; put the level on the ToA raid instead.';
+    if (c.toaInvos && !c.raids.some((p) => p.raid === 'toa')) return 'ToA invocations need ToA among the raid tile\'s raids.';
+    if (c.toaInvos) {
+      const err = invocationRuleError(c.toaInvos);
+      if (err) return err;
+    }
     return c.gear?.rooms ? roomsError(c.gear.rooms) : null;
   }
   if (raidOnly) return 'Raids, deaths and teammates are conditions of a raid tile.';
@@ -170,10 +202,17 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
     } else if (tileType !== 'kill') return 'Only raid, kill and collection log tiles can ask for a count at the start.';
   }
   if (c.toaLevel && tileType !== 'drop') return 'Only drop tiles can ask for a ToA raid level.';
+  if (c.streak && tileType !== 'kill') return 'Only kill tiles can ask for kills in a row.';
+  if (c.streak && hasStat) return 'Kills in a row need the plugin to count the kills: switch the tile to the plugin.';
   if (c.gear && tileType !== 'kill' && tileType !== 'timed') return 'Gear rules are for kill, timed and raid tiles.';
   if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
   if (c.gear?.rooms && tileType !== RAID_TILE_TYPE) return 'Raid rooms are a rule of a raid tile.';
   if (c.gear?.rooms) return roomsError(c.gear.rooms);
+  if (c.toaInvos) {
+    if (tileType !== 'kill' && tileType !== 'drop' && tileType !== 'timed') return 'ToA invocations are a rule of raid, kill, drop and timed tiles.';
+    if (hasStat) return 'ToA invocations need the plugin to see the raid: switch the tile to the plugin.';
+    return invocationRuleError(c.toaInvos);
+  }
   return null;
 }
 
@@ -355,11 +394,11 @@ export function raidFactsSupportedBy(version: string | null | undefined): boolea
 
 /**
  * A tile only site-judged facts may credit from the plugin: a raid tile, or one whose conditions the
- * plugin can't be trusted to have checked (a start count, a ToA level).
+ * plugin can't be trusted to have checked (a start count, a ToA level, gear, ToA invocations).
  */
 export function conditionedForPlugin(tile: { tileType?: string | null; conditions?: string | null }): boolean {
   if (tile.tileType === RAID_TILE_TYPE) return true;
   const c = parseStored(tile.conditions ?? null);
   // A log tile's "first" is proven by the slot line itself (see conditionsKindError).
-  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel || !!c.gear);
+  return !!c && ((!!c.startCount && tile.tileType !== 'clog') || !!c.toaLevel || !!c.gear || !!c.toaInvos);
 }

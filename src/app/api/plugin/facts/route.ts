@@ -135,7 +135,8 @@ export async function POST(request: Request) {
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {
-    if (!hit.has(i) && !rushHit.has(i) && !h2hHit.has(i)) console.warn('[plugin/facts] unmatched', { k: f.k, t: (f as { t?: number }).t ?? null });
+    // A death in a boss fight is sent whether or not a survival tile wants it: no trace for those.
+    if (!hit.has(i) && !rushHit.has(i) && !h2hHit.has(i) && f.k !== 'fight') console.warn('[plugin/facts] unmatched', { k: f.k, t: (f as { t?: number }).t ?? null });
   });
   const credits = coalesce(matched.credits);
   let img = typeof body?.img === 'string' && body.img.length <= 512 ? body.img : null;

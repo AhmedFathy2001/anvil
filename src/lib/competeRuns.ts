@@ -3,7 +3,7 @@
  * measure, its team gear (every member of one raid added up), the team budget, the custom score and
  * its breakdown, and the runs that didn't count with why.
  */
-import { type CompeteMeasure, type CompeteRun, runValue } from '@/lib/competeRules';
+import { type CompeteMeasure, type CompeteRun, isSupplyMeasure, runValue, supplyValue } from '@/lib/competeRules';
 import { type RunFacts, type ScoreRule, type ScorePart, scoreRun } from '@/lib/competeScore';
 
 export interface RunRow {
@@ -88,12 +88,20 @@ export function buildRuns(measure: CompeteMeasure, rule: ScoreRule | null, teamC
       }
       value = s.total;
       parts = s.parts;
+    } else if (isSupplyMeasure(measure)) {
+      // Fewest supplies: only a run whose eating and drinking the plugin saw can rank on it.
+      value = supplyValue(measure, facts);
+      if (value == null) {
+        reject(measure === 'food' ? "can't rank on least food: what you ate in the fight wasn't seen (update the Anvil plugin)" : "can't rank on fewest supplies: what you ate and drank in the fight wasn't seen (update the Anvil plugin)");
+        continue;
+      }
     } else {
       value = runValue(measure, { amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue });
     }
     if (value == null) continue;
     // Tie-breaks in the host's order ("first" is always last, from the time it was filed).
-    const tie = ties.filter((t) => t !== 'first').map((t) => (t === 'gear' ? facts.gp ?? Number.MAX_SAFE_INTEGER : facts.deaths ?? 0));
+    // Fewest supplies: an equal count goes to whoever got there first, nothing else.
+    const tie = isSupplyMeasure(measure) ? [] : ties.filter((t) => t !== 'first').map((t) => (t === 'gear' ? facts.gp ?? Number.MAX_SAFE_INTEGER : facts.deaths ?? 0));
     const ref: RunRef = { facts, ...(parts ? { parts } : {}), rows: [r.id] };
     runs.push({ teamId: r.teamId, playerId: r.playerId, value, at: r.at, seq: r.id, ...(measure !== 'most' ? { tie } : {}), ref });
   }
