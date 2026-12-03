@@ -2327,12 +2327,19 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
   // scroll or swallow Tab. Undocked it really is a drawer, and stays one.
   // "Always open large" (this browser only): the editor opens as a large dialog, full screen on a
   // phone, instead of the side drawer or the docked column. On unless switched off.
-  const [large, setLargeState] = useState(readLargeEditor);
+  const [alwaysLarge, setLargeState] = useState(readLargeEditor);
   const setLarge = (on: boolean) => {
     setLargeState(on);
     writeLargeEditor(on);
+    if (!on) setLargeOnce(false);
   };
+  // "Open large" from the docked panel's classic form: this tile only, the setting is left alone. The
+  // editor stays mounted across the switch, so nothing typed is lost.
+  const [largeOnce, setLargeOnce] = useState(false);
+  const large = alwaysLarge || largeOnce;
   const asDialog = large || !docked;
+  // The narrow docked column gets the classic, set-it-by-hand form; large and the drawer the new one.
+  const editorLayout = docked && !large ? 'classic' : 'large';
   // A new tile: search for the task, or set it up by hand (TileCreator follows this switch, and
   // reports back when its own links move between the two).
   const [creatorMode, setCreatorMode] = useState<'search' | 'hand'>('search');
@@ -2393,7 +2400,16 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                 ]}
               />
             )}
-            <Checkbox checked={large} onChange={setLarge} label="Always open large" className="text-xs" />
+            {largeOnce && !alwaysLarge && docked && (
+              <button
+                type="button"
+                onClick={() => setLargeOnce(false)}
+                className="min-h-9 px-3 rounded-lg border border-card-border text-xs text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
+              >
+                Back to the side panel
+              </button>
+            )}
+            <Checkbox checked={alwaysLarge} onChange={setLarge} label="Always open large" className="text-xs" />
           </div>
           <button
             onClick={onClose}
@@ -2478,6 +2494,8 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   missionsEnabled={missionsEnabled}
                   cofferAvailable={cofferAvailable}
                   hideTaskFinder
+                  layout={editorLayout}
+                  onOpenLarge={() => setLargeOnce(true)}
                 />
               )}
             />
@@ -2499,6 +2517,8 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             missionsAllowed={missionsAllowed}
             missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
+            layout={editorLayout}
+            onOpenLarge={() => setLargeOnce(true)}
           />
           )}
 
@@ -2566,28 +2586,27 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
       </div>
   );
 
-  if (large) {
-    // The task library's editor frame, larger: the page scrolls behind a dimmed backdrop, Escape and
-    // the backdrop close it. Full screen on a phone.
-    return (
-      <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto sm:p-6">
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-        {panel}
-      </div>
-    );
-  }
-
-  if (docked) return panel;
-
+  // One wrapper shape for all three, so the panel (and the editor in it) keeps its place in the tree
+  // when "Open large" switches the docked column to the large frame: a remount would drop the edits.
+  // Large: the task library's editor frame, larger; the page scrolls behind a dimmed backdrop, Escape
+  // and the backdrop close it, full screen on a phone. Docked: no box of its own (a column in the page).
+  // Drawer: above the site nav (z-50), not under it — the drawer's own header and close button live in
+  // that top strip, and a modal the page's chrome overlaps is a modal you can't close.
   return (
-    // Above the site nav (z-50), not under it — the drawer's own header and close button live in
-    // that top strip, and a modal the page's chrome overlaps is a modal you can't close.
-    <div className="fixed inset-0 z-[60] flex justify-end">
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-drawer-fade"
-        onClick={onClose}
-        aria-hidden="true"
-      />
+    <div
+      className={
+        large
+          ? 'fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto sm:p-6'
+          : docked
+            ? 'contents'
+            : 'fixed inset-0 z-[60] flex justify-end'
+      }
+    >
+      {large ? (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      ) : !docked ? (
+        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-drawer-fade" onClick={onClose} aria-hidden="true" />
+      ) : null}
       {panel}
     </div>
   );

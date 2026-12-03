@@ -38,10 +38,12 @@ export interface RaidWaveFieldsProps {
   invosComingSoon: boolean;
   /** Room rules are gear rules: judged on the fight's encounter. */
   limitsComingSoon: boolean;
+  /** A narrow column (the docked side panel): one card per row, whatever the screen width. */
+  narrow?: boolean;
 }
 
 export default function RaidWaveFields(props: RaidWaveFieldsProps) {
-  const { kind, conditions, onConditions, gear, onGear, toaInvos, onToaInvos, amount, onAmount, teamPlay, disabled, runsComingSoon, invosComingSoon, limitsComingSoon } = props;
+  const { kind, conditions, onConditions, gear, onGear, toaInvos, onToaInvos, amount, onAmount, teamPlay, disabled, runsComingSoon, invosComingSoon, limitsComingSoon, narrow = false } = props;
   const picks = conditions.raids ?? [];
   const amountId = useId();
   const has = (id: RaidId) => picks.some((p) => p.raid === id);
@@ -82,7 +84,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
       {picks.length === 0 ? (
         <p className="text-sm text-text-muted">Pick something above.</p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-start">
+        <div className={narrow ? 'grid grid-cols-1 gap-3 items-start' : 'grid grid-cols-1 md:grid-cols-2 gap-3 items-start'}>
           {picks.map((p, i) =>
             isRunId(p.raid) ? (
               <RunCard key={`${p.raid}-${i}`} pick={p} onChange={(next) => setPick(i, next)} comingSoon={runsComingSoon} />
