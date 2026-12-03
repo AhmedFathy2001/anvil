@@ -7,6 +7,9 @@ import ManualOnlyBadge from './ManualOnlyBadge';
 import { isManualTile } from '@/lib/clogManual';
 import { tileTierKey, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { TileStatus } from './BoardStatusTabs';
+import type { ComboView } from '@/lib/comboProgress';
+import { comboCellLine, comboPartLines, comboSegments } from '@/lib/comboPartView';
+import ComboPartsBar from '@/components/board/ComboPartsBar';
 
 interface Tile {
   id: number;
@@ -43,7 +46,7 @@ interface LeaguesBoardProps {
   activeTeamId?: number;
   interactive?: boolean;
   onTileClick?: (tileId: number) => void;
-  dropProgress?: Map<number, { current: number; required: number }>;
+  dropProgress?: Map<number, { current: number; required: number; combo?: ComboView }>;
   statProgress?: Map<number, { current: number; goal: number; statType?: string }>;
   expanded?: boolean;
   matchedTileIds?: Set<number> | null;
@@ -196,6 +199,8 @@ export default function LeaguesBoard({
           : stat
             ? Math.min(100, Math.round((stat.current / Math.max(1, stat.goal)) * 100))
             : null;
+        // A combo: one segment per part, each filled to that part's own progress (lib/comboPartView).
+        const combo = !done && prog?.combo?.parts.length ? prog.combo : null;
         const isOpen = expanded.has(tile.id);
         // Staff see the whole board on a reveal-policy event, which made an armed board look
         // identical to a fully-revealed one. Mark what members can't see yet.
@@ -277,7 +282,13 @@ export default function LeaguesBoard({
                   )}
                   {isManualTile(tile) && <ManualOnlyBadge compact byStaff={!!tile.autoTrackDisabled} className="shrink-0" />}
                 </div>
-                {pct !== null && (
+                {combo && (
+                  <div className="mt-1 flex items-center gap-2" title={comboPartLines(combo).map((p) => `${p.label}: ${p.text}`).join('\n')}>
+                    <ComboPartsBar segments={comboSegments(combo)} className="h-1.5 flex-1 max-w-[180px] rounded-full overflow-hidden" label={`${comboCellLine(combo)}: ${comboPartLines(combo).map((p) => `${p.label} ${p.text}`).join('; ')}`} />
+                    <span className="text-[10px] text-text-muted">{comboCellLine(combo)}</span>
+                  </div>
+                )}
+                {!combo && pct !== null && (
                   <div className="mt-1 flex items-center gap-2">
                     <div className="h-1.5 flex-1 max-w-[180px] bg-brown-dark rounded-full overflow-hidden">
                       <div className="h-full bg-gold/80 rounded-full" style={{ width: `${pct}%` }} />

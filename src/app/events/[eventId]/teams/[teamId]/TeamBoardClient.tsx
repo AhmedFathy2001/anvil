@@ -42,6 +42,9 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [matchedTileIds, setMatchedTileIds] = useState<Set<number> | null>(null);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
+  // A combo's XP / KC parts (lib/combo): each member's gain per part, kept apart from the board's own
+  // stat tiles so nothing that totals `gains` counts a part twice.
+  const [partGains, setPartGains] = useState<Record<number, { playerId: number; gained: number }[]>>({});
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,6 +84,15 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
         }
       }
       setGains(gainsMap);
+      const partMap: Record<number, { playerId: number; gained: number }[]> = {};
+      for (const part of tiles.flatMap((t) => t.parts ?? [])) {
+        if (!part.trackedStat) continue;
+        partMap[part.id] = teamPlayers.flatMap((p) => {
+          const d = data.find((x: { playerId: number }) => x.playerId === p.id);
+          return d ? [{ playerId: p.id, gained: d.tileGains?.[part.id] ?? d.gains?.[part.trackedStat!] ?? 0 }] : [];
+        });
+      }
+      setPartGains(partMap);
     }
   }, [event.id, team.id, tiles, teamPlayers]);
 
@@ -125,7 +137,8 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
   const tilesLeft = Math.max(0, total - score.boardScore);
   const percentage = score.pct;
 
-  const { dropProgress, perItemProgressMap } = useDropProgress(tiles, submissions, completions, team.id);
+  const partStatOf = useCallback((id: number) => partGains[id], [partGains]);
+  const { dropProgress, perItemProgressMap } = useDropProgress(tiles, submissions, completions, team.id, partStatOf);
 
   // KC/XP tiles show the team's count on the board itself, exactly as My Team does.
   const statProgress = new Map<number, { current: number; goal: number; statType?: string }>();

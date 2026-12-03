@@ -386,7 +386,7 @@ function boardState(a: Args): BoardState {
 /** One panel row's count, and under a combo (lib/pluginPanel foldCombos) each part's own. */
 function noteProgress(out: BoardContext['progress'], t: PanelTile): void {
   out.set(t.tileId, { current: t.current, goal: t.goal, ...(t.sets ? { sets: t.sets } : {}) });
-  for (const p of t.parts ?? []) out.set(p.tileId, { current: p.current, goal: p.goal });
+  for (const p of t.parts ?? []) out.set(p.tileId, { current: p.current, goal: p.goal, ...(p.complete ? { done: true } : {}) });
 }
 
 async function teamProgress(request: Request, eventId: number | null = null): Promise<BoardContext['progress']> {

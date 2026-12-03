@@ -103,6 +103,16 @@ function CardBody({ id, view, rect }: { id: string; view: TileHoverView; rect: {
       <p className="text-sm font-semibold text-foreground leading-snug">{view.title}</p>
       <p className={cn('mt-0.5 font-medium', STATE_TONE[view.state])}>{view.stateLabel}</p>
       {view.progress && <p className="mt-0.5 text-text-muted tabular-nums">{view.progress}</p>}
+      {view.parts && (
+        <ul className="mt-1 space-y-0.5 border-t border-card-border/60 pt-1">
+          {view.parts.map((p, i) => (
+            <li key={i} className="leading-snug">
+              <span className={p.done ? 'text-accent-green-light' : 'text-foreground'}>{p.done ? '✓ ' : ''}{p.label}</span>
+              <span className="block text-text-muted tabular-nums">{p.text}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {view.points && <p className="mt-0.5 text-text-muted">{view.points}</p>}
       {view.who && <p className="mt-0.5 text-text-muted">{view.who}</p>}
     </div>

@@ -183,7 +183,7 @@ export function panelTiles(cfg: TrackedLists): PanelTile[] {
 /**
  * COMBO tiles (lib/combo): each part's row leaves the top level and folds under one row for its combo,
  * whose bar is parts done / parts needed and whose sub-line (`sets`, which every client already draws)
- * names the open parts' own progress — "1 of 2 · Vorkath KC 37/100".
+ * names the open parts' own progress: "1 of 2, Vorkath KC 37/100".
  */
 function foldCombos(rows: PanelTile[], combos: NonNullable<TrackedLists['trackedCombos']>): PanelTile[] {
   if (combos.length === 0) return rows;
@@ -191,9 +191,15 @@ function foldCombos(rows: PanelTile[], combos: NonNullable<TrackedLists['tracked
   const byId = new Map(rows.map((r) => [r.tileId, r]));
   const out = rows.filter((r) => !partIds.has(r.tileId));
   for (const c of combos) {
-    const parts = c.parts.map((p) => byId.get(p.tileId)).filter((r): r is PanelTile => r != null);
+    // Every part, each as its own row would read: a part the site has marked done is done, and one
+    // with no tracked row (a manual part) is a plain done-or-not.
+    const parts = c.parts.map((p): PanelTile => {
+      const r = byId.get(p.tileId);
+      if (r) return p.completed && !r.complete ? { ...r, complete: true } : r;
+      return { tileId: p.tileId, label: p.label, current: p.completed ? 1 : 0, goal: 1, points: 0, complete: !!p.completed, position: c.position ?? 0, description: null };
+    });
     const complete = !!c.completed;
-    const open = parts.filter((p) => !p.complete).map((p) => `${p.label} ${p.current}/${p.goal}`);
+    const open = parts.filter((p) => !p.complete).map((p) => (p.goal > 1 ? `${p.label} ${p.current}/${p.goal}` : p.label));
     if (c.rule === 'mix') {
       // Weighted shares, each part capped at its own (lib/combo mixShare) — the bar is in percent.
       const weightOf = new Map(c.parts.map((p) => [p.tileId, p.weight != null && p.weight > 0 ? p.weight : 1]));
@@ -211,7 +217,7 @@ function foldCombos(rows: PanelTile[], combos: NonNullable<TrackedLists['tracked
         complete,
         position: c.position ?? 0,
         description: c.description ?? null,
-        ...(complete ? {} : { sets: [`${pct}%`, ...open].join(' · ') }),
+        ...(complete ? {} : { sets: [`${pct}%`, ...open].join(', ') }),
         parts,
       });
       continue;
@@ -226,7 +232,7 @@ function foldCombos(rows: PanelTile[], combos: NonNullable<TrackedLists['tracked
       complete,
       position: c.position ?? 0,
       description: c.description ?? null,
-      ...(complete ? {} : { sets: [`${Math.min(c.done, goal)} of ${goal}`, ...open].join(' · ') }),
+      ...(complete ? {} : { sets: [`${Math.min(c.done, goal)} of ${goal}`, ...open].join(', ') }),
       parts,
     });
   }
