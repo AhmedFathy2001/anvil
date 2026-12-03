@@ -1,6 +1,6 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
 import { boardFor, loadTrackedConfig, type TrackedConfig } from '@/lib/pluginFacts/load';
-import { coalesce, crossesProofMilestone, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
+import { coalesce, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
 import { gearCheckForTiles, loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts, parseLefts, parseToaReads } from '@/lib/pluginFacts/parse';
@@ -354,14 +354,8 @@ export async function POST(request: Request) {
       if (l.pop) pops.push(l.pop);
     }
   }
-  // Progress popups for what the plugin can't judge itself: a raid clear, and a kill tile's 25% steps
-  // (a drop tile's own popup is the plugin's; a completed tile gets "Tile complete!" from its own path).
-  for (const c of credits) {
-    if (c.compete || c.quiet || replayed.has(c) || !byTile.get(c.tileId)?.ok || c.have >= c.of) continue;
-    if (c.kind === 'raid' || (c.kind === 'kill' && c.of > 1 && crossesProofMilestone(c.amount, c.have, c.of))) {
-      pops.push(['Anvil Bingo', 'Progress:', `${named(c)} (${Math.min(c.have, c.of)}/${c.of})`]);
-    }
-  }
+  // No progress popups: a tile pops up only when it's done ("Tile complete!", from its own path).
+  // Progress is the chat line and the panel.
   // Credits whose picture never came, reversed on the way out (the lifecycle tick does it too).
   afterReply(() => sweepOverdueProofs(Date.now(), 10));
   return Response.json({
