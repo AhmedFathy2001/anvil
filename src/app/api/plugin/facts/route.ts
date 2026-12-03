@@ -3,7 +3,8 @@ import { boardFor, loadTrackedConfig, type TrackedConfig } from '@/lib/pluginFac
 import { coalesce, crossesProofMilestone, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
 import { gearCheckForTiles, loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
-import { MAX_FACTS, parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
+import { MAX_FACTS, parseFacts, parseLefts, parseToaReads } from '@/lib/pluginFacts/parse';
+import { breakStreaksOnDeaths } from '@/lib/deathlessStreakDb';
 import { accountsOnTeams, loadToaPool, poolMember, storeToaReads } from '@/lib/toaPartyReadsDb';
 import { pickPartyRead, toPartyRead, type PartyRead } from '@/lib/toaPartyReads';
 import { toaEntryNotes } from '@/lib/toaEntryNotes';
@@ -116,6 +117,13 @@ export async function POST(request: Request) {
   const toaReads = [...facts.flatMap((f) => (f.inv?.e0 != null ? [f.inv] : [])), ...parseToaReads(body?.facts)];
   const toaWho = toaReads.length ? await resolvePluginCharacter(request).then((w) => (w ? poolMember(w.accountId) : null)).catch(() => null) : null;
   if (toaWho) await storeToaReads(toaWho, toaReads).catch((err) => console.warn('[plugin/facts] toa reads not stored', (err as Error).message));
+  // Left a kills-in-a-row boss: its streaks break like on a death (never fails the request).
+  const lefts = parseLefts(body?.facts);
+  if (lefts.length) {
+    const who = await resolvePluginCharacter(request).catch(() => null);
+    const at = new Date().toISOString();
+    if (who) await breakStreaksOnDeaths(who.accountId, lefts.map((source) => ({ source, left: true, occurredAt: at })));
+  }
   // A running Boss Rush counts kill facts first, board or no board (lib/itemHuntDb creditRushKills):
   // each fact once per rush, by its id. A failure here never stands in the way of a board's credit.
   const rushHit = new Set<number>();

@@ -50,6 +50,20 @@ export function parseToaReads(raw: unknown, max = MAX_FACTS): InvocationRead[] {
   return out;
 }
 
+/**
+ * The `left` facts: the player left the boss of a kills-in-a-row tile (teleported, walked off, left
+ * its instance), which breaks that boss's streaks like a death (lib/deathlessStreakDb). Credit nothing.
+ */
+export function parseLefts(raw: unknown, max = MAX_FACTS): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  for (const f of raw.slice(0, max)) {
+    const o = f && typeof f === 'object' ? (f as Record<string, unknown>) : null;
+    if (o?.k === 'left' && typeof o.src === 'string' && o.src.trim() && o.src.length <= 64) out.push(o.src.trim());
+  }
+  return [...new Set(out)].slice(0, 4);
+}
+
 /** Only well-formed facts survive; anything else is dropped, never trusted (a `toa` fact: parseToaReads). */
 export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
   if (!Array.isArray(raw)) return [];

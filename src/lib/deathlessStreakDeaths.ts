@@ -12,6 +12,8 @@ export interface StreakDeath {
   source?: string | null;
   /** Monsters close by when it happened (newer plugins). */
   near?: string[] | null;
+  /** Not a death: the player left the boss (`source`) after a kill in a row; breaks that boss's streaks only. */
+  left?: boolean;
 }
 
 const keysOf = (name: string): string[] => {
@@ -25,7 +27,7 @@ const keysOf = (name: string): string[] => {
  * only when the killer or a monster close by is one of the targets.
  */
 export function deathBreaks(rule: StreakRule, targets: readonly string[], death: StreakDeath): boolean {
-  if (rule.anyDeath) return true;
+  if (rule.anyDeath && !death.left) return true;
   const want = new Set(targets.flatMap(keysOf));
   if (want.size === 0) return false;
   const names = [death.source, ...(death.near ?? [])].filter((n): n is string => typeof n === 'string' && !!n.trim());
