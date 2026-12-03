@@ -21,11 +21,13 @@ import {
   sameRaid,
   toPartyRead,
   type PartyRead,
+  TOA_UNCONFIRMED_FLAG,
 } from '@/lib/toaPartyReads';
 import { parseInvocationRead } from '@/lib/toaInvocations';
 import { parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
 import { matchFacts, type FactBoard, type RaidTile } from '@/lib/pluginFacts/match';
 import { planSubmissions } from '@/lib/pluginFacts/plan';
+import { toaEntryNotes } from '@/lib/toaEntryNotes';
 import type { TileConditions } from '@/lib/tileConditions';
 
 const E0 = 1_796_000_000;
@@ -78,9 +80,13 @@ test('own read stale: the newest fresh teammate read wins, and the pool agreeing
 
 test('the stale-read hole: Ann looked 5 minutes before entering, the leader swapped, Bob saw the swap', () => {
   const rule = { need: ['Insanity'] };
-  // Before: Ann's own old read alone, level unchanged, would have passed (the old check).
+  // Ann's own old read alone: not confirmed. Best effort: it counts, held for staff with the set it saw.
   const own = { i: PATH, il: 100, l0: 100, ia: 300, e0: E0, pt: ['Bob', 'Cy'] };
-  assert.deepEqual(judgeToaRun(rule, own, pickPartyRead(ann(), []), 100), { ok: false, why: `Invocations not confirmed: ${NO_FRESH_READ}` });
+  assert.deepEqual(judgeToaRun(rule, own, pickPartyRead(ann(), []), 100), {
+    ok: true,
+    flag: TOA_UNCONFIRMED_FLAG,
+    note: `Invocations not confirmed: ${NO_FRESH_READ}. Last set seen: Walk the Path, Insanity, which meets the rule.`,
+  });
   // Bob's fresh read says Insanity was off: refused on the newest read.
   const v = pickPartyRead(ann(), [bob({ i: SWAP })]);
   assert.equal(v.disagree, false); // Ann's read isn't fresh, so it doesn't disagree
@@ -137,23 +143,28 @@ test('stored reads: entry time near the server clock only, a handful per request
   assert.equal(one[0].ia, 20);
 });
 
-test('no fresh read: refused, unless the tile counts unconfirmed runs (then the own last read is judged)', () => {
+test('no fresh read: counted and held for staff, unless the tile counts unconfirmed runs (then the own last read is judged)', () => {
   const own = { i: PATH, il: 100, l0: 100, ia: 600, e0: E0, pt: [] };
   const none = pickPartyRead(toPartyRead({ accountId: 1, rsn: 'Ann' }, own)!, []);
   assert.equal(none.read, null);
-  assert.equal(judgeToaRun({ need: ['Insanity'] }, own, none, 100).ok, false);
+  const held = judgeToaRun({ need: ['Insanity'] }, own, none, 100);
+  assert.equal(held.ok && held.flag, TOA_UNCONFIRMED_FLAG);
+  // The last set seen breaking the rule is said for staff, still held rather than refused.
+  const breaks = judgeToaRun({ need: ['Pathmaster'] }, own, none, 100);
+  assert.match(breaks.ok ? String(breaks.note) : '', /Last set seen: Walk the Path, Insanity, by which Pathmaster was not on\.$/);
   assert.deepEqual(judgeToaRun({ need: ['Insanity'], unconfirmed: 'allow' }, own, none, 100), { ok: true });
   assert.deepEqual(judgeToaRun({ need: ['Pathmaster'], unconfirmed: 'allow' }, own, none, 100), { ok: false, why: 'Pathmaster was not on' });
   // A run with no pooled verdict at all is the same as none.
-  assert.equal(judgeToaRun({ need: ['Insanity'] }, own, undefined, 100).ok, false);
+  const nothing = judgeToaRun({ need: ['Insanity'] }, own, undefined, 100);
+  assert.equal(nothing.ok && nothing.flag, TOA_UNCONFIRMED_FLAG);
 });
 
-test('the level checks stay: the tab level must match the entry level, and a failed timer lowers the end level', () => {
+test('the level checks stay: a tab level off the entry level is held for staff, and a failed timer lowers the end level', () => {
   const tabOff = pickPartyRead(ann({ ia: 10, il: 95 }), []);
   const own = { i: PATH, il: 95, l0: 100, ia: 10, e0: E0 };
   const r = judgeToaRun({ need: ['Insanity'] }, own, tabOff, 100);
-  assert.equal(r.ok, false);
-  assert.match(!r.ok ? r.why : '', /adds up to 95, the raid started at 100/);
+  assert.equal(r.ok && r.flag, TOA_UNCONFIRMED_FLAG);
+  assert.match(r.ok ? String(r.note) : '', /adds up to 95, the raid started at 100/);
   const timer = ['Walk for It', 'Walk the Path', 'Insanity']; // 110
   const t = pickPartyRead(ann({ ia: 10, il: 110, l0: 110, i: timer }), []);
   const own2 = { i: timer, il: 110, l0: 110, ia: 10, e0: E0 };
@@ -226,7 +237,48 @@ test('match and plan: a disagreeing pool files the credit flagged, with whose re
   assert.equal(ok.credits[0].inferred, undefined);
   assert.equal(String(planSubmissions(ok.credits, () => board, null, null, null)[0].body.note), '[Auto] Tombs Of Amascut clear checked and counted by the site from the RuneLite plugin. Invocations: Walk the Path, Insanity. Read by Bob 40s before entering.');
 
-  // A current plugin with nobody's fresh read: refused in plain words.
+  // A current plugin with nobody's fresh read: counted, flagged for staff with why in the note.
   const none = matchFacts([{ k: 'raid', key: 'tombs of amascut', lvl: 100, inv: { ...inv, ia: 400 }, toa: pickPartyRead(ann(), []) }], { trackedRaids: [raid()] });
-  assert.deepEqual(none.notes, [`Not counted: Path raid: Invocations not confirmed: ${NO_FRESH_READ}.`]);
+  assert.deepEqual(none.notes, []);
+  assert.equal(none.credits[0].inferred, TOA_UNCONFIRMED_FLAG);
+  assert.match(String(planSubmissions(none.credits, () => board, null, null, null)[0].body.note), /Invocations not confirmed: /);
+});
+
+test('entering: a heads-up per invocation tile, on the read the run will be judged on', () => {
+  const tile = (need: string[], min = 0) => ({ tileId: need.length, label: `T ${need.join('+')}`, conditions: { ...invos({ need }), raids: [{ raid: 'toa' as const, toa: { min, entry: true } }] } });
+  const own = { i: PATH, il: 100, l0: 100, ia: 20, e0: E0, pt: [] };
+  const v = pickPartyRead(toPartyRead({ accountId: 1, rsn: 'Ann' }, own)!, []);
+  assert.deepEqual(toaEntryNotes({ trackedRaids: [tile(['Insanity']), tile(['Pathmaster', 'Insanity'])] }, own, v), [
+    'T Insanity: invocations confirmed.',
+    "Heads up: T Pathmaster+Insanity won't count this raid: Pathmaster was not on.",
+  ]);
+  // Same level, nobody looked lately: it can count, staff check it.
+  const stale = { ...own, ia: 400 };
+  assert.match(toaEntryNotes({ trackedRaids: [tile(['Insanity'])] }, stale, pickPartyRead(toPartyRead({ accountId: 1, rsn: 'Ann' }, stale)!, []))[0], /not confirmed\. It can count, and staff will check it/);
+  // Entered below the tile's level: said up front.
+  assert.deepEqual(toaEntryNotes({ trackedRaids: [tile(['Insanity'], 500)] }, own, v), ["Heads up: T Insanity won't count this raid: it started at level 100, the tile needs 500+."]);
+  // Completed tiles and tiles without an invocation rule say nothing.
+  assert.deepEqual(toaEntryNotes({ trackedRaids: [{ ...tile(['Insanity']), completed: true }], trackedKills: [{ tileId: 9, label: 'k', conditions: { v: 1 } }] }, own, v), []);
+});
+
+test("fight limits: the client is told each open tile's food, potion and spec limits, and where they apply", async () => {
+  const { buildRuleTable } = await import('@/lib/pluginFacts/rules');
+  const raid = (tileId: number, raids: object[], gear: object, done = false): RaidTile => ({ tileId, label: `R${tileId}`, requiredAmount: 1, currentAmount: 0, completed: done, conditions: { v: 1, raids, gear } as TileConditions });
+  const t = buildRuleTable({
+    trackedRaids: [
+      raid(1, [{ raid: 'doom', depth: 8 }], { noFood: true }),
+      raid(2, [{ raid: 'toa', toa: { min: 0, entry: true } }], { noSpec: true, maxPotionDoses: 6 }),
+      raid(3, [{ raid: 'doom', depth: 16 }], { maxGp: 50_000_000 }),
+      raid(4, [{ raid: 'inferno', depth: 30 }], { noFood: true }, true),
+      raid(6, [{ raid: 'toa', party: { op: 'eq', n: 1 }, toa: { min: 0, entry: true } }], { noSpells: ['ice'], noHealing: true }),
+    ],
+    trackedKills: [{ tileId: 5, label: 'Phosani no food', requiredAmount: 1, currentAmount: 0, targetNpcs: ["Phosani's Nightmare"], conditions: { v: 1, gear: { noFood: true } } as TileConditions }],
+  });
+  assert.deepEqual(t.lim, [
+    { t: 5, label: 'Phosani no food', src: ["phosani's nightmare", 'phosanis'], f: true },
+    { t: 1, label: 'R1', src: ['doom of mokhaiotl'], f: true, dl: 8 },
+    { t: 2, label: 'R2', src: ['raid:toa'], s: true, md: 6 },
+    { t: 6, label: 'R6', src: ['raid:toa'], hl: true, sp: ['ice rush', 'ice burst', 'ice blitz', 'ice barrage'], sx: [34, 38, 42, 46], po: 'eq', pn: 1 },
+  ]);
+  assert.ok(t.heal?.includes('saradomin brew'));
 });

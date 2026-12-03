@@ -6,6 +6,7 @@ import { competeLines } from '@/lib/competeSettle';
 import { MAX_FACTS, parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
 import { accountsOnTeams, loadToaPool, poolMember, storeToaReads } from '@/lib/toaPartyReadsDb';
 import { pickPartyRead, toPartyRead, type PartyRead } from '@/lib/toaPartyReads';
+import { toaEntryNotes } from '@/lib/toaEntryNotes';
 import { playedCharacter } from '@/lib/pluginAccount';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
@@ -28,6 +29,22 @@ import { worldModeOf } from '@/lib/worldModeRequest';
 export const dynamic = 'force-dynamic';
 
 /** Every board (event, team) this config credits: its own, and each tracked tile's. */
+/**
+ * The stored ToA reads `mine` can be pooled with: this player's own and those of teammates on a board
+ * here (lib/toaPartyReads). Empty when the pool can't be reached: never refused for the outage alone.
+ */
+async function partyPool(who: { accountId: number }, mine: PartyRead[], cfg: TrackedConfig): Promise<PartyRead[]> {
+  try {
+    const loaded = await loadToaPool(who.accountId, mine);
+    const others = [...new Set(loaded.map((r) => r.accountId).filter((id) => id !== who.accountId))];
+    const team = others.length ? await accountsOnTeams(boardsOf(cfg), others) : new Set<number>();
+    return loaded.filter((r) => r.accountId === who.accountId || team.has(r.accountId));
+  } catch (err) {
+    console.warn('[plugin/facts] toa read pool failed', (err as Error).message);
+    return [];
+  }
+}
+
 function boardsOf(cfg: TrackedConfig): { eventId: number; teamId: number }[] {
   const out = new Map<string, { eventId: number; teamId: number }>();
   const add = (b: { eventId: number; teamId: number } | null | undefined) => {
@@ -127,6 +144,18 @@ export async function POST(request: Request) {
   // `raid` fact may be one as well as a board's. A failure here never stands in the way of a board.
   const h2hHit = new Set<number>();
   const h2hNotes: string[] = [];
+  // Entering ToA (the plugin's `toa` fact): a heads-up per invocation tile, on the read the run will be
+  // judged on (lib/toaEntryNotes). Never in the way of anything else.
+  const entry = parseToaReads(body?.facts).sort((a, b) => (b.e0 ?? 0) - (a.e0 ?? 0))[0];
+  if (entry && toaWho) {
+    try {
+      const got = await loadTrackedConfig(request);
+      const mine = got.ok ? toPartyRead(toaWho, entry) : null;
+      if (got.ok && mine) h2hNotes.push(...toaEntryNotes(got.cfg as unknown as Record<string, unknown>, entry, pickPartyRead(mine, await partyPool(toaWho, [mine], got.cfg))));
+    } catch (err) {
+      console.warn('[plugin/facts] toa entry notes failed', (err as Error).message);
+    }
+  }
   if (facts.some((f) => (f.k === 'tile' && h2hRunChallengeId(f.t) != null) || f.k === 'raid')) {
     const who = await resolvePluginCharacter(request).catch(() => null);
     if (who) {
@@ -164,17 +193,7 @@ export async function POST(request: Request) {
       const r = toPartyRead(self, f.inv);
       return r ? [[f, r] as const] : [];
     }));
-    let pool: PartyRead[] = [];
-    if (toaWho && mine.size) {
-      try {
-        const loaded = await loadToaPool(toaWho.accountId, [...mine.values()]);
-        const others = [...new Set(loaded.map((r) => r.accountId).filter((id) => id !== toaWho.accountId))];
-        const team = others.length ? await accountsOnTeams(boardsOf(cfg), others) : new Set<number>();
-        pool = loaded.filter((r) => r.accountId === toaWho.accountId || team.has(r.accountId));
-      } catch (err) {
-        console.warn('[plugin/facts] toa read pool failed', (err as Error).message);
-      }
-    }
+    const pool = toaWho && mine.size ? await partyPool(toaWho, [...mine.values()], cfg) : [];
     for (const [f, r] of mine) f.toa = pickPartyRead(r, pool);
   }
   // Each tile's gear is valued on the prices as they stood when it opened (lib/frozenPrices).

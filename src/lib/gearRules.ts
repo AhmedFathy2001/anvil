@@ -198,7 +198,9 @@ export function parseEncounter(raw: unknown): Encounter | null {
 const RAID_SUPPLY_NAMES = /^(honey locust|nectar|tears of elidinis|ambrosia|silk dressing|blessed crystal scarab|liquid adrenaline|smelling salts|xeric's aid|revitalisation|prayer enhance|overload|elder|twisted|kodai|(pysk|suphi|leckish|brawk|mycil|roqed|kyren) fish|(guanic|prael|giral|phluxia|kryket|murng|psykk) bat)\b/i;
 
 // Drinks that heal: a sip of one counts as healing, like a bite.
-const HEALING_SIPS = /^(saradomin brew|xeric's aid|nectar|ambrosia|guthix rest|jug of wine|tears of elidinis|egniol potion)\b/i;
+/** The drinks that heal, by the start of their name (the plugin gets these to count heals live). */
+export const HEALING_SIP_NAMES = ['saradomin brew', "xeric's aid", 'nectar', 'ambrosia', 'guthix rest', 'jug of wine', 'tears of elidinis', 'egniol potion'];
+const HEALING_SIPS = new RegExp(`^(${HEALING_SIP_NAMES.join('|')})\\b`, 'i');
 
 export function isHealingSip(name: string | undefined): boolean {
   return !!name && HEALING_SIPS.test(name.trim());

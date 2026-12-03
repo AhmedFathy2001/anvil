@@ -36,6 +36,8 @@ export const KEEP_READS_SECONDS = 2 * 86_400;
 export const TOA_READS_DISAGREE_FLAG = 'toa_reads_disagree';
 export const READS_DISAGREE = 'the party\'s reads disagree: invocations changed in the lobby';
 export const NO_FRESH_READ = "the tab wasn't seen in the 2 minutes before entering";
+/** The flag a credit carries when its invocations weren't confirmed: it counts, staff check it (submissions.flaggedReason). */
+export const TOA_UNCONFIRMED_FLAG = 'toa_unconfirmed';
 
 /** A name as the site compares names (lib/auth normalizeRsn): case, spaces and underscores folded. */
 export function rsnKey(name: string): string {
@@ -185,7 +187,7 @@ export function partyNote(v: PartyVerdict): string | null {
 }
 
 export type ToaJudgement =
-  | { ok: true; flag?: typeof TOA_READS_DISAGREE_FLAG; note?: string }
+  | { ok: true; flag?: typeof TOA_READS_DISAGREE_FLAG | typeof TOA_UNCONFIRMED_FLAG; note?: string }
   | { ok: false; why: string };
 
 /**
@@ -193,15 +195,23 @@ export type ToaJudgement =
  * pooled verdict the facts route worked out for it, absent when there was none to work out.
  *  - no `e0` on the run (an older plugin): judged as before, on its own read (lib/toaInvocations);
  *  - a fresh read: judged on it (level checks unchanged), flagged for review when the pool disagrees;
- *  - none: not confirmed, refused unless the tile allows it (then its own last read is trusted, as before).
+ *  - none, or one that doesn't add up to the level entered: not confirmed. Best effort: it counts, held
+ *    for staff with the last set seen and what it says about the rule (the tile can allow it outright,
+ *    then nothing is held). Staff check the run against the party's uploaded screenshots.
  */
 export function judgeToaRun(rule: InvocationRule | null | undefined, own: InvocationRead | null | undefined, party: PartyVerdict | null | undefined, lvl: number | null | undefined): ToaJudgement {
   if (!hasInvocationRule(rule)) return { ok: true };
   // Older plugin: no entry time, so no freshness to judge and no pool to place it in.
   if (own?.e0 == null) return judgeInvocations(rule, own, lvl);
-  if (!party?.read) {
-    if (rule.unconfirmed !== 'allow') return { ok: false, why: `Invocations not confirmed: ${NO_FRESH_READ}` };
-    return judgeInvocations(rule, own, lvl);
+  const conf = party?.read ? invocationConfirmation(party.read) : ({ ok: false, why: NO_FRESH_READ } as const);
+  if (!party?.read || !conf.ok) {
+    const last = party?.read ?? own;
+    if (rule.unconfirmed === 'allow') return judgeInvocations(rule, last, lvl);
+    const v = judgeInvocations({ ...rule, unconfirmed: 'allow' }, last, lvl);
+    const seen = last?.i ? `Last set seen: ${last.i.length ? last.i.join(', ') : 'none'}` : 'No set was seen';
+    const says = !last?.i ? '' : v.ok ? ', which meets the rule' : `, by which ${v.why}`;
+    const why = conf.ok ? NO_FRESH_READ : conf.why;
+    return { ok: true, flag: TOA_UNCONFIRMED_FLAG, note: `Invocations not confirmed: ${why}. ${seen}${says}.` };
   }
   const v = judgeInvocations(rule, party.read, lvl);
   if (!v.ok) return party.disagree ? { ok: false, why: `${v.why} (${READS_DISAGREE})` } : v;
