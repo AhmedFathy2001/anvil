@@ -258,7 +258,8 @@ export function buildEventRules(cfg: RulesConfigIn, opts: RulesOpts = {}): Event
   const done = new Set((cfg.completedTiles ?? []).map((c) => c.tileId));
   const combo = new Map((cfg.trackedCombos ?? []).map((c) => [c.tileId, c.label]));
   const open = (r: PlainTile & { completed?: boolean }) => !r.completed && !done.has(r.tileId) && (isCompeteMeasure(r.compete) || (r.currentAmount ?? 0) < Math.max(1, r.requiredAmount ?? 1));
-  const base = (r: PlainTile, on: EventRule['on']): EventRule => ({ t: r.tileId, label: r.label, have: r.currentAmount ?? 0, of: Math.max(1, r.requiredAmount ?? 1), on });
+  // A contest gets an unreachable goal: a released plugin stops counting a tile at its goal (RuleEngine.credit).
+  const base = (r: PlainTile, on: EventRule['on']): EventRule => ({ t: r.tileId, label: r.label, have: r.currentAmount ?? 0, of: isCompeteMeasure(r.compete) ? COMPETE_OPEN : Math.max(1, r.requiredAmount ?? 1), on });
   const out: EventRule[] = [];
   for (const r of cfg.trackedTimed ?? []) {
     if (r.completed || done.has(r.tileId) || !r.activity) continue;
@@ -364,7 +365,7 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
       t: d.tileId,
       label: named(d),
       have: d.currentAmount,
-      of: d.requiredAmount,
+      of: isCompeteMeasure(d.compete) ? COMPETE_OPEN : d.requiredAmount,
       // A ToA-level tile can refuse a drop the client would have counted: never its own line.
       simple: isSimpleDrop(d) && !d.conditions?.toaLevel,
       ...(d.acceptedSources?.length ? { src: d.acceptedSources } : {}),

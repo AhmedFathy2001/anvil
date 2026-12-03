@@ -653,7 +653,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
       const [have, of] = perItem
         ? collectionProgress(drop.itemRequirements!, drop.groupMode, drop.setsRequired)
         : [drop.currentAmount, drop.requiredAmount];
-      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
+      out.credits.push({ kind: 'drop', tileId: drop.tileId, label: drop.label, amount, itemId: trackingItemId, have, of: contest ? 1_000_000_000 : of, board: drop.board, inferred: fact.inf ?? null, ...(toa ? { judged: true as const } : {}), ...invos });
     }
   }
 }
@@ -855,7 +855,9 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
     const runFacts = kind === 'timed' && competing(row) ? factsOf(gear, out, { sec: fact.sec ?? null, party: fact.party ?? null, lvl: fact.lvl ?? null }) : undefined;
     const combo = row.partOf ? t.trackedCombos?.find((c) => c.tileId === row.partOf) : undefined;
     const label = combo && (kind === 'gain' || kind === 'clog') ? `${combo.label.trim()} — ${row.label.trim()}` : row.label;
-    const of = Math.max(1, row.requiredAmount ?? 1);
+    // A contest (Most gained, lib/competeMore) keeps counting past its goal, and the plugin is told an
+    // unreachable goal so it never stops counting locally either (pluginFacts/rules COMPETE_OPEN).
+    const of = competing(row) ? 1_000_000_000 : Math.max(1, row.requiredAmount ?? 1);
     row.currentAmount = Math.min(of, (row.currentAmount ?? 0) + fact.n);
     out.credits.push({ kind: 'tile', tileId: fact.t, label, amount: fact.n, have: row.currentAmount, of, board: row.board, inferred: fact.inf ?? null, fact, tileKind: kind, row, ...gear, ...invos, ...(competing(row) ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}) });
     return;
