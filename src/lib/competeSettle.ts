@@ -20,6 +20,8 @@ import { parseEventRules } from '@/lib/eventRules';
 /** What a challenge event's tile pays by place when it sets nothing itself. */
 export const CHALLENGE_PLACES = [5, 3, 1];
 import { log } from '@/lib/logger';
+import { cappedItemRuns, competeUnit, isSoloMode, statGainRuns, type CompeteUnit } from '@/lib/competeMore';
+import { getStatStandings } from '@/lib/statStandings';
 
 /** A stored timestamp in either of the two formats (SQL "YYYY-MM-DD HH:MM:SS" UTC, or ISO). */
 function ms(s: string): number {
@@ -30,6 +32,8 @@ function ms(s: string): number {
 export interface CompeteTile {
   tileId: number;
   measure: CompeteMeasure;
+  /** What a 'most' count is of: kills, items, XP (lib/competeMore). */
+  unit: CompeteUnit;
   /** A 'score' tile's weights. */
   rule: ScoreRule | null;
   standings: CompeteStanding[];
@@ -40,6 +44,8 @@ export interface CompeteTile {
 interface TileRuns {
   tileId: number;
   measure: CompeteMeasure;
+  /** What a 'most' count is of (lib/competeMore): kills, items, XP. */
+  unit: CompeteUnit;
   solo: boolean;
   rule: ScoreRule | null;
   runs: CompeteRun[];
@@ -49,10 +55,22 @@ interface TileRuns {
 /** Each competitive tile's ranked runs: what the plugin measured (or staff set), never a typed-in web time. */
 async function competeRuns(eventId: number): Promise<TileRuns[]> {
   const rows = await db
-    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions })
+    .select({ id: tiles.id, compete: tiles.compete, trackingMode: tiles.trackingMode, scoring: tiles.scoring, conditions: tiles.conditions, tileType: tiles.tileType, statType: tiles.statType, trackedStat: tiles.trackedStat, itemRequirements: tiles.itemRequirements })
     .from(tiles)
     .where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)));
-  const live = rows.filter((t): t is typeof t & { compete: CompeteMeasure } => isCompeteMeasure(t.compete));
+  const competing = rows.filter((t): t is typeof t & { compete: CompeteMeasure } => isCompeteMeasure(t.compete));
+  // XP and hiscores KC tiles rank on their stat gains (lib/competeMore), not on credits.
+  const statTiles = competing.filter((t) => !!t.trackedStat && !!t.statType && t.compete === 'most');
+  const live = competing.filter((t) => !statTiles.includes(t));
+  const statRuns: TileRuns[] = [];
+  if (statTiles.length) {
+    const gains = await getStatStandings(eventId, statTiles.map((t) => t.id));
+    for (const t of statTiles) {
+      const g = gains.find((x) => x.tileId === t.id);
+      statRuns.push({ tileId: t.id, measure: 'most', unit: competeUnit(t), solo: isSoloMode(t.trackingMode), rule: null, runs: statGainRuns(g?.players ?? []), out: [] });
+    }
+  }
+  if (live.length === 0) return statRuns;
   if (live.length === 0) return [];
   const runs = await db
     .select({
@@ -67,25 +85,34 @@ async function competeRuns(eventId: number): Promise<TileRuns[]> {
       runFacts: submissions.runFacts,
       createdAt: submissions.createdAt,
       source: submissions.source,
+      itemId: submissions.itemId,
     })
     .from(submissions)
     // A tile's own credits only (a cap counter's rows are another counter). A run whose screenshot is
     // still on its way counts: if it never comes, the credit is reversed and the run goes with it.
     .where(and(inArray(submissions.tileId, live.map((t) => t.id)), isNull(submissions.goal)));
-  return live.map((t) => {
+  return [...statRuns, ...live.map((t) => {
+    const unit = competeUnit(t);
+    const solo = isSoloMode(t.trackingMode);
+    const mine = runs.filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'));
+    // An item set counts each of its items up to the set's own number of it (lib/competeMore).
+    const reqs = t.tileType === 'drop' ? (parseJson(t.itemRequirements) as { itemId: number; requiredAmount: number }[] | null) : null;
+    if (t.compete === 'most' && Array.isArray(reqs) && reqs.length) {
+      const capped = cappedItemRuns(mine.map((r) => ({ id: r.id, teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, itemId: r.itemId, amount: r.amount, at: ms(r.createdAt) })), reqs, solo);
+      return { tileId: t.id, measure: t.compete, unit, solo, rule: null, runs: capped, out: [] };
+    }
     const rule = t.compete === 'score' ? normalizeScoreRule(parseJson(t.scoring)) : null;
     const teamCap = parseConditions(t.conditions)?.gear?.maxTeamGp ?? null;
     const built = buildRuns(
       t.compete,
       rule,
       teamCap,
-      runs
-        .filter((r) => r.tileId === t.id && (r.source === 'plugin' || r.source === 'staff'))
+      mine
         .map((r) => ({ id: r.id, teamId: r.teamId, playerId: r.creditPlayerId ?? r.playerId, amount: r.amount, durationSeconds: r.durationSeconds, gearValue: r.gearValue, facts: parseRunFacts(r.runFacts), at: ms(r.createdAt) })),
       formatGp,
     );
-    return { tileId: t.id, measure: t.compete, solo: t.trackingMode === 'solo', rule, ...built };
-  });
+    return { tileId: t.id, measure: t.compete, unit, solo, rule, ...built };
+  })];
 }
 
 function parseJson(s: string | null): unknown {
@@ -99,7 +126,7 @@ function parseJson(s: string | null): unknown {
 
 /** Every competitive tile on the event's board, with each team's best result, leader first. */
 export async function competeStandings(eventId: number): Promise<CompeteTile[]> {
-  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, rule: t.rule, standings: rankCompete(t.measure, t.runs, t.solo), out: t.out }));
+  return (await competeRuns(eventId)).map((t) => ({ tileId: t.tileId, measure: t.measure, unit: t.unit, rule: t.rule, standings: rankCompete(t.measure, t.runs, t.solo), out: t.out }));
 }
 
 /**
@@ -163,7 +190,7 @@ export async function competeLines(eventId: number, teamId: number, playerId: nu
   const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(eq(teams.eventId, eventId))).map((t) => [t.id, t.name]));
   return board.map((t) => {
     const label = labels.get(t.tileId)!;
-    const words = (v: number) => resultWords(t.measure, v, formatGp, t.rule);
+    const words = (v: number) => resultWords(t.measure, v, formatGp, t.rule, t.unit);
     const after = rankCompete(t.measure, t.runs, t.solo).filter((s) => visible(s.teamId));
     // This player's newest run: the one just filed. The standings without it say what it changed.
     const own = t.runs.filter((r) => r.teamId === teamId && r.playerId === playerId);

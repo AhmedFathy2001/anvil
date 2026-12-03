@@ -8,6 +8,7 @@
 // Pure and dependency-free so tests/board-misconfig.test.ts can run it with Node type-stripping.
 
 import { parseTrialRankTile } from './barracudaTrials.ts';
+import { isCompeteMeasure } from './competeRules.ts';
 
 export interface MisconfigTile {
   id: number;
@@ -26,6 +27,8 @@ export interface MisconfigTile {
   autoTrackDisabled?: number | null;
   timeThresholdSeconds?: number | null;
   timedActivity?: string | null;
+  /** A contest (lib/competeRules): a timed contest ranks every clear and needs no time to beat. */
+  compete?: string | null;
 }
 
 export type MisconfigSeverity = 'broken' | 'check';
@@ -91,7 +94,8 @@ export function findBoardProblems(tiles: MisconfigTile[], opts: { pointsMode: bo
         break;
       case 'timed':
         // A Barracuda Trials rank tile is gated on the rank the game reports, never a time cap.
-        if (!manual && !tile.timeThresholdSeconds && !parseTrialRankTile(tile.timedActivity)) {
+        // A contest (fastest, fewest supplies...) ranks every clear: no time to beat is needed.
+        if (!manual && !tile.timeThresholdSeconds && !parseTrialRankTile(tile.timedActivity) && !isCompeteMeasure(tile.compete)) {
           push('broken', 'No time to beat is set', 'Set the time that counts as a clear.');
         }
         break;

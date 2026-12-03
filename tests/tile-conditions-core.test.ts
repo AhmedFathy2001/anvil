@@ -41,7 +41,8 @@ test('validateConditions keeps known fields and checks ranges', () => {
   assert.deepEqual(validateConditions(null), { ok: true, value: null });
   const bad = (c: unknown) => assert.equal(validateConditions(c).ok, false, JSON.stringify(c));
   bad({ v: 2 });
-  bad({ v: 1, raids: [1, 2, 3, 4, 5].map(() => ({ raid: 'tfa', modes: ['normal'] })) });
+  // Eight picks at most: every raid and every wave or delve run once.
+  bad({ v: 1, raids: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(() => ({ raid: 'tfa', modes: ['normal'] })) });
   bad({ v: 1, raids: [{ raid: 'cox', modes: [] }] });
   bad({ v: 1, raids: [{ raid: 'cox', modes: ['hard'] }] });
   bad({ v: 1, raids: [{ raid: 'cox', modes: ['normal'], under: 0 }] });

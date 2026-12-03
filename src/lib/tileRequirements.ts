@@ -11,6 +11,7 @@ import { isGotrEnergyCapped, parseCapBy } from '@/lib/tileCaps';
 import { parseJsonArray, statLabel, tileKindKey, type TileKindKey } from '@/lib/tileKinds';
 import { conditionsSentence, isRunId, parseConditions, toaBarWords, type TileConditions } from '@/lib/tileConditions';
 import { RAID_FACTS_MIN_PLUGIN } from '@/lib/tileConditionsCheck';
+import { COMING_SOON, NEXT_PLUGIN, nextPluginPending, tileComingSoonFeatures } from '@/lib/pluginFeatureGate';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // "Before you start": what a tile needs from a player, and what it can't do.
@@ -33,7 +34,7 @@ import { RAID_FACTS_MIN_PLUGIN } from '@/lib/tileConditionsCheck';
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Per-player checks lib/tileReadiness knows how to run. */
-export type NeedCheck = 'plugin-seen' | 'plugin-version' | 'clog-synced' | 'clog-owned' | 'hiscores-ranked' | 'raid-plugin-version' | 'start-count';
+export type NeedCheck = 'plugin-seen' | 'plugin-version' | 'clog-synced' | 'clog-owned' | 'hiscores-ranked' | 'raid-plugin-version' | 'next-plugin-version' | 'start-count';
 
 export type NeedKind = 'requirement' | 'limitation';
 
@@ -225,9 +226,15 @@ const DEFS = {
   },
   'run-plugin-version': {
     kind: 'requirement', group: 'raids', title: 'Plugin for run tiles',
-    text: 'Run the latest Anvil plugin while you do the run.',
+    text: `Run the Anvil plugin (${NEXT_PLUGIN} or newer) while you do the run.${nextPluginPending() ? ' Coming soon: that is the next plugin update.' : ''}`,
     more: 'The plugin reports each run when it ends (the deepest delve or wave, the game’s time for each, what you ate and drank) and the site decides whether it counts.',
-    check: 'raid-plugin-version',
+    check: 'next-plugin-version',
+  },
+  'next-plugin-version': {
+    kind: 'requirement', group: 'plugin', title: 'Plugin version for fight rules',
+    text: `Run the Anvil plugin (${NEXT_PLUGIN} or newer) while you play.${nextPluginPending() ? ' Coming soon: that is the next plugin update.' : ''}`,
+    more: 'Gear and supply limits, contests judged on gear or supplies, and ToA invocations are read from what the plugin saw during the fight. Older plugins don’t send it, so the tile can’t count for them.',
+    check: 'next-plugin-version',
   },
   'run-conditions': {
     kind: 'requirement', group: 'raids', title: 'What a run must do',
@@ -343,6 +350,9 @@ export interface TileNeedsLike {
   partyTeamOnly?: number | boolean | null;
   /** JSON or parsed tile conditions (lib/tileConditions). */
   conditions?: string | TileConditions | null;
+  /** A contest (lib/competeRules) and a score's weights: some need the next plugin (lib/pluginFeatureGate). */
+  compete?: string | null;
+  scoring?: unknown;
   comboRule?: string | ComboRule | null;
   parts?: TileNeedsLike[] | null;
 }
@@ -445,6 +455,9 @@ export function tileNeeds(tile: TileNeedsLike): TileNeeds {
   }
   if (kind === 'timed' && parseTrialRankTile(tile.timedActivity)) lim.push(need('trial-runs'));
   conditionNeeds(conditions, req, lim);
+  // Fight rules the plugin reads only from NEXT_PLUGIN on (a run tile says so in its own line).
+  const fight = tileComingSoonFeatures({ tileType: tile.tileType, conditions, compete: tile.compete, scoring: tile.scoring as never }, '0.0.0').filter((f) => f !== 'runs');
+  if (fight.length) req.push(need('next-plugin-version', `Run the Anvil plugin (${NEXT_PLUGIN} or newer) while you play: it reads ${list(fight.map((f) => COMING_SOON[f]))}.${nextPluginPending() ? ' Coming soon: that is the next plugin update.' : ''}`));
 
   if (PING_KINDS.has(kind)) {
     const max = tilePingMax(targets);

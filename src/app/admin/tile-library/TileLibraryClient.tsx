@@ -573,7 +573,8 @@ export default function TileLibraryClient({ tierBands, seedTotal }: Props) {
       {editing && (
         <EditorFrame label={editing === 'new' ? 'New task' : `Edit ${editing.label}`} onClose={() => leaveGuard(closeEditor)}>
           <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={() => leaveGuard(closeEditor)} />
-          <div className="relative w-full max-w-2xl border border-gold/30 bg-card-bg rounded-2xl shadow-2xl shadow-black/50">
+          {/* The tile editor's large frame (as on the board): full screen on a phone. */}
+          <div className="relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 border-gold/30 sm:border bg-card-bg sm:rounded-2xl shadow-2xl shadow-black/50">
             <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-card-border">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="w-1 h-5 bg-gold rounded-full shrink-0" />
@@ -620,7 +621,7 @@ function EditorFrame({ label, onClose, children }: { label: string; onClose: () 
       role="dialog"
       aria-modal="true"
       aria-label={label}
-      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto p-4 sm:p-8 focus:outline-none"
+      className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto sm:p-6 focus:outline-none"
     >
       {children}
     </div>

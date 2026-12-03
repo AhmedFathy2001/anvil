@@ -106,3 +106,10 @@ test('a clean board says nothing at all', () => {
   assert.equal(summariseProblems([]), null);
   assert.deepEqual(findBoardProblems([tile({ tileType: 'drop', trackedItemIds: '[4151]' })], { pointsMode: true }), []);
 });
+
+test('a timed contest needs no time to beat; a pass or fail timed tile does', () => {
+  const passFail = findBoardProblems([tile({ tileType: 'timed', timedActivity: 'Vorkath' })], { pointsMode: false });
+  assert.equal(passFail.length, 1);
+  assert.match(passFail[0].problem, /No time to beat/);
+  assert.deepEqual(findBoardProblems([tile({ tileType: 'timed', timedActivity: 'Vorkath', compete: 'supplies' })], { pointsMode: false }), []);
+});
