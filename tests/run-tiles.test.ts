@@ -70,7 +70,7 @@ test('the time is judged on when depth N was cleared, at most the limit', () => 
   assert.equal(runSeconds({}, { sec: 1390, sp: sp16 }), 1390);
 });
 
-test('tile saves keep the depth in range, only on runs, never mixed with raids', () => {
+test('tile saves keep the depth in range, only on runs; runs and raids may share a tile', () => {
   const ok = validateConditions(doom16);
   assert.ok(ok.ok);
   assert.deepEqual(ok.ok && ok.value!.raids![0], { raid: 'doom', modes: ['normal'], under: 1200, depth: 16 });
@@ -82,7 +82,8 @@ test('tile saves keep the depth in range, only on runs, never mixed with raids',
   const party = validateConditions({ v: 1, raids: [{ raid: 'doom', modes: ['normal'], party: { op: 'eq', n: 2 } }] });
   assert.ok(party.ok && !party.value!.raids![0].party);
   assert.equal(conditionsKindError('raid', { ...doom16, gear: { maxGp: 50_000_000 } } as TileConditions, false), null);
-  assert.match(conditionsKindError('raid', { v: 1, raids: [...doom16.raids!, { raid: 'cox', modes: ['normal'] }] }, false)!, /raids or a run/);
+  // One tile may hold raids and runs, each judged its own way (the editor's Raids and waves picker).
+  assert.equal(conditionsKindError('raid', { v: 1, raids: [...doom16.raids!, { raid: 'cox', modes: ['normal'] }] }, false), null);
   assert.equal(isPlainRaidTile({ v: 1, raids: [{ raid: 'doom', modes: ['normal'] }] }), false);
   assert.equal(normalizeConditions(doom16).raids![0].depth, 16);
 });

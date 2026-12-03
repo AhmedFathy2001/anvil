@@ -22,7 +22,8 @@ import {
   winChoicesFor,
   withoutRaidRooms,
 } from '../src/lib/tileEditorTypes';
-import { conditionsKindError, validateConditions } from '../src/lib/tileConditionsCheck';
+import { conditionsKindError, raidKeys, validateConditions } from '../src/lib/tileConditionsCheck';
+import { judgeRaidRun, type RaidRun, type TileConditions } from '../src/lib/tileConditions';
 import type { TileConfig } from '../src/lib/types';
 
 test('eight types, and every stored kind sits under exactly one of them', () => {
@@ -88,25 +89,35 @@ test('counts from: the hiscores until a rule is on, then the plugin, with the re
   assert.equal(countsFrom(raid, deriveFields(raid)).label, 'Plugin or screenshot');
 });
 
-test('raids and waves: a pick from the other row switches the stored kind; the server agrees', () => {
+test('raids and waves share one tile: the server takes the mix, the plugin is asked for both', () => {
   assert.equal(kindForPick('cox'), 'raid');
-  assert.equal(kindForPick('tfa'), 'raid');
   assert.equal(kindForPick('doom'), 'run');
-  assert.equal(kindForPick('caves'), 'run');
-  // Raids together on one raid tile, runs together on one run tile: both valid.
-  let raids = togglePick({ v: 1, raids: [] }, {}, 'cox').conditions;
-  raids = togglePick(raids, {}, 'toa').conditions;
-  assert.deepEqual(raids.raids!.map((p) => p.raid), ['cox', 'toa']);
-  const vr = validateConditions(raids);
-  assert.ok(vr.ok && conditionsKindError('raid', vr.value, false) === null);
-  let runs = togglePick({ v: 1, raids: [] }, {}, 'doom').conditions;
-  runs = togglePick(runs, {}, 'inferno').conditions;
-  assert.deepEqual(runs.raids!.map((p) => [p.raid, p.depth]), [['doom', 8], ['inferno', 69]]);
-  const vn = validateConditions(runs);
-  assert.ok(vn.ok && conditionsKindError('raid', vn.value, false) === null);
-  // A mix is what the server refuses, and what the picker never builds.
-  const mixed = validateConditions({ v: 1, raids: [...raids.raids!, ...runs.raids!].slice(0, 4) });
-  assert.ok(mixed.ok && conditionsKindError('raid', mixed.value, false) !== null);
+  let c = togglePick({ v: 1, raids: [] }, {}, 'toa').conditions;
+  c = togglePick(c, {}, 'doom').conditions;
+  c = { ...c, raids: c.raids!.map((p) => (p.raid === 'doom' ? { ...p, depth: 16 } : p)) };
+  const v = validateConditions(c);
+  assert.ok(v.ok, 'a raid pick and a delve pick validate together');
+  assert.equal(conditionsKindError('raid', v.ok ? v.value : null, false), null);
+  // Every raid and run once: eight picks.
+  let all: TileConditions = { v: 1, raids: [] };
+  for (const id of ['cox', 'tob', 'toa', 'tfa', 'doom', 'colo', 'inferno', 'caves'] as const) all = togglePick(all, {}, id).conditions;
+  assert.ok(validateConditions(all).ok);
+  // The plugin watches both the raid's clear lines and the run's.
+  const keys = raidKeys(c);
+  assert.ok(keys.some((k) => k.startsWith('tombs of amascut')));
+  assert.ok(keys.includes('doom of mokhaiotl'));
+});
+
+test('a mixed tile: a ToA clear credits it, Doom delve 16 credits it, Doom delve 8 does not', () => {
+  const c: TileConditions = { v: 1, raids: [{ raid: 'toa', toa: { min: 300, entry: false } }, { raid: 'doom', modes: ['normal'], depth: 16 }], noDeaths: true, mates: { min: 2 } };
+  const toa = judgeRaidRun(c, { raid: 'toa', mode: 'expert', lvl: 350, deaths: 0, mates: 3, sec: 1700 } as RaidRun);
+  assert.ok(toa.ok, 'a ToA 350 clear with nobody dying and 3 teammates');
+  assert.ok(!judgeRaidRun(c, { raid: 'toa', mode: 'expert', lvl: 350, deaths: 0, mates: 1 } as RaidRun).ok, 'the raid keeps its teammates rule');
+  const deep = judgeRaidRun(c, { raid: 'doom', mode: 'normal', dl: 16, sp: [], deaths: 1 } as RaidRun);
+  assert.ok(deep.ok, 'delve 16 reached: a solo run, judged at its depth');
+  const shallow = judgeRaidRun(c, { raid: 'doom', mode: 'normal', dl: 8, deaths: 0 } as RaidRun);
+  assert.ok(!shallow.ok);
+  assert.match(shallow.ok ? '' : shallow.why, /delve 8, needs 16/);
 });
 
 test('dropping a raid drops its own room rules, not the other raid\'s', () => {

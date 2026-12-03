@@ -30,7 +30,8 @@ export const RAID_TILE_TYPE = 'raid';
 /** The first plugin that sends `raid` facts and the count line on kill facts. */
 export const RAID_FACTS_MIN_PLUGIN = '1.17.2';
 
-export const MAX_RAID_PICKS = 4;
+/** Every raid (CoX, ToB, ToA, TFA) and every wave or delve run (Doom, Colosseum, Inferno, Fight Caves) once. */
+export const MAX_RAID_PICKS = 8;
 const MAX_SECONDS = 6 * 3600;
 const MAX_TOA_LEVEL = 600;
 const MAX_START_COUNT = 100_000;
@@ -61,7 +62,7 @@ const raidLabel = (raid: RaidId) => RAID_OPTIONS.find((r) => r.id === raid)?.lab
 function pick(v: unknown): Check<RaidPick> {
   if (!obj(v)) return bad('Each raid on the tile must be an object.');
   const opt = RAID_OPTIONS.find((r) => r.id === v.raid);
-  if (!opt) return bad('Pick a raid: CoX, ToB, ToA or TFA.');
+  if (!opt) return bad('Pick a raid (CoX, ToB, ToA, TFA) or a wave or delve run (Doom, Colosseum, Inferno, Fight Caves).');
   const raid = opt.id;
   const out: RaidPick = { raid };
   if (raid === 'toa') {
@@ -119,7 +120,7 @@ export function validateConditions(raw: unknown): Check<TileConditions | null> {
   if (!obj(v) || v.v !== 1) return bad('conditions must be an object with v: 1.');
   const out: TileConditions = { v: 1 };
   if (v.raids != null) {
-    if (!Array.isArray(v.raids) || v.raids.length > MAX_RAID_PICKS) return bad(`A raid tile takes 1 to ${MAX_RAID_PICKS} raids.`);
+    if (!Array.isArray(v.raids) || v.raids.length > MAX_RAID_PICKS) return bad(`A raid tile takes 1 to ${MAX_RAID_PICKS} raids, waves or delves.`);
     const picks: RaidPick[] = [];
     for (const p of v.raids) {
       const r = pick(p);
@@ -181,8 +182,8 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   const raidOnly = !!(c.raids?.length || c.noDeaths || c.mates || c.shared);
   if (tileType === RAID_TILE_TYPE) {
     if (!c.raids?.length) return 'A raid tile needs at least one raid.';
-    // A run tile (lib/runKinds) is stored as a raid tile, but never mixes with raids.
-    if (c.raids.some((p) => isRunId(p.raid)) && !c.raids.every((p) => isRunId(p.raid))) return 'A tile holds raids or a run, not both.';
+    // Raids and wave or delve runs (lib/runKinds) may share one tile: each pick is judged its own way,
+    // a raid on its clear and a run at its depth (lib/tileConditions judgeRaidRun).
     if (c.toaLevel) return 'The ToA drop level is for drop tiles; put the level on the ToA raid instead.';
     if (c.toaInvos && !c.raids.some((p) => p.raid === 'toa')) return 'ToA invocations need ToA among the raid tile\'s raids.';
     if (c.toaInvos) {

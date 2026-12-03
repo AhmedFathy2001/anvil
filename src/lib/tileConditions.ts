@@ -304,8 +304,9 @@ export function judgeRaidRun(c: TileConditions, run: RaidRun): Verdict {
       continue;
     }
     // A run that reached its depth was deathless up to it: a death ends the run, and `dl` is the
-    // last step cleared before it. Only a run with no depth asked is refused for its deaths.
-    const tile = runPassesTileRules(isRunId(run.raid) && pick.depth != null ? { ...c, noDeaths: false } : c, run);
+    // last step cleared before it. Only a run with no depth asked is refused for its deaths. A run is
+    // solo, so a tile's teammates rule is for its raids (a tile can hold both).
+    const tile = runPassesTileRules(isRunId(run.raid) ? { ...c, mates: null, ...(pick.depth != null ? { noDeaths: false } : {}) } : c, run);
     if (!tile.ok) return tile;
     return { ok: true, pick };
   }

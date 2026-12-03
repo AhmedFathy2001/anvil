@@ -63,7 +63,7 @@ import { MAX_COMBO_PARTS, MIN_COMBO_PARTS, comboLabel, parseComboRule } from '@/
 import { listKillKey, readListTile } from '@/lib/listTile';
 import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileCaps';
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
-import { conditionsSentence, parseConditions, runPickWords } from '@/lib/tileConditions';
+import { conditionsSentence, isRunId, parseConditions, runPickWords } from '@/lib/tileConditions';
 import CompeteFields from '@/components/tile-creator/CompeteFields';
 import StreakField from '@/components/tile-creator/StreakField';
 import { parsePlaces } from '@/lib/competeRules';
@@ -1372,16 +1372,12 @@ function TileTrackingEditor({
       const invErr = invocationRuleError(toaInvos);
       if (invErr) return invErr;
     }
-    if (kind === 'run') {
-      if (!isRunConditions(conditions)) return 'Pick a run.';
+    if (kind === 'raid' || kind === 'run') {
+      // One tile may hold raids and wave or delve runs together; each pick is judged its own way.
+      if (!conditions.raids?.length) return 'Pick at least one raid, wave or delve.';
+      if (conditions.raids.some((p) => p.raid !== 'toa' && !isRunId(p.raid) && !(p.modes ?? []).length)) return 'Pick at least one mode for each raid.';
       const amt = parseInt(requiredAmount || '1', 10);
-      if (!Number.isInteger(amt) || amt < 1) return 'Set how many runs are needed (at least 1).';
-    }
-    if (kind === 'raid') {
-      if (!conditions.raids?.length) return 'Pick at least one raid.';
-      if (conditions.raids.some((p) => p.raid !== 'toa' && !(p.modes ?? []).length)) return 'Pick at least one mode for each raid.';
-      const amt = parseInt(requiredAmount || '1', 10);
-      if (!Number.isInteger(amt) || amt < 1) return 'Set how many clears are needed (at least 1).';
+      if (!Number.isInteger(amt) || amt < 1) return kind === 'run' ? 'Set how many runs are needed (at least 1).' : 'Set how many clears are needed (at least 1).';
     }
     if (kind === 'combo') {
       if (comboParts.length < MIN_COMBO_PARTS || comboParts.length > MAX_COMBO_PARTS) {
@@ -4401,14 +4397,14 @@ function TileTrackingEditor({
                   <RaidWaveFields
                     kind={kind}
                     conditions={conditions}
-                    onConditions={setConditions}
+                    // Raids and runs share the tile: it reads as a run tile while every pick is a run.
+                    onConditions={(c) => setF((prev) => ({ ...prev, conditions: c, kind: isRunConditions(c) ? 'run' : 'raid' }))}
                     gear={gearRules}
                     onGear={setGearRules}
                     toaInvos={toaInvos}
                     onToaInvos={setToaInvos}
                     amount={requiredAmount}
                     onAmount={setRequiredAmount}
-                    onSwitch={(k, id) => changeKind(k, (out) => ({ ...out, conditions: togglePick({ v: 1, raids: [] }, {}, id).conditions }))}
                     teamPlay={teamPlay}
                     disabled={locked}
                     runsComingSoon={pending}

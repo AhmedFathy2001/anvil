@@ -3,9 +3,9 @@
 // "Raids and waves", Clears: one picker for CoX, ToB, ToA and TFA and the wave and delve runs (Doom,
 // the Colosseum, Inferno, Fight Caves). Each pick gets its own card with only its own settings: a
 // raid's modes, party, scale and time (and CoX's rooms, TFA's bosses, ToA's invocations); a run's
-// depth and time to it. Stored as before: a raid tile's `conditions.raids`, or a run tile (a raid tile
-// whose picks are all runs, with `depth`). A tile holds raids or runs, never both (the server's rule),
-// so picking from the other group switches the tile over, clean, with undo.
+// depth and time to it. Stored as a raid tile's `conditions.raids`: raid picks and run picks (with
+// `depth`) side by side, each judged its own way (lib/tileConditions judgeRaidRun). A tile of runs only
+// still reads as a run tile.
 
 import { useId } from 'react';
 
@@ -15,7 +15,7 @@ import { RoomRules } from '@/components/tile-creator/CompeteFields';
 import { AddChip, ClockInput, ConditionRow, NumberInput, RaidCard, TileRules } from '@/components/tile-creator/ConditionFields';
 import { ROOMS, type GearRules } from '@/lib/gearRules';
 import { runKind, runTimeNote } from '@/lib/runKinds';
-import { RAID_WAVE_PICKS, kindForPick, togglePick } from '@/lib/tileEditorTypes';
+import { RAID_WAVE_PICKS, togglePick } from '@/lib/tileEditorTypes';
 import { isRunId, type RaidPick, type RunId, type TileConditions } from '@/lib/tileConditions';
 import type { InvocationRule } from '@/lib/toaInvocations';
 import type { RaidId } from '@/lib/tileCreatorConfig';
@@ -31,8 +31,6 @@ export interface RaidWaveFieldsProps {
   onToaInvos: (r: InvocationRule) => void;
   amount: string;
   onAmount: (v: string) => void;
-  /** Picking from the other group: switch the tile's kind (clean, with undo) and start with this pick. */
-  onSwitch: (kind: 'raid' | 'run', id: RaidId) => void;
   teamPlay: boolean;
   disabled?: boolean;
   /** The released plugin can't count these yet (lib/pluginFeatureGate). */
@@ -43,12 +41,11 @@ export interface RaidWaveFieldsProps {
 }
 
 export default function RaidWaveFields(props: RaidWaveFieldsProps) {
-  const { kind, conditions, onConditions, gear, onGear, toaInvos, onToaInvos, amount, onAmount, onSwitch, teamPlay, disabled, runsComingSoon, invosComingSoon, limitsComingSoon } = props;
+  const { kind, conditions, onConditions, gear, onGear, toaInvos, onToaInvos, amount, onAmount, teamPlay, disabled, runsComingSoon, invosComingSoon, limitsComingSoon } = props;
   const picks = conditions.raids ?? [];
   const amountId = useId();
   const has = (id: RaidId) => picks.some((p) => p.raid === id);
   const toggle = (id: RaidId) => {
-    if (kindForPick(id) !== kind) return onSwitch(kindForPick(id), id);
     const next = togglePick(conditions, gear, id);
     onConditions(next.conditions);
     if (next.gear !== gear) onGear(next.gear);
@@ -79,9 +76,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
             </TogglePill>
           ))}
         </div>
-        <p className="text-xs text-text-muted">
-          A tile holds raids or waves and delves, not both. Picking from the other row starts the tile over, with undo.
-        </p>
+        <p className="text-xs text-text-muted">Any of them counts: a raid when it is cleared, a wave or delve run when it reaches its depth.</p>
       </div>
 
       {picks.length === 0 ? (
@@ -125,7 +120,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
 
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={amountId} className="text-sm text-text-muted">
-          {kind === 'run' ? 'Runs needed' : 'Clears needed'}
+          {kind === 'run' ? 'Runs needed' : picks.some((p) => isRunId(p.raid)) ? 'Clears or runs needed' : 'Clears needed'}
         </label>
         <Input
           id={amountId}
@@ -138,7 +133,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
         />
       </div>
 
-      {kind === 'raid' && picks.length > 0 && <TileRules conditions={conditions} onChange={onConditions} teamPlay={teamPlay} />}
+      {picks.some((p) => !isRunId(p.raid)) && <TileRules conditions={conditions} onChange={onConditions} teamPlay={teamPlay} />}
     </fieldset>
   );
 }

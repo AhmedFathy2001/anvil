@@ -289,8 +289,8 @@ export const RAID_WAVE_PICKS: RaidWavePick[] = [
 ];
 
 /**
- * The stored kind a pick needs. A tile holds raids or wave and delve runs, never both (the server's
- * rule, lib/tileConditionsCheck): picking from the other group switches the tile over, clean.
+ * How a tile of only this pick reads: a raid tile, or a run tile. Raids and runs may share one tile
+ * (stored as a raid tile either way); a tile of runs only reads as a run tile.
  */
 export function kindForPick(id: RaidId): 'raid' | 'run' {
   return isRunId(id) ? 'run' : 'raid';
