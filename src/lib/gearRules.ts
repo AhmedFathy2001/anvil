@@ -347,10 +347,10 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.maxTeamGp) parts.push(`team gear under ${fmtGp(r.maxTeamGp)}`);
   if (r.noRaidSupplies) parts.push('no raid supplies');
   if (r.maxGp) parts.push(`gear under ${fmtGp(r.maxGp)}`);
-  if (r.team) parts.push(`${r.team.op === 'eq' ? 'exactly' : r.team.op === 'gte' ? 'at least' : 'at most'} ${r.team.n} fighting`);
+  if (r.team) parts.push(`${r.team.op === 'eq' ? 'exactly' : r.team.op === 'gte' ? 'at least' : 'at most'} ${r.team.n} fighting (best effort)`);
   if (r.rooms?.need?.length) parts.push(`with ${r.rooms.need.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
   if (r.rooms?.avoid?.length) parts.push(`without ${r.rooms.avoid.map((k) => ROOM.get(k)?.label ?? k).join(', ')}`);
-  if (r.noSpells?.length) parts.push(spellRulesWords(r.noSpells));
+  if (r.noSpells?.length) parts.push(`${spellRulesWords(r.noSpells)} (best effort)`);
   if (r.noSpec) parts.push('no special attacks');
   if (r.survive) parts.push(`lasting ${clock(r.survive)} or more`);
   return parts.join(', ');

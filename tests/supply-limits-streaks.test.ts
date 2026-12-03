@@ -146,3 +146,14 @@ test('streak: conditions validate on kill tiles only', () => {
   assert.deepEqual(normalizeStreak(true), {});
   assert.equal(normalizeStreak(null), null);
 });
+
+test('leaving the boss breaks only that boss\'s streaks, even on an "any death" tile', async () => {
+  assert.equal(deathBreaks({}, ['Lizardman shaman'], { source: 'Lizardman shaman', left: true }), true);
+  assert.equal(deathBreaks({ anyDeath: true }, ['Zulrah'], { source: 'Lizardman shaman', left: true }), false, 'leaving shamans never breaks a Zulrah streak');
+  assert.equal(deathBreaks({ anyDeath: true }, ['Zulrah'], { source: 'Lizardman shaman' }), true, 'a death still breaks every any-death streak');
+  const { parseLefts } = await import('@/lib/pluginFacts/parse');
+  assert.deepEqual(parseLefts([{ k: 'left', src: 'Lizardman shaman' }, { k: 'left', src: 'Lizardman shaman' }, { k: 'kill' }, { k: 'left', src: '' }]), ['Lizardman shaman']);
+  const { buildRuleTable } = await import('@/lib/pluginFacts/rules');
+  const t = buildRuleTable({ trackedKills: [{ tileId: 1, label: 'Shamans in a row', requiredAmount: 5, currentAmount: 0, targetNpcs: ['Lizardman shaman'], conditions: { v: 1, streak: {} } }] });
+  assert.equal(t.kills['lizardman shaman'][0].st, true);
+});

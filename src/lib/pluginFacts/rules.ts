@@ -148,6 +148,8 @@ export interface KillRule {
   quiet?: boolean;
   /** Attach the client's view of its company (shared-kill credit). */
   coop?: boolean;
+  /** Kills in a row (lib/deathlessStreak): the client says when the player leaves the boss, which breaks it. */
+  st?: true;
 }
 
 export interface ValueRule {
@@ -476,6 +478,7 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
       unit: k.unit?.trim() || 'kill',
       ...(cap || compete ? { quiet: true } : {}),
       ...((k.coopCredit ?? '').toLowerCase() === 'per-kill' || (k.coopMinMembers ?? 0) > 0 ? { coop: true } : {}),
+      ...(k.conditions?.streak ? { st: true as const } : {}),
     };
     for (const target of k.targetNpcs ?? []) {
       for (const key of killTargetKeys(target)) if (!(kills[key] ??= []).includes(rule)) kills[key].push(rule);
