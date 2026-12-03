@@ -130,6 +130,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('account_ownership_claims', 'account_id', 'account', 'delete', 'sql', 'disputes over who owns the character'),
   // ── Guides ──────────────────────────────────────────────────────────────────────────────────────
   e('player_item_snapshots', 'account_id', 'account', 'delete', 'sql', 'bank, inventory, worn gear and looting bag their plugin shared for guides, and its spellbook, rune pouch and unlocked prayers for the pre-trip check'),
+  e('toa_party_reads', 'account_id', 'account', 'delete', 'sql', 'their ToA Invocations-tab reads, kept two days to confirm a party’s invocations'),
   e('trip_setups', 'account_id', 'account', 'delete', 'sql', 'their own saved setups for the pre-trip check'),
   e('guide_item_skips', 'account_id', 'account', 'delete', 'sql', 'items they marked as skipped or unaffordable in guides'),
   e('guide_viewer_prefs', 'account_id', 'account', 'delete', 'sql', 'their guide budget cap and view choices'),
