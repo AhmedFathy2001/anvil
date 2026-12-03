@@ -260,3 +260,22 @@ test('entering: a heads-up per invocation tile, on the read the run will be judg
   // Completed tiles and tiles without an invocation rule say nothing.
   assert.deepEqual(toaEntryNotes({ trackedRaids: [{ ...tile(['Insanity']), completed: true }], trackedKills: [{ tileId: 9, label: 'k', conditions: { v: 1 } }] }, own, v), []);
 });
+
+test("fight limits: the client is told each open tile's food, potion and spec limits, and where they apply", async () => {
+  const { buildRuleTable } = await import('@/lib/pluginFacts/rules');
+  const raid = (tileId: number, raids: object[], gear: object, done = false): RaidTile => ({ tileId, label: `R${tileId}`, requiredAmount: 1, currentAmount: 0, completed: done, conditions: { v: 1, raids, gear } as TileConditions });
+  const t = buildRuleTable({
+    trackedRaids: [
+      raid(1, [{ raid: 'doom', depth: 8 }], { noFood: true }),
+      raid(2, [{ raid: 'toa', toa: { min: 0, entry: true } }], { noSpec: true, maxPotionDoses: 6 }),
+      raid(3, [{ raid: 'doom', depth: 16 }], { maxGp: 50_000_000 }),
+      raid(4, [{ raid: 'inferno', depth: 30 }], { noFood: true }, true),
+    ],
+    trackedKills: [{ tileId: 5, label: 'Phosani no food', requiredAmount: 1, currentAmount: 0, targetNpcs: ["Phosani's Nightmare"], conditions: { v: 1, gear: { noFood: true } } as TileConditions }],
+  });
+  assert.deepEqual(t.lim, [
+    { t: 5, label: 'Phosani no food', src: ["phosani's nightmare", 'phosanis'], f: true },
+    { t: 1, label: 'R1', src: ['doom of mokhaiotl'], f: true, dl: 8 },
+    { t: 2, label: 'R2', src: ['raid:toa'], s: true, md: 6 },
+  ]);
+});

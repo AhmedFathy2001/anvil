@@ -14,6 +14,7 @@ import { statKeys } from '@/lib/tileKinds';
 import { kcNamesForKey } from '@/lib/pluginStats';
 import { killTargetKeys, type DropTile, type KillTile, type PlainTile, type RaidTile, type ValueTile } from '@/lib/pluginFacts/match';
 import { startCountAllows } from '@/lib/tileConditions';
+import type { GearRules } from '@/lib/gearRules';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { DIARY_AREAS } from '@/lib/constants';
 
@@ -189,7 +190,58 @@ export interface RuleTable {
   blackout: boolean;
   /** A tile judges the fight: kill and clear facts carry the encounter (lib/gearRules). */
   enc?: true;
+  /** The supply and spec limits the client checks as they happen, to say a run broke one (fightLimits). */
+  lim?: FightLimit[];
   events: EventRule[];
+}
+
+/**
+ * A tile's simple fight limits, for the client to say the moment a run breaks one ("failed this run:
+ * you ate a shark"). It only warns: the site still judges every run (lib/gearRules). `src` is what the
+ * fight must be: an NPC name hit (lowercase), a run's name, or "raid:toa" / "raid:cox" / "raid:tob".
+ * `dl`: a delve or wave tile's depth; past it, nothing more can fail it.
+ */
+export interface FightLimit {
+  t: number;
+  label: string;
+  src: string[];
+  /** No food, no potions, no special attack; at most this many bites or doses. */
+  f?: true;
+  p?: true;
+  s?: true;
+  mf?: number;
+  md?: number;
+  dl?: number;
+}
+
+/** The client's name for each run kind (AnvilPlugin.runLine). */
+const RUN_NAMES: Record<string, string> = { doom: 'doom of mokhaiotl', colo: 'fortis colosseum', inferno: 'inferno', caves: 'fight cave' };
+
+/** Every open kill, timed or raid tile with a food, potion or spec limit, as the client checks it. */
+export function fightLimits(cfg: RulesConfigIn): FightLimit[] {
+  const done = new Set((cfg.completedTiles ?? []).map((c) => c.tileId));
+  const out: FightLimit[] = [];
+  const rows: { tileId: number; label: string; board?: unknown; conditions?: { gear?: GearRules | null; raids?: { raid: string; depth?: number | null }[] } | null; completed?: boolean; src: string[] }[] = [
+    ...(cfg.trackedKills ?? []).map((k) => ({ ...k, src: (k.targetNpcs ?? []).flatMap(killTargetKeys) })),
+    ...(cfg.trackedTimed ?? []).map((t) => ({ ...t, src: t.activity ? [t.activity.trim().toLowerCase()] : [] })),
+    ...(cfg.trackedRaids ?? []).map((r) => ({ ...r, src: (r.conditions?.raids ?? []).map((p) => RUN_NAMES[p.raid] ?? `raid:${p.raid}`) })),
+  ];
+  for (const r of rows) {
+    const g = r.conditions?.gear;
+    if (!g || r.completed || done.has(r.tileId) || !r.src.length) continue;
+    const lim: FightLimit = { t: r.tileId, label: named(r as { label: string; board?: unknown }), src: [...new Set(r.src)] };
+    if (g.noFood) lim.f = true;
+    if (g.noPotions) lim.p = true;
+    if (g.noSpec) lim.s = true;
+    if (g.maxFood != null && g.maxFood > 0) lim.mf = g.maxFood;
+    if (g.maxPotionDoses != null && g.maxPotionDoses > 0) lim.md = g.maxPotionDoses;
+    if (!lim.f && !lim.p && !lim.s && !lim.mf && !lim.md) continue;
+    // One run pick: its depth bounds what can fail it. Several picks: the whole run, to be safe.
+    const picks = r.conditions?.raids ?? [];
+    if (picks.length === 1 && RUN_NAMES[picks[0].raid] && picks[0].depth) lim.dl = picks[0].depth;
+    out.push(lim);
+  }
+  return out.slice(0, 40);
 }
 
 /** A competitive kill tile's `of`: never reached, so the client keeps sending every kill. */
@@ -438,9 +490,11 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
   // A competitive or gear-ruled tile is judged on the fight: the plugin sends its encounter (lib/gearRules).
   const fights = [...(cfg.trackedKills ?? []), ...(cfg.trackedTimed ?? []), ...(cfg.trackedRaids ?? [])];
   const enc = fights.some((r) => isCompeteMeasure(r.compete) || !!r.conditions?.gear);
+  const lim = enc ? fightLimits(cfg) : [];
   return {
     v: 1,
     ...(enc ? { enc: true } : {}),
+    ...(lim.length ? { lim } : {}),
     blackout: allDrops.length > 0 && allDrops.every((d) => d.currentAmount >= d.requiredAmount),
     drops,
     kills,
