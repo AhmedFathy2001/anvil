@@ -13,14 +13,8 @@ import { isPointsMode } from '@/lib/utils';
 import { scoreTeam } from '@/lib/boardScoring';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { clanFetch } from '@/lib/clanFetch';
+import { boardStaffActions } from '@/lib/boardStaffActions';
 import ClanLink from '@/components/ClanLink';
-
-/** The modal shows what a handler throws — a refused write (finished event, locked editing) used to just do nothing. */
-async function throwUnlessOk(res: Response, fallback: string): Promise<void> {
-  if (res.ok) return;
-  const d = await res.json().catch(() => ({}));
-  throw new Error(d.error || fallback);
-}
 
 interface Props {
   event: Event;
@@ -87,56 +81,11 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
     setSelectedTileId(tileId);
   }
 
-  async function handleToggle(tileId: number) {
-    const res = await clanFetch(`/api/events/${event.id}/completions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ teamId: team.id, tileId }),
-    });
-    await throwUnlessOk(res, 'That didn’t save.');
-    await fetchCompletions();
-  }
-
-  async function handleSubmit(data: { tileId: number; teamId: number; amount: number; imageUrl: string; note: string; creditPlayerId: number | null; durationSeconds?: number }) {
-    const res = await clanFetch(`/api/events/${event.id}/submissions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data),
-    });
-    await throwUnlessOk(res, 'Submission failed.');
+  // The staff writes (lib/boardStaffActions), shared with the tile lab's board.
+  const actions = boardStaffActions(event.id, async () => {
     await fetchSubmissions();
     await fetchCompletions();
-  }
-
-  async function handleDeleteSubmission(submissionId: number, reason: string) {
-    const res = await clanFetch(`/api/events/${event.id}/submissions?submissionId=${submissionId}&reason=${encodeURIComponent(reason)}`, { method: 'DELETE' });
-    await throwUnlessOk(res, 'Could not remove that proof.');
-    await fetchSubmissions();
-    await fetchCompletions();
-  }
-
-  // A clan admin correcting one credit's amount in place (the route refuses anyone else).
-  async function handleSetAmount(submissionId: number, amount: number) {
-    const res = await clanFetch(`/api/events/${event.id}/submissions?submissionId=${submissionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'set-amount', amount }),
-    });
-    await throwUnlessOk(res, 'Could not change that amount.');
-    await fetchSubmissions();
-    await fetchCompletions();
-  }
-
-  async function handleSetItem(submissionId: number, itemId: number) {
-    const res = await clanFetch(`/api/events/${event.id}/submissions?submissionId=${submissionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'set-item', itemId }),
-    });
-    await throwUnlessOk(res, 'Could not link that item.');
-    await fetchSubmissions();
-    await fetchCompletions();
-  }
+  });
 
   const { dropProgress, perItemProgressMap } = useDropProgress(tiles, submissions, completions, team.id);
 
@@ -199,11 +148,11 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
           canSubmit={true}
           canManage={true}
           canToggle={true}
-          onSubmit={handleSubmit}
-          onDelete={handleDeleteSubmission}
-          onSetAmount={handleSetAmount}
-          onSetItem={handleSetItem}
-          onToggle={handleToggle}
+          onSubmit={actions.submit}
+          onDelete={actions.remove}
+          onSetAmount={actions.setAmount}
+          onSetItem={actions.setItem}
+          onToggle={(tileId) => actions.toggle(team.id, tileId)}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
           teamId={team.id}

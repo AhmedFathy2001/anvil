@@ -1,6 +1,5 @@
 'use client';
 
-import { FLAG_TEXT } from '@/app/admin/events/[eventId]/EventNextStep';
 import { useCallback, useEffect, useState } from 'react';
 
 import { useRouter } from 'next/navigation';
@@ -11,10 +10,12 @@ import LocalTime from '@/components/LocalTime';
 import { LAB_KEEP_DAYS, LAB_TIMING_HELP, MAX_LAB_HOURS } from '@/lib/labRules';
 
 import { sessionLive, sessionUpcoming } from '../sessionLive';
+import LabBoardPanel from './LabBoardPanel';
 import LabFeedChatPanel from './LabFeedChatPanel';
 import LabFieldPanel from './LabFieldPanel';
 import LabMissionsPanel from './LabMissionsPanel';
 import type { MissionRules } from '@/lib/eventRules';
+import type { Event as BoardEvent, Team as BoardTeam, Tile as BoardTile } from '@/lib/types';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import LabTeamsPanel from './LabTeamsPanel';
@@ -49,6 +50,7 @@ interface Participant {
   id: number;
   name: string;
   accountId: number | null;
+  teamId: number | null;
   simulated: boolean;
 }
 
@@ -94,6 +96,8 @@ interface Detail {
   simulatedTotal: number;
   completionsPartial: boolean;
   submissions: Submission[];
+  /** The board as the event admin pages draw it. */
+  board: { event: BoardEvent; tiles: BoardTile[]; teams: BoardTeam[] };
   log: LogRow[];
   teams: LabTeamsView;
 }
@@ -101,7 +105,7 @@ interface Detail {
 /** The DB stamps are UTC with a space; LocalTime wants something Date can parse as UTC. */
 const utc = (stamp: string) => (stamp.includes('T') ? stamp : `${stamp.replace(' ', 'T')}Z`);
 
-export default function LabSessionClient({ eventId }: { eventId: number }) {
+export default function LabSessionClient({ eventId, canManage }: { eventId: number; canManage: boolean }) {
   const [data, setData] = useState<Detail | null>(null);
   const [busy, setBusy] = useState('');
   const router = useRouter();
@@ -169,16 +173,13 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
   const live = sessionLive(event);
   const upcoming = sessionUpcoming(event);
   const tileCount = data.tiles.filter((t) => t.parentTileId == null).length;
-  const doneBy = new Map(data.tileCounts.map((c) => [c.tileId, c]));
   const teamCount = data.teams.teams.length;
   const testTeams = data.teams.teams.filter((t) => t.members.length > 0 && t.members.every((m) => m.test)).length;
-  const square = event.mode === 'classic' || event.mode === 'solo';
   const testIds = new Set(
     [...data.teams.teams.flatMap((t) => t.members), ...data.teams.unplaced].filter((m) => m.test).map((m) => m.participantId),
   );
   const own = data.participants.filter((p) => !testIds.has(p.id));
   const testPlayers = data.participants.length - own.length;
-  const tileById = new Map(data.tiles.map((t) => [t.id, t]));
   const btn = 'rounded-lg border border-card-border px-3 py-1.5 text-sm text-gray-200 hover:border-gold/60 disabled:opacity-50';
 
   return (
@@ -214,48 +215,54 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <ClanLink href={`/c/${LAB_SLUG}/admin/events/${event.id}/tiles`} className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark">
-          Edit tiles
-        </ClanLink>
+        {canManage && (
+          <ClanLink href={`/c/${LAB_SLUG}/admin/events/${event.id}/tiles`} className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark">
+            Edit tiles
+          </ClanLink>
+        )}
         <ClanLink href={`/c/${LAB_SLUG}/events/${event.id}`} className={btn}>View board</ClanLink>
-        {upcoming && (
-          <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['start-now']} onClick={() => act('start-now')}>
-            Start now
-          </button>
-        )}
-        <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['end-in-hour']} onClick={() => act('end-in-hour')}>
-          End in 1 hour
-        </button>
-        <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['extend-day']} onClick={() => act('extend-day')}>
-          Extend by 24 hours
-        </button>
-        {live && (
-          <button type="button" className={btn} disabled={!!busy} title="Ends the session right now." onClick={() => act('end')}>End now</button>
-        )}
-        <button type="button" className={btn} disabled={!!busy} onClick={() => act('reset')}>Reset progress</button>
-        <span className="inline-flex items-center gap-2">
-          {event.mode === 'race' && (
-            <Select
-              value={reseedRoute}
-              onChange={(v) => setReseedRoute(v as LabRouteTemplate)}
-              options={LAB_ROUTE_TEMPLATES.map((t) => ({ value: t.key, label: t.label }))}
-              ariaLabel="Route for the real tiles"
-              className="w-36"
-            />
+        {canManage && (
+          <>
+          {upcoming && (
+            <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['start-now']} onClick={() => act('start-now')}>
+              Start now
+            </button>
           )}
-          <button type="button" className={btn} disabled={!!busy} onClick={() => void reseed(event.mode === 'race')}>
-            {busy === 'reseed-tiles' ? 'Replacing…' : 'Use real tiles'}
+          <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['end-in-hour']} onClick={() => act('end-in-hour')}>
+            End in 1 hour
           </button>
-        </span>
-        <button type="button" className={btn} disabled={!!busy} onClick={() => act('clear-log')}>Clear log</button>
-        <button
-          type="button"
-          className="rounded-lg border border-red-400/40 px-3 py-1.5 text-sm text-red-400 hover:border-red-400 disabled:opacity-50"
-          disabled={!!busy}
-          onClick={() => void remove()}
-        >
-          {busy === 'delete' ? 'Deleting…' : 'Delete session'}
-        </button>
+          <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['extend-day']} onClick={() => act('extend-day')}>
+            Extend by 24 hours
+          </button>
+          {live && (
+            <button type="button" className={btn} disabled={!!busy} title="Ends the session right now." onClick={() => act('end')}>End now</button>
+          )}
+          <button type="button" className={btn} disabled={!!busy} onClick={() => act('reset')}>Reset progress</button>
+          <span className="inline-flex items-center gap-2">
+            {event.mode === 'race' && (
+              <Select
+                value={reseedRoute}
+                onChange={(v) => setReseedRoute(v as LabRouteTemplate)}
+                options={LAB_ROUTE_TEMPLATES.map((t) => ({ value: t.key, label: t.label }))}
+                ariaLabel="Route for the real tiles"
+                className="w-36"
+              />
+            )}
+            <button type="button" className={btn} disabled={!!busy} onClick={() => void reseed(event.mode === 'race')}>
+              {busy === 'reseed-tiles' ? 'Replacing…' : 'Use real tiles'}
+            </button>
+          </span>
+          <button type="button" className={btn} disabled={!!busy} onClick={() => act('clear-log')}>Clear log</button>
+          <button
+            type="button"
+            className="rounded-lg border border-red-400/40 px-3 py-1.5 text-sm text-red-400 hover:border-red-400 disabled:opacity-50"
+            disabled={!!busy}
+            onClick={() => void remove()}
+          >
+            {busy === 'delete' ? 'Deleting…' : 'Delete session'}
+          </button>
+          </>
+        )}
       </div>
       {error && <p className="text-sm text-red-400">{error}</p>}
       <p className="text-xs text-text-muted">
@@ -268,51 +275,24 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
         automatically {LAB_KEEP_DAYS} days after it ends.
       </p>
 
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 font-semibold text-gold"><span className="h-5 w-1 bg-gold" />Board</h2>
-        <div
-          className="grid gap-2"
-          style={{ gridTemplateColumns: square ? `repeat(${Math.max(1, event.boardSize)}, minmax(0, 1fr))` : 'repeat(auto-fill, minmax(9rem, 1fr))' }}
-        >
-          {data.tiles.filter((t) => t.parentTileId == null).map((t) => {
-            const done = doneBy.get(t.id);
-            const any = !!done && done.real + done.sim > 0;
-            return (
-              <div
-                key={t.id}
-                className={`rounded-lg border p-2 text-xs ${any ? 'border-accent-green bg-accent-green/10' : 'border-card-border bg-card-bg'} ${t.mission && !t.revealedAt ? 'border-dashed opacity-70' : ''}`}
-              >
-                <div className="font-medium text-gray-100">{t.label}</div>
-                <div className="text-text-muted">
-                  {t.tileType ?? 'standard'}
-                  {t.trackedStat ? `, ${t.trackedStat} ${t.statGoal ?? ''}` : ''}
-                  {event.scoringMode === 'points' ? `, ${t.points} pts` : ''}
-                </div>
-                {t.mission && (
-                  <div className="mt-1 text-gold">mission, {t.closedAt ? 'closed' : t.revealedAt ? 'live' : 'hidden'}</div>
-                )}
-                {!t.mission && event.revealPolicy !== 'all' && (
-                  <div className="mt-1 text-text-muted">{t.closedAt ? 'closed' : t.revealedAt ? 'open' : 'not drawn yet'}</div>
-                )}
-                {any && (
-                  <div className="mt-1 text-accent-green-light">
-                    ✓ {teamCount > 1 ? `${done!.real + done!.sim} team${done!.real + done!.sim === 1 ? '' : 's'}` : 'complete'}
-                    {done!.sim > 0 && <span className="ml-1 rounded bg-gold/15 px-1 text-gold">{done!.sim} simulated</span>}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      <LabTileControlsPanel eventId={eventId} tiles={data.tiles} teams={data.teams} completions={data.completions} onDone={load} />
+      <LabBoardPanel
+        event={data.board.event}
+        tiles={data.board.tiles}
+        teams={data.board.teams}
+        completions={data.completions}
+        participants={data.participants}
+        canManage={canManage}
+        changeKey={`${data.completionsTotal}:${data.submissions.length}:${data.submissions[0]?.id ?? 0}`}
+        onChanged={load}
+      />
       {data.completionsPartial && (
         <p className="-mt-4 text-xs text-text-muted">
-          {data.completionsTotal.toLocaleString()} credits on this board — too many to load whole, so the controls only
-          show done/not-done for your own teams. Actions on test teams still work and report the result.
+          {data.completionsTotal.toLocaleString()} credits on this board, too many to load whole: the board and
+          the tile controls only show done or not done for your own teams. Actions on test teams still work.
         </p>
       )}
+
+      <LabTileControlsPanel eventId={eventId} tiles={data.tiles} teams={data.teams} completions={data.completions} onDone={load} />
 
       <LabMissionsPanel
         tiles={data.tiles}
@@ -354,31 +334,6 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
       <LabTeamsPanel teams={data.teams} busy={!!busy} act={act} />
 
       <LabFeedChatPanel eventId={eventId} />
-
-      <section>
-        <h2 className="mb-3 flex items-center gap-2 font-semibold text-gold"><span className="h-5 w-1 bg-gold" />Submissions</h2>
-        {data.submissions.length === 0 ? (
-          <p className="text-sm text-text-muted">Nothing credited yet.</p>
-        ) : (
-          <ul className="space-y-1 text-sm">
-            {data.submissions.map((s) => (
-              <li key={s.id} className="flex flex-wrap gap-x-3 text-gray-300">
-                <span className="text-text-muted"><LocalTime date={utc(s.createdAt)} format="time" /></span>
-                <span className="text-gray-100">{tileById.get(s.tileId)?.label ?? `tile ${s.tileId}`}</span>
-                <span>+{s.amount}</span>
-                {s.durationSeconds != null && <span>{s.durationSeconds}s</span>}
-                {s.itemId != null && <span>item {s.itemId}</span>}
-                {s.note && <span className="text-text-muted">{s.note}</span>}
-                {s.flaggedReason && (
-                  <span className="text-gold" title={s.flaggedReason}>
-                    ⚑ {FLAG_TEXT[s.flaggedReason] ?? s.flaggedReason}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
 
       <section>
         <h2 className="mb-1 flex items-center gap-2 font-semibold text-gold"><span className="h-5 w-1 bg-gold" />Session log</h2>
