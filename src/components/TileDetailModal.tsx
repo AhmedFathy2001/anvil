@@ -1505,6 +1505,14 @@ export default function TileDetailModal({
                             invocations changed, check
                           </span>
                         )}
+                        {s.flaggedReason === 'toa_unconfirmed' && (
+                          <span
+                            title="Invocations not confirmed: nobody's read added up to the level the raid started at. The note shows the last set seen."
+                            className="px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-medium"
+                          >
+                            invocations unconfirmed, check
+                          </span>
+                        )}
                         {s.flaggedReason === 'no_start_proof' && (
                           <span
                             title="Landed before this player filed their starting shot"

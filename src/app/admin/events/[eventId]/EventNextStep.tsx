@@ -73,10 +73,11 @@ export const FLAG_TEXT: Record<string, string> = {
   capture_clock_ahead: "The player's PC clock was set ahead of the server when the screenshot was taken",
   footprint_short: "Jagex's hiscores don't back this up (KC, XP or count), even after the player logged out",
   toa_reads_disagree: "The party's reads disagree: invocations changed in the lobby. It passed on the newest read; check whose read and the set below",
+  toa_unconfirmed: "Invocations not confirmed: nobody's read added up to the level the raid started at. It counted anyway; check the set below against the party's screenshots",
 };
 
 /** Flags whose proof note says what staff need to judge it (the ToA read behind a run). */
-export const FLAG_SHOWS_NOTE = new Set(['toa_reads_disagree']);
+export const FLAG_SHOWS_NOTE = new Set(['toa_reads_disagree', 'toa_unconfirmed']);
 
 /**
  * Proofs the system flagged for a human look. They already count; this is where staff either

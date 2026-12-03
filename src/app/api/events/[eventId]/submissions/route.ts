@@ -53,7 +53,7 @@ import { parseEncounter } from '@/lib/gearRules';
 import { parseRunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure } from '@/lib/competeRules';
 import { conditionedForPlugin } from '@/lib/tileConditionsCheck';
-import { TOA_READS_DISAGREE_FLAG } from '@/lib/toaPartyReads';
+import { TOA_READS_DISAGREE_FLAG, TOA_UNCONFIRMED_FLAG } from '@/lib/toaPartyReads';
 
 /** Thrown inside the credit's transaction to roll it back: one of its fact ids was already taken. */
 class FactsTaken extends Error {}
@@ -63,7 +63,8 @@ class FactsTaken extends Error {}
 // COUNTER_TARGETS confirmed:false) — it counts, staff spot-check it.
 // 'toa_reads_disagree' (lib/toaPartyReads): the party's fresh Invocations-tab reads named different
 // sets, so the invocations changed in the lobby; the run passed on the newest read, staff take a look.
-const INFERRED_FLAGS = new Set(['inferred_duplicate_pet', 'inferred_duplicate_scroll', 'unverified_counter', TOA_READS_DISAGREE_FLAG]);
+// 'toa_unconfirmed': no read added up to the level entered; best effort, it counts and staff check it.
+const INFERRED_FLAGS = new Set(['inferred_duplicate_pet', 'inferred_duplicate_scroll', 'unverified_counter', TOA_READS_DISAGREE_FLAG, TOA_UNCONFIRMED_FLAG]);
 
 /** Kinds whose ping counts kills/laps/games one at a time. Gains and loot values are not counts. */
 const PING_CAPPED_KINDS = new Set(['kill', 'lap', 'pvp', 'deathless', 'raid', 'lms']);
