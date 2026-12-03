@@ -1,3 +1,4 @@
+import { hiscoresMayCredit } from '@/lib/competeRules';
 import { countsWorld } from '@/lib/competitionGame';
 import { afterRaceCompletion, ensureRaceBaselines, branchingRaceWin } from '@/lib/raceRoutesDb';
 import { saveStatSnapshot, updateAccount } from '@/lib/roster';
@@ -235,7 +236,7 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
     if (event.format === 'tilerace') await ensureRaceBaselines(event.id).catch(() => 0);
     const eventTiles = await db.query.tiles.findMany({ where: eq(tiles.eventId, event.id) });
     // Skip tiles an admin flipped to manual (autoTrackDisabled) — never auto-credit those.
-    const statTiles = eventTiles.filter((t) => t.trackedStat && t.statType && t.statGoal && !t.autoTrackDisabled);
+    const statTiles = eventTiles.filter((t) => t.trackedStat && t.statType && t.statGoal && !t.autoTrackDisabled && hiscoresMayCredit(t));
     const hasStatTiles = statTiles.length > 0;
     const eventTeams = await db.query.teams.findMany({ where: eq(teams.eventId, event.id) });
     const eventTileIds = eventTiles.map((t) => t.id);

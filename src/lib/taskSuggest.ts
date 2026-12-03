@@ -86,10 +86,10 @@ async function contextFor(clanId: number): Promise<MatchContext> {
   return { items: dedupedItems(mapping), library: resolved, clogPages: clogPages(), itemIsMonsterDrop: isMonsterDrop, monsters };
 }
 
-export async function suggestTasks(clanId: number, query: string): Promise<TaskSuggestion[]> {
+export async function suggestTasks(clanId: number, query: string, opts: { compete?: boolean } = {}): Promise<TaskSuggestion[]> {
   const q = parseTaskQuery(query);
   if (q.text.replace(/[^a-z0-9]/gi, '').length < 2) return [];
-  return matchTasks(query, await contextFor(clanId));
+  return matchTasks(query, { ...(await contextFor(clanId)), compete: opts.compete !== false });
 }
 
 export interface BulkLineResult {
@@ -109,7 +109,9 @@ export interface BulkLineResult {
 
 /** "Quick add: paste your list" — every line through the same matcher, with a verdict per line. */
 export async function suggestBulk(clanId: number, lines: string[]): Promise<BulkLineResult[]> {
-  const ctx = await contextFor(clanId);
+  // The list imports through the CSV rows (lib/csvTiles), which carry no competitive fields: those
+  // words are left out, and each line's hint says so.
+  const ctx = { ...(await contextFor(clanId)), compete: false };
   return lines.map((line) => {
     const { text, points, name } = readQuickLine(line, parseBulkLine);
     const verdict = classifyMatches(matchTasks(text, ctx));

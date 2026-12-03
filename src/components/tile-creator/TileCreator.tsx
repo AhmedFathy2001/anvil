@@ -19,6 +19,7 @@ import ItemStep from './ItemStep';
 import ClogStep from './ClogStep';
 import { CheckIcon, Eyebrow, KindBadge, SearchIcon, StepHeader, candidateIcon } from './parts';
 import ThingIcon from '@/components/ThingIcon';
+import Checkbox from '@/components/Checkbox';
 
 type Screen =
   | { name: 'start' }
@@ -85,8 +86,19 @@ function screenFor(c: TaskCandidate): Screen {
 export default function TileCreator(props: TileCreatorProps) {
   const { tile, eventId, pointsMode, tierBands, teamPlay, onSaved, onDone, renderFullEditor, onOpenBulk } = props;
   const detached = !!onDone;
+  const blank: TileDraft = { label: '', config: {}, points: null, trackingMode: teamPlay === false ? 'individual' : 'team' };
+  // Someone who set tiles up by hand last time can start there every time (this browser only).
+  const [byHand, setByHandState] = useState(() => !!renderFullEditor && !detached && readByHand());
+  const setByHand = (on: boolean) => {
+    setByHandState(on);
+    writeByHand(on);
+  };
   const [stack, setStack] = useState<Screen[]>(() =>
-    props.initialCandidate ? [{ name: 'start' }, screenFor(props.initialCandidate)] : [{ name: 'start' }],
+    props.initialCandidate
+      ? [{ name: 'start' }, screenFor(props.initialCandidate)]
+      : byHand && !props.initialQuery
+        ? [{ name: 'start' }, { name: 'full', draft: blank }]
+        : [{ name: 'start' }],
   );
   const screen = stack[stack.length - 1];
   const push = (s: Screen) => setStack((st) => [...st, s]);
@@ -116,7 +128,8 @@ export default function TileCreator(props: TileCreatorProps) {
     const t = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}`);
+        // A bulk row is saved through the importer, which carries no competitive fields.
+        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}${detached ? '&compete=0' : ''}`);
         const data = res.ok ? ((await res.json()) as TaskCandidate[]) : [];
         if (mine === seq.current) setResults(data);
       } catch {
@@ -126,7 +139,7 @@ export default function TileCreator(props: TileCreatorProps) {
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, detached]);
 
   const shown = q.trim().length >= 2 ? results : null;
 
@@ -168,6 +181,11 @@ export default function TileCreator(props: TileCreatorProps) {
     return (
       <div>
         <StepHeader title="All options" onBack={back} />
+        {!detached && (
+          <div className="mb-4 rounded-lg border border-card-border bg-card-bg px-3 py-2">
+            <Checkbox checked={byHand} onChange={setByHand} label="Start new tiles here" description="Skip the search and set every new tile up by hand. Back takes you to the search any time." />
+          </div>
+        )}
         {renderFullEditor(screen.draft)}
       </div>
     );
@@ -246,11 +264,18 @@ export default function TileCreator(props: TileCreatorProps) {
         />
       </div>
       <p className="mt-1.5 text-xs text-text-muted">Type it the way your clan wrote it. Numbers are picked up too.</p>
-      {onOpenBulk && (
-        <button type="button" onClick={onOpenBulk} className="min-h-11 text-sm text-gold hover:text-gold-light underline underline-offset-2">
-          Got a whole list? Paste it all at once
-        </button>
-      )}
+      <div className="flex flex-wrap gap-x-5">
+        {onOpenBulk && (
+          <button type="button" onClick={onOpenBulk} className="min-h-11 text-sm text-gold hover:text-gold-light underline underline-offset-2">
+            Got a whole list? Paste it all at once
+          </button>
+        )}
+        {renderFullEditor && (
+          <button type="button" onClick={() => push({ name: 'full', draft: blank })} className="min-h-11 text-sm text-gold hover:text-gold-light underline underline-offset-2">
+            Set it up by hand
+          </button>
+        )}
+      </div>
 
       {shown ? (
         <Results results={shown} loading={loading} query={q} onPick={pick} />
@@ -447,4 +472,21 @@ function BrowseList({
       </ul>
     </div>
   );
+}
+
+const BY_HAND_KEY = 'anvil.tileCreator.byHand';
+
+function readByHand(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(BY_HAND_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeByHand(on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(BY_HAND_KEY, '1');
+    else window.localStorage.removeItem(BY_HAND_KEY);
+  } catch {}
 }

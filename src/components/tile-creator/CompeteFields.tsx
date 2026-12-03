@@ -4,20 +4,20 @@
 // weights (lib/competeScore), its tie-breaks, and the hard limits a run must keep (lib/gearRules).
 // All judged on the site from the fight the plugin reports, so a rule change needs no plugin release.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { parseGpInput } from '@/lib/adminEventsFormat';
-import { COMPETE_LABEL, type CompeteMeasure, competeError } from '@/lib/competeRules';
-import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, factorsFor, normalizeScoreRule, scoreRuleSentence, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
+import { type CompeteMeasure, competeError } from '@/lib/competeRules';
+import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, factorsFor, normalizeScoreRule, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
 import { parseCompeteQuery } from '@/lib/competeQuery';
 import { parseRaidQuery } from '@/lib/raidQuery';
 import type { TileConditions } from '@/lib/tileConditions';
-import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
-import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules, gearRulesSentence } from '@/lib/gearRules';
+import { type CompeteContent, type CompeteKind, type CompeteTemplate, competeReadsAs, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
+import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules } from '@/lib/gearRules';
 import { SPELL_FAMILIES } from '@/lib/spellRules';
 import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
@@ -165,8 +165,17 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
 
   const templates = run ? [] : templatesFor(tileType);
   const scored = compete === 'score';
-  const lead = scored ? `Lowest score wins: ${scoreRuleSentence(rule)}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
-  const limits = gearRulesSentence(gear, formatGp);
+  const readsAs = competeReadsAs(compete, scoring, gear, content);
+
+  // The detail lives under one "Advanced" fold. It opens by itself whenever something in it gets set
+  // (a tile being edited, a Describe-it fill, a template), so nothing set is ever out of sight.
+  const advancedSet = advancedCount(gear, tileType, run, content, scored);
+  const [advOpen, setAdvOpen] = useState(advancedSet > 0);
+  const lastSet = useRef(advancedSet);
+  useEffect(() => {
+    if (advancedSet > lastSet.current) setAdvOpen(true);
+    lastSet.current = advancedSet;
+  }, [advancedSet]);
 
   return (
     <div className="space-y-4 rounded-lg border border-card-border bg-brown-dark/40 p-3">
@@ -285,59 +294,82 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
         )}
       </div>
 
-      {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}
-      {scored && <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={(r) => onScoring(r)} disabled={disabled} />}
-
-      <div className="space-y-1.5">
-        <p className="text-xs font-medium text-foreground/85">Hard limits</p>
-        <p className="text-xs text-text-muted">{run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}</p>
-        <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
-        <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
-        <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
-        <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
-        <SupplyLimit label="Bites of food at most" value={gear.maxFood ?? 0} onChange={(n) => set({ maxFood: n })} disabled={disabled} />
-        <SupplyLimit label="Potion doses at most" value={gear.maxPotionDoses ?? 0} onChange={(n) => set({ maxPotionDoses: n })} disabled={disabled} />
-        <SupplyLimit label="Heals at most (bites and brew sips)" value={gear.maxHealing ?? 0} onChange={(n) => set({ maxHealing: n })} disabled={disabled} />
-        <p className="text-xs text-text-muted">0 is no limit. Counted from what the plugin saw you eat and drink during the fight: every bite and every sip, repeats included.</p>
-        {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
-        <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
-        {content.group && (
-          <>
-            <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
-            {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
-          </>
-        )}
-        {content.raid === 'cox' && (
-          <div className="flex items-center gap-2 pt-1">
-            <label className="text-xs text-text-muted">Scaled above the party by at least</label>
-            <NumberInput
-              value={gear.minExtraScale ?? 0}
-              onChange={(n) => set({ minExtraScale: n > 0 ? Math.min(99, Math.floor(n)) : null })}
-              min={0}
-              max={99}
-              disabled={disabled}
-              aria-label="CoX extra scale at least"
-              className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-            />
+      <details className="rounded-lg border border-card-border/60 p-2.5 group" open={advOpen} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
+        <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
+          <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
+          Advanced{advancedSet > 0 ? ` (${advancedSet} set)` : ''}
+        </summary>
+        <div className="mt-2 space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-foreground/85">Hard limits</p>
+            <p className="text-xs text-text-muted">{run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}</p>
+            <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
+            <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
+            <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
+            <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
+            <SupplyLimit label="Bites of food at most" value={gear.maxFood ?? 0} onChange={(n) => set({ maxFood: n })} disabled={disabled} />
+            <SupplyLimit label="Potion doses at most" value={gear.maxPotionDoses ?? 0} onChange={(n) => set({ maxPotionDoses: n })} disabled={disabled} />
+            <SupplyLimit label="Heals at most (bites and brew sips)" value={gear.maxHealing ?? 0} onChange={(n) => set({ maxHealing: n })} disabled={disabled} />
+            <p className="text-xs text-text-muted">0 is no limit. Counted from what the plugin saw you eat and drink during the fight: every bite and every sip, repeats included.</p>
+            {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
+            <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
+            {content.group && (
+              <>
+                <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
+                {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
+              </>
+            )}
+            {content.raid === 'cox' && (
+              <div className="flex items-center gap-2 pt-1">
+                <label className="text-xs text-text-muted">Scaled above the party by at least</label>
+                <NumberInput
+                  value={gear.minExtraScale ?? 0}
+                  onChange={(n) => set({ minExtraScale: n > 0 ? Math.min(99, Math.floor(n)) : null })}
+                  min={0}
+                  max={99}
+                  disabled={disabled}
+                  aria-label="CoX extra scale at least"
+                  className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+                />
+              </div>
+            )}
+            <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
           </div>
-        )}
-        <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
-      </div>
 
-      <SpellRules gear={gear} set={set} disabled={disabled} />
-      {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
+          <SpellRules gear={gear} set={set} disabled={disabled} />
+          {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
 
-      {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
-      {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+          {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
+          {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+          {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}
+          {scored && <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={(r) => onScoring(r)} disabled={disabled} />}
+        </div>
+      </details>
 
       <p className="text-xs text-foreground/85 leading-relaxed">
         <span className="text-text-muted">Reads as: </span>
-        {lead}
-        {limits ? `. Limits: ${limits}.` : '.'}
+        {readsAs}
       </p>
       {scored && <TryIt rule={rule} content={content} />}
     </div>
   );
+}
+
+/** How many of the Advanced fold's settings are on: each limit, the spell and spec rules, the fight
+ * length, the team size, the room rules, and a score's weights. */
+function advancedCount(gear: GearRules, tileType: CompeteKind, run: boolean, content: CompeteContent, scored: boolean): number {
+  const on = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
+  let n = [gear.untradeable, gear.noFood, gear.noPotions, gear.noHealing, gear.maxFood, gear.maxPotionDoses, gear.maxHealing, gear.maxGp].filter(on).length;
+  if (!run && on(gear.noRaidSupplies)) n++;
+  if (content.group && on(gear.maxTeamGp)) n++;
+  if (content.raid === 'cox' && on(gear.minExtraScale)) n++;
+  if (on(gear.noSpells)) n++;
+  if (on(gear.noSpec)) n++;
+  if (tileType === 'kill' && on(gear.survive)) n++;
+  if (tileType !== 'raid' && gear.team) n++;
+  if (tileType === 'raid' && !run && (on(gear.rooms?.need) || on(gear.rooms?.avoid))) n++;
+  if (scored) n++;
+  return n;
 }
 
 function FactorTable({ rule, factors, content, onRule, disabled }: { rule: ScoreRule; factors: (keyof ScoreRule)[]; content: CompeteContent; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
@@ -617,7 +649,7 @@ function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial
     <div className="space-y-1">
       <p className="text-xs font-medium text-foreground/85">Spells and special attacks</p>
       <p className="text-xs text-text-muted">
-        Best effort: read from the spells you click and from your autocast setting when you attack while autocasting. A spell cast any other way isn’t seen.
+        Read from the plugin: a manual cast is the spell you click on the monster, an autocast is your autocast setting when you attack. Best effort: a spell the plugin didn’t see being cast won’t count against the rule.
       </p>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
         {SPELL_FAMILIES.map((f) => (

@@ -1,7 +1,7 @@
 /**
  * Runs: depth-and-time content, shown to people as its own "Runs" family, never as raids. A run goes
  * as deep as it can; a tile asks for a depth reached in one run, optionally within a time at that
- * depth, under the usual gear rules. Delve runs (Doom of Mokhaiotl) and wave runs (Fortis
+ * depth, under the usual gear rules. A delve level (Doom of Mokhaiotl) or a wave reached (Fortis
  * Colosseum, Inferno, Fight Caves).
  *
  * Plumbing: a run is stored and judged as a raid tile (tileType 'raid', conditions.raids holding one
@@ -17,7 +17,7 @@ import { RAID_OPTIONS, RUN_IDS } from '@/lib/tileCreatorConfig';
 export interface RunKind {
   /** The raid id it is stored and judged under. */
   id: RunId;
-  /** "Delve run" / "Wave run". */
+  /** "Delve level" / "Wave reached". */
   label: string;
   /** Where it is done: "Doom of Mokhaiotl". */
   place: string;
@@ -58,13 +58,15 @@ export function runTimeNote(id: RunId): string {
   return `The game’s own ${w} times added up to when that ${w} was cleared; ${w === 'delve' ? 'the walk and loot choices between delves' : 'the breaks between waves'} don’t count. Only the run up to that ${w} is judged: going deeper never hurts. Read from the chat, so a screenshot of the ${w} lines proves it.`;
 }
 
-/** One sentence for a run tile: "3 Doom of Mokhaiotl delve runs to delve 16, delve 16 in 20:00 or less." */
+/** One sentence for a run tile: "Doom of Mokhaiotl, delve 16, in 20:00 or less, 3 times." */
 export function runTileSentence(c: TileConditions, amount: number): string {
   const p = c.raids?.[0];
   if (!p || !isRunId(p.raid)) return '';
   const k = runKind(p.raid);
   const n = Math.max(1, amount);
-  const head = `${n > 1 ? `${n} ` : ''}${k.place} ${k.depth} run${n > 1 ? 's' : ''}${p.depth != null ? ` to ${k.depth} ${p.depth}` : ''}`;
-  const time = p.under != null ? `, ${p.depth != null ? `${k.depth} ${p.depth} ` : ''}in ${clockWords(p.under)} or less` : '';
-  return `${head}${time}.`;
+  const parts = [k.place];
+  if (p.depth != null) parts.push(`${k.depth} ${p.depth}`);
+  if (p.under != null) parts.push(`in ${clockWords(p.under)} or less`);
+  if (n > 1) parts.push(`${n} times`);
+  return `${parts.join(', ')}.`;
 }

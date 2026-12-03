@@ -1,5 +1,5 @@
-// Pure tests for runs (lib/runKinds): Doom of Mokhaiotl delve runs and Colosseum / Inferno / Fight
-// Caves wave runs, stored and judged as raid tiles but never shown as raids. The run choices and
+// Pure tests for runs (lib/runKinds): Doom of Mokhaiotl delve levels and Colosseum / Inferno / Fight
+// Caves waves reached, stored and judged as raid tiles but never shown as raids. The run choices and
 // their keys, the depth and time rules (judged at the tile's depth only), supplies up to that depth,
 // the tile-save checks, the facts parse and the match. No database.
 
@@ -25,10 +25,10 @@ test('the run choices, their keys and labels; never part of any raid', () => {
   assert.deepEqual(
     RUN_KINDS.map((k) => [k.id, k.label, k.key, k.depth]),
     [
-      ['doom', 'Delve run', 'doom of mokhaiotl', 'delve'],
-      ['colo', 'Wave run', 'fortis colosseum', 'wave'],
-      ['inferno', 'Wave run', 'inferno', 'wave'],
-      ['caves', 'Wave run', 'fight caves', 'wave'],
+      ['doom', 'Delve level', 'doom of mokhaiotl', 'delve'],
+      ['colo', 'Wave reached', 'fortis colosseum', 'wave'],
+      ['inferno', 'Wave reached', 'inferno', 'wave'],
+      ['caves', 'Wave reached', 'fight caves', 'wave'],
     ],
   );
   assert.deepEqual(raidKeys(doom16), ['doom of mokhaiotl']);
@@ -40,8 +40,8 @@ test('the run choices, their keys and labels; never part of any raid', () => {
   assert.equal(raidOffers('doom', ['normal']).party, false);
   assert.equal(raidOffers('inferno', ['normal']).depth, true);
   // Words never call it a raid.
-  assert.equal(pickWords(doom16.raids![0]), 'Doom of Mokhaiotl delve run to delve 16, delve 16 in 20:00 or less');
-  assert.equal(runTileSentence(doom16, 3), '3 Doom of Mokhaiotl delve runs to delve 16, delve 16 in 20:00 or less.');
+  assert.equal(pickWords(doom16.raids![0]), 'Doom of Mokhaiotl, delve 16, in 20:00 or less');
+  assert.equal(runTileSentence(doom16, 3), 'Doom of Mokhaiotl, delve 16, in 20:00 or less, 3 times.');
   const stored = { tileType: 'raid', conditions: JSON.stringify(doom16) };
   assert.equal(isRunTile(stored), true);
   assert.equal(tileKindKey(stored), 'run');
@@ -112,7 +112,7 @@ test('the match credits each tile at its own depth and refuses in plain words', 
   const two = matchFacts([deep], { trackedRaids: [tile(), tile({ v: 1, raids: [{ raid: 'doom', modes: ['normal'], depth: 10, under: 960 }] }, undefined, 10, 'Doom 10')] });
   assert.equal(two.credits.length, 2);
   assert.deepEqual(two.credits.map((c) => [c.raid!.sec, c.raid!.to]), [[1180, 16], [920, 10]]);
-  assert.match(raidText(two.credits[0]).note, /Doom of Mokhaiotl delve run to delve 17, delve 16 cleared at 19:40 of delve time/);
+  assert.match(raidText(two.credits[0]).note, /Doom of Mokhaiotl, reached delve 17, delve 16 cleared at 19:40 of delve time/);
   assert.equal(raidText(two.credits[0]).title, 'BINGO RUN');
   const short = matchFacts([{ k: 'raid', key: 'doom of mokhaiotl', sec: 900, dl: 14, sp: sp16.slice(0, 14) }], { trackedRaids: [tile()] });
   assert.deepEqual(short.notes, ['Not counted: Doom 16: reached delve 14, needs 16.']);

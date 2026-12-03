@@ -53,8 +53,16 @@ import {
   type RaidId,
   type RaidSelection,
 } from '@/lib/tileCreatorConfig';
-import type { StartCount, TileConditions } from '@/lib/tileConditions';
-import { isPlainRaidTile, parseRaidQuery, raidConditionsTile, raidQueryText, titleWithStartCount } from '@/lib/raidQuery';
+import { RUN_DEPTH, pickWords, type RaidPick, type RunId, type StartCount, type TileConditions } from '@/lib/tileConditions';
+import { isPlainRaidTile, normalizeConditions, parseRaidQuery, raidConditionsTile, raidQueryText, titleWithStartCount } from '@/lib/raidQuery';
+import { asksCompete, competeRest, parseCompeteQuery, type CompeteQuery } from '@/lib/competeQuery';
+import { competeError, type CompeteMeasure } from '@/lib/competeRules';
+import { PRESETS, factorsFor, normalizeScoreRule, type ScoreRule } from '@/lib/competeScore';
+import { competeReadsAs, contentFor, fitRule, presetOf, type CompeteKind } from '@/lib/competeEditor';
+import { gearRulesSentence, hasGearRules, type GearRules } from '@/lib/gearRules';
+import { formatGp } from '@/lib/itemPrices';
+import { timedActivityForBoss } from '@/lib/timedActivities';
+import { RUN_KINDS, newRunPick } from '@/lib/runKinds';
 
 // ─── Types ───────────────────────────────────────────────────────────────────────────────────
 
@@ -112,6 +120,11 @@ export interface TaskCandidate {
   tileCategory?: string | null;
   /** A combo (lib/combo): each part as the candidate it was matched from, so a part can be edited or dropped. */
   comboParts?: TaskCandidate[];
+  /**
+   * A competitive tile or hard limits read from the words (lib/competeQuery): what was understood, as
+   * chips. The measure, score and limits themselves ride the config (compete, scoring, conditions.gear).
+   */
+  compete?: { chips: string[] };
 }
 
 export interface MatchItem {
@@ -134,6 +147,11 @@ export interface MatchContext {
   monsters?: string[];
   /** In-game counters (defaults to COUNTER_TARGETS) — injectable so tests can add new ones. */
   counters?: { name: string; group: string; note: string }[];
+  /**
+   * False where a competitive tile or hard limits can't be made from the result (the pasted list's
+   * import carries no competitive fields): those words are left out and the hint says so. Default on.
+   */
+  compete?: boolean;
 }
 
 // ─── Query parsing ───────────────────────────────────────────────────────────────────────────
@@ -1695,8 +1713,9 @@ export function matchTasks(query: string, ctx: MatchContext = {}): TaskCandidate
   // Points typed with the task ("2 zenytes 500 points") are the tile's worth, never its amount — and a
   // combo's as a whole, never one part's.
   const { text, points } = parseBulkLine(query);
-  // "X or Y", "X and Y", "2 of: a, b, c": one COMBO tile when every part resolves (see comboMatch).
-  const found = comboMatch(text, ctx) ?? matchSingle(text, ctx);
+  // "fastest phosani no food", "dizana's quiver with <2m gear": a competitive tile or hard limits
+  // (see competeMatch). "X or Y", "X and Y", "2 of: a, b, c": one COMBO tile when every part resolves.
+  const found = competeMatch(text, ctx) ?? comboMatch(text, ctx) ?? matchSingle(text, ctx);
   return points == null ? found : found.map((c) => ({ ...c, points }));
 }
 
@@ -1754,6 +1773,305 @@ function matchSingleTyped(query: string, ctx: MatchContext): TaskCandidate[] {
     if (!prev || f.score > prev.score) merged.set(c.key, f);
   }
   return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, 12);
+}
+
+// ─── Competitive tiles and hard limits ───────────────────────────────────────────────────────
+
+/**
+ * Items a run hands out for finishing it (its last wave), not for a wave along the way: a limit on
+ * the item is a limit on the run that earns it. The run comes off the item's collection-log page
+ * (the page is the run's place); this list only says which of a page's items is the finish reward.
+ */
+const RUN_FINISH_REWARDS = new Set<number>([
+  28947, // Dizana's quiver (uncharged): Fortis Colosseum, wave 12
+  6570, // Fire cape: Fight Caves, wave 63
+  21295, // Infernal cape: Inferno, wave 69
+]);
+
+/** The run a collection-log page is ("The Inferno" is the Inferno run), or null. */
+function runForPage(page: string): RunId | null {
+  const p = page.replace(/^the /i, '').toLowerCase();
+  return RUN_KINDS.find((k) => k.place.toLowerCase() === p)?.id ?? null;
+}
+
+const capFirst = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const lowFirst = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+
+/** The limits a tile kind can carry: the editor shows team gear for group fights, extra scale for CoX. */
+function gearFor(kind: CompeteKind, gear: GearRules, content: { raid?: string | null; group?: boolean }, run: boolean): GearRules {
+  const g: GearRules = { ...gear };
+  // A raid's party is the raid's own rule (lib/raidQuery); team size is the boss fight's.
+  if (kind === 'raid') delete g.team;
+  if (run) delete g.noRaidSupplies;
+  if (!content.group) delete g.maxTeamGp;
+  if (content.raid !== 'cox') delete g.minExtraScale;
+  return g;
+}
+
+interface FightTile {
+  key: string;
+  kind: CompeteKind;
+  /** The kind fields, before the measure and limits go on. */
+  config: Partial<TileConfig>;
+  /** What is fought ("Phosani's Nightmare", "ToA 500, 4 players"), and the unit after it (" kill"). */
+  thing: string;
+  unit: string;
+  category: BrowseCategory;
+  /** Limits only: the tile's own amount and titles, kept. */
+  plain?: Pick<TaskCandidate, 'titleTemplate' | 'titleOne' | 'verb' | 'noun' | 'amountField' | 'amount' | 'badge' | 'source'>;
+  run?: boolean;
+  /** Said before the reading in the hint ("Dizana's quiver is the reward for finishing it."). */
+  lead?: string;
+}
+
+/** The measure, said as the tile's goal: "fastest Phosani's Nightmare kill". */
+function measurePhrase(m: CompeteMeasure, rule: ScoreRule | null, f: FightTile, factors: (keyof ScoreRule)[]): string {
+  const what = `${f.thing}${f.unit}`;
+  switch (m) {
+    case 'fastest':
+      return `fastest ${what}`;
+    case 'cheapest':
+      return `${what} in the cheapest gear`;
+    case 'supplies':
+      return `${what} on the fewest supplies`;
+    case 'food':
+      return `${what} on the least food`;
+    case 'longest':
+      return `longest ${f.thing} fight`;
+    case 'most':
+      return `most ${f.thing} ${f.kind === 'kill' ? 'kills' : 'clears'}`;
+    case 'score': {
+      const p = presetOf(rule, factors);
+      return `${what}, ${PRESETS[p] ? lowFirst(PRESETS[p].label) : 'best score'}`;
+    }
+  }
+}
+
+/** A fight tile with the measure (or none: limits only) and the limits on it, or why it can't be. */
+function fightCandidate(f: FightTile, cq: CompeteQuery, score: number, confident: boolean): TaskCandidate | string {
+  const m = cq.compete;
+  const conditions0 = (f.config.conditions ?? null) as TileConditions | null;
+  const content = contentFor(f.kind, conditions0, f.config.timedActivity ?? null);
+  if (m) {
+    const err = competeError(f.kind, m);
+    if (err) return err;
+  }
+  const gear = gearFor(f.kind, cq.gear, content, !!f.run);
+  let scoring: ScoreRule | null = null;
+  const factors = factorsFor(content);
+  if (m === 'score') {
+    scoring = normalizeScoreRule(fitRule(cq.scoring ?? {}, factors));
+    if (!scoring) return 'nothing it weighs fits this tile';
+  }
+  if (!m && !hasGearRules(gear)) return 'none of the limits fit this tile';
+  const merged = normalizeConditions({ ...(conditions0 ?? { v: 1 }), gear });
+  const config: Partial<TileConfig> = {
+    ...f.config,
+    // A competitive tile is judged run by run: one kill or clear is a result.
+    ...(m && f.kind !== 'timed' ? { requiredAmount: 1 } : {}),
+    conditions: Object.keys(merged).length > 1 ? merged : null,
+    compete: m,
+    scoring,
+  };
+  const limits = gearRulesSentence(gear, formatGp);
+  const how = howItCountsLine(config);
+  const chips = cq.chips.filter((c) => !(f.kind === 'raid' && (c === 'Solo' || /^Exactly \d+$/.test(c))) && !(f.run && c === 'No raid supplies'));
+  const reading = competeReadsAs(m, scoring, gear, content);
+  const lead = f.lead ? `${f.lead} ` : '';
+  if (!m) {
+    const p = f.plain!;
+    const tail = limits ? `, ${limits}` : '';
+    const titleTemplate = `${p.titleTemplate}${tail}`;
+    return {
+      key: `limits-${f.key}`,
+      source: p.source,
+      badge: p.badge,
+      title: titleAt({ titleTemplate, titleOne: p.titleOne ? `${p.titleOne}${tail}` : undefined, amountField: p.amountField }, p.amount),
+      titleTemplate,
+      ...(p.titleOne ? { titleOne: `${p.titleOne}${tail}` } : {}),
+      hint: `${lead}${how.text} Limits: ${limits}.`,
+      engine: how.engine,
+      verb: p.verb,
+      noun: p.noun,
+      amountField: p.amountField,
+      amount: p.amount,
+      config: p.amountField && p.amount != null ? { ...config, [p.amountField]: p.amount } : config,
+      flow: 'confirm',
+      category: f.category,
+      score,
+      confident,
+      compete: { chips },
+    };
+  }
+  const phrase = measurePhrase(m, scoring, f, factors);
+  const title = `${capFirst(phrase)}${limits ? `, ${limits}` : ''}`;
+  return {
+    key: `compete-${m}-${f.key}`,
+    source: f.kind === 'raid' ? 'raid' : f.kind === 'timed' ? 'timed' : 'boss',
+    badge: 'Competitive',
+    title,
+    titleTemplate: title,
+    hint: `${lead}${reading} ${how.text}`,
+    engine: how.engine,
+    verb: 'Get the',
+    noun: `${phrase}${limits ? `, ${limits}` : ''}`,
+    amountField: null,
+    amount: null,
+    config,
+    flow: 'confirm',
+    category: f.category,
+    score,
+    confident,
+    compete: { chips },
+  };
+}
+
+/** "doom delve 8", "colosseum wave 12", "inferno wave 69": a run reaching a depth (lib/runKinds). */
+function runRead(rest: string): RaidPick | null {
+  const t = ` ${rest} `;
+  const id: RunId | null = /\b(?:doom|mokhaiotl)\b/.test(t) ? 'doom'
+    : /\b(?:colo|colosseum|fortis)\b/.test(t) ? 'colo'
+    : /\binferno\b/.test(t) ? 'inferno'
+    : /\b(?:fight caves?|jad)\b/.test(t) ? 'caves'
+    : null;
+  if (!id) return null;
+  const word = RUN_DEPTH[id].word;
+  const m = new RegExp(`\\b${word}s?(?: level)? (\\d{1,2})\\b`).exec(t) ?? new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)? ${word}\\b`).exec(t);
+  if (!m) return null;
+  const depth = Math.max(RUN_DEPTH[id].min, Math.min(RUN_DEPTH[id].max, Number(m[1])));
+  return { ...newRunPick(id), depth };
+}
+
+function runFight(pick: RaidPick, key: string, n: number, lead?: string): FightTile {
+  const k = RUN_KINDS.find((r) => r.id === pick.raid)!;
+  const reach = `Reach ${k.depth} ${pick.depth} at ${k.place}`;
+  return {
+    key,
+    kind: 'raid',
+    run: true,
+    config: { tileType: 'raid', requiredAmount: n, conditions: { v: 1, raids: [pick] } },
+    thing: `${k.place} ${k.depth} ${pick.depth}`,
+    unit: '',
+    category: 'challenges',
+    lead,
+    plain: { titleTemplate: `${reach}, {n} times`, titleOne: reach, verb: 'Reach', noun: `${k.depth} ${pick.depth} at ${k.place}`, amountField: 'requiredAmount', amount: n, badge: 'Runs', source: 'raid' },
+  };
+}
+
+/** What was left out, said on a reading that can't take the competitive words or limits. */
+function leftOut(c: TaskCandidate, said: string, why: string): TaskCandidate {
+  return { ...c, hint: `${c.hint} Left out: ${said} (${why}).` };
+}
+
+/**
+ * "fastest phosani no food", "speed on a budget toa 500 4 man", "dizana's quiver with <2m gear": the
+ * measure and the limits are read off (lib/competeQuery) and the rest matched as usual; each reading
+ * that is a fight (a boss kill, a timed activity, a raid or a run) carries them. A plain item a limit
+ * can't judge stays as an also-match that says so. Null when nothing competitive was said.
+ */
+function competeMatch(text: string, ctx: MatchContext): TaskCandidate[] | null {
+  const cq = parseCompeteQuery(text);
+  if (!asksCompete(text, cq)) return null;
+  const rest = competeRest(text);
+  if (rest.replace(/[^a-z0-9]/g, '').length < 2) return null;
+  const said = cq.chips.map((c) => lowFirst(c).replace(' ≤ ', ' at most ')).join(', ') || 'the limits';
+  const plain = comboMatch(rest, ctx) ?? matchSingle(rest, ctx);
+  if (ctx.compete === false) return plain.map((c) => leftOut(c, said, 'set competitive rules and limits in the tile editor'));
+
+  const q = parseTaskQuery(rest);
+  const top = plain[0];
+  const base = (top?.score ?? 10) + 2;
+  const out: TaskCandidate[] = [];
+  const why = new Map<string, string>();
+  const push = (r: TaskCandidate | string, c?: TaskCandidate) => {
+    if (typeof r === 'string') {
+      if (c) why.set(c.key, r);
+      return;
+    }
+    if (!out.some((o) => o.key === r.key)) out.push(r);
+  };
+
+  // A run to a depth ("doom delve 8").
+  const run = runRead(rest);
+  if (run) push(fightCandidate(runFight(run, `run-${run.raid}-${run.depth}`, q.amount ?? 1), cq, base + 1, true));
+
+  // A raid, read by the raid box with its party left in ("toa 500 4 man no deaths").
+  const raidRead = parseRaidQuery(competeRest(text, true));
+  const picks = raidRead.conditions.raids ?? [];
+  if (!run && picks.length > 0 && (raidRead.problems.length === 0 || top?.source === 'raid')) {
+    const n = raidRead.clears ?? 1;
+    const lead = picks.map(pickWords).join('; ');
+    const tail = raidRead.conditions.noDeaths ? ', deathless' : '';
+    push(fightCandidate({
+      key: `raid-${raidQueryText(raidRead.conditions, null)}`,
+      kind: 'raid',
+      config: { tileType: 'raid', requiredAmount: n, conditions: raidRead.conditions },
+      thing: `${lead}${tail}`,
+      unit: '',
+      category: 'bosses',
+      plain: { titleTemplate: `{n} × ${lead}${tail}`, titleOne: `${capFirst(lead)}${tail}`, verb: 'Clear', noun: 'raids', amountField: 'requiredAmount', amount: n, badge: 'Raids', source: 'raid' },
+    }, cq, base + 1, raidRead.problems.length === 0));
+  }
+
+  for (const c of plain.slice(0, 8)) {
+    const score = base - out.length * 0.1;
+    // Kills of a boss or monster: a kill tile, or a timed tile when the measure needs a clear time.
+    if ((c.source === 'boss' || c.source === 'monster') && (c.config.statType === 'boss' || c.config.tileType === 'kill')) {
+      const m = cq.compete;
+      if (m === 'fastest' || m === 'score') {
+        const timed = c.source === 'boss' && !c.key.startsWith('family-') && !c.key.startsWith('kills-') ? timedActivityForBoss(c.noun) : null;
+        if (!timed) {
+          why.set(c.key, `${m === 'score' ? 'a score' : 'fastest'} needs a clear time, and ${c.noun} has no in-game kill timer`);
+          continue;
+        }
+        push(fightCandidate({ key: c.key, kind: 'timed', config: { tileType: 'timed', timedActivity: timed, timeThresholdSeconds: q.timeCapSeconds ?? null }, thing: timed, unit: timed === c.noun ? ' kill' : '', category: c.category }, cq, score, c.confident), c);
+        continue;
+      }
+      const k = withPluginKills(c);
+      push(fightCandidate({ key: c.key, kind: 'kill', config: k.config, thing: c.noun, unit: ' kill', category: c.category, plain: k }, cq, score, c.confident), c);
+      continue;
+    }
+    // A timed activity ("sub 30 inferno").
+    if (c.source === 'timed') {
+      push(fightCandidate({ key: c.key, kind: 'timed', config: c.config, thing: c.config.timedActivity ?? c.noun, unit: '', category: c.category, plain: c }, cq, score, c.confident), c);
+      continue;
+    }
+    // An item a run hands out for finishing it: the run, at its last wave, with the limits on it.
+    const its = c.seed?.items ?? (c.config.trackedItemIds ?? []).map((id) => ({ id, name: '' }));
+    if (its.length) {
+      // The log slot is one variant ("Dizana's quiver (uncharged)"); the charged one is the same reward.
+      const plainName = (n: string) => n.replace(/\s*\((?:un)?charged\)$/i, '').toLowerCase();
+      for (const it of its) {
+        let page: { name: string; items: MatchItem[] } | undefined;
+        let slot: MatchItem | undefined;
+        for (const p of ctx.clogPages ?? []) {
+          slot = p.items.find((i) => RUN_FINISH_REWARDS.has(i.id) && (i.id === it.id || (!!it.name && plainName(i.name) === plainName(it.name))));
+          if (slot) {
+            page = p;
+            break;
+          }
+        }
+        const runId = page ? runForPage(page.name) : null;
+        if (!runId || !slot) continue;
+        const name = slot.name.replace(/\s*\((?:un)?charged\)$/i, '');
+        const pick = { ...newRunPick(runId), depth: RUN_DEPTH[runId].max };
+        push(fightCandidate(runFight(pick, `run-${runId}-${pick.depth}`, 1, `${name} is the reward for finishing it.`), cq, base + 0.5, c.confident));
+      }
+      why.set(c.key, 'gear limits judge a fight, and an item tile has none');
+      continue;
+    }
+    if (c.source === 'raid' && out.some((o) => o.config.tileType === 'raid')) why.set(c.key, 'the reading above carries them');
+    if (!why.has(c.key)) why.set(c.key, 'only a kill, timed, raid or run tile can take them');
+  }
+
+  if (out.length === 0) return plain.map((c) => leftOut(c, said, why.get(c.key) ?? 'only a kill, timed, raid or run tile can take them'));
+  out.sort((a, b) => b.score - a.score);
+  const lowest = out[out.length - 1].score;
+  // The same matches without the words stay on offer below, each saying what it leaves out.
+  const rest2 = plain
+    .filter((c) => !out.some((o) => o.key.endsWith(c.key)))
+    .map((c, i) => ({ ...leftOut(c, said, why.get(c.key) ?? 'only a kill, timed, raid or run tile can take them'), score: Math.min(c.score, lowest - 1 - i * 0.01), confident: false }));
+  return [...out.map((c, i) => (i === 0 ? c : { ...c, confident: false })), ...rest2].slice(0, 12);
 }
 
 // ─── Combos ──────────────────────────────────────────────────────────────────────────────────

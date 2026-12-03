@@ -297,7 +297,7 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
                   &#9656;
                 </span>
                 <span className="text-sm font-semibold">Member breakdown</span>
-                <span className="text-xs text-text-muted ml-auto">{pointsMode ? 'points · tasks' : 'tasks'}</span>
+                <span className="text-xs text-text-muted ml-auto">{pointsMode ? 'points, tasks' : 'tasks'}</span>
               </button>
               {breakdownOpen && (
                 // Capped with its own scroll: a 30-member team would otherwise push the roster
@@ -314,6 +314,32 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
                 </div>
               )}
             </div>
+          )}
+
+          {selectedMember && (
+            <aside className="min-w-0 border border-card-border rounded-xl bg-card-bg px-4 py-3">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">{selectedMember.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberId(null)}
+                  className="text-text-muted hover:text-foreground text-xl leading-none w-7 h-7 flex items-center justify-center -mr-1"
+                  aria-label="Close member detail"
+                >
+                  ×
+                </button>
+              </div>
+              {/* Own scroll region, capped, so a long list never pushes the roster out of reach. */}
+              <div className="max-h-[50vh] overflow-y-auto pr-1">
+                <PlayerContributions
+                  submissions={selectedMemberSubmissions}
+                  tiles={tiles}
+                  playerName={selectedMember.name}
+                  statContributions={selectedMemberStatContributions}
+                  estByTile={selectedMemberEst}
+                />
+              </div>
+            </aside>
           )}
 
           {/* Team Roster */}
@@ -356,9 +382,9 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
           )}
         </div>
 
-        {/* Board column — the picked member's detail slides in beside the board on wide (xl)
-            screens and stacks beneath it on narrower ones, so it never pushes the board down. */}
-        <div className={`min-w-0${selectedMember ? ' grid gap-6 items-start xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]' : ''}`}>
+        {/* Board column: always the full width. The picked member's detail sits in the summary
+            column under the breakdown it was picked from, so opening it never squeezes the tiles. */}
+        <div className="min-w-0">
           <div className="min-w-0">
             <BoardFilters tiles={tiles} tierBands={tierBands} pointsMode={pointsMode} onMatched={setMatchedTileIds} />
             <EventBoard
@@ -375,33 +401,6 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
               matchedTileIds={matchedTileIds}
             />
           </div>
-          {selectedMember && (
-            <aside className="min-w-0 order-first xl:order-none xl:sticky xl:top-20 xl:flex xl:flex-col xl:max-h-[calc(100vh-6rem)]">
-              <div className="flex items-center justify-between gap-2 mb-2 shrink-0">
-                <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">Member detail</span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMemberId(null)}
-                  className="text-text-muted hover:text-foreground text-xl leading-none w-7 h-7 flex items-center justify-center -mr-1"
-                  aria-label="Close member detail"
-                >
-                  ×
-                </button>
-              </div>
-              {/* Own scroll region so paging through the panel never scrolls the page (which would
-                  trip the board's infinite scroll). Below xl it sits above the board, capped, so
-                  reaching it never means scrolling past every tile. */}
-              <div className="max-h-[60vh] overflow-y-auto pr-1 xl:max-h-none xl:min-h-0">
-                <PlayerContributions
-                  submissions={selectedMemberSubmissions}
-                  tiles={tiles}
-                  playerName={selectedMember.name}
-                  statContributions={selectedMemberStatContributions}
-                  estByTile={selectedMemberEst}
-                />
-              </div>
-            </aside>
-          )}
         </div>
       </div>
 

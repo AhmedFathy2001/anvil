@@ -21,6 +21,9 @@ import { AmountField, ChoiceButton, CountsBanner, Eyebrow, PrimaryButton, Second
 import { StartCountField } from './ConditionFields';
 import { conditionsEmpty, normalizeConditions, startCountLabel, titleWithStartCount } from '@/lib/raidQuery';
 import type { StartCount } from '@/lib/tileConditions';
+import { isCompeteMeasure } from '@/lib/competeRules';
+import { normalizeScoreRule } from '@/lib/competeScore';
+import { competeReadsAs, contentFor } from '@/lib/competeEditor';
 
 interface Suggestion {
   suggestedPoints: number | null;
@@ -95,7 +98,8 @@ function SingleConfirm({
   const [points, setPoints] = useState<number | null>(original.points ?? (pointsMode ? null : initialPoints ?? 1));
   const [capText, setCapText] = useState(clockText(original.config.timeThresholdSeconds));
   // Kills tiles can take more bosses: their kills count together (lib/killSource picks the engine).
-  const killable = ['boss', 'counter', 'monster'].includes(original.source) && killPicksOf(original.config).length > 0;
+  // A competitive or limited reading keeps its one fight: more bosses would be a different tile.
+  const killable = ['boss', 'counter', 'monster'].includes(original.source) && !original.compete && killPicksOf(original.config).length > 0;
   const [picks, setPicks] = useState<string[]>(() => killPicksOf(original.config));
   const picksChanged = killable && picks.join('|') !== killPicksOf(original.config).join('|');
   // "Who can take it" (lib/tileConditions startCount): kill and log tiles, and raid tiles with conditions.
@@ -121,6 +125,17 @@ function SingleConfirm({
   const how = howItCountsLine(config);
   const showTracking = teamPlay && supportsTrackingMode(config);
   const configKey = JSON.stringify(draftKindFields(config));
+  // A competitive tile or hard limits read from the words (lib/taskMatch competeMatch): the editor's
+  // own "Reads as" sentence, so both say the same thing.
+  const fightKind = config.tileType === 'raid' ? 'raid' : config.tileType === 'timed' ? 'timed' : 'kill';
+  const readsAs = candidate.compete
+    ? competeReadsAs(
+        isCompeteMeasure(config.compete) ? config.compete : null,
+        normalizeScoreRule(config.scoring),
+        config.conditions?.gear ?? null,
+        contentFor(fightKind, config.conditions ?? null, config.timedActivity ?? null),
+      )
+    : null;
 
   // The effort model's view of this tile on this board — only on points boards, and only what the
   // model actually knows: an unmodelled tile suggests nothing rather than inventing hours.
@@ -191,6 +206,23 @@ function SingleConfirm({
         </button>
       </div>
       {killable && <KillPicksField picks={picks} onChange={setPicks} />}
+      {readsAs && (
+        <div className="mb-4 rounded-lg border border-gold/30 bg-gold/[0.05] p-3">
+          <Eyebrow>{config.compete ? 'Competitive' : 'Hard limits'}</Eyebrow>
+          {candidate.compete!.chips.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {candidate.compete!.chips.map((c) => (
+                <span key={c} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-0.5 text-xs text-foreground/85">{c}</span>
+              ))}
+            </div>
+          )}
+          <p className="text-xs leading-relaxed text-foreground/85">
+            <span className="text-text-muted">Reads as: </span>
+            {readsAs}
+          </p>
+          {onMoreOptions && !detached && <p className="mt-1 text-xs text-text-muted">Change any of it under More options.</p>}
+        </div>
+      )}
       {isTimedCap && (
         <div className="flex flex-wrap items-center gap-2 text-sm mb-3">
           <label htmlFor="cap" className="text-text-muted">In under</label>
@@ -294,7 +326,7 @@ function SingleConfirm({
               <p className="text-sm font-semibold break-words">{effectiveLabel}</p>
             )}
             <p className="text-xs text-text-muted">
-              {[progress, startCount ? startCountLabel(startCount) : null, pointsMode ? (points != null ? `${points} pts` : 'pick a tier') : null].filter(Boolean).join(' · ')}
+              {[progress, startCount ? startCountLabel(startCount) : null, pointsMode ? (points != null ? `${points} pts` : 'pick a tier') : null].filter(Boolean).join(', ')}
             </p>
           </div>
           {!renaming && (

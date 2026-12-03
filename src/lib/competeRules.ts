@@ -6,7 +6,7 @@
  * board), its points (a points board) or its place (a challenge). Pure, so the board, the plugin
  * panel, the settle step and the tests all rank the same way.
  */
-import { clockWords } from '@/lib/tileConditions';
+import { clockWords, parseConditions } from '@/lib/tileConditions';
 import { type ScoreRule, scoreWords } from '@/lib/competeScore';
 
 export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score', 'supplies', 'food', 'longest'] as const;
@@ -166,4 +166,13 @@ export function parsePlaces(raw: unknown): number[] | null {
   const out = v.slice(0, 10).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 1000);
   while (out.length && out[out.length - 1] === 0) out.pop();
   return out.length ? out : null;
+}
+
+/**
+ * Whether the hiscores sweep may credit this tile. Never a tile with play conditions (a streak, gear,
+ * a start count, ToA rules, raids) or a competitive measure: the hiscores only show a total, so those
+ * count from judged plugin facts or a screenshot. The save routes refuse the mix; this holds anyway.
+ */
+export function hiscoresMayCredit(t: { conditions?: string | null; compete?: string | null }): boolean {
+  return !parseConditions(t.conditions ?? null) && !isCompeteMeasure(t.compete);
 }
