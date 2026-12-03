@@ -181,6 +181,42 @@ test('the board page: an enrolled player claims a tile from it, and the Teams pa
   assert.deepEqual(block!.ui, slot.c);
 });
 
+test('a race tile’s progress slot: the view answers the block its pane carries', async () => {
+  const [clan] = await db.insert(s.clans).values({ slug: 'uirace', name: 'UI Race' }).returning();
+  const [ev] = await db
+    .insert(s.events)
+    .values({ clanId: clan.id, name: 'Live Race', format: 'tilerace', boardSize: 5, tilesRevealed: 1, startDate: new Date(Date.now() - 864e5).toISOString() })
+    .returning();
+  const [team] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Blue', color: '#0000ff' }).returning();
+  const [last] = await db.insert(s.tiles).values({ eventId: ev.id, position: 1, label: 'Finish line', tileType: 'drop', trackedItemIds: '[4151]', raceStep: 1, raceNext: [] }).returning();
+  const [first] = await db.insert(s.tiles).values({ eventId: ev.id, position: 0, label: 'Flax run', tileType: 'gain', trackedItemIds: '[1779]', requiredAmount: 25, raceStep: 0, raceNext: [last.id] }).returning();
+  const [person] = await db.insert(s.players).values({ displayName: 'Race Player' }).returning();
+  await db.insert(s.users).values({ playerId: person.id, displayName: 'Race Player', discordId: 'ui-race', pluginTokenHash: tokenHash('ui-race-token') });
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Race Main', rsnNormalized: 'race main' }).returning();
+  const [seat] = await db.insert(s.clanMemberships).values({ clanId: clan.id, accountId: acct.id, kind: 'member', source: 'roster' }).returning();
+  await db.insert(s.eventParticipants).values({ eventId: ev.id, teamId: team.id, clanMemberId: seat.id, accountId: acct.id, name: 'Race Main' });
+  const asRacer = () =>
+    new Request('https://example.test/api/plugin/ui', { headers: { Authorization: 'Bearer ui-race-token', 'X-RSN': 'Race Main', ...clanHeaders('uirace') } });
+
+  const page = await V.pluginView(asRacer(), 'board', { event: '0', clan: 'uirace', track: '1', pins: '' });
+  const race = JSON.stringify(page!.ui);
+  assert.ok(race.includes('Tile race'), 'the race page');
+  const pane = (page!.ui as { panes?: Record<string, Node> }).panes?.[`t:${first.id}`];
+  assert.ok(pane, 'the open tile has its pane');
+  const find = (n: unknown): Record<string, unknown> | null => {
+    if (!n || typeof n !== 'object') return null;
+    if (Array.isArray(n)) return n.map(find).find(Boolean) ?? null;
+    const o = n as Record<string, unknown>;
+    if (o.t === 'slot' && o.id === 'progress') return o;
+    return Object.values(o).map(find).find(Boolean) ?? null;
+  };
+  const slot = find(pane) as { c: Node; load: { v: string; args: Record<string, string> } } | null;
+  assert.ok(slot, 'the race tile carries slot progress');
+  assert.ok(texts(slot.c).includes('Flax run'));
+  const block = await V.pluginView(asRacer(), slot.load.v, { ...slot.load.args, track: '1', pins: '' });
+  assert.deepEqual(block!.ui, slot.c);
+});
+
 test('a tile’s proofs: the team’s list under the tile, images only for a plugin that draws them, and delete', async () => {
   process.env.S3_PUBLIC_BASE_URL = 'https://media.example';
   const [clan] = await db.insert(s.clans).values({ slug: 'uiproofs', name: 'UI Proofs' }).returning();

@@ -79,7 +79,7 @@ import { hasGuidesPanel, hasFeedTab, hasLogSearch, hasPanelImages, hasTabArgs, h
 import { LAB_CLAN_SLUG } from '@/lib/lab';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
-import { racePageUi } from './raceUi';
+import { racePageUi, raceTileProgressUi } from './raceUi';
 import { boardFeedLinks } from './feedUi';
 import { section } from './sections';
 import { type Action, type Node, type View, applyFlair, backRow, button, card, col, gap, message, muted, namesIn, text } from './nodes';
@@ -458,13 +458,18 @@ async function boardSetup(request: Request, a: Args) {
 }
 
 /**
- * A tile detail's `progress` slot (boardUi tileDetailUi): the same block the detail pane carries
+ * A tile detail's `progress` slot (boardUi tileDetailUi, raceUi tilePage with `race=1`): the same block the detail pane carries
  * inline, built fresh. Asked for on every refresh while the tile is open, which is what keeps plugin
  * 1.17.3's count current (its refresh asks only for a pane's self-loading slots).
  */
 async function tileProgressView(request: Request, a: Args): Promise<View> {
   const setup = await boardSetup(request, a);
   if (!setup) return message('Couldn’t load this tile.');
+  // A tile race's tile page (raceUi tilePage): its header and what counts.
+  if (a.race === '1') {
+    const block = positive(a.tile) ? raceTileProgressUi(setup.board, setup.ctx, Number(a.tile)) : null;
+    return { ui: block ?? muted('This tile isn’t on your race now.', { wrap: true }) };
+  }
   const tile = positive(a.tile) ? (setup.board.tiles as BoardTile[]).find((t) => t.tileId === Number(a.tile)) : undefined;
   if (!tile) return { ui: muted('This tile isn’t on the board now.', { wrap: true }) };
   return { ui: tileProgressUi(setup.board, tile, setup.state, setup.ctx) };

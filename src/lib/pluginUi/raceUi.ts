@@ -3,7 +3,7 @@ import { type Action, type Color, type Node, col, count, gap, icon, muted, row, 
 import { CARD_W, FAINT, GOLD, GREEN, LATER, PROGRESS, SOFT, clip, compactStandings, more, section, stop, title } from './sections';
 
 export { compactStandings, STANDINGS_INLINE_MAX } from './sections';
-import { type Board, type BoardContext, type BoardState, type BoardTile, pinAction, raceModel, racePayload, trackingLines } from './boardUi';
+import { type Board, type BoardContext, type BoardState, type BoardTile, TILE_PROGRESS_VIEW, pinAction, raceModel, racePayload, trackingLines } from './boardUi';
 import { ROADS_OPEN_NOTE, frontOpen, roadOf, type RaceGraph, type TeamRoute } from '@/lib/raceRoutes';
 import { ordinal, raceLines } from '@/lib/raceSummary';
 
@@ -408,38 +408,72 @@ function lifelinePage(x: Ctx, id: number, ease: TeamEasePayload): Node[] {
   ];
 }
 
+/** A race tile's header: where it sits, its name, its state and the team's count (live). */
+function tileHead(x: Pick<Ctx, 'graph' | 'route' | 'name'>, ctx: BoardContext, id: number): Node {
+  const g = x.graph;
+  const route = x.route!;
+  const node = g.byId.get(id)!;
+  const state = route.pickFrom.includes(id) ? 'pick' : route.state.get(id) ?? 'ahead';
+  const chip = STATE_CHIP[state] ?? STATE_CHIP.ahead;
+  const p = ctx.progress.get(id);
+  const prog = state === 'open' && p && p.goal > 1 ? text(`${count(Math.min(p.current, p.goal))} of ${count(p.goal)}`, PROGRESS, { live: { tile: id, cur: p.current, goal: p.goal, fmt: 'raw' } }) : undefined;
+  const where = `${node.step === g.lastStep ? 'Finish' : `Step ${node.step + 1}`}${hasRoads(g, id) ? `, Road ${roadOf(g, id)}` : ''}`;
+  return col([muted(where), text(x.name(id), 'white', { font: 'bold', wrap: 205 }), row(text(chip[0], chip[2], { chip: chip[1], font: 'small' }), prog, undefined, { gap: 6 })], { gap: 4 });
+}
+
+/** The header and "What counts" (its counts move as the tile is credited): a race tile's `progress` slot. */
+function tileBlock(x: Pick<Ctx, 'graph' | 'route' | 'name'>, ctx: BoardContext, t: BoardTile): Node {
+  // What counts: the tile's own words, then exactly what the plugin watches.
+  const lines = trackingLines(t, ctx.progress);
+  const what = [t.description?.trim(), ...lines.filter((l) => l.trim() && l.trim() !== t.description?.trim())].filter((s): s is string => !!s);
+  return col([
+    tileHead(x, ctx, t.tileId),
+    section([
+      title('What counts'),
+      ...(what.length ? what.slice(0, 10).map((s) => (s.startsWith('    ') ? muted(s.trim(), { wrap: CARD_W }) : text(s.trim(), SOFT, { wrap: CARD_W }))) : [text(t.requirement?.trim() || 'See the tile on the site.', SOFT, { wrap: CARD_W })]),
+      ...(what.length > 10 ? [muted(`+${what.length - 10} more on the site`)] : []),
+      muted(['Worth 1 step', t.tier?.trim() ? `Tier: ${t.tier.trim()}` : null].filter(Boolean).join(', ')),
+    ]),
+  ], { gap: 10 });
+}
+
+/**
+ * A race tile's progress block on its own, as the `progress` slot's view answers it: null off a race,
+ * for a spectator, or for a tile the team can't read yet (a locked "?").
+ */
+export function raceTileProgressUi(board: Board, ctx: BoardContext, tileId: number): Node | null {
+  const m = raceModel(board);
+  const tiles = board.tiles as BoardTile[];
+  const t = tiles.find((x) => x.tileId === tileId);
+  if (!m?.route || !t || !m.graph.byId.has(tileId) || ('raceHidden' in t && t.raceHidden)) return null;
+  const byId = new Map(tiles.map((x) => [x.tileId, x]));
+  const name = (id: number) => byId.get(id)?.label?.trim() || `Tile ${id}`;
+  return tileBlock({ graph: m.graph, route: m.route, name }, ctx, t);
+}
+
 function tilePage(x: Ctx, t: BoardTile): Node[] {
   const g = x.graph;
   const route = x.route!;
   const id = t.tileId;
-  const node = g.byId.get(id)!;
   const state = route.pickFrom.includes(id) ? 'pick' : route.state.get(id) ?? 'ahead';
-  const chip = STATE_CHIP[state] ?? STATE_CHIP.ahead;
-  const p = x.o.ctx.progress.get(id);
-  const prog = state === 'open' && p && p.goal > 1 ? text(`${count(Math.min(p.current, p.goal))} of ${count(p.goal)}`, PROGRESS, { live: { tile: id, cur: p.current, goal: p.goal, fmt: 'raw' } }) : undefined;
-  const where = `${node.step === g.lastStep ? 'Finish' : `Step ${node.step + 1}`}${hasRoads(g, id) ? `, Road ${roadOf(g, id)}` : ''}`;
   const back = row(undefined, text('Back to the race', '#e6e6e6', { icon: icon({ glyph: 'chevron-left', w: 9, h: 9, color: '#e6e6e6' }) }), undefined, { bg: 'raised', pad: 8, on: pane('main'), tip: 'Back to the race' });
-  const out: Node[] = [
-    back,
-    col([muted(where), text(x.name(id), 'white', { font: 'bold', wrap: 205 }), row(text(chip[0], chip[2], { chip: chip[1], font: 'small' }), prog, undefined, { gap: 6 })], { gap: 4 }),
-  ];
+  const out: Node[] = [back];
 
   // A locked "?" (lib/raceHideAhead): nothing to read until the team can reach it.
   if ('raceHidden' in t && t.raceHidden) {
+    out.push(tileHead(x, x.o.ctx, id));
     out.push(section([title('Locked'), text('This tile shows once your team can reach it.', SOFT, { wrap: CARD_W })]));
     out.push(whereItGoes(g, route, id, x.name, (pid) => pane(`t:${pid}`)));
     return out;
   }
 
-  // What counts: the tile's own words, then exactly what the plugin watches.
-  const lines = trackingLines(t, x.o.ctx.progress);
-  const what = [t.description?.trim(), ...lines.filter((l) => l.trim() && l.trim() !== t.description?.trim())].filter((s): s is string => !!s);
-  out.push(section([
-    title('What counts'),
-    ...(what.length ? what.slice(0, 10).map((s) => (s.startsWith('    ') ? muted(s.trim(), { wrap: CARD_W }) : text(s.trim(), SOFT, { wrap: CARD_W }))) : [text(t.requirement?.trim() || 'See the tile on the site.', SOFT, { wrap: CARD_W })]),
-    ...(what.length > 10 ? [muted(`+${what.length - 10} more on the site`)] : []),
-    muted(['Worth 1 step', t.tier?.trim() ? `Tier: ${t.tier.trim()}` : null].filter(Boolean).join(', ')),
-  ]));
+  // The header and what counts, in slot `progress` (as on the board's tile detail, boardUi
+  // tileDetailUi): plugin 1.17.3 refreshes only a pane's self-loading slots while it is open, so a
+  // count written inline went stale. The placeholder is the block itself, so nothing flashes.
+  const block = tileBlock(x, x.o.ctx, t);
+  out.push(x.o.ctx.eventId > 0
+    ? { t: 'slot', id: 'progress', c: block, load: { a: 'load', v: TILE_PROGRESS_VIEW, args: { event: String(x.o.ctx.eventId), tile: String(id), race: '1' } } }
+    : block);
 
   // Easier options (lib/raceEase): the ones open for the team, when the clock opens the next, the lifeline.
   const easeCard = easeSection(x, id);
