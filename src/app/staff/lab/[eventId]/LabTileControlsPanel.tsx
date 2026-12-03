@@ -69,7 +69,7 @@ export default function LabTileControlsPanel({
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || 'That did not work.');
       const t = d.tile as { complete: boolean; progress: number | null; goal: number | null };
-      const progress = t.progress != null ? ` · progress ${t.progress.toLocaleString()}${t.goal != null ? ` / ${t.goal.toLocaleString()}` : ''}` : '';
+      const progress = t.progress != null ? `, progress ${t.progress.toLocaleString()}${t.goal != null ? ` / ${t.goal.toLocaleString()}` : ''}` : '';
       setMsg({ error: false, text: `${t.complete ? 'Complete' : 'Not complete'}${progress}` });
     } catch (e) {
       setMsg({ error: true, text: (e as Error).message });
@@ -130,11 +130,11 @@ export default function LabTileControlsPanel({
           </div>
           {tile && (
             <p className="mt-2 text-xs text-text-muted">
-              {done ? <span className="text-accent-green-light">✓ complete for this team</span> : 'Not complete for this team'}
-              {' · '}
+              {done ? <span className="text-accent-green-light">✓ Complete for this team</span> : 'Not complete for this team'}
+              {'. '}
               {tile.progressStore
-                ? `progress is ${STORE_WORDS[tile.progressStore] ?? tile.progressStore}${tile.progressGoal != null ? `, goal ${tile.progressGoal.toLocaleString()}` : ''}`
-                : 'no number to set on this kind — complete or clear it'}
+                ? `Progress is ${STORE_WORDS[tile.progressStore] ?? tile.progressStore}${tile.progressGoal != null ? `, goal ${tile.progressGoal.toLocaleString()}` : ''}`
+                : 'No number to set on this kind: complete or clear it'}
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-end gap-2">

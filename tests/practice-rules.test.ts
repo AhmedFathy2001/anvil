@@ -187,5 +187,8 @@ test('a practice board’s tiles never freeze at the start; a real board’s do'
   assert.equal(tilesFrozenByStart({ startDate: after }, now), false, 'not started yet');
   assert.equal(tilesFrozenByStart({ startDate: null }, now), false, 'no start date');
   assert.equal(tilesFrozenByStart({ practice: true, startDate: before }, now), false, 'a running practice board stays authorable');
+  assert.equal(tilesFrozenByStart({ lab: true, startDate: before }, now), false, 'a running lab board stays authorable');
+  assert.equal(tilesFrozenByStart({ lab: false, startDate: before }, now), true, 'lab: false is a real board');
+  assert.equal(tilesFrozenByStart({ lab: null, practice: null, startDate: before }, now), true);
   assert.equal(PRACTICE_MAX_TILES >= 49, true, 'a whole 7×7 fits');
 });

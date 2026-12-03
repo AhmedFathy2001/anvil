@@ -212,11 +212,7 @@ export default async function EventLayout({
               {raceFormat && <span className="bg-blue-500/15 text-blue-400 px-2 py-0.5 rounded-full text-xs font-medium">Tile race</span>}
               {pointsMode && <span className="bg-purple-500/15 text-purple-300 px-2 py-0.5 rounded-full text-xs font-medium">Points</span>}
               <span>
-                {tileCount.c} {tileCount.c === 1 ? noun : nounPlural}
-              </span>
-              <span>·</span>
-              <span>
-                {teamCount.c} team{teamCount.c !== 1 ? 's' : ''}
+                {tileCount.c} {tileCount.c === 1 ? noun : nounPlural}, {teamCount.c} team{teamCount.c !== 1 ? 's' : ''}
               </span>
             </div>
           </div>

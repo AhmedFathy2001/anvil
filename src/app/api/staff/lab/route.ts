@@ -3,7 +3,7 @@ import { and, desc, eq, inArray, isNull, like, notLike, or, sql } from 'drizzle-
 
 import { db } from '@/db';
 import { accounts, eventParticipants, events, users } from '@/db/schema';
-import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
+import { LAB_DUMMY_LOGIN, LAB_START_CHOICES, labCreateWindow, MAX_LAB_START_AHEAD_HOURS, type LabStartChoice } from '@/lib/labRules';
 import { CAN_WRITE, requirePlatformApi } from '@/lib/platformAccess';
 import { createLabSession, LAB_RACE_ROUTES, labClanId, labEvent, MAX_LAB_HOURS, ownLabCharacters } from '@/lib/lab';
 import { addLabField, simulateLabField } from '@/lib/labField';
@@ -58,6 +58,7 @@ export async function GET() {
     })),
     characters: await ownLabCharacters(gate.actor.user.userId),
     maxHours: MAX_LAB_HOURS,
+    maxStartAheadHours: MAX_LAB_START_AHEAD_HOURS,
     // Route templates only where tiles can carry a route (lib/lab LAB_RACE_ROUTES).
     raceRoutes: LAB_RACE_ROUTES,
   });
@@ -69,6 +70,8 @@ export async function POST(request: Request) {
   let body: {
     name?: unknown;
     hours?: unknown;
+    start?: unknown;
+    customStart?: unknown;
     boardSize?: unknown;
     accountIds?: unknown;
     format?: unknown;
@@ -93,9 +96,16 @@ export async function POST(request: Request) {
   const placement: LabPlacement | undefined = body.placement === 'solo' || body.placement === 'team' ? body.placement : undefined;
   const route = LAB_ROUTE_TEMPLATES.find((t) => t.key === body.route)?.key as LabRouteTemplate | undefined;
   const actor = gate.actor.user.userId;
+  const hours = typeof body.hours === 'number' && Number.isFinite(body.hours) ? body.hours : 2;
+  const start = (LAB_START_CHOICES.find((c) => c.value === body.start)?.value ?? 'now') as LabStartChoice;
+  const customStart = typeof body.customStart === 'string' ? body.customStart : null;
+  const times = labCreateWindow({ hours, start, customStart, nowMs: Date.now() });
+  if ('error' in times) return NextResponse.json({ error: times.error }, { status: 400 });
   const eventId = await createLabSession(actor, {
     name: typeof body.name === 'string' ? body.name.slice(0, 80) : 'Lab session',
-    hours: typeof body.hours === 'number' && Number.isFinite(body.hours) ? body.hours : 2,
+    hours,
+    start,
+    customStart,
     boardSize: typeof body.boardSize === 'number' ? body.boardSize : labFormat(format).defaultSize,
     accounts: picked.map((c) => ({ accountId: c.id, name: c.rsn })),
     format,
