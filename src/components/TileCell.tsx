@@ -42,9 +42,11 @@ interface TileCellProps {
   claimedBy?: ClaimMarker[];
   /** Steady hover or keyboard focus on the tile: warm the dialog's data. */
   onIntent?: () => void;
+  /** Uses a rule the released plugin can't count yet (lib/pluginFeatureGate): a small "Soon" chip. */
+  comingSoon?: boolean;
 }
 
-export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent }: TileCellProps) {
+export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon }: TileCellProps) {
   const anyCompleted = completedBy.length > 0;
   // In markers-only mode the tile never takes a team's "completed" fill — the dots carry that info.
   const isCompleted = anyCompleted && !markersOnly;
@@ -131,6 +133,16 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
         >
           ✋
         </div>
+      )}
+
+      {/* Coming soon: a corner chip, under the manual marker when both show, never over the label. */}
+      {comingSoon && !isCompleted && (
+        <span
+          className={`absolute ${manualOnly ? 'top-5' : 'top-1'} right-1 rounded-full border border-sky-400/40 bg-sky-950/80 px-1 text-[8px] sm:text-[9px] font-semibold leading-tight text-sky-200`}
+          title="Coming soon: this needs the next Anvil plugin update"
+        >
+          Soon
+        </span>
       )}
 
       {/* Union/spectator view: a dot per completing team, kept clear of the point (top-left) and

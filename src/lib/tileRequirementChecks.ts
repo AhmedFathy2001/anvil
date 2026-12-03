@@ -81,6 +81,22 @@ export function raidPluginVerdict(seen: SeenPlugin | null, min: string): CheckVe
   return { status: 'ok', text: `Anvil plugin ${seen.version} reports raid clears.` };
 }
 
+/** The next plugin's fight rules (lib/pluginFeatureGate): gear and supply limits, invocations, runs. */
+export function nextPluginVerdict(seen: SeenPlugin | null, min: string, pending: boolean): CheckVerdict {
+  if (!seen) return { status: 'unknown', text: 'We haven’t seen the Anvil plugin on this character yet.' };
+  const cmp = compareVersions(seen.version, min);
+  if (cmp == null) return { status: 'unknown', text: `Can’t tell whether plugin ${seen.version} is new enough.` };
+  if (cmp < 0) {
+    return {
+      status: 'problem',
+      text: pending
+        ? `Coming soon: this tile needs the next Anvil plugin update (${min}). Yours (${seen.version}) can’t check its rules yet, so it can’t count for you until then.`
+        : `Needs Anvil plugin ${min} or newer: yours (${seen.version}) can’t check this tile’s rules, so it can’t count for you. Update the plugin.`,
+    };
+  }
+  return { status: 'ok', text: `Anvil plugin ${seen.version} checks this tile’s rules.` };
+}
+
 /** Has this character synced their collection log (whole-page tiles need it from before the start)? */
 export function clogSyncedVerdict(synced: boolean): CheckVerdict {
   if (!synced) return { status: 'problem', text: 'You haven’t synced your collection log yet. Sync it in the plugin before the event starts.' };

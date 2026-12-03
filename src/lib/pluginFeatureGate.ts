@@ -97,4 +97,6 @@ export function tileComingSoon(tile: ComingSoonTile, released: string = RELEASED
 
 /** Every Coming soon note says the same thing. */
 export const COMING_SOON_NOTE = 'Coming soon: this needs the next Anvil plugin update.';
+/** The plugin panel row's short line (the row's `take`), text only. */
+export const COMING_SOON_PANEL_LINE = 'Coming soon: needs the next plugin update';
 export const COMING_SOON_EDITOR_NOTE = 'Coming soon: this needs the next Anvil plugin update. It can be set up now, but it won’t count until players have it.';

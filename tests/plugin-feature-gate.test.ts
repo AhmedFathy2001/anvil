@@ -44,3 +44,29 @@ test('every note clears once 1.18.0 is the released plugin', () => {
   assert.deepEqual(tileComingSoon(t, '1.18.0'), []);
   assert.equal(measureComingSoon('cheapest', null, '1.18.0'), false);
 });
+
+test('"Before you start" names 1.18.0 for these rules, and the per-player check says Coming soon', async () => {
+  const { tileNeeds, needChecks } = await import('../src/lib/tileRequirements');
+  const { nextPluginVerdict } = await import('../src/lib/tileRequirementChecks');
+  const gear = tileNeeds({ tileType: 'kill', targetNpcs: ['Zulrah'], conditions: { v: 1, gear: { noFood: true } } });
+  const line = gear.requirements.find((r) => r.id === 'next-plugin-version');
+  assert.ok(line, 'a gear-limited kill tile asks for the next plugin');
+  assert.match(line!.text, /1\.18\.0 or newer/);
+  assert.match(line!.text, /gear and supply limits/);
+  assert.ok(needChecks(gear).includes('next-plugin-version'));
+  const contest = tileNeeds({ tileType: 'kill', targetNpcs: ['Zulrah'], compete: 'cheapest' });
+  assert.ok(contest.requirements.some((r) => r.id === 'next-plugin-version'));
+  // A plain kill tile asks for nothing new.
+  assert.ok(!tileNeeds({ tileType: 'kill', targetNpcs: ['Zulrah'] }).requirements.some((r) => r.id === 'next-plugin-version'));
+  // A run tile's own line names the version and checks it.
+  const run = tileNeeds({ tileType: 'raid', conditions: { v: 1, raids: [{ raid: 'doom', modes: ['normal'], depth: 16 }] } });
+  const runLine = run.requirements.find((r) => r.id === 'run-plugin-version');
+  assert.match(runLine!.text, /1\.18\.0 or newer/);
+  assert.equal(runLine!.check, 'next-plugin-version');
+
+  const old = nextPluginVerdict({ version: '1.17.3', seenAt: '2026-12-01' }, '1.18.0', true);
+  assert.equal(old.status, 'problem');
+  assert.match(old.text, /^Coming soon: this tile needs the next Anvil plugin update \(1\.18\.0\)/);
+  assert.equal(nextPluginVerdict({ version: '1.18.0', seenAt: '2026-12-01' }, '1.18.0', true).status, 'ok');
+  assert.match(nextPluginVerdict({ version: '1.17.3', seenAt: '2026-12-01' }, '1.18.0', false).text, /Update the plugin/);
+});

@@ -33,6 +33,7 @@ import ProofGallery, { type ProofShot } from './ProofGallery';
 import { MomentStreamLinks } from './HighlightsStrip';
 import type { ShownHighlight } from '@/lib/highlights/rules';
 import { isManualTile } from '@/lib/clogManual';
+import { COMING_SOON_NOTE, tileComingSoon } from '@/lib/pluginFeatureGate';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useGuardedClose } from '@/components/UnsavedChanges';
 import { clanFetch } from '@/lib/clanFetch';
@@ -323,6 +324,8 @@ export default function TileDetailModal({
   const clogSpec = isClog ? clogTileLooseSpec(tile) : null;
   const isClogPage = clogSpec?.mode === 'complete';
   const manualOnly = isManualTile(tile);
+  // Rules the released plugin can't count yet (lib/pluginFeatureGate).
+  const comingSoon = tileComingSoon(tile);
   const howCounts = howTileCounts(tileKindKey(tile), manualOnly);
   const submittedNotice = howCounts.auto
     ? 'Added — it counts now. Staff only step in if something looks off.'
@@ -805,6 +808,14 @@ export default function TileDetailModal({
                   {kindLabel}
                 </span>
                 {manualOnly && <ManualOnlyBadge byStaff={!!tile.autoTrackDisabled} />}
+                {comingSoon.length > 0 && (
+                  <span
+                    className="inline-flex items-center rounded-md border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[11px] font-semibold text-sky-200"
+                    title={`Uses ${comingSoon.join(', ')}`}
+                  >
+                    {COMING_SOON_NOTE}
+                  </span>
+                )}
                 {isStatTile && !killSource && tile.statGoal && (
                   <span className="text-xs text-text-muted">
                     Goal: {tile.statGoal.toLocaleString()} {tile.statType === 'boss' ? 'KC' : 'XP'}
