@@ -270,6 +270,7 @@ test("fight limits: the client is told each open tile's food, potion and spec li
       raid(2, [{ raid: 'toa', toa: { min: 0, entry: true } }], { noSpec: true, maxPotionDoses: 6 }),
       raid(3, [{ raid: 'doom', depth: 16 }], { maxGp: 50_000_000 }),
       raid(4, [{ raid: 'inferno', depth: 30 }], { noFood: true }, true),
+      raid(6, [{ raid: 'toa', party: { op: 'eq', n: 1 }, toa: { min: 0, entry: true } }], { noSpells: ['ice'], noHealing: true }),
     ],
     trackedKills: [{ tileId: 5, label: 'Phosani no food', requiredAmount: 1, currentAmount: 0, targetNpcs: ["Phosani's Nightmare"], conditions: { v: 1, gear: { noFood: true } } as TileConditions }],
   });
@@ -277,5 +278,7 @@ test("fight limits: the client is told each open tile's food, potion and spec li
     { t: 5, label: 'Phosani no food', src: ["phosani's nightmare", 'phosanis'], f: true },
     { t: 1, label: 'R1', src: ['doom of mokhaiotl'], f: true, dl: 8 },
     { t: 2, label: 'R2', src: ['raid:toa'], s: true, md: 6 },
+    { t: 6, label: 'R6', src: ['raid:toa'], hl: true, sp: ['ice rush', 'ice burst', 'ice blitz', 'ice barrage'], sx: [34, 38, 42, 46], po: 'eq', pn: 1 },
   ]);
+  assert.ok(t.heal?.includes('saradomin brew'));
 });

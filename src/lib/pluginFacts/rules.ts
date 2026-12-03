@@ -14,7 +14,8 @@ import { statKeys } from '@/lib/tileKinds';
 import { kcNamesForKey } from '@/lib/pluginStats';
 import { killTargetKeys, type DropTile, type KillTile, type PlainTile, type RaidTile, type ValueTile } from '@/lib/pluginFacts/match';
 import { startCountAllows } from '@/lib/tileConditions';
-import type { GearRules } from '@/lib/gearRules';
+import { HEALING_SIP_NAMES, type GearRules } from '@/lib/gearRules';
+import { AUTOCAST_SPELLS, SPELL_FAMILIES } from '@/lib/spellRules';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { DIARY_AREAS } from '@/lib/constants';
 
@@ -192,6 +193,8 @@ export interface RuleTable {
   enc?: true;
   /** The supply and spec limits the client checks as they happen, to say a run broke one (fightLimits). */
   lim?: FightLimit[];
+  /** With `lim`: the drinks that heal, by the start of their name (lib/gearRules HEALING_SIP_NAMES). */
+  heal?: string[];
   events: EventRule[];
 }
 
@@ -212,32 +215,61 @@ export interface FightLimit {
   mf?: number;
   md?: number;
   dl?: number;
+  /** No healing, or at most this many heals (bites and healing sips). */
+  hl?: true;
+  mh?: number;
+  /** Banned spells: lower-cased names ("*" any), and the autocast values (varbit 276) that are them. */
+  sp?: string[];
+  sx?: number[];
+  /** Nobody in the party dies; the party size as one raid pick asks it (op eq/gte/lte, n). */
+  nd?: true;
+  po?: string;
+  pn?: number;
 }
 
 /** The client's name for each run kind (AnvilPlugin.runLine). */
 const RUN_NAMES: Record<string, string> = { doom: 'doom of mokhaiotl', colo: 'fortis colosseum', inferno: 'inferno', caves: 'fight cave' };
 
-/** Every open kill, timed or raid tile with a food, potion or spec limit, as the client checks it. */
+/** The banned families as spell names and autocast values the client can match a cast against. */
+function bannedSpells(families: string[] | null | undefined): { sp: string[]; sx?: number[] } | null {
+  const fs = (families ?? []).map((k) => SPELL_FAMILIES.find((f) => f.key === k)).filter((f): f is (typeof SPELL_FAMILIES)[number] => !!f);
+  if (!fs.length) return null;
+  if (fs.some((f) => f.key === 'any')) return { sp: ['*'] };
+  const auto = Object.entries(AUTOCAST_SPELLS).filter(([, n]) => fs.some((f) => f.match(n.toLowerCase())));
+  return { sp: auto.map(([, n]) => n.toLowerCase()), sx: auto.map(([v]) => Number(v)) };
+}
+
+/** Every open kill, timed or raid tile with a limit the client can catch as it happens, as it checks it. */
 export function fightLimits(cfg: RulesConfigIn): FightLimit[] {
   const done = new Set((cfg.completedTiles ?? []).map((c) => c.tileId));
   const out: FightLimit[] = [];
-  const rows: { tileId: number; label: string; board?: unknown; conditions?: { gear?: GearRules | null; raids?: { raid: string; depth?: number | null }[] } | null; completed?: boolean; src: string[] }[] = [
+  const rows: { tileId: number; label: string; board?: unknown; conditions?: { gear?: GearRules | null; noDeaths?: boolean; raids?: { raid: string; depth?: number | null; party?: { op: string; n: number } | null }[] } | null; completed?: boolean; src: string[] }[] = [
     ...(cfg.trackedKills ?? []).map((k) => ({ ...k, src: (k.targetNpcs ?? []).flatMap(killTargetKeys) })),
     ...(cfg.trackedTimed ?? []).map((t) => ({ ...t, src: t.activity ? [t.activity.trim().toLowerCase()] : [] })),
     ...(cfg.trackedRaids ?? []).map((r) => ({ ...r, src: (r.conditions?.raids ?? []).map((p) => RUN_NAMES[p.raid] ?? `raid:${p.raid}`) })),
   ];
   for (const r of rows) {
-    const g = r.conditions?.gear;
-    if (!g || r.completed || done.has(r.tileId) || !r.src.length) continue;
+    const g = r.conditions?.gear ?? {};
+    if (r.completed || done.has(r.tileId) || !r.src.length) continue;
     const lim: FightLimit = { t: r.tileId, label: named(r as { label: string; board?: unknown }), src: [...new Set(r.src)] };
     if (g.noFood) lim.f = true;
     if (g.noPotions) lim.p = true;
     if (g.noSpec) lim.s = true;
     if (g.maxFood != null && g.maxFood > 0) lim.mf = g.maxFood;
     if (g.maxPotionDoses != null && g.maxPotionDoses > 0) lim.md = g.maxPotionDoses;
-    if (!lim.f && !lim.p && !lim.s && !lim.mf && !lim.md) continue;
-    // One run pick: its depth bounds what can fail it. Several picks: the whole run, to be safe.
+    if (g.noHealing) lim.hl = true;
+    if (g.maxHealing != null && g.maxHealing > 0) lim.mh = g.maxHealing;
+    const spells = bannedSpells(g.noSpells);
+    if (spells) Object.assign(lim, spells);
+    if (r.conditions?.noDeaths) lim.nd = true;
     const picks = r.conditions?.raids ?? [];
+    // One pick: its party size is known the moment the party is seen. Several: each judged on the site.
+    if (picks.length === 1 && picks[0].party) {
+      lim.po = picks[0].party.op;
+      lim.pn = picks[0].party.n;
+    }
+    if (!lim.f && !lim.p && !lim.s && !lim.mf && !lim.md && !lim.hl && !lim.mh && !lim.sp && !lim.nd && !lim.po) continue;
+    // One run pick: its depth bounds what can fail it. Several picks: the whole run, to be safe.
     if (picks.length === 1 && RUN_NAMES[picks[0].raid] && picks[0].depth) lim.dl = picks[0].depth;
     out.push(lim);
   }
@@ -490,11 +522,11 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
   // A competitive or gear-ruled tile is judged on the fight: the plugin sends its encounter (lib/gearRules).
   const fights = [...(cfg.trackedKills ?? []), ...(cfg.trackedTimed ?? []), ...(cfg.trackedRaids ?? [])];
   const enc = fights.some((r) => isCompeteMeasure(r.compete) || !!r.conditions?.gear);
-  const lim = enc ? fightLimits(cfg) : [];
+  const lim = fightLimits(cfg);
   return {
     v: 1,
     ...(enc ? { enc: true } : {}),
-    ...(lim.length ? { lim } : {}),
+    ...(lim.length ? { lim, heal: HEALING_SIP_NAMES } : {}),
     blackout: allDrops.length > 0 && allDrops.every((d) => d.currentAmount >= d.requiredAmount),
     drops,
     kills,
