@@ -1,4 +1,5 @@
 import { tilesFrozenByStart } from '@/lib/practiceRules';
+import { withLabFlag } from '@/lib/lab';
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
@@ -39,7 +40,7 @@ export async function POST(
   if (!event) {
     return NextResponse.json({ error: 'Event not found' }, { status: 404 });
   }
-  if (tilesFrozenByStart(event)) {
+  if (tilesFrozenByStart(await withLabFlag(event))) {
     return NextResponse.json({ error: 'Tile order is locked once the event starts.' }, { status: 400 });
   }
 

@@ -138,6 +138,7 @@ export async function POST(
         compete: t.compete,
         scoring: t.scoring,
         places: t.places,
+        firstOnly: t.firstOnly,
         pvpMinLootValue: t.pvpMinLootValue,
         category: t.category,
         points: t.points,

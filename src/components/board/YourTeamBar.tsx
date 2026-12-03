@@ -51,7 +51,7 @@ export default function YourTeamBar({
       className={`mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 ${tiles.length > 0 ? 'lg:grid-cols-[220px_minmax(0,1fr)]' : ''}`}
     >
       <div className="min-w-0">
-        <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{label} · {teamName}</div>
+        <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{label}: {teamName}</div>
         {rank != null && (
           <div className="mt-1.5 flex items-baseline gap-2">
             <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(rank)}</span>

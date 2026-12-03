@@ -205,7 +205,7 @@ export const TILE_KIND_BADGES: Record<TileKindKey, { label: string; cls: string;
   timed: { label: 'Timed clear', cls: 'bg-cyan-500/20 text-cyan-300', blurb: 'Clear an activity under a time cap (Inferno, raids, Colosseum). Plugin times it.' },
   deathless: { label: 'Deathless raid', cls: 'bg-fuchsia-500/20 text-fuchsia-300', blurb: 'Complete a raid with ZERO party deaths, N times. Plugin counts deaths in the instance.' },
   raid: { label: 'Raid', cls: 'bg-fuchsia-500/20 text-fuchsia-200', blurb: 'Clear one of several raids N times, each with its own bar (time, party, mode, ToA level), plus nobody dies or teammates inside. The plugin reports each clear; the site judges it.' },
-  run: { label: 'Runs', cls: 'bg-violet-500/20 text-violet-200', blurb: 'N runs that reach a depth in one go: a delve run (Doom of Mokhaiotl) or a wave run (Fortis Colosseum, Inferno, Fight Caves), with an optional time at that depth. The plugin reports each run; the site judges it.' },
+  run: { label: 'Runs', cls: 'bg-violet-500/20 text-violet-200', blurb: 'Get to a delve level at Doom of Mokhaiotl, or a wave at the Fortis Colosseum, Inferno or Fight Caves, in one go, with an optional time limit. The plugin reports each attempt; the site judges it.' },
   lms: { label: 'LMS placement', cls: 'bg-rose-500/20 text-rose-300', blurb: 'Place top-N in Last Man Standing (1 = win), M times. Plugin-detected at game end.' },
   value: { label: 'Loot value', cls: 'bg-amber-500/20 text-amber-200', blurb: 'Loot worth X gp — one haul or hauls summing to a target. Plugin prices the haul.' },
   diary: { label: 'Diary', cls: 'bg-amber-500/20 text-amber-300', blurb: 'Complete achievement-diary tiers during the event. Plugin-detected off the completion message.' },

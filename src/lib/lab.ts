@@ -67,7 +67,7 @@ import {
   tiles,
 } from '@/db/schema';
 import { purgeEventMedia } from '@/lib/eventMediaRetention';
-import { LAB_CLAN_SLUG, LAB_KEEP_DAYS } from '@/lib/labRules';
+import { LAB_CLAN_SLUG, LAB_KEEP_DAYS, labCreateWindow, MAX_LAB_HOURS, type LabStartChoice } from '@/lib/labRules';
 import { parseEventRules, validateEventRules } from '@/lib/eventRules';
 import {
   labBoardSize,
@@ -159,6 +159,15 @@ export async function ensureLabClan(actorUserId: number): Promise<number> {
 export async function isLabClan(clanId: number | null | undefined): Promise<boolean> {
   if (clanId == null) return false;
   return (await labClanId()) === clanId;
+}
+
+/**
+ * The event with `lab` set when it is a tile-lab board, for lib/practiceRules tilesFrozenByStart:
+ * a lab board's tiles (and their kinds) stay editable while it runs. Read off the lab clan, so a
+ * real board can never carry it.
+ */
+export async function withLabFlag<T extends { clanId: number | null }>(event: T): Promise<T & { lab: boolean }> {
+  return { ...event, lab: await isLabClan(event.clanId) };
 }
 
 /**
@@ -369,8 +378,12 @@ const LAB_MANUAL_MISSIONS = JSON.stringify(
 
 export interface LabSessionInput {
   name: string;
-  /** How long the session runs from now. Capped so a forgotten session cannot hold the plugin's active board for days. */
+  /** How long the session runs from its start. Capped at MAX_LAB_HOURS (lib/labRules labCreateWindow). */
   hours: number;
+  /** When it starts: now (the default), in 30 minutes, in an hour, or at `customStart`. */
+  start?: LabStartChoice;
+  /** ISO start time, for start 'custom'. */
+  customStart?: string | null;
   /** N of the grid on a square format, else the tile count (lib/labPlan labBoardSize clamps it). */
   boardSize: number;
   accounts: { accountId: number; name: string }[];
@@ -382,7 +395,7 @@ export interface LabSessionInput {
   route?: LabRouteTemplate;
 }
 
-export const MAX_LAB_HOURS = 24;
+export { MAX_LAB_HOURS };
 
 /**
  * Do tiles carry a race route on this build (tiles.race_step / race_next, the race-branches work)?
@@ -395,13 +408,15 @@ export const LAB_RACE_ROUTES: boolean = 'raceStep' in tiles && 'raceNext' in til
 export async function createLabSession(actorUserId: number, input: LabSessionInput): Promise<number> {
   const clanId = await ensureLabClan(actorUserId);
   const now = new Date();
-  const hours = Math.min(Math.max(input.hours, 0.25), MAX_LAB_HOURS);
-  const end = new Date(now.getTime() + hours * 3_600_000);
+  // The route checks the start first (labCreateWindow), so a bad one here is a caller bug: start now.
+  let times = labCreateWindow({ hours: input.hours, start: input.start, customStart: input.customStart, nowMs: now.getTime() });
+  if ('error' in times) times = labCreateWindow({ hours: input.hours, nowMs: now.getTime() });
+  if ('error' in times) throw new Error(times.error);
+  const { startMs, endMs } = times;
+  const end = new Date(endMs);
   const fmt = labFormat(input.format ?? 'classic');
   const size = labBoardSize(fmt, input.boardSize);
   const placement: LabPlacement = input.placement ?? fmt.defaultPlacement;
-  // A minute in the past, so the plugin's "has it started" never races the first poll.
-  const startMs = now.getTime() - 60_000;
   const validated = validateEventRules(labRules(fmt));
   const rules = 'rules' in validated ? validated.rules : null;
 
@@ -478,13 +493,30 @@ export async function labEvent(eventId: number) {
   return row ?? null;
 }
 
-/** End now (or extend) a session. */
-export async function setLabSessionEnd(eventId: number, endIso: string | null): Promise<void> {
+/** End now (null), or set a session's end, and its start when given. Clears a hand-ended session. */
+export async function setLabSessionEnd(eventId: number, endIso: string | null, startIso?: string): Promise<void> {
   const ended = endIso == null;
+  const before = startIso ? await labEvent(eventId) : null;
   await db
     .update(events)
-    .set(ended ? { forceEndedAt: new Date().toISOString(), endNotified: 1 } : { endDate: endIso, forceEndedAt: null })
+    .set(
+      ended
+        ? { forceEndedAt: new Date().toISOString(), endNotified: 1 }
+        : { endDate: endIso, forceEndedAt: null, ...(startIso ? { startDate: startIso } : {}) },
+    )
     .where(eq(events.id, eventId));
+  // A moved start moves the scheduled reveals with it (labTileSeeds spaces them from the start).
+  const shift = before && startIso ? Date.parse(startIso) - Date.parse(before.startDate ?? '') : 0;
+  if (Number.isFinite(shift) && shift !== 0) {
+    const scheduled = await db
+      .select({ id: tiles.id, revealAt: tiles.revealAt })
+      .from(tiles)
+      .where(and(eq(tiles.eventId, eventId), sql`${tiles.revealAt} is not null`));
+    for (const t of scheduled) {
+      const at = Date.parse(t.revealAt ?? '');
+      if (Number.isFinite(at)) await db.update(tiles).set({ revealAt: new Date(at + shift).toISOString() }).where(eq(tiles.id, t.id));
+    }
+  }
   // Competitive tiles (lib/competeRules): ended → their leaders get them; reopened → back in play.
   await (ended ? settleCompeteTiles(eventId) : unsettleCompeteTiles(eventId)).catch(() => undefined);
   forgetLabSessions();

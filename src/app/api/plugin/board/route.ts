@@ -14,7 +14,8 @@ import { clogTileLooseSpec, clogTileRule } from '@/lib/clogTileWords';
 import { eventForPluginRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { events, tiles, teams, completions, submissions, eventParticipants } from '@/db/schema';
-import { comboRuleLead, comboSentence, isComboTile, parseComboRule, partsByParent, withoutParts } from '@/lib/combo';
+import { comboRuleLead, comboSentence, comboWeightOf, isComboTile, parseComboRule, partsByParent, withoutParts } from '@/lib/combo';
+import { partUnit } from '@/lib/comboPartView';
 import { isIndividualMode } from '@/lib/statTracking';
 import { eq, inArray, and, sql } from 'drizzle-orm';
 import { verifyPluginToken, verifyPluginTokenForEvent, verifyPluginTokenUser, resolvePluginClan, pluginRsnHintOnly } from '@/lib/auth';
@@ -644,7 +645,11 @@ export async function buildBoard(
           ? comboSentence(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).map((p) => p.label), isIndividualMode(t.trackingMode))
           : tileHowItCounts(t),
         ...(isComboTile(t)
-          ? { comboRule: parseComboRule(t.comboRule).mode, comboLead: comboRuleLead(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).length), parts: (partsOf.get(t.id) ?? []).map(childLine) }
+          ? { comboRule: parseComboRule(t.comboRule).mode, comboLead: comboRuleLead(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).length), parts: (partsOf.get(t.id) ?? []).map((p) => {
+                // What the part's count is in ("XP", "kills"), and a mix part's weight: the panel's part rows say both.
+                const unit = partUnit(p, true);
+                return { ...childLine(p), ...(unit ? { unit } : {}), ...(parseComboRule(t.comboRule).mode === 'mix' ? { weight: comboWeightOf(p) } : {}) };
+              }) }
           : {}),
         ...(!isRaceHidden(t) && easierOf.get(t.id)?.length ? { easier: easierOf.get(t.id)!.map(childLine) } : {}),
         ...(itemRequirements

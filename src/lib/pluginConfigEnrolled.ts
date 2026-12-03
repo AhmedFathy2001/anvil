@@ -68,6 +68,8 @@ import { playedCharacter } from '@/lib/pluginAccount';
 import { activeNow, panelSchedule, panelTiles, ACTIVE_WINDOW_MS, type WorkSighting } from '@/lib/pluginPanel';
 import { needsRaidFacts, parseConditions } from '@/lib/tileConditions';
 import { hasInvocationRule } from '@/lib/toaInvocations';
+import { COMING_SOON_PANEL_LINE, NEXT_PLUGIN, nextPluginPending, tileComingSoonFeatures } from '@/lib/pluginFeatureGate';
+import { compareVersions } from '@/lib/tileRequirementChecks';
 import { NEEDS_PLUGIN_LINE, RAID_TILE_TYPE, raidFactsSupportedBy, raidKeys, startCountOfSnapshot, takeLine, tileStartKeys, tileStartWhat } from '@/lib/tileConditionsCheck';
 import { pluginVersionHeader } from '@/lib/pluginSeen';
 import { parseStamp } from '@/lib/dbTime';
@@ -1050,12 +1052,20 @@ export async function buildEnrolledConfig(args: {
   // every teammate, so it assumes a current plugin. A start-count tile says whether the CALLER can
   // take it, from the count recorded for them when the event started (statsSnapshot).
   const raidFacts = viewer ? raidFactsSupportedBy(pluginVersionHeader(viewer.request)) : true;
+  // "Coming soon" (lib/pluginFeatureGate): gear and supply limits, encounter contests, ToA invocations
+  // and wave or delve runs are read only by NEXT_PLUGIN on. The caller's plugin decides; the team view
+  // goes by whether that plugin is out yet.
+  const nextPluginOk = viewer ? (compareVersions(pluginVersionHeader(viewer.request), NEXT_PLUGIN) ?? -1) >= 0 : !nextPluginPending();
+  const comingSoonTake = (t: (typeof trackedTiles)[number]) =>
+    !nextPluginOk && tileComingSoonFeatures({ tileType: t.tileType, conditions: t.conditions, compete: t.compete, scoring: t.scoring }, '0.0.0').length > 0
+      ? { take: COMING_SOON_PANEL_LINE }
+      : {};
   const myStartStats = playerId != null ? teamPlayers.find((p) => p.id === playerId)?.statsSnapshot ?? null : null;
   const conditionFields = (t: (typeof trackedTiles)[number]) => {
     const c = parseConditions(t.conditions);
     // A competitive tile (lib/competeRules): never complete mid-event, every run a result.
     const compete = t.compete ? { compete: t.compete } : {};
-    if (!c) return compete;
+    if (!c) return { ...compete, ...comingSoonTake(t) };
     const factsNeeded = needsRaidFacts(c) || !!c.toaLevel || hasInvocationRule(c.toaInvos);
     let startCount: number | null = null;
     let take: string | undefined;
@@ -1064,6 +1074,7 @@ export async function buildEnrolledConfig(args: {
       take = takeLine(c.startCount, startCount, tileStartWhat(t).noun).line;
     }
     if (factsNeeded && !raidFacts) take = NEEDS_PLUGIN_LINE;
+    else take = comingSoonTake(t).take ?? take;
     return { ...compete, conditions: c, ...(c.startCount ? { startCount } : {}), ...(take ? { take } : {}), ...(factsNeeded && !raidFacts ? { needsPlugin: true } : {}) };
   };
 
@@ -1543,6 +1554,8 @@ export async function buildEnrolledConfig(args: {
         currentAmount: currentFor(t),
         trackingMode: t.trackingMode ?? 'team',
         completed: completedTileIdSet.has(t.id),
+        // A contest (Most gained, lib/competeMore): keeps counting past the goal.
+        ...(t.compete ? { compete: t.compete } : {}),
       })),
 
     // Deathless-raid tiles — the plugin counts player deaths inside the raid instance and

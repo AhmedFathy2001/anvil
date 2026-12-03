@@ -59,7 +59,7 @@ export const RAID_PARTY_MAX: Record<RaidId, number> = { cox: 100, tob: 5, toa: 8
 
 /**
  * A run's depth: what one step is called and the range a tile can ask for. Doom's deep delves (8+)
- * go on with no cap; the wave runs end at their last wave (Colosseum 12, Inferno 69, Fight Caves 63).
+ * go on with no cap; the wave kinds end at their last wave (Colosseum 12, Inferno 69, Fight Caves 63).
  */
 /** A run's id (lib/runKinds), not a raid's. Kept here so this file imports types only. */
 export const isRunId = (id: string | null | undefined): id is RunId => !!id && Object.prototype.hasOwnProperty.call(RUN_DEPTH, id);
@@ -304,8 +304,9 @@ export function judgeRaidRun(c: TileConditions, run: RaidRun): Verdict {
       continue;
     }
     // A run that reached its depth was deathless up to it: a death ends the run, and `dl` is the
-    // last step cleared before it. Only a run with no depth asked is refused for its deaths.
-    const tile = runPassesTileRules(isRunId(run.raid) && pick.depth != null ? { ...c, noDeaths: false } : c, run);
+    // last step cleared before it. Only a run with no depth asked is refused for its deaths. A run is
+    // solo, so a tile's teammates rule is for its raids (a tile can hold both).
+    const tile = runPassesTileRules(isRunId(run.raid) ? { ...c, mates: null, ...(pick.depth != null ? { noDeaths: false } : {}) } : c, run);
     if (!tile.ok) return tile;
     return { ok: true, pick };
   }
@@ -331,18 +332,19 @@ export function countLineAllows(bar: StartCount, count: number): boolean {
 
 const RAID_SHORT: Record<RaidId, string> = { cox: 'CoX', tob: 'ToB', toa: 'ToA', tfa: 'TFA', doom: 'Doom', colo: 'Colosseum', inferno: 'Inferno', caves: 'Fight Caves' };
 
-/** "Delve run" / "Wave run": what a run is called to people (never a raid). */
+/** "Delve level" / "Wave reached": what a run is called to people (never a raid). */
 export function runKindLabel(id: RunId): string {
-  return RUN_DEPTH[id].word === 'delve' ? 'Delve run' : 'Wave run';
+  return RUN_DEPTH[id].word === 'delve' ? 'Delve level' : 'Wave reached';
 }
 
-/** "Doom of Mokhaiotl delve run to delve 16, in 20:00 or less" / "Inferno wave run to wave 69". */
+/** "Doom of Mokhaiotl, delve 16, in 20:00 or less" / "Inferno, wave 69". */
 export function runPickWords(p: RaidPick): string {
   const id = p.raid as RunId;
   const word = RUN_DEPTH[id].word;
   const place = { doom: 'Doom of Mokhaiotl', colo: 'Fortis Colosseum', inferno: 'Inferno', caves: 'Fight Caves' }[id];
-  const parts = [`${place} ${word} run${p.depth != null ? ` to ${word} ${p.depth}` : ''}`];
-  if (p.under != null) parts.push(`${p.depth != null ? `${word} ${p.depth} ` : ''}in ${clockWords(p.under)} or less`);
+  const parts = [place];
+  if (p.depth != null) parts.push(`${word} ${p.depth}`);
+  if (p.under != null) parts.push(`in ${clockWords(p.under)} or less`);
   return parts.join(', ');
 }
 

@@ -60,8 +60,8 @@ export default function LabTeamsPanel({
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <span className="text-xs text-text-muted">
-          {teams.teams.length} team{teams.teams.length === 1 ? '' : 's'} · {players} player{players === 1 ? '' : 's'}
-          {matching.length > visible.length ? ` · showing ${visible.length} of ${matching.length}` : ''}
+          {teams.teams.length} team{teams.teams.length === 1 ? '' : 's'}, {players} player{players === 1 ? '' : 's'}
+          {matching.length > visible.length ? `, showing ${visible.length} of ${matching.length}` : ''}
         </span>
         {teams.teams.length > PAGE && (
           <Input
@@ -84,7 +84,7 @@ export default function LabTeamsPanel({
               <span className="font-semibold text-gray-100">{t.name}</span>
               <span className="text-xs text-text-muted">
                 {t.captain ? `captain ${t.captain}` : 'no captain'}
-                {t.staff.length ? ` · staff ${t.staff.join(', ')}` : ''}
+                {t.staff.length ? `, staff ${t.staff.join(', ')}` : ''}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">

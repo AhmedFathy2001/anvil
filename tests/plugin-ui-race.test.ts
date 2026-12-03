@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
-import { type Board, type BoardContext, type BoardState, boardRowsUi, boardUi } from '../src/lib/pluginUi/boardUi';
+import { type Board, type BoardContext, type BoardState, TILE_PROGRESS_VIEW, boardRowsUi, boardUi } from '../src/lib/pluginUi/boardUi';
 import type { Node } from '../src/lib/pluginUi/nodes';
-import { compactStandings, racePageUi, type RacePageOpts } from '../src/lib/pluginUi/raceUi';
+import { compactStandings, racePageUi, raceTileProgressUi, type RacePageOpts } from '../src/lib/pluginUi/raceUi';
 import { ROADS_OPEN_NOTE, raceGraph, raceRouteOpts, rankRaceTeams, teamRoute } from '../src/lib/raceRoutes';
 
 // A tile race's page on the plugin's Clan tab (lib/pluginUi/raceUi): where am I, up next, the
@@ -152,6 +152,24 @@ test('a tile opens in place: one Back, what counts, where it goes, who, proofs',
   assert.ok(back, 'Back goes to the main pane');
   // Every route tile has its pane.
   assert.equal(Object.keys(page.panes!).filter((k) => k.startsWith('t:')).length, 10);
+});
+
+test('a race tile keeps its header and what counts in a self-loading progress slot (plugin 1.17.3 refreshes those)', () => {
+  const board = raceBoard([2]);
+  const c = ctx([[5, 1, 3]]);
+  const page = racePageUi(board, opts(c)) as Slot;
+  const detail = page.panes!['t:5'];
+  const slot = walk(detail).find((x) => x.t === 'slot' && x.id === 'progress') as { c: Node; load: unknown } | undefined;
+  assert.ok(slot, 'the tile page carries slot progress');
+  assert.deepEqual(slot.load, { a: 'load', v: TILE_PROGRESS_VIEW, args: { event: '77', tile: '5', race: '1' } });
+  // The placeholder is the block (no "Loading"), and the view answers that same block.
+  assert.deepEqual(slot.c, raceTileProgressUi(board, c, 5));
+  const inside = texts(slot.c);
+  assert.ok(inside.includes('1 of 3') && inside.includes('What counts') && inside.includes('Step 2, Road B'));
+  assert.deepEqual((walk(slot.c).find((x) => x.live) as { live: unknown }).live, { tile: 5, cur: 1, goal: 3, fmt: 'raw' });
+  assert.ok(!walk(slot.c).some((x) => x.t === 'slot'), 'the proofs stay their own slot');
+  // Not a route tile, or not a race: nothing to answer.
+  assert.equal(raceTileProgressUi(board, c, 999), null);
 });
 
 test('compact standings: top three, you, then the rest on click', () => {

@@ -1,4 +1,5 @@
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
+import { withLabFlag } from '@/lib/lab';
 import { competeError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
 import { normalizeScoreRule } from '@/lib/competeScore';
 import { isAssetPath } from '@/lib/assetUrls';
@@ -119,7 +120,7 @@ export async function PUT(
 
   const now = new Date();
   // A practice board never freezes its tiles (lib/practiceRules tilesFrozenByStart).
-  const eventStarted = !!event && tilesFrozenByStart(event, now.getTime());
+  const eventStarted = !!event && tilesFrozenByStart(await withLabFlag(event), now.getTime());
 
   // Admin-only live-event override. After start, label / kind / required-amount are frozen so a
   // running board's rules don't shift under contestants. An admin can knowingly override that to
@@ -164,7 +165,7 @@ interface TileUpdateCtx {
 type TileRow = typeof tiles.$inferSelect;
 
 /** Fields a part never takes from its body: placement, reveal and mission state are its combo's. */
-const PART_STRIPPED = ['tileId', 'revealAt', 'revealState', 'mission', 'missionRules', 'baseUpdatedAt', 'liveOverride', 'parts', 'points', 'optional', 'lottery'] as const;
+const PART_STRIPPED = ['firstOnly', 'tileId', 'revealAt', 'revealState', 'mission', 'missionRules', 'baseUpdatedAt', 'liveOverride', 'parts', 'points', 'optional', 'lottery'] as const;
 
 /** A blank part row under `parent` — what a new part is validated against before it exists. */
 function blankPartRow(parent: TileRow): TileRow {
@@ -205,6 +206,7 @@ function blankPartRow(parent: TileRow): TileRow {
     compete: null,
     scoring: null,
     places: null,
+    firstOnly: 0,
     pvpMinLootValue: null,
     revealStats: null,
     comboRule: null,
@@ -325,7 +327,7 @@ async function applyTileUpdate(
 ): Promise<NextResponse> {
   const { eId, editor, event, eventStarted, liveOverrideActive } = ctx;
   const tileId = tile.id;
-  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places, firstOnly } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
   // Tile conditions (lib/tileConditions): checked whole and rebuilt from the known fields; null clears.
   let conditionsJson: string | null | undefined;
@@ -337,6 +339,11 @@ async function applyTileUpdate(
   // Competitive measure (lib/competeRules): null/'' clears.
   if (compete !== undefined && compete !== null && compete !== '' && !isCompeteMeasure(compete)) {
     return NextResponse.json({ error: "compete must be 'most', 'fastest', 'cheapest', 'score', 'supplies', 'food' or 'longest'." }, { status: 400 });
+  }
+
+  // First to finish (0321): only the first team to finish the tile scores it. A boolean; null clears.
+  if (firstOnly !== undefined && firstOnly !== null && typeof firstOnly !== 'boolean') {
+    return NextResponse.json({ error: 'firstOnly must be true or false.' }, { status: 400 });
   }
 
   // Validate inputs
@@ -759,6 +766,8 @@ async function applyTileUpdate(
     if (conditionsJson !== undefined) updateSet.conditions = conditionsJson;
     // Competing for the best result is how the tile is won, frozen with its rules.
     if (compete !== undefined) updateSet.compete = isCompeteMeasure(compete) ? compete : null;
+    // So is first to finish (only the first team scores it), frozen with them.
+    if (firstOnly !== undefined) updateSet.firstOnly = firstOnly === true ? 1 : 0;
     // Points by place on a points board (lib/competeRules parsePlaces); cleared with the measure.
     if (places !== undefined || compete !== undefined) {
       const p = isCompeteMeasure(compete ?? tile.compete) ? parsePlaces(places === undefined ? tile.places : places) : null;
@@ -934,8 +943,18 @@ async function applyTileUpdate(
     if (isCompeteMeasure(merged.compete)) return NextResponse.json({ error: 'A kills-in-a-row tile can’t also be competitive.' }, { status: 400 });
     if (merged.capBy) return NextResponse.json({ error: 'A kills-in-a-row tile can’t be capped.' }, { status: 400 });
   }
+  // First to finish is how a pass or fail tile is won: a contest already has one winner, and a mission
+  // has its own "first claim locks it" setting.
+  if (merged.firstOnly) {
+    if (isCompeteMeasure(merged.compete)) return NextResponse.json({ error: 'A contest already has one winner: pick first to finish or the contest, not both.' }, { status: 400 });
+    if (merged.mission) return NextResponse.json({ error: 'A mission has its own setting for this: the first claim locks it.' }, { status: 400 });
+  }
   if (isCompeteMeasure(merged.compete)) {
-    const competeErr = hasStat ? 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.' : competeError(merged.tileType, merged.compete);
+    // An XP or hiscores KC tile ranks on its gains ('most' alone, lib/competeMore); every other measure
+    // needs the plugin to see each run.
+    const competeErr = hasStat
+      ? merged.compete === 'most' ? null : 'A competitive tile needs the plugin to count each run: switch the tile to the plugin.'
+      : competeError(merged.tileType, merged.compete);
     if (competeErr) return NextResponse.json({ error: competeErr }, { status: 400 });
     if (merged.compete === 'score' && !merged.scoring) return NextResponse.json({ error: 'A scored tile needs at least one thing to weigh, or pick Fastest instead.' }, { status: 400 });
   }
@@ -1061,7 +1080,7 @@ export async function POST(
       { status: 400 },
     );
   }
-  if (tilesFrozenByStart(event)) {
+  if (tilesFrozenByStart(await withLabFlag(event))) {
     return NextResponse.json({ error: 'Tiles cannot be added after the event has started.' }, { status: 400 });
   }
 

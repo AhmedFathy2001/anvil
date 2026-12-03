@@ -2,6 +2,7 @@ import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/t
 import { STAFF_HIDE_ERROR, staffHideBlocksEventId } from '@/lib/raceHideAheadDb';
 import { NextResponse } from 'next/server';
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
+import { withLabFlag } from '@/lib/lab';
 import { parseJsonArray } from '@/lib/tileKinds';
 import { clogTileError } from '@/lib/clogTiles';
 import { eventForRequest } from '@/lib/eventScope';
@@ -467,6 +468,12 @@ function tileFieldsFromRow(row: ImportRow, allowPreStart: boolean, derived: Deri
       s.conditions = c ? JSON.stringify(c) : null;
       if (row.tileType === RAID_TILE_TYPE) s.coopCredit = c?.shared === 'together' ? 'per-kill' : null;
     }
+    // A row that leaves it a hiscores stat tile can't keep play rules or a competitive measure from
+    // before (the hiscores only show a total): clear them rather than let the sweep credit it.
+    if (row.trackedStat || row.statGoal != null) {
+      if (row.conditions === undefined) s.conditions = null;
+      s.compete = null;
+    }
     // The alternative is part of the tile's rules, frozen with them once the event runs.
     if (row.capBy !== undefined) {
       const caps = validateCapBy(row.capBy);
@@ -593,7 +600,7 @@ export async function POST(
   // A PRACTICE board (lib/practice) is authored while it runs — adding tiles to it and testing them
   // is the point — so its tiles take a whole import whenever, as before a real start. Never more
   // than its own cap.
-  const eventStarted = tilesFrozenByStart(event);
+  const eventStarted = tilesFrozenByStart(await withLabFlag(event));
   const isClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
 
   // Rows arrive either as a JSON body (client-parsed CSV / programmatic use) or as a

@@ -62,7 +62,7 @@ import { REACT_ERRORS, checkReaction } from '@/lib/reactionAccess';
 import { FEED_MAX, FEED_STEP, type FeedItem, momentsFeedUi } from './momentsUi';
 import { chatAct, chatCharacter, feedView } from './feedView';
 
-import { type BoardContext, type BoardState, type BoardTile, STATUSES, type Status, boardRowsUi, boardUi, joinToClaimLine } from './boardUi';
+import { type BoardContext, type BoardState, type BoardTile, STATUSES, type Status, TILE_PROGRESS_VIEW, boardRowsUi, boardUi, joinToClaimLine, tileProgressUi } from './boardUi';
 import { clanCardUi, clanCompareUi, clanSearchUi } from './clanUi';
 import { type HomeConfig, type HomeData, eventUi, homeUi } from './homeUi';
 import { proofImagePath } from '@/lib/proofImage';
@@ -79,7 +79,7 @@ import { hasGuidesPanel, hasFeedTab, hasLogSearch, hasPanelImages, hasTabArgs, h
 import { LAB_CLAN_SLUG } from '@/lib/lab';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
-import { racePageUi } from './raceUi';
+import { racePageUi, raceTileProgressUi } from './raceUi';
 import { boardFeedLinks } from './feedUi';
 import { section } from './sections';
 import { type Action, type Node, type View, applyFlair, backRow, button, card, col, gap, message, muted, namesIn, text } from './nodes';
@@ -386,7 +386,7 @@ function boardState(a: Args): BoardState {
 /** One panel row's count, and under a combo (lib/pluginPanel foldCombos) each part's own. */
 function noteProgress(out: BoardContext['progress'], t: PanelTile): void {
   out.set(t.tileId, { current: t.current, goal: t.goal, ...(t.sets ? { sets: t.sets } : {}) });
-  for (const p of t.parts ?? []) out.set(p.tileId, { current: p.current, goal: p.goal });
+  for (const p of t.parts ?? []) out.set(p.tileId, { current: p.current, goal: p.goal, ...(p.complete ? { done: true } : {}) });
 }
 
 async function teamProgress(request: Request, eventId: number | null = null): Promise<BoardContext['progress']> {
@@ -431,10 +431,11 @@ async function siteBaseFor(slug: string, ownerClanId: number | null): Promise<st
   return clanBasePath({ slug: encodeURIComponent(slug), kind: hit?.kind });
 }
 
-async function boardView(request: Request, a: Args, error: string | null = null): Promise<View> {
+/** The board, the caller's place on it and what they may do there: what the board page and a tile's progress block draw from. */
+async function boardSetup(request: Request, a: Args) {
   const state = boardState(a);
   const scope = await pluginBoardScope(request, state.event || null);
-  if (!scope) return message('Couldn’t load the board.', [gap(5), button('Retry', { a: 'load', v: 'board', args: a })]);
+  if (!scope) return null;
   const [board, progress] = await Promise.all([
     buildBoard(scope.event, scope.teamId, scope.userId, scope.curtainUserId ?? scope.userId),
     !state.pre && scope.teamId != null ? teamProgress(request, state.event || null) : Promise.resolve(new Map()),
@@ -453,6 +454,31 @@ async function boardView(request: Request, a: Args, error: string | null = null)
     chatOn: await boardChatOn(scope.event.id).catch(() => true),
     ease: board.readOnly ? null : await panelEase(scope.event, scope.teamId, scope.userId),
   };
+  return { state, scope, board, ctx };
+}
+
+/**
+ * A tile detail's `progress` slot (boardUi tileDetailUi, raceUi tilePage with `race=1`): the same block the detail pane carries
+ * inline, built fresh. Asked for on every refresh while the tile is open, which is what keeps plugin
+ * 1.17.3's count current (its refresh asks only for a pane's self-loading slots).
+ */
+async function tileProgressView(request: Request, a: Args): Promise<View> {
+  const setup = await boardSetup(request, a);
+  if (!setup) return message('Couldn’t load this tile.');
+  // A tile race's tile page (raceUi tilePage): its header and what counts.
+  if (a.race === '1') {
+    const block = positive(a.tile) ? raceTileProgressUi(setup.board, setup.ctx, Number(a.tile)) : null;
+    return { ui: block ?? muted('This tile isn’t on your race now.', { wrap: true }) };
+  }
+  const tile = positive(a.tile) ? (setup.board.tiles as BoardTile[]).find((t) => t.tileId === Number(a.tile)) : undefined;
+  if (!tile) return { ui: muted('This tile isn’t on the board now.', { wrap: true }) };
+  return { ui: tileProgressUi(setup.board, tile, setup.state, setup.ctx) };
+}
+
+async function boardView(request: Request, a: Args, error: string | null = null): Promise<View> {
+  const setup = await boardSetup(request, a);
+  if (!setup) return message('Couldn’t load the board.', [gap(5), button('Retry', { a: 'load', v: 'board', args: a })]);
+  const { state, scope, board, ctx } = setup;
   const tile = positive(a.tile) && a.list !== '1' ? (board.tiles as BoardTile[]).find((t) => t.tileId === Number(a.tile)) : undefined;
   // A tile race opened from the event list is its race page (lib/pluginUi/raceUi); its "View all
   // tiles", and the home board page's tile links (back 'board'), keep the searchable list.
@@ -1087,6 +1113,8 @@ async function viewFor(request: Request, v: string, a: Args): Promise<View | nul
       return teamsView(request, a);
     case 'proofs':
       return proofsView(request, a);
+    case TILE_PROGRESS_VIEW:
+      return tileProgressView(request, a);
     case 'home':
       return homeView(request, a);
     case 'moments':

@@ -6,7 +6,8 @@ import { requireSecret } from '@/lib/env';
 import { homeBoardForUser } from '@/lib/pluginHomeBoard';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { liveBoardsForCharacter } from '@/lib/pluginBoards';
-import { signTicket, ticketKey } from '@/lib/push/ticket';
+import { GAIN_MIN_PLUGIN, signTicket, ticketKey } from '@/lib/push/ticket';
+import { compareVersions } from '@/lib/tileRequirementChecks';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { publicOrigin } from '@/lib/request-origin';
 import { pushEnabled } from '@/lib/serverInfo';
@@ -45,6 +46,9 @@ export async function GET(request: Request) {
   // Signed in on a character of theirs, with staff's switch on, the ticket carries who it speaks as
   // (lib/chatRelay relayIdentity) and the push server lets it talk (lib/push/relay).
   // `world`: its public room (only the client knows it; a hop asks for a new ticket).
+  // Teammates' live gains ({"t":"gain"}, lib/push/gain) go only to a plugin that reads them, by the
+  // version it sends on every call: 1.17.3 would refetch its whole panel for each one.
+  const gain = (compareVersions(request.headers.get('X-Anvil-Plugin-Version'), GAIN_MIN_PLUGIN) ?? -1) >= 0;
   const relay = params.get('relay') === '1' && (await relayOn()) ? await relayIdentity(request, Number(params.get('world')) || null, params.get('fc'), params.get('guest')).catch(() => null) : null;
   const clan = await resolvePluginClan(request);
   const seat = clan ? await verifyPluginToken(request, { hintOnly: pluginRsnHintOnly(request) }) : null;
@@ -63,7 +67,7 @@ export async function GET(request: Request) {
   if (eventIds.length === 0 && !feed && !rows && !relay) return new NextResponse(null, { status: 204 });
 
   const { ticket, expiresAt } = signTicket(
-    { userId: user.userId, eventIds, teamId: seat?.teamId ?? null, feed, rows, flair, ...(relay ? { relay } : {}) },
+    { userId: user.userId, eventIds, teamId: seat?.teamId ?? null, feed, rows, flair, gain, ...(relay ? { relay } : {}) },
     KEY,
     Date.now(),
   );

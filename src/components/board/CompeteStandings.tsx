@@ -116,18 +116,22 @@ export default function CompeteStandings({ eventId, tileId, measure, ended, myTe
 }
 
 function KitView({ kit }: { kit: Kit }) {
-  const price = (gp: number | null) => (gp != null ? formatGp(gp) : kit.priced === false ? 'no price' : 'untradeable');
+  const price = (gp: number | null) => (gp != null ? formatGp(gp) : kit.priced === false ? 'no price' : 'no market price');
   const total = kit.gear.reduce((a, g) => a + (g.gp ?? 0), 0);
   return (
     <div className="mt-1 mb-1 space-y-2 rounded border border-card-border bg-brown-dark/60 p-2">
       {kit.gear.length > 0 && (
         <div>
           <p className="text-[11px] text-text-muted mb-1">Gear{kit.priced !== false && <span>, {formatGp(total)} in all</span>}</p>
+          {kit.frozen === false && <p className="text-[11px] text-text-muted mb-1">No prices were saved before this tile opened, so each run was judged at the prices of its own day. Today&apos;s prices are shown.</p>}
           <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
             {kit.gear.map((g) => (
               <li key={g.id} className="flex items-center gap-1.5 min-w-0">
                 <ThingIcon src={itemIconUrl(g.id)} alt={g.name} size={18} />
-                <span className="truncate">{g.name}</span>
+                <span className="min-w-0">
+                  <span className="block truncate">{g.name}</span>
+                  {g.notes?.length ? <span className="block text-[10px] leading-tight text-text-muted">{g.notes.join(', ')}</span> : null}
+                </span>
                 <span className="ml-auto shrink-0 tabular-nums text-text-muted">{price(g.gp)}</span>
               </li>
             ))}

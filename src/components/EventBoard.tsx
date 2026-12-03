@@ -54,7 +54,7 @@ interface EventBoardProps {
   onTileClick?: (tileId: number) => void;
   /** Steady hover/focus on a tile (grid and race boards): warm what its dialog needs. */
   onTileIntent?: (tileId: number) => void;
-  dropProgress?: Map<number, { current: number; required: number }>;
+  dropProgress?: Map<number, { current: number; required: number; combo?: import('@/lib/comboProgress').ComboView }>;
   statProgress?: Map<number, { current: number; goal: number; statType?: string }>;
   expanded?: boolean;
   pointsMode?: boolean;
@@ -116,7 +116,9 @@ export default function EventBoard({
       if (completedSet.has(t.id)) {
         m.set(t.id, 'completed');
       } else {
-        const started = (dropProgress?.get(t.id)?.current ?? 0) > 0 || (statProgress?.get(t.id)?.current ?? 0) > 0;
+        const started = (dropProgress?.get(t.id)?.current ?? 0) > 0 || (statProgress?.get(t.id)?.current ?? 0) > 0
+          // A combo whose parts have moved, before any part is done.
+          || !!dropProgress?.get(t.id)?.combo?.parts.some((p) => p.fraction > 0);
         m.set(t.id, started ? 'in_progress' : 'not_started');
       }
     }

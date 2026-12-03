@@ -2,9 +2,11 @@ import { NextResponse } from 'next/server';
 import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, eventParticipants, labLog, submissions, teams, tiles } from '@/db/schema';
+import { completions, eventParticipants, labLog, staffAccessLog, submissions, teams, tiles } from '@/db/schema';
 import { CAN_WRITE, requirePlatformApi } from '@/lib/platformAccess';
-import { deleteLabSession, forgetLabSessions, labEvent, MAX_LAB_HOURS, reseedLabTiles, resetLabSession, setLabSessionEnd } from '@/lib/lab';
+import { deleteLabSession, forgetLabSessions, labEvent, reseedLabTiles, resetLabSession, setLabSessionEnd } from '@/lib/lab';
+import { labRetime, type LabTimingAction } from '@/lib/labRules';
+import { normalTerm } from '@/lib/staffAccessRules';
 import { labClearTile, labCompleteTile, labSetTileProgress, LabTileError } from '@/lib/labTileControls';
 import { progressGoal, progressStore } from '@/lib/labTileProgress';
 import { addLabTeam, labTeams, moveLabParticipant, setLabTeamRole, type TeamRole } from '@/lib/labTeams';
@@ -183,12 +185,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
   switch (body.action) {
     case 'end':
       await setLabSessionEnd(event.id, null);
+      await logLabTiming(gate.actor.user.userId, event, 'ended now');
       break;
-    case 'extend': {
-      const hours = typeof body.hours === 'number' && Number.isFinite(body.hours) ? body.hours : 1;
-      const end = new Date(Date.now() + Math.min(Math.max(hours, 0.25), MAX_LAB_HOURS) * 3_600_000);
-      await setLabSessionEnd(event.id, end.toISOString());
-      break;
+    // The time controls (lib/labRules labRetime). Each is written to the staff access log.
+    case 'end-in-hour':
+    case 'extend-day':
+    case 'start-now': {
+      const action = body.action as LabTimingAction;
+      const next = labRetime(action, event, Date.now());
+      if ('error' in next) return NextResponse.json({ error: next.error }, { status: 400 });
+      const startMoved = Date.parse(next.startDate) !== Date.parse(event.startDate ?? '');
+      await setLabSessionEnd(event.id, next.endDate, startMoved ? next.startDate : undefined);
+      await logLabTiming(gate.actor.user.userId, event, action);
+      return NextResponse.json({ ok: true, startDate: next.startDate, endDate: next.endDate });
     }
     case 'reset':
       await resetLabSession(event.id);
@@ -311,6 +320,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
       return NextResponse.json({ error: 'Unknown action' }, { status: 400 });
   }
   return NextResponse.json({ ok: true });
+}
+
+/** A session's times changed by hand: one staff access log row each (/staff/audit). */
+async function logLabTiming(actorUserId: number, event: { id: number; clanId: number | null; name: string }, what: string) {
+  await db.insert(staffAccessLog).values({
+    actorUserId,
+    kind: 'lab_timing',
+    clanId: event.clanId,
+    term: normalTerm(`#${event.id} ${what}`),
+  });
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ eventId: string }> }) {

@@ -1092,6 +1092,10 @@ export const tiles = pgTable('tiles', {
   // expiryHours? } — parsed by lib/eventRules.parseTileMissionRules and merged over the event rules in
   // the completion gate. Decay/first-bonus only bite in a points-scoring event; lockout works anywhere.
   rules: text('rules'),
+  // FIRST TO FINISH (0321): only the first team to finish this tile scores it; the completion gate
+  // (lib/completionGate) refuses later teams. 0 = every team that finishes it gets it. Never with a
+  // contest (compete), which already has one winner at the end.
+  firstOnly: integer('first_only').default(0).notNull(),
   // TILE RACE ROUTES (lib/raceRoutes). The step this board tile sits on (0 = a start) and the tile
   // ids on step+1 it leads to. Both null on every tile = the classic straight line (position order).
   raceStep: integer('race_step'),
@@ -6313,3 +6317,46 @@ export const clips = pgTable('clips', {
   index('clips_user_file_idx').on(t.userId, t.fileHash),
 ]);
 export type Clip = typeof clips.$inferSelect;
+
+/**
+ * The market's prices once a day (lib/priceSnapshots), so a gear-budget tile judges every run on the
+ * prices as they stood when the tile opened (lib/gearCheck): two players doing the same run a day apart
+ * get the same numbers, and a mid-event spike can't fail a run. Taken by the per-minute cron's first
+ * tick of each UTC day. `prices` is { itemId: gp } (the mid of the latest high and low, lib/itemPrices).
+ * drizzle/0319.
+ */
+export const itemPriceSnapshots = pgTable('item_price_snapshots', {
+  /** The UTC day, 'YYYY-MM-DD'. */
+  day: text('day').primaryKey(),
+  takenAt: timestamp('taken_at', { withTimezone: true }).notNull().defaultNow(),
+  prices: jsonb('prices').$type<Record<string, number>>().notNull(),
+}, (t) => [index('item_price_snapshots_taken_idx').on(t.takenAt)]);
+
+/**
+ * ToA Invocations-tab reads, pooled per raid (lib/toaPartyReads): one row per character per raid
+ * entry, from every ToA fact a current plugin sends (its `enc` i / il / ia / l0 / e0 / pt). A
+ * member's run is judged on their own fresh read, else the newest fresh read a teammate in the same
+ * party made. Pruned two days after arriving (lib/toaPartyReadsDb pruneToaReads). drizzle/0320.
+ */
+export const toaPartyReads = pgTable('toa_party_reads', {
+  id: serial('id').primaryKey(),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  /** The character's name when the read came in, and folded (lib/toaPartyReads rsnKey). */
+  rsn: text('rsn').notNull(),
+  rsnKey: text('rsn_key').notNull(),
+  /** Raid entry time, unix seconds; the raid level at entry. */
+  e0: bigint('e0', { mode: 'number' }).notNull(),
+  l0: integer('l0').notNull(),
+  /** The tab's level and the invocations seen on (JSON array); null when the tab was never seen. */
+  il: integer('il'),
+  invocations: text('invocations'),
+  /** Seconds between the last look at the tab and entering; null when it was never seen. */
+  ia: integer('ia'),
+  /** The names seen in the raid instance, folded, JSON array. */
+  party: text('party').notNull(),
+  receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('toa_party_reads_account_e0_idx').on(table.accountId, table.e0),
+  index('toa_party_reads_e0_idx').on(table.e0),
+  index('toa_party_reads_received_idx').on(table.receivedAt),
+]);

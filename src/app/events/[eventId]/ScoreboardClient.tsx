@@ -8,7 +8,7 @@ import { RaceGapWatch, RaceSectionTitle, RaceStandings, RaceStatCardsRow, RaceUp
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
-import { dropProgressFor } from '@/hooks/useDropProgress';
+import { dropProgressFor, type DropProgress } from '@/hooks/useDropProgress';
 import { useUrlTile } from '@/hooks/useUrlTile';
 import { eventStage } from '@/lib/eventStage';
 import EventBoard from '@/components/EventBoard';
@@ -302,15 +302,17 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         ]),
       )
     : undefined;
-  const lensCombo = selectedParts && lensTeamId != null && selectedTile
+  // The same team the board's cells read (a race shows your own team's with no lens picked).
+  const comboTeamId = event.format === 'tilerace' ? (lensTeamId ?? myTeamIds[0] ?? null) : lensTeamId;
+  const lensCombo = selectedParts && comboTeamId != null && selectedTile
     ? comboView(selectedTile as unknown as FullTile, selectedParts, (id) => {
-        const c = completions.find((x) => x.tileId === id && x.teamId === lensTeamId);
+        const c = completions.find((x) => x.tileId === id && x.teamId === comboTeamId);
         return {
           done: !!c,
           doneBy: (c as { creditPlayerId?: number | null } | undefined)?.creditPlayerId ?? null,
-          subs: submissions.filter((x) => x.tileId === id && x.teamId === lensTeamId),
+          subs: submissions.filter((x) => x.tileId === id && x.teamId === comboTeamId),
           // An XP / KC part: the team's gain on it (one row, so the team sum is that gain).
-          stat: [{ playerId: 0, gained: teamGains.find((g) => g.teamId === lensTeamId)?.tileGains[id] ?? 0 }],
+          stat: [{ playerId: 0, gained: teamGains.find((g) => g.teamId === comboTeamId)?.tileGains[id] ?? 0 }],
         };
       })
     : null;
@@ -488,19 +490,21 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
       else byTeam.set(s.teamId, [s]);
     }
     const all = tiles as unknown as FullTile[];
-    if (boardTeamId != null) return dropProgressFor(all, byTeam.get(boardTeamId) ?? [], completions, boardTeamId).dropProgress;
+    // A combo's XP / KC parts read the team's gain on each (one row: the team total).
+    const statOf = (teamId: number) => (id: number) => [{ playerId: 0, gained: teamGains.find((g) => g.teamId === teamId)?.tileGains[id] ?? 0 }];
+    if (boardTeamId != null) return dropProgressFor(all, byTeam.get(boardTeamId) ?? [], completions, boardTeamId, statOf(boardTeamId)).dropProgress;
     // Nobody picked: only what is still open for everyone and counts past one. A tile some team has
     // finished shows that team's marker, not a count.
     const doneByAnyone = new Set(completions.map((c) => c.tileId));
-    const best = new Map<number, { current: number; required: number; text?: string; note?: string }>();
+    const best = new Map<number, DropProgress>();
     for (const [teamId, subs] of byTeam) {
-      for (const [tileId, p] of dropProgressFor(all, subs, completions, teamId).dropProgress) {
+      for (const [tileId, p] of dropProgressFor(all, subs, completions, teamId, statOf(teamId)).dropProgress) {
         if (doneByAnyone.has(tileId) || (p.required <= 1 && !p.text)) continue;
         if (p.current > 0 && p.current > (best.get(tileId)?.current ?? 0)) best.set(tileId, p);
       }
     }
     return best;
-  }, [tiles, submissions, completions, boardTeamId]);
+  }, [tiles, submissions, completions, boardTeamId, teamGains]);
 
   // ---- Format surfaces -------------------------------------------------------------------------
   // Every format below is multi-claim: each team can complete every tile, so nothing here is "who
@@ -774,7 +778,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         {me && ownRace && (
           <section aria-label={solo ? 'Your race' : 'Your team'} className="mb-6 grid items-start gap-5 rounded-2xl border border-gold/40 bg-gold/[0.06] p-4 sm:p-5 lg:grid-cols-[220px_minmax(0,1fr)]">
             <div className="min-w-0">
-              <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'} · {me.team.name}</div>
+              <div className="truncate text-[11px] font-bold uppercase tracking-widest text-gold">{solo ? 'Your race' : 'Your team'}: {me.team.name}</div>
               <div className="mt-1.5 flex items-baseline gap-2">
                 {!curtain && <span className="text-3xl font-bold leading-none tabular-nums">{ordinal(me.rank)}</span>}
                 {!curtain && <span className="text-sm text-text-muted">of {raceLineList.length}</span>}
@@ -910,6 +914,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
       (submissions as unknown as FullSubmission[]).filter((x) => x.teamId === myTeam.id),
       completions,
       myTeam.id,
+      (id) => [{ playerId: 0, gained: gains[id] ?? 0 }],
     ).dropProgress;
     const nearly = isGrid ? nearlyLines(lineProgress(event.boardSize, ownedByTeam.get(myTeam.id) ?? new Set<number>(), existingPositions), 2) : [];
     const notes = lineNotes(nearly);

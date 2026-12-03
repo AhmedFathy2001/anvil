@@ -300,11 +300,14 @@ export function RaidCard({
   raid,
   pick,
   onChange,
+  children,
 }: {
   raid: RaidId;
   /** null = this raid isn't on the tile yet; any mode pressed adds it. */
   pick: RaidPick | null;
   onChange: (p: RaidPick | null) => void;
+  /** The raid's own extra rules (its rooms, its invocations), inside its card. */
+  children?: ReactNode;
 }) {
   const opt = RAID_OPTIONS.find((r) => r.id === raid)!;
   const p = pick;
@@ -352,6 +355,7 @@ export function RaidCard({
           />
         </div>
       )}
+      {p && children}
     </div>
   );
 }

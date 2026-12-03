@@ -285,7 +285,9 @@ export function resolveKillsRow<T extends KillsRowLike>(
     ...(row.targetNpcs ?? []),
     ...(row.trackedStat ?? '').split(',').map((s) => s.trim()).filter(Boolean),
   ];
-  const choice = chooseKillSource(monsters, frozen);
+  // Play rules or a contest are judged on plugin facts, so such a row goes to the plugin.
+  const ruled = row as { conditions?: unknown; compete?: unknown };
+  const choice = chooseKillSource(monsters, frozen, !!ruled.conditions || !!ruled.compete);
   if (!choice.ok) return { ok: false, error: choice.error };
   const amount = row.requiredAmount ?? row.statGoal ?? null;
   const out: T = { ...row };

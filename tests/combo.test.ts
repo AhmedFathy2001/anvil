@@ -262,7 +262,7 @@ test('plugin panel: parts fold under their combo row', () => {
   assert.equal(combo.current, 0);
   assert.equal(combo.goal, 1);
   assert.equal(combo.points, 10);
-  assert.equal(combo.sets, '0 of 1 · GOTR rare 0/1 · 100 searches 37/100');
+  assert.equal(combo.sets, '0 of 1, GOTR rare, 100 searches 37/100');
   assert.deepEqual(combo.parts?.map((p) => p.tileId), [3, 2]);
   // A mix combo's bar is in percent.
   const mix = panelTiles({

@@ -28,13 +28,10 @@ export default function StaffLabPage() {
         and simulate their progress to preview big boards, tile races and many-team standings. Missions can be added,
         dropped and expired on demand from the session page.
       </p>
-      <p className="mb-6 text-sm text-text-muted">
+      <p className="mb-6 flex flex-wrap gap-x-4 gap-y-1 text-sm text-text-muted">
         <ClanLink href="/staff/lab/scenarios" className="text-gold hover:underline">Replay scenarios</ClanLink>
-        {' · '}
         <ClanLink href="/staff/chat-patterns" className="text-gold hover:underline">Chat patterns</ClanLink>
-        {' · '}
         <ClanLink href="/staff/lab/supporter" className="text-gold hover:underline">Supporter lab</ClanLink>
-        {' · '}
         <ClanLink href="/staff/lab/people" className="text-gold hover:underline">Test users &amp; roles</ClanLink>
       </p>
       <LabClient />

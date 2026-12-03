@@ -33,14 +33,16 @@ import ProofGallery, { type ProofShot } from './ProofGallery';
 import { MomentStreamLinks } from './HighlightsStrip';
 import type { ShownHighlight } from '@/lib/highlights/rules';
 import { isManualTile } from '@/lib/clogManual';
+import { COMING_SOON_NOTE, tileComingSoon } from '@/lib/pluginFeatureGate';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useGuardedClose } from '@/components/UnsavedChanges';
 import { clanFetch } from '@/lib/clanFetch';
 import { clogTileLooseSpec, clogTileSetupNote } from '@/lib/clogTileWords';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { comboSentence, comboWeightOf, isComboTile, parseComboRule } from '@/lib/combo';
-import { partProgressText, type ComboView } from '@/lib/comboProgress';
+import type { ComboView } from '@/lib/comboProgress';
 import { partGoalText } from '@/lib/comboPartGoal';
+import { mixPartShare, partFigures, partHasCount, partPercent, partUnit } from '@/lib/comboPartView';
 import { ProofExtrasEditor, ProofExtrasList, StartShotDraft } from './ProofExtras';
 import type { ProofAttachmentInput } from '@/lib/proofAttachments';
 import CompeteStandings from '@/components/board/CompeteStandings';
@@ -323,6 +325,8 @@ export default function TileDetailModal({
   const clogSpec = isClog ? clogTileLooseSpec(tile) : null;
   const isClogPage = clogSpec?.mode === 'complete';
   const manualOnly = isManualTile(tile);
+  // Rules the released plugin can't count yet (lib/pluginFeatureGate).
+  const comingSoon = tileComingSoon(tile);
   const howCounts = howTileCounts(tileKindKey(tile), manualOnly);
   const submittedNotice = howCounts.auto
     ? 'Added — it counts now. Staff only step in if something looks off.'
@@ -805,6 +809,14 @@ export default function TileDetailModal({
                   {kindLabel}
                 </span>
                 {manualOnly && <ManualOnlyBadge byStaff={!!tile.autoTrackDisabled} />}
+                {comingSoon.length > 0 && (
+                  <span
+                    className="inline-flex items-center rounded-md border border-sky-400/40 bg-sky-400/10 px-2 py-0.5 text-[11px] font-semibold text-sky-200"
+                    title={`Uses ${comingSoon.join(', ')}`}
+                  >
+                    {COMING_SOON_NOTE}
+                  </span>
+                )}
                 {isStatTile && !killSource && tile.statGoal && (
                   <span className="text-xs text-text-muted">
                     Goal: {tile.statGoal.toLocaleString()} {tile.statType === 'boss' ? 'KC' : 'XP'}
@@ -989,7 +1001,6 @@ export default function TileDetailModal({
                 <ul className="space-y-1.5">
                   {parts.map((p, i) => {
                     const st = view?.parts.find((x) => x.id === p.id);
-                    const text = st ? partProgressText(st.state) : '';
                     const teamsDone = partCompletedBy?.[p.id] ?? [];
                     return (
                       <li key={p.id} className="rounded border border-card-border/60 bg-card-bg/60 px-2 py-1.5">
@@ -997,11 +1008,10 @@ export default function TileDetailModal({
                           <span className="text-text-muted w-4 text-right">{i + 1}</span>
                           <span className={`flex-1 min-w-0 ${st?.state.done ? 'text-accent-green-light' : 'text-foreground'}`}>
                             {p.label}
-                            {rule.mode === 'mix' && comboWeightOf(p) !== 1 && (
+                            {rule.mode === 'mix' && !st && (
                               <span className="ml-1 text-[10px] text-text-muted">worth {Math.round(comboWeightOf(p) * 100)}%</span>
                             )}
                           </span>
-                          {text && <span className="text-[11px] text-text-muted">{text}</span>}
                           {/* A manual part (no tracking of its own) is marked done by hand, like a manual tile. */}
                           {canToggle && onToggle && ((p.tileType === 'standard' && !p.trackedStat) || isManualTile(p)) && (
                             <button
@@ -1028,6 +1038,23 @@ export default function TileDetailModal({
                             <span key={t.teamName} title={`${t.teamName} did this part`} className="w-2 h-2 rounded-full" style={{ backgroundColor: t.color }} />
                           ))}
                         </div>
+                        {/* The part's own progress, as its own tile would show it: a bar and its figures. */}
+                        {st && (
+                          <div className="pl-6 pt-1">
+                            {partHasCount(st.state) && (
+                              <div className="h-1.5 w-full overflow-hidden rounded-full bg-brown-dark" aria-hidden>
+                                <div
+                                  className="h-full rounded-full transition-all duration-500"
+                                  style={{ width: `${partPercent(st.state)}%`, background: 'linear-gradient(90deg, #eab308cc, #eab308)' }}
+                                />
+                              </div>
+                            )}
+                            <p className={`mt-0.5 text-[11px] tabular-nums ${st.state.done ? 'text-accent-green-light' : 'text-text-muted'}`}>
+                              {st.state.done ? '✓ ' : ''}{partFigures(st.state, st.unit || partUnit(p))}
+                            </p>
+                            {rule.mode === 'mix' && <p className="text-[11px] text-gold/80">{mixPartShare(p, st.state)}</p>}
+                          </div>
+                        )}
                         <div className="pl-6 pt-1 text-[11px] text-text-muted space-y-1">
                           {/* How many: the part's own row says what counts, this says how much of it. */}
                           {partGoalText(p) && <p className="text-foreground/80">{partGoalText(p)}</p>}
@@ -1468,6 +1495,14 @@ export default function TileDetailModal({
                             className="px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-medium"
                           >
                             synced slots · check
+                          </span>
+                        )}
+                        {s.flaggedReason === 'toa_reads_disagree' && (
+                          <span
+                            title="The party's reads disagree: invocations changed in the lobby. The note says whose read was used."
+                            className="px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-medium"
+                          >
+                            invocations changed, check
                           </span>
                         )}
                         {s.flaggedReason === 'no_start_proof' && (

@@ -120,6 +120,8 @@ export interface Tile extends TileRevealState {
   conditions?: string | null;
   /** Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score' | 'supplies' | 'food'; null = pass/fail. */
   compete?: string | null;
+  /** First to finish (0321): only the first team to finish it scores it. Stored 0/1; true/false in the editor. */
+  firstOnly?: number | boolean | null;
   /** A 'score' tile's weights, JSON (lib/competeScore). */
   scoring?: string | null;
   /** Points by place, JSON ([5,3,1]). */
@@ -318,6 +320,8 @@ export interface TileConfig {
   conditions?: TileConditions | null;
   // Competitive tile (lib/competeRules): 'most' | 'fastest' | 'cheapest' | 'score' | 'supplies' | 'food'. null = pass/fail.
   compete?: string | null;
+  /** First to finish (0321): only the first team to finish it scores it. Stored 0/1; true/false in the editor. */
+  firstOnly?: number | boolean | null;
   // A 'score' tile's weights (lib/competeScore ScoreRule). null otherwise.
   scoring?: unknown;
   // Points by place on a points board ([5,3,1]). null: the leader alone scores.

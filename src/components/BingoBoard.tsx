@@ -1,6 +1,7 @@
 'use client';
 
 import TileCell from './TileCell';
+import { tileComingSoon } from '@/lib/pluginFeatureGate';
 import { isManualTile } from '@/lib/clogManual';
 
 interface Tile {
@@ -125,6 +126,7 @@ export default function BingoBoard({
             points={pointsMode && !tile.optional ? (tile.points ?? 1) : undefined}
             dimmed={matchedTileIds ? !matchedTileIds.has(tile.id) : false}
             manualOnly={isManualTile(tile)}
+            comingSoon={tileComingSoon(tile).length > 0}
             staffOnly={staffOnlyTileIds?.has(tile.id) ?? false}
             claimedBy={claimedBy?.get(tile.id)}
             markersOnly={!activeTeamId}

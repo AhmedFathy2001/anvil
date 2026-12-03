@@ -6,7 +6,7 @@
  * board), its points (a points board) or its place (a challenge). Pure, so the board, the plugin
  * panel, the settle step and the tests all rank the same way.
  */
-import { clockWords } from '@/lib/tileConditions';
+import { clockWords, parseConditions } from '@/lib/tileConditions';
 import { type ScoreRule, scoreWords } from '@/lib/competeScore';
 
 export const COMPETE_MEASURES = ['most', 'fastest', 'cheapest', 'score', 'supplies', 'food', 'longest'] as const;
@@ -18,7 +18,9 @@ export function isCompeteMeasure(v: unknown): v is CompeteMeasure {
 
 /** The tile kinds each measure works on: kills count, timed and raid clears have a time and a fight. */
 const KINDS: Record<CompeteMeasure, string[]> = {
-  most: ['kill', 'timed', 'raid'],
+  // 'drop' (a drop pool or an item set), 'gain' (items gained) and 'stat' (XP or KC off the hiscores)
+  // rank on 'most' alone (lib/competeMore): they have no fight to time or price.
+  most: ['kill', 'timed', 'raid', 'drop', 'gain', 'stat'],
   fastest: ['timed', 'raid'],
   cheapest: ['timed', 'raid', 'kill'],
   score: ['timed', 'raid'],
@@ -48,7 +50,8 @@ export function competeError(tileType: string | null | undefined, measure: Compe
   if (KINDS[measure].includes(tileType ?? '')) return null;
   if (measure === 'fastest' || measure === 'score') return 'This needs a timed or raid tile: those have a clear time.';
   if (measure === 'longest') return 'This needs a kill tile on a boss: the fight is timed from your first hit.';
-  return 'A competitive tile has to be a kill, timed or raid tile.';
+  if (tileType === 'drop' || tileType === 'gain' || tileType === 'stat') return 'Items, XP and hiscores kill counts can only be won by Most.';
+  return 'A competitive tile has to be a kill, timed, raid, item, XP or kill count tile.';
 }
 
 /** Lower is better for time and gear; higher for counts and for how long a fight was survived. */
@@ -57,13 +60,13 @@ export function lowerWins(m: CompeteMeasure): boolean {
 }
 
 /** A result in words: "37 kills", "22:41", "1.2m gear", or a custom score ("24:22"). */
-export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, rule?: ScoreRule | null): string {
+export function resultWords(m: CompeteMeasure, value: number, fmtGp: (n: number) => string, rule?: ScoreRule | null, unit?: { one: string; many: string } | null): string {
   if (m === 'score') return scoreWords(rule ?? {}, value);
   if (m === 'fastest' || m === 'longest') return clockWords(value);
   if (m === 'cheapest') return `${fmtGp(value)} gear`;
   if (m === 'supplies') return `${value.toLocaleString('en-US')} ${value === 1 ? 'supply' : 'supplies'}`;
   if (m === 'food') return `${value.toLocaleString('en-US')} food`;
-  return `${value.toLocaleString('en-US')} ${value === 1 ? 'kill' : 'kills'}`;
+  return `${value.toLocaleString('en-US')} ${value === 1 ? unit?.one ?? 'kill' : unit?.many ?? 'kills'}`;
 }
 
 /** One credited run (a submission) on a competitive tile. */
@@ -166,4 +169,13 @@ export function parsePlaces(raw: unknown): number[] | null {
   const out = v.slice(0, 10).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 1000);
   while (out.length && out[out.length - 1] === 0) out.pop();
   return out.length ? out : null;
+}
+
+/**
+ * Whether the hiscores sweep may credit this tile. Never a tile with play conditions (a streak, gear,
+ * a start count, ToA rules, raids) or a competitive measure: the hiscores only show a total, so those
+ * count from judged plugin facts or a screenshot. The save routes refuse the mix; this holds anyway.
+ */
+export function hiscoresMayCredit(t: { conditions?: string | null; compete?: string | null }): boolean {
+  return !parseConditions(t.conditions ?? null) && !isCompeteMeasure(t.compete);
 }

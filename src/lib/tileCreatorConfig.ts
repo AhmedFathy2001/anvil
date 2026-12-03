@@ -427,6 +427,10 @@ export function howItCountsLine(config: Partial<TileConfig>): { engine: CountEng
   }
   // A raid tile with conditions: the plugin reports each clear, the site checks it against them.
   if (config.tileType === 'raid') {
+    // A run (lib/runKinds) is stored as a raid tile but never called one.
+    if ((config.conditions?.raids ?? []).some((p) => (RUN_IDS as readonly string[]).includes(p.raid))) {
+      return { engine: 'plugin', text: 'Counts by itself: the plugin reports each attempt when it ends, and the site checks how deep it got.' };
+    }
     return { engine: 'plugin', text: 'Counts by itself: the plugin reports each raid it sees finish, and the site checks it against the conditions.' };
   }
   const kind = configKind(config);
@@ -533,6 +537,10 @@ export const KIND_FIELDS_NULL = {
   // Raid / kill / drop / log conditions (lib/tileConditions): cleared like any kind field, so a
   // draft that drops its conditions saves the plain tile.
   conditions: null,
+  // A competitive tile's measure and a score's weights (lib/competeRules, lib/competeScore): they
+  // ride the tile's fight, so they go with its kind like conditions do.
+  compete: null,
+  scoring: null,
 } as const;
 
 /** Kinds where "as a team" vs "one player alone" means something (the full editor shows the toggle). */
@@ -569,6 +577,9 @@ export function comboPartFields(part: ComboPartConfig): Record<string, unknown> 
   const kind = draftKindFields({ ...config, parts: null });
   delete kind.parts;
   delete kind.comboRule;
+  // A combo part is never competitive: the combo's rule decides it.
+  delete kind.compete;
+  delete kind.scoring;
   return {
     ...(id != null ? { id } : {}),
     label: label.trim() || 'Part',

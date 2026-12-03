@@ -9,7 +9,7 @@ import { useDialog } from '@/components/Confirm';
 import { clanFetch } from '@/lib/clanFetch';
 import { pageCount, proofFeedSearch, type ProofFeedQuery, type ProofFlagFilter } from '@/lib/proofFeedQuery';
 import { linkHost, type ProofAttachment } from '@/lib/proofAttachments';
-import { FLAG_TEXT } from '../EventNextStep';
+import { FLAG_SHOWS_NOTE, FLAG_TEXT } from '../EventNextStep';
 import { CheckboxBox } from '@/components/Checkbox';
 
 /**
@@ -377,7 +377,10 @@ export default function ProofFeedClient({ eventId }: { eventId: number }) {
                     </div>
                   )}
                   {s.flaggedReason ? (
-                    <div className="text-sm text-yellow-400 mt-1">{FLAG_TEXT[s.flaggedReason] ?? 'Flagged for a look'}</div>
+                    <>
+                      <div className="text-sm text-yellow-400 mt-1">{FLAG_TEXT[s.flaggedReason] ?? 'Flagged for a look'}</div>
+                      {FLAG_SHOWS_NOTE.has(s.flaggedReason) && s.note && <div className="text-xs text-text-muted mt-1">{s.note}</div>}
+                    </>
                   ) : (
                     s.note && <div className="text-xs text-text-muted mt-1 truncate max-w-[60ch]">“{s.note}”</div>
                   )}

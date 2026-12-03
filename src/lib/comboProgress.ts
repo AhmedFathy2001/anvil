@@ -4,6 +4,7 @@ import { isMilestoneBasis } from '@/lib/statTracking';
 import { parseCapBy } from '@/lib/tileCaps';
 import { parseJsonArray } from '@/lib/tileKinds';
 import { clogTileMode } from '@/lib/clogTileWords';
+import { partUnit } from '@/lib/comboPartView';
 import {
   comboNeeded,
   evaluateCombo,
@@ -130,7 +131,8 @@ export interface ComboView {
   /** Mix: the combined share, 1 = 100%. */
   share: number | null;
   finisherPlayerId: number | null;
-  parts: { id: number; label: string; state: PartState; fraction: number; weight: number }[];
+  /** `unit`: what the part's count is in ("Thieving XP", "kills"; lib/comboPartView partUnit). */
+  parts: { id: number; label: string; state: PartState; fraction: number; weight: number; unit: string }[];
   /** "1 of 2 done" / "75%". */
   summary: string;
 }
@@ -149,7 +151,7 @@ export function comboView(
   const teamState = new Map(parts.map((p) => [p.id, partState(p, inputsOf(p.id))]));
   const partRows = parts.map((p) => {
     const state = teamState.get(p.id)!;
-    return { id: p.id, label: p.label ?? '', state, fraction: partFraction(state), weight: p.comboWeight != null && p.comboWeight > 0 ? p.comboWeight : 1 };
+    return { id: p.id, label: p.label ?? '', state, fraction: partFraction(state), weight: p.comboWeight != null && p.comboWeight > 0 ? p.comboWeight : 1, unit: partUnit(p) };
   });
   if (rule.mode === 'mix') {
     const members = new Map(

@@ -5,6 +5,9 @@ import ClaimAvatars from '@/components/ClaimAvatars';
 import type { ClaimMarker } from '@/lib/tileClaimsView';
 import { useTileHover } from '@/components/TileHoverCard';
 import { tileHoverView } from '@/lib/tileHover';
+import type { ComboView } from '@/lib/comboProgress';
+import { comboCellLine, comboPartLines, comboSegments } from '@/lib/comboPartView';
+import ComboPartsBar from '@/components/board/ComboPartsBar';
 
 interface TileCellProps {
   label: string;
@@ -18,7 +21,7 @@ interface TileCellProps {
    * Count progress. A COMBO (lib/combo) brings its own short `text` ("1 of 2", "75%") and a hover `note`
    * naming each open part's progress ("1 of 2 done — 37/100 searches").
    */
-  progress?: { current: number; required: number; text?: string; note?: string };
+  progress?: { current: number; required: number; text?: string; note?: string; combo?: ComboView };
   statProgress?: { current: number; goal: number; statType?: string };
   expanded?: boolean;
   points?: number;
@@ -42,17 +45,24 @@ interface TileCellProps {
   claimedBy?: ClaimMarker[];
   /** Steady hover or keyboard focus on the tile: warm the dialog's data. */
   onIntent?: () => void;
+  /** Uses a rule the released plugin can't count yet (lib/pluginFeatureGate): a small "Soon" chip. */
+  comingSoon?: boolean;
 }
 
-export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent }: TileCellProps) {
+export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon }: TileCellProps) {
   const anyCompleted = completedBy.length > 0;
   // In markers-only mode the tile never takes a team's "completed" fill — the dots carry that info.
   const isCompleted = anyCompleted && !markersOnly;
   const teamColor = isCompleted ? completedBy[0].color : undefined;
   // Drop, kill and lap tiles all show a count-based partial-progress indicator.
   const isDrop = tileType === 'drop' || tileType === 'kill' || tileType === 'lap' || tileType === 'pvp' || tileType === 'combo';
-  const hasPartialProgress = isDrop && progress && progress.current > 0 && !isCompleted;
+  // A combo is under way once any part has moved, not only once a whole part is done.
+  const hasPartialProgress = isDrop && progress && (progress.current > 0 || !!progress.combo?.parts.some((p) => p.fraction > 0)) && !isCompleted;
   const hasStatProgress = statProgress && statProgress.current > 0 && !isCompleted;
+  // A COMBO with its parts' progress: a segmented bar (one segment per part), and on roomy cells a
+  // short "1 of 2 parts" line. Phones and 5x5 / 7x7 boards keep to the bar; the hover card lists the parts.
+  const combo = tileType === 'combo' && progress?.combo && progress.combo.parts.length > 0 && !isCompleted ? progress.combo : null;
+  const comboLine = combo && (size <= 4 || (expanded && size <= 5)) ? comboCellLine(combo) : null;
 
   const hover = useTileHover(
     tileHoverView({
@@ -65,6 +75,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       points,
       // No one team picked: the count is the furthest team's, so the card says whose it is.
       overview: markersOnly,
+      parts: combo ? comboPartLines(combo) : null,
     }),
     onIntent,
   );
@@ -133,6 +144,16 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
         </div>
       )}
 
+      {/* Coming soon: a corner chip, under the manual marker when both show, never over the label. */}
+      {comingSoon && !isCompleted && (
+        <span
+          className={`absolute ${manualOnly ? 'top-5' : 'top-1'} right-1 rounded-full border border-sky-400/40 bg-sky-950/80 px-1 text-[8px] sm:text-[9px] font-semibold leading-tight text-sky-200`}
+          title="Coming soon: this needs the next Anvil plugin update"
+        >
+          Soon
+        </span>
+      )}
+
       {/* Union/spectator view: a dot per completing team, kept clear of the point (top-left) and
           manual (top-right) corners. Replaces the single-team fill so the board reads per-team. */}
       {markersOnly && anyCompleted && (
@@ -195,7 +216,10 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
           'leading-tight font-medium px-0.5 max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere] max-sm:[hyphens:auto]',
           icon ? 'mt-0.5' : '',
           // Phones: the count under the name is 12px now; lift the name clear of it.
-          !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) ? 'max-sm:mb-3.5' : '',
+          !combo && !isCompleted && ((isDrop && progress) || (statProgress && statProgress.goal > 0)) ? 'max-sm:mb-3.5' : '',
+          // A combo: two lines at most, lifted clear of its bar (and its parts line where shown).
+          combo && 'line-clamp-2 [overflow-wrap:anywhere]',
+          combo && (comboLine ? 'mb-2 sm:mb-5' : 'mb-2'),
           expanded
             ? size <= 3
               ? 'text-sm sm:text-base'
@@ -213,8 +237,22 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
         {label}
       </span>
 
+      {/* Combo: each part's own progress as a segment, the parts done under the name where it fits. */}
+      {combo && (
+        <div className="absolute bottom-0 left-0 right-0">
+          {comboLine && (
+            <div className="max-sm:hidden mb-0.5 truncate px-1 text-[10px] leading-tight text-yellow-400 font-medium">{comboLine}</div>
+          )}
+          <ComboPartsBar
+            segments={comboSegments(combo)}
+            className="h-1.5 rounded-b-lg overflow-hidden"
+            label={`${comboCellLine(combo)}: ${comboPartLines(combo).map((p) => `${p.label} ${p.text}`).join('; ')}`}
+          />
+        </div>
+      )}
+
       {/* Drop tile progress indicator */}
-      {isDrop && progress && !isCompleted && (
+      {!combo && isDrop && progress && !isCompleted && (
         <div className="absolute bottom-0 left-0 right-0">
           <div className="flex items-center justify-center mb-0.5">
             <span className="text-[12px] leading-none sm:text-[10px] sm:leading-normal text-yellow-400 font-medium" title={progress.note}>

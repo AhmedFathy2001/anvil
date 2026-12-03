@@ -86,9 +86,9 @@ export default function AnvilTaskEditor({
   }
 
   return (
-    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] focus:outline-none flex items-start justify-center overflow-y-auto p-4 sm:p-8">
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] focus:outline-none flex items-start justify-center overflow-y-auto sm:p-6">
       <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={requestClose} />
-      <div className="relative w-full max-w-xl border border-gold/30 bg-card-bg rounded-2xl shadow-2xl shadow-black/50">
+      <div className="relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 border-gold/30 sm:border bg-card-bg sm:rounded-2xl shadow-2xl shadow-black/50">
         <div className="flex items-center justify-between gap-3 px-5 py-3 border-b border-card-border">
           <div className="flex items-center gap-2 min-w-0">
             <span className="w-1 h-5 bg-gold rounded-full shrink-0" />

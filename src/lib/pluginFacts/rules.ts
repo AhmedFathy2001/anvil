@@ -257,8 +257,9 @@ export function pvpKeys(targets: string[], roster: { name: string; teamId: numbe
 export function buildEventRules(cfg: RulesConfigIn, opts: RulesOpts = {}): EventRule[] {
   const done = new Set((cfg.completedTiles ?? []).map((c) => c.tileId));
   const combo = new Map((cfg.trackedCombos ?? []).map((c) => [c.tileId, c.label]));
-  const open = (r: PlainTile & { completed?: boolean }) => !r.completed && !done.has(r.tileId) && (r.currentAmount ?? 0) < Math.max(1, r.requiredAmount ?? 1);
-  const base = (r: PlainTile, on: EventRule['on']): EventRule => ({ t: r.tileId, label: r.label, have: r.currentAmount ?? 0, of: Math.max(1, r.requiredAmount ?? 1), on });
+  const open = (r: PlainTile & { completed?: boolean }) => !r.completed && !done.has(r.tileId) && (isCompeteMeasure(r.compete) || (r.currentAmount ?? 0) < Math.max(1, r.requiredAmount ?? 1));
+  // A contest gets an unreachable goal: a released plugin stops counting a tile at its goal (RuleEngine.credit).
+  const base = (r: PlainTile, on: EventRule['on']): EventRule => ({ t: r.tileId, label: r.label, have: r.currentAmount ?? 0, of: isCompeteMeasure(r.compete) ? COMPETE_OPEN : Math.max(1, r.requiredAmount ?? 1), on });
   const out: EventRule[] = [];
   for (const r of cfg.trackedTimed ?? []) {
     if (r.completed || done.has(r.tileId) || !r.activity) continue;
@@ -357,13 +358,14 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
     // A ToA-level drop tile is judged off the loot's raid level, which an older plugin never sends.
     if (d.conditions?.toaLevel && opts.raidFacts === false) continue;
     const perItem = !!d.itemRequirements?.length;
-    if (perItem ? done.has(d.tileId) : d.currentAmount >= d.requiredAmount) continue;
+    // A contest (lib/competeMore) never completes mid-event: every drop past the goal still ranks.
+    if (!isCompeteMeasure(d.compete) && (perItem ? done.has(d.tileId) : d.currentAmount >= d.requiredAmount)) continue;
     const ids = perItem ? d.itemRequirements!.map((r) => r.itemId) : d.itemIds ?? [];
     const rule: DropRule = {
       t: d.tileId,
       label: named(d),
       have: d.currentAmount,
-      of: d.requiredAmount,
+      of: isCompeteMeasure(d.compete) ? COMPETE_OPEN : d.requiredAmount,
       // A ToA-level tile can refuse a drop the client would have counted: never its own line.
       simple: isSimpleDrop(d) && !d.conditions?.toaLevel,
       ...(d.acceptedSources?.length ? { src: d.acceptedSources } : {}),

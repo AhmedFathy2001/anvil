@@ -15,11 +15,13 @@ import {
   pluginSeenVerdict,
   pluginVersionVerdict,
   raidPluginVerdict,
+  nextPluginVerdict,
   type CheckVerdict,
 } from '@/lib/tileRequirementChecks';
 import { parseConditions } from '@/lib/tileConditions';
 import { RAID_FACTS_MIN_PLUGIN, startCountOfSnapshot, takeSentence, teamTakeLine, tileStartKeys, tileStartWhat } from '@/lib/tileConditionsCheck';
 import { isIndividualMode } from '@/lib/statTracking';
+import { NEXT_PLUGIN, nextPluginPending } from '@/lib/pluginFeatureGate';
 import { CLOG_TILE_MIN_PLUGIN, tileNeeds, type NeedCheck, type TileNeeds, type TileNeedsLike } from '@/lib/tileRequirements';
 
 // "Before you start", the per-player half: run a tile's checks (lib/tileRequirements) for the VIEWING
@@ -166,6 +168,8 @@ function verdictFor(
       return pluginVersionVerdict(ctx.seen.get(m.accountId) ?? null, CLOG_TILE_MIN_PLUGIN);
     case 'raid-plugin-version':
       return raidPluginVerdict(ctx.seen.get(m.accountId) ?? null, RAID_FACTS_MIN_PLUGIN);
+    case 'next-plugin-version':
+      return nextPluginVerdict(ctx.seen.get(m.accountId) ?? null, NEXT_PLUGIN, nextPluginPending());
     case 'start-count': {
       // The count is the one recorded for this board when it started (event_participants.stats_snapshot).
       const bar = parseConditions(tile.conditions)?.startCount;

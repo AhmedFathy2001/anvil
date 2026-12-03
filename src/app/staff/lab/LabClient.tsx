@@ -5,7 +5,9 @@ import { useEffect, useState } from 'react';
 
 import LocalTime from '@/components/LocalTime';
 
-import { sessionLive } from './sessionLive';
+import { sessionLive, sessionUpcoming } from './sessionLive';
+import DateTimePicker from '@/components/DateTimePicker';
+import { LAB_START_CHOICES, MAX_LAB_HOURS, type LabStartChoice } from '@/lib/labRules';
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
@@ -41,11 +43,13 @@ interface Character {
 export default function LabClient() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
-  const [maxHours, setMaxHours] = useState(24);
+  const [maxHours, setMaxHours] = useState(MAX_LAB_HOURS);
   const [loading, setLoading] = useState(true);
   const [picked, setPicked] = useState<number[]>([]);
   const [name, setName] = useState('');
   const [hours, setHours] = useState(2);
+  const [startChoice, setStartChoice] = useState<LabStartChoice>('now');
+  const [customStart, setCustomStart] = useState('');
   const [formatKey, setFormatKey] = useState<LabFormatKey>('classic');
   const [boardSize, setBoardSize] = useState(3);
   const [placement, setPlacement] = useState<LabPlacement>('team');
@@ -92,6 +96,8 @@ export default function LabClient() {
       body: JSON.stringify({
         name,
         hours,
+        start: startChoice,
+        customStart: startChoice === 'custom' ? customStart : undefined,
         boardSize,
         accountIds: picked,
         format: formatKey,
@@ -167,6 +173,30 @@ export default function LabClient() {
               </div>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
+              <div className="text-sm text-gray-300">
+                Starts
+                <Select
+                  value={startChoice}
+                  onChange={(v) => setStartChoice(v as LabStartChoice)}
+                  options={LAB_START_CHOICES}
+                  ariaLabel="Starts"
+                  className="mt-1"
+                />
+              </div>
+              {startChoice === 'custom' && (
+                <div className="text-sm text-gray-300">
+                  Start time
+                  <div className="mt-1">
+                    <DateTimePicker value={customStart} onChange={setCustomStart} placeholder="Pick a time" ariaLabel="Start time" />
+                  </div>
+                </div>
+              )}
+            </div>
+            <p className="-mt-2 text-xs text-text-muted">
+              Before it starts you can build and change tiles freely. A lab board&apos;s tiles stay editable after it starts too.
+              It runs for up to {maxHours / 24} days.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-sm text-gray-300">
                 Name
                 <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Maggot King pet" className="mt-1" />
@@ -240,7 +270,7 @@ export default function LabClient() {
               )}
             </div>
             <p className="text-xs text-text-muted">
-              {labTileCount(fmt, boardSize)} tile{labTileCount(fmt, boardSize) === 1 ? '' : 's'} ·{' '}
+              {labTileCount(fmt, boardSize)} tile{labTileCount(fmt, boardSize) === 1 ? '' : 's'},{' '}
               {placement === 'solo'
                 ? `every entrant on their own (${picked.length + fieldPlayers} entrants)`
                 : `your characters on "Lab"${fieldPlayers > 0 ? `, ${Math.ceil(fieldPlayers / Math.max(1, teamSize))} test teams of up to ${teamSize}` : ''}`}
@@ -263,11 +293,11 @@ export default function LabClient() {
             {error && <p className="text-sm text-red-400">{error}</p>}
             <button
               type="button"
-              disabled={busy || picked.length === 0}
+              disabled={busy || picked.length === 0 || (startChoice === 'custom' && !customStart)}
               onClick={start}
               className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50"
             >
-              {busy ? (fieldPlayers > 20 ? 'Seating the field…' : 'Starting…') : 'Start session'}
+              {busy ? (fieldPlayers > 20 ? 'Seating the field…' : 'Creating…') : startChoice === 'now' ? 'Start session' : 'Create session'}
             </button>
           </div>
         )}
@@ -284,21 +314,22 @@ export default function LabClient() {
           <ul className="space-y-2">
             {sessions.map((s) => {
               const live = sessionLive(s);
+              const upcoming = sessionUpcoming(s);
               return (
                 <li key={s.id} className={`rounded-xl border border-card-border bg-card-bg ${live ? '' : 'opacity-60'}`}>
                   <ClanLink href={`/staff/lab/${s.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-brown-light/30">
                     <span className={`rounded px-2 py-0.5 text-xs ${live ? 'bg-accent-green/15 text-accent-green-light' : 'bg-brown-light text-text-muted'}`}>
-                      {live ? 'Live' : 'Ended'}
+                      {upcoming ? 'Not started' : live ? 'Live' : 'Ended'}
                     </span>
                     <span className="font-medium text-gray-100">{s.name}</span>
                     <span className="text-sm text-text-muted">
                       {s.characters.slice(0, 4).join(', ')}
                       {s.characters.length > 4 ? ` +${s.characters.length - 4} more` : ''}
-                      {s.testPlayers > 0 ? ` · ${s.testPlayers.toLocaleString()} test player${s.testPlayers === 1 ? '' : 's'}` : ''}
+                      {s.testPlayers > 0 ? `, ${s.testPlayers.toLocaleString()} test player${s.testPlayers === 1 ? '' : 's'}` : ''}
                     </span>
                     <span className="ml-auto text-xs text-text-muted">
-                      {live ? 'ends ' : 'ended '}
-                      <LocalTime date={s.forceEndedAt ?? s.endDate ?? ''} />
+                      {upcoming ? 'starts ' : live ? 'ends ' : 'ended '}
+                      <LocalTime date={upcoming ? (s.startDate ?? '') : (s.forceEndedAt ?? s.endDate ?? '')} />
                     </span>
                   </ClanLink>
                 </li>

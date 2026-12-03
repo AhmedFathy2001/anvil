@@ -139,11 +139,15 @@ export function practiceTeams(seats: { id: number; rsn: string }[], sides: Pract
 /**
  * Do this board's tiles freeze because it has started? A real board's do — its rules must not shift
  * under the players. A practice board is always running (it starts the moment it is made) and
- * authoring it while it runs is the point, so its tiles never freeze. Every tile-authoring route and
- * the tile editor ask this one question.
+ * authoring it while it runs is the point, so its tiles never freeze. A staff tile-lab board (`lab`,
+ * set by lib/lab withLabFlag from the lab clan, never a column) is a test board for the same reason.
+ * Every tile-authoring route and the tile editor ask this one question.
  */
-export function tilesFrozenByStart(e: { practice?: boolean | null; startDate?: string | null }, now = Date.now()): boolean {
-  if (e.practice) return false;
+export function tilesFrozenByStart(
+  e: { practice?: boolean | null; lab?: boolean | null; startDate?: string | null },
+  now = Date.now(),
+): boolean {
+  if (e.practice || e.lab) return false;
   const start = Date.parse(e.startDate ?? '');
   return Number.isFinite(start) && start <= now;
 }

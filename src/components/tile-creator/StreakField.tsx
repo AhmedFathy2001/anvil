@@ -14,6 +14,7 @@ export default function StreakField({
   solo,
   onSolo,
   competitive,
+  onUseStreak,
   disabled,
 }: {
   value: StreakRule | null | undefined;
@@ -23,6 +24,8 @@ export default function StreakField({
   onSolo: () => void;
   /** A competitive tile can't also be a streak. */
   competitive: boolean;
+  /** Drop the contest and use the streak instead (the choice offered while the tile competes). */
+  onUseStreak?: () => void;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -40,7 +43,24 @@ export default function StreakField({
         description="One player’s streak: dying resets their count to 0. The tile completes when someone’s streak reaches the amount."
         className="text-xs"
       />
-      {competitive && <p className="text-xs text-text-muted">Turn off the competitive measure to use this.</p>}
+      {competitive && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+          <span>A streak is pass or fail, so it can’t also rank teams. Pick one: keep the contest, or count kills in a row.</span>
+          {onUseStreak && (
+            <button
+              type="button"
+              onClick={() => {
+                onUseStreak();
+                if (!solo) onSolo();
+              }}
+              disabled={disabled}
+              className="min-h-11 sm:min-h-9 rounded-lg border border-gold/40 px-3 text-gold hover:bg-gold/10 focus-visible:outline-2 focus-visible:outline-gold disabled:opacity-50"
+            >
+              Use kills in a row instead
+            </button>
+          )}
+        </div>
+      )}
       {value && (
         <>
           <Checkbox

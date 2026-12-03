@@ -1,9 +1,12 @@
 import { POST as submitRoute } from '@/app/api/events/[eventId]/submissions/route';
-import { boardFor, loadTrackedConfig } from '@/lib/pluginFacts/load';
-import { coalesce, crossesProofMilestone, matchFacts, type Credit } from '@/lib/pluginFacts/match';
-import { loadGearCheck } from '@/lib/gearCheck';
+import { boardFor, loadTrackedConfig, type TrackedConfig } from '@/lib/pluginFacts/load';
+import { coalesce, crossesProofMilestone, matchFacts, trackedTileIds, type Credit } from '@/lib/pluginFacts/match';
+import { gearCheckForTiles, loadGearCheck } from '@/lib/gearCheck';
 import { competeLines } from '@/lib/competeSettle';
-import { MAX_FACTS, parseFacts } from '@/lib/pluginFacts/parse';
+import { MAX_FACTS, parseFacts, parseToaReads } from '@/lib/pluginFacts/parse';
+import { accountsOnTeams, loadToaPool, poolMember, storeToaReads } from '@/lib/toaPartyReadsDb';
+import { pickPartyRead, toPartyRead, type PartyRead } from '@/lib/toaPartyReads';
+import { playedCharacter } from '@/lib/pluginAccount';
 import { decideFactClaim, settledIds, splitDuplicates } from '@/lib/pluginFacts/factIds';
 import { factOwner, settledFactIds, settleFacts, tileFactIds } from '@/lib/pluginFacts/factIdStore';
 import { creditOutcome, planSubmissions, retryFacts, type Coop, type Outcome } from '@/lib/pluginFacts/plan';
@@ -23,6 +26,20 @@ import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { worldModeOf } from '@/lib/worldModeRequest';
 
 export const dynamic = 'force-dynamic';
+
+/** Every board (event, team) this config credits: its own, and each tracked tile's. */
+function boardsOf(cfg: TrackedConfig): { eventId: number; teamId: number }[] {
+  const out = new Map<string, { eventId: number; teamId: number }>();
+  const add = (b: { eventId: number; teamId: number } | null | undefined) => {
+    if (b) out.set(`${b.eventId}:${b.teamId}`, { eventId: b.eventId, teamId: b.teamId });
+  };
+  add(boardFor(cfg, null));
+  for (const [key, list] of Object.entries(cfg as unknown as Record<string, unknown>)) {
+    if (!key.startsWith('tracked') || !Array.isArray(list)) continue;
+    for (const e of list as { board?: { eventId: number; teamId: number } | null }[]) add(e.board);
+  }
+  return [...out.values()];
+}
 
 const MAX_SUBMISSIONS = 40;
 
@@ -75,6 +92,13 @@ export async function POST(request: Request) {
   const settled = owner ? await settledFactIds(owner, sentIds).catch(() => new Set<string>()) : new Set<string>();
   const { fresh: facts, duplicateIds } = splitDuplicates(sent, settled);
   const duplicate = new Set(duplicateIds);
+  // ToA invocations (lib/toaPartyReads): store this character's Invocations-tab reads (from its ToA
+  // facts and its `toa` facts, which credit nothing) before anything can return, so a teammate's
+  // first kill finds them. Judging against the party's pool happens below, once the boards are known.
+  // An older plugin sends no entry time: nothing stored, its facts judged as before.
+  const toaReads = [...facts.flatMap((f) => (f.inv?.e0 != null ? [f.inv] : [])), ...parseToaReads(body?.facts)];
+  const toaWho = toaReads.length ? await resolvePluginCharacter(request).then((w) => (w ? poolMember(w.accountId) : null)).catch(() => null) : null;
+  if (toaWho) await storeToaReads(toaWho, toaReads).catch((err) => console.warn('[plugin/facts] toa reads not stored', (err as Error).message));
   // A running Boss Rush counts kill facts first, board or no board (lib/itemHuntDb creditRushKills):
   // each fact once per rush, by its id. A failure here never stands in the way of a board's credit.
   const rushHit = new Set<number>();
@@ -131,7 +155,31 @@ export async function POST(request: Request) {
   }
   const cfg = loaded.cfg;
 
-  const matched = matchFacts(facts, cfg, gear);
+  // Each ToA fact's pooled read (lib/toaPartyReads pickPartyRead): its own read, else the newest fresh
+  // read of a teammate who named it in the raid and is on the same team on a board here. If the pool
+  // can't be reached, each fact is judged on its own read alone, never refused for the outage alone.
+  if (facts.some((f) => f.inv?.e0 != null)) {
+    const self = toaWho ?? { accountId: 0, rsn: playedCharacter(request)?.rsn ?? '' };
+    const mine = new Map(facts.flatMap((f) => {
+      const r = toPartyRead(self, f.inv);
+      return r ? [[f, r] as const] : [];
+    }));
+    let pool: PartyRead[] = [];
+    if (toaWho && mine.size) {
+      try {
+        const loaded = await loadToaPool(toaWho.accountId, [...mine.values()]);
+        const others = [...new Set(loaded.map((r) => r.accountId).filter((id) => id !== toaWho.accountId))];
+        const team = others.length ? await accountsOnTeams(boardsOf(cfg), others) : new Set<number>();
+        pool = loaded.filter((r) => r.accountId === toaWho.accountId || team.has(r.accountId));
+      } catch (err) {
+        console.warn('[plugin/facts] toa read pool failed', (err as Error).message);
+      }
+    }
+    for (const [f, r] of mine) f.toa = pickPartyRead(r, pool);
+  }
+  // Each tile's gear is valued on the prices as they stood when it opened (lib/frozenPrices).
+  const tileGear = gear ? await gearCheckForTiles(gear, trackedTileIds(cfg)).catch(() => gear) : undefined;
+  const matched = matchFacts(facts, cfg, tileGear);
   // A fact that matched nothing on the site (the plugin thought it did): worth a trace while rules settle.
   const hit = new Set(matched.credits.flatMap((c) => c.fi ?? []));
   facts.forEach((f, i) => {
@@ -225,7 +273,10 @@ export async function POST(request: Request) {
   }
   console.info('[plugin/facts] timing', { ms: Date.now() - t0, ...marks, facts: facts.length, filings: plans.length });
   const retry = [
-    ...retryFacts(facts, credits, (c) => (outcomes.has(c) ? creditOutcome(outcomes.get(c)!) : undefined)).map((f) => {
+    ...retryFacts(facts, credits, (c) => (outcomes.has(c) ? creditOutcome(outcomes.get(c)!) : undefined)).map((sentBack) => {
+      // The pooled ToA read is the site's own working: worked out again when the fact comes back.
+      const f = { ...sentBack };
+      delete f.toa;
       const on = f.id ? alreadyOn.get(f.id) : undefined;
       return on ? { ...f, done: [...new Set([...(f.done ?? []), ...on])] } : f;
     }),

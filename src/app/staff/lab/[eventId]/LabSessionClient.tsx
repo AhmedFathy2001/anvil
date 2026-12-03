@@ -8,9 +8,9 @@ import { useRouter } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import LocalTime from '@/components/LocalTime';
-import { LAB_KEEP_DAYS } from '@/lib/labRules';
+import { LAB_KEEP_DAYS, LAB_TIMING_HELP, MAX_LAB_HOURS } from '@/lib/labRules';
 
-import { sessionLive } from '../sessionLive';
+import { sessionLive, sessionUpcoming } from '../sessionLive';
 import LabFeedChatPanel from './LabFeedChatPanel';
 import LabFieldPanel from './LabFieldPanel';
 import LabMissionsPanel from './LabMissionsPanel';
@@ -167,6 +167,8 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
   if (!data) return <p className="text-sm text-text-muted">Loading…</p>;
   const { event } = data;
   const live = sessionLive(event);
+  const upcoming = sessionUpcoming(event);
+  const tileCount = data.tiles.filter((t) => t.parentTileId == null).length;
   const doneBy = new Map(data.tileCounts.map((c) => [c.tileId, c]));
   const teamCount = data.teams.teams.length;
   const testTeams = data.teams.teams.filter((t) => t.members.length > 0 && t.members.every((m) => m.test)).length;
@@ -186,13 +188,26 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
           <span className="h-6 w-1 rounded-full bg-gold" />
           {event.name}
           <span className={`rounded px-2 py-0.5 text-xs font-normal ${live ? 'bg-accent-green/15 text-accent-green-light' : 'bg-brown-light text-text-muted'}`}>
-            {live ? 'Live' : 'Ended'}
+            {upcoming ? 'Not started' : live ? 'Live' : 'Ended'}
           </span>
         </h1>
         <p className="text-sm text-text-muted">
-          {live ? 'Ends ' : 'Ended '}
-          <LocalTime date={event.forceEndedAt ?? event.endDate ?? ''} /> · {event.modeLabel}
-          {event.placement === 'solo' ? ' · solo' : ''} · {data.tiles.filter((t) => t.parentTileId == null).length} tiles ·{' '}
+          {upcoming ? (
+            <>
+              Starts <LocalTime date={event.startDate ?? ''} />, ends <LocalTime date={event.endDate ?? ''} />
+            </>
+          ) : (
+            <>
+              {live ? 'Ends ' : 'Ended '}
+              <LocalTime date={event.forceEndedAt ?? event.endDate ?? ''} />
+            </>
+          )}
+        </p>
+        <p className="text-sm text-text-muted">
+          {event.modeLabel}
+          {event.placement === 'solo' ? ', solo' : ''}, {tileCount} tile{tileCount === 1 ? '' : 's'}
+        </p>
+        <p className="text-sm text-text-muted">
           {own.map((p) => p.name).join(', ')}
           {testPlayers > 0 ? ` + ${testPlayers} test player${testPlayers === 1 ? '' : 's'}` : ''}
         </p>
@@ -203,11 +218,19 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
           Edit tiles
         </ClanLink>
         <ClanLink href={`/c/${LAB_SLUG}/events/${event.id}`} className={btn}>View board</ClanLink>
-        <button type="button" className={btn} disabled={!!busy} onClick={() => act('extend', { hours: 1 })}>
-          {live ? 'Run 1h from now' : 'Restart for 1h'}
+        {upcoming && (
+          <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['start-now']} onClick={() => act('start-now')}>
+            Start now
+          </button>
+        )}
+        <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['end-in-hour']} onClick={() => act('end-in-hour')}>
+          End in 1 hour
+        </button>
+        <button type="button" className={btn} disabled={!!busy} title={LAB_TIMING_HELP['extend-day']} onClick={() => act('extend-day')}>
+          Extend by 24 hours
         </button>
         {live && (
-          <button type="button" className={btn} disabled={!!busy} onClick={() => act('end')}>End now</button>
+          <button type="button" className={btn} disabled={!!busy} title="Ends the session right now." onClick={() => act('end')}>End now</button>
         )}
         <button type="button" className={btn} disabled={!!busy} onClick={() => act('reset')}>Reset progress</button>
         <span className="inline-flex items-center gap-2">
@@ -236,6 +259,10 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
       </div>
       {error && <p className="text-sm text-red-400">{error}</p>}
       <p className="text-xs text-text-muted">
+        End in 1 hour sets the end to an hour from now (and starts or reopens the session if needed). Extend by 24
+        hours moves the end a day later, up to {MAX_LAB_HOURS / 24} days.{upcoming ? ' Start now starts it straight away and keeps the end time.' : ''}
+      </p>
+      <p className="text-xs text-text-muted">
         In the plugin, the session is your active board within ~30s (one config poll). Reset keeps the tiles and the
         characters and wipes everything credited, so the same test can run again. An ended session is deleted
         automatically {LAB_KEEP_DAYS} days after it ends.
@@ -258,11 +285,11 @@ export default function LabSessionClient({ eventId }: { eventId: number }) {
                 <div className="font-medium text-gray-100">{t.label}</div>
                 <div className="text-text-muted">
                   {t.tileType ?? 'standard'}
-                  {t.trackedStat ? ` · ${t.trackedStat} ${t.statGoal ?? ''}` : ''}
-                  {event.scoringMode === 'points' ? ` · ${t.points} pts` : ''}
+                  {t.trackedStat ? `, ${t.trackedStat} ${t.statGoal ?? ''}` : ''}
+                  {event.scoringMode === 'points' ? `, ${t.points} pts` : ''}
                 </div>
                 {t.mission && (
-                  <div className="mt-1 text-gold">mission · {t.closedAt ? 'closed' : t.revealedAt ? 'live' : 'hidden'}</div>
+                  <div className="mt-1 text-gold">mission, {t.closedAt ? 'closed' : t.revealedAt ? 'live' : 'hidden'}</div>
                 )}
                 {!t.mission && event.revealPolicy !== 'all' && (
                   <div className="mt-1 text-text-muted">{t.closedAt ? 'closed' : t.revealedAt ? 'open' : 'not drawn yet'}</div>

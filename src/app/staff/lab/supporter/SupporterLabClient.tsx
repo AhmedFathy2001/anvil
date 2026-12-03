@@ -100,7 +100,7 @@ export default function SupporterLabClient() {
             )}
             Everyone sees you as: <b>{state.effective ? SUPPORTER_TIERS[state.effective].name : 'not a supporter'}</b>.{' '}
             <ClanLink href="/profile" className="text-gold hover:underline">Your profile</ClanLink>
-            {' · '}
+            {', '}
             <ClanLink href="/supporter" className="text-gold hover:underline">Tier page</ClanLink>
           </p>
         )}
@@ -166,7 +166,7 @@ export default function SupporterLabClient() {
               {/* eslint-disable-next-line @next/next/no-img-element -- the exact file Discord fetches */}
               <img src={`/icons/supporter-${t}.png`} alt="" width={20} height={20} className="rounded-full" />
               <span className="font-semibold">Zezima</span>
-              <span className="text-text-dim">· {SUPPORTER_TIERS[t].name}</span>
+              <span className="text-text-dim">({SUPPORTER_TIERS[t].name})</span>
             </div>
           ))}
         </div>
