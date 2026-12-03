@@ -3,7 +3,7 @@
 import { itemIconUrl } from '@/lib/tileIcons';
 import { useUnsavedChanges, UnsavedIndicator } from "@/components/UnsavedChanges";
 import { stableKey } from "@/lib/unsavedChanges";
-import { useState, useRef, useEffect, useCallback, useMemo, useContext, type Dispatch, type SetStateAction } from "react";
+import { createContext, useState, useRef, useEffect, useCallback, useMemo, useContext, type Dispatch, type SetStateAction } from "react";
 import {
   KIND_FIELDS_CLEARED,
   activityIsRaid,
@@ -80,6 +80,7 @@ import { TILE_TYPES, competeKindOf, countsFrom, firstKindOf, limitsApply, subKin
 import { needCount, tileNeeds } from '@/lib/tileRequirements';
 import { formatGp } from '@/lib/itemPrices';
 import RaidWaveFields from '@/components/tile-editor/RaidWaveFields';
+import { classicHiddenNote, classicHiddenSettings } from '@/lib/tileEditorClassic';
 import { FightAdvanced, LimitCards, WinRow, fightAdvancedCount } from '@/components/tile-editor/FightRules';
 import { ComingSoonChip, EditorSection, FOCUS, PillGroup, RailStat, TAP } from '@/components/tile-editor/parts';
 
@@ -145,7 +146,43 @@ interface Props {
   onAutoSaved?: Props['onSaved'];
   /** Part editor only: lets the combo editor commit this part when another is opened. */
   saveRef?: { current: (() => void) | null };
+  /**
+   * 'large' (the default): the new editor (components/tile-editor), Type, What counts, How it's won,
+   * Limits and a side rail. 'classic': the long single-column form where every field is set by hand,
+   * for the narrow docked side panel. Both edit and save the same fields; the classic form leaves some
+   * off the page (lib/tileEditorClassic) and keeps them as they are. A combo's parts follow their combo.
+   */
+  layout?: TileEditorLayout;
+  /** Classic form: switch this editor to the large one (keeps whatever was typed). */
+  onOpenLarge?: () => void;
 }
+
+export type TileEditorLayout = 'large' | 'classic';
+/** A combo's part editors open in the layout their combo is shown in. */
+const TileEditorLayoutContext = createContext<TileEditorLayout>('large');
+
+// The classic form's kind grid. A tile is exactly ONE kind; the kind decides which fields show, and
+// switching kind clears the others (with one step of undo). Raids and wave or delve runs share one
+// kind: a raid tile may hold both, and reads as a run tile while every pick is a run.
+const CLASSIC_KINDS: { key: TileKind; label: string; blurb: string }[] = [
+  { key: 'standard', label: 'Screenshot', blurb: 'Players send a screenshot and a captain or staff member checks it. Nothing is tracked.' },
+  { key: 'skill', label: 'Skill XP', blurb: 'Done when a skill gains (or reaches) an XP goal. Read from the hiscores.' },
+  { key: 'kills', label: 'Kills', blurb: 'Kills of any boss or monster. Counted from the hiscores when every monster picked is on them, otherwise by the plugin as you play.' },
+  { key: 'drop', label: 'Drop (any of these)', blurb: 'Drops from a list of items. Repeats count, or switch to different items only.' },
+  { key: 'collection', label: 'Item set (all of these)', blurb: 'Every item, each with its own count (a full Moons set), or named sets for "complete 2 Barrows sets".' },
+  { key: 'lap', label: 'Agility laps', blurb: 'Laps of an agility course, or Hallowed Sepulchre floors or full runs. Only laps run during the event count.' },
+  { key: 'pvp', label: 'PvP kill', blurb: 'Kill rival team members, or a named player, in the Wilderness or on PvP worlds. Safe minigames never count.' },
+  { key: 'gain', label: 'Item gain', blurb: 'Catch, cook or gather an item: counted from what lands in the inventory.' },
+  { key: 'timed', label: 'Timed clear', blurb: 'Clear an activity under a time (Inferno, raids, Colosseum). The plugin times it.' },
+  { key: 'deathless', label: 'Deathless raid', blurb: 'Finish a raid with nobody in the party dying.' },
+  { key: 'raid', label: 'Raids, waves or delves', blurb: 'Clears of the raids you pick, or a wave or delve reached in one run, each with its own bar (time, party, scale, level), plus rules for the whole tile.' },
+  { key: 'lms', label: 'LMS placement', blurb: 'Place in the top few of Last Man Standing (1 = win), a number of times.' },
+  { key: 'value', label: 'Loot value', blurb: 'Loot worth a set amount of gp: one big haul, or hauls adding up to it.' },
+  { key: 'diary', label: 'Diary', blurb: 'Finish achievement diary tiers during the event: a set diary, or any diary of a tier.' },
+  { key: 'clog', label: 'Collection log', blurb: 'New collection log slots during the event, or whole pages finished.' },
+  { key: 'ca', label: 'Combat task', blurb: 'Combat Achievement tasks done during the event: set tasks, or any task of a tier.' },
+  { key: 'combo', label: 'Combo (mix of tiles)', blurb: 'Several tiles of any kind in one: done when any one, all, or at least some of them are done.' },
+];
 
 // Everything a lap tile can target: the agility courses, then the Hallowed Sepulchre. The
 // Sepulchre isn't a lap course — it announces floor completions in its own chat line — but it's
@@ -683,7 +720,13 @@ function TileTrackingEditor({
   onAutoSaved,
   saveRef,
   unlockedLive = false,
+  layout: layoutProp,
+  onOpenLarge,
 }: Props) {
+  // A combo's part editor has no layout of its own: it follows the combo it sits in.
+  const layoutAround = useContext(TileEditorLayoutContext);
+  const layout: TileEditorLayout = layoutProp ?? layoutAround;
+  const narrow = layout === 'classic';
   // Difficulty bands, ascending — the tier picker sets points to a band's floor, and the
   // current points value maps back to whichever band it falls in.
   const bands = (tierBands && tierBands.length > 0 ? [...tierBands] : [...DEFAULT_TIER_BANDS])
@@ -3798,7 +3841,7 @@ function TileTrackingEditor({
                 </div>
 
                 {effortRaidMode && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className={narrow ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-1 sm:grid-cols-3 gap-2'}>
                     <div>
                       <label className="block text-xs text-text-muted mb-1">Personal unique rate</label>
                       <div className="flex items-center gap-1.5">
@@ -4356,8 +4399,152 @@ function TileTrackingEditor({
     );
   }
 
+  // ─── The classic form (the docked side panel) ─────────────────────────────────────────────
+  // One column, every field set by hand: the kind grid, then the kind's own fields, then the rest. The
+  // same fields and the same save as the large editor; what it has no control for (lib/tileEditorClassic)
+  // is held as loaded and saved back untouched, and the panel says which settings those are.
+  function renderClassic() {
+    const counts = countsFrom(f, derived);
+    const soon = new Set(comingSoonNow);
+    const hidden = classicHiddenSettings(liveTile as unknown as Parameters<typeof classicHiddenSettings>[0]);
+    const hiddenNote = classicHiddenNote(hidden, !!onOpenLarge);
+    const needs = asPart ? 0 : needCount(tileNeeds(liveTile as unknown as Parameters<typeof tileNeeds>[0]));
+    const pending = nextPluginPending();
+    // Raids and wave or delve runs are one kind here: a raid tile may hold both.
+    const shownKind: TileKind = kind === 'run' ? 'raid' : kind;
+    const pickKind = (k: TileKind) => {
+      if (k === shownKind) return;
+      changeKind(k);
+    };
+    return (
+      <TileEditorLayoutContext.Provider value="classic">
+        <div
+          className="space-y-4"
+          onInputCapture={markTouched}
+          onChangeCapture={markTouched}
+          onKeyDownCapture={markTouched}
+          onPointerDownCapture={markTouched}
+        >
+          {overrideBlock}
 
-  return renderV2();
+          {!asPart && (
+            <div className="rounded-lg border border-card-border bg-gold/[0.06] px-3 py-2.5" aria-live="polite">
+              <p className="text-xs text-text-muted">Reads as</p>
+              <p className="mt-0.5 text-sm font-semibold leading-snug text-foreground break-words">{readsAs}</p>
+              <p className={`mt-1 text-xs ${counts.source === 'hiscores' ? 'text-sky-200' : 'text-accent-green-light'}`}>
+                {counts.label}: {counts.reason}
+              </p>
+            </div>
+          )}
+
+          {hiddenNote && (
+            <div role="note" className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-100 space-y-2">
+              <p>{hiddenNote}</p>
+              {onOpenLarge && (
+                <button
+                  type="button"
+                  onClick={onOpenLarge}
+                  className={`${FOCUS} min-h-9 rounded-lg border border-gold/40 px-3 font-medium text-gold hover:bg-gold/10`}
+                >
+                  Open large
+                </button>
+              )}
+            </div>
+          )}
+
+          {soon.size > 0 && (
+            <div role="note" className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2.5 text-xs text-sky-100 space-y-1.5">
+              <ComingSoonChip />
+              <p>{COMING_SOON_EDITOR_NOTE}</p>
+            </div>
+          )}
+
+          <div>
+            <p className="text-xs text-text-muted mb-1">Tile kind</p>
+            <div role="group" aria-label="Tile kind" className="grid grid-cols-2 gap-1.5">
+              {CLASSIC_KINDS.filter((k) => !(asPart && k.key === 'combo')).map((k) => (
+                <button
+                  key={k.key}
+                  type="button"
+                  onClick={() => pickKind(k.key)}
+                  disabled={locked}
+                  aria-pressed={shownKind === k.key}
+                  title={k.blurb}
+                  className={`${FOCUS} flex min-h-[2.75rem] items-center justify-center rounded border px-2 py-1.5 text-center text-xs leading-tight transition-colors disabled:opacity-50 ${
+                    shownKind === k.key ? 'bg-gold/20 border-gold text-gold' : 'border-card-border text-text-muted hover:border-gold/50'
+                  }`}
+                >
+                  {k.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-text-muted mt-1.5 leading-relaxed">
+              {CLASSIC_KINDS.find((k) => k.key === shownKind)?.blurb}
+              {locked && ` ${lockNote}`}
+            </p>
+            {undo && (
+              <div role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-card-border bg-brown-dark/50 px-3 py-2 text-xs text-text-muted">
+                <span>Switched kind. The old settings were cleared.</span>
+                <button type="button" onClick={undoSwitch} className={`${FOCUS} min-h-9 rounded-lg border border-gold/40 px-3 text-gold hover:bg-gold/10`}>
+                  Undo
+                </button>
+              </div>
+            )}
+          </div>
+
+          {labelBlock}
+          {pointsBlock}
+          {categoryBlock}
+
+          {kind === 'raid' || kind === 'run' ? (
+            <RaidWaveFields
+              kind={kind}
+              conditions={conditions}
+              // Raids and runs share the tile: it reads as a run tile while every pick is a run.
+              onConditions={(c) => setF((prev) => ({ ...prev, conditions: c, kind: isRunConditions(c) ? 'run' : 'raid' }))}
+              gear={gearRules}
+              onGear={setGearRules}
+              toaInvos={toaInvos}
+              onToaInvos={setToaInvos}
+              amount={requiredAmount}
+              onAmount={setRequiredAmount}
+              teamPlay={teamPlay}
+              disabled={locked}
+              runsComingSoon={pending}
+              invosComingSoon={pending}
+              limitsComingSoon={pending}
+              narrow
+            />
+          ) : (
+            <>
+              {kindFieldsA}
+              {playRulesBlock}
+              {invosBlock}
+              {kindFieldsB}
+            </>
+          )}
+
+          {!asPart && effortBlock}
+          {!asPart && iconBlock}
+          {!asPart && moreBlock}
+
+          {needs > 0 && <TileBeforeYouStart tile={liveTile} compact label="What players will need" />}
+
+          <div className="space-y-2">{saveBlock}</div>
+          {onOpenLarge && !hiddenNote && (
+            <p className="text-xs text-text-muted">
+              Contests, first to finish and limits are set in the large editor.{' '}
+              <button type="button" onClick={onOpenLarge} className={`${FOCUS} text-gold hover:underline`}>
+                Open large
+              </button>
+            </p>
+          )}
+        </div>
+      </TileEditorLayoutContext.Provider>
+    );
+  }
+
+  return layout === 'classic' ? renderClassic() : renderV2();
 }
 
 /** One setter per field of the editor's form, each behaving like a useState setter of its own. */
