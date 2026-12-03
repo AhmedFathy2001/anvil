@@ -130,8 +130,10 @@ function raidBody(c: Credit, board: FactBoard, img: string | null, proof: Record
     teamId: board.teamId,
     creditPlayerId: board.playerId,
     amount: 1,
-    note: text.note,
+    note: withInvNote(text.note, c),
     imageUrl: img,
+    // The party's ToA reads disagreeing: a flag for staff review (lib/toaPartyReads).
+    ...(c.inferred ? { inferred: c.inferred } : {}),
     ...(!img && pendingKey ? { proofKey: pendingKey } : {}),
     ...(f.sec != null ? { durationSeconds: f.sec } : {}),
     ...gearFields(c),
@@ -155,13 +157,13 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
     teamId: board.teamId,
     creditPlayerId: board.playerId,
     amount: c.amount,
-    note: legacy ? f.note : text!.note,
+    note: withInvNote(legacy ? f.note : text!.note, c),
     imageUrl: img,
     ...(!img && pendingKey ? { proofKey: pendingKey } : {}),
     ...(f.sec != null ? { durationSeconds: f.sec } : {}),
     ...gearFields(c),
     ...(f.item != null ? { itemId: f.item } : {}),
-    ...(f.inf ? { inferred: f.inf } : {}),
+    ...(c.inferred || f.inf ? { inferred: c.inferred || f.inf } : {}),
     ...(coopNeeded && coop
       ? {
           ...(coop.teammates?.length ? { coopGroup: coop.teammates } : {}),
@@ -170,6 +172,12 @@ function tileBody(c: Credit, board: FactBoard, img: string | null, proof: Record
       : {}),
     ...(shot && proof ? { proof: text ? { ...proof, title: text.title, detail: text.detail } : proof } : {}),
   };
+}
+
+/** A note with the ToA invocation read behind it appended (lib/toaPartyReads partyNote), within the 500 limit. */
+function withInvNote(note: string | null | undefined, c: Credit): string | null | undefined {
+  if (!c.invNote) return note;
+  return (note ? `${note}${/[.!?]$/.test(note) ? '' : '.'} ${c.invNote}` : c.invNote).slice(0, 500);
 }
 
 /** The encounter's gear value and the encounter (lib/gearRules), when the site judged one. */
@@ -222,7 +230,7 @@ export function planSubmissions(
       tileId: c.tileId,
       teamId: board.teamId,
       creditPlayerId: board.playerId,
-      note: c.sec != null ? fightNote(c, unit) : note(c, unit),
+      note: withInvNote(c.sec != null ? fightNote(c, unit) : note(c, unit), c),
       ...(c.sec != null && c.sec > 0 ? { durationSeconds: c.sec } : {}),
       ...(c.itemId != null ? { itemId: c.itemId } : {}),
       ...(c.inferred ? { inferred: c.inferred } : {}),

@@ -1470,6 +1470,14 @@ export default function TileDetailModal({
                             synced slots · check
                           </span>
                         )}
+                        {s.flaggedReason === 'toa_reads_disagree' && (
+                          <span
+                            title="The party's reads disagree: invocations changed in the lobby. The note says whose read was used."
+                            className="px-1.5 py-0.5 rounded bg-yellow-500/15 text-yellow-300 font-medium"
+                          >
+                            invocations changed, check
+                          </span>
+                        )}
                         {s.flaggedReason === 'no_start_proof' && (
                           <span
                             title="Landed before this player filed their starting shot"

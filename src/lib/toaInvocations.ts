@@ -56,11 +56,19 @@ export interface InvocationRule {
   unconfirmed?: 'allow';
 }
 
-/** What the plugin read (the encounter's i / il / l0). */
+/**
+ * What the plugin read (the encounter's i / il / l0), and from a current plugin also when (lib/toaPartyReads):
+ *  - `ia`: seconds between the last look at the tab and entering the raid; present only with a read;
+ *  - `e0`: the entry time, unix seconds; every current plugin sends it, an older one never does;
+ *  - `pt`: the in-game names seen in the raid instance (the party), up to 8, maybe the player too.
+ */
 export interface InvocationRead {
   i?: string[];
   il?: number;
   l0?: number;
+  ia?: number;
+  e0?: number;
+  pt?: string[];
 }
 
 export function hasInvocationRule(r: InvocationRule | null | undefined): r is InvocationRule {
@@ -101,7 +109,18 @@ export function parseInvocationRead(raw: unknown): InvocationRead | null {
   const il = lvl(r.il);
   const l0 = lvl(r.l0);
   if (i == null && il == null && l0 == null) return null;
-  return { ...(i ? { i } : {}), ...(il != null ? { il } : {}), ...(l0 != null ? { l0 } : {}) };
+  // When the read was made (lib/toaPartyReads): a day at most before entering, a sane unix time.
+  const ia = Number.isInteger(r.ia) && (r.ia as number) >= 0 && (r.ia as number) <= 86_400 ? (r.ia as number) : undefined;
+  const e0 = Number.isInteger(r.e0) && (r.e0 as number) >= 1_500_000_000 && (r.e0 as number) <= 4_000_000_000 ? (r.e0 as number) : undefined;
+  const pt = Array.isArray(r.pt) ? r.pt.filter((x): x is string => typeof x === 'string' && x.trim().length > 0 && x.length <= 32).slice(0, 8) : undefined;
+  return {
+    ...(i ? { i } : {}),
+    ...(il != null ? { il } : {}),
+    ...(l0 != null ? { l0 } : {}),
+    ...(ia != null ? { ia } : {}),
+    ...(e0 != null ? { e0 } : {}),
+    ...(pt ? { pt } : {}),
+  };
 }
 
 /** The raid level a set of names adds up to, or null when a name isn't in the table (it can't be checked). */
@@ -163,4 +182,4 @@ export function invocationRuleSentence(rule: InvocationRule | null | undefined):
 
 /** The hint the editor shows under the picker. */
 export const INVOCATIONS_BEST_EFFORT =
-  "Read from the party's Invocations tab. Someone in the party with the plugin must have it open after the last change, or the run is 'not confirmed'.";
+  "Someone in the party with the plugin needs the Invocations tab open in the 2 minutes before entering the raid, or the run is 'not confirmed'.";

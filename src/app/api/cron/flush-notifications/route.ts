@@ -8,6 +8,7 @@ import { settleDueH2h } from '@/lib/h2h';
 import { autoEnrollTick } from '@/lib/enroll';
 import { resolveDueVods } from '@/lib/highlights/store';
 import { takeDailyPriceSnapshot } from '@/lib/priceSnapshots';
+import { pruneToaReads } from '@/lib/toaPartyReadsDb';
 
 // Per-minute backstop for the submission-notification debounce. Opportunistic flushes (run at the end
 // of each submission request) cover active events; this catches buckets that went quiet after the last
@@ -52,6 +53,8 @@ export async function GET(request: Request) {
   // The day's market prices, once a day (lib/priceSnapshots): gear-budget tiles judge runs on the
   // prices as they stood when the tile opened.
   await takeDailyPriceSnapshot().catch(() => {});
+  // ToA Invocations-tab reads (lib/toaPartyReads) older than two days: of no more use.
+  await pruneToaReads().catch(() => {});
   const posted = await flushPendingNotifications();
   return NextResponse.json({ posted });
 }

@@ -1,6 +1,6 @@
 import { parseFactId } from '@/lib/pluginFacts/factIds';
 import { parseEncounter } from '@/lib/gearRules';
-import { parseInvocationRead } from '@/lib/toaInvocations';
+import { parseInvocationRead, type InvocationRead } from '@/lib/toaInvocations';
 import type { Fact, SourceKind } from '@/lib/pluginFacts/match';
 
 const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog']);
@@ -32,7 +32,25 @@ function stepCounts(v: unknown): number[] | undefined {
   return v.every((x) => Number.isInteger(x) && (x as number) >= -1 && (x as number) <= 100_000) ? (v as number[]) : undefined;
 }
 
-/** Only well-formed facts survive; anything else is dropped, never trusted. */
+/**
+ * The `toa` facts: a current plugin sends one 5 seconds after entering Tombs of Amascut, carrying its
+ * Invocations-tab read (`enc`: i, il, ia, l0, e0, pt), so every member's read reaches the pool
+ * (lib/toaPartyReads) before the first kill is judged. They credit nothing: parseFacts drops them
+ * and the facts route stores them. Only a read with its entry time and level is kept. Older plugins
+ * never send one.
+ */
+export function parseToaReads(raw: unknown, max = MAX_FACTS): InvocationRead[] {
+  if (!Array.isArray(raw)) return [];
+  const out: InvocationRead[] = [];
+  for (const f of raw.slice(0, max)) {
+    if (!f || typeof f !== 'object' || (f as Record<string, unknown>).k !== 'toa') continue;
+    const inv = parseInvocationRead((f as Record<string, unknown>).enc);
+    if (inv?.e0 != null && inv.l0 != null) out.push(inv);
+  }
+  return out;
+}
+
+/** Only well-formed facts survive; anything else is dropped, never trusted (a `toa` fact: parseToaReads). */
 export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
   if (!Array.isArray(raw)) return [];
   const out: Fact[] = [];

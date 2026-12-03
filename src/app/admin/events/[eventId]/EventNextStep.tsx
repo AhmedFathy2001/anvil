@@ -72,7 +72,11 @@ export const FLAG_TEXT: Record<string, string> = {
   captured_before_start: "The player's PC clock says the screenshot was taken before the event started",
   capture_clock_ahead: "The player's PC clock was set ahead of the server when the screenshot was taken",
   footprint_short: "Jagex's hiscores don't back this up (KC, XP or count), even after the player logged out",
+  toa_reads_disagree: "The party's reads disagree: invocations changed in the lobby. It passed on the newest read; check whose read and the set below",
 };
+
+/** Flags whose proof note says what staff need to judge it (the ToA read behind a run). */
+export const FLAG_SHOWS_NOTE = new Set(['toa_reads_disagree']);
 
 /**
  * Proofs the system flagged for a human look. They already count; this is where staff either
@@ -269,6 +273,7 @@ export function ProofsToCheck({
                   {new Date(s.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </div>
                 <div className="text-sm text-yellow-400 mt-1">{FLAG_TEXT[s.flaggedReason!] ?? 'Flagged for a look'}</div>
+                {FLAG_SHOWS_NOTE.has(s.flaggedReason!) && s.note && <div className="text-xs text-text-muted mt-1">{s.note}</div>}
               </div>
               <div className="flex gap-2 shrink-0">
                 <button
