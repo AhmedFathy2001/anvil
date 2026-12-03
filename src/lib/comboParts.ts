@@ -64,6 +64,8 @@ const PART_FIELDS = [
   'trackedItemIds', 'itemRequirements', 'groupMode', 'setsRequired', 'countMode', 'perKillCap', 'coopCredit', 'coopMinMembers',
   'sourceNpcs', 'targetNpcs', 'timedActivity', 'timeThresholdSeconds', 'partySize', 'minRaidLevel', 'partyTeamOnly',
   'pvpMinLootValue', 'capBy', 'autoTrackDisabled', 'effortConfig',
+  // A raid, run or kill part's own rules (its raids and waves, a start count): checked like a tile's.
+  'conditions',
 ] as const;
 
 export function partPayload(p: ComboPartDraft, mode: ComboMode): Record<string, unknown> {

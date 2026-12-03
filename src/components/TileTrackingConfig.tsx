@@ -64,7 +64,7 @@ import { listKillKey, readListTile } from '@/lib/listTile';
 import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileCaps';
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, isRunId, parseConditions, runPickWords } from '@/lib/tileConditions';
-import CompeteFields, { QuickStart } from '@/components/tile-creator/CompeteFields';
+import { QuickStart } from '@/components/tile-creator/CompeteFields';
 import { factorsFor } from '@/lib/competeScore';
 import StreakField from '@/components/tile-creator/StreakField';
 import { parsePlaces } from '@/lib/competeRules';
@@ -73,11 +73,10 @@ import { gearRulesSentence, normalizeGearRules } from '@/lib/gearRules';
 import { invocationRuleError } from '@/lib/toaInvocations';
 import InvocationFields from '@/components/tile-creator/InvocationFields';
 import { raidConditionsTile } from '@/lib/raidQuery';
-import { RaidCardGrid, StartCountField, TileRules, ToaLevelField } from '@/components/tile-creator/ConditionFields';
-import RunFields from '@/components/tile-creator/RunFields';
+import { StartCountField, ToaLevelField } from '@/components/tile-creator/ConditionFields';
 import { isRunConditions, runTileSentence } from '@/lib/runKinds';
 import { COMING_SOON_EDITOR_NOTE, nextPluginPending, tileComingSoonFeatures, type ComingSoonTile } from '@/lib/pluginFeatureGate';
-import { TILE_TYPES, competeKindOf, countsFrom, firstKindOf, limitsApply, subKindOf, tileType, togglePick, typeOfKind, winChoicesFor, type TileTypeId } from '@/lib/tileEditorTypes';
+import { TILE_TYPES, competeKindOf, countsFrom, firstKindOf, limitsApply, subKindOf, tileType, typeOfKind, winChoicesFor, type TileTypeId } from '@/lib/tileEditorTypes';
 import { needCount, tileNeeds } from '@/lib/tileRequirements';
 import { formatGp } from '@/lib/itemPrices';
 import RaidWaveFields from '@/components/tile-editor/RaidWaveFields';
@@ -146,40 +145,7 @@ interface Props {
   onAutoSaved?: Props['onSaved'];
   /** Part editor only: lets the combo editor commit this part when another is opened. */
   saveRef?: { current: (() => void) | null };
-  /**
-   * 'v2': the new editor (components/tile-editor): one layout for every type, a live "Reads as", a
-   * side rail. 'classic' (the default): the long form, still used by the task library and combo parts.
-   */
-  layout?: 'classic' | 'v2';
 }
-
-// A tile is exactly ONE kind. The kind decides which fields are meaningful — the form
-// shows only those, and switching kind clears the others so the data model can never
-// hold a nonsensical combo (e.g. a 10M-XP goal on a drop tile).
-// 'kills' is ONE authoring kind over two stored shapes — a hiscores boss-stat tile or a plugin kill
-// tile — and the shape is picked from the monsters chosen (lib/killSource), not by the admin.
-
-const KINDS: { key: TileKind; label: string; blurb: string }[] = [
-  { key: 'standard', label: 'Standard', blurb: 'Manual tile — a captain marks it done. No auto-tracking.' },
-  { key: 'skill', label: 'Skill XP', blurb: 'Auto-completes when a skill reaches an XP goal (hiscores-polled).' },
-  { key: 'kills', label: 'Kills', blurb: 'N kills of any boss or monster. Counted from the hiscores when every monster you pick is on them; otherwise by the plugin as you play (chickens, cows, slayer mobs).' },
-  { key: 'drop', label: 'Drop (any of these items)', blurb: 'N drops from a list of items — repeats count, or switch to "different items only".' },
-  { key: 'collection', label: 'Item set (all of these)', blurb: 'Every item, each with its OWN count (a full Moons set) — or name sets on the items for "complete N Barrows sets".' },
-  { key: 'lap', label: 'Agility laps', blurb: 'N laps of an agility course, or N Hallowed Sepulchre floors / full runs. Counted live off the in-game counter, so only laps run DURING the event count — a maxed Agility cape earns nothing on its own.' },
-  { key: 'pvp', label: 'PvP kill', blurb: 'Kill rival team members — or a named bounty — in the Wilderness or on PvP worlds. Plugin credits your kill and bakes a death screenshot. Safe minigames (LMS, Soul Wars, PvP Arena) never count.' },
-  { key: 'gain', label: 'Item gain', blurb: 'Catch/cook/gather N of an item — counted from inventory gains (karambwans fished, implings jarred, food cooked). Plugin-detected, baked screenshot.' },
-  { key: 'timed', label: 'Timed clear', blurb: 'Clear an activity under a time cap (Inferno, raids, Colosseum). Plugin times it and bakes the result.' },
-  { key: 'deathless', label: 'Deathless raid', blurb: 'Complete a raid with ZERO party deaths, N times. Plugin counts deaths in the instance and credits off the completion message.' },
-  { key: 'raid', label: 'Raid with conditions', blurb: 'N clears of the raids you pick, each with its own bar (time, party size, scale, challenge time, ToA level), plus nobody dies / teammates / count at the start. The plugin reports each clear; the site checks it.' },
-  { key: 'run', label: 'Reach a wave or delve', blurb: 'Get to a delve level at Doom of Mokhaiotl, or a wave at the Fortis Colosseum, Inferno or Fight Caves, in one go, with an optional time limit and the gear rules. The plugin reports each attempt when it ends; the site checks it.' },
-  { key: 'lms', label: 'LMS placement', blurb: 'Place top-N in Last Man Standing (1 = win), M times. Plugin-detected at game end, baked screenshot.' },
-  { key: 'value', label: 'Loot value', blurb: 'Loot worth X gp — one big haul, or hauls summing to a target. Loot keys, PvP kills, any drop. Plugin prices the haul and bakes proof.' },
-  { key: 'diary', label: 'Diary', blurb: 'Complete achievement-diary tiers during the event — a specific diary or any diary of a tier. Plugin-detected off the completion message.' },
-  { key: 'clog', label: 'Collection log', blurb: 'New collection log slots during the event — from any page, chosen pages or hand-picked items — or finish whole pages / own every chosen item. Credited off the in-game "New item added to your collection log" message.' },
-  { key: 'ca', label: 'Combat task', blurb: 'Complete Combat Achievement tasks during the event — specific tasks or any task of a tier. Players who already own a task can re-trigger it via the in-game "Repeat completion" setting. Plugin-detected off the completion message.' },
-  { key: 'combo', label: 'Combo (mix of tiles)', blurb: 'Several tiles of any kind in one cell — done when any one, all, at least N of them, or any mix adding up to 100% is done ("a Vorkath unique OR 200 Vorkath KC"). Each part is tracked its own way.' },
-];
-
 
 // Everything a lap tile can target: the agility courses, then the Hallowed Sepulchre. The
 // Sepulchre isn't a lap course — it announces floor completions in its own chat line — but it's
@@ -717,7 +683,6 @@ function TileTrackingEditor({
   onAutoSaved,
   saveRef,
   unlockedLive = false,
-  layout = 'classic',
 }: Props) {
   // Difficulty bands, ascending — the tier picker sets points to a band's floor, and the
   // current points value maps back to whichever band it falls in.
@@ -1046,7 +1011,7 @@ function TileTrackingEditor({
   // What the fields add up to (lib/tileEditorFields): the engine a kills tile is on, a list in force,
   // and which kind-specific pieces apply. The save reads the same answer.
   const derived = useMemo(() => deriveFields(f, { asPart, eventStarted, frozenKillSource }), [f, asPart, eventStarted, frozenKillSource]);
-  const { killChoice, listKind, listKeys, listActive, killSource, isDrop, isRun, isRaid, invosApply, collectionGroups } = derived;
+  const { killChoice, listKind, listKeys, listActive, killSource, isDrop, isRaid, invosApply, collectionGroups } = derived;
   const listShared = parseInt(listKind === 'kills' ? killAmount : statGoal, 10);
   const listGoal = (key: string) => parseInt(eachGoals[key] ?? '', 10) || listShared;
   // Every pick is on the hiscores and countable off a KC line: the host may choose either engine.
@@ -1580,7 +1545,7 @@ function TileTrackingEditor({
   // The name follows the sentence until someone writes their own.
   const [labelAuto, setLabelAuto] = useState(() => labelIsPlaceholder(initial.label));
   useEffect(() => {
-    if (labelAuto && whatWords && whatWords !== label && layout === 'v2') setLabel(whatWords);
+    if (labelAuto && whatWords && whatWords !== label && !asPart) setLabel(whatWords);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [whatWords, labelAuto]);
   const readsAs = (() => {
@@ -1785,43 +1750,6 @@ function TileTrackingEditor({
           />
         </div>
       )}
-
-    </>
-  );
-  const kindPickerBlock = (
-    <>
-      {/* Tile kind — the single source of truth for what this tile is */}
-      <div>
-        <label className="block text-xs text-text-muted mb-1">{eventStarted || lookupApi !== "/api/admin" ? "Tile kind" : "Kind — set for you when you pick a task above"}</label>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-          {KINDS.filter((k) => !(asPart && k.key === 'combo')).map((k) => (
-            <button
-              key={k.key}
-              type="button"
-              onClick={() => changeKind(k.key)}
-              disabled={locked}
-              // Hover any kind (not just the selected one) to read what it does + how it's tracked.
-              title={k.blurb}
-              // Centred text on a floor height set to the TWO-line case. Three of these labels wrap
-              // ("Item set (X each)", "Agility laps & floors", "LMS placement"), and a grid row
-              // stretches to its tallest item — so with a one-line floor those rows came out 4px
-              // taller than the rest and the block read as ragged. Sizing every button for two lines
-              // is what makes the grid uniform.
-              className={`flex min-h-[2.75rem] items-center justify-center rounded border px-2 py-1.5 text-center text-xs leading-tight transition-colors disabled:opacity-50 ${
-                kind === k.key
-                  ? 'bg-gold/20 border-gold text-gold'
-                  : 'border-card-border text-text-muted hover:border-gold/50'
-              }`}
-            >
-              {k.label}
-            </button>
-          ))}
-        </div>
-        <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
-          {KINDS.find((k) => k.key === kind)?.blurb}
-          {locked && ` ${lockNote}`}
-        </p>
-      </div>
 
     </>
   );
@@ -3554,32 +3482,6 @@ function TileTrackingEditor({
 
     </>
   );
-  const competeBlock = (
-    <>
-      {/* A kill tile shows it on the hiscores too: picking a measure or a limit moves it to the plugin. */}
-      {(isRaid || isTimed || (kind === 'kills' && !listActive && frozenKillSource !== 'hiscores')) && (
-        <CompeteFields
-          required={challenge}
-          places={places}
-          onPlaces={setPlaces}
-          tileType={isRaid ? 'raid' : isTimed ? 'timed' : 'kill'}
-          compete={compete}
-          onCompete={setCompete}
-          scoring={scoring}
-          onScoring={setScoring}
-          content={contentFor(isRaid ? 'raid' : isTimed ? 'timed' : 'kill', conditions, timedActivity)}
-          gear={gearRules}
-          onGear={setGearRules}
-          onRaidPick={isRaid && !isRun ? (p) => setConditions((c) => ({ ...c, raids: [p] })) : undefined}
-          onRaidQuery={isRaid && !isRun ? (q) => setConditions((c) => ({ ...c, ...q, v: 1 })) : undefined}
-          run={isRun}
-          raids={isRaid && !isRun ? (conditions.raids ?? []).map((p) => p.raid) : undefined}
-          disabled={locked}
-        />
-      )}
-
-    </>
-  );
   const invosBlock = (
     <>
       {invosApply && (
@@ -3596,61 +3498,6 @@ function TileTrackingEditor({
             <InvocationFields rule={toaInvos} onChange={setToaInvos} disabled={locked} />
           </div>
         </details>
-      )}
-
-    </>
-  );
-  const raidRunBlock = (
-    <>
-      {/* ---- RUN KIND (delve levels / waves reached: stored as a raid tile, never shown as one) ---- */}
-      {isRun && (
-        <div className="space-y-3 rounded-lg border border-accent-green/20 bg-accent-green/5 p-3">
-          <div>
-            <label className="block text-xs text-text-muted mb-1">Runs needed</label>
-            <Input
-              type="number"
-              value={requiredAmount}
-              onChange={(e) => setRequiredAmount(e.target.value)}
-              disabled={locked}
-              placeholder="1"
-              className="w-28 px-3 py-2 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-              min="1"
-            />
-          </div>
-          <RunFields conditions={conditions} onChange={setConditions} disabled={locked} />
-          {isRunConditions(conditions) && (
-            <p className="text-xs text-foreground/85 leading-relaxed">
-              <span className="text-text-muted">Reads as: </span>
-              {runTileSentence(conditions, parseInt(requiredAmount || '1', 10) || 1)}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* ---- RAID KIND (raids with per-raid bars and tile-wide rules) ---- */}
-      {isRaid && !isRun && (
-        <div className="space-y-3 rounded-lg border border-accent-green/20 bg-accent-green/5 p-3">
-          <div>
-            <label className="block text-xs text-text-muted mb-1">Clears needed</label>
-            <Input
-              type="number"
-              value={requiredAmount}
-              onChange={(e) => setRequiredAmount(e.target.value)}
-              disabled={locked}
-              placeholder="1"
-              className="w-28 px-3 py-2 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-              min="1"
-            />
-          </div>
-          <RaidCardGrid conditions={conditions} onChange={setConditions} />
-          <TileRules conditions={conditions} onChange={setConditions} teamPlay={teamPlay} />
-          {(conditions.raids?.length ?? 0) > 0 && (
-            <p className="text-xs text-foreground/85 leading-relaxed">
-              <span className="text-text-muted">Reads as: </span>
-              Clear {parseInt(requiredAmount || '1', 10) || 1} of: {conditionsSentence(conditions)}
-            </p>
-          )}
-        </div>
       )}
 
     </>
@@ -4289,14 +4136,6 @@ function TileTrackingEditor({
 
     </>
   );
-  const needsBlock = (
-    <>
-      {/* What players will need for this tile, as saved (lib/tileRequirements) — the same list the
-          member viewer shows. A part's needs are listed under its combo. */}
-      {!asPart && <TileBeforeYouStart tile={initial} compact label="What players will need (saved settings)" />}
-
-    </>
-  );
   const saveBlock = (
     <>
       {error && <p className="text-xs text-red-400">{error}</p>}
@@ -4372,7 +4211,7 @@ function TileTrackingEditor({
                 onChange={pickType}
                 selectOnArrow={false}
                 disabled={locked}
-                options={TILE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
+                options={TILE_TYPES.filter((t) => !(asPart && t.id === 'combo')).map((t) => ({ value: t.id, label: t.label }))}
               />
               {typeOpt.subs.length > 1 && (
                 <PillGroup
@@ -4430,7 +4269,7 @@ function TileTrackingEditor({
               </div>
             </EditorSection>
 
-            {winChoices.length > 1 && (
+            {!asPart && winChoices.length > 1 && (
               <EditorSection title="How it’s won" hint="“Just do it” is pass or fail. “First to finish” goes to one team. The rest rank teams against each other.">
                 {fightKind && (
                   <QuickStart
@@ -4470,12 +4309,13 @@ function TileTrackingEditor({
               </EditorSection>
             )}
 
-            {fightKind && (
+            {!asPart && fightKind && (
               <EditorSection title="Limits" hint="Apply to the whole tile. Click one to open it.">
                 <LimitCards kind={fightKind} run={kind === 'run'} content={fightContent} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
               </EditorSection>
             )}
 
+            {!asPart && (
             <details className="group rounded-xl border border-card-border" open={advancedOpen} onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}>
               <summary className={`${FOCUS} ${TAP} cursor-pointer list-none select-none px-4 flex items-center gap-2 text-sm font-medium text-foreground`}>
                 <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
@@ -4491,6 +4331,7 @@ function TileTrackingEditor({
                 {moreBlock}
               </div>
             </details>
+            )}
           </div>
 
           <aside aria-label="Summary" className="space-y-3 bg-brown-dark/30 p-4 sm:p-5 rounded-b-xl lg:rounded-bl-none">
@@ -4510,34 +4351,8 @@ function TileTrackingEditor({
     );
   }
 
-  const classicLayout = (
-    <div
-      className="space-y-3"
-      onInputCapture={markTouched}
-      onChangeCapture={markTouched}
-      onKeyDownCapture={markTouched}
-      onPointerDownCapture={markTouched}
-    >
-      {overrideBlock}
-      {kindPickerBlock}
-      {labelBlock}
-      {pointsBlock}
-      {categoryBlock}
-      {kindFieldsA}
-      {playRulesBlock}
-      {competeBlock}
-      {invosBlock}
-      {raidRunBlock}
-      {kindFieldsB}
-      {effortBlock}
-      {iconBlock}
-      {moreBlock}
-      {needsBlock}
-      {saveBlock}
-    </div>
-  );
 
-  return layout === 'v2' && !asPart ? renderV2() : classicLayout;
+  return renderV2();
 }
 
 /** One setter per field of the editor's form, each behaving like a useState setter of its own. */

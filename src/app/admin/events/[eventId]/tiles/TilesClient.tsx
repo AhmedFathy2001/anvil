@@ -2478,7 +2478,6 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   missionsEnabled={missionsEnabled}
                   cofferAvailable={cofferAvailable}
                   hideTaskFinder
-                  layout="v2"
                 />
               )}
             />
@@ -2500,7 +2499,6 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             missionsAllowed={missionsAllowed}
             missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
-            layout="v2"
           />
           )}
 

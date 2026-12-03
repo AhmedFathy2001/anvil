@@ -1,10 +1,11 @@
 'use client';
 
-// A kill, timed or raid tile's competitive box: how teams win it (lib/competeRules), a custom score's
-// weights (lib/competeScore), its tie-breaks, and the hard limits a run must keep (lib/gearRules).
-// All judged on the site from the fight the plugin reports, so a rule change needs no plugin release.
+// The tile editor's contest controls (components/tile-editor): the quick start ("Describe it"), a
+// custom score's weights (lib/competeScore), its tie-breaks, and the hard limits a run must keep
+// (lib/gearRules). All judged on the site from the fight the plugin reports, so a rule change needs
+// no plugin release.
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
@@ -12,11 +13,11 @@ import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { parseGpInput } from '@/lib/adminEventsFormat';
 import { type CompeteMeasure, competeError } from '@/lib/competeRules';
-import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, factorsFor, normalizeScoreRule, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
+import { PRESETS, type ScoreRule, TIE_LABEL, type Tie, normalizeScoreRule, scoreRun, scoreSentence, scoreWords } from '@/lib/competeScore';
 import { parseCompeteQuery } from '@/lib/competeQuery';
 import { parseRaidQuery } from '@/lib/raidQuery';
 import type { TileConditions } from '@/lib/tileConditions';
-import { type CompeteContent, type CompeteKind, type CompeteTemplate, competeReadsAs, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
+import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
 import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules } from '@/lib/gearRules';
 import { SPELL_FAMILIES } from '@/lib/spellRules';
 import { clockWords } from '@/lib/tileConditions';
@@ -37,16 +38,6 @@ export const HOW: Record<string, string> = {
 
 export type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
 export const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
-const CHOICES: { key: Choice; label: string }[] = [
-  { key: 'fastest', label: 'Fastest' },
-  { key: 'cheapest', label: 'Cheapest gear' },
-  { key: 'supplies', label: 'Fewest supplies' },
-  { key: 'most', label: 'Most' },
-  { key: 'longest', label: 'Longest survived' },
-  { key: 'budget', label: PRESETS.budget.label },
-  { key: 'iron', label: PRESETS.iron.label },
-  { key: 'custom', label: 'Custom' },
-];
 
 export type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | 'scale' | 'size' | 'under';
 
@@ -72,219 +63,6 @@ function factorMeta(k: RateKey, content: CompeteContent): { name: string; hint: 
     case 'under':
       return { name: 'Under the challenge time', hint: 'Seconds off for each second under the game’s challenge time (0.5 is half).', unit: 's off per second under', acc: 'Exact' };
   }
-}
-
-interface Props {
-  /** The tile kind as the API names it: kill, timed or raid. */
-  tileType: CompeteKind;
-  compete: CompeteMeasure | null;
-  onCompete: (m: CompeteMeasure | null) => void;
-  /** A 'score' tile's weights. */
-  scoring: ScoreRule;
-  onScoring: (r: ScoreRule) => void;
-  /** What the tile is fought in: picks the factors that fit (lib/competeEditor contentFor). */
-  content: CompeteContent;
-  gear: GearRules;
-  onGear: (g: GearRules) => void;
-  /** A raid tile: a template sets the raid it is about. */
-  onRaidPick?: (p: RaidPick) => void;
-  /** A raid tile: a described sentence sets the raid and its rules (lib/raidQuery). */
-  onRaidQuery?: (c: TileConditions) => void;
-  /** A run tile (lib/runKinds): stored as a raid tile, but no raid templates, raid supplies or rooms. */
-  run?: boolean;
-  /** Points by place on a points board, as typed ("5, 3, 1"). */
-  places?: string;
-  onPlaces?: (v: string) => void;
-  /** A challenge event: no "First to finish" choice. */
-  required?: boolean;
-  disabled?: boolean;
-  /** A raid tile's picked raids: only their room rules show. */
-  raids?: readonly string[];
-}
-
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, run = false, places, onPlaces, required = false, disabled, raids }: Props) {
-  const factors = factorsFor(content);
-  const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
-  const [note, setNote] = useState<string | null>(null);
-  const choice: Choice = compete == null ? '' : compete === 'score' ? (mode as Choice) : compete === 'food' ? 'supplies' : compete;
-  const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
-  const rule = fitRule(scoring, factors);
-  const editRule = (r: ScoreRule) => {
-    onScoring(r);
-    setMode('custom');
-  };
-
-  const pickChoice = (c: Choice) => {
-    setNote(null);
-    if (c === '') return onCompete(null);
-    if (PLAIN.includes(c)) return onCompete(c as CompeteMeasure);
-    onCompete('score');
-    setMode(c);
-    if (c === 'custom') {
-      if (!normalizeScoreRule(rule)) onScoring(fitRule({ gear: 0.6, ties: ['gear', 'first'] }, factors));
-    } else onScoring(fitRule(PRESETS[c].rule, factors));
-  };
-
-  const scored = compete === 'score';
-  const readsAs = competeReadsAs(compete, scoring, gear, content);
-
-  // The detail lives under one "Advanced" fold. It opens by itself whenever something in it gets set
-  // (a tile being edited, a Describe-it fill, a template), so nothing set is ever out of sight.
-  const advancedSet = advancedCount(gear, tileType, run, content, scored);
-  const [advOpen, setAdvOpen] = useState(advancedSet > 0);
-  const lastSet = useRef(advancedSet);
-  useEffect(() => {
-    if (advancedSet > lastSet.current) setAdvOpen(true);
-    lastSet.current = advancedSet;
-  }, [advancedSet]);
-
-  return (
-    <div className="space-y-4 rounded-lg border border-card-border bg-brown-dark/40 p-3">
-      <p className="text-sm font-medium text-foreground">Competitive</p>
-      <QuickStart
-        tileType={tileType}
-        run={run}
-        compete={compete}
-        onCompete={onCompete}
-        onScoring={onScoring}
-        onGear={onGear}
-        onRaidPick={onRaidPick}
-        onRaidQuery={onRaidQuery}
-        factors={factors}
-        onMode={setMode}
-        onUsed={() => setNote(null)}
-        disabled={disabled}
-      />
-      {note && <p className="text-xs text-gold/90">{note}</p>}
-
-      <div className="space-y-1.5">
-        <label className="block text-xs text-text-muted">How do teams win it?</label>
-        <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="How do teams win it?">
-          {[...(required ? [] : [{ key: '' as Choice, label: 'First to finish' }]), ...CHOICES]
-            .filter((c) => {
-              const m: CompeteMeasure | null = c.key === '' ? null : PLAIN.includes(c.key) ? (c.key as CompeteMeasure) : 'score';
-              return m == null || !competeError(tileType, m);
-            })
-            .map((c) => (
-              <button
-                key={c.key || 'none'}
-                type="button"
-                role="radio"
-                aria-checked={choice === c.key}
-                onClick={() => pickChoice(c.key)}
-                disabled={disabled}
-                className={`rounded-full border px-3 py-1 text-xs transition-colors disabled:opacity-50 ${choice === c.key ? 'border-gold bg-gold/15 text-gold' : 'border-card-border bg-card-bg text-foreground/80 hover:border-gold/40'}`}
-              >
-                {c.label}
-              </button>
-            ))}
-        </div>
-        <p className="text-xs text-text-muted">
-          {HOW[choice]}
-          {compete && !places?.trim() && ' On a points board the leader gets the points.'}
-        </p>
-        {choice === 'supplies' && (
-          <Checkbox
-            checked={compete === 'food'}
-            onChange={(on: boolean) => onCompete(on ? 'food' : 'supplies')}
-            disabled={disabled}
-            label="Count food only"
-            description="Only bites count; potions and brews are free."
-            className="text-xs"
-          />
-        )}
-        {compete && onPlaces && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <label htmlFor="compete-places" className="text-xs text-text-muted">Points by place (points boards)</label>
-            <Input
-              id="compete-places"
-              value={places ?? ''}
-              onChange={(e) => onPlaces(e.target.value)}
-              placeholder="e.g. 5, 3, 1"
-              disabled={disabled}
-              className="w-32 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-            />
-            <span className="text-xs text-text-muted">{places?.trim() ? 'Each placed team scores its place’s points when the event ends.' : 'Blank: only the leader scores.'}</span>
-          </div>
-        )}
-      </div>
-
-      <details className="rounded-lg border border-card-border/60 p-2.5 group" open={advOpen} onToggle={(e) => setAdvOpen(e.currentTarget.open)}>
-        <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
-          <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
-          Advanced{advancedSet > 0 ? ` (${advancedSet} set)` : ''}
-        </summary>
-        <div className="mt-2 space-y-4">
-          <div className="space-y-1.5">
-            <p className="text-xs font-medium text-foreground/85">Hard limits</p>
-            <p className="text-xs text-text-muted">{run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}</p>
-            <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
-            <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
-            <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
-            <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
-            <SupplyLimit label="Bites of food at most" value={gear.maxFood ?? 0} onChange={(n) => set({ maxFood: n })} disabled={disabled} />
-            <SupplyLimit label="Potion doses at most" value={gear.maxPotionDoses ?? 0} onChange={(n) => set({ maxPotionDoses: n })} disabled={disabled} />
-            <SupplyLimit label="Heals at most (bites and brew sips)" value={gear.maxHealing ?? 0} onChange={(n) => set({ maxHealing: n })} disabled={disabled} />
-            <p className="text-xs text-text-muted">0 is no limit. Counted from what the plugin saw you eat and drink during the fight: every bite and every sip, repeats included.</p>
-            {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
-            <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
-            {content.group && (
-              <>
-                <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
-                {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
-              </>
-            )}
-            {content.raid === 'cox' && (
-              <div className="flex items-center gap-2 pt-1">
-                <label className="text-xs text-text-muted">Scaled above the party by at least</label>
-                <NumberInput
-                  value={gear.minExtraScale ?? 0}
-                  onChange={(n) => set({ minExtraScale: n > 0 ? Math.min(99, Math.floor(n)) : null })}
-                  min={0}
-                  max={99}
-                  disabled={disabled}
-                  aria-label="CoX extra scale at least"
-                  className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
-                />
-              </div>
-            )}
-            <p className="text-xs text-text-muted">{run ? 'The run is read from start to end: the gear worn and what was eaten and drunk along the way. Eating and drinking are what count, not healing.' : 'The fight runs from your first hit to the kill (a raid or minigame: entry to the end). Eating and drinking are what count, not healing.'}</p>
-          </div>
-
-          <SpellRules gear={gear} set={set} disabled={disabled} />
-          {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
-
-          {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
-          {tileType === 'raid' && !run && (!raids || raids.some((r) => r === 'cox' || r === 'tfa')) && <RoomRules gear={gear} onGear={onGear} disabled={disabled} raids={raids} />}
-          {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}
-          {scored && <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={(r) => onScoring(r)} disabled={disabled} />}
-        </div>
-      </details>
-
-      <p className="text-xs text-foreground/85 leading-relaxed">
-        <span className="text-text-muted">Reads as: </span>
-        {readsAs}
-      </p>
-      {scored && <TryIt rule={rule} content={content} />}
-    </div>
-  );
-}
-
-/** How many of the Advanced fold's settings are on: each limit, the spell and spec rules, the fight
- * length, the team size, the room rules, and a score's weights. */
-function advancedCount(gear: GearRules, tileType: CompeteKind, run: boolean, content: CompeteContent, scored: boolean): number {
-  const on = (v: unknown) => (Array.isArray(v) ? v.length > 0 : !!v);
-  let n = [gear.untradeable, gear.noFood, gear.noPotions, gear.noHealing, gear.maxFood, gear.maxPotionDoses, gear.maxHealing, gear.maxGp].filter(on).length;
-  if (!run && on(gear.noRaidSupplies)) n++;
-  if (content.group && on(gear.maxTeamGp)) n++;
-  if (content.raid === 'cox' && on(gear.minExtraScale)) n++;
-  if (on(gear.noSpells)) n++;
-  if (on(gear.noSpec)) n++;
-  if (tileType === 'kill' && on(gear.survive)) n++;
-  if (tileType !== 'raid' && gear.team) n++;
-  if (tileType === 'raid' && !run && (on(gear.rooms?.need) || on(gear.rooms?.avoid))) n++;
-  if (scored) n++;
-  return n;
 }
 
 export function FactorTable({ rule, factors, content, onRule, disabled }: { rule: ScoreRule; factors: (keyof ScoreRule)[]; content: CompeteContent; onRule: (r: ScoreRule) => void; disabled?: boolean }) {

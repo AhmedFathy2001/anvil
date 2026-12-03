@@ -247,3 +247,10 @@ test('first to finish saves on a pass or fail tile, never with a contest or on a
   assert.equal(fieldsFromTile(stored).fields.firstOnly, true);
   assert.equal(buildTilePayload(fieldsFromTile(stored).fields).firstOnly, true);
 });
+
+test('a combo part keeps its own raids and waves (its conditions)', async () => {
+  const { partPayload } = await import('../src/lib/comboParts');
+  const raids = { v: 1 as const, raids: [{ raid: 'toa' as const, toa: { min: 300, entry: false } }, { raid: 'doom' as const, modes: ['normal' as const], depth: 16 }] };
+  const part = { ...base, key: 'p1', id: 5, label: 'ToA or Doom', tileType: 'raid', requiredAmount: 1, conditions: raids };
+  assert.deepEqual(partPayload(part as never, 'any').conditions, raids);
+});
