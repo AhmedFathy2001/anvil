@@ -68,8 +68,8 @@ export default function BoardBalancePanel({
   const warns = report.checks.filter((c) => c.level === 'warn').length;
   const summary =
     warns > 0
-      ? `${warns} warning${warns === 1 ? '' : 's'} · ${Math.round(report.luckShare * 100)}% drop RNG`
-      : `No warnings · ${Math.round(report.luckShare * 100)}% drop RNG`;
+      ? `${warns} warning${warns === 1 ? '' : 's'}, ${Math.round(report.luckShare * 100)}% drop RNG`
+      : `No warnings, ${Math.round(report.luckShare * 100)}% drop RNG`;
 
   // Collapsed by default: the summary line already says how many warnings there are, and
   // auto-expanding six of them pushed the actual tiles below the fold.

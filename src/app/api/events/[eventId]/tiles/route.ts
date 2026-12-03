@@ -1,4 +1,5 @@
 import { PRACTICE_MAX_TILES, tilesFrozenByStart } from '@/lib/practiceRules';
+import { withLabFlag } from '@/lib/lab';
 import { competeError, isCompeteMeasure, parsePlaces } from '@/lib/competeRules';
 import { normalizeScoreRule } from '@/lib/competeScore';
 import { isAssetPath } from '@/lib/assetUrls';
@@ -119,7 +120,7 @@ export async function PUT(
 
   const now = new Date();
   // A practice board never freezes its tiles (lib/practiceRules tilesFrozenByStart).
-  const eventStarted = !!event && tilesFrozenByStart(event, now.getTime());
+  const eventStarted = !!event && tilesFrozenByStart(await withLabFlag(event), now.getTime());
 
   // Admin-only live-event override. After start, label / kind / required-amount are frozen so a
   // running board's rules don't shift under contestants. An admin can knowingly override that to
@@ -1079,7 +1080,7 @@ export async function POST(
       { status: 400 },
     );
   }
-  if (tilesFrozenByStart(event)) {
+  if (tilesFrozenByStart(await withLabFlag(event))) {
     return NextResponse.json({ error: 'Tiles cannot be added after the event has started.' }, { status: 400 });
   }
 

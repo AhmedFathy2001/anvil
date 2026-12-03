@@ -186,7 +186,7 @@ function rulesLine(r: MissionRules | null): string {
   if (r.reward?.places.length) bits.push(`${r.reward.places.length} paid place${r.reward.places.length === 1 ? '' : 's'}`);
   if (r.firstBonus) bits.push(`+${r.firstBonus} first`);
   if (r.expiryHours != null) bits.push(`expires ${r.expiryHours}h`);
-  return bits.join(' · ');
+  return bits.join(', ');
 }
 
 /** Placement rules for one mission: the same MissionRules the tile editor writes. */

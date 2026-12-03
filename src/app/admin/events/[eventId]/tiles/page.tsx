@@ -20,6 +20,7 @@ import { getCofferBalance } from '@/lib/coffer';
 import { withSearchText } from '@/lib/tileSearchText';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { idParam } from '@/lib/routeIds';
+import { withLabFlag } from '@/lib/lab';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,6 +38,8 @@ export default async function EventTilesPage({
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
   if (!event) notFound();
 
+  // A lab board carries `lab`, so its tiles stay editable while it runs (lib/practiceRules tilesFrozenByStart).
+  const editorEvent = await withLabFlag(clientEvent(event));
   const [rawTiles, tierBands, user, eventPlayers] = await Promise.all([
     db.select().from(tiles).where(eq(tiles.eventId, id)),
     getTierBands(clan.id),
@@ -92,7 +95,7 @@ export default async function EventTilesPage({
       />
     )}
     <TilesClient
-      event={clientEvent(event)}
+      event={editorEvent}
       // Board cells, each combo carrying its parts (lib/combo) — the editor edits them together.
       tiles={withSearchText(nestParts(eventTiles))}
       tierBands={tierBands}
