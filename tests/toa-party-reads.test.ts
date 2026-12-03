@@ -281,4 +281,6 @@ test("fight limits: the client is told each open tile's food, potion and spec li
     { t: 6, label: 'R6', src: ['raid:toa'], hl: true, sp: ['ice rush', 'ice burst', 'ice blitz', 'ice barrage'], sx: [34, 38, 42, 46], po: 'eq', pn: 1 },
   ]);
   assert.ok(t.heal?.includes('saradomin brew'));
+  const cox = buildRuleTable({ trackedRaids: [raid(7, [{ raid: 'cox' }], { rooms: { need: ['cox:tekton'], avoid: ['cox:vanguards'] } })] });
+  assert.deepEqual(cox.lim, [{ t: 7, label: 'R7', src: ['raid:cox'], rn: ['tekton'], ra: ['vanguards'] }]);
 });
