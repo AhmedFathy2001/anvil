@@ -1035,7 +1035,7 @@ function WrapHome({
 /* Shared bits                                                                                   */
 /* -------------------------------------------------------------------------------------------- */
 
-function StandingsPanel({
+export function StandingsPanel({
   standings,
   topScore,
   pointsMode,

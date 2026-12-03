@@ -775,7 +775,7 @@ export default function TileDetailModal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative bg-card-bg border border-card-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-2xl focus:outline-none"
+        className="relative bg-card-bg border border-card-border rounded-2xl w-full max-w-lg sm:max-w-2xl lg:max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl focus:outline-none"
       >
         {/* Header */}
         {/* z-10: links in the body with their own stacking (the "Why?" tap area) slid over the title. */}
@@ -1189,7 +1189,7 @@ export default function TileDetailModal({
                   </div>
                 </div>
               )}
-              <div className="space-y-2 max-h-48 overflow-y-auto">
+              <div className="grid gap-2 sm:grid-cols-2 max-h-48 sm:max-h-64 overflow-y-auto">
                 {statProgress.sort((a, b) => b.gained - a.gained).map((p) => {
                   const goal = tile.statGoal || 0;
                   const percentage = goal > 0 ? Math.min(100, (p.gained / goal) * 100) : 0;
@@ -1413,7 +1413,7 @@ export default function TileDetailModal({
               </h3>
 
               {isTimed ? (
-                <div className="space-y-2 max-h-60 overflow-y-auto">
+                <div className="grid gap-2 sm:grid-cols-2 max-h-80 overflow-y-auto">
                   {individualSubs.map((s) => (
                     <div key={s.id} className="border border-card-border rounded-lg p-2.5 bg-brown-dark/50">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -1547,7 +1547,7 @@ export default function TileDetailModal({
                           <img
                             src={s.imageUrl}
                             alt="Proof"
-                            className="w-full max-h-40 object-cover rounded border border-card-border"
+                            className="w-full max-h-48 object-cover rounded border border-card-border"
                           />
                         </button>
                       )}
@@ -1563,7 +1563,8 @@ export default function TileDetailModal({
                 </div>
               ) : (
                 <>
-                  <div className="space-y-2">
+                  {/* Two across once the dialog is wide: a long contributor list was one tall column. */}
+                  <div className="grid gap-2 sm:grid-cols-2">
                     {contributors.slice(0, showAllContributors ? undefined : CONTRIBUTOR_PREVIEW).map((g) => (
                       <div key={g.key} className="border border-card-border rounded-lg p-2.5 bg-brown-dark/50">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -1662,7 +1663,7 @@ export default function TileDetailModal({
                                 className="rounded border border-card-border overflow-hidden hover:border-gold/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-gold transition-colors"
                               >
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img src={shot.imageUrl} alt="" className="w-14 h-14 object-cover" />
+                                <img src={shot.imageUrl} alt="" className="w-14 h-14 sm:w-20 sm:h-20 object-cover" />
                               </button>
                             ))}
                           </div>

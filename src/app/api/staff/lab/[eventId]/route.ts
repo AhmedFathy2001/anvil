@@ -25,6 +25,9 @@ import { parseEventRules, parseTileMissionRules, type MissionRules } from '@/lib
 import { LAB_ROUTE_TEMPLATES, labFormat, MAX_LAB_FIELD } from '@/lib/labPlan';
 import { modeKeyFor } from '@/lib/eventModes';
 import { placementOf } from '@/lib/teamPlacement';
+import { clientEvent } from '@/lib/clientRows';
+import { nestParts } from '@/lib/combo';
+import { withSearchText } from '@/lib/tileSearchText';
 
 // /api/staff/lab/<id> — one lab session: what is on it, what has been credited, and what its
 // characters pushed (the lab log: replays held back, and real play that also went through). PATCH runs the session controls; DELETE removes the session
@@ -39,7 +42,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
   const event = await labEvent(Number((await params).eventId));
   if (!event) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-  const teamRows = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, event.id));
+  const teamRows = await db
+    .select({ id: teams.id, eventId: teams.eventId, name: teams.name, color: teams.color })
+    .from(teams)
+    .where(eq(teams.eventId, event.id))
+    .orderBy(teams.id);
   const teamIds = teamRows.map((t) => t.id);
   const [tileRows, participants, done, subs, logRows] = await Promise.all([
     db
@@ -52,6 +59,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
         id: eventParticipants.id,
         name: eventParticipants.name,
         accountId: eventParticipants.accountId,
+        teamId: eventParticipants.teamId,
         frozenAt: eventParticipants.frozenAt,
         statsSnapshot: eventParticipants.statsSnapshot,
         frozenStats: eventParticipants.frozenStats,
@@ -132,7 +140,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
         progressGoal: progressGoal(t, store),
       };
     }),
-    participants: participants.map((p) => ({ id: p.id, name: p.name, accountId: p.accountId, simulated: !!p.frozenAt })),
+    participants: participants.map((p) => ({ id: p.id, name: p.name, accountId: p.accountId, teamId: p.teamId, simulated: !!p.frozenAt })),
     // Per-tile counts always; the rows themselves only while they are few (a simulated 1000-player
     // field is far too many to poll every 5s) — past that, only your own teams' rows.
     tileCounts: [...countByTile.entries()].map(([tileId, n]) => ({ tileId, ...n })),
@@ -146,6 +154,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
       simulated: simulated.has(c.id),
     })),
     submissions: subs,
+    // The board as the event admin pages draw it (EventBoard + TileDetailModal): the whole event row
+    // and every tile in full, combo parts nested under their tile.
+    board: {
+      event: clientEvent(event),
+      tiles: withSearchText(nestParts(tileRows)),
+      teams: teamRows,
+    },
     log: logRows.filter((r) => r.endpoint !== LAB_SIM_ENDPOINT),
     teams: teamsView,
   });
