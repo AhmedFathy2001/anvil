@@ -9,6 +9,7 @@ import { resolveClanById } from '@/lib/clanContext';
 import { isTileRevealed, parseEventRules } from '@/lib/eventRules';
 import { buildEnrolledConfig } from '@/lib/pluginConfigEnrolled';
 import { tileProgressView } from '@/lib/tileTrackerView';
+import { teamGainTileIds } from '@/lib/push/gain';
 import { parseViewKey } from '@/lib/push/hub';
 import { withTileCounts } from '@/lib/pluginTileCounts';
 
@@ -89,3 +90,24 @@ async function tileView(event: typeof events.$inferSelect, tileId: number) {
   if (tile.parentTileId != null && (await easeHiddenFromOthers(event, tile.id))) return null;
   return { t: 'tile', eventId: event.id, tileId, progress: await tileProgressView(event, tile, null) };
 }
+
+/**
+ * The tiles a team's plugins may send live gains for (lib/push/gain): its TEAM gain tiles, exactly as
+ * the team's own tracked list has them, so every gate that list applies (revealed, on the team's race
+ * route, an easier option only once open for it, not switched to by-hand) holds here too. An
+ * individual tile (trackingMode 'individual'/'solo') is left out: one member's count is no teammate's.
+ * Null when there is no such team on the board.
+ */
+export async function gainTiles(eventId: number, teamId: number): Promise<number[] | null> {
+  // clan-scope: global -- the push server's internal read by id; the team was signed into the ticket by the site.
+  const event = await db.query.events.findFirst({ where: eq(events.id, eventId) });
+  if (!event) return null;
+  const team = await db.query.teams.findFirst({ where: and(eq(teams.id, teamId), eq(teams.eventId, event.id)) });
+  if (!team) return null;
+  const clan = await resolveClanById(team.clanId ?? event.clanId);
+  if (!clan) return null;
+  const built = await buildEnrolledConfig({ eventId: event.id, teamId, clan, viewer: null, trackedOnly: true });
+  if (!built.ok) return null;
+  return teamGainTileIds((built.body as { trackedGains?: unknown }).trackedGains);
+}
+

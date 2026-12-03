@@ -635,7 +635,17 @@ side panel itself is a `plugin-ui` view: a team message is the plugin's cue to f
 - Built by `lib/push/views` from `lib/pluginConfigEnrolled` (the config route's own builder), so the
   two can't disagree (tests/plugin-push-notify asserts it). A view is built once per change, gathered
   for 300 ms and at most once per 2 s, and an unchanged rebuild isn't resent.
-- Listen-only socket (a client message closes it). Close **4001** = ticket expired: fetch a new one
+  - `{"t":"gain","eventId","teamId","tileId","n"}` — a teammate just gained `n` units on a TEAM gain
+    tile (see the live gains below). Add `n` to that tile's count until the next saved count replaces
+    it. Sent only to plugins 1.18.0 and later (by `X-Anvil-Plugin-Version` on the ticket request).
+- Live gains (lib/push/gain): `{"t":"gain","e":<eventId>,"i":<tileId>,"n":<1..10000>}` from the plugin,
+  on any plugin socket, for each pick on a gain tile (the 30-second batch is still posted as before).
+  The team is the ticket's, never the message's: `e` must be the ticket's seat board, and the tile one
+  of that team's TEAM gain tiles as its tracked list has them (an individual tile is dropped). It goes
+  on to every other socket in the team room, nothing written. 10 a second per socket with a burst of
+  20; past that, or anything malformed, is dropped without a reply. The server reads the team's gain
+  tiles from the site's `GET /api/internal/push/gain-tiles` and keeps them a minute.
+- Otherwise listen-only (any other client message closes it). Close **4001** = ticket expired: fetch a new one
   and reconnect, which also re-scopes after a seat change. **1012** = server restart. Reconnect with
   backoff on any close. Keep a slow config poll: per-player and clan settings are not pushed.
 - Server: `push/server.ts`, its own container off the site image

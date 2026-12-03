@@ -163,6 +163,22 @@ test('the board page: an enrolled player claims a tile from it, and the Teams pa
   // From the page, "All tiles" comes back with a way home.
   const tilesPage = await V.pluginView(asPlayer(), 'board', { event: '0', back: 'board', backLabel: 'Live Bingo' });
   assert.ok(texts(tilesPage!.ui).includes('Live Bingo') && texts(tilesPage!.ui).includes('All tiles'));
+
+  // A tile's detail keeps its progress in a self-loading slot (plugin 1.17.3 refreshes only those while
+  // a tile is open): the view it loads answers the very block the pane carries inline.
+  const detail = await V.pluginView(asPlayer(), 'board', { event: '0', tile: String(fire.id), track: '1', pins: '' });
+  const find = (n: unknown, id: string): Record<string, unknown> | null => {
+    if (!n || typeof n !== 'object') return null;
+    if (Array.isArray(n)) return n.map((x) => find(x, id)).find(Boolean) ?? null;
+    const o = n as Record<string, unknown>;
+    if (o.t === 'slot' && o.id === id) return o;
+    return Object.entries(o).filter(([k]) => k !== 'panes').map(([, v]) => find(v, id)).find(Boolean) ?? null;
+  };
+  const slot = find(detail!.ui, 'progress') as { c: Node; load: { v: string; args: Record<string, string> } } | null;
+  assert.ok(slot, 'the opened tile carries slot progress');
+  assert.ok(texts(slot.c).includes('Fire cape'));
+  const block = await V.pluginView(asPlayer(), slot.load.v, { ...slot.load.args, track: '1', pins: '' });
+  assert.deepEqual(block!.ui, slot.c);
 });
 
 test('a tile’s proofs: the team’s list under the tile, images only for a plugin that draws them, and delete', async () => {

@@ -384,7 +384,7 @@ test('recent drops point at the Feed tab: a link for a plugin that can open it, 
 
 // ---- The board's tiles page and the Teams page ------------------------------------------------
 
-import { type BoardContext, type BoardTile, boardRowsUi, boardUi, claimLine, filterTiles, isManual, tileDetailUi, trackingLines } from '../src/lib/pluginUi/boardUi';
+import { type BoardContext, type BoardTile, TILE_PROGRESS_VIEW, boardRowsUi, boardUi, claimLine, filterTiles, isManual, tileDetailUi, tileProgressUi, trackingLines } from '../src/lib/pluginUi/boardUi';
 import { rosterUi, teamLine } from '../src/lib/pluginUi/teamsUi';
 
 const tileOf = (id: number, extra: Partial<BoardTile> = {}): BoardTile =>
@@ -479,6 +479,26 @@ test('tile detail: claim buttons, the pin (and its limit), the site link, and an
   const full = tileDetailUi(boardOf([t]), t, state, ctxOf({ pins: [1, 2, 3] }));
   assert.ok(texts(full).some((s) => s.startsWith('You\'re already tracking 3 tiles')));
   assert.equal(claimLine([{ name: 'Bob', note: null, mine: false }, { name: 'Me', note: null, mine: true }]), 'Planning: You, Bob');
+});
+
+test('tile detail: its progress is a self-loading slot holding the block, so plugin 1.17.3 refreshes the count', () => {
+  const t = tileOf(5, { tileType: 'gain', requiredAmount: 25 });
+  const ctx = ctxOf({ progress: new Map([[5, { current: 15, goal: 25 }]]) });
+  const ui = tileDetailUi(boardOf([t]), t, state, ctx);
+  const slot = walk(ui).find((x) => x.t === 'slot' && (x as { id?: string }).id === 'progress') as Extract<Node, { t: 'slot' }> | undefined;
+  assert.ok(slot, 'the detail carries slot progress');
+  assert.deepEqual(slot.load, { a: 'load', v: TILE_PROGRESS_VIEW, args: { event: '0', pre: '', q: '', status: 'all', page: '0', tile: '5' } });
+  // The placeholder is the block itself (never a "Loading"), and the view answers that same block.
+  assert.deepEqual(slot.c, tileProgressUi(boardOf([t]), t, state, ctx));
+  assert.ok(texts(slot.c).includes('15 of 25'));
+  const live = walk(slot.c).find((x) => (x as { live?: unknown }).live) as { live: unknown } | undefined;
+  assert.deepEqual(live?.live, { tile: 5, cur: 15, goal: 25, fmt: 'raw' }, 'the live count sits inside the slot');
+  // The proofs stay their own slot, outside the block.
+  assert.ok(!walk(slot.c).some((x) => x.t === 'slot'));
+  assert.ok(walk(ui).some((x) => x.t === 'slot' && (x as { id?: string }).id === 'proofs'));
+  // A preview has no counts to keep current: the block is inline.
+  const pre = tileDetailUi(boardOf([t]), t, { ...state, pre: true }, ctx);
+  assert.ok(!walk(pre).some((x) => x.t === 'slot'));
 });
 
 test('tracking lines: sets say how much of each is needed and what is done', () => {
