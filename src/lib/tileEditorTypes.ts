@@ -193,10 +193,10 @@ export function competeKindOf(d: Pick<Derived, 'competeKind'>, frozenOnHiscores 
  * fail tile; then only the measures the server takes for its kind (competeError). A challenge event
  * has contests only; a mission has its own "first claim locks it", so no First to finish.
  */
-export function winChoicesFor(kind: CompeteKind, opts: { challenge?: boolean; mission?: boolean } = {}): { value: WinChoice; label: string }[] {
+export function winChoicesFor(kind: CompeteKind, opts: { challenge?: boolean; mission?: boolean; noFirst?: boolean } = {}): { value: WinChoice; label: string }[] {
   return WIN_CHOICES.filter((c) => {
     if (c.value === 'none') return !opts.challenge;
-    if (c.value === 'first') return !opts.challenge && !opts.mission;
+    if (c.value === 'first') return !opts.challenge && !opts.mission && !opts.noFirst;
     return !!kind && !competeError(kind, c.value);
   });
 }

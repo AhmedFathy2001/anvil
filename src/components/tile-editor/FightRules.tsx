@@ -38,6 +38,7 @@ export function WinRow({
   scoring,
   challenge,
   mission,
+  noFirst = false,
   places,
   onPlaces,
   streakOn,
@@ -53,6 +54,8 @@ export function WinRow({
   scoring: ScoreRule;
   challenge: boolean;
   mission: boolean;
+  /** No First to finish here (a task library entry doesn't keep it). */
+  noFirst?: boolean;
   places: string;
   onPlaces: (v: string) => void;
   /** Kills in a row is on: a streak is pass or fail, so ranking is a choice to make first. */
@@ -61,7 +64,7 @@ export function WinRow({
   disabled?: boolean;
 }) {
   const placesId = useId();
-  const choices = winChoicesFor(kind, { challenge, mission });
+  const choices = winChoicesFor(kind, { challenge, mission, noFirst });
   // 'food' is the supplies chip with "food only" ticked; a score shows as its own chip.
   const value: string = compete == null ? (firstOnly ? 'first' : 'none') : compete === 'food' ? 'supplies' : compete;
   const options = [

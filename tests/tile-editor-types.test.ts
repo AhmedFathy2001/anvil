@@ -69,6 +69,8 @@ test('"How it\'s won" offers only what the server takes for the kind', () => {
   // A challenge event: every tile is a contest. A mission has its own lockout.
   assert.deepEqual(words('raid', { challenge: true }), ['Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
   assert.deepEqual(words(null, { mission: true }), ['Just do it']);
+  // A task library entry doesn't keep first to finish.
+  assert.deepEqual(words('stat', { noFirst: true }), ['Just do it', 'Most']);
   const kindOf = (k: TileKind, base?: Partial<TileConfig>) => {
     const t = { label: 'x', description: null, tileType: 'standard', trackingMode: 'team', points: 1, ...base } as unknown as TileConfig;
     const f = { ...fieldsFromTile(t).fields, kind: k };

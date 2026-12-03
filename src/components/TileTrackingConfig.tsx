@@ -1556,7 +1556,10 @@ function TileTrackingEditor({
         : kind === 'run' && (conditions.raids?.length ?? 0) > 1
           ? `Reach in one run: ${conditionsSentence(conditions)}${n > 1 ? ` ${n} times.` : ''}`
           : whatWords;
-    const what = sentence || label.trim() || 'Nothing set yet';
+    // Raids, waves and combos read by their picks or parts; any other tile by its own name once someone
+    // has written one (the worked-out name, like "ACB", is only a starting point).
+    const own = !labelAuto && label.trim() && kind !== 'raid' && kind !== 'run' && kind !== 'combo' ? label.trim() : '';
+    const what = own || sentence || label.trim() || 'Nothing set yet';
     const lead = /[.!?]$/.test(what) ? what : `${what}.`;
     // First to finish (lib/firstToFinish), and Most on items, XP and kill counts (lib/competeMore).
     if (firstOnly && !compete && !mission) return `${lead} Only the first team to finish it scores it.`;
@@ -1811,9 +1814,9 @@ function TileTrackingEditor({
           <label className="block text-xs text-text-muted mb-1">
             Difficulty &amp; Points <span className="text-text-muted/60">(score awarded on completion)</span>
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Select
-              className="flex-1"
+              className="min-w-0 flex-1 basis-36"
               ariaLabel="Difficulty tier"
               value={tileTierKey(parseInt(points, 10) || 0, bands) ?? ''}
               onChange={(key) => {
@@ -4159,7 +4162,8 @@ function TileTrackingEditor({
   function renderV2() {
     const competeKind = competeKindOf(derived, frozenKillSource === 'hiscores');
     const fightKind = limitsApply(competeKind) ? competeKind : null;
-    const winChoices = winChoicesFor(competeKind, { challenge, mission });
+    // A task library entry (onSave) doesn't keep first to finish: only a board tile can.
+    const winChoices = winChoicesFor(competeKind, { challenge, mission, noFirst: !!onSave });
     const fightContent = contentFor(derived.fightKind, conditions, timedActivity);
     const counts = countsFrom(f, derived);
     const soon = new Set(comingSoonNow);
@@ -4300,6 +4304,7 @@ function TileTrackingEditor({
                   scoring={scoring}
                   challenge={challenge}
                   mission={mission}
+                  noFirst={!!onSave}
                   places={places}
                   onPlaces={setPlaces}
                   streakOn={!!conditions.streak}
