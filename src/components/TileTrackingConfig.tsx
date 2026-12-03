@@ -64,7 +64,8 @@ import { listKillKey, readListTile } from '@/lib/listTile';
 import { GOTR_ENERGY_CAPS, GOTR_SEARCHES, isGotrEnergyCapped } from '@/lib/tileCaps';
 import { RAID_EFFORT_MODES, parseTileEffortConfig } from '@/lib/tileEffortConfig';
 import { conditionsSentence, isRunId, parseConditions, runPickWords } from '@/lib/tileConditions';
-import CompeteFields from '@/components/tile-creator/CompeteFields';
+import CompeteFields, { QuickStart } from '@/components/tile-creator/CompeteFields';
+import { factorsFor } from '@/lib/competeScore';
 import StreakField from '@/components/tile-creator/StreakField';
 import { parsePlaces } from '@/lib/competeRules';
 import { competeReadsAs, contentFor } from '@/lib/competeEditor';
@@ -4431,6 +4432,26 @@ function TileTrackingEditor({
 
             {winChoices.length > 1 && (
               <EditorSection title="How it’s won" hint="“Just do it” is pass or fail. “First to finish” goes to one team. The rest rank teams against each other.">
+                {fightKind && (
+                  <QuickStart
+                    tileType={fightKind}
+                    run={kind === 'run'}
+                    compete={compete}
+                    onCompete={(m) => {
+                      setCompete(m);
+                      if (m) setFirstOnly(false);
+                    }}
+                    onScoring={setScoring}
+                    onGear={setGearRules}
+                    onRaidPick={fightKind === 'raid' ? (p) => setF((prev) => ({ ...prev, conditions: { ...prev.conditions, raids: [p] }, kind: isRunId(p.raid) ? 'run' : 'raid' })) : undefined}
+                    onRaidQuery={fightKind === 'raid' ? (q) => setF((prev) => {
+                      const c = { ...prev.conditions, ...q, v: 1 as const };
+                      return { ...prev, conditions: c, kind: isRunConditions(c) ? 'run' : 'raid' };
+                    }) : undefined}
+                    factors={factorsFor(fightContent)}
+                    disabled={locked}
+                  />
+                )}
                 <WinRow
                   kind={competeKind}
                   compete={compete}
