@@ -18,6 +18,7 @@ import pg from 'pg';
 import { WebSocketServer, type WebSocket } from 'ws';
 
 import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parseRows } from '../src/lib/push/hub.ts';
+import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
 
@@ -91,11 +92,36 @@ async function refreshFlair(players: number[], names: string[]): Promise<void> {
     log('push.flair-failed', { message: (err as Error).message });
   }
 }
+/**
+ * A team's TEAM gain tiles its plugins may relay picks for (lib/push/gain); [] when the site has no such
+ * team, null when it didn't answer properly (asked again in a few seconds).
+ */
+async function gainTiles(eventId: number, teamId: number): Promise<number[] | null> {
+  try {
+    const res = await fetch(`${site}/api/internal/push/gain-tiles?event=${eventId}&team=${teamId}`, {
+      headers: { 'x-push-secret': siteSecret },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 404) return [];
+    if (!res.ok) {
+      log('push.gain-tiles-failed', { eventId, teamId, status: res.status });
+      return null;
+    }
+    const body = (await res.json()) as { tiles?: unknown };
+    return Array.isArray(body.tiles) ? body.tiles.filter((t): t is number => Number.isInteger(t)) : null;
+  } catch (err) {
+    log('push.gain-tiles-failed', { eventId, teamId, message: (err as Error).message });
+    return null;
+  }
+}
+
 const flairGather = new FlairGather((p, n) => void refreshFlair(p, n));
 
 const hub = new ViewHub({ fetchView, minGapMs: Number(process.env.PUSH_MIN_GAP_MS) || undefined });
 /** Chat relay rooms (lib/push/relay): in memory only, from each ticket; a restart empties them and plugins reconnect into them. */
 const relay = new RelayHub(relayKey(secret));
+/** Live gains (lib/push/gain): each pick to the rest of the team at once, nothing written. */
+const gains = new GainRelay({ tiles: gainTiles });
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
@@ -111,7 +137,7 @@ const alive = new WeakSet<WebSocket>();
 const server = http.createServer((req, res) => {
   if (req.url === '/healthz') {
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, db: listening }));
+    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, db: listening }));
     return;
   }
   res.writeHead(404).end();
@@ -140,19 +166,30 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => {
     alive.add(ws);
     ws.on('pong', () => alive.add(ws));
-    // Nothing comes the other way, except a relay ticket's own chat lines (lib/push/relay).
+    // Nothing comes the other way, except a plugin's live gains (lib/push/gain, any plugin socket) and
+    // a relay ticket's own chat lines (lib/push/relay). Anything else closes the socket.
     const who = scope.relay && !scope.web ? scope.relay : null;
-    const relayClient = who ? { userId: scope.userId, who, send: (m: string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m) } : null;
+    const sendWs = (m: string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m);
+    const relayClient = who ? { userId: scope.userId, who, send: sendWs } : null;
+    const gainClient = scope.web ? null : { scope, send: sendWs };
     // A bad frame (too big, bad UTF-8) emits 'error'; with no listener Node throws and the server dies.
     ws.on('error', () => ws.terminate());
     ws.on('message', (data) => {
-      if (!relayClient) return ws.close(1003, 'listen only');
+      if (!relayClient && !gainClient) return ws.close(1003, 'listen only');
       let m: unknown;
       try {
         m = JSON.parse(String(data));
       } catch {
+        // Unreadable: a relay socket's was always just dropped; any other is listen-only past gains.
+        if (!relayClient) ws.close(1003, 'listen only');
         return;
       }
+      if (gainClient && (m as { t?: unknown } | null)?.t === 'gain') {
+        // Dropped without a word back (bad, wrong board, not a team gain tile, too fast).
+        void gains.receive(gainClient, m).catch(() => {});
+        return;
+      }
+      if (!relayClient) return ws.close(1003, 'listen only');
       // Why a line went nowhere (never its words), for checking a report of "it doesn't arrive".
       const why = relay.receive(relayClient, m);
       if (why) log('push.relay-dropped', { why, c: (m as { c?: unknown })?.c });
@@ -163,6 +200,7 @@ server.on('upgrade', (req, socket, head) => {
     // ({"t":"here"}), and the plugin empties its list on hello, so sent first that list was thrown away
     // (everyone connected before you read as "disconnected").
     const unrelay = relayClient ? relay.add(relayClient) : null;
+    const ungain = gainClient ? gains.add(gainClient) : null;
     const remove = hub.add({
       scope,
       send: (m) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m),
@@ -175,6 +213,7 @@ server.on('upgrade', (req, socket, head) => {
       clearTimeout(expiry);
       remove();
       unrelay?.();
+      ungain?.();
     });
   });
 });

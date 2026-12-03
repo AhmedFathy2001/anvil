@@ -742,9 +742,38 @@ function setTimes(reqs: { requiredAmount: number; currentAmount: number }[], nee
   return need <= 0 ? 0 : per[Math.min(need, per.length) - 1] ?? 0;
 }
 
+/** The view that answers a tile's `progress` slot (lib/pluginUi/views tileProgressView). */
+export const TILE_PROGRESS_VIEW = 'tile-progress';
+
+/**
+ * A tile's detail: Back, then everything that moves as the tile is credited (its state, count, bar,
+ * what counts, who's on it, teams done: tileProgressUi) in slot `progress`, then its proofs.
+ *
+ * The progress block is a self-loading slot so plugin 1.17.3 keeps it current: while a pane holds any
+ * slot with `load`, that plugin's refresh asks only for those slots, never for the page, so the count
+ * written inline in the page stayed at whatever it was when the tile was opened. A slot with `load` is
+ * asked for on draw and on every refresh. Its placeholder is the block itself, so the first draw is
+ * instant and the answer (the same block, newer) replaces it without a "Loading".
+ */
 export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: BoardContext, error: string | null = null): Node {
-  const name = t.label?.trim() || `Tile ${t.tileId}`;
   const out: Node[] = [row(undefined, text('Back to tiles', '#e6e6e6', { icon: { t: 'icon', glyph: 'chevron-left', w: 9, h: 9, color: '#e6e6e6' } }), undefined, { bg: 'raised', pad: 8, on: pane(`p${s.page}`), tip: 'Return to the searchable tile list' })];
+  const block = tileProgressUi(board, t, s, ctx, error);
+  // A preview (before the start) has no team counts to keep current.
+  out.push(s.pre || ctx.eventId <= 0 ? block : { t: 'slot', id: 'progress', c: block, load: { a: 'load', v: TILE_PROGRESS_VIEW, args: args(s, { tile: String(t.tileId) }) } });
+  // The team's proofs, fetched when this tile is opened (one tile's, not every pane's): lib/pluginUi proofsUi.
+  if (!s.pre && ctx.eventId > 0) {
+    // The answer brings its own card (`box`), and none when the tile has no proofs.
+    const load: Action = { a: 'load', v: 'proofs', args: { ...args(s), ev: String(ctx.eventId), tile: String(t.tileId), box: '1' } };
+    out.push({ t: 'slot', id: 'proofs', c: col([]), load });
+  }
+  if (ctx.boardPath) out.push(text('Open on Anvil', 'brand', { font: 'small', tip: 'Open this tile on the Anvil site', on: { a: 'site', path: `${ctx.boardPath}?tile=${t.tileId}` }, icon: { t: 'icon', glyph: 'external', w: 11, h: 11, color: 'brand' }, iconAfter: true }));
+  return col(out, { gap: 10 });
+}
+
+/** Everything on a tile's detail that moves as it's credited: the body of its `progress` slot. */
+export function tileProgressUi(board: Board, t: BoardTile, s: BoardState, ctx: BoardContext, error: string | null = null): Node {
+  const name = t.label?.trim() || `Tile ${t.tileId}`;
+  const out: Node[] = [];
   const p = ctx.progress.get(t.tileId);
   const moving = !!p && !t.complete && p.current < p.goal && p.goal > 1;
   const live = moving ? { tile: t.tileId, cur: p!.current, goal: p!.goal } : undefined;
@@ -869,12 +898,5 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
     if (c) out.push(c);
   }
   if (!claimed && pinNode) out.push(pinNode);
-  // The team's proofs, fetched when this tile is opened (one tile's, not every pane's): lib/pluginUi proofsUi.
-  if (!s.pre && ctx.eventId > 0) {
-    // The answer brings its own card (`box`), and none when the tile has no proofs.
-    const load: Action = { a: 'load', v: 'proofs', args: { ...args(s), ev: String(ctx.eventId), tile: String(t.tileId), box: '1' } };
-    out.push({ t: 'slot', id: 'proofs', c: col([]), load });
-  }
-  if (ctx.boardPath) out.push(text('Open on Anvil', 'brand', { font: 'small', tip: 'Open this tile on the Anvil site', on: { a: 'site', path: `${ctx.boardPath}?tile=${t.tileId}` }, icon: { t: 'icon', glyph: 'external', w: 11, h: 11, color: 'brand' }, iconAfter: true }));
   return col(out, { gap: 10 });
 }
