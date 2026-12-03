@@ -88,5 +88,6 @@ export function streakLines(rows: readonly StreakRow[]): StreakLine[] {
 
 /** The rule in words, for the editor and the tile ("in a row, no death at the boss"). */
 export function streakWords(rule: StreakRule): string {
-  return rule.anyDeath ? 'in a row without dying anywhere' : 'in a row without dying at the boss';
+  // Deaths and leaving are seen only while the plugin runs: best effort.
+  return rule.anyDeath ? 'in a row without dying anywhere or leaving the boss (best effort)' : 'in a row without dying at the boss or leaving it (best effort)';
 }

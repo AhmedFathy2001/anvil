@@ -57,7 +57,7 @@ test('judgeGear: spell, spec and survival rules', () => {
   const unk = parseEncounter({ g: [], c: ['autocast 90'], t: 10 })!;
   assert.match(judgeGear({ noSpells: ['ice'] }, unk, look, fmt).why[0], /couldn't be checked/);
   assert.equal(judgeGear({ noSpells: ['ice'], spellsUnsure: true }, unk, look, fmt).ok, true);
-  assert.equal(gearRulesSentence({ noSpells: ['shadow', 'ice'], noSpec: true, survive: 272 }, fmt), 'no Shadow spells or Ice spells, no special attacks, lasting 4:32 or more');
+  assert.equal(gearRulesSentence({ noSpells: ['shadow', 'ice'], noSpec: true, survive: 272 }, fmt), 'no Shadow spells or Ice spells (best effort), no special attacks, lasting 4:32 or more');
   assert.equal(spellRulesWords(['any', 'ice']), 'no spells');
 });
 
