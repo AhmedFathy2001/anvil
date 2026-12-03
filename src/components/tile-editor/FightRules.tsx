@@ -1,0 +1,302 @@
+'use client';
+
+// The tile editor's fight sections: "How it's won" (one row of measures, only the ones the server
+// takes for the tile's kind), "Limits" (four toggle cards over the tile-wide gear rules), and the
+// score and fight-length settings that live under Advanced. Built from the classic Competitive box's
+// own controls (tile-creator/CompeteFields), so the rules and their words stay the same.
+
+import { useId, useState } from 'react';
+
+import Checkbox from '@/components/Checkbox';
+import Input from '@/components/Input';
+import NumberInput from '@/components/NumberInput';
+import { FactorTable, GpField, HOW, SpellRules, SupplyLimit, SurviveField, TeamSize, TieBreaks, TryIt } from '@/components/tile-creator/CompeteFields';
+import { type CompeteMeasure, competeError } from '@/lib/competeRules';
+import { type CompeteContent, fitRule, presetOf } from '@/lib/competeEditor';
+import { PRESETS, type ScoreRule, factorsFor, normalizeScoreRule } from '@/lib/competeScore';
+import { gearRulesSentence, type GearRules } from '@/lib/gearRules';
+import { formatGp } from '@/lib/itemPrices';
+import { measureComingSoon } from '@/lib/pluginFeatureGate';
+import { LIMIT_GROUPS, clearLimitGroup, limitGroupOn, limitGroupRules, winChoicesFor, type LimitGroupId } from '@/lib/tileEditorTypes';
+import { ComingSoonChip, FOCUS, PillGroup, TAP } from './parts';
+
+type FightKind = 'raid' | 'timed' | 'kill';
+
+const WIN_HOW: Record<string, string> = {
+  none: 'Pass or fail: no ranking between teams.',
+  score: 'Ranked by a score: set it up under Advanced.',
+};
+
+export function WinRow({
+  kind,
+  compete,
+  onCompete,
+  scoring,
+  challenge,
+  places,
+  onPlaces,
+  streakOn,
+  onStreakOff,
+  disabled,
+}: {
+  kind: FightKind;
+  compete: CompeteMeasure | null;
+  onCompete: (m: CompeteMeasure | null) => void;
+  scoring: ScoreRule;
+  challenge: boolean;
+  places: string;
+  onPlaces: (v: string) => void;
+  /** Kills in a row is on: a streak is pass or fail, so ranking is a choice to make first. */
+  streakOn: boolean;
+  onStreakOff: () => void;
+  disabled?: boolean;
+}) {
+  const placesId = useId();
+  const choices = winChoicesFor(kind, challenge);
+  // 'food' is the supplies chip with "food only" ticked; a score shows as its own chip.
+  const value = compete == null ? 'none' : compete === 'food' ? 'supplies' : compete;
+  const options = [
+    ...choices.map((c) => ({
+      value: c.measure ?? 'none',
+      label: c.label,
+      extra: c.measure && measureComingSoon(c.measure) ? <ComingSoonChip /> : undefined,
+      disabled: streakOn && c.measure != null,
+    })),
+    ...(compete === 'score' ? [{ value: 'score', label: 'Score', extra: measureComingSoon('score', scoring) ? <ComingSoonChip /> : undefined, disabled: false }] : []),
+  ];
+  return (
+    <div className="space-y-2">
+      <PillGroup
+        label="How it’s won"
+        options={options}
+        value={value}
+        onChange={(v) => onCompete(v === 'none' ? null : (v as CompeteMeasure))}
+        disabled={disabled}
+      />
+      <p className="text-xs text-text-muted">{WIN_HOW[value] ?? HOW[value] ?? ''}</p>
+      {streakOn && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">
+          <span>Kills in a row is on, so this tile is pass or fail. To rank teams instead, turn kills in a row off.</span>
+          <button type="button" onClick={onStreakOff} disabled={disabled} className={`${TAP} ${FOCUS} rounded-lg border border-gold/40 px-3 text-gold hover:bg-gold/10 disabled:opacity-50`}>
+            Turn kills in a row off
+          </button>
+        </div>
+      )}
+      {(compete === 'supplies' || compete === 'food') && (
+        <Checkbox
+          checked={compete === 'food'}
+          onChange={(on: boolean) => onCompete(on ? 'food' : 'supplies')}
+          disabled={disabled}
+          label="Count food only"
+          description="Only bites count; potions and brews are free."
+          className="text-xs"
+        />
+      )}
+      {compete && (
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={placesId} className="text-xs text-text-muted">
+            Points by place (points boards)
+          </label>
+          <Input
+            id={placesId}
+            value={places}
+            onChange={(e) => onPlaces(e.target.value)}
+            placeholder="e.g. 5, 3, 1"
+            disabled={disabled}
+            className={`w-32 ${TAP} px-3 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50`}
+          />
+          <span className="text-xs text-text-muted">{places.trim() ? 'Each placed team scores its place’s points when the event ends.' : 'Blank: only the leader scores.'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A card's summary: the group's own rules in the editor's usual words, or "Off". */
+function limitSummary(gear: GearRules, id: LimitGroupId): string {
+  const words = gearRulesSentence(limitGroupRules(gear, id), formatGp);
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Off';
+}
+
+export function LimitCards({
+  kind,
+  run,
+  content,
+  gear,
+  onGear,
+  comingSoon,
+  disabled,
+}: {
+  kind: FightKind;
+  /** A wave or delve run: solo, no raid supplies. */
+  run: boolean;
+  content: CompeteContent;
+  gear: GearRules;
+  onGear: (g: GearRules) => void;
+  comingSoon: boolean;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState<LimitGroupId | null>(null);
+  const panelId = useId();
+  const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
+  // A raid's party size sits on its own card; Team here is a boss's team size, and CoX's extra scale.
+  const teamApplies = kind !== 'raid' || content.raid === 'cox';
+  const groups = LIMIT_GROUPS.filter((g) => g.id !== 'team' || teamApplies);
+  return (
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {groups.map((g) => {
+          const on = limitGroupOn(gear, g.id);
+          const isOpen = open === g.id;
+          return (
+            <button
+              key={g.id}
+              type="button"
+              aria-expanded={isOpen}
+              aria-controls={`${panelId}-${g.id}`}
+              onClick={() => setOpen(isOpen ? null : g.id)}
+              disabled={disabled}
+              className={`${FOCUS} min-h-11 text-left rounded-xl border p-3 transition-colors disabled:opacity-50 ${
+                on ? 'border-gold/60 bg-gold/[0.06]' : 'border-card-border bg-brown-dark/40 hover:border-gold/40'
+              } ${isOpen ? 'ring-1 ring-gold/50' : ''}`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">{g.label}</span>
+                {comingSoon && <ComingSoonChip />}
+              </span>
+              <span className={`mt-0.5 block text-xs ${on ? 'text-gold' : 'text-text-muted'}`}>{limitSummary(gear, g.id)}</span>
+            </button>
+          );
+        })}
+      </div>
+      {open && (
+        <div id={`${panelId}-${open}`} role="region" aria-label={LIMIT_GROUPS.find((g) => g.id === open)!.label} className="rounded-xl border border-card-border bg-brown-dark/40 p-3 space-y-2">
+          {open === 'gear' && (
+            <>
+              <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
+              {content.group && (
+                <>
+                  <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
+                  {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
+                </>
+              )}
+              <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
+            </>
+          )}
+          {open === 'food' && (
+            <>
+              <Checkbox checked={!!gear.noFood} onChange={(on: boolean) => set({ noFood: on || undefined })} disabled={disabled} label="No food" className="text-xs" />
+              <Checkbox checked={!!gear.noPotions} onChange={(on: boolean) => set({ noPotions: on || undefined })} disabled={disabled} label="No potions" className="text-xs" />
+              <Checkbox checked={!!gear.noHealing} onChange={(on: boolean) => set({ noHealing: on || undefined })} disabled={disabled} label="No healing (food or brews)" className="text-xs" />
+              <SupplyLimit label="Bites of food at most" value={gear.maxFood ?? 0} onChange={(n) => set({ maxFood: n })} disabled={disabled} />
+              <SupplyLimit label="Potion doses at most" value={gear.maxPotionDoses ?? 0} onChange={(n) => set({ maxPotionDoses: n })} disabled={disabled} />
+              <SupplyLimit label="Heals at most (bites and brew sips)" value={gear.maxHealing ?? 0} onChange={(n) => set({ maxHealing: n })} disabled={disabled} />
+              <p className="text-xs text-text-muted">0 is no limit. Counted from what the plugin saw you eat and drink during the fight: every bite and every sip, repeats included.</p>
+              {!run && <Checkbox checked={!!gear.noRaidSupplies} onChange={(on: boolean) => set({ noRaidSupplies: on || undefined })} disabled={disabled} label="No raid supplies (ToA’s supply chest, CoX’s potions and fish)" className="text-xs" />}
+            </>
+          )}
+          {open === 'spells' && <SpellRules gear={gear} set={set} disabled={disabled} />}
+          {open === 'team' && (
+            <>
+              {kind !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
+              {content.raid === 'cox' && (
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="text-xs text-text-muted">CoX scaled above the party by at least</span>
+                  <NumberInput
+                    value={gear.minExtraScale ?? 0}
+                    onChange={(n) => set({ minExtraScale: n > 0 ? Math.min(99, Math.floor(n)) : null })}
+                    min={0}
+                    max={99}
+                    disabled={disabled}
+                    aria-label="CoX extra scale at least"
+                    className="w-20 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
+                  />
+                </div>
+              )}
+            </>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <p className="text-xs text-text-muted">
+              {run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}
+            </p>
+            {limitGroupOn(gear, open) && (
+              <button type="button" onClick={() => onGear(clearLimitGroup(gear, open))} disabled={disabled} className={`${TAP} ${FOCUS} rounded-lg border border-card-border px-3 text-xs text-text-muted hover:text-foreground`}>
+                Turn off
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Advanced: rank by a score (timed and raid tiles), and how long a boss fight must last (kill tiles). */
+export function FightAdvanced({
+  kind,
+  compete,
+  onCompete,
+  scoring,
+  onScoring,
+  content,
+  gear,
+  onGear,
+  disabled,
+}: {
+  kind: FightKind;
+  compete: CompeteMeasure | null;
+  onCompete: (m: CompeteMeasure | null) => void;
+  scoring: ScoreRule;
+  onScoring: (r: ScoreRule) => void;
+  content: CompeteContent;
+  gear: GearRules;
+  onGear: (g: GearRules) => void;
+  disabled?: boolean;
+}) {
+  const factors = factorsFor(content);
+  const rule = fitRule(scoring, factors);
+  const scored = compete === 'score';
+  const preset = scored ? presetOf(scoring, factors) : null;
+  const canScore = !competeError(kind, 'score');
+  const pick = (k: string) => {
+    onCompete('score');
+    if (k === 'custom') {
+      if (!normalizeScoreRule(rule)) onScoring(fitRule({ gear: 0.6, ties: ['gear', 'first'] }, factors));
+    } else onScoring(fitRule(PRESETS[k].rule, factors));
+  };
+  return (
+    <div className="space-y-4">
+      {canScore && (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-foreground">Rank by a score</p>
+          <PillGroup
+            label="Score"
+            size="sm"
+            value={preset}
+            onChange={pick}
+            disabled={disabled}
+            options={[
+              { value: 'budget', label: PRESETS.budget.label, extra: <ComingSoonChip /> },
+              { value: 'iron', label: PRESETS.iron.label, extra: <ComingSoonChip /> },
+              { value: 'custom', label: 'Custom' },
+            ].map((o) => (measureComingSoon('score', o.value === 'custom' ? scoring : PRESETS[o.value].rule) ? o : { ...o, extra: undefined }))}
+          />
+          <p className="text-xs text-text-muted">{scored ? (preset && PRESETS[preset] ? PRESETS[preset].note : HOW.custom) : 'The lowest score wins: the clear time plus a time cost for each thing you weigh.'}</p>
+          {scored && (
+            <>
+              <FactorTable rule={rule} factors={factors} content={content} onRule={onScoring} disabled={disabled} />
+              <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={onScoring} disabled={disabled} />
+              <TryIt rule={rule} content={content} />
+            </>
+          )}
+        </div>
+      )}
+      {kind === 'kill' && <SurviveField gear={gear} set={(p) => onGear({ ...gear, ...p })} longest={compete === 'longest'} disabled={disabled} />}
+    </div>
+  );
+}
+
+/** How many of FightAdvanced's settings are on (for the "Advanced (N set)" count). */
+export function fightAdvancedCount(compete: CompeteMeasure | null, gear: GearRules): number {
+  return (compete === 'score' ? 1 : 0) + (gear.survive ? 1 : 0);
+}

@@ -64,6 +64,12 @@ export interface TileCreatorProps {
   onOpenBulk?: () => void;
   /** False on a fixed grid with no blanks left — "Add & another" would have nowhere to go. */
   canAddAnother?: boolean;
+  /**
+   * The dialog's "Search / Set up by hand" switch: 'hand' opens the full editor, 'search' goes back to
+   * the search. `onModeChange` hears when the creator's own links move between the two.
+   */
+  mode?: 'search' | 'hand';
+  onModeChange?: (mode: 'search' | 'hand') => void;
 }
 
 /** Which screen a picked candidate opens on. */
@@ -101,6 +107,18 @@ export default function TileCreator(props: TileCreatorProps) {
         : [{ name: 'start' }],
   );
   const screen = stack[stack.length - 1];
+  // Follow the switch: by hand opens the full editor on a blank draft, search goes back to the start.
+  const [seenMode, setSeenMode] = useState(props.mode);
+  if (props.mode !== seenMode) {
+    setSeenMode(props.mode);
+    if (props.mode === 'hand' && screen.name !== 'full' && renderFullEditor) setStack((st) => [...st, { name: 'full', draft: blank }]);
+    if (props.mode === 'search' && screen.name === 'full') setStack([{ name: 'start' }]);
+  }
+  const onFull = screen.name === 'full';
+  const { onModeChange } = props;
+  useEffect(() => {
+    onModeChange?.(onFull ? 'hand' : 'search');
+  }, [onFull, onModeChange]);
   const push = (s: Screen) => setStack((st) => [...st, s]);
   const back = () => setStack((st) => (st.length > 1 ? st.slice(0, -1) : st));
 

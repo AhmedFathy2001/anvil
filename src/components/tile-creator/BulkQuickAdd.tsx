@@ -365,7 +365,7 @@ export default function BulkQuickAdd({
 
             <div className="p-4 sm:p-5 lg:overflow-y-auto min-w-0">
               <div className="flex flex-wrap items-center gap-2 mb-3 text-xs" aria-live="polite">
-                <span className="text-text-muted">{lines.length} line{lines.length === 1 ? '' : 's'}{checking ? ' · checking…' : ''}</span>
+                <span className="text-text-muted">{lines.length} line{lines.length === 1 ? '' : 's'}{checking ? ', checking…' : ''}</span>
                 <span className="rounded-full border border-accent-green/30 bg-accent-green/10 text-accent-green-light px-2.5 py-1">{counts.ready} ready</span>
                 <span className="rounded-full border border-gold/30 bg-gold/10 text-gold px-2.5 py-1">{counts.pick} pick one</span>
                 <span className="rounded-full border border-amber-400/30 bg-amber-400/10 text-amber-200 px-2.5 py-1">{counts.screenshot} screenshot</span>
@@ -383,7 +383,7 @@ export default function BulkQuickAdd({
                     <Select
                       value={defaultBand}
                       onChange={setDefaultBand}
-                      options={bands.map((b) => ({ value: b.key, label: `${b.label} · ${Math.max(1, b.min)} pts` }))}
+                      options={bands.map((b) => ({ value: b.key, label: `${b.label}, ${Math.max(1, b.min)} pts` }))}
                       ariaLabel="Default worth"
                       className="w-44"
                     />
@@ -426,7 +426,7 @@ export default function BulkQuickAdd({
                               <span className="block text-xs text-text-muted">
                                 Done with {comboRuleLead(r.draft.config.comboRule ?? { mode: 'any' }, r.draft.config.parts.length)}:
                                 {r.draft.config.parts.map((p, k) => (
-                                  <span key={k} className="block pl-2">· {p.label}</span>
+                                  <span key={k} className="block pl-2">{p.label}</span>
                                 ))}
                               </span>
                             )}

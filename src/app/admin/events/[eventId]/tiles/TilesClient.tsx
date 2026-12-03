@@ -9,6 +9,8 @@ import { useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import TileCreator from '@/components/tile-creator/TileCreator';
+import Checkbox from '@/components/Checkbox';
+import { PillGroup } from '@/components/tile-editor/parts';
 import BulkQuickAdd from '@/components/tile-creator/BulkQuickAdd';
 import { quickAddUndoLine, tilesAddedSince, undoableAdd } from '@/lib/quickAddUndo';
 import { draftToTileConfig } from '@/lib/tileCreatorConfig';
@@ -960,7 +962,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
       if (!bits.length) bits.push(data.unchanged ? 'board already matches the sheet — nothing to change' : 'no tiles changed');
       setImportMsg({
         type: 'success',
-        text: `Import complete — ${bits.join(', ')}${data.ignored ? ` · ${data.ignored} extra row(s) ignored` : ''}.`,
+        text: `Import complete — ${bits.join(', ')}${data.ignored ? `, ${data.ignored} extra row(s) ignored` : ''}.`,
       });
       // Pull the fresh tile set so both updated and newly-created tiles render immediately.
       await syncTilesFromServer();
@@ -1027,7 +1029,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   async function handleClogCreated(summary: { created: number; ignored: number; activity: string }) {
     setImportMsg({
       type: 'success',
-      text: `Added ${summary.created} tile${summary.created === 1 ? '' : 's'} from ${summary.activity}${summary.ignored ? ` · ${summary.ignored} skipped (no room left on the board)` : ''}.`,
+      text: `Added ${summary.created} tile${summary.created === 1 ? '' : 's'} from ${summary.activity}${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.`,
     });
     await syncTilesFromServer();
   }
@@ -1035,7 +1037,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   async function handleSkillsCreated(summary: { created: number; ignored: number; label: string }) {
     setImportMsg({
       type: 'success',
-      text: `Added ${summary.created} tile${summary.created === 1 ? '' : 's'} (${summary.label})${summary.ignored ? ` · ${summary.ignored} skipped (no room left on the board)` : ''}.`,
+      text: `Added ${summary.created} tile${summary.created === 1 ? '' : 's'} (${summary.label})${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.`,
     });
     await syncTilesFromServer();
   }
@@ -1581,7 +1583,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               {filteredTiles.length === boardOnly.length
                 ? `${boardOnly.length} ${boardOnly.length === 1 ? model.noun : model.nounPlural}`
                 : `${filteredTiles.length} of ${boardOnly.length} match`}
-              {filteredTiles.length > visibleTiles.length && ` · showing ${visibleTiles.length}`}
+              {filteredTiles.length > visibleTiles.length && `, showing ${visibleTiles.length}`}
             </span>
             {(search || kindFilter !== 'all' || categoryFilter !== 'all' || tierFilter !== 'all') && (
               <button
@@ -1799,7 +1801,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 key={tile.id}
                 onClick={(e) => pickTile(tile.id, e)}
                 draggable={draggable}
-                title={draggable ? 'Click to edit · drag to move' : undefined}
+                title={draggable ? 'Click to edit, drag to move' : undefined}
                 onDragStart={(e) => {
                   setDragTileId(tile.id);
                   e.dataTransfer.effectAllowed = 'move';
@@ -1910,7 +1912,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               <span className="text-xs text-text-muted">
                 {missionPool.length === 0
                   ? 'hidden bonus objectives, dropped mid-event'
-                  : `${missionPool.length} · ${announcedMissions} announced`}
+                  : `${missionPool.length}, ${announcedMissions} announced`}
               </span>
               <button
                 onClick={handleAddMission}
@@ -2039,7 +2041,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             setBulkOpen(false);
             setImportMsg({
               type: 'success',
-              text: `Added ${summary.created + summary.applied} tile${summary.created + summary.applied === 1 ? '' : 's'} from your list${summary.ignored ? ` · ${summary.ignored} skipped (no room left on the board)` : ''}.`,
+              text: `Added ${summary.created + summary.applied} tile${summary.created + summary.applied === 1 ? '' : 's'} from your list${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.`,
             });
             const before = new Set(localTiles.map((t) => t.id));
             const fresh = await syncTilesFromServer();
@@ -2322,12 +2324,23 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
   const creating = !eventStarted && isPlaceholderTile(tile) && !tile.mission && !!onCreated;
   // Docked, this is a column in the page, not a dialog over it — so it must not take the page's
   // scroll or swallow Tab. Undocked it really is a drawer, and stays one.
-  const ref = useModalA11y<HTMLDivElement>({ onClose, modal: !docked });
+  // "Always open large" (this browser only): the editor opens as a large dialog, full screen on a
+  // phone, instead of the side drawer or the docked column. On unless switched off.
+  const [large, setLargeState] = useState(readLargeEditor);
+  const setLarge = (on: boolean) => {
+    setLargeState(on);
+    writeLargeEditor(on);
+  };
+  const asDialog = large || !docked;
+  // A new tile: search for the task, or set it up by hand (TileCreator follows this switch, and
+  // reports back when its own links move between the two).
+  const [creatorMode, setCreatorMode] = useState<'search' | 'hand'>('search');
+  const ref = useModalA11y<HTMLDivElement>({ onClose, modal: asDialog });
   // Opening a tile should show its editor: when it sits beside or below a tall board, bring it in view.
   useEffect(() => {
-    if (!docked) return;
+    if (!docked || large) return;
     ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }, [docked, ref]);
+  }, [docked, large, ref]);
 
   // Scroll the form back to the top when a DIFFERENT tile is opened. The panel persists across
   // selections (that's the point of the docked editor — picking another tile just moves the pane),
@@ -2346,23 +2359,40 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
   const panel = (
       <div
         ref={ref}
-        role={docked ? undefined : 'dialog'}
-        aria-modal={docked ? undefined : 'true'}
+        role={asDialog ? 'dialog' : undefined}
+        aria-modal={asDialog ? 'true' : undefined}
         aria-labelledby={titleId}
         tabIndex={-1}
         className={
-          docked
+          large
+            ? 'relative w-full max-w-[1240px] min-h-dvh sm:min-h-0 bg-card-bg sm:border border-gold/30 sm:rounded-2xl shadow-2xl shadow-black/50 flex flex-col focus:outline-none'
+            : docked
             ? 'sticky top-[4.5rem] max-h-[calc(100vh-6rem)] flex flex-col rounded-xl border border-card-border bg-card-bg overflow-hidden focus:outline-none'
             : 'relative w-full sm:max-w-xl h-full bg-card-bg sm:border-l border-card-border shadow-2xl flex flex-col focus:outline-none animate-drawer-slide'
         }
       >
         {/* Header */}
-        <div className="shrink-0 bg-card-bg border-b border-card-border px-5 sm:px-6 py-4 flex items-center justify-between gap-3">
+        <div className={`shrink-0 bg-card-bg border-b border-card-border px-5 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 ${large ? 'sticky top-0 z-10 sm:rounded-t-2xl' : ''}`}>
           <div className="min-w-0">
             <p className="text-xs text-text-muted">{noun} {tile.position + 1}</p>
             <h3 id={titleId} className="text-lg font-bold text-foreground leading-snug line-clamp-2 break-words">
               {creating ? `New ${noun.toLowerCase()}` : tile.label}
             </h3>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
+            {creating && (
+              <PillGroup
+                label="How to set it up"
+                size="sm"
+                value={creatorMode}
+                onChange={setCreatorMode}
+                options={[
+                  { value: 'search', label: 'Search' },
+                  { value: 'hand', label: 'Set up by hand' },
+                ]}
+              />
+            )}
+            <Checkbox checked={large} onChange={setLarge} label="Always open large" className="text-xs" />
           </div>
           <button
             onClick={onClose}
@@ -2399,7 +2429,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
         )}
 
         {/* Form */}
-        <div ref={bodyRef} className="flex-1 min-h-0 px-5 sm:px-6 pt-5 pb-6 overflow-y-auto">
+        <div ref={bodyRef} className={large ? 'px-4 sm:px-6 pt-5 pb-6' : 'flex-1 min-h-0 px-5 sm:px-6 pt-5 pb-6 overflow-y-auto'}>
           {lockHolder && (
             <p className="mb-3 text-xs px-3 py-2 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-200">
               🔒 <span className="font-semibold">{lockHolder}</span> is editing this tile right now — if you both
@@ -2427,6 +2457,8 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
               canAddAnother={canAddAnother}
               onSaved={onCreated}
               onOpenBulk={onOpenBulk}
+              mode={creatorMode}
+              onModeChange={setCreatorMode}
               renderFullEditor={(draft) => (
                 <TileTrackingConfig
                   tileId={tile.id}
@@ -2445,6 +2477,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   missionsEnabled={missionsEnabled}
                   cofferAvailable={cofferAvailable}
                   hideTaskFinder
+                  layout="v2"
                 />
               )}
             />
@@ -2466,6 +2499,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             missionsAllowed={missionsAllowed}
             missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
+            layout="v2"
           />
           )}
 
@@ -2532,6 +2566,17 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
         </div>
       </div>
   );
+
+  if (large) {
+    // The task library's editor frame, larger: the page scrolls behind a dimmed backdrop, Escape and
+    // the backdrop close it. Full screen on a phone.
+    return (
+      <div className="fixed inset-0 z-[60] flex items-start justify-center overflow-y-auto sm:p-6">
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+        {panel}
+      </div>
+    );
+  }
 
   if (docked) return panel;
 
@@ -2654,4 +2699,22 @@ function EaseOptionsSection({
       {!canChange && <p className="mt-2 text-xs text-text-muted">Only an admin can add or remove one while the race is running.</p>}
     </section>
   );
+}
+
+const LARGE_EDITOR_KEY = 'anvil.tileEditor.large';
+
+/** "Always open large": on unless this browser switched it off. */
+function readLargeEditor(): boolean {
+  try {
+    return typeof window === 'undefined' || window.localStorage.getItem(LARGE_EDITOR_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeLargeEditor(on: boolean) {
+  try {
+    if (on) window.localStorage.removeItem(LARGE_EDITOR_KEY);
+    else window.localStorage.setItem(LARGE_EDITOR_KEY, '0');
+  } catch {}
 }

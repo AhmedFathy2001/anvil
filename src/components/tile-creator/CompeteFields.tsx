@@ -23,7 +23,7 @@ import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
 import { pickWords, type RaidPick } from '@/lib/tileConditions';
 
-const HOW: Record<string, string> = {
+export const HOW: Record<string, string> = {
   '': 'The first team to finish it gets it.',
   most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
   fastest: 'The fastest clear at the end wins the tile. Beat the leader’s time to take it.',
@@ -35,8 +35,8 @@ const HOW: Record<string, string> = {
   longest: 'The longest fight at this boss wins, ended by the kill or by your death. Timed from your first hit to the end, so time spent before you attack isn’t counted, and a fight with the plugin off isn’t seen.',
 };
 
-type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
-const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
+export type Choice = '' | 'fastest' | 'cheapest' | 'most' | 'supplies' | 'longest' | 'budget' | 'iron' | 'custom';
+export const PLAIN: Choice[] = ['fastest', 'cheapest', 'most', 'supplies', 'longest'];
 const CHOICES: { key: Choice; label: string }[] = [
   { key: 'fastest', label: 'Fastest' },
   { key: 'cheapest', label: 'Cheapest gear' },
@@ -48,7 +48,7 @@ const CHOICES: { key: Choice; label: string }[] = [
   { key: 'custom', label: 'Custom' },
 ];
 
-type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | 'scale' | 'size' | 'under';
+export type RateKey = 'gear' | 'team' | 'heal' | 'pots' | 'deaths' | 'level' | 'scale' | 'size' | 'under';
 
 /** Each factor's row: its name, a one-line hint, the rate's unit and how sure the site is of it. */
 function factorMeta(k: RateKey, content: CompeteContent): { name: string; hint: string; unit: string; acc: string } {
@@ -98,9 +98,11 @@ interface Props {
   /** A challenge event: no "First to finish" choice. */
   required?: boolean;
   disabled?: boolean;
+  /** A raid tile's picked raids: only their room rules show. */
+  raids?: readonly string[];
 }
 
-export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, run = false, places, onPlaces, required = false, disabled }: Props) {
+export default function CompeteFields({ tileType, compete, onCompete, scoring, onScoring, content, gear, onGear, onRaidPick, onRaidQuery, run = false, places, onPlaces, required = false, disabled, raids }: Props) {
   const factors = factorsFor(content);
   const [mode, setMode] = useState<string>(() => presetOf(scoring, factors));
   const [showStart, setShowStart] = useState(!compete);
@@ -340,7 +342,7 @@ export default function CompeteFields({ tileType, compete, onCompete, scoring, o
           {tileType === 'kill' && <SurviveField gear={gear} set={set} longest={compete === 'longest'} disabled={disabled} />}
 
           {tileType !== 'raid' && <TeamSize gear={gear} set={set} disabled={disabled} />}
-          {tileType === 'raid' && !run && <RoomRules gear={gear} onGear={onGear} disabled={disabled} />}
+          {tileType === 'raid' && !run && (!raids || raids.some((r) => r === 'cox' || r === 'tfa')) && <RoomRules gear={gear} onGear={onGear} disabled={disabled} raids={raids} />}
           {scored && <FactorTable rule={rule} factors={factors} content={content} onRule={editRule} disabled={disabled} />}
           {scored && <TieBreaks rule={rule} withDeaths={factors.includes('deaths')} onRule={(r) => onScoring(r)} disabled={disabled} />}
         </div>
@@ -372,7 +374,7 @@ function advancedCount(gear: GearRules, tileType: CompeteKind, run: boolean, con
   return n;
 }
 
-function FactorTable({ rule, factors, content, onRule, disabled }: { rule: ScoreRule; factors: (keyof ScoreRule)[]; content: CompeteContent; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
+export function FactorTable({ rule, factors, content, onRule, disabled }: { rule: ScoreRule; factors: (keyof ScoreRule)[]; content: CompeteContent; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
   return (
     <div className="space-y-2">
       <p className="text-xs font-medium text-foreground/85">What adds to the score</p>
@@ -456,7 +458,7 @@ function InlineNumber({ value, max, label, onChange, disabled }: { value: number
   );
 }
 
-function TieBreaks({ rule, withDeaths, onRule, disabled }: { rule: ScoreRule; withDeaths: boolean; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
+export function TieBreaks({ rule, withDeaths, onRule, disabled }: { rule: ScoreRule; withDeaths: boolean; onRule: (r: ScoreRule) => void; disabled?: boolean }) {
   const list = tieChoices(rule.ties, withDeaths);
   const save = (next: { tie: Tie; on: boolean }[]) => onRule({ ...rule, ties: [...next.filter((x) => x.on).map((x) => x.tie), 'first'] });
   const move = (i: number, d: -1 | 1) => {
@@ -496,7 +498,7 @@ function TieBreaks({ rule, withDeaths, onRule, disabled }: { rule: ScoreRule; wi
   );
 }
 
-function TryIt({ rule, content }: { rule: ScoreRule; content: CompeteContent }) {
+export function TryIt({ rule, content }: { rule: ScoreRule; content: CompeteContent }) {
   if (!normalizeScoreRule(rule)) return <p className="text-xs text-amber-300/90">Weigh at least one thing, or pick Fastest instead.</p>;
   const runs = sampleRuns(rule, content).map((r) => ({ ...r, s: scoreRun(rule, r.facts) }));
   const totals = runs.map((r) => (r.s && !r.s.missing ? r.s.total : null));
@@ -519,7 +521,7 @@ function TryIt({ rule, content }: { rule: ScoreRule; content: CompeteContent }) 
 }
 
 /** A bite, dose or heal limit: 0 is no limit (lib/gearRules MAX_SUPPLY_LIMIT tops it). */
-function SupplyLimit({ label, value, onChange, disabled }: { label: string; value: number; onChange: (n: number | null) => void; disabled?: boolean }) {
+export function SupplyLimit({ label, value, onChange, disabled }: { label: string; value: number; onChange: (n: number | null) => void; disabled?: boolean }) {
   return (
     <div className="flex items-center gap-2 pt-1">
       <label className="text-xs text-text-muted">{label}</label>
@@ -536,7 +538,7 @@ function SupplyLimit({ label, value, onChange, disabled }: { label: string; valu
   );
 }
 
-function GpField({ label, value, onChange, disabled }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) {
+export function GpField({ label, value, onChange, disabled }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const bad = draft != null && draft.trim() !== '' && parseGpInput(draft) == null;
   return (
@@ -560,7 +562,7 @@ function GpField({ label, value, onChange, disabled }: { label: string; value: n
   );
 }
 
-function TeamSize({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
+export function TeamSize({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
   return (
     <div className="space-y-1">
       <label className="block text-xs text-text-muted">Team size at the boss</label>
@@ -589,7 +591,12 @@ function TeamSize({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<G
   );
 }
 
-function RoomRules({ gear, onGear, disabled }: { gear: GearRules; onGear: (g: GearRules) => void; disabled?: boolean }) {
+/**
+ * Room and boss rules for the raids on the tile: CoX's rooms only when CoX is picked, TFA's bosses
+ * only when TFA is (`raids`; absent shows both). The new editor puts each list on its raid's card.
+ */
+export function RoomRules({ gear, onGear, disabled, raids }: { gear: GearRules; onGear: (g: GearRules) => void; disabled?: boolean; raids?: readonly string[] }) {
+  const shows = (r: 'cox' | 'tfa') => !raids || raids.includes(r);
   const state = (k: string) => (gear.rooms?.need?.includes(k) ? 'need' : gear.rooms?.avoid?.includes(k) ? 'avoid' : '');
   const setRoom = (k: string, v: string) => {
     const need = (gear.rooms?.need ?? []).filter((x) => x !== k);
@@ -621,22 +628,22 @@ function RoomRules({ gear, onGear, disabled }: { gear: GearRules; onGear: (g: Ge
   );
   return (
     <div className="space-y-3">
-      {group('cox', 'Chambers of Xeric rooms', 'For normal CoX: a small layout has only 5 or 6 rooms. Challenge Mode and full layouts have every room, so a rule here only matters for normal runs. Read from RuneLite’s own Chambers of Xeric scouting (it must be on) and from the bosses hit.')}
-      {group('tfa', 'Fractured Archive bosses', 'One boss of each pair is fought: Ezekiel or Bork, Moia or Dreadnoth, the Dagon’hai or Xarth. Read from the bosses you hit, so in a big team someone who never hit a room’s boss won’t show it.')}
-      <Checkbox
+      {shows('cox') && group('cox', 'Chambers of Xeric rooms', 'For normal CoX: a small layout has only 5 or 6 rooms. Challenge Mode and full layouts have every room, so a rule here only matters for normal runs. Read from RuneLite’s own Chambers of Xeric scouting (it must be on) and from the bosses hit.')}
+      {shows('tfa') && group('tfa', 'Fractured Archive bosses', 'One boss of each pair is fought: Ezekiel or Bork, Moia or Dreadnoth, the Dagon’hai or Xarth. Read from the bosses you hit, so in a big team someone who never hit a room’s boss won’t show it.')}
+      {shows('cox') && <Checkbox
         checked={!!gear.unsure}
         onChange={(on: boolean) => onGear({ ...gear, unsure: on || undefined })}
         disabled={disabled}
         label="Count a run whose CoX layout couldn’t be fully scouted"
         description="Off: a run with an unscouted room the rule depends on is refused and says why."
         className="text-xs"
-      />
+      />}
       {err && <p className="text-xs text-red-400">{err}</p>}
     </div>
   );
 }
 
-function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
+export function SpellRules({ gear, set, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; disabled?: boolean }) {
   const on = new Set(gear.noSpells ?? []);
   const any = on.has('any');
   const toggle = (k: string, v: boolean) => {
@@ -688,7 +695,7 @@ function parseClock(v: string): number | null {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 60) : null;
 }
 
-function SurviveField({ gear, set, longest, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; longest: boolean; disabled?: boolean }) {
+export function SurviveField({ gear, set, longest, disabled }: { gear: GearRules; set: (p: Partial<GearRules>) => void; longest: boolean; disabled?: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   const bad = draft != null && draft.trim() !== '' && parseClock(draft) == null;
   return (
