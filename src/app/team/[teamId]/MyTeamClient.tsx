@@ -76,6 +76,9 @@ export default function MyTeamClient({
   const [completions, setCompletions] = useState(initialCompletions);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [gains, setGains] = useState<Record<number, PlayerGain[]>>({});
+  // A combo's XP / KC parts (lib/combo): each member's gain per part, kept apart from the board's own
+  // stat tiles so nothing that totals `gains` counts a part twice.
+  const [partGains, setPartGains] = useState<Record<number, { playerId: number; gained: number }[]>>({});
   // The open tile lives in the URL (?tile=ID), same as the event page: deep link, Back closes.
   const [selectedTileId, setSelectedTileId] = useUrlTile((id) => tiles.some((t) => t.id === id));
   const [editingName, setEditingName] = useState(false);
@@ -183,6 +186,15 @@ export default function MyTeamClient({
         }
       }
       setGains(gainsMap);
+      const partMap: Record<number, { playerId: number; gained: number }[]> = {};
+      for (const part of tiles.flatMap((t) => t.parts ?? [])) {
+        if (!part.trackedStat) continue;
+        partMap[part.id] = teamPlayers.flatMap((p) => {
+          const d = data.find((x: { playerId: number }) => x.playerId === p.id);
+          return d ? [{ playerId: p.id, gained: d.tileGains?.[part.id] ?? d.gains?.[part.trackedStat!] ?? 0 }] : [];
+        });
+      }
+      setPartGains(partMap);
       if (latestFetch) setLastFetch(latestFetch);
     }
   }, [event.id, team.id, tiles, teamPlayers]);
@@ -320,7 +332,8 @@ export default function MyTeamClient({
     setSavingName(false);
   }
 
-  const { dropProgress, perItemProgressMap } = useDropProgress(tiles, submissions, completions, team.id);
+  const partStatOf = useCallback((id: number) => partGains[id], [partGains]);
+  const { dropProgress, perItemProgressMap } = useDropProgress(tiles, submissions, completions, team.id, partStatOf);
 
   const statProgress = new Map<number, { current: number; goal: number; statType?: string }>();
   for (const tile of tiles) {

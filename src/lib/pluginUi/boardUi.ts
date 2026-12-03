@@ -2,7 +2,7 @@ import type { buildBoard } from '@/app/api/plugin/board/route';
 
 import { type Action, type Color, type Node, button, card, col, count, exact, gap, muted, percent, row, text } from './nodes';
 import { boardFeedLinks } from './feedUi';
-import { BLUE, CARD_W, FAINT, GOLD, GREEN, PROGRESS, SOFT, chip, clip, goldCard, more, section, small, title } from './sections';
+import { BLUE, CARD_W, FAINT, GOLD, GREEN, PROGRESS, SOFT, chip, clip, goldCard, link, more, section, small, thin, title } from './sections';
 import { namesCard, raceWhoCards, roadBadge, whereItGoes } from './raceUi';
 import { ROADS_OPEN_NOTE, raceGraph, raceTileInfo, roadChoiceLine, roadOf, type RaceGraph, type TeamRoute, type RaceTileState } from '@/lib/raceRoutes';
 import { orderLinesBy, panelSteps, raceLines, raceSummaryLine } from '@/lib/raceSummary';
@@ -66,7 +66,7 @@ export interface BoardContext {
   /** Tiles this client has pinned over the game; null where it can't pin on this board. */
   pins: number[] | null;
   /** The team's count per tile; `sets` names the sets on a one-of-several-sets tile (lib/pluginPanel setsLine). */
-  progress: Map<number, { current: number; goal: number; sets?: string }>;
+  progress: Map<number, { current: number; goal: number; sets?: string; /** A combo part the site has marked done. */ done?: boolean }>;
   /** The board's page on the site, for "Open on Anvil". */
   boardPath: string | null;
   /** Where the board's Feed / Chat (opened in the same tab) go back to. */
@@ -559,7 +559,7 @@ function tileRow(t: BoardTile, s: BoardState, ctx: BoardContext, _inStep = false
   const badge = lanes ? roadBadge(String('raceRoad' in t ? t.raceRoad : 'A')) : undefined;
   const ink = done ? 'done' : race === 'open' ? 'brand' : closed || race === 'ahead' ? 'muted' : 'text';
   const head = row(badge, text(clip(name, lanes ? 18 : 24), ink, { tip: name }), right, { gap: 6 });
-  return col([head, ...(planning ? [text(planning.length > 36 ? `${planning.slice(0, 35)}…` : planning, mine(t.claims) ? 'brand' : 'claim', { tip: claimWho(t.claims), font: 'small' })] : [])], {
+  const rowNode = col([head, ...(planning ? [text(planning.length > 36 ? `${planning.slice(0, 35)}…` : planning, mine(t.claims) ? 'brand' : 'claim', { tip: claimWho(t.claims), font: 'small' })] : [])], {
     bg: 'raised',
     inset: 7,
     gap: 3,
@@ -567,6 +567,9 @@ function tileRow(t: BoardTile, s: BoardState, ctx: BoardContext, _inStep = false
     on: pane(`t:${t.tileId}`),
     menu: [...claimMenu(t, s, ctx, true), ...pinMenu(t, s, ctx)],
   });
+  // A combo: each part's own progress under the row (outside it, so the fold's link isn't the row's click).
+  const parts = s.pre ? null : comboPartsFold(t, ctx, done);
+  return parts ? col([rowNode, parts], { gap: 3 }) : rowNode;
 }
 
 /** The claim choices; from a row (`fromRow`), the answer stays on the list instead of opening the tile. */
@@ -626,8 +629,52 @@ export function finisherLine(t: BoardTile, f: { name: string; amount: number }):
 
 /** The exact inputs the plugin watches, as lines: set headers end in ":", items start with two spaces. */
 /** A combo's parts (lib/combo), or none. */
-function comboParts(t: BoardTile): { tileId: number; label: string; what?: string }[] {
+function comboParts(t: BoardTile): { tileId: number; label: string; what?: string; unit?: string; weight?: number }[] {
   return ('parts' in t && t.parts) || [];
+}
+
+/** A combo part's count, short, as its own tile row would say it: "45K/100K XP", "Done", "Not done". */
+export function comboPartRight(pr: { current: number; goal: number; done?: boolean } | undefined, unit = ''): string {
+  if (pr && (pr.done || (pr.goal > 0 && pr.current >= pr.goal))) return 'Done';
+  if (!pr || pr.goal <= 1) return 'Not done';
+  return `${count(Math.min(pr.current, pr.goal))}/${count(pr.goal)}${unit ? ` ${unit}` : ''}`;
+}
+
+/**
+ * Each part of a combo as a small row of its own: its name (a mix part with its weight), its count,
+ * and its bar while it is under way. `wide`: the tile's detail, which has room for longer names.
+ */
+export function comboPartNodes(t: BoardTile, ctx: BoardContext, wide = false): Node[] {
+  const mix = 'comboRule' in t && t.comboRule === 'mix';
+  return comboParts(t).map((p) => {
+    const pr = ctx.progress.get(p.tileId);
+    const right = comboPartRight(pr, p.unit);
+    const done = right === 'Done';
+    const counting = !done && !!pr && pr.goal > 1;
+    const name = `${p.label}${mix && p.weight != null ? ` (worth ${Math.round(p.weight * 100)}%)` : ''}`;
+    const head = row(
+      undefined,
+      text(clip(name, wide ? 30 : 20), done ? DONE_LINE : SOFT, { font: 'small', tip: name, ...(done ? { icon: { t: 'icon', glyph: 'check', w: 9, h: 9, color: DONE_LINE } } : {}) }),
+      text(right, done ? DONE_LINE : counting ? PROGRESS : FAINT, { font: 'small', ...(counting ? { tip: exact(pr!.current, pr!.goal) } : {}) }),
+      { gap: 6 },
+    );
+    return col([head, ...(counting ? [thin(percent(pr!.current, pr!.goal), false, { tile: p.tileId, cur: pr!.current, goal: pr!.goal })] : [])], { gap: 2 });
+  });
+}
+
+/**
+ * A combo's parts under its row in the list. Open while the combo isn't done, folded once it is; the
+ * member's own choice is kept per key (a `toggle`), the key changing when the combo finishes so a done
+ * combo starts folded.
+ */
+function comboPartsFold(t: BoardTile, ctx: BoardContext, done: boolean): Node | null {
+  const nodes = comboPartNodes(t, ctx);
+  if (!nodes.length) return null;
+  const key = `combo-parts:${ctx.eventId}:${t.tileId}:${done ? 'done' : 'open'}`;
+  const flip: Action = { a: 'flip', key };
+  const shown = col([...nodes, link('Hide parts', flip)], { gap: 4, inset: 8 });
+  const folded = col([link(`Show ${nodes.length} parts`, flip)], { inset: 8 });
+  return { t: 'toggle', key, off: done ? folded : shown, lit: done ? shown : folded };
 }
 
 export function trackingLines(t: BoardTile, progress?: BoardContext['progress']): string[] {
@@ -757,6 +804,14 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
     what.push(muted('manualOnly' in t && t.manualOnly
       ? 'The plugin can’t see this item arrive — it isn’t a drop (it’s bought, made or handed over), so it isn’t tracked. Screenshot it and submit it on the site.'
       : 'This task is not completed automatically. A captain or admin marks it done.', { wrap: CARD_W }));
+  } else if (combo && !s.pre) {
+    // A combo: its rule, then each part as a row of its own with its count and bar, and what it takes.
+    const lead = ('comboLead' in t && t.comboLead) || 'any of';
+    const partNodes = comboPartNodes(t, ctx, true).map((n, i) => {
+      const w = comboParts(t)[i].what;
+      return w ? col([n, muted(clip(w, 80), { font: 'small', wrap: CARD_W - 10 })], { gap: 2 }) : n;
+    });
+    what.push(text(`${lead.charAt(0).toUpperCase()}${lead.slice(1)}:`, SET_COLORS[0]), ...more(partNodes, 6, `tile-what:${t.tileId}`, 5));
   } else if (lines.length) {
     // A combo's sentence is its part list again; the lines below say it with the counts.
     if (!combo && t.howItCounts?.trim()) what.push(text(t.howItCounts.trim(), 'brand', { wrap: CARD_W }));
@@ -772,7 +827,8 @@ export function tileDetailUi(board: Board, t: BoardTile, s: BoardState, ctx: Boa
   }
   const req = t.requirement?.trim();
   if (req && req !== (t.description ?? '').trim() && !lines.includes(req)) what.push(muted(req, { wrap: CARD_W }));
-  if (p?.sets) what.push(muted(p.sets, { wrap: CARD_W }));
+  // A combo's parts already show their counts above.
+  if (p?.sets && !combo) what.push(muted(p.sets, { wrap: CARD_W }));
   if (what.length > 1) out.push(section(what));
   if (race) out.push(race.goes);
   if (cmp && !s.pre) {

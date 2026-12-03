@@ -7,7 +7,7 @@ import { parseCapBy } from '@/lib/tileCaps';
 import { comboProgressLine, comboView, type ComboView } from '@/lib/comboProgress';
 import { collectionCellProgress, evaluateCollection, type CollectionRequirement } from '@/lib/collectionSets';
 
-interface DropProgress {
+export interface DropProgress {
   current: number;
   required: number;
   /** A combo's own wording (lib/combo): "1 of 2" / "75%" on the cell, the open parts on hover. */
@@ -28,12 +28,18 @@ interface DoneRow {
  * Per-tile count progress for ONE team's board. `completions` (that team's, or every team's with
  * `teamId` to pick theirs) lets a COMBO (lib/combo) read which of its parts are done.
  */
-export function useDropProgress(tiles: Tile[], submissions: Submission[], completions?: DoneRow[], teamId?: number) {
-  return useMemo(() => dropProgressFor(tiles, submissions, completions, teamId), [tiles, submissions, completions, teamId]);
+export function useDropProgress(tiles: Tile[], submissions: Submission[], completions?: DoneRow[], teamId?: number, statOf?: StatOf) {
+  return useMemo(() => dropProgressFor(tiles, submissions, completions, teamId, statOf), [tiles, submissions, completions, teamId, statOf]);
 }
 
+/**
+ * A stat tile's gains for the team, per member (a combo's XP / KC part reads its progress from these).
+ * A view that only has the team's total passes one row for it.
+ */
+export type StatOf = (tileId: number) => { playerId: number; gained: number }[] | undefined;
+
 /** The hook's work, pure: `submissions` are ONE team's rows. */
-export function dropProgressFor(tiles: Tile[], submissions: Submission[], completions?: DoneRow[], teamId?: number) {
+export function dropProgressFor(tiles: Tile[], submissions: Submission[], completions?: DoneRow[], teamId?: number, statOf?: StatOf) {
   {
     const dropProgress = new Map<number, DropProgress>();
     const perItemProgressMap = new Map<number, ItemRequirementProgress[]>();
@@ -109,6 +115,7 @@ export function dropProgressFor(tiles: Tile[], submissions: Submission[], comple
           done: done.has(id),
           doneBy: done.get(id) ?? null,
           subs: submissions.filter((s) => s.tileId === id),
+          stat: statOf?.(id),
         }));
         dropProgress.set(tile.id, {
           current: view.done,

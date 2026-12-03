@@ -89,6 +89,7 @@
     "bot:twitch": "node --experimental-strip-types bot/twitchChat.ts",
     "test:pluginpush": "npx tsx --test tests/plugin-push.test.ts tests/plugin-push-notify.test.ts",
     "test:tilesearch": "npx tsx --test tests/tile-search.test.ts",
+    "test:combo": "npx tsx --test tests/combo.test.ts tests/combo-part-goal.test.ts tests/combo-part-view.test.ts",
     "test:authority": "npx tsx --test tests/clan-authority.test.ts",
     "test:platform": "npx tsx --test tests/platform-authority.test.ts",
     "test:peopleview": "npx tsx --test tests/people-browse.test.ts",
