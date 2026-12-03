@@ -1554,6 +1554,8 @@ export async function buildEnrolledConfig(args: {
         currentAmount: currentFor(t),
         trackingMode: t.trackingMode ?? 'team',
         completed: completedTileIdSet.has(t.id),
+        // A contest (Most gained, lib/competeMore): keeps counting past the goal.
+        ...(t.compete ? { compete: t.compete } : {}),
       })),
 
     // Deathless-raid tiles — the plugin counts player deaths inside the raid instance and

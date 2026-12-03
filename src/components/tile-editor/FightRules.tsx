@@ -17,33 +17,42 @@ import { PRESETS, type ScoreRule, factorsFor, normalizeScoreRule } from '@/lib/c
 import { gearRulesSentence, type GearRules } from '@/lib/gearRules';
 import { formatGp } from '@/lib/itemPrices';
 import { measureComingSoon } from '@/lib/pluginFeatureGate';
-import { LIMIT_GROUPS, clearLimitGroup, limitGroupOn, limitGroupRules, winChoicesFor, type LimitGroupId } from '@/lib/tileEditorTypes';
+import { LIMIT_GROUPS, clearLimitGroup, limitGroupOn, limitGroupRules, winChoicesFor, type CompeteKind, type LimitGroupId } from '@/lib/tileEditorTypes';
 import { ComingSoonChip, FOCUS, PillGroup, TAP } from './parts';
 
 type FightKind = 'raid' | 'timed' | 'kill';
 
 const WIN_HOW: Record<string, string> = {
-  none: 'Pass or fail: no ranking between teams.',
+  none: 'Pass or fail: every team that finishes it gets it.',
+  first: 'Only the first team to finish it scores it. Later teams can’t complete it.',
   score: 'Ranked by a score: set it up under Advanced.',
+  most: 'The team with the most at the end wins the tile. Anyone can overtake the leader until then.',
 };
 
 export function WinRow({
   kind,
   compete,
   onCompete,
+  firstOnly,
+  onFirstOnly,
   scoring,
   challenge,
+  mission,
   places,
   onPlaces,
   streakOn,
   onStreakOff,
   disabled,
 }: {
-  kind: FightKind;
+  /** The contest kind (lib/tileEditorTypes competeKindOf), or null on a pass or fail only tile. */
+  kind: CompeteKind;
   compete: CompeteMeasure | null;
   onCompete: (m: CompeteMeasure | null) => void;
+  firstOnly: boolean;
+  onFirstOnly: (on: boolean) => void;
   scoring: ScoreRule;
   challenge: boolean;
+  mission: boolean;
   places: string;
   onPlaces: (v: string) => void;
   /** Kills in a row is on: a streak is pass or fail, so ranking is a choice to make first. */
@@ -52,27 +61,25 @@ export function WinRow({
   disabled?: boolean;
 }) {
   const placesId = useId();
-  const choices = winChoicesFor(kind, challenge);
+  const choices = winChoicesFor(kind, { challenge, mission });
   // 'food' is the supplies chip with "food only" ticked; a score shows as its own chip.
-  const value = compete == null ? 'none' : compete === 'food' ? 'supplies' : compete;
+  const value: string = compete == null ? (firstOnly ? 'first' : 'none') : compete === 'food' ? 'supplies' : compete;
   const options = [
     ...choices.map((c) => ({
-      value: c.measure ?? 'none',
+      value: c.value as string,
       label: c.label,
-      extra: c.measure && measureComingSoon(c.measure) ? <ComingSoonChip /> : undefined,
-      disabled: streakOn && c.measure != null,
+      extra: c.value !== 'none' && c.value !== 'first' && measureComingSoon(c.value) ? <ComingSoonChip /> : undefined,
+      disabled: streakOn && c.value !== 'none' && c.value !== 'first',
     })),
     ...(compete === 'score' ? [{ value: 'score', label: 'Score', extra: measureComingSoon('score', scoring) ? <ComingSoonChip /> : undefined, disabled: false }] : []),
   ];
+  const pick = (v: string) => {
+    onFirstOnly(v === 'first');
+    onCompete(v === 'none' || v === 'first' ? null : (v as CompeteMeasure));
+  };
   return (
     <div className="space-y-2">
-      <PillGroup
-        label="How it’s won"
-        options={options}
-        value={value}
-        onChange={(v) => onCompete(v === 'none' ? null : (v as CompeteMeasure))}
-        disabled={disabled}
-      />
+      <PillGroup label="How it’s won" options={options} value={value} onChange={pick} disabled={disabled} />
       <p className="text-xs text-text-muted">{WIN_HOW[value] ?? HOW[value] ?? ''}</p>
       {streakOn && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted">

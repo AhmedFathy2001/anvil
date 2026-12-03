@@ -17,6 +17,7 @@ import {
 } from '@/lib/eventRules';
 import { getCofferBalance } from '@/lib/coffer';
 import { parseStamp } from '@/lib/dbTime';
+import { firstToFinishRefusal } from '@/lib/firstToFinish';
 
 // The one rules check every completion-insert path runs (submission auto-credit, plugin stat
 // push, hiscores sweep, manual admin/captain toggle). Decides whether a completion may land
@@ -187,7 +188,8 @@ export async function evaluateCompletionGate(args: {
   const claimCap = mission ? missionClaimCap(mission) : rules.lockout ? 1 : null;
 
   // Only hit the DB when a rule actually cares who completed the tile before.
-  const needExisting = rules.lockout || rules.firstBonus > 0 || reward != null || claimCap != null;
+  const firstOnly = !isMission && !!tile.firstOnly;
+  const needExisting = rules.lockout || firstOnly || rules.firstBonus > 0 || reward != null || claimCap != null;
   let existing: { teamId: number }[] = [];
   if (needExisting) {
     existing = await db
@@ -195,6 +197,9 @@ export async function evaluateCompletionGate(args: {
       .from(completions)
       .where(eq(completions.tileId, tile.id));
   }
+  // First to finish (lib/firstToFinish): this one tile goes to the first team that finishes it.
+  const taken = firstToFinishRefusal(tile, existing.map((c) => c.teamId), teamId);
+  if (taken) return { allowed: false, reason: taken, awardedPoints: null, bounty, rules };
   if (rules.lockout && existing.some((c) => c.teamId !== teamId)) {
     return {
       allowed: false,

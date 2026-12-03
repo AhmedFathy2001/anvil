@@ -805,6 +805,7 @@ function TileTrackingEditor({
     coopMinMembers,
     conditions,
     compete,
+    firstOnly,
     gearRules,
     toaInvos,
     scoring,
@@ -879,6 +880,7 @@ function TileTrackingEditor({
   const setCoopMinMembers = field.coopMinMembers;
   const setConditions = field.conditions;
   const setCompete = field.compete;
+  const setFirstOnly = field.firstOnly;
   const setGearRules = field.gearRules;
   const setToaInvos = field.toaInvos;
   const setScoring = field.scoring;
@@ -1590,7 +1592,9 @@ function TileTrackingEditor({
           : whatWords;
     const what = sentence || label.trim() || 'Nothing set yet';
     const lead = /[.!?]$/.test(what) ? what : `${what}.`;
-    if (!derived.fights) return lead;
+    // First to finish (lib/firstToFinish), and Most on items, XP and kill counts (lib/competeMore).
+    if (firstOnly && !compete && !mission) return `${lead} Only the first team to finish it scores it.`;
+    if (!derived.fights) return compete && derived.competeKind ? `${lead} Most wins.` : lead;
     const limits = gearRulesSentence(normalizeGearRules(gearRules), formatGp);
     if (compete) return `${lead} ${competeReadsAs(compete, scoring, gearRules, contentFor(derived.fightKind, conditions, timedActivity))}`;
     return limits ? `${lead} Limits: ${limits}.` : lead;
@@ -1667,6 +1671,7 @@ function TileTrackingEditor({
           partyTeamOnly: !!updated.partyTeamOnly,
           conditions: parseConditions(updated.conditions),
           compete: updated.compete ?? null,
+          firstOnly: !!updated.firstOnly,
           places: parsePlaces(updated.places),
           scoring: updated.scoring ? JSON.parse(updated.scoring) : null,
           mission: !!updated.mission,
@@ -4312,8 +4317,9 @@ function TileTrackingEditor({
   // side rail with where it counts from, its points and what players need. Composes the same blocks
   // and the same fields as the classic form, so it loads and saves exactly as that does.
   function renderV2() {
-    const fightKind = competeKindOf(f, derived, frozenKillSource === 'hiscores');
-    const winChoices = winChoicesFor(fightKind, challenge);
+    const competeKind = competeKindOf(derived, frozenKillSource === 'hiscores');
+    const fightKind = limitsApply(competeKind) ? competeKind : null;
+    const winChoices = winChoicesFor(competeKind, { challenge, mission });
     const fightContent = contentFor(derived.fightKind, conditions, timedActivity);
     const counts = countsFrom(f, derived);
     const soon = new Set(comingSoonNow);
@@ -4423,14 +4429,17 @@ function TileTrackingEditor({
               </div>
             </EditorSection>
 
-            {fightKind && winChoices.length > 1 && (
-              <EditorSection title="How it’s won" hint="“Just do it” is pass or fail. The rest rank teams against each other.">
+            {winChoices.length > 1 && (
+              <EditorSection title="How it’s won" hint="“Just do it” is pass or fail. “First to finish” goes to one team. The rest rank teams against each other.">
                 <WinRow
-                  kind={fightKind}
+                  kind={competeKind}
                   compete={compete}
                   onCompete={setCompete}
+                  firstOnly={firstOnly}
+                  onFirstOnly={setFirstOnly}
                   scoring={scoring}
                   challenge={challenge}
+                  mission={mission}
                   places={places}
                   onPlaces={setPlaces}
                   streakOn={!!conditions.streak}
@@ -4440,7 +4449,7 @@ function TileTrackingEditor({
               </EditorSection>
             )}
 
-            {fightKind && limitsApply(fightKind) && (
+            {fightKind && (
               <EditorSection title="Limits" hint="Apply to the whole tile. Click one to open it.">
                 <LimitCards kind={fightKind} run={kind === 'run'} content={fightContent} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
               </EditorSection>

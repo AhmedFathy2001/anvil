@@ -182,7 +182,7 @@ test('any play rule or contest moves a hiscores kills tile to the plugin, on any
   const { fields } = fieldsFromTile(hiscores);
   assert.equal(deriveFields(fields).killSource, 'hiscores');
   const cases: [string, Partial<typeof fields>][] = [
-    ['a contest', { compete: 'most' }],
+    ['a contest', { compete: 'cheapest' }],
     ['kills in a row', { conditions: { v: 1, streak: {} }, trackingMode: 'individual' }],
     ['a count at the start', { conditions: { v: 1, startCount: { op: 'lt', n: 1 } } }],
     ['limits', { gearRules: { survive: 120 } }],
@@ -197,6 +197,11 @@ test('any play rule or contest moves a hiscores kills tile to the plugin, on any
     assert.equal(p.tileType, 'kill', why);
     assert.equal(p.statType, null, why);
   }
+  // Most ranks the kill count gained, which the hiscores can do: the tile stays there.
+  const most = buildTilePayload({ ...fields, compete: 'most' });
+  assert.equal(most.statType, 'boss');
+  assert.equal(most.trackedStat, 'zulrah');
+  assert.equal(most.compete, 'most');
   // Survive is saved with the tile it moved.
   const survive = buildTilePayload({ ...fields, gearRules: { survive: 120 } });
   assert.deepEqual(survive.conditions, { v: 1, gear: { survive: 120 } });
@@ -211,4 +216,34 @@ test('a timed clear needs a time cap only when pass or fail', () => {
   assert.equal(p.timeThresholdSeconds, null);
   assert.equal(p.compete, 'supplies');
   assert.equal(timedCapNeeded({ ...timed, timedActivity: 'Gwenith Glide — Marlin' }), false);
+});
+
+test('Most on items and XP saves; nothing else does', () => {
+  const drop = fieldsFromTile(STORED.find((x) => x.kind === 'drop')!.tile).fields;
+  assert.equal(buildTilePayload({ ...drop, compete: 'most' }).compete, 'most');
+  // A measure items can't take falls back to Most, as a fight's does.
+  assert.equal(buildTilePayload({ ...drop, compete: 'cheapest' }).compete, 'most');
+  const skill = fieldsFromTile(STORED.find((x) => x.kind === 'skill')!.tile).fields;
+  const p = buildTilePayload({ ...skill, compete: 'most', places: '5, 3, 1' });
+  assert.equal(p.compete, 'most');
+  assert.deepEqual(p.places, [5, 3, 1]);
+  // Never gear rules: items have no fight.
+  assert.equal(buildTilePayload({ ...drop, compete: 'most', gearRules: { noFood: true } }).conditions, null);
+  const diary = fieldsFromTile(STORED.find((x) => x.kind === 'diary')!.tile).fields;
+  assert.equal(buildTilePayload({ ...diary, compete: 'most' }).compete, null);
+});
+
+test('first to finish saves on a pass or fail tile, never with a contest or on a mission', () => {
+  const diary = fieldsFromTile(STORED.find((x) => x.kind === 'diary')!.tile).fields;
+  assert.equal(buildTilePayload(diary).firstOnly, false);
+  assert.equal(buildTilePayload({ ...diary, firstOnly: true }).firstOnly, true);
+  const kills = fieldsFromTile(STORED[3].tile).fields;
+  assert.equal(buildTilePayload({ ...kills, firstOnly: true, compete: 'most' }).firstOnly, false);
+  assert.equal(buildTilePayload({ ...diary, firstOnly: true, mission: true }).firstOnly, false);
+  // A combo's part is its combo's.
+  assert.equal('firstOnly' in buildTilePayload({ ...diary, firstOnly: true }, { asPart: true }), false);
+  // Loads back as it was saved.
+  const stored = { ...STORED.find((x) => x.kind === 'diary')!.tile, firstOnly: 1 } as TileConfig;
+  assert.equal(fieldsFromTile(stored).fields.firstOnly, true);
+  assert.equal(buildTilePayload(fieldsFromTile(stored).fields).firstOnly, true);
 });

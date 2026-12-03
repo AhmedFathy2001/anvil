@@ -1092,6 +1092,10 @@ export const tiles = pgTable('tiles', {
   // expiryHours? } — parsed by lib/eventRules.parseTileMissionRules and merged over the event rules in
   // the completion gate. Decay/first-bonus only bite in a points-scoring event; lockout works anywhere.
   rules: text('rules'),
+  // FIRST TO FINISH (0321): only the first team to finish this tile scores it; the completion gate
+  // (lib/completionGate) refuses later teams. 0 = every team that finishes it gets it. Never with a
+  // contest (compete), which already has one winner at the end.
+  firstOnly: integer('first_only').default(0).notNull(),
   // TILE RACE ROUTES (lib/raceRoutes). The step this board tile sits on (0 = a start) and the tile
   // ids on step+1 it leads to. Both null on every tile = the classic straight line (position order).
   raceStep: integer('race_step'),

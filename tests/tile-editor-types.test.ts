@@ -58,19 +58,32 @@ test('a timed clear is a raid or wave tile, or a timed kill, by its activity', (
 });
 
 test('"How it\'s won" offers only what the server takes for the kind', () => {
-  const words = (k: Parameters<typeof winChoicesFor>[0], c = false) => winChoicesFor(k, c).map((x) => x.label);
-  assert.deepEqual(words('raid'), ['Just do it', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
-  assert.deepEqual(words('timed'), ['Just do it', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
-  assert.deepEqual(words('kill'), ['Just do it', 'Cheapest gear', 'Fewest supplies', 'Most', 'Longest survived']);
-  // A challenge event: every fight tile is a contest.
-  assert.ok(!words('raid', true).includes('Just do it'));
-  // Items, skills, the log, achievements, screenshots: no section.
-  assert.deepEqual(winChoicesFor(null), []);
-  const kind = (k: TileKind) => competeKindOf({ kind: k }, { listActive: false });
-  for (const k of ['drop', 'collection', 'gain', 'value', 'skill', 'lap', 'clog', 'diary', 'ca', 'lms', 'standard', 'combo', 'pvp', 'deathless'] as TileKind[]) assert.equal(kind(k), null, k);
-  assert.equal(kind('run'), 'raid');
-  // A kills tile frozen on the hiscores (a live board) can't compete.
-  assert.equal(competeKindOf({ kind: 'kills' }, { listActive: false }, true), null);
+  const words = (k: Parameters<typeof winChoicesFor>[0], o: Parameters<typeof winChoicesFor>[1] = {}) => winChoicesFor(k, o).map((x) => x.label);
+  assert.deepEqual(words('raid'), ['Just do it', 'First to finish', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
+  assert.deepEqual(words('timed'), ['Just do it', 'First to finish', 'Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
+  assert.deepEqual(words('kill'), ['Just do it', 'First to finish', 'Cheapest gear', 'Fewest supplies', 'Most', 'Longest survived']);
+  // Items, XP and hiscores kill counts: Most alone.
+  for (const k of ['drop', 'gain', 'stat'] as const) assert.deepEqual(words(k), ['Just do it', 'First to finish', 'Most'], k);
+  // Everything else: pass or fail, or first to finish.
+  assert.deepEqual(words(null), ['Just do it', 'First to finish']);
+  // A challenge event: every tile is a contest. A mission has its own lockout.
+  assert.deepEqual(words('raid', { challenge: true }), ['Fastest', 'Cheapest gear', 'Fewest supplies', 'Most']);
+  assert.deepEqual(words(null, { mission: true }), ['Just do it']);
+  const kindOf = (k: TileKind, base?: Partial<TileConfig>) => {
+    const t = { label: 'x', description: null, tileType: 'standard', trackingMode: 'team', points: 1, ...base } as unknown as TileConfig;
+    const f = { ...fieldsFromTile(t).fields, kind: k };
+    return competeKindOf(deriveFields(f));
+  };
+  for (const k of ['clog', 'diary', 'ca', 'lms', 'standard', 'combo', 'pvp', 'deathless', 'lap', 'value'] as TileKind[]) assert.equal(kindOf(k), null, k);
+  assert.equal(kindOf('run'), 'raid');
+  assert.equal(kindOf('drop'), 'drop');
+  assert.equal(kindOf('collection'), 'drop');
+  assert.equal(kindOf('gain'), 'gain');
+  assert.equal(kindOf('skill'), 'stat');
+  assert.equal(kindOf('kills', { statType: 'boss', trackedStat: 'zulrah', statGoal: 25 }), 'stat');
+  assert.equal(kindOf('kills', { tileType: 'kill', targetNpcs: ['Chicken'], requiredAmount: 5 }), 'kill');
+  // A kills tile frozen on the hiscores (a live board) can't change how it is won.
+  assert.equal(competeKindOf({ competeKind: 'stat' }, true), null);
 });
 
 test('counts from: the hiscores until a rule is on, then the plugin, with the reason', () => {

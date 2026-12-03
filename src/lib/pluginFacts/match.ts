@@ -575,7 +575,9 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
         : (drop.itemIds ?? []).includes(itemId);
       if (!tracks) continue;
       const perItem = !!drop.itemRequirements?.length;
-      if (perItem ? done.has(drop.tileId) : drop.currentAmount >= drop.requiredAmount) continue;
+      // A contest (Most, lib/competeMore) never completes mid-event: drops past the goal still rank.
+      const contest = competing(drop);
+      if (!contest && (perItem ? done.has(drop.tileId) : drop.currentAmount >= drop.requiredAmount)) continue;
       // Source kind: an explicit filter must match; none means "anything but PvP".
       if (drop.acceptedSources?.length) {
         if (!drop.acceptedSources.includes(fact.kind)) continue;
@@ -616,7 +618,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
         if (req.currentAmount >= cap) continue;
         trackingItemId = itemId;
         const perItemRoom = Math.max(1, cap - req.currentAmount);
-        const tileRoom = Math.max(1, drop.requiredAmount - drop.currentAmount);
+        const tileRoom = contest ? Number.MAX_SAFE_INTEGER : Math.max(1, drop.requiredAmount - drop.currentAmount);
         amount = Math.min(stack, perItemRoom, tileRoom);
         req.currentAmount += amount;
       } else if (drop.countMode === 'distinct') {
@@ -626,7 +628,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
         trackingItemId = itemId;
         amount = 1;
       } else {
-        amount = Math.min(stack, Math.max(1, drop.requiredAmount - drop.currentAmount));
+        amount = contest ? stack : Math.min(stack, Math.max(1, drop.requiredAmount - drop.currentAmount));
       }
       if ((drop.perKillCap ?? 0) > 0) {
         amount = Math.min(amount, killRoom);

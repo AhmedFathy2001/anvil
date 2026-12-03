@@ -107,6 +107,7 @@ function tileToTrackingInitial(tile: Tile): TileConfig {
     // Raid picks and tile-wide rules (lib/tileConditions); the row keeps them as JSON.
     conditions: parseConditions(tile.conditions),
     compete: tile.compete ?? null,
+    firstOnly: !!tile.firstOnly,
     scoring: parseScoring(tile.scoring),
     places: parsePlaces(tile.places),
     pvpMinLootValue: tile.pvpMinLootValue ?? null,

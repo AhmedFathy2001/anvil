@@ -164,40 +164,46 @@ export function firstKindOf(type: TileTypeId): TileKind {
 
 // ─── How it's won ───────────────────────────────────────────────────────────────────────────
 
-/** The "How it's won" options in the order shown. `null` is "Just do it": pass or fail. */
-export const WIN_CHOICES: { measure: CompeteMeasure | null; label: string }[] = [
-  { measure: null, label: 'Just do it' },
-  { measure: 'fastest', label: 'Fastest' },
-  { measure: 'cheapest', label: 'Cheapest gear' },
-  { measure: 'supplies', label: 'Fewest supplies' },
-  { measure: 'most', label: 'Most' },
-  { measure: 'longest', label: 'Longest survived' },
+/** One "How it's won" choice: pass or fail ('none'), first to finish ('first'), or a contest. */
+export type WinChoice = CompeteMeasure | 'none' | 'first';
+
+/** The "How it's won" options in the order shown. */
+export const WIN_CHOICES: { value: WinChoice; label: string }[] = [
+  { value: 'none', label: 'Just do it' },
+  { value: 'first', label: 'First to finish' },
+  { value: 'fastest', label: 'Fastest' },
+  { value: 'cheapest', label: 'Cheapest gear' },
+  { value: 'supplies', label: 'Fewest supplies' },
+  { value: 'most', label: 'Most' },
+  { value: 'longest', label: 'Longest survived' },
 ];
 
+export type CompeteKind = Derived['competeKind'];
+
 /**
- * The contest kind a tile is, or null when it can't compete (lib/competeRules): raid and wave tiles,
- * timed clears and plugin-countable kills. Items, skills, the log, achievements and screenshots can't.
+ * The contest kind a tile is (lib/competeRules competeError): the fights, items, and XP or hiscores
+ * KC; null when it can't compete. A kills tile frozen on the hiscores (a live board) can't change.
  */
-export function competeKindOf(f: Pick<EditorFields, 'kind'>, d: Pick<Derived, 'listActive'>, frozenOnHiscores = false): 'raid' | 'timed' | 'kill' | null {
-  if (f.kind === 'raid' || f.kind === 'run') return 'raid';
-  if (f.kind === 'timed') return 'timed';
-  if (f.kind === 'kills' && !d.listActive && !frozenOnHiscores) return 'kill';
-  return null;
+export function competeKindOf(d: Pick<Derived, 'competeKind'>, frozenOnHiscores = false): CompeteKind {
+  return frozenOnHiscores && d.competeKind === 'stat' ? null : d.competeKind;
 }
 
 /**
- * The options a tile's "How it's won" row offers: only measures the server takes for its kind
- * (competeError), and no "Just do it" on a challenge event, where every fight tile is a contest.
- * Empty when the tile can't compete: the section is hidden.
+ * The options a tile's "How it's won" row offers. Just do it and First to finish on every pass or
+ * fail tile; then only the measures the server takes for its kind (competeError). A challenge event
+ * has contests only; a mission has its own "first claim locks it", so no First to finish.
  */
-export function winChoicesFor(kind: 'raid' | 'timed' | 'kill' | null, challenge = false): { measure: CompeteMeasure | null; label: string }[] {
-  if (!kind) return [];
-  return WIN_CHOICES.filter((c) => (c.measure == null ? !challenge : !competeError(kind, c.measure)));
+export function winChoicesFor(kind: CompeteKind, opts: { challenge?: boolean; mission?: boolean } = {}): { value: WinChoice; label: string }[] {
+  return WIN_CHOICES.filter((c) => {
+    if (c.value === 'none') return !opts.challenge;
+    if (c.value === 'first') return !opts.challenge && !opts.mission;
+    return !!kind && !competeError(kind, c.value);
+  });
 }
 
-/** Limits (gear, supplies, spells, team) apply to a tile judged on a fight: the ones that can compete. */
-export function limitsApply(kind: 'raid' | 'timed' | 'kill' | null): boolean {
-  return kind != null;
+/** Limits (gear, supplies, spells, team) apply to a tile judged on a fight. */
+export function limitsApply(kind: CompeteKind): kind is 'raid' | 'timed' | 'kill' {
+  return kind === 'raid' || kind === 'timed' || kind === 'kill';
 }
 
 // ─── Limits ─────────────────────────────────────────────────────────────────────────────────
@@ -253,13 +259,14 @@ export const PLUGIN_AUTO = 'Plugin or screenshot (set automatically)';
  * Where a tile counts from, in the editor's words. Only a kills tile has a choice: it reads the
  * hiscores until any play rule or contest is on (lib/killSource chooseKillSource), then the plugin.
  */
-export function countsFrom(f: Pick<EditorFields, 'kind' | 'autoTrackDisabled' | 'killPreferPlugin'>, d: Pick<Derived, 'listActive' | 'killSource' | 'pluginReasons' | 'killChoice'>): CountsFrom {
+export function countsFrom(f: Pick<EditorFields, 'kind' | 'autoTrackDisabled' | 'killPreferPlugin'> & Partial<Pick<EditorFields, 'compete'>>, d: Pick<Derived, 'listActive' | 'killSource' | 'pluginReasons' | 'killChoice'>): CountsFrom {
   if (f.autoTrackDisabled && f.kind !== 'standard') return { label: 'By hand', reason: 'Auto-tracking is off: a captain or staff member marks it done.', source: 'hand' };
   if (f.kind === 'standard') return { label: 'Screenshot', reason: 'A captain or staff member confirms each one.', source: 'screenshot' };
   if (f.kind === 'combo' || d.listActive) return { label: 'Each part', reason: 'Each part counts its own way.', source: 'parts' };
-  if (f.kind === 'skill') return { label: 'Hiscores', reason: 'XP is on the hiscores, so they count it.', source: 'hiscores' };
+  const most = f.compete === 'most' ? ' Most ranks the gain, and the end of the event settles it.' : '';
+  if (f.kind === 'skill') return { label: 'Hiscores', reason: `XP is on the hiscores, so they count it.${most}`, source: 'hiscores' };
   if (f.kind === 'kills') {
-    if (d.killSource === 'hiscores') return { label: 'Hiscores', reason: 'No rules or contest, so the hiscores count it. Switch one on and it moves to the plugin by itself.', source: 'hiscores' };
+    if (d.killSource === 'hiscores') return { label: 'Hiscores', reason: most ? `Kill counts are on the hiscores.${most}` : 'No rules or contest, so the hiscores count it. Switch one on and it moves to the plugin by itself.', source: 'hiscores' };
     if (d.pluginReasons.length) return { label: PLUGIN_AUTO, reason: `Because of ${andList(d.pluginReasons)}: the hiscores only show a total.`, source: 'plugin' };
     if (f.killPreferPlugin) return { label: 'Plugin or screenshot', reason: 'Set to count with the plugin.', source: 'plugin' };
     return { label: 'Plugin or screenshot', reason: 'Not every monster here is on the hiscores.', source: 'plugin' };

@@ -76,7 +76,7 @@ async function load(eId: number) {
         value: s.value,
         by: s.playerId != null ? rsn.get(s.playerId) ?? null : null,
         at: s.at,
-        words: resultWords(t.measure, s.value, formatGp, t.rule),
+        words: resultWords(t.measure, s.value, formatGp, t.rule, t.unit),
         sentence: t.measure === 'score' && t.rule && parts ? scoreSentence(t.rule, s.value, parts) : null,
         kit: kit(s.ref),
       };

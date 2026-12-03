@@ -230,6 +230,8 @@ export interface EditorFields {
   coopMinMembers: string;
   conditions: TileConditions;
   compete: CompeteMeasure | null;
+  /** First to finish (lib/firstToFinish): only the first team to finish it scores it. Never with a contest. */
+  firstOnly: boolean;
   gearRules: GearRules;
   toaInvos: InvocationRule;
   scoring: ScoreRule;
@@ -346,6 +348,7 @@ export function fieldsFromTile(given: TileConfig, opts: LoadOptions = {}): { fie
     coopMinMembers: initial.coopMinMembers ? String(initial.coopMinMembers) : '',
     conditions: parsed ?? (t === 'raid' ? conditionsFromSelection(undefined) : { v: 1 }),
     compete: isCompeteMeasure(initial.compete) ? initial.compete : opts.challenge ? 'fastest' : null,
+    firstOnly: !!initial.firstOnly && !isCompeteMeasure(initial.compete),
     gearRules: parsed?.gear ?? {},
     toaInvos: parsed?.toaInvos ?? {},
     scoring: normalizeScoreRule(initial.scoring) ?? {},
@@ -396,6 +399,12 @@ export interface Derived {
   fights: boolean;
   /** The competitive kind the API names it: kill, timed or raid. */
   fightKind: 'raid' | 'timed' | 'kill';
+  /**
+   * The kind lib/competeRules competeError checks a contest against, or null when the tile can't
+   * compete: the fights (raid, timed, kill) take every measure; items ('drop', 'gain') and XP or
+   * hiscores KC ('stat') take Most alone.
+   */
+  competeKind: 'raid' | 'timed' | 'kill' | 'drop' | 'gain' | 'stat' | null;
   invosApply: boolean;
   collectionGroups: { key: string; name: string; size: number }[];
   /** Why a kills tile is on the plugin when its monsters are all on the hiscores. */
@@ -405,7 +414,9 @@ export interface Derived {
 /** The rules on a kills tile that only plugin facts can judge, in words. */
 export function killPluginReasons(f: Pick<EditorFields, 'conditions' | 'gearRules' | 'compete' | 'toaInvos'>): string[] {
   const out: string[] = [];
-  if (f.compete) out.push('a contest');
+  // Most ranks the kill count gained, which the hiscores can do (lib/competeMore); any other contest
+  // is judged on each fight, which only the plugin sees.
+  if (f.compete && f.compete !== 'most') out.push('a contest');
   if (f.conditions.streak) out.push('kills in a row');
   if (f.conditions.startCount) out.push('a count at the start');
   if (normalizeGearRules(f.gearRules)) out.push('limits');
@@ -449,7 +460,19 @@ export function deriveFields(f: EditorFields, ctx: FieldsContext = {}): Derived 
     }
   }
   const fights = isRaid || isTimed || (isKill && !listActive);
+  const competeKind: Derived['competeKind'] = fights
+    ? isRaid ? 'raid' : isTimed ? 'timed' : 'kill'
+    : listActive || ctx.asPart
+      ? null
+      : (kind === 'kills' && killSource === 'hiscores') || kind === 'skill'
+        ? 'stat'
+        : isDrop
+          ? 'drop'
+          : kind === 'gain'
+            ? 'gain'
+            : null;
   return {
+    competeKind,
     killChoice,
     killSource,
     listKind,
@@ -730,12 +753,16 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
   } else if (kind === 'drop' && f.conditions.toaLevel) {
     payload.conditions = normalizeConditions({ v: 1, toaLevel: f.conditions.toaLevel });
   }
-  // A kill, timed or raid tile may compete and set gear rules; every other kind clears them.
-  const { fights, fightKind } = d;
+  // A kill, timed or raid tile may compete and set gear rules; items, XP and hiscores KC may compete on
+  // Most alone (lib/competeMore); every other kind clears them.
+  const { fights, fightKind, competeKind } = d;
   const compete = f.compete;
   // A measure this kind can't take (a challenge's default Fastest on a kill tile) falls back to Most.
-  payload.compete = fights && compete ? (competeError(fightKind, compete) ? (competeError(fightKind, 'most') ? null : 'most') : compete) : null;
-  payload.places = fights && compete ? parsePlaces(f.places) : null;
+  payload.compete = competeKind && compete ? (competeError(competeKind, compete) ? (competeError(competeKind, 'most') ? null : 'most') : compete) : null;
+  payload.places = payload.compete ? parsePlaces(f.places) : null;
+  // First to finish (lib/firstToFinish): pass or fail tiles only; a mission has its own lockout, and a
+  // combo's part is its combo's.
+  if (!ctx.asPart) payload.firstOnly = !payload.compete && !f.mission && f.firstOnly;
   payload.scoring = fights && compete === 'score' ? normalizeScoreRule(fitRule(f.scoring, factorsFor(contentFor(fightKind, f.conditions, f.timedActivity)))) : null;
   const gear = fights ? normalizeGearRules(f.gearRules) : null;
   // The gear rules come from their own fields, never left over in the raid draft.
