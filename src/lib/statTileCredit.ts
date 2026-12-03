@@ -1,3 +1,4 @@
+import { hiscoresMayCredit } from '@/lib/competeRules';
 import { liveBefore, parseEndLive } from '@/lib/finalReadGate';
 import { afterRaceCompletion } from '@/lib/raceRoutesDb';
 import { db } from '@/db';
@@ -129,7 +130,7 @@ export async function creditStatTilesForTeam(opts: {
 
   const movedParts = new Map<number, StatTile>();
   for (const tile of statTiles) {
-    if (done.has(tile.id) || !tile.trackedStat || !tile.statType || !tile.statGoal) continue;
+    if (done.has(tile.id) || !tile.trackedStat || !tile.statType || !tile.statGoal || !hiscoresMayCredit(tile)) continue;
     // Event-rules gate: unrevealed/claimed tiles and lockout losses never credit, no matter what the
     // stats say. Also freezes the rule-adjusted award for the insert below.
     const gate = event ? await evaluateCompletionGate({ event, tile, teamId }) : null;

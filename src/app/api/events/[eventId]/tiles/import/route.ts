@@ -467,6 +467,12 @@ function tileFieldsFromRow(row: ImportRow, allowPreStart: boolean, derived: Deri
       s.conditions = c ? JSON.stringify(c) : null;
       if (row.tileType === RAID_TILE_TYPE) s.coopCredit = c?.shared === 'together' ? 'per-kill' : null;
     }
+    // A row that leaves it a hiscores stat tile can't keep play rules or a competitive measure from
+    // before (the hiscores only show a total): clear them rather than let the sweep credit it.
+    if (row.trackedStat || row.statGoal != null) {
+      if (row.conditions === undefined) s.conditions = null;
+      s.compete = null;
+    }
     // The alternative is part of the tile's rules, frozen with them once the event runs.
     if (row.capBy !== undefined) {
       const caps = validateCapBy(row.capBy);

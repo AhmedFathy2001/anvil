@@ -1145,9 +1145,10 @@ function TileTrackingEditor({
   const [baseStamp, setBaseStamp] = useState<string | null>(initial.updatedAt ?? null);
 
   const killChoice = useMemo(
-    // A start count is proved by the game's count line only, so it puts the tile on the plugin.
-    () => chooseKillSource(killPicks, frozenKillSource, killPreferPlugin || !!conditions.startCount),
-    [killPicks, frozenKillSource, killPreferPlugin, conditions.startCount],
+    // A start count, a streak, gear rules or a contest are judged on plugin facts only (the hiscores
+    // show a total), so any of them puts the tile on the plugin.
+    () => chooseKillSource(killPicks, frozenKillSource, killPreferPlugin || !!conditions.startCount || !!conditions.streak || !!conditions.gear || !!compete),
+    [killPicks, frozenKillSource, killPreferPlugin, conditions.startCount, conditions.streak, conditions.gear, compete],
   );
   // The list in force: which kind it is and its entries' keys, in order. Fewer than two is no list.
   const listKind: ComboList | null = eachOn && !asPart ? (kind === 'kills' ? 'kills' : kind === 'skill' ? 'skill' : null) : null;
@@ -4028,7 +4029,8 @@ function TileTrackingEditor({
         />
       )}
 
-      {(isRaid || isTimed || (isKill && !listActive)) && (
+      {/* A kill tile shows it on the hiscores too: picking a measure or a limit moves it to the plugin. */}
+      {(isRaid || isTimed || (kind === 'kills' && !listActive && frozenKillSource !== 'hiscores')) && (
         <CompeteFields
           required={challenge}
           places={places}
