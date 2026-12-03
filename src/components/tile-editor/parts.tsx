@@ -56,6 +56,7 @@ export function PillGroup<T extends string>({
   onChange,
   disabled,
   size = 'md',
+  selectOnArrow = true,
 }: {
   label: string;
   options: PillOption<T>[];
@@ -63,6 +64,8 @@ export function PillGroup<T extends string>({
   onChange: (v: T) => void;
   disabled?: boolean;
   size?: 'md' | 'sm';
+  /** False where picking costs something (a type switch clears the old settings): arrows only move focus. */
+  selectOnArrow?: boolean;
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const at = Math.max(0, options.findIndex((o) => o.value === value));
@@ -74,7 +77,7 @@ export function PillGroup<T extends string>({
       const j = (i + step * n + options.length) % options.length;
       if (!options[j].disabled) {
         refs.current[j]?.focus();
-        onChange(options[j].value);
+        if (selectOnArrow) onChange(options[j].value);
         return;
       }
     }

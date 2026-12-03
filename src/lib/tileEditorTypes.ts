@@ -7,7 +7,6 @@
  */
 import { competeError, type CompeteMeasure } from '@/lib/competeRules';
 import { normalizeGearRules, ROOMS, type GearRules } from '@/lib/gearRules';
-import { listNames } from '@/lib/tileNames';
 import { isRunId, type RaidId, type TileConditions } from '@/lib/tileConditions';
 import { newPick } from '@/lib/raidQuery';
 import { newRunPick } from '@/lib/runKinds';
@@ -245,6 +244,9 @@ export interface CountsFrom {
   source: 'hiscores' | 'plugin' | 'screenshot' | 'parts' | 'hand';
 }
 
+/** "a, b and c". */
+const andList = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+
 export const PLUGIN_AUTO = 'Plugin or screenshot (set automatically)';
 
 /**
@@ -258,7 +260,7 @@ export function countsFrom(f: Pick<EditorFields, 'kind' | 'autoTrackDisabled' | 
   if (f.kind === 'skill') return { label: 'Hiscores', reason: 'XP is on the hiscores, so they count it.', source: 'hiscores' };
   if (f.kind === 'kills') {
     if (d.killSource === 'hiscores') return { label: 'Hiscores', reason: 'No rules or contest, so the hiscores count it. Switch one on and it moves to the plugin by itself.', source: 'hiscores' };
-    if (d.pluginReasons.length) return { label: PLUGIN_AUTO, reason: `Because of ${listNames(d.pluginReasons, 'and')}: the hiscores only show a total.`, source: 'plugin' };
+    if (d.pluginReasons.length) return { label: PLUGIN_AUTO, reason: `Because of ${andList(d.pluginReasons)}: the hiscores only show a total.`, source: 'plugin' };
     if (f.killPreferPlugin) return { label: 'Plugin or screenshot', reason: 'Set to count with the plugin.', source: 'plugin' };
     return { label: 'Plugin or screenshot', reason: 'Not every monster here is on the hiscores.', source: 'plugin' };
   }

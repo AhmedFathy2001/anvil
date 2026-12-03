@@ -4367,6 +4367,7 @@ function TileTrackingEditor({
                 label="Type"
                 value={typeId}
                 onChange={pickType}
+                selectOnArrow={false}
                 disabled={locked}
                 options={TILE_TYPES.map((t) => ({ value: t.id, label: t.label }))}
               />
@@ -4376,6 +4377,7 @@ function TileTrackingEditor({
                   size="sm"
                   value={subKindOf(kind)}
                   onChange={pickSub}
+                  selectOnArrow={false}
                   disabled={locked}
                   options={typeOpt.subs.map((s) => ({ value: s.kind, label: s.label }))}
                 />
