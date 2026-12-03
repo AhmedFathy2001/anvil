@@ -7,11 +7,16 @@
 //
 // Its own container, off the site image (Dockerfile copies push/ and src/lib/push/):
 //   node --experimental-strip-types push/server.ts
-// so a blue-green site deploy doesn't drop every socket. Env: DATABASE_URL, PLAYER_SESSION_SECRET
+// so a blue-green site deploy doesn't drop every socket. It is blue-green itself too (Anvil.Infra
+// deploy.sh step 7, caddy/site-upstreams.caddy): the new slot starts beside the old, the old one's
+// /healthz turns 503 once /tmp/anvil-draining exists (Caddy stops sending it new sockets), then its
+// SIGTERM closes the sockets it holds a few at a time over PUSH_DRAIN_MS with 4001, which a plugin
+// that has been up a minute answers by reconnecting at once, onto the new slot. Env: DATABASE_URL, PLAYER_SESSION_SECRET
 // (the site's own — both keys derive from it), SITE_INTERNAL_URL (http://anvil-site:3000),
-// PUSH_PORT (3100), PUSH_MIN_GAP_MS.
+// PUSH_PORT (3100), PUSH_MIN_GAP_MS, PUSH_DRAIN_MS (20000).
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+import { existsSync } from 'node:fs';
 import http from 'node:http';
 import type { Duplex } from 'node:stream';
 import pg from 'pg';
@@ -134,9 +139,14 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 const SEND_BUFFER_MAX = 1 << 20;
 const alive = new WeakSet<WebSocket>();
 
+/** deploy.sh's mark (the site slots use the same file): out of rotation, about to be stopped. */
+const DRAIN_FILE = '/tmp/anvil-draining';
+let stopping = false;
+
 const server = http.createServer((req, res) => {
   if (req.url === '/healthz') {
-    res.writeHead(200, { 'content-type': 'application/json' });
+    // 503 while draining or stopping: Caddy's active check takes this slot out before its SIGTERM.
+    res.writeHead(stopping || existsSync(DRAIN_FILE) ? 503 : 200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, db: listening }));
     return;
   }
@@ -144,6 +154,11 @@ const server = http.createServer((req, res) => {
 });
 
 server.on('upgrade', (req, socket, head) => {
+  // Stopping: a socket opened now would only be closed again; the other slot takes it (Caddy retries).
+  if (stopping) {
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');
+    return;
+  }
   const url = new URL(req.url ?? '/', 'http://push');
   const auth = req.headers.authorization ?? '';
   const headerTicket = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
@@ -418,19 +433,35 @@ async function listen(): Promise<void> {
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────────────────────────
 
-function shutdown() {
-  log('push.stopping', { clients: hub.size });
-  clearInterval(heartbeat);
-  // 1012 = service restart: the plugin reconnects with its usual backoff.
-  for (const ws of wss.clients) ws.close(1012, 'restarting');
-  server.close();
-  const client = db;
-  db = null;
-  void (client ? client.end() : Promise.resolve()).finally(() => process.exit(0));
-  setTimeout(() => process.exit(0), 5_000).unref();
+/**
+ * SIGTERM: every socket closed with 4001 (the plugin's "reconnect now", the one a ticket expiry uses),
+ * spread over PUSH_DRAIN_MS so the reconnects (each a ticket from the site) don't land at once. The
+ * views keep flowing to the sockets still open meanwhile. A second signal, or SIGINT, closes the rest
+ * at once. 1012 ("service restart") is not used: OkHttp 3.14 rejects it as reserved and the plugin
+ * counts it a failure, so it backed off instead of reconnecting.
+ */
+function shutdown(spreadMs: number) {
+  if (stopping) spreadMs = 0;
+  if (!stopping) log('push.stopping', { clients: hub.size, spreadMs });
+  stopping = true;
+  const open = [...wss.clients];
+  const gap = open.length ? spreadMs / open.length : 0;
+  open.forEach((ws, i) => {
+    if (!spreadMs) ws.close(4001, 'reconnect');
+    else setTimeout(() => ws.close(4001, 'reconnect'), Math.round(i * gap));
+  });
+  setTimeout(() => {
+    clearInterval(heartbeat);
+    server.close();
+    const client = db;
+    db = null;
+    void (client ? client.end() : Promise.resolve()).finally(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5_000).unref();
+  }, spreadMs + 1_000);
 }
-process.on('SIGTERM', shutdown);
-process.on('SIGINT', shutdown);
+const DRAIN_MS = Math.max(0, Number(process.env.PUSH_DRAIN_MS ?? 20_000) || 0);
+process.on('SIGTERM', () => shutdown(DRAIN_MS));
+process.on('SIGINT', () => shutdown(0));
 
 server.listen(port, () => log('push.started', { port }));
 void listen();
