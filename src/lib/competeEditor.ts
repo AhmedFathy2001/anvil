@@ -3,9 +3,10 @@
  * tile's content is (for lib/competeScore factorsFor), rates in the units a host thinks in, the
  * quick-start templates, and the two sample runs the "Try it" preview scores. No database.
  */
-import { type CompeteMeasure } from '@/lib/competeRules';
-import { PRESETS, type RunFacts, type ScoreRule, type Tie, TIES } from '@/lib/competeScore';
-import { type GearRules } from '@/lib/gearRules';
+import { COMPETE_LABEL, type CompeteMeasure } from '@/lib/competeRules';
+import { PRESETS, type RunFacts, type ScoreRule, type Tie, TIES, factorsFor, scoreRuleSentence } from '@/lib/competeScore';
+import { type GearRules, gearRulesSentence } from '@/lib/gearRules';
+import { formatGp } from '@/lib/itemPrices';
 import { clockWords, isRunId, raidOffers, type RaidPick, type TileConditions } from '@/lib/tileConditions';
 import type { RaidId } from '@/lib/tileCreatorConfig';
 
@@ -41,6 +42,16 @@ export function contentFor(kind: CompeteKind, conditions: TileConditions | null 
     return { ...c, group: !!c.raid };
   }
   return { raid: null, group: true, challenge: false };
+}
+
+/**
+ * The box's "Reads as" sentence: who wins and the limits ("Fastest wins. Limits: no food."). The tile
+ * creator's confirm step says the same words.
+ */
+export function competeReadsAs(compete: CompeteMeasure | null, scoring: ScoreRule | null | undefined, gear: GearRules | null | undefined, content: CompeteContent): string {
+  const lead = compete === 'score' ? `Lowest score wins: ${scoreRuleSentence(fitRule(scoring ?? {}, factorsFor(content)))}` : compete ? `${COMPETE_LABEL[compete]} wins` : 'First to finish';
+  const limits = gearRulesSentence(gear, formatGp);
+  return `${lead}${limits ? `. Limits: ${limits}.` : '.'}`;
 }
 
 // ─── Rates in human units ───────────────────────────────────────────────────────────────────

@@ -45,6 +45,18 @@ const TIMED_BOSSES: string[] = BOSSES
   .map((b) => (b.label in TIMED_LABEL_FIXES ? TIMED_LABEL_FIXES[b.label] : b.label))
   .filter((s): s is string => !!s);
 
+/**
+ * The name a boss is timed under, for a timed tile ("Phosani's Nightmare", "TzKal-Zuk" → "Inferno"),
+ * or null when the game gives it no kill timer.
+ */
+export function timedActivityForBoss(label: string): string | null {
+  if (label === 'TzKal-Zuk') return 'Inferno';
+  if (label === 'TzTok-Jad') return 'Fight Caves';
+  if (label === 'Sol Heredit') return 'Fortis Colosseum';
+  const name = label in TIMED_LABEL_FIXES ? TIMED_LABEL_FIXES[label] : label;
+  return name && TIMED_BOSSES.includes(name) ? name : null;
+}
+
 /** The tile editor's timed-activity hints. */
 export const TIMED_ACTIVITY_SUGGESTIONS: string[] = [
   ...new Set([

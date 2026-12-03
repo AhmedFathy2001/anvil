@@ -128,7 +128,8 @@ export default function TileCreator(props: TileCreatorProps) {
     const t = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}`);
+        // A bulk row is saved through the importer, which carries no competitive fields.
+        const res = await clanFetch(`/api/admin/task-suggest?q=${encodeURIComponent(query)}${detached ? '&compete=0' : ''}`);
         const data = res.ok ? ((await res.json()) as TaskCandidate[]) : [];
         if (mine === seq.current) setResults(data);
       } catch {
@@ -138,7 +139,7 @@ export default function TileCreator(props: TileCreatorProps) {
       }
     }, 250);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, detached]);
 
   const shown = q.trim().length >= 2 ? results : null;
 
