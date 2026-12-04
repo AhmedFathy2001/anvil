@@ -48,6 +48,11 @@ import { log } from '@/lib/logger';
 import { message, type View } from './nodes';
 import { pluginClanId, pluginViewer } from './guidesView';
 import { tripPanelUi, type TripPanelData } from './tripUi';
+import { loadTrackedConfig } from '@/lib/pluginFacts/load';
+import { formatGp, getItemPrices } from '@/lib/itemPrices';
+import { withItemVariants } from '@/lib/itemVariants';
+import { pluginItemId } from '@/lib/bannedGear';
+import { ruledTiles, tilesForTrip, tripRules, withRuleWarn, type RuledTile, type TripRules } from '@/lib/tripGearRules';
 
 type Args = Record<string, string>;
 
@@ -153,6 +158,39 @@ function guidePick(setups: SetupView[], defaults: Record<string, number>, openTi
   }
   const open = openTier ? defaults[openTier] : -1;
   return (open != null && open >= 0 ? setups[open] : null) ?? main.find((s) => s.fit.ok) ?? main[0] ?? null;
+}
+
+/** Each account's open gear-ruled tiles, from its own plugin config, kept a minute: a bank-close ask after a warm reads it free. */
+const RULED_TTL = 60_000;
+const RULED = new Map<string, { at: number; p: Promise<RuledTile[]> }>();
+
+/**
+ * The tile rules this trip's gear breaks (lib/tripGearRules), or null: no open gear-ruled tile on any
+ * of the player's live boards is for this trip, or prices can't be read. The tiles are the caller's
+ * own config (lib/pluginFacts/load, the same one their kills are credited against: only revealed
+ * tiles, their own team's), and only their own worn and packed items are judged. Nothing about any
+ * other team or player is read or said.
+ */
+async function rulesFor(request: Request, viewer: { userId: number; accountId: number }, content: TripContent, worn: readonly InvItem[], inventory: readonly InvItem[], idx: GearIndex): Promise<TripRules | null> {
+  const key = `${viewer.userId}:${viewer.accountId}`;
+  const now = Date.now();
+  for (const [k, v] of RULED) if (now - v.at > RULED_TTL) RULED.delete(k);
+  let hit = RULED.get(key);
+  if (!hit) {
+    hit = { at: now, p: loadTrackedConfig(request).then((r) => (r.ok ? ruledTiles(r.cfg) : [])) };
+    RULED.set(key, hit);
+    hit.p.catch(() => RULED.delete(key));
+  }
+  const tiles = await hit.p;
+  if (!tilesForTrip(content, tiles).length) return null;
+  const [prices, nm] = await Promise.all([getItemPrices(), itemNames()]);
+  // No prices: every item would read as untradeable and every kit as free. Say nothing rather than wrong.
+  if (prices.size === 0) return null;
+  // The plugin judges a fight's items by their base form (charged and uncharged alike): an item with
+  // no price of its own takes its other forms'.
+  const price = (id: number) => prices.get(id) ?? withItemVariants([id]).map((v) => prices.get(v)).find((p) => p != null);
+  const look = { price, name: (id: number) => nm.byId.get(id) ?? idx.item(id)?.n, slotted: (id: number) => !!idx.item(id)?.s, base: pluginItemId };
+  return tripRules(content, tiles, worn, inventory, look, formatGp);
 }
 
 interface Built {
@@ -533,6 +571,11 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   // load the plugin didn't push for (a restored view) is items unchanged since their push: current.
   const behind = !!content && !note && args.held === '1' && age > BEHIND_MS;
   if (!content) return { data: { ...withContent, canSave: false }, warn: null, armed };
+  // The trip's gear-ruled tiles, judged on what is worn and packed: alongside the check, never failing it.
+  const rulesP = rulesFor(request, { userId: viewer.userId, accountId: viewer.accountId }, content, worn, inventory, idx).catch((err) => {
+    log.debug('trip.rules', { err: String(err) });
+    return null;
+  });
 
   const [state, ownRows, setupPick, nm, raidLevel, planPref, clanRows, caPref, avoidDefXp] = await Promise.all([
     tripStateForViewer(viewer.userId, viewer.accountId),
@@ -588,7 +631,12 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   const { source, guide } = got;
   let { sourceLine, check, layout, names } = got;
   if (clanRow) sourceLine = `Checked against ${clanRow.name}, shared by ${clanRow.rsn} in your clan`;
-  if (!check) return { data: { ...withContent, ...setupList, status: 'no-targets', guide, hasOwn: !!own, canSave: true }, warn: null, armed };
+  const rules = await rulesP;
+  t.mark('rules');
+  if (!check) {
+    const ruleWarn = behind || args.held && HELD_WHY[args.held] ? null : withRuleWarn(null, rules, content.short);
+    return { data: { ...withContent, ...setupList, status: 'no-targets', guide, hasOwn: !!own, canSave: true, rules }, warn: ruleWarn ? { ...ruleWarn, ...fightOf(content) } : null, armed };
+  }
   // The player's own picks (a slot clicked, an alternative taken): the same check of the setup with them.
   const ctx: CheckCtx = { content, viewer, idx, state, nm, worn, inventory, bank: snap.bank?.items ?? [], lootingBag: snap.lootingBag?.items, raidLevel };
   const swaps = parseSwaps(args.swap);
@@ -622,6 +670,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
     checkedAt: readAt ? readAt.slice(11, 16) : null,
     hasOwn: !!own,
     canSave: worn.length + inventory.length > 0,
+    rules,
   };
   const refused = args.held ? HELD_WHY[args.held] : undefined;
   if (refused) data.sourceLine = data.sourceShort = data.sourceNote = `${refused}: this is from what Anvil last saw`;
@@ -629,7 +678,7 @@ async function build(request: Request, args: Args, viewer: GuideViewer, note: st
   else if (hasPicks) data.sourceShort = data.sourceNote = sourceLine;
   // Adjusting in the panel is not a bank-close answer: the overlay is left out of it.
   const quiet = behind || !!refused || hasPicks || !!alts;
-  return { data, warn: quiet ? null : { ...tripWarn(content.short, check!), ...fightOf(content) }, armed, setup };
+  return { data, warn: quiet ? null : withRuleWarn({ ...tripWarn(content.short, check!), ...fightOf(content) }, rules, content.short), armed, setup };
 }
 
 /**

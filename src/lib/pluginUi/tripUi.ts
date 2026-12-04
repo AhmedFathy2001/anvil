@@ -31,6 +31,7 @@ const AMBER = '#ffb54d' as const;
 import type { BankLayout, TripCheck, TripRow, TripSource } from '@/lib/tripCheck';
 import type { Have, LayoutItem, TripLayout } from '@/lib/tripLayout';
 import { SLOT_NAME } from '@/lib/slotNames';
+import { tileName, type TripRules } from '@/lib/tripGearRules';
 
 export interface TripPanelData {
   /** The region the plugin sent ('' when none). */
@@ -94,6 +95,8 @@ export interface TripPanelData {
   ca?: { options: { id: number; name: string; does: string; done?: boolean }[]; sel: number | null; line: string | null; all?: boolean } | null;
   /** The trip is locked (lib/tripTarget): `at` names the other trip whose bank this is, if any. */
   lock?: { at: string | null } | null;
+  /** Open gear-ruled tiles this trip is for, judged on what is worn and packed (lib/tripGearRules). */
+  rules?: TripRules | null;
 }
 
 const W = CARD_W;
@@ -557,6 +560,41 @@ function caLine(d: TripPanelData): Node | null {
   return col([label, { t: 'grid', cols: 2, gap: 3, vgap: 3, c: opts.map((o) => boxChip(o.label, o.v === sel, { a: 'post', act: 'trip-ca', args: regionArgs(d, { content, ca: o.v, ...keep }) }, o.tip)) }], { gap: 3 });
 }
 
+/**
+ * The tile rules card: each open gear-ruled tile this trip is for, what the worn and packed setup
+ * breaks of it, or a quiet "Fits <tile>'s rules". Bank-only: what the run decides (team size, rooms)
+ * is only named, and how exact the reading is (GE prices, names) is said under it.
+ */
+export function rulesCard(r: TripRules): Node {
+  const bad = r.tiles.filter((t) => !t.ok);
+  const lines: Node[] = [];
+  for (const t of r.tiles) {
+    if (t.ok) {
+      lines.push(row(icon({ glyph: 'check', w: 10, h: 10, color: GREEN }), small(`Fits ${tileName(t)}’s rules`, SOFT, { wrap: W - 18, ...(t.rules ? { tip: t.rules } : {}) }), undefined, { gap: 5 }));
+      continue;
+    }
+    lines.push(
+      col(
+        [
+          row(icon({ glyph: 'close', w: 10, h: 10, color: CORAL }), text(`Breaks ${tileName(t)}`, 'white', { wrap: W - 18, ...(t.rules ? { tip: `The tile’s rules: ${t.rules}` } : {}) }), undefined, { gap: 5 }),
+          ...t.broken.map((b) => small(b, CORAL, { wrap: W - 15 })),
+        ],
+        { gap: 2 },
+      ),
+    );
+  }
+  const later = [...new Set(r.tiles.flatMap((t) => t.later))];
+  return section(
+    [
+      text(bad.length ? 'Tile rules' : 'Tile rules: all fit', bad.length ? CORAL : GREEN, { font: 'bold' }),
+      ...lines,
+      later.length ? small(`Checked during the run: ${later.join(', ')}.`, FAINT, { wrap: W }) : null,
+      ...r.notes.map((n) => small(n, FAINT, { wrap: W })),
+    ],
+    { gap: 5, edge: bad.length ? CORAL : GREEN_EDGE },
+  );
+}
+
 export function tripPanelUi(d: TripPanelData): Node {
   const parts: Node[] = [head(d), tripLine(d)];
   const raid = raidLine(d);
@@ -578,6 +616,7 @@ export function tripPanelUi(d: TripPanelData): Node {
       if (take) parts.push(take);
     } else parts.push(checkCard(d, d.check));
   } else parts.push(why(d));
+  if (d.rules?.tiles.length && live) parts.push(rulesCard(d.rules));
   if (d.status === 'behind') parts.push(button('Check again', again(d), 'With what you wear and carry now'));
   const actions = live ? actionRow(d, d.check, !!d.layout) : d.guide ? actionRow({ ...d, canSave: false }, null, false) : null;
   if (actions) parts.push(actions);
