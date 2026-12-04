@@ -23,6 +23,7 @@ import { SPELL_FAMILIES } from '@/lib/spellRules';
 import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
 import { pickWords, type RaidPick } from '@/lib/tileConditions';
+import { type PlacePrize, ordinal } from '@/lib/challengePrizes';
 
 export const HOW: Record<string, string> = {
   '': 'The first team to finish it gets it.',
@@ -229,7 +230,38 @@ export function SupplyLimit({ label, value, onChange, disabled }: { label: strin
   );
 }
 
-export function GpField({ label, value, onChange, disabled }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean }) {
+/** Gp per place from the clan coffer, paid to each placed team when the event ends, and whether to hold it now. */
+export function PrizeFields({ prize, onPrize, slots, available, disabled }: { prize: PlacePrize | null; onPrize: (p: PlacePrize | null) => void; slots: number; available: number | null; disabled?: boolean }) {
+  const gp = Array.from({ length: slots }, (_, i) => prize?.gp[i] ?? 0);
+  const hold = prize?.hold ?? true;
+  const total = gp.reduce((a, b) => a + b, 0);
+  const set = (next: number[], h: boolean) => onPrize(next.some((n) => n > 0) ? { gp: next, hold: h } : null);
+  return (
+    <div className="space-y-1.5 pt-2">
+      <p className="text-xs font-medium text-foreground/85">Coin prizes (optional)</p>
+      <p className="text-xs text-text-muted">Paid from the clan coffer to each placed team when the event ends, on top of the points. A treasurer sends the gp.</p>
+      <div className="flex flex-wrap gap-x-4">
+        {gp.map((n, i) => (
+          <GpField key={i} label={slots === 1 ? 'Winner' : ordinal(i + 1)} value={n || null} placeholder="none" onChange={(v) => set(gp.map((g, j) => (j === i ? v ?? 0 : g)), hold)} disabled={disabled} />
+        ))}
+      </div>
+      {total > 0 && (
+        <>
+          <Checkbox checked={hold} onChange={(on: boolean) => set(gp, on)} disabled={disabled} label="Hold this gp in the coffer now" className="text-xs" />
+          <p className={`text-xs ${hold && available != null && total > available ? 'text-amber-300' : 'text-text-muted'}`}>
+            {hold
+              ? available != null && total > available
+                ? `These prizes need ${formatGp(total)} gp and the coffer has ${formatGp(available)} available to hold. Save without holding, or put more in the pot first.`
+                : `Holds ${formatGp(total)} gp until the event ends. Whatever nobody wins goes back.`
+              : `Promises ${formatGp(total)} gp without holding it. A place the coffer can't cover when the event ends still scores its points.`}
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function GpField({ label, value, onChange, disabled, placeholder = 'any' }: { label: string; value: number | null; onChange: (n: number | null) => void; disabled?: boolean; placeholder?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
   const bad = draft != null && draft.trim() !== '' && parseGpInput(draft) == null;
   return (
@@ -244,7 +276,7 @@ export function GpField({ label, value, onChange, disabled }: { label: string; v
         }}
         onBlur={() => setDraft(null)}
         disabled={disabled}
-        placeholder="any"
+        placeholder={placeholder}
         aria-label={label}
         className="w-28 px-3 py-1.5 bg-brown-dark border border-card-border rounded text-sm text-foreground disabled:opacity-50"
       />

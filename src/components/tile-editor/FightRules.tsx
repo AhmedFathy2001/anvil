@@ -11,8 +11,9 @@ import Checkbox from '@/components/Checkbox';
 import BannedGear from '@/components/tile-editor/BannedGear';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
-import { FactorTable, GpField, HOW, SpellRules, SupplyLimit, SurviveField, TeamSize, TieBreaks, TryIt } from '@/components/tile-creator/CompeteFields';
+import { FactorTable, GpField, HOW, PrizeFields, SpellRules, SupplyLimit, SurviveField, TeamSize, TieBreaks, TryIt } from '@/components/tile-creator/CompeteFields';
 import { type CompeteMeasure, competeError } from '@/lib/competeRules';
+import type { PlacePrize } from '@/lib/challengePrizes';
 import { type CompeteContent, fitRule, presetOf } from '@/lib/competeEditor';
 import { PRESETS, type ScoreRule, factorsFor, normalizeScoreRule } from '@/lib/competeScore';
 import { gearRulesSentence, type GearRules } from '@/lib/gearRules';
@@ -42,6 +43,10 @@ export function WinRow({
   noFirst = false,
   places,
   onPlaces,
+  prize,
+  onPrize,
+  prizeSlots = 1,
+  prizeCoffer = null,
   streakOn,
   onStreakOff,
   disabled,
@@ -59,6 +64,13 @@ export function WinRow({
   noFirst?: boolean;
   places: string;
   onPlaces: (v: string) => void;
+  /** Coin prizes by place from the clan coffer (lib/challengePrizes); no onPrize hides them. */
+  prize?: PlacePrize | null;
+  onPrize?: (p: PlacePrize | null) => void;
+  /** How many places the tile pays at the end (lib/challengePrizes prizeSlots). */
+  prizeSlots?: number;
+  /** Gp the coffer has available, for the hold line. */
+  prizeCoffer?: number | null;
   /** Kills in a row is on: a streak is pass or fail, so ranking is a choice to make first. */
   streakOn: boolean;
   onStreakOff: () => void;
@@ -119,6 +131,7 @@ export function WinRow({
           <span className="text-xs text-text-muted">{places.trim() ? 'Each placed team scores its place’s points when the event ends.' : 'Blank: only the leader scores.'}</span>
         </div>
       )}
+      {compete && onPrize && <PrizeFields prize={prize ?? null} onPrize={onPrize} slots={prizeSlots} available={prizeCoffer} disabled={disabled} />}
     </div>
   );
 }

@@ -155,7 +155,14 @@ export function runValue(m: CompeteMeasure, row: { amount: number; durationSecon
   return row.gearValue != null && row.gearValue >= 0 ? row.gearValue : null;
 }
 
-/** Points per place, best first (a points board's competitive tile): whole numbers 0 to 1000, at most 10. */
+/** What a challenge event's tile pays by place when it sets nothing itself. */
+export const CHALLENGE_PLACES = [5, 3, 1];
+
+/**
+ * Points per place, best first (a points board's competitive tile): whole numbers 0 to 1000, at most 10.
+ * The column holds either the bare list or, once the tile also pays coin prizes (lib/challengePrizes),
+ * an object whose `points` is that list.
+ */
 export function parsePlaces(raw: unknown): number[] | null {
   let v = raw;
   if (typeof raw === 'string') {
@@ -165,6 +172,7 @@ export function parsePlaces(raw: unknown): number[] | null {
       v = raw.split(/[\s,]+/).filter(Boolean).map(Number);
     }
   }
+  if (v && typeof v === 'object' && !Array.isArray(v)) v = (v as { points?: unknown }).points;
   if (!Array.isArray(v)) return null;
   const out = v.slice(0, 10).map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 0 && n <= 1000);
   while (out.length && out[out.length - 1] === 0) out.pop();

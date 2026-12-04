@@ -16,7 +16,7 @@ import { parseEventRules, hasMissions } from '@/lib/eventRules';
 import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { atLeast, hasPlatformRole } from '@/lib/clanRoles';
 import { CAN_WRITE } from '@/lib/platformAccess';
-import { getCofferBalance } from '@/lib/coffer';
+import { clanHasCoffer, getCofferBalance } from '@/lib/coffer';
 import { withSearchText } from '@/lib/tileSearchText';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { idParam } from '@/lib/routeIds';
@@ -80,7 +80,10 @@ export default async function EventTilesPage({
 
   // What the coffer can cover, so a mission prize can be authored against a real number instead of
   // a hope. Only read where missions are actually on offer — every other board pays no gp.
-  const coffer = missionsEnabled ? await getCofferBalance(clan.id) : null;
+  // A competitive tile's coin prizes (lib/challengePrizes) are offered only to a clan that keeps a
+  // coffer, and never on a practice board.
+  const hasCoffer = !event.practice && (await clanHasCoffer(clan.id));
+  const coffer = missionsEnabled || hasCoffer ? await getCofferBalance(clan.id) : null;
 
   const fixedGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
 
@@ -105,7 +108,8 @@ export default async function EventTilesPage({
       teamPlay={teamPlay}
       missionsAllowed={missionsAllowed}
       missionsEnabled={missionsEnabled}
-      cofferAvailable={coffer?.available ?? null}
+      cofferAvailable={missionsEnabled ? coffer?.available ?? null : null}
+      prizeCoffer={hasCoffer ? coffer?.available ?? 0 : null}
       // Rendering only; the lab API reads the platform role live from the row.
       canLab={hasPlatformRole(user?.platformRole, CAN_WRITE)}
       staffHideLocked={staffHideLocked}

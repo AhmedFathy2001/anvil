@@ -7,11 +7,13 @@ import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { tiles, events } from '@/db/schema';
 import { eq, and, gt, sql, asc, isNull } from 'drizzle-orm';
-import { verifyTileEditorForEvent } from '@/lib/auth';
+import { verifyEventTreasurer, verifyTileEditorForEvent } from '@/lib/auth';
 import { logTileAudit, snapshotTile } from '@/lib/tile-audit';
 import { assertEventEditable } from '@/lib/eventLock';
 import { atLeast } from '@/lib/clanRoles';
 import { easeChanged } from '@/lib/raceEaseDb';
+import { releaseTilePool, tileCofferMoney } from '@/lib/coffer';
+import { TILE_DELETE_TREASURER_ERROR, tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
 
 // Fresh single-tile read for the editor: opening a tile re-fetches it (instead of trusting
 // the page-load list) so a save starts from the latest state — and carries the updatedAt
@@ -125,6 +127,12 @@ export async function DELETE(
     return NextResponse.json({ error: 'An event must keep at least one tile.' }, { status: 400 });
   }
 
+  // A challenge tile's prize hold goes back to the coffer with it (lib/challengePrizes). Coffer money
+  // moves only by a treasurer's hand: a tile editor who isn't one is refused while money hangs on it.
+  if (tileDeleteNeedsTreasurer(await tileCofferMoney(tId))) {
+    if (!(await verifyEventTreasurer(eId))) return NextResponse.json({ error: TILE_DELETE_TREASURER_ERROR }, { status: 403 });
+  }
+  await releaseTilePool(tId, editor.userId);
   await db.transaction(async (tx) => {
     await tx.delete(tiles).where(eq(tiles.id, tId));
     // A race route's links to it go too (lib/raceRoutes); the editor then flags any tile left leading nowhere.

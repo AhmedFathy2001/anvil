@@ -26,6 +26,8 @@ import { and, eq, isNull, inArray, count } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
+import { parsePlacePrize, prizeLine, settledPlaces } from '@/lib/challengePrizes';
+import { parsePlaces } from '@/lib/competeRules';
 import { verifyUser } from '@/lib/auth';
 import { clanGrant } from '@/lib/clanGrants';
 import { showReportButton } from '@/lib/platformReportRules';
@@ -968,7 +970,7 @@ export default async function EventScoreboardPage({
         )}
         {/* A challenge event leads with every challenge's leaderboard (lib/eventModes 'challenge'). */}
         {rules.challenge && (
-          <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null }))} />
+          <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null, prizes: prizeLine(settledPlaces(parsePlaces(t.places), { pointsBoard: pointsMode, challenge: true }), event.practice ? null : parsePlacePrize(t.places)) }))} />
         )}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient

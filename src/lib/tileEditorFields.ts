@@ -10,6 +10,7 @@ import { canonicalAgilityCourse, SKILL_LABELS } from '@/lib/constants';
 import { blankPart, draftsFromParts, partPayload, type ComboPartDraft } from '@/lib/comboParts';
 import type { ComboList, ComboRule } from '@/lib/combo';
 import { competeError, isCompeteMeasure, parsePlaces, type CompeteMeasure } from '@/lib/competeRules';
+import { type PlacePrize, prizeSlots, settledPlaces } from '@/lib/challengePrizes';
 import { normalizeScoreRule, factorsFor, type ScoreRule } from '@/lib/competeScore';
 import { contentFor, fitRule } from '@/lib/competeEditor';
 import { normalizeGearRules, type GearRules } from '@/lib/gearRules';
@@ -236,6 +237,8 @@ export interface EditorFields {
   toaInvos: InvocationRule;
   scoring: ScoreRule;
   places: string;
+  /** Coin prizes by place from the clan coffer (lib/challengePrizes). */
+  placePrize: PlacePrize | null;
   minRaidLevel: string;
   deathlessTeam: string;
   killPreferPlugin: boolean;
@@ -353,6 +356,7 @@ export function fieldsFromTile(given: TileConfig, opts: LoadOptions = {}): { fie
     toaInvos: parsed?.toaInvos ?? {},
     scoring: normalizeScoreRule(initial.scoring) ?? {},
     places: (initial.places ?? []).join(', '),
+    placePrize: initial.placePrize ?? null,
     minRaidLevel: initial.minRaidLevel ? String(initial.minRaidLevel) : '',
     deathlessTeam: initial.partyTeamOnly ? 'all' : t === 'deathless' && initial.coopMinMembers ? 'min' : 'any',
     // Kills: count with the plugin even though every monster is on the hiscores — the only way a raid
@@ -502,6 +506,11 @@ export interface PayloadContext extends FieldsContext {
   teamPlay?: boolean;
   /** The saved part behind each list entry (its id keeps its progress on a re-save). */
   listMeta?: ListMeta;
+  /** Coffer gp for coin prizes; null or absent: the fields aren't shown, and the prize isn't sent. */
+  prizeCoffer?: number | null;
+  /** A points board, and a challenge event: which places pay (lib/challengePrizes settledPlaces). */
+  pointsBoard?: boolean;
+  challenge?: boolean;
 }
 
 export function missionRulesOf(f: EditorFields): TileMissionRules | null {
@@ -760,6 +769,12 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
   // A measure this kind can't take (a challenge's default Fastest on a kill tile) falls back to Most.
   payload.compete = competeKind && compete ? (competeError(competeKind, compete) ? (competeError(competeKind, 'most') ? null : 'most') : compete) : null;
   payload.places = payload.compete ? parsePlaces(f.places) : null;
+  // Sent only where the fields are shown, so an editor without them never touches the prize.
+  if (ctx.prizeCoffer != null && !ctx.asPart) {
+    payload.placePrize = payload.compete && f.placePrize
+      ? { gp: f.placePrize.gp.slice(0, prizeSlots(settledPlaces(parsePlaces(f.places), { pointsBoard: !!ctx.pointsBoard, challenge: !!ctx.challenge }))), hold: f.placePrize.hold }
+      : null;
+  }
   // First to finish (lib/firstToFinish): pass or fail tiles only; a mission has its own lockout, and a
   // combo's part is its combo's.
   if (!ctx.asPart) payload.firstOnly = !payload.compete && !f.mission && f.firstOnly;
@@ -799,7 +814,7 @@ const KEPT_ON_SWITCH = [
 
 /** Blank fields: what a fresh tile of no kind opens with. */
 export function blankFields(base: TileConfig, opts: LoadOptions = {}): EditorFields {
-  return fieldsFromTile({ ...base, ...KIND_FIELDS_CLEARED, compete: null, scoring: null, places: null, coopCredit: null, coopMinMembers: null, parts: null } as TileConfig, { ...opts, asPart: true }).fields;
+  return fieldsFromTile({ ...base, ...KIND_FIELDS_CLEARED, compete: null, scoring: null, places: null, placePrize: null, coopCredit: null, coopMinMembers: null, parts: null } as TileConfig, { ...opts, asPart: true }).fields;
 }
 
 /**

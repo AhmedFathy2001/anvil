@@ -326,6 +326,8 @@ export interface TileConfig {
   scoring?: unknown;
   // Points by place on a points board ([5,3,1]). null: the leader alone scores.
   places?: number[] | null;
+  // Coin prizes by place from the clan coffer (lib/challengePrizes). null: none.
+  placePrize?: { gp: number[]; hold: boolean } | null;
   // Deathless tiles: every player in the raid must be on the team.
   partyTeamOnly?: boolean | null;
   // PvP tiles: minimum loot value (gp) a kill must yield to count. null/0 = no minimum.

@@ -3,7 +3,7 @@
 
 import CompeteStandings from '@/components/board/CompeteStandings';
 
-export default function ChallengeBoard({ eventId, ended, challenges }: { eventId: number; ended: boolean; challenges: { id: number; label: string; compete: string | null }[] }) {
+export default function ChallengeBoard({ eventId, ended, challenges }: { eventId: number; ended: boolean; challenges: { id: number; label: string; compete: string | null; prizes?: string | null }[] }) {
   if (challenges.length === 0) return null;
   return (
     <section className="mb-6 space-y-3" aria-labelledby="challenge-standings">
@@ -15,6 +15,8 @@ export default function ChallengeBoard({ eventId, ended, challenges }: { eventId
         {challenges.map((c) => (
           <div key={c.id} className="border border-card-border rounded-xl bg-card-bg p-4 space-y-2">
             <h3 className="font-semibold text-foreground">{c.label}</h3>
+            {/* What each place wins: its points, and any coin prize from the clan coffer (lib/challengePrizes). */}
+            {c.prizes && <p className="text-xs text-text-muted">{c.prizes}</p>}
             <CompeteStandings eventId={eventId} tileId={c.id} measure={c.compete} ended={ended} />
           </div>
         ))}

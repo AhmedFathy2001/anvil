@@ -1,5 +1,6 @@
 import { notPractice } from '@/lib/practiceScope';
 import { competeStandings } from '@/lib/competeSettle';
+import { tileAwards } from '@/lib/coffer';
 import { resultWords } from '@/lib/competeRules';
 import { db } from '@/db';
 import { clans, completions, eventDaySnapshots, eventParticipants, events, moments, teams, tiles } from '@/db/schema';
@@ -502,9 +503,12 @@ export async function endOfEventFacts(event: typeof events.$inferSelect): Promis
     const won = (await competeStandings(event.id)).filter((t) => t.standings[0]).slice(0, 5);
     if (won.length) {
       const labels = new Map((await db.select({ id: tiles.id, label: tiles.label }).from(tiles).where(inArray(tiles.id, won.map((t) => t.tileId)))).map((t) => [t.id, t.label]));
+      // Coin prizes the coffer awarded for each (lib/challengePrizes): who won what, unfunded ones left out.
+      const prizes = event.practice ? new Map<number, { place: number; rsn: string | null; gp: number }[]>() : await tileAwards(event.id, won.map((t) => t.tileId));
       for (const t of won) {
         const lead = t.standings[0];
-        facts.push(`🏆 **${labels.get(t.tileId) ?? 'Competitive tile'}:** ${teamById.get(lead.teamId)?.name ?? 'A team'} (${resultWords(t.measure, lead.value, formatGp, t.rule)})`);
+        const gp = (prizes.get(t.tileId) ?? []).map((p) => `${p.rsn ?? 'a team'} ${formatGp(p.gp)} gp`);
+        facts.push(`🏆 **${labels.get(t.tileId) ?? 'Competitive tile'}:** ${teamById.get(lead.teamId)?.name ?? 'A team'} (${resultWords(t.measure, lead.value, formatGp, t.rule)})${gp.length ? `. Coin prizes: ${gp.join(', ')}` : ''}`);
       }
     }
     const m = await momentTally(event.id, null, null);

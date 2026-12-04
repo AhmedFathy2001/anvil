@@ -7,6 +7,7 @@ import { isTeamPlacement, normaliseTeamCap, normaliseTeamCount, placementOf } fr
 import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
 import { db } from '@/db';
+import { releaseEventTilePools } from '@/lib/coffer';
 import { postEventRules } from '@/lib/eventRulesPost';
 import { clans, events, tiles, teams, completions } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
@@ -510,6 +511,8 @@ export async function PATCH(
     const expectedTiles = isClassicGrid ? boardSize * boardSize : boardSize;
 
     const updated = await db.transaction(async (tx) => {
+      // The tiles are rebuilt blank: their prize holds go back to the coffer, with the rebuild or not at all.
+      await releaseEventTilePools(id, null, tx);
       const oldTiles = await tx
         .select({ position: tiles.position, label: tiles.label, icon: tiles.icon })
         .from(tiles)
@@ -853,6 +856,8 @@ export async function DELETE(
   // gathered before the delete; the files go after it, so this event's own rows no longer count.
   const media = await eventMediaUrls(id);
   const clanRow = (await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { slug: true, kind: true } })) ?? null;
+  // A challenge tile's prize hold isn't left holding gp for a board that no longer exists.
+  await releaseEventTilePools(id);
   await db.delete(events).where(eq(events.id, id));
   await deleteOwnedFiles(id, clanRow, {
     proofRows: [...media.submissions, ...media.cleanFrames, ...media.startProofs, ...media.attachments],

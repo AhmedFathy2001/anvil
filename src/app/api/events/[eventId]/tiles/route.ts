@@ -11,7 +11,10 @@ import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { tiles, events } from '@/db/schema';
 import { eq, and, sql, inArray, isNull } from 'drizzle-orm';
-import { verifyTileEditorForEvent } from '@/lib/auth';
+import { verifyEventTreasurer, verifyTileEditorForEvent } from '@/lib/auth';
+import { encodePlaces, normalizePlacePrize, parsePlacePrize, prizeTotal, samePrize } from '@/lib/challengePrizes';
+import { setTilePool } from '@/lib/coffer';
+import { isEventEnded } from '@/lib/survey';
 import { logTileAudit, diffTiles, snapshotTile } from '@/lib/tile-audit';
 import { isMissionTile, serializeTileMissionRules, type MissionRules } from '@/lib/eventRules';
 import { assertEventEditable } from '@/lib/eventLock';
@@ -327,7 +330,7 @@ async function applyTileUpdate(
 ): Promise<NextResponse> {
   const { eId, editor, event, eventStarted, liveOverrideActive } = ctx;
   const tileId = tile.id;
-  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places, firstOnly } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  const { label, description, tileType, requiredAmount, trackedStat, statType, statGoal, statBasis, trackingMode, optional, lottery, autoTrackDisabled, trackedItemIds, itemRequirements, groupMode, setsRequired, countMode, perKillCap, coopCredit, coopMinMembers, points, effortConfig, category, sourceNpcs, targetNpcs, timedActivity, timeThresholdSeconds, partySize, minRaidLevel, partyTeamOnly, pvpMinLootValue, revealAt, revealState, mission, missionRules, capBy, comboRule, comboWeight, icon, conditions, compete, scoring, places, firstOnly, placePrize } = body as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
   // Tile conditions (lib/tileConditions): checked whole and rebuilt from the known fields; null clears.
   let conditionsJson: string | null | undefined;
@@ -752,6 +755,8 @@ async function applyTileUpdate(
     }
   }
 
+  // Points by place, when this save sets them (frozen with the tile's rules below); undefined = unchanged.
+  let placesNext: number[] | null | undefined;
   // label, tileType, requiredAmount only editable before event start — unless an admin invokes the
   // live-event override (liveOverrideActive), which unlocks them on a running board.
   if (!eventStarted || liveOverrideActive) {
@@ -770,8 +775,7 @@ async function applyTileUpdate(
     if (firstOnly !== undefined) updateSet.firstOnly = firstOnly === true ? 1 : 0;
     // Points by place on a points board (lib/competeRules parsePlaces); cleared with the measure.
     if (places !== undefined || compete !== undefined) {
-      const p = isCompeteMeasure(compete ?? tile.compete) ? parsePlaces(places === undefined ? tile.places : places) : null;
-      updateSet.places = p ? JSON.stringify(p) : null;
+      placesNext = isCompeteMeasure(compete ?? tile.compete) ? parsePlaces(places === undefined ? tile.places : places) : null;
     }
     // A custom score's weights (lib/competeScore): kept only from known fields; cleared with the measure.
     if (scoring !== undefined || compete !== undefined) {
@@ -984,6 +988,23 @@ async function applyTileUpdate(
   //
   // Everywhere else — points lists, tile races, ladders — position is just order, so the tile moves
   // to the end and nothing is disturbed.
+  // Coin prizes by place (lib/challengePrizes), stored with the points in `places`. Unlike the points
+  // they stay editable on a running board (a host may add a prize mid-event), until it has ended and
+  // settled. Clearing the measure clears them; setting money needs the board's treasurer.
+  const competeFinal = updateSet.compete !== undefined ? updateSet.compete : tile.compete;
+  const prizeBefore = parsePlacePrize(tile.places);
+  let prizeNext = placePrize !== undefined ? normalizePlacePrize(placePrize) : prizeBefore;
+  if (!isCompeteMeasure(competeFinal)) prizeNext = null;
+  const prizeChanged = !samePrize(prizeBefore, prizeNext);
+  if (prizeChanged) {
+    if (event?.practice && prizeNext) return NextResponse.json({ error: 'A practice board pays no coin prizes.' }, { status: 400 });
+    if (event && isEventEnded(event)) return NextResponse.json({ error: 'This event has ended and its prizes are settled. Reopen it to change them.' }, { status: 400 });
+    if (!(await verifyEventTreasurer(eId))) return NextResponse.json({ error: 'Coin prizes are set by an admin or treasurer.' }, { status: 403 });
+  }
+  if (placesNext !== undefined || prizeChanged) {
+    updateSet.places = encodePlaces(placesNext !== undefined ? placesNext : parsePlaces(tile.places), prizeNext);
+  }
+
   if (opts.dryRun) return NextResponse.json({ ok: true });
 
   if (mission === true && !isMissionTile(tile)) {
@@ -1003,6 +1024,12 @@ async function applyTileUpdate(
       .where(eq(tiles.eventId, eId));
     const maxPosition = furthest?.position ?? tile.position;
     if (maxPosition > tile.position) updateSet.position = maxPosition + 1;
+  }
+
+  // The ladder is held (or only promised) in the coffer before the tile says it pays.
+  if (prizeChanged && event && !event.practice) {
+    const pool = await setTilePool({ clanId: event.clanId, eventId: eId, tileId, amount: prizeTotal(prizeNext), hold: prizeNext?.hold ?? false, userId: editor.userId, note: `${tile.label}: prizes by place` });
+    if (!pool.ok) return NextResponse.json({ error: pool.error }, { status: 400 });
   }
 
   const [updated] = await db
@@ -1129,7 +1156,8 @@ export async function POST(
             raceNext: _raceNext,
             ...config
           } = source;
-          return { ...config, eventId: eId, position: nextPosition, label, mission: asMission ? 1 : config.mission };
+          // A coin prize is the treasurer's to set (and hold) on the tile itself: a copy keeps the points only.
+          return { ...config, places: encodePlaces(parsePlaces(config.places), null), eventId: eId, position: nextPosition, label, mission: asMission ? 1 : config.mission };
         })()
       : { eventId: eId, position: nextPosition, label, mission: asMission ? 1 : 0 };
     const [tile] = await tx.insert(tiles).values(values).returning();

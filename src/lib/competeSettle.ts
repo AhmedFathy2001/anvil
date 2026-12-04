@@ -16,10 +16,13 @@ import { buildRuns, type RunOut, type RunRef } from '@/lib/competeRuns';
 import { type ScoreRule, normalizeScoreRule, parseRunFacts, scoreSentence } from '@/lib/competeScore';
 import { parseConditions } from '@/lib/tileConditions';
 import { parseEventRules } from '@/lib/eventRules';
+import { type PlacePrize, ordinal, parsePlacePrize, prizeAwards, prizeTotal, settledPlaces } from '@/lib/challengePrizes';
+import { getTilePool, detachTileAwards, findAwardForCompletion, paidTilePlaces, recordUnfundedAward, releaseTilePool, reserveAward, setTilePool } from '@/lib/coffer';
+import { log } from '@/lib/logger';
 
 /** What a challenge event's tile pays by place when it sets nothing itself. */
-export const CHALLENGE_PLACES = [5, 3, 1];
-import { log } from '@/lib/logger';
+export { CHALLENGE_PLACES } from '@/lib/competeRules';
+
 import { cappedItemRuns, competeUnit, isSoloMode, statGainRuns, type CompeteUnit } from '@/lib/competeMore';
 import { getStatStandings } from '@/lib/statStandings';
 
@@ -132,25 +135,40 @@ export async function competeStandings(eventId: number): Promise<CompeteTile[]> 
 /**
  * The event is over: each competitive tile completes for its leader and nobody else, credited to the
  * player who set the result. Idempotent: the leader's completion is added once, any other removed.
+ * A tile with coin prizes (lib/challengePrizes) then pays each placed team from the clan coffer.
  */
 export async function settleCompeteTiles(eventId: number): Promise<number> {
   const board = await competeStandings(eventId);
   if (board.length === 0) return 0;
   // clan-scope: this clan -- the event being settled, by its id.
-  const [event] = await db.select({ scoringMode: events.scoringMode, rules: events.rules }).from(events).where(eq(events.id, eventId)).limit(1);
+  const [event] = await db.select({ scoringMode: events.scoringMode, rules: events.rules, clanId: events.clanId, practice: events.practice }).from(events).where(eq(events.id, eventId)).limit(1);
   // A challenge event pays its places by default (5, 3, 1) when a tile doesn't say otherwise.
   const challenge = parseEventRules(event?.rules ?? null).challenge === true;
-  const placesOf = new Map((await db.select({ id: tiles.id, places: tiles.places }).from(tiles).where(inArray(tiles.id, board.map((t) => t.tileId)))).map((t) => [t.id, parsePlaces(t.places)]));
+  const rows = await db.select({ id: tiles.id, label: tiles.label, places: tiles.places }).from(tiles).where(inArray(tiles.id, board.map((t) => t.tileId)));
+  const placesOf = new Map(rows.map((t) => [t.id, parsePlaces(t.places)]));
+  // A practice board (lib/practice) pays nothing from the coffer.
+  const prizeOf = new Map(event && !event.practice ? rows.map((t) => [t.id, parsePlacePrize(t.places)]) : []);
+  const labelOf = new Map(rows.map((t) => [t.id, t.label]));
   let settled = 0;
   for (const t of board) {
+    // A prize counts only with its coffer row, which only the treasurer-gated save writes: a prize
+    // that reached `places` any other way (a copied tile, an import) pays nothing.
+    const prize = prizeOf.get(t.tileId) && (await getTilePool(t.tileId)) ? prizeOf.get(t.tileId)! : null;
+    // The hold goes first, whoever placed: the awards below take back what was won, the rest stays in the pot.
+    if (prize) await releaseTilePool(t.tileId);
     const lead = t.standings[0];
     if (!lead) continue;
     // A points board may pay by place ([5,3,1]): each placed team's completion carries its points. Else
     // the leader's alone, worth the tile's own points.
-    const places = event?.scoringMode === 'points' ? placesOf.get(t.tileId) ?? (challenge ? CHALLENGE_PLACES : null) : null;
-    const placed = places ? t.standings.slice(0, places.length).map((s, i) => ({ s, pts: places[i] as number | null })).filter((w) => (w.pts ?? 0) > 0) : [];
-    const winners = placed.length ? placed : [{ s: lead, pts: null as number | null }];
+    const places = settledPlaces(placesOf.get(t.tileId) ?? null, { pointsBoard: event?.scoringMode === 'points', challenge });
+    const placed = places ? t.standings.slice(0, places.length).map((s, i) => ({ s, pts: places[i] as number | null, place: i + 1 })).filter((w) => (w.pts ?? 0) > 0) : [];
+    const winners = placed.length ? placed : [{ s: lead, pts: null as number | null, place: 1 }];
     const keep = winners.map((w) => w.s.teamId);
+    // A team losing its place keeps the ledger's record of any prize (lib/coffer detachTileAwards).
+    if (prize) {
+      const gone = await db.select({ id: completions.id }).from(completions).where(and(eq(completions.tileId, t.tileId), notInArray(completions.teamId, keep)));
+      await detachTileAwards(gone.map((c) => c.id));
+    }
     const added = await db.transaction(async (tx) => {
       // The placed teams' alone: any other completion on the tile (a hand-made one) goes.
       await tx.delete(completions).where(and(eq(completions.tileId, t.tileId), notInArray(completions.teamId, keep)));
@@ -162,15 +180,56 @@ export async function settleCompeteTiles(eventId: number): Promise<number> {
       return n;
     });
     if (added) settled++;
+    if (prize && event) await payTilePrizes({ clanId: event.clanId, eventId, tileId: t.tileId, label: labelOf.get(t.tileId) ?? 'Challenge', prize, placed: winners.map((w) => ({ teamId: w.s.teamId, place: w.place })) });
   }
   if (settled) log.info('compete.settled', { eventId, tiles: settled });
   return settled;
 }
 
+/**
+ * Each placed team's coin prize, as one award row naming the team, against the completion the settle
+ * gave it (the unique index there makes a second pass a no-op). Funded against what is available once
+ * the tile's hold is released; a place the pot can't cover is written unfunded, and the team keeps its
+ * points either way.
+ */
+async function payTilePrizes(args: { clanId: number; eventId: number; tileId: number; label: string; prize: PlacePrize; placed: { teamId: number; place: number }[] }): Promise<void> {
+  const owed = prizeAwards(args.placed, args.prize);
+  if (owed.length === 0) return;
+  const claims = await db.select({ id: completions.id, teamId: completions.teamId }).from(completions).where(and(eq(completions.tileId, args.tileId), inArray(completions.teamId, owed.map((o) => o.teamId))));
+  const claimOf = new Map(claims.map((c) => [c.teamId, c.id]));
+  const names = new Map((await db.select({ id: teams.id, name: teams.name }).from(teams).where(inArray(teams.id, owed.map((o) => o.teamId)))).map((t) => [t.id, t.name]));
+  const paid = await paidTilePlaces(args.tileId);
+  for (const o of owed) {
+    const completionId = claimOf.get(o.teamId);
+    // Already decided on an earlier pass, or sent before the event was reopened.
+    if (completionId == null || paid.has(o.place) || (await findAwardForCompletion(completionId))) continue;
+    const award = { clanId: args.clanId, amount: o.gp, eventId: args.eventId, tileId: args.tileId, completionId, place: o.place, clanMemberId: null, rsn: names.get(o.teamId) ?? null };
+    const funded = await reserveAward({ ...award, note: `${args.label}: ${ordinal(o.place)} place` });
+    if (!funded) await recordUnfundedAward(award);
+    log.info('compete.prize', { eventId: args.eventId, tileId: args.tileId, place: o.place, gp: o.gp, funded: !!funded });
+  }
+}
+
 /** An ended event reopened: its competitive tiles are back in play, so the settled completions go. */
 export async function unsettleCompeteTiles(eventId: number): Promise<void> {
-  const ids = (await db.select({ id: tiles.id }).from(tiles).where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)))).map((t) => t.id);
-  if (ids.length) await db.delete(completions).where(inArray(completions.tileId, ids));
+  const rows = await db.select({ id: tiles.id, places: tiles.places }).from(tiles).where(and(eventBoardTiles(eventId), isNotNull(tiles.compete)));
+  const ids = rows.map((t) => t.id);
+  if (ids.length === 0) return;
+  const prized = rows.map((t) => ({ id: t.id, prize: parsePlacePrize(t.places) })).filter((t): t is { id: number; prize: PlacePrize } => t.prize != null);
+  // clan-scope: this clan -- the event being reopened, by its id.
+  const [event] = prized.length ? await db.select({ clanId: events.clanId, practice: events.practice }).from(events).where(eq(events.id, eventId)).limit(1) : [];
+  if (prized.length && event && !event.practice) {
+    // Prizes not yet sent go back to the pot (a paid one stays paid), and each ladder is promised again.
+    const claims = await db.select({ id: completions.id }).from(completions).where(inArray(completions.tileId, prized.map((t) => t.id)));
+    await detachTileAwards(claims.map((c) => c.id));
+    for (const t of prized) {
+      const again = { clanId: event.clanId, eventId, tileId: t.id, amount: prizeTotal(t.prize), userId: null };
+      const held = await setTilePool({ ...again, hold: t.prize.hold });
+      // The pot may no longer cover the hold: keep the promise on the ledger without it.
+      if (!held.ok) await setTilePool({ ...again, hold: false });
+    }
+  }
+  await db.delete(completions).where(inArray(completions.tileId, ids));
 }
 
 /**
