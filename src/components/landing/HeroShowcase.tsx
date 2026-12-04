@@ -124,13 +124,17 @@ export default function HeroShowcase() {
         that fluidly at any width, with nothing measured and no magic number to go stale.
 
         `invisible`, not `hidden`: visibility keeps the box in flow, which is the whole point.
+
+        TRANSITIONS OFF while hidden. A tile's `transition-all` covers `visibility` too, so when the
+        board was switched away its tiles inherited `hidden` over their own 200ms transition and sat
+        on top of the next panel until it ran out: a flash of the old board on every switch.
       */}
       <div className="grid [&>*]:col-start-1 [&>*]:row-start-1">
         {FORMATS.map((f) => (
           <div
             key={f.key}
             aria-hidden={format !== f.key}
-            className={format === f.key ? '' : 'invisible'}
+            className={format === f.key ? '' : 'invisible [&_*]:!transition-none'}
           >
             {f.key === 'bingo' && (
               <>
