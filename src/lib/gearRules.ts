@@ -55,8 +55,10 @@ export interface GearRules {
   /** The fight lasted at least this many seconds (first hit to the kill, or to your death). */
   survive?: number | null;
   /**
-   * Gear not allowed, by item id (lib/bannedGear picks a whole family: recolours, imbued and plain).
-   * Worn or held at any point in the fight fails it. Judged on the plugin's ids (GearLookup.base).
+   * Items not allowed, by item id: gear, potions, food, teleports, anything (lib/bannedGear picks a
+   * whole family: potion doses, recolours, imbued and plain). Worn, carried, eaten or drunk at any
+   * point in the fight fails it. Judged on the plugin's ids (GearLookup.base). Stored as `banned`
+   * since it began as banned gear.
    */
   banned?: number[] | null;
 }
@@ -115,7 +117,7 @@ export interface Encounter {
   t?: number;
 }
 
-/** Item names to say banned gear by, when the caller has them (lib/bannedGear, the editor's picks). */
+/** Item names to say banned items by, when the caller has them (lib/bannedGear, the editor's picks). */
 export type ItemNameOf = (id: number) => string | undefined;
 
 export interface GearLookup {
@@ -349,41 +351,56 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
     }
   }
   if (rules.banned?.length) {
-    const hit = bannedHit(rules.banned, enc.g, look);
-    if (hit != null) why.push(`you wore ${nm(hit)} (it's banned on this tile)`);
+    // A bite or a sip says more than carrying it, so those are named first.
+    const said = (id: number) => doseless(nm(id));
+    const drunk = bannedHit(rules.banned, enc.d ?? [], look);
+    const eaten = drunk == null ? bannedHit(rules.banned, enc.e ?? [], look) : null;
+    const had = drunk == null && eaten == null ? bannedHit(rules.banned, [...enc.g, ...(enc.s ?? [])], look) : null;
+    if (drunk != null) why.push(`you drank ${said(drunk)} (it's banned on this tile)`);
+    else if (eaten != null) why.push(`you ate ${said(eaten)} (it's banned on this tile)`);
+    else if (had != null) why.push(`you had ${said(had)} (it's banned on this tile)`);
   }
   why.push(...judgeFight(rules, enc));
   return { ok: why.length === 0, why, gp };
 }
 
 /**
- * The first worn or held item that is banned, or null. Both sides go through the plugin's id
- * (GearLookup.base): the plugin reports a Slayer helmet (i) under the plain helmet's id.
+ * The first of `seen` (gear, supplies, bites or sips) that is banned, or null. Both sides go through
+ * the plugin's id (GearLookup.base): the plugin reports a Slayer helmet (i) under the plain helmet's
+ * id and a Stamina potion(3) under the (4), while bites and sips arrive unmapped.
  */
-export function bannedHit(banned: readonly number[], worn: readonly number[], look: Pick<GearLookup, 'base'>): number | null {
+export function bannedHit(banned: readonly number[], seen: readonly number[], look: Pick<GearLookup, 'base'>): number | null {
   const base = (id: number) => look.base?.(id) ?? id;
   const set = new Set<number>();
   for (const id of banned) {
     set.add(id);
     set.add(base(id));
   }
-  return worn.find((id) => set.has(id) || set.has(base(id))) ?? null;
+  return seen.find((id) => set.has(id) || set.has(base(id))) ?? null;
+}
+
+/** An item's name without its dose or charge count: "Stamina potion(3)" is a Stamina potion. */
+export function doseless(name: string): string {
+  return name.replace(/(?<=\S)\(\d+\)$/, '');
 }
 
 /**
- * Banned gear in words: "no Slayer helmet", "no Slayer helmet or Black mask", "no banned gear (5
- * items)". A family is said once, by its shortest name (Black slayer helmet (i) is a Slayer helmet).
- * Without names: "no banned gear".
+ * Banned items in words: "no Slayer helmet", "no Stamina potion or Black mask", "no banned items (5
+ * kinds)". A family is said once, by its shortest name (Black slayer helmet (i) is a Slayer helmet),
+ * doses dropped (Stamina potion(4) is a Stamina potion). Without names: "no banned items".
  */
-export function bannedGearWords(banned: readonly number[] | null | undefined, name?: ItemNameOf): string {
+export function bannedItemsWords(banned: readonly number[] | null | undefined, name?: ItemNameOf): string {
   if (!banned?.length) return '';
-  const names = [...new Set(banned.map((id) => name?.(id)?.trim()).filter((n): n is string => !!n))];
-  if (!names.length) return 'no banned gear';
+  const names = [...new Set(banned.map((id) => name?.(id)?.trim()).filter((n): n is string => !!n).map(doseless))];
+  if (!names.length) return 'no banned items';
   const low = names.map((n) => n.toLowerCase());
   const roots = names.filter((n, i) => !low.some((m, j) => j !== i && m.length < low[i].length && low[i].includes(m)));
-  if (roots.length > 2) return `no banned gear (${roots.length} items)`;
+  if (roots.length > 2) return `no banned items (${roots.length} kinds)`;
   return `no ${roots.join(' or ')}`;
 }
+
+/** The old name, kept for callers. */
+export const bannedGearWords = bannedItemsWords;
 
 /** The rules as a short phrase for a tile ("untradeable gear, no food"), or ''. */
 export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: number) => string, itemName?: ItemNameOf): string {
@@ -406,7 +423,7 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.noSpells?.length) parts.push(`${spellRulesWords(r.noSpells)} (best effort)`);
   if (r.noSpec) parts.push('no special attacks');
   if (r.survive) parts.push(`lasting ${clock(r.survive)} or more`);
-  if (r.banned?.length) parts.push(bannedGearWords(r.banned, itemName));
+  if (r.banned?.length) parts.push(bannedItemsWords(r.banned, itemName));
   return parts.join(', ');
 }
 
