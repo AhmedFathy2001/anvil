@@ -14,8 +14,10 @@ export const dynamic = 'force-dynamic';
 
 /**
  * Every clan's boards, for platform staff: look at one, or copy it whole into the tile lab and play
- * it on your own character the way its players would. Read-only, and no grant in the clan needed.
- * Opening a board and copying one are both written to the staff access log (/staff/audit).
+ * it on your own character the way its players would. No grant in the clan needed. The list itself
+ * changes nothing; a board's own page lets staff (not support) correct its progress and tiles, each
+ * change written to the staff log and the clan's audit log (lib/staffBoardEdit). Opening a board and
+ * copying one are both written to the staff access log (/staff/audit).
  */
 export default async function StaffBoardsPage({ searchParams }: { searchParams: Promise<{ q?: string; clan?: string; status?: string; page?: string }> }) {
   const actor = await requirePlatformPage('support');

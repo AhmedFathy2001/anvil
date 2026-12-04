@@ -24,6 +24,7 @@ import { parseCoopCredit } from '@/lib/coopRuns';
 import { isIndividualMode } from '@/lib/statTracking';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { removeSubmission } from '@/lib/submissionRemoval';
+import { applyCreditAmount, creditInEvent, withTrail } from '@/lib/submissionAmount';
 import { TEAM_PROGRESS_TILE_TYPES, emitTeamProgress } from '@/lib/chatFeed';
 import { isManagedMediaUrl } from '@/lib/storage';
 import { isDraftInProgress } from '@/lib/eventReadiness';
@@ -1104,12 +1105,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
     if (typeof amount !== 'number' || !Number.isInteger(amount) || amount < 1 || amount > 2_147_483_647) {
       return NextResponse.json({ error: 'amount must be a whole number of at least 1' }, { status: 400 });
     }
-    const [row] = await db
-      .select({ id: submissions.id, tileId: submissions.tileId, teamId: submissions.teamId, amount: submissions.amount, note: submissions.note, playerId: submissions.playerId, creditPlayerId: submissions.creditPlayerId })
-      .from(submissions)
-      .innerJoin(tiles, eq(tiles.id, submissions.tileId))
-      .where(and(eq(submissions.id, sId), eq(tiles.eventId, eId)))
-      .limit(1);
+    const row = await creditInEvent(eId, sId);
     if (!row) return NextResponse.json({ error: 'Submission not found' }, { status: 404 });
     let who: string | null = null;
     if (atLeast(actingUser?.role, 'admin')) {
@@ -1122,14 +1118,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
       who = await lowerAmountBy(row, eId, actingUser);
       if (!who) return NextResponse.json({ error: 'You can only change credits you could delete' }, { status: 403 });
     }
-    if (row.amount !== amount) {
-      const trail = `[Staff] amount ${row.amount} → ${amount} by ${who}`;
-      await db
-        .update(submissions)
-        .set({ amount, note: [row.note, trail].filter(Boolean).join(' · ').slice(0, 1000) })
-        .where(eq(submissions.id, sId));
-      await syncDropTileCompletion(row.tileId, row.teamId);
-    }
+    // The shared correction (lib/submissionAmount): note trail, then the completion worked out again.
+    await applyCreditAmount(row, amount, who);
     return NextResponse.json({ ok: true, amount });
   }
 
@@ -1165,7 +1155,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ev
       const trail = `[Staff] item set to ${req.name} by ${who}`;
       await db
         .update(submissions)
-        .set({ itemId, note: [row.note, trail].filter(Boolean).join(' · ').slice(0, 1000) })
+        .set({ itemId, note: withTrail(row.note, trail) })
         .where(eq(submissions.id, sId));
       await syncDropTileCompletion(row.tileId, row.teamId);
     }

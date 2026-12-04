@@ -8,7 +8,7 @@ import { and, desc, eq, gte, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
 import { clans, players, staffAccessLog, users } from '@/db/schema';
 import { log } from '@/lib/logger';
-import { ACCESS_DEDUPE_MS, normalTerm, shouldLogAccess, type AccessTarget, type StaffAccessKind } from '@/lib/staffAccessRules';
+import { ACCESS_DEDUPE_MS, isStaffWriteKind, shouldLogAccess, storedTerm, type AccessTarget, type StaffAccessKind } from '@/lib/staffAccessRules';
 
 /**
  * Write one staff view, unless the same staff member logged the same target within the window. Never
@@ -16,25 +16,28 @@ import { ACCESS_DEDUPE_MS, normalTerm, shouldLogAccess, type AccessTarget, type 
  * but the failure is visible in the logs).
  */
 export async function logStaffAccess(actorUserId: number, target: AccessTarget, nowMs: number = Date.now()): Promise<void> {
-  const term = normalTerm(target.term);
+  const term = storedTerm(target.kind, target.term);
   try {
-    const since = new Date(nowMs - ACCESS_DEDUPE_MS);
-    const [last] = await db
-      .select({ at: staffAccessLog.at })
-      .from(staffAccessLog)
-      .where(
-        and(
-          eq(staffAccessLog.actorUserId, actorUserId),
-          eq(staffAccessLog.kind, target.kind),
-          target.clanId != null ? eq(staffAccessLog.clanId, target.clanId) : isNull(staffAccessLog.clanId),
-          target.playerId != null ? eq(staffAccessLog.playerId, target.playerId) : isNull(staffAccessLog.playerId),
-          term != null ? eq(staffAccessLog.term, term) : isNull(staffAccessLog.term),
-          gte(staffAccessLog.at, since),
-        ),
-      )
-      .orderBy(desc(staffAccessLog.at))
-      .limit(1);
-    if (!shouldLogAccess(last ? last.at.getTime() : null, nowMs)) return;
+    // A change (STAFF_WRITE_KINDS) is always its own row: two edits are two edits, not one look.
+    if (!isStaffWriteKind(target.kind)) {
+      const since = new Date(nowMs - ACCESS_DEDUPE_MS);
+      const [last] = await db
+        .select({ at: staffAccessLog.at })
+        .from(staffAccessLog)
+        .where(
+          and(
+            eq(staffAccessLog.actorUserId, actorUserId),
+            eq(staffAccessLog.kind, target.kind),
+            target.clanId != null ? eq(staffAccessLog.clanId, target.clanId) : isNull(staffAccessLog.clanId),
+            target.playerId != null ? eq(staffAccessLog.playerId, target.playerId) : isNull(staffAccessLog.playerId),
+            term != null ? eq(staffAccessLog.term, term) : isNull(staffAccessLog.term),
+            gte(staffAccessLog.at, since),
+          ),
+        )
+        .orderBy(desc(staffAccessLog.at))
+        .limit(1);
+      if (!shouldLogAccess(last ? last.at.getTime() : null, nowMs)) return;
+    }
     await db.insert(staffAccessLog).values({
       actorUserId,
       kind: target.kind,

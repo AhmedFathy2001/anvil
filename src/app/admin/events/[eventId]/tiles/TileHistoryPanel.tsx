@@ -201,6 +201,15 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
                         🔓 Live override
                       </span>
                     )}
+                  {entry.action === 'updated' &&
+                    safeParse<{ platformStaff?: boolean }>(entry.newValue)?.platformStaff && (
+                      <span
+                        title="Changed by Anvil platform staff. It is also in your clan's audit log."
+                        className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-gold/10 text-gold border-gold/30"
+                      >
+                        Anvil staff
+                      </span>
+                    )}
                   {entry.tileLabel ? (
                     <span className="font-medium">{entry.tileLabel}</span>
                   ) : (

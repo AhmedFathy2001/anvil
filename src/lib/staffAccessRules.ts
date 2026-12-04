@@ -4,7 +4,7 @@
 // the access someone would abuse, so every such view is written down (who looked, at what, when) and
 // shown on /staff/audit. Pure: no database import, so the rules are testable without Postgres.
 
-export const STAFF_ACCESS_KINDS = ['clan_roster', 'person', 'rsn_search', 'clan_board', 'board_to_lab', 'lab_timing', 'lab_board'] as const;
+export const STAFF_ACCESS_KINDS = ['clan_roster', 'person', 'rsn_search', 'clan_board', 'board_to_lab', 'lab_timing', 'lab_board', 'clan_board_edit'] as const;
 export type StaffAccessKind = (typeof STAFF_ACCESS_KINDS)[number];
 
 export const STAFF_ACCESS_LABEL: Record<StaffAccessKind, string> = {
@@ -15,7 +15,29 @@ export const STAFF_ACCESS_LABEL: Record<StaffAccessKind, string> = {
   board_to_lab: 'Copied a board into the lab',
   lab_timing: 'Changed a lab session’s times',
   lab_board: 'Viewed a lab session’s board and proofs',
+  clan_board_edit: 'Changed a clan board',
 };
+
+/**
+ * Kinds that record a CHANGE rather than a look (lib/staffBoardEdit). Every one is written, never
+ * folded into an earlier row by the look de-duplication, and its term is the change in words
+ * ("Team Red, Zulrah drops: amount 3 → 1"), kept as written rather than lower-cased like a search.
+ */
+export const STAFF_WRITE_KINDS: readonly StaffAccessKind[] = ['clan_board_edit'];
+
+export function isStaffWriteKind(kind: StaffAccessKind): boolean {
+  return STAFF_WRITE_KINDS.includes(kind);
+}
+
+/** The longest change description kept on a write row. */
+export const WRITE_TERM_MAX = 500;
+
+/** The term as stored for this kind: a search normalised (normalTerm), a change kept as written. */
+export function storedTerm(kind: StaffAccessKind, term: string | null | undefined): string | null {
+  if (!isStaffWriteKind(kind)) return normalTerm(term);
+  const t = (term ?? '').trim().replace(/\s+/g, ' ').slice(0, WRITE_TERM_MAX);
+  return t ? t : null;
+}
 
 /** One row per staff member and target in this window: a page reload isn't a second look. */
 export const ACCESS_DEDUPE_MS = 10 * 60_000;

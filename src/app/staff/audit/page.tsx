@@ -41,6 +41,8 @@ const WHAT: Record<string, string> = {
   platform_rename_auto: 'Rename auto-approved (account hash)',
   platform_act_as_granted: 'Borrowed a grant in this clan',
   platform_act_as_revoked: 'Handed back a borrowed grant',
+  // Staff correcting a clan's board from /staff/boards/<id> (lib/staffBoardEdit).
+  platform_board_edit: 'Changed a clan board',
   // The reports inbox (/staff/promotions, lib/platformReports). Never the reporter.
   platform_promo_report_clan_unlisted: 'Report: clan hidden from directories',
   platform_promo_report_panel_hidden: 'Report: creator panel hidden',

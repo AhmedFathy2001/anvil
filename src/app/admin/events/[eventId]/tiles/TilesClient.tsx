@@ -2279,7 +2279,7 @@ function RevealAtEditor({
   );
 }
 
-interface DrawerProps {
+export interface DrawerProps {
   tile: Tile;
   /** Where the tile sits in the order and how to move it; null when it cannot be moved (started, a mission, a filtered list). */
   order?: { index: number; total: number; busy: boolean; onMove: (delta: -1 | 1) => void } | null;
@@ -2323,9 +2323,12 @@ interface DrawerProps {
   onDuplicate?: () => void;
   /** A tile race: its tiles can carry easier options (lib/raceEase). Null on every other board. */
   raceEasier?: { onOpen: (tileId: number) => void; onChanged: (parentId: number, easier: Tile[]) => void } | null;
+  /** Sent with every save beside the form's fields (TileTrackingConfig extraPayload): staff's lock override. */
+  extraPayload?: Record<string, unknown>;
 }
 
-function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null }: DrawerProps) {
+/** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
+export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "More options".
@@ -2502,6 +2505,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   cofferAvailable={cofferAvailable}
                   prizeCoffer={prizeCoffer}
                   hideTaskFinder
+                  extraPayload={extraPayload}
                   layout={editorLayout}
                   onOpenLarge={() => setLargeOnce(true)}
                 />
@@ -2525,6 +2529,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             missionsAllowed={missionsAllowed}
             missionsEnabled={missionsEnabled}
             cofferAvailable={cofferAvailable}
+            extraPayload={extraPayload}
             layout={editorLayout}
             onOpenLarge={() => setLargeOnce(true)}
             prizeCoffer={prizeCoffer}
