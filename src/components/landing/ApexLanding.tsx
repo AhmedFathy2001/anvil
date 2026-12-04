@@ -1,7 +1,7 @@
 import AnvilMark from '@/components/AnvilMark';
 import ClanLink from '@/components/ClanLink';
 import HeroShowcase from '@/components/landing/HeroShowcase';
-import TileKinds, { TILE_KIND_COUNT } from '@/components/landing/TileKinds';
+import TileKinds, { TILE_KIND_COUNT, TileRules } from '@/components/landing/TileKinds';
 import FeatureGroups from '@/components/landing/FeatureGroups';
 import LandingSearch from '@/components/landing/LandingSearch';
 import PluginFeatures from '@/components/landing/PluginFeatures';
@@ -183,9 +183,10 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
       <div className="mx-auto max-w-[1180px] px-5 pb-20 sm:px-8">
         <Section
           title="If it happens in game, it counts."
-          lede={`${TILE_KIND_COUNT} kinds of tile, all filled in by the plugin while you play. It takes the screenshot too, so nobody chases proof: no honour system, no spreadsheet.`}
+          lede={`${TILE_KIND_COUNT} kinds of tile, all filled in by the plugin while you play. Boss, raid and run tiles can also add rules the plugin checks on the fight itself: gear budgets, supply caps, team size, or a contest for the cheapest or fastest clear. It takes the screenshot too, so nobody chases proof.`}
         >
           <TileKinds />
+          <TileRules />
         </Section>
         <Section
           title="What the plugin does"
