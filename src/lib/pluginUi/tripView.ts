@@ -51,6 +51,7 @@ import { tripPanelUi, type TripPanelData } from './tripUi';
 import { loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { formatGp, getItemPrices } from '@/lib/itemPrices';
 import { withItemVariants } from '@/lib/itemVariants';
+import { pluginItemId } from '@/lib/bannedGear';
 import { ruledTiles, tilesForTrip, tripRules, withRuleWarn, type RuledTile, type TripRules } from '@/lib/tripGearRules';
 
 type Args = Record<string, string>;
@@ -188,7 +189,7 @@ async function rulesFor(request: Request, viewer: { userId: number; accountId: n
   // The plugin judges a fight's items by their base form (charged and uncharged alike): an item with
   // no price of its own takes its other forms'.
   const price = (id: number) => prices.get(id) ?? withItemVariants([id]).map((v) => prices.get(v)).find((p) => p != null);
-  const look = { price, name: (id: number) => nm.byId.get(id) ?? idx.item(id)?.n, slotted: (id: number) => !!idx.item(id)?.s };
+  const look = { price, name: (id: number) => nm.byId.get(id) ?? idx.item(id)?.n, slotted: (id: number) => !!idx.item(id)?.s, base: pluginItemId };
   return tripRules(content, tiles, worn, inventory, look, formatGp);
 }
 

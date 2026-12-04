@@ -118,6 +118,21 @@ test('what only the run can tell is left to the run, never failed here', () => {
   assert.deepEqual(over.later, []);
 });
 
+test('banned gear worn or packed is named, any form the plugin reports as one', () => {
+  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 20997 }], [], look, fmt).broken, ['Banned gear: Twisted bow']);
+  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 4151 }], [{ id: 20997 }], look, fmt).broken, ['Banned gear: Twisted bow']);
+  assert.equal(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 4151 }], [], look, fmt).ok, true);
+  // A form reported under another id (an imbued copy) still hits through `base`.
+  const based: HeldLookup = { ...look, base: (id) => (id === 21000 ? 20997 : id) };
+  assert.equal(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 21000 }], [], based, fmt).ok, false);
+});
+
+test('fight-only rules are left to the run', () => {
+  const v = judgeHeld(ruled({ rules: { maxFood: 3, noSpells: ['any'], noSpec: true, survive: 60 } }), [{ id: 4151 }], [{ id: 385 }], look, fmt);
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.later.sort(), ['how long the fight lasts', 'special attacks', 'spells cast', 'what is eaten and drunk']);
+});
+
 test('raid supplies carried in are named', () => {
   assert.deepEqual(judgeHeld(ruled({ rules: { noRaidSupplies: true } }), [{ id: 20997 }], [{ id: 20899 }], look, fmt).broken, ['Raid supplies carried: Overload (4)']);
 });

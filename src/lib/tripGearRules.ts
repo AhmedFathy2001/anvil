@@ -12,13 +12,14 @@
 //   noPotions     potions packed
 //   noHealing     food or a healing drink (brews and the like) packed
 //   noRaidSupplies  a raid's own supplies carried in
+//   banned        banned gear worn or packed ("Banned gear: Twisted bow")
 //
 // Carrying food on a no-food tile breaks nothing until a bite: those lines say what the run would
 // refuse, so the player can bank it. Team size, the raid's rooms and scale, deaths, what is eaten and
 // a team's gear total are only known during the run: named under `later`, never judged here. Nothing
 // here runs during a fight, and nothing reads the fight: it is a bank-only, pre-trip note.
 
-import { gearRulesSentence, hasGearRules, isHealingSip, isRaidSupply, type GearRules } from './gearRules';
+import { bannedHit, gearRulesSentence, hasGearRules, isHealingSip, isRaidSupply, type GearRules } from './gearRules';
 
 /** A tracked tile from the plugin config (lib/pluginConfigEnrolled), the fields read here. */
 export interface ConfigTile {
@@ -122,6 +123,8 @@ export interface HeldLookup {
   name(id: number): string | undefined;
   /** Worn in an equipment slot (a charged amulet "(4)" is gear, not a potion). */
   slotted?(id: number): boolean;
+  /** The id the plugin reports an item under (lib/bannedGear pluginItemId), for banned gear. Absent = the id itself. */
+  base?(id: number): number;
 }
 
 export type HeldKind = 'food' | 'potion' | 'supply' | 'gear';
@@ -216,6 +219,14 @@ export function judgeHeld(tile: RuledTile, worn: readonly HeldItem[], inventory:
     const raid = all.find((i) => isRaidSupply(look.name(i.id)));
     if (raid) broken.push(`Raid supplies carried: ${nm(raid.id)}`);
   }
+  if (r.banned?.length) {
+    const hit = bannedHit(r.banned, gear.map((i) => i.id), look);
+    if (hit != null) broken.push(`Banned gear: ${nm(hit)}`);
+  }
+  if (r.maxFood || r.maxPotionDoses || r.maxHealing) later.push('what is eaten and drunk');
+  if (r.noSpells?.length) later.push('spells cast');
+  if (r.noSpec) later.push('special attacks');
+  if (r.survive) later.push('how long the fight lasts');
   if (r.team) later.push('team size');
   if (r.rooms?.need?.length || r.rooms?.avoid?.length) later.push('raid rooms');
   if (r.minExtraScale) later.push('raid scale');
