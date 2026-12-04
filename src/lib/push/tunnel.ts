@@ -18,10 +18,18 @@
 /** The plugin API, with or without a clan in front; not the sign-in or push routes. */
 const TUNNEL_PATH = /^(\/c\/[a-z0-9][a-z0-9-]{0,62})?\/api\/plugin\/(?!auth\/|push\/)[A-Za-z0-9_~%.\/-]{1,200}(\?[^#\s]{0,2048})?$/;
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-/** What a message may set itself. Authorization, the address and the user agent come from the socket. */
-const MESSAGE_HEADERS = new Set([
+/**
+ * What a message may set itself. Authorization, the address and the user agent come from the socket.
+ *
+ * Every header the plugin sends on an HTTP request belongs here, or the same request over the socket
+ * is answered as if by an older plugin. The panel's drawing flags (images, glyphs, Feed tab, tab
+ * links, bank filter, text input) were missing at first: tunnelled views came back without the clan's
+ * logo and banner, which is what a plugin that can't draw pictures gets.
+ */
+export const MESSAGE_HEADERS = new Set([
   'x-rsn', 'x-rsn-hint', 'x-account-hash', 'x-world-types', 'x-world-activity', 'x-anvil-boards',
-  'x-anvil-plugin-version', 'if-none-match', 'content-type', 'accept',
+  'x-anvil-plugin-version', 'x-anvil-panel-images', 'x-anvil-glyphs', 'x-anvil-feed-tab', 'x-anvil-tab-links',
+  'x-anvil-bank-filter', 'x-anvil-text-input', 'if-none-match', 'content-type', 'accept',
 ]);
 /** What goes back: enough for the plugin's ETag cache, retries and body parsing. */
 const REPLY_HEADERS = ['etag', 'content-type', 'retry-after'];
