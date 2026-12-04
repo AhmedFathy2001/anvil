@@ -198,6 +198,18 @@ test('variant NPC names match the way they do for drop tiles', () => {
   assert.equal(matchHuntReport(cfg, report({ source: 'Zombie' })), null);
 });
 
+test('a leading "The" never decides a source: "The Fractured Archive" takes the loot named "Fractured Archive"', () => {
+  const cfg = base({ items: [{ id: ONYX, name: 'Uncut onyx', sources: ['The Fractured Archive'], count: 'drops' }], killsOf: null });
+  assert.ok(matchHuntReport(cfg, report({ source: 'Fractured Archive' })));
+  assert.ok(matchHuntReport(cfg, report({ source: 'The Fractured Archive' })));
+  const lev = base({ items: [{ id: ONYX, name: 'Uncut onyx', sources: ['Leviathan'], count: 'drops' }], killsOf: null });
+  assert.ok(matchHuntReport(lev, report({ source: 'The Leviathan' })));
+  // Only a leading "The": "Theatre of Blood" is not "atre of Blood".
+  const tob = base({ items: [{ id: ONYX, name: 'Uncut onyx', sources: ['Theatre of Blood'], count: 'drops' }], killsOf: null });
+  assert.ok(matchHuntReport(tob, report({ source: 'Theatre of Blood' })));
+  assert.equal(matchHuntReport(tob, report({ source: 'atre of Blood' })), null);
+});
+
 test('an item is matched by id, or by name when the report has only a name', () => {
   assert.ok(matchHuntReport(anySource(), report({ kind: 'clog', itemId: null, itemName: 'uncut onyx', source: null })));
   assert.equal(matchHuntReport(anySource(), report({ itemId: 4151, itemName: 'Abyssal whip' })), null);
