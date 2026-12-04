@@ -401,6 +401,8 @@ export interface Derived {
   isCombo: boolean;
   /** A kill, timed or raid tile: it may compete and carry gear rules. */
   fights: boolean;
+  /** It may carry gear rules (Limits): a fight, or a combat task (judged on the fight it was done in). */
+  limits: boolean;
   /** The competitive kind the API names it: kill, timed or raid. */
   fightKind: 'raid' | 'timed' | 'kill';
   /**
@@ -489,6 +491,7 @@ export function deriveFields(f: EditorFields, ctx: FieldsContext = {}): Derived 
     isRun,
     isCombo: kind === 'combo',
     fights,
+    limits: fights || kind === 'ca',
     fightKind: isRaid ? 'raid' : isTimed ? 'timed' : 'kill',
     invosApply,
     collectionGroups,
@@ -779,7 +782,8 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
   // combo's part is its combo's.
   if (!ctx.asPart) payload.firstOnly = !payload.compete && !f.mission && f.firstOnly;
   payload.scoring = fights && compete === 'score' ? normalizeScoreRule(fitRule(f.scoring, factorsFor(contentFor(fightKind, f.conditions, f.timedActivity)))) : null;
-  const gear = fights ? normalizeGearRules(f.gearRules) : null;
+  // A combat task takes limits too (never a contest): judged on the fight the task was completed in.
+  const gear = d.limits ? normalizeGearRules(f.gearRules) : null;
   // The gear rules come from their own fields, never left over in the raid draft.
   const rest = payload.conditions as TileConditions | null | undefined;
   if (rest) delete rest.gear;

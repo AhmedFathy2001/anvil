@@ -534,7 +534,8 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
   const allDrops = cfg.trackedDrops ?? [];
   // A competitive or gear-ruled tile is judged on the fight: the plugin sends its encounter (lib/gearRules).
   const fights = [...(cfg.trackedKills ?? []), ...(cfg.trackedTimed ?? []), ...(cfg.trackedRaids ?? [])];
-  const enc = fights.some((r) => isCompeteMeasure(r.compete) || !!r.conditions?.gear);
+  // A combat task with limits is judged on the fight it was completed in: its fact carries that too.
+  const enc = fights.some((r) => isCompeteMeasure(r.compete) || !!r.conditions?.gear) || (cfg.trackedCombatTasks ?? []).some((r) => !!r.conditions?.gear);
   const lim = fightLimits(cfg);
   return {
     v: 1,
