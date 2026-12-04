@@ -1,9 +1,10 @@
 'use client';
 
-// The Gear limit card's banned items (lib/gearRules `banned`). The admin searches for one item; the
-// whole family it belongs to goes in (lib/bannedGear: recolours, kits, imbued and plain), listed so
-// any wrong one can be unticked. Forms the plugin reports under one id are one tick: they can only
-// be banned together.
+// The Gear limit card's banned items (lib/gearRules `banned`): any item, gear or not (a Stamina
+// potion, a teleport tab, a food). The admin searches for one item; the whole family it belongs to
+// goes in (lib/bannedGear: potion doses, recolours, kits, imbued and plain), listed so any wrong one
+// can be unticked. Forms the plugin reports under one id are one tick: they can only be banned
+// together.
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -121,11 +122,11 @@ export default function BannedGear({
 
   return (
     <div className="space-y-2 pt-1">
-      <p className="text-xs font-medium text-foreground/85">Banned gear</p>
-      <p className="text-xs text-text-muted">Pick an item and every version of it is banned with it: recolours, ornament kits, imbued and plain. Untick any that shouldn’t be.</p>
+      <p className="text-xs font-medium text-foreground/85">Banned items</p>
+      <p className="text-xs text-text-muted">Ban any item: gear, a potion, a food, a teleport. Every version of it is banned with it: potion doses, recolours, ornament kits, imbued and plain. Untick any that shouldn’t be.</p>
       {shown.map((f) => {
         const groups = byPluginId(f.items);
-        const together = groups.some((g) => g.length > 1);
+        const together = groups.some((g) => new Set(g.map((i) => i.name)).size > 1);
         return (
           <div key={f.items[0].id} className="rounded-lg border border-card-border bg-brown-dark/60 p-2.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -143,26 +144,30 @@ export default function BannedGear({
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
-              {groups.map((g) => (
-                <Checkbox
-                  key={g[0].id}
-                  checked={g.some((i) => on.has(i.id))}
-                  onChange={(v: boolean) => toggle(g.map((i) => i.id), v)}
-                  disabled={disabled}
-                  label={g.length === 1 ? g[0].name : `${g[0].name} and ${g.length - 1} more`}
-                  description={g.length > 1 ? g.slice(1).map((i) => i.name).join(', ') : undefined}
-                  className="text-xs"
-                />
-              ))}
+              {groups.map((g) => {
+                // Forms that share a name (a potion's doses from another game mode) are listed once.
+                const names = [...new Set(g.map((i) => i.name))];
+                return (
+                  <Checkbox
+                    key={g[0].id}
+                    checked={g.some((i) => on.has(i.id))}
+                    onChange={(v: boolean) => toggle(g.map((i) => i.id), v)}
+                    disabled={disabled}
+                    label={names.length === 1 ? names[0] : `${names[0]} and ${names.length - 1} more`}
+                    description={names.length > 1 ? names.slice(1).join(', ') : undefined}
+                    className="text-xs"
+                  />
+                );
+              })}
             </div>
-            {together && <p className="text-xs text-text-muted">The Anvil plugin sees imbued, recoloured and charged forms as the same item, so those are banned together.</p>}
+            {together && <p className="text-xs text-text-muted">The Anvil plugin sees potion doses and imbued, recoloured and charged forms as the same item, so those are banned together.</p>}
           </div>
         );
       })}
       <div className="relative">
         <Input
           aria-label="Ban an item"
-          placeholder="Ban an item, e.g. Slayer helmet (i)"
+          placeholder="Ban an item, e.g. Stamina potion or Slayer helmet (i)"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           disabled={disabled}
@@ -182,7 +187,7 @@ export default function BannedGear({
         )}
       </div>
       {error && <p className="text-xs text-red-400">{error}</p>}
-      {banned.length > 0 && <p className="text-xs text-text-muted">A fight counts only if none of these was worn or held at any point in it.</p>}
+      {banned.length > 0 && <p className="text-xs text-text-muted">A fight counts only if none of these was worn, carried, eaten or drunk at any point in it.</p>}
     </div>
   );
 }

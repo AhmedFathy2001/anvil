@@ -231,7 +231,7 @@ export interface FightLimit {
   /** CoX rooms (RuneLite's room names, lower-cased) the layout must have, and must not: said once it's scouted. */
   rn?: string[];
   ra?: string[];
-  /** Banned gear: the ids the client reports worn or held items under (lib/bannedGear pluginItemId). */
+  /** Banned items: the ids the client reports gear and supplies under (lib/bannedGear pluginItemId); checked against gear, supplies, bites and sips. */
   bi?: number[];
 }
 
