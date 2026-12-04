@@ -472,8 +472,17 @@ export function killTargetKey(target: string | null | undefined): string | null 
 /** The reported loot source is one of a tile's configured (wiki-named) NPCs. */
 export function sourceMatches(sourceNpcs: string[], source: string | null): boolean {
   if (source == null) return false;
-  const s = source.toLowerCase();
-  return sourceNpcs.some((npc) => npc != null && (s === npc.toLowerCase() || s === inGameNpcName(npc).toLowerCase()));
+  const s = bareSource(source);
+  return sourceNpcs.some((npc) => npc != null && (s === bareSource(npc) || s === bareSource(inGameNpcName(npc))));
+}
+
+/**
+ * A source name as compared: lower case, without a leading "The". The game and the wiki disagree on
+ * it ("The Fractured Archive" is "Fractured Archive" in the loot, "The Leviathan" vs "Leviathan"),
+ * and a tracked item restricted to one of them silently missed every drop from the other.
+ */
+function bareSource(name: string): string {
+  return name.trim().toLowerCase().replace(/^the\s+/, '');
 }
 
 /** Loot-value tile source filter: "PvP" = a player kill; anything else is a source name. Empty = any. */
