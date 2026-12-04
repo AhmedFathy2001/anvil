@@ -72,6 +72,15 @@ before(async () => {
       res.end(a.body ?? '');
       return;
     }
+    // Any plugin API route, as a tunnelled request reaches it (lib/push/tunnel): says what it was sent.
+    if ((req.url ?? '').includes('/api/plugin/echo')) {
+      let body = '';
+      for await (const c of req) body += c;
+      const h = req.headers;
+      res.writeHead(req.url!.includes('status=201') ? 201 : 200, { 'content-type': 'application/json', etag: '"e1"' });
+      res.end(JSON.stringify({ method: req.method, url: req.url, auth: h.authorization ?? null, rsn: h['x-rsn'] ?? null, world: h['x-world-types'] ?? null, secret: h['x-secret-thing'] ?? null, body }));
+      return;
+    }
     const key = new URL(req.url ?? '/', 'http://site').searchParams.get('key') ?? '';
     const view = req.headers['x-push-secret'] === secret ? await views.pushView(key) : null;
     res.writeHead(view ? 200 : 404, { 'content-type': 'application/json' });
@@ -329,4 +338,47 @@ test('a direct socket is refused when the site refuses, or asks for anything but
   assert.equal(await status('/api/internal/push/view?key=team:1:1'), 401);
   assert.equal(await status('/api/plugin/push/ticket/../../internal/push/view'), 401);
   assert.equal(ticketAsks.length, 0, 'never forwarded');
+});
+
+test('a direct socket carries the plugin\'s requests to the site and back, with its token only when asked', async () => {
+  ticketAnswer = () => ({
+    status: 200,
+    body: JSON.stringify({ ticket: signTicket({ userId: 4243, eventIds: [ids.event], teamId: ids.red, me: true }, ticketKey('test-secret'), Date.now(), 600_000).ticket }),
+  });
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/plugin/push/ws`, {
+    headers: { authorization: 'Bearer plugin-token', 'x-anvil-ticket-path': '/api/plugin/push/ticket?me=1', 'x-rsn': 'Redman' },
+  });
+  const replies = new Map<number, Record<string, unknown>>();
+  ws.on('message', (m) => {
+    const o = JSON.parse(String(m));
+    if (o.t === 'r') replies.set(o.i, o);
+  });
+  await new Promise<void>((r, j) => (ws.once('open', () => r()), ws.once('error', j)));
+  const ask = async (q: Record<string, unknown>) => {
+    ws.send(JSON.stringify({ t: 'q', ...q }));
+    for (let n = 0; n < 50 && !replies.has(q.i as number); n++) await new Promise((r) => setTimeout(r, 20));
+    return replies.get(q.i as number)!;
+  };
+
+  // A read with the token: the message's own identity headers (this world, now), the socket's token.
+  const r1 = await ask({ i: 1, m: 'GET', p: '/c/push/api/plugin/echo?x=1', a: 1, h: { 'X-RSN': 'Redman', 'x-world-types': 'SEASONAL', 'x-secret-thing': 'no' } });
+  assert.equal(r1.s, 200);
+  assert.deepEqual((r1.h as Record<string, string>).etag, '"e1"');
+  const b1 = JSON.parse(r1.b as string);
+  assert.deepEqual([b1.method, b1.url, b1.auth, b1.rsn, b1.world, b1.secret], ['GET', '/c/push/api/plugin/echo?x=1', 'Bearer plugin-token', 'Redman', 'SEASONAL', null]);
+
+  // Without "a": no token, as a public read over HTTP would go.
+  assert.equal(JSON.parse((await ask({ i: 2, m: 'GET', p: '/api/plugin/echo' })).b as string).auth, null);
+
+  // A write: the body and the site's own status come back.
+  const r3 = await ask({ i: 3, m: 'POST', p: '/api/plugin/echo?status=201', a: 1, h: { 'content-type': 'application/json' }, b: '{"kills":3}' });
+  assert.equal(r3.s, 201);
+  assert.equal(JSON.parse(r3.b as string).body, '{"kills":3}');
+
+  // Not the plugin API, the sign-in or push routes, or a step out of it: never made (s:0, use HTTP).
+  for (const [i, p] of [[4, '/api/internal/push/view?key=x'], [5, '/api/plugin/auth/poll'], [6, '/api/plugin/push/ticket'], [7, '/api/plugin/%2E%2E/internal/push/view'], [8, '/api/plugin/../admin']] as const) {
+    assert.equal((await ask({ i, m: 'GET', p, a: 1 })).s, 0, p);
+  }
+  assert.equal((await ask({ i: 9, m: 'GET', p: '/api/plugin/echo', b: 'x' })).s, 0, 'a read has no body');
+  ws.close();
 });

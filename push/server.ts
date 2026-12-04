@@ -26,6 +26,7 @@ import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parsePeople, 
 import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
+import { parseAsk, runAsk, TUNNEL_BODY_MAX } from '../src/lib/push/tunnel.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -135,6 +136,15 @@ function log(event: string, fields: Record<string, unknown> = {}) {
 // ── Sockets ──────────────────────────────────────────────────────────────────────────────────────
 
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
+// Direct plugin sockets carry requests too (lib/push/tunnel): a write's body is bigger than a chat line.
+const wssDirect = new WebSocketServer({ noServer: true, maxPayload: TUNNEL_BODY_MAX + 4096 });
+const allSockets = () => [...wss.clients, ...wssDirect.clients];
+/** Requests made for sockets, all at once and per socket; past either the plugin is told to use HTTP. */
+const TUNNEL_MAX = 256;
+const TUNNEL_PER_SOCKET = 8;
+let tunnelling = 0;
+/** Per socket: its requests in flight, and who waits for them to finish (a drain closes after). */
+const inFlight = new WeakMap<WebSocket, { n: number; idle: (() => void)[] }>();
 // A reader that stops reading gets nothing more queued past 1 MB; the heartbeat drops it soon after.
 const SEND_BUFFER_MAX = 1 << 20;
 const alive = new WeakSet<WebSocket>();
@@ -184,7 +194,7 @@ server.on('upgrade', (req, socket, head) => {
     socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, scope, ticket, null));
+  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, scope, ticket, null, null));
 });
 
 /**
@@ -193,7 +203,13 @@ server.on('upgrade', (req, socket, head) => {
  * no reconnect, nothing through Cloudflare). Without it (a ticket the plugin fetched, a web page) both
  * close with 4001 and the client asks for a new ticket itself.
  */
-function attach(ws: WebSocket, first: PushScope, firstTicket: string, renew: (() => Promise<Asked>) | null) {
+function attach(
+  ws: WebSocket,
+  first: PushScope,
+  firstTicket: string,
+  renew: (() => Promise<Asked>) | null,
+  tunnel: Record<string, string> | null,
+) {
   alive.add(ws);
   ws.on('pong', () => alive.add(ws));
   const sendWs = (m: string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m);
@@ -225,7 +241,7 @@ function attach(ws: WebSocket, first: PushScope, firstTicket: string, renew: (()
   // A bad frame (too big, bad UTF-8) emits 'error'; with no listener Node throws and the server dies.
   ws.on('error', () => ws.terminate());
   ws.on('message', (data) => {
-    if (!relayClient && !gainClient) return ws.close(1003, 'listen only');
+    if (!relayClient && !gainClient && !tunnel) return ws.close(1003, 'listen only');
     let m: unknown;
     try {
       m = JSON.parse(String(data));
@@ -234,6 +250,7 @@ function attach(ws: WebSocket, first: PushScope, firstTicket: string, renew: (()
       if (!relayClient) ws.close(1003, 'listen only');
       return;
     }
+    if (tunnel && (m as { t?: unknown } | null)?.t === 'q') return void ask(m);
     if (gainClient && (m as { t?: unknown } | null)?.t === 'gain') {
       // Dropped without a word back (bad, wrong board, not a team gain tile, too fast).
       void gains.receive(gainClient, m).catch(() => {});
@@ -244,6 +261,26 @@ function attach(ws: WebSocket, first: PushScope, firstTicket: string, renew: (()
     const why = relay.receive(relayClient, m);
     if (why) log('push.relay-dropped', { why, c: (m as { c?: unknown })?.c });
   });
+  /** One request for the plugin (lib/push/tunnel), answered on this socket whatever happens to the scope. */
+  async function ask(m: unknown) {
+    const parsed = parseAsk(m);
+    if (!parsed) return;
+    const reply = (r: object) => ws.readyState === ws.OPEN && ws.send(JSON.stringify(r));
+    const mine = inFlight.get(ws) ?? { n: 0, idle: [] };
+    // Not made: the plugin sends it over HTTP instead.
+    if ('bad' in parsed || stopping || tunnelling >= TUNNEL_MAX || mine.n >= TUNNEL_PER_SOCKET) {
+      return reply({ t: 'r', i: 'bad' in parsed ? parsed.bad : parsed.i, s: 0 });
+    }
+    tunnelling++;
+    mine.n++;
+    inFlight.set(ws, mine);
+    try {
+      reply(await runAsk(site, parsed, tunnel!));
+    } finally {
+      tunnelling--;
+      if (--mine.n === 0) mine.idle.splice(0).forEach((f) => f());
+    }
+  }
   // Hello first: the views follow, the cached ones straight away. `relay`: this socket may send its lines.
   ws.send(JSON.stringify(first.relay && !first.web ? { t: 'hello', relay: 1 } : { t: 'hello' }));
   // Into the relay rooms only AFTER the hello: joining sends this socket who is already there
@@ -364,7 +401,7 @@ async function acceptDirect(req: http.IncomingMessage, socket: Duplex, head: Buf
   if (socket.destroyed) return;
   if (!('scope' in got)) return refuse(got.status);
   const first = got;
-  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, first.scope, first.ticket, () => askTicket(path, headers)));
+  wssDirect.handleUpgrade(req, socket, head, (ws) => attach(ws, first.scope, first.ticket, () => askTicket(path, headers), headers));
 }
 
 // ── Stream overlays ──────────────────────────────────────────────────────────────────────────────
@@ -487,7 +524,7 @@ function ticketExpiry(ticket: string): number {
 }
 
 const heartbeat = setInterval(() => {
-  for (const ws of wss.clients) {
+  for (const ws of allSockets()) {
     if (!alive.has(ws)) {
       ws.terminate();
       continue;
@@ -584,20 +621,33 @@ function shutdown(spreadMs: number) {
   if (stopping) spreadMs = 0;
   if (!stopping) log('push.stopping', { clients: hub.size, spreadMs });
   stopping = true;
-  const open = [...wss.clients];
+  const open = allSockets();
   const gap = open.length ? spreadMs / open.length : 0;
+  // A socket with requests in flight closes once they are answered (a write's answer never lost to a
+  // restart), at the latest when the server exits; new ones are already refused (s:0, over HTTP).
+  const close = (ws: WebSocket) => {
+    const mine = inFlight.get(ws);
+    if (mine && mine.n > 0 && spreadMs) mine.idle.push(() => ws.close(4001, 'reconnect'));
+    else ws.close(4001, 'reconnect');
+  };
   open.forEach((ws, i) => {
-    if (!spreadMs) ws.close(4001, 'reconnect');
-    else setTimeout(() => ws.close(4001, 'reconnect'), Math.round(i * gap));
+    if (!spreadMs) close(ws);
+    else setTimeout(() => close(ws), Math.round(i * gap));
   });
-  setTimeout(() => {
+  // Exit once the drain is through and the requests still being made are answered (up to 15 s more:
+  // docker stop's grace is 45 s against a 20 s drain).
+  const exitBy = Date.now() + spreadMs + 16_000;
+  const finish = () => {
+    if (tunnelling > 0 && Date.now() < exitBy && spreadMs) return void setTimeout(finish, 250);
+    for (const ws of allSockets()) ws.close(4001, 'reconnect');
     clearInterval(heartbeat);
     server.close();
     const client = db;
     db = null;
     void (client ? client.end() : Promise.resolve()).finally(() => process.exit(0));
     setTimeout(() => process.exit(0), 5_000).unref();
-  }, spreadMs + 1_000);
+  };
+  setTimeout(finish, spreadMs + 1_000);
 }
 const DRAIN_MS = Math.max(0, Number(process.env.PUSH_DRAIN_MS ?? 20_000) || 0);
 process.on('SIGTERM', () => shutdown(DRAIN_MS));
