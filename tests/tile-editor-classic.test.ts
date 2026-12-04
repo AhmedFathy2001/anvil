@@ -110,3 +110,18 @@ test('the panel names the settings only the large editor shows', () => {
   // The stored row (conditions as JSON text) reads the same.
   assert.deepEqual(classicHiddenSettings({ tileType: 'kill', compete: null, firstOnly: false, conditions: JSON.stringify({ v: 1, gear: { survive: 60 } }) }), ['Limits']);
 });
+
+test("classic save keeps a combat task tile's limits, and the panel names them", () => {
+  const ca = { ...base, label: 'Zulrah task, no food', tileType: 'ca', targetNpcs: ['Snake Rebound', 'Any Elite'], requiredAmount: 1, conditions: { v: 1, gear: { noFood: true, maxGp: 50_000_000, banned: [4151] } } } as unknown as TileConfig;
+  const { fields } = fieldsFromTile(ca);
+  const untouched = buildTilePayload(fields);
+  const saved = buildTilePayload(classicEdits(fields));
+  assert.equal(saved.tileType, 'ca');
+  assert.deepEqual(saved.targetNpcs, ['Snake Rebound', 'Any Elite']);
+  assert.deepEqual((saved.conditions as { gear: unknown }).gear, { noFood: true, maxGp: 50_000_000, banned: [4151] });
+  for (const k of Object.keys(untouched)) {
+    if (CLASSIC_KEYS.has(k)) continue;
+    assert.deepEqual(saved[k], untouched[k], k);
+  }
+  assert.deepEqual(classicHiddenSettings(saved), ['Limits']);
+});

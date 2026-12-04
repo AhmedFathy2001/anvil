@@ -1441,6 +1441,8 @@ export async function buildEnrolledConfig(args: {
           requiredAmount: t.requiredAmount ?? 1,
           currentAmount: currentFor(t),
           trackingMode: t.trackingMode ?? 'team',
+          // Limits (lib/gearRules), judged on the fight the task was completed in (pluginFacts/match).
+          ...conditionFields(t),
         };
       }),
 

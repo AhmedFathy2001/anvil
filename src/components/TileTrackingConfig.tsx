@@ -77,7 +77,7 @@ import { raidConditionsTile } from '@/lib/raidQuery';
 import { StartCountField, ToaLevelField } from '@/components/tile-creator/ConditionFields';
 import { isRunConditions, runTileSentence } from '@/lib/runKinds';
 import { COMING_SOON_EDITOR_NOTE, nextPluginPending, tileComingSoonFeatures, type ComingSoonTile } from '@/lib/pluginFeatureGate';
-import { TILE_TYPES, competeKindOf, countsFrom, firstKindOf, limitsApply, subKindOf, tileType, typeOfKind, winChoicesFor, type TileTypeId } from '@/lib/tileEditorTypes';
+import { TASK_CONTENT, TASK_LIMITS_HINT, TILE_TYPES, competeKindOf, countsFrom, firstKindOf, limitsApply, subKindOf, taskLimitsApply, tileType, typeOfKind, winChoicesFor, type TileTypeId } from '@/lib/tileEditorTypes';
 import { needCount, tileNeeds } from '@/lib/tileRequirements';
 import { formatGp } from '@/lib/itemPrices';
 import RaidWaveFields from '@/components/tile-editor/RaidWaveFields';
@@ -4380,6 +4380,12 @@ function TileTrackingEditor({
             {!asPart && fightKind && (
               <EditorSection title="Limits" hint="Apply to the whole tile. Click one to open it.">
                 <LimitCards kind={fightKind} run={kind === 'run'} content={fightContent} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
+              </EditorSection>
+            )}
+
+            {!asPart && taskLimitsApply(kind) && (
+              <EditorSection title="Limits" hint={TASK_LIMITS_HINT}>
+                <LimitCards kind="kill" run={false} task content={TASK_CONTENT} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
               </EditorSection>
             )}
 

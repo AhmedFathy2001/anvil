@@ -145,6 +145,7 @@ function limitSummary(gear: GearRules, id: LimitGroupId, names?: Map<number, str
 export function LimitCards({
   kind,
   run,
+  task = false,
   content,
   gear,
   onGear,
@@ -154,6 +155,8 @@ export function LimitCards({
   kind: FightKind;
   /** A wave or delve run: solo, no raid supplies. */
   run: boolean;
+  /** A combat task tile: judged on one player's fight, so no team gear. */
+  task?: boolean;
   content: CompeteContent;
   gear: GearRules;
   onGear: (g: GearRules) => void;
@@ -200,7 +203,7 @@ export function LimitCards({
           {open === 'gear' && (
             <>
               <GpField label="Gear worth at most" value={gear.maxGp ?? null} onChange={(n) => set({ maxGp: n })} disabled={disabled} />
-              {content.group && (
+              {content.group && !task && (
                 <>
                   <GpField label="Team gear at most" value={gear.maxTeamGp ?? null} onChange={(n) => set({ maxTeamGp: n })} disabled={disabled} />
                   {gear.maxTeamGp ? <p className="text-xs text-text-muted">Every member’s gear for the run, added up. A run counts once everyone in it has reported.</p> : null}
@@ -244,7 +247,7 @@ export function LimitCards({
           )}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <p className="text-xs text-text-muted">
-              {run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}
+              {task ? 'Each task only counts if the fight it was completed in kept to these.' : run ? 'Each run only counts if it kept to these.' : 'Each kill or clear only counts if the fight kept to these.'}
             </p>
             {limitGroupOn(gear, open) && (
               <button type="button" onClick={() => onGear(clearLimitGroup(gear, open))} disabled={disabled} className={`${TAP} ${FOCUS} rounded-lg border border-card-border px-3 text-xs text-text-muted hover:text-foreground`}>

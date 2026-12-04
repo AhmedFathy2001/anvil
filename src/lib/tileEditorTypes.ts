@@ -208,6 +208,20 @@ export function limitsApply(kind: CompeteKind): kind is 'raid' | 'timed' | 'kill
 
 // ─── Limits ─────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * A combat task tile takes Limits too (never a contest): judged on the fight the task was completed
+ * in (lib/pluginFacts/match), so one player's gear, any content.
+ */
+export function taskLimitsApply(kind: TileKind): boolean {
+  return kind === 'ca';
+}
+
+/** The Limits hint on a combat task tile, in plain words. */
+export const TASK_LIMITS_HINT = 'Judged on the fight the task was completed in. A task done over several kills only checks the last fight.';
+
+/** A combat task's fight for the Limits cards: no raid of its own, one player's gear (no team gear). */
+export const TASK_CONTENT = { raid: null, group: false, challenge: false } as const;
+
 export type LimitGroupId = 'gear' | 'food' | 'spells' | 'team';
 
 export const LIMIT_GROUPS: { id: LimitGroupId; label: string; keys: (keyof GearRules)[] }[] = [

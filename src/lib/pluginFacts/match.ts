@@ -116,7 +116,10 @@ export interface RaidTile extends TrackedBase, Conditioned {
 
 /** A tile the plugin judges itself (timed, deathless, LMS, PvP, diary, combat task, clog, gain), as the config lists it. */
 export interface PlainTile extends TrackedBase {
-  /** Conditions only the site judges: a `tile` fact never credits a row that has them. */
+  /**
+   * Conditions only the site judges: a `tile` fact never credits a row that has them, except gear
+   * rules on a timed or combat task tile, judged here on the fact's encounter.
+   */
   conditions?: TileConditions | null;
   currentAmount?: number | null;
   requiredAmount?: number | null;
@@ -856,10 +859,11 @@ export function matchTile(fact: TileFact, t: Tracked, out: MatchResult, skip?: S
       return;
     }
     if (kind === 'timed' && !fact.sec) return;
-    // Gear rules and gear value are the site's to judge, from the clear's encounter.
+    // Gear rules and gear value are the site's to judge, from the clear's encounter. A combat task's
+    // fact carries the fight it was completed in (the last one, for a task done over several kills).
     const invos = kind === 'timed' ? invosPass(row, fact as Fact, fact.lvl, out) : {};
     if (!invos) return;
-    const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out, { party: fact.party ?? null }) : {};
+    const gear = kind === 'timed' ? gearPass(row, (fact as Fact).enc, out, { party: fact.party ?? null }) : kind === 'ca' ? gearPass(row, (fact as Fact).enc, out) : {};
     if (!gear) return;
     const runFacts = kind === 'timed' && competing(row) ? factsOf(gear, out, { sec: fact.sec ?? null, party: fact.party ?? null, lvl: fact.lvl ?? null }) : undefined;
     const combo = row.partOf ? t.trackedCombos?.find((c) => c.tileId === row.partOf) : undefined;

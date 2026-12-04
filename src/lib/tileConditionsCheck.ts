@@ -205,7 +205,9 @@ export function conditionsKindError(tileType: string | null | undefined, c: Tile
   if (c.toaLevel && tileType !== 'drop') return 'Only drop tiles can ask for a ToA raid level.';
   if (c.streak && tileType !== 'kill') return 'Only kill tiles can ask for kills in a row.';
   if (c.streak && hasStat) return 'Kills in a row need the plugin to count the kills: switch the tile to the plugin.';
-  if (c.gear && tileType !== 'kill' && tileType !== 'timed') return 'Gear rules are for kill, timed and raid tiles.';
+  if (c.gear && tileType !== 'kill' && tileType !== 'timed' && tileType !== 'ca') return 'Gear rules are for kill, timed, raid and combat task tiles.';
+  // A combat task is judged on one player's fight: no team gear, no raid scale.
+  if (c.gear && tileType === 'ca' && (c.gear.maxTeamGp || c.gear.minExtraScale)) return 'Team gear and CoX scale are rules of raid tiles, not combat task tiles.';
   if (c.gear && hasStat) return 'Gear rules need the plugin to see the fight: switch the tile to the plugin.';
   if (c.gear?.rooms && tileType !== RAID_TILE_TYPE) return 'Raid rooms are a rule of a raid tile.';
   if (c.gear?.rooms) return roomsError(c.gear.rooms);
