@@ -46,11 +46,11 @@ function Row({
           <ClanLink href={`/members/${encodeURIComponent(rsn)}`} className="font-medium hover:text-gold transition-colors">
             {rsn}
           </ClanLink>
-          <span className="text-text-muted"> · {itemName}</span>
+          <span className="text-text-muted">, {itemName}</span>
         </div>
         <div className="text-[11px] text-text-muted truncate">
           {source}
-          {detail && <> · {detail}</>}
+          {detail && <>, {detail}</>}
         </div>
       </div>
       {headline && (
@@ -202,7 +202,7 @@ export function LuckColumns({
                   formatOdds(e.assessment.tail) ? `${formatOdds(e.assessment.tail)} end up here` : null,
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
+                  .join(', ')}
               />
             ))}
           </div>
@@ -236,7 +236,7 @@ export function LuckColumns({
                   formatOdds(e.assessment.tail) ? `${formatOdds(e.assessment.tail)} end up here` : null,
                 ]
                   .filter(Boolean)
-                  .join(' · ')}
+                  .join(', ')}
               />
             ))}
           </div>
