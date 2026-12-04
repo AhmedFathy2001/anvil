@@ -29,6 +29,8 @@ let listener: pg.Client;
 let site: http.Server;
 let server: ChildProcess;
 const heard: { k: string; e: number; t: number | null; i: number | null; x?: number | null; p?: number[] | null }[] = [];
+const ticketAsks: { url: string; auth: string; rsn: string }[] = [];
+let ticketAnswer: () => { status: number; body?: string } = () => ({ status: 404 });
 let ids: { clan: number; event: number; red: number; blue: number; teamTile: number; soloTile: number; soloKill: number; me: number; mate: number };
 
 before(async () => {
@@ -62,6 +64,14 @@ before(async () => {
   // The site, as far as the push server sees it: the internal view route, behind its secret.
   const secret = internalSecret('test-secret');
   site = http.createServer(async (req, res) => {
+    // The ticket route, as a direct socket's push server asks it (acceptDirect): the test decides.
+    if ((req.url ?? '').includes('/api/plugin/push/ticket')) {
+      ticketAsks.push({ url: req.url ?? '', auth: String(req.headers.authorization ?? ''), rsn: String(req.headers['x-rsn'] ?? '') });
+      const a = ticketAnswer();
+      res.writeHead(a.status, { 'content-type': 'application/json' });
+      res.end(a.body ?? '');
+      return;
+    }
     const key = new URL(req.url ?? '/', 'http://site').searchParams.get('key') ?? '';
     const view = req.headers['x-push-secret'] === secret ? await views.pushView(key) : null;
     res.writeHead(view ? 200 : 404, { 'content-type': 'application/json' });
@@ -268,3 +278,55 @@ async function waitFor(ok: () => boolean, ms = 5_000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test('a direct plugin socket: the push server fetches its ticket on the box, renews it in place, and lets go when refused', async () => {
+  const tkey = ticketKey('test-secret');
+  // Ends 61.5s out: the renewal (a minute ahead) comes 1.5s after connecting.
+  const answer = (teamId: number) => () => ({
+    status: 200,
+    body: JSON.stringify({ ticket: signTicket({ userId: 4242, eventIds: [ids.event], teamId, me: true }, tkey, Date.now(), 61_500).ticket }),
+  });
+  ticketAnswer = answer(ids.red);
+  ticketAsks.length = 0;
+  const path = '/c/push/api/plugin/push/ticket?flair=1&me=1&rows=1';
+  const ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/plugin/push/ws`, {
+    headers: { authorization: 'Bearer plugin-token', 'x-anvil-ticket-path': path, 'x-rsn': 'Redman', 'x-secret-thing': 'never forwarded' },
+  });
+  const got: string[] = [];
+  let closed: number | null = null;
+  ws.on('message', (m) => got.push(String(m)));
+  ws.on('close', (c) => (closed = c));
+  await new Promise<void>((r, j) => (ws.once('open', () => r()), ws.once('error', j)));
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(JSON.parse(got[0]).t, 'hello');
+  assert.deepEqual(ticketAsks, [{ url: path, auth: 'Bearer plugin-token', rsn: 'Redman' }], 'asked the site once, with its own headers');
+
+  // Renewal moves the team: same socket, new scope, and the plugin is told to read its config.
+  ticketAnswer = answer(ids.blue);
+  got.length = 0;
+  await new Promise((r) => setTimeout(r, 2_000));
+  assert.equal(ticketAsks.length, 2, 'renewed once');
+  assert.equal(closed, null, 'no reconnect');
+  assert.ok(got.includes('{"t":"me"}'), `told to read its config: ${got.join(' ')}`);
+
+  // Refused at the next renewal (signed out): the socket is let go with 4001.
+  ticketAnswer = () => ({ status: 401, body: '{"error":"Unauthorized"}' });
+  await new Promise((r) => setTimeout(r, 2_000));
+  assert.equal(closed, 4001);
+});
+
+test('a direct socket is refused when the site refuses, or asks for anything but the ticket route', async () => {
+  ticketAnswer = () => ({ status: 401, body: '{}' });
+  const status = (path: string) =>
+    new Promise<number>((r) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${PORT}/api/plugin/push/ws`, { headers: { authorization: 'Bearer x', 'x-anvil-ticket-path': path } });
+      ws.on('unexpected-response', (_req, res) => r(res.statusCode ?? 0));
+      ws.on('open', () => (ws.close(), r(101)));
+      ws.on('error', () => {});
+    });
+  assert.equal(await status('/api/plugin/push/ticket?me=1'), 401);
+  ticketAsks.length = 0;
+  assert.equal(await status('/api/internal/push/view?key=team:1:1'), 401);
+  assert.equal(await status('/api/plugin/push/ticket/../../internal/push/view'), 401);
+  assert.equal(ticketAsks.length, 0, 'never forwarded');
+});

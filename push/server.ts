@@ -25,7 +25,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parsePeople, parseRows } from '../src/lib/push/hub.ts';
 import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
-import { internalSecret, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
+import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -160,6 +160,12 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   const url = new URL(req.url ?? '/', 'http://push');
+  // A plugin that lets this server fetch its ticket (acceptDirect): its Authorization is its token.
+  const directPath = req.headers['x-anvil-ticket-path'];
+  if (url.pathname === PATH && typeof directPath === 'string') {
+    void acceptDirect(req, socket, head, directPath);
+    return;
+  }
   const auth = req.headers.authorization ?? '';
   const headerTicket = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
   // The website's Feed & chat page (a browser: no headers on a WebSocket) brings its ticket in the
@@ -178,60 +184,188 @@ server.on('upgrade', (req, socket, head) => {
     socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
     return;
   }
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    alive.add(ws);
-    ws.on('pong', () => alive.add(ws));
-    // Nothing comes the other way, except a plugin's live gains (lib/push/gain, any plugin socket) and
-    // a relay ticket's own chat lines (lib/push/relay). Anything else closes the socket.
-    const who = scope.relay && !scope.web ? scope.relay : null;
-    const sendWs = (m: string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m);
-    const relayClient = who ? { userId: scope.userId, who, send: sendWs } : null;
-    const gainClient = scope.web ? null : { scope, send: sendWs };
-    // A bad frame (too big, bad UTF-8) emits 'error'; with no listener Node throws and the server dies.
-    ws.on('error', () => ws.terminate());
-    ws.on('message', (data) => {
-      if (!relayClient && !gainClient) return ws.close(1003, 'listen only');
-      let m: unknown;
-      try {
-        m = JSON.parse(String(data));
-      } catch {
-        // Unreadable: a relay socket's was always just dropped; any other is listen-only past gains.
-        if (!relayClient) ws.close(1003, 'listen only');
-        return;
-      }
-      if (gainClient && (m as { t?: unknown } | null)?.t === 'gain') {
-        // Dropped without a word back (bad, wrong board, not a team gain tile, too fast).
-        void gains.receive(gainClient, m).catch(() => {});
-        return;
-      }
-      if (!relayClient) return ws.close(1003, 'listen only');
-      // Why a line went nowhere (never its words), for checking a report of "it doesn't arrive".
-      const why = relay.receive(relayClient, m);
-      if (why) log('push.relay-dropped', { why, c: (m as { c?: unknown })?.c });
-    });
-    // Hello first: the views follow, the cached ones straight away. `relay`: this socket may send its lines.
-    ws.send(JSON.stringify(relayClient ? { t: 'hello', relay: 1 } : { t: 'hello' }));
-    // Into the relay rooms only AFTER the hello: joining sends this socket who is already there
-    // ({"t":"here"}), and the plugin empties its list on hello, so sent first that list was thrown away
-    // (everyone connected before you read as "disconnected").
+  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, scope, ticket, null));
+});
+
+/**
+ * One socket, from its first scope to its close. `renew`: a direct socket's way to ask the site again
+ * (acceptDirect); with it, the ticket's end and a seat change re-check the scope IN PLACE (no close,
+ * no reconnect, nothing through Cloudflare). Without it (a ticket the plugin fetched, a web page) both
+ * close with 4001 and the client asks for a new ticket itself.
+ */
+function attach(ws: WebSocket, first: PushScope, firstTicket: string, renew: (() => Promise<Asked>) | null) {
+  alive.add(ws);
+  ws.on('pong', () => alive.add(ws));
+  const sendWs = (m: string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m);
+  let scope = first;
+  let ticket = firstTicket;
+  let relayClient: { userId: number; who: NonNullable<PushScope['relay']>; send: typeof sendWs } | null = null;
+  let gainClient: { scope: PushScope; send: typeof sendWs } | null = null;
+  let leave = () => {};
+  // Into the hub, the relay rooms and the gains with a scope; `leave` undoes exactly that.
+  const join = (sc: PushScope) => {
+    const who = sc.relay && !sc.web ? sc.relay : null;
+    relayClient = who ? { userId: sc.userId, who, send: sendWs } : null;
+    gainClient = sc.web ? null : { scope: sc, send: sendWs };
     const unrelay = relayClient ? relay.add(relayClient) : null;
     const ungain = gainClient ? gains.add(gainClient) : null;
     const remove = hub.add({
-      scope,
-      send: (m) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m),
-      rescope: () => ws.close(4001, 'roster changed'),
+      scope: sc,
+      send: sendWs,
+      rescope: renew ? () => void refresh() : () => ws.close(4001, 'roster changed'),
     });
-    // The ticket's scope was true when it was signed. At its expiry the plugin reconnects with a fresh
-    // one, so a seat that changed (event over, team moved) re-scopes within the ticket's lifetime.
-    const expiry = setTimeout(() => ws.close(4001, 'ticket expired'), Math.max(1_000, ticketExpiry(ticket) - Date.now()));
-    ws.on('close', () => {
-      clearTimeout(expiry);
+    leave = () => {
       remove();
       unrelay?.();
       ungain?.();
-    });
+    };
+  };
+  // Nothing comes the other way, except a plugin's live gains (lib/push/gain, any plugin socket) and
+  // a relay ticket's own chat lines (lib/push/relay). Anything else closes the socket.
+  // A bad frame (too big, bad UTF-8) emits 'error'; with no listener Node throws and the server dies.
+  ws.on('error', () => ws.terminate());
+  ws.on('message', (data) => {
+    if (!relayClient && !gainClient) return ws.close(1003, 'listen only');
+    let m: unknown;
+    try {
+      m = JSON.parse(String(data));
+    } catch {
+      // Unreadable: a relay socket's was always just dropped; any other is listen-only past gains.
+      if (!relayClient) ws.close(1003, 'listen only');
+      return;
+    }
+    if (gainClient && (m as { t?: unknown } | null)?.t === 'gain') {
+      // Dropped without a word back (bad, wrong board, not a team gain tile, too fast).
+      void gains.receive(gainClient, m).catch(() => {});
+      return;
+    }
+    if (!relayClient) return ws.close(1003, 'listen only');
+    // Why a line went nowhere (never its words), for checking a report of "it doesn't arrive".
+    const why = relay.receive(relayClient, m);
+    if (why) log('push.relay-dropped', { why, c: (m as { c?: unknown })?.c });
   });
-});
+  // Hello first: the views follow, the cached ones straight away. `relay`: this socket may send its lines.
+  ws.send(JSON.stringify(first.relay && !first.web ? { t: 'hello', relay: 1 } : { t: 'hello' }));
+  // Into the relay rooms only AFTER the hello: joining sends this socket who is already there
+  // ({"t":"here"}), and the plugin empties its list on hello, so sent first that list was thrown away
+  // (everyone connected before you read as "disconnected").
+  join(scope);
+
+  // The ticket's scope was true when it was signed. A direct socket asks again a minute before it ends;
+  // any other closes at its end and the client reconnects with a fresh one, so a seat that changed
+  // (event over, team moved) re-scopes within the ticket's lifetime either way.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const arm = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => (renew ? void refresh() : ws.close(4001, 'ticket expired')), Math.max(1_000, ms));
+  };
+  arm(ticketExpiry(ticket) - Date.now() - (renew ? RENEW_AHEAD_MS : 0));
+  let refreshing = false;
+  let again = false;
+  async function refresh(): Promise<void> {
+    if (refreshing) {
+      again = true;
+      return;
+    }
+    refreshing = true;
+    try {
+      do {
+        again = false;
+        const got = await renew!();
+        if (ws.readyState !== ws.OPEN) return;
+        if ('scope' in got) {
+          // Who it speaks as in the relay is told in the hello: a change there is a reconnect.
+          if (JSON.stringify(scope.relay ?? null) !== JSON.stringify(got.scope.relay ?? null)) return ws.close(4001, 'roster changed');
+          if (JSON.stringify(scope) !== JSON.stringify(got.scope)) {
+            leave();
+            scope = got.scope;
+            join(scope);
+            // Its board or team moved under it: the plugin reads its config to match.
+            if (scope.me) sendWs(ME);
+          }
+          ticket = got.ticket;
+          arm(ticketExpiry(ticket) - Date.now() - RENEW_AHEAD_MS);
+        } else if (got.status === 401 || got.status === 403 || got.status === 204) {
+          // Signed out, token revoked, or nothing left to hear: let it go (the plugin's reconnect is told why).
+          return ws.close(4001, 'refused');
+        } else if (Date.now() >= ticketExpiry(ticket) + RENEW_GRACE_MS) {
+          return ws.close(4001, 'ticket expired');
+        } else {
+          // The site didn't answer: keep what it had and ask again shortly.
+          arm(30_000);
+        }
+      } while (again);
+    } finally {
+      refreshing = false;
+    }
+  }
+  ws.on('close', () => {
+    clearTimeout(timer);
+    leave();
+  });
+}
+
+// ── Direct plugin sockets ────────────────────────────────────────────────────────────────────────
+//
+// A plugin that says so (X-Anvil-Ticket-Path, capability 'push-direct') opens the socket with its own
+// Authorization and identity headers instead of a ticket it fetched first. This server asks the site
+// for that ticket itself, on the box (SITE_INTERNAL_URL, never through Cloudflare), with exactly those
+// headers, so who hears what is still decided by the ticket route alone. The headers are kept for the
+// socket's life: its renewals ask the same question again. They live in memory only, and this server
+// already holds the secret every ticket is signed with.
+
+/** A ticket route path, with or without a clan in front; nothing else is ever asked for. */
+const TICKET_PATH = /^(\/c\/[a-z0-9][a-z0-9-]{0,62})?\/api\/plugin\/push\/ticket(\?[A-Za-z0-9=&_~+%.-]{0,512})?$/;
+/** What the ticket route reads of a request (lib/auth, lib/pluginAccount, lib/chatRelay, rate limits). */
+const FORWARD = ['authorization', 'x-rsn', 'x-rsn-hint', 'x-account-hash', 'x-anvil-plugin-version', 'x-anvil-boards', 'x-world-types', 'x-world-activity', 'user-agent', 'cf-connecting-ip'];
+/** A direct socket's ticket is asked for again this long before it runs out. */
+const RENEW_AHEAD_MS = 60_000;
+/** A site that doesn't answer keeps a socket on its old scope this long past the ticket's end. */
+const RENEW_GRACE_MS = 5 * 60_000;
+const DIRECT_LOOKUPS_MAX = 64;
+let directLookups = 0;
+const ME = JSON.stringify({ t: 'me' });
+
+type Asked = { scope: PushScope; ticket: string } | { status: number };
+
+async function askTicket(path: string, headers: Record<string, string>): Promise<Asked> {
+  try {
+    const res = await fetch(`${site}${path}`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (res.status !== 200) return { status: res.status };
+    const body = (await res.json()) as { ticket?: unknown };
+    const scope = typeof body.ticket === 'string' ? verifyTicket(body.ticket, key, Date.now()) : null;
+    return scope && !scope.web ? { scope, ticket: body.ticket as string } : { status: 502 };
+  } catch {
+    return { status: 503 };
+  }
+}
+
+const STATUS_LINE: Record<number, string> = { 401: '401 Unauthorized', 403: '403 Forbidden', 204: '403 Forbidden', 429: '429 Too Many Requests' };
+
+async function acceptDirect(req: http.IncomingMessage, socket: Duplex, head: Buffer, path: string) {
+  socket.on('error', () => socket.destroy());
+  const refuse = (status: number) => {
+    if (!socket.destroyed) socket.end(`HTTP/1.1 ${STATUS_LINE[status] ?? '503 Service Unavailable'}\r\nConnection: close\r\n\r\n`);
+  };
+  if (!TICKET_PATH.test(path) || !(req.headers.authorization ?? '').startsWith('Bearer ')) return refuse(401);
+  if (directLookups >= DIRECT_LOOKUPS_MAX) return refuse(429);
+  const headers: Record<string, string> = {};
+  for (const h of FORWARD) {
+    const v = req.headers[h];
+    if (typeof v === 'string') headers[h] = v;
+  }
+  directLookups++;
+  let got: Asked;
+  try {
+    got = await askTicket(path, headers);
+  } finally {
+    directLookups--;
+  }
+  if (socket.destroyed) return;
+  if (!('scope' in got)) return refuse(got.status);
+  const first = got;
+  wss.handleUpgrade(req, socket, head, (ws) => attach(ws, first.scope, first.ticket, () => askTicket(path, headers)));
+}
 
 // ── Stream overlays ──────────────────────────────────────────────────────────────────────────────
 //
