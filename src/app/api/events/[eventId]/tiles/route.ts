@@ -195,6 +195,16 @@ async function staffTrail(ctx: TileUpdateCtx, before: TileRow, changes: { label:
     detail: { change: 'tile_edited', tileId: before.id, changes, liveOverride: ctx.liveOverrideActive, lockOverridden: ctx.staffLockOverridden },
   });
 }
+
+/** A staff save that added or removed a combo's parts (each a tile row of its own), named by label. */
+async function staffPartsTrail(ctx: TileUpdateCtx, combo: Pick<TileRow, 'id' | 'label'>, added: string[], removed: string[]): Promise<void> {
+  if (!ctx.staff || (added.length === 0 && removed.length === 0)) return;
+  await recordStaffBoardEdit({
+    editor: ctx.staff,
+    line: describeStaffChange({ kind: 'parts', tile: combo.label, added, removed }, { lockOverridden: ctx.staffLockOverridden }),
+    detail: { change: 'combo_parts', tileId: combo.id, added, removed, lockOverridden: ctx.staffLockOverridden },
+  });
+}
 type TileRow = typeof tiles.$inferSelect;
 
 /** Fields a part never takes from its body: placement, reveal and mission state are its combo's. */
@@ -270,7 +280,10 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
   if (finalType !== COMBO_TILE_TYPE) {
     if (frozen) return NextResponse.json({ error: 'A combo’s kind can’t change once the event has started.' }, { status: 400 });
     const res = await applyTileUpdate(ctx, tile, { ...body, parts: undefined, comboRule: null });
-    if (res.ok && existingParts.length > 0) await db.delete(tiles).where(inArray(tiles.id, existingParts.map((p) => p.id)));
+    if (res.ok && existingParts.length > 0) {
+      await db.delete(tiles).where(inArray(tiles.id, existingParts.map((p) => p.id)));
+      await staffPartsTrail(ctx, tile, [], existingParts.map((p) => p.label));
+    }
     return res;
   }
   if (tile.parentTileId != null) {
@@ -317,7 +330,11 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
   }
 
   // Write: drop removed parts, save the combo, then each part (creating new ones first).
-  if (removed.length > 0) await db.delete(tiles).where(inArray(tiles.id, removed.map((p) => p.id)));
+  if (removed.length > 0) {
+    await db.delete(tiles).where(inArray(tiles.id, removed.map((p) => p.id)));
+    // Platform staff: the parts removed are in the staff and clan audit logs, like every other staff write.
+    await staffPartsTrail(ctx, tile, [], removed.map((p) => p.label));
+  }
   const saved = await applyTileUpdate(ctx, tile, combo, { partCount: parts.length });
   if (!saved.ok) return saved;
   const comboRow = (await saved.clone().json()) as TileRow;
@@ -327,6 +344,8 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
     if (!row) {
       const { id: _id, ...blank } = blankPartRow(comboRow);
       [row] = await db.insert(tiles).values({ ...blank, label: typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, 200) : 'Part' }).returning();
+      // Platform staff: each part added is in the staff and clan audit logs as it is written.
+      await staffPartsTrail(ctx, comboRow, [row.label], []);
     }
     const res = await applyTileUpdate(ctx, row, p, { asPart: true });
     if (!res.ok) return NextResponse.json({ error: `Part: ${await errorOf(res)}` }, { status: res.status });

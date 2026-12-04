@@ -109,7 +109,8 @@ export function describeStaffChange(
     | { kind: 'amount'; team: string; tile: string; before: number; after: number }
     | { kind: 'remove'; team: string; tile: string; amount: number; player: string | null }
     | { kind: 'done'; team: string; tile: string; done: boolean }
-    | { kind: 'tile'; tile: string; changes: { label: string; from: unknown; to: unknown }[] },
+    | { kind: 'tile'; tile: string; changes: { label: string; from: unknown; to: unknown }[] }
+    | { kind: 'parts'; tile: string; added: string[]; removed: string[] },
   opts: { reason?: string | null; lockOverridden?: boolean } = {},
 ): string {
   let line: string;
@@ -126,6 +127,14 @@ export function describeStaffChange(
     case 'tile':
       line = `Tile ${c.tile}: ${c.changes.length ? c.changes.map((x) => `${x.label} ${shortValue(x.from)} → ${shortValue(x.to)}`).join('; ') : 'saved, nothing changed'}`;
       break;
+    case 'parts': {
+      const said = [
+        c.added.length ? `added part${c.added.length > 1 ? 's' : ''} ${c.added.join(', ')}` : '',
+        c.removed.length ? `removed part${c.removed.length > 1 ? 's' : ''} ${c.removed.join(', ')}` : '',
+      ].filter(Boolean);
+      line = `Tile ${c.tile}: ${said.length ? said.join('; ') : 'parts unchanged'}`;
+      break;
+    }
   }
   if (opts.lockOverridden) line += ' (finished event, lock overridden)';
   if (opts.reason) line += `. Reason: ${opts.reason}`;

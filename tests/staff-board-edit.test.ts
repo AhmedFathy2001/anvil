@@ -134,6 +134,26 @@ test('the tiles route lets staff in only when the request is not addressed throu
   assert.match(route, /platformStaff: !!ctx\.staff/);
 });
 
+test('a staff save that adds or removes combo parts names them in the trail', () => {
+  assert.equal(describeStaffChange({ kind: 'parts', tile: 'Raids', added: ['ToA'], removed: [] }), 'Tile Raids: added part ToA');
+  assert.equal(describeStaffChange({ kind: 'parts', tile: 'Raids', added: [], removed: ['CoX', 'ToB'] }), 'Tile Raids: removed parts CoX, ToB');
+  assert.ok(!describeStaffChange({ kind: 'parts', tile: 'a', added: ['b'], removed: ['c'] }).includes(' · '));
+});
+
+test('every combo part delete and add on the tiles route writes the staff trail', () => {
+  const route = src('src/app/api/events/[eventId]/tiles/route.ts');
+  const combo = route.slice(route.indexOf('async function saveCombo('));
+  // Each delete of parts is followed by a parts trail before anything else is written.
+  const deletes = [...combo.matchAll(/await db\.delete\(tiles\)/g)].map((m) => m.index!);
+  assert.equal(deletes.length, 2);
+  for (const at of deletes) assert.match(combo.slice(at, at + 400), /await staffPartsTrail\(ctx, tile, \[\], /);
+  // A part created is recorded as it is written.
+  const insert = combo.indexOf('await db.insert(tiles)');
+  assert.match(combo.slice(insert, insert + 400), /await staffPartsTrail\(ctx, comboRow, \[row\.label\], \[\]\)/);
+  // The trail writes only on the staff path.
+  assert.match(route, /if \(!ctx\.staff \|\| \(added\.length === 0 && removed\.length === 0\)\) return;/);
+});
+
 test('the staff board route asks for the write role live and records every change', () => {
   const route = src('src/app/api/staff/boards/[eventId]/route.ts');
   assert.match(route, /await staffBoardEditor\(/);
