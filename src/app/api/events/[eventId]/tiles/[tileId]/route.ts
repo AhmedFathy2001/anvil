@@ -1,6 +1,6 @@
 import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { withLabFlag } from '@/lib/lab';
-import { STAFF_HIDE_ERROR, maskRaceTilesForSession, raceTileHiddenForSession } from '@/lib/raceHideAheadDb';
+import { STAFF_HIDE_ERROR, maskRaceTilesForSession, raceTileHiddenForAuthoring } from '@/lib/raceHideAheadDb';
 import { maskRaceTile } from '@/lib/raceHideAhead';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
@@ -38,7 +38,7 @@ export async function GET(
   }
   // "Also hide from event staff" (lib/raceHideAhead): a tile past every team's reach is a "?" here too.
   const ev = await db.query.events.findFirst({ where: eq(events.id, tile.eventId) });
-  if (ev && (await raceTileHiddenForSession(ev, tile))) return NextResponse.json(maskRaceTile(tile));
+  if (ev && (await raceTileHiddenForAuthoring(ev, tile))) return NextResponse.json(maskRaceTile(tile));
   // A combo (lib/combo) comes with its parts, so the editor opens all of it from one fresh read.
   // A race tile's easier options (lib/raceEase) come with it too, first level first.
   const children = tile.parentTileId == null ? await db.select().from(tiles).where(eq(tiles.parentTileId, tile.id)).orderBy(asc(tiles.id)) : [];
@@ -86,7 +86,7 @@ export async function DELETE(
   {
     const option = await db.query.tiles.findFirst({ where: and(eq(tiles.id, tId), eq(tiles.eventId, eId)) });
     if (option && option.parentTileId != null && option.easeLevel != null) {
-      if (await raceTileHiddenForSession(event, option)) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
+      if (await raceTileHiddenForAuthoring(event, option)) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
       const started = tilesFrozenByStart(await withLabFlag(event));
       if (started && !atLeast(editor.role, 'admin')) {
         return NextResponse.json({ error: 'Removing an easier option on a live race is admin-only.' }, { status: 403 });
@@ -110,7 +110,7 @@ export async function DELETE(
   }
 
   const tile = await db.query.tiles.findFirst({ where: and(eq(tiles.id, tId), eq(tiles.eventId, eId)) });
-  if (tile && (await raceTileHiddenForSession(event, tile))) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
+  if (tile && (await raceTileHiddenForAuthoring(event, tile))) return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
   if (!tile) {
     return NextResponse.json({ error: 'Tile not found in this event' }, { status: 404 });
   }

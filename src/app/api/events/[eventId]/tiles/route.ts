@@ -29,7 +29,7 @@ import { syncPartRevealState } from '@/lib/comboSql';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { afterEaseOptionSaved } from '@/lib/raceEaseDb';
-import { STAFF_HIDE_ERROR, raceTileHiddenForSession } from '@/lib/raceHideAheadDb';
+import { STAFF_HIDE_ERROR, raceTileHiddenForAuthoring } from '@/lib/raceHideAheadDb';
 import { RAID_TILE_TYPE, conditionsKindError, validateConditions } from '@/lib/tileConditionsCheck';
 import { parseConditions } from '@/lib/tileConditions';
 import { isIndividualMode } from '@/lib/statTracking';
@@ -97,7 +97,7 @@ export async function PUT(
   // saved over (the editor would write the placeholder back), and nothing below may echo it back.
   {
     const hideEvent = await db.query.events.findFirst({ where: eq(events.id, eId) });
-    if (hideEvent && (await raceTileHiddenForSession(hideEvent, tile))) {
+    if (hideEvent && (await raceTileHiddenForAuthoring(hideEvent, tile))) {
       return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
     }
   }

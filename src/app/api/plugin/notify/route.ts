@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { clogSlotPostedRecently } from '@/lib/notifySeen';
-import { duplicateClogSlot } from '@/lib/notifyDedupe';
+import { duplicateClogSlot, duplicateNotableDrop } from '@/lib/notifyDedupe';
 import { withPetName } from '@/lib/petName';
 import { judgeDropRequest, withHeldBefore, withNotableFacts, withPetRarity } from '@/lib/notifyDropJudge';
 import { keepDropDestinations, type DropVerdict } from '@/lib/notifyDrops';
@@ -236,6 +236,11 @@ export async function POST(request: Request) {
     if (!judged) return NextResponse.json({ ok: true, declined: 1 });
     facts = judged.facts;
     dropVerdict = judged;
+    // One notable item, one post (lib/notifyDedupe): its loot and its collection-log unlock both arrive.
+    const jf = judged.facts as { notable?: unknown; items?: { name?: unknown }[] };
+    if (jf.notable && duplicateNotableDrop(clan.id, auth.userId, jf.items?.[0]?.name)) {
+      return NextResponse.json({ ok: true, declined: 1 });
+    }
   }
   // A notable item says where it came from, its rate and the kill count whenever the site knows them.
   // `kcAbout`, `rateRolls` and `heldBefore` are the site's own marks (set by the step below): a request never sets them.
