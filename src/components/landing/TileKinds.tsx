@@ -1,3 +1,4 @@
+import ClanLink from '@/components/ClanLink';
 import { itemIconUrl, wikiImageUrl } from '@/lib/tileIcons';
 import { TILE_KIND_BADGES, type TileKindKey } from '@/lib/tileKinds';
 
@@ -29,7 +30,7 @@ const COPY: Record<TileKindKey, { label: string; blurb: string; icon: string }> 
   lap: { label: 'Agility laps', blurb: 'Laps, Sepulchre floors, full runs', icon: wikiImageUrl('Agility_icon.png') },
   timed: { label: 'Timed clears', blurb: 'Inferno, raids, Colosseum — under a cap', icon: itemIconUrl(21295) },
   deathless: { label: 'Deathless', blurb: 'Raids finished with nobody dying', icon: wikiImageUrl('Hitpoints_icon.png') },
-  run: { label: 'Runs', blurb: 'Reach a wave or delve, inside a time', icon: itemIconUrl(21295) },
+  run: { label: 'Wave and delve runs', blurb: 'Inferno, Colosseum or Doom: reach a wave or depth, inside a time', icon: itemIconUrl(6570) },
   raid: { label: 'Raids', blurb: 'Clears of any of several raids, each with its own bar', icon: itemIconUrl(20851) },
   pvp: { label: 'PvP kills', blurb: 'Anyone, a rival team, or a named bounty', icon: wikiImageUrl('Skull_(status)_icon.png') },
   lms: { label: 'LMS', blurb: 'Place top-N in Last Man Standing', icon: itemIconUrl(12746) },
@@ -45,23 +46,37 @@ const COPY: Record<TileKindKey, { label: string; blurb: string; icon: string }> 
 /** Reading order: the kinds people recognise first, with the manual fallback last. */
 const ORDER: TileKindKey[] = [
   'drop', 'boss', 'skill', 'collection', 'kill',
-  'lap', 'timed', 'deathless', 'pvp', 'lms',
-  'value', 'gain', 'diary', 'ca', 'clog', 'standard',
+  'lap', 'timed', 'raid', 'run', 'deathless',
+  'pvp', 'lms', 'value', 'gain', 'diary',
+  'ca', 'clog', 'standard',
 ];
 
 /** Every key, in reading order, with anything new appended rather than silently dropped. */
 const KEYS = [
   ...ORDER,
   // A combo is a mixture of the others, not a kind of its own to sell.
-  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k) && k !== 'combo' && k !== 'run'),
+  ...(Object.keys(TILE_KIND_BADGES) as TileKindKey[]).filter((k) => !ORDER.includes(k) && k !== 'combo'),
 ];
 
 export const TILE_KIND_COUNT = KEYS.length;
 
+/**
+ * The cells the last row is short by, at each breakpoint's column count (2, 3, 5): the guide link
+ * fills exactly that, so the grid ends square at every width whatever the count. Tailwind needs the
+ * class names whole, hence the tables rather than built strings.
+ */
+const short = (cols: number) => (cols - (TILE_KIND_COUNT % cols)) % cols;
+const BASE_SPAN = ['hidden', 'flex col-span-1'];
+const SM_SPAN = ['sm:hidden', 'sm:flex sm:col-span-1', 'sm:flex sm:col-span-2'];
+const XL_SPAN = ['xl:hidden', 'xl:flex xl:col-span-1', 'xl:flex xl:col-span-2', 'xl:flex xl:col-span-3', 'xl:flex xl:col-span-4'];
+const FILLER = [short(2), short(3), short(5)].some((n) => n > 0)
+  ? `${BASE_SPAN[short(2)]} ${SM_SPAN[short(3)]} ${XL_SPAN[short(5)]}`
+  : null;
+
 export default function TileKinds() {
   return (
-    // 15 kinds is 5×3 exactly, which is why the grid is fixed rather than auto-fill: an auto-fill
-    // track leaves a ragged last row at most widths, and a ragged row reads as an oversight.
+    // Fixed column counts rather than auto-fill, and a guide link sized to finish the last row
+    // (FILLER): a ragged row reads as an oversight, and the count changes whenever a kind ships.
     <div className="grid gap-px overflow-hidden rounded-2xl border border-card-border bg-card-border [grid-template-columns:repeat(2,1fr)] sm:[grid-template-columns:repeat(3,1fr)] xl:[grid-template-columns:repeat(5,1fr)]">
       {KEYS.map((k) => {
         const c = COPY[k];
@@ -92,6 +107,57 @@ export default function TileKinds() {
           </div>
         );
       })}
+      {FILLER && (
+        <ClanLink
+          href="/guide/tiles"
+          className={`${FILLER} items-center justify-center bg-card-bg p-3.5 text-center text-[13.5px] font-semibold text-gold transition-colors hover:bg-card-bg-hover hover:text-gold-light sm:p-4`}
+        >
+          Mix any of them in one tile. See every tile kind →
+        </ClanLink>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Rules a tile can add on top of what it counts, judged from the fight as the plugin saw it
+ * (lib/gearRules, lib/competeRules). Only rules that exist: keep this in step with GearRules and
+ * COMPETE_MEASURES rather than selling one that doesn't.
+ */
+const RULES: { title: string; items: string[] }[] = [
+  {
+    title: 'Gear',
+    items: ['Untradeables only', 'Gear under a GE value', 'A whole-team gear budget', 'Banned spellbooks', 'No special attacks'],
+  },
+  {
+    title: 'Supplies',
+    items: ['No food', 'No potions', 'Caps on bites and sips', 'No raid supplies'],
+  },
+  {
+    title: 'The fight',
+    items: ['Team size', 'Raid rooms to have or avoid', 'ToA invocation level', 'Survive a set time'],
+  },
+  {
+    title: 'Contests',
+    items: ['Fastest clear', 'Cheapest kit', 'Fewest supplies', 'Longest fight', 'Most kills'],
+  },
+];
+
+export function TileRules() {
+  return (
+    <div className="mt-4 grid gap-px overflow-hidden rounded-2xl border border-card-border bg-card-border sm:grid-cols-2 xl:grid-cols-4">
+      {RULES.map((r) => (
+        <div key={r.title} className="bg-card-bg p-4 sm:p-5">
+          <b className="mb-2 block font-mono text-[10.5px] font-medium uppercase tracking-[0.15em] text-gold">{r.title}</b>
+          <ul className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+            {r.items.map((t) => (
+              <li key={t} className="rounded-md border border-card-border px-2 py-1 text-[12px] text-text-muted">
+                {t}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
     </div>
   );
 }
