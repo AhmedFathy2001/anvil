@@ -286,7 +286,7 @@ function Row({
     <div className={`flex items-center gap-2.5 rounded-md border px-3 py-2 text-[12.5px] ${cls}`}>
       <span className="min-w-0 truncate">
         {label}
-        {note && <span className="text-text-dim"> · {note}</span>}
+        {note && <span className="text-text-dim">, {note}</span>}
       </span>
       <b className="ml-auto font-mono text-xs font-medium tabular-nums opacity-80">{value}</b>
     </div>

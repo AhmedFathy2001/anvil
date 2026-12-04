@@ -26,13 +26,17 @@ const price = (n: number | null) => (n == null ? '' : `$${n.toFixed(2)}`);
 
 /** The one-sentence definition. Lead of llms.txt, the FAQ's first answer, every feature page's footer. */
 export const ANVIL_DEFINITION =
-  'Anvil is a clan events platform for Old School RuneScape: a website plus a RuneLite plugin that runs clan bingos, tile races, ladders, Skill of the Week, Boss of the Week and clan-vs-clan events, and tracks drops, kill counts, XP and personal bests automatically while members play.';
+  'Anvil is an events and competition platform for Old School RuneScape: a website plus a RuneLite plugin that runs bingos, tile races, boss rushes, ladders, Skill of the Week, Boss of the Week and clan-vs-clan events for clans, streamers and their viewers, and tracks drops, kill counts, XP and personal bests automatically while players play.';
 
 export const GENERAL_FAQ: Faq[] = [
   { q: 'What is Anvil?', a: ANVIL_DEFINITION },
   {
     q: 'Is there a RuneLite plugin for OSRS clan bingo?',
-    a: 'Yes. The Anvil plugin is on the RuneLite Plugin Hub — search "Anvil". It credits bingo tiles automatically: item drops, boss kill counts, skill XP, NPC kills, timed clears, raids, agility laps, achievement diaries, combat achievements, PvP kills and more. Members install it once and it works for every clan and event they join.',
+    a: 'Yes. The Anvil plugin is on the RuneLite Plugin Hub — search "Anvil". It credits bingo tiles automatically: item drops, boss kill counts, skill XP, NPC kills, timed clears, raids, agility laps, achievement diaries, combat achievements, PvP kills and more. Members install it once and it works for every clan and event they join. If you record with OBS, it can also keep a clip of each big drop.',
+  },
+  {
+    q: 'Can a streamer run an OSRS event for viewers without a clan?',
+    a: 'Yes. Make a creator space on Anvil, start a bingo or a race, and share the link: viewers join with Discord, no in-game clan needed. The plugin tracks them the same way it tracks a clan. A paid creator plan adds entry limited to your Twitch, Kick or YouTube followers or subs, !join in your Twitch or Kick chat, and more than one event at a time. The board can go on stream with the overlay.',
   },
   {
     q: 'Is Anvil free?',
@@ -74,6 +78,7 @@ export const GENERAL_FAQ: Faq[] = [
  */
 const LANDING_QUESTIONS = [
   'What is Anvil?',
+  'Can a streamer run an OSRS event for viewers without a clan?',
   'Is Anvil free?',
   'Do members need screenshots to prove drops?',
   'Does Anvil work with Discord?',
