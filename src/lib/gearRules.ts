@@ -54,7 +54,15 @@ export interface GearRules {
   noSpec?: boolean;
   /** The fight lasted at least this many seconds (first hit to the kill, or to your death). */
   survive?: number | null;
+  /**
+   * Gear not allowed, by item id (lib/bannedGear picks a whole family: recolours, imbued and plain).
+   * Worn or held at any point in the fight fails it. Judged on the plugin's ids (GearLookup.base).
+   */
+  banned?: number[] | null;
 }
+
+/** The most item ids one tile can ban. */
+export const MAX_BANNED_ITEMS = 200;
 
 /**
  * Rooms a raid tile can ask for. CoX from RuneLite's own Chambers of Xeric scouting (exact, when that
@@ -107,6 +115,9 @@ export interface Encounter {
   t?: number;
 }
 
+/** Item names to say banned gear by, when the caller has them (lib/bannedGear, the editor's picks). */
+export type ItemNameOf = (id: number) => string | undefined;
+
 export interface GearLookup {
   /**
    * GE price of an item, or undefined when it has none (untradeable). The `untradeable` rule reads
@@ -120,6 +131,11 @@ export interface GearLookup {
    * copy of a tradeable item, that item plus its kit. Absent = the price, untradeables 0.
    */
   worth?(id: number): ItemWorth;
+  /**
+   * The id the plugin reports an item under (RuneLite's item variations: imbued, recoloured and
+   * charged forms share one), lib/bannedGear pluginItemId. Absent = the id itself.
+   */
+  base?(id: number): number;
 }
 
 export interface GearVerdict {
@@ -131,7 +147,7 @@ export interface GearVerdict {
 }
 
 export function hasGearRules(r: GearRules | null | undefined): r is GearRules {
-  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || r.maxFood || r.maxPotionDoses || r.maxHealing || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length || r.noSpells?.length || r.noSpec || (r.survive != null && r.survive > 0));
+  return !!r && !!(r.untradeable || r.noFood || r.noPotions || r.noHealing || r.noRaidSupplies || r.maxFood || r.maxPotionDoses || r.maxHealing || (r.maxGp != null && r.maxGp > 0) || (r.maxTeamGp != null && r.maxTeamGp > 0) || (r.minExtraScale != null && r.minExtraScale > 0) || r.team || r.rooms?.need?.length || r.rooms?.avoid?.length || r.noSpells?.length || r.noSpec || (r.survive != null && r.survive > 0) || !!r.banned?.length);
 }
 
 /** The highest supply limit a tile can set (bites, doses or heals in one fight). */
@@ -175,6 +191,10 @@ export function normalizeGearRules(raw: unknown): GearRules | null {
   if (r.noSpec === true) out.noSpec = true;
   const survive = Number(r.survive);
   if (Number.isInteger(survive) && survive > 0 && survive <= 86_400) out.survive = survive;
+  if (Array.isArray(r.banned)) {
+    const banned = [...new Set(r.banned.filter((n): n is number => Number.isInteger(n) && n > 0))].slice(0, MAX_BANNED_ITEMS);
+    if (banned.length) out.banned = banned;
+  }
   return hasGearRules(out) ? out : null;
 }
 
@@ -328,12 +348,45 @@ export function judgeGear(rules: GearRules | null | undefined, enc: Encounter | 
       why.push(scout ? `the layout wasn't fully scouted, so ${unsure.join(', ')} couldn't be checked` : "the raid's rooms weren't seen; turn on RuneLite's Chambers of Xeric plugin");
     }
   }
+  if (rules.banned?.length) {
+    const hit = bannedHit(rules.banned, enc.g, look);
+    if (hit != null) why.push(`you wore ${nm(hit)} (it's banned on this tile)`);
+  }
   why.push(...judgeFight(rules, enc));
   return { ok: why.length === 0, why, gp };
 }
 
+/**
+ * The first worn or held item that is banned, or null. Both sides go through the plugin's id
+ * (GearLookup.base): the plugin reports a Slayer helmet (i) under the plain helmet's id.
+ */
+export function bannedHit(banned: readonly number[], worn: readonly number[], look: Pick<GearLookup, 'base'>): number | null {
+  const base = (id: number) => look.base?.(id) ?? id;
+  const set = new Set<number>();
+  for (const id of banned) {
+    set.add(id);
+    set.add(base(id));
+  }
+  return worn.find((id) => set.has(id) || set.has(base(id))) ?? null;
+}
+
+/**
+ * Banned gear in words: "no Slayer helmet", "no Slayer helmet or Black mask", "no banned gear (5
+ * items)". A family is said once, by its shortest name (Black slayer helmet (i) is a Slayer helmet).
+ * Without names: "no banned gear".
+ */
+export function bannedGearWords(banned: readonly number[] | null | undefined, name?: ItemNameOf): string {
+  if (!banned?.length) return '';
+  const names = [...new Set(banned.map((id) => name?.(id)?.trim()).filter((n): n is string => !!n))];
+  if (!names.length) return 'no banned gear';
+  const low = names.map((n) => n.toLowerCase());
+  const roots = names.filter((n, i) => !low.some((m, j) => j !== i && m.length < low[i].length && low[i].includes(m)));
+  if (roots.length > 2) return `no banned gear (${roots.length} items)`;
+  return `no ${roots.join(' or ')}`;
+}
+
 /** The rules as a short phrase for a tile ("untradeable gear, no food"), or ''. */
-export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: number) => string): string {
+export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: number) => string, itemName?: ItemNameOf): string {
   if (!hasGearRules(r)) return '';
   const parts: string[] = [];
   if (r.untradeable) parts.push('untradeable gear only');
@@ -353,6 +406,7 @@ export function gearRulesSentence(r: GearRules | null | undefined, fmtGp: (n: nu
   if (r.noSpells?.length) parts.push(`${spellRulesWords(r.noSpells)} (best effort)`);
   if (r.noSpec) parts.push('no special attacks');
   if (r.survive) parts.push(`lasting ${clock(r.survive)} or more`);
+  if (r.banned?.length) parts.push(bannedGearWords(r.banned, itemName));
   return parts.join(', ');
 }
 

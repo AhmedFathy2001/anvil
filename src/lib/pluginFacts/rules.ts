@@ -14,6 +14,7 @@ import { statKeys } from '@/lib/tileKinds';
 import { kcNamesForKey } from '@/lib/pluginStats';
 import { killTargetKeys, type DropTile, type KillTile, type PlainTile, type RaidTile, type ValueTile } from '@/lib/pluginFacts/match';
 import { startCountAllows } from '@/lib/tileConditions';
+import { pluginItemId } from '@/lib/bannedGear';
 import { HEALING_SIP_NAMES, ROOMS, type GearRules } from '@/lib/gearRules';
 import { AUTOCAST_SPELLS, SPELL_FAMILIES } from '@/lib/spellRules';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
@@ -230,6 +231,8 @@ export interface FightLimit {
   /** CoX rooms (RuneLite's room names, lower-cased) the layout must have, and must not: said once it's scouted. */
   rn?: string[];
   ra?: string[];
+  /** Banned gear: the ids the client reports worn or held items under (lib/bannedGear pluginItemId). */
+  bi?: number[];
 }
 
 /** The client's name for each run kind (AnvilPlugin.runLine). */
@@ -270,13 +273,14 @@ export function fightLimits(cfg: RulesConfigIn): FightLimit[] {
     const room = (keys: string[] | undefined) => (keys ?? []).flatMap((k) => (k.startsWith('cox:') ? (ROOMS.find((x) => x.key === k)?.match ?? []) : []));
     if (room(g.rooms?.need).length) lim.rn = room(g.rooms?.need);
     if (room(g.rooms?.avoid).length) lim.ra = room(g.rooms?.avoid);
+    if (g.banned?.length) lim.bi = [...new Set(g.banned.map(pluginItemId))];
     const picks = r.conditions?.raids ?? [];
     // One pick: its party size is known the moment the party is seen. Several: each judged on the site.
     if (picks.length === 1 && picks[0].party) {
       lim.po = picks[0].party.op;
       lim.pn = picks[0].party.n;
     }
-    if (!lim.f && !lim.p && !lim.s && !lim.mf && !lim.md && !lim.hl && !lim.mh && !lim.sp && !lim.nd && !lim.po && !lim.rn && !lim.ra) continue;
+    if (!lim.f && !lim.p && !lim.s && !lim.mf && !lim.md && !lim.hl && !lim.mh && !lim.sp && !lim.nd && !lim.po && !lim.rn && !lim.ra && !lim.bi) continue;
     // One run pick: its depth bounds what can fail it. Several picks: the whole run, to be safe.
     if (picks.length === 1 && RUN_NAMES[picks[0].raid] && picks[0].depth) lim.dl = picks[0].depth;
     out.push(lim);

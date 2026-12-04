@@ -5,6 +5,7 @@
 // the market stood when that tile opened; `gearCheckAt` the same for any opening time (a head-to-head
 // challenge's start). The worth of an untradeable copy of a tradeable item (lib/gearWorth) is built on
 // whichever prices are in force.
+import { pluginItemId } from '@/lib/bannedGear';
 import { frozenPrices } from '@/lib/frozenPrices';
 import { makeWorth, type WorthPrices, type WorthRoute } from '@/lib/gearWorth';
 import { worthRoutes } from '@/lib/gearWorthData';
@@ -32,7 +33,7 @@ interface Parts {
 const partsOf = new WeakMap<GearCheck, Parts>();
 
 function build(p: Parts, prices: WorthPrices, extra: Partial<GearCheck> = {}): GearCheck {
-  const check: GearCheck = { price: (id) => prices.price(id), name: (id) => p.names.get(id), worth: makeWorth(prices, p.route), fmt: formatGp, ...extra };
+  const check: GearCheck = { price: (id) => prices.price(id), name: (id) => p.names.get(id), worth: makeWorth(prices, p.route), base: pluginItemId, fmt: formatGp, ...extra };
   partsOf.set(check, p);
   return check;
 }
