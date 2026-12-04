@@ -1,3 +1,5 @@
+import { parsePlaces } from '@/lib/competeRules';
+import { encodePlaces } from '@/lib/challengePrizes';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { db } from '@/db';
@@ -137,7 +139,8 @@ export async function POST(
         conditions: t.conditions,
         compete: t.compete,
         scoring: t.scoring,
-        places: t.places,
+        // Points by place only: a coin prize is set and held again on the new board (lib/challengePrizes).
+        places: encodePlaces(parsePlaces(t.places), null),
         firstOnly: t.firstOnly,
         pvpMinLootValue: t.pvpMinLootValue,
         category: t.category,

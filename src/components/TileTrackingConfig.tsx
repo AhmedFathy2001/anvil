@@ -68,6 +68,7 @@ import { QuickStart } from '@/components/tile-creator/CompeteFields';
 import { factorsFor } from '@/lib/competeScore';
 import StreakField from '@/components/tile-creator/StreakField';
 import { parsePlaces } from '@/lib/competeRules';
+import { parsePlacePrize, prizeSlots, settledPlaces } from '@/lib/challengePrizes';
 import { competeReadsAs, contentFor } from '@/lib/competeEditor';
 import { gearRulesSentence, normalizeGearRules } from '@/lib/gearRules';
 import { invocationRuleError } from '@/lib/toaInvocations';
@@ -135,6 +136,8 @@ interface Props {
    * mission is promising more than the pot holds — the board still drops either way.
    */
   cofferAvailable?: number | null;
+  /** Coffer gp available for a competitive tile's coin prizes; null hides them (no coffer, or a practice board). */
+  prizeCoffer?: number | null;
   /** The tile creator already asked "what's the task?" — don't ask again above the editor. */
   hideTaskFinder?: boolean;
   /**
@@ -716,6 +719,7 @@ function TileTrackingEditor({
   missionsAllowed = true,
   missionsEnabled = true,
   cofferAvailable = null,
+  prizeCoffer = null,
   asPart = false,
   onAutoSaved,
   saveRef,
@@ -819,6 +823,7 @@ function TileTrackingEditor({
     toaInvos,
     scoring,
     places,
+    placePrize,
     minRaidLevel,
     deathlessTeam,
     killPreferPlugin,
@@ -894,6 +899,7 @@ function TileTrackingEditor({
   const setToaInvos = field.toaInvos;
   const setScoring = field.scoring;
   const setPlaces = field.places;
+  const setPlacePrize = field.placePrize;
   const setMinRaidLevel = field.minRaidLevel;
   const setDeathlessTeam = field.deathlessTeam;
   const setKillPreferPlugin = field.killPreferPlugin;
@@ -1539,6 +1545,9 @@ function TileTrackingEditor({
       liveOverride: canOverride && liveOverride,
       teamPlay,
       listMeta,
+      prizeCoffer,
+      pointsBoard: !!pointsMode,
+      challenge,
     });
   }
 
@@ -1685,6 +1694,7 @@ function TileTrackingEditor({
           compete: updated.compete ?? null,
           firstOnly: !!updated.firstOnly,
           places: parsePlaces(updated.places),
+          placePrize: parsePlacePrize(updated.places),
           scoring: updated.scoring ? JSON.parse(updated.scoring) : null,
           mission: !!updated.mission,
           missionRules: updated.rules ? parseTileMissionRules(updated.rules) : null,
@@ -4350,6 +4360,10 @@ function TileTrackingEditor({
                   noFirst={!!onSave}
                   places={places}
                   onPlaces={setPlaces}
+                  prize={prizeCoffer != null && !asPart ? placePrize : undefined}
+                  onPrize={prizeCoffer != null && !asPart ? setPlacePrize : undefined}
+                  prizeSlots={prizeSlots(settledPlaces(parsePlaces(places), { pointsBoard: !!pointsMode, challenge }))}
+                  prizeCoffer={prizeCoffer}
                   streakOn={!!conditions.streak}
                   onStreakOff={() => setConditions((c) => ({ ...c, streak: null }))}
                   disabled={locked}

@@ -12,6 +12,7 @@ import { logTileAudit, snapshotTile } from '@/lib/tile-audit';
 import { assertEventEditable } from '@/lib/eventLock';
 import { atLeast } from '@/lib/clanRoles';
 import { easeChanged } from '@/lib/raceEaseDb';
+import { releaseTilePool } from '@/lib/coffer';
 
 // Fresh single-tile read for the editor: opening a tile re-fetches it (instead of trusting
 // the page-load list) so a save starts from the latest state — and carries the updatedAt
@@ -125,6 +126,8 @@ export async function DELETE(
     return NextResponse.json({ error: 'An event must keep at least one tile.' }, { status: 400 });
   }
 
+  // A challenge tile's prize hold goes back to the coffer with it (lib/challengePrizes).
+  await releaseTilePool(tId, editor.userId);
   await db.transaction(async (tx) => {
     await tx.delete(tiles).where(eq(tiles.id, tId));
     // A race route's links to it go too (lib/raceRoutes); the editor then flags any tile left leading nowhere.

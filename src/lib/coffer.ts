@@ -425,6 +425,8 @@ export async function getEventPool(eventId: number): Promise<CofferEntry | null>
     where: and(
       eq(cofferEntries.eventId, eventId),
       eq(cofferEntries.kind, 'pool'),
+      // A challenge tile's prize hold (getTilePool) names the event too; it is marked place 0.
+      isNull(cofferEntries.place),
       inArray(cofferEntries.status, [...LIVE_POOL_STATUSES]),
     ),
   });
@@ -654,6 +656,170 @@ export async function releaseWeeklyPool(competitionId: number, userId: number | 
     .update(cofferEntries)
     .set({ status: 'cancelled', settledByUserId: userId, settledAt: new Date().toISOString() })
     .where(and(eq(cofferEntries.id, row.id), inArray(cofferEntries.status, ['planned', 'reserved'])));
+}
+
+// ---- Challenge tile prizes -----------------------------------------------------------------------
+//
+// A competitive tile on a challenge board may pay gp per place (lib/challengePrizes). The ladder is a
+// promise until the event ends, so it is held the way a weekly ladder is: one POOL row for the tile,
+// marked place 0 (the whole ladder, no single place), edited in place and cancelled at settle. The
+// awards that replace it name the completion each placed team was given, so the completion's unique
+// index is what makes a second settle pass a no-op.
+
+/** A challenge tile's prize hold, if it has one. Cancelled rows read as none. */
+export async function getTilePool(tileId: number): Promise<CofferEntry | null> {
+  // clan-scope: global -- keyed by a tile id whose event and clan the caller has already settled.
+  const row = await db.query.cofferEntries.findFirst({
+    where: and(
+      eq(cofferEntries.tileId, tileId),
+      eq(cofferEntries.kind, 'pool'),
+      eq(cofferEntries.place, 0),
+      inArray(cofferEntries.status, [...LIVE_POOL_STATUSES]),
+    ),
+  });
+  return row ?? null;
+}
+
+/**
+ * Set (or clear) what a challenge tile's prize ladder holds in the coffer. Mirrors setWeeklyPool:
+ * the same row is edited, only gp asked for ON TOP of what it already holds must be available, and
+ * an amount of 0 cancels it.
+ */
+export async function setTilePool(args: {
+  clanId: number;
+  eventId: number;
+  tileId: number;
+  amount: number;
+  hold: boolean;
+  userId: number | null;
+  note?: string | null;
+}): Promise<SetPoolResult> {
+  const amount = Math.max(0, Math.floor(args.amount));
+  const existing = await getTilePool(args.tileId);
+  if (existing?.status === 'paid') {
+    return { ok: false, error: 'That prize money has already been paid out. Record a change as an adjustment instead.' };
+  }
+  const status = args.hold ? 'reserved' : 'planned';
+  const held = existing?.status === 'reserved' ? Math.abs(existing.amount) : 0;
+  const current = existing ? Math.abs(existing.amount) : 0;
+  if (amount === current && existing?.status === status) return { ok: true, entry: existing };
+
+  if (args.hold && amount > held) {
+    const balance = await getCofferBalance(args.clanId);
+    if (balance.available < amount - held) {
+      return {
+        ok: false,
+        error: `The coffer only has ${balance.available.toLocaleString()} gp available to hold. Save the prizes without holding if you mean to fund them later.`,
+      };
+    }
+  }
+
+  const editable = and(eq(cofferEntries.id, existing?.id ?? -1), inArray(cofferEntries.status, ['planned', 'reserved']));
+
+  if (amount === 0) {
+    if (!existing) return { ok: true, entry: null };
+    const [row] = await db
+      .update(cofferEntries)
+      .set({ status: 'cancelled', settledByUserId: args.userId, settledAt: new Date().toISOString() })
+      .where(editable)
+      .returning();
+    announce(args.clanId, row);
+    return { ok: true, entry: null };
+  }
+
+  if (existing) {
+    const [row] = await db
+      .update(cofferEntries)
+      .set({ amount: -amount, status, note: args.note ?? existing.note })
+      .where(editable)
+      .returning();
+    announce(args.clanId, row);
+    return { ok: true, entry: row ?? existing };
+  }
+
+  const [row] = await db
+    .insert(cofferEntries)
+    .values({
+      clanId: args.clanId,
+      kind: 'pool',
+      amount: -amount,
+      status,
+      eventId: args.eventId,
+      tileId: args.tileId,
+      place: 0,
+      createdByUserId: args.userId,
+      note: args.note ?? null,
+    })
+    .returning();
+  announce(args.clanId, row);
+  return { ok: true, entry: row };
+}
+
+/** Let a tile's prize hold go: at settle (before the awards), or when the tile is deleted. Never a paid row. */
+export async function releaseTilePool(tileId: number, userId: number | null = null): Promise<void> {
+  const row = await getTilePool(tileId);
+  if (!row || row.status === 'paid') return;
+  // clan-scope: global -- the row was just found by the tile id the caller settled.
+  await db
+    .update(cofferEntries)
+    .set({ status: 'cancelled', settledByUserId: userId, settledAt: new Date().toISOString() })
+    .where(and(eq(cofferEntries.id, row.id), inArray(cofferEntries.status, ['planned', 'reserved'])));
+}
+
+/** Every tile prize hold on an event goes back: the board is being rebuilt or deleted. Never a paid row. */
+export async function releaseEventTilePools(eventId: number, userId: number | null = null): Promise<void> {
+  // clan-scope: global -- keyed by an event id whose clan the caller has already settled.
+  await db
+    .update(cofferEntries)
+    .set({ status: 'cancelled', settledByUserId: userId, settledAt: new Date().toISOString() })
+    .where(and(eq(cofferEntries.eventId, eventId), eq(cofferEntries.kind, 'pool'), eq(cofferEntries.place, 0), inArray(cofferEntries.status, ['planned', 'reserved'])));
+}
+
+/**
+ * Take a challenge tile's awards off completions that are about to be deleted (a reopened event, or
+ * a team that lost its place on a re-settle). The completion's foreign key would cascade the award
+ * row away, and with it the ledger's record of a prize. An award not yet sent is cancelled (its gp
+ * goes back); a paid one stays paid and is only unhooked, so a later settle won't pay that place twice
+ * (see paidTilePlaces).
+ */
+export async function detachTileAwards(completionIds: number[], userId: number | null = null): Promise<void> {
+  if (completionIds.length === 0) return;
+  // clan-scope: global -- keyed by completion ids of an event the caller has already settled.
+  const mine = and(inArray(cofferEntries.completionId, completionIds), eq(cofferEntries.kind, 'award'));
+  await db.update(cofferEntries).set({ completionId: null }).where(and(mine, eq(cofferEntries.status, 'paid')));
+  await db
+    .update(cofferEntries)
+    .set({ completionId: null, status: 'cancelled', settledByUserId: userId, settledAt: new Date().toISOString() })
+    .where(and(mine, inArray(cofferEntries.status, ['reserved', 'planned', 'unfunded'])));
+}
+
+/** The places of a tile already paid out by an earlier settle (unhooked from their completion by a reopen). */
+export async function paidTilePlaces(tileId: number): Promise<Set<number>> {
+  // clan-scope: global -- keyed by a tile id whose event the caller has already settled.
+  const rows = await db
+    .select({ place: cofferEntries.place })
+    .from(cofferEntries)
+    .where(and(eq(cofferEntries.tileId, tileId), eq(cofferEntries.kind, 'award'), eq(cofferEntries.status, 'paid'), isNull(cofferEntries.completionId)));
+  return new Set(rows.map((r) => r.place).filter((p): p is number => p != null));
+}
+
+/** The coin prizes a settled event's tiles awarded and can pay (reserved or sent), per tile, best place first. */
+export async function tileAwards(eventId: number, tileIds: number[]): Promise<Map<number, { place: number; rsn: string | null; gp: number }[]>> {
+  const out = new Map<number, { place: number; rsn: string | null; gp: number }[]>();
+  if (tileIds.length === 0) return out;
+  // clan-scope: global -- keyed by an event id whose clan the caller has already settled.
+  const rows = await db
+    .select({ tileId: cofferEntries.tileId, place: cofferEntries.place, rsn: cofferEntries.rsn, amount: cofferEntries.amount })
+    .from(cofferEntries)
+    .where(and(eq(cofferEntries.eventId, eventId), inArray(cofferEntries.tileId, tileIds), eq(cofferEntries.kind, 'award'), inArray(cofferEntries.status, ['reserved', 'paid'])));
+  for (const r of rows) {
+    if (r.tileId == null || r.place == null) continue;
+    const list = out.get(r.tileId) ?? [];
+    list.push({ place: r.place, rsn: r.rsn, gp: Math.abs(r.amount) });
+    out.set(r.tileId, list);
+  }
+  for (const list of out.values()) list.sort((a, b) => a.place - b.place);
+  return out;
 }
 
 /** Treasurer sent the gp (or took it back). Conditional on the row still being in the state it left. */

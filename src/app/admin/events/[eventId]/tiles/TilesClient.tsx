@@ -1,6 +1,7 @@
 'use client';
 
 import { parsePlaces } from '@/lib/competeRules';
+import { parsePlacePrize } from '@/lib/challengePrizes';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
 import DateTimePicker from '@/components/DateTimePicker';
@@ -110,6 +111,7 @@ function tileToTrackingInitial(tile: Tile): TileConfig {
     firstOnly: !!tile.firstOnly,
     scoring: parseScoring(tile.scoring),
     places: parsePlaces(tile.places),
+    placePrize: parsePlacePrize(tile.places),
     pvpMinLootValue: tile.pvpMinLootValue ?? null,
     mission: !!tile.mission,
     missionRules: tile.rules ? parseTileMissionRules(tile.rules) : null,
@@ -141,6 +143,8 @@ interface Props {
   missionsEnabled?: boolean;
   /** Coffer gp available for mission prizes, or null where the board pays none. */
   cofferAvailable?: number | null;
+  /** Coffer gp available for a competitive tile's coin prizes; null where the clan keeps no coffer (fields hidden). */
+  prizeCoffer?: number | null;
   /** Platform staff: offer "Test in lab" on each tile (lib/lab). The API re-checks the role live. */
   canLab?: boolean;
   // Finished event, not unlocked (lib/eventLock): the API refuses tile mutations, so the whole
@@ -168,7 +172,7 @@ function useHasRoomForInspector(): boolean {
   return wide;
 }
 
-export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false }: Props) {
+export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The board itself.
@@ -1137,6 +1141,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     missionsAllowed={missionsAllowed && editingTile.easeLevel == null}
     missionsEnabled={missionsEnabled && editingTile.easeLevel == null}
     cofferAvailable={cofferAvailable}
+    prizeCoffer={prizeCoffer}
     canDelete={canEditTileSet && editingTile.easeLevel == null}
     deleteNote={
       !canEditTileSet && !eventStarted && editingTile.easeLevel == null
@@ -2303,6 +2308,8 @@ interface DrawerProps {
   missionsEnabled?: boolean;
   /** Coffer gp available for mission prizes, or null where the board pays none. */
   cofferAvailable?: number | null;
+  /** Coffer gp available for a competitive tile's coin prizes; null where the clan keeps no coffer (fields hidden). */
+  prizeCoffer?: number | null;
   /** Reveal-policy events: the reveal status/schedule panel rendered above the tracking config. */
   revealEditor?: React.ReactNode;
   /** What one entry on this board is called — a ladder's are tasks (lib/tileAuthoring). */
@@ -2318,7 +2325,7 @@ interface DrawerProps {
   raceEasier?: { onOpen: (tileId: number) => void; onChanged: (parentId: number, easier: Tile[]) => void } | null;
 }
 
-function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null }: DrawerProps) {
+function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "More options".
@@ -2493,6 +2500,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
                   missionsAllowed={missionsAllowed}
                   missionsEnabled={missionsEnabled}
                   cofferAvailable={cofferAvailable}
+                  prizeCoffer={prizeCoffer}
                   hideTaskFinder
                   layout={editorLayout}
                   onOpenLarge={() => setLargeOnce(true)}
@@ -2519,6 +2527,7 @@ function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', e
             cofferAvailable={cofferAvailable}
             layout={editorLayout}
             onOpenLarge={() => setLargeOnce(true)}
+            prizeCoffer={prizeCoffer}
           />
           )}
 
