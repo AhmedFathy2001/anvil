@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NUDGE, ViewHub, parseChange, parseFeed, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
+import { NUDGE, ViewHub, parseChange, parseFeed, parsePeople, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
 import { signTicket, ticketKey, verifyTicket, TICKET_TTL_MS } from '../src/lib/push/ticket.ts';
 
 const key = ticketKey('secret');
@@ -498,4 +498,27 @@ test('the live page’s ticket: a player their team, an every-team host all team
   assert.equal(liveTicketScope({ ...base, staff: true, solo: true }, 3, board)?.teamIds, undefined, 'a solo board has no team chat');
   assert.equal(liveTicketScope({ ...base, member: false }, 4, board), null);
   assert.equal(liveTicketScope(null, 4, board), null);
+});
+
+test('a person notice re-tickets every socket of those people, and only theirs', () => {
+  const hub = new ViewHub({ fetchView: async () => null });
+  const dropped: string[] = [];
+  hub.add({ scope: { userId: 7, eventIds: [], teamId: null, rows: true }, send: () => {}, rescope: () => dropped.push('7a') });
+  hub.add({ scope: { userId: 7, eventIds: [3], teamId: 1, rows: true }, send: () => {}, rescope: () => dropped.push('7b') });
+  hub.add({ scope: { userId: 8, eventIds: [], teamId: null, rows: true }, send: () => {}, rescope: () => dropped.push('8') });
+  // What Postgres's json_build_object writes (spaces around the colons), and the compact form.
+  const people = parsePeople('{"k" : "person", "p" : [7,99]}');
+  assert.deepEqual(people, [7, 99]);
+  assert.equal(hub.rescopePeople(people!), 2);
+  assert.deepEqual(dropped.sort(), ['7a', '7b']);
+  assert.deepEqual(parsePeople('{"k":"person","p":[8]}'), [8]);
+});
+
+test('parsePeople ignores board changes, empty lists and junk', () => {
+  assert.equal(parsePeople('{"k" : "teams", "e" : 3, "p" : [7]}'), null);
+  assert.equal(parsePeople('{"k":"person","p":[]}'), null);
+  assert.equal(parsePeople('{"k":"person","p":null}'), null);
+  assert.equal(parsePeople('{"k":"person"'), null);
+  // A person notice is never read as a board change (no event id).
+  assert.equal(parseChange('{"k" : "person", "p" : [7]}'), null);
 });
