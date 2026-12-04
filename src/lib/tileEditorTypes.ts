@@ -211,7 +211,7 @@ export function limitsApply(kind: CompeteKind): kind is 'raid' | 'timed' | 'kill
 export type LimitGroupId = 'gear' | 'food' | 'spells' | 'team';
 
 export const LIMIT_GROUPS: { id: LimitGroupId; label: string; keys: (keyof GearRules)[] }[] = [
-  { id: 'gear', label: 'Gear', keys: ['maxGp', 'maxTeamGp', 'untradeable'] },
+  { id: 'gear', label: 'Gear', keys: ['maxGp', 'maxTeamGp', 'untradeable', 'banned'] },
   { id: 'food', label: 'Food and potions', keys: ['noFood', 'noPotions', 'noHealing', 'maxFood', 'maxPotionDoses', 'maxHealing', 'noRaidSupplies'] },
   { id: 'spells', label: 'Spells and specials', keys: ['noSpells', 'spellsUnsure', 'noSpec'] },
   { id: 'team', label: 'Team', keys: ['team', 'minExtraScale'] },

@@ -5,9 +5,10 @@
 // score and fight-length settings that live under Advanced. Built from the classic Competitive box's
 // own controls (tile-creator/CompeteFields), so the rules and their words stay the same.
 
-import { useId, useState } from 'react';
+import { useCallback, useId, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import BannedGear from '@/components/tile-editor/BannedGear';
 import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import { FactorTable, GpField, HOW, SpellRules, SupplyLimit, SurviveField, TeamSize, TieBreaks, TryIt } from '@/components/tile-creator/CompeteFields';
@@ -123,8 +124,8 @@ export function WinRow({
 }
 
 /** A card's summary: the group's own rules in the editor's usual words, or "Off". */
-function limitSummary(gear: GearRules, id: LimitGroupId): string {
-  const words = gearRulesSentence(limitGroupRules(gear, id), formatGp);
+function limitSummary(gear: GearRules, id: LimitGroupId, names?: Map<number, string>): string {
+  const words = gearRulesSentence(limitGroupRules(gear, id), formatGp, names ? (n) => names.get(n) : undefined);
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Off';
 }
 
@@ -147,6 +148,8 @@ export function LimitCards({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState<LimitGroupId | null>(null);
+  const [bannedNames, setBannedNames] = useState<Map<number, string>>();
+  const onNames = useCallback((m: Map<number, string>) => setBannedNames(m), []);
   const panelId = useId();
   const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
   // A raid's party size sits on its own card; Team here is a boss's team size, and CoX's extra scale.
@@ -174,7 +177,7 @@ export function LimitCards({
                 <span className="text-sm font-semibold text-foreground">{g.label}</span>
                 {comingSoon && <ComingSoonChip />}
               </span>
-              <span className={`mt-0.5 block text-xs ${on ? 'text-gold' : 'text-text-muted'}`}>{limitSummary(gear, g.id)}</span>
+              <span className={`mt-0.5 block text-xs ${on ? 'text-gold' : 'text-text-muted'}`}>{limitSummary(gear, g.id, bannedNames)}</span>
             </button>
           );
         })}
@@ -191,6 +194,7 @@ export function LimitCards({
                 </>
               )}
               <Checkbox checked={!!gear.untradeable} onChange={(on: boolean) => set({ untradeable: on || undefined })} disabled={disabled} label="Untradeable gear only (food, potions, runes and ammo are fine)" className="text-xs" />
+              <BannedGear banned={gear.banned ?? []} onBanned={(ids) => set({ banned: ids })} onNames={onNames} disabled={disabled} />
             </>
           )}
           {open === 'food' && (

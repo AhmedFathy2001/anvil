@@ -32,14 +32,14 @@ const base = {
   timeThresholdSeconds: null,
 } as unknown as TileConfig;
 
-// Raid AND wave/delve picks on one tile, ToA invocations, a gear limit and CoX room rules.
+// Raid AND wave/delve picks on one tile, ToA invocations, gear limits (banned gear among them) and CoX room rules.
 const mixedConditions = {
   v: 1,
   raids: [
     { raid: 'toa', toa: { min: 300, entry: false } },
     { raid: 'doom', modes: ['normal'], depth: 16, under: 1200 },
   ],
-  gear: { maxGp: 50_000_000, noFood: true },
+  gear: { maxGp: 50_000_000, noFood: true, banned: [4151, 12773] },
   toaInvos: { need: ['Walk the Path'], avoid: ['Deadly Prayers'] },
 };
 
