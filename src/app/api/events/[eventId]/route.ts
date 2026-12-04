@@ -510,9 +510,9 @@ export async function PATCH(
     }
     const expectedTiles = isClassicGrid ? boardSize * boardSize : boardSize;
 
-    // The tiles are rebuilt blank: their prize holds go back to the coffer.
-    await releaseEventTilePools(id);
     const updated = await db.transaction(async (tx) => {
+      // The tiles are rebuilt blank: their prize holds go back to the coffer, with the rebuild or not at all.
+      await releaseEventTilePools(id, null, tx);
       const oldTiles = await tx
         .select({ position: tiles.position, label: tiles.label, icon: tiles.icon })
         .from(tiles)

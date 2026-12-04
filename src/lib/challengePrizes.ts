@@ -124,3 +124,14 @@ export function prizeLine(places: number[] | null, prize: PlacePrize | null): st
   }
   return parts.length ? parts.join(', ') : null;
 }
+
+/** What a tile delete says when coffer money hangs on the tile and the caller isn't a treasurer. */
+export const TILE_DELETE_TREASURER_ERROR = 'This tile holds coin prizes from the clan coffer. Ask an admin or treasurer to delete it, or clear its prizes first.';
+
+/**
+ * May this caller delete the tile? A tile with a live prize hold or award rows moves coffer money when it
+ * goes, so it takes a treasurer (lib/auth verifyEventTreasurer), like every other coffer path.
+ */
+export function tileDeleteNeedsTreasurer(money: { pool: boolean; awards: number }): boolean {
+  return money.pool || money.awards > 0;
+}

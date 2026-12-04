@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { CHALLENGE_PLACES, parsePlaces } from '@/lib/competeRules';
-import { encodePlaces, normalizePlacePrize, parsePlacePrize, prizeAwards, prizeLine, prizeSlots, prizeTotal, samePrize, settledPlaces } from '@/lib/challengePrizes';
+import { encodePlaces, normalizePlacePrize, parsePlacePrize, prizeAwards, prizeLine, prizeSlots, prizeTotal, samePrize, settledPlaces, tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
+import { readFileSync } from 'node:fs';
 
 test('a tile with no prize keeps the bare points list', () => {
   assert.equal(encodePlaces([5, 3, 1], null), '[5,3,1]');
@@ -79,4 +80,28 @@ test('the board line says each place’s points and coin prize, without middle d
   // A place worth 0 points takes no completion, so no prize either.
   assert.equal(prizeLine([5, 0, 1], { gp: [1_000, 1_000, 1_000], hold: true }), '1st: 5 points and 1k gp, 3rd: 1 point and 1k gp');
   assert.ok(!prizeLine([5, 3, 1], { gp: [1, 2, 3], hold: true })!.includes('·'));
+});
+
+test('deleting a tile that coffer money hangs on takes a treasurer', () => {
+  assert.equal(tileDeleteNeedsTreasurer({ pool: false, awards: 0 }), false);
+  assert.equal(tileDeleteNeedsTreasurer({ pool: true, awards: 0 }), true);
+  assert.equal(tileDeleteNeedsTreasurer({ pool: false, awards: 2 }), true);
+});
+
+test('the tile delete route refuses an editor who is not a treasurer while money hangs on the tile', () => {
+  const src = readFileSync(new URL('../src/app/api/events/[eventId]/tiles/[tileId]/route.ts', import.meta.url), 'utf8');
+  const del = src.slice(src.indexOf('export async function DELETE'));
+  const gate = del.indexOf('tileDeleteNeedsTreasurer(await tileCofferMoney(tId))');
+  const treasurer = del.indexOf('verifyEventTreasurer(eId)', gate);
+  const release = del.indexOf('releaseTilePool(tId');
+  assert.ok(gate > 0 && treasurer > gate, 'the treasurer check follows the money check');
+  assert.ok(release > treasurer, 'the hold is released only after the treasurer check');
+  assert.ok(del.slice(treasurer, release).includes('TILE_DELETE_TREASURER_ERROR'), 'refused with the plain message');
+});
+
+test('a board rebuild releases its prize holds inside the rebuild transaction', () => {
+  const src = readFileSync(new URL('../src/app/api/events/[eventId]/route.ts', import.meta.url), 'utf8');
+  const tx = src.indexOf('const updated = await db.transaction(async (tx) => {');
+  const release = src.indexOf('releaseEventTilePools(id, null, tx)');
+  assert.ok(tx > 0 && release > tx && release - tx < 300);
 });

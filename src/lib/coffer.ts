@@ -766,10 +766,24 @@ export async function releaseTilePool(tileId: number, userId: number | null = nu
     .where(and(eq(cofferEntries.id, row.id), inArray(cofferEntries.status, ['planned', 'reserved'])));
 }
 
+/**
+ * Coffer money hangs on this tile: a live prize hold, or award rows from a settle. Deleting such a tile
+ * moves gp (the hold goes back, awards lose their tile), so only a treasurer may (tileDeleteNeedsTreasurer).
+ */
+export async function tileCofferMoney(tileId: number): Promise<{ pool: boolean; awards: number }> {
+  const pool = (await getTilePool(tileId)) != null;
+  // clan-scope: global -- keyed by a tile id whose event and clan the caller has already settled.
+  const awards = await db
+    .select({ id: cofferEntries.id })
+    .from(cofferEntries)
+    .where(and(eq(cofferEntries.tileId, tileId), eq(cofferEntries.kind, 'award'), inArray(cofferEntries.status, ['planned', 'reserved', 'paid'])));
+  return { pool, awards: awards.length };
+}
+
 /** Every tile prize hold on an event goes back: the board is being rebuilt or deleted. Never a paid row. */
-export async function releaseEventTilePools(eventId: number, userId: number | null = null): Promise<void> {
+export async function releaseEventTilePools(eventId: number, userId: number | null = null, exec: Pick<typeof db, 'update'> = db): Promise<void> {
   // clan-scope: global -- keyed by an event id whose clan the caller has already settled.
-  await db
+  await exec
     .update(cofferEntries)
     .set({ status: 'cancelled', settledByUserId: userId, settledAt: new Date().toISOString() })
     .where(and(eq(cofferEntries.eventId, eventId), eq(cofferEntries.kind, 'pool'), eq(cofferEntries.place, 0), inArray(cofferEntries.status, ['planned', 'reserved'])));
