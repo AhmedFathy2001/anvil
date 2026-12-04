@@ -376,7 +376,7 @@ test('a direct socket carries the plugin\'s requests to the site and back, with 
   assert.equal(JSON.parse(r3.b as string).body, '{"kills":3}');
 
   // Not the plugin API, the sign-in or push routes, or a step out of it: never made (s:0, use HTTP).
-  for (const [i, p] of [[4, '/api/internal/push/view?key=x'], [5, '/api/plugin/auth/poll'], [6, '/api/plugin/push/ticket'], [7, '/api/plugin/%2E%2E/internal/push/view'], [8, '/api/plugin/../admin']] as const) {
+  for (const [i, p] of [[4, '/api/internal/push/view?key=x'], [5, '/api/plugin/auth/poll'], [6, '/api/plugin/push/ticket'], [7, '/api/plugin/%2E%2E/internal/push/view'], [8, '/api/plugin/../admin'], [10, '/api/plugin/./push/ticket'], [11, '/api/plugin//push/ticket'], [12, '/api/plugin/%2e/push/ticket']] as const) {
     assert.equal((await ask({ i, m: 'GET', p, a: 1 })).s, 0, p);
   }
   assert.equal((await ask({ i: 9, m: 'GET', p: '/api/plugin/echo', b: 'x' })).s, 0, 'a read has no body');

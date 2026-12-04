@@ -51,8 +51,9 @@ export function parseAsk(m: unknown): TunnelAsk | { bad: number } | null {
   if (typeof i !== 'number' || !Number.isSafeInteger(i)) return null;
   const method = typeof o.m === 'string' ? o.m.toUpperCase() : '';
   const path = typeof o.p === 'string' ? o.p : '';
-  // '..' and its encoded form: the URL parser folds /%2e%2e/ into a step up, out of the plugin API.
-  if (!METHODS.has(method) || !TUNNEL_PATH.test(path) || /\.\.|%2e/i.test(path)) return { bad: i };
+  // Only a path the URL parser leaves exactly as written: it folds '.', '..' and their encoded forms
+  // (a step out of the plugin API, or /api/plugin/./push/ past the check below), and '//' is refused too.
+  if (!METHODS.has(method) || !TUNNEL_PATH.test(path) || !asParsed(path) || /\/\/|%2e/i.test(path)) return { bad: i };
   const headers: Record<string, string> = {};
   if (o.h && typeof o.h === 'object') {
     for (const [k, v] of Object.entries(o.h as Record<string, unknown>)) {
@@ -63,6 +64,15 @@ export function parseAsk(m: unknown): TunnelAsk | { bad: number } | null {
   const body = typeof o.b === 'string' ? o.b : undefined;
   if (body != null && (method === 'GET' || body.length > TUNNEL_BODY_MAX)) return { bad: i };
   return { i, method, path, headers, body, authed: o.a === 1 };
+}
+
+function asParsed(path: string): boolean {
+  try {
+    const u = new URL(path, 'http://site');
+    return u.pathname + u.search === path;
+  } catch {
+    return false;
+  }
 }
 
 /** Makes one request to the site. `socketHeaders` are the ones the socket was opened with. */

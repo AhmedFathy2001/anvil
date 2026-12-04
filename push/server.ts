@@ -391,6 +391,9 @@ async function acceptDirect(req: http.IncomingMessage, socket: Duplex, head: Buf
     const v = req.headers[h];
     if (typeof v === 'string') headers[h] = v;
   }
+  // The caller's own address, always: the site's per-address limits would otherwise see this server's
+  // for every request a socket carries (clientIp: Cloudflare's header, else the proxy's own XFF hop).
+  headers['cf-connecting-ip'] = clientIp(req);
   directLookups++;
   let got: Asked;
   try {
