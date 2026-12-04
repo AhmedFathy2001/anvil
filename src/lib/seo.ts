@@ -21,13 +21,15 @@ export const SITE_NAME = 'Anvil';
 /**
  * The apex's own title. "Anvil" alone is a smithing amenity to every search engine — the OSRS Wiki's
  * anvil pages own that word — so the brand is written the way people search for it ("anvil osrs"),
- * followed by the three things it is for.
+ * followed by what it runs and who for. Clans AND streamers: the site stopped being clan-only, and
+ * a title that says so is the first thing a streamer searching "osrs bingo for viewers" reads.
+ * Skill and Boss of the Week stay in the description, where there is room for them.
  */
-export const APEX_TITLE = 'Anvil OSRS — Clan Bingo, SOTW & BOTW Events';
+export const APEX_TITLE = 'Anvil OSRS — Bingo & Events for Clans and Streamers';
 
 /** The one-line pitch, used wherever a page has nothing more specific to say about itself. */
 export const DEFAULT_DESCRIPTION =
-  'Run clan bingos, tile races, Skill and Boss of the Week and clan-vs-clan events, with a RuneLite side panel, Discord posts and your whole roster in one place. Built for Old School RuneScape clans.';
+  'Run OSRS bingos, tile races, boss rushes and Skill or Boss of the Week for your clan or your stream’s viewers. The RuneLite plugin counts drops, kills and XP as you play.';
 
 /** `https://anvilosrs.com` — or `http://localhost` in development, per `originForHost`. */
 export function apexOrigin(): string {

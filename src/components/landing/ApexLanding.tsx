@@ -3,6 +3,8 @@ import ClanLink from '@/components/ClanLink';
 import HeroShowcase from '@/components/landing/HeroShowcase';
 import TileKinds, { TILE_KIND_COUNT } from '@/components/landing/TileKinds';
 import FeatureGroups from '@/components/landing/FeatureGroups';
+import LandingSearch from '@/components/landing/LandingSearch';
+import PluginFeatures from '@/components/landing/PluginFeatures';
 import Faq from '@/components/landing/Faq';
 import ClanCrest from '@/components/ClanCrest';
 import { FEATURE_PAGES, LANDING_FAQ } from '@/lib/answers';
@@ -62,7 +64,7 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
         <div className="mx-auto grid max-w-[1180px] items-center gap-10 px-5 py-14 sm:px-8 sm:py-16 xl:grid-cols-[minmax(0,1.02fr)_minmax(0,1fr)] xl:gap-12 xl:py-20">
         <div className="relative min-w-0">
           <div className="mb-5 flex items-center gap-2.5 font-mono text-[11px] uppercase tracking-[0.18em] text-gold-dark">
-            For Old School RuneScape clans
+            For Old School RuneScape clans, streamers and players
             <span className="h-px w-12 bg-gradient-to-r from-gold-dark to-transparent" />
           </div>
           <h1 className="display display-lg text-[clamp(2.1rem,5.5vw,3.7rem)] font-semibold leading-[1.04] [text-wrap:balance]">
@@ -74,9 +76,9 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
             .
           </h1>
           <p className="mt-5 max-w-[48ch] text-[16.5px] leading-relaxed text-text-muted">
-            Bingos, tile races, ladders and skill or boss weeks, with live standings on one page and
-            Discord posts as it happens. The RuneLite plugin watches the game and fills the board in
-            while you play.
+            Bingos, tile races, boss rushes and skill or boss weeks, for your clan or your stream’s
+            viewers. The RuneLite plugin watches the game, fills the board in while you play, and
+            clips the big moments.
           </p>
           <div className="mt-7 flex flex-wrap items-center gap-3">
             <ClanLink
@@ -91,17 +93,21 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
             >
               Create your clan
             </ClanLink>
-          </div>
-          {/* The second audience: somebody with viewers or friends and no in-game clan. */}
-          <p className="mt-3 text-[14px] text-text-muted">
-            Streamer, or no clan?{' '}
-            <ClanLink href="/host" className="font-medium text-gold hover:text-gold-light">
-              Host an event for your viewers
+            {/* The second audience, as a door of its own: somebody with viewers and no in-game clan. */}
+            <ClanLink
+              href="/host"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Host for your viewers
             </ClanLink>
-          </p>
+          </div>
+          {/* The third audience: a player looking for themselves, a friend or a clan. */}
+          <div className="mt-5">
+            <LandingSearch />
+          </div>
           <p className="mt-3.5 text-[13px] text-text-dim">
             {/* The same model as the FAQ and /pricing, off the same PLANS row. */}
-            Free for clans up to {PLANS.free.memberCap} members{autoTrialDays() > 0 && ` · every new clan starts with ${autoTrialDays()} days of ${PLANS.gold.name}, no card`} ·{' '}
+            Free for clans up to {PLANS.free.memberCap} members.{autoTrialDays() > 0 && ` Every new clan starts with ${autoTrialDays()} days of ${PLANS.gold.name}, no card.`}{' '}
             <ClanLink href="/pricing" className="text-gold hover:text-gold-light">
               Pricing
             </ClanLink>
@@ -109,7 +115,7 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
           {/* Real counts, each only once it is big enough to say. See lib/landingClansRules. */}
           {counts.length > 0 && (
             <p className="mt-2 font-mono text-[11.5px] text-text-dim">
-              {counts.map((c) => `${c.n.toLocaleString()} ${c.label}`).join(' · ')}
+              {counts.map((c) => `${c.n.toLocaleString()} ${c.label}`).join(', ')}
             </p>
           )}
         </div>
@@ -150,7 +156,7 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[14.5px] font-semibold">{c.name}</span>
                       <span className="block truncate text-[12px] text-text-muted">
-                        {c.activeThisWeek} played this week · {c.members} members
+                        {c.activeThisWeek} played this week, {c.members} members
                       </span>
                     </span>
                     {c.recruiting && (
@@ -180,6 +186,12 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
           lede={`${TILE_KIND_COUNT} kinds of tile, all filled in by the plugin while you play. It takes the screenshot too, so nobody chases proof: no honour system, no spreadsheet.`}
         >
           <TileKinds />
+        </Section>
+        <Section
+          title="What the plugin does"
+          lede="Install it once from the RuneLite Plugin Hub. It works for every clan and event you join."
+        >
+          <PluginFeatures />
         </Section>
 
         <Section
@@ -230,6 +242,57 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
           </div>
         </Section>
 
+        <Section
+          title="Look up any player or clan."
+          lede="Every player and clan on Anvil has a public page. Put two side by side: levels, kills, collection logs and personal bests, row by row."
+        >
+          <div className="flex flex-wrap gap-3">
+            <ClanLink
+              href="/compare"
+              className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+            >
+              Compare two players
+            </ClanLink>
+            <ClanLink
+              href="/compare/clans"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Compare two clans
+            </ClanLink>
+            <ClanLink
+              href="/clans"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Browse clans
+            </ClanLink>
+          </div>
+        </Section>
+        <section className="mt-14 flex flex-wrap items-center gap-6 rounded-2xl border border-card-border bg-card-bg p-6 sm:mt-16 sm:p-8">
+          <div className="min-w-0 flex-[1_1_420px]">
+            <h2 className="display text-[clamp(1.35rem,2.6vw,1.7rem)] font-semibold leading-tight [text-wrap:balance]">
+              Stream it. Your chat plays along.
+            </h2>
+            <p className="mt-2.5 max-w-[62ch] text-[14.5px] leading-relaxed text-text-muted">
+              Make a space, share the link, and viewers join with Discord. No in-game clan needed. Keep
+              it to your Twitch, Kick or YouTube followers or subs, let chat type !join, and put the
+              board on stream with the overlay. Some of these come with a paid creator plan.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <ClanLink
+              href="/host"
+              className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+            >
+              Host for your viewers
+            </ClanLink>
+            <ClanLink
+              href="/pricing"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Creator plans
+            </ClanLink>
+          </div>
+        </section>
         <FeatureGroups />
 
         {/* The plain-words half of the page. Everything above argues; this states — what it is,
@@ -269,9 +332,9 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
             Your next event could run without you.
           </h2>
           <p className="mt-3.5 max-w-[54ch] text-[15.5px] leading-relaxed text-text-muted">
-            Set the clan up in an evening. The plugin is on the RuneLite hub, and your members install
-            it once for every clan they will ever be in. Then it is somebody else’s turn to wonder how
-            you find the time.
+            Set it up in an evening. The plugin is on the RuneLite hub, and players install it once for
+            every clan and stream event they will ever join. Then it is somebody else’s turn to wonder
+            how you find the time.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <ClanLink
@@ -279,6 +342,12 @@ export default function ApexLanding({ stats, clans }: { stats: PlatformStats; cl
               className="rounded-lg bg-gold px-5 py-3 font-semibold text-brown-dark transition-colors hover:bg-gold-light"
             >
               Create your clan
+            </ClanLink>
+            <ClanLink
+              href="/host"
+              className="rounded-lg border border-card-border px-5 py-3 transition-colors hover:border-gold-dark hover:bg-card-bg"
+            >
+              Host for your viewers
             </ClanLink>
             <ClanLink
               href="/guide/plugin"
