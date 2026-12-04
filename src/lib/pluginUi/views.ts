@@ -38,7 +38,7 @@ import { pluginClaimCaller } from '@/lib/pluginClaimCaller';
 import { buildEnrolledConfig } from '@/lib/pluginConfigEnrolled';
 import { liveBoardsForCharacter } from '@/lib/pluginBoards';
 import { resolveClanById } from '@/lib/clanContext';
-import { pluginRsnHintOnly, resolvePluginMember } from '@/lib/auth';
+import { RSN_HINT_HEADER, pluginRsnHintOnly, resolvePluginMember } from '@/lib/auth';
 import type { PanelTile } from '@/lib/pluginPanel';
 import { pluginRoster } from '@/lib/pluginRoster';
 import type { RosterPersonOut, RosterTeamOut, RosterTeamPage } from '@/lib/eventRoster';
@@ -176,6 +176,23 @@ async function ownershipClaimAct(request: Request, act: string, args: Args): Pro
   }
   const out = await startOwnershipClaim({ userId: viewer.userId, character: me });
   return youView(request, out.ok ? null : out.error);
+}
+
+/**
+ * At the login screen (no X-RSN yet) the Jagex Launcher's character (X-RSN-Hint) stands in for the
+ * You tab, as it does for config and the board: read-only, and only when it is already this person's
+ * on Anvil, so the tab never shows someone else's card as yours. Actions still need the real login.
+ */
+async function asLauncherCharacter(request: Request): Promise<Request> {
+  if (!pluginRsnHintOnly(request)) return request;
+  const headers = new Headers(request.headers);
+  headers.set('X-RSN', request.headers.get(RSN_HINT_HEADER)!.trim());
+  headers.delete(RSN_HINT_HEADER);
+  headers.delete('X-Account-Hash');
+  const as = new Request(request.url, { headers });
+  const viewer = await verifyPluginTokenUser(request);
+  const character = playedCharacter(as);
+  return viewer && character && (await accountStanding(viewer.userId, character).catch(() => null)) === 'yours' ? as : request;
 }
 
 /** Your own card and goals: the character being played, private or not, if it's yours to see. */
@@ -1088,7 +1105,7 @@ async function viewFor(request: Request, v: string, a: Args): Promise<View | nul
     case 'player':
       return playerView(request, (a.rsn ?? '').trim());
     case 'you':
-      return youView(request);
+      return youView(await asLauncherCharacter(request));
     case 'cas':
       return casView(request, a);
     case 'clog-page':
