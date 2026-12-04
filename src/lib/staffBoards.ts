@@ -1,7 +1,8 @@
 // /staff/boards: every clan's boards in one list, for platform staff (rules in lib/staffBoardsRules).
 //
-// Read-only. The page exists so staff can look at, and copy into the tile lab, a board a clan is
-// running without borrowing a grant in that clan. Lab sessions and practice boards are left out:
+// The list reads only. It exists so staff can look at, and copy into the tile lab, a board a clan is
+// running without borrowing a grant in that clan; correcting one is the board page's job
+// (lib/staffBoardEdit), staff and up, on the clan's audit trail. Lab sessions and practice boards are left out:
 // they are copies already.
 
 import { and, desc, eq, ilike, inArray, ne, or, sql, type SQL } from 'drizzle-orm';

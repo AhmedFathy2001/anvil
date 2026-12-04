@@ -150,6 +150,11 @@ interface Props {
   /** Part editor only: lets the combo editor commit this part when another is opened. */
   saveRef?: { current: (() => void) | null };
   /**
+   * Board editing: extra fields sent with every save to the tiles endpoint, beside the form's own.
+   * Platform staff editing a finished event from /staff/boards send `staffLockOverride` this way.
+   */
+  extraPayload?: Record<string, unknown>;
+  /**
    * 'large' (the default): the new editor (components/tile-editor), Type, What counts, How it's won,
    * Limits and a side rail. 'classic': the long single-column form where every field is set by hand,
    * for the narrow docked side panel. Both edit and save the same fields; the classic form leaves some
@@ -724,6 +729,7 @@ function TileTrackingEditor({
   onAutoSaved,
   saveRef,
   unlockedLive = false,
+  extraPayload,
   layout: layoutProp,
   onOpenLarge,
 }: Props) {
@@ -1658,7 +1664,7 @@ function TileTrackingEditor({
       const res = await clanFetch(`/api/events/${eventId}/tiles`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(extraPayload ? { ...payload, ...extraPayload } : payload),
       });
       if (res.ok) {
         const updated = await res.json();

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { verifyTileEditorAnywhere } from '@/lib/auth';
+import { libraryEditorUser } from '@/lib/guideAccess';
 import clogData from '@/data/clog.json';
 import { clogMinorIds } from '@/lib/clogMinor';
 
@@ -21,7 +22,9 @@ const activities = Object.fromEntries(
 const manualOnly = new Set<number>((clogData as { manualOnlyIds?: number[] }).manualOnlyIds ?? []);
 
 export async function GET(request: Request) {
-  const editor = await verifyTileEditorAnywhere();
+  // A clan's tile authors, or (on the apex, through /api/library/clog) Anvil library editors and
+  // platform staff editing a clan board from /staff/boards: the same static dataset either way.
+  const editor = (await verifyTileEditorAnywhere()) ?? (await libraryEditorUser());
   if (!editor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }

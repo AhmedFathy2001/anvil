@@ -109,6 +109,9 @@ export interface TileAuditEntry {
   // frozen field on a running board). Stored in the otherwise-unused `newValue` for updated rows so
   // the history timeline can badge it — no schema change needed.
   liveOverride?: boolean;
+  // Set when platform staff saved it from /staff/boards (lib/staffBoardEdit). Rides the same
+  // `newValue` slot, so the clan's tile history can say Anvil staff made the change.
+  platformStaff?: boolean;
 }
 
 /**
@@ -130,8 +133,8 @@ export function logTileAudit(entry: TileAuditEntry): void {
       oldValue: entry.oldValue != null ? JSON.stringify(entry.oldValue) : null,
       // An 'updated' row never carries its own newValue snapshot, so we reuse it to flag a live
       // override (see TileAuditEntry.liveOverride). Any other action keeps its normal newValue.
-      newValue: entry.liveOverride
-        ? JSON.stringify({ liveOverride: true })
+      newValue: entry.liveOverride || entry.platformStaff
+        ? JSON.stringify({ ...(entry.liveOverride ? { liveOverride: true } : {}), ...(entry.platformStaff ? { platformStaff: true } : {}) })
         : entry.newValue != null
           ? JSON.stringify(entry.newValue)
           : null,

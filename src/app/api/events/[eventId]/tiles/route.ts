@@ -18,6 +18,8 @@ import { isEventEnded } from '@/lib/survey';
 import { logTileAudit, diffTiles, snapshotTile } from '@/lib/tile-audit';
 import { isMissionTile, serializeTileMissionRules, type MissionRules } from '@/lib/eventRules';
 import { assertEventEditable } from '@/lib/eventLock';
+import { recordStaffBoardEdit, staffBoardEditor, staffLockGate, type StaffBoardEditor } from '@/lib/staffBoardEdit';
+import { describeStaffChange } from '@/lib/staffBoardEditRules';
 import { collectionDisplayTotal, type CollectionRequirement } from '@/lib/collectionSets';
 import { atLeast } from '@/lib/clanRoles';
 import { isRaidEffortMode, parseTileEffortConfig } from '@/lib/tileEffortConfig';
@@ -70,18 +72,31 @@ export async function PUT(
   const { eventId } = await params;
   const eId = parseInt(eventId, 10);
   // Whose event is this? Ids are global and this one came from the URL.
-  if (!(await eventForRequest(request, eId))) {
+  const scoped = await eventForRequest(request, eId);
+  // Or platform staff fixing a clan's board from /staff/boards/<id> (lib/staffBoardEdit): only on the
+  // apex, only when the request is NOT addressed through a clan (there, the clan's own rules answer),
+  // and only 'staff' and up. Same save below; the trail says Anvil staff did it.
+  const staff = scoped ? null : await staffBoardEditor(eId);
+  if (!scoped && !staff) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
-  const editor = await verifyTileEditorForEvent(eId, 'edit');
+  const editor = staff ? staff.editor : await verifyTileEditorForEvent(eId, 'edit');
   if (!editor) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // Finished events are read-only unless explicitly unlocked (lib/eventLock).
-  const lockedResponse = await assertEventEditable(eId);
-  if (lockedResponse) return lockedResponse;
-  const body = (await request.json()) as Record<string, unknown> & { tileId?: number; baseUpdatedAt?: string | null; liveOverride?: boolean; parts?: unknown };
+  const body = (await request.json()) as Record<string, unknown> & { tileId?: number; baseUpdatedAt?: string | null; liveOverride?: boolean; parts?: unknown; staffLockOverride?: boolean };
+  // Finished events are read-only unless explicitly unlocked (lib/eventLock). Staff may override,
+  // but only by saying so (`staffLockOverride`), and the override is written into the trail.
+  let staffLockOverridden = false;
+  if (staff) {
+    const lock = staffLockGate(staff.event, body.staffLockOverride);
+    if (lock.response) return lock.response;
+    staffLockOverridden = lock.decision === 'overridden';
+  } else {
+    const lockedResponse = await assertEventEditable(eId);
+    if (lockedResponse) return lockedResponse;
+  }
   const { tileId, baseUpdatedAt, liveOverride } = body;
 
   if (!tileId) {
@@ -100,7 +115,8 @@ export async function PUT(
   // saved over (the editor would write the placeholder back), and nothing below may echo it back.
   {
     const hideEvent = await db.query.events.findFirst({ where: eq(events.id, eId) });
-    if (hideEvent && (await raceTileHiddenForAuthoring(hideEvent, tile))) {
+    // (Platform staff are not the event's staff: they see the whole board, as /staff/boards does.)
+    if (!staff && hideEvent && (await raceTileHiddenForAuthoring(hideEvent, tile))) {
       return NextResponse.json({ error: STAFF_HIDE_ERROR }, { status: 403 });
     }
   }
@@ -138,7 +154,7 @@ export async function PUT(
     );
   }
 
-  const ctx: TileUpdateCtx = { eId, editor, event, eventStarted: !!eventStarted, liveOverrideActive };
+  const ctx: TileUpdateCtx = { eId, editor, event, eventStarted: !!eventStarted, liveOverrideActive, staff, staffLockOverridden };
 
   // COMBO tiles (lib/combo): a `parts` list saves the combo and its parts together — each part through
   // the very same update below, so every kind's validation applies to it unchanged. Everything is
@@ -164,6 +180,30 @@ interface TileUpdateCtx {
   event: typeof events.$inferSelect | undefined;
   eventStarted: boolean;
   liveOverrideActive: boolean;
+  /** Platform staff saving from /staff/boards (lib/staffBoardEdit); null for the clan's own editors. */
+  staff: StaffBoardEditor | null;
+  /** Staff saved over the finished-event lock. */
+  staffLockOverridden: boolean;
+}
+
+/** A staff save, in the staff log and the clan's audit log (the tile history row says so too). */
+async function staffTrail(ctx: TileUpdateCtx, before: TileRow, changes: { label: string; from: unknown; to: unknown }[]): Promise<void> {
+  if (!ctx.staff || changes.length === 0) return;
+  await recordStaffBoardEdit({
+    editor: ctx.staff,
+    line: describeStaffChange({ kind: 'tile', tile: before.label, changes }, { lockOverridden: ctx.staffLockOverridden }),
+    detail: { change: 'tile_edited', tileId: before.id, changes, liveOverride: ctx.liveOverrideActive, lockOverridden: ctx.staffLockOverridden },
+  });
+}
+
+/** A staff save that added or removed a combo's parts (each a tile row of its own), named by label. */
+async function staffPartsTrail(ctx: TileUpdateCtx, combo: Pick<TileRow, 'id' | 'label'>, added: string[], removed: string[]): Promise<void> {
+  if (!ctx.staff || (added.length === 0 && removed.length === 0)) return;
+  await recordStaffBoardEdit({
+    editor: ctx.staff,
+    line: describeStaffChange({ kind: 'parts', tile: combo.label, added, removed }, { lockOverridden: ctx.staffLockOverridden }),
+    detail: { change: 'combo_parts', tileId: combo.id, added, removed, lockOverridden: ctx.staffLockOverridden },
+  });
 }
 type TileRow = typeof tiles.$inferSelect;
 
@@ -240,7 +280,10 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
   if (finalType !== COMBO_TILE_TYPE) {
     if (frozen) return NextResponse.json({ error: 'A combo’s kind can’t change once the event has started.' }, { status: 400 });
     const res = await applyTileUpdate(ctx, tile, { ...body, parts: undefined, comboRule: null });
-    if (res.ok && existingParts.length > 0) await db.delete(tiles).where(inArray(tiles.id, existingParts.map((p) => p.id)));
+    if (res.ok && existingParts.length > 0) {
+      await db.delete(tiles).where(inArray(tiles.id, existingParts.map((p) => p.id)));
+      await staffPartsTrail(ctx, tile, [], existingParts.map((p) => p.label));
+    }
     return res;
   }
   if (tile.parentTileId != null) {
@@ -287,7 +330,11 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
   }
 
   // Write: drop removed parts, save the combo, then each part (creating new ones first).
-  if (removed.length > 0) await db.delete(tiles).where(inArray(tiles.id, removed.map((p) => p.id)));
+  if (removed.length > 0) {
+    await db.delete(tiles).where(inArray(tiles.id, removed.map((p) => p.id)));
+    // Platform staff: the parts removed are in the staff and clan audit logs, like every other staff write.
+    await staffPartsTrail(ctx, tile, [], removed.map((p) => p.label));
+  }
   const saved = await applyTileUpdate(ctx, tile, combo, { partCount: parts.length });
   if (!saved.ok) return saved;
   const comboRow = (await saved.clone().json()) as TileRow;
@@ -297,6 +344,8 @@ async function saveCombo(ctx: TileUpdateCtx, tile: TileRow, body: Record<string,
     if (!row) {
       const { id: _id, ...blank } = blankPartRow(comboRow);
       [row] = await db.insert(tiles).values({ ...blank, label: typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, 200) : 'Part' }).returning();
+      // Platform staff: each part added is in the staff and clan audit logs as it is written.
+      await staffPartsTrail(ctx, comboRow, [row.label], []);
     }
     const res = await applyTileUpdate(ctx, row, p, { asPart: true });
     if (!res.ok) return NextResponse.json({ error: `Part: ${await errorOf(res)}` }, { status: res.status });
@@ -610,6 +659,7 @@ async function applyTileUpdate(
     if (revealState === 'live' && updated) await captureRevealStats([updated.id]);
     // A combo's parts follow it (lib/comboSql).
     await syncPartRevealState(eId);
+    await staffTrail(ctx, tile, [{ label: 'Revealed', from: tile.revealedAt ? 'live' : 'hidden', to: revealState }]);
     return NextResponse.json(updated);
   }
 
@@ -1043,15 +1093,19 @@ async function applyTileUpdate(
 
   // History: record the exact field diff (no-op edits are dropped by logTileAudit). Edits made
   // through the admin live-event override are flagged so the timeline can mark them.
+  const changedFields = diffTiles(tile, updated);
   logTileAudit({
     eventId: eId,
     action: 'updated',
     tileId: updated.id,
     tileLabel: updated.label,
-    changedFields: diffTiles(tile, updated),
+    changedFields,
     actorUserId: editor.userId,
     liveOverride: liveOverrideActive,
+    // Saved by platform staff from /staff/boards: the clan's tile history badges it.
+    platformStaff: !!ctx.staff,
   });
+  await staffTrail(ctx, tile, changedFields);
 
   return NextResponse.json(updated);
 }

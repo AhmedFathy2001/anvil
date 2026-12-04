@@ -1,37 +1,46 @@
 import { notFound } from 'next/navigation';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, inArray } from 'drizzle-orm';
 
 import ClanLink from '@/components/ClanLink';
-import TestInLabButton from '@/components/TestInLabButton';
-import TileTargets from '@/components/TileTargets';
 import { db } from '@/db';
-import { clans, events, tiles } from '@/db/schema';
+import { clans, completions, eventParticipants, events, submissions, teams, tiles } from '@/db/schema';
 import { hasPlatformRole } from '@/lib/clanRoles';
 import { nestParts } from '@/lib/combo';
-import { partGoalText } from '@/lib/comboPartGoal';
+import { getCofferBalance } from '@/lib/coffer';
+import { eventAxes, supportsMissions } from '@/lib/eventAxes';
+import { eventEditLocked } from '@/lib/eventLock';
+import { hasMissions, parseEventRules } from '@/lib/eventRules';
 import { isLabClan } from '@/lib/lab';
 import { requirePlatformPage } from '@/lib/platformAccess';
+import { getTierBands } from '@/lib/pluginConfig';
+import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { logStaffAccess } from '@/lib/staffAccess';
 import { modeLabel } from '@/lib/staffBoards';
 import { boardStatus, BOARD_STATUS_LABEL } from '@/lib/staffBoardsRules';
-import { tileKindBadge } from '@/lib/tileKinds';
+import { canEditClanBoard } from '@/lib/staffBoardEditRules';
+import type { Submission, Tile } from '@/lib/types';
+import { isPointsMode } from '@/lib/utils';
 
 import CopyBoardToLab from '../CopyBoardToLab';
 import { dates, STATUS_CLS } from '../boardsView';
+import StaffBoardClient from './StaffBoardClient';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * One clan's board, read-only, for platform staff: every tile with what it asks for, the whole board
- * copied into the lab in one click, or a single tile through "Test in lab". Opening it is written to
- * the staff access log (/staff/audit).
+ * One clan's board, for platform staff: every tile with what it asks for, each team's progress on it
+ * and the credits behind that. Support reads; staff and up can also correct it (a credit's amount, a
+ * credit removed, a tile marked done or not, the tile itself), each change through the clan's own
+ * save path and written to both the staff log and the clan's audit log (lib/staffBoardEdit). The
+ * whole board copies into the lab in one click, or a single tile through "Test in lab". Opening it is
+ * written to the staff access log (/staff/audit).
  */
 export default async function StaffBoardPage({ params }: { params: Promise<{ eventId: string }> }) {
   const actor = await requirePlatformPage('support');
   if (!actor) notFound();
   const id = Number((await params).eventId);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  // clan-scope: global -- platform staff, reading any clan's board (read-only).
+  // clan-scope: global -- platform staff, reading any clan's board.
   const [row] = await db
     .select({ event: events, clan: { id: clans.id, name: clans.name } })
     .from(events)
@@ -42,8 +51,66 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
   const { event, clan } = row;
   await logStaffAccess(actor.user.userId, { kind: 'clan_board', clanId: clan.id, term: `#${event.id} ${event.name}` });
   const canCopy = hasPlatformRole(actor.role, 'staff');
-  const board = nestParts(await db.select().from(tiles).where(eq(tiles.eventId, id)).orderBy(asc(tiles.position), asc(tiles.id)));
+  // Rendering only: every write re-checks the role live (lib/staffBoardEdit staffBoardEditor).
+  const canEdit = canEditClanBoard(actor.role);
+
+  // clan-scope: global -- this one event's rows, the event settled above.
+  const [rawTiles, teamRows, people, tierBands] = await Promise.all([
+    db.select().from(tiles).where(eq(tiles.eventId, id)).orderBy(asc(tiles.position), asc(tiles.id)),
+    db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, id)).orderBy(asc(teams.id)),
+    db.select({ id: eventParticipants.id, name: eventParticipants.name, teamId: eventParticipants.teamId }).from(eventParticipants).where(eq(eventParticipants.eventId, id)),
+    getTierBands(clan.id),
+  ]);
+  const tileIds = rawTiles.map((t) => t.id);
+  // clan-scope: global -- completions and credits on this event's tiles only (tileIds above).
+  const [doneRows, subRows] = tileIds.length
+    ? await Promise.all([
+        db
+          .select({ teamId: completions.teamId, tileId: completions.tileId, completedAt: completions.completedAt, creditPlayerId: completions.creditPlayerId })
+          .from(completions)
+          .where(inArray(completions.tileId, tileIds)),
+        // Only what the page shows and the progress rule reads (hooks/useDropProgress), not the raw evidence columns.
+        db
+          .select({
+            id: submissions.id,
+            tileId: submissions.tileId,
+            teamId: submissions.teamId,
+            playerId: submissions.playerId,
+            creditPlayerId: submissions.creditPlayerId,
+            amount: submissions.amount,
+            imageUrl: submissions.imageUrl,
+            note: submissions.note,
+            createdAt: submissions.createdAt,
+            itemId: submissions.itemId,
+            durationSeconds: submissions.durationSeconds,
+            flaggedReason: submissions.flaggedReason,
+            source: submissions.source,
+            worldMode: submissions.worldMode,
+            goal: submissions.goal,
+          })
+          .from(submissions)
+          .where(inArray(submissions.tileId, tileIds))
+          .orderBy(asc(submissions.createdAt), asc(submissions.id)),
+      ])
+    : [[], []];
+  const nameOf = new Map(people.map((p) => [p.id, p.name]));
+  const credits: Submission[] = subRows.map((s) => ({
+    ...s,
+    uploaderName: s.playerId ? nameOf.get(s.playerId) ?? 'Unknown' : null,
+    creditPlayerName: s.creditPlayerId ? nameOf.get(s.creditPlayerId) ?? 'Unknown' : null,
+  }));
+
+  const board: Tile[] = nestParts(rawTiles);
   const status = boardStatus(event);
+  const rules = parseEventRules(event.rules);
+  const axes = eventAxes(event);
+  // Team-shaped tile options mean nothing on a one-person-a-side ladder (as the clan's tile page decides).
+  const perTeam = new Map<number, number>();
+  for (const p of people) if (p.teamId != null) perTeam.set(p.teamId, (perTeam.get(p.teamId) ?? 0) + 1);
+  const teamPlay = axes.competitors === 'teams' || [...perTeam.values()].some((n) => n > 1);
+  const missionsAllowed = supportsMissions(axes);
+  const missionsEnabled = missionsAllowed && hasMissions(rules);
+  const coffer = canEdit && missionsEnabled ? await getCofferBalance(clan.id) : null;
 
   return (
     <div>
@@ -51,8 +118,8 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
         ← Boards
       </ClanLink>
       <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">{event.name}</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-bold break-words">{event.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-text-muted">
             <ClanLink href={`/staff/clans/${clan.id}`} className="text-gold hover:underline">
               {clan.name}
@@ -64,7 +131,7 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
           </p>
         </div>
         {canCopy && (
-          <div className="text-right">
+          <div className="sm:text-right">
             <CopyBoardToLab eventId={event.id} size="md" />
             <p className="mt-1 max-w-xs text-[11px] text-text-muted">
               All {board.length} tiles and the rules, on a private board on your own character. Nothing here changes.
@@ -73,51 +140,26 @@ export default async function StaffBoardPage({ params }: { params: Promise<{ eve
         )}
       </div>
 
-      {board.length === 0 ? (
-        <p className="mt-6 rounded-xl border border-dashed border-card-border px-5 py-10 text-center text-sm text-text-muted">No tiles yet.</p>
-      ) : (
-        <ol className="mt-5 space-y-2">
-          {board.map((t, i) => {
-            const badge = tileKindBadge(t);
-            return (
-              <li key={t.id} className="rounded-xl border border-card-border bg-card-bg px-4 py-3">
-                <details>
-                  <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
-                    <span className="w-7 text-xs tabular-nums text-text-dim">{i + 1}</span>
-                    <span className="font-medium">{t.label}</span>
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] ${badge.cls}`}>{badge.label}</span>
-                    {t.mission === 1 && <span className="rounded bg-purple-500/15 px-1.5 py-0.5 text-[11px] text-purple-300">Mission</span>}
-                    {event.scoringMode === 'points' && <span className="text-xs text-text-muted">{t.points} pts</span>}
-                    {t.parts && t.parts.length > 0 && <span className="text-xs text-text-muted">{t.parts.length} parts</span>}
-                  </summary>
-                  <div className="mt-3 space-y-2 pl-9 text-sm">
-                    {t.description && <p className="whitespace-pre-line text-text-muted">{t.description}</p>}
-                    <TileTargets tile={t} />
-                    {t.parts && t.parts.length > 0 && (
-                      <ul className="space-y-2 border-l border-card-border pl-3">
-                        {t.parts.map((p) => (
-                          <li key={p.id} className="space-y-1">
-                            <p className="flex flex-wrap items-center gap-2">
-                              <span>{p.label}</span>
-                              <span className={`rounded px-1.5 py-0.5 text-[11px] ${tileKindBadge(p).cls}`}>{tileKindBadge(p).label}</span>
-                            </p>
-                            {partGoalText(p) && <p className="text-foreground/80">{partGoalText(p)}</p>}
-                            <TileTargets tile={p} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {t.easier && t.easier.length > 0 && (
-                      <p className="text-xs text-text-muted">Easier options: {t.easier.map((e) => e.label).join(', ')}</p>
-                    )}
-                    {canCopy && <TestInLabButton tileId={t.id} mission={t.mission === 1} />}
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      <StaffBoardClient
+        event={{ id: event.id, name: event.name, clanName: clan.name, scoringMode: event.scoringMode ?? null }}
+        tiles={board}
+        teams={teamRows}
+        completions={doneRows}
+        credits={credits}
+        canEdit={canEdit}
+        canLab={canCopy}
+        locked={eventEditLocked(event)}
+        editor={{
+          eventStarted: tilesFrozenByStart(event),
+          pointsMode: isPointsMode(event.scoringMode),
+          challenge: rules.challenge === true,
+          tierBands,
+          teamPlay,
+          missionsAllowed,
+          missionsEnabled,
+          cofferAvailable: coffer?.available ?? null,
+        }}
+      />
     </div>
   );
 }

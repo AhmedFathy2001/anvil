@@ -128,6 +128,8 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   editor_boards_set: { label: 'Board editor access set', color: 'text-gold' },
   event_entry_gates_changed: { label: 'Event entry rules changed', color: 'text-text-muted' },
   fees_closed_out: { label: 'Fees closed out', color: 'text-gold' },
+  // Anvil platform staff correcting an event board (lib/staffBoardEdit): the note says what and why.
+  platform_board_edit: { label: 'Board changed by Anvil staff', color: 'text-gold' },
   discord_linked_by_hand: { label: 'Discord linked by hand', color: 'text-gold' },
   discord_link_removed: { label: 'Discord link removed', color: 'text-yellow-400' },
   discord_roles_removed: { label: 'Discord roles removed', color: 'text-yellow-400' },
@@ -546,7 +548,7 @@ export default function AuditLogClient({
                         try {
                           if (e.newValue) {
                             const parsed = JSON.parse(e.newValue);
-                            return parsed.rsn || parsed.discordUsername || `member ${e.clanMemberId ?? '?'}`;
+                            return parsed.rsn || parsed.discordUsername || parsed.subject || `member ${e.clanMemberId ?? '?'}`;
                           }
                         } catch {}
                         return `member ${e.clanMemberId ?? '?'}`;
