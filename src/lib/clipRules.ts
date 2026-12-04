@@ -13,7 +13,7 @@ import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type Cl
 import type { SupporterTierId } from '@/lib/supporterTiers';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
-export const CLIP_KINDS = ['pet', 'drop', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
+export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
 /** 'manual': the player's clip hotkey. Always clipped while Clips is on; never a tick box. */
 export type ClipKind = (typeof CLIP_KINDS)[number] | 'manual';
 export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v));
@@ -21,6 +21,7 @@ export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (type
 export const CLIP_KIND_LABELS: Record<(typeof CLIP_KINDS)[number], string> = {
   pet: 'Pets',
   drop: 'Notable drops',
+  chest: 'Chest loot (raids, Barrows, clues)',
   pk: 'Player kills',
   ally: 'Clanmate or friend deaths',
   death: 'Deaths',
@@ -135,7 +136,8 @@ export function observedClipCandidates(observed: ObservedForClip[], clan: ClanSc
     if (obs.kind === 'drop') {
       const judged = clanDropKind(obs, clan ?? DEFAULT_CLAN_SCOPE);
       if (!judged) continue;
-      kind = 'drop';
+      // A chest's loot (a raid chest, Barrows, a casket: the plugin's 'event' loot) is its own tick box, off by default.
+      kind = obs.sourceKind === 'event' ? 'chest' : 'drop';
       rowKind = judged;
     } else if (TICKED_KINDS.has(obs.kind)) {
       kind = obs.kind as ClipKind;
@@ -393,6 +395,7 @@ export function clipDestination(opts: { share: boolean; clanId: number | null; c
 const CLIP_EMOJI: Record<ClipKind, string> = {
   pet: '🐾',
   drop: '✨',
+  chest: '📦',
   pk: '🗡️',
   ally: '🪦',
   manual: '🎬',
