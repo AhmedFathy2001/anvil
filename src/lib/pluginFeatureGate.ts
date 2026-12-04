@@ -20,7 +20,7 @@ import { normalizeInvocationRule } from '@/lib/toaInvocations';
 import { compareVersions } from '@/lib/tileRequirementChecks';
 
 /** The plugin on the hub today. Bump on release (see above). */
-export const RELEASED_PLUGIN = '1.18.0';
+export const RELEASED_PLUGIN = '1.17.3';
 
 /** The first plugin that sends fight encounters, ToA invocations and wave and delve runs. */
 export const NEXT_PLUGIN = '1.18.0';
