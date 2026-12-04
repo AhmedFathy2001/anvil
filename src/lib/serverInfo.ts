@@ -275,6 +275,8 @@ export function canonicalUrl(): string | null {
 }
 
 /**
+ * 'push-direct': the plugin may open the socket with its own headers and X-Anvil-Ticket-Path, and the
+ *   push server fetches (and renews, in place) the ticket on the box (push/server acceptDirect).
  * 'push-ws': GET /api/plugin/push/ticket hands a signed pass onto the live push socket
  * (push/server.ts), which sends the team's progress, the board and pinned-tile numbers as they change
  * (lib/push/views; docs/PLUGIN_WIRE.md). Advertised only
@@ -311,7 +313,7 @@ export function serverInfo() {
     apiLevel: PLUGIN_API_LEVEL,
     capabilities: [
       ...PLUGIN_CAPABILITIES.filter((c) => trip || (c !== 'trip-check' && c !== 'trip-target')),
-      ...(pushEnabled() ? ['push-ws'] : []),
+      ...(pushEnabled() ? ['push-ws', 'push-direct'] : []),
       ...(tripAutoEnabled() ? ['trip-auto'] : []),
     ],
     // Where this deployment prefers to be called. Additive: older plugins ignore it.
