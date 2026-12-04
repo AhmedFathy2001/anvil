@@ -177,7 +177,7 @@ export default function ApexHome({
 
           {signals.career && (
             <div>
-              <Label>Career · so far</Label>
+              <Label>Career so far</Label>
               <CareerWell career={signals.career} />
             </div>
           )}
@@ -211,7 +211,7 @@ export default function ApexHome({
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[15px] font-medium">{l.name}</span>
                         <span className="mt-0.5 block truncate text-[12.5px] text-text-muted">
-                          {c.name} · {seatWord(c)}
+                          {c.name}, {seatWord(c)}
                         </span>
                       </span>
                       <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.12em] text-text-dim">
@@ -239,7 +239,7 @@ export default function ApexHome({
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[15px] font-medium">{s.name}</span>
                       <span className="mt-0.5 block truncate text-[12.5px] text-text-muted">
-                        {s.clanName} · {closes(s.deadline, s.startDate)}
+                        {s.clanName}, {closes(s.deadline, s.startDate)}
                       </span>
                     </span>
                     <span className="shrink-0 rounded-md border border-gold-dark px-2.5 py-1 text-[12.5px] text-gold">
@@ -317,7 +317,7 @@ export default function ApexHome({
               thing a single-clan site structurally cannot show. */}
           {signals.career && (
             <div>
-              <Label>Career · {signals.career.clanNames.length > 1 ? 'every clan' : 'so far'}</Label>
+              <Label>Career {signals.career.clanNames.length > 1 ? 'in every clan' : 'so far'}</Label>
               <CareerWell career={signals.career} />
             </div>
           )}
@@ -390,7 +390,7 @@ function Discover({ discover, title }: { discover: DiscoverEvent[]; title: strin
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-medium">{d.name}</span>
               <span className="mt-0.5 block truncate text-[12.5px] text-text-muted">
-                {d.clanName} · {d.live ? 'running now' : closes(null, d.startDate)}
+                {d.clanName}, {d.live ? 'running now' : closes(null, d.startDate)}
               </span>
             </span>
             <span className="shrink-0 rounded-md border border-card-border px-2.5 py-1 text-[12.5px] text-text-muted">
@@ -480,7 +480,7 @@ function Empty({
                   <ClanCrest slug={c.slug} name={c.name} logoUrl={c.logoUrl ?? null} size={28} rounded="rounded-lg" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13.5px] font-semibold">{c.name}</span>
-                    <span className="block text-[11.5px] text-gold">Recruiting · {c.members} members</span>
+                    <span className="block text-[11.5px] text-gold">Recruiting, {c.members} members</span>
                   </span>
                 </ClanLink>
               </li>
@@ -506,7 +506,7 @@ function Empty({
 function seatWord(c: ClanCard): string {
   // A creator space has no members: everybody who plays there is a "player" (lib/creatorSpaces).
   if (c.clanKind === 'creator') return c.staff ? 'Staff' : c.seat ? 'Player' : 'Not playing';
-  if (c.staff) return c.seat === 'member' ? 'Staff' : 'Staff · guest';
+  if (c.staff) return c.seat === 'member' ? 'Staff' : 'Staff (guest)';
   return c.seat === 'member' ? 'Member' : c.seat === 'guest' ? 'Guest' : 'Not a member';
 }
 
@@ -572,7 +572,7 @@ function FoundSeats({ seats }: { seats: FoundSeat[] }) {
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-medium">{s.rsn}</span>
             <span className="mt-0.5 block truncate text-[12.5px] text-text-muted">
-              Found on {s.clanName}&rsquo;s synced roster{s.member ? '' : ' as a guest'} · waiting for you
+              Found on {s.clanName}&rsquo;s synced roster{s.member ? '' : ' as a guest'}, waiting for you
             </span>
           </span>
           <ClanLink
