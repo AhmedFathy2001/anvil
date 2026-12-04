@@ -380,10 +380,10 @@ async function listen(): Promise<void> {
       log('push.relay', { on: relay.enabled });
       return;
     }
-    // One person's clan, role, sign-up or character link moved: their sockets re-ticket.
+    // One person's clan, role, sign-up or character link moved: their plugins read their config again.
     const people = parsePeople(n.payload);
     if (people) {
-      hub.rescopePeople(people);
+      hub.tellPeople(people);
       return;
     }
     const flair = parseFlair(n.payload);

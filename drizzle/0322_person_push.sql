@@ -1,9 +1,9 @@
--- A change to one PERSON's standing now reaches their plugin at once: the hub drops their sockets
--- with 4001 (roster changed), the plugin re-tickets and, from plugin 1.x with the always-on socket,
--- fetches its config on the new socket's hello. Before, only seat changes did this (0217); a player
--- with no board relied on the 30s config poll, and with the always-on socket polls every 10 minutes.
+-- A change to one PERSON's standing now reaches their plugin at once: the hub sends {"t":"me"} down
+-- their open sockets (no reconnect: what the socket hears is unchanged), and the plugin reads its
+-- config again, re-ticketing itself only if its board or team turned out to move. Before, only seat
+-- changes reached a plugin (0217, which does re-ticket); everything else waited for a config poll.
 --
--- Payload {"k":"person","p":[user ids]} on 'anvil_push' (push/server parsePeople). Fired by:
+-- Payload {"k":"person","p":[user ids]} on 'anvil_push' (push/server parsePeople, hub tellPeople). Fired by:
 --   clan_memberships  joined, left, kind/event changed (NOT the roster sync's last_seen/rank bumps)
 --   clan_staff        a clan role or capability granted, changed or removed
 --   event_signups     a sign-up made, accepted/rejected/withdrawn, team request changed, removed

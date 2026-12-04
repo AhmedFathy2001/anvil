@@ -247,14 +247,19 @@ export class ViewHub {
     return sent.size;
   }
 
+  /** Seated, unseated or moved (migration 0217): what these people's sockets may hear changed, so they re-ticket. */
+  rescopePeople(people: number[]): void {
+    for (const u of people) for (const c of [...(this.people.get(u) ?? [])]) c.rescope?.();
+  }
+
   /**
-   * These people's standing moved (a seat, a clan, a role, a sign-up: migrations 0217 and 0322): every
-   * client of theirs re-tickets, wherever it listens, and the plugin reads its config on the new hello.
-   * Returns how many clients were told.
+   * These people's standing moved (a clan, a role, a sign-up, a character link: migration 0322) but not
+   * what their sockets hear: {"t":"me"} to each plugin that reads it, which reads its config again (and
+   * re-tickets itself if its board or team turned out to move). Returns how many were told.
    */
-  rescopePeople(people: number[]): number {
+  tellPeople(people: number[]): number {
     let n = 0;
-    for (const u of people) for (const c of [...(this.people.get(u) ?? [])]) if (c.rescope) (c.rescope(), n++);
+    for (const u of people) for (const c of this.people.get(u) ?? []) if (c.scope.me && !c.scope.web) (c.send(ME), n++);
     return n;
   }
 
@@ -548,6 +553,8 @@ export function parseRows(payload: string): RowsNotice | null {
 
 /** A NOTIFY payload as a change, or null when it isn't one of ours. */
 /** A person-only NOTIFY (migration 0322): {"k":"person","p":[user ids]}; null for anything else. */
+const ME = JSON.stringify({ t: 'me' });
+
 export function parsePeople(payload: string): number[] | null {
   if (!payload.startsWith('{"k" : "person"') && !payload.startsWith('{"k":"person"')) return null;
   try {

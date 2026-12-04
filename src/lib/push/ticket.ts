@@ -32,6 +32,11 @@ export interface PushScope {
    */
   gain?: boolean;
   /**
+   * The plugin reads {"t":"me"} (this person's clan, role, sign-up or character link moved: read the
+   * config again, lib/push/hub tellPeople). Older ones aren't sent it.
+   */
+  me?: boolean;
+  /**
    * More team rooms on the first board, beyond `teamId`: rows only (never a team's view). For staff
    * who read every team's chat on the website's Feed & chat page (api/events/[id]/live/ticket). The
    * site lists each team it grants; a team not listed is never heard.
@@ -72,7 +77,7 @@ export function signTicket(scope: PushScope, key: Buffer, nowMs: number, ttlMs: 
   const expiresAt = nowMs + Math.min(ttlMs, TICKET_TTL_MS);
   // The newer fields only when set, so a plugin's ticket is byte for byte what it always was.
   const teams = (scope.teamIds ?? []).filter((t) => Number.isInteger(t) && t !== scope.teamId).slice(0, MAX_TICKET_TEAMS);
-  const body = Buffer.from(JSON.stringify({ u: scope.userId, e: scope.eventIds, t: scope.teamId, ...(scope.feed ? { f: 1 } : {}), ...(scope.rows ? { r: 1 } : {}), ...(scope.flair ? { l: 1 } : {}), ...(scope.gain ? { g: 1 } : {}), ...(teams.length ? { ts: teams } : {}), ...(scope.web ? { w: 1 } : {}), ...(scope.relay ? { rl: [scope.relay.name, scope.relay.icon, scope.relay.clanId, scope.relay.world, scope.relay.fc ?? null, ...(scope.relay.guest ? [scope.relay.guest] : []), ...(scope.relay.guest && scope.relay.guestClanId != null ? [scope.relay.guestClanId] : [])] } : {}), x: expiresAt })).toString('base64url');
+  const body = Buffer.from(JSON.stringify({ u: scope.userId, e: scope.eventIds, t: scope.teamId, ...(scope.feed ? { f: 1 } : {}), ...(scope.rows ? { r: 1 } : {}), ...(scope.flair ? { l: 1 } : {}), ...(scope.gain ? { g: 1 } : {}), ...(scope.me ? { m: 1 } : {}), ...(teams.length ? { ts: teams } : {}), ...(scope.web ? { w: 1 } : {}), ...(scope.relay ? { rl: [scope.relay.name, scope.relay.icon, scope.relay.clanId, scope.relay.world, scope.relay.fc ?? null, ...(scope.relay.guest ? [scope.relay.guest] : []), ...(scope.relay.guest && scope.relay.guestClanId != null ? [scope.relay.guestClanId] : [])] } : {}), x: expiresAt })).toString('base64url');
   return { ticket: `${body}.${mac(body, key)}`, expiresAt };
 }
 
@@ -98,6 +103,7 @@ export function verifyTicket(ticket: string, key: Buffer, nowMs: number): PushSc
       ...(p.r === 1 ? { rows: true } : {}),
       ...(p.l === 1 ? { flair: true } : {}),
       ...(p.g === 1 ? { gain: true } : {}),
+      ...(p.m === 1 ? { me: true } : {}),
       ...(teamIds.length ? { teamIds } : {}),
       ...(p.w === 1 ? { web: true } : {}),
       ...(Array.isArray(p.rl) && typeof p.rl[0] === 'string' && p.rl[0]

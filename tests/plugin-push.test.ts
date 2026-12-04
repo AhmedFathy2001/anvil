@@ -500,18 +500,31 @@ test('the live page’s ticket: a player their team, an every-team host all team
   assert.equal(liveTicketScope(null, 4, board), null);
 });
 
-test('a person notice re-tickets every socket of those people, and only theirs', () => {
+test('a person notice tells those people\'s plugins that read it, without dropping any socket', () => {
   const hub = new ViewHub({ fetchView: async () => null });
+  const got: string[] = [];
   const dropped: string[] = [];
-  hub.add({ scope: { userId: 7, eventIds: [], teamId: null, rows: true }, send: () => {}, rescope: () => dropped.push('7a') });
-  hub.add({ scope: { userId: 7, eventIds: [3], teamId: 1, rows: true }, send: () => {}, rescope: () => dropped.push('7b') });
-  hub.add({ scope: { userId: 8, eventIds: [], teamId: null, rows: true }, send: () => {}, rescope: () => dropped.push('8') });
+  const client = (name: string, userId: number, extra: object) =>
+    hub.add({ scope: { userId, eventIds: [], teamId: null, rows: true, ...extra }, send: (m) => got.push(`${name} ${m}`), rescope: () => dropped.push(name) });
+  client('7a', 7, { me: true });
+  client('7b', 7, { me: true, eventIds: [3], teamId: 1 });
+  client('7old', 7, {});            // an older plugin: not sent a type it doesn't know
+  client('7web', 7, { web: true, me: true });
+  client('8', 8, { me: true });
   // What Postgres's json_build_object writes (spaces around the colons), and the compact form.
   const people = parsePeople('{"k" : "person", "p" : [7,99]}');
   assert.deepEqual(people, [7, 99]);
-  assert.equal(hub.rescopePeople(people!), 2);
-  assert.deepEqual(dropped.sort(), ['7a', '7b']);
+  assert.equal(hub.tellPeople(people!), 2);
+  assert.deepEqual(got.sort(), ['7a {"t":"me"}', '7b {"t":"me"}']);
+  assert.deepEqual(dropped, [], 'no socket dropped');
   assert.deepEqual(parsePeople('{"k":"person","p":[8]}'), [8]);
+});
+
+test('a ticket carries the me flag only when asked', () => {
+  const { ticket } = signTicket({ userId: 7, eventIds: [], teamId: null, me: true }, key, 0);
+  assert.equal(verifyTicket(ticket, key, 1)?.me, true);
+  const { ticket: plain } = signTicket({ userId: 7, eventIds: [], teamId: null }, key, 0);
+  assert.equal(verifyTicket(plain, key, 1)?.me, undefined);
 });
 
 test('parsePeople ignores board changes, empty lists and junk', () => {
