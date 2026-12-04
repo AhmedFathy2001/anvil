@@ -110,6 +110,7 @@ export function publicClipCaption(moments: readonly ClipMoment[], rsn: string, i
 export function clipFeedKind(anchor: ClipKind | undefined): string {
   switch (anchor) {
     case 'drop':
+    case 'chest':
       return 'unique';
     case 'pet':
     case 'death':
@@ -170,6 +171,7 @@ const SEARCH_MAX = 60;
 export const PROFILE_CLIP_FILTERS: readonly { value: ClipKind; label: string }[] = [
   { value: 'death', label: 'Deaths' },
   { value: 'drop', label: 'Notable drops' },
+  { value: 'chest', label: 'Chest loot' },
   { value: 'pet', label: 'Pets' },
   { value: 'pk', label: 'Player kills' },
   { value: 'ally', label: 'Clanmate or friend deaths' },

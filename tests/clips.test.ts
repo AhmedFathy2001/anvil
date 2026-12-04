@@ -312,6 +312,13 @@ test('candidates: every ticked kind, captioned like the feed, whatever the clan 
   assert.ok(got.every((c) => c.at === NOW - 1000 && c.eventId === null));
 });
 
+test("candidates: a chest's loot is its own kind, off by default; a monster's drop stays a drop", () => {
+  const chest = obs({ kind: 'drop', itemName: 'Twisted bow', source: 'Chambers of Xeric', sourceKind: 'event', valueGp: 1_000_000_000 }, 'c1');
+  const boss = obs({ kind: 'drop', itemName: 'Dragon pickaxe', source: 'Vet\'ion', sourceKind: 'npc', valueGp: 10_000_000 }, 'n1');
+  assert.deepEqual(observedClipCandidates([chest, boss], null).map((c) => [c.key, c.kind]), [['c1', 'chest'], ['n1', 'drop']]);
+  assert.ok(!CLIP_DEFAULTS.kinds.includes('chest'));
+});
+
 test('candidates: drops are judged, by the clan scope or the site defaults with no clan', () => {
   const big = obs({ kind: 'drop', itemName: 'Twisted bow', source: 'Chambers of Xeric', valueGp: 1_000_000_000 }, 'd1');
   const small = obs({ kind: 'drop', itemName: 'Rune platebody', source: 'Vorkath', valueGp: 2_000_000 }, 'd2');
