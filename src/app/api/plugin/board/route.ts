@@ -38,6 +38,9 @@ import { homeBoardForUser } from '@/lib/pluginHomeBoard';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { conditionsSentence, parseConditions, toaBarWords } from '@/lib/tileConditions';
+import { gearRulesSentence, hasGearRules, normalizeGearRules } from '@/lib/gearRules';
+import { gearItemName } from '@/lib/bannedGear';
+import { formatGp } from '@/lib/adminEventsFormat';
 import { isRunConditions, runTileSentence } from '@/lib/runKinds';
 
 // GET /api/plugin/board — the board for an event: every tile with its grid slot, a representative
@@ -128,17 +131,25 @@ function tileHowItCounts(t: typeof tiles.$inferSelect): string | null {
   });
 }
 
-/** A kill or drop tile's conditions said after its requirement ("… Only a first counts."). A raid tile says them itself. */
-function withConditions(t: typeof tiles.$inferSelect, req: string | null): string | null {
-  const c = t.tileType === 'raid' ? null : parseConditions(t.conditions);
-  if (!c) return req;
+/**
+ * A tile's conditions said after its requirement ("… Only a first counts."). A raid tile says its picks
+ * itself; every tile then says its fight limits ("No food, no Stamina potion."), which the panel's
+ * "What counts" showed nowhere before.
+ */
+function withConditions(t: typeof tiles.$inferSelect, req: string | null, itemName?: (id: number) => string | undefined): string | null {
+  const all = parseConditions(t.conditions);
+  const limits = all?.gear ? normalizeGearRules(all.gear) : null;
+  const rules = limits && hasGearRules(limits) ? gearRulesSentence(limits, formatGp, itemName) : '';
+  const tail = rules ? `${rules.charAt(0).toUpperCase()}${rules.slice(1)}.` : '';
+  const c = t.tileType === 'raid' ? null : all;
+  if (!c) return [req, tail].filter(Boolean).join(' ') || null;
   const extra: string[] = [];
   if (c.toaLevel) extra.push(`From a ToA raid at level ${toaBarWords(c.toaLevel)}${c.toaLevel.entry ? ' or Entry' : ''}.`);
   if (c.startCount) {
     const { op, n } = c.startCount;
     extra.push(op === 'lt' ? (n === 1 ? 'Only a first counts.' : `Only players under ${n} at the start.`) : `Only players over ${n} at the start.`);
   }
-  return [req, ...extra].filter(Boolean).join(' ') || null;
+  return [req, ...extra, tail].filter(Boolean).join(' ') || null;
 }
 
 function tileRequirement(t: typeof tiles.$inferSelect): string | null {
@@ -326,6 +337,14 @@ export async function buildBoard(
   // view should say what counts, not make a player decode "6571, 28919, …" by hand. A mapping outage
   // degrades to the id without taking the board down.
   const trackedItemNames = new Map<number, string>();
+  // Banned items' names for the fight-limit sentence: gear from its own list, anything else (a potion,
+  // a tab) from the item mapping, fetched only when such a ban exists.
+  const bannedIds = eventTiles.flatMap((t) => parseConditions(t.conditions)?.gear?.banned ?? []);
+  const otherNames = new Map<number, string>();
+  if (bannedIds.some((id) => !gearItemName(id))) {
+    for (const it of await getItemMapping().catch(() => [])) if (bannedIds.includes(it.id)) otherNames.set(it.id, it.name);
+  }
+  const banName = (id: number) => gearItemName(id) ?? otherNames.get(id);
   // A child row (a combo's part, an easier option) as the tile page lists it: its name, and what it
   // takes when the name doesn't already say (the items, else its requirement).
   const childLine = (p: (typeof allEventTiles)[number]) => {
@@ -628,7 +647,7 @@ export async function buildBoard(
           name: trackedItemNames.get(itemId) ?? `Item ${itemId}`,
         })),
         requiredAmount: t.requiredAmount ?? 1,
-        requirement: withConditions(t, tileRequirement(t)),
+        requirement: withConditions(t, tileRequirement(t), banName),
         // A race tile hidden ahead (lib/raceHideAhead) says nothing of itself, standings included.
         ...(competeOf.has(t.id) && !isRaceHidden(t)
           ? {
