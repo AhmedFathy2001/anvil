@@ -275,6 +275,8 @@ export function canonicalUrl(): string | null {
 }
 
 /**
+ * 'push-tunnel': a direct socket also carries the plugin's API requests (lib/push/tunnel), HTTP the
+ *   fallback.
  * 'push-direct': the plugin may open the socket with its own headers and X-Anvil-Ticket-Path, and the
  *   push server fetches (and renews, in place) the ticket on the box (push/server acceptDirect).
  * 'push-ws': GET /api/plugin/push/ticket hands a signed pass onto the live push socket
@@ -313,7 +315,7 @@ export function serverInfo() {
     apiLevel: PLUGIN_API_LEVEL,
     capabilities: [
       ...PLUGIN_CAPABILITIES.filter((c) => trip || (c !== 'trip-check' && c !== 'trip-target')),
-      ...(pushEnabled() ? ['push-ws', 'push-direct'] : []),
+      ...(pushEnabled() ? ['push-ws', 'push-direct', 'push-tunnel'] : []),
       ...(tripAutoEnabled() ? ['trip-auto'] : []),
     ],
     // Where this deployment prefers to be called. Additive: older plugins ignore it.
