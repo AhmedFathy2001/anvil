@@ -41,6 +41,8 @@ export async function GET(request: Request) {
   // ?flair=1: a plugin with 'chat-flair-v' — it is sent the Supporter list's deltas ({t:'flair'}). Not
   // a reason to listen by itself: a plugin with no other socket polls the list's version instead.
   const flair = params.get('flair') === '1';
+  // ?me=1: the plugin reads {"t":"me"} (its person's standing moved: config again, lib/push/hub tellPeople).
+  const me = params.get('me') === '1';
   // ?relay=1: the plugin's chat relay is on (either way: sending its own lines, or showing others'),
   // with &world=: the world it is on, &fc=: the friends chat owner it sits with, &guest=: the clan it guests in.
   // Signed in on a character of theirs, with staff's switch on, the ticket carries who it speaks as
@@ -67,7 +69,7 @@ export async function GET(request: Request) {
   if (eventIds.length === 0 && !feed && !rows && !relay) return new NextResponse(null, { status: 204 });
 
   const { ticket, expiresAt } = signTicket(
-    { userId: user.userId, eventIds, teamId: seat?.teamId ?? null, feed, rows, flair, gain, ...(relay ? { relay } : {}) },
+    { userId: user.userId, eventIds, teamId: seat?.teamId ?? null, feed, rows, flair, gain, me, ...(relay ? { relay } : {}) },
     KEY,
     Date.now(),
   );

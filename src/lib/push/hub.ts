@@ -247,13 +247,29 @@ export class ViewHub {
     return sent.size;
   }
 
+  /** Seated, unseated or moved (migration 0217): what these people's sockets may hear changed, so they re-ticket. */
+  rescopePeople(people: number[]): void {
+    for (const u of people) for (const c of [...(this.people.get(u) ?? [])]) c.rescope?.();
+  }
+
+  /**
+   * These people's standing moved (a clan, a role, a sign-up, a character link: migration 0322) but not
+   * what their sockets hear: {"t":"me"} to each plugin that reads it, which reads its config again (and
+   * re-tickets itself if its board or team turned out to move). Returns how many were told.
+   */
+  tellPeople(people: number[]): number {
+    let n = 0;
+    for (const u of people) for (const c of this.people.get(u) ?? []) if (c.scope.me && !c.scope.web) (c.send(ME), n++);
+    return n;
+  }
+
   dispatch(change: PushChange): void {
     // Overlays first: a board nobody has the plugin open on can still be on stream.
     this.nudge(change.e);
     // Someone was just seated, unseated or moved here: every client of theirs re-tickets, wherever it
     // listens. A newly seated player isn't on this board's room yet (their ticket predates the seat),
     // so nothing below would reach them — and their chat and Feed rows would wait for a config poll.
-    for (const u of change.p ?? []) for (const c of [...(this.people.get(u) ?? [])]) c.rescope?.();
+    this.rescopePeople(change.p ?? []);
     // Rows-only listeners on a team somebody just left re-ticket too (they hold no view, so nothing
     // below reaches them).
     if (change.x != null) for (const c of [...(this.rowTeams.get(teamKey(change.e, change.x)) ?? [])]) c.rescope?.();
@@ -536,6 +552,21 @@ export function parseRows(payload: string): RowsNotice | null {
 }
 
 /** A NOTIFY payload as a change, or null when it isn't one of ours. */
+/** A person-only NOTIFY (migration 0322): {"k":"person","p":[user ids]}; null for anything else. */
+const ME = JSON.stringify({ t: 'me' });
+
+export function parsePeople(payload: string): number[] | null {
+  if (!payload.startsWith('{"k" : "person"') && !payload.startsWith('{"k":"person"')) return null;
+  try {
+    const p = JSON.parse(payload);
+    if (p?.k !== 'person' || !Array.isArray(p.p)) return null;
+    const ids = p.p.filter((n: unknown): n is number => Number.isInteger(n));
+    return ids.length ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseChange(payload: string): PushChange | null {
   try {
     const p = JSON.parse(payload);
