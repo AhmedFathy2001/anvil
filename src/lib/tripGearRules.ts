@@ -12,7 +12,7 @@
 //   noPotions     potions packed
 //   noHealing     food or a healing drink (brews and the like) packed
 //   noRaidSupplies  a raid's own supplies carried in
-//   banned        banned gear worn or packed ("Banned gear: Twisted bow")
+//   banned        a banned item worn or packed ("Banned on this tile: Twisted bow")
 //
 // Carrying food on a no-food tile breaks nothing until a bite: those lines say what the run would
 // refuse, so the player can bank it. Team size, the raid's rooms and scale, deaths, what is eaten and
@@ -220,8 +220,9 @@ export function judgeHeld(tile: RuledTile, worn: readonly HeldItem[], inventory:
     if (raid) broken.push(`Raid supplies carried: ${nm(raid.id)}`);
   }
   if (r.banned?.length) {
-    const hit = bannedHit(r.banned, gear.map((i) => i.id), look);
-    if (hit != null) broken.push(`Banned gear: ${nm(hit)}`);
+    // Any item can be banned (gear, potions, food, teleports): worn and packed alike, said without its dose.
+    const hit = bannedHit(r.banned, all.map((i) => i.id), look);
+    if (hit != null) broken.push(`Banned on this tile: ${nm(hit).replace(/(?<=\S)\(\d+\)$/, '')}`);
   }
   if (r.maxFood || r.maxPotionDoses || r.maxHealing) later.push('what is eaten and drunk');
   if (r.noSpells?.length) later.push('spells cast');

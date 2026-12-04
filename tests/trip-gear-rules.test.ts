@@ -118,9 +118,10 @@ test('what only the run can tell is left to the run, never failed here', () => {
   assert.deepEqual(over.later, []);
 });
 
-test('banned gear worn or packed is named, any form the plugin reports as one', () => {
-  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 20997 }], [], look, fmt).broken, ['Banned gear: Twisted bow']);
-  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 4151 }], [{ id: 20997 }], look, fmt).broken, ['Banned gear: Twisted bow']);
+test('a banned item worn or packed is named, any form the plugin reports as one', () => {
+  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [3024] } }), [], [{ id: 3024 }], look, fmt).broken, ['Banned on this tile: Super restore']);
+  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 20997 }], [], look, fmt).broken, ['Banned on this tile: Twisted bow']);
+  assert.deepEqual(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 4151 }], [{ id: 20997 }], look, fmt).broken, ['Banned on this tile: Twisted bow']);
   assert.equal(judgeHeld(ruled({ rules: { banned: [20997] } }), [{ id: 4151 }], [], look, fmt).ok, true);
   // A form reported under another id (an imbued copy) still hits through `base`.
   const based: HeldLookup = { ...look, base: (id) => (id === 21000 ? 20997 : id) };
