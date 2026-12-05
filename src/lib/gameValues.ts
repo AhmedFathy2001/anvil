@@ -1,5 +1,5 @@
 // Boss stats the GAME keeps but neither the hiscores nor the collection-log sync hand us: Doom of
-// Mokhaiotl's per-level delves and best times, the Fortis Colosseum's waves, glory and Sol times,
+// Mokhaiotl's per-level delves and best times, the Fortis Colosseum's waves, glory and run times (the whole run, waves 1 to Sol),
 // TzHaar-Ket-Rak's challenge completions. All of them are player vars the client already holds.
 //
 // SITE-DRIVEN, like lib/gameCounters: /api/plugin/config ships `gameValues` ([{ key, source }]), the
@@ -75,8 +75,8 @@ export const GAME_VALUES: GameValue[] = [
   // (COLOSSEUM_SOL_FAILURES) are deliberately NOT collected.
   { key: 'colosseumHighestWave', page: COLOSSEUM_PAGE, label: 'Highest wave', source: varbit(11410), keep: 'max', ceiling: 12 },
   { key: 'colosseumWaves', page: COLOSSEUM_PAGE, label: 'Waves completed', source: varp(4131), keep: 'max', ceiling: COUNT_CEILING },
-  { key: 'colosseumBestKill', page: COLOSSEUM_PAGE, label: 'Best Sol kill', source: varbit(9811), keep: 'min', ceiling: TIME_CEILING, unit: 'ticks' },
-  { key: 'colosseumLatestKill', page: COLOSSEUM_PAGE, label: 'Latest Sol kill', source: varbit(9812), keep: 'latest', ceiling: TIME_CEILING, unit: 'ticks' },
+  { key: 'colosseumBestKill', page: COLOSSEUM_PAGE, label: 'Best run time', source: varbit(9811), keep: 'min', ceiling: TIME_CEILING, unit: 'ticks' },
+  { key: 'colosseumLatestKill', page: COLOSSEUM_PAGE, label: 'Latest run time', source: varbit(9812), keep: 'latest', ceiling: TIME_CEILING, unit: 'ticks' },
   { key: 'colosseumGlory', page: COLOSSEUM_PAGE, label: 'Highest glory', source: varp(4130), keep: 'max', ceiling: COUNT_CEILING },
   // JAD_CHALLENGE_1..6_COMPLETIONS (2905..2910). The catalogue has no TzHaar-Ket-Rak page of its own,
   // so they sit on the Fight Caves page, beside the Jad they are about.

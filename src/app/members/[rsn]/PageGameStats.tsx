@@ -3,7 +3,7 @@ import type { PageGameStats as Stats } from '@/lib/gameValues';
 
 /**
  * A log page's boss stats the game keeps (lib/gameValues): Doom's per-level delves and times, the
- * Colosseum's waves and Sol times, TzHaar-Ket-Rak's challenges. Lifetime numbers from the game, plus
+ * Colosseum's waves and run times, TzHaar-Ket-Rak's challenges. Lifetime numbers from the game, plus
  * per-wave clears that only count from the day tracking began, and say so.
  */
 export default function PageGameStats({ stats, shown = [] }: { stats: Stats; shown?: string[] }) {

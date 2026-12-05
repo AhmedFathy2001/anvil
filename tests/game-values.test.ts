@@ -138,7 +138,7 @@ test('a page shows what we hold and nothing we do not', () => {
   const col = stats['Fortis Colosseum'];
   assert.deepEqual(col.facts, [
     { label: 'Waves completed', value: '340' },
-    { label: 'Best Sol kill', value: '24:31.80' },
+    { label: 'Best run time', value: '24:31.80' },
   ]);
   assert.deepEqual(col.waves, {
     since: '2026-12-05T00:00:00.000Z',
