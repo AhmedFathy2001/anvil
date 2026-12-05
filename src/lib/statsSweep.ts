@@ -10,6 +10,7 @@ import { fetchSnapshotWithRetry, type HiscoresSnapshot, type SnapshotFetch } fro
 import { drainForgeFetches, type ForgeDrainStats } from '@/lib/forgeFetchQueue';
 import { notifyTileCompletion, notifyTeamWin } from '@/lib/discord';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
+import { freezeStartLines } from '@/lib/startLine';
 import { evaluateCompletionGate } from '@/lib/completionGate';
 import { handleBountyClaim } from '@/lib/revealEngine';
 import { log } from '@/lib/logger';
@@ -173,6 +174,10 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
   // Fire scheduled event start/end Discord posts (idempotent via atomic flags). The per-minute
   // flush-notifications cron runs the same check; this is a backstop so posts don't lag.
   await processEventLifecycleNotifications();
+  // Freeze the start lines of events that just started BEFORE building the work list (lib/startLine):
+  // a sweep that happens to land between the start and the per-minute freeze would otherwise take
+  // them itself, from a read after the start and the overlay as it stands now. Database only.
+  await freezeStartLines().catch((e) => log.warn('stats-cron.start-line-freeze-failed', { error: (e as Error).message }));
 
   // ── Phase 1: assemble the member-keyed work list ──────────────────────────────────────────────
   const work = new Map<string, MemberWork>();
@@ -275,6 +280,8 @@ export async function runStatsSweep(source: SweepSource = 'site'): Promise<Stats
       // Recapture when there's no baseline yet OR the one we have was taken before the event started
       // (an early admin pull, a moved-up start) — that keeps a pre-event baseline from counting the
       // gains between its capture and the whistle. See lib/statTracking#needsBaselineRecapture.
+      // Everybody on a team at the start with a pre-start read has had theirs frozen AT the start by
+      // now (lib/startLine, run above); this is the fallback for the rest, and for late joiners.
       const needsSnapshot = needsBaselineRecapture(player.statsSnapshot, player.snapshotAt, event.startDate);
       // Fetch when the event has stat tiles (need current stats for gains) or the player still needs
       // a baseline. Events without stat tiles only snapshot missing baselines.
