@@ -17,6 +17,10 @@ name: Build & deploy
 # The build is skipped only when the sha- tag already exists. A first push to either branch builds
 # normally, so nothing depends on remembering to do things in the right order.
 #
+# The same reuse covers beta itself: CI (ci.yml `image`) builds every same-repo PR's head commit and
+# pushes it as :sha-<head>, so when beta is fast-forwarded to a PR head this job only retags it to
+# :beta. A beta commit CI never built (a merge commit, a squash) builds here as before.
+#
 # WHAT THIS REPLACED. It used to POST a control plane that recreated one container per clan and
 # health-gated each in turn. There is one deployment now: clans are rows, the control plane is
 # deleted, and the endpoint it called (/api/admin/rollout) answered 404 on every push for a month —
@@ -119,7 +123,11 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
+          # The registry cache is the one CI's PR image builds keep warm (ci.yml `image`); a commit
+          # that reaches here without a PR image (a merge commit, a squash) still reuses its layers.
+          cache-from: |
+            type=registry,ref=ghcr.io/ahmedfathy2001/anvil-site:buildcache
+            type=gha
           cache-to: type=gha,mode=max
 
   deploy:
