@@ -473,7 +473,7 @@ export interface FeedTabOptions {
   /** Chat: the channel switch (My team | All teams | Announcements) over the list. */
   chans?: ChatChan[];
   /** Chat, staff on a team channel: which team's, as chips. */
-  teamPicks?: { label: string; on: boolean; act: Action }[] | null;
+  teamPicks?: { id: string; label: string; on: boolean; act: Action }[] | null;
   /** Chat, event staff seated on a team: the "Only my team's chat" switch (`act` flips it). */
   ownTeam?: { on: boolean; act: Action } | null;
   /** Chat: the host's staff can't read team chats on this board (lib/eventChatRules TEAM_CHATS_PRIVATE_NOTE). */
@@ -603,7 +603,22 @@ export function feedTabUi(o: FeedTabOptions): Node {
   }
 
   // The chat's channels are a switch on the list itself (`chans`); staff pick a team's under it.
-  if (o.pane === 'chat' && o.teamPicks?.length) parts.push(rowOf(o.teamPicks.map((t) => boxChip(t.label, t.on, t.act)), 3), gap(4));
+  // A dropdown, not chips: a narrow panel wraps a dozen team chips into a stack.
+  if (o.pane === 'chat' && o.teamPicks?.length) {
+    const on = o.teamPicks.find((t) => t.on) ?? o.teamPicks[0];
+    parts.push(
+      {
+        t: 'input',
+        name: 'tm',
+        kind: 'select',
+        options: o.teamPicks.map((t) => ({ v: t.id, label: t.label })),
+        value: on.id,
+        tip: 'Whose team chat to read',
+        on: on.act,
+      } as Node,
+      gap(4),
+    );
+  }
   if (o.pane === 'chat' && o.ownTeam) {
     const words = ownTeamChatLabel(o.ownTeam.on);
     parts.push(muted(words.label, { font: 'small', align: 'r', on: o.ownTeam.act, tip: words.tip }), gap(4));

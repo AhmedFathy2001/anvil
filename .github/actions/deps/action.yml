@@ -1,0 +1,29 @@
+name: Node + dependencies
+description: >-
+  Node 22 and node_modules. node_modules itself is cached, keyed on the exact Node version and the
+  lockfile, so a hit skips `npm ci` entirely (a restore is ~10s; a cold `npm ci` is ~1 min). Any
+  lockfile change misses the key and installs from scratch: nothing partial is ever restored.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      with:
+        node-version: 22
+
+    - name: Node version for the cache key
+      id: node
+      shell: bash
+      run: echo "version=$(node --version)" >> "$GITHUB_OUTPUT"
+
+    - name: Restore node_modules
+      id: modules
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules
+        key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.version }}-${{ hashFiles('package-lock.json') }}
+
+    - name: Install
+      if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci
