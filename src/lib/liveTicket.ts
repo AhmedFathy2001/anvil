@@ -14,7 +14,7 @@ import { readsEveryTeam } from '@/lib/eventChatRules';
 import type { PushScope } from '@/lib/push/ticket';
 
 export type LiveTicketAccess = Pick<ChatAccess, 'eventId' | 'member' | 'staff' | 'ownTeamOnly' | 'solo' | 'teamId'> &
-  Partial<Pick<ChatAccess, 'rank' | 'teamChatsPrivate'>>;
+  Partial<Pick<ChatAccess, 'rank' | 'teamChatsPrivate' | 'seatedOnBoard'>>;
 
 /** The ticket's scope for this viewer, or null when they may not read the board at all. */
 export function liveTicketScope(access: LiveTicketAccess | null, userId: number, board: { teamIds: number[]; hidden: boolean }): PushScope | null {

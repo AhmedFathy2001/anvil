@@ -45,11 +45,6 @@ export interface GameValue {
   unit?: 'ticks';
   /** A log-page counter line that, when the page carries it, says this better: ours is then hidden. */
   supersededBy?: string;
-  /**
-   * Added to the stored value when shown (the stored value is the game var's, untouched); with it set,
-   * a stored 0 or less shows nothing.
-   */
-  shownOffset?: number;
 }
 
 export const DOOM_PAGE = 'Doom of Mokhaiotl';
@@ -68,13 +63,9 @@ const doomKey = (level: string) => (level === '8+' ? '8Plus' : level);
 
 // Ids from RuneLite's gameval (runelite-api 1.13.9: VarPlayerID / VarbitID), checked with javap.
 export const GAME_VALUES: GameValue[] = [
-  // DOM_DEEPEST_LEVEL, TOTAL_DOM_LEVELS. The varp counts one below the log's "Deepest delve", which is
-  // the deepest level cleared (verified on prod: varp 9, log 10, the player's deepest clear is 10). So
-  // it is stored as read and shown + 1 as "Deepest delve", and hidden where the page's own line is held.
-  {
-    key: 'doomDeepest', page: DOOM_PAGE, label: 'Deepest delve', source: varp(4806), keep: 'max', ceiling: 100_000,
-    supersededBy: 'Deepest delve', shownOffset: 1,
-  },
+  // TOTAL_DOM_LEVELS. DOM_DEEPEST_LEVEL (4806) is NOT read: it holds the last recorded depth, not the
+  // all-time deepest (the owner's read 9 against a log "Deepest delve" of 10, and can sit below it for
+  // someone who went deeper earlier). "Deepest delve" comes only from the log page's own line.
   { key: 'doomDelves', page: DOOM_PAGE, label: 'Total delves', source: varp(4807), keep: 'max', ceiling: COUNT_CEILING },
   // DOM_LEVEL_1..8_COMPLETIONS (4808..4815), DOM_LEVEL_8_PLUS_COMPLETIONS (4816): completions of level
   // 8 itself, and of every level past it. The log's "Deep delves" is the two together (21 + 11 = 32 on
@@ -279,8 +270,8 @@ export function gameStatsByPage(rows: { key: string; value: number }[]): Record<
     if (value == null) continue;
     // Doom's per-level rows go in the table below, not the headline.
     if (v.key.startsWith('doomLevel') || v.key.startsWith('doomBest')) continue;
-    if ((v.unit === 'ticks' || v.shownOffset != null) && value <= 0) continue;
-    page(v.page).facts.push({ label: v.label, value: shown(v, value + (v.shownOffset ?? 0)), ...(v.supersededBy ? { supersededBy: v.supersededBy } : {}) });
+    if (v.unit === 'ticks' && value <= 0) continue;
+    page(v.page).facts.push({ label: v.label, value: shown(v, value), ...(v.supersededBy ? { supersededBy: v.supersededBy } : {}) });
   }
 
   // "Deep delves" as the log counts them: level 8 completions and every level past it, together.

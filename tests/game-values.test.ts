@@ -27,7 +27,7 @@ test('the shipped list is key + source only, every key unique, every var id chec
   for (const v of shipped) assert.deepEqual(Object.keys(v).sort(), ['key', 'source']);
   const id = (key: string) => GAME_VALUES.find((v) => v.key === key)!.source;
   // runelite-api 1.13.9 VarPlayerID / VarbitID.
-  assert.deepEqual(id('doomDeepest'), { type: 'varp', id: 4806 });
+  assert.equal(GAME_VALUES.some((v) => v.key === 'doomDeepest'), false, 'DOM_DEEPEST_LEVEL is the last depth, not the deepest');
   assert.deepEqual(id('doomDelves'), { type: 'varp', id: 4807 });
   assert.deepEqual(id('doomLevel1'), { type: 'varp', id: 4808 });
   assert.deepEqual(id('doomLevel8'), { type: 'varp', id: 4815 });
@@ -112,7 +112,7 @@ test('ticks read as the game prints times', () => {
 
 test('a page shows what we hold and nothing we do not', () => {
   const stats = gameStatsByPage([
-    { key: 'doomDeepest', value: 10 },
+    { key: 'doomDeepest', value: 10 }, // stored before the list dropped it: kept, not shown
     { key: 'doomDelves', value: 1036 },
     { key: 'doomLevel1', value: 200 },
     { key: 'doomLevel8', value: 21 },
@@ -132,7 +132,6 @@ test('a page shows what we hold and nothing we do not', () => {
   assert.deepEqual(Object.keys(stats).sort(), ['Doom of Mokhaiotl', 'Fortis Colosseum']);
   const doom = stats['Doom of Mokhaiotl'];
   assert.deepEqual(doom.facts, [
-    { label: 'Deepest delve', value: '11', supersededBy: 'Deepest delve' }, // the varp is one below the log's
     { label: 'Total delves', value: '1,036' },
     { label: 'Deep delves', value: '32' }, // level 8 and past it, together, as the log counts them
     { label: 'Personal best', value: '9:32', from: 'log' },

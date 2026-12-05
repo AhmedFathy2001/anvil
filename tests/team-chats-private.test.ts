@@ -143,3 +143,10 @@ test('plugin chat pane shows players the note when team chats are private', () =
   assert.ok(!JSON.stringify(feedTabUi({ ...pane })).includes(TEAM_CHATS_PRIVATE_NOTE));
   assert.ok(!TEAM_CHATS_PRIVATE_NOTE.includes('·'), 'no middle dots');
 });
+
+test('playing is per person: asking from an unseated character doesn’t widen a host who plays', () => {
+  const host = { member: true, staff: true, rank: 3, teamChatsPrivate: true, teamId: null, seatedOnBoard: true };
+  assert.equal(readsEveryTeam(host), false, 'another character holds a team seat');
+  assert.equal(canReadChannel(host, 'team:7'), false);
+  assert.equal(readsEveryTeam({ ...host, seatedOnBoard: false }), true, 'no team seat on any character');
+});

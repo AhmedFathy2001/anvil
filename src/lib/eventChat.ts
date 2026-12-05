@@ -136,6 +136,8 @@ export interface ChatAccess {
    * (lib/eventChatRules readsEveryTeam).
    */
   teamChatsPrivate: boolean;
+  /** Holds a team seat on this board with any character (eventChatRules ChannelViewer.seatedOnBoard). */
+  seatedOnBoard: boolean;
 }
 
 /**
@@ -186,7 +188,7 @@ async function participantOf(
   eventId: number,
   userId: number,
   pick: ChatSeatPick | null | undefined,
-): Promise<{ teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean } | null> {
+): Promise<{ teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean; seatedOnBoard: boolean } | null> {
   const seats = await db
     .select({
       id: eventParticipants.id,
@@ -203,7 +205,7 @@ async function participantOf(
     .orderBy(eventParticipants.id);
   const seat = pickSeat(seats, pick);
   // The choice is the person's, on every seat they hold here: any seat set means it's on.
-  return seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly) } : null;
+  return seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly), seatedOnBoard: seats.some((s) => s.teamId != null) } : null;
 }
 
 /**
@@ -261,6 +263,7 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
     // their staff job or their team narrows nothing.
     ownTeamOnly: !!part?.ownTeamOnly && canChooseOwnTeamChat({ staffKind, teamId, solo, teamChatsPrivate }),
     teamChatsPrivate,
+    seatedOnBoard: part?.seatedOnBoard ?? false,
   };
 }
 

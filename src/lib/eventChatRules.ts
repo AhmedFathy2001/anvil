@@ -290,6 +290,12 @@ export interface ChannelViewer {
    * without a seat (not playing) still read every team's. Anvil platform staff are not narrowed.
    */
   teamChatsPrivate?: boolean;
+  /**
+   * Holds a team seat on this board with ANY of their characters (not only the one asking). "Playing"
+   * for the private-board rule is per person: a host who plays on a team can't read the others by
+   * asking from an unseated or unassigned character. Unset (pure callers): falls back to teamId.
+   */
+  seatedOnBoard?: boolean;
 }
 
 /**
@@ -300,9 +306,10 @@ export interface ChannelViewer {
  * PLATFORM_CHAT_RANK), who handle abuse reports. Every path that shows or sends another team's chat
  * asks this one question.
  */
-export function readsEveryTeam(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId'>): boolean {
+export function readsEveryTeam(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId' | 'seatedOnBoard'>): boolean {
   if (!v.staff || v.ownTeamOnly) return false;
-  return !v.teamChatsPrivate || v.teamId == null || v.rank >= PLATFORM_CHAT_RANK;
+  const plays = v.seatedOnBoard ?? v.teamId != null;
+  return !v.teamChatsPrivate || !plays || v.rank >= PLATFORM_CHAT_RANK;
 }
 
 /** Reading: 'all' and 'announce' for anyone on the board; a team's channel for that team, and staff who read every team. */
@@ -320,7 +327,7 @@ export const TEAM_CHATS_PRIVATE_HOST_NOTE = 'Team chats are private to players o
 export const TEAM_CHATS_PRIVATE_STAFF_NOTE = 'Team chats are private on this board. You can read them as Anvil staff.';
 
 /** Which of the private-board notes this viewer sees (null on a board whose team chats aren't private, or solo). */
-export function teamChatsPrivateNote(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId'> & { solo?: boolean }): string | null {
+export function teamChatsPrivateNote(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId' | 'seatedOnBoard'> & { solo?: boolean }): string | null {
   if (!v.teamChatsPrivate || v.solo) return null;
   if (!readsEveryTeam(v)) return TEAM_CHATS_PRIVATE_NOTE;
   return v.rank >= PLATFORM_CHAT_RANK ? TEAM_CHATS_PRIVATE_STAFF_NOTE : TEAM_CHATS_PRIVATE_HOST_NOTE;
