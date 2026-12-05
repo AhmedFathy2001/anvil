@@ -209,7 +209,7 @@ test('a team’s private chat is pushed live to the board’s staff, not every m
   assert.deepEqual(teamChatStaffListeners(staff, [4, 6]), [1, 2, 4]);
   assert.deepEqual(teamChatStaffListeners(staff, []), [1, 2]);
   // The read rule is untouched: moderation of 'all' and 'announce', and opening a channel, still work.
-  assert.match(src('lib/eventChat.ts'), /eventTeamChatStaffUserIds\(eventId\), ownTeamOnlyUserIds\(eventId\)/);
+  assert.match(src('lib/eventChat.ts'), /teamUserIds\(team, eventId\), eventTeamChatStaffUserIds\(eventId\)/);
 });
 
 // ── C. Public pages leave out a platform-banned owner's characters ──────────────────────────────
