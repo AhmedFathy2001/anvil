@@ -1,3 +1,5 @@
+import { HISCORES_ACTIVITIES } from '@/lib/hiscoresActivities';
+
 /**
  * WHEN A MEMBER IS WORTH ASKING THE HISCORES ABOUT AGAIN.
  *
@@ -71,11 +73,27 @@ export const PLUGIN_RECONCILE_MS = 6 * 60 * MINUTE;
 export const PLUGIN_BLIND_RECONCILE_MS = 10 * MINUTE; // under the 15-min tick, so every tick
 
 /**
- * Hiscores keys the released plugin never pushes. Doom of Mokhaiotl prints no "Your X kill count is"
- * line (its count is "Deep delves completed: N"); plugin fix/doom-deep-delves pushes it. Drop the key
- * here once that release is what members run.
+ * The hiscores ACTIVITIES the released plugin pushes (Anvil.Plugin ActivityStats: clue tiers read off
+ * the collection-log varbits, Colosseum glory, the collection-log count). Every other activity
+ * (rifts closed, Soul Wars zeal, LMS, PvP Arena, Bounty Hunter, league and deadman points) only ever
+ * moves on the hiscores. Add a key here when a plugin release that pushes it is what members run.
  */
-export const PLUGIN_UNPUSHABLE_KEYS: ReadonlySet<string> = new Set(['doomOfMokhaiotl']);
+export const PLUGIN_PUSHED_ACTIVITY_KEYS: ReadonlySet<string> = new Set([
+  'cluesAll', 'cluesBeginner', 'cluesEasy', 'cluesMedium', 'cluesHard', 'cluesElite', 'cluesMaster',
+  'colosseumGlory', 'collectionsLogged',
+]);
+
+/**
+ * Hiscores keys the released plugin never pushes: every activity it doesn't (above), and Doom of
+ * Mokhaiotl, which prints no "Your X kill count is" line (its count is "Deep delves completed: N");
+ * plugin fix/doom-deep-delves pushes it. Drop Doom here once that release is what members run.
+ * Skills and the other bosses are pushed. A board scoring one of these polls the hiscores every tick
+ * (PLUGIN_BLIND_RECONCILE_MS) instead of waiting out the plugin-first reconcile.
+ */
+export const PLUGIN_UNPUSHABLE_KEYS: ReadonlySet<string> = new Set([
+  'doomOfMokhaiotl',
+  ...HISCORES_ACTIVITIES.map((a) => a.key).filter((k) => !PLUGIN_PUSHED_ACTIVITY_KEYS.has(k)),
+]);
 
 export interface SweepDueInput {
   /** A competition row or stat tile still waiting on its first reading. Always due. */
