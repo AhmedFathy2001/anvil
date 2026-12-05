@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { foreignOr } from '@/lib/pluginForeign';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { clanMemberships, memberClog, memberClogItems, memberClogKc, moments } from '@/db/schema';
+import { clanMemberships, memberClog, memberClogItems, memberClogKc, memberProgress, moments } from '@/db/schema';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { rateLimitByKey, rateLimitHeaders } from '@/lib/rate-limit';
 import { clogPageIndex, clogTotalSlots, groupObtainedItems } from '@/lib/clogDataset';
@@ -12,6 +12,8 @@ import { creditClogUnlocks, reconcileGuessedClogCredits, recheckClogPageTiles } 
 import { track } from '@/lib/analytics';
 import { parseStamp } from '@/lib/dbTime';
 import { labQuarantine } from '@/lib/lab';
+import { logTimeKey, splitLogTimes } from '@/lib/gameValues';
+import { log } from '@/lib/logger';
 import { worldModeIgnored, worldModeOf } from '@/lib/worldModeRequest';
 import type { WorldMode } from '@/lib/worldModes';
 
@@ -146,11 +148,22 @@ export async function POST(request: Request) {
     // Unknown page names are dropped rather than stored: the catalogue is what the profile renders
     // from, so a page we can't place would be invisible data — and a typo'd or spoofed name would
     // sit in the table forever. A genuinely new page means the dataset needs a rebuild.
-    if (!name || !index.has(name)) continue;
+    if (!name || !index.has(name)) {
+      // Said once in the log: a page the client read but we can't place (a renamed or new entry).
+      if (name) log.info('clog.page-unknown', { accountId: member.accountId, page: name });
+      continue;
+    }
 
     const obtained = int(raw?.obtained, MAX_ITEMS_PER_PAGE);
     const total = int(raw?.total, MAX_ITEMS_PER_PAGE);
     if (obtained == null || total == null || total === 0) continue;
+
+    // Time lines ("Personal Best: 9:32") ride with the counts, marked by the plugin; they're kept as
+    // the page's times (lib/gameValues logTimeKey), never as kill counts. Stored whatever the items do.
+    const split = raw?.counts && typeof raw.counts === 'object' && !Array.isArray(raw.counts)
+      ? splitLogTimes(raw.counts as Record<string, unknown>)
+      : null;
+    if (split && split.times.length > 0) await storeLogTimes(member.accountId, name, split.times);
 
     const items = Array.isArray(raw?.items) ? (raw.items as IncomingItem[]) : [];
     if (items.length > MAX_ITEMS_PER_PAGE) continue;
@@ -177,6 +190,7 @@ export async function POST(request: Request) {
     // "this member's page was deleted because we didn't recognise the new drop".
     if (rows.length !== obtained) {
       skippedPages++;
+      log.info('clog.page-skipped', { accountId: member.accountId, page: name, obtained, matched: rows.length, sent: items.length });
       continue;
     }
 
@@ -188,8 +202,9 @@ export async function POST(request: Request) {
       .where(and(eq(memberClogItems.accountId, member.accountId), eq(memberClogItems.pageName, name)));
     const previous = new Map(existing.map((r) => [r.itemId, r]));
 
-    // Counter lines as pushed, normalised the way they are stored, so they can be compared too.
-    const counts = raw?.counts;
+    // Counter lines as pushed (times already taken out), normalised the way they are stored, so they
+    // can be compared too.
+    const counts = split?.counts;
     const countRows =
       counts && typeof counts === 'object' && !Array.isArray(counts)
         ? Object.entries(counts as Record<string, unknown>)
@@ -315,6 +330,22 @@ export async function POST(request: Request) {
     .onConflictDoUpdate({ target: memberClog.accountId, set: header });
 
   return NextResponse.json({ ok: true, pages: pagesWritten, items: itemsWritten, skipped: skippedPages, syncedPages });
+}
+
+/**
+ * A log page's time lines, one member_progress row each. A best time only ever goes down: an older
+ * client or a retried push never raises one.
+ */
+async function storeLogTimes(accountId: number, page: string, times: { label: string; centis: number }[]) {
+  const now = new Date().toISOString();
+  await db
+    .insert(memberProgress)
+    .values(times.map((t) => ({ accountId, key: logTimeKey(page, t.label), value: t.centis, updatedAt: now })))
+    .onConflictDoUpdate({
+      target: [memberProgress.accountId, memberProgress.key],
+      set: { value: sql`excluded.value`, updatedAt: now },
+      setWhere: sql`excluded.value < ${memberProgress.value}`,
+    });
 }
 
 /**

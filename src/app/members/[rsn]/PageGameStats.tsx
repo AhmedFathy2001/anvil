@@ -3,20 +3,29 @@ import type { PageGameStats as Stats } from '@/lib/gameValues';
 
 /**
  * A log page's boss stats the game keeps (lib/gameValues): Doom's per-level delves and times, the
- * Colosseum's waves and run times, TzHaar-Ket-Rak's challenges. Lifetime numbers from the game, plus
- * per-wave clears that only count from the day tracking began, and say so.
+ * Colosseum's waves and run times, and any time the log page itself prints (marked as such).
+ * Lifetime numbers from the game, plus per-wave clears that only count from the day tracking began,
+ * and say so.
  */
 export default function PageGameStats({ stats, shown = [] }: { stats: Stats; shown?: string[] }) {
-  // The page's own counter lines (read off the log) may already say "Deepest delve": once is enough.
+  // The page's own counter lines (read off the log) may already say "Total delves": once is enough.
+  // A line that says it better ("Deepest delve" over our "Deepest level cleared") hides ours too.
   const already = new Set(shown.map((l) => l.trim().toLowerCase()));
-  const facts = stats.facts.filter((f) => !already.has(f.label.toLowerCase()));
+  const facts = stats.facts.filter(
+    (f) => !already.has(f.label.toLowerCase()) && !(f.supersededBy && already.has(f.supersededBy.toLowerCase())),
+  );
   return (
     <div className="mb-3 space-y-2">
       {facts.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {facts.map((f) => (
-            <span key={f.label} className="text-xs text-text-muted">
+            <span
+              key={f.label}
+              className="text-xs text-text-muted"
+              title={f.from === 'log' ? 'Read off this page of your collection log in game' : undefined}
+            >
               {f.label}: <span className="font-mono text-foreground/90">{f.value}</span>
+              {f.from === 'log' && <span className="text-[10px] text-text-dim"> (from the log page)</span>}
             </span>
           ))}
         </div>

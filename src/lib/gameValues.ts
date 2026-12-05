@@ -1,6 +1,6 @@
 // Boss stats the GAME keeps but neither the hiscores nor the collection-log sync hand us: Doom of
-// Mokhaiotl's per-level delves and best times, the Fortis Colosseum's waves, glory and run times (the whole run, waves 1 to Sol),
-// TzHaar-Ket-Rak's challenge completions. All of them are player vars the client already holds.
+// Mokhaiotl's per-level delves and best times, the Fortis Colosseum's waves, glory and run times (the whole run,
+// waves 1 to Sol). All of them are player vars the client already holds.
 //
 // SITE-DRIVEN, like lib/gameCounters: /api/plugin/config ships `gameValues` ([{ key, source }]), the
 // plugin reads each var on its half-minute account-progress sample and pushes the ones that moved to
@@ -8,10 +8,17 @@
 // later is an entry here, not a plugin release. A site without the list: the plugin reads nothing
 // extra. A plugin without it: nothing arrives, nothing breaks.
 //
-// PER-WAVE CLEARS are the other half. The game keeps no lifetime count per wave for the Colosseum,
-// the Inferno or the Fight Caves, so those are counted here, from each run the plugin reports
+// PER-WAVE CLEARS are the other half. The game keeps no lifetime count per wave for the Colosseum, so
+// those are counted here, from each run the plugin reports
 // (`runs` on the same push), and only from the day this started. Every number of that kind is
-// labelled "since tracking began" wherever it is shown — it is never the account's lifetime.
+// labelled "since tracking began" wherever it is shown — it is never the account's lifetime. (The
+// Inferno, the Fight Caves and TzHaar-Ket-Rak's challenges were dropped as irrelevant; their stored
+// rows are left alone and simply no longer shown.)
+//
+// LOG-PAGE TIMES are the third. A collection-log page can print a time ("Personal Best: 9:32" on
+// Doom, the whole run, levels 1 to 8) that no var holds. The plugin reads it off the opened page and
+// the clog route stores it here as a `logTime|<page>|<label>` row in centiseconds (logTimeKey),
+// shown on that page and marked as read off the log.
 //
 // Pure (no db): tests/game-values.test.ts runs it under plain node.
 
@@ -36,12 +43,12 @@ export interface GameValue {
   ceiling: number;
   /** 'ticks': a game-tick duration (0.6s each), shown as a time. */
   unit?: 'ticks';
+  /** A log-page counter line that, when the page carries it, says this better: ours is then hidden. */
+  supersededBy?: string;
 }
 
 export const DOOM_PAGE = 'Doom of Mokhaiotl';
 export const COLOSSEUM_PAGE = 'Fortis Colosseum';
-export const INFERNO_PAGE = 'The Inferno';
-export const FIGHT_CAVES_PAGE = 'The Fight Caves';
 
 const varbit = (id: number): GameValueSource => ({ type: 'varbit', id });
 const varp = (id: number): GameValueSource => ({ type: 'varp', id });
@@ -50,17 +57,23 @@ const COUNT_CEILING = 10_000_000;
 // A tick duration: 1,000,000 ticks is a week of game time, far past any real run.
 const TIME_CEILING = 1_000_000;
 
-/** Doom levels as the game names them: 1 to 8, then "8+" (every delve past 8, the "deep delves"). */
+/** Doom levels as the game names them: 1 to 8, then "8+" (every delve past level 8). */
 export const DOOM_LEVELS = ['1', '2', '3', '4', '5', '6', '7', '8', '8+'] as const;
 const doomKey = (level: string) => (level === '8+' ? '8Plus' : level);
 
 // Ids from RuneLite's gameval (runelite-api 1.13.9: VarPlayerID / VarbitID), checked with javap.
 export const GAME_VALUES: GameValue[] = [
-  // DOM_DEEPEST_LEVEL, TOTAL_DOM_LEVELS.
-  { key: 'doomDeepest', page: DOOM_PAGE, label: 'Deepest delve', source: varp(4806), keep: 'max', ceiling: 100_000 },
+  // DOM_DEEPEST_LEVEL, TOTAL_DOM_LEVELS. The var is one short of the log's "Deepest delve" (9 against
+  // 10 on the owner's account): it reads as the deepest level CLEARED, the log as the deepest reached.
+  // Labelled for what it is rather than guessed up by one, and hidden where the page's own line is held.
+  {
+    key: 'doomDeepest', page: DOOM_PAGE, label: 'Deepest level cleared', source: varp(4806), keep: 'max', ceiling: 100_000,
+    supersededBy: 'Deepest delve',
+  },
   { key: 'doomDelves', page: DOOM_PAGE, label: 'Total delves', source: varp(4807), keep: 'max', ceiling: COUNT_CEILING },
-  // DOM_LEVEL_1..8_COMPLETIONS (4808..4815), DOM_LEVEL_8_PLUS_COMPLETIONS (4816). The 8+ count is the
-  // log's "Deep delves": the game prints "Delve level: 8+ (9)" for level 9 and below, and that var.
+  // DOM_LEVEL_1..8_COMPLETIONS (4808..4815), DOM_LEVEL_8_PLUS_COMPLETIONS (4816): completions of level
+  // 8 itself, and of every level past it. The log's "Deep delves" is the two together (21 + 11 = 32 on
+  // the owner's account), not the 8+ count alone.
   ...DOOM_LEVELS.map((level, i): GameValue => ({
     key: `doomLevel${doomKey(level)}`, page: DOOM_PAGE, label: `Level ${level} completions`,
     source: varp(4808 + i), keep: 'max', ceiling: COUNT_CEILING,
@@ -78,12 +91,6 @@ export const GAME_VALUES: GameValue[] = [
   { key: 'colosseumBestKill', page: COLOSSEUM_PAGE, label: 'Best run time', source: varbit(9811), keep: 'min', ceiling: TIME_CEILING, unit: 'ticks' },
   { key: 'colosseumLatestKill', page: COLOSSEUM_PAGE, label: 'Latest run time', source: varbit(9812), keep: 'latest', ceiling: TIME_CEILING, unit: 'ticks' },
   { key: 'colosseumGlory', page: COLOSSEUM_PAGE, label: 'Highest glory', source: varp(4130), keep: 'max', ceiling: COUNT_CEILING },
-  // JAD_CHALLENGE_1..6_COMPLETIONS (2905..2910). The catalogue has no TzHaar-Ket-Rak page of its own,
-  // so they sit on the Fight Caves page, beside the Jad they are about.
-  ...[1, 2, 3, 4, 5, 6].map((n): GameValue => ({
-    key: `jadChallenge${n}`, page: FIGHT_CAVES_PAGE, label: `Ket-Rak's challenge ${n}`,
-    source: varp(2904 + n), keep: 'max', ceiling: COUNT_CEILING,
-  })),
 ];
 
 const BY_KEY = new Map(GAME_VALUES.map((v) => [v.key, v]));
@@ -123,8 +130,6 @@ export interface WaveActivity {
 
 export const WAVE_ACTIVITIES: WaveActivity[] = [
   { id: 'colosseum', run: 'fortis colosseum', page: COLOSSEUM_PAGE, waves: 12, lifetimeKey: 'colosseumWaves' },
-  { id: 'inferno', run: 'inferno', page: INFERNO_PAGE, waves: 69 },
-  { id: 'fightcaves', run: 'fight cave', page: FIGHT_CAVES_PAGE, waves: 63 },
 ];
 
 /** member_progress key of one wave's clear count. */
@@ -141,7 +146,7 @@ export function isWaveKey(key: string): boolean {
 
 export interface WaveRun {
   activity: WaveActivity;
-  /** First and last wave this run cleared (a resumed Fight Caves starts past 1). */
+  /** First and last wave this run cleared. */
   from: number;
   to: number;
   /** When the run began, epoch seconds: the run's identity, so a retried push counts once. */
@@ -174,6 +179,46 @@ export function cleanRuns(raw: unknown, nowMs: number = Date.now()): WaveRun[] {
   return out;
 }
 
+// ── Times read off a log page ──────────────────────────────────────────────────────────────────
+
+/** The plugin marks a header line holding a time with this before its label; the value is centiseconds. */
+export const LOG_TIME_MARK = 'cs:';
+const LOG_TIME_PREFIX = 'logTime|';
+// 100 hours: past any run the log could print.
+const LOG_TIME_CEILING = 36_000_000;
+
+/** member_progress key of a time line read off a log page. Page names hold colons, never a pipe. */
+export const logTimeKey = (page: string, label: string) => `${LOG_TIME_PREFIX}${page}|${label}`;
+
+/**
+ * A page push's counter lines split in two: kill counts, and the time lines (label without the mark,
+ * centiseconds), each time inside the ceiling. A time the plugin could not have read is dropped.
+ */
+export function splitLogTimes(counts: Record<string, unknown>): { counts: Record<string, unknown>; times: { label: string; centis: number }[] } {
+  const rest: Record<string, unknown> = {};
+  const times: { label: string; centis: number }[] = [];
+  for (const [raw, value] of Object.entries(counts)) {
+    if (!raw.startsWith(LOG_TIME_MARK)) {
+      rest[raw] = value;
+      continue;
+    }
+    const label = raw.slice(LOG_TIME_MARK.length).trim().slice(0, 80);
+    if (label && Number.isInteger(value) && (value as number) > 0 && (value as number) <= LOG_TIME_CEILING) {
+      times.push({ label, centis: value as number });
+    }
+  }
+  return { counts: rest, times: times.slice(0, 4) };
+}
+
+/** Centiseconds as the log prints them: m:ss, h:mm:ss past the hour, hundredths only when there are any. */
+export function formatLogTime(centis: number): string {
+  const s = Math.floor(centis / 100);
+  const c = centis % 100;
+  const two = (n: number) => String(n).padStart(2, '0');
+  const clock = s >= 3600 ? `${Math.floor(s / 3600)}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}` : `${Math.floor(s / 60)}:${two(s % 60)}`;
+  return c > 0 ? `${clock}.${two(c)}` : clock;
+}
+
 // ── What a collection-log page shows ────────────────────────────────────────────────────────────
 
 /** A tick duration as the game prints it: m:ss.cc, or h:mm:ss.cc past the hour. */
@@ -187,9 +232,18 @@ export function formatTicks(ticks: number): string {
   return h > 0 ? `${h}:${two(m)}:${two(s)}.${two(c)}` : `${m}:${two(s)}.${two(c)}`;
 }
 
+export interface PageFact {
+  label: string;
+  value: string;
+  /** The page's own counter line that supersedes this one when it is held (see GameValue). */
+  supersededBy?: string;
+  /** 'log': read off the opened collection-log page rather than a game var. */
+  from?: 'log';
+}
+
 export interface PageGameStats {
   /** Headline numbers from the game itself (lifetime). */
-  facts: { label: string; value: string }[];
+  facts: PageFact[];
   /** Doom's per-level breakdown: lifetime completions and best time per level. */
   levels?: { level: string; clears: number | null; best: string | null }[];
   /** Per-wave clears since tracking began. Never lifetime. */
@@ -218,12 +272,28 @@ export function gameStatsByPage(rows: { key: string; value: number }[]): Record<
     // Doom's per-level rows go in the table below, not the headline.
     if (v.key.startsWith('doomLevel') || v.key.startsWith('doomBest')) continue;
     if (v.unit === 'ticks' && value <= 0) continue;
-    page(v.page).facts.push({ label: v.label, value: shown(v, value) });
+    page(v.page).facts.push({ label: v.label, value: shown(v, value), ...(v.supersededBy ? { supersededBy: v.supersededBy } : {}) });
   }
 
-  // "Deep delves" is the game's own name for the 8+ count; it heads the page like the log does.
-  const deep = held.get('doomLevel8Plus');
-  if (deep != null) page(DOOM_PAGE).facts.push({ label: 'Deep delves', value: deep.toLocaleString('en-US') });
+  // "Deep delves" as the log counts them: level 8 completions and every level past it, together.
+  const level8 = held.get('doomLevel8');
+  const past8 = held.get('doomLevel8Plus');
+  if (level8 != null && past8 != null) {
+    page(DOOM_PAGE).facts.push({ label: 'Deep delves', value: (level8 + past8).toLocaleString('en-US') });
+  }
+
+  // Times read off the log pages themselves (the log's "Personal Best" line), in the order held.
+  for (const r of rows) {
+    if (!r.key.startsWith(LOG_TIME_PREFIX) || r.value <= 0) continue;
+    const bar = r.key.indexOf('|', LOG_TIME_PREFIX.length);
+    if (bar < 0) continue;
+    const label = r.key.slice(bar + 1);
+    page(r.key.slice(LOG_TIME_PREFIX.length, bar)).facts.push({
+      label: label.charAt(0).toUpperCase() + label.slice(1).toLowerCase(),
+      value: formatLogTime(r.value),
+      from: 'log',
+    });
+  }
   const levels = DOOM_LEVELS.map((level) => {
     const clears = held.get(`doomLevel${doomKey(level)}`) ?? null;
     const best = held.get(`doomBest${doomKey(level)}`);
