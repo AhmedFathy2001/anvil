@@ -142,3 +142,36 @@ test('a post without a ref is sent as before (no wait, nothing kept)', async () 
   assert.ok(!post.url.includes('wait=true'));
   assert.equal((await db.select().from(s.discordPosts)).length, before);
 });
+
+// A host who turned "Submissions" off but kept "Tile completed" on: a drop that finishes a tile posts
+// the plain completion (no proof image); a drop that doesn't finish it posts nothing.
+test('submissions off, tile completed on: a finishing drop posts the completion instead', async () => {
+  const { notifySubmission } = await import('../src/lib/discord.ts');
+  const { saveEventDiscordPrefs } = await import('../src/lib/eventDiscordPrefs.ts');
+  const [ev] = await db.insert(s.events).values({ clanId, name: 'Quiet drops', boardSize: 5, startDate: new Date(Date.now() - 864e5).toISOString() }).returning();
+  const [team] = await db.insert(s.teams).values({ eventId: ev.id, name: 'Blue', color: '#0000ff' }).returning();
+  const [tile] = await db.insert(s.tiles).values({ eventId: ev.id, position: 0, label: 'Jar Obtained', tileType: 'drop' }).returning();
+  await saveEventDiscordPrefs(ev.id, { posts: { submissions: 'off' } });
+  const base = {
+    clanId, teamId: team.id, eventId: ev.id, eventName: 'Quiet drops', tileLabel: 'Jar Obtained', teamName: 'Blue', teamColor: '#0000ff',
+    creditPlayerName: 'Croke', amount: 1, currentTotal: 1, requiredAmount: 1, note: null, imageUrl: 'https://x/jar.png',
+    tileType: 'drop', tile: { id: tile.id, tileType: 'drop' } as never, submissionIds: [77],
+  };
+
+  await notifySubmission({ ...base, completed: false });
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0, 'progress alone stays quiet');
+
+  await notifySubmission({ ...base, completed: true });
+  const posts = calls.filter((c) => c.method === 'POST');
+  assert.equal(posts.length, 1);
+  const embed = (posts[0].body as { embeds: { title: string; image?: unknown }[] }).embeds[0];
+  assert.match(embed.title, /Tile complete/);
+  assert.equal(embed.image, undefined, 'no proof image: that is what the host turned off');
+  const rows = await db.select().from(s.discordPosts).where(eq(s.discordPosts.eventId, ev.id));
+  assert.deepEqual(rows.map((r) => r.kind), ['tileComplete']);
+
+  calls = [];
+  await saveEventDiscordPrefs(ev.id, { posts: { submissions: 'off', tileComplete: 'off' } });
+  await notifySubmission({ ...base, completed: true });
+  assert.equal(calls.filter((c) => c.method === 'POST').length, 0, 'both off: nothing');
+});
