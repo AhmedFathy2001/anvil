@@ -5,7 +5,7 @@ import { accounts, clanMemberships, clans, eventParticipants, events, teams, use
 import { completionAt } from '@/lib/panelRows';
 import { normalizeRsn, pluginRsnHintOnly, pluginViewerRsn, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
 import { boardChatSlow, boardChatTag, chatBlockOf, myChatNames, chatAccess, chatHistory, chatUnread, deleteChat, markChannelRead, mayRead, muteChat, pauseChat, sendChat, setOwnTeamChat, type ChatAccess, type ChatSeatPick, type ChatTarget, type SendResult } from '@/lib/eventChat';
-import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
+import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
 import { NO_REACTIONS, isClanMember, reactionSummaries, reactorNames, tallyOf } from '@/lib/momentReactions';
 import { modeMomentModesForClan, modeMomentsForClan, recentModeMomentCount, type MomentRow } from '@/lib/momentsStore';
 import type { WithRun } from '@/lib/feedRuns';
@@ -327,6 +327,7 @@ async function feedViewInner(request: Request, a: Args): Promise<View> {
         chans: chat.chans,
         teamPicks: chat.teamPicks,
         ownTeam: chat.ownTeam,
+        privateNote: chat.privateNote,
         feedId: chatFeedId(current.id, chat.channel),
         send: {
           act: 'chat-send',
@@ -400,6 +401,8 @@ export interface ChatPaneState {
   lock: ChatLock | null;
   /** Event staff seated on a team: "Only my team's chat" is theirs to flip. */
   ownTeamOffered: boolean;
+  /** The host switched off "Staff can read every team's chat": the line that says so, else null. */
+  privateNote: string | null;
 }
 
 /**
@@ -409,8 +412,9 @@ export interface ChatPaneState {
  * A solo board, or a player with no team, has no team segment.
  */
 export async function chatPaneState(access: ChatAccess, userId: number, eventId: number, a: ChatPaneArgs): Promise<ChatPaneState> {
-  // Staff read every team's channel, unless they play on a team and chose "Only my team's chat".
-  const everyTeam = access.staff && !access.ownTeamOnly;
+  // Staff read every team's channel, unless they play on a team and chose "Only my team's chat", or
+  // the host made this board's team chats private (lib/eventChatRules readsEveryTeam).
+  const everyTeam = readsEveryTeam(access);
   const teamList = access.solo
     ? []
     : everyTeam
@@ -443,7 +447,16 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
   const teamPicks =
     everyTeam && channel.startsWith('team:') && teamList.length > 1 ? teamList.map((t) => ({ id: t.id, name: t.name, on: t.id === myTeam })) : null;
   const lock = lockFor(channel, { block, paused: access.paused, staff: access.staff, rank: access.rank });
-  return { channel, rows, channels, myTeam, teamPicks, lock, ownTeamOffered: canChooseOwnTeamChat(access) };
+  return {
+    channel,
+    rows,
+    channels,
+    myTeam,
+    teamPicks,
+    lock,
+    ownTeamOffered: canChooseOwnTeamChat(access),
+    privateNote: access.teamChatsPrivate && !access.solo ? TEAM_CHATS_PRIVATE_NOTE : null,
+  };
 }
 
 /** The switch's `f` for a channel: 'team' for any team's, else the channel itself. */
@@ -488,7 +501,7 @@ export async function chatPane(access: ChatAccess, userId: number, eventId: numb
   const ownTeam = st.ownTeamOffered
     ? { on: access.ownTeamOnly, act: { a: 'post' as const, act: 'chat-own-team', args: { e: String(eventId), on: access.ownTeamOnly ? '0' : '1', s: `event:${eventId}`, f } } }
     : null;
-  return { channel, rows: st.rows, chans, teamPicks, lock: st.lock, ownTeam };
+  return { channel, rows: st.rows, chans, teamPicks, lock: st.lock, ownTeam, privateNote: st.privateNote };
 }
 
 // ── Actions (no redraw: the plugin reads an error line, or nothing) ─────────────────────────────

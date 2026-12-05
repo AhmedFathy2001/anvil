@@ -15,6 +15,7 @@ export default function EventChatFeedCard({ eventId, creator = false }: { eventI
     chatFeed: boolean;
     chatEnabled: boolean;
     chatPaused: boolean;
+    staffReadTeamChats: boolean;
     chatPlatformOn: boolean;
     standingsHidden: boolean;
     chatTag: string | null;
@@ -33,7 +34,7 @@ export default function EventChatFeedCard({ eventId, creator = false }: { eventI
       .catch(() => setError('Could not load'));
   }, [eventId]);
 
-  async function save(patch: Partial<{ chatFeed: boolean; chatEnabled: boolean; chatPaused: boolean; chatTag: string | null }>) {
+  async function save(patch: Partial<{ chatFeed: boolean; chatEnabled: boolean; chatPaused: boolean; staffReadTeamChats: boolean; chatTag: string | null }>) {
     if (!state) return;
     const before = state;
     setState({ ...state, ...patch });
@@ -128,6 +129,17 @@ export default function EventChatFeedCard({ eventId, creator = false }: { eventI
                 onChange={(v) => save({ chatPaused: v })}
                 label="Pause chat"
                 description="Read-only for everyone except you and your mods, straight away. Untick to reopen."
+              />
+            </div>
+          )}
+          {state.chatEnabled && (
+            <div className="mt-3">
+              <Checkbox
+                checked={state.staffReadTeamChats}
+                disabled={saving}
+                onChange={(v) => save({ staffReadTeamChats: v })}
+                label="Staff can read every team's chat"
+                description="On by default: your mods and admins can read and moderate every team's own channel. Untick to keep each team's chat to that team: your staff then read and post only in their own team's channel if they play, and see no team channels if they don't. All teams and Announcements stay as they are, and players are told your staff can't read team chats. Anvil staff can still read team chats to handle abuse reports."
               />
             </div>
           )}

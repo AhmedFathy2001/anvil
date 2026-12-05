@@ -127,6 +127,7 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   friends_host_renamed: { label: 'Friends event host renamed', color: 'text-text-muted' },
   editor_boards_set: { label: 'Board editor access set', color: 'text-gold' },
   event_entry_gates_changed: { label: 'Event entry rules changed', color: 'text-text-muted' },
+  event_chat_staff_read_changed: { label: 'Staff reading team chats changed', color: 'text-gold' },
   fees_closed_out: { label: 'Fees closed out', color: 'text-gold' },
   // Anvil platform staff correcting an event board (lib/staffBoardEdit): the note says what and why.
   platform_board_edit: { label: 'Board changed by Anvil staff', color: 'text-gold' },

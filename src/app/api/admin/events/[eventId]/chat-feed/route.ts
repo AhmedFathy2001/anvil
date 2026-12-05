@@ -5,7 +5,7 @@ import { db } from '@/db';
 import { clans, events } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { atLeast } from '@/lib/clanRoles';
-import { forgetChatTag, platformChatOn, setEventChat, setEventChatPaused } from '@/lib/eventChat';
+import { auditTeamChatsPrivate, forgetChatTag, platformChatOn, setEventChat, setEventChatPaused } from '@/lib/eventChat';
 import { chatTagOf, cleanChatTag, CHAT_TAG_MAX } from '@/lib/eventChatRules';
 import { mergeEventRulesPatch, parseEventRules, validateEventRules } from '@/lib/eventRules';
 import { requireClan } from '@/lib/clanContext';
@@ -16,7 +16,8 @@ import { refusePractice } from '@/lib/practiceGuard';
 // The board's in-game chat feed switch (lib/chatFeed): every team's notable drops and tile completions
 // in every participant's RuneLite chat. Host admins only — it shows each team what the others are
 // getting, which is the host's call. The same card holds the event chat's switches (lib/eventChat):
-// on/off for the board's private chat in the plugin's Feed tab, and pause.
+// on/off for the board's private chat in the plugin's Feed tab, pause, and "Staff can read every
+// team's chat" (events.rules teamChatsPrivate; lib/eventChatRules readsEveryTeam), which is audit-logged.
 
 async function scope(raw: string) {
   const eventId = Number(raw);
@@ -36,7 +37,8 @@ async function view(eventId: number) {
   });
   // clan-scope: this clan -- the event's own host, for the tag derived from its name
   const clan = row ? await db.query.clans.findFirst({ where: eq(clans.id, row.clanId), columns: { name: true } }) : null;
-  const stored = parseEventRules(row?.rules).chatTag;
+  const parsed = parseEventRules(row?.rules);
+  const stored = parsed.chatTag;
   return {
     // The chatbox tag (lib/eventChatRules): the host's own, or what the name gives.
     chatTag: stored,
@@ -45,6 +47,8 @@ async function view(eventId: number) {
     chatFeed: !!row?.chatFeed,
     chatEnabled: !!row?.chatEnabled,
     chatPaused: !!row?.chatPaused,
+    // On (the default) unless the host made this board's team chats private.
+    staffReadTeamChats: !parsed.teamChatsPrivate,
     chatPlatformOn: await platformChatOn(),
     standingsHidden: row ? standingsHidden(row) : false,
   };
@@ -68,19 +72,33 @@ export async function PUT(request: Request, { params }: { params: Promise<{ even
   if (s === 'forbidden') return NextResponse.json({ error: 'Admins only' }, { status: 403 });
   if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const body = await request.json().catch(() => null);
-  const keys = ['chatFeed', 'chatEnabled', 'chatPaused'] as const;
+  const keys = ['chatFeed', 'chatEnabled', 'chatPaused', 'staffReadTeamChats'] as const;
   const tagGiven = body && 'chatTag' in body && (typeof body.chatTag === 'string' || body.chatTag === null);
   if (!body || (!keys.some((k) => typeof body[k] === 'boolean') && !tagGiven)) {
-    return NextResponse.json({ error: 'Expected { chatFeed | chatEnabled | chatPaused: boolean } or { chatTag: string | null }' }, { status: 400 });
+    return NextResponse.json({ error: 'Expected { chatFeed | chatEnabled | chatPaused | staffReadTeamChats: boolean } or { chatTag: string | null }' }, { status: 400 });
   }
-  if (tagGiven) {
+  const privateGiven = typeof body.staffReadTeamChats === 'boolean';
+  if (tagGiven || privateGiven) {
     // clan-scope: this clan -- scope() checked the event is this clan's (eventInClan).
-    const row = await db.query.events.findFirst({ where: eq(events.id, s.eventId), columns: { rules: true } });
-    const checked = validateEventRules(mergeEventRulesPatch(row?.rules, { chatTag: cleanChatTag(body.chatTag) }));
+    const row = await db.query.events.findFirst({ where: eq(events.id, s.eventId), columns: { rules: true, name: true } });
+    const patch = {
+      ...(tagGiven ? { chatTag: cleanChatTag(body.chatTag) } : {}),
+      // Stored only when off (the default, on, stores nothing).
+      ...(privateGiven ? { teamChatsPrivate: body.staffReadTeamChats ? null : true } : {}),
+    };
+    const checked = validateEventRules(mergeEventRulesPatch(row?.rules, patch));
     if ('error' in checked) return NextResponse.json({ error: checked.error }, { status: 400 });
     // clan-scope: this clan -- scope() checked the event is this clan's (eventInClan).
     await db.update(events).set({ rules: checked.rules }).where(eq(events.id, s.eventId));
-    forgetChatTag(s.eventId);
+    if (tagGiven) forgetChatTag(s.eventId);
+    if (privateGiven) {
+      await auditTeamChatsPrivate(
+        { clanId: s.clanId, byUserId: s.userId },
+        { id: s.eventId, name: row?.name },
+        parseEventRules(row?.rules).teamChatsPrivate,
+        parseEventRules(checked.rules).teamChatsPrivate,
+      );
+    }
   }
   // clan-scope: this clan -- scope() checked the event is this clan's (eventInClan).
   if (typeof body.chatFeed === 'boolean') await db.update(events).set({ chatFeed: body.chatFeed }).where(eq(events.id, s.eventId));

@@ -284,22 +284,42 @@ export interface ChannelViewer {
    * to them as to any player. Their staff powers elsewhere (announcements, pause, moderation) stay.
    */
   ownTeamOnly?: boolean;
+  /**
+   * The host switched off "Staff can read every team's chat" (events.rules teamChatsPrivate): the host
+   * clan's staff read only their own team's channel. Anvil platform staff are not narrowed.
+   */
+  teamChatsPrivate?: boolean;
 }
 
-/** Reading: 'all' and 'announce' for anyone on the board; a team's channel for that team and staff. */
+/**
+ * Does this viewer read EVERY team's channel (not only their own)? Staff, unless they chose "Only my
+ * team's chat", or the host switched off "Staff can read every team's chat" (teamChatsPrivate) — which
+ * narrows the host clan's staff but never Anvil platform staff (rank PLATFORM_CHAT_RANK), who handle
+ * abuse reports. Every path that shows or sends another team's chat asks this one question.
+ */
+export function readsEveryTeam(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate'>): boolean {
+  if (!v.staff || v.ownTeamOnly) return false;
+  return !v.teamChatsPrivate || v.rank >= PLATFORM_CHAT_RANK;
+}
+
+/** Reading: 'all' and 'announce' for anyone on the board; a team's channel for that team, and staff who read every team. */
 export function canReadChannel(v: ChannelViewer, ch: ChatChannel): boolean {
   if (!v.member) return false;
   const team = channelTeam(ch);
-  return team == null || (v.staff && !v.ownTeamOnly) || v.teamId === team;
+  return team == null || readsEveryTeam(v) || v.teamId === team;
 }
+
+/** The line players see in the chat when the host's staff can't read team chats on this board. */
+export const TEAM_CHATS_PRIVATE_NOTE = 'The host’s staff can’t read team chats on this board.';
 
 /**
  * Who is offered "Only my team's chat": the event's own staff (the host clan's moderators and up)
  * who also hold a seat on one of its teams. Anvil staff with no job there, and staff without a team,
  * have no team of their own to narrow to.
  */
-export function canChooseOwnTeamChat(v: { staffKind: ChatStaffKind | null; teamId: number | null; solo?: boolean }): boolean {
-  return v.staffKind === 'event' && v.teamId != null && !v.solo;
+export function canChooseOwnTeamChat(v: { staffKind: ChatStaffKind | null; teamId: number | null; solo?: boolean; teamChatsPrivate?: boolean }): boolean {
+  // A board whose team chats are private already narrows them: nothing to choose.
+  return v.staffKind === 'event' && v.teamId != null && !v.solo && !v.teamChatsPrivate;
 }
 
 /** The switch's words: what pressing it does. */

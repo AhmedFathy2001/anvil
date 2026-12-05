@@ -816,6 +816,7 @@ function ChatPane({
         items={chat.channels.map((c) => ({ key: c.key, label: c.label, on: c.on, n: c.n, blue: c.key === 'all' }))}
         onPick={(k) => onChannel(k, chat.team)}
       />
+      {chat.note && <p className="text-xs text-text-muted">{chat.note}</p>}
       {(chat.teamPicks?.length || chat.ownTeam || chat.staff) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {chat.teamPicks?.map((t) => <Chip key={t.id} label={t.name} on={t.on} onClick={() => onTeam(t.id)} />)}

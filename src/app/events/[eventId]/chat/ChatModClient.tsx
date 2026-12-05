@@ -43,6 +43,8 @@ interface Data {
   sanctions: Sanction[];
   /** "Only my team's chat": offered to event staff who play on a team; null otherwise. */
   ownTeam: { on: boolean } | null;
+  /** The host switched off "Staff can read every team's chat": only the viewer's own team's channel is listed. */
+  teamChatsPrivate?: boolean;
 }
 
 /** How often the list refreshes itself while the tab is in view. */
@@ -230,6 +232,11 @@ export default function ChatModClient({ eventId }: { eventId: number }) {
                     ? 'Paused: read-only for everyone except the host and mods.'
                     : 'Open: the board’s players can talk.'}
             </p>
+            {data?.teamChatsPrivate && (
+              <p className="mt-1 text-xs text-text-muted">
+                The host turned off staff reading team chats on this board: you see only your own team’s.
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {ownTeamSwitch && (

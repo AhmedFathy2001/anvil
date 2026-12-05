@@ -38,7 +38,7 @@ before(async () => {
   C = await import('../src/lib/eventChat.ts');
   V = await import('../src/lib/pluginUi/feedView.ts');
   const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge' }).returning();
-  const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Winter Bingo', boardSize: 5, chatEnabled: true }).returning();
+  const [ev] = await db.insert(s.events).values({ clanId: clan.id, name: 'Winter Bingo', boardSize: 5, chatEnabled: true, startDate: '2020-01-01T00:00:00.000Z' }).returning();
   eventId = ev.id;
   [{ id: ruby }, { id: jade }] = await db.insert(s.teams).values([{ eventId, name: 'Ruby', color: '#cf4a3e' }, { eventId, name: 'Jade', color: '#3ecf62' }]).returning();
   // Hana hosts (clan admin) and plays on Ruby; Kev moderates without a seat; Rikkert plays Ruby, Saltbeard Jade.
@@ -114,7 +114,7 @@ test('on: her own team only, like a player; announcements and moderation of what
   const own = await C.channelTarget(eventId, `team:${ruby}`);
   assert.ok('u' in own && own.u.includes(u.Hana), 'her own team’s lines still reach her');
 
-  const mod = await C.chatModLines(eventId, { ownTeam: ruby });
+  const mod = await C.chatModLines(eventId, { teams: ruby });
   assert.equal(mod.some((l) => l.body === 'jade secret'), false);
   assert.equal(mod.some((l) => l.body === 'go ruby'), true);
   const jadeLine = (await C.chatModLines(eventId)).find((l) => l.body === 'jade secret')!;
