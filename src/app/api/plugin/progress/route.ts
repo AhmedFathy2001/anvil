@@ -7,6 +7,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolvePluginMember } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { cleanProgress, progressUpdates } from '@/lib/memberProgress';
+import { cleanRuns, WAVE_SINCE_KEY, waveKey, waveRunKey, type WaveRun } from '@/lib/gameValues';
 import { cleanItems, countDone, isItemCategory, serializeItems } from '@/lib/memberProgressItems';
 import { decodeCombatTasks } from '@/lib/combatTasks';
 import { labQuarantine } from '@/lib/lab';
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { progress?: unknown; items?: unknown; caVarps?: unknown; caPoints?: unknown; accountType?: unknown };
+  let body: { progress?: unknown; items?: unknown; caVarps?: unknown; caPoints?: unknown; accountType?: unknown; runs?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -136,8 +137,12 @@ export async function POST(request: Request) {
     itemsStored += 1;
   }
 
+  // WAVE RUNS (lib/gameValues): one Colosseum, Inferno or Fight Caves run each, as the waves it
+  // cleared. Counted per wave from now on, since the game keeps no per-wave lifetime count.
+  const runsCounted = await countWaveRuns(member.accountId, cleanRuns(body?.runs));
+
   const incoming = cleanProgress(Array.isArray(body?.progress) ? body.progress : []);
-  if (incoming.size === 0) return NextResponse.json({ ok: true, updated: 0, itemsStored, accountTypeStored, combatTasks: decodeReport(decode) });
+  if (incoming.size === 0) return NextResponse.json({ ok: true, updated: 0, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
 
   const keys = [...incoming.keys()];
   const existing = await db
@@ -146,7 +151,7 @@ export async function POST(request: Request) {
     .where(and(eq(memberProgress.accountId, member.accountId), inArray(memberProgress.key, keys)));
 
   const updates = progressUpdates(new Map(existing.map((r) => [r.key, r.value])), incoming);
-  if (updates.size === 0) return NextResponse.json({ ok: true, updated: 0, itemsStored, accountTypeStored, combatTasks: decodeReport(decode) });
+  if (updates.size === 0) return NextResponse.json({ ok: true, updated: 0, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
 
   const now = new Date().toISOString();
   // One upsert for every changed key, not a round trip each.
@@ -158,7 +163,53 @@ export async function POST(request: Request) {
       set: { value: sql`excluded.value`, updatedAt: now },
     });
 
-  return NextResponse.json({ ok: true, updated: updates.size, itemsStored, accountTypeStored, combatTasks: decodeReport(decode) });
+  return NextResponse.json({ ok: true, updated: updates.size, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
+}
+
+/**
+ * Count each run's cleared waves, once. A run is known by its activity and start time: the claim
+ * row (`waveRun.<activity>`) only ever moves FORWARD, under the row lock of a conditional upsert, so
+ * a retried push — or two of them racing — finds its run already claimed and adds nothing. The
+ * trade: a run that arrives after a LATER run of the same activity is dropped, which only an
+ * out-of-order retry can cause.
+ */
+// The wave keys are written only here: a `progress` row naming one is refused (lib/memberProgress
+// doesn't know them), so a client can't set its own count.
+async function countWaveRuns(accountId: number, runs: WaveRun[]): Promise<number> {
+  let counted = 0;
+  // Oldest first, so a push carrying two runs claims both.
+  for (const run of [...runs].sort((a, b) => a.at - b.at)) {
+    const ok = await db.transaction(async (tx) => {
+      const now = new Date().toISOString();
+      const claimed = await tx
+        .insert(memberProgress)
+        .values({ accountId, key: waveRunKey(run.activity.id), value: run.at, updatedAt: now })
+        .onConflictDoUpdate({
+          target: [memberProgress.accountId, memberProgress.key],
+          set: { value: sql`excluded.value`, updatedAt: now },
+          setWhere: sql`${memberProgress.value} < excluded.value`,
+        })
+        .returning({ id: memberProgress.id });
+      if (claimed.length === 0) return false;
+      const rows = [];
+      for (let w = run.from; w <= run.to; w++) rows.push({ accountId, key: waveKey(run.activity.id, w), value: 1, updatedAt: now });
+      await tx
+        .insert(memberProgress)
+        .values(rows)
+        .onConflictDoUpdate({
+          target: [memberProgress.accountId, memberProgress.key],
+          set: { value: sql`${memberProgress.value} + 1`, updatedAt: now },
+        });
+      // When counting began: the first run ever counted. Kept, never moved.
+      await tx
+        .insert(memberProgress)
+        .values({ accountId, key: WAVE_SINCE_KEY, value: run.at, updatedAt: now })
+        .onConflictDoNothing();
+      return true;
+    });
+    if (ok) counted++;
+  }
+  return counted;
 }
 
 /**

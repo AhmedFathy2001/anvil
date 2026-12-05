@@ -1,5 +1,5 @@
 import { db } from '@/db';
-import { memberClog, memberClogItems, memberClogKc, memberPersonalBests } from '@/db/schema';
+import { memberClog, memberClogItems, memberClogKc, memberPersonalBests, memberProgress } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { clogPageItems, clogPageNames } from '@/lib/clogDataset';
 import { buildClogProfile, formatPersonalBest, matchBestsToPages, titleCaseActivity, type BestTime } from '@/lib/clogProfile';
@@ -9,6 +9,7 @@ import { statSnapshotOf } from '@/lib/roster';
 import { getItemPrices } from '@/lib/itemPrices';
 import { BOSSES } from '@/lib/constants';
 import { killcountsForPage } from '@/lib/clogKillcounts';
+import { gameStatsByPage } from '@/lib/gameValues';
 import type { CollectionLogProps } from '@/app/members/[rsn]/CollectionLog';
 
 // Reading a member's synced log for their profile page. One place, because the catalogue slice the
@@ -32,7 +33,7 @@ export { formatPersonalBest } from '@/lib/clogProfile';
  * the true one.
  */
 export async function getCollectionLog(accountId: number, rsn: string, clanId: number | null = null): Promise<CollectionLogProps> {
-  const [header, items, bests, luck, counters, lastSnapshot] = await Promise.all([
+  const [header, items, bests, luck, counters, lastSnapshot, progressRows] = await Promise.all([
     db.query.memberClog.findFirst({ where: eq(memberClog.accountId, accountId) }),
     db
       .select({
@@ -64,6 +65,12 @@ export async function getCollectionLog(accountId: number, rsn: string, clanId: n
       .from(memberClogKc)
       .where(eq(memberClogKc.accountId, accountId)),
     statSnapshotOf(accountId),
+    // Boss stats the game keeps and per-wave clears (lib/gameValues), off the progress push. The
+    // account card's own keys ride along and are ignored by the fold.
+    db
+      .select({ key: memberProgress.key, value: memberProgress.value })
+      .from(memberProgress)
+      .where(eq(memberProgress.accountId, accountId)),
   ]);
 
   // Boss killcounts off the last sweep, as the fallback. Parsed once here rather than per page.
@@ -168,6 +175,7 @@ export async function getCollectionLog(accountId: number, rsn: string, clanId: n
     rarityById,
     groups,
     killcounts,
+    gameStats: gameStatsByPage(progressRows),
     closest,
     recent: view.recent,
     // Only the fields the panel renders: the assessment objects behind them are server-side detail

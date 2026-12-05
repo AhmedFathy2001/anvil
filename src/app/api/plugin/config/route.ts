@@ -19,6 +19,7 @@ import { regionIds, tripNamesOf } from '@/lib/tripContent';
 import { serverInfo } from '@/lib/serverInfo';
 import { pluginClansFor } from '@/lib/pluginClans';
 import { combatTaskVarps } from '@/lib/combatTasks';
+import { pluginGameValues } from '@/lib/gameValues';
 import { accountForCharacter, accountStanding, playedCharacter, type PlayedCharacter } from '@/lib/pluginAccount';
 import { h2hDropItemIdsForAccount } from '@/lib/h2h';
 import { huntReportItemIds, inRunningRush } from '@/lib/itemHuntDb';
@@ -174,6 +175,8 @@ export async function GET(request: Request) {
         // The varps combat-achievement completion is bit-packed into. Sent from here so a game
         // update that adds one is a data change on the server, not a plugin release.
         caVarps: combatTaskVarps(),
+        // Boss stats the game keeps (lib/gameValues), read on the account-progress sample.
+        gameValues: pluginGameValues(),
         trackedStats: [],
         // With no bingo event the plugin still pushes the active SOTW/BOTW metric so weekly moves live.
         trackedKcNames: weeklyNames.kc,
