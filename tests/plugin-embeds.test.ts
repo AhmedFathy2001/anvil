@@ -252,7 +252,16 @@ test('every legacy fixture has a case, and every case a fixture', () => {
 
 // Restyled since the plugin built them (author line, wiki link, fields, thumbnail like the drop
 // posts); their own tests below pin the new look. The fixture keeps the old post verbatim.
-const RESTYLED = /^(caTier|diary|quest|totalLevel)\./;
+const RESTYLED = /^(caTier|diary|quest|totalLevel)\.|^pet\.unnamed$/;
+
+// A pet with no name (a duplicate names none) takes the one pet its source drops; the plugin's post had none.
+test('an unnamed pet is named from its source', () => {
+  const out = buildPluginEmbed('pet', { source: 'General Graardor', kc: 50, dropRate: 1 / 5000, duplicate: true }, { imageFilename: 'anvil-pet.png', random: () => 0 });
+  const title = JSON.stringify(out);
+  assert.match(title, /Pet general graardor/i);
+  const none = JSON.stringify(buildPluginEmbed('pet', { duplicate: true }, { imageFilename: 'anvil-pet.png', random: () => 0 }));
+  assert.match(none, /Pet drop!/);
+});
 
 for (const [name, c] of Object.entries(cases)) {
   if (RESTYLED.test(name)) continue;
