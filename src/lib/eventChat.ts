@@ -46,6 +46,7 @@ import {
   sanctionLock,
 } from '@/lib/eventChatRules';
 import { parseEventRules } from '@/lib/eventRules';
+import { isLabClan } from '@/lib/lab';
 import { log } from '@/lib/logger';
 import { accountIcon } from '@/lib/push/relay';
 import { eventStaffUserIds, eventTeamChatStaffUserIds, notifyRows, teamUserIds, type RowsTarget } from '@/lib/panelRows';
@@ -224,7 +225,9 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
     platformRoleOf(userId),
   ]);
   const clanStaff = grant != null && atLeast(grant.role, 'moderator');
-  const platformStaff = hasPlatformRole(platformRole, 'staff');
+  // On a lab board Anvil staff see what their lab-clan role sees (set on the lab page), so a host's
+  // or a player's view can be tried from a staff login. Real boards keep Anvil staff's reach.
+  const platformStaff = hasPlatformRole(platformRole, 'staff') && !(await isLabClan(ev.clanId));
   const staff = clanStaff || platformStaff;
   const role = grant && atLeast(grant.role, 'admin') ? 'host' : clanStaff ? 'mod' : null;
   const open = platformOn && ev.chatEnabled && (started || staff);
