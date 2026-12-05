@@ -87,6 +87,10 @@ const it: PartialDiscordDict = {
       '• **Non ancora svelato** — lo staff apre il tabellone all’inizio dell’evento. Prima nessuno vede le caselle.',
     lockout: '• **Esclusiva** — la prima squadra che completa una casella se la prende. Nessun altro può più segnarla.',
     firstBonus: '• **Bonus primo arrivato** — la prima squadra su una casella guadagna {amount} punti extra.',
+    pieceSets:
+      '• **Set** — in una casella set ogni pezzo vale i suoi punti appena la squadra lo completa, e il bonus del set arriva quando l’intero set è fatto.',
+    tierBonus:
+      '• **Bonus di livello** — completa tutte le caselle di un livello per punti extra: {list}. Si aggiunge al tabellone, come una missione.',
     decay:
       '• **Calo** — una casella vale punti pieni quando si apre e scende al {pct}% nell’arco di {hours} ore. Chiudere presto rende di più.',
     growth:

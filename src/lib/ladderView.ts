@@ -5,6 +5,7 @@ import {
 } from '@/lib/memberBreakdown';
 import { boardTiles } from '@/lib/eventRules';
 import { isPointsMode, tileWeight } from '@/lib/utils';
+import { scoresPieces } from '@/lib/combo';
 import type { StatContributionSnapshot } from '@/lib/statTracking';
 import { inWindow } from '@/lib/monthWindow';
 import {
@@ -122,6 +123,12 @@ interface ViewTile {
   id: number;
   label: string;
   points?: number | null;
+  /** Combo parts (lib/combo): flat (`parentTileId`) or nested (`parts`). Only a "Score each piece" set's parts claim. */
+  parentTileId?: number | null;
+  easeLevel?: number | null;
+  tileType?: string | null;
+  comboRule?: string | null;
+  parts?: readonly { id: number; label: string; points?: number | null; easeLevel?: number | null }[] | null;
   optional?: number | null;
   mission?: boolean | number | null;
   revealedAt?: string | null;
@@ -214,7 +221,18 @@ export function buildClaims(input: {
   leadOf: Map<number, number>;
 }): Claim[] {
   const { completions, tiles, players, scoringMode, leadOf } = input;
-  const tileById = new Map(tiles.map((t) => [t.id, t]));
+  const tileById = new Map<number, { label: string; points?: number | null }>(tiles.filter((t) => t.parentTileId == null).map((t) => [t.id, t]));
+  // A "Score each piece" set (lib/combo) on a points board: each piece is a claim of its own, worth
+  // its own points; the set's own completion claims the set bonus. Every other part never claims.
+  if (isPointsMode(scoringMode)) {
+    const byId = new Map(tiles.map((t) => [t.id, t]));
+    for (const t of tiles) {
+      const parent = t.parentTileId != null ? byId.get(t.parentTileId) : null;
+      if (parent && t.easeLevel == null && scoresPieces(parent)) tileById.set(t.id, { label: `${parent.label}: ${t.label}`, points: t.points });
+      if (!scoresPieces(t)) continue;
+      for (const p of t.parts ?? []) if (p.easeLevel == null) tileById.set(p.id, { label: `${t.label}: ${p.label}`, points: p.points });
+    }
+  }
   const soloPlayerByTeam = new Map<number, number | null>();
   for (const p of players) {
     if (p.teamId == null) continue;

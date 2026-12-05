@@ -185,12 +185,17 @@ function tierLines(
 ): TierBonusLine[] {
   const cfg = rules.tierBonus ?? {};
   if (!scope.pointsMode || bands.length === 0 || !Object.values(cfg).some((v) => v > 0)) return [];
-  const tierOf = new Map(scope.scoredBoard.map((t) => [t.id, tileTierKey(tierPointsOf(t, scope.parts.get(t.id) ?? []), bands)]));
+  // An unrevealed tile never counts toward a tier. The scored board is already narrowed on a reveal
+  // board; a surface that scores without narrowing (eventRules tierBonusOnlyRules) says the board's
+  // real policy in `tierBonusReveal`, so its tiers still match the scoreboard's.
+  const policy = rules.tierBonusReveal ?? rules.revealPolicy;
+  const tierBoard = policy !== 'all' ? visibleTiles({ ...rules, revealPolicy: policy }, scope.scoredBoard) : scope.scoredBoard;
+  const tierOf = new Map(tierBoard.map((t) => [t.id, tileTierKey(tierPointsOf(t, scope.parts.get(t.id) ?? []), bands)]));
   const out: TierBonusLine[] = [];
   for (const band of [...bands].sort((a, b) => a.min - b.min)) {
     const bonus = cfg[band.key] ?? 0;
     if (bonus <= 0) continue;
-    const inTier = scope.scoredBoard.filter((t) => tierOf.get(t.id) === band.key);
+    const inTier = tierBoard.filter((t) => tierOf.get(t.id) === band.key);
     if (inTier.length === 0) continue;
     const done = inTier.filter((t) => doneIds.has(t.id)).length;
     out.push({ key: band.key, label: band.label, bonus, done, total: inTier.length, earned: done === inTier.length });

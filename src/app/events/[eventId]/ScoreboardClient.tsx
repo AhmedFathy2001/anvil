@@ -22,7 +22,7 @@ import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_B
 import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from '@/lib/eventRules';
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
-import { scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf } from '@/lib/boardScoring';
+import { scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
 import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import LiveDropBoard from '@/components/LiveDropBoard';
@@ -613,7 +613,8 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
         ? board.map((t) => ({
             id: t.id,
             label: t.label,
-            points: t.points,
+            // A "Score each piece" set is worth its pieces plus its set bonus (lib/boardScoring).
+            points: tileFullPoints(t) as number | null,
             icon: deriveTileIcon(t),
             revealAt: (t as { revealAt?: string | null }).revealAt ?? null,
             revealedAt: t.revealedAt ?? null,

@@ -87,6 +87,10 @@ const nl: PartialDiscordDict = {
       '• **Nog niet vrijgegeven** — staff opent het bord bij de start van het event. Niemand ziet de vakjes daarvoor.',
     lockout: '• **Lockout** — het eerste team dat een vakje afmaakt, pakt het. Daarna kan niemand er nog voor scoren.',
     firstBonus: '• **Eerste-team-bonus** — het eerste team op een vakje krijgt {amount} extra punten.',
+    pieceSets:
+      '• **Sets** — op een setvakje telt elk onderdeel zijn eigen punten zodra je team het haalt, en de setbonus komt als de hele set klaar is.',
+    tierBonus:
+      '• **Niveaubonus** — haal elk vakje van een niveau voor extra punten: {list}. Komt bovenop het bord, net als een missie.',
     decay:
       '• **Waardedaling** — een vakje is bij opening volledige punten waard en zakt in {hours} uur naar {pct}%. Vroeg afmaken levert meer op.',
     growth:

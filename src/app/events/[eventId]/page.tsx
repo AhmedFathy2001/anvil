@@ -515,7 +515,8 @@ export default async function EventScoreboardPage({
       ? eventTiles
           // A mission is never a schedule slot: one hidden until its drop shows nothing at all.
           .filter((t) => !isTileRevealed(rules, t) && !isMissionTile(t))
-          .map((t) => ({ revealAt: t.revealAt, points: t.points }))
+          // A "Score each piece" set is worth its pieces plus its set bonus.
+          .map((t) => ({ revealAt: t.revealAt, points: tileFullPoints(t) }))
       : [];
 
   // Post-event survey nudge — show an approved participant a CTA once the event has ended, if a survey

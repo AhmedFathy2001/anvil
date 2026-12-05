@@ -12,7 +12,7 @@ import { mechanicsLines, trackingLines, type RulesFacts } from '@/lib/rulesMecha
  */
 export default function EventRulesCard({ facts }: { facts: RulesFacts }) {
   const mechanics = [
-    ...mechanicsLines(en, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null),
+    ...mechanicsLines(en, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null, facts.scoring),
     ...trackingLines(en, null, facts.boardTiles),
   ].join('\n');
   const book = facts.rulebook;

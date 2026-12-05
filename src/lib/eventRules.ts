@@ -367,6 +367,11 @@ export interface EventRules {
    * board progress never reads past 100%. Absent or empty (the default): no tier bonuses.
    */
   tierBonus?: Record<string, number>;
+  /**
+   * Never stored (parseEventRules drops it): set only by {@link tierBonusOnlyRules}, so a surface that
+   * scores without reveal narrowing still counts only revealed tiles toward a tier, like the scoreboard.
+   */
+  tierBonusReveal?: RevealPolicy;
 }
 
 /** Most tiers a bonus can be set on (the tier band list itself caps at 12). */
@@ -393,8 +398,8 @@ export function parseTierBonus(raw: unknown): Record<string, number> {
  * still pay the tier bonus the scoreboard pays.
  */
 export function tierBonusOnlyRules(raw: string | null | undefined): EventRules {
-  const tierBonus = parseEventRules(raw).tierBonus;
-  return tierBonus ? { ...DEFAULT_EVENT_RULES, tierBonus } : DEFAULT_EVENT_RULES;
+  const parsed = parseEventRules(raw);
+  return parsed.tierBonus ? { ...DEFAULT_EVENT_RULES, tierBonus: parsed.tierBonus, tierBonusReveal: parsed.revealPolicy } : DEFAULT_EVENT_RULES;
 }
 
 export type RaceHideAhead = 'off' | 'players' | 'staff';

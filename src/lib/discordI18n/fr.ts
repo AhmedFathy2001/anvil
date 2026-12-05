@@ -87,6 +87,10 @@ const fr: PartialDiscordDict = {
       '• **Pas encore dévoilé** — le staff ouvre le plateau au démarrage de l’événement. Personne ne voit les cases avant.',
     lockout: '• **Verrouillage** — la première équipe à finir une case la prend. Plus personne ne peut marquer dessus ensuite.',
     firstBonus: '• **Bonus de première** — la première équipe sur une case gagne {amount} points supplémentaires.',
+    pieceSets:
+      '• **Ensembles** — sur une case ensemble, chaque pièce rapporte ses propres points dès que votre équipe la termine, et le bonus d’ensemble est versé quand tout l’ensemble est fait.',
+    tierBonus:
+      '• **Bonus de palier** — terminez toutes les cases d’un palier pour des points en plus : {list}. Versé en plus du plateau, comme une mission.',
     decay:
       '• **Décote** — une case vaut tous ses points à l’ouverture puis glisse à {pct}% sur {hours} h. Finir tôt rapporte plus.',
     growth:

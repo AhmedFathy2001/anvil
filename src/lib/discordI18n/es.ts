@@ -87,6 +87,10 @@ const es: PartialDiscordDict = {
       '• **Aún sin revelar** — el staff abre el tablero cuando arranca el evento. Antes nadie ve las casillas.',
     lockout: '• **Bloqueo** — el primer equipo que completa una casilla se la lleva. Nadie más puede puntuarla después.',
     firstBonus: '• **Bonus de primero** — el primer equipo en una casilla gana {amount} puntos extra.',
+    pieceSets:
+      '• **Conjuntos** — en una casilla de conjunto, cada pieza da sus propios puntos en cuanto tu equipo la completa, y el bonus de conjunto se paga cuando el conjunto entero está hecho.',
+    tierBonus:
+      '• **Bonus por nivel** — completa todas las casillas de un nivel para ganar puntos extra: {list}. Se suma aparte del tablero, como una misión.',
     decay:
       '• **Caída** — una casilla vale puntos completos al abrirse y baja al {pct}% en {hours} h. Completarla pronto da más.',
     growth:

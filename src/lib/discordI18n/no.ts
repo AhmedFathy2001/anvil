@@ -87,6 +87,10 @@ const no: PartialDiscordDict = {
       '• **Ikke avslørt ennå** — staff åpner brettet når arrangementet starter. Ingen ser rutene før da.',
     lockout: '• **Lockout** — det første laget som fullfører en rute, tar den. Ingen andre kan få poeng for den etterpå.',
     firstBonus: '• **Førstebonus** — det første laget på en rute får {amount} ekstra poeng.',
+    pieceSets:
+      '• **Sett** — på en settrute gir hver del sine egne poeng så snart laget klarer den, og settbonusen betales når hele settet er ferdig.',
+    tierBonus:
+      '• **Nivåbonus** — fullfør alle rutene i et nivå for ekstra poeng: {list}. Kommer i tillegg til brettet, som et oppdrag.',
     decay:
       '• **Fall** — en rute gir fulle poeng når den åpner, og glir til {pct}% over {hours} timer. Tidlige fullføringer gir mer.',
     growth:

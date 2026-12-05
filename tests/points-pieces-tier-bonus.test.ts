@@ -310,3 +310,48 @@ test('points timeline: the curve ends on the score, pieces and tier bonus includ
   });
   assert.deepEqual(t.teams[0].values, [0, 200, 400, 900, 900]);
 });
+
+test('tier bonus: a surface scoring without reveal narrowing still leaves unrevealed tiles out of a tier', () => {
+  // The staff team board scores exactly what it was handed (every tile, unrevealed too) with
+  // tierBonusOnlyRules: its board total keeps the unrevealed tile, its tier does not.
+  const rules = tierBonusOnlyRules(JSON.stringify({ revealPolicy: 'interval', tierBonus: { elite: 100 } }));
+  const tiles: ScoringTile[] = [
+    { id: 1, points: 400, revealedAt: '2026-11-01T00:00:00.000Z' },
+    { id: 2, points: 450, revealedAt: null },
+  ];
+  const [s] = score(tiles, [{ teamId: 1, tileId: 1 }], { rules, tierBands: BANDS });
+  assert.equal(s.total, 850);
+  assert.equal(s.bonusScore, 100);
+  const [line] = tierBonusStatus({ scoringMode: 'points', rules, tiles, completions: [], teamId: 1, tierBands: BANDS });
+  assert.equal(line.total, 1);
+  // The scoreboard (real rules) agrees on the tier.
+  const real = parseEventRules(JSON.stringify({ revealPolicy: 'interval', tierBonus: { elite: 100 } }));
+  assert.equal(score(tiles, [{ teamId: 1, tileId: 1 }], { rules: real, tierBands: BANDS })[0].bonusScore, 100);
+  // Never stored: the field is dropped on a round trip.
+  assert.equal(parseEventRules(JSON.stringify(rules)).tierBonusReveal, undefined);
+});
+
+test('rules post: sets and tier bonuses get a line each on a points board, in every language', async () => {
+  const { mechanicsLines } = await import('../src/lib/rulesMechanics.ts');
+  const { en, getDiscordDict, DISCORD_LOCALES } = await import('../src/lib/discordI18n/index.ts');
+  const event = { scoringMode: 'points', format: 'bingo', tilesRevealed: true, playerCount: 0 };
+  const none = { total: 0, announced: 0 };
+  const scoring = { pieceSets: true, tierBonuses: [{ label: 'Elite', bonus: 100 }, { label: 'Grandmaster', bonus: 500 }] };
+  const lines = mechanicsLines(en, event, DEFAULT_EVENT_RULES, 0, null, none, null, scoring);
+  assert.ok(lines.includes(en.rules.pieceSets));
+  assert.ok(lines.some((l) => l.includes('Tier bonuses') && l.includes('Elite `+100`, Grandmaster `+500`')));
+  // Off by default, and never on a tile-count board.
+  const plain = mechanicsLines(en, event, DEFAULT_EVENT_RULES, 0, null, none, null);
+  assert.ok(!plain.some((l) => l.includes('Tier bonuses') || l === en.rules.pieceSets));
+  const tiles = mechanicsLines(en, { ...event, scoringMode: 'tiles' }, DEFAULT_EVENT_RULES, 0, null, none, null, scoring);
+  assert.ok(!tiles.some((l) => l.includes('Tier bonuses') || l === en.rules.pieceSets));
+  // Every language has its own wording, with the list slot kept.
+  for (const loc of DISCORD_LOCALES) {
+    const t = await getDiscordDict(loc.code);
+    assert.ok(t.rules.tierBonus.includes('{list}'), loc.code);
+    if (loc.code !== 'en') {
+      assert.notEqual(t.rules.tierBonus, en.rules.tierBonus, `${loc.code} tierBonus translated`);
+      assert.notEqual(t.rules.pieceSets, en.rules.pieceSets, `${loc.code} pieceSets translated`);
+    }
+  }
+});

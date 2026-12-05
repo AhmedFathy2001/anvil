@@ -102,6 +102,10 @@ export const en = {
       '• **Not revealed yet** — staff open the board when the event starts. Nobody can see the tiles before then.',
     lockout: '• **Lockout** — the first team to finish a tile takes it. Nobody else can score it after that.',
     firstBonus: '• **First-finish bonus** — the first team on a tile earns {amount} extra points.',
+    pieceSets:
+      '• **Sets** — on a set tile each piece scores its own points as soon as your team finishes it, and the set bonus is paid when the whole set is done.',
+    tierBonus:
+      '• **Tier bonuses** — finish every tile in a tier for extra points: {list}. Paid on top of the board, like a mission.',
     decay:
       '• **Decay** — a tile is worth full points when it opens and slides to {pct}% over {hours}h. Early finishes score more.',
     growth: '• **Growth** — a tile starts at full value and climbs to {pct}% over {hours}h. Waiting scores more.',
