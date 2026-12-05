@@ -155,7 +155,7 @@ test('a page shows what we hold and nothing we do not', () => {
 });
 
 test('a page push: time lines come out of the counts, marked, in range', () => {
-  const split = splitLogTimes({ 'Total delves': 1046, 'cs:Personal Best': 57_200, 'cs:Zero': 0, 'cs:Huge': 99_999_999, 'cs:': 5 });
+  const split = splitLogTimes({ 'Total delves': 1046, 'cs:Personal Best': 57_200, 'cs:Zero': 0, 'cs:Huge': 99_999_999, 'cs:': 5, 'cs:Junk 1': 500, 'cs:Junk 2': 600 });
   assert.deepEqual(split.counts, { 'Total delves': 1046 });
   assert.deepEqual(split.times, [{ label: 'Personal Best', centis: 57_200 }]);
 });
