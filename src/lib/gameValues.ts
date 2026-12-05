@@ -194,6 +194,9 @@ export const logTimeKey = (page: string, label: string) => `${LOG_TIME_PREFIX}${
  * A page push's counter lines split in two: kill counts, and the time lines (label without the mark,
  * centiseconds), each time inside the ceiling. A time the plugin could not have read is dropped.
  */
+/** The only log-page time lines we keep. Anything else a client sends is dropped, so the rows per page stay bounded. */
+export const LOG_TIME_LABELS: ReadonlySet<string> = new Set(['personal best']);
+
 export function splitLogTimes(counts: Record<string, unknown>): { counts: Record<string, unknown>; times: { label: string; centis: number }[] } {
   const rest: Record<string, unknown> = {};
   const times: { label: string; centis: number }[] = [];
@@ -203,7 +206,7 @@ export function splitLogTimes(counts: Record<string, unknown>): { counts: Record
       continue;
     }
     const label = raw.slice(LOG_TIME_MARK.length).trim().slice(0, 80);
-    if (label && Number.isInteger(value) && (value as number) > 0 && (value as number) <= LOG_TIME_CEILING) {
+    if (LOG_TIME_LABELS.has(label.toLowerCase()) && Number.isInteger(value) && (value as number) > 0 && (value as number) <= LOG_TIME_CEILING) {
       times.push({ label, centis: value as number });
     }
   }
