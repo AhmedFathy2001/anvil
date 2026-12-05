@@ -184,11 +184,12 @@ test('unread counts per channel, and opening one marks it read', async () => {
   assert.equal((await C.chatUnread(salt, u.Saltbeard, ['all'])).get('all'), 0);
 });
 
-test('staff: team chips, delete on a line they outrank, and it leaves every open plugin list', async () => {
+test('staff: team picks, the team tab named for the team shown, delete on a line they outrank, and it leaves every open plugin list', async () => {
   const kev = await access('Kev');
   const chat = await L.liveChat(kev, u.Kev, { f: 'team', tm: String(ruby) });
   assert.equal(chat.channel, `team:${ruby}`);
   assert.deepEqual(chat.teamPicks?.map((t) => [t.name, t.on]), [['Jade', false], ['Ruby', true]]);
+  assert.deepEqual(chat.channels.map((c) => [c.label, c.on]), [['Ruby', true], ['All teams', false], ['Announcements', false]]);
   assert.equal(chat.ownTeam, null, 'not seated: nothing to narrow to');
   const line = chat.lines.find((l) => l.body === 'from my phone')!;
   assert.equal(line.canMod, true);

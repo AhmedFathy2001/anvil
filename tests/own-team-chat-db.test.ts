@@ -61,12 +61,13 @@ after(async () => {
 
 const access = async (who: string) => (await C.chatAccess(eventId, u[who]))!;
 
-test('off by default: the seated host reads every team, with team chips', async () => {
+test('off by default: the seated host reads every team, picked from a list', async () => {
   const a = await access('Hana');
   assert.equal(a.ownTeamOnly, false);
   assert.equal(await C.mayRead(a, `team:${jade}`), true);
   const pane = await V.chatPane(a, u.Hana, eventId, { f: 'team' });
   assert.deepEqual(pane.teamPicks?.map((p) => p.label), ['Jade', 'Ruby']);
+  assert.deepEqual(pane.chans.map((c) => c.label), ['My team', 'All teams', 'Announcements']);
   assert.equal(pane.ownTeam?.on, false);
   assert.equal(pane.ownTeam?.act.act, 'chat-own-team');
   const target = await C.channelTarget(eventId, `team:${jade}`);

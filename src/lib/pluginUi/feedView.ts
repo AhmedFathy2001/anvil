@@ -5,7 +5,8 @@ import { accounts, clanMemberships, clans, eventParticipants, events, teams, use
 import { completionAt } from '@/lib/panelRows';
 import { normalizeRsn, pluginRsnHintOnly, pluginViewerRsn, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
 import { boardChatSlow, boardChatTag, chatBlockOf, myChatNames, chatAccess, chatHistory, chatUnread, deleteChat, markChannelRead, mayRead, muteChat, pauseChat, sendChat, setOwnTeamChat, type ChatAccess, type ChatSeatPick, type ChatTarget, type SendResult } from '@/lib/eventChat';
-import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
+import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE,
+  TEAM_CHATS_PRIVATE_STAFF_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
 import { NO_REACTIONS, isClanMember, reactionSummaries, reactorNames, tallyOf } from '@/lib/momentReactions';
 import { modeMomentModesForClan, modeMomentsForClan, recentModeMomentCount, type MomentRow } from '@/lib/momentsStore';
 import type { WithRun } from '@/lib/feedRuns';
@@ -434,6 +435,8 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
   if (left && left !== channel && (await mayRead(access, left))) await markChannelRead(eventId, userId, left);
 
   const all: ChatChannel[] = [...(teamCh ? [teamCh] : []), 'all', 'announce'];
+  // The team tab says whose chat it is: yours, or the team a staff member picked.
+  const teamName = (ch: ChatChannel) => teamList.find((t) => `team:${t.id}` === ch)?.name ?? 'Team';
   const [rows, block, unread] = await Promise.all([
     chatHistory(access, userId, channel),
     chatBlockOf(eventId, userId),
@@ -441,7 +444,7 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
   ]);
   const channels = all.map((c) => ({
     ch: c,
-    label: c === 'all' ? 'All teams' : c === 'announce' ? 'Announcements' : everyTeam && access.teamId !== myTeam ? 'Teams' : 'My team',
+    label: c === 'all' ? 'All teams' : c === 'announce' ? 'Announcements' : everyTeam && c !== `team:${access.teamId}` ? teamName(c) : 'My team',
     n: unread.get(c) ?? 0,
   }));
   const teamPicks =
@@ -455,7 +458,7 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
     teamPicks,
     lock,
     ownTeamOffered: canChooseOwnTeamChat(access),
-    privateNote: access.teamChatsPrivate && !access.solo ? TEAM_CHATS_PRIVATE_NOTE : null,
+    privateNote: access.teamChatsPrivate && !access.solo ? (everyTeam ? TEAM_CHATS_PRIVATE_STAFF_NOTE : TEAM_CHATS_PRIVATE_NOTE) : null,
   };
 }
 
@@ -488,14 +491,14 @@ export async function chatPane(access: ChatAccess, userId: number, eventId: numb
   const chans: ChatChan[] = st.channels.map(({ ch: c, label, n }) => ({
     label,
     on: c === channel,
-    act: go(chatPaneF(c), c.startsWith('team:') && myTeam != null ? { tm: String(myTeam) } : {}),
+    act: go(chatPaneF(c), c.startsWith('team:') ? { tm: c.slice('team:'.length) } : {}),
     feed: chatFeedId(eventId, c),
     n,
     // All teams is the busy one: its count reads as info, the others' as gold.
     ...(c === 'all' ? { blue: true } : {}),
   }));
   // Staff on a team channel: which team's, as chips under the switch.
-  const teamPicks = st.teamPicks ? st.teamPicks.map((t) => ({ label: t.name, on: t.on, act: go('team', { tm: String(t.id) }) })) : null;
+  const teamPicks = st.teamPicks ? st.teamPicks.map((t) => ({ id: String(t.id), label: t.name, on: t.on, act: go('team') })) : null;
   // Event staff seated on a team: the "Only my team's chat" switch, near the team chips.
   const f = chatPaneF(channel);
   const ownTeam = st.ownTeamOffered

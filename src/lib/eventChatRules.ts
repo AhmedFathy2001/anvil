@@ -311,6 +311,8 @@ export function canReadChannel(v: ChannelViewer, ch: ChatChannel): boolean {
 
 /** The line players see in the chat when the host's staff can't read team chats on this board. */
 export const TEAM_CHATS_PRIVATE_NOTE = 'The host’s staff can’t read team chats on this board.';
+/** The same, for Anvil staff, who still can (abuse reports): says why they see every team. */
+export const TEAM_CHATS_PRIVATE_STAFF_NOTE = 'Team chats are private on this board. You can read them as Anvil staff.';
 
 /**
  * Who is offered "Only my team's chat": the event's own staff (the host clan's moderators and up)

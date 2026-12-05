@@ -813,8 +813,9 @@ function ChatPane({
     <div className="space-y-3">
       <Segments
         label="Channel"
-        items={chat.channels.map((c) => ({ key: c.key, label: c.label, on: c.on, n: c.n, blue: c.key === 'all' }))}
-        onPick={(k) => onChannel(k, chat.team)}
+        // Keyed by channel: staff on a small board get one tab per team, all of them 'team' by kind.
+        items={chat.channels.map((c) => ({ key: c.channel, label: c.label, on: c.on, n: c.n, blue: c.key === 'all' }))}
+        onPick={(ch) => (ch.startsWith('team:') ? onChannel('team', Number(ch.slice('team:'.length))) : onChannel(ch, chat.team))}
       />
       {chat.note && <p className="text-xs text-text-muted">{chat.note}</p>}
       {(chat.teamPicks?.length || chat.ownTeam || chat.staff) && (

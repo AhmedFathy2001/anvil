@@ -57,13 +57,13 @@ const base = {
 };
 const flip = (on: boolean) => ({ a: 'post' as const, act: 'chat-own-team', args: { e: '9', on: on ? '0' : '1', s: 'event:9', f: 'team' } });
 const picks = [
-  { label: 'Ruby', on: true, act: { a: 'load' as const, v: 'feed' } },
-  { label: 'Jade', on: false, act: { a: 'load' as const, v: 'feed' } },
+  { id: '2', label: 'Ruby', on: true, act: { a: 'load' as const, v: 'feed' } },
+  { id: '1', label: 'Jade', on: false, act: { a: 'load' as const, v: 'feed' } },
 ];
 
 test('chat pane: staff reading every team see the chips and the "Only my team’s chat" link', () => {
   const ui = JSON.stringify(feedTabUi({ ...base, teamPicks: picks, ownTeam: { on: false, act: flip(false) }, staff: true }));
-  assert.match(ui, /"s":"Jade"/);
+  assert.match(ui, /"kind":"select","options":\[\{"v":"2","label":"Ruby"\},\{"v":"1","label":"Jade"\}\],"value":"2"/);
   assert.match(ui, /"s":"Only my team’s chat"[^}]*"on":\{"a":"post","act":"chat-own-team","args":\{"e":"9","on":"1"/);
   assert.match(ui, /"tip":"Hide other teams’ chats while you play"/);
 });
@@ -71,7 +71,7 @@ test('chat pane: staff reading every team see the chips and the "Only my team’
 test('chat pane: with ownTeamOnly on, no team chips and the link reads "See every team’s chat"', () => {
   // chatPane (lib/pluginUi/feedView) sends no teamPicks while ownTeamOnly is on.
   const ui = JSON.stringify(feedTabUi({ ...base, teamPicks: null, ownTeam: { on: true, act: flip(true) }, staff: true }));
-  assert.doesNotMatch(ui, /"s":"Jade"/);
+  assert.doesNotMatch(ui, /"label":"Jade"/);
   assert.match(ui, /"s":"See every team’s chat"[^}]*"act":"chat-own-team","args":\{"e":"9","on":"0"/);
   assert.match(ui, /"act":"chat-pause"/, 'pause stays');
 });
