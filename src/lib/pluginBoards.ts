@@ -20,7 +20,8 @@ import { clansRunningEvents } from '@/lib/coHost';
 import { pickActivePluginEvent } from '@/lib/pluginEventPick';
 import { teamBoardScore } from '@/lib/pluginHomeBoard';
 import { boardPointsPool, scoreTeams } from '@/lib/boardScoring';
-import { eventBoardTiles } from '@/lib/comboSql';
+import { eventScoringTiles } from '@/lib/comboSql';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 import { boardCountsWorld, parseEventRules } from '@/lib/eventRules';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { ttlMemo } from '@/lib/ttlMemo';
@@ -216,14 +217,17 @@ export async function summarizeBoards(boards: LiveBoard[], viewer: { userId: num
 }
 
 /** Every team's rank on a board, by score (ties share a place); a few seconds stale at most, the same for every viewer. */
-async function boardRanks(m: { id: number; scoringMode: string | null; rules: string | null }): Promise<Map<number, number>> {
+async function boardRanks(m: { id: number; clanId: number; scoringMode: string | null; rules: string | null }): Promise<Map<number, number>> {
   return ttlMemo(`board-ranks:${m.id}`, async () => {
-    const [tileRows, teamRows, doneRows] = await Promise.all([
-      db.query.tiles.findMany({ where: eventBoardTiles(m.id) }),
+    const rules = parseEventRules(m.rules);
+    const [tileRows, teamRows, doneRows, tierBands] = await Promise.all([
+      // Parts included: a "Score each piece" combo's parts score (lib/boardScoring drops the rest).
+      db.query.tiles.findMany({ where: eventScoringTiles(m.id) }),
       db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, m.id)),
       db.select({ teamId: completions.teamId, tileId: completions.tileId, awardedPoints: completions.awardedPoints }).from(completions).innerJoin(teams, eq(teams.id, completions.teamId)).where(eq(teams.eventId, m.id)),
+      tierBandsForScoring(m.clanId, rules),
     ]);
-    const scores = scoreTeams({ scoringMode: m.scoringMode, rules: parseEventRules(m.rules), tiles: tileRows, completions: doneRows, teams: teamRows, boardPointsTotal: boardPointsPool(m.scoringMode, tileRows) });
+    const scores = scoreTeams({ scoringMode: m.scoringMode, rules, tiles: tileRows, completions: doneRows, teams: teamRows, boardPointsTotal: boardPointsPool(m.scoringMode, tileRows), tierBands });
     const sorted = [...scores].sort((x, y) => y.score - x.score);
     const out = new Map<number, number>();
     sorted.forEach((sc, i) => out.set(sc.teamId, i > 0 && sorted[i - 1].score === sc.score ? out.get(sorted[i - 1].teamId)! : i + 1));

@@ -9,7 +9,7 @@ import { requireClan } from '@/lib/clanContext';
 import { db } from '@/db';
 import { releaseEventTilePools } from '@/lib/coffer';
 import { postEventRules } from '@/lib/eventRulesPost';
-import { clans, events, tiles, teams, completions } from '@/db/schema';
+import { clanAuditLog, clans, events, tiles, teams, completions } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { nestParts, withoutParts } from '@/lib/combo';
 import { eq, inArray, and, count, not } from 'drizzle-orm';
@@ -773,6 +773,18 @@ export async function PATCH(
     if (JSON.stringify([was.raceEase, was.raceLifelines]) !== JSON.stringify([now.raceEase, now.raceLifelines])) {
       const { easeChanged } = await import('@/lib/raceEaseDb');
       await easeChanged(id);
+    }
+    // Tier bonuses move every team's score at once, so a change is in the clan's audit log.
+    if (JSON.stringify(was.tierBonus ?? {}) !== JSON.stringify(now.tierBonus ?? {})) {
+      const actor = await verifyUser();
+      await db.insert(clanAuditLog).values({
+        clanId: updated.clanId,
+        eventType: 'event_tier_bonus_changed',
+        oldValue: JSON.stringify({ eventId: id, tierBonus: was.tierBonus ?? {} }),
+        newValue: JSON.stringify({ eventId: id, tierBonus: now.tierBonus ?? {} }),
+        actorUserId: actor?.userId ?? null,
+        notes: `Tier bonuses on ${updated.name}`,
+      });
     }
   }
 

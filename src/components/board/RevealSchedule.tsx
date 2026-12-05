@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 export interface ScheduleTile {
   id: number;
   label: string;
+  /** The tile's whole value: a "Score each piece" set's pieces plus its set bonus (lib/boardScoring tileFullPoints). */
   points?: number | null;
   icon?: string | null;
   /** Planned reveal time (tiles.revealAt). */

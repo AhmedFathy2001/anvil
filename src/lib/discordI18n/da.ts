@@ -87,6 +87,10 @@ const da: PartialDiscordDict = {
       '• **Ikke afsløret endnu** — staff åbner brættet, når eventet starter. Ingen kan se felterne før da.',
     lockout: '• **Lockout** — det første hold, der klarer et felt, tager det. Ingen andre kan score det bagefter.',
     firstBonus: '• **Førstebonus** — det første hold på et felt får {amount} ekstra point.',
+    pieceSets:
+      '• **Sæt** — på et sætfelt giver hver del sine egne point, så snart holdet klarer den, og sætbonussen udbetales, når hele sættet er færdigt.',
+    tierBonus:
+      '• **Niveaubonus** — klar alle felter i et niveau for ekstra point: {list}. Kommer oven i pladen, ligesom en mission.',
     decay:
       '• **Fald** — et felt giver fulde point, når det åbner, og glider til {pct}% over {hours} timer. Tidlige klar giver mere.',
     growth:

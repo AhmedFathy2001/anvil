@@ -16,6 +16,13 @@ export const boardTileWhere = (): SQL => isNull(tiles.parentTileId);
 /** An event's board cells (no combo parts). */
 export const eventBoardTiles = (eventId: number): SQL => and(eq(tiles.eventId, eventId), isNull(tiles.parentTileId))!;
 
+/**
+ * Every row of an event, combo parts included: what lib/boardScoring is handed. A combo set to "Score
+ * each piece" scores its parts, so a scoring reader must not filter them out at the query; boardScoring
+ * itself drops every part that doesn't score.
+ */
+export const eventScoringTiles = (eventId: number): SQL => eq(tiles.eventId, eventId);
+
 /** A completion of a board cell — not a combo part's (its progress, which never scores or announces). */
 export const boardCompletion = (): SQL =>
   sql`NOT EXISTS (SELECT 1 FROM tiles AS part WHERE part.id = ${completions.tileId} AND part.parent_tile_id IS NOT NULL)`;

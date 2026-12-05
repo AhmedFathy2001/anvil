@@ -18,6 +18,7 @@ import {
 import { getCofferBalance } from '@/lib/coffer';
 import { parseStamp } from '@/lib/dbTime';
 import { firstToFinishRefusal } from '@/lib/firstToFinish';
+import { scoresPieces } from '@/lib/combo';
 
 // The one rules check every completion-insert path runs (submission auto-credit, plugin stat
 // push, hiscores sweep, manual admin/captain toggle). Decides whether a completion may land
@@ -118,7 +119,13 @@ export async function evaluateCompletionGate(args: {
       return { allowed: g.allowed, reason: g.reason, beforeStart: g.beforeStart, rules: g.rules, awardedPoints: null, bounty: false };
     }
     const g = await evaluateCompletionGate({ event, tile: parent, teamId, forPart: true });
-    return { allowed: g.allowed, reason: g.reason, beforeStart: g.beforeStart, rules: g.rules, awardedPoints: null, bounty: false };
+    // "Score each piece" (lib/combo ComboRule.pieces): the part scores its own points, so a decay /
+    // growth ramp prices it like any tile, frozen here, from its combo's reveal. The first-clear bonus
+    // stays the combo's (paid once, on the set), so a piece is never "first".
+    const pieceAward = g.allowed && scoresPieces(parent)
+      ? completionAward({ scoringMode: event.scoringMode, rules: g.rules, tilePoints: tile.points, tileRevealedAt: parent.revealedAt, isFirst: false })
+      : null;
+    return { allowed: g.allowed, reason: g.reason, beforeStart: g.beforeStart, rules: g.rules, awardedPoints: pieceAward, bounty: false };
   }
   const eventRules = parseEventRules(event.rules);
   const isMission = isMissionTile(tile);

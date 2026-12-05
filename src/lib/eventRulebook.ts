@@ -14,7 +14,9 @@ import { eventPoolGp } from '@/lib/coffer';
 import { boardTiles, missionTiles, parseEventRules } from '@/lib/eventRules';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import { computePrizePool, countPaidEntries } from '@/lib/prizePool';
-import { pickRulebook, type Rulebook, type RulesFacts } from '@/lib/rulesMechanics';
+import { pickRulebook, type Rulebook, type RulesFacts, type RulesScoring } from '@/lib/rulesMechanics';
+import { scoresPieces } from '@/lib/combo';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 
 /** The host clan's house rules (settings `board_rules` / `board_rules_url`), scoped to that clan. */
 async function readHouseRules(clanId: number): Promise<{ text: string | null; url: string | null }> {
@@ -48,7 +50,7 @@ export async function loadRulesFacts(eventId: number): Promise<RulesFacts | null
 
   const [allTiles, playerRows, approved, cofferFunded, rulebook] = await Promise.all([
     db
-      .select({ id: tiles.id, mission: tiles.mission, revealedAt: tiles.revealedAt, trackedStat: tiles.trackedStat })
+      .select({ id: tiles.id, mission: tiles.mission, revealedAt: tiles.revealedAt, trackedStat: tiles.trackedStat, tileType: tiles.tileType, comboRule: tiles.comboRule })
       .from(tiles)
       // Board cells only — combo parts (lib/combo) are neither tiles nor missions.
       .where(eventBoardTiles(eventId)),
@@ -66,6 +68,15 @@ export async function loadRulesFacts(eventId: number): Promise<RulesFacts | null
     cofferFunded,
   });
   const missionPool = missionTiles(allTiles);
+  const rules = parseEventRules(row.rules);
+  const bands = await tierBandsForScoring(row.clanId, rules);
+  const scoring: RulesScoring = {
+    pieceSets: boardTiles(allTiles).some(scoresPieces),
+    tierBonuses: (bands ?? [])
+      .filter((b) => (rules.tierBonus?.[b.key] ?? 0) > 0)
+      .sort((a, b) => a.min - b.min)
+      .map((b) => ({ label: b.label, bonus: rules.tierBonus![b.key] })),
+  };
 
   return {
     event: {
@@ -76,7 +87,8 @@ export async function loadRulesFacts(eventId: number): Promise<RulesFacts | null
       tilesRevealed: row.tilesRevealed === 1,
       playerCount: playerRows.length,
     },
-    rules: parseEventRules(row.rules),
+    rules,
+    scoring,
     pool,
     fee: row.signupFee ?? null,
     guestFee: row.guestSignupFee ?? null,

@@ -87,6 +87,10 @@ const fi: PartialDiscordDict = {
       '• **Ei vielä paljastettu** — staff avaa taulun, kun tapahtuma alkaa. Kukaan ei näe ruutuja sitä ennen.',
     lockout: '• **Lukitus** — ensimmäisenä ruudun suorittava joukkue vie sen. Kukaan muu ei voi enää pisteyttää sitä.',
     firstBonus: '• **Ensimmäisen bonus** — ruudun ensimmäisenä suorittava joukkue saa {amount} lisäpistettä.',
+    pieceSets:
+      '• **Sarjat** — sarjaruudussa jokainen osa tuo omat pisteensä heti kun joukkue saa sen valmiiksi, ja sarjabonus maksetaan, kun koko sarja on valmis.',
+    tierBonus:
+      '• **Tasobonus** — suorita jokainen tason ruutu saadaksesi lisäpisteitä: {list}. Tulee laudan päälle, kuten tehtävä.',
     decay:
       '• **Lasku** — ruutu on täydet pisteet auetessaan ja liukuu {pct} prosenttiin {hours} tunnissa. Nopeat suoritukset tuottavat enemmän.',
     growth:

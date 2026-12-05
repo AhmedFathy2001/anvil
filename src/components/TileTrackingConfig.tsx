@@ -1894,7 +1894,34 @@ function TileTrackingEditor({
       {/* Point value (points events only) — picked by difficulty tier, with the raw number
           alongside for fine-tuning. Choosing a tier sets the band's floor; typing a number
           snaps the tier picker to whichever band it falls in. */}
-      {pointsMode && !asPart && (
+      {pointsMode && !asPart && isCombo && comboRule.pieces === true && (() => {
+        // "Score each piece" (lib/combo ComboRule.pieces): the tile's own points are the set bonus,
+        // and its tier is read from the whole set (pieces + bonus), like the board's tier bonuses.
+        const bonus = Math.max(0, parseInt(points, 10) || 0);
+        const whole = bonus + comboParts.reduce((sum, p) => sum + Math.max(0, p.points ?? 0), 0);
+        const tier = bands.find((b) => b.key === tileTierKey(whole, bands));
+        return (
+          <div>
+            <label className="block text-xs text-text-muted mb-1">
+              Set bonus <span className="text-text-muted/60">(paid when the set is done)</span>
+            </label>
+            <Input
+              type="number"
+              value={points}
+              onChange={(e) => setPoints(e.target.value)}
+              min="0"
+              placeholder="0"
+              className="w-24"
+              aria-label="Set bonus"
+            />
+            <p className="text-[10px] text-text-muted mt-0.5">
+              Each piece scores its own points (set them on the parts). 0 means no bonus: the set is
+              just the sum of its pieces. The whole set is worth {whole} pts{tier ? `, ${tier.label} tier` : ''}.
+            </p>
+          </div>
+        );
+      })()}
+      {pointsMode && !asPart && !(isCombo && comboRule.pieces === true) && (
         <div>
           <label className="block text-xs text-text-muted mb-1">
             Difficulty &amp; Points <span className="text-text-muted/60">(score awarded on completion)</span>
@@ -1970,6 +1997,7 @@ function TileTrackingEditor({
           isAdmin={isAdmin}
           teamPlay={teamPlay}
           solo={trackingMode === 'individual'}
+          pointsMode={!!pointsMode}
         />
       )}
 

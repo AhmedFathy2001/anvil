@@ -4,7 +4,7 @@
 
 import { db } from '@/db';
 import { events, eventParticipants, completions, clanRoster } from '@/db/schema';
-import { eventBoardTiles } from '@/lib/comboSql';
+import { eventScoringTiles } from '@/lib/comboSql';
 import { eq, and, inArray, isNull } from 'drizzle-orm';
 import { seatsOwnedByAnywhere } from '@/lib/roster';
 import { clansRunningEvents } from '@/lib/coHost';
@@ -113,7 +113,8 @@ export async function teamBoardScore(
   event: { eventId: number; scoringMode: string | null; rules: string | null },
   teamId: number,
 ): Promise<{ boardScore: number; total: number; unit: string }> {
-  const tileRows = await db.query.tiles.findMany({ where: eventBoardTiles(event.eventId) });
+  // Parts included: a "Score each piece" combo's parts score (lib/boardScoring drops the rest).
+  const tileRows = await db.query.tiles.findMany({ where: eventScoringTiles(event.eventId) });
   const doneRows = await db
     .select({ teamId: completions.teamId, tileId: completions.tileId, awardedPoints: completions.awardedPoints })
     .from(completions)

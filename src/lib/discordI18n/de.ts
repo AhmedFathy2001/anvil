@@ -87,6 +87,10 @@ const de: PartialDiscordDict = {
       '• **Noch nicht freigegeben** — das Staff-Team öffnet das Brett zum Eventstart. Vorher sieht niemand die Felder.',
     lockout: '• **Sperre** — das erste Team, das ein Feld schafft, bekommt es. Danach kann es niemand mehr werten.',
     firstBonus: '• **Erstschaffer-Bonus** — das erste Team auf einem Feld erhält {amount} Zusatzpunkte.',
+    pieceSets:
+      '• **Sets** — bei einem Set-Feld zählt jedes Teil seine eigenen Punkte, sobald euer Team es schafft, und der Set-Bonus kommt, wenn das ganze Set fertig ist.',
+    tierBonus:
+      '• **Stufenbonus** — schafft jedes Feld einer Stufe für Zusatzpunkte: {list}. Kommt zusätzlich zum Brett, wie eine Mission.',
     decay:
       '• **Wertverfall** — ein Feld ist beim Öffnen voll wert und sinkt über {hours} Stunden auf {pct}%. Frühes Schaffen bringt mehr.',
     growth:

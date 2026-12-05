@@ -15,7 +15,8 @@ import { useDropProgress } from '@/hooks/useDropProgress';
 import { tileWithPartIds } from '@/lib/combo';
 import { ErrorBanner } from '@/components/BoardSkeleton';
 import { isPointsMode } from '@/lib/utils';
-import { scoreTeam } from '@/lib/boardScoring';
+import { scoreTeam, tierBonusStatus, tierBonusText } from '@/lib/boardScoring';
+import { tierBonusOnlyRules } from '@/lib/eventRules';
 import Input from '@/components/Input';
 import { computeMemberBreakdown, topMember, rollupByOwner } from '@/lib/memberBreakdown';
 import MvpHighlight from '@/components/MvpHighlight';
@@ -348,10 +349,14 @@ export default function MyTeamClient({
   // One shared scorer (lib/boardScoring) across every surface, so My Team can't quietly disagree
   // with the scoreboard about what this team has.
   const score = useMemo(
-    () => scoreTeam({ scoringMode: event.scoringMode, tiles, completions, teamId: team.id }),
-    [event.scoringMode, tiles, completions, team.id],
+    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
   );
   const completed = score.score;
+  const tierLines = useMemo(
+    () => tierBonusStatus({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
+  );
   const total = score.total;
   const percentage = score.pct;
 
@@ -717,6 +722,19 @@ export default function MyTeamClient({
               />
             )}
             <BoardFilters tiles={tiles} tierBands={tierBands} pointsMode={pointsMode} onMatched={setMatchedTileIds} />
+            {/* Tier bonuses (rules.tierBonus): how far this team is from each one. */}
+            {tierLines.length > 0 && (
+              <ul className="mb-3 flex flex-wrap gap-2">
+                {tierLines.map((l) => (
+                  <li
+                    key={l.key}
+                    className={`text-xs px-2.5 py-1 rounded-full border ${l.earned ? 'border-accent-green/40 text-accent-green-light bg-accent-green/10' : 'border-purple-400/30 text-purple-200 bg-purple-500/10'}`}
+                  >
+                    {tierBonusText(l)}
+                  </li>
+                ))}
+              </ul>
+            )}
             <EventBoard
               format={event.format}
               tiles={tiles}

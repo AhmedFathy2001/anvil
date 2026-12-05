@@ -87,6 +87,10 @@ const ptBr: PartialDiscordDict = {
       '• **Ainda não revelado** — a staff abre o tabuleiro quando o evento começa. Antes disso ninguém vê as casas.',
     lockout: '• **Exclusividade** — o primeiro time que fecha uma casa leva. Depois disso ninguém mais pontua nela.',
     firstBonus: '• **Bônus de primeiro** — o primeiro time numa casa ganha {amount} pontos extras.',
+    pieceSets:
+      '• **Conjuntos** — numa casa de conjunto, cada peça vale seus próprios pontos assim que o time a conclui, e o bônus do conjunto é pago quando o conjunto inteiro está feito.',
+    tierBonus:
+      '• **Bônus por nível** — conclua todas as casas de um nível para ganhar pontos extras: {list}. Somado por fora do tabuleiro, como uma missão.',
     decay:
       '• **Queda** — uma casa vale pontos cheios ao abrir e desce para {pct}% ao longo de {hours} h. Fechar cedo rende mais.',
     growth:

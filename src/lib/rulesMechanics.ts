@@ -19,6 +19,12 @@ import { EMBED_COLOR, LIMIT, clamp, code, type DiscordEmbed } from '@/lib/discor
 import { fmt, plural, type DiscordDict } from '@/lib/discordI18n';
 import type { EventRules } from '@/lib/eventRules';
 
+/** What a points board's scoring adds to the rules: see RulesFacts.scoring. */
+export interface RulesScoring {
+  pieceSets: boolean;
+  tierBonuses: { label: string; bonus: number }[];
+}
+
 /** The slice of an event the mechanics read. */
 export interface MechanicsEvent {
   scoringMode: string;
@@ -38,6 +44,11 @@ export interface RulesFacts {
   missionCounts: { total: number; announced: number };
   /** Board tiles only (missions excluded) — how credit reaches them. */
   boardTiles: { trackedStat: string | null }[];
+  /**
+   * Points-board scoring extras: a set tile scoring per piece somewhere on the board (lib/combo
+   * ComboRule.pieces), and the tier bonuses (rules.tierBonus) named with the host's band labels.
+   */
+  scoring?: RulesScoring;
   /** Host-edited first Discord embed body. Null means derive it live from the mechanics above. */
   rulesMessage: string | null;
   rulebook: Rulebook;
@@ -89,6 +100,7 @@ export function mechanicsLines(
   fee: number | null,
   missionCounts: { total: number; announced: number },
   guestFee: number | null = null,
+  scoring?: RulesScoring,
 ): string[] {
   const out: string[] = [];
 
@@ -135,6 +147,12 @@ export function mechanicsLines(
   if (rules.decay) {
     const { targetPct, hours } = rules.decay;
     out.push(fmt(targetPct < 100 ? t.rules.decay : t.rules.growth, { pct: targetPct, hours }));
+  }
+  if (event.scoringMode === 'points' && scoring?.pieceSets) out.push(t.rules.pieceSets);
+  if (event.scoringMode === 'points' && scoring && scoring.tierBonuses.length > 0) {
+    // The tier names are the host clan's own, so they stay as written in every language.
+    const list = scoring.tierBonuses.map((b) => `${b.label} ${code(`+${b.bonus}`)}`).join(', ');
+    out.push(fmt(t.rules.tierBonus, { list }));
   }
   if (rules.mission) {
     const when =
@@ -214,7 +232,7 @@ export function trackingLines(
 /** The editable first-embed draft, before its per-clan context footer is added. */
 export function defaultRulesMessage(t: DiscordDict, facts: RulesFacts, origin: string | null): string {
   return [
-    ...mechanicsLines(t, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null),
+    ...mechanicsLines(t, facts.event, facts.rules, facts.pool, facts.fee, facts.missionCounts, facts.guestFee ?? null, facts.scoring),
     // Tile names stay hidden on an unrevealed board, but HOW tracking works is not a spoiler.
     ...trackingLines(t, origin, facts.boardTiles),
   ].join('\n');

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { TierBand } from '@/lib/tileFilter';
+import { OSRS_LADDER_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 import { useDialog } from '@/components/Confirm';
@@ -59,6 +59,11 @@ export default function TierBandsSetting() {
   }
   function removeRow(i: number) {
     setRows((prev) => prev.filter((_, idx) => idx !== i));
+  }
+  // Fills the form only: nothing is stored until the admin presses Save.
+  function fillOsrsLadder() {
+    setRows(OSRS_LADDER_TIER_BANDS.map((b) => ({ label: b.label, min: String(b.min) })));
+    setMessage({ type: 'success', text: 'Filled in the OSRS ladder. Check the names and points, then Save.' });
   }
 
   async function handleSave() {
@@ -163,11 +168,19 @@ export default function TierBandsSetting() {
         >
           + Add tier
         </button>
+        <button
+          onClick={fillOsrsLadder}
+          title="Easy 0, Medium 100, Hard 250, Elite 400, Master 600, Grandmaster 900. Fills the form; nothing changes until you save."
+          className="ml-2 text-xs font-medium px-3 py-1.5 rounded-lg border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors"
+        >
+          Use the OSRS ladder
+        </button>
       </div>
 
       <p className="text-xs text-text-muted">
         A tile&apos;s tier is the highest band whose min it meets. The lowest band <strong>must</strong>{' '}
-        start at <code>0</code> so every tile lands in a tier; the top band is uncapped.
+        start at <code>0</code> so every tile lands in a tier; the top band is uncapped. A board&apos;s
+        tier bonuses are set per band, so renaming a band means setting its bonus again.
       </p>
 
       {sorted.length > 0 && (

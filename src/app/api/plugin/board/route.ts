@@ -14,7 +14,14 @@ import { clogTileLooseSpec, clogTileRule } from '@/lib/clogTileWords';
 import { eventForPluginRequest } from '@/lib/eventScope';
 import { db } from '@/db';
 import { events, tiles, teams, completions, submissions, eventParticipants } from '@/db/schema';
-import { comboRuleLead, comboSentence, comboWeightOf, isComboTile, parseComboRule, partsByParent, withoutParts } from '@/lib/combo';
+import { comboRuleLead, comboSentence, comboWeightOf, isComboTile, parseComboRule, partsByParent, scoresPieces, withoutParts } from '@/lib/combo';
+import { tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+
+/** "Each piece scores its own points: A 10, B 20. Set bonus +50 when the set is done." */
+function piecesSentence(pieces: { label: string; points: number | null }[], bonus: number): string {
+  const list = pieces.map((p) => `${p.label} ${p.points ?? 0}`).join(', ');
+  return `Each piece scores its own points: ${list}.${bonus > 0 ? ` Set bonus +${bonus} when the set is done.` : ''}`;
+}
 import { partUnit } from '@/lib/comboPartView';
 import { isIndividualMode } from '@/lib/statTracking';
 import { eq, inArray, and, sql } from 'drizzle-orm';
@@ -548,6 +555,18 @@ export async function buildBoard(
     ? await db.select({ teamId: completions.teamId, tileId: completions.tileId, completedAt: completions.completedAt }).from(completions).where(inArray(completions.tileId, routeGraph!.nodes.map((n) => n.id)))
     : [];
   const callerRoute = raceOn && yourCompleted ? teamRoute(routeGraph!, yourCompleted, callerPicks, eventRaceOpts(event)) : null;
+  // Tier bonuses (rules.tierBonus, lib/boardScoring): the caller's team's way to each, or, read-only,
+  // what each tier asks. Absent unless the board sets any, so other payloads and ETags are unchanged.
+  const tierBonusLines = event.scoringMode === 'points' && rules.tierBonus
+    ? tierBonusStatus({
+        scoringMode: event.scoringMode,
+        rules,
+        tiles: allEventTiles,
+        completions: callerTeamId != null ? [...(yourCompleted ?? [])].map((tileId) => ({ teamId: callerTeamId, tileId })) : [],
+        teamId: callerTeamId ?? -1,
+        tierBands,
+      }).map((l) => ({ ...l, text: callerTeamId != null ? tierBonusText(l) : `Finish all ${l.total} ${l.label} tiles for +${l.bonus}` }))
+    : [];
 
   return {
     eventId: event.id,
@@ -558,6 +577,7 @@ export async function buildBoard(
     yourTeamId: callerTeamId ?? -1,
     readOnly: callerTeamId == null,
     tilesRevealed: true,
+    ...(tierBonusLines.length ? { tierBonuses: tierBonusLines } : {}),
     // Reveal-policy extras (absent on classic events, so their payloads/ETags are unchanged):
     // how tiles appear, how many are still hidden, and when the next one lands (null = no clock —
     // bounty draws on completion). Old plugins ignore unknown fields.
@@ -597,7 +617,9 @@ export async function buildBoard(
         }
       : {}),
     tiles: sortedTiles.map((t, index) => {
-      const tierKey = tileTierKey(t.points, tierBands);
+      // A "Score each piece" set (lib/combo) sits in the tier of its whole value, and is worth it.
+      const pieces = event.scoringMode === 'points' && scoresPieces(t) ? partsOf.get(t.id) ?? [] : null;
+      const tierKey = tileTierKey(tierPointsOf(t, partsOf.get(t.id) ?? []), tierBands);
       // Compound tiles carry several distinct items; surface the per-item breakdown so the plugin's
       // detail page can render the whole set like the website (progress is 0 in read-only preview).
       let itemRequirements:
@@ -628,7 +650,8 @@ export async function buildBoard(
         col: t.position % cols,
         label: t.label,
         description: t.description ?? null,
-        points: t.points ?? 0,
+        points: pieces ? tileFullPoints(t, pieces) : t.points ?? 0,
+        ...(pieces ? { setBonus: t.points ?? 0 } : {}),
         // Named difficulty is data, not something the plugin should reverse-engineer from points:
         // clans can rename and retune their bands. Both key + label make sidebar search useful for
         // a stable slug ("troll") and a customised display name alike.
@@ -661,13 +684,13 @@ export async function buildBoard(
           : {}),
         // A combo says its rule over its parts ("Done when the team does any one of: …").
         howItCounts: isComboTile(t)
-          ? comboSentence(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).map((p) => p.label), isIndividualMode(t.trackingMode))
+          ? `${comboSentence(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).map((p) => p.label), isIndividualMode(t.trackingMode))}${pieces ? ` ${piecesSentence(pieces, t.points ?? 0)}` : ''}`
           : tileHowItCounts(t),
         ...(isComboTile(t)
           ? { comboRule: parseComboRule(t.comboRule).mode, comboLead: comboRuleLead(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).length), parts: (partsOf.get(t.id) ?? []).map((p) => {
                 // What the part's count is in ("XP", "kills"), and a mix part's weight: the panel's part rows say both.
                 const unit = partUnit(p, true);
-                return { ...childLine(p), ...(unit ? { unit } : {}), ...(parseComboRule(t.comboRule).mode === 'mix' ? { weight: comboWeightOf(p) } : {}) };
+                return { ...childLine(p), ...(unit ? { unit } : {}), ...(parseComboRule(t.comboRule).mode === 'mix' ? { weight: comboWeightOf(p) } : {}), ...(pieces ? { points: p.points ?? 0 } : {}) };
               }) }
           : {}),
         ...(!isRaceHidden(t) && easierOf.get(t.id)?.length ? { easier: easierOf.get(t.id)!.map(childLine) } : {}),

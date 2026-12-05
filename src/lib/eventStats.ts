@@ -3,8 +3,8 @@ import { loadRaceVeil, raceHideOn } from '@/lib/raceHideAheadDb';
 import { raceTileHidden } from '@/lib/raceHideAhead';
 import { db } from '@/db';
 import { clans, completions, eventHourSnapshots, eventParticipants, events, moments, submissions, teams, tiles } from '@/db/schema';
-import { boardCompletion } from '@/lib/comboSql';
-import { and, eq, inArray } from 'drizzle-orm';
+import { tierBandsForScoring } from '@/lib/scoringBands';
+import { eq, inArray } from 'drizzle-orm';
 import { scoreTeams } from '@/lib/boardScoring';
 import { parseEventRules, visibleTiles } from '@/lib/eventRules';
 import { effectiveStatsForPlayers } from '@/lib/liveStats';
@@ -192,11 +192,12 @@ export async function getEventStats(
       .limit(20_000),
   ]);
   const tileIds = eventTiles.map((t) => t.id);
-  const [allCompletions, allSubmissions] = tileIds.length
+  const [scoringCompletions, allSubmissions] = tileIds.length
     ? await Promise.all([
-        // Board cells' completions only: a combo part finishing (lib/combo) is progress, not a tile done.
+        // Every completion, parts included: a "Score each piece" combo's parts score (lib/boardScoring).
+        // `allCompletions` below is board cells only: a part finishing is progress, not a tile done.
         // Part submissions stay — their work folds into the combo's split (lib/memberBreakdown).
-        db.select().from(completions).where(and(inArray(completions.tileId, tileIds), boardCompletion())),
+        db.select().from(completions).where(inArray(completions.tileId, tileIds)),
         db
           .select({
             tileId: submissions.tileId,
@@ -211,6 +212,8 @@ export async function getEventStats(
           .where(inArray(submissions.tileId, tileIds)),
       ])
     : [[], []];
+  const boardIds = new Set(eventTiles.filter((t) => t.parentTileId == null).map((t) => t.id));
+  const allCompletions = scoringCompletions.filter((c) => boardIds.has(c.tileId));
 
   const clanIds = [...new Set(eventTeams.map((t) => t.clanId).filter((id): id is number => id != null))];
   // clan-scope: global -- names of the clans already on this event's teams.
@@ -251,13 +254,15 @@ export async function getEventStats(
 
   // ── Scoring at a moment, from completions ──────────────────────────────────────────────────────
   const rules = parseEventRules(event.rules);
+  const tierBands = await tierBandsForScoring(event.clanId, rules);
   const scoreAt = (ms: number) => {
     const scored = scoreTeams({
       scoringMode: event.scoringMode,
       rules,
       tiles: eventTiles,
-      completions: allCompletions.filter((c) => (stampMs(c.completedAt) ?? 0) <= ms),
+      completions: scoringCompletions.filter((c) => (stampMs(c.completedAt) ?? 0) <= ms),
       teams: eventTeams,
+      tierBands,
     });
     return { byTeam: new Map(scored.map((s) => [s.teamId, s.score])), unit: scored[0]?.unit };
   };
@@ -399,7 +404,7 @@ export async function getEventStats(
   // ── Points over time ───────────────────────────────────────────────────────────────────────────
   // The event page's own inputs to the scoreboard and MVP: only activity that happened during the
   // event, frozen stat splits, and live gains only for a legacy stat completion that has none.
-  const validCompletions = allCompletions
+  const validCompletions = scoringCompletions
     .filter((c) => eventActivityIsValid(event, c.completedAt, nowMs))
     .map((c) => ({ ...c, statContributions: parseContributionSnapshot(c.statContributions) }));
   const statTileIds = new Set(eventTiles.filter((t) => t.trackedStat).map((t) => t.id));
@@ -413,6 +418,7 @@ export async function getEventStats(
   const pointsTimeline = computePointsTimeline({
     scoringMode: event.scoringMode,
     rules,
+    tierBands,
     startMs,
     toMs: Math.max(startMs, Math.min(effectiveEnd, nowMs)),
     teams: eventTeams,

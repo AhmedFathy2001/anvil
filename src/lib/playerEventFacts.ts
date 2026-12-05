@@ -7,6 +7,7 @@ import { parseContributionSnapshot, type StatContributionSnapshot } from '@/lib/
 import { isEventEnded } from '@/lib/survey';
 import { parseEventRules } from '@/lib/eventRules';
 import { scoreTeams } from '@/lib/boardScoring';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // player_event_facts materializer — Phase 2 of the balance-engine plan. One row per PERSON per
@@ -104,9 +105,11 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
   const tileIds = eventTiles.map((t) => t.id);
   // Combo parts (lib/combo) aren't tiles anyone "finished" — their combo is. Their work still folds
   // into the combo's split (lib/memberBreakdown), so their submissions stay.
-  const boardIds = eventTiles.filter((t) => t.parentTileId == null).map((t) => t.id);
-  const eventCompletions = boardIds.length
-    ? (await db.select().from(completions).where(inArray(completions.tileId, boardIds))).map((c) => ({
+  // A "Score each piece" combo's parts DO score (lib/combo ComboRule.pieces), so the scoring and the
+  // split read every completion; `eventCompletions` (what someone "finished") stays board cells only.
+  const boardIdSet = new Set(eventTiles.filter((t) => t.parentTileId == null).map((t) => t.id));
+  const scoringCompletions = tileIds.length
+    ? (await db.select().from(completions).where(inArray(completions.tileId, tileIds))).map((c) => ({
         teamId: c.teamId,
         tileId: c.tileId,
         creditPlayerId: c.creditPlayerId,
@@ -114,6 +117,7 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
         statContributions: parseContributionSnapshot(c.statContributions) as StatContributionSnapshot | null,
       }))
     : [];
+  const eventCompletions = scoringCompletions.filter((c) => boardIdSet.has(c.tileId));
   const eventSubmissions = tileIds.length
     ? await db
         .select({
@@ -146,7 +150,7 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
       scoringMode: event.scoringMode,
       players: eventPlayers,
       tiles: eventTiles,
-      completions: eventCompletions,
+      completions: scoringCompletions,
       submissions: eventSubmissions.map((s) => ({
         teamId: s.teamId,
         tileId: s.tileId,
@@ -169,13 +173,15 @@ export async function computePlayerEventFacts(eventId: number): Promise<PlayerEv
   // tiles mode) for the collapse context. Optional tiles never score, and reveal-policy events
   // only count tiles that actually went live — exact mirror of the lifecycle standings math.
   const rules = parseEventRules(event.rules);
+  const tierBands = await tierBandsForScoring(event.clanId, rules);
   const teamPointsMap = new Map<number, number>(
     scoreTeams({
       scoringMode: event.scoringMode,
       rules,
       tiles: eventTiles,
-      completions: eventCompletions,
+      completions: scoringCompletions,
       teams: eventTeams,
+      tierBands,
     }).map((s) => [s.teamId, s.score]),
   );
   const rankedTeams = [...teamPointsMap.entries()].sort((a, b) => b[1] - a[1]);

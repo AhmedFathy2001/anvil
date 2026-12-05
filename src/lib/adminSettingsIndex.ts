@@ -1420,6 +1420,7 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   schedule: 'When it starts and ends, or open-ended.',
   reveal: 'Show or hide the board to members before the start, or reveal it early on a date.',
   opening: 'How tasks open: all at once, progressive, rotating, one at a time or on a timer; point decay and first-finisher bonuses.',
+  'tier-bonus': 'Points boards: extra points for a team that finishes every tile in a difficulty tier.',
   standings: 'Hide the leaderboard until the end or a date.',
   worlds: 'Count progress made on Leagues, Deadman, hardcore and other game-mode worlds for this board.',
   rulebook: 'The rules post in Discord, an addendum, posting it at the start, and shared-account checks.',

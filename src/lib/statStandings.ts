@@ -1,6 +1,7 @@
 import { db } from '@/db';
 import { tiles, eventParticipants, teams, completions, events } from '@/db/schema';
-import { eventBoardTiles } from '@/lib/comboSql';
+import { eventScoringTiles } from '@/lib/comboSql';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 import { eq, inArray } from 'drizzle-orm';
 import { parseEventRules } from '@/lib/eventRules';
 import { scoreTeams } from '@/lib/boardScoring';
@@ -226,12 +227,14 @@ export interface TeamStanding {
 export async function getTeamStandings(eventId: number, scoringMode: string): Promise<TeamStanding[]> {
   const [eventRow, eventTeams, allEventTiles] = await Promise.all([
     // clan-scope: global -- takes an entity id whose caller has already settled the clan — the 'one hop, never a copy' rule in lib/eventScope. Every route and page that reaches this is verified scoped.
-    db.query.events.findFirst({ where: eq(events.id, eventId), columns: { rules: true, format: true } }),
+    db.query.events.findFirst({ where: eq(events.id, eventId), columns: { rules: true, format: true, clanId: true } }),
     db.select().from(teams).where(eq(teams.eventId, eventId)),
-    // Board cells only (combo parts never score — lib/combo).
-    db.select().from(tiles).where(eventBoardTiles(eventId)),
+    // Every row, combo parts included: a "Score each piece" combo's parts score (lib/boardScoring
+    // drops the parts that don't).
+    db.select().from(tiles).where(eventScoringTiles(eventId)),
   ]);
   const rules = parseEventRules(eventRow?.rules);
+  const tierBands = await tierBandsForScoring(eventRow?.clanId, rules);
   const tileIds = allEventTiles.map((t) => t.id);
   const eventCompletions = tileIds.length
     ? await db.select().from(completions).where(inArray(completions.tileId, tileIds))
@@ -244,6 +247,7 @@ export async function getTeamStandings(eventId: number, scoringMode: string): Pr
       tiles: allEventTiles,
       completions: eventCompletions,
       teams: eventTeams,
+      tierBands,
     }).map((s) => [s.teamId, s]),
   );
 
@@ -255,7 +259,7 @@ export async function getTeamStandings(eventId: number, scoringMode: string): Pr
   // and the results post said so. Every caller of this list (prizes, Wrapped, the overlay, the
   // Discord commands) pays or prints by its order, so the order is settled here once.
   if (eventRow?.format === 'tilerace') {
-    const order = new Map(rankRaceTeams(raceGraph(allEventTiles), eventTeams, eventCompletions).map((r, i) => [r.teamId, i]));
+    const order = new Map(rankRaceTeams(raceGraph(allEventTiles.filter((t) => t.parentTileId == null)), eventTeams, eventCompletions.filter((c) => allEventTiles.some((t) => t.id === c.tileId && t.parentTileId == null))).map((r, i) => [r.teamId, i]));
     return standings.sort((a, b) => (order.get(a.teamId) ?? 1e9) - (order.get(b.teamId) ?? 1e9));
   }
   return standings.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));

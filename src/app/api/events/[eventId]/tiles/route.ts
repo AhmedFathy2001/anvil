@@ -207,8 +207,12 @@ async function staffPartsTrail(ctx: TileUpdateCtx, combo: Pick<TileRow, 'id' | '
 }
 type TileRow = typeof tiles.$inferSelect;
 
-/** Fields a part never takes from its body: placement, reveal and mission state are its combo's. */
-const PART_STRIPPED = ['firstOnly', 'tileId', 'revealAt', 'revealState', 'mission', 'missionRules', 'baseUpdatedAt', 'liveOverride', 'parts', 'points', 'optional', 'lottery'] as const;
+/**
+ * Fields a part never takes from its body: placement, reveal and mission state are its combo's.
+ * `points` IS taken: a combo set to "Score each piece" (lib/combo ComboRule.pieces) scores each part
+ * its own points. On any other combo a part's points are stored and never read.
+ */
+const PART_STRIPPED = ['firstOnly', 'tileId', 'revealAt', 'revealState', 'mission', 'missionRules', 'baseUpdatedAt', 'liveOverride', 'parts', 'optional', 'lottery'] as const;
 
 /** A blank part row under `parent` — what a new part is validated against before it exists. */
 function blankPartRow(parent: TileRow): TileRow {

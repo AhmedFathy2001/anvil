@@ -8,6 +8,8 @@ import DateRangeField from '@/components/DateRangeField';
 import DateTimePicker from '@/components/DateTimePicker';
 import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
+import TierBonusPanel from '../TierBonusPanel';
+import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
 import { EVENT_MODES, modeKeyFor, type EventMode } from '@/lib/eventModes';
@@ -23,6 +25,8 @@ interface Props {
   tiles: Tile[];
   /** Which settings tab is drawing it (lib/eventSettingsTabs): each shows only its own sections. */
   section: 'event' | 'board' | 'more';
+  /** The host clan's tier bands: the Board tab's tier bonuses (points boards) are set per band. */
+  tierBands?: TierBand[];
 }
 
 /**
@@ -32,7 +36,7 @@ interface Props {
  * the event's home, next to the state they change. What lives here is the stuff you set up front
  * and revisit rarely: shape, schedule, when tiles open, who can edit, and the dangerous corner.
  */
-export default function SettingsClient({ event, tiles, section }: Props) {
+export default function SettingsClient({ event, tiles, section, tierBands }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
 
@@ -586,6 +590,13 @@ export default function SettingsClient({ event, tiles, section }: Props) {
       <div id="opening" className="scroll-mt-28 rounded-xl">
         <RevealRulesPanel event={currentEvent} tiles={tiles} />
       </div>
+
+      {/* Points boards: a bonus per difficulty tier (rules.tierBonus). */}
+      {currentEvent.scoringMode === 'points' && tierBands && tierBands.length > 0 && (
+        <div id="tier-bonus" className="scroll-mt-28 rounded-xl">
+          <TierBonusPanel event={currentEvent} tierBands={tierBands} />
+        </div>
+      )}
 
       </>
       )}

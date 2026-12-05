@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
 import Input from '@/components/Input';
-import type { TeamScore } from '@/lib/boardScoring';
+import { bonusSources, type TeamScore } from '@/lib/boardScoring';
 import { competitionRanks, gapToPlaceAbove, standingsPage, standingsWindow, STANDINGS_PAGE_SIZE } from '@/lib/standingsWindow';
 
 // The standings of a players board — solo placement, or a big board of one-person teams
@@ -217,7 +217,7 @@ function StandingRow({ row, eventId, pointsMode, mine, memberCount }: { row: Row
       <span className="whitespace-nowrap text-right">
         <span className="font-mono text-sm font-bold tabular-nums">{s.score.toLocaleString()}</span>
         <span className="text-xs text-text-muted">/{s.total.toLocaleString()}{pointsMode ? ' pts' : ''}</span>
-        {s.bonusScore > 0 && <span className="ml-1 text-[10px] text-purple-200">+{s.bonusScore}</span>}
+        {s.bonusScore > 0 && <span title={bonusSources(s)} className="ml-1 text-[10px] text-purple-200">+{s.bonusScore}</span>}
       </span>
     </ClanLink>
   );

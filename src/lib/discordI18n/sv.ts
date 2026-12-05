@@ -87,6 +87,10 @@ const sv: PartialDiscordDict = {
       '• **Inte avslöjad än** — staff öppnar brädan när eventet börjar. Ingen ser rutorna före dess.',
     lockout: '• **Lockout** — första laget som klarar en ruta tar den. Ingen annan kan få poäng för den sedan.',
     firstBonus: '• **Förstabonus** — första laget på en ruta får {amount} extra poäng.',
+    pieceSets:
+      '• **Set** — på en setruta ger varje del sina egna poäng så fort laget klarar den, och setbonusen betalas när hela setet är klart.',
+    tierBonus:
+      '• **Nivåbonus** — klara alla rutor i en nivå för extra poäng: {list}. Läggs ovanpå brädet, som ett uppdrag.',
     decay:
       '• **Nedtrappning** — en ruta ger fulla poäng när den öppnas och glider till {pct}% under {hours} timmar. Tidiga klar ger mer.',
     growth:

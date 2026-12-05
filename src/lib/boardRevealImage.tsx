@@ -10,6 +10,7 @@ import { ImageResponse } from 'next/og';
 import { requireSecret } from '@/lib/env';
 import { Mark } from '@/lib/ogKit';
 import { deriveTileIcon } from '@/lib/tileIcons';
+import { tileFullPoints } from '@/lib/boardScoring';
 import { absoluteAssetUrl } from '@/lib/seo';
 
 const PURPOSE = 'board-reveal-image:v1';
@@ -67,6 +68,9 @@ export interface BoardRevealTile {
   itemRequirements?: string | null;
   timedActivity?: string | null;
   targetNpcs?: string | null;
+  /** A "Score each piece" set (lib/combo) shows its whole value: its parts' points plus its set bonus. */
+  comboRule?: string | null;
+  parts?: readonly { points?: number | null; easeLevel?: number | null }[] | null;
 }
 
 /**
@@ -136,9 +140,9 @@ export function boardRevealImage(opts: {
                 </div>
                 <div style={{ minWidth: 0, display: 'flex', flex: 1, flexDirection: 'column' }}>
                   <div style={{ display: 'flex', color: C.text, fontWeight: 700, fontSize: square ? 17 : 22, lineHeight: 1.2, maxHeight: square ? 62 : 56, overflow: 'hidden' }}>{tile.label}</div>
-                  {(tile.optional || (opts.scoringMode === 'points' && (tile.points ?? 0) > 0)) && (
+                  {(tile.optional || (opts.scoringMode === 'points' && tileFullPoints(tile) > 0)) && (
                     <div style={{ display: 'flex', marginTop: 7, fontSize: 15, color: tile.optional ? C.muted : C.goldLight }}>
-                      {tile.optional ? 'Bonus' : `${tile.points} pts`}
+                      {tile.optional ? 'Bonus' : `${tileFullPoints(tile)} pts`}
                     </div>
                   )}
                 </div>

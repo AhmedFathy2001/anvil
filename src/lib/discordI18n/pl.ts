@@ -90,6 +90,10 @@ const pl: PartialDiscordDict = {
       '• **Jeszcze nie odsłonięta** — staff otwiera planszę, gdy wydarzenie się zaczyna. Wcześniej nikt nie widzi pól.',
     lockout: '• **Wyłączność** — pierwsza drużyna, która ukończy pole, bierze je. Nikt inny już go nie zapunktuje.',
     firstBonus: '• **Bonus za pierwszeństwo** — pierwsza drużyna na polu dostaje {amount} punktów ekstra.',
+    pieceSets:
+      '• **Zestawy** — na polu zestawu każdy element daje własne punkty, gdy tylko drużyna go zdobędzie, a bonus za zestaw wpada, gdy cały zestaw jest gotowy.',
+    tierBonus:
+      '• **Bonus za poziom** — ukończ wszystkie pola danego poziomu, by dostać dodatkowe punkty: {list}. Liczony ponad planszę, jak misja.',
     decay:
       '• **Spadek wartości** — pole daje pełne punkty w chwili otwarcia i schodzi do {pct}% w ciągu {hours} godz. Szybkie ukończenie daje więcej.',
     growth:
