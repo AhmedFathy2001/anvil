@@ -198,9 +198,9 @@ jobs:
           tags: ${{ env.IMAGE }}:sha-${{ env.SHA }}
           labels: org.opencontainers.image.revision=${{ env.SHA }}
           cache-from: |
-            type=registry,ref=${{ env.IMAGE }}:buildcache
+            type=registry,ref=${{ env.IMAGE }}:buildcache-pr
             type=gha
-          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE) || '' }}
+          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache-pr,mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE) || '' }}
 
   # The check branch protection requires. Green when every job above passed or was skipped as not
   # needed (a docs-only PR); red if any failed or was cancelled.

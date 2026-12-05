@@ -123,10 +123,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # The registry cache is the one CI's PR image builds keep warm (ci.yml `image`); a commit
-          # that reaches here without a PR image (a merge commit, a squash) still reuses its layers.
+          # Only this workflow's own GHA cache: never the PR-writable registry cache (ci.yml's
+          # :buildcache-pr), so a release build can't pick up layers a PR run wrote.
           cache-from: |
-            type=registry,ref=ghcr.io/ahmedfathy2001/anvil-site:buildcache
             type=gha
           cache-to: type=gha,mode=max
 
