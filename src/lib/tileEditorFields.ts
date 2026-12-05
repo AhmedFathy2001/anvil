@@ -586,7 +586,7 @@ export function buildTilePayload(f: EditorFields, ctx: PayloadContext = {}): Rec
     capBy: isKill && f.capBy.length > 0 ? f.capBy : null,
     // A combo's rule and parts (lib/combo) — the parts saved with it, each its own tile row.
     comboRule: isCombo ? f.comboRule : null,
-    ...(isCombo ? { parts: f.comboParts.map((p) => partPayload(p, f.comboRule.mode)) } : {}),
+    ...(isCombo ? { parts: f.comboParts.map((p) => partPayload(p, f.comboRule.mode, f.comboRule.pieces === true)) } : {}),
     // Mission flag + per-mission scoring (null-rules on a normal tile).
     mission: f.mission,
     missionRules: missionRulesOf(f),

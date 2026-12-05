@@ -12,6 +12,7 @@ import { useRouter } from 'next/navigation';
 import { ErrorBanner } from '@/components/BoardSkeleton';
 import { isPointsMode } from '@/lib/utils';
 import { scoreTeam } from '@/lib/boardScoring';
+import { tierBonusOnlyRules } from '@/lib/eventRules';
 import { computeMemberBreakdown, topMember, rollupByOwner } from '@/lib/memberBreakdown';
 import MemberBreakdown from '@/components/MemberBreakdown';
 import MvpHighlight from '@/components/MvpHighlight';
@@ -129,8 +130,8 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
   // Scored by lib/boardScoring, shared with the scoreboard — this screen also used to ignore a
   // frozen awardedPoints and re-price completions off the tile's live weight.
   const score = useMemo(
-    () => scoreTeam({ scoringMode: event.scoringMode, tiles, completions, teamId: team.id }),
-    [event.scoringMode, tiles, completions, team.id],
+    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
   );
   const completed = score.score;
   const total = score.total;

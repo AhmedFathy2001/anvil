@@ -4,7 +4,8 @@ import { tileAwards } from '@/lib/coffer';
 import { resultWords } from '@/lib/competeRules';
 import { db } from '@/db';
 import { clans, completions, eventDaySnapshots, eventParticipants, events, moments, teams, tiles } from '@/db/schema';
-import { eventBoardTiles } from '@/lib/comboSql';
+import { eventScoringTiles } from '@/lib/comboSql';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { scoreTeams } from '@/lib/boardScoring';
 import { parseEventRules } from '@/lib/eventRules';
@@ -129,10 +130,12 @@ function counters(p: typeof eventParticipants.$inferSelect, statsNow: string | n
 export async function loadBoard(event: typeof events.$inferSelect, asOfMs?: number) {
   const [eventTeams, eventTiles, eventPlayers] = await Promise.all([
     db.select().from(teams).where(eq(teams.eventId, event.id)),
-    // Board cells only (combo parts never score — lib/combo).
-    db.select().from(tiles).where(eventBoardTiles(event.id)),
+    // Every row: a "Score each piece" combo's parts score (lib/boardScoring drops the rest).
+    db.select().from(tiles).where(eventScoringTiles(event.id)),
     db.select().from(eventParticipants).where(eq(eventParticipants.eventId, event.id)),
   ]);
+  const rules = parseEventRules(event.rules);
+  const tierBands = await tierBandsForScoring(event.clanId, rules);
   const tileIds = eventTiles.map((t) => t.id);
   const allCompletions = tileIds.length
     ? await db.select().from(completions).where(inArray(completions.tileId, tileIds))
@@ -141,10 +144,11 @@ export async function loadBoard(event: typeof events.$inferSelect, asOfMs?: numb
     asOfMs == null ? allCompletions : allCompletions.filter((c) => (stampMs(c.completedAt) ?? 0) < asOfMs);
   const scored = scoreTeams({
     scoringMode: event.scoringMode,
-    rules: parseEventRules(event.rules),
+    rules,
     tiles: eventTiles,
     completions: eventCompletions,
     teams: eventTeams,
+    tierBands,
   });
   const ranks = rankTeams(scored.map((s) => ({ teamId: s.teamId, score: s.score })));
   const unit = scored[0]?.unit ?? (event.scoringMode === 'points' ? 'pts' : 'tiles');

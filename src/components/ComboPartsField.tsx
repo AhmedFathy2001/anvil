@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import NumberInput from '@/components/NumberInput';
+import Switch from '@/components/Switch';
 import {
   MAX_COMBO_PARTS,
   MIN_COMBO_PARTS,
@@ -63,6 +64,7 @@ export default function ComboPartsField({
   isAdmin,
   teamPlay,
   solo,
+  pointsMode,
 }: {
   rule: ComboRule;
   onRule: (r: ComboRule) => void;
@@ -78,6 +80,8 @@ export default function ComboPartsField({
   isAdmin?: boolean;
   teamPlay?: boolean;
   solo?: boolean;
+  /** A points board: offers "Score each piece" (lib/combo ComboRule.pieces) and a points field per part. */
+  pointsMode?: boolean;
 }) {
   const [open, setOpen] = useState<string | null>(null);
   // Moving to another part keeps the one being edited: it is committed first (and, if it isn't valid
@@ -91,6 +95,9 @@ export default function ComboPartsField({
     } else setOpen(key);
   };
   const n = rule.n ?? 2;
+  // "Score each piece" rides along whichever rule is picked.
+  const pieces = !!pointsMode && rule.pieces === true;
+  const withPieces = (r: ComboRule): ComboRule => (rule.pieces ? { ...r, pieces: true } : r);
 
   // Functional updates: a commit and an add can land in the same tick, each on the list as it then is.
   const update = (key: string, patch: Partial<ComboPartDraft>) => onParts((prev) => prev.map((p) => (p.key === key ? { ...p, ...patch } : p)));
@@ -116,7 +123,7 @@ export default function ComboPartsField({
               type="button"
               disabled={locked}
               title={r.blurb}
-              onClick={() => onRule(r.mode === 'nOf' ? { mode: 'nOf', n: Math.min(Math.max(2, n), Math.max(2, parts.length)) } : { mode: r.mode })}
+              onClick={() => onRule(withPieces(r.mode === 'nOf' ? { mode: 'nOf', n: Math.min(Math.max(2, n), Math.max(2, parts.length)) } : { mode: r.mode }))}
               className={`min-h-[2.25rem] rounded border px-2 py-1 text-xs leading-tight transition-colors disabled:opacity-50 ${
                 rule.mode === r.mode ? 'bg-gold/20 border-gold text-gold' : 'border-card-border text-text-muted hover:border-gold/50'
               }`}
@@ -131,7 +138,7 @@ export default function ComboPartsField({
             <NumberInput
               value={n}
               onChange={(k) => {
-                if (Number.isInteger(k)) onRule({ mode: 'nOf', n: Math.max(1, Math.min(MAX_COMBO_PARTS, k)) });
+                if (Number.isInteger(k)) onRule(withPieces({ mode: 'nOf', n: Math.max(1, Math.min(MAX_COMBO_PARTS, k)) }));
               }}
               min={1}
               max={Math.max(1, parts.length)}
@@ -147,6 +154,27 @@ export default function ComboPartsField({
             : RULES.find((r) => r.mode === rule.mode)?.blurb}
         </p>
       </div>
+
+      {pointsMode && (
+        <div>
+          <Switch
+            checked={pieces}
+            onChange={(on) => {
+              const next: ComboRule = { ...rule };
+              if (on) next.pieces = true;
+              else delete next.pieces;
+              onRule(next);
+            }}
+          >
+            Score each piece
+          </Switch>
+          <p className="text-[10px] text-text-muted mt-1 leading-relaxed">
+            {pieces
+              ? 'Each part scores its own points when the team finishes it. The tile’s own points become the set bonus, paid when the set is done (0 for no bonus).'
+              : 'Off: the tile scores once, when the set is done, and its parts score nothing on their own.'}
+          </p>
+        </div>
+      )}
 
       <div className="space-y-2">
         <label className="block text-xs text-text-muted">
@@ -167,6 +195,19 @@ export default function ComboPartsField({
                   {p.label || `Part ${i + 1}`}
                   <span className="ml-1.5 text-[10px] text-text-muted">{KIND_WORD[kind] ?? kind}</span>
                 </button>
+                {pieces && (
+                  <span className="flex items-center gap-1 text-[10px] text-text-muted" title="What this piece scores when the team finishes it">
+                    <NumberInput
+                      value={p.points ?? 0}
+                      onChange={(v) => update(p.key, { points: Math.max(0, Math.round(v)) })}
+                      min={0}
+                      fallback={0}
+                      className="w-16"
+                      aria-label={`Points for part ${i + 1}`}
+                    />
+                    pts
+                  </span>
+                )}
                 {rule.mode === 'mix' && (
                   <span className="flex items-center gap-1 text-[10px] text-text-muted" title="A whole part is worth this share of the combo (blank = 1, all of it)">
                     weight

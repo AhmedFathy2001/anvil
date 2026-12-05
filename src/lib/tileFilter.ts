@@ -26,6 +26,19 @@ export const DEFAULT_TIER_BANDS: TierBand[] = [
 ];
 
 /**
+ * A preset an admin can load into their bands (components/TierBandsSetting) and then review and save:
+ * the game's own combat-task ladder. Never applied to a clan by itself.
+ */
+export const OSRS_LADDER_TIER_BANDS: TierBand[] = [
+  { key: 'easy', label: 'Easy', min: 0 },
+  { key: 'medium', label: 'Medium', min: 100 },
+  { key: 'hard', label: 'Hard', min: 250 },
+  { key: 'elite', label: 'Elite', min: 400 },
+  { key: 'master', label: 'Master', min: 600 },
+  { key: 'grandmaster', label: 'Grandmaster', min: 900 },
+];
+
+/**
  * The band key a point value falls into — the highest band whose `min` it meets. The lowest band
  * is the catch-all floor, the highest is uncapped, so every value maps to exactly one band.
  * Returns null only when `bands` is empty.

@@ -2,7 +2,7 @@
 
 import type { TeamMvp } from '@/lib/memberBreakdown';
 import ClanLink from '@/components/ClanLink';
-import type { TeamScore } from '@/lib/boardScoring';
+import { bonusSources, type TeamScore } from '@/lib/boardScoring';
 
 interface Team {
   id: number;
@@ -92,7 +92,7 @@ export default function Scoreboard({ teams, scores, eventId, dropProgressByTeam,
                   {/* Missions are bonus: they're in the big number but not in the total, which reads
                       as an error unless the extra is named. Shown only when there is one. */}
                   {score.bonusScore > 0 && (
-                    <span className="ml-1.5 text-[11px] rounded px-1.5 py-0.5 bg-purple-500/20 text-purple-200 border border-purple-400/30 align-middle">
+                    <span title={bonusSources(score)} className="ml-1.5 text-[11px] rounded px-1.5 py-0.5 bg-purple-500/20 text-purple-200 border border-purple-400/30 align-middle">
                       +{score.bonusScore} bonus
                     </span>
                   )}

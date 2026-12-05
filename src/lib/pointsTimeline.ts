@@ -3,6 +3,7 @@ import { DAY_MS, HOUR_MS, stampMs } from '@/lib/eventDay';
 import type { EventRules } from '@/lib/eventRules';
 import { computeMemberBreakdown, rollupByOwner, type StatGainMap } from '@/lib/memberBreakdown';
 import type { StatContributionSnapshot } from '@/lib/statTracking';
+import type { TierBand } from '@/lib/tileFilter';
 
 // Points over time: every team's score, and the top scorers' points, at each step of the event.
 //
@@ -70,6 +71,8 @@ export function timelineBuckets(startMs: number, toMs: number, stepMs: number): 
 export function computePointsTimeline(args: {
   scoringMode: string | null | undefined;
   rules?: EventRules;
+  /** The host clan's tier bands, for `rules.tierBonus` (lib/boardScoring). */
+  tierBands?: TierBand[];
   startMs: number;
   /** min(end, now): the last point. */
   toMs: number;
@@ -126,7 +129,7 @@ export function computePointsTimeline(args: {
   let unit: 'pts' | 'tiles' = scoringMode === 'points' ? 'pts' : 'tiles';
   at.forEach((ms, i) => {
     const done = upTo(ms);
-    const scored = scoreTeams({ scoringMode, rules, tiles, completions: done, teams });
+    const scored = scoreTeams({ scoringMode, rules, tiles, completions: done, teams, tierBands: args.tierBands });
     unit = scored[0]?.unit ?? unit;
     for (const s of scored) teamValues.get(s.teamId)?.push(s.score);
 

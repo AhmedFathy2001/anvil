@@ -3,6 +3,7 @@ import { withOtherCharacters } from './personLabel';
 import type { StatContributionSnapshot } from './statTracking';
 import { turnInsOnTile } from './turnIns';
 import { parseJsonArray } from './tileKinds';
+import { scoresPieces } from './combo';
 
 // One tile a member contributed to, with their amount on it (kills / drops / items / gp, or — for
 // skill/boss tiles — their XP or KC gain).
@@ -149,6 +150,8 @@ interface BreakdownTile {
   parentTileId?: number | null;
   label?: string | null;
   tileType?: string | null;
+  /** A combo's rule (lib/combo): "Score each piece" keeps its parts as scoring tiles of their own. */
+  comboRule?: string | null;
   trackedStat?: string | null; // set on skill/boss tiles — completed via hiscores, not submissions
   statType?: string | null; // 'skill' | 'boss'
   points?: number | null;
@@ -226,7 +229,7 @@ export function foldCombosForBreakdown<
   T extends BreakdownTile,
   C extends BreakdownCompletion,
   S extends BreakdownSubmission,
->(params: { players: BreakdownPlayer[]; tiles: T[]; completions: C[]; submissions: S[]; statGains?: StatGainMap }): {
+>(params: { players: BreakdownPlayer[]; tiles: T[]; completions: C[]; submissions: S[]; statGains?: StatGainMap; scoringMode?: string | null }): {
   tiles: T[];
   completions: C[];
   submissions: BreakdownSubmission[];
@@ -239,6 +242,21 @@ export function foldCombosForBreakdown<
     for (const p of (t as { parts?: { id: number }[] }).parts ?? []) parentOf.set(p.id, t.id);
   }
   if (parentOf.size === 0) return params;
+  // "Score each piece" (lib/combo ComboRule.pieces) on a points board: each part scores its own
+  // points, so it stays a tile of its own here (its work, completions and points), while its work
+  // still folds onto the combo too, whose own points are the set bonus.
+  const pieceRows = new Map<number, T>();
+  if (params.scoringMode === 'points') {
+    const byId = new Map(params.tiles.map((t) => [t.id, t]));
+    for (const t of params.tiles) {
+      if (t.parentTileId != null) {
+        const parent = byId.get(t.parentTileId);
+        if (parent && scoresPieces(parent)) pieceRows.set(t.id, t);
+      }
+      if (!scoresPieces(t)) continue;
+      for (const p of (t as { parts?: T[] }).parts ?? []) pieceRows.set(p.id, p);
+    }
+  }
   const teamOf = new Map(params.players.map((p) => [p.id, p.teamId]));
   // part → team → player → raw amount (submission amounts, or the stat gained).
   const work = new Map<number, Map<number, Map<number, number>>>();
@@ -254,7 +272,10 @@ export function foldCombosForBreakdown<
   for (const s of params.submissions) {
     if (!parentOf.has(s.tileId)) {
       submissions.push(s);
-    } else if (s.goal == null && s.creditPlayerId != null) {
+      continue;
+    }
+    if (pieceRows.has(s.tileId)) submissions.push(s);
+    if (s.goal == null && s.creditPlayerId != null) {
       add(s.tileId, s.teamId, s.creditPlayerId, s.amount);
     }
   }
@@ -269,10 +290,8 @@ export function foldCombosForBreakdown<
   const statGains: StatGainMap = {};
   for (const [key, rows] of Object.entries(params.statGains ?? {})) {
     const tileId = Number(key);
-    if (!parentOf.has(tileId)) {
-      statGains[tileId] = rows;
-      continue;
-    }
+    if (!parentOf.has(tileId) || pieceRows.has(tileId)) statGains[tileId] = rows;
+    if (!parentOf.has(tileId)) continue;
     for (const r of rows) {
       const teamId = teamOf.get(r.playerId);
       if (!frozen.has(`${tileId}:${teamId}`)) add(tileId, teamId, r.playerId, r.gained);
@@ -288,8 +307,8 @@ export function foldCombosForBreakdown<
     }
   }
   return {
-    tiles: params.tiles.filter((t) => t.parentTileId == null),
-    completions: params.completions.filter((c) => !parentOf.has(c.tileId)),
+    tiles: [...params.tiles.filter((t) => t.parentTileId == null), ...pieceRows.values()],
+    completions: params.completions.filter((c) => !parentOf.has(c.tileId) || pieceRows.has(c.tileId)),
     submissions,
     statGains,
   };
@@ -319,7 +338,7 @@ export function computeMemberBreakdown(params: {
 }): MemberContribution[] {
   const { teamId, scoringMode, players } = params;
   // Combo parts' work counts toward their combo (no-op on a board without combos).
-  const { tiles, completions, submissions, statGains } = foldCombosForBreakdown(params);
+  const { tiles, completions, submissions, statGains } = foldCombosForBreakdown({ ...params, scoringMode });
   const tileById = new Map(tiles.map((t) => [t.id, t]));
   const completedTileIds = new Set(
     completions.filter((c) => c.teamId === teamId).map((c) => c.tileId),

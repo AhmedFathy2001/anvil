@@ -22,7 +22,7 @@ import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_B
 import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from '@/lib/eventRules';
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
-import { scoreTeams } from '@/lib/boardScoring';
+import { scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf } from '@/lib/boardScoring';
 import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import LiveDropBoard from '@/components/LiveDropBoard';
@@ -433,9 +433,21 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           completions,
           teams,
           boardPointsTotal,
+          tierBands,
         }).map((s) => [s.teamId, s]),
       ),
-    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal],
+    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal, tierBands],
+  );
+
+  // Tier bonuses (rules.tierBonus): per tier, how far the viewer's team (the lens, or their only
+  // team) is from finishing it. Without a team in view, what each tier asks for.
+  const tierTeamId = lensTeamId ?? (myTeamIds.length === 1 ? myTeamIds[0] : null);
+  const tierLines = useMemo(
+    () =>
+      pointsMode && eventRules.tierBonus
+        ? tierBonusStatus({ scoringMode: event.scoringMode, rules: eventRules, tiles, completions, teamId: tierTeamId ?? -1, tierBands })
+        : [],
+    [pointsMode, eventRules, event.scoringMode, tiles, completions, tierTeamId, tierBands],
   );
 
   // Build drop progress by team (only for required tiles)
@@ -637,7 +649,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
     ? new Set(
         tiles
           .filter((t) => categoryFilter === 'all' || tileHasCategory(t.category, categoryFilter))
-          .filter((t) => tierFilter === 'all' || tileTierKey(t.points, tierBands) === tierFilter)
+          .filter((t) => tierFilter === 'all' || tileTierKey(tierPointsOf(t), tierBands) === tierFilter)
           .filter((t) => typeFilter === 'all' || tileKindFilterKey(t) === typeFilter)
           .filter((t) => tileMatchesSearch(t, search))
           .map((t) => t.id),
@@ -645,7 +657,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
     : null;
   // Tier bands only make sense when tiles carry distinct point values.
   // A tier filter only means something when the tiles actually span more than one tier.
-  const showTierFilter = pointsMode && tierBands.length > 0 && new Set(board.map((t) => tileTierKey(t.points, tierBands))).size > 1;
+  const showTierFilter = pointsMode && tierBands.length > 0 && new Set(board.map((t) => tileTierKey(tierPointsOf(t), tierBands))).size > 1;
   const showFilters = categories.length > 0 || showTierFilter || showTypeFilter;
 
   // ---- Tile race: its own page layout (components/board/RaceEventSections) ----------------------
@@ -1155,6 +1167,27 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
                   ? `Next reveal ${new Date(nextRevealAt).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`
                   : 'Revealed as the event unfolds'}
               </span>
+            </div>
+          )}
+          {tierLines.length > 0 && (
+            <div className="mb-4">
+              <h3 className="text-sm font-bold mb-2 flex items-center gap-2">
+                <span className="w-1 h-4 bg-gold rounded-full" />
+                Tier bonuses
+                <span className="text-xs font-normal text-text-muted">
+                  finish every tile in a tier for bonus points
+                </span>
+              </h3>
+              <ul className="rounded-xl border border-card-border bg-card-bg divide-y divide-card-border overflow-hidden">
+                {tierLines.map((l) => (
+                  <li key={l.key} className="px-3 py-2 flex items-center gap-3 text-sm">
+                    <span className={`flex-1 min-w-0 ${l.earned ? 'text-accent-green-light' : 'text-foreground'}`}>
+                      {tierTeamId != null ? tierBonusText(l) : `Finish all ${l.total} ${l.label} tile${l.total === 1 ? '' : 's'}`}
+                    </span>
+                    <span className="shrink-0 text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-medium">+{l.bonus}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {/* Missions sit ABOVE the board and outside it: they're the thing that just dropped, and

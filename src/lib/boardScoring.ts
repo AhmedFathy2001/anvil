@@ -24,6 +24,8 @@
 import { DEFAULT_EVENT_RULES, boardTiles, isMissionTile, visibleTiles, type EventRules } from '@/lib/eventRules';
 import { tileWeight } from '@/lib/utils';
 import { isBranchingRoute, raceGraph, teamRoute } from '@/lib/raceRoutes';
+import { scoresPieces } from '@/lib/combo';
+import { DEFAULT_TIER_BANDS, tileTierKey, type TierBand } from '@/lib/tileFilter';
 
 /** The tile fields scoring reads. A superset of this (the full row) is always fine to pass. */
 export interface ScoringTile {
@@ -31,8 +33,22 @@ export interface ScoringTile {
   points?: number | null;
   optional?: number | boolean | null;
   mission?: number | boolean | null;
-  /** Combo parts (lib/combo) never score on their own — their parent does. */
+  /**
+   * Combo parts (lib/combo) never score on their own — their parent does. The one exception is a
+   * combo set to "Score each piece" on a points board (ComboRule.pieces): then each part scores its
+   * own points when the team finishes it, and the combo's own points are the set bonus.
+   */
   parentTileId?: number | null;
+  /** Combo detection for "Score each piece" (lib/combo scoresPieces). */
+  tileType?: string | null;
+  comboRule?: string | null;
+  /** A race tile's easier option (lib/raceEase) hangs off a parent too, but is never a piece. */
+  easeLevel?: number | null;
+  /**
+   * A combo's parts when the caller hands over NESTED tiles (lib/combo nestParts). Flat rows with
+   * `parentTileId` work just as well; both are read.
+   */
+  parts?: readonly ScoringTile[];
   revealAt?: string | null;
   revealedAt?: string | null;
   closedAt?: string | null;
@@ -63,11 +79,149 @@ export interface TeamScore {
   unit: 'pts' | 'tiles';
   /** Board progress only, clamped to 100 — so a bonus can't read as ">100% of the board". */
   pct: number;
+  /** The tier bonuses this team has earned (rules.tierBonus), already inside `bonusScore`. */
+  tierBonuses?: { key: string; label: string; bonus: number }[];
+}
+
+/** One tier's bonus as a team stands on it: "3 of 5 Elite done, +100 when finished". */
+export interface TierBonusLine {
+  key: string;
+  label: string;
+  bonus: number;
+  /** Board tiles in this tier the team has finished. */
+  done: number;
+  /** Board tiles in this tier. Never 0: an empty tier has no line and never pays. */
+  total: number;
+  earned: boolean;
 }
 
 /** True for a tile that doesn't count toward the board total (`optional` across its int/bool shapes). */
 function isOptional(tile: ScoringTile): boolean {
   return tile.optional === 1 || tile.optional === true;
+}
+
+/**
+ * Combo id → its parts, read from flat rows (`parentTileId`) and nested `parts` alike, de-duplicated.
+ * Easier options on race tiles hang off a parent the same way and are skipped: they are never pieces.
+ */
+function partsByCombo(tiles: readonly ScoringTile[]): Map<number, ScoringTile[]> {
+  const out = new Map<number, Map<number, ScoringTile>>();
+  const add = (parentId: number, part: ScoringTile) => {
+    if (part.easeLevel != null) return;
+    const list = out.get(parentId) ?? new Map<number, ScoringTile>();
+    if (!list.has(part.id)) list.set(part.id, part);
+    out.set(parentId, list);
+  };
+  for (const t of tiles) {
+    if (t.parentTileId != null) add(t.parentTileId, t);
+    for (const p of t.parts ?? []) add(t.id, p);
+  }
+  return new Map([...out].map(([id, list]) => [id, [...list.values()]]));
+}
+
+/**
+ * What a board tile is worth in full on a points board. A "Score each piece" combo is its pieces
+ * plus its set bonus (its own points); every other tile is its own points. `parts` defaults to the
+ * tile's nested `parts`. The number a tier is read from, and what the pool sums.
+ */
+/** What {@link tileFullPoints} reads: any tile row, nested parts or not. */
+export interface PointsTile {
+  points?: number | null;
+  tileType?: string | null;
+  comboRule?: unknown;
+  parts?: readonly PointsPart[] | null;
+}
+type PointsPart = { points?: number | null; easeLevel?: number | null };
+
+export function tileFullPoints(tile: PointsTile, parts?: readonly PointsPart[]): number {
+  const own = tile.points ?? 0;
+  if (!scoresPieces(tile)) return own;
+  const pieces = (parts ?? tile.parts ?? []).filter((p) => p.easeLevel == null);
+  return own + pieces.reduce((sum, p) => sum + (p.points ?? 0), 0);
+}
+
+/**
+ * The points a tile's TIER is read from (lib/tileFilter tileTierKey): a "Score each piece" combo's
+ * whole value, else the tile's own points (null stays null, the band floor). Every tier filter and
+ * the tier bonuses read this, so a set sits in one tier everywhere.
+ */
+export function tierPointsOf(tile: PointsTile, parts?: readonly PointsPart[]): number | null | undefined {
+  return scoresPieces(tile) ? tileFullPoints(tile, parts) : tile.points;
+}
+
+/**
+ * The board as scoring sees it: what's on it (missions, parts and optional tiles out; on a
+ * reveal-policy board only what's been drawn), and, on a points board, each "Score each piece"
+ * combo's pieces with what they're worth.
+ */
+function boardScope(scoringMode: string | null | undefined, rules: EventRules, tiles: ScoringTile[]) {
+  const pointsMode = scoringMode === 'points';
+  const board = boardTiles(tiles);
+  const scoredBoard = (rules.revealPolicy !== 'all' ? visibleTiles(rules, board) : board).filter(
+    (t) => !isOptional(t),
+  );
+  const parts = partsByCombo(tiles);
+  // Piece id → its points. Only a combo that is itself on the scored board lends its pieces.
+  const pieceWeight = new Map<number, number>();
+  if (pointsMode) {
+    for (const t of scoredBoard) {
+      if (!scoresPieces(t)) continue;
+      for (const p of parts.get(t.id) ?? []) pieceWeight.set(p.id, p.points ?? 0);
+    }
+  }
+  return { pointsMode, board, scoredBoard, parts, pieceWeight };
+}
+
+/**
+ * Each tier's bonus for one team. Tier = the clan's band for the tile's full points (a combo counts
+ * once, in the tier of its total). Missions and combo parts are never board tiles, so never count;
+ * on a reveal-policy board only drawn tiles count. A tier with no tiles has no line and never pays.
+ */
+function tierLines(
+  scope: ReturnType<typeof boardScope>,
+  rules: EventRules,
+  bands: TierBand[],
+  doneIds: Set<number>,
+): TierBonusLine[] {
+  const cfg = rules.tierBonus ?? {};
+  if (!scope.pointsMode || bands.length === 0 || !Object.values(cfg).some((v) => v > 0)) return [];
+  const tierOf = new Map(scope.scoredBoard.map((t) => [t.id, tileTierKey(tierPointsOf(t, scope.parts.get(t.id) ?? []), bands)]));
+  const out: TierBonusLine[] = [];
+  for (const band of [...bands].sort((a, b) => a.min - b.min)) {
+    const bonus = cfg[band.key] ?? 0;
+    if (bonus <= 0) continue;
+    const inTier = scope.scoredBoard.filter((t) => tierOf.get(t.id) === band.key);
+    if (inTier.length === 0) continue;
+    const done = inTier.filter((t) => doneIds.has(t.id)).length;
+    out.push({ key: band.key, label: band.label, bonus, done, total: inTier.length, earned: done === inTier.length });
+  }
+  return out;
+}
+
+/**
+ * Where one team stands on each tier bonus the event sets — the board's "3 of 5 Elite done, +100
+ * when finished" lines and the plugin's. Same reading as {@link scoreTeams}, so what it says is paid
+ * is what the score holds. Empty off a points board or without `rules.tierBonus`.
+ */
+export function tierBonusStatus(args: {
+  scoringMode: string | null | undefined;
+  rules?: EventRules;
+  tiles: ScoringTile[];
+  completions: ScoringCompletion[];
+  teamId: number;
+  tierBands?: TierBand[];
+}): TierBonusLine[] {
+  const rules = args.rules ?? DEFAULT_EVENT_RULES;
+  const scope = boardScope(args.scoringMode, rules, args.tiles);
+  const done = new Set(args.completions.filter((c) => c.teamId === args.teamId).map((c) => c.tileId));
+  return tierLines(scope, rules, args.tierBands ?? DEFAULT_TIER_BANDS, done);
+}
+
+/** "3 of 5 Elite done, +100 when finished" / "Elite tier bonus earned, +100". */
+export function tierBonusText(line: TierBonusLine): string {
+  return line.earned
+    ? `${line.label} tier bonus earned, +${line.bonus}`
+    : `${line.done} of ${line.total} ${line.label} done, +${line.bonus} when finished`;
 }
 
 /**
@@ -106,16 +260,16 @@ export function scoreTeams(args: {
   completions: ScoringCompletion[];
   teams: { id: number }[];
   boardPointsTotal?: number | null;
+  /** The host clan's tier bands (lib/pluginConfig getTierBands), for `rules.tierBonus`. Defaults if absent. */
+  tierBands?: TierBand[];
 }): TeamScore[] {
   const { scoringMode, rules = DEFAULT_EVENT_RULES, tiles, completions, teams, boardPointsTotal = null } = args;
-  const pointsMode = scoringMode === 'points';
+  const tierBands = args.tierBands ?? DEFAULT_TIER_BANDS;
 
   // The board is everything that ISN'T a mission. On a reveal-policy board it further narrows to
   // what's actually been drawn, matching what a member can see.
-  const board = boardTiles(tiles);
-  const scoredBoard = (rules.revealPolicy !== 'all' ? visibleTiles(rules, board) : board).filter(
-    (t) => !isOptional(t),
-  );
+  const scope = boardScope(scoringMode, rules, tiles);
+  const { pointsMode, board, scoredBoard, pieceWeight } = scope;
   // Missions score whenever they're completed. An unannounced one can't be (the completion gate
   // refuses it), so there's nothing to filter here beyond the mission flag itself.
   const missions = tiles.filter((t) => isMissionTile(t) && t.parentTileId == null);
@@ -123,7 +277,9 @@ export function scoreTeams(args: {
   const boardWeight = new Map(scoredBoard.map((t) => [t.id, tileWeight(scoringMode, t.points)]));
   const missionWeight = new Map(missions.map((t) => [t.id, tileWeight(scoringMode, t.points)]));
 
-  const visibleTotal = scoredBoard.reduce((sum, t) => sum + tileWeight(scoringMode, t.points), 0);
+  // A "Score each piece" combo's pieces are board points too: the pool is pieces plus set bonus.
+  const piecesTotal = [...pieceWeight.values()].reduce((sum, w) => sum + w, 0);
+  const visibleTotal = scoredBoard.reduce((sum, t) => sum + tileWeight(scoringMode, t.points), 0) + piecesTotal;
   const total = pointsMode && boardPointsTotal != null ? Math.max(visibleTotal, boardPointsTotal) : visibleTotal;
 
   const boardByTeam = new Map<number, number>();
@@ -131,6 +287,8 @@ export function scoreTeams(args: {
   for (const c of completions) {
     if (boardWeight.has(c.tileId)) {
       boardByTeam.set(c.teamId, (boardByTeam.get(c.teamId) ?? 0) + earned(c, boardWeight, pointsMode));
+    } else if (pieceWeight.has(c.tileId)) {
+      boardByTeam.set(c.teamId, (boardByTeam.get(c.teamId) ?? 0) + earned(c, pieceWeight, pointsMode));
     } else if (missionWeight.has(c.tileId)) {
       bonusByTeam.set(c.teamId, (bonusByTeam.get(c.teamId) ?? 0) + earned(c, missionWeight, pointsMode));
     }
@@ -162,11 +320,19 @@ export function scoreTeams(args: {
     });
   }
 
+  // Tier bonuses (rules.tierBonus): bonus points, like a mission, so they never move the board total.
+  const doneByTeam = new Map<number, Set<number>>();
+  for (const c of completions) doneByTeam.set(c.teamId, (doneByTeam.get(c.teamId) ?? new Set<number>()).add(c.tileId));
+
   return teams.map((team) => {
     const boardScore = boardByTeam.get(team.id) ?? 0;
-    const bonusScore = bonusByTeam.get(team.id) ?? 0;
+    const tierBonuses = tierLines(scope, rules, tierBands, doneByTeam.get(team.id) ?? new Set())
+      .filter((l) => l.earned)
+      .map((l) => ({ key: l.key, label: l.label, bonus: l.bonus }));
+    const bonusScore = (bonusByTeam.get(team.id) ?? 0) + tierBonuses.reduce((sum, b) => sum + b.bonus, 0);
     return {
       teamId: team.id,
+      ...(tierBonuses.length ? { tierBonuses } : {}),
       boardScore,
       bonusScore,
       score: boardScore + bonusScore,
@@ -189,9 +355,11 @@ export function scoreTeams(args: {
  */
 export function boardPointsPool(scoringMode: string | null | undefined, tiles: ScoringTile[]): number | null {
   if (scoringMode !== 'points') return null;
+  // A "Score each piece" combo counts as its pieces plus its set bonus (tileFullPoints).
+  const parts = partsByCombo(tiles);
   return boardTiles(tiles)
     .filter((t) => !isOptional(t))
-    .reduce((sum, t) => sum + (t.points ?? 0), 0);
+    .reduce((sum, t) => sum + tileFullPoints(t, parts.get(t.id)), 0);
 }
 
 /**
@@ -205,9 +373,22 @@ export function scoreTeam(args: {
   completions: ScoringCompletion[];
   teamId: number;
   boardPointsTotal?: number | null;
+  tierBands?: TierBand[];
 }): TeamScore {
   const [score] = scoreTeams({ ...args, teams: [{ id: args.teamId }] });
   return score;
+}
+
+/**
+ * Where a team's bonus came from, named: "Elite tier bonus +100, missions +40". Everything in
+ * `bonusScore` that isn't a tier bonus is mission points. Empty when there is no bonus.
+ */
+export function bonusSources(score: Pick<TeamScore, 'bonusScore' | 'tierBonuses'>): string {
+  const tiers = score.tierBonuses ?? [];
+  const missions = score.bonusScore - tiers.reduce((sum, t) => sum + t.bonus, 0);
+  const parts = tiers.map((t) => `${t.label} tier bonus +${t.bonus}`);
+  if (missions > 0) parts.push(`missions +${missions}`);
+  return parts.join(', ');
 }
 
 /** "185 pts" / "185 pts +50 bonus" — the house phrasing, so every surface says it the same way. */

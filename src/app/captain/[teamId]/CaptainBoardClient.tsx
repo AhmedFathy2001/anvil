@@ -12,6 +12,8 @@ import { tileWithPartIds } from '@/lib/combo';
 import { BoardSkeleton, ErrorBanner } from '@/components/BoardSkeleton';
 import { isPointsMode } from '@/lib/utils';
 import { scoreTeam } from '@/lib/boardScoring';
+import { tierBonusOnlyRules } from '@/lib/eventRules';
+import type { TierBand } from '@/lib/tileFilter';
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 
@@ -21,9 +23,11 @@ interface Props {
   tiles: Tile[];
   completions: Completion[];
   players: Player[];
+  /** The host clan's tier bands, for the event's tier bonuses (lib/boardScoring). */
+  tierBands?: TierBand[];
 }
 
-export default function CaptainBoardClient({ event, team: initialTeam, tiles, completions: initialCompletions, players }: Props) {
+export default function CaptainBoardClient({ event, team: initialTeam, tiles, completions: initialCompletions, players, tierBands }: Props) {
   const [team, setTeam] = useState(initialTeam);
   const [completions, setCompletions] = useState(initialCompletions);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -246,8 +250,8 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
   // used to get wrong on its own: optional tiles counted toward the total, and a frozen
   // awardedPoints (first-finish bonus / decay) was ignored in favour of the tile's live weight.
   const score = useMemo(
-    () => scoreTeam({ scoringMode: event.scoringMode, tiles, completions, teamId: team.id }),
-    [event.scoringMode, tiles, completions, team.id],
+    () => scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands }),
+    [event.scoringMode, event.rules, tiles, completions, team.id, tierBands],
   );
   const completed = score.score;
   const total = score.total;

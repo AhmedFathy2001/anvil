@@ -360,6 +360,41 @@ export interface EventRules {
    * each event chat line. Null (default): derived from the event's name. At most CHAT_TAG_MAX chars.
    */
   chatTag: string | null;
+  /**
+   * Points boards: a bonus per difficulty tier, keyed by the clan's tier band key (lib/tileFilter):
+   * `{ elite: 100, grandmaster: 500 }`. A team earns a tier's bonus once it has finished every board
+   * tile in that tier (lib/boardScoring tierBonusStatus). Paid as bonus points, like a mission, so
+   * board progress never reads past 100%. Absent or empty (the default): no tier bonuses.
+   */
+  tierBonus?: Record<string, number>;
+}
+
+/** Most tiers a bonus can be set on (the tier band list itself caps at 12). */
+export const TIER_BONUS_MAX_TIERS = 12;
+export const TIER_BONUS_MAX_POINTS = 100000;
+
+/** Tolerant parse of `rules.tierBonus`: positive whole points per band key; anything else dropped. */
+export function parseTierBonus(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (Object.keys(out).length >= TIER_BONUS_MAX_TIERS) break;
+    if (!/^[a-z0-9-]{1,40}$/.test(key)) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const pts = Math.min(TIER_BONUS_MAX_POINTS, Math.round(value));
+    if (pts > 0) out[key] = pts;
+  }
+  return out;
+}
+
+/**
+ * The classic rules plus only this event's tier bonuses — for the single-team surfaces that score
+ * exactly the tiles they were handed (lib/boardScoring scoreTeam without reveal narrowing) but must
+ * still pay the tier bonus the scoreboard pays.
+ */
+export function tierBonusOnlyRules(raw: string | null | undefined): EventRules {
+  const tierBonus = parseEventRules(raw).tierBonus;
+  return tierBonus ? { ...DEFAULT_EVENT_RULES, tierBonus } : DEFAULT_EVENT_RULES;
 }
 
 export type RaceHideAhead = 'off' | 'players' | 'staff';
@@ -738,6 +773,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     raceLifelines: parseRaceLifelines(obj.raceLifelines),
     chatTag: cleanChatTag(obj.chatTag),
     ...(obj.challenge === true ? { challenge: true } : {}),
+    ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
   };
 }
 
@@ -907,6 +943,17 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
       return { error: "rules.raceLifelines.opens must be 'first' or 'all'" };
     }
   }
+  if (o.tierBonus !== undefined && o.tierBonus !== null) {
+    if (typeof o.tierBonus !== 'object' || Array.isArray(o.tierBonus)) {
+      return { error: 'rules.tierBonus must be an object of tier key to bonus points' };
+    }
+    for (const [key, v] of Object.entries(o.tierBonus as Record<string, unknown>)) {
+      if (v == null) continue;
+      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > TIER_BONUS_MAX_POINTS) {
+        return { error: `rules.tierBonus.${key} must be a whole number of points between 0 and ${TIER_BONUS_MAX_POINTS}` };
+      }
+    }
+  }
   if (o.startProof !== undefined && o.startProof !== null) {
     const s = o.startProof as {
       onMissing?: unknown; autoAcceptPlugin?: unknown; locations?: unknown; pick?: unknown; maxSessionMinutes?: unknown;
@@ -978,6 +1025,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     canonical.raceLifelines === null &&
     canonical.chatTag == null &&
     !canonical.challenge &&
+    canonical.tierBonus == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said
     // something that null cannot hold — so it has to be asked about like every other key.

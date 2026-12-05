@@ -68,10 +68,15 @@ const PART_FIELDS = [
   'conditions',
 ] as const;
 
-export function partPayload(p: ComboPartDraft, mode: ComboMode): Record<string, unknown> {
+/**
+ * `pieces`: the combo scores each piece (lib/combo ComboRule.pieces), so the part's own points go
+ * too. Otherwise they're left out and the part keeps whatever it has (never read).
+ */
+export function partPayload(p: ComboPartDraft, mode: ComboMode, pieces = false): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of PART_FIELDS) if ((p as unknown as Record<string, unknown>)[k] !== undefined) out[k] = (p as unknown as Record<string, unknown>)[k];
   if (p.id != null) out.id = p.id;
+  if (pieces) out.points = typeof p.points === 'number' && Number.isFinite(p.points) && p.points > 0 ? Math.round(p.points) : 0;
   out.comboWeight = mode === 'mix' && p.comboWeight != null && p.comboWeight > 0 && p.comboWeight < 1 ? p.comboWeight : null;
   return out;
 }

@@ -7,7 +7,7 @@ import { placementOf } from '@/lib/teamPlacement';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { db } from '@/db';
 import { clanRoster, events, teams, tiles, completions, eventParticipants } from '@/db/schema';
-import { eventBoardTiles } from '@/lib/comboSql';
+import { eventBoardTiles, eventScoringTiles } from '@/lib/comboSql';
 import { notPractice } from '@/lib/practiceScope';
 import { eq, and, inArray, isNotNull, isNull, count } from 'drizzle-orm';
 import { notifyBoardRevealed, notifyEventStart, notifyEventEnd, notifyEventStartHeld } from '@/lib/discord';
@@ -23,7 +23,8 @@ import { processRaceEasing } from '@/lib/raceEaseTick';
 import { boardRevealIsDue } from '@/lib/eventBoardReveal';
 import { settleLadderMonths } from '@/lib/monthlyChampion';
 import { parseEventRules, isTileRevealed, visibleTiles } from '@/lib/eventRules';
-import { scoreTeams } from '@/lib/boardScoring';
+import { scoreTeams, tileFullPoints } from '@/lib/boardScoring';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 import { raceGraph, rankRaceTeams } from '@/lib/raceRoutes';
 import { drawStartLocation } from '@/lib/startProof';
 import { runStandingsReveals } from '@/lib/standingsReveal';
@@ -133,17 +134,19 @@ export async function eventBoardSummary(event: {
   rules: string | null;
 }): Promise<{ tileCount: number; openTileCount: number; totalPoints: number }> {
   const rules = parseEventRules(event.rules);
-  const eventTiles = await db
-    .select({ points: tiles.points, optional: tiles.optional, revealedAt: tiles.revealedAt, revealAt: tiles.revealAt, closedAt: tiles.closedAt, mission: tiles.mission })
+  const allRows = await db
+    .select({ id: tiles.id, parentTileId: tiles.parentTileId, easeLevel: tiles.easeLevel, tileType: tiles.tileType, comboRule: tiles.comboRule, points: tiles.points, optional: tiles.optional, revealedAt: tiles.revealedAt, revealAt: tiles.revealAt, closedAt: tiles.closedAt, mission: tiles.mission })
     .from(tiles)
-    // Board cells only — a combo's parts (lib/combo) aren't tiles on the board.
-    .where(eventBoardTiles(event.id));
+    .where(eventScoringTiles(event.id));
+  // Board cells only — a combo's parts (lib/combo) aren't tiles on the board. They are read for the
+  // points total: a "Score each piece" combo is worth its pieces plus its set bonus.
+  const eventTiles = allRows.filter((t) => t.parentTileId == null);
   const scored = eventTiles.filter((t) => !t.optional);
   return {
     tileCount: scored.length,
     openTileCount: scored.filter((t) => isTileRevealed(rules, t)).length,
     totalPoints: event.scoringMode === 'points'
-      ? scored.reduce((sum, t) => sum + (t.points ?? 0), 0)
+      ? scored.reduce((sum, t) => sum + tileFullPoints(t, allRows.filter((p) => p.parentTileId === t.id)), 0)
       : 0,
   };
 }
@@ -372,8 +375,10 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       await settleCompeteTiles(event.id).catch((err) => log.warn('event-lifecycle.compete-settle-failed', { eventId: event.id }, err));
 
       const eventTeams = await db.select().from(teams).where(eq(teams.eventId, event.id));
-      const eventTiles = await db.select().from(tiles).where(eventBoardTiles(event.id));
-      const eventTileIds = eventTiles.map((t) => t.id);
+      // Every row: a "Score each piece" combo's parts score (lib/boardScoring); the race reads cells.
+      const scoringTiles = await db.select().from(tiles).where(eventScoringTiles(event.id));
+      const eventTiles = scoringTiles.filter((t) => t.parentTileId == null);
+      const eventTileIds = scoringTiles.map((t) => t.id);
       const eventCompletions = eventTileIds.length > 0
         ? await db.select().from(completions).where(inArray(completions.tileId, eventTileIds))
         : [];
@@ -386,14 +391,16 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       let scored = scoreTeams({
         scoringMode: event.scoringMode,
         rules,
-        tiles: eventTiles,
+        tiles: scoringTiles,
         completions: eventCompletions,
         teams: eventTeams,
+        tierBands: await tierBandsForScoring(event.clanId, rules),
       });
       // A tile race ranks by the race's own order (lib/raceRoutes): first to finish an end tile, then
       // steps done, then who got there first — so the end post and the winner clip lead with it.
       if (event.format === 'tilerace') {
-        const order = rankRaceTeams(raceGraph(eventTiles), eventTeams, eventCompletions).map((s) => s.teamId);
+        const cellIds = new Set(eventTiles.map((t) => t.id));
+        const order = rankRaceTeams(raceGraph(eventTiles), eventTeams, eventCompletions.filter((c) => cellIds.has(c.tileId))).map((s) => s.teamId);
         scored = [...scored].sort((a, b) => order.indexOf(a.teamId) - order.indexOf(b.teamId));
       }
       const totalScore = scored[0]?.total ?? 0;

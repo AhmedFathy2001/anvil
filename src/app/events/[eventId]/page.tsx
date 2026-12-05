@@ -22,6 +22,7 @@ import EventApiHost from '@/components/EventApiHost';
 import { eventIconUrl } from '@/lib/eventImage';
 import { accounts, events, tiles, teams, completions, eventSignups, clanRoster, players, submissions, surveyQuestions, surveyResponses, eventStartProofs, eventParticipants, eventCohosts } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
+import { tileFullPoints } from '@/lib/boardScoring';
 import { and, eq, isNull, inArray, count } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
@@ -580,7 +581,7 @@ export default async function EventScoreboardPage({
   const requiredTiles = scoredBoardTiles(eventTiles).filter((t) => !t.optional);
   // Null until revealed: how many points the board holds is part of what the host is keeping back.
   const pointsOnBoard = pointsMode && event.tilesRevealed
-    ? requiredTiles.reduce((sum, t) => sum + (t.points ?? 0), 0)
+    ? requiredTiles.reduce((sum, t) => sum + tileFullPoints(t), 0)
     : null;
   // Resolved against the LIVE pool, so a board whose prizes are set as shares advertises what each
   // place is worth right now rather than what it was worth when the host typed it in.

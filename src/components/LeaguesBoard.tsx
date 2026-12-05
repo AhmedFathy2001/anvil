@@ -6,6 +6,8 @@ import { useState, useEffect, useRef } from 'react';
 import ManualOnlyBadge from './ManualOnlyBadge';
 import { isManualTile } from '@/lib/clogManual';
 import { tileTierKey, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
+import { tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { scoresPieces } from '@/lib/combo';
 import type { TileStatus } from './BoardStatusTabs';
 import type { ComboView } from '@/lib/comboProgress';
 import { comboCellLine, comboPartLines, comboSegments } from '@/lib/comboPartView';
@@ -105,8 +107,8 @@ export default function LeaguesBoard({
 
   const sorted = visibleTiles.sort((a, b) => {
     if (grouped) {
-      const ta = bandIndex.get(tileTierKey(a.points, tierBands) ?? '') ?? 99;
-      const tb = bandIndex.get(tileTierKey(b.points, tierBands) ?? '') ?? 99;
+      const ta = bandIndex.get(tileTierKey(tierPointsOf(a), tierBands) ?? '') ?? 99;
+      const tb = bandIndex.get(tileTierKey(tierPointsOf(b), tierBands) ?? '') ?? 99;
       if (ta !== tb) return ta - tb;
     }
     const sa = statusById ? STATUS_ORDER[statusById.get(a.id) ?? 'not_started'] : 0;
@@ -123,11 +125,11 @@ export default function LeaguesBoard({
   // "12 of 30 done" doesn't change as you scroll.
   const bandStats = new Map<string, { done: number; total: number; points: number }>();
   for (const t of tiles) {
-    const key = tileTierKey(t.points, tierBands) ?? '';
+    const key = tileTierKey(tierPointsOf(t), tierBands) ?? '';
     const row = bandStats.get(key) ?? { done: 0, total: 0, points: 0 };
     row.total++;
     if (statusById?.get(t.id) === 'completed') row.done++;
-    else row.points += t.points ?? 0;
+    else row.points += tileFullPoints(t);
     bandStats.set(key, row);
   }
   const teamMap = new Map(teams.map((t) => [t.id, t]));
@@ -176,9 +178,9 @@ export default function LeaguesBoard({
     <div className={`w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
       <div className="bg-brown-dark/50 rounded-xl border border-card-border divide-y divide-card-border overflow-hidden">
       {visible.map((tile, visibleIndex) => {
-        const bandKey = tileTierKey(tile.points, tierBands) ?? '';
+        const bandKey = tileTierKey(tierPointsOf(tile), tierBands) ?? '';
         const prevBandKey =
-          visibleIndex > 0 ? tileTierKey(visible[visibleIndex - 1].points, tierBands) ?? '' : null;
+          visibleIndex > 0 ? tileTierKey(tierPointsOf(visible[visibleIndex - 1]), tierBands) ?? '' : null;
         const bandHeader =
           grouped && bandKey !== prevBandKey ? bandOrder.find((b) => b.key === bandKey) ?? null : null;
         const stats = bandStats.get(bandKey);
@@ -315,9 +317,18 @@ export default function LeaguesBoard({
               )}
 
               {/* Points */}
-              {!tile.optional && (
+              {!tile.optional && !scoresPieces(tile) && (
                 <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 shrink-0">
                   {tile.points ?? 1} pt{(tile.points ?? 1) !== 1 ? 's' : ''}
+                </span>
+              )}
+              {/* "Score each piece" (lib/combo): the whole set's worth, the set bonus named on hover. */}
+              {!tile.optional && scoresPieces(tile) && (
+                <span
+                  className="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-300 shrink-0"
+                  title={(tile.points ?? 0) > 0 ? `Each piece scores its own points, plus a set bonus of ${tile.points}` : 'Each piece scores its own points'}
+                >
+                  {tileFullPoints(tile)} pts{(tile.points ?? 0) > 0 ? `, set +${tile.points}` : ''}
                 </span>
               )}
               {tile.optional ? (

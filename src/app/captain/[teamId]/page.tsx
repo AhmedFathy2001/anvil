@@ -3,6 +3,7 @@ import { boardPlayer, clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { events, tiles, teams, completions, eventParticipants } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
+import { tierBandsForScoring } from '@/lib/scoringBands';
 import { eq } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import { verifyCaptain } from '@/lib/auth';
@@ -75,6 +76,7 @@ export default async function CaptainBoardPage({
       tiles={nestParts(eventTiles)}
       completions={teamCompletions}
       players={eventPlayers.map(boardPlayer)}
+      tierBands={await tierBandsForScoring(event.clanId, parseEventRules(event.rules))}
     />
   );
 }

@@ -22,7 +22,7 @@ import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { eventStage, setupFacts, type EventStage, type StageCounts } from '@/lib/eventStage';
 import { findBoardProblems, type BoardProblem } from '@/lib/boardMisconfig';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
-import { parseEventRules } from '@/lib/eventRules';
+import { parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
 import LiveFixPanel from './LiveFixPanel';
 import type { RecordedTeamResult } from '@/lib/adminEventsOverview';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
@@ -127,9 +127,11 @@ export default function OverviewClient({
     const scored = new Map(
       scoreTeams({
         scoringMode: pointsMode ? 'points' : 'tiles',
+        rules: tierBonusOnlyRules(currentEvent.rules),
         tiles: localTiles,
         completions: liveCompletions,
         teams,
+        tierBands,
       }).map((s) => [s.teamId, s]),
     );
     return teams
@@ -140,7 +142,7 @@ export default function OverviewClient({
         tiles: liveCompletions.filter((c) => c.teamId === team.id).length,
       }))
       .sort((a, b) => b.score - a.score || a.team.name.localeCompare(b.team.name));
-  }, [teams, liveCompletions, localTiles, pointsMode]);
+  }, [teams, liveCompletions, localTiles, pointsMode, currentEvent.rules, tierBands]);
 
   const topScore = standings[0]?.score ?? 0;
 

@@ -39,7 +39,8 @@ import { useGuardedClose } from '@/components/UnsavedChanges';
 import { clanFetch } from '@/lib/clanFetch';
 import { clogTileLooseSpec, clogTileSetupNote } from '@/lib/clogTileWords';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
-import { comboSentence, comboWeightOf, isComboTile, parseComboRule } from '@/lib/combo';
+import { comboSentence, comboWeightOf, isComboTile, parseComboRule, scoresPieces } from '@/lib/combo';
+import { tileFullPoints } from '@/lib/boardScoring';
 import type { ComboView } from '@/lib/comboProgress';
 import { partGoalText } from '@/lib/comboPartGoal';
 import { mixPartShare, partFigures, partHasCount, partPercent, partUnit } from '@/lib/comboPartView';
@@ -838,10 +839,23 @@ export default function TileDetailModal({
                     {tile.timedActivity ? ` · ${tile.timedActivity}` : ''}
                   </span>
                 )}
-                {pointsMode && !tile.optional && (
+                {pointsMode && !tile.optional && !scoresPieces(tile) && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-medium">
                     {tile.points ?? 1} pt{(tile.points ?? 1) !== 1 ? 's' : ''}
                   </span>
+                )}
+                {/* "Score each piece" (lib/combo): every part scores its own points, the tile's own are the set bonus. */}
+                {pointsMode && !tile.optional && scoresPieces(tile) && (
+                  <>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-medium" title="Each piece scores its own points, plus the set bonus when the set is done">
+                      {tileFullPoints(tile)} pts in all
+                    </span>
+                    {(tile.points ?? 0) > 0 && (
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-gold/20 text-gold font-medium">
+                        Set bonus +{tile.points}
+                      </span>
+                    )}
+                  </>
                 )}
                 {missionBoost && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-gold/20 text-gold font-medium">
@@ -1008,6 +1022,9 @@ export default function TileDetailModal({
                           <span className="text-text-muted w-4 text-right">{i + 1}</span>
                           <span className={`flex-1 min-w-0 ${st?.state.done ? 'text-accent-green-light' : 'text-foreground'}`}>
                             {p.label}
+                            {pointsMode && rule.pieces && !tile.optional && (
+                              <span className="ml-1 text-[10px] text-purple-300">+{p.points ?? 0} pts</span>
+                            )}
                             {rule.mode === 'mix' && !st && (
                               <span className="ml-1 text-[10px] text-text-muted">worth {Math.round(comboWeightOf(p) * 100)}%</span>
                             )}

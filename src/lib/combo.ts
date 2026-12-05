@@ -34,9 +34,17 @@ export interface ComboRule {
    * combo's, but made and edited as the Kills / Skill XP kind it is (components/TileTrackingConfig).
    */
   list?: ComboList;
+  /**
+   * "Score each piece" — points boards only, off by default. On: every part scores its own `points`
+   * the moment the team finishes it, and the combo's own `points` become the SET BONUS, paid when the
+   * rule is met (0 = no bonus: the set is just the sum of its pieces). Off: the combo scores as one
+   * tile and its parts never score, exactly as before. lib/boardScoring is the reader.
+   */
+  pieces?: boolean;
 }
 export type ComboList = 'kills' | 'skill';
 const listOf = (v: unknown): { list?: ComboList } => (v === 'kills' || v === 'skill' ? { list: v } : {});
+const piecesOf = (v: unknown): { pieces?: true } => (v === true ? { pieces: true } : {});
 
 export const COMBO_TILE_TYPE = 'combo';
 /**
@@ -132,7 +140,7 @@ export function validateComboRule(input: unknown, partCount?: number): { ok: tru
   if (mode !== 'any' && mode !== 'all' && mode !== 'nOf' && mode !== 'mix') {
     return { ok: false, error: "comboRule.mode must be 'any', 'all', 'nOf' or 'mix'" };
   }
-  if (mode !== 'nOf') return { ok: true, value: { mode, ...listOf(o.list) } };
+  if (mode !== 'nOf') return { ok: true, value: { mode, ...listOf(o.list), ...piecesOf(o.pieces) } };
   const n = o.n;
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > MAX_COMBO_PARTS) {
     return { ok: false, error: `comboRule.n must be a whole number between 1 and ${MAX_COMBO_PARTS}` };
@@ -140,7 +148,7 @@ export function validateComboRule(input: unknown, partCount?: number): { ok: tru
   if (partCount != null && n > partCount) {
     return { ok: false, error: `A combo can't need ${n} of only ${partCount} parts` };
   }
-  return { ok: true, value: { mode, n, ...listOf(o.list) } };
+  return { ok: true, value: { mode, n, ...listOf(o.list), ...piecesOf(o.pieces) } };
 }
 
 /** A stored combo_rule (JSON text) → the rule; malformed/absent reads as 'any' (the forgiving default). */
@@ -151,7 +159,12 @@ export function parseComboRule(raw: unknown): ComboRule {
 }
 
 export function serializeComboRule(rule: ComboRule): string {
-  return JSON.stringify({ ...(rule.mode === 'nOf' ? { mode: 'nOf', n: rule.n } : { mode: rule.mode }), ...listOf(rule.list) });
+  return JSON.stringify({ ...(rule.mode === 'nOf' ? { mode: 'nOf', n: rule.n } : { mode: rule.mode }), ...listOf(rule.list), ...piecesOf(rule.pieces) });
+}
+
+/** A combo set to "Score each piece" (see ComboRule.pieces). Only means anything on a points board. */
+export function scoresPieces(t: { tileType?: string | null; comboRule?: unknown }): boolean {
+  return isComboTile(t) && parseComboRule(t.comboRule).pieces === true;
 }
 
 /** How many parts must complete under the rule ('mix' counts shares instead: 1 whole part's worth). */

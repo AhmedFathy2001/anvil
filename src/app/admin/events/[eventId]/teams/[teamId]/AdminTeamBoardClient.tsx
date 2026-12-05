@@ -11,6 +11,7 @@ import { useDropProgress } from '@/hooks/useDropProgress';
 import { tileWithPartIds } from '@/lib/combo';
 import { isPointsMode } from '@/lib/utils';
 import { scoreTeam } from '@/lib/boardScoring';
+import { tierBonusOnlyRules } from '@/lib/eventRules';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { clanFetch } from '@/lib/clanFetch';
 import { boardStaffActions } from '@/lib/boardStaffActions';
@@ -91,7 +92,7 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
 
   const pointsMode = isPointsMode(event.scoringMode);
   // Scored by lib/boardScoring, so what staff see here matches the public board and the payouts.
-  const score = scoreTeam({ scoringMode: event.scoringMode, tiles, completions, teamId: team.id });
+  const score = scoreTeam({ scoringMode: event.scoringMode, rules: tierBonusOnlyRules(event.rules), tiles, completions, teamId: team.id, tierBands });
   const completed = score.score;
   const total = score.total;
 

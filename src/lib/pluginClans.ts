@@ -301,8 +301,9 @@ async function liveBoardsBySeat(seatIds: number[]): Promise<Map<number, LiveEnro
 
   const [tileRows, doneRows] = await Promise.all([
     // Whole rows: lib/boardScoring reads the mission and reveal fields, not only the weight.
-    // Board cells only (no combo parts — lib/combo); scored through lib/boardScoring.
-    db.query.tiles.findMany({ where: and(inArray(tiles.eventId, eventIds), isNull(tiles.parentTileId)) }),
+    // Every row, combo parts included: lib/boardScoring scores a "Score each piece" combo's parts
+    // and drops every other part.
+    db.query.tiles.findMany({ where: inArray(tiles.eventId, eventIds) }),
     db
       .select({ teamId: completions.teamId, tileId: completions.tileId, awardedPoints: completions.awardedPoints })
       .from(completions)
