@@ -1129,6 +1129,26 @@ function submissionTitle(tileType: string | null | undefined, tileLabel: string,
   return clamp(`${lead} — ${tileLabel}`, LIMIT.title);
 }
 
+/**
+ * A drop or proof that FINISHES a tile goes out as one combined submission post, under the host's
+ * "Submissions" switch. A host who turned Submissions off but kept "Tile completed" on still wants to
+ * hear that the tile was finished: post the plain completion instead (no proof image, which is what
+ * they turned off). Null when the submission post itself should go (or nothing should).
+ */
+async function completionInsteadOfSubmission(p: {
+  clanId: number; eventId?: number | null; teamId?: number | null; completed?: boolean; tile?: LinkedTile | null;
+  eventName: string; tileLabel: string; teamName: string; teamColor: string; tileType?: string | null; creditPlayerName?: string | null;
+}): Promise<Promise<boolean> | null> {
+  if (!p.completed || p.eventId == null || isPartTile(p.tile)) return null;
+  const host = (await eventHostClanId(p.eventId)) ?? p.clanId;
+  if ((await eventPostDecision(host, p.eventId, 'submissions')).send) return null;
+  if (!(await eventPostDecision(host, p.eventId, 'tileComplete')).send) return null;
+  return notifyTileCompletion({
+    clanId: p.clanId, teamId: p.teamId, eventId: p.eventId, tile: p.tile, eventName: p.eventName, tileLabel: p.tileLabel,
+    teamName: p.teamName, teamColor: p.teamColor, tileType: p.tileType ?? 'drop', finisher: p.creditPlayerName ?? null, noFeed: true,
+  });
+}
+
 // A combo PART finishing is progress on its combo, not a finished tile: its post is filed as a plain
 // submission, so a hidden race's shared channel says "made progress on step N" for it and keeps
 // "completed step N" for the combo itself (it used to say "completed" twice, or early on an all-parts combo).
@@ -1150,6 +1170,9 @@ export async function notifySubmission(params: SubmissionNotifyParams): Promise<
     eventId,
     tile,
   } = params;
+
+  const instead = await completionInsteadOfSubmission(params);
+  if (instead) return instead;
 
   const fields: DiscordEmbedField[] = [];
 
@@ -1226,6 +1249,9 @@ export async function notifyMergedSubmission(params: MergedSubmissionParams): Pr
     eventName, tileLabel, teamName, teamColor, tileType, creditPlayerName,
     pendingAmount, currentTotal, requiredAmount, note, imageUrl, completed, eventId, tile,
   } = params;
+
+  const instead = await completionInsteadOfSubmission(params);
+  if (instead) return instead;
 
   const fields: DiscordEmbedField[] = [];
 
@@ -1344,6 +1370,8 @@ interface TileCompletionNotifyParams {
    * combo, so the link opens the cell that's on the board.
    */
   partOf?: { label: string; done: number; needed: number } | null;
+  /** Leave the in-game chat feed alone: the caller is standing in for a post that never fed it. */
+  noFeed?: boolean;
 }
 
 const CONTRIBUTORS_SHOWN = 5;
@@ -1406,7 +1434,7 @@ export async function notifyTileCompletion(params: TileCompletionNotifyParams): 
 
   // The other teams' in-game chat, on a board whose host turned the feed on (lib/chatFeed). Not for a
   // combo part: it scores nothing on its own, and its combo announces when it lands.
-  if (eventId != null && !partOf) {
+  if (eventId != null && !partOf && !params.noFeed) {
     void emitTileCompletion({ eventId, teamId: params.teamId, teamName, tileLabel, finisher, tileId: tile?.id ?? null });
   }
   const send = () => sendEventBingoWebhook(params.clanId, params.eventId, { embeds: [embed] }, { post: 'tileComplete', teamId: params.teamId, tileId: tile?.id ?? null });
