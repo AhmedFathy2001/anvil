@@ -476,6 +476,8 @@ export interface FeedTabOptions {
   teamPicks?: { label: string; on: boolean; act: Action }[] | null;
   /** Chat, event staff seated on a team: the "Only my team's chat" switch (`act` flips it). */
   ownTeam?: { on: boolean; act: Action } | null;
+  /** Chat: the host's staff can't read team chats on this board (lib/eventChatRules TEAM_CHATS_PRIVATE_NOTE). */
+  privateNote?: string | null;
   /** Chat: the open channel's list id (lib/eventChatRules ChatChannel via chatFeedId). */
   feedId?: string;
   /** A board's Feed & chat page on the website (app/events/[eventId]/live), for its players: a link under the list. */
@@ -606,6 +608,7 @@ export function feedTabUi(o: FeedTabOptions): Node {
     const words = ownTeamChatLabel(o.ownTeam.on);
     parts.push(muted(words.label, { font: 'small', align: 'r', on: o.ownTeam.act, tip: words.tip }), gap(4));
   }
+  if (o.pane === 'chat' && o.privateNote) parts.push(muted(o.privateNote, { font: 'small', wrap: true }), gap(4));
   const filters: [string, string][] = o.pane === 'chat' ? [] : feedFilterChips(o.current.kind, o.teamId);
   // Three to a row: the panel splits a row evenly, and "Achievements" is too wide for a quarter of it.
   if (filters.length) parts.push(rowOf(filters.map(([id, label]) => boxChip(label, o.filter === id, load({

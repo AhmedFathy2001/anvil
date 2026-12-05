@@ -128,6 +128,12 @@ export interface ChatAccess {
    * own_team_chat_only): they read and post in their own team's channel only, like a player.
    */
   ownTeamOnly: boolean;
+  /**
+   * The host switched off "Staff can read every team's chat" (events.rules teamChatsPrivate): the host
+   * clan's staff read and post only in their own team's channel, none without a seat. Anvil platform
+   * staff are not narrowed (lib/eventChatRules readsEveryTeam).
+   */
+  teamChatsPrivate: boolean;
 }
 
 /**
@@ -205,7 +211,7 @@ async function participantOf(
 export async function chatAccess(eventId: number, userId: number, pick?: ChatSeatPick | null): Promise<ChatAccess | null> {
   const ev = await db.query.events.findFirst({
     where: eq(events.id, eventId),
-    columns: { id: true, clanId: true, chatEnabled: true, chatPaused: true, teamPlacement: true, startDate: true, startNotified: true },
+    columns: { id: true, clanId: true, chatEnabled: true, chatPaused: true, teamPlacement: true, startDate: true, startNotified: true, rules: true },
   });
   if (!ev) return null;
   // Players chat once the board is live: before that the teams aren't final (a pool still filling,
@@ -225,6 +231,7 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
   const staffKind: ChatStaffKind | null = clanStaff ? 'event' : platformStaff ? 'platform' : null;
   const solo = ev.teamPlacement === 'solo';
   const teamId = part?.teamId ?? null;
+  const teamChatsPrivate = parseEventRules(ev.rules).teamChatsPrivate;
   return {
     eventId,
     clanId: ev.clanId,
@@ -248,7 +255,8 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
     solo,
     // Only where it was offered (canChooseOwnTeamChat): a flag left on a seat after the person lost
     // their staff job or their team narrows nothing.
-    ownTeamOnly: !!part?.ownTeamOnly && canChooseOwnTeamChat({ staffKind, teamId, solo }),
+    ownTeamOnly: !!part?.ownTeamOnly && canChooseOwnTeamChat({ staffKind, teamId, solo, teamChatsPrivate }),
+    teamChatsPrivate,
   };
 }
 
@@ -471,14 +479,49 @@ export async function chatUnread(access: ChatAccess, userId: number, channels: C
   return out;
 }
 
+/** Has the host switched off "Staff can read every team's chat" on this board (events.rules)? Read fresh. */
+export async function boardTeamChatsPrivate(eventId: number): Promise<boolean> {
+  // clan-scope: global -- a yes/no about one board by id; nothing of the clan's is returned
+  const ev = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { rules: true } });
+  return parseEventRules(ev?.rules).teamChatsPrivate;
+}
+
+/**
+ * The host's "Staff can read every team's chat" changed (events.rules teamChatsPrivate): one line in
+ * the host clan's audit log, old and new value and who did it. Both doors that store it call this
+ * (the event chat card's api/admin/events/[id]/chat-feed and the event PATCH). Never fails the save.
+ */
+export async function auditTeamChatsPrivate(
+  by: { clanId: number; byUserId: number | null },
+  event: { id: number; name?: string | null },
+  was: boolean,
+  now: boolean,
+): Promise<void> {
+  if (was === now) return;
+  await db
+    .insert(clanAuditLog)
+    .values({
+      clanId: by.clanId,
+      eventType: 'event_chat_staff_read_changed',
+      actorUserId: by.byUserId,
+      oldValue: JSON.stringify({ eventId: event.id, staffReadTeamChats: !was }),
+      newValue: JSON.stringify({ eventId: event.id, staffReadTeamChats: !now }),
+      notes: `Staff can read every team's chat ${now ? 'off' : 'on'}${event.name ? ` on ${event.name}` : ''}`,
+    })
+    .catch((err) => log.warn('event-chat.audit-failed', { eventType: 'event_chat_staff_read_changed', message: (err as Error).message }));
+}
+
 /**
  * Who a channel's lines are pushed to: a team's channel to that team's players and the staff running
  * THIS board, by name (never the board's room, which also holds watchers); 'all' and 'announce' to
  * the board. Every other moderator of the host clan can still open the channel; it is not sent to them.
+ * On a board whose team chats are private (teamChatsPrivate) no staff hear it, only the team's players
+ * (staff seated on the team among them).
  */
 export async function channelTarget(eventId: number, channel: ChatChannel): Promise<RowsTarget> {
   const team = channelTeam(channel);
   if (team == null) return { e: eventId };
+  if (await boardTeamChatsPrivate(eventId)) return { u: await teamUserIds(team, eventId) };
   const [players, staff, narrowed] = await Promise.all([teamUserIds(team, eventId), eventTeamChatStaffUserIds(eventId), ownTeamOnlyUserIds(eventId)]);
   // Staff who chose "Only my team's chat" hear other teams' lines no more than a player does; their
   // own team's still reach them as one of its players.
@@ -783,16 +826,20 @@ const likeText = (q: string) => `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 /**
  * Every recent line on the board for its staff, every channel (teams' included), removed ones not.
  * `filter`: one channel, 'staff' (said by the host's staff, any channel), or 'every' (the default).
- * `q` searches the text and name. `ownTeam`: a moderator who chose "Only my team's chat" — of the
- * teams' channels, only that team's.
+ * `q` searches the text and name. `teams`: which teams' channels the viewer reads — 'every' (the
+ * default), one team's (a moderator who chose "Only my team's chat", or any of the host's staff on a
+ * board whose team chats are private), or null for none (the latter, without a seat).
  */
 export async function chatModLines(
   eventId: number,
-  opts: { filter?: 'every' | 'staff' | ChatChannel; q?: string; limit?: number; ownTeam?: number | null } = {},
+  opts: { filter?: 'every' | 'staff' | ChatChannel; q?: string; limit?: number; teams?: 'every' | number | null } = {},
 ): Promise<ModLine[]> {
   const where = [eq(eventChatMessages.eventId, eventId), isNull(eventChatMessages.deletedAt)];
-  if (opts.ownTeam != null) {
-    where.push(or(sql`${eventChatMessages.channel} not like 'team:%'`, eq(eventChatMessages.channel, `team:${opts.ownTeam}`))!);
+  const scope = opts.teams === undefined ? 'every' : opts.teams;
+  if (scope !== 'every') {
+    // Not a team's channel (nor an old team-only line whatever its channel says), or their own team's.
+    const shared = and(sql`${eventChatMessages.channel} not like 'team:%'`, eq(eventChatMessages.teamOnly, false))!;
+    where.push(scope === null ? shared : or(shared, eq(eventChatMessages.channel, `team:${scope}`))!);
   }
   if (opts.filter === 'staff') where.push(eq(eventChatMessages.fromStaff, true));
   else if (opts.filter && opts.filter !== 'every') where.push(...channelWhere(opts.filter));

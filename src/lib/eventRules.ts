@@ -361,6 +361,13 @@ export interface EventRules {
    */
   chatTag: string | null;
   /**
+   * The event chat's team channels are the teams' own (lib/eventChatRules canReadChannel): true when
+   * the host switched off "Staff can read every team's chat". The host clan's staff then read and post
+   * only in their own team's channel (none without a seat), like players; Anvil platform staff are not
+   * narrowed. False (default, not stored): staff read every team's channel.
+   */
+  teamChatsPrivate: boolean;
+  /**
    * Points boards: a bonus per difficulty tier, keyed by the clan's tier band key (lib/tileFilter):
    * `{ elite: 100, grandmaster: 500 }`. A team earns a tier's bonus once it has finished every board
    * tile in that tier (lib/boardScoring tierBonusStatus). Paid as bonus points, like a mission, so
@@ -517,6 +524,7 @@ export const DEFAULT_EVENT_RULES: EventRules = {
   raceEase: null,
   raceLifelines: null,
   chatTag: null,
+  teamChatsPrivate: false,
 };
 
 /**
@@ -777,6 +785,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     raceEase: parseRaceEase(obj.raceEase),
     raceLifelines: parseRaceLifelines(obj.raceLifelines),
     chatTag: cleanChatTag(obj.chatTag),
+    teamChatsPrivate: obj.teamChatsPrivate === true,
     ...(obj.challenge === true ? { challenge: true } : {}),
     ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
   };
@@ -1029,6 +1038,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     canonical.raceEase === null &&
     canonical.raceLifelines === null &&
     canonical.chatTag == null &&
+    !canonical.teamChatsPrivate &&
     !canonical.challenge &&
     canonical.tierBonus == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing

@@ -11,13 +11,14 @@
 // board, which one is speaking (ChatSeatPick.participantId). The page offers a "Speaking as" pick
 // among their own seats only; anything else falls back to their first seat, as the site always has.
 
-import { and, count, eq, inArray, max } from 'drizzle-orm';
+import { and, count, eq, inArray, max, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, completions, eventChatMessages, eventChatMutes, eventParticipants, events, momentReactions, moments, teams, tiles, users } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { chatAccess, markChannelRead, myChatNames, platformChatOn, type ChatAccess } from '@/lib/eventChat';
-import { MAX_BODY, ownTeamChatLabel, parseChannel, type ChatLock } from '@/lib/eventChatRules';
+import { MAX_BODY, ownTeamChatLabel, parseChannel, readsEveryTeam, type ChatLock } from '@/lib/eventChatRules';
+import { parseEventRules } from '@/lib/eventRules';
 import { completionAt } from '@/lib/panelRows';
 import { eventFeedList } from '@/lib/pluginUi/feedLists';
 import { feedFilterChips } from '@/lib/pluginUi/feedUi';
@@ -83,6 +84,8 @@ export interface LiveChatState {
   teamPicks: { id: number; name: string; on: boolean }[] | null;
   /** "Only my team's chat", for event staff who play on a team: what pressing it does. */
   ownTeam: { on: boolean; label: string; tip: string } | null;
+  /** The host's staff can't read team chats on this board: the line that says so, else null. */
+  note: string | null;
   /** In place of the message box: a timeout or ban (warn), a read-only channel, the pause. */
   lock: ChatLock | null;
   /** The box's placeholder, and the pace line under it (chatPaceHint). */
@@ -101,7 +104,7 @@ export interface LiveChatState {
 export async function liveChat(access: ChatAccess, userId: number, args: { f?: string; tm?: string; rd?: string }): Promise<LiveChatState> {
   const base = { open: access.open, closedWhy: access.closedWhy, paused: access.paused, staff: access.staff, max: MAX_BODY };
   if (!access.open) {
-    return { ...base, channel: 'all', channels: [], team: null, teamPicks: null, ownTeam: null, lock: null, prompt: '', pace: '', lines: [], empty: '', mine: [] };
+    return { ...base, channel: 'all', channels: [], team: null, teamPicks: null, ownTeam: null, note: null, lock: null, prompt: '', pace: '', lines: [], empty: '', mine: [] };
   }
   const st = await chatPaneState(access, userId, access.eventId, args);
   // The open channel counts as read: what's on screen shouldn't light the event page's unread dot.
@@ -117,6 +120,7 @@ export async function liveChat(access: ChatAccess, userId: number, args: { f?: s
     team: st.myTeam,
     teamPicks: st.teamPicks,
     ownTeam: st.ownTeamOffered ? { on: access.ownTeamOnly, ...ownTeamChatLabel(access.ownTeamOnly) } : null,
+    note: st.privateNote,
     lock: st.lock,
     prompt: chatBoxPrompt(st.channel),
     pace,
@@ -222,21 +226,31 @@ export async function liveFeed(access: ChatAccess, userId: number, rawFilter: un
 // and fetches the chat or the Feed only when its half changes. Both halves are made per board and
 // shared by every viewer for a few seconds (lib/pulseCache), so a busy board costs one read per tick.
 
-/** The chat's fingerprint: newest line, removals, sanctions, the switches. */
-async function chatToken(eventId: number): Promise<string> {
+/**
+ * The chat's fingerprint: newest line, removals, sanctions, the switches. `team`: whose team channels
+ * count — 'every' for someone who reads them all (lib/eventChatRules readsEveryTeam), else only their
+ * own team's (none without one), so the page never learns when another team said something.
+ */
+async function chatToken(eventId: number, team: 'every' | number | null): Promise<string> {
+  const shared = and(sql`${eventChatMessages.channel} not like 'team:%'`, eq(eventChatMessages.teamOnly, false));
+  const lineWhere =
+    team === 'every'
+      ? eq(eventChatMessages.eventId, eventId)
+      : and(eq(eventChatMessages.eventId, eventId), team == null ? shared : or(shared, eq(eventChatMessages.channel, `team:${team}`)));
   // clan-scope: global -- by the board id the caller scoped to this clan and admitted the viewer to.
   const [[lines], [mutes], ev, platformOn] = await Promise.all([
     db
       .select({ top: max(eventChatMessages.id), gone: count(eventChatMessages.deletedAt) })
       .from(eventChatMessages)
-      .where(eq(eventChatMessages.eventId, eventId)),
+      .where(lineWhere),
     // clan-scope: global -- the same board's sanctions.
     db.select({ n: count(), last: max(eventChatMutes.createdAt) }).from(eventChatMutes).where(eq(eventChatMutes.eventId, eventId)),
     // clan-scope: global -- the same board's chat switches.
-    db.query.events.findFirst({ where: eq(events.id, eventId), columns: { chatEnabled: true, chatPaused: true } }),
+    db.query.events.findFirst({ where: eq(events.id, eventId), columns: { chatEnabled: true, chatPaused: true, rules: true } }),
     platformChatOn(),
   ]);
-  return [lines?.top ?? 0, lines?.gone ?? 0, mutes?.n ?? 0, mutes?.last ?? '', ev?.chatEnabled ? 1 : 0, ev?.chatPaused ? 1 : 0, platformOn ? 1 : 0].join('.');
+  const teamsPrivate = parseEventRules(ev?.rules).teamChatsPrivate ? 1 : 0;
+  return [lines?.top ?? 0, lines?.gone ?? 0, mutes?.n ?? 0, mutes?.last ?? '', ev?.chatEnabled ? 1 : 0, ev?.chatPaused ? 1 : 0, platformOn ? 1 : 0, teamsPrivate].join('.');
 }
 
 /**
@@ -267,7 +281,10 @@ export async function livePulse(access: ChatAccess): Promise<{ c: string; f: str
   const ev = await db.query.events.findFirst({ where: eq(events.id, eventId) });
   const hidden = ev ? standingsHidden(ev) : false;
   const [c, f] = await Promise.all([
-    cachedPulseToken(`live-chat:${eventId}`, () => chatToken(eventId)),
+    // Per scope of team channels read: everyone who reads every team shares one, each team its own.
+    readsEveryTeam(access)
+      ? cachedPulseToken(`live-chat:${eventId}`, () => chatToken(eventId, 'every'))
+      : cachedPulseToken(`live-chat:${eventId}:team:${access.solo ? 'none' : (access.teamId ?? 'none')}`, () => chatToken(eventId, access.solo ? null : access.teamId)),
     !hidden
       ? cachedPulseToken(`live-feed:${eventId}`, () => feedToken(eventId, null))
       : access.teamId != null

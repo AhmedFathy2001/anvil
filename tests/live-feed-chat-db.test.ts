@@ -69,7 +69,7 @@ before(async () => {
   V = await import('../src/lib/pluginUi/feedView.ts');
   const [clan] = await db.insert(s.clans).values({ slug: 'forge', name: 'Forge' }).returning();
   clanId = clan.id;
-  const [ev] = await db.insert(s.events).values({ clanId, name: 'Winter Bingo', boardSize: 5, chatEnabled: true, tilesRevealed: 1 }).returning();
+  const [ev] = await db.insert(s.events).values({ clanId, name: 'Winter Bingo', boardSize: 5, chatEnabled: true, tilesRevealed: 1, startDate: '2020-01-01T00:00:00.000Z' }).returning();
   eventId = ev.id;
   [{ id: ruby }, { id: jade }] = await db.insert(s.teams).values([{ eventId, name: 'Ruby', color: '#cf4a3e' }, { eventId, name: 'Jade', color: '#3ecf62' }]).returning();
   for (const [i, n] of ['Rikkert', 'Pkpingu', 'Saltbeard', 'Kev', 'Stranger', 'Mara', 'Twin', 'TwinAlt'].entries()) await person(n, i);

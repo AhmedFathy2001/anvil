@@ -17,7 +17,7 @@ import {
   setOwnTeamChat,
   type ChatAccess,
 } from '@/lib/eventChat';
-import { canChooseOwnTeamChat, canReadChannel, cleanReason, parseChannel, timeoutMinutes } from '@/lib/eventChatRules';
+import { canChooseOwnTeamChat, canReadChannel, cleanReason, parseChannel, readsEveryTeam, timeoutMinutes } from '@/lib/eventChatRules';
 import { eventInClan } from '@/lib/eventScope';
 import { rateLimit } from '@/lib/rate-limit';
 
@@ -34,7 +34,9 @@ import { rateLimit } from '@/lib/rate-limit';
 //      | { action: 'ban', userId, reason? } | { action: 'lift', userId } | { action: 'pause', paused }
 //      | { action: 'own-team', on }  ("Only my team's chat": event staff who play on a team)
 //
-// A moderator who chose "Only my team's chat" sees, of the teams' channels, only their own team's.
+// A moderator who chose "Only my team's chat" sees, of the teams' channels, only their own team's; so
+// does any of the host's staff on a board whose team chats are private (events.rules teamChatsPrivate),
+// and one without a seat there sees no team's. Anvil platform staff see every team's either way.
 
 async function scope(raw: string): Promise<{ access: ChatAccess; userId: number } | NextResponse> {
   const eventId = Number(raw);
@@ -59,13 +61,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   const picked = ch === 'staff' ? 'staff' : (parseChannel(ch) ?? 'every');
   // Another team's channel, asked for while they read only their own: the whole list instead.
   const filter = picked === 'staff' || picked === 'every' || canReadChannel(access, picked) ? picked : 'every';
-  const ownTeam = access.ownTeamOnly ? access.teamId : null;
+  const teamScope = readsEveryTeam(access) ? ('every' as const) : access.teamId;
   const [lines, allTeams, sanctions] = await Promise.all([
-    chatModLines(access.eventId, { filter, q: url.searchParams.get('q') ?? '', ownTeam }),
+    chatModLines(access.eventId, { filter, q: url.searchParams.get('q') ?? '', teams: teamScope }),
     db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, access.eventId)).orderBy(teams.name),
     chatSanctions(access, userId),
   ]);
-  const teamRows = ownTeam != null ? allTeams.filter((t) => t.id === ownTeam) : allTeams;
+  const teamRows = teamScope === 'every' ? allTeams : allTeams.filter((t) => t.id === teamScope);
   const actOn = await sanctionableUsers(access, userId, lines.map((l) => l.userId));
   return NextResponse.json({
     chat: { open: access.open, closedWhy: access.closedWhy, paused: access.paused },
@@ -75,6 +77,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
     sanctions,
     // The "Only my team's chat" switch: null when it isn't offered to this person.
     ownTeam: canChooseOwnTeamChat(access) ? { on: access.ownTeamOnly } : null,
+    // The host switched off "Staff can read every team's chat": the page says why teams are missing.
+    teamChatsPrivate: access.teamChatsPrivate && !readsEveryTeam(access),
   });
 }
 

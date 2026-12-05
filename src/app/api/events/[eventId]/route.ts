@@ -774,6 +774,12 @@ export async function PATCH(
       const { easeChanged } = await import('@/lib/raceEaseDb');
       await easeChanged(id);
     }
+    // "Staff can read every team's chat" is the host's privacy promise to its teams: audit-logged.
+    if (was.teamChatsPrivate !== now.teamChatsPrivate) {
+      const actor = await verifyUser();
+      const { auditTeamChatsPrivate } = await import('@/lib/eventChat');
+      await auditTeamChatsPrivate({ clanId: updated.clanId, byUserId: actor?.userId ?? null }, { id, name: updated.name }, was.teamChatsPrivate, now.teamChatsPrivate);
+    }
     // Tier bonuses move every team's score at once, so a change is in the clan's audit log.
     if (JSON.stringify(was.tierBonus ?? {}) !== JSON.stringify(now.tierBonus ?? {})) {
       const actor = await verifyUser();
