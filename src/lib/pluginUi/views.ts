@@ -494,7 +494,13 @@ async function tileProgressView(request: Request, a: Args): Promise<View> {
 
 async function boardView(request: Request, a: Args, error: string | null = null): Promise<View> {
   const setup = await boardSetup(request, a);
-  if (!setup) return message('Couldn’t load the board.', [gap(5), button('Retry', { a: 'load', v: 'board', args: a })]);
+  // No scope: the board ended, was deleted (a lab board expiring), or isn't open to this character
+  // any more. A Retry here could never succeed and the panel would stay stuck on it, so show the
+  // events list with a note instead; its links lead anywhere a normal home page does.
+  if (!setup) {
+    const home = await homeView(request, a.clan ? { clan: a.clan } : {});
+    return { ...home, ui: col([muted('That board has ended or isn’t open to you now.', { wrap: true }), gap(6), home.ui]) };
+  }
   const { state, scope, board, ctx } = setup;
   const tile = positive(a.tile) && a.list !== '1' ? (board.tiles as BoardTile[]).find((t) => t.tileId === Number(a.tile)) : undefined;
   // A tile race opened from the event list is its race page (lib/pluginUi/raceUi); its "View all
