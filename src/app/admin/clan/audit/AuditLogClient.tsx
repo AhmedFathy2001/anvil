@@ -130,6 +130,8 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   fees_closed_out: { label: 'Fees closed out', color: 'text-gold' },
   // Anvil platform staff correcting an event board (lib/staffBoardEdit): the note says what and why.
   platform_board_edit: { label: 'Board changed by Anvil staff', color: 'text-gold' },
+  // A tile's credits removed in one go (lib/tileCreditClear); the removed rows are kept on the row.
+  tile_credits_cleared: { label: 'Tile credits cleared', color: 'text-red-400' },
   discord_linked_by_hand: { label: 'Discord linked by hand', color: 'text-gold' },
   discord_link_removed: { label: 'Discord link removed', color: 'text-yellow-400' },
   discord_roles_removed: { label: 'Discord roles removed', color: 'text-yellow-400' },
