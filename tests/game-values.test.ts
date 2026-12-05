@@ -8,8 +8,11 @@ import assert from 'node:assert/strict';
 import {
   GAME_VALUES,
   cleanRuns,
+  formatLogTime,
   formatTicks,
   gameStatsByPage,
+  logTimeKey,
+  splitLogTimes,
   gameValueMoves,
   isWaveKey,
   pluginGameValues,
@@ -36,20 +39,20 @@ test('the shipped list is key + source only, every key unique, every var id chec
   assert.deepEqual(id('colosseumBestKill'), { type: 'varbit', id: 9811 });
   assert.deepEqual(id('colosseumLatestKill'), { type: 'varbit', id: 9812 });
   assert.deepEqual(id('colosseumGlory'), { type: 'varp', id: 4130 });
-  assert.deepEqual(id('jadChallenge1'), { type: 'varp', id: 2905 });
-  assert.deepEqual(id('jadChallenge6'), { type: 'varp', id: 2910 });
-  // Sol failures are not collected (owner's call).
+  // Sol failures are not collected (owner's call), nor TzHaar-Ket-Rak's challenges any more.
   assert.ok(!GAME_VALUES.some((v) => v.source.id === 9810));
+  assert.ok(!GAME_VALUES.some((v) => v.key.startsWith('jadChallenge')));
 });
 
 test('the progress push accepts game values by key, inside their ceilings', () => {
   const clean = cleanProgress([
     { key: 'doomDelves', value: 1036 },
     { key: 'colosseumHighestWave', value: 13 }, // past the last wave: refused
-    { key: 'jadChallenge3', value: 4 },
+    { key: 'jadChallenge3', value: 4 }, // dropped from the list: refused like any unknown key
     { key: 'somethingElse', value: 1 },
+    { key: logTimeKey('Doom of Mokhaiotl', 'Personal Best'), value: 1 }, // only the clog route writes these
   ]);
-  assert.deepEqual([...clean], [['doomDelves', 1036], ['jadChallenge3', 4]]);
+  assert.deepEqual([...clean], [['doomDelves', 1036]]);
 });
 
 test('a client cannot write its own wave counts through the progress rows', () => {
@@ -87,8 +90,8 @@ test('runs: known activity, waves in range, a sane start; the start time is the 
   const at = Date.UTC(2026, 11, 4, 20);
   const runs = cleanRuns([
     { a: 'fortis colosseum', from: 1, to: 7, at },
-    { a: 'Inferno', from: 1, to: 69, at },
-    { a: 'fight cave', from: 30, to: 63, at },
+    { a: 'Inferno', from: 1, to: 69, at }, // no longer counted
+    { a: 'fight cave', from: 30, to: 63, at }, // no longer counted
     { a: 'doom of mokhaiotl', from: 1, to: 8, at }, // lifetime per level comes from the game
     { a: 'fortis colosseum', from: 1, to: 13, at }, // no wave 13
     { a: 'fortis colosseum', from: 5, to: 4, at },
@@ -97,8 +100,6 @@ test('runs: known activity, waves in range, a sane start; the start time is the 
   ], now);
   assert.deepEqual(runs.map((r) => [r.activity.id, r.from, r.to, r.at]), [
     ['colosseum', 1, 7, at / 1000],
-    ['inferno', 1, 69, at / 1000],
-    ['fightcaves', 30, 63, at / 1000],
   ]);
   assert.deepEqual(cleanRuns(null), []);
 });
@@ -114,7 +115,8 @@ test('a page shows what we hold and nothing we do not', () => {
     { key: 'doomDeepest', value: 10 },
     { key: 'doomDelves', value: 1036 },
     { key: 'doomLevel1', value: 200 },
-    { key: 'doomLevel8Plus', value: 29 },
+    { key: 'doomLevel8', value: 21 },
+    { key: 'doomLevel8Plus', value: 11 },
     { key: 'doomBest1', value: 97 },
     { key: 'doomBest2', value: 0 },
     { key: 'colosseumWaves', value: 340 },
@@ -123,17 +125,22 @@ test('a page shows what we hold and nothing we do not', () => {
     { key: waveKey('colosseum', 12), value: 3 },
     { key: WAVE_SINCE_KEY, value: Date.UTC(2026, 11, 5) / 1000 },
     { key: 'questPoints', value: 300 },
+    { key: 'jadChallenge1', value: 6 }, // stored before the list dropped it: kept, not shown
+    { key: waveKey('inferno', 3), value: 2 }, // likewise
+    { key: logTimeKey('Doom of Mokhaiotl', 'Personal Best'), value: 57_200 },
   ]);
   assert.deepEqual(Object.keys(stats).sort(), ['Doom of Mokhaiotl', 'Fortis Colosseum']);
   const doom = stats['Doom of Mokhaiotl'];
   assert.deepEqual(doom.facts, [
-    { label: 'Deepest delve', value: '10' },
+    { label: 'Deepest level cleared', value: '10', supersededBy: 'Deepest delve' },
     { label: 'Total delves', value: '1,036' },
-    { label: 'Deep delves', value: '29' },
+    { label: 'Deep delves', value: '32' }, // level 8 and past it, together, as the log counts them
+    { label: 'Personal best', value: '9:32', from: 'log' },
   ]);
   assert.deepEqual(doom.levels, [
     { level: '1', clears: 200, best: '0:58.20' },
-    { level: '8+', clears: 29, best: null },
+    { level: '8', clears: 21, best: null },
+    { level: '8+', clears: 11, best: null },
   ]);
   const col = stats['Fortis Colosseum'];
   assert.deepEqual(col.facts, [
@@ -145,4 +152,16 @@ test('a page shows what we hold and nothing we do not', () => {
     lifetime: { label: 'Waves completed', value: 340 },
     cells: [{ wave: 1, clears: 40 }, { wave: 12, clears: 3 }],
   });
+});
+
+test('a page push: time lines come out of the counts, marked, in range', () => {
+  const split = splitLogTimes({ 'Total delves': 1046, 'cs:Personal Best': 57_200, 'cs:Zero': 0, 'cs:Huge': 99_999_999, 'cs:': 5 });
+  assert.deepEqual(split.counts, { 'Total delves': 1046 });
+  assert.deepEqual(split.times, [{ label: 'Personal Best', centis: 57_200 }]);
+});
+
+test('log times print as the log does', () => {
+  assert.equal(formatLogTime(57_200), '9:32');
+  assert.equal(formatLogTime(6505), '1:05.05');
+  assert.equal(formatLogTime(372_340), '1:02:03.40');
 });

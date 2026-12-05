@@ -137,7 +137,7 @@ export async function POST(request: Request) {
     itemsStored += 1;
   }
 
-  // WAVE RUNS (lib/gameValues): one Colosseum, Inferno or Fight Caves run each, as the waves it
+  // WAVE RUNS (lib/gameValues): one Colosseum run each (other activities are ignored), as the waves it
   // cleared. Counted per wave from now on, since the game keeps no per-wave lifetime count.
   const runsCounted = await countWaveRuns(member.accountId, cleanRuns(body?.runs));
 

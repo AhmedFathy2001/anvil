@@ -136,8 +136,8 @@ export const PLUGIN_CAPABILITIES = [
   // 404 on a site that predates the table.
   'progress',
   // Boss stats the game keeps (lib/gameValues): /api/plugin/config carries `gameValues` (vars to read
-  // with the progress sample), and /api/plugin/progress takes `runs` (a wave run's cleared waves) to
-  // count per-wave clears from now on.
+  // with the progress sample), and /api/plugin/progress takes `runs` (a Colosseum run's cleared waves)
+  // to count per-wave clears from now on.
   'game-values',
   // Highlight feed: POST /api/plugin/moments takes pets/drops/deaths as the client saw them and the
   // server decides which competition week or board they belong to (lib/moments). Gated because a
