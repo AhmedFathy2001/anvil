@@ -1,65 +1,183 @@
 name: CI
 
-# PR gate: typecheck, lint, unit tests, and a production build. Branch protection on main requires
-# the `checks` job to be green before a PR can merge. Direct pushes by admins (the beta → main
-# promote fast-forward) bypass this by design — build-image.yml already builds every branch push,
-# and the promoted commit was tested when its PR landed on beta.
-
+# PR gate: typecheck, lint, unit tests, and the production Docker image. Branch protection on main
+# requires the `checks` job to be green before a PR can merge; `checks` is now a roll-up that passes
+# only when every job below passed (or was skipped as not needed). Direct pushes by admins (the
+# beta → main promote fast-forward) bypass this by design — the promoted commit was tested when its
+# PR landed on beta.
+#
+# PARALLEL, NOT ONE LONG JOB. It used to be a single job: npm ci, tsc, lint, every test suite one
+# after another, then `next build` — about 21 minutes, 12 of them tests. The tests were slow because
+# scripts/test-all.mjs runs ~240 `test:*` scripts strictly in sequence, each paying its own npm + tsx
+# start-up and, for DB suites, a fresh database migrated from zero. Now:
+#   typecheck │ lint │ test 1/6 … 6/6 │ image   → all start together
+# Each test shard is its own runner with its own Postgres, and within a shard suites still run one by
+# one exactly as before (scripts/test-all.mjs --shard), so no suite shares a server with another
+# shard's suites.
+#
+# THE IMAGE IS THE BUILD. The `image` job builds the real Dockerfile (which runs `next build`) to
+# prove it builds, and pushes nothing: beta builds and deploys its own image (build-image.yml), so
+# nothing a PR run makes can reach a deploy. Fixes are stacked on one branch and merged to beta once.
 #
 # The build needs no real credentials: requireSecret()/env.ts fall back to dev defaults during
-# `next build` (NEXT_PHASE=phase-production-build), same as the Docker builder stage.
+# `next build` (NEXT_PHASE=phase-production-build).
 
 on:
   pull_request:
     branches: [main, beta]
+  # Pushes to beta only warm the node_modules cache (see `warm`). A PR can restore caches made on its
+  # base branch but not ones made by other PRs, so without this every PR would install cold.
+  push:
+    branches: [beta]
   workflow_dispatch: {}
 
 permissions:
   contents: read
 
+# A new push to the same PR supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
 jobs:
-  checks:
-    name: checks
+  # Does this PR touch anything but docs? A PR that only edits docs/ or the top-level *.md files
+  # (README, CONTRIBUTING, …) skips tests and the image; `checks` still reports success. releases/ is
+  # NOT docs here: release notes are read at runtime, baked into the image and covered by tests.
+  changes:
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Classify changed files
+        id: files
         env:
-          POSTGRES_USER: anvil
-          POSTGRES_PASSWORD: anvil
-          POSTGRES_DB: postgres
-        ports:
-          - 5439:5432
-        options: >-
-          --health-cmd "pg_isready -U anvil -d postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PR:-}" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files="$(gh api --paginate "repos/${{ github.repository }}/pulls/$PR/files" --jq '.[].filename')"
+          printf '%s\n' "$files"
+          # Anything outside docs/ and top-level *.md counts as code. An empty list also counts as code.
+          if [ -z "$files" ] || printf '%s\n' "$files" | grep -qvE '^(docs/.*|[^/]+\.md)$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs-only change: skipping tests and the image build"
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  warm:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/deps
+
+  typecheck:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/deps
+      - run: npx tsc --noEmit
+
+  lint:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/deps
+      - run: npm run lint
+
+  # Every test:* suite (scripts/test-all.mjs discovers them from package.json), split into SHARDS
+  # slices balanced by scripts/test-weights.json. Each slice gets its own runner and its own Postgres.
+  test:
+    name: test (${{ matrix.shard }}/6)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     env:
-      NEXT_TELEMETRY_DISABLED: 1
       TEST_DATABASE_URL: postgres://anvil:anvil@127.0.0.1:5439/postgres
+    steps:
+      # Started first so it boots while dependencies install. fsync/synchronous_commit/
+      # full_page_writes off: the server is thrown away with the runner, so crash durability buys
+      # nothing, and every DB suite creates and migrates its own database from zero.
+      - name: Start Postgres
+        run: |
+          docker run -d --name pg -p 5439:5432 \
+            -e POSTGRES_USER=anvil -e POSTGRES_PASSWORD=anvil -e POSTGRES_DB=postgres \
+            postgres:17-alpine \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/deps
+
+      # Over TCP on purpose: the image's first-boot init runs a temporary server on the unix socket
+      # only, so a TCP answer means the real server is up.
+      - name: Wait for Postgres
+        run: |
+          for _ in $(seq 60); do
+            if docker exec pg pg_isready -h 127.0.0.1 -U anvil -d postgres >/dev/null 2>&1; then exit 0; fi
+            sleep 1
+          done
+          docker logs pg
+          exit 1
+
+      - name: Unit tests (shard ${{ matrix.shard }}/6)
+        run: node scripts/test-all.mjs --shard=${{ matrix.shard }}/6
+
+  # Proves the production image builds. Never pushed: beta builds and deploys its own image from the
+  # stacked merge, so nothing a PR run produces can reach a deploy. Reads the release builds' GHA
+  # layer cache (read-only here) to stay quick.
+  image:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build (linux/amd64, not pushed)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          node-version: 22
-          cache: npm
+          context: .
+          platforms: linux/amd64
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          push: false
+          cache-from: type=gha
 
-      - name: Install
-        run: npm ci
-
-      - name: Typecheck
-        run: npx tsc --noEmit
-
-      - name: Lint
-        run: npm run lint
-
-      # Every suite, not a sample of two. The list grew for months while CI ran only these first
-      # two, so a broken rule in any of the others reached beta with a green tick. Explicit rather
-      # than a glob, because they don't share one runner — some need tsx, one needs a scratch DB.
-      - name: Unit tests
-        run: npm test
-
-      - name: Build
-        run: npm run build
+  # The check branch protection requires. Green when every job above passed or was skipped as not
+  # needed (a docs-only PR); red if any failed or was cancelled.
+  checks:
+    name: checks
+    if: always() && github.event_name != 'push'
+    needs: [changes, typecheck, lint, test, image]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Roll up
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac
