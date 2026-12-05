@@ -182,17 +182,6 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Image metadata
-        id: meta
-        if: steps.existing.outputs.found != 'true'
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          # git context: labels name the checked-out head commit, not the PR merge commit.
-          context: git
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=raw,value=sha-${{ env.SHA }}
-
       # Layer cache lives in the registry (:buildcache), not the GHA cache: GHA caches written by one
       # PR are invisible to the next, and beta no longer builds (it retags), so a GHA-only cache would
       # never be refreshed. The registry cache is shared by every PR. The GHA cache is still read, as a
@@ -206,8 +195,8 @@ jobs:
           build-args: |
             GIT_SHA=${{ env.SHA }}
           push: ${{ env.PUSH == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: ${{ env.IMAGE }}:sha-${{ env.SHA }}
+          labels: org.opencontainers.image.revision=${{ env.SHA }}
           cache-from: |
             type=registry,ref=${{ env.IMAGE }}:buildcache
             type=gha
