@@ -132,7 +132,7 @@ test('a page shows what we hold and nothing we do not', () => {
   assert.deepEqual(Object.keys(stats).sort(), ['Doom of Mokhaiotl', 'Fortis Colosseum']);
   const doom = stats['Doom of Mokhaiotl'];
   assert.deepEqual(doom.facts, [
-    { label: 'Deepest level cleared', value: '10', supersededBy: 'Deepest delve' },
+    { label: 'Deepest delve', value: '11', supersededBy: 'Deepest delve' }, // the varp is one below the log's
     { label: 'Total delves', value: '1,036' },
     { label: 'Deep delves', value: '32' }, // level 8 and past it, together, as the log counts them
     { label: 'Personal best', value: '9:32', from: 'log' },

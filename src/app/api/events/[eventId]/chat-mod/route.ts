@@ -35,8 +35,8 @@ import { rateLimit } from '@/lib/rate-limit';
 //      | { action: 'own-team', on }  ("Only my team's chat": event staff who play on a team)
 //
 // A moderator who chose "Only my team's chat" sees, of the teams' channels, only their own team's; so
-// does any of the host's staff on a board whose team chats are private (events.rules teamChatsPrivate),
-// and one without a seat there sees no team's. Anvil platform staff see every team's either way.
+// does any of the host's staff who play on a team on a board whose team chats are private (events.rules
+// teamChatsPrivate). Staff without a seat there (not playing) and Anvil platform staff see every team's.
 
 async function scope(raw: string): Promise<{ access: ChatAccess; userId: number } | NextResponse> {
   const eventId = Number(raw);
@@ -77,7 +77,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
     sanctions,
     // The "Only my team's chat" switch: null when it isn't offered to this person.
     ownTeam: canChooseOwnTeamChat(access) ? { on: access.ownTeamOnly } : null,
-    // The host switched off "Staff can read every team's chat": the page says why teams are missing.
+    // The host switched off "Staff can read every team's chat" and this person plays here: the page says why teams are missing.
     teamChatsPrivate: access.teamChatsPrivate && !readsEveryTeam(access),
   });
 }

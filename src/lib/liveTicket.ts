@@ -4,7 +4,7 @@
 // WHAT A WEB TICKET HEARS (lib/push/hub, rows-only): panel rows for its user by name, its board's room,
 // and the team rooms listed here. Team chat lines travel by name (lib/eventChat channelTarget: the
 // team's players and the host's staff who read every team, never a staff member who chose "Only my
-// team's chat" nor any of the host's staff on a board whose team chats are private), so they reach
+// team's chat" nor any of the host's staff who play on a board whose team chats are private), so they reach
 // the page through its user. Team ROOMS carry the Feed rows a board behind its curtain keeps to one team — and the page's Feed behind the curtain shows staff only their
 // own team (lib/liveData liveFeed), so other teams' rooms are granted only on an open board: the
 // socket never hears a team the page itself wouldn't show.
@@ -20,7 +20,7 @@ export type LiveTicketAccess = Pick<ChatAccess, 'eventId' | 'member' | 'staff' |
 export function liveTicketScope(access: LiveTicketAccess | null, userId: number, board: { teamIds: number[]; hidden: boolean }): PushScope | null {
   if (!access?.member) return null;
   // The same "every team" chatPaneState uses for the team chips, narrowed by the curtain (see above).
-  // A board whose team chats are private (teamChatsPrivate) narrows the host's staff here too.
+  // A board whose team chats are private (teamChatsPrivate) narrows the host's staff who play here too.
   const everyTeam = readsEveryTeam({ ...access, rank: access.rank ?? 0 }) && !access.solo && !board.hidden;
   const teamIds = everyTeam ? board.teamIds.filter((t) => t !== access.teamId) : [];
   return {

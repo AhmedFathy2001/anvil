@@ -9,7 +9,7 @@ import type { PageGameStats as Stats } from '@/lib/gameValues';
  */
 export default function PageGameStats({ stats, shown = [] }: { stats: Stats; shown?: string[] }) {
   // The page's own counter lines (read off the log) may already say "Total delves": once is enough.
-  // A line that says it better ("Deepest delve" over our "Deepest level cleared") hides ours too.
+  // A line that says it better (the log's own "Deepest delve" over ours) hides ours too.
   const already = new Set(shown.map((l) => l.trim().toLowerCase()));
   const facts = stats.facts.filter(
     (f) => !already.has(f.label.toLowerCase()) && !(f.supersededBy && already.has(f.supersededBy.toLowerCase())),
