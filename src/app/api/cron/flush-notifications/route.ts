@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { flushPendingNotifications } from '@/lib/notifications';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
+import { freezeStartLines, takePreStartReads } from '@/lib/startLine';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { recheckPendingEventServerMembers } from '@/lib/eventDiscord';
 import { processClanEventReminders } from '@/lib/clanEvents';
@@ -38,7 +39,14 @@ export async function GET(request: Request) {
   }
 
   // Independent concerns — don't let a lifecycle-notification failure block the debounce flush.
+  // Bingo start lines (lib/startLine), first thing: freeze them for events that just started (database
+  // only), as close to the start as this tick gets, before the start posts go out. A start the
+  // lifecycle then holds just moves past those lines, and they are taken again at the new start.
+  await freezeStartLines().catch(() => {});
   await processEventLifecycleNotifications().catch(() => {});
+  // Then this minute's share of hiscores reads for events about to start, after the lifecycle so a
+  // held start has already been pushed back.
+  await takePreStartReads().catch(() => {});
   // Clan events: the 15-minute reminder and "starting now", once per occurrence.
   await processClanEventReminders().catch(() => {});
   // Event Discord servers have no gateway connection, so a player who joined through their invite is

@@ -7,6 +7,7 @@ import { isActivityKey } from '@/lib/hiscoresActivities';
 import { overlaySnapshot } from '@/lib/liveHistory';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { log } from '@/lib/logger';
+import { freezeBeforePush } from '@/lib/startLine';
 import { bossKeyForName, parsePluginStats, skillKeyForName } from '@/lib/pluginStats';
 import { statSnapshotOf, updateAccount } from '@/lib/roster';
 import { computeDeltas, detectMilestones, recordDailyStats, recordMilestones } from '@/lib/statHistory';
@@ -111,6 +112,9 @@ export async function applyAccountPush(
   }
   const changed = rose.length > 0;
   if (!changed) return { live, changed };
+  // An event that just started: take this account's start line from the overlay as it stands now,
+  // before this push raises it (lib/startLine). Never costs the push its write.
+  await freezeBeforePush(accountId).catch((e) => log.warn('start-line.push-freeze-failed', { accountId, error: (e as Error).message }));
   // A kill worn in one of that boss's guide setups is an automatic "used it" (lib/guideAutoUsed).
   // Loaded lazily and never awaited: the stat push doesn't wait on guides.
   void import('@/lib/guideAutoUsed')
