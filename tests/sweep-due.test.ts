@@ -49,3 +49,9 @@ test('plugin pushing but a scored stat it cannot push: due every tick, not every
   assert.ok(PLUGIN_BLIND_RECONCILE_MS < 15 * 60_000); // under the sweep tick, or it skips every other one
   assert.ok(PLUGIN_UNPUSHABLE_KEYS.has('doomOfMokhaiotl'));
 });
+
+test('activities the plugin never pushes are plugin-blind; the ones it pushes are not', async () => {
+  const { PLUGIN_UNPUSHABLE_KEYS } = await import('../src/lib/pollLadder.ts');
+  for (const k of ['riftsClosed', 'soulWarsZeal', 'lastManStanding', 'doomOfMokhaiotl']) assert.ok(PLUGIN_UNPUSHABLE_KEYS.has(k), k);
+  for (const k of ['cluesAll', 'cluesHard', 'colosseumGlory', 'collectionsLogged', 'zulrah', 'farming']) assert.ok(!PLUGIN_UNPUSHABLE_KEYS.has(k), k);
+});
