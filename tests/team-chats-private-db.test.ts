@@ -1,6 +1,7 @@
 // "Staff can read every team's chat" switched OFF (events.rules teamChatsPrivate) against a real
 // database: what the host's staff read, post, are counted, are pushed live, find on the moderation
-// page and may act on; Anvil platform staff unaffected; the change audit-logged.
+// page and may act on. Staff who play on a team (a seat) are narrowed to their own team; staff who
+// aren't playing still read every team; Anvil platform staff unaffected; the change audit-logged.
 //
 // Run: npx tsx --test tests/team-chats-private-db.test.ts   (needs the test Postgres, see tests/helpers/testDb)
 
@@ -15,6 +16,8 @@ const DB = useTestDatabase('team-chats-private');
 let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
 let db: Awaited<ReturnType<typeof loadDb>>['db'];
 let s: Awaited<ReturnType<typeof loadDb>>['schema'];
+import { TEAM_CHATS_PRIVATE_HOST_NOTE, TEAM_CHATS_PRIVATE_NOTE, TEAM_CHATS_PRIVATE_STAFF_NOTE } from '../src/lib/eventChatRules.ts';
+
 let C: typeof import('../src/lib/eventChat.ts');
 let V: typeof import('../src/lib/pluginUi/feedView.ts');
 
@@ -47,15 +50,19 @@ before(async () => {
     .returning();
   eventId = ev.id;
   [{ id: ruby }, { id: jade }] = await db.insert(s.teams).values([{ eventId, name: 'Ruby', color: '#cf4a3e' }, { eventId, name: 'Jade', color: '#3ecf62' }]).returning();
-  // Hana (clan admin) plays Ruby; Kev (clan admin) has no seat; Rikkert plays Ruby, Saltbeard Jade;
-  // Opal is Anvil staff with no job in the clan and no seat.
-  for (const [i, n] of ['Hana', 'Kev', 'Rikkert', 'Saltbeard', 'Opal'].entries()) {
+  // Hana (clan admin) plays Ruby; Kev (clan admin) has no seat; Tom (clan owner) plays Jade; Rikkert
+  // plays Ruby, Saltbeard Jade; Opal is Anvil staff with no job in the clan and no seat.
+  for (const [i, n] of ['Hana', 'Kev', 'Rikkert', 'Saltbeard', 'Opal', 'Tom'].entries()) {
     const p = await person(n, i);
     u[n] = p.userId;
-    const team = n === 'Hana' || n === 'Rikkert' ? ruby : n === 'Saltbeard' ? jade : null;
+    const team = n === 'Hana' || n === 'Rikkert' ? ruby : n === 'Saltbeard' || n === 'Tom' ? jade : null;
     if (team) await db.insert(s.eventParticipants).values({ eventId, name: n, accountId: p.accountId, teamId: team });
   }
-  await db.insert(s.clanStaff).values([{ clanId, userId: u.Hana, role: 'admin' }, { clanId, userId: u.Kev, role: 'admin' }]);
+  await db.insert(s.clanStaff).values([
+    { clanId, userId: u.Hana, role: 'admin' },
+    { clanId, userId: u.Kev, role: 'admin' },
+    { clanId, userId: u.Tom, role: 'owner' },
+  ]);
   await db.update(s.users).set({ platformRole: 'staff' }).where(eq(s.users.id, u.Opal));
   await C.setPlatformChat(true);
 });
@@ -85,33 +92,52 @@ test('switch off: seated staff read and post in their own team only; announcemen
   assert.equal(pane.teamPicks, null);
   assert.equal(pane.chans[0].label, 'My team');
   assert.equal(pane.ownTeam, null, '"Only my team’s chat" is not offered: the board already narrows');
-  assert.ok(pane.privateNote, 'the note shows');
+  assert.equal(pane.privateNote, TEAM_CHATS_PRIVATE_NOTE, 'the players’ note shows');
 });
 
-test('switch off: staff without a seat see no team channels, on the pane or the moderation page', async () => {
+test('switch off: the owner playing on a team is narrowed too', async () => {
+  const o = await access('Tom');
+  assert.equal(await C.mayRead(o, `team:${jade}`), true);
+  assert.equal(await C.mayRead(o, `team:${ruby}`), false);
+  assert.deepEqual(await C.sendChat(o, u.Tom, 'hi ruby', `team:${ruby}`, later()), { ok: false, error: 'That’s another team’s channel.' });
+}); 
+
+test('switch off: a host who plays can’t widen it by asking from a character with no seat here', async () => {
+  const a = (await C.chatAccess(eventId, u.Hana, { rsn: 'Hana Alt' }))!;
+  assert.equal(a.teamId, null, 'the asking character holds no seat');
+  assert.equal(a.seatedOnBoard, true, 'but Hana plays on Ruby');
+  assert.equal(await C.mayRead(a, `team:${jade}`), false);
+});
+
+test('switch off: staff without a seat (not playing) read every team, on the pane and the moderation page', async () => {
   const k = await access('Kev');
-  assert.equal(await C.mayRead(k, `team:${jade}`), false);
-  assert.equal(await C.mayRead(k, `team:${ruby}`), false);
-  const pane = await V.chatPane(k, u.Kev, eventId, { f: 'team' });
-  assert.deepEqual(pane.chans.map((c) => c.label), ['All teams', 'Announcements']);
-  const lines = await C.chatModLines(eventId, { teams: null });
-  assert.ok(lines.every((l) => !l.channel.startsWith('team:')), 'no team lines');
-  assert.ok(lines.some((l) => l.body === 'tile 9 is live'));
-  assert.equal((await C.chatModLines(eventId, { teams: null, q: 'jade secret' })).length, 0, 'search finds nothing in team channels');
-  const jadeLine = (await C.chatModLines(eventId)).find((l) => l.body === 'jade secret')!;
-  assert.equal((await C.deleteChat(k, u.Kev, jadeLine.id)).ok, false, 'cannot delete a line he can’t read');
-  assert.equal((await C.muteChat(k, u.Kev, jadeLine.id)).ok, false, 'cannot ban from a line he can’t read');
+  assert.equal(await C.mayRead(k, `team:${jade}`), true);
+  assert.equal(await C.mayRead(k, `team:${ruby}`), true);
+  assert.ok((await C.chatHistory(k, u.Kev, `team:${jade}`)).length > 0, 'the Jade history reaches him');
+  const pane = await V.chatPane(k, u.Kev, eventId, { f: 'team', tm: String(jade) });
+  assert.equal(pane.channel, `team:${jade}`);
+  assert.deepEqual(pane.chans.map((c) => c.label), ['Jade', 'All teams', 'Announcements']);
+  assert.ok(pane.teamPicks && pane.teamPicks.length === 2, 'team chips for every team');
+  assert.equal(pane.privateNote, TEAM_CHATS_PRIVATE_HOST_NOTE);
+  const lines = await C.chatModLines(eventId, { teams: 'every' });
+  assert.ok(lines.some((l) => l.body === 'jade secret') && lines.some((l) => l.body === 'go ruby'));
+  assert.deepEqual(await C.sendChat(await access('Saltbeard'), u.Saltbeard, 'jade spare', 'team', later()), { ok: true });
+  const spare = (await C.chatModLines(eventId)).find((l) => l.body === 'jade spare')!;
+  assert.equal((await C.deleteChat(k, u.Kev, spare.id)).ok, true, 'he can act on any team’s line');
   const rubyLine = (await C.chatModLines(eventId)).find((l) => l.body === 'go ruby')!;
+  const jadeLine = (await C.chatModLines(eventId)).find((l) => l.body === 'jade secret')!;
+  assert.equal((await C.deleteChat(await access('Hana'), u.Hana, jadeLine.id)).ok, false, 'seated staff cannot act on another team’s line');
   assert.equal((await C.deleteChat(await access('Hana'), u.Hana, rubyLine.id)).ok, true, 'her own team’s line she can act on');
 });
 
-test('switch off: a team’s lines are pushed to its players only', async () => {
+test('switch off: a team’s lines reach its players and the staff running the board who aren’t playing', async () => {
   const jadeTarget = await C.channelTarget(eventId, `team:${jade}`);
   assert.ok('u' in jadeTarget);
-  assert.deepEqual(jadeTarget.u.sort(), [u.Saltbeard]);
+  const sort = (xs: number[]) => [...xs].sort((x, y) => x - y);
+  assert.deepEqual(sort(jadeTarget.u), sort([u.Saltbeard, u.Tom, u.Kev]), 'not Hana, who plays on Ruby');
   const rubyTarget = await C.channelTarget(eventId, `team:${ruby}`);
   assert.ok('u' in rubyTarget);
-  assert.deepEqual(rubyTarget.u.sort((x, y) => x - y), [u.Hana, u.Rikkert].sort((x, y) => x - y), 'staff seated on the team hear it as a player');
+  assert.deepEqual(sort(rubyTarget.u), sort([u.Hana, u.Rikkert, u.Kev]), 'not Tom, who plays on Jade; Hana hears it as a player');
   assert.deepEqual(await C.channelTarget(eventId, 'all'), { e: eventId });
 });
 
@@ -119,6 +145,8 @@ test('switch off: Anvil platform staff still read every team', async () => {
   const o = await access('Opal');
   assert.equal(await C.mayRead(o, `team:${jade}`), true);
   assert.ok((await C.chatHistory(o, u.Opal, `team:${jade}`)).length > 0);
+  const pane = await V.chatPane(o, u.Opal, eventId, { f: 'team' });
+  assert.equal(pane.privateNote, TEAM_CHATS_PRIVATE_STAFF_NOTE);
 });
 
 test('switch on again: staff read every team, lines reach the board’s runners, and it is audit-logged', async () => {

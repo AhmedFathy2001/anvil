@@ -1,6 +1,7 @@
 // "Staff can read every team's chat", the host's per-event switch (events.rules teamChatsPrivate).
-// Off: the host clan's staff read and post only in their own team's channel (none without a seat);
-// Anvil platform staff are not narrowed; All teams and Announcements are unchanged.
+// Off: the host clan's staff who play on a team (a seat) read and post only in their own team's
+// channel; staff who aren't playing (no seat) still read every team's; Anvil platform staff are not
+// narrowed; All teams and Announcements are unchanged.
 // Pure: the rules (lib/eventChatRules), the stored rule (lib/eventRules), the web ticket
 // (lib/liveTicket) and the plugin chat pane (lib/pluginUi/feedUi). No database.
 //
@@ -15,7 +16,10 @@ import {
   canReadChannel,
   PLATFORM_CHAT_RANK,
   readsEveryTeam,
+  TEAM_CHATS_PRIVATE_HOST_NOTE,
   TEAM_CHATS_PRIVATE_NOTE,
+  TEAM_CHATS_PRIVATE_STAFF_NOTE,
+  teamChatsPrivateNote,
 } from '../src/lib/eventChatRules.ts';
 import { mergeEventRulesPatch, parseEventRules, validateEventRules } from '../src/lib/eventRules.ts';
 import { liveTicketScope } from '../src/lib/liveTicket.ts';
@@ -25,6 +29,7 @@ const seatedMod = { member: true, staff: true, rank: 1, teamId: 4, teamChatsPriv
 const unseatedAdmin = { member: true, staff: true, rank: 2, teamId: null, teamChatsPrivate: true };
 const platform = { member: true, staff: true, rank: PLATFORM_CHAT_RANK, teamId: null, teamChatsPrivate: true };
 const player = { member: true, staff: false, rank: 0, teamId: 4, teamChatsPrivate: true };
+const seatedOwner = { member: true, staff: true, rank: 3, teamId: 7, teamChatsPrivate: true };
 
 test('switch off: seated staff read and post in their own team’s channel only', () => {
   assert.equal(canReadChannel(seatedMod, 'team:4'), true);
@@ -34,11 +39,21 @@ test('switch off: seated staff read and post in their own team’s channel only'
   assert.equal(readsEveryTeam(seatedMod), false);
 });
 
-test('switch off: staff without a seat see no team channels', () => {
-  assert.equal(canReadChannel(unseatedAdmin, 'team:4'), false);
-  assert.equal(canReadChannel(unseatedAdmin, 'team:7'), false);
-  assert.equal(canPostChannel(unseatedAdmin, 'team:7'), false);
-  assert.equal(readsEveryTeam(unseatedAdmin), false);
+test('switch off: the owner playing on a team is narrowed too', () => {
+  assert.equal(canReadChannel(seatedOwner, 'team:7'), true);
+  assert.equal(canReadChannel(seatedOwner, 'team:4'), false);
+  assert.equal(canPostChannel(seatedOwner, 'team:4'), false);
+  assert.equal(readsEveryTeam(seatedOwner), false);
+});
+
+test('switch off: staff without a seat (not playing) read and post in every team’s channel', () => {
+  assert.equal(canReadChannel(unseatedAdmin, 'team:4'), true);
+  assert.equal(canReadChannel(unseatedAdmin, 'team:7'), true);
+  assert.equal(canPostChannel(unseatedAdmin, 'team:7'), true);
+  assert.equal(readsEveryTeam(unseatedAdmin), true);
+  assert.equal(readsEveryTeam({ ...unseatedAdmin, rank: 1 }), true, 'a moderator too');
+  // Players without a team are still players.
+  assert.equal(canReadChannel({ ...player, teamId: null }, 'team:4'), false);
 });
 
 test('switch off: Anvil platform staff are not narrowed', () => {
@@ -97,9 +112,22 @@ test('web ticket: narrowed staff get no other teams’ rooms; platform staff and
   assert.equal(liveTicketScope({ ...base, rank: 1, teamChatsPrivate: true }, 5, board)?.teamIds, undefined);
   assert.deepEqual(liveTicketScope({ ...base, rank: 1, teamChatsPrivate: false }, 5, board)?.teamIds, [7, 9]);
   assert.deepEqual(liveTicketScope({ ...base, rank: PLATFORM_CHAT_RANK, teamChatsPrivate: true }, 5, board)?.teamIds, [7, 9]);
+  assert.deepEqual(liveTicketScope({ ...base, teamId: null, rank: 2, teamChatsPrivate: true }, 5, board)?.teamIds, [4, 7, 9], 'staff not playing hear every team');
 });
 
-test('plugin chat pane shows players the note when the host’s staff can’t read team chats', () => {
+test('the private-board note fits the viewer', () => {
+  assert.equal(teamChatsPrivateNote(player), TEAM_CHATS_PRIVATE_NOTE);
+  assert.equal(teamChatsPrivateNote(seatedMod), TEAM_CHATS_PRIVATE_NOTE);
+  assert.equal(teamChatsPrivateNote(seatedOwner), TEAM_CHATS_PRIVATE_NOTE);
+  assert.equal(teamChatsPrivateNote(unseatedAdmin), TEAM_CHATS_PRIVATE_HOST_NOTE);
+  assert.equal(teamChatsPrivateNote(platform), TEAM_CHATS_PRIVATE_STAFF_NOTE);
+  assert.equal(teamChatsPrivateNote({ ...seatedMod, rank: PLATFORM_CHAT_RANK }), TEAM_CHATS_PRIVATE_STAFF_NOTE);
+  assert.equal(teamChatsPrivateNote({ ...unseatedAdmin, teamChatsPrivate: false }), null);
+  assert.equal(teamChatsPrivateNote({ ...unseatedAdmin, solo: true }), null, 'solo boards have no team channels');
+  for (const n of [TEAM_CHATS_PRIVATE_NOTE, TEAM_CHATS_PRIVATE_HOST_NOTE, TEAM_CHATS_PRIVATE_STAFF_NOTE]) assert.ok(!n.includes('·'), 'no middle dots');
+});
+
+test('plugin chat pane shows players the note when team chats are private', () => {
   const ev = { kind: 'event' as const, id: 9, name: 'Winter Bingo' };
   const pane = {
     scopes: [ev],
@@ -114,4 +142,11 @@ test('plugin chat pane shows players the note when the host’s staff can’t re
   assert.ok(JSON.stringify(feedTabUi({ ...pane, privateNote: TEAM_CHATS_PRIVATE_NOTE })).includes(TEAM_CHATS_PRIVATE_NOTE));
   assert.ok(!JSON.stringify(feedTabUi({ ...pane })).includes(TEAM_CHATS_PRIVATE_NOTE));
   assert.ok(!TEAM_CHATS_PRIVATE_NOTE.includes('·'), 'no middle dots');
+});
+
+test('playing is per person: asking from an unseated character doesn’t widen a host who plays', () => {
+  const host = { member: true, staff: true, rank: 3, teamChatsPrivate: true, teamId: null, seatedOnBoard: true };
+  assert.equal(readsEveryTeam(host), false, 'another character holds a team seat');
+  assert.equal(canReadChannel(host, 'team:7'), false);
+  assert.equal(readsEveryTeam({ ...host, seatedOnBoard: false }), true, 'no team seat on any character');
 });

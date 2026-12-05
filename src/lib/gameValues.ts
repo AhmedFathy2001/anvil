@@ -63,13 +63,9 @@ const doomKey = (level: string) => (level === '8+' ? '8Plus' : level);
 
 // Ids from RuneLite's gameval (runelite-api 1.13.9: VarPlayerID / VarbitID), checked with javap.
 export const GAME_VALUES: GameValue[] = [
-  // DOM_DEEPEST_LEVEL, TOTAL_DOM_LEVELS. The var is one short of the log's "Deepest delve" (9 against
-  // 10 on the owner's account): it reads as the deepest level CLEARED, the log as the deepest reached.
-  // Labelled for what it is rather than guessed up by one, and hidden where the page's own line is held.
-  {
-    key: 'doomDeepest', page: DOOM_PAGE, label: 'Deepest level cleared', source: varp(4806), keep: 'max', ceiling: 100_000,
-    supersededBy: 'Deepest delve',
-  },
+  // TOTAL_DOM_LEVELS. DOM_DEEPEST_LEVEL (4806) is NOT read: it holds the last recorded depth, not the
+  // all-time deepest (the owner's read 9 against a log "Deepest delve" of 10, and can sit below it for
+  // someone who went deeper earlier). "Deepest delve" comes only from the log page's own line.
   { key: 'doomDelves', page: DOOM_PAGE, label: 'Total delves', source: varp(4807), keep: 'max', ceiling: COUNT_CEILING },
   // DOM_LEVEL_1..8_COMPLETIONS (4808..4815), DOM_LEVEL_8_PLUS_COMPLETIONS (4816): completions of level
   // 8 itself, and of every level past it. The log's "Deep delves" is the two together (21 + 11 = 32 on

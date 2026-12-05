@@ -139,7 +139,7 @@ export default function EventChatFeedCard({ eventId, creator = false }: { eventI
                 disabled={saving}
                 onChange={(v) => save({ staffReadTeamChats: v })}
                 label="Staff can read every team's chat"
-                description="On by default: your mods and admins can read and moderate every team's own channel. Untick to keep each team's chat to that team: your staff then read and post only in their own team's channel if they play, and see no team channels if they don't. All teams and Announcements stay as they are, and players are told your staff can't read team chats. Anvil staff can still read team chats to handle abuse reports."
+                description="On by default: your mods and admins can read and moderate every team's own channel. Untick to keep team chats private from staff who play: staff who play on a team then see only their own team's chat. Staff who aren't playing on this board still see every team's chat, so they can moderate. All teams and Announcements stay as they are, and players are told staff playing here can't read other teams' chats. Anvil staff can always read team chats to handle abuse reports."
               />
             </div>
           )}

@@ -6,7 +6,7 @@
 // per-event `chat_enabled`, and the host's `chat_paused` (read-only at once). The rules for what may be
 // said and how fast are pure, in lib/eventChatRules.
 
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanAuditLog, clans, clanStaff, eventChatMessages, eventChatMutes, eventChatReads, eventParticipants, events, teams, users } from '@/db/schema';
@@ -131,10 +131,13 @@ export interface ChatAccess {
   ownTeamOnly: boolean;
   /**
    * The host switched off "Staff can read every team's chat" (events.rules teamChatsPrivate): the host
-   * clan's staff read and post only in their own team's channel, none without a seat. Anvil platform
-   * staff are not narrowed (lib/eventChatRules readsEveryTeam).
+   * clan's staff who play on a team here read and post only in their own team's channel; staff without
+   * a seat on the board still read every team's. Anvil platform staff are not narrowed
+   * (lib/eventChatRules readsEveryTeam).
    */
   teamChatsPrivate: boolean;
+  /** Holds a team seat on this board with any character (eventChatRules ChannelViewer.seatedOnBoard). */
+  seatedOnBoard: boolean;
 }
 
 /**
@@ -185,7 +188,7 @@ async function participantOf(
   eventId: number,
   userId: number,
   pick: ChatSeatPick | null | undefined,
-): Promise<{ teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean } | null> {
+): Promise<{ seat: { teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean } | null; seatedOnBoard: boolean }> {
   const seats = await db
     .select({
       id: eventParticipants.id,
@@ -202,7 +205,11 @@ async function participantOf(
     .orderBy(eventParticipants.id);
   const seat = pickSeat(seats, pick);
   // The choice is the person's, on every seat they hold here: any seat set means it's on.
-  return seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly) } : null;
+  return {
+    seat: seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly) } : null,
+    // Per person, whichever character asks (even one with no seat here): any team seat means playing.
+    seatedOnBoard: seats.some((s) => s.teamId != null),
+  };
 }
 
 /**
@@ -218,12 +225,13 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
   // Players chat once the board is live: before that the teams aren't final (a pool still filling,
   // a draft to run) and a held start keeps moving. Staff can talk (and post announcements) any time.
   const started = ev.startNotified === 1 || (!!ev.startDate && Date.parse(ev.startDate) <= Date.now());
-  const [platformOn, part, grant, platformRole] = await Promise.all([
+  const [platformOn, seated, grant, platformRole] = await Promise.all([
     platformChatOn(),
     participantOf(eventId, userId, pick),
     clanGrant(ev.clanId, userId),
     platformRoleOf(userId),
   ]);
+  const part = seated.seat;
   const clanStaff = grant != null && atLeast(grant.role, 'moderator');
   // On a lab board Anvil staff see what their lab-clan role sees (set on the lab page), so a host's
   // or a player's view can be tried from a staff login. Real boards keep Anvil staff's reach.
@@ -260,6 +268,7 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
     // their staff job or their team narrows nothing.
     ownTeamOnly: !!part?.ownTeamOnly && canChooseOwnTeamChat({ staffKind, teamId, solo, teamChatsPrivate }),
     teamChatsPrivate,
+    seatedOnBoard: seated.seatedOnBoard,
   };
 }
 
@@ -277,6 +286,17 @@ export async function setOwnTeamChat(access: ChatAccess, userId: number, on: boo
     .where(and(eq(eventParticipants.eventId, access.eventId), eq(users.id, userId)));
   await db.update(eventParticipants).set({ ownTeamChatOnly: on }).where(inArray(eventParticipants.id, mine));
   return { ok: true };
+}
+
+/** People holding a seat on any of this board's teams: on a private board, the staff among them read only their own team's. */
+async function boardSeatedUserIds(eventId: number): Promise<Set<number>> {
+  const rows = await db
+    .selectDistinct({ id: users.id })
+    .from(eventParticipants)
+    .innerJoin(accounts, eq(accounts.id, eventParticipants.accountId))
+    .innerJoin(users, eq(users.playerId, accounts.playerId))
+    .where(and(eq(eventParticipants.eventId, eventId), isNotNull(eventParticipants.teamId)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** People on this board who chose to read only their own team's chat (any of their seats). */
@@ -518,17 +538,22 @@ export async function auditTeamChatsPrivate(
  * Who a channel's lines are pushed to: a team's channel to that team's players and the staff running
  * THIS board, by name (never the board's room, which also holds watchers); 'all' and 'announce' to
  * the board. Every other moderator of the host clan can still open the channel; it is not sent to them.
- * On a board whose team chats are private (teamChatsPrivate) no staff hear it, only the team's players
- * (staff seated on the team among them).
+ * On a board whose team chats are private (teamChatsPrivate) staff who play on the board (hold a seat
+ * on any team) hear only their own team's, as its players; staff running the board without a seat
+ * still hear every team's (lib/eventChatRules readsEveryTeam).
  */
 export async function channelTarget(eventId: number, channel: ChatChannel): Promise<RowsTarget> {
   const team = channelTeam(channel);
   if (team == null) return { e: eventId };
-  if (await boardTeamChatsPrivate(eventId)) return { u: await teamUserIds(team, eventId) };
-  const [players, staff, narrowed] = await Promise.all([teamUserIds(team, eventId), eventTeamChatStaffUserIds(eventId), ownTeamOnlyUserIds(eventId)]);
-  // Staff who chose "Only my team's chat" hear other teams' lines no more than a player does; their
-  // own team's still reach them as one of its players.
-  return { u: [...new Set([...players, ...staff.filter((u) => !narrowed.has(u))])] };
+  const [players, staff, isPrivate] = await Promise.all([teamUserIds(team, eventId), eventTeamChatStaffUserIds(eventId), boardTeamChatsPrivate(eventId)]);
+  // Staff who chose "Only my team's chat" — and, on a private board, every staff member who plays
+  // here — hear other teams' lines no more than a player does; their own team's still reach them as
+  // one of its players.
+  const narrowed = isPrivate ? await boardSeatedUserIds(eventId) : await ownTeamOnlyUserIds(eventId);
+  const wide = staff.filter((u) => !narrowed.has(u));
+  // Per character, not only per person: a client playing another team on this board isn't sent the
+  // line, unless its person reads every team (lib/push/hub deliverRows).
+  return { u: [...new Set([...players, ...wide])], ct: { e: eventId, t: team }, w: wide };
 }
 
 /**

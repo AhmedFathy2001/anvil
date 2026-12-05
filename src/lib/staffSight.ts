@@ -62,8 +62,9 @@ export function peopleListIdentity(
  * holding a grant on this board (event_editors). Nothing else about chat moderation changes: a
  * moderator can still open any channel and the moderation page, and delete or time out, when there
  * is something to look at. Looking is then something they did, not something sent to them.
- * On a board whose team chats are private (events.rules teamChatsPrivate) nobody on this list hears
- * another team's channel: lib/eventChat channelTarget sends it to the team's players only.
+ * On a board whose team chats are private (events.rules teamChatsPrivate) those on this list who play
+ * on the board (hold a seat on a team) hear only their own team's channel; those who aren't playing
+ * still hear every team's (lib/eventChat channelTarget).
  */
 export function teamChatStaffListeners(
   staff: { userId: number; role: string | null | undefined }[],

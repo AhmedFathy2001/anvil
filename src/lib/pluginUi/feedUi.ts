@@ -476,7 +476,7 @@ export interface FeedTabOptions {
   teamPicks?: { id: string; label: string; on: boolean; act: Action }[] | null;
   /** Chat, event staff seated on a team: the "Only my team's chat" switch (`act` flips it). */
   ownTeam?: { on: boolean; act: Action } | null;
-  /** Chat: the host's staff can't read team chats on this board (lib/eventChatRules TEAM_CHATS_PRIVATE_NOTE). */
+  /** Chat: the board's team chats are private, worded for this viewer (lib/eventChatRules teamChatsPrivateNote). */
   privateNote?: string | null;
   /** Chat: the open channel's list id (lib/eventChatRules ChatChannel via chatFeedId). */
   feedId?: string;

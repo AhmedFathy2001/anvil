@@ -33,7 +33,12 @@ import { reactPushMessage } from '@/lib/reactionPushWire';
 /** NOTIFY payloads cap at 8000 bytes: this many ids leaves room for the row beside them. */
 const IDS_PER_NOTIFY = 300;
 
-export type RowsTarget = { e: number; t?: number } | { u: number[] };
+/**
+ * `ct`: a team channel's line named to people. A client whose own character sits on a DIFFERENT team
+ * of that board isn't sent it (one login can seat two characters on two teams; lines go to the
+ * person), unless the person is in `w`, the staff who read every team (lib/push/hub deliverRows).
+ */
+export type RowsTarget = { e: number; t?: number } | { u: number[]; ct?: { e: number; t: number }; w?: number[] };
 
 /**
  * `playersReact`: the rows carry GZ / Sad / Sit chips, which only the board's players and its clan's
@@ -45,7 +50,8 @@ export async function notifyRows(target: RowsTarget, m: Record<string, unknown>,
   const rx = opts.playersReact ? { rx: 1 } : {};
   if ('u' in target) {
     for (let i = 0; i < target.u.length; i += IDS_PER_NOTIFY) {
-      await db.execute(sql`select pg_notify('anvil_push', ${JSON.stringify({ k: 'rows', u: target.u.slice(i, i + IDS_PER_NOTIFY), m })})`);
+      const team = target.ct ? { ct: [target.ct.e, target.ct.t], w: target.w ?? [] } : {};
+      await db.execute(sql`select pg_notify('anvil_push', ${JSON.stringify({ k: 'rows', u: target.u.slice(i, i + IDS_PER_NOTIFY), ...team, m })})`);
     }
     return;
   }

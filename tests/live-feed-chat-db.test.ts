@@ -136,9 +136,11 @@ test('a line sent from the website is the same row and the same push as one from
   const rows = got.filter((p) => p.m.t === 'rows');
   assert.equal(rows.length, 2, 'one push per line');
   const [web, plugin] = rows;
-  // The same audience (the team's players and the host's staff, by name) and the same list.
+  // The same audience (the team's players, by name) and the same list. Kev, a clan moderator with no
+  // job on this board, isn't pushed a team's lines (lib/staffSight teamChatStaffListeners); he can
+  // still open the channel.
   assert.deepEqual([...(web.u ?? [])].sort(), [...(plugin.u ?? [])].sort());
-  assert.ok(web.u!.includes(u.Pkpingu) && web.u!.includes(u.Kev) && !web.u!.includes(u.Saltbeard));
+  assert.ok(web.u!.includes(u.Pkpingu) && !web.u!.includes(u.Kev) && !web.u!.includes(u.Saltbeard));
   assert.deepEqual(web.m.feeds, [`chat:${eventId}:team:${ruby}`]);
   assert.deepEqual(web.m.feeds, plugin.m.feeds);
   // The same row shape: only the id, the name, the words and the time differ.

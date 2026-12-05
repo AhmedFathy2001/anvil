@@ -286,20 +286,30 @@ export interface ChannelViewer {
   ownTeamOnly?: boolean;
   /**
    * The host switched off "Staff can read every team's chat" (events.rules teamChatsPrivate): the host
-   * clan's staff read only their own team's channel. Anvil platform staff are not narrowed.
+   * clan's staff who PLAY on a team here (a seat, teamId set) read only their own team's channel. Staff
+   * without a seat (not playing) still read every team's. Anvil platform staff are not narrowed.
    */
   teamChatsPrivate?: boolean;
+  /**
+   * Holds a team seat on this board with ANY of their characters (not only the one asking). "Playing"
+   * for the private-board rule is per person: a host who plays on a team can't read the others by
+   * asking from an unseated or unassigned character. Unset (pure callers): falls back to teamId.
+   */
+  seatedOnBoard?: boolean;
 }
 
 /**
  * Does this viewer read EVERY team's channel (not only their own)? Staff, unless they chose "Only my
- * team's chat", or the host switched off "Staff can read every team's chat" (teamChatsPrivate) — which
- * narrows the host clan's staff but never Anvil platform staff (rank PLATFORM_CHAT_RANK), who handle
- * abuse reports. Every path that shows or sends another team's chat asks this one question.
+ * team's chat", or the host switched off "Staff can read every team's chat" (teamChatsPrivate) and they
+ * play on a team on this board (hold a seat: teamId set) — which narrows the host clan's staff who play
+ * to their own team, but never staff who aren't playing (no seat) and never Anvil platform staff (rank
+ * PLATFORM_CHAT_RANK), who handle abuse reports. Every path that shows or sends another team's chat
+ * asks this one question.
  */
-export function readsEveryTeam(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate'>): boolean {
+export function readsEveryTeam(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId' | 'seatedOnBoard'>): boolean {
   if (!v.staff || v.ownTeamOnly) return false;
-  return !v.teamChatsPrivate || v.rank >= PLATFORM_CHAT_RANK;
+  const plays = v.seatedOnBoard ?? v.teamId != null;
+  return !v.teamChatsPrivate || !plays || v.rank >= PLATFORM_CHAT_RANK;
 }
 
 /** Reading: 'all' and 'announce' for anyone on the board; a team's channel for that team, and staff who read every team. */
@@ -309,10 +319,19 @@ export function canReadChannel(v: ChannelViewer, ch: ChatChannel): boolean {
   return team == null || readsEveryTeam(v) || v.teamId === team;
 }
 
-/** The line players see in the chat when the host's staff can't read team chats on this board. */
-export const TEAM_CHATS_PRIVATE_NOTE = 'The host’s staff can’t read team chats on this board.';
+/** The line players (and staff who play here) see in the chat when the board's team chats are private. */
+export const TEAM_CHATS_PRIVATE_NOTE = 'Staff playing on this board can’t read other teams’ chats.';
+/** The same, for the host's staff who aren't playing here, who still read every team: says why. */
+export const TEAM_CHATS_PRIVATE_HOST_NOTE = 'Team chats are private to players on this board. You can read them because you aren’t playing.';
 /** The same, for Anvil staff, who still can (abuse reports): says why they see every team. */
 export const TEAM_CHATS_PRIVATE_STAFF_NOTE = 'Team chats are private on this board. You can read them as Anvil staff.';
+
+/** Which of the private-board notes this viewer sees (null on a board whose team chats aren't private, or solo). */
+export function teamChatsPrivateNote(v: Pick<ChannelViewer, 'staff' | 'rank' | 'ownTeamOnly' | 'teamChatsPrivate' | 'teamId' | 'seatedOnBoard'> & { solo?: boolean }): string | null {
+  if (!v.teamChatsPrivate || v.solo) return null;
+  if (!readsEveryTeam(v)) return TEAM_CHATS_PRIVATE_NOTE;
+  return v.rank >= PLATFORM_CHAT_RANK ? TEAM_CHATS_PRIVATE_STAFF_NOTE : TEAM_CHATS_PRIVATE_HOST_NOTE;
+}
 
 /**
  * Who is offered "Only my team's chat": the event's own staff (the host clan's moderators and up)

@@ -43,7 +43,7 @@ interface Data {
   sanctions: Sanction[];
   /** "Only my team's chat": offered to event staff who play on a team; null otherwise. */
   ownTeam: { on: boolean } | null;
-  /** The host switched off "Staff can read every team's chat": only the viewer's own team's channel is listed. */
+  /** The host switched off "Staff can read every team's chat" and the viewer plays here: only their own team's channel is listed. */
   teamChatsPrivate?: boolean;
 }
 
@@ -234,7 +234,7 @@ export default function ChatModClient({ eventId }: { eventId: number }) {
             </p>
             {data?.teamChatsPrivate && (
               <p className="mt-1 text-xs text-text-muted">
-                The host turned off staff reading team chats on this board: you see only your own team’s.
+                Team chats are private to players on this board. You play on a team here, so you see only your own team’s.
               </p>
             )}
           </div>

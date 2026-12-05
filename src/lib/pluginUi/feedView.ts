@@ -5,8 +5,8 @@ import { accounts, clanMemberships, clans, eventParticipants, events, teams, use
 import { completionAt } from '@/lib/panelRows';
 import { normalizeRsn, pluginRsnHintOnly, pluginViewerRsn, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
 import { boardChatSlow, boardChatTag, chatBlockOf, myChatNames, chatAccess, chatHistory, chatUnread, deleteChat, markChannelRead, mayRead, muteChat, pauseChat, sendChat, setOwnTeamChat, type ChatAccess, type ChatSeatPick, type ChatTarget, type SendResult } from '@/lib/eventChat';
-import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE,
-  TEAM_CHATS_PRIVATE_STAFF_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
+import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, teamChatsPrivateNote,
+  type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
 import { NO_REACTIONS, isClanMember, reactionSummaries, reactorNames, tallyOf } from '@/lib/momentReactions';
 import { modeMomentModesForClan, modeMomentsForClan, recentModeMomentCount, type MomentRow } from '@/lib/momentsStore';
 import type { WithRun } from '@/lib/feedRuns';
@@ -414,7 +414,8 @@ export interface ChatPaneState {
  */
 export async function chatPaneState(access: ChatAccess, userId: number, eventId: number, a: ChatPaneArgs): Promise<ChatPaneState> {
   // Staff read every team's channel, unless they play on a team and chose "Only my team's chat", or
-  // the host made this board's team chats private (lib/eventChatRules readsEveryTeam).
+  // the host made this board's team chats private and they play on a team here (lib/eventChatRules
+  // readsEveryTeam).
   const everyTeam = readsEveryTeam(access);
   const teamList = access.solo
     ? []
@@ -458,7 +459,7 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
     teamPicks,
     lock,
     ownTeamOffered: canChooseOwnTeamChat(access),
-    privateNote: access.teamChatsPrivate && !access.solo ? (everyTeam ? TEAM_CHATS_PRIVATE_STAFF_NOTE : TEAM_CHATS_PRIVATE_NOTE) : null,
+    privateNote: teamChatsPrivateNote(access),
   };
 }
 
