@@ -353,6 +353,7 @@ export default function OverviewClient({
           canToggle={false}
           onDelete={deleteSubmission}
           onSetAmount={handleSetAmount}
+          onMarked={fetchSubmissions}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
           teamNameById={teamNameById}

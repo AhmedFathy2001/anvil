@@ -839,6 +839,33 @@
       ]
     },
     {
+      "key": "loot.found",
+      "description": "An item found by opening something (a Jiggig coffin, a crate): credited as loot when that item lands in the inventory within two ticks, since no loot event fires for it.",
+      "types": [
+        "ANY_SERVER"
+      ],
+      "input": "tags-stripped",
+      "match": "full",
+      "regex": "^You find (?:some |an? )?(?<item>[^.]{1,60})\\.$",
+      "groups": [
+        "item"
+      ],
+      "samples": [
+        {
+          "line": "You find some ancestral Fayrg bones.",
+          "expect": {
+            "item": "ancestral Fayrg bones"
+          }
+        },
+        {
+          "line": "You find some ancestral Raurg bones.",
+          "expect": {
+            "item": "ancestral Raurg bones"
+          }
+        }
+      ]
+    },
+    {
       "key": "drop.plain",
       "description": "Plain drop line with no source, held to credit a Larran's chest's loot. Lines ending in \")\" or containing \") from \" are skipped by the plugin.",
       "types": [
