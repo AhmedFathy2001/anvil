@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import TileCreator from '@/components/tile-creator/TileCreator';
+import ClearTileCredits from '@/components/ClearTileCredits';
 import Checkbox from '@/components/Checkbox';
 import { PillGroup } from '@/components/tile-editor/parts';
 import BulkQuickAdd from '@/components/tile-creator/BulkQuickAdd';
@@ -1174,6 +1175,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
       setEditingTileId(editingTile.easeLevel != null ? editingTile.parentTileId ?? null : null);
     }}
     onAutoSaved={(updated) => handleTileConfigSaved(editingTile.id, updated)}
+    onCreditsCleared={() => router.refresh()}
         />
   ) : null;
 
@@ -2325,10 +2327,12 @@ export interface DrawerProps {
   raceEasier?: { onOpen: (tileId: number) => void; onChanged: (parentId: number, easier: Tile[]) => void } | null;
   /** Sent with every save beside the form's fields (TileTrackingConfig extraPayload): staff's lock override. */
   extraPayload?: Record<string, unknown>;
+  /** A "Clear credits" went through: the caller refreshes what it shows of the board. */
+  onCreditsCleared?: () => void;
 }
 
 /** Also opened by the platform staff board page (/staff/boards/<id>), which saves through the same tiles route (lib/staffBoardEdit). */
-export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload }: DrawerProps) {
+export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'Tile', eventId, eventStarted, challenge = false, isAdmin, pointsMode, canDelete, deleteNote, onClose, onDelete, onSaved, onAutoSaved, tierBands, lockHolder, categorySuggestions, teamPlay, missionsAllowed, missionsEnabled, cofferAvailable, prizeCoffer = null, revealEditor, canLab = false, onCreated, onOpenBulk, canAddAnother, onDuplicate, raceEasier = null, extraPayload, onCreditsCleared }: DrawerProps) {
   const isEase = tile.easeLevel != null && tile.parentTileId != null;
   // A blank placeholder before the start is a NEW tile: it opens on the tile creator ("what should
   // players do?") instead of the full editor, which stays one tap away under "More options".
@@ -2369,6 +2373,7 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
   }, [tile.id]);
   const titleId = `tile-config-title-${tile.id}`;
+  const [clearingCredits, setClearingCredits] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -2587,6 +2592,28 @@ export function TileConfigDrawer({ tile, order = null, docked = false, noun = 'T
               )}
               {!(canDelete && onDelete) && deleteNote && <p className="basis-full text-text-muted">{deleteNote}</p>}
             </div>
+          )}
+          {/* A tile's credits removed in one go (lib/tileCreditClear): clan admins and platform staff. */}
+          {isAdmin && !creating && (
+            <div className="mt-3 text-xs">
+              <button
+                type="button"
+                onClick={() => setClearingCredits(true)}
+                className="min-h-9 max-sm:min-h-10 px-3 rounded-lg border border-red-500/30 text-red-300 hover:bg-red-500/10 transition-colors"
+              >
+                Clear credits
+              </button>
+              <span className="ml-2 text-text-muted">Remove this {noun.toLowerCase()}&apos;s credits, all or all but a few.</span>
+            </div>
+          )}
+          {clearingCredits && (
+            <ClearTileCredits
+              eventId={eventId}
+              tile={{ id: tile.id, label: tile.label }}
+              extraBody={extraPayload?.staffLockOverride ? { overrideLock: true } : undefined}
+              onClose={() => setClearingCredits(false)}
+              onDone={() => onCreditsCleared?.()}
+            />
           )}
           {canLab && (
             <details className="mt-3 group/lab">

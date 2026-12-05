@@ -54,6 +54,8 @@ import TaskFinder from '@/components/TaskFinder';
 import { AuthoringApiContext } from '@/components/AuthoringApi';
 import NumberInput from '@/components/NumberInput';
 import { clanFetch } from '@/lib/clanFetch';
+import ClearTileCredits from '@/components/ClearTileCredits';
+import { shouldAskAboutCredits } from '@/lib/tileCreditClearRules';
 import ComboPartsField, { draftsFromParts } from '@/components/ComboPartsField';
 import ClogTileFields from '@/components/ClogTileFields';
 import SmartTip from '@/components/SmartTip';
@@ -1637,14 +1639,35 @@ function TileTrackingEditor({
     setBaseline(payloadKey);
   }
 
-  async function handleSave(quiet = false) {
+  // A save that changes what the tile tracks while it holds credits asks first (lib/tileCreditClearRules):
+  // keep the old credits, or clear them (components/ClearTileCredits). Never deleted silently.
+  const [creditGuard, setCreditGuard] = useState<{ count: number } | null>(null);
+
+  async function handleSave(quiet = false, creditsAnswered = false): Promise<boolean> {
     const err = validate();
     if (err) {
       if (!quiet) setError(err);
-      return;
+      return false;
     }
     setError(null);
+    if (!quiet && !creditsAnswered && !onSave && !asPart && baseline && tileId != null && eventId != null) {
+      try {
+        const { baseUpdatedAt: _s, ...now } = buildPayload();
+        void _s;
+        if (shouldAskAboutCredits(JSON.parse(baseline) as Record<string, unknown>, now, 1)) {
+          const res = await clanFetch(`/api/events/${eventId}/tiles/${tileId}/credits?count=1`);
+          const count = res.ok ? Number((await res.json().catch(() => ({}))).count) || 0 : 0;
+          if (shouldAskAboutCredits(JSON.parse(baseline) as Record<string, unknown>, now, count)) {
+            setCreditGuard({ count });
+            return false;
+          }
+        }
+      } catch {
+        // The question is a courtesy: a failed count never blocks the save itself.
+      }
+    }
     setSaving(true);
+    let ok = false;
     try {
       const payload = buildPayload();
 
@@ -1655,10 +1678,11 @@ function TileTrackingEditor({
           setBaseStamp(saved.updatedAt ?? null);
           markTileSaved();
           onSaved(saved);
+          ok = true;
         } else {
           setError('Could not save — try again.');
         }
-        return; // the finally below clears `saving`
+        return ok; // the finally below clears `saving`
       }
 
       const res = await clanFetch(`/api/events/${eventId}/tiles`, {
@@ -1670,6 +1694,7 @@ function TileTrackingEditor({
         const updated = await res.json();
         setBaseStamp(updated.updatedAt ?? null);
         markTileSaved();
+        ok = true;
         (quiet ? onAutoSaved : onSaved)?.({
           icon: updated.icon ?? null,
           label: updated.label,
@@ -1727,6 +1752,7 @@ function TileTrackingEditor({
     } finally {
       setSaving(false);
     }
+    return ok;
   }
 
   // Finishing a part saves the whole combo (parts are only written with it) — quietly, editor left open.
@@ -4201,6 +4227,22 @@ function TileTrackingEditor({
   const saveBlock = (
     <>
       {error && <p className="text-xs text-red-400">{error}</p>}
+      {creditGuard && tileId != null && eventId != null && (
+        <ClearTileCredits
+          eventId={eventId}
+          tile={{ id: tileId, label: label.trim() || 'this tile' }}
+          extraBody={extraPayload?.staffLockOverride ? { overrideLock: true } : undefined}
+          guard={{
+            count: creditGuard.count,
+            onKeep: () => {
+              setCreditGuard(null);
+              void handleSave(false, true);
+            },
+            beforeClear: () => handleSave(false, true),
+          }}
+          onClose={() => setCreditGuard(null)}
+        />
+      )}
 
       <button
         type="button"

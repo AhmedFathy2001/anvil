@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { TileConfigDrawer } from '@/app/admin/events/[eventId]/tiles/TilesClient';
 import { AuthoringApiContext } from '@/components/AuthoringApi';
 import Checkbox from '@/components/Checkbox';
+import ClearTileCredits from '@/components/ClearTileCredits';
 import { useDialog } from '@/components/Confirm';
 import Input from '@/components/Input';
 import LocalTime from '@/components/LocalTime';
@@ -70,6 +71,7 @@ export default function StaffBoardClient({ event, tiles, teams, completions, cre
   const { ask, confirm, notify } = useDialog();
   const [overrideLock, setOverrideLock] = useState(false);
   const [editingTileId, setEditingTileId] = useState<number | null>(null);
+  const [clearingTile, setClearingTile] = useState<Tile | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   // A change may be made: staff, and either an open event or the override ticked.
@@ -237,6 +239,17 @@ export default function StaffBoardClient({ event, tiles, teams, completions, cre
                         Edit tile
                       </button>
                     )}
+                    {canEdit && tileCredits.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setClearingTile(t)}
+                        disabled={!writable}
+                        title={writable ? undefined : 'Tick the lock override above first'}
+                        className="min-h-9 rounded-lg border border-red-500/30 px-3 text-xs text-red-300 transition-colors hover:bg-red-500/10 disabled:opacity-40"
+                      >
+                        Clear credits
+                      </button>
+                    )}
                     {canLab && <TestInLabButton tileId={t.id} mission={!!t.mission} />}
                   </div>
 
@@ -311,6 +324,18 @@ export default function StaffBoardClient({ event, tiles, teams, completions, cre
         })}
       </ol>
 
+      {clearingTile && (
+        // The clan's own clear (lib/tileCreditClear), let in on the apex for staff; written to the
+        // clan's audit log and the staff log.
+        <ClearTileCredits
+          eventId={event.id}
+          tile={{ id: clearingTile.id, label: clearingTile.label }}
+          extraBody={locked && overrideLock ? { overrideLock: true } : undefined}
+          onClose={() => setClearingTile(null)}
+          onDone={() => router.refresh()}
+        />
+      )}
+
       {editingTile && (
         // The clan's own tile editor, its lookups through /api/library (the apex has no clan's
         // /api/admin), its save through the clan's tiles route, which lets staff in (lib/staffBoardEdit).
@@ -336,6 +361,7 @@ export default function StaffBoardClient({ event, tiles, teams, completions, cre
               router.refresh();
             }}
             onAutoSaved={() => router.refresh()}
+            onCreditsCleared={() => router.refresh()}
           />
         </AuthoringApiContext.Provider>
       )}
