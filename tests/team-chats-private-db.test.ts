@@ -102,6 +102,13 @@ test('switch off: the owner playing on a team is narrowed too', async () => {
   assert.deepEqual(await C.sendChat(o, u.Tom, 'hi ruby', `team:${ruby}`, later()), { ok: false, error: 'That’s another team’s channel.' });
 }); 
 
+test('switch off: a host who plays can’t widen it by asking from a character with no seat here', async () => {
+  const a = (await C.chatAccess(eventId, u.Hana, { rsn: 'Hana Alt' }))!;
+  assert.equal(a.teamId, null, 'the asking character holds no seat');
+  assert.equal(a.seatedOnBoard, true, 'but Hana plays on Ruby');
+  assert.equal(await C.mayRead(a, `team:${jade}`), false);
+});
+
 test('switch off: staff without a seat (not playing) read every team, on the pane and the moderation page', async () => {
   const k = await access('Kev');
   assert.equal(await C.mayRead(k, `team:${jade}`), true);

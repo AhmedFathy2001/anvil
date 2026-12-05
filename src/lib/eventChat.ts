@@ -188,7 +188,7 @@ async function participantOf(
   eventId: number,
   userId: number,
   pick: ChatSeatPick | null | undefined,
-): Promise<{ teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean; seatedOnBoard: boolean } | null> {
+): Promise<{ seat: { teamId: number | null; rsn: string; seats: number; ownTeamOnly: boolean } | null; seatedOnBoard: boolean }> {
   const seats = await db
     .select({
       id: eventParticipants.id,
@@ -205,7 +205,11 @@ async function participantOf(
     .orderBy(eventParticipants.id);
   const seat = pickSeat(seats, pick);
   // The choice is the person's, on every seat they hold here: any seat set means it's on.
-  return seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly), seatedOnBoard: seats.some((s) => s.teamId != null) } : null;
+  return {
+    seat: seat ? { teamId: seat.teamId, rsn: seat.name, seats: seats.length, ownTeamOnly: seats.some((s) => s.ownTeamChatOnly) } : null,
+    // Per person, whichever character asks (even one with no seat here): any team seat means playing.
+    seatedOnBoard: seats.some((s) => s.teamId != null),
+  };
 }
 
 /**
@@ -221,12 +225,13 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
   // Players chat once the board is live: before that the teams aren't final (a pool still filling,
   // a draft to run) and a held start keeps moving. Staff can talk (and post announcements) any time.
   const started = ev.startNotified === 1 || (!!ev.startDate && Date.parse(ev.startDate) <= Date.now());
-  const [platformOn, part, grant, platformRole] = await Promise.all([
+  const [platformOn, seated, grant, platformRole] = await Promise.all([
     platformChatOn(),
     participantOf(eventId, userId, pick),
     clanGrant(ev.clanId, userId),
     platformRoleOf(userId),
   ]);
+  const part = seated.seat;
   const clanStaff = grant != null && atLeast(grant.role, 'moderator');
   // On a lab board Anvil staff see what their lab-clan role sees (set on the lab page), so a host's
   // or a player's view can be tried from a staff login. Real boards keep Anvil staff's reach.
@@ -263,7 +268,7 @@ export async function chatAccess(eventId: number, userId: number, pick?: ChatSea
     // their staff job or their team narrows nothing.
     ownTeamOnly: !!part?.ownTeamOnly && canChooseOwnTeamChat({ staffKind, teamId, solo, teamChatsPrivate }),
     teamChatsPrivate,
-    seatedOnBoard: part?.seatedOnBoard ?? false,
+    seatedOnBoard: seated.seatedOnBoard,
   };
 }
 
