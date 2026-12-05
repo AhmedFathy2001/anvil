@@ -48,6 +48,7 @@ import { ProofExtrasEditor, ProofExtrasList, StartShotDraft } from './ProofExtra
 import type { ProofAttachmentInput } from '@/lib/proofAttachments';
 import CompeteStandings from '@/components/board/CompeteStandings';
 import StreakBoard from '@/components/board/StreakBoard';
+import TileMarks from '@/components/board/TileMarks';
 
 // mm:ss / h:mm:ss / bare-seconds → seconds. Returns null for unparseable input.
 function clockToSeconds(value: string): number | null {
@@ -127,6 +128,8 @@ interface Props {
   /** Staff: link an item set credit to the piece it was (the admin team board passes it). */
   onSetItem?: (submissionId: number, itemId: number) => Promise<void>;
   onToggle?: (tileId: number) => Promise<void>;
+  /** After a clan admin's "Mark got" / "Mark done" here (TileMarks): fetch the board's credits again. */
+  onMarked?: () => void | Promise<void>;
   onClose: () => void;
   eventId: number;
   teamId?: number;
@@ -179,6 +182,7 @@ export default function TileDetailModal({
   onSetAmount,
   onSetItem,
   onToggle,
+  onMarked,
   onClose,
   eventId,
   teamId,
@@ -1729,6 +1733,12 @@ export default function TileDetailModal({
             </div>
           )}
 
+          {/* A clan admin marking progress by hand (an item the plugin cannot credit, the whole tile).
+              Renders only for the host clan's admins: the route it reads answers nobody else. */}
+          {canManage && (
+            <TileMarks key={tile.id} eventId={eventId} tileId={tile.id} tileLabel={tile.label} onlyTeamId={teamId} onChanged={onMarked} />
+          )}
+
           {/* Stream highlights (lib/highlights): this tile finished live on stream — the clip, or the
               stream at that second. Only a streamed board's public page passes these. */}
           {highlights && highlights.length > 0 && (
@@ -2174,6 +2184,7 @@ export default function TileDetailModal({
             onDelete={onDelete}
             onSetAmount={onSetAmount}
             onSetItem={onSetItem}
+            onMarked={onMarked}
             onClose={() => setOpenPart(null)}
             eventId={eventId}
             teamId={teamId}

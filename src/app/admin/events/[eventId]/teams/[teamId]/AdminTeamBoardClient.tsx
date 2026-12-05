@@ -154,6 +154,10 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
           onSetAmount={actions.setAmount}
           onSetItem={actions.setItem}
           onToggle={(tileId) => actions.toggle(team.id, tileId)}
+          onMarked={async () => {
+            await fetchSubmissions();
+            await fetchCompletions();
+          }}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
           teamId={team.id}

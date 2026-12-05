@@ -489,6 +489,10 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
           onSubmit={handleSubmit}
           onDelete={handleDeleteSubmission}
           onSetAmount={handleSetAmount}
+          onMarked={async () => {
+            await fetchSubmissions();
+            await fetchCompletions();
+          }}
           onToggle={handleToggle}
           onClose={() => setSelectedTileId(null)}
           eventId={event.id}
