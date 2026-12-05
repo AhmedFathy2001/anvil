@@ -5,6 +5,8 @@ import type { KillLuckRead } from '@/lib/dropOdds';
 import { setUrlParams } from '@/lib/urlState';
 import { itemIconUrl } from '@/lib/tileIcons';
 import LocalTime from '@/components/LocalTime';
+import PageGameStats from './PageGameStats';
+import type { PageGameStats as GameStats } from '@/lib/gameValues';
 import type { BestTime, RecentUnlock } from '@/lib/clogProfile';
 import { formatKillLuck, GROUP_ORDER, tierFor, type PageGroup, type ShowcaseItem, type ValuedItem } from '@/lib/clogRarity';
 import { formatGp } from '@/lib/itemPrices';
@@ -55,6 +57,8 @@ export interface CollectionLogProps {
    * it" rather than "there is nothing here to count".
    */
   killcounts?: Record<string, { label: string; count: number; exact: boolean }[]>;
+  /** Page name → boss stats the game keeps and per-wave clears since tracking (lib/gameValues). */
+  gameStats?: Record<string, GameStats>;
   /** Page name → which shelf it belongs on, so 125 pages navigate as six groups. */
   groups: Record<string, PageGroup>;
   /** The page nearest to finished — the one thing that sends someone back to the game. */
@@ -83,6 +87,7 @@ export default function CollectionLog({
   rarityById,
   groups,
   killcounts,
+  gameStats,
   closest,
   initialPage,
 }: CollectionLogProps & { initialPage?: string }) {
@@ -171,6 +176,7 @@ export default function CollectionLog({
   const pagesComplete = pages.filter((p) => p.complete).length;
   const pageKillcounts = (page && killcounts?.[page.name]) || [];
   const pageBests = bestsByPage[page?.name ?? ''] ?? [];
+  const pageGameStats = page ? gameStats?.[page.name] : undefined;
 
   if (!synced) {
     return (
@@ -439,6 +445,7 @@ export default function CollectionLog({
               ))}
             </div>
           )}
+          {pageGameStats && <PageGameStats stats={pageGameStats} shown={pageKillcounts.map((k) => k.label)} />}
           {/* This page's times, every scale of it. A raid has one log page and many personal bests,
               so they belong here rather than only in a table somewhere else. */}
           {pageBests.length > 0 && (

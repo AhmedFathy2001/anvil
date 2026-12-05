@@ -20,6 +20,7 @@ import { DEFAULT_ALWAYS_NOTIFY } from '@/lib/alwaysNotify';
 import { serverInfo } from '@/lib/serverInfo';
 import { NOTIFY_CHANNELS, personalBestActivities } from '@/lib/pluginConfig';
 import { combatTaskVarps } from '@/lib/combatTasks';
+import { pluginGameValues } from '@/lib/gameValues';
 import { pluginRollTables } from '@/lib/pluginConfigEnrolled';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { h2hDropItemIdsForAccount, hasActiveH2hRun } from '@/lib/h2h';
@@ -59,6 +60,8 @@ export function clanlessConfigBody(luckItemIds: number[]): Record<string, unknow
     startProof: null,
     pbActivities: personalBestActivities(),
     caVarps: combatTaskVarps(),
+    // Boss stats the game keeps (lib/gameValues), read on the account-progress sample.
+    gameValues: pluginGameValues(),
     trackedStats: [],
     trackedKcNames: [],
     trackedSkillNames: [],

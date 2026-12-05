@@ -60,6 +60,7 @@ import { countedModes, statGainWithModes } from '@/lib/modeStats';
 import { lockedMissionPreviews, visibleTiles, parseEventRules, hasRevealPolicy, nextRevealAt, nextMissionAt, isMissionTile, parseTileMissionRules, missionPrizeSummary } from '@/lib/eventRules';
 import { startProofState } from '@/lib/startProof';
 import { combatTaskVarps } from '@/lib/combatTasks';
+import { pluginGameValues } from '@/lib/gameValues';
 import { isLadderFormat } from '@/lib/utils';
 import { getLadderBoards, toPluginStandings, type PluginStandings } from '@/lib/ladderStandings';
 import { getCofferBalance } from '@/lib/coffer';
@@ -1172,6 +1173,8 @@ export async function buildEnrolledConfig(args: {
     // names live here rather than in the plugin so a new boss is a dataset change, not a release.
     pbActivities: personalBestActivities(),
     caVarps: combatTaskVarps(),
+    // Boss stats the game keeps (lib/gameValues), read on the account-progress sample.
+    gameValues: pluginGameValues(),
     // Null unless this event requires a starting shot (lib/startProof). Carries the drawn location,
     // this player's keyword and whether they've filed one — the plugin's button keys off it.
     startProof,

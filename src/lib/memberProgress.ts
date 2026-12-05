@@ -9,6 +9,8 @@
 // Pure: the registry is data, the clamps are arithmetic, and tests/member-progress.test.ts runs it
 // without a database.
 
+import { GAME_VALUES, gameValueMoves, type GameValueKeep } from './gameValues.ts';
+
 export type ProgressGroup = 'quests' | 'combat' | 'diaries';
 
 export interface ProgressKey {
@@ -19,6 +21,8 @@ export interface ProgressKey {
   max: number | null;
   /** Guard against a client reporting nonsense — anything above is refused, not clamped silently. */
   ceiling: number;
+  /** How a push moves it (lib/gameValues). Absent: 'max', like everything above. */
+  keep?: GameValueKeep;
 }
 
 /**
@@ -119,6 +123,12 @@ export const PROGRESS_KEYS: ProgressKey[] = [
 ];
 
 const byKey = new Map(PROGRESS_KEYS.map((k) => [k.key, k]));
+// Boss stats the game keeps (lib/gameValues): accepted from the same push, never part of the account
+// card below — the collection-log pages show them.
+for (const v of GAME_VALUES) {
+  byKey.set(v.key, { key: v.key, label: v.label, group: 'combat', max: null, ceiling: v.ceiling, keep: v.keep });
+}
+const ACCOUNT_KEYS = new Set(PROGRESS_KEYS.map((k) => k.key));
 
 /** The registry entry for a key the client named, or null for one we don't accept. */
 export function progressKey(key: string | null | undefined): ProgressKey | null {
@@ -163,7 +173,8 @@ export function cleanProgress(rows: IncomingProgress[] | null | undefined): Map<
 /**
  * What actually needs writing.
  *
- * Progress only goes UP: quest points, CA points and diary counts have no way down in a live game,
+ * Progress only goes UP (boss best/latest times excepted, by their keep rule in lib/gameValues):
+ * quest points, CA points and diary counts have no way down in a live game,
  * so a lower number is a client that read a varbit before the game had populated it — which is
  * exactly what a fresh login looks like for a few ticks. Taking the max makes the push idempotent
  * and stops a half-loaded client from erasing someone's account.
@@ -174,8 +185,8 @@ export function progressUpdates(
 ): Map<string, number> {
   const updates = new Map<string, number>();
   for (const [key, value] of incoming) {
-    const current = stored.get(key);
-    if (current == null || value > current) updates.set(key, value);
+    // A best time goes DOWN and a latest time goes anywhere (lib/gameValues); everything else is max.
+    if (gameValueMoves(byKey.get(key)?.keep ?? 'max', stored.get(key), value)) updates.set(key, value);
   }
   return updates;
 }
@@ -246,7 +257,9 @@ export interface ProgressSummary {
  * whose plugin predates them. Either way the numbers agree, because both are counted here rather
  * than trusted from the client.
  */
-export function progressSummary(rows: { key: string; value: number; updatedAt?: string | null }[]): ProgressSummary {
+export function progressSummary(allRows: { key: string; value: number; updatedAt?: string | null }[]): ProgressSummary {
+  // Only the account card's own keys: boss stats and wave counts share the table, not the card.
+  const rows = allRows.filter((r) => ACCOUNT_KEYS.has(r.key));
   const byKeyStored = new Map(rows.map((r) => [r.key, r]));
   const value = (key: string): number | null => byKeyStored.get(key)?.value ?? null;
 
