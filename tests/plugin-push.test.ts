@@ -501,7 +501,7 @@ test('the live page’s ticket: a player their team, an every-team host all team
 });
 
 test('a person notice tells those people\'s plugins that read it, without dropping any socket', () => {
-  const hub = new ViewHub({ fetchView: async () => null });
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
   const got: string[] = [];
   const dropped: string[] = [];
   const client = (name: string, userId: number, extra: object) =>
@@ -534,4 +534,20 @@ test('parsePeople ignores board changes, empty lists and junk', () => {
   assert.equal(parsePeople('{"k":"person"'), null);
   // A person notice is never read as a board change (no event id).
   assert.equal(parseChange('{"k" : "person", "p" : [7]}'), null);
+});
+
+test('a team channel line skips the person’s client that plays another team on the board, unless they read every team', () => {
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got = { team1: [] as string[], team2: [] as string[], elsewhere: [] as string[], staff: [] as string[] };
+  // One login (user 1) with a character on team 10 and one on team 11 of board 5, and one on board 6.
+  hub.add({ scope: { userId: 1, eventIds: [5], teamId: 10, rows: true }, send: (m) => got.team1.push(m) });
+  hub.add({ scope: { userId: 1, eventIds: [5], teamId: 11, rows: true }, send: (m) => got.team2.push(m) });
+  hub.add({ scope: { userId: 1, eventIds: [6], teamId: 3, rows: true }, send: (m) => got.elsewhere.push(m) });
+  // User 2: staff reading every team, playing on team 11.
+  hub.add({ scope: { userId: 2, eventIds: [5], teamId: 11, rows: true }, send: (m) => got.staff.push(m) });
+  hub.deliverRows(parseRows(JSON.stringify({ k: 'rows', u: [1, 2], ct: [5, 10], w: [2], m: { t: 'rows' } }))!);
+  assert.equal(got.team1.length, 1);
+  assert.equal(got.team2.length, 0, 'the other-team character’s client');
+  assert.equal(got.elsewhere.length, 1, 'a character not seated on that board is still the person');
+  assert.equal(got.staff.length, 1, 'staff who read every team');
 });

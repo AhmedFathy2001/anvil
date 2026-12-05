@@ -550,7 +550,10 @@ export async function channelTarget(eventId: number, channel: ChatChannel): Prom
   // here — hear other teams' lines no more than a player does; their own team's still reach them as
   // one of its players.
   const narrowed = isPrivate ? await boardSeatedUserIds(eventId) : await ownTeamOnlyUserIds(eventId);
-  return { u: [...new Set([...players, ...staff.filter((u) => !narrowed.has(u))])] };
+  const wide = staff.filter((u) => !narrowed.has(u));
+  // Per character, not only per person: a client playing another team on this board isn't sent the
+  // line, unless its person reads every team (lib/push/hub deliverRows).
+  return { u: [...new Set([...players, ...wide])], ct: { e: eventId, t: team }, w: wide };
 }
 
 /**

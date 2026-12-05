@@ -215,7 +215,7 @@ export class ViewHub {
     };
     // The people named first: they're the ones a row was meant for as it is (a staff member watching
     // the board from their home board is named too, and gets the chips).
-    for (const u of notice.u ?? []) send(this.people.get(u));
+    for (const u of notice.u ?? []) send(notice.ct ? new Set([...(this.people.get(u) ?? [])].filter((c) => !otherTeamClient(c.scope, notice))) : this.people.get(u));
     if (notice.e != null) {
       if (notice.t != null) {
         const k = teamKey(notice.e, notice.t);
@@ -509,7 +509,17 @@ export interface RowsNotice {
   t?: number;
   u?: number[];
   rx?: boolean;
+  /** A team channel's line [event, team]: named clients seated on another team of it are skipped, unless their person is in `w`. */
+  ct?: [number, number];
+  w?: number[];
   m: Record<string, unknown>;
+}
+
+/** Is this client's own character on another team of the line's board (and its person not a reader of every team)? */
+export function otherTeamClient(scope: PushScope, notice: Pick<RowsNotice, 'ct' | 'w'>): boolean {
+  if (!notice.ct || notice.w?.includes(scope.userId)) return false;
+  const [e, t] = notice.ct;
+  return scope.eventIds[0] === e && scope.teamId != null && scope.teamId !== t;
 }
 
 /**
@@ -545,7 +555,8 @@ export function parseRows(payload: string): RowsNotice | null {
     const e = Number.isInteger(p.e) ? (p.e as number) : undefined;
     const u = Array.isArray(p.u) ? p.u.filter((n: unknown): n is number => Number.isInteger(n)) : undefined;
     if (e == null && !u?.length) return null;
-    return { ...(e != null ? { e } : {}), ...(e != null && Number.isInteger(p.t) ? { t: p.t } : {}), ...(u?.length ? { u } : {}), ...(e != null && p.rx === 1 ? { rx: true } : {}), m: p.m };
+    const ct = Array.isArray(p.ct) && p.ct.length === 2 && p.ct.every((n: unknown) => Number.isInteger(n)) ? { ct: [p.ct[0], p.ct[1]] as [number, number], w: Array.isArray(p.w) ? p.w.filter((n: unknown): n is number => Number.isInteger(n)) : [] } : {};
+    return { ...(e != null ? { e } : {}), ...(e != null && Number.isInteger(p.t) ? { t: p.t } : {}), ...(u?.length ? { u } : {}), ...(e != null && p.rx === 1 ? { rx: true } : {}), ...ct, m: p.m };
   } catch {
     return null;
   }
