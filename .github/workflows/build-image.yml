@@ -123,10 +123,7 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Only this workflow's own GHA cache: never the PR-writable registry cache (ci.yml's
-          # :buildcache-pr), so a release build can't pick up layers a PR run wrote.
-          cache-from: |
-            type=gha
+          cache-from: type=gha
           cache-to: type=gha,mode=max
 
   deploy:

@@ -15,11 +15,9 @@ name: CI
 # one exactly as before (scripts/test-all.mjs --shard), so no suite shares a server with another
 # shard's suites.
 #
-# THE IMAGE IS THE BUILD. The `image` job builds the real Dockerfile (which runs `next build`) and,
-# for PRs from this repo, pushes it as ghcr.io/…/anvil-site:sha-<PR head sha>. When beta is then
-# fast-forwarded to that head commit, build-image.yml finds the sha- tag and only retags it, so the
-# bytes deployed are the bytes this PR built. If the tag is missing for any reason (a merge commit, a
-# squash, a fork PR), build-image.yml simply builds as it always did.
+# THE IMAGE IS THE BUILD. The `image` job builds the real Dockerfile (which runs `next build`) to
+# prove it builds, and pushes nothing: beta builds and deploys its own image (build-image.yml), so
+# nothing a PR run makes can reach a deploy. Fixes are stacked on one branch and merged to beta once.
 #
 # The build needs no real credentials: requireSecret()/env.ts fall back to dev defaults during
 # `next build` (NEXT_PHASE=phase-production-build).
@@ -43,7 +41,6 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: 1
-  IMAGE: ghcr.io/ahmedfathy2001/anvil-site
 
 jobs:
   # Does this PR touch anything but docs? A PR that only edits docs/ or the top-level *.md files
@@ -144,63 +141,29 @@ jobs:
       - name: Unit tests (shard ${{ matrix.shard }}/6)
         run: node scripts/test-all.mjs --shard=${{ matrix.shard }}/6
 
-  # Builds the production image from the PR's HEAD commit (not GitHub's merge commit), so the image
-  # is exactly what beta will hold after the fast-forward. Pushed only for PRs from this repo.
+  # Proves the production image builds. Never pushed: beta builds and deploys its own image from the
+  # stacked merge, so nothing a PR run produces can reach a deploy. Reads the release builds' GHA
+  # layer cache (read-only here) to stay quick.
   image:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
-    env:
-      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      PUSH: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ env.SHA }}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - name: Log in to GHCR
-        if: env.PUSH == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      # A re-run of the same head commit (say, after a flaky test) has nothing new to build.
-      - name: Look for an existing image for this commit
-        id: existing
-        run: |
-          if [ "$PUSH" = "true" ] && docker buildx imagetools inspect "$IMAGE:sha-$SHA" >/dev/null 2>&1; then
-            echo "found=true" >> "$GITHUB_OUTPUT"
-            echo "sha-$SHA is already built"
-          else
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Layer cache lives in the registry (:buildcache), not the GHA cache: GHA caches written by one
-      # PR are invisible to the next, and beta no longer builds (it retags), so a GHA-only cache would
-      # never be refreshed. The registry cache is shared by every PR. The GHA cache is still read, as a
-      # fallback, for layers build-image.yml wrote on beta/main.
-      - name: Build${{ env.PUSH == 'true' && ' & push' || '' }} (linux/amd64)
-        if: steps.existing.outputs.found != 'true'
+      - name: Build (linux/amd64, not pushed)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64
           build-args: |
-            GIT_SHA=${{ env.SHA }}
-          push: ${{ env.PUSH == 'true' }}
-          tags: ${{ env.IMAGE }}:sha-${{ env.SHA }}
-          labels: org.opencontainers.image.revision=${{ env.SHA }}
-          cache-from: |
-            type=registry,ref=${{ env.IMAGE }}:buildcache-pr
-            type=gha
-          cache-to: ${{ env.PUSH == 'true' && format('type=registry,ref={0}:buildcache-pr,mode=max,image-manifest=true,oci-mediatypes=true', env.IMAGE) || '' }}
+            GIT_SHA=${{ github.sha }}
+          push: false
+          cache-from: type=gha
 
   # The check branch protection requires. Green when every job above passed or was skipped as not
   # needed (a docs-only PR); red if any failed or was cancelled.
