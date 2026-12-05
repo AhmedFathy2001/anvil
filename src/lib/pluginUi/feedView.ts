@@ -5,7 +5,8 @@ import { accounts, clanMemberships, clans, eventParticipants, events, teams, use
 import { completionAt } from '@/lib/panelRows';
 import { normalizeRsn, pluginRsnHintOnly, pluginViewerRsn, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
 import { boardChatSlow, boardChatTag, chatBlockOf, myChatNames, chatAccess, chatHistory, chatUnread, deleteChat, markChannelRead, mayRead, muteChat, pauseChat, sendChat, setOwnTeamChat, type ChatAccess, type ChatSeatPick, type ChatTarget, type SendResult } from '@/lib/eventChat';
-import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
+import { canChooseOwnTeamChat, canPostChannel, chatboxChannelLabel, chatPaceHint, lockFor, parseChannel, readsEveryTeam, TEAM_CHATS_PRIVATE_NOTE,
+  TEAM_CHATS_PRIVATE_STAFF_NOTE, type ChatChannel, type ChatLock } from '@/lib/eventChatRules';
 import { NO_REACTIONS, isClanMember, reactionSummaries, reactorNames, tallyOf } from '@/lib/momentReactions';
 import { modeMomentModesForClan, modeMomentsForClan, recentModeMomentCount, type MomentRow } from '@/lib/momentsStore';
 import type { WithRun } from '@/lib/feedRuns';
@@ -411,6 +412,9 @@ export interface ChatPaneState {
  * team's); `rd`: the channel just left, marked read to its newest line (lines arrived live there).
  * A solo board, or a player with no team, has no team segment.
  */
+/** Up to this many teams, staff get one chat tab per team; more, and they pick the team with chips. */
+export const TEAM_TABS_MAX = 6;
+
 export async function chatPaneState(access: ChatAccess, userId: number, eventId: number, a: ChatPaneArgs): Promise<ChatPaneState> {
   // Staff read every team's channel, unless they play on a team and chose "Only my team's chat", or
   // the host made this board's team chats private (lib/eventChatRules readsEveryTeam).
@@ -433,7 +437,14 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
   const left = parseChannel(a.rd);
   if (left && left !== channel && (await mayRead(access, left))) await markChannelRead(eventId, userId, left);
 
-  const all: ChatChannel[] = [...(teamCh ? [teamCh] : []), 'all', 'announce'];
+  // Staff reading every team, on a board of a few teams: each team is its own tab, named, own team
+  // first ("My team"), rather than one team tab whose chips swapped only that tab. Bigger boards keep
+  // the one tab (named for the team on it) and the chips, which wrap where tabs can't.
+  const tabsPerTeam = everyTeam && teamList.length > 1 && teamList.length <= TEAM_TABS_MAX;
+  const ordered = tabsPerTeam ? [...teamList].sort((x, y) => Number(y.id === access.teamId) - Number(x.id === access.teamId)) : [];
+  const teamTabs: ChatChannel[] = tabsPerTeam ? ordered.map((t) => `team:${t.id}` as ChatChannel) : teamCh ? [teamCh] : [];
+  const all: ChatChannel[] = [...teamTabs, 'all', 'announce'];
+  const teamName = (ch: ChatChannel) => teamList.find((t) => `team:${t.id}` === ch)?.name ?? 'Team';
   const [rows, block, unread] = await Promise.all([
     chatHistory(access, userId, channel),
     chatBlockOf(eventId, userId),
@@ -441,11 +452,11 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
   ]);
   const channels = all.map((c) => ({
     ch: c,
-    label: c === 'all' ? 'All teams' : c === 'announce' ? 'Announcements' : everyTeam && access.teamId !== myTeam ? 'Teams' : 'My team',
+    label: c === 'all' ? 'All teams' : c === 'announce' ? 'Announcements' : everyTeam && c !== `team:${access.teamId}` ? teamName(c) : 'My team',
     n: unread.get(c) ?? 0,
   }));
   const teamPicks =
-    everyTeam && channel.startsWith('team:') && teamList.length > 1 ? teamList.map((t) => ({ id: t.id, name: t.name, on: t.id === myTeam })) : null;
+    everyTeam && !tabsPerTeam && channel.startsWith('team:') && teamList.length > 1 ? teamList.map((t) => ({ id: t.id, name: t.name, on: t.id === myTeam })) : null;
   const lock = lockFor(channel, { block, paused: access.paused, staff: access.staff, rank: access.rank });
   return {
     channel,
@@ -455,7 +466,7 @@ export async function chatPaneState(access: ChatAccess, userId: number, eventId:
     teamPicks,
     lock,
     ownTeamOffered: canChooseOwnTeamChat(access),
-    privateNote: access.teamChatsPrivate && !access.solo ? TEAM_CHATS_PRIVATE_NOTE : null,
+    privateNote: access.teamChatsPrivate && !access.solo ? (everyTeam ? TEAM_CHATS_PRIVATE_STAFF_NOTE : TEAM_CHATS_PRIVATE_NOTE) : null,
   };
 }
 
@@ -488,7 +499,7 @@ export async function chatPane(access: ChatAccess, userId: number, eventId: numb
   const chans: ChatChan[] = st.channels.map(({ ch: c, label, n }) => ({
     label,
     on: c === channel,
-    act: go(chatPaneF(c), c.startsWith('team:') && myTeam != null ? { tm: String(myTeam) } : {}),
+    act: go(chatPaneF(c), c.startsWith('team:') ? { tm: c.slice('team:'.length) } : {}),
     feed: chatFeedId(eventId, c),
     n,
     // All teams is the busy one: its count reads as info, the others' as gold.
