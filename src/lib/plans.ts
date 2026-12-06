@@ -28,10 +28,10 @@ export function trialDaysFrom(raw: string | undefined): number {
 export const TRIAL_DAYS = trialDaysFrom(process.env.GUMROAD_TRIAL_DAYS);
 
 /**
- * EARLY-BIRD PRICING: one line shown beside prices everywhere (components/EarlyBirdBadge), so people
- * who are deciding know these are the launch prices. ONE config, here:
+ * EARLY-BIRD PRICING: the later price beside every paid tier (components/LaterPrice), plus an optional
+ * box (components/EarlyBirdBadge), off unless a line or the price lock is set. ONE config, here:
  *   EARLY_BIRD_PRICING=off      hides it everywhere.
- *   EARLY_BIRD_HEADING / EARLY_BIRD_LINE   reword it.
+ *   EARLY_BIRD_LINE (and _HEADING)  shows the box with this sentence.
  *   EARLY_BIRD_PRICE_LOCK=true  adds the price-lock promise. OFF by default: it is a promise the
  *                               owner has to keep, so it is only said once they have decided to.
  *   EARLY_BIRD_LATER_MULTIPLIER the price after early access, as a multiple of today's (default 2: the
@@ -61,20 +61,16 @@ export function earlyBirdLaterMultiplier(env: Env = process.env): number | null 
   return Number.isFinite(n) && n > 1 ? n : null;
 }
 
-/** The default line: says prices go up (or double) when early access ends, when a later price is shown. */
-export function earlyBirdDefaultLine(multiplier: number | null): string {
-  const base = 'Launch prices for early clans and supporters.';
-  if (multiplier == null) return base;
-  return `${base} Prices ${multiplier === 2 ? 'double' : 'go up'} when early access ends.`;
-}
-
+/**
+ * The early-bird box: none by default (the owner chose the later price beside each tier on its own,
+ * no sentence). It shows only when a line is set (EARLY_BIRD_LINE) or the price lock is promised.
+ */
 export function earlyBird(env: Env = process.env): EarlyBird | null {
   if (earlyBirdOff(env)) return null;
-  return {
-    heading: env.EARLY_BIRD_HEADING?.trim() || 'Early-bird pricing',
-    line: env.EARLY_BIRD_LINE?.trim() || earlyBirdDefaultLine(earlyBirdLaterMultiplier(env)),
-    lock: env.EARLY_BIRD_PRICE_LOCK === 'true' ? EARLY_BIRD_LOCK_LINE : null,
-  };
+  const line = env.EARLY_BIRD_LINE?.trim() ?? '';
+  const lock = env.EARLY_BIRD_PRICE_LOCK === 'true' ? EARLY_BIRD_LOCK_LINE : null;
+  if (!line && !lock) return null;
+  return { heading: env.EARLY_BIRD_HEADING?.trim() || 'Early-bird pricing', line, lock };
 }
 
 /**

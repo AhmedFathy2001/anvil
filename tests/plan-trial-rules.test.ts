@@ -21,7 +21,7 @@ import {
   usedTrialHold,
 } from '../src/lib/planTrialRules.ts';
 import { buyWording, chargeText, clanBuy, creatorBuy, supporterBuy } from '../src/lib/buyOffer.ts';
-import { PLANS, checkoutUrl, earlyBird, earlyBirdDefaultLine, earlyBirdLaterMultiplier, laterPrice, laterPriceText, planForGumroadProduct, trialDaysFrom, EARLY_BIRD_LOCK_LINE, LATER_PRICE_LABEL } from '../src/lib/plans.ts';
+import { PLANS, checkoutUrl, earlyBird, earlyBirdLaterMultiplier, laterPrice, laterPriceText, planForGumroadProduct, trialDaysFrom, EARLY_BIRD_LOCK_LINE, LATER_PRICE_LABEL } from '../src/lib/plans.ts';
 import { yearlyPriceUsd } from '../src/lib/billingInterval.ts';
 import { CREATOR_PLANS, creatorPlanForGumroadProduct } from '../src/lib/creatorCatalog.ts';
 import { gumroadPurchase } from '../src/lib/billingCatalog.ts';
@@ -270,24 +270,15 @@ test('a trial length from env is a whole number of days, else 0: the default is 
   assert.equal(trialDaysFrom('-5'), 0);
 });
 
-test('early-bird line: on by default, one switch off, rewordable, the price lock only when promised', () => {
-  assert.deepEqual(earlyBird({}), { heading: 'Early-bird pricing', line: 'Launch prices for early clans and supporters. Prices double when early access ends.', lock: null });
-  assert.equal(earlyBird({ EARLY_BIRD_PRICING: 'off' }), null);
-  assert.equal(earlyBird({ EARLY_BIRD_PRICE_LOCK: 'true' })?.lock, EARLY_BIRD_LOCK_LINE);
+test('early-bird box: none by default, shown for a set line or the price lock, one switch off', () => {
+  assert.equal(earlyBird({}), null, 'no sentence by default: the later price speaks for itself');
+  assert.equal(earlyBird({ EARLY_BIRD_LATER_MULTIPLIER: '3' }), null);
+  assert.deepEqual(earlyBird({ EARLY_BIRD_LINE: 'Prices for our first clans.' }), { heading: 'Early-bird pricing', line: 'Prices for our first clans.', lock: null });
+  assert.deepEqual(earlyBird({ EARLY_BIRD_PRICE_LOCK: 'true' }), { heading: 'Early-bird pricing', line: '', lock: EARLY_BIRD_LOCK_LINE });
+  assert.equal(earlyBird({ EARLY_BIRD_PRICING: 'off', EARLY_BIRD_LINE: 'x' }), null);
   assert.equal(EARLY_BIRD_LOCK_LINE, 'Subscribe now and keep this price for as long as your membership stays active.');
-  assert.deepEqual(earlyBird({ EARLY_BIRD_HEADING: 'Launch prices', EARLY_BIRD_LINE: 'Prices for our first clans.' }), { heading: 'Launch prices', line: 'Prices for our first clans.', lock: null });
   const said = JSON.stringify(earlyBird({ EARLY_BIRD_PRICE_LOCK: 'true' }));
   assert.ok(!/\d+ (left|days|hours)|until|ends on|only/i.test(said), 'no date, countdown or scarcity');
-});
-
-test('early-bird line says prices double at 2, go up at any other multiple, and says nothing about it without one', () => {
-  assert.equal(earlyBirdDefaultLine(2), 'Launch prices for early clans and supporters. Prices double when early access ends.');
-  assert.equal(earlyBirdDefaultLine(1.5), 'Launch prices for early clans and supporters. Prices go up when early access ends.');
-  assert.equal(earlyBirdDefaultLine(null), 'Launch prices for early clans and supporters.');
-  assert.equal(earlyBird({ EARLY_BIRD_LATER_MULTIPLIER: '3' })?.line, 'Launch prices for early clans and supporters. Prices go up when early access ends.');
-  assert.equal(earlyBird({ EARLY_BIRD_LATER_MULTIPLIER: '1' })?.line, 'Launch prices for early clans and supporters.');
-  // A reworded line wins over the derived one.
-  assert.equal(earlyBird({ EARLY_BIRD_LATER_MULTIPLIER: '3', EARLY_BIRD_LINE: 'Our first prices.' })?.line, 'Our first prices.');
 });
 
 test('later price: multiplier defaults to 2, env-driven, hidden when early-bird is off or the multiple is not above 1', () => {

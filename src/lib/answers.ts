@@ -40,7 +40,7 @@ export const GENERAL_FAQ: Faq[] = [
   },
   {
     q: 'Is Anvil free?',
-    a: `Clans of up to ${PLANS.free.capLabel.replace(/^Up to /, '')} can run events on the free tier, with every event format included. Bigger rosters pay by size — from ${price(PLANS.bronze.priceUsd)} a month for ${PLANS.bronze.capLabel.replace(/^Up to /, '')} up to ${price(PLANS.gold.priceUsd)} a month for ${PLANS.gold.capLabel.replace(/^Up to /, '')}.${autoTrialDays() > 0 ? ` Every new clan starts with ${autoTrialDays()} days of ${PLANS.gold.name} from Anvil, with no card.` : ''}${earlyBird() ? ` ${earlyBird()!.line}${earlyBird()!.lock ? ` ${earlyBird()!.lock}` : ''}` : ''} Players never pay; the plugin is free.`,
+    a: `Clans of up to ${PLANS.free.capLabel.replace(/^Up to /, '')} can run events on the free tier, with every event format included. Bigger rosters pay by size — from ${price(PLANS.bronze.priceUsd)} a month for ${PLANS.bronze.capLabel.replace(/^Up to /, '')} up to ${price(PLANS.gold.priceUsd)} a month for ${PLANS.gold.capLabel.replace(/^Up to /, '')}.${autoTrialDays() > 0 ? ` Every new clan starts with ${autoTrialDays()} days of ${PLANS.gold.name} from Anvil, with no card.` : ''}${earlyBird() ? ` ${[earlyBird()!.line, earlyBird()!.lock].filter(Boolean).join(' ')}` : ''} Players never pay; the plugin is free.`,
   },
   {
     q: 'What event formats does Anvil support?',
