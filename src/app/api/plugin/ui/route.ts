@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 
 import { jsonWithEtag } from '@/lib/httpEtag';
 import { pluginAct, pluginView } from '@/lib/pluginUi/views';
@@ -26,14 +27,15 @@ function strings(o: unknown): Record<string, string> {
   return out;
 }
 
-export async function GET(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const GET = withRequestScope(async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const args: Record<string, string> = {};
   for (const [k, v] of params) if (k !== 'v' && str(v)) args[k] = v;
   const view = await pluginView(request, params.get('v') ?? '', args);
   if (!view) return NextResponse.json({ error: 'No such view' }, { status: 404 });
   return jsonWithEtag(request, rsText(view));
-}
+});
 
 export async function POST(request: Request) {
   let body: { act?: unknown; args?: unknown; fields?: unknown };

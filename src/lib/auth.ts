@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
 import { cache } from 'react';
 import { atLeast, hasPlatformRole, holdsModeratorTier, type ClanRole } from '@/lib/clanRoles';
 import { LAB_DUMMY_LOGIN } from '@/lib/labRules';
@@ -730,10 +731,11 @@ export async function requirePluginClan(
  * the better guess about who they mean, and it keeps notifications and the schedule pointing
  * somewhere sensible between events.
  */
-async function clanOfPerson(
+// Memoized per request (lib/requestScope); a play that claims a character clears it (forgetRequestScope).
+const clanOfPerson = scopedCache('clanOfPerson', async (
   userId: number,
   inGameClanName: string | null = null,
-): Promise<ClanContext | null> {
+): Promise<ClanContext | null> => {
   // An exact answer beats every heuristic below. A roster push names the IN-GAME clan it came from,
   // and that names one of the person's seats outright — so a member of two Anvil clans syncs the
   // right roster instead of whichever had the most recent event. Matters more here than anywhere
@@ -879,7 +881,7 @@ async function clanOfPerson(
     .limit(1);
 
   return seat.length > 0 ? resolveClanById(seat[0].clanId) : null;
-}
+});
 
 /**
  * The login a plugin token belongs to — whichever token it is.
@@ -912,7 +914,8 @@ function playBookkeepingDue(key: string): boolean {
   return true;
 }
 
-async function userByPluginToken(token: string) {
+// Memoized per request (lib/requestScope): config, rules and stats each resolved the token 2 to 5 times.
+const userByPluginToken = scopedCache('userByPluginToken', async (token: string) => {
   // By hash only: tokens are never stored in the clear (0138/0166).
   const hash = hashPluginToken(token);
   const direct = await db.query.users.findFirst({ where: eq(users.pluginTokenHash, hash) });
@@ -927,7 +930,7 @@ async function userByPluginToken(token: string) {
   if (!user || (await pluginLoginBarred(user))) return undefined;
   touchPluginLink(link.id);
   return user;
-}
+});
 
 /**
  * The same two bans verifyUser enforces, for the plugin's door. Every plugin route resolves its
@@ -2041,6 +2044,7 @@ export async function resolvePluginMember(
     // there is no clan to seat it in.
     if (currentRsn && normalizedRsn && accountHash && !hintOnly) {
       await linkClanlessCharacterOnPlay(user.id, currentRsn.trim(), normalizedRsn, accountHash).catch(() => {});
+      forgetRequestScope(); // a character may now be this person's: re-read who and where they are
     }
     return null;
   }
@@ -2053,12 +2057,14 @@ export async function resolvePluginMember(
   const linkDue = !hintOnly && playBookkeepingDue(`link|${user.id}|${clan.id}|${normalizedRsn ?? ''}|${accountHash ?? ''}`);
   if (accountHash && linkDue) {
     await maybeAutoClaimEstablishedOnPlay(user.id, accountHash);
+    forgetRequestScope(); // as below: a claim changes the answers memoized for this request
   }
 
   // Auto-add the account they're on (opt-out): safe cases link immediately, the forge-risky
   // established-by-RSN case falls back to an opt-in suggestion. Needs the RSN to know which account.
   if (currentRsn && normalizedRsn && !hintOnly && linkDue) {
     await autoLinkOrSuggestOnPlay(clan.id, user.id, currentRsn.trim(), normalizedRsn, accountHash, nowIso);
+    forgetRequestScope(); // a character may now be linked or seated: re-read who and where they are
   }
 
   const memberRows = await db

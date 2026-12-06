@@ -17,6 +17,7 @@
 // trialed clan and making another does not restart it (a person's second clan still gets its trial).
 
 import { cache } from 'react';
+import { scopedCache } from '@/lib/requestScope';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -68,7 +69,7 @@ function toRow(r: typeof ownerTrials.$inferSelect): PlanTrialRow {
 }
 
 /** The clan's latest plan trial that was not taken back: running or ended. Null when it never had one. */
-export const latestPlanTrial = cache(async (clanId: number): Promise<PlanTrialRow | null> => {
+export const latestPlanTrial = scopedCache('latestPlanTrial', async (clanId: number): Promise<PlanTrialRow | null> => {
   const [r] = await db
     .select()
     .from(ownerTrials)

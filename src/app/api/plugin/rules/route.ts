@@ -1,4 +1,5 @@
 import { jsonWithEtag } from '@/lib/httpEtag';
+import { withRequestScope } from '@/lib/requestScope';
 import { loadTrackedConfig } from '@/lib/pluginFacts/load';
 import { buildRuleTable, huntDropRules } from '@/lib/pluginFacts/rules';
 import { huntTargetsFor, rushKillRules } from '@/lib/itemHuntDb';
@@ -14,7 +15,8 @@ export const dynamic = 'force-dynamic';
 // GET /api/plugin/rules — the rule table a `rules` plugin decides screenshots and instant chat lines
 // by (lib/pluginFacts/rules), plus the rare-drop screenshot gate. Same auth and scope as /api/plugin/config; ETag'd, so an unchanged
 // table costs a 304.
-export async function GET(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const GET = withRequestScope(async function GET(request: Request) {
   const loaded = await loadTrackedConfig(request);
   if (!loaded.ok) return Response.json({ error: 'No config' }, { status: loaded.status });
   // `rare`: source → item ids that could clear this person's rarity floor (lib/notifyDrops) — loot
@@ -43,7 +45,7 @@ export async function GET(request: Request) {
     table.enc = true;
   }
   return jsonWithEtag(request, { ...table, rare: await rareTableFor(floor) });
-}
+});
 
 async function h2hRunRulesForCaller(request: Request, raidFacts: boolean) {
   const who = await resolvePluginCharacter(request);

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 import { foreignOr } from '@/lib/pluginForeign';
 import { db } from '@/db';
 import { accounts, memberProgress, memberProgressItems } from '@/db/schema';
@@ -26,7 +27,8 @@ import { worldModeIgnored } from '@/lib/worldModeRequest';
 // writes only the ones that actually moved — so the steady state is an empty body that never runs
 // an UPDATE.
 
-export async function POST(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const POST = withRequestScope(async function POST(request: Request) {
   // Kills, drops, XP and logs from a game-mode world (Leagues, Deadman, hardcore, …) are another
   // save's progress, never this one's (lib/worldModeRequest).
   const otherSave = worldModeIgnored(request);
@@ -164,7 +166,7 @@ export async function POST(request: Request) {
     });
 
   return NextResponse.json({ ok: true, updated: updates.size, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
-}
+});
 
 /**
  * Count each run's cleared waves, once. A run is known by its activity and start time: the claim

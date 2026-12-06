@@ -1,4 +1,5 @@
 import { pluginLevelRules } from '@/lib/levelRulesStore';
+import { withRequestScope } from '@/lib/requestScope';
 import { resolvePluginClan } from '@/lib/auth';
 import { noClanForPlugin } from '@/lib/pluginNoClan';
 import { NextResponse } from 'next/server';
@@ -85,7 +86,8 @@ async function activeEventForUnlinkedRsn(request: Request, clanId: number): Prom
   return null;
 }
 
-export async function GET(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const GET = withRequestScope(async function GET(request: Request) {
   // Resolve the PLAYER before resolving the clan.
   //
   // This ordering is load-bearing for a newly signed-in Discord user whose character already came
@@ -317,7 +319,7 @@ export async function GET(request: Request) {
   await markQuietWorld(request, built.body as unknown as Record<string, unknown>);
   // `tiles` last: the counts of every board folded in above (lib/pluginTileCounts).
   return jsonWithEtag(request, await withTripRegions(withTileCounts(built.body)));
-}
+});
 
 /**
  * `tripRegions` on every config shape (capability 'trip-check', lib/tripContent): the map regions

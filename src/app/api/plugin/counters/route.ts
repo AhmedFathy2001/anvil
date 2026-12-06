@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 import { foreignOr } from '@/lib/pluginForeign';
 import { db } from '@/db';
 import { eventParticipants, events } from '@/db/schema';
@@ -36,7 +37,8 @@ function clampCounter(v: unknown, max: number): number | null {
   return Math.floor(v);
 }
 
-export async function POST(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const POST = withRequestScope(async function POST(request: Request) {
   // A game-mode world (Leagues, Deadman, hardcore, …) is another save: its counters land only on a
   // board that counts that mode (rules.worldModes) — see the pick below — and 202 otherwise.
   const mode = worldModeOf(request);
@@ -166,4 +168,4 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, updated: 1 });
   }
   return NextResponse.json({ ok: true, updated: 0 });
-}
+});
