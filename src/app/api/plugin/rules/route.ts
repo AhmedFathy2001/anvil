@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
 // table costs a 304.
 // Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
 export const GET = withRequestScope(async function GET(request: Request) {
-  const loaded = await loadTrackedConfig(request);
+  const loaded = await loadTrackedConfig(request, { reuseRecent: true });
   if (!loaded.ok) return Response.json({ error: 'No config' }, { status: loaded.status });
   // `rare`: source → item ids that could clear this person's rarity floor (lib/notifyDrops) — loot
   // holding one is screenshotted and sent to /api/plugin/notify, which judges the post.

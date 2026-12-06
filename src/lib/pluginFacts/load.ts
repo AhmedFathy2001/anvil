@@ -1,4 +1,5 @@
 import { GET as configRoute } from '@/app/api/plugin/config/route';
+import { recentConfig } from '@/lib/pluginConfigRecent';
 import type { FactBoard, Tracked } from '@/lib/pluginFacts/match';
 import type { RulesConfigIn } from '@/lib/pluginFacts/rules';
 
@@ -12,10 +13,18 @@ export type TrackedConfig = Tracked &
 
 /**
  * This caller's config, exactly as the plugin would receive it (multi-board folding included), by
- * calling the config route in-process with the caller's own auth headers. Never conditional: an
+ * calling the config route in-process with the caller's own auth headers, or (rules) reusing the one
+ * it built for this caller seconds ago. Never conditional: an
  * If-None-Match from the caller must not turn this into an empty 304.
  */
-export async function loadTrackedConfig(request: Request): Promise<{ ok: true; cfg: TrackedConfig } | { ok: false; status: number }> {
+export async function loadTrackedConfig(
+  request: Request,
+  opts: { reuseRecent?: boolean } = {},
+): Promise<{ ok: true; cfg: TrackedConfig } | { ok: false; status: number }> {
+  // `reuseRecent` (rules only): the config this player was sent seconds ago, when there is one
+  // (lib/pluginConfigRecent). Facts credit against a config built for the call itself.
+  const recent = opts.reuseRecent ? recentConfig(request) : null;
+  if (recent) return { ok: true, cfg: JSON.parse(recent) as TrackedConfig };
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
   headers.delete('x-anvil-inm');

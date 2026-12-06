@@ -1,5 +1,6 @@
 import { pluginLevelRules } from '@/lib/levelRulesStore';
 import { withRequestScope } from '@/lib/requestScope';
+import { rememberConfig } from '@/lib/pluginConfigRecent';
 import { resolvePluginClan } from '@/lib/auth';
 import { noClanForPlugin } from '@/lib/pluginNoClan';
 import { NextResponse } from 'next/server';
@@ -87,7 +88,23 @@ async function activeEventForUnlinkedRsn(request: Request, clanId: number): Prom
 }
 
 // Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+// Always built fresh; the full body is kept a few seconds for this player's rules call
+// (lib/pluginConfigRecent), and the caller's If-None-Match is answered here.
 export const GET = withRequestScope(async function GET(request: Request) {
+  const headers = new Headers(request.headers);
+  headers.delete('if-none-match');
+  const full = await buildConfig(new Request(request.url, { method: 'GET', headers }));
+  if (full.status !== 200) return full;
+  const text = await full.text();
+  const etag = full.headers.get('ETag');
+  rememberConfig(request, text);
+  if (etag && request.headers.get('if-none-match') === etag) {
+    return new Response(null, { status: 304, headers: { ETag: etag } });
+  }
+  return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } });
+});
+
+async function buildConfig(request: Request): Promise<Response> {
   // Resolve the PLAYER before resolving the clan.
   //
   // This ordering is load-bearing for a newly signed-in Discord user whose character already came
@@ -319,7 +336,7 @@ export const GET = withRequestScope(async function GET(request: Request) {
   await markQuietWorld(request, built.body as unknown as Record<string, unknown>);
   // `tiles` last: the counts of every board folded in above (lib/pluginTileCounts).
   return jsonWithEtag(request, await withTripRegions(withTileCounts(built.body)));
-});
+}
 
 /**
  * `tripRegions` on every config shape (capability 'trip-check', lib/tripContent): the map regions
