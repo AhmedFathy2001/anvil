@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { parseTileParam, tileUrlStep } from '@/lib/urlTile';
 
@@ -17,12 +17,23 @@ import { parseTileParam, tileUrlStep } from '@/lib/urlTile';
  */
 export function useUrlTile(isKnownTile: (id: number) => boolean): [number | null, (id: number | null) => void] {
   const searchParams = useSearchParams();
-  const fromUrl = parseTileParam(searchParams.get('tile'));
-  const selected = fromUrl != null && isKnownTile(fromUrl) ? fromUrl : null;
+  // The tile as this page last set or read it. Next's sync above is not enough on its own: a live
+  // router.refresh() in flight when the tile is clicked commits with the address it started from,
+  // so Next never shows the new ?tile= (the address has it, the dialog stays shut until a reload).
+  // So a click sets this straight away, and Back/Forward and Next's own updates re-read the address.
+  const [opened, setOpened] = useState<number | null>(() => parseTileParam(searchParams.get('tile')));
+  useEffect(() => {
+    const read = () => setOpened(parseTileParam(new URL(window.location.href).searchParams.get('tile')));
+    read();
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, [searchParams]);
+  const selected = opened != null && isKnownTile(opened) ? opened : null;
   // Did WE push the history entry for the open tile? Then closing steps back over it.
   const pushed = useRef(false);
   const setSelected = useCallback((id: number | null) => {
     const step = tileUrlStep(window.location.href, id, pushed.current);
+    setOpened(id);
     if (step.kind === 'back') {
       pushed.current = false;
       window.history.back();
