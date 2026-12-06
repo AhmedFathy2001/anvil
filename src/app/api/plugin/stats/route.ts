@@ -1,4 +1,5 @@
 import { resolvePluginClan } from '@/lib/auth';
+import { withRequestScope } from '@/lib/requestScope';
 import { noClanForPlugin } from '@/lib/pluginNoClan';
 import { NextResponse } from 'next/server';
 import { foreignOr } from '@/lib/pluginForeign';
@@ -39,7 +40,8 @@ import type { WorldMode } from '@/lib/worldModes';
 // lands before the 15-min hiscores sweep. The sweep is source of truth: it prunes a live entry once
 // hiscores catches up. See lib/liveStats + lib/statTracking + the cron/stats sweep.
 
-export async function POST(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const POST = withRequestScope(async function POST(request: Request) {
   // Kills and XP from a game-mode world (Leagues, Deadman, hardcore, …) are another save's progress:
   // they never reach the account's overlay, history or weekly competitions. Only a board that counts
   // that mode (rules.worldModes) takes them — see modePush below.
@@ -241,7 +243,7 @@ export async function POST(request: Request) {
   }
 
   return NextResponse.json({ ok: true, updated: Object.keys(pushed).length, completed: [...completed, ...labCompleted(lab.applied)] });
-}
+});
 
 /** The lab board's half of a stats push (lib/labStats), for labDivert. */
 /** The account's last stored hiscores snapshot, parsed; null when there is none yet. */

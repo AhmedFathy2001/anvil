@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 
 import { flairSince } from '@/lib/chatFlairFeed';
 import { log } from '@/lib/logger';
@@ -10,7 +11,8 @@ import { log } from '@/lib/logger';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const GET = withRequestScope(async function GET(request: Request) {
   const raw = new URL(request.url).searchParams.get('since');
   const since = raw && /^\d{1,9}$/.test(raw) ? Number(raw) : 0;
   try {
@@ -20,4 +22,4 @@ export async function GET(request: Request) {
     log.warn('chat-flair.version-failed', { err: String(err) });
     return NextResponse.json({ error: 'Unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
   }
-}
+});

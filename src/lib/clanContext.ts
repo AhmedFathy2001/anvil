@@ -1,4 +1,5 @@
 import { cache } from 'react';
+import { scopedCache } from '@/lib/requestScope';
 import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import { and, eq, ne, or } from 'drizzle-orm';
@@ -111,7 +112,7 @@ async function toContext(row: typeof clans.$inferSelect): Promise<ClanContext> {
  * Matches a full custom domain OR a subdomain label, in one query, so a clan is reachable both ways
  * without the caller needing to know which it is.
  */
-export const resolveClanByHost = cache(async (rawHost: string | null | undefined): Promise<ClanContext | null> => {
+export const resolveClanByHost = scopedCache('resolveClanByHost', async (rawHost: string | null | undefined): Promise<ClanContext | null> => {
   const host = normalizeHost(rawHost);
   if (!host) return null;
   const slug = slugFromHost(host);
@@ -145,7 +146,7 @@ async function resolveRetiredSlug(slug: string, kind: AddressKind): Promise<Clan
  * the address: a plugin request on the apex names no clan, so it finds one via the person's seats
  * and arrives here holding an id.
  */
-export const resolveClanById = cache(async (id: number | null | undefined): Promise<ClanContext | null> => {
+export const resolveClanById = scopedCache('resolveClanById', async (id: number | null | undefined): Promise<ClanContext | null> => {
   if (id == null) return null;
   const row = await db.query.clans.findFirst({ where: eq(clans.id, id) });
   return row ? toContext(row) : null;
@@ -171,7 +172,7 @@ async function exactBySlug(slug: string, kind: AddressKind): Promise<ClanContext
  * (which builds `"/c/" + slug` itself). The root layout redirects such a page to /s/; an API call is
  * simply answered. The fallback only ever fills a gap — a clan that holds the slug always wins it.
  */
-export const resolveClanBySlug = cache(
+export const resolveClanBySlug = scopedCache('resolveClanBySlug',
   async (slug: string | null | undefined, kind: AddressKind = 'clan'): Promise<ClanContext | null> => {
     const s = slug?.trim().toLowerCase();
     if (!s) return null;

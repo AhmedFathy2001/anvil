@@ -10,6 +10,7 @@
 // is the former. The clan-scope lint rule flags calls that look like they forgot.
 
 import { and, eq, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { forgetRequestScope, scopedCache } from '@/lib/requestScope';
 
 import { db } from '@/db';
 import { resolveClanFromRequest } from '@/lib/clanContext';
@@ -223,11 +224,12 @@ export async function unclaimAccountOfSeat(seatId: number): Promise<void> {
  *
  * Request handlers holding a session should use `session.playerId` and skip this entirely.
  */
-export async function personOf(userId: number | null | undefined): Promise<number | null> {
+// Memoized per request (lib/requestScope): one plugin request asked it up to ten times.
+export const personOf = scopedCache('personOf', async (userId: number | null | undefined): Promise<number | null> => {
   if (userId == null) return null;
   const [row] = await db.select({ playerId: users.playerId }).from(users).where(eq(users.id, userId)).limit(1);
   return row?.playerId ?? null;
-}
+});
 
 /**
  * This login's seats IN ONE CLAN.
@@ -280,6 +282,7 @@ export async function personOfOrCreate(userId: number): Promise<number> {
   const [login] = await db.select({ displayName: users.displayName }).from(users).where(eq(users.id, userId)).limit(1);
   const [person] = await db.insert(players).values({ displayName: login?.displayName ?? null }).returning({ id: players.id });
   await db.update(users).set({ playerId: person.id }).where(eq(users.id, userId));
+  forgetRequestScope(); // personOf (memoized per request) said null a moment ago
   return person.id;
 }
 

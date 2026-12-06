@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 
 import { verifyPluginTokenUser } from '@/lib/auth';
 import { CONTAINER_KINDS, type Snapshot } from '@/lib/gearOwnership';
@@ -46,7 +47,8 @@ async function ownAccount(request: Request): Promise<{ accountId: number; userId
   return { accountId: account.id, userId: viewer.userId };
 }
 
-export async function POST(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const POST = withRequestScope(async function POST(request: Request) {
   const otherSave = worldModeIgnored(request);
   if (otherSave) return otherSave;
   const rl = await rateLimit(request, 'plugin-items', { limit: 30, windowMs: 60_000 });
@@ -73,12 +75,13 @@ export async function POST(request: Request) {
   const regions = region != null && !armed ? await tripRegions() : null;
   if (snap.bank && (armed || (region != null && regions?.[region] && !regions[region].noBank))) after(() => warmTrip(request, region));
   return NextResponse.json({ ok: true, stored: stored + (state ? 1 : 0), armed });
-}
+});
 
-export async function DELETE(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const DELETE = withRequestScope(async function DELETE(request: Request) {
   // Every character of the token's person, not only the one logged in: sharing is off for them all.
   const viewer = await verifyPluginTokenUser(request);
   if (!viewer) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   await deleteSnapshotsForUser(viewer.userId);
   return NextResponse.json({ ok: true });
-}
+});

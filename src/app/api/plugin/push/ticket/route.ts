@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withRequestScope } from '@/lib/requestScope';
 
 import { relayIdentity, relayOn } from '@/lib/chatRelay';
 import { pluginRsnHintOnly, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
@@ -23,7 +24,8 @@ const MAX_EXTRA_BOARDS = 8;
 // and team when the caller plays in a live board, else their clan's home board. The socket server
 // trusts the signed answer and nothing else (lib/push/ticket). 204 when there is nothing to listen
 // to — the plugin then just polls.
-export async function GET(request: Request) {
+// Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
+export const GET = withRequestScope(async function GET(request: Request) {
   if (!pushEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const user = await verifyPluginTokenUser(request);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -75,4 +77,4 @@ export async function GET(request: Request) {
   );
   const url = process.env.PUSH_WS_URL || publicOrigin(request).replace(/^http/, 'ws') + SOCKET_PATH;
   return NextResponse.json({ url, ticket, expiresAt }, { headers: { 'Cache-Control': 'no-store' } });
-}
+});

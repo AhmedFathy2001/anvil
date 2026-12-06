@@ -4,7 +4,8 @@ import { huntDropEmbed, type HuntDropPost } from '@/lib/huntDropPost';
 import { fetchDiscordWebhook } from '@/lib/discordWebhookUrl';
 import { currentPostRef, recordDiscordPost, withPostRef } from '@/lib/discordPosts';
 import { racePostVeil, type RacePostVeil } from '@/lib/raceHideAheadDb';
-import { routeEventPost, scrubHiddenTileNames, stepPostText, stepProgressKey, takeStepProgress, type StepPostKind } from '@/lib/raceSharedPosts';
+import { routeEventPost, scrubHiddenTileNames, stepPostText, stepProgressKey, takeStepProgress, STEP_PROGRESS_WINDOW_MS, type StepPostKind } from '@/lib/raceSharedPosts';
+import { claimWindow } from '@/lib/crossProcess';
 import { safeError } from '@/lib/webhookRedact';
 import { blockedWebhookIds, hasBlockedWebhook } from '@/lib/sharedWebhooks';
 import {
@@ -833,7 +834,13 @@ export async function sendEventBingoWebhook(
     // Completions always post; "made progress" at most once per team per step per window.
     // A part whose finish also finished its combo: the combo's own "completed" line is the one post.
     if (stepKind === 'progress' && refTile != null && (await partOfFinishedCombo(refTile, route.teamOnly!))) return teamSent;
-    if (stepKind === 'progress' && !takeStepProgress(stepProgressSeen, stepProgressKey(eventId, route.teamOnly!, veil!.step!), Date.now())) return teamSent;
+    if (stepKind === 'progress') {
+      const key = stepProgressKey(eventId, route.teamOnly!, veil!.step!);
+      const now = Date.now();
+      if (!takeStepProgress(stepProgressSeen, key, now)) return teamSent;
+      // A team's progress can reach any site process: the window is claimed in Postgres too (lib/crossProcess).
+      if (!(await claimWindow('race-step-progress', key, STEP_PROGRESS_WINDOW_MS, now))) return teamSent;
+    }
     payload = await stepLinePayload(eventRow!, route.teamOnly!, stepKind!, veil!);
   }
   if (veil?.hiddenLabels.length) payload = scrubHiddenTileNames(payload, veil.hiddenLabels);
