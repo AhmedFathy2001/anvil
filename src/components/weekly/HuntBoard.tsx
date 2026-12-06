@@ -586,6 +586,9 @@ export function HuntClaim({ competitionId, proof, characters }: { competitionId:
   );
 }
 
+/** A Boss Rush item's scoring limit, as the list shows it beside the name. */
+const LIMIT_LABEL = { once: 'once per player', first: 'first player only' } as const;
+
 /** How many of the best-scoring items show while the list is closed. */
 const POINTS_PREVIEW = 4;
 
@@ -594,7 +597,7 @@ const POINTS_PREVIEW = 4;
  * wall that filled a phone's whole first screen. Closed it is one line with the top few; open, a
  * compact two-column list, highest first.
  */
-function DropPoints({ points, firstOfEach, rush }: { points: { name: string; points: number }[]; firstOfEach: boolean; rush: boolean }) {
+function DropPoints({ points, firstOfEach, rush }: { points: { name: string; points: number; limit?: 'once' | 'first' }[]; firstOfEach: boolean; rush: boolean }) {
   const [open, setOpen] = useState(false);
   const sorted = [...points].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
   const more = sorted.length - POINTS_PREVIEW;
@@ -624,7 +627,10 @@ function DropPoints({ points, firstOfEach, rush }: { points: { name: string; poi
           <ul className="grid grid-cols-1 gap-x-6 gap-y-1 min-[420px]:grid-cols-2">
             {sorted.map((p) => (
               <li key={p.name} className="flex min-w-0 items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-foreground/90" title={p.name}>{p.name}</span>
+                <span className="min-w-0 truncate text-foreground/90" title={p.name}>
+                  {p.name}
+                  {p.limit && <span className="ml-1.5 text-[11px] text-text-muted">{LIMIT_LABEL[p.limit]}</span>}
+                </span>
                 <b className="shrink-0 tabular-nums text-gold-light">{p.points.toLocaleString()}</b>
               </li>
             ))}
