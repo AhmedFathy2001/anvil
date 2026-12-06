@@ -41,3 +41,10 @@ test('entries past their age are dropped as new ones arrive', () => {
   rememberConfig(req('/x', player), '{}', 6_000);
   assert.equal(recentConfig(req('/x', { ...player, authorization: 'Bearer old' }), 0), null);
 });
+
+test('through Bunny: its per-request headers and the X-Anvil-Inm copy of the ETag still find the config', () => {
+  forgetRecentConfigs();
+  const bunny = (id: string, ip: string, inm: string) => ({ ...player, 'cdn-requestid': id, 'cdn-connectionid': id, 'cdn-serverid': id, via: `1.1 ${id}`, 'cf-connecting-ip': ip, 'x-anvil-inm': inm });
+  rememberConfig(req('/api/plugin/config', bunny('a', '1.1.1.1', 'W/"cfg"')), '{"a":1}', 1_000);
+  assert.equal(recentConfig(req('/api/plugin/rules', bunny('b', '2.2.2.2', 'W/"rules"')), 1_500), '{"a":1}');
+});

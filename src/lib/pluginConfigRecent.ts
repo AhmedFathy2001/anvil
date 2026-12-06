@@ -27,6 +27,10 @@ const MAX_ENTRIES = 5_000;
 const IGNORED = new Set<string>([
   ...PATH_HEADERS,
   'if-none-match',
+  'x-anvil-inm',
+  // Bunny's own per-request headers, and its edge address (cf-connecting-ip on that path).
+  'via',
+  'cf-connecting-ip',
   'cf-ray',
   'cf-warp-tag-id',
   'cdn-loop',
@@ -47,7 +51,7 @@ let lastReport = Date.now();
 function keyOf(request: Request): string {
   const parts: string[] = [];
   request.headers.forEach((value, name) => {
-    if (!IGNORED.has(name)) parts.push(`${name}:${value}`);
+    if (!IGNORED.has(name) && !name.startsWith('cdn-')) parts.push(`${name}:${value}`);
   });
   parts.sort();
   return crypto.createHash('sha1').update(parts.join('\n')).digest('base64');
