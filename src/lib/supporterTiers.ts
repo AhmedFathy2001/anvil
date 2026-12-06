@@ -115,10 +115,18 @@ export function parseStamp(stamp: string | null | undefined): number {
   return Date.parse(iso);
 }
 
+/** How long an active membership keeps counting past its period end while the renewal charge comes through. */
+export const RENEWAL_GRACE_MS = 3 * 24 * 60 * 60 * 1000;
+
 /** Does this row grant its tier at `now`? */
 export function rowInForce(row: SupporterRowLike, now: number): boolean {
   if (!(row.tier in SUPPORTER_TIERS)) return false;
-  if (row.status === 'active') return true;
+  if (row.status === 'active') {
+    // Each renewal moves the period end forward. Past it by more than the grace, no charge came and
+    // Gumroad's "ended" notice never reached us: the membership has lapsed. No end on record counts.
+    const end = parseStamp(row.currentPeriodEnd);
+    return Number.isNaN(end) || end + RENEWAL_GRACE_MS > now;
+  }
   if (row.status === 'cancelling' || row.status === 'granted') {
     // They paid for the term; it stops when the term does. No end on record means we cannot say when
     // it runs out, so it counts until Gumroad tells us it ended.
