@@ -15,28 +15,29 @@ test('rules finds the config this player was just sent, across the path headers 
 test('another token, character, plugin version or world is a different config', () => {
   forgetRecentConfigs();
   rememberConfig(req('/api/plugin/config', player), '{"a":1}', 1_000);
-  for (const change of [
+  const changes: Record<string, string>[] = [
     { authorization: 'Bearer tok-b' },
     { 'x-rsn': 'Other' },
     { 'x-anvil-plugin-version': '1.19.0' },
     { 'x-world-types': 'SEASONAL' },
     { 'x-account-hash': '123' },
-  ]) {
+  ];
+  for (const change of changes) {
     assert.equal(recentConfig(req('/api/plugin/rules', { ...player, ...change }), 1_500), null, JSON.stringify(change));
   }
 });
 
-test('kept 10 seconds, and the latest build wins', () => {
+test('kept 5 seconds, and the latest build wins', () => {
   forgetRecentConfigs();
   rememberConfig(req('/api/plugin/config', player), '{"v":1}', 1_000);
   rememberConfig(req('/api/plugin/config', player), '{"v":2}', 5_000);
-  assert.equal(recentConfig(req('/api/plugin/rules', player), 14_999), '{"v":2}');
-  assert.equal(recentConfig(req('/api/plugin/rules', player), 15_000), null);
+  assert.equal(recentConfig(req('/api/plugin/rules', player), 9_999), '{"v":2}');
+  assert.equal(recentConfig(req('/api/plugin/rules', player), 10_000), null);
 });
 
 test('entries past their age are dropped as new ones arrive', () => {
   forgetRecentConfigs();
   rememberConfig(req('/x', { ...player, authorization: 'Bearer old' }), '{}', 0);
-  rememberConfig(req('/x', player), '{}', 20_000);
+  rememberConfig(req('/x', player), '{}', 6_000);
   assert.equal(recentConfig(req('/x', { ...player, authorization: 'Bearer old' }), 0), null);
 });

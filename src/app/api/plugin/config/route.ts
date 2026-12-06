@@ -89,7 +89,9 @@ async function activeEventForUnlinkedRsn(request: Request, clanId: number): Prom
 
 // Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
 // Always built fresh; the full body is kept a few seconds for this player's rules call
-// (lib/pluginConfigRecent), and the caller's If-None-Match is answered here.
+// (lib/pluginConfigRecent), and the caller's If-None-Match is answered here. Only this direct call
+// keeps its build: rules and facts build through configFor, which keeps nothing, so a rules call never
+// reuses a config that rules itself built before a change.
 export const GET = withRequestScope(async function GET(request: Request) {
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
@@ -103,6 +105,9 @@ export const GET = withRequestScope(async function GET(request: Request) {
   }
   return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } });
 });
+
+/** This caller's config, built now and kept nowhere (lib/pluginFacts/load). */
+export const configFor = withRequestScope(buildConfig);
 
 async function buildConfig(request: Request): Promise<Response> {
   // Resolve the PLAYER before resolving the clan.

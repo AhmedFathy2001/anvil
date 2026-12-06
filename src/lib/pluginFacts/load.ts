@@ -1,4 +1,4 @@
-import { GET as configRoute } from '@/app/api/plugin/config/route';
+import { configFor } from '@/app/api/plugin/config/route';
 import { recentConfig } from '@/lib/pluginConfigRecent';
 import type { FactBoard, Tracked } from '@/lib/pluginFacts/match';
 import type { RulesConfigIn } from '@/lib/pluginFacts/rules';
@@ -29,7 +29,7 @@ export async function loadTrackedConfig(
   headers.delete('if-none-match');
   headers.delete('x-anvil-inm');
   const url = new URL('/api/plugin/config', request.url);
-  const res = await configRoute(new Request(url, { method: 'GET', headers }));
+  const res = await configFor(new Request(url, { method: 'GET', headers }));
   if (!res.ok) return { ok: false, status: res.status };
   return { ok: true, cfg: (await res.json()) as TrackedConfig };
 }

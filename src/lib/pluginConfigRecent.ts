@@ -7,8 +7,8 @@ import { log } from '@/lib/logger';
  *
  * The plugin asks for its config and then its rules, and rules is built from that same config (it runs
  * the config route in-process, lib/pluginFacts/load). In a week of access logs (2026-11-29 to 12-06)
- * 714,520 of 714,579 rules calls came within 10 s after a config call from the same player, so every
- * rules call rebuilt a config that had just been built: half of all config builds.
+ * 714,520 of 714,579 rules calls came within 10 s after a config call from the same player (median
+ * 0.3 s), so every rules call rebuilt a config that had just been built: half of all config builds.
  *
  * Only rules reads this. A direct config call always builds fresh and then stores what it sent, so a
  * player who changes something and refetches their config sees the change, and the rules call right
@@ -20,7 +20,8 @@ import { log } from '@/lib/logger';
  * The site routes a plugin's requests to one process by its token (Caddy `lb_policy header
  * Authorization`), so both calls reach the same process.
  */
-const MAX_AGE_MS = 10_000;
+// Half the pairs are 0.3 s apart; short, so a change between the two calls has little room.
+const MAX_AGE_MS = 5_000;
 const MAX_ENTRIES = 5_000;
 
 const IGNORED = new Set<string>([

@@ -10,7 +10,7 @@ import { clanBeforeSpace, slugWhere } from '@/lib/clanSlugLookup';
 import { type PinRow, revealedTileIds, trackedCard } from './trackedUi';
 
 import { buildBoard, pluginBoardScope } from '@/app/api/plugin/board/route';
-import { GET as configRoute } from '@/app/api/plugin/config/route';
+import { configFor as configRoute } from '@/app/api/plugin/config/route';
 import { GET as weeklyRoute } from '@/app/api/plugin/weekly-leaderboard/route';
 import { db } from '@/db';
 import { clans, eventParticipants, events, eventStartProofs, memberClogItems, memberClogKc, memberPersonalBests, settings, tiles, users } from '@/db/schema';
