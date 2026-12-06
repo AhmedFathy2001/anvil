@@ -19,6 +19,7 @@ import { twitchBotTokens } from '@/db/schema';
 import { decryptSecret, encryptSecret } from '@/lib/secretBox';
 import { getPlatformSetting, setPlatformSetting } from '@/lib/platformSettings';
 import { log } from '@/lib/logger';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 import {
   BotAuthError,
   botConfig,
@@ -74,7 +75,15 @@ export async function botAccess(force = false): Promise<BotAccess | null> {
     const cached = await cachedAccess(cfg, hash);
     if (cached) return cached;
   }
-  inflight ??= refreshNow(cfg, hash).finally(() => {
+  // One refresh at a time here (inflight) and across the site's processes (lib/crossProcess). Whoever
+  // waited on the lock finds the token the first one stored.
+  inflight ??= withAdvisoryLock('twitch-bot-refresh', 0, async () => {
+    if (!force) {
+      const fresh = await cachedAccess(cfg, hash);
+      if (fresh) return fresh;
+    }
+    return refreshNow(cfg, hash);
+  }).finally(() => {
     inflight = null;
   });
   return inflight;

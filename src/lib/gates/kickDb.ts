@@ -41,6 +41,7 @@ import { decryptSecret, encryptSecret } from '@/lib/secretBox';
 // Circular (entryGatesDb imports this module) but only used inside functions, never at load.
 import { gateCache } from '@/lib/entryGatesDb';
 import { log } from '@/lib/logger';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 import { withPlanInForce } from '@/lib/planTrials';
 
 /** Swappable for tests, so no test ever reaches Kick. */
@@ -211,9 +212,17 @@ export async function hostKickToken(
   }
   let p = refreshing.get(clanId);
   if (!p) {
-    p = (async () => {
+    // `refreshing` keeps this process to one refresh per space; the advisory lock does the same across
+    // the site's processes (lib/crossProcess). Whoever waited re-reads the row: if another process
+    // refreshed meanwhile, its token is used instead of spending the rotated-away refresh token.
+    p = withAdvisoryLock('kick-host-refresh', clanId, async () => {
+      const now = await db.query.clanKickChannels.findFirst({ where: eq(clanKickChannels.clanId, clanId) });
+      if (!now || now.brokenAt) return null;
+      if (now.updatedAt !== row.updatedAt && Date.parse(now.expiresAt) > Date.now()) {
+        return decryptSecret(now.accessToken, cfg.tokenKey);
+      }
       try {
-        const set = await refreshKickToken(cfg, decryptSecret(row.refreshToken, cfg.tokenKey), fetchImpl);
+        const set = await refreshKickToken(cfg, decryptSecret(now.refreshToken, cfg.tokenKey), fetchImpl);
         await db
           .update(clanKickChannels)
           .set({
@@ -232,7 +241,7 @@ export async function hostKickToken(
         }
         throw err;
       }
-    })().finally(() => refreshing.delete(clanId));
+    }).finally(() => refreshing.delete(clanId));
     refreshing.set(clanId, p);
   }
   const token = await p;

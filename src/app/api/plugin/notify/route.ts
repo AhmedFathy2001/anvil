@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { clogSlotPostedRecently } from '@/lib/notifySeen';
-import { duplicateClogSlot, duplicateNotableDrop } from '@/lib/notifyDedupe';
+import { duplicateClogSlot, duplicateNotableDrop, itemKey } from '@/lib/notifyDedupe';
+import { claimWindow } from '@/lib/crossProcess';
 import { withPetName } from '@/lib/petName';
 import { judgeDropRequest, withHeldBefore, withNotableFacts, withPetRarity } from '@/lib/notifyDropJudge';
 import { keepDropDestinations, type DropVerdict } from '@/lib/notifyDrops';
@@ -238,7 +239,7 @@ export async function POST(request: Request) {
     dropVerdict = judged;
     // One notable item, one post (lib/notifyDedupe): its loot and its collection-log unlock both arrive.
     const jf = judged.facts as { notable?: unknown; items?: { name?: unknown }[] };
-    if (jf.notable && duplicateNotableDrop(clan.id, auth.userId, jf.items?.[0]?.name)) {
+    if (jf.notable && (await duplicateNotableDropAnywhere(clan.id, auth.userId, jf.items?.[0]?.name))) {
       return NextResponse.json({ ok: true, declined: 1 });
     }
   }
@@ -536,4 +537,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: 'Discord refused every destination' }, { status: 502 });
   }
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * duplicateNotableDrop (this process, lib/notifyDedupe), then the same two minutes claimed in Postgres
+ * (lib/crossProcess). Caddy keeps one player on one site process, but a deploy re-spreads players and
+ * the item's two sightings can then land on different processes.
+ */
+async function duplicateNotableDropAnywhere(clanId: number, userId: number, item: unknown): Promise<boolean> {
+  if (duplicateNotableDrop(clanId, userId, item)) return true;
+  if (typeof item !== 'string' || !item.trim()) return false;
+  return !(await claimWindow('notable-drop', `${clanId}:${userId}:${itemKey(item)}`, 2 * 60_000));
 }

@@ -7,6 +7,7 @@
 // socket open goes nowhere, and the plugin only opens one while its feed switch is on.
 
 import { raceTileHiddenFromOthers } from '@/lib/raceHideAheadDb';
+import { claimWindow } from '@/lib/crossProcess';
 import { hasChatStar } from '@/lib/chatLook';
 import { supporterForUser, supporterInk } from '@/lib/supporter';
 import { and, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
@@ -371,6 +372,9 @@ export async function emitTeamProgress(args: {
       columns: { name: true, chatFeed: true, startDate: true, endDate: true, forceEndedAt: true },
     });
     if (!board?.chatFeed || !isLive(board, now)) return;
+    // Teammates' drops reach different site processes (Caddy is sticky per player, not per team), so
+    // the gap is also claimed in Postgres (lib/crossProcess); the map above only saves the round trip.
+    if (!(await claimWindow('team-progress', key, PROGRESS_GAP_MS, now))) return;
     lastProgress.set(key, now);
     if (lastProgress.size > 5000) lastProgress.clear();
     const candidates: Candidate[] = (await boardUsers(args.eventId))

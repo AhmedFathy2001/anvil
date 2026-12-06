@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, or, ne, sql } from 'drizzle-orm';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 
 import { db } from '@/db';
 import { clanEventRsvps, clanEvents, clans, users, type ClanEvent } from '@/db/schema';
@@ -417,10 +418,14 @@ const announcing = new Map<number, Promise<void>>();
 function announce(e: ClanEvent): Promise<void> {
   const run = (announcing.get(e.id) ?? Promise.resolve())
     .catch(() => {})
-    .then(async () => {
-      const fresh = await db.query.clanEvents.findFirst({ where: and(eq(clanEvents.id, e.id), eq(clanEvents.clanId, e.clanId)) });
-      if (fresh) await announceNow(fresh);
-    });
+    // Across the site's processes too (lib/crossProcess): the read that decides "post or edit" and the
+    // post itself happen under one lock per event.
+    .then(() =>
+      withAdvisoryLock('clan-event-announce', e.id, async () => {
+        const fresh = await db.query.clanEvents.findFirst({ where: and(eq(clanEvents.id, e.id), eq(clanEvents.clanId, e.clanId)) });
+        if (fresh) await announceNow(fresh);
+      }),
+    );
   announcing.set(e.id, run);
   void run.finally(() => {
     if (announcing.get(e.id) === run) announcing.delete(e.id);

@@ -66,6 +66,7 @@ import { isCreatorSpace, streamedEvent, streamsEvents } from '@/lib/creatorSpace
 import { seatOpensEventSql } from '@/lib/seatScope';
 import { atLeast } from '@/lib/clanRoles';
 import { log } from '@/lib/logger';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 import { usesYoutube } from '@/lib/gates/youtube';
 import {
   YOUTUBE_ALREADY_USED,
@@ -215,9 +216,16 @@ async function hostToken(
 
   let p = refreshing.get(clanId);
   if (!p) {
-    p = (async () => {
+    // Across the site's processes too (lib/crossProcess): whoever waited re-reads the row and uses a
+    // token another process just refreshed instead of refreshing again.
+    p = withAdvisoryLock('twitch-host-refresh', clanId, async () => {
+      const now = await db.query.clanTwitchChannels.findFirst({ where: eq(clanTwitchChannels.clanId, clanId) });
+      if (!now || now.brokenAt) return null;
+      if (now.updatedAt !== row.updatedAt && Date.parse(now.expiresAt) > Date.now()) {
+        return decryptSecret(now.accessToken, cfg.tokenKey);
+      }
       try {
-        const set = await refreshToken(cfg, decryptSecret(row.refreshToken, cfg.tokenKey), fetchImpl);
+        const set = await refreshToken(cfg, decryptSecret(now.refreshToken, cfg.tokenKey), fetchImpl);
         await db
           .update(clanTwitchChannels)
           .set({
@@ -240,7 +248,7 @@ async function hostToken(
         }
         throw err;
       }
-    })().finally(() => refreshing.delete(clanId));
+    }).finally(() => refreshing.delete(clanId));
     refreshing.set(clanId, p);
   }
   const token = await p;

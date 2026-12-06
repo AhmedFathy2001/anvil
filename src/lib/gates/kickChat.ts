@@ -23,6 +23,7 @@ import { hostKickToken, kickFetch } from '@/lib/gates/kickDb';
 import { kickConfig, postKickChat, refreshKickToken, type KickConfig } from '@/lib/kick';
 import { decryptSecret, encryptSecret } from '@/lib/secretBox';
 import { log } from '@/lib/logger';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 import { ReplyLimiter, cleanChatMessage } from '@/lib/twitchBot/wire';
 
 export const kickJoinLimiter = new ReplyLimiter({ channelMs: Number(process.env.KICK_BOT_COOLDOWN_MS) || undefined });
@@ -51,12 +52,19 @@ export async function kickBotToken(cfg: KickConfig, force = false): Promise<stri
       // fall through to a refresh
     }
   }
-  botRefreshing ??= (async () => {
+  // One refresh at a time in this process (botRefreshing) and across processes (the advisory lock,
+  // lib/crossProcess): Kick rotates the refresh token, so a second refresh with the old one is refused.
+  botRefreshing ??= withAdvisoryLock('kick-bot-refresh', 0, async () => {
     try {
+      const again = await db.query.kickBotTokens.findFirst({ where: eq(kickBotTokens.id, BOT_ROW) });
+      const latest = again && again.seedHash === hash ? again : null;
+      if (latest?.accessToken && latest.expiresAt && latest.updatedAt !== current?.updatedAt && Date.parse(latest.expiresAt) > Date.now()) {
+        return decryptSecret(latest.accessToken, cfg.tokenKey);
+      }
       let refresh = seed;
-      if (current) {
+      if (latest) {
         try {
-          refresh = decryptSecret(current.refreshToken, cfg.tokenKey);
+          refresh = decryptSecret(latest.refreshToken, cfg.tokenKey);
         } catch {
           refresh = seed;
         }
@@ -76,7 +84,7 @@ export async function kickBotToken(cfg: KickConfig, force = false): Promise<stri
       log.warn('kick.bot-refresh-failed', {}, err);
       return null;
     }
-  })().finally(() => {
+  }).finally(() => {
     botRefreshing = null;
   });
   return botRefreshing;

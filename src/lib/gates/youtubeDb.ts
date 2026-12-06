@@ -33,6 +33,7 @@ import {
 } from '@/lib/gates/youtube';
 import { decryptSecret, encryptSecret } from '@/lib/secretBox';
 import { log } from '@/lib/logger';
+import { withAdvisoryLock } from '@/lib/crossProcess';
 
 /** How long a proof is trusted: a day covers "check, then join", and a lapsed sub is noticed tomorrow. */
 export const PROOF_TTL_MS = 24 * 60 * 60_000;
@@ -128,9 +129,17 @@ async function hostToken(clanId: number, cfg: YoutubeConfig, force = false): Pro
   }
   let p = refreshing.get(clanId);
   if (!p) {
-    p = (async () => {
+    // Across the site's processes too (lib/crossProcess): whoever waited uses a token another process
+    // just refreshed instead of refreshing again.
+    p = withAdvisoryLock('youtube-host-refresh', clanId, async () => {
+      // clan-scope: same row as above.
+      const now = await db.query.clanYoutubeChannels.findFirst({ where: eq(clanYoutubeChannels.clanId, clanId) });
+      if (!now || now.brokenAt) return null;
+      if (now.updatedAt !== row.updatedAt && Date.parse(now.expiresAt) > Date.now()) {
+        return decryptSecret(now.accessToken, cfg.tokenKey);
+      }
       try {
-        const set = await refreshToken(cfg, decryptSecret(row.refreshToken, cfg.tokenKey), f);
+        const set = await refreshToken(cfg, decryptSecret(now.refreshToken, cfg.tokenKey), f);
         // clan-scope: same row as above.
         await db
           .update(clanYoutubeChannels)
@@ -154,7 +163,7 @@ async function hostToken(clanId: number, cfg: YoutubeConfig, force = false): Pro
         }
         throw err;
       }
-    })().finally(() => refreshing.delete(clanId));
+    }).finally(() => refreshing.delete(clanId));
     refreshing.set(clanId, p);
   }
   return p;
