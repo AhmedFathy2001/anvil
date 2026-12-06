@@ -1,5 +1,6 @@
 import CancelOnGumroad from '@/components/CancelOnGumroad';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import TrialCard from '@/components/TrialCard';
 import { SUPPORTER_CHECKOUT } from '@/lib/buyOffer';
 import { manageUrl } from '@/lib/gumroadLinks';
@@ -61,6 +62,7 @@ export default function SupporterPlanNotes({ notes, earlyBird = true }: { notes:
           remindUrl="/api/supporter/trial-remind"
           remindRequested={trial.remindRequested}
         >
+          <LaterPrice amount={trial.monthlyUsd} per=" a month" whole className="mb-1 block" />
           {earlyBird && <EarlyBirdBadge />}
         </TrialCard>
       )}

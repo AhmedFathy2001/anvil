@@ -26,6 +26,7 @@ import { SECOND_MEMBERSHIP_WARNING, extraMembershipNotice } from '@/lib/supporte
 import BuyButtons from '@/components/BuyButtons';
 import CancelOnGumroad from '@/components/CancelOnGumroad';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import PlanTrialPanel from '@/components/PlanTrialPanel';
 import PlanPayers from './PlanPayers';
 import AskToPay from './AskToPay';
@@ -260,6 +261,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                 <p className="text-[14px] font-semibold">
                   Switch to yearly: {usd(yearlyPerMonthUsd(plan.priceUsd))}/mo, <span className="text-gold">{YEARLY_PITCH}</span>
                 </p>
+                <LaterPrice amount={yearlyPerMonthUsd(plan.priceUsd)} own />
                 <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
                   {usd(yearlyPriceUsd(plan.priceUsd) ?? 0)} a year saves {usd(yearlySavingUsd(plan.priceUsd, yearlyPriceUsd(plan.priceUsd) ?? 0))} over paying
                   monthly. Your monthly renews {dayMonth(renewsMs)}: subscribe yearly now, then cancel the monthly on Gumroad
@@ -329,6 +331,10 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                 ${fits.priceUsd} a month
                 {checkoutYearly && yearly != null && <> or {usd(yearlyPerMonthUsd(fits!.priceUsd ?? 0))} a month billed yearly ({usd(yearly)} a year, {YEARLY_PITCH})</>}
               </p>
+              <div className="-mt-2 flex flex-col">
+                <LaterPrice amount={fits.priceUsd} per=" a month" />
+                {checkoutYearly && yearly != null && <LaterPrice amount={yearly} per=" a year" />}
+              </div>
               <EarlyBirdBadge />
               <p className="text-[13px] leading-relaxed text-text-muted">
                 Discord posts, every event format and drop tracking are already on the free plan. A plan is about roster size.
@@ -380,7 +386,8 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
                         {i > 0 && ' · '}
                         <ClanLink href={withBilling(`/admin/plan?plan=${p.id}`, billing)} className="text-gold hover:text-gold-light">
                           {p.name} (${p.priceUsd}/mo)
-                        </ClanLink>
+                        </ClanLink>{' '}
+                        <LaterPrice amount={p.priceUsd} />
                       </span>
                     ))}
                 </p>
