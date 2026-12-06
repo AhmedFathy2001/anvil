@@ -106,7 +106,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       label: 'Inbox',
       items: [
         // Reports about the product, from every clan.
-        { href: '/staff/feedback', label: 'Feedback', icon: '💬', badge: badge['/staff/feedback'], matchPrefix: true },
+        { href: '/staff/feedback', label: 'Feedback', icon: '💬', badge: badge['/staff/feedback'], matchPrefix: true, alsoMatch: ['/staff/surveys'] },
         // Characters clans raised (lib/characterReports) and what viewers reported to Anvil
         // (lib/platformReports): two tabs of one line.
         { href: '/staff/reports', label: 'Reports', icon: '⚑', badge: badge['/staff/reports'], matchPrefix: true, alsoMatch: ['/staff/promotions'] },
@@ -161,6 +161,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         { href: '/staff/library', label: 'Tasks & boards', badge: pending.libraryProposals },
       ],
     },
+    { tabs: [{ href: '/staff/feedback', label: 'Feedback & bugs' }, { href: '/staff/surveys', label: 'Surveys' }] },
     { tabs: [{ href: '/staff/discord', label: 'Anvil Discord' }, { href: '/staff/event-chat', label: 'Event chat' }] },
     { tabs: [{ href: '/staff/chat-patterns', label: 'Chat patterns' }, { href: '/staff/mode-lines', label: 'Game-mode lines' }] },
   ];
