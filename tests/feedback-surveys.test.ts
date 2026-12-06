@@ -12,6 +12,7 @@ import {
   segmentsOf,
   slugify,
   type PlatformQuestion,
+  type ResponseRow,
   type RespondentContext,
 } from '../src/lib/platformSurvey.ts';
 
@@ -93,7 +94,7 @@ test('segments: clan puts a person in every clan they belong to', () => {
 });
 
 test('results split agree answers by group', () => {
-  const rows = [
+  const rows: ResponseRow[] = [
     { answers: { 1: 2, 2: ['A'], 4: 'teams' }, context: host, respondent: 'Host' },
     { answers: { 1: 5, 2: ['A', 'B'] }, context: player, respondent: 'P1' },
     { answers: { 1: 4 }, context: player, respondent: 'P2' },
