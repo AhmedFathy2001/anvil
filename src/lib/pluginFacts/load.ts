@@ -18,6 +18,7 @@ export type TrackedConfig = Tracked &
 export async function loadTrackedConfig(request: Request): Promise<{ ok: true; cfg: TrackedConfig } | { ok: false; status: number }> {
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
+  headers.delete('x-anvil-inm');
   const url = new URL('/api/plugin/config', request.url);
   const res = await configRoute(new Request(url, { method: 'GET', headers }));
   if (!res.ok) return { ok: false, status: res.status };
