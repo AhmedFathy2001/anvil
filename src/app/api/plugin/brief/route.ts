@@ -1,7 +1,7 @@
 import { resolvePluginClan } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 
-import { GET as configRoute } from '@/app/api/plugin/config/route';
+import { configFor as configRoute } from '@/app/api/plugin/config/route';
 import { GET as weeklyRoute } from '@/app/api/plugin/weekly-leaderboard/route';
 import { type BriefFacts, composeBrief } from '@/lib/chatBrief';
 import { getChatFeedPrefs } from '@/lib/chatFeed';
