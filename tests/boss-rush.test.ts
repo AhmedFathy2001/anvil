@@ -30,6 +30,7 @@ import {
   type RushEvent,
 } from '@/lib/bossRushRules';
 import { type HuntDrop, defaultHuntTitle, huntFromInput, huntPanelLine, isRush, matchHuntReport, rankHunt, rushBossKeys, rushTallyWords, rushTargets, serializeHunt, parseHunt } from '@/lib/itemHunt';
+import { itemStillScores, dropScored } from '../src/lib/itemHunt.ts';
 
 const T0 = Date.parse('2026-11-01T00:00:00Z');
 const window = { startMs: T0, endMs: T0 + 7 * 86_400_000 };
@@ -404,4 +405,19 @@ test('carried kills are a plain object, so the settings page can be sent them', 
   const e = rushFromInput({ kcSource: 'plugin', carry: evil }, { stored: true });
   assert.equal(Object.getPrototypeOf(e.carry), Object.prototype);
   assert.equal(({} as Record<string, unknown>).ok, undefined);
+});
+
+test('a once-only row, a first-only row and a plain row: what can still score, and which drops scored', () => {
+  const config = { rule: 'rush', repeat: 'every', items: [{ id: 1, name: 'Phalanx', once: true }, { id: 2, name: 'Bow', first: true }, { id: 3, name: 'Dust' }] } as unknown as Parameters<typeof itemStillScores>[0];
+  const a1 = { id: 10, itemId: 1, rsnKey: 'dead person' };
+  const a2 = { id: 11, itemId: 1, rsnKey: 'dead person' };
+  const b1 = { id: 12, itemId: 2, rsnKey: 'irs gov' };
+  const d1 = { id: 13, itemId: 3, rsnKey: 'dead person' };
+  const d2 = { id: 14, itemId: 3, rsnKey: 'dead person' };
+  const counted = [a1, b1, d1, a2, d2];
+  assert.equal(itemStillScores(config, 'dead person', 1, counted), false, 'already has the once-only item');
+  assert.equal(itemStillScores(config, 'irs gov', 1, counted), true, 'another player still can');
+  assert.equal(itemStillScores(config, 'dead person', 2, counted), false, 'first-only item taken by someone');
+  assert.equal(itemStillScores(config, 'dead person', 3, counted), true, 'a plain row always scores');
+  assert.deepEqual(counted.map((d) => dropScored(config, d, counted)), [true, true, true, false, true]);
 });

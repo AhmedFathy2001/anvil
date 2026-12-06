@@ -1082,6 +1082,26 @@ export function scoringDrops(config: HuntConfig, mine: HuntDrop[]): HuntDrop[] {
 }
 
 /**
+ * Can `rsnKey` still score `itemId`, given the counted drops so far? No for a rush row that counts
+ * once (or a hunt scoring each item once) they already have, and for a "first player only" row
+ * someone has claimed. Every other item, and every other kind of hunt, can.
+ */
+export function itemStillScores(config: HuntConfig, rsnKey: string, itemId: number, counted: Pick<HuntDrop, 'id' | 'itemId' | 'rsnKey'>[]): boolean {
+  if (config.rule !== 'points' && config.rule !== 'rush') return true;
+  const it = config.items.find((i) => i.id === itemId);
+  if (config.rule === 'rush' && it?.first) return !counted.some((d) => d.itemId === itemId);
+  const once = config.repeat === 'first' || (config.rule === 'rush' && !!it?.once);
+  return !once || !counted.some((d) => d.itemId === itemId && d.rsnKey === rsnKey);
+}
+
+/** Did this counted drop score, or was it a repeat (or someone else's claimed item) worth nothing? */
+export function dropScored(config: HuntConfig, drop: Pick<HuntDrop, 'id' | 'itemId' | 'rsnKey'>, countedOldestFirst: Pick<HuntDrop, 'id' | 'itemId' | 'rsnKey'>[]): boolean {
+  if (drop.itemId == null) return true;
+  const i = countedOldestFirst.findIndex((d) => d.id === drop.id);
+  return itemStillScores(config, drop.rsnKey, drop.itemId, i < 0 ? countedOldestFirst : countedOldestFirst.slice(0, i));
+}
+
+/**
  * The drops that score: counted (not waiting on staff, not turned down), inside the window
  * (lib/h2hRules dropCounts: from the start, up to and including the end), oldest first.
  */
