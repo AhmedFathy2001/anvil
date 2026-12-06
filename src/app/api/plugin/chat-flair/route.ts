@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { flairLegacy } from '@/lib/chatFlairFeed';
 import { log } from '@/lib/logger';
+import { ifNoneMatch } from '@/lib/httpEtag';
 
 // GET /api/plugin/chat-flair — capability 'chat-flair'. Every Anvil Supporter's characters with the
 // colours (and Patron star) they wear, so the plugin can paint those names in normal game chat. The
@@ -24,6 +25,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ names: [] }, { status: 503 });
   }
   const headers = { ETag: list.etag, 'Cache-Control': 'public, max-age=60' };
-  if (request.headers.get('if-none-match') === list.etag) return new NextResponse(null, { status: 304, headers });
+  if (ifNoneMatch(request) === list.etag) return new NextResponse(null, { status: 304, headers });
   return new NextResponse(list.body, { headers: { ...headers, 'Content-Type': 'application/json' } });
 }

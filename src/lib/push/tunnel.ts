@@ -29,7 +29,7 @@ const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export const MESSAGE_HEADERS = new Set([
   'x-rsn', 'x-rsn-hint', 'x-account-hash', 'x-world-types', 'x-world-activity', 'x-anvil-boards',
   'x-anvil-plugin-version', 'x-anvil-panel-images', 'x-anvil-glyphs', 'x-anvil-feed-tab', 'x-anvil-tab-links',
-  'x-anvil-bank-filter', 'x-anvil-text-input', 'if-none-match', 'content-type', 'accept',
+  'x-anvil-bank-filter', 'x-anvil-text-input', 'if-none-match', 'x-anvil-inm', 'content-type', 'accept',
 ]);
 /** What goes back: enough for the plugin's ETag cache, retries and body parsing. */
 const REPLY_HEADERS = ['etag', 'content-type', 'retry-after'];

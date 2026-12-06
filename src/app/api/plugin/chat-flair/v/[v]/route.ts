@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 
 import { flairFull } from '@/lib/chatFlairFeed';
 import { log } from '@/lib/logger';
+import { ifNoneMatch } from '@/lib/httpEtag';
 
 // GET /api/plugin/chat-flair/v/<v> — capability 'chat-flair-v'. The whole Supporter name list AT
 // version v, compact (lib/chatFlairWire: {v, styles, names, ix}) and pre-gzipped once per version.
@@ -31,7 +32,7 @@ export async function GET(request: Request, ctx: { params: Promise<{ v: string }
     ETag: `"flair-${full.v}"`,
     Vary: 'Accept-Encoding',
   };
-  if (request.headers.get('if-none-match') === headers.ETag) return new NextResponse(null, { status: 304, headers });
+  if (ifNoneMatch(request) === headers.ETag) return new NextResponse(null, { status: 304, headers });
   // Plain JSON only. Serving the pre-gzipped bytes with Content-Encoding: gzip got compressed a
   // second time on the way out (the proxy in front of the app), and a client without
   // Accept-Encoding got gzip bytes with no header at all: either way the plugin read garbage, so a
