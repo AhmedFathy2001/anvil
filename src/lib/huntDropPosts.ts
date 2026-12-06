@@ -99,6 +99,9 @@ export async function announceHuntDrop(dropId: number): Promise<boolean> {
     .where(and(eq(huntDrops.id, row.id), eq(huntDrops.status, 'counted'), isNull(huntDrops.postedAt)))
     .returning();
   if (claimed.length === 0 || !on) return false;
+  // A repeat of a once-only item (or a first-only item someone else claimed) scores nothing: no post.
+  const standing = await huntDropStanding(comp, row.id);
+  if (standing && !standing.scored) return false;
   const post = await postFor(comp, claimed[0]);
   if (!post) return false;
   const sent = await notifyWeeklyHuntDrop(post);

@@ -61,6 +61,8 @@ import {
   parseHunt,
   rankHunt,
   serializeHunt,
+  dropScored,
+  itemStillScores,
 } from '@/lib/itemHunt';
 import { huntRates } from '@/lib/huntRates';
 import { MAX_RUSH_ADJUST, RUSH_SAME_DEATH_MS, isGroupTarget, isRaidRepeat, oneRaidEach, raidOfTarget, rushFromInput, rushSynergy, rushTakesRaidMode, togetherRuns, rushHiscoresCheck, rushKillProofAt, type RushEvent, type RushHeldRow, type RushRules } from '@/lib/bossRushRules';
@@ -306,7 +308,7 @@ function postHuntDrops(ids: number[], what: 'post' | 'retract' = 'post'): void {
 export async function huntDropStanding(
   comp: CompetitionLike,
   dropId: number,
-): Promise<{ config: HuntConfig; drop: HuntDrop; row: HuntRow | null; bounty: BountyClaim | null } | null> {
+): Promise<{ config: HuntConfig; drop: HuntDrop; row: HuntRow | null; bounty: BountyClaim | null; scored: boolean } | null> {
   const config = parseHunt(comp.hunt);
   if (comp.type !== 'hunt' || !config) return null;
   const [participants, all, rush] = await Promise.all([getEffectiveParticipants(comp.id), huntDropRows(comp.id), rushCounts(config, comp.id)]);
@@ -319,7 +321,8 @@ export async function huntDropStanding(
   const rows = rankHunt(config, huntEntrants(config, participants, rates, huntStat(config) != null, rush), upTo, windowOf(comp));
   // The bounty place this drop claimed, if any: decided over the same drops, so it is the place it took.
   const bounty = huntBountyClaims(config, upTo, windowOf(comp)).find((c) => c.dropId === dropId) ?? null;
-  return { config, drop, row: rows.find((r) => huntRsnKey(r.rsn) === drop.rsnKey) ?? null, bounty };
+  const scored = dropScored(config, drop, countedDrops(upTo, windowOf(comp)));
+  return { config, drop, row: rows.find((r) => huntRsnKey(r.rsn) === drop.rsnKey) ?? null, bounty, scored };
 }
 
 export interface HuntStandings {
@@ -462,11 +465,15 @@ export async function huntTargetsFor(clanId: number, rsn: string | null | undefi
     const entered = (await getEffectiveParticipants(comp.id)).some((p) => huntRsnKey(p.rsn) === me);
     if (!entered) continue;
     const hunt = (comp.title || defaultHuntTitle(config)).slice(0, 60);
+    // Items that can no longer score for them (a once-only row they have, a first-only row taken)
+    // get no popup: the drop is still reported and filed, it just is not news.
+    const counted = countedDrops((await huntDropRows(comp.id)).map(toHuntDrop), windowOf(comp));
+    const scores = (id: number) => itemStillScores(config, me, id, counted.map((d) => ({ ...d, rsnKey: huntRsnKey(d.rsnKey.replace(/[_-]/g, ' ')) })));
     const rows =
       config.target === 'pets' && config.v !== 2
         ? huntPets(config).map((p) => ({ id: p.id, name: p.name, sources: [] as string[] }))
         : config.items.map((it) => ({ id: it.id, name: it.name, sources: it.pet ? [] : it.sources }));
-    for (const r of rows) out.push({ competitionId: comp.id, hunt, itemId: r.id, name: r.name, sources: r.sources });
+    for (const r of rows) if (scores(r.id)) out.push({ competitionId: comp.id, hunt, itemId: r.id, name: r.name, sources: r.sources });
   }
   return out;
 }
