@@ -15,3 +15,10 @@ test('If-None-Match wins over X-Anvil-Inm when both are sent', () => {
   assert.equal(ifNoneMatch(req({ 'If-None-Match': 'a', 'X-Anvil-Inm': 'b' })), 'a');
   assert.equal(ifNoneMatch(req({})), null);
 });
+
+test('neither the 200 nor the 304 can be stored by a shared cache', () => {
+  const ok = jsonWithEtag(req({}), { a: 1 });
+  const etag = ok.headers.get('ETag')!;
+  assert.equal(ok.headers.get('Cache-Control'), 'private, no-cache');
+  assert.equal(jsonWithEtag(req({ 'X-Anvil-Inm': etag }), { a: 1 }).headers.get('Cache-Control'), 'private, no-cache');
+});

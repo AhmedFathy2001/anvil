@@ -19,11 +19,14 @@ export function ifNoneMatch(request: Request): string | null {
   return request.headers.get('if-none-match') ?? request.headers.get('x-anvil-inm');
 }
 
+// Per-caller answers, and a 304 can come from X-Anvil-Inm, which no shared cache keys on: never store them there.
+const NO_SHARED_CACHE = 'private, no-cache';
+
 export function jsonWithEtag(request: Request, payload: unknown): Response {
   const body = JSON.stringify(payload);
   const etag = 'W/"' + crypto.createHash('sha1').update(body).digest('base64') + '"';
   if (ifNoneMatch(request) === etag) {
-    return new Response(null, { status: 304, headers: { ETag: etag } });
+    return new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': NO_SHARED_CACHE } });
   }
-  return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json', ETag: etag } });
+  return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json', ETag: etag, 'Cache-Control': NO_SHARED_CACHE } });
 }
