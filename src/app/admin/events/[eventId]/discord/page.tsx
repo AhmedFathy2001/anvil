@@ -5,9 +5,10 @@ import { eventCohosts, teams } from '@/db/schema';
 import EventDiscordServerPanel from '@/components/EventDiscordServerPanel';
 import { requireEventForPage } from '@/lib/eventScope';
 import EventWebhooksPanel from '../teams/EventWebhooksPanel';
-import EventChatFeedCard from './EventChatFeedCard';
 import EventDiscordClient from './EventDiscordClient';
 import EventDiscordInventory from './EventDiscordInventory';
+import ClanLink from '@/components/ClanLink';
+import { tabHref } from '@/lib/eventSettingsTabs';
 import { requireClan } from '@/lib/clanContext';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { idParam } from '@/lib/routeIds';
@@ -18,7 +19,7 @@ export const dynamic = 'force-dynamic';
  * Everything this event does in Discord, in one place: what Anvil made in the clan's server right now
  * (and the fixes for it), what posts where (on top of the clan's
  * defaults), the event's team channels and roles, an event server for co-hosted boards, and extra
- * channels that get a copy.
+ * channels that get a copy. The event chat and the in-game drops feed are on Settings › Chat.
  */
 export default async function EventDiscordPage({ params }: { params: Promise<{ eventId: string }> }) {
   const id = idParam((await params).eventId);
@@ -39,9 +40,14 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
       <div id="event-discord-posts" className="scroll-mt-24">
         <EventDiscordClient eventId={id} hasCohosts={!creator && cohosts.length > 0} />
       </div>
-      <div id="event-chat" className="scroll-mt-24">
-        <EventChatFeedCard eventId={id} creator={creator} />
-      </div>
+      {/* The event chat and drops feed moved to Settings › Chat; old #event-chat links land here. */}
+      <p id="event-chat" className="scroll-mt-24 text-sm text-text-muted">
+        Chat settings moved to the{' '}
+        <ClanLink href={tabHref(id, 'chat')} className="text-gold hover:underline">
+          Chat tab in this event&rsquo;s settings
+        </ClanLink>
+        .
+      </p>
       {!creator && (
         <div id="event-discord-server" className="scroll-mt-24">
           <EventDiscordServerPanel eventId={id} />

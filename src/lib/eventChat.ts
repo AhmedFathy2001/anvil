@@ -534,6 +534,47 @@ export async function auditTeamChatsPrivate(
     .catch((err) => log.warn('event-chat.audit-failed', { eventType: 'event_chat_staff_read_changed', message: (err as Error).message }));
 }
 
+/** The host's other chat switches on Settings › Chat, each its own audit line (auditEventChatSetting). */
+export const EVENT_CHAT_SETTING_AUDIT = {
+  chatEnabled: { eventType: 'event_chat_switched', name: 'Event chat' },
+  chatFeed: { eventType: 'event_chat_feed_switched', name: 'In-game drops feed' },
+  chatTag: { eventType: 'event_chat_tag_changed', name: 'Chatbox tag' },
+} as const;
+
+/**
+ * Event chat on/off, the in-game drops feed on/off, or the chatbox tag changed (api/admin/events/[id]/
+ * chat-feed): one line in the host clan's audit log with the old and new value and who did it, like
+ * auditTeamChatsPrivate. No change, no line. Never fails the save.
+ */
+export async function auditEventChatSetting(
+  by: { clanId: number; byUserId: number | null },
+  event: { id: number; name?: string | null },
+  setting: keyof typeof EVENT_CHAT_SETTING_AUDIT,
+  was: boolean | string | null,
+  now: boolean | string | null,
+): Promise<void> {
+  if (was === now) return;
+  const { eventType, name } = EVENT_CHAT_SETTING_AUDIT[setting];
+  const on = event.name ? ` for ${event.name}` : '';
+  const notes =
+    typeof now === 'boolean'
+      ? `${name} turned ${now ? 'on' : 'off'}${on}`
+      : now
+        ? `${name} set to "${now}"${on}`
+        : `${name} back to the one from the event name${on}`;
+  await db
+    .insert(clanAuditLog)
+    .values({
+      clanId: by.clanId,
+      eventType,
+      actorUserId: by.byUserId,
+      oldValue: JSON.stringify({ eventId: event.id, [setting]: was }),
+      newValue: JSON.stringify({ eventId: event.id, [setting]: now }),
+      notes,
+    })
+    .catch((err) => log.warn('event-chat.audit-failed', { eventType, message: (err as Error).message }));
+}
+
 /**
  * Who a channel's lines are pushed to: a team's channel to that team's players and the staff running
  * THIS board, by name (never the board's room, which also holds watchers); 'all' and 'announce' to

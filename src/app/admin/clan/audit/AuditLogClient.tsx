@@ -128,6 +128,11 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   editor_boards_set: { label: 'Board editor access set', color: 'text-gold' },
   event_entry_gates_changed: { label: 'Event entry rules changed', color: 'text-text-muted' },
   event_chat_staff_read_changed: { label: 'Staff reading team chats changed', color: 'text-gold' },
+  event_chat_switched: { label: 'Event chat turned on or off', color: 'text-gold' },
+  event_chat_feed_switched: { label: 'In-game drops feed turned on or off', color: 'text-gold' },
+  event_chat_tag_changed: { label: 'Chatbox tag changed', color: 'text-text-muted' },
+  event_chat_paused: { label: 'Event chat paused', color: 'text-yellow-400' },
+  event_chat_resumed: { label: 'Event chat reopened', color: 'text-accent-green-light' },
   fees_closed_out: { label: 'Fees closed out', color: 'text-gold' },
   // Anvil platform staff correcting an event board (lib/staffBoardEdit): the note says what and why.
   platform_board_edit: { label: 'Board changed by Anvil staff', color: 'text-gold' },

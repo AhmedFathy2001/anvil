@@ -1821,6 +1821,13 @@
       "when": 1796514294959,
       "tag": "0323_feedback_surveys",
       "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1796515184196,
+      "tag": "0324_event_chat_default_on",
+      "breakpoints": true
     }
   ]
 }

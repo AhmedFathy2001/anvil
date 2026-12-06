@@ -170,3 +170,24 @@ test('switch on again: staff read every team, lines reach the board’s runners,
   const rows = await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.eventType, 'event_chat_staff_read_changed'));
   assert.equal(rows.length, 1);
 });
+
+test('event chat, the drops feed and the chatbox tag are audit-logged with who did it', async () => {
+  await C.auditEventChatSetting({ clanId, byUserId: u.Hana }, { id: eventId, name: 'Winter Bingo' }, 'chatEnabled', true, false);
+  await C.auditEventChatSetting({ clanId, byUserId: u.Hana }, { id: eventId, name: 'Winter Bingo' }, 'chatFeed', false, true);
+  await C.auditEventChatSetting({ clanId, byUserId: u.Hana }, { id: eventId }, 'chatTag', null, 'WB');
+  await C.auditEventChatSetting({ clanId, byUserId: u.Hana }, { id: eventId }, 'chatTag', 'WB', null);
+  // No change, no line.
+  await C.auditEventChatSetting({ clanId, byUserId: u.Hana }, { id: eventId }, 'chatFeed', true, true);
+  const rows = (await db.select().from(s.clanAuditLog).where(eq(s.clanAuditLog.clanId, clanId))).filter((r) => r.eventType.startsWith('event_chat_') && r.eventType !== 'event_chat_staff_read_changed');
+  const by = (t: string) => rows.filter((r) => r.eventType === t);
+  assert.equal(by('event_chat_switched').length, 1);
+  assert.equal(by('event_chat_feed_switched').length, 1);
+  assert.equal(by('event_chat_tag_changed').length, 2);
+  const [chat] = by('event_chat_switched');
+  assert.equal(chat.actorUserId, u.Hana);
+  assert.deepEqual(JSON.parse(chat.oldValue!), { eventId, chatEnabled: true });
+  assert.deepEqual(JSON.parse(chat.newValue!), { eventId, chatEnabled: false });
+  assert.equal(chat.notes, 'Event chat turned off for Winter Bingo');
+  assert.equal(by('event_chat_feed_switched')[0].notes, 'In-game drops feed turned on for Winter Bingo');
+  assert.deepEqual(by('event_chat_tag_changed').map((r) => r.notes).sort(), ['Chatbox tag back to the one from the event name', 'Chatbox tag set to "WB"']);
+});

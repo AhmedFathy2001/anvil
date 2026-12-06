@@ -1,4 +1,5 @@
 import ClanLink from '@/components/ClanLink';
+import LaterPrice from '@/components/LaterPrice';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import { REFERRAL_MILESTONES as MILESTONES } from '@/lib/referralRules';
 import { SITE } from '@/lib/site';
@@ -126,6 +127,7 @@ export default function SupporterSection({
                   </span>
                 )}
                 <span className="rounded-full border border-card-border px-2.5 py-0.5 text-text-muted">from $1 a month</span>
+                <LaterPrice amount={1} per=" a month" whole className="self-center" />
                 <span className="rounded-full border border-card-border px-2.5 py-0.5 text-text-muted">cancel any time</span>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-3">

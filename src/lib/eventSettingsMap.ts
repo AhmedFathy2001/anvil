@@ -26,6 +26,14 @@ export interface MapFacts {
   signupFee: number | null;
   teamPlacement: string;
   teamCount: number | null;
+  /** events.chat_enabled: the board's event chat in the plugin. */
+  chatEnabled: boolean;
+  /** events.chat_paused. */
+  chatPaused: boolean;
+  /** events.chat_feed: the in-game drops feed. */
+  chatFeed: boolean;
+  /** Not events.rules teamChatsPrivate (lib/eventChatRules readsEveryTeam). */
+  staffReadTeamChats: boolean;
   /** Formats a date for the viewer (their own time zone, in the browser). */
   fmtDate: (iso: string) => string;
 }
@@ -87,6 +95,14 @@ function valueFor(id: string, f: MapFacts): string | null {
       return `${f.signupsEnabled ? 'Sign-up form on' : 'No sign-up form'}, ${f.signupFee ? `${f.signupFee.toLocaleString('en-US')} gp fee` : 'no fee'}`;
     case 'teams':
       return `${PLACEMENT_WORDS[f.teamPlacement] ?? 'Host drafts'}${f.teamPlacement === 'auto' ? `, ${f.teamCount ?? 4} teams` : ''}`;
+    case 'event-chat':
+      return f.chatEnabled ? 'On' : 'Off';
+    case 'team-chats':
+      return f.staffReadTeamChats ? 'Yes' : 'No, team chats are private';
+    case 'pause-chat':
+      return f.chatEnabled ? (f.chatPaused ? 'Paused' : 'Open') : null;
+    case 'chat-feed':
+      return f.chatFeed ? 'On' : 'Off';
     default:
       return null;
   }

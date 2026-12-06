@@ -84,7 +84,7 @@ export function eventRailGroups(opts: {
     matchPrefix: true,
   };
   const settings = { href: `${base}/settings`, label: 'Settings', icon: '⚙', sprite: 'hammer' as const, matchPrefix: true };
-  // What this event posts, where, who it pings, its team channels and the in-game chat feed. It was
+  // What this event posts, where, who it pings and its team channels (chat is on Settings › Chat). It was
   // reachable only from a link on Settings → Entry and the settings search.
   const discord = { href: `${base}/discord`, label: 'Discord', icon: '✉', sprite: 'discord' as const, matchPrefix: true };
 

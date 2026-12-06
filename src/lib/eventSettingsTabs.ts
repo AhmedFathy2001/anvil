@@ -4,15 +4,17 @@
 //
 // A creator space and a clan are DIFFERENT shapes, not one page with parts hidden:
 //
-//   space   Event · Board & play · Viewers · Rules · Stream · More
-//   clan    Event · Board & play · Entry & co-hosts · Rules · Staff · (Stream) · More
+//   space   Event · Board & play · Viewers · Rules · Chat · Stream · More
+//   clan    Event · Board & play · Entry & co-hosts · Rules · Chat · Staff · (Stream) · More
 //
 // The order is the order a host needs them, matching the guide strip: what the event is and when it
-// runs, how its board opens, who can get in, the rules they play by, who helps run it.
+// runs, how its board opens, who can get in, the rules they play by, how they talk, who helps run it.
+// Chat (event chat, team-chat privacy, pause, the in-game drops feed) sat in a card on the event's
+// Discord page; it has its own tab on both shapes, since every board can have it.
 //
 // The same panels back both where they mean the same thing; the words are the host's.
 
-export type SettingsTab = 'event' | 'board' | 'rules' | 'access' | 'staff' | 'stream' | 'more';
+export type SettingsTab = 'event' | 'board' | 'rules' | 'access' | 'chat' | 'staff' | 'stream' | 'more';
 
 export interface SettingsKind {
   /** A creator space (lib/creatorSpaces isCreatorSpace). */
@@ -35,23 +37,25 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
   board: () => 'When tiles are revealed, how they open, who sees the standings, and which game-mode worlds count.',
   access: (k) => (k.creator ? 'Who can see this event and who can join it, by their channel or role.' : 'Who can see and enter this event, and any clans you co-host it with.'),
   rules: () => 'The rules your players follow, and posting them to Discord.',
+  chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
   staff: () => 'The people who help run this event: board editors and treasurers.',
   stream: (k) => (k.creator ? 'The stream overlay, channel panels, and the moderators for the stream.' : 'The stream overlay and channel panels.'),
   more: () => 'Copy this event, save it as a template, share the board, repair counts, or delete it.',
 };
 
-const SLUG: Record<SettingsTab, string> = { event: '', board: 'board', rules: 'rules', access: 'access', staff: 'staff', stream: 'stream', more: 'more' };
+const SLUG: Record<SettingsTab, string> = { event: '', board: 'board', rules: 'rules', access: 'access', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
 
 export function tabsFor(kind: SettingsKind): TabInfo[] {
   const t = (key: SettingsTab, label: string): TabInfo => ({ key, slug: SLUG[key], label, blurb: BLURB[key](kind) });
   if (kind.creator) {
-    return [t('event', 'Event'), t('board', 'Board & play'), t('access', 'Viewers'), t('rules', 'Rules'), t('stream', 'Stream'), t('more', 'More')];
+    return [t('event', 'Event'), t('board', 'Board & play'), t('access', 'Viewers'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }
   return [
     t('event', 'Event'),
     t('board', 'Board & play'),
     t('access', 'Entry & co-hosts'),
     t('rules', 'Rules'),
+    t('chat', 'Chat'),
     t('staff', 'Staff'),
     ...(kind.streams ? [t('stream', 'Stream')] : []),
     t('more', 'More'),
@@ -112,6 +116,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     tab: 'access',
     only: (k) => !k.creator,
   },
+  { id: 'event-chat', label: 'Event chat', keywords: ['chat', 'board chat', 'plugin chat', 'feed tab', 'turn on chat', 'chatbox tag', 'chat tag', 'talk'], tab: 'chat' },
+  { id: 'team-chats', label: 'Staff can read every team’s chat', keywords: ['team chat', 'team chats', 'private', 'privacy', 'staff read', 'chat'], tab: 'chat' },
+  { id: 'pause-chat', label: 'Pause chat', keywords: ['pause', 'pause chat', 'read-only', 'lock chat', 'freeze', 'raid', 'spam', 'chat'], tab: 'chat' },
+  { id: 'chat-feed', label: 'In-game drops feed', keywords: ['feed', 'chat feed', 'drops feed', 'runelite chat', 'game chat', 'drops', 'completions', 'chat'], tab: 'chat' },
+  { id: 'chat-moderation', label: 'Chat moderation', keywords: ['moderate', 'moderation', 'mute', 'ban', 'timeout', 'delete messages', 'slow mode', 'chat'], tab: 'chat' },
   { id: 'staff', label: 'Board staff', keywords: ['board editor', 'treasurer', 'helpers', 'mods', 'moderators', 'staff', 'editor'], tab: staffTab },
   {
     id: 'overlay',

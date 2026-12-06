@@ -46,6 +46,8 @@ export interface CardButton {
   /** Null with `soon`: this row has had its trial and the pay-now checkout is not configured yet. */
   href: string | null;
   detail: string;
+  /** The tier's monthly price, for the later price beside it (components/LaterPrice). */
+  priceUsd?: number | null;
   soon?: boolean;
   /** "Skip trial, pay now", beside a "Start free trial" button. */
   skipHref?: string | null;
@@ -77,7 +79,7 @@ export interface BillingCardModel {
   /** The one button: a checkout from the row's own catalogue. Null when none fits or none is configured. */
   upgrade: CardButton | null;
   /** Every other tier above the current one, each its own checkout: the button is a suggestion, not the only way up. */
-  others: { label: string; href: string; detail: string }[];
+  others: { label: string; href: string; detail: string; priceUsd: number | null }[];
   /** The Gumroad membership behind it, ended or not — its manage page updates the card, cancels or restarts. */
   subscriptionId: string | null;
   /** On free with nothing to offer yet. */
@@ -127,6 +129,7 @@ function buttonFor(row: OwnedBillingRow, tier: Plan | CreatorPlan, label: string
     label: buttons.kind === 'trial' ? `${wording.primary.label}: ${tier.name}` : wording.primary.label,
     href: wording.primary.href,
     detail,
+    priceUsd: tier.priceUsd,
     soon: buttons.kind === 'soon',
     skipHref: wording.secondary?.href ?? null,
     note,
@@ -182,7 +185,7 @@ export function clanCardModel(row: OwnedBillingRow, members: number, now = Date.
           .filter((p) => p !== higher && plan.memberCap != null && p.memberCap! > plan.memberCap && p.memberCap! >= members)
           .flatMap((p) => {
             const to = buttonFor(row, p, p.name, '', false)?.href;
-            return to ? [{ label: p.name, href: to, detail: `up to ${p.memberCap?.toLocaleString('en-US')} members · $${p.priceUsd}/mo` }] : [];
+            return to ? [{ label: p.name, href: to, detail: `up to ${p.memberCap?.toLocaleString('en-US')} members, $${p.priceUsd}/mo`, priceUsd: p.priceUsd }] : [];
           });
   return {
     ...extrasOf(row, now),
@@ -254,7 +257,7 @@ export function creatorCardModel(
           .flatMap((p) => {
             const to = buttonFor(row, p, p.name, '', false)?.href;
             return to
-              ? [{ label: p.name, href: to, detail: [p.playersPerEvent != null ? `up to ${p.playersPerEvent.toLocaleString('en-US')} players at once` : null, `$${p.priceUsd}/mo`].filter(Boolean).join(' · ') }]
+              ? [{ label: p.name, href: to, detail: [p.playersPerEvent != null ? `up to ${p.playersPerEvent.toLocaleString('en-US')} players at once` : null, `$${p.priceUsd}/mo`].filter(Boolean).join(', '), priceUsd: p.priceUsd }]
               : [];
           });
   return {

@@ -288,6 +288,9 @@ export async function createPracticeBoard(
         rules,
         // The copied board's in-game chat feed comes along — it is one of the things being tested.
         chatFeed: source?.chatFeed ?? false,
+        // No event chat, though new boards default it on: a practice board has no Chat settings
+        // (lib/practiceGuard refuses api/admin/events/[id]/chat-feed), so nobody could pause or turn it off.
+        chatEnabled: false,
         // Teams are placed here, by hand; nothing joins on its own. Solo reads as a real solo board.
         teamPlacement: input.sides === 1 ? 'solo' : 'draft',
         draftStatus: 'complete',
