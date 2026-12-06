@@ -126,7 +126,8 @@ export interface HuntView {
   line: string;
   rule: HuntRule;
   /** A points hunt: each item and what it scores, for the line under the title. */
-  points: { name: string; points: number }[] | null;
+  /** `limit`: a Boss Rush item set to score once per player, or only for the first player to get it. */
+  points: { name: string; points: number; limit?: 'once' | 'first' }[] | null;
   /** Boss Rush: its scoring on one line ("1 kill = 1 pt, each death -1, plugin kills only"). */
   rushRules: string | null;
   /** A points hunt: only each player's first drop of each item scores. */
@@ -235,7 +236,7 @@ export function buildHuntView(
     kindWord: huntKindWord(config),
     line: huntLine(config, comp.metric),
     rule: config.rule,
-    points: config.rule === 'points' ? config.items.map((it) => ({ name: it.name, points: it.points ?? 1 })) : config.rule === 'rush' ? config.items.filter((it) => (it.points ?? 0) > 0).map((it) => ({ name: it.name, points: it.points ?? 0 })) : null,
+    points: config.rule === 'points' ? config.items.map((it) => ({ name: it.name, points: it.points ?? 1 })) : config.rule === 'rush' ? config.items.filter((it) => (it.points ?? 0) > 0).map((it) => ({ name: it.name, points: it.points ?? 0, ...(it.first ? { limit: 'first' as const } : it.once ? { limit: 'once' as const } : {}) })) : null,
     rushRules: isRush(config) ? rushRulesWords(config.rush) : null,
     firstOfEach: (config.rule === 'points' || config.rule === 'rush') && config.repeat === 'first',
     endingWords: huntEndingWords(config.ends),

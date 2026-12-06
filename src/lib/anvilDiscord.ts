@@ -289,8 +289,47 @@ export async function sweepAnvilSupporterRoles(now = Date.now()): Promise<number
   if (batch.length === SWEEP_BATCH) {
     await setPlatformSetting(SWEEP_CURSOR_KEY, String(batch[batch.length - 1].id));
   } else {
+    changed += await sweepRoleHolders(token, cfg);
     await setPlatformSetting(SWEEP_CURSOR_KEY, null);
     await setPlatformSetting(SWEEP_AT_KEY, String(now));
+  }
+  return changed;
+}
+
+/**
+ * The other side of the sweep: everyone in the server wearing an Anvil role. Someone with no
+ * supporter row at all (a row removed, a Discord account changed, a role given by hand) is never
+ * reached from the rows, so they kept the role for good. Listing members needs the bot's Server
+ * Members intent; without it this logs once and the row sweep still runs.
+ */
+async function sweepRoleHolders(token: string, cfg: AnvilDiscordConfig): Promise<number> {
+  const managed = new Set(ANVIL_ROLE_KEYS.map((k) => cfg.roleIds[k]).filter((id): id is string => !!id));
+  const holders: string[] = [];
+  let after = '0';
+  for (let page = 0; page < 50; page++) {
+    const res = await discordRest(token, `/guilds/${cfg.guildId}/members?limit=1000&after=${after}`);
+    if (!res.ok) {
+      log.warn('anvil-discord.list-members-failed', { status: res.status });
+      return 0;
+    }
+    const members = (await res.json()) as DiscordGuildMember[];
+    for (const m of members) if (m.user?.id && m.roles?.some((r) => managed.has(r))) holders.push(m.user.id);
+    if (members.length < 1000) break;
+    after = members[members.length - 1].user?.id ?? after;
+  }
+  let changed = 0;
+  for (const discordId of holders) {
+    try {
+      const logins = await db.select({ id: users.id }).from(users).where(eq(users.discordId, discordId));
+      let tier: SupporterTierId | null = null;
+      for (const l of logins) {
+        const state = await supporterForUser(l.id);
+        if (state && (!tier || SUPPORTER_TIERS[state.tier.id].rank > SUPPORTER_TIERS[tier].rank)) tier = state.tier.id;
+      }
+      if ((await syncMember(token, cfg, discordId, tier)) === 'changed') changed++;
+    } catch (err) {
+      log.warn('anvil-discord.sweep-holder-failed', {}, err);
+    }
   }
   return changed;
 }

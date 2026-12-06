@@ -37,6 +37,15 @@ test('cancelling keeps the tier until the paid term ends, then it stops', () => 
   assert.equal(rowInForce(row({ status: 'cancelling', currentPeriodEnd: '2026-10-20T00:00:00Z' }), NOW), false);
 });
 
+test('an active membership lapses when no renewal came within the grace after its period end', () => {
+  const day = 24 * 60 * 60 * 1000;
+  const at = (ms: number) => new Date(ms).toISOString();
+  assert.equal(rowInForce(row({ status: 'active', currentPeriodEnd: at(NOW + day) }), NOW), true, 'term still running');
+  assert.equal(rowInForce(row({ status: 'active', currentPeriodEnd: at(NOW - day) }), NOW), true, 'renewal charge still coming');
+  assert.equal(rowInForce(row({ status: 'active', currentPeriodEnd: at(NOW - 4 * day) }), NOW), false, 'no renewal: lapsed');
+  assert.equal(rowInForce(row({ status: 'active', currentPeriodEnd: null }), NOW), true, 'no end on record still counts');
+});
+
 test('ended and refunded memberships grant nothing', () => {
   assert.equal(rowInForce(row({ status: 'ended' }), NOW), false);
   assert.equal(rowInForce(row({ status: 'refunded' }), NOW), false);

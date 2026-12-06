@@ -71,7 +71,7 @@ test('a paid upgrade during a gift: once they pay for more than the gift, the pa
   const upgraded = supporterStanding([{ ...paid('patron') }, gift('champion', NOW + 30 * DAY)], NOW);
   assert.deepEqual([upgraded.paid, upgraded.effective, upgraded.source], ['patron', 'patron', 'paid']);
   // ...and when the gift later ends, nothing changes for them.
-  assert.equal(supporterStanding([paid('patron'), gift('champion', NOW + 30 * DAY)], NOW + 31 * DAY).effective, 'patron');
+  assert.equal(supporterStanding([paid('patron', 'active', NOW + 60 * DAY), gift('champion', NOW + 30 * DAY)], NOW + 31 * DAY).effective, 'patron');
 });
 
 test('a paid downgrade during a gift: the gift still holds them up until it ends, then the new paid tier', () => {
