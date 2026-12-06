@@ -98,3 +98,15 @@ test('the pre-trip check is on at beta or local addresses only, unless TRIP_CHEC
     for (const [k, v] of Object.entries(saved)) if (v === undefined) delete env[k]; else env[k] = v;
   }
 });
+
+test('the push socket host is advertised only with the socket on, and only as a bare host name', () => {
+  setEnv({ PUSH_WS: '1', PUSH_PUBLIC_HOST: 'push.anvilosrs.com' });
+  assert.equal((serverInfo() as { push?: string }).push, 'push.anvilosrs.com');
+  setEnv({ PUSH_WS: undefined });
+  assert.equal((serverInfo() as { push?: string }).push, undefined, 'no socket, nothing to dial');
+  setEnv({ PUSH_WS: '1', PUSH_PUBLIC_HOST: 'https://evil.example/x' });
+  assert.equal((serverInfo() as { push?: string }).push, undefined, 'a URL is not a host');
+  setEnv({ PUSH_WS: '1', PUSH_PUBLIC_HOST: undefined });
+  assert.equal((serverInfo() as { push?: string }).push, undefined, 'unset: the plugin keeps the site host');
+  setEnv({ PUSH_WS: undefined });
+});

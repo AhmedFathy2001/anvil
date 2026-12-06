@@ -63,3 +63,38 @@ test('IPv6 is throttled by its /64, so rotating the interface half buys nothing'
   const req = (headers: Record<string, string>) => ({ headers: new Headers(headers) });
   withCf(true, () => assert.equal(getClientIp(req({ 'cf-connecting-ip': '2001:db8:1:2:3:4:5:6' })), '2001:db8:1:2::/64'));
 });
+
+// ── Bunny in front: its edge rule's signed header names the visitor ──
+const withEdge = <T>(secret: string | undefined, fn: () => T): T => {
+  const prev = process.env.BUNNY_EDGE_SECRET;
+  if (secret === undefined) delete process.env.BUNNY_EDGE_SECRET;
+  else process.env.BUNNY_EDGE_SECRET = secret;
+  try {
+    return withCf(true, fn);
+  } finally {
+    if (prev === undefined) delete process.env.BUNNY_EDGE_SECRET;
+    else process.env.BUNNY_EDGE_SECRET = prev;
+  }
+};
+const SECRET = 'a'.repeat(8) + 'b'.repeat(8) + 'c'.repeat(16);
+
+test('through Bunny, the signed X-Anvil-Edge-Ip beats Cloudflare\'s header (which names a Bunny server)', () => withEdge(SECRET, () => {
+  const req = (headers: Record<string, string>) => ({ headers: new Headers(headers) });
+  assert.equal(getClientIp(req({ 'x-anvil-edge': SECRET, 'x-anvil-edge-ip': '41.47.1.2', 'cf-connecting-ip': '185.152.64.17' })), '41.47.1.2');
+  assert.equal(getClientIp(req({ 'x-anvil-edge': SECRET, 'x-anvil-edge-ip': '2001:db8:1:2:3:4:5:6', 'cf-connecting-ip': '185.152.64.17' })), '2001:db8:1:2::/64');
+}));
+
+test('X-Anvil-Edge-Ip without the right secret is a client\'s own words and is ignored', () => withEdge(SECRET, () => {
+  const req = (headers: Record<string, string>) => ({ headers: new Headers(headers) });
+  assert.equal(getClientIp(req({ 'x-anvil-edge-ip': '6.6.6.6', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9');
+  assert.equal(getClientIp(req({ 'x-anvil-edge': SECRET.slice(0, -1) + 'x', 'x-anvil-edge-ip': '6.6.6.6', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9');
+  assert.equal(getClientIp(req({ 'x-anvil-edge': SECRET + 'x', 'x-anvil-edge-ip': '6.6.6.6', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9');
+  // A signed header that is not an address falls through too.
+  assert.equal(getClientIp(req({ 'x-anvil-edge': SECRET, 'x-anvil-edge-ip': '%{User.IP}', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9');
+}));
+
+test('no BUNNY_EDGE_SECRET (or a short one): the edge headers are never trusted', () => {
+  const req = (headers: Record<string, string>) => ({ headers: new Headers(headers) });
+  withEdge(undefined, () => assert.equal(getClientIp(req({ 'x-anvil-edge': '', 'x-anvil-edge-ip': '6.6.6.6', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9'));
+  withEdge('short', () => assert.equal(getClientIp(req({ 'x-anvil-edge': 'short', 'x-anvil-edge-ip': '6.6.6.6', 'cf-connecting-ip': '9.9.9.9' })), '9.9.9.9'));
+});
