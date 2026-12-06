@@ -15,7 +15,7 @@ import { refusePractice } from '@/lib/practiceGuard';
 
 // The board's in-game chat feed switch (lib/chatFeed): every team's notable drops and tile completions
 // in every participant's RuneLite chat. Host admins only — it shows each team what the others are
-// getting, which is the host's call. The same card holds the event chat's switches (lib/eventChat):
+// getting, which is the host's call. The same tab (admin Settings › Chat) holds the event chat's switches (lib/eventChat):
 // on/off for the board's private chat in the plugin's Feed tab, pause, and "Staff can read every
 // team's chat" (events.rules teamChatsPrivate; lib/eventChatRules readsEveryTeam), which is audit-logged.
 

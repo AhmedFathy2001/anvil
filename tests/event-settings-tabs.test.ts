@@ -12,8 +12,8 @@ const clan = { creator: false, streams: false };
 const streamingClan = { creator: false, streams: true };
 
 test('a space and a clan get their own tab sets', () => {
-  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Board & play', 'Viewers', 'Rules', 'Stream', 'More']);
-  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Rules', 'Staff', 'More']);
+  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Board & play', 'Viewers', 'Rules', 'Chat', 'Stream', 'More']);
+  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Rules', 'Chat', 'Staff', 'More']);
   assert.ok(tabsFor(streamingClan).some((t) => t.key === 'stream'), 'a streaming clan gets the Stream tab');
 });
 
@@ -59,6 +59,18 @@ test('things that live elsewhere in the event are found too, after settings', ()
   assert.equal(searchSettings('zzzz', 7, clan).length, 0);
   assert.equal(searchSettings('rules discord', 7, clan)[0].id, 'rulebook', 'every word must match');
   assert.equal(searchSettings('house rules', 7, space)[0].href, '/admin/events/7/settings/rules#rulebook', 'the rules have their own tab');
+});
+
+test('everything chat is on the Chat tab, for a clan and a space alike', () => {
+  for (const kind of [clan, space]) {
+    const chat = searchSettings('chat', 7, kind).map((h) => h.id);
+    for (const id of ['event-chat', 'team-chats', 'pause-chat', 'chat-feed', 'chat-moderation']) assert.ok(chat.includes(id), `chat finds ${id}`);
+    assert.equal(searchSettings('team chat', 7, kind)[0].href, '/admin/events/7/settings/chat#team-chats');
+    assert.equal(searchSettings('pause', 7, kind)[0].href, '/admin/events/7/settings/chat#pause-chat');
+    assert.ok(searchSettings('feed', 7, kind).some((h) => h.href === '/admin/events/7/settings/chat#chat-feed'));
+    assert.equal(searchSettings('chat', 7, kind).filter((h) => h.elsewhere && h.where === 'Discord tab').length, 0, 'not on the Discord page any more');
+  }
+  assert.equal(tabHref(7, 'chat'), '/admin/events/7/settings/chat');
 });
 
 test('every index entry has a unique id', () => {

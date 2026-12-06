@@ -51,7 +51,7 @@ export interface SettingEntry {
    * opened from inside an event, the search goes to that event's `eventPath` instead.
    */
   readonly needsEvent?: boolean;
-  /** With needsEvent: the page under /admin/events/<id>/ — 'settings/board#reveal', 'discord#event-chat'. */
+  /** With needsEvent: the page under /admin/events/<id>/ — 'settings/board#reveal', 'discord#event-discord-posts'. */
   readonly eventPath?: string;
   /** With needsEvent: a weekly competition's page (/admin/events/weekly/<id>/…) rather than a board's. */
   readonly weekly?: boolean;
@@ -1392,7 +1392,6 @@ const EVENT_PAGES: readonly (readonly [string, string, string, string, readonly 
   ['proofs', 'proofs', 'Event proofs', 'Open an event, then Proofs: every submission on the board, flagged or not.', ['submissions', 'screenshots', 'evidence']],
   ['prizes', 'payouts', 'Event prizes & payouts', 'Open an event, then Prizes: the pot, places and who gets paid.', ['payouts', 'prize pool', 'pot', 'rewards', 'winners']],
   ['discord', 'discord', 'Event Discord', 'Open an event, then Discord: which posts this event sends, where, and who they ping.', ['announcements', 'channel', 'webhook', 'ping', 'roles', 'presets', 'quiet', 'silent']],
-  ['discord-chat', 'discord#event-chat', 'Event chat and in-game feed', 'Open an event, then Discord: players’ chat in the plugin (it slows itself when busy; mods mute and pause) and the drops feed in RuneLite chat.', ['event chat', 'slow mode', 'mute', 'pause chat', 'chat feed', 'runelite chat', 'plugin chat']],
   ['discord-server', 'discord#event-discord-server', 'Event Discord server', 'Open an event, then Discord: a shared server for a co-hosted event, and the join link for players.', ['joint server', 'co-host', 'event server', 'join link', 'invite']],
   ['discord-extra', 'discord#event-discord-extra', 'More Discord channels for an event', 'Open an event, then Discord: extra webhooks that get a copy of its posts.', ['extra webhook', 'copy posts', 'another server', 'webhook']],
   ['settings', 'settings', 'Event settings', 'Open an event, then Settings: dates, visibility, who can enter, rules, staff and more.', ['dates', 'visibility', 'co-host', 'editors', 'rules', 'rename']],
@@ -1427,6 +1426,11 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   access: 'Who can see the event, listing it on Anvil, invites, and whether entries need your yes.',
   gate: 'Which viewers may join: Twitch followers or subs, YouTube members, Kick, a Discord role or boosters.',
   cohosts: 'Invite another clan to run a team, what they may do with the tiles, and who holds the cash.',
+  'event-chat': 'Players’ chat in the plugin’s Feed tab for this board, and its chatbox tag. On for new boards.',
+  'team-chats': 'Whether your mods and admins who play on a team can read the other teams’ chats. Changes are logged.',
+  'pause-chat': 'Make the board’s chat read-only for everyone but staff, straight away (a spam wave, a raid).',
+  'chat-feed': 'Every team’s notable drops and completed tiles in players’ RuneLite chat while the event runs.',
+  'chat-moderation': 'Delete messages, mute, time out and ban people, and filter the chat by channel; it slows itself when busy.',
   staff: 'Give one person a job on this board only: editor or treasurer.',
   overlay: 'OBS overlay links, their look, celebrations on stream, and channel panels.',
   clone: 'Copy the settings and tiles into a new event.',
@@ -1612,7 +1616,7 @@ export const NEW_SETTING_IDS: readonly string[] = [
   'discord-mode-thresholds',
   'rules-feed-deaths',
   'announce',
-  'event-discord-chat',
+  'event-setting-event-chat',
   'space-page-panels',
   'challenges',
 ];

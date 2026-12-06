@@ -23,6 +23,10 @@ const facts: MapFacts = {
   signupFee: 2_000_000,
   teamPlacement: 'auto',
   teamCount: 4,
+  chatEnabled: true,
+  chatPaused: false,
+  chatFeed: false,
+  staffReadTeamChats: true,
   fmtDate: (iso) => iso.slice(0, 10),
 };
 const clan = { creator: false, streams: false };
@@ -43,7 +47,11 @@ test('rows carry the current value', () => {
   assert.equal(rows.reveal, 'Hidden until the start');
   assert.equal(rows.access, 'Your clan');
   assert.equal(rows.signups, 'Sign-up form on, 2,000,000 gp fee');
-  assert.equal(rows.teams, 'Auto-balance, 4 teams');
+  assert.equal(rows.teams, 'Even split, 4 teams');
+  assert.equal(rows['event-chat'], 'On');
+  assert.equal(rows['pause-chat'], 'Open');
+  assert.equal(rows['chat-feed'], 'Off');
+  assert.equal(rows['team-chats'], 'Yes');
 });
 
 test('no dates reads as no dates, a dated reveal names the date', () => {

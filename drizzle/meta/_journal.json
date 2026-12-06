@@ -1814,6 +1814,13 @@
       "when": 1796259878359,
       "tag": "0322_person_push",
       "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1796515184196,
+      "tag": "0323_event_chat_default_on",
+      "breakpoints": true
     }
   ]
 }

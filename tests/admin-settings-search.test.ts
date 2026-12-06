@@ -224,7 +224,7 @@ test('the things admins actually ask for land on the right setting', () => {
   assert.ok(adminIds('leagues').includes('discord-mode-leagues'));
   assert.ok(adminIds('seasonal').includes('discord-mode-thresholds'));
   assert.ok(adminIds('gp floor').slice(0, 3).includes('rules-feed-loot'));
-  assert.ok(adminIds('slow mode').includes('event-discord-chat'));
+  assert.ok(adminIds('slow mode').includes('event-setting-chat-moderation'));
   assert.ok(adminIds('head to head').includes('challenges'));
   assert.ok(adminIds('friend events').includes('friends-events'));
   assert.ok(adminIds('overlay').some((id) => id.startsWith('event-setting-overlay')));
@@ -250,8 +250,9 @@ test('an event setting opens on the event you are in, or on the events list', ()
   assert.equal(resolveHref(reveal, '/admin/dashboard'), '/admin/events');
   assert.equal(resolveHref(reveal, '/admin/events/12/tiles'), '/admin/events/12/settings/board#reveal');
   assert.equal(resolveHref(reveal, '/admin/events/weekly/3'), '/admin/events', 'a weekly is not a board');
-  const chat = ADMIN_SETTINGS.find((e) => e.id === 'event-discord-chat')!;
-  assert.equal(resolveHref(chat, '/admin/events/7'), '/admin/events/7/discord#event-chat');
+  const chat = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-pause-chat')!;
+  assert.equal(resolveHref(chat, '/admin/events/7'), '/admin/events/7/settings/chat#pause-chat');
+  assert.equal(chat.section, 'Event settings → Chat');
   const repeat = ADMIN_SETTINGS.find((e) => e.id === 'weekly-repeat')!;
   assert.equal(resolveHref(repeat, '/admin/events/weekly/3/participants'), '/admin/events/weekly/3/settings#weekly-repeat');
   const prizes = ADMIN_SETTINGS.find((e) => e.id === 'weekly-prizes')!;

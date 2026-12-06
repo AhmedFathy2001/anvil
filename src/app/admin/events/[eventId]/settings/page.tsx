@@ -66,6 +66,10 @@ export default async function EventSettingsPage({
           signupFee: event.signupFee ?? null,
           teamPlacement: placementOf(event),
           teamCount: event.teamCount ?? null,
+          chatEnabled: !!event.chatEnabled,
+          chatPaused: !!event.chatPaused,
+          chatFeed: !!event.chatFeed,
+          staffReadTeamChats: !parseEventRules(event.rules).teamChatsPrivate,
         }}
       />
       <div id="look" className="scroll-mt-28 rounded-xl">

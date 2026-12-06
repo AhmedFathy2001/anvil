@@ -622,9 +622,11 @@ export const events = pgTable('events', {
   // others are getting, so it is the host's call. Never on for another team while standings are hidden.
   chatFeed: boolean('chat_feed').notNull().default(false),
   // The event chat in the plugin's Feed tab (lib/eventChat): one private channel for this board's
-  // participants. Off by default — the host turns it on; `chatPaused` makes it read-only at once
-  // (a spam wave, a raid). Staff can switch every event chat off (platform setting event_chat_enabled).
-  chatEnabled: boolean('chat_enabled').notNull().default(false),
+  // participants. On by default for boards made since 0323 (boards before it kept what they had);
+  // the host turns it off on Settings › Chat, and `chatPaused` makes it read-only at once (a spam wave,
+  // a raid). Staff can switch every event chat off (platform setting event_chat_enabled). A practice
+  // board is made with it off (lib/practice).
+  chatEnabled: boolean('chat_enabled').notNull().default(true),
   chatPaused: boolean('chat_paused').notNull().default(false),
   // Advertise this board on the apex home's "Open to everyone" feed. SEPARATE from visibility: a
   // public board is readable by link; this is the host also asking for strangers to be pointed at
