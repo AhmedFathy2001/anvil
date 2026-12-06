@@ -14,8 +14,7 @@ export default function EarlyBirdBadge({ className = '', center = false }: { cla
         {eb.heading}
       </span>
       <span className="min-w-0">
-        {eb.line}
-        {eb.lock && <> {eb.lock}</>}
+        {[eb.line, eb.lock].filter(Boolean).join(' ')}
       </span>
     </p>
   );
