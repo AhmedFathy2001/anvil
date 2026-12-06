@@ -981,3 +981,10 @@ and being moved off it would break tracking.
 
 Server-advertised rather than baked into the plugin, because Anvil is self-hostable: a hard-coded
 domain would tell every self-hoster to point at somebody else's server.
+
+`server.push` (only with `push-ws`, only when `PUSH_PUBLIC_HOST` is set) is the bare host the plugin
+opens the push socket on instead of the site's own, e.g. `push.anvilosrs.com`. The site's address
+can sit behind a CDN that bills per socket-minute while the socket host stays on Cloudflare. The
+plugin accepts it only as a subdomain of the host it is calling, and requests tunnelled over that
+socket are still the site's own (`push-tunnel` matches on the API host, not the socket's). Absent,
+the socket uses the site host as before. A plugin that cannot reach it just polls.

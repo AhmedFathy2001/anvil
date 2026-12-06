@@ -324,5 +324,20 @@ export function serverInfo() {
     ],
     // Where this deployment prefers to be called. Additive: older plugins ignore it.
     canonicalUrl: canonicalUrl(),
+    // Where the plugin opens the push socket, when not on the site's own host (pushHost()).
+    ...(pushEnabled() && pushHost() ? { push: pushHost() } : {}),
   };
+}
+
+/**
+ * The host the plugin dials for the push socket, when that differs from the site's.
+ *
+ * Behind Bunny the site's own address is billed per socket-minute, so the socket gets a host that
+ * stays on Cloudflare (PUSH_PUBLIC_HOST, e.g. push.anvilosrs.com). A user whose network blocks
+ * Cloudflare loses only the socket and polls through Bunny, as every plugin already does without
+ * one. The plugin only accepts a subdomain of the site it is calling.
+ */
+export function pushHost(): string | null {
+  const h = (process.env.PUSH_PUBLIC_HOST ?? '').trim().toLowerCase();
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h) ? h : null;
 }

@@ -27,6 +27,7 @@ import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
 import { parseAsk, runAsk, TUNNEL_BODY_MAX } from '../src/lib/push/tunnel.ts';
+import { edgeClientIp } from '../src/lib/clientIp.ts';
 
 const PATH = '/api/plugin/push/ws';
 const CHANNEL = 'anvil_push';
@@ -435,6 +436,10 @@ let lookups = 0;
  * rightmost — added by the proxy in front of this server — is used when CF's is missing.
  */
 function clientIp(req: http.IncomingMessage): string {
+  // Through Bunny, Cloudflare's header names a Bunny server; the edge rule's signed one names the caller.
+  const one = (v: string | string[] | undefined) => (typeof v === 'string' ? v : undefined);
+  const edge = edgeClientIp(one(req.headers['x-anvil-edge']), one(req.headers['x-anvil-edge-ip']));
+  if (edge) return edge;
   const cf = req.headers['cf-connecting-ip'];
   if (typeof cf === 'string' && cf) return cf.trim();
   const fwd = req.headers['x-forwarded-for'];

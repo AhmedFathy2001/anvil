@@ -22,6 +22,12 @@
  * 'unknown' when no proxy header is present, which simply shares one bucket.
  */
 export function getClientIp(request: { headers: { get(name: string): string | null } }): string {
+  // Bunny in front of Cloudflare: Cloudflare's header then names a Bunny server, the same for every
+  // visitor behind it. Bunny's edge rule writes the visitor's own address into X-Anvil-Edge-Ip and
+  // the shared secret into X-Anvil-Edge, both overwriting whatever the client sent. Without the
+  // secret the address header is a client's own words and is ignored.
+  const edge = edgeClientIp(request.headers.get('x-anvil-edge'), request.headers.get('x-anvil-edge-ip'));
+  if (edge) return bucketOf(edge);
   // ONLY WHEN TOLD. The header is only Cloudflare's when Cloudflare is the sole way in. A self-host
   // with Caddy straight on the internet (docs/SELF_HOSTING.md) passes a client's own CF-Connecting-IP
   // through, and a fresh random one per request never hits a limit. So it is opt-in per deployment:
@@ -41,6 +47,26 @@ export function getClientIp(request: { headers: { get(name: string): string | nu
     if (parts.length > 0) return bucketOf(parts[parts.length - 1]!); // proxy-APPENDED (rightmost) — trusted
   }
   return 'unknown';
+}
+
+/**
+ * The visitor's address as Bunny's edge saw it, or null when the request did not come through it.
+ *
+ * BUNNY_EDGE_SECRET is set on deployments behind Bunny (and the same value in the pull zone's edge
+ * rule). Unset, this is always null. The compare runs over the whole secret so its timing says
+ * nothing about how much of a guess was right.
+ */
+export function edgeClientIp(secretHeader: string | null | undefined, ipHeader: string | null | undefined): string | null {
+  const secret = process.env.BUNNY_EDGE_SECRET ?? '';
+  const ip = (ipHeader ?? '').trim();
+  if (secret.length < 16 || !secretHeader || !ip || !sameSecret(secretHeader, secret)) return null;
+  return /^[0-9a-fA-F:.]{2,45}$/.test(ip) ? ip : null;
+}
+
+function sameSecret(given: string, secret: string): boolean {
+  let diff = given.length ^ secret.length;
+  for (let i = 0; i < secret.length; i++) diff |= (given.charCodeAt(i) || 0) ^ secret.charCodeAt(i);
+  return diff === 0;
 }
 
 /**
