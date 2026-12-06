@@ -1,30 +1,27 @@
-import { verifyUser } from '@/lib/auth';
-import FeedbackForm from './FeedbackForm';
 import ClanLink from '@/components/ClanLink';
 
 export const dynamic = 'force-dynamic';
 
-export default async function FeedbackPage() {
-  const session = await verifyUser();
+const FORMS = [
+  { href: '/feedback/bug', title: 'Report a bug', text: 'Something broke or looks wrong. Steps and a screenshot help most.' },
+  { href: '/feedback/general', title: 'Send feedback', text: 'How Anvil is going for you: what works and what annoys you.' },
+  { href: '/feedback/feature', title: 'Request a feature', text: 'Something you wish Anvil did. Vote on what others asked for too.' },
+];
+
+// The front door to the three forms. Each also has its own address, for sending one form alone.
+export default function FeedbackPage() {
   return (
-    <div className="max-w-2xl mx-auto">
-      <h1 className="text-2xl sm:text-3xl font-bold text-gold mb-1">Feedback &amp; bug reports</h1>
-      <p className="text-text-muted text-sm mb-6">
-        Found a bug or have an idea? Tell us — it goes straight to the clan admins.
-      </p>
-      {session ? (
-        <FeedbackForm />
-      ) : (
-        <div className="border border-card-border rounded-xl p-6 text-center text-text-muted">
-          <p className="mb-3">Please sign in to send feedback.</p>
-          <ClanLink
-            href="/login?return=/feedback"
-            className="inline-block text-sm font-medium px-4 py-2 rounded-lg bg-gold/10 text-gold border border-gold/30 hover:bg-gold/20 transition-colors"
-          >
-            Sign in
+    <div className="mx-auto max-w-2xl py-4 sm:py-8">
+      <h1 className="display mb-1 text-3xl font-semibold text-gold sm:text-4xl">Feedback &amp; bug reports</h1>
+      <p className="mb-6 text-sm text-text-muted">Pick what you want to send. No account needed.</p>
+      <div className="grid gap-3">
+        {FORMS.map((f) => (
+          <ClanLink key={f.href} href={f.href} className="block rounded-xl border border-card-border bg-card-bg p-5 transition-colors hover:border-gold/40 hover:bg-card-bg-hover">
+            <p className="font-semibold text-gold">{f.title}</p>
+            <p className="mt-1 text-sm text-text-muted">{f.text}</p>
           </ClanLink>
-        </div>
-      )}
+        ))}
+      </div>
     </div>
   );
 }

@@ -264,6 +264,7 @@
     "test:supporter-media": "npx tsx --test tests/supporter-media.test.ts tests/supporter-media-db.test.ts",
     "test:whatsnew": "npx tsx --test tests/whats-new.test.ts",
     "test:reachout": "npx tsx --test tests/reach-out.test.ts",
+    "test:feedbacksurveys": "npx tsx --test tests/feedback-surveys.test.ts",
     "test:clanboosts": "npx tsx --test --test-concurrency=1 tests/clan-boost-rules.test.ts tests/clan-boosts-db.test.ts"
   },
   "dependencies": {

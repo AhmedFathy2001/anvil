@@ -111,6 +111,9 @@ export const PLATFORM_ROOTS = [
   // Friends events (lib/friendEvents): a Supporter's invite links and their own list, never a clan's.
   '/f/',
   '/api/friends',
+  // Anvil's own surveys (lib/platformSurvey): a person answers as themselves, never as a clan's.
+  '/survey',
+  '/api/surveys',
   // Release notes (lib/releases): Anvil's, not a clan's.
   '/changelog',
   // Its plain-words companion, personal to the reader (lib/whatsNew), still the platform's.
