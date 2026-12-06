@@ -14,7 +14,7 @@ import {
   pluginScheduleViewer,
   personalBestActivities,
 } from '@/lib/pluginConfig';
-import { jsonWithEtag } from '@/lib/httpEtag';
+import { ifNoneMatch, jsonWithEtag } from '@/lib/httpEtag';
 import { withTileCounts } from '@/lib/pluginTileCounts';
 import { tripRegions } from '@/lib/guideAreas';
 import { regionIds, tripNamesOf } from '@/lib/tripContent';
@@ -95,15 +95,18 @@ async function activeEventForUnlinkedRsn(request: Request, clanId: number): Prom
 export const GET = withRequestScope(async function GET(request: Request) {
   const headers = new Headers(request.headers);
   headers.delete('if-none-match');
+  headers.delete('x-anvil-inm');
   const full = await buildConfig(new Request(request.url, { method: 'GET', headers }));
   if (full.status !== 200) return full;
   const text = await full.text();
   const etag = full.headers.get('ETag');
   rememberConfig(request, text);
-  if (etag && request.headers.get('if-none-match') === etag) {
-    return new Response(null, { status: 304, headers: { ETag: etag } });
+  const cacheControl = full.headers.get('Cache-Control');
+  const kept = { ...(etag ? { ETag: etag } : {}), ...(cacheControl ? { 'Cache-Control': cacheControl } : {}) };
+  if (etag && ifNoneMatch(request) === etag) {
+    return new Response(null, { status: 304, headers: kept });
   }
-  return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', ...(etag ? { ETag: etag } : {}) } });
+  return new Response(text, { status: 200, headers: { 'Content-Type': 'application/json', ...kept } });
 });
 
 /** This caller's config, built now and kept nowhere (lib/pluginFacts/load). */
