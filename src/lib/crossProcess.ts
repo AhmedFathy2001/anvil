@@ -15,13 +15,40 @@ import { log } from '@/lib/logger';
  * Run `fn` while holding a Postgres advisory lock on (`scope`, `id`), so no two processes run it for
  * the same id at once. The lock is held by a transaction and released when it ends; `fn` itself uses
  * `db` as usual. Read state again inside `fn`: whoever held the lock first may already have done the
- * work.
+ * work. Don't call withAdvisoryLock from inside `fn`: the per-process cap below could then wait on itself.
  */
 export async function withAdvisoryLock<T>(scope: string, id: number, fn: () => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${scope}), ${id})`);
-    return fn();
-  });
+  // The lock's transaction holds one pool connection while `fn` borrows others. Were every connection
+  // held by a section waiting for a second one, nothing could finish: so at most LOCKED_MAX sections run
+  // at once in this process (well under DATABASE_POOL_MAX), and a waiter gives up after 30s.
+  await enterLocked();
+  try {
+    return await db.transaction(async (tx) => {
+      await tx.execute(sql`set local lock_timeout = '30s'`);
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${scope}), ${id})`);
+      return fn();
+    });
+  } finally {
+    leaveLocked();
+  }
+}
+
+const LOCKED_MAX = 4;
+let locked = 0;
+const lockQueue: (() => void)[] = [];
+
+function enterLocked(): Promise<void> {
+  if (locked < LOCKED_MAX) {
+    locked++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => lockQueue.push(resolve));
+}
+
+function leaveLocked(): void {
+  const next = lockQueue.shift();
+  if (next) next(); // the slot passes straight to the next waiter
+  else locked--;
 }
 
 /**

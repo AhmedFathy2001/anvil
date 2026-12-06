@@ -77,3 +77,19 @@ test('withAdvisoryLock: different ids do not wait on each other', async () => {
   await Promise.all([1, 2, 3].map((id) => withAdvisoryLock('test-parallel', id, () => new Promise((r) => setTimeout(r, 200)))));
   assert.ok(Date.now() - started < 550, `took ${Date.now() - started}ms`);
 });
+
+test('withAdvisoryLock: many sections at once still finish (no pool self-deadlock)', async () => {
+  // More distinct ids than the pool has connections, each section using the pool inside: the per-process
+  // cap keeps lock holders from taking every connection.
+  const { db } = await loadDb();
+  const { sql } = await import('drizzle-orm');
+  const done = await Promise.all(
+    Array.from({ length: 40 }, (_, i) =>
+      withAdvisoryLock('test-many', i, async () => {
+        await db.execute(sql`select pg_sleep(0.02)`);
+        return i;
+      }),
+    ),
+  );
+  assert.equal(done.length, 40);
+});
