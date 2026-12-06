@@ -15,6 +15,7 @@ import CreatorChip from '@/components/CreatorChip';
 import SupporterName from '@/components/SupporterName';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import { manageUrl } from '@/lib/gumroadLinks';
 import SupporterPlanNotes from '@/components/SupporterPlanNotes';
 import { supporterPlanNotes } from '@/lib/supporterPlanNotes';
@@ -173,8 +174,9 @@ function PlanCard({ card, earlyBird = true }: { card: BillingCardModel; earlyBir
           </div>
           <p className="mt-1 font-mono text-[12.5px] text-text-muted">
             {card.meter}
-            {card.priceUsd != null && card.priceUsd > 0 && <> · ${card.priceUsd.toFixed(2)}/mo</>}
+            {card.priceUsd != null && card.priceUsd > 0 && <>, ${card.priceUsd.toFixed(2)}/mo</>}
           </p>
+          <LaterPrice amount={card.priceUsd} own />
         </div>
         <ClanLink
           href={clanPathOf({ slug: card.slug, kind: card.creator ? 'creator' : 'clan' }, '/admin')}
@@ -309,6 +311,7 @@ function PlanCard({ card, earlyBird = true }: { card: BillingCardModel; earlyBir
             </a>
           )}
           <span className="text-[12px] text-text-dim">{card.upgrade.detail}</span>
+          <LaterPrice amount={card.upgrade.priceUsd} />
         </div>
       )}
       {card.upgrade?.note && <p className="mt-2 max-w-[70ch] text-[12.5px] leading-relaxed text-text-muted">{card.upgrade.note}</p>}
@@ -322,7 +325,7 @@ function PlanCard({ card, earlyBird = true }: { card: BillingCardModel; earlyBir
               <a href={o.href} target="_blank" rel="noopener noreferrer" title={o.detail} className="font-medium text-gold hover:text-gold-light">
                 {o.label}
               </a>
-              <span className="text-text-dim"> ({o.detail})</span>
+              <span className="text-text-dim"> ({o.detail})</span> <LaterPrice amount={o.priceUsd} />
             </span>
           ))}
         </p>
@@ -351,6 +354,7 @@ function SupporterCard({ state, subscriptionId }: { state: SupporterState | null
           Anvil is an indie project. Supporters keep it running and free for every clan, and get flair
           their clanmates can see and more room to host. From ${from.monthlyUsd} a month.
         </p>
+        <LaterPrice amount={from.monthlyUsd} per=" a month" whole className="mt-1" />
         <div className="mt-4">
           <ClanLink
             href="/supporter"

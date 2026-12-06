@@ -22,6 +22,7 @@ import { supporterPlanNotes } from '@/lib/supporterPlanNotes';
 import { SECOND_MEMBERSHIP_WARNING } from '@/lib/supporterDuplicates';
 import BuyButtons from '@/components/BuyButtons';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import SupporterPlanNotes from '@/components/SupporterPlanNotes';
 import PersonalNote from '@/components/PersonalNote';
 import { anvilServerMember } from '@/lib/anvilDiscord';
@@ -156,6 +157,7 @@ export default async function SupporterPage({ searchParams }: { searchParams: Pr
             <p className="text-[14px] font-semibold">
               Switch to yearly: ${switchTo.tier.yearlyUsd} a year, <span className="text-gold">two months free</span>
             </p>
+            <LaterPrice amount={switchTo.tier.yearlyUsd} per=" a year" whole own />
             <p className="mt-1 text-[12.5px] leading-relaxed text-text-muted">
               That saves ${yearlySavingUsd(switchTo.tier.monthlyUsd, switchTo.tier.yearlyUsd)} over paying monthly. Your month renews soon, so it&rsquo;s a
               good time: change your billing to yearly on Gumroad, and it takes over from your next renewal.
@@ -304,6 +306,8 @@ function TierCard({
         <span className="font-mono text-3xl font-bold tabular-nums">${t.yearlyUsd}</span>
         <span className="ml-1 text-sm text-text-muted">a year</span>
         <p className="mt-0.5 text-[13px] text-text-dim">or ${t.monthlyUsd} a month</p>
+        <LaterPrice amount={t.yearlyUsd} per=" a year" whole className="mt-1" />
+        <LaterPrice amount={t.monthlyUsd} per=" a month" whole className="block" />
       </div>
       {me && (
         <div className="rounded-lg border border-card-border bg-background/40 px-3 py-2">

@@ -17,6 +17,7 @@ import { creatorBuy } from '@/lib/buyOffer';
 import { autoTrialOfferFor, clanTrialUsed } from '@/lib/planTrials';
 import { autoTrialDays } from '@/lib/planTrialRules';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import {
   CREATOR_CAPABILITY_MIN_PLAN,
   CREATOR_PLANS,
@@ -268,6 +269,7 @@ function TierCard({ plan, enforced, interval, own, trialDays }: { plan: Plan; en
         <span className="font-mono text-[26px] font-medium tabular-nums tracking-tight">{price}</span>
         {paid && <span className="text-[12.5px] text-text-muted">/mo</span>}
       </div>
+      {paid && <LaterPrice amount={yearly ? yearlyPerMonthUsd(plan.priceUsd!) : plan.priceUsd} />}
       {yearly && plan.priceUsd != null && (
         <p className="text-[12px] text-text-muted">
           Billed {usd(yearlyPriceUsd(plan.priceUsd) ?? 0)} yearly, <span className="font-medium text-gold">{YEARLY_PITCH}</span>
@@ -380,10 +382,20 @@ function CreatorPricing({
   const cols = CREATOR_PLAN_IDS.map((id) => CREATOR_PLANS[id]);
   const has = (p: CreatorPlan, c: CreatorCapability) => creatorPlanHasCapability(p, c);
   const yes = 'Yes';
-  const rows: { label: string; cell: (p: CreatorPlan) => string }[] = [
+  const rows: { label: string; cell: (p: CreatorPlan) => React.ReactNode }[] = [
     {
       label: 'Price',
-      cell: (p) => (p.priceUsd == null ? 'Talk to us' : p.priceUsd === 0 ? 'Free' : priceLine(p.priceUsd, interval)),
+      cell: (p) =>
+        p.priceUsd == null ? (
+          'Talk to us'
+        ) : p.priceUsd === 0 ? (
+          'Free'
+        ) : (
+          <>
+            {priceLine(p.priceUsd, interval)}
+            <LaterPrice amount={interval === 'yearly' ? yearlyPerMonthUsd(p.priceUsd) : p.priceUsd} className="mt-0.5 block" />
+          </>
+        ),
     },
     {
       label: 'Players at once across your events',

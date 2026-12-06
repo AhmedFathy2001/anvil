@@ -10,7 +10,7 @@
 // churn when marketing changed; there is no provisioning code left to protect, and two vocabularies
 // for one concept is a translation layer that only ever produces bugs.
 
-import { tierHasProduct, tierHasYearlyProduct, urlEnvFor, withRef, type BillingInterval, type CheckoutMode } from './billingInterval.ts';
+import { tierHasProduct, tierHasYearlyProduct, urlEnvFor, usd, withRef, type BillingInterval, type CheckoutMode } from './billingInterval.ts';
 
 /** A day count from an env var: a whole number of days, 0 for unset or anything that is not one. */
 export function trialDaysFrom(raw: string | undefined): number {
@@ -34,6 +34,11 @@ export const TRIAL_DAYS = trialDaysFrom(process.env.GUMROAD_TRIAL_DAYS);
  *   EARLY_BIRD_HEADING / EARLY_BIRD_LINE   reword it.
  *   EARLY_BIRD_PRICE_LOCK=true  adds the price-lock promise. OFF by default: it is a promise the
  *                               owner has to keep, so it is only said once they have decided to.
+ *   EARLY_BIRD_LATER_MULTIPLIER the price after early access, as a multiple of today's (default 2: the
+ *                               owner has decided prices double). Shown beside every paid tier price
+ *                               (components/LaterPrice) as "$5.98/mo after early access". It is the
+ *                               FUTURE price, never a former one: never call it "was", "regular" or a
+ *                               saving. 1 or less (or not a number) shows no later price at all.
  * It never names a date, a countdown or a number of places left: none of those would be true.
  */
 export interface EarlyBird {
@@ -43,13 +48,54 @@ export interface EarlyBird {
   lock: string | null;
 }
 export const EARLY_BIRD_LOCK_LINE = 'Subscribe now and keep this price for as long as your membership stays active.';
-export function earlyBird(env: Record<string, string | undefined> = process.env): EarlyBird | null {
-  if ((env.EARLY_BIRD_PRICING ?? '').trim().toLowerCase() === 'off') return null;
+/** The words after a later price: "$5.98/mo after early access". Never "was" or "regular". */
+export const LATER_PRICE_LABEL = 'after early access';
+type Env = Record<string, string | undefined>;
+const earlyBirdOff = (env: Env) => (env.EARLY_BIRD_PRICING ?? '').trim().toLowerCase() === 'off';
+
+/** How many times today's price it costs after early access, or null when no later price is shown. */
+export function earlyBirdLaterMultiplier(env: Env = process.env): number | null {
+  if (earlyBirdOff(env)) return null;
+  const raw = env.EARLY_BIRD_LATER_MULTIPLIER?.trim();
+  const n = raw ? Number(raw) : 2;
+  return Number.isFinite(n) && n > 1 ? n : null;
+}
+
+/** The default line: says prices go up (or double) when early access ends, when a later price is shown. */
+export function earlyBirdDefaultLine(multiplier: number | null): string {
+  const base = 'Launch prices for early clans and supporters.';
+  if (multiplier == null) return base;
+  return `${base} Prices ${multiplier === 2 ? 'double' : 'go up'} when early access ends.`;
+}
+
+export function earlyBird(env: Env = process.env): EarlyBird | null {
+  if (earlyBirdOff(env)) return null;
   return {
     heading: env.EARLY_BIRD_HEADING?.trim() || 'Early-bird pricing',
-    line: env.EARLY_BIRD_LINE?.trim() || 'These are our launch prices for early clans and supporters.',
+    line: env.EARLY_BIRD_LINE?.trim() || earlyBirdDefaultLine(earlyBirdLaterMultiplier(env)),
     lock: env.EARLY_BIRD_PRICE_LOCK === 'true' ? EARLY_BIRD_LOCK_LINE : null,
   };
+}
+
+/**
+ * The price after early access for a price shown today (monthly, yearly or per-month-billed-yearly:
+ * the same multiple of each, so yearly stays ten months of monthly). To the cent. Null when early-bird
+ * is off, no later price is set, or the price is free or negotiated.
+ */
+export function laterPrice(amount: number | null | undefined, env: Env = process.env): number | null {
+  const m = earlyBirdLaterMultiplier(env);
+  if (m == null || amount == null || !(amount > 0)) return null;
+  return Math.round(amount * m * 100) / 100;
+}
+
+/**
+ * The later price as the site writes that kind of price: "$5.98" for clan and creator tiers (always
+ * cents), "$2" for Supporter's whole-dollar prices (`whole`, cents only if it is not a whole number).
+ */
+export function laterPriceText(amount: number | null | undefined, opts: { whole?: boolean; env?: Env } = {}): string | null {
+  const later = laterPrice(amount, opts.env);
+  if (later == null) return null;
+  return opts.whole && Number.isInteger(later) ? `$${later}` : usd(later);
 }
 
 export const PLAN_IDS = ['free', 'bronze', 'silver', 'gold', 'custom'] as const;

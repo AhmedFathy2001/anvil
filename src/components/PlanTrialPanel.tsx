@@ -1,5 +1,6 @@
 import { trialRefundCents, trialRefundOn } from '@/lib/trialRefund';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import TrialCard from '@/components/TrialCard';
 import { ensureClanCheckoutRef } from '@/lib/billing';
 import { usd, yearlyPriceUsd, type BillingInterval } from '@/lib/billingInterval';
@@ -112,6 +113,7 @@ export default async function PlanTrialPanel({
       planHref={planHref}
       staffNote={viewerIsStaff && soon ? soonReason(urlEnv) : null}
     >
+      <LaterPrice amount={price} per={yearly ? ' a year' : ' a month'} className="mb-1 block" />
       {earlyBird && <EarlyBirdBadge />}
     </TrialCard>
   );

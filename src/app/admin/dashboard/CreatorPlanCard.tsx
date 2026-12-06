@@ -11,6 +11,7 @@ import { clans } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import BuyButtons from '@/components/BuyButtons';
 import EarlyBirdBadge from '@/components/EarlyBirdBadge';
+import LaterPrice from '@/components/LaterPrice';
 import { usd, withBilling, yearlyPriceUsd, type BillingInterval, yearlyPerMonthUsd, YEARLY_PITCH } from '@/lib/billingInterval';
 
 /**
@@ -141,6 +142,8 @@ export default async function CreatorPlanCard({
               <span className="font-normal text-text-muted"> or {usd(yearlyPerMonthUsd(next.priceUsd ?? 0))} a month billed yearly ({usd(yearly)} a year, {YEARLY_PITCH})</span>
             )}
           </p>
+          <LaterPrice amount={next.priceUsd} per=" a month" className="mt-0.5 block" />
+          {checkoutYearly && yearly != null && <LaterPrice amount={yearly} per=" a year" className="block" />}
           <EarlyBirdBadge className="mt-1.5" />
           <ul className="mt-1.5 grid gap-1 text-[13.5px] text-text-muted">
             <li>Up to {fmt(next.playersPerEvent ?? 0)} players at once across your events</li>
