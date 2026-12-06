@@ -3183,10 +3183,24 @@ export const feedback = pgTable('feedback', {
   id: serial('id').primaryKey(),
   // The clan that owns this row. Added by the multi-clan conversion; every query on this table
   // must be scoped by it.
-  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
-  kind: text('kind').notNull().default('bug'), // 'bug' | 'feedback'
+  // Null when it was sent from the apex, or by someone with no clan: the forms are open to anyone
+  // (drizzle/0323), and a report about Anvil does not need a clan to be worth reading.
+  clanId: integer('clan_id').references(() => clans.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull().default('bug'), // 'bug' | 'feedback' | 'feature' (lib/feedbackForms)
   subject: text('subject').notNull(),
   body: text('body').notNull(),
+  // The structured answers of the form it came from (lib/feedbackForms FeedbackDetails): a bug's
+  // area, steps, expected/actual and how often; feedback's mood, topics and answers; a feature's
+  // workaround, impact and audience. JSON. Null on rows from before 0323.
+  details: text('details'),
+  // Screenshots the sender attached: JSON string[] of managed media URLs (/api/feedback/upload).
+  attachments: text('attachments'),
+  // What the browser told us when it was sent: user agent, screen size, site version. JSON.
+  clientInfo: text('client_info'),
+  // Who the sender was on Anvil when they sent it (lib/respondentContext): their clans and roles,
+  // events joined, Supporter tier, plugin use. Staff-only; the sender never sees it. Null for a
+  // signed-out sender.
+  context: text('context'),
   status: text('status').notNull().default('open'), // 'open' | 'in_progress' | 'resolved' | 'closed'
   userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
   contact: text('contact'), // optional handle/RSN the reporter left
@@ -3199,6 +3213,70 @@ export const feedback = pgTable('feedback', {
 }, (table) => [
   index('feedback_status_idx').on(table.status),
   index('feedback_created_at_idx').on(table.createdAt),
+]);
+
+// "Me too" on a feature request: one per person per request, so a duplicate becomes a vote instead
+// of a second row.
+export const feedbackVotes = pgTable('feedback_votes', {
+  id: serial('id').primaryKey(),
+  feedbackId: integer('feedback_id').notNull().references(() => feedback.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+}, (table) => [
+  uniqueIndex('feedback_votes_unique').on(table.feedbackId, table.userId),
+]);
+
+// ── Platform surveys ─────────────────────────────────────────────────────────────────────────────
+// Anvil's own questionnaires, written by platform staff on /staff/surveys and answered at
+// /survey/<slug>. Signed-in people only: each response carries a snapshot of who the person was
+// (lib/respondentContext) so results can be split by clan, role, events and tier. That snapshot is
+// staff-only and never shown to the person answering. Unrelated to the per-event survey tables below.
+export const platformSurveys = pgTable('platform_surveys', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull(),
+  title: text('title').notNull(),
+  intro: text('intro'),
+  // 'draft' (staff only) | 'open' (answerable) | 'closed' (results only)
+  status: text('status').notNull().default('draft'),
+  // Optional ISO time after which it stops taking answers, even while 'open'.
+  closesAt: text('closes_at'),
+  createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+}, (table) => [
+  uniqueIndex('platform_surveys_slug_unique').on(table.slug),
+]);
+
+export const platformSurveyQuestions = pgTable('platform_survey_questions', {
+  id: serial('id').primaryKey(),
+  surveyId: integer('survey_id').notNull().references(() => platformSurveys.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull().default(0),
+  // 'agree' (1–5 disagree→agree) | 'rating' (1–5) | 'single' | 'multi' | 'text' (lib/platformSurvey)
+  type: text('type').notNull(),
+  prompt: text('prompt').notNull(),
+  // JSON string[] for 'single' / 'multi'.
+  options: text('options'),
+  // 'multi' only: the most a person may pick. Null = no limit.
+  maxPicks: integer('max_picks'),
+  required: boolean('required').notNull().default(false),
+}, (table) => [
+  index('platform_survey_questions_survey_idx').on(table.surveyId),
+]);
+
+export const platformSurveyResponses = pgTable('platform_survey_responses', {
+  id: serial('id').primaryKey(),
+  surveyId: integer('survey_id').notNull().references(() => platformSurveys.id, { onDelete: 'cascade' }),
+  // The person's own answers: deleted with them.
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  // { [questionId]: number | string | string[] }, saved as they go.
+  answers: text('answers').notNull(),
+  // Who they were when they answered (lib/respondentContext). Staff-only. JSON.
+  context: text('context'),
+  // Set when they press Done; answers saved before that still count.
+  completedAt: text('completed_at'),
+  createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  updatedAt: text('updated_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+}, (table) => [
+  uniqueIndex('platform_survey_responses_unique').on(table.surveyId, table.userId),
 ]);
 
 // ── Post-event participant surveys ──────────────────────────────────────────────────────────────

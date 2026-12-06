@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clans, feedback, users } from '@/db/schema';
+import { clans, feedback, feedbackVotes, users } from '@/db/schema';
 import { requirePlatformApi } from '@/lib/platformAccess';
 
 /**
@@ -33,6 +33,12 @@ export async function GET() {
       contact: feedback.contact,
       pageUrl: feedback.pageUrl,
       adminNotes: feedback.adminNotes,
+      details: feedback.details,
+      attachments: feedback.attachments,
+      clientInfo: feedback.clientInfo,
+      context: feedback.context,
+      // The sender counts as the first vote; "me too" adds the rest.
+      votes: sql<number>`(select count(*) from ${feedbackVotes} v where v.feedback_id = ${feedback.id}) + 1`.mapWith(Number),
       createdAt: feedback.createdAt,
       reporter: users.displayName,
       clanName: clans.name,
