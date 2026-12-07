@@ -128,6 +128,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         { href: '/staff/discord', label: 'Discord & chat', icon: '✉', matchPrefix: true, alsoMatch: ['/staff/event-chat'] },
         // Test any tile kind on your own account without a real bingo (lib/lab).
         { href: '/staff/boards', label: 'Boards', icon: '▦', matchPrefix: true },
+        // Creator spaces built by Anvil and handed over with a claim link (lib/spaceHandovers).
+        { href: '/staff/prepared', label: 'Prepared spaces', icon: '✦', badge: badge['/staff/prepared'], matchPrefix: true },
         { href: '/staff/lab', label: 'Tile lab', icon: '⚗', matchPrefix: true },
         // The chat lines every plugin parses (lib/chatPatterns) and game-mode lines (lib/modeLines): tabs.
         { href: '/staff/chat-patterns', label: 'Chat lines', icon: '✎', matchPrefix: true, alsoMatch: ['/staff/mode-lines'] },

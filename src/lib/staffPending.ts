@@ -10,6 +10,7 @@ import { nameCollisions } from '@/lib/platformView';
 import { openPromoReportCount } from '@/lib/spacePage/store';
 import { unreviewedTransferCount } from '@/lib/ownershipTransfers';
 import { openSharedWebhookCount } from '@/lib/sharedWebhooks';
+import { pendingHandoverCount } from '@/lib/spaceHandovers';
 
 // What is waiting on a platform operator, counted — so the number can sit on the Platform link
 // everywhere in the app instead of only inside /staff, where you had to already be to see it.
@@ -32,6 +33,8 @@ export interface StaffPending {
   ownershipTransfers: number;
   /** The same Discord webhook set up by more than one clan, not yet decided (lib/sharedWebhooks). */
   sharedWebhooks: number;
+  /** Prepared creator spaces someone claimed without proving the channel (lib/spaceHandovers). */
+  handoverClaims: number;
   total: number;
 }
 
@@ -55,7 +58,7 @@ async function billingNeedingALook(now: number): Promise<number> {
 
 async function compute(): Promise<StaffPending> {
   const now = Date.now();
-  const [reports, guideProposals, libraryProposals, [fb], [errs], billing, disputes, promoReports, ownershipTransfers, shared] = await Promise.all([
+  const [reports, guideProposals, libraryProposals, [fb], [errs], billing, disputes, promoReports, ownershipTransfers, shared, handoverClaims] = await Promise.all([
     openCharacterReportCount(),
     pendingGuideProposals(),
     pendingLibraryProposals(),
@@ -68,6 +71,7 @@ async function compute(): Promise<StaffPending> {
     openPromoReportCount(),
     unreviewedTransferCount(),
     openSharedWebhookCount(),
+    pendingHandoverCount(),
   ]);
   const p = {
     reports,
@@ -80,6 +84,7 @@ async function compute(): Promise<StaffPending> {
     promoReports,
     ownershipTransfers,
     sharedWebhooks: shared,
+    handoverClaims,
   };
   return { ...p, total: Object.values(p).reduce((a, b) => a + b, 0) };
 }
@@ -116,6 +121,7 @@ export function pendingSummary(p: StaffPending): string {
     [p.promoReports, 'reports'],
     [p.ownershipTransfers, 'ownership transfers'],
     [p.sharedWebhooks, 'shared webhooks'],
+    [p.handoverClaims, 'space claims'],
   ];
   return parts.filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`).join(' · ') || 'Nothing waiting';
 }
@@ -131,6 +137,7 @@ export function staffBadges(p: StaffPending): Record<string, number> {
     '/staff/feedback': p.feedback,
     '/staff/reports': p.reports + p.promoReports,
     '/staff/ownership': p.ownershipTransfers + p.sharedWebhooks,
+    '/staff/prepared': p.handoverClaims,
     '/staff/errors': p.errors,
     '/staff/guides': p.guideProposals + p.libraryProposals,
   };

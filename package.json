@@ -1,6 +1,6 @@
 {
   "name": "anvil",
-  "version": "1.30.25",
+  "version": "1.30.26",
   "private": true,
   "scripts": {
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
@@ -265,7 +265,8 @@
     "test:whatsnew": "npx tsx --test tests/whats-new.test.ts",
     "test:reachout": "npx tsx --test tests/reach-out.test.ts",
     "test:feedbacksurveys": "npx tsx --test tests/feedback-surveys.test.ts",
-    "test:clanboosts": "npx tsx --test --test-concurrency=1 tests/clan-boost-rules.test.ts tests/clan-boosts-db.test.ts"
+    "test:clanboosts": "npx tsx --test --test-concurrency=1 tests/clan-boost-rules.test.ts tests/clan-boosts-db.test.ts",
+    "test:handovers": "npx tsx --test --test-concurrency=1 tests/space-handover-rules.test.ts tests/space-handovers-db.test.ts"
   },
   "dependencies": {
     "archiver": "^5.3.2",

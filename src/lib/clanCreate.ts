@@ -287,6 +287,11 @@ export interface CreateCreatorSpaceInput {
   slug: string;
   name: string;
   ownerUserId: number;
+  /**
+   * Made by Anvil staff to hand over (lib/spaceHandovers): the one-space-each cap is the creator's
+   * rule, not staff's, so it is not counted. The caller is a staff-only route.
+   */
+  prepared?: boolean;
 }
 
 /**
@@ -297,7 +302,7 @@ export interface CreateCreatorSpaceInput {
 export async function createCreatorSpace(input: CreateCreatorSpaceInput): Promise<CreateClanResult> {
   const verdict = mayCreateCreatorSpace({
     signedIn: input.ownerUserId > 0,
-    ownedCreatorSpaces: await ownedCreatorSpaceCount(input.ownerUserId),
+    ownedCreatorSpaces: input.prepared ? 0 : await ownedCreatorSpaceCount(input.ownerUserId),
   });
   if (!verdict.ok) return { ok: false, error: verdict.message };
 
@@ -319,7 +324,7 @@ export async function createCreatorSpace(input: CreateCreatorSpaceInput): Promis
         .from(clanStaff)
         .innerJoin(clans, eq(clans.id, clanStaff.clanId))
         .where(and(eq(clanStaff.userId, input.ownerUserId), eq(clanStaff.role, 'owner'), eq(clans.kind, 'creator')));
-      if ((owned?.n ?? 0) >= MAX_CREATOR_SPACES) return { ok: false as const, error: 'You already have a creator space.' };
+      if (!input.prepared && (owned?.n ?? 0) >= MAX_CREATOR_SPACES) return { ok: false as const, error: 'You already have a creator space.' };
 
       const [clan] = await tx
         .insert(clans)

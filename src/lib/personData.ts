@@ -301,6 +301,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['clan_boost_state', 'last_recruit_post_by'], ['clan_event_payouts', 'paid_by_user_id'], ['clan_events', 'created_by_id'],
     ['clan_event_signups', 'collected_by_user_id'], ['clan_event_signups', 'confirmed_by_user_id'], ['clan_join_requests', 'decided_by_user_id'],
     ['clan_kick_channels', 'linked_by_user_id'], ['clan_ownership_transfers', 'decided_by_user_id'], ['clan_ownership_transfers', 'staff_cleared_by_user_id'],
+    ['space_handovers', 'prepared_by_user_id'], ['space_handovers', 'claimant_user_id'], ['space_handovers', 'decided_by_user_id'],
     ['clan_twitch_channels', 'linked_by_user_id'], ['clan_youtube_channels', 'linked_by_user_id'], ['coffer_entries', 'created_by_user_id'],
     ['coffer_entries', 'settled_by_user_id'], ['discord_broadcasts', 'sent_by_user_id'], ['error_events', 'resolved_by_user_id'],
     ['event_chat_messages', 'deleted_by'], ['event_chat_mutes', 'by_user_id'], ['event_cohosts', 'accepted_by_user_id'], ['event_cohosts', 'invited_by_user_id'],
