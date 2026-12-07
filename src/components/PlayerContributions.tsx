@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import LocalTime from '@/components/LocalTime';
-import { formatTileAmount, formatContributionAmount } from '@/lib/tileKinds';
+import { formatTileAmount, formatContributionAmount, statUnit } from '@/lib/tileKinds';
 import { submissionHasProof } from '@/lib/submissionProof';
 import { countTurnIns, turnInsOnTile } from '@/lib/turnIns';
 import { formatEst } from '@/components/MemberBreakdown';
@@ -139,7 +139,7 @@ export default function PlayerContributions({ submissions, tiles, playerName, st
                   isBoss ? 'bg-red-500/20 text-red-400' : 'bg-blue-500/20 text-blue-400'
                 }`}
               >
-                {isBoss ? 'KC' : 'XP'}
+                {statUnit(null, c.statType)}
               </span>
               {c.completed && <span className="text-accent-green-light text-xs flex-shrink-0">✓</span>}
               <span className="text-xs text-accent-green-light ml-auto flex-shrink-0">

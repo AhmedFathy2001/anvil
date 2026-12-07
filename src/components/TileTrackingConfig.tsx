@@ -21,6 +21,7 @@ import {
 } from '@/lib/tileEditorFields';
 import LapCounterTip from "@/components/LapCounterTip";
 import TileBeforeYouStart from "@/components/TileBeforeYouStart";
+import { LEVEL_PREFIX, levelKeySkill } from '@/lib/statLevels';
 import { SKILLS, SKILL_LABELS, SKILL_ALIASES, BOSSES, DIARY_AREAS, DIARY_TIERS, CA_TIERS, RAID_MODE_VARIANTS, AGILITY_COURSES, SEPULCHRE_TARGETS, COUNTER_TARGETS, lapUnitNoun } from "@/lib/constants";
 import { HISCORES_ACTIVITIES } from "@/lib/hiscoresActivities";
 import Select from '@/components/Select';
@@ -849,6 +850,8 @@ function TileTrackingEditor({
   const setClogPages = field.clogPages;
   const setClogItemIds = field.clogItemIds;
   const setTrackedStat = field.trackedStat;
+  // A level goal (lib/statLevels): the skill is stored as "level:<skill>".
+  const skillLevelMode = levelKeySkill(trackedStat ?? '') != null;
   const setStatGoal = field.statGoal;
   const setStatBasis = field.statBasis;
   const setTrackingMode = field.trackingMode;
@@ -2006,10 +2009,40 @@ function TileTrackingEditor({
         <div className="space-y-3 rounded-lg border border-gold/20 bg-gold/5 p-3">
           {!eachOn && (
             <div>
+              <label className="block text-xs text-text-muted mb-1">Count</label>
+              <div className="flex gap-2">
+                {([['xp', 'XP'], ['level', 'Level']] as const).map(([mode, text]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => {
+                      const skill = levelKeySkill(trackedStat) ?? trackedStat;
+                      setTrackedStat(mode === 'level' ? (skill ? `${LEVEL_PREFIX}${skill}` : `${LEVEL_PREFIX}overall`) : skill);
+                      // A level is a lifetime number: reaching it is the usual goal, not gaining some.
+                      if (mode === 'level') setStatBasis('milestone');
+                    }}
+                    className={`flex-1 px-3 py-1.5 text-xs rounded border transition-colors ${
+                      (mode === 'level') === skillLevelMode ? 'bg-gold/20 border-gold text-gold' : 'border-card-border text-text-muted hover:border-gold/50'
+                    }`}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+              {skillLevelMode && (
+                <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
+                  Overall reads as total level (&ldquo;reach 1500 total&rdquo;), any other skill as its level.
+                </p>
+              )}
+            </div>
+          )}
+          {!eachOn && (
+            <div>
               <label className="block text-xs text-text-muted mb-1">Skill</label>
               <Select
-                value={trackedStat}
-                onChange={setTrackedStat}
+                value={levelKeySkill(trackedStat) ?? trackedStat}
+                onChange={(key) => setTrackedStat(skillLevelMode && key ? `${LEVEL_PREFIX}${key}` : key)}
                 placeholder="Select a skill..."
                 ariaLabel="Skill"
                 options={SKILLS.map((key) => ({ value: key, label: SKILL_LABELS[key] || key, keywords: SKILL_ALIASES[key] }))}
@@ -2029,7 +2062,7 @@ function TileTrackingEditor({
               />
             </div>
           )}
-          {!asPart && (
+          {!asPart && !skillLevelMode && (
             <ListOptions
               on={eachOn}
               onToggle={(on) => {
@@ -2052,18 +2085,18 @@ function TileTrackingEditor({
           )}
 
           <div>
-            <label className="block text-xs text-text-muted mb-1">{eachOn ? 'Goal (XP) for each' : 'Goal (XP)'}</label>
+            <label className="block text-xs text-text-muted mb-1">{skillLevelMode ? 'Goal (level)' : eachOn ? 'Goal (XP) for each' : 'Goal (XP)'}</label>
             <Input
               type="number"
               value={statGoal}
               onChange={(e) => setStatGoal(e.target.value)}
-              placeholder="e.g. 1000000"
+              placeholder={skillLevelMode ? (levelKeySkill(trackedStat) === 'overall' ? 'e.g. 1500' : 'e.g. 99') : 'e.g. 1000000'}
               className="w-full px-3 py-2 bg-brown-dark border border-card-border rounded text-sm text-foreground"
               min="1"
             />
           </div>
 
-          <StatBasisField value={statBasis} onChange={setStatBasis} unit="XP" />
+          <StatBasisField value={statBasis} onChange={setStatBasis} unit={skillLevelMode ? 'levels' : 'XP'} />
 
           {/* A milestone is per member by definition, so the Team/Solo question doesn't apply. */}
           {statBasis !== 'milestone' && (

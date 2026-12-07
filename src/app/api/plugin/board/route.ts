@@ -38,7 +38,7 @@ import { isManualOnlyDropTile } from '@/lib/clogManual';
 import { isMilestoneBasis, parseContributionSnapshot } from '@/lib/statTracking';
 import { getStatStandings } from '@/lib/statStandings';
 import { ttlMemo } from '@/lib/ttlMemo';
-import { statLabel } from '@/lib/tileKinds';
+import { statLabel, statUnit } from '@/lib/tileKinds';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { howItCounts, parseCountMode, parseSetsRequired, type CollectionRequirement } from '@/lib/collectionSets';
 import { homeBoardForUser } from '@/lib/pluginHomeBoard';
@@ -263,9 +263,10 @@ function tileRequirement(t: typeof tiles.$inferSelect): string | null {
     // counts: KC/XP gained during the event, or a lifetime total to reach for a milestone.
     const stat = statLabel(t.trackedStat, t.statType === 'kc' ? 'boss' : t.statType);
     const goal = t.statGoal && t.statGoal > 0 ? t.statGoal.toLocaleString() : '';
-    const unit = t.statType === 'boss' || t.statType === 'kc' ? 'KC' : 'XP';
+    const unit = statUnit(t.trackedStat, t.statType);
     const verb = isMilestoneBasis(t.statBasis) ? 'Reach' : 'Gain';
-    return goal ? `${verb} ${goal} ${stat} ${unit}` : `${stat} ${unit}`;
+    const tail = unit ? ` ${unit}` : '';
+    return goal ? `${verb} ${goal} ${stat}${tail}` : `${stat}${tail}`;
   }
   return null;
 }

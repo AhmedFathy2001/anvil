@@ -21,7 +21,7 @@ import TileTargets from './TileTargets';
 import LapCounterTip from './LapCounterTip';
 import TileBeforeYouStart from './TileBeforeYouStart';
 import { outcomeLines } from '@/lib/tileOutcome';
-import { statLabel, parseJsonArray, howTileCounts, tileKindKey, TILE_KIND_BADGES } from '@/lib/tileKinds';
+import { statLabel, statUnit, parseJsonArray, howTileCounts, tileKindKey, TILE_KIND_BADGES } from '@/lib/tileKinds';
 import { killSourceOf } from '@/lib/killSource';
 import { lapUnitNoun } from '@/lib/constants';
 import { isIndividualMode } from '@/lib/statTracking';
@@ -824,7 +824,7 @@ export default function TileDetailModal({
                 )}
                 {isStatTile && !killSource && tile.statGoal && (
                   <span className="text-xs text-text-muted">
-                    Goal: {tile.statGoal.toLocaleString()} {tile.statType === 'boss' ? 'KC' : 'XP'}
+                    Goal: {tile.statGoal.toLocaleString()} {statUnit(tile.trackedStat, tile.statType)}
                   </span>
                 )}
                 {(isLap || isPvp) && tile.requiredAmount && (
@@ -1223,7 +1223,7 @@ export default function TileDetailModal({
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-sm font-medium text-foreground">{p.playerName}</span>
                         <span className={`text-xs font-medium ${isGoalMet ? 'text-accent-green-light' : 'text-blue-400'}`} title={exactTitle(p.gained)}>
-                          +{formatNumber(p.gained)} {tile.statType === 'boss' ? 'KC' : 'XP'}
+                          +{formatNumber(p.gained)} {statUnit(tile.trackedStat, tile.statType)}
                         </span>
                       </div>
                       {goal > 0 && (
@@ -1262,7 +1262,7 @@ export default function TileDetailModal({
                   const isGoalMet = goal > 0 && t.gained >= goal;
                   const members = t.members ?? [];
                   const open = expandedTeamId === t.teamId;
-                  const unit = tile.statType === 'boss' ? 'KC' : 'XP';
+                  const unit = statUnit(tile.trackedStat, tile.statType);
                   return (
                     <div key={t.teamId} className="border border-card-border rounded-lg p-2.5 bg-brown-dark/50">
                       <button
