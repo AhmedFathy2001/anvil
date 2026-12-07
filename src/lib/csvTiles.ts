@@ -190,6 +190,8 @@ export interface TileCsvRow {
    * its own row (any kind but a combo). Only a tile race keeps them on import.
    */
   easier?: TileCsvRow[] | null;
+  /** Competitive measure (lib/competeRules), e.g. 'most' or 'fastest'; no spreadsheet column (yet). */
+  compete?: string | null;
 }
 
 // Parse an `items` cell — "Name:count; Name2:count2". Count is optional (defaults to 1) and is

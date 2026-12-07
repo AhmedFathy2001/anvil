@@ -21,6 +21,7 @@ import { collectionDisplayTotal } from '@/lib/collectionSets';
 import { isRaidEffortMode, parseTileEffortConfig, type TileEffortConfig } from '@/lib/tileEffortConfig';
 import { track } from '@/lib/analytics';
 import { applyKillTypeAlias, killSourceOf, resolveKillsRow } from '@/lib/killSource';
+import { competeError, isCompeteMeasure } from '@/lib/competeRules';
 import { capEligible, serializeCapBy, validateCapBy } from '@/lib/tileCaps';
 import { COMBO_TILE_TYPE, MAX_COMBO_PARTS, MIN_COMBO_PARTS, serializeComboRule, validateComboRule, validateComboWeight } from '@/lib/combo';
 
@@ -91,6 +92,8 @@ interface ImportRow {
   easier?: unknown;
   /** Tile conditions (lib/tileConditions): a raid tile's raids, or a start count / ToA level. */
   conditions?: unknown;
+  /** Competitive measure (lib/competeRules): the best result wins the tile. Pre-start only; null clears. */
+  compete?: string | null;
 }
 
 // Drop fields derived from a row's resolved `items` list — built before the transaction so the
@@ -377,6 +380,14 @@ function validateRowKind(
   if (hasStat && effStatType !== 'skill' && effStatType !== 'boss') {
     return `Row ${i + 1}: stat tiles need statType 'skill' or 'boss'.`;
   }
+  // A competitive measure (lib/competeRules), checked as the single-tile PUT does: an XP or hiscores KC
+  // tile ranks on its gains ('most' alone); every other measure needs a kind the plugin times or counts.
+  if (row.compete != null && row.compete !== '') {
+    if (!isCompeteMeasure(row.compete)) return `Row ${i + 1}: compete must be one of most, fastest, cheapest, score, supplies, food, longest.`;
+    if (row.compete === 'score') return `Row ${i + 1}: a scored contest needs its weights: set it up in the tile editor.`;
+    const err = hasStat ? (row.compete === 'most' ? null : 'a hiscores tile can only be won by Most.') : competeError(effTileType, row.compete);
+    if (err) return `Row ${i + 1}: ${err}`;
+  }
   if (isClog) {
     const pages = row.targetNpcs !== undefined ? (row.targetNpcs ?? []) : parseJsonArray<string>(base.targetNpcs);
     const ids = derived
@@ -474,6 +485,8 @@ function tileFieldsFromRow(row: ImportRow, allowPreStart: boolean, derived: Deri
       if (row.conditions === undefined) s.conditions = null;
       s.compete = null;
     }
+    // A row that names its measure sets it (a stat tile's 'most' ranks on its gains, lib/competeMore).
+    if (row.compete !== undefined) s.compete = isCompeteMeasure(row.compete) ? row.compete : null;
     // The alternative is part of the tile's rules, frozen with them once the event runs.
     if (row.capBy !== undefined) {
       const caps = validateCapBy(row.capBy);
