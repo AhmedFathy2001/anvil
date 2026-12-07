@@ -1,4 +1,5 @@
 import { landingClans, recruitingClans } from '@/lib/landingClans';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { memberStartGuide, personStartGuide } from '@/lib/guidedFlowFacts';
 import GuidedFlow from '@/components/GuidedFlow';
 import { clansOfPerson } from '@/lib/myClans';
@@ -62,7 +63,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const clan = await currentClan();
   if (!clan) return {};
   // A friends host has no page of its own (lib/friendEventRules), so nothing to describe or index.
-  if (isFriendsHost(clan)) return { robots: { index: false, follow: false } };
+  if (isFriendsHost(clan) || isGoalsHost(clan)) return { robots: { index: false, follow: false } };
 
   // A creator space: no members, no clan table, and its events counted the way a stranger sees them
   // (lib/creatorHome) — never the invite-only ones a raw count of rows would include.
@@ -208,6 +209,8 @@ export default async function HomePage() {
   }
   // A friends host (lib/friendEventRules) has no home page: its events are reached by invite link
   // and its owner manages them from /host/friends. Its own staff go there; anybody else gets a 404.
+  // A goals host (lib/goalBoards) neither: its boards live on /goals on the apex.
+  if (isGoalsHost(clan)) redirect('/goals'); // clan-prefix: platform -- goals boards live on the apex
   if (isFriendsHost(clan)) {
     const viewer = await verifyUser();
     if (viewer && (await isSpaceStaff(clan.id, viewer.userId))) redirect('/host/friends'); // clan-prefix: platform -- the friends host's home is on the apex

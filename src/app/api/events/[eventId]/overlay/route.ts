@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { goalsHostIds } from '@/lib/goalBoards';
 
 import { db } from '@/db';
 import { clanAuditLog } from '@/db/schema';
@@ -32,7 +33,8 @@ async function guard(request: Request, raw: string) {
   const event = await eventForRequest(request, eventId);
   if (!event) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
   // A friends event (lib/friendEventRules) is private: no stream overlay to mint.
-  if (await isHiddenHost(event.clanId)) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
+  // A goals board (lib/goalBoards) is hidden but made to be streamed: its overlay stays.
+  if ((await isHiddenHost(event.clanId)) && !(await goalsHostIds([event.clanId])).has(event.clanId)) return { error: NextResponse.json({ error: 'Not found' }, { status: 404 }) };
   return { session, eventId, clanId: event.clanId };
 }
 

@@ -50,10 +50,15 @@ export const clans = pgTable('clans', {
   // 'friends' — a Supporter's HIDDEN host for small private events with friends (lib/friendEvents):
   // one per person, created on first use, never listed anywhere (platform-hidden, members-only), its
   // events invite-only. Caps come from the owner's Supporter tier, never a plan (lib/friendEventRules).
+  // 'goals' — one RS character's HIDDEN host for its goals boards (lib/goalBoards), hidden like a
+  // friends host; its boards are shown on their own /goals pages.
   kind: text('kind').notNull().default('clan'),
   // A friends host's one owner (kind = 'friends'): the Supporter whose tier caps its events. Null on
   // every other kind. Unique, so a person has at most one and two tabs cannot make two.
   friendsOwnerUserId: integer('friends_owner_user_id').references((): AnyPgColumn => users.id, { onDelete: 'set null' }),
+  // A goals host's character (kind = 'goals', lib/goalBoards): one hidden host per RS character,
+  // owned by whoever has that character verified. Null on every other kind.
+  goalsAccountId: integer('goals_account_id').references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
   // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
   //
   // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the
@@ -229,6 +234,7 @@ export const clans = pgTable('clans', {
   uniqueIndex('clans_gumroad_ref_unique').on(table.gumroadRef),
   uniqueIndex('clans_fund_ref_unique').on(table.fundRef),
   uniqueIndex('clans_friends_owner_unique').on(table.friendsOwnerUserId).where(sql`friends_owner_user_id is not null`),
+  uniqueIndex('clans_goals_account_unique').on(table.goalsAccountId).where(sql`goals_account_id is not null`),
   // A creator space is billed from the creator catalogue (lib/creatorCatalog, ids 'creator_…') and a
   // clan from the clan ladder (lib/plans), never the other way round (migration 0203).
   check('clans_plan_matches_kind', sql`(${table.kind} = 'creator') = (left(${table.plan}, 8) = 'creator_')`),

@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation';
+import { GOALS_FEATURES_OFF, isGoalsHost } from '@/lib/goalBoardRules';
 
 import { db } from '@/db';
 import { clanHref } from '@/lib/clanPath';
@@ -25,6 +26,8 @@ export async function getClanFeatures(clanId: number): Promise<FeatureFlags> {
   if (isCreatorSpace(clan)) for (const k of CREATOR_ONLY_OFF) off.add(k);
   // A friends host (lib/friendEventRules) runs bare boards: everything a clan or a space adds is off.
   if (isFriendsHost(clan)) for (const k of FRIENDS_FEATURES_OFF) off.add(k);
+  // So does a goals host (lib/goalBoards): one character's own boards.
+  if (isGoalsHost(clan)) for (const k of GOALS_FEATURES_OFF) off.add(k);
   return featureFlags(off);
 }
 
