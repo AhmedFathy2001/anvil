@@ -1,5 +1,5 @@
 import { isMilestoneBasis } from '@/lib/statTracking';
-import { statLabel } from '@/lib/tileKinds';
+import { statLabel, statUnit } from '@/lib/tileKinds';
 
 /** The columns a combo part's goal reads. */
 export interface PartGoalLike {
@@ -20,7 +20,7 @@ export function partGoalText(p: PartGoalLike): string | null {
   if (p.trackedStat && p.statGoal && p.statGoal > 0) {
     const kc = p.statType === 'boss' || p.statType === 'kc';
     const stat = statLabel(p.trackedStat, kc ? 'boss' : p.statType);
-    return `${isMilestoneBasis(p.statBasis) ? 'Reach' : 'Gain'} ${p.statGoal.toLocaleString('en-US')} ${stat} ${kc ? 'KC' : 'XP'}`;
+    return `${isMilestoneBasis(p.statBasis) ? 'Reach' : 'Gain'} ${p.statGoal.toLocaleString('en-US')} ${stat}${unitSuffix(statUnit(p.trackedStat, p.statType))}`;
   }
   const n = p.requiredAmount ?? 0;
   if (n <= 0) return null;
@@ -40,4 +40,9 @@ export function partGoalText(p: PartGoalLike): string | null {
 export function partAmountPrefix(p: PartGoalLike): string {
   const n = p.requiredAmount ?? 0;
   return (p.tileType === 'gain' || p.tileType === 'drop') && n > 1 ? `${n.toLocaleString('en-US')}× ` : '';
+}
+
+/** ' XP' / ' KC', or nothing for a level goal ("1,500 Total level"). */
+export function unitSuffix(unit: string): string {
+  return unit ? ` ${unit}` : '';
 }

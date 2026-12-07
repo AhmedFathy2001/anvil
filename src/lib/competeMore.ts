@@ -10,6 +10,7 @@
  *     the best player's on a Solo tile. The hiscores still never complete the tile: the end settles it.
  */
 import type { CompeteRun } from '@/lib/competeRules';
+import { isLevelStat } from '@/lib/statLevels';
 
 export interface CompeteUnit {
   one: string;
@@ -20,7 +21,7 @@ export const KILLS_UNIT: CompeteUnit = { one: 'kill', many: 'kills' };
 
 /** What a 'most' count is of, for the words ("12 items", "4,200,000 XP"). */
 export function competeUnit(tile: { tileType?: string | null; statType?: string | null; trackedStat?: string | null }): CompeteUnit {
-  if (tile.trackedStat && tile.statType === 'skill') return { one: 'XP', many: 'XP' };
+  if (tile.trackedStat && tile.statType === 'skill') return isLevelStat(tile.trackedStat) ? { one: 'level', many: 'levels' } : { one: 'XP', many: 'XP' };
   if (tile.tileType === 'drop' || tile.tileType === 'gain') return { one: 'item', many: 'items' };
   return KILLS_UNIT;
 }

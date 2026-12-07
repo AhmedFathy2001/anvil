@@ -1,5 +1,5 @@
 import { comboWeightOf, type PartState } from '@/lib/combo';
-import { statLabel } from '@/lib/tileKinds';
+import { statLabel, statUnit } from '@/lib/tileKinds';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // How a combo's PARTS read wherever the combo shows (lib/combo, lib/comboProgress): the tile dialog's
@@ -42,8 +42,9 @@ const UNITS: Record<string, [string, string]> = {
 export function partUnit(p: PartUnitLike, short = false): string {
   if (p.trackedStat && p.statGoal) {
     const kc = p.statType === 'boss' || p.statType === 'kc';
-    const word = kc ? 'KC' : 'XP';
-    return short ? word : `${statLabel(p.trackedStat, kc ? 'boss' : p.statType)} ${word}`;
+    const word = statUnit(p.trackedStat, p.statType);
+    if (short) return word || 'level';
+    return `${statLabel(p.trackedStat, kc ? 'boss' : p.statType)}${word ? ` ${word}` : ''}`;
   }
   if (p.itemRequirements && p.itemRequirements !== '[]') return '';
   const u = UNITS[p.tileType ?? ''];

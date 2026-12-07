@@ -1,4 +1,5 @@
 import { activityFor } from '@/lib/hiscoresActivities';
+import { isLevelStat, levelKeySkill } from '@/lib/statLevels';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { AGILITY_COURSES, BOSSES, SEPULCHRE_TARGETS, SKILL_LABELS, lapUnitNoun } from './constants';
 import { conditionsSentence, parseConditions, isRunId } from '@/lib/tileConditions';
@@ -131,9 +132,17 @@ export function statLabel(trackedStat: string | null | undefined, statType?: str
     .map((key) =>
       statType === 'boss'
         ? BOSSES.find((b) => b.key === key)?.label ?? activityFor(key)?.label ?? key
-        : SKILL_LABELS[key] ?? key,
+        : levelKeySkill(key)
+          ? levelKeySkill(key) === 'overall' ? 'Total level' : `${SKILL_LABELS[levelKeySkill(key)!] ?? levelKeySkill(key)} level`
+          : SKILL_LABELS[key] ?? key,
     )
     .join(' + ');
+}
+
+/** The unit a stat tile's numbers are in: KC for a boss, nothing for a level goal ("1,500 Total level"), XP else. */
+export function statUnit(trackedStat: string | null | undefined, statType?: string | null): string {
+  if (statType === 'boss' || statType === 'kc') return 'KC';
+  return isLevelStat(trackedStat) ? '' : 'XP';
 }
 
 // ─── The admin-side reading of a kind ────────────────────────────────────────────────────────

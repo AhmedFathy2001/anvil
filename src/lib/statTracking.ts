@@ -3,6 +3,7 @@ import { isActivityKey, readActivityScore } from '@/lib/hiscoresActivities';
 import { parseStamp } from '@/lib/dbTime';
 import { SKILLS } from '@/lib/constants';
 import { settleOvershoot } from '@/lib/overshoot';
+import { levelKeySkill, levelValue } from '@/lib/statLevels';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // The single definition of a hiscores-backed stat gain, shared by every consumer: the unified stat
@@ -91,6 +92,9 @@ export function snapshotValue(
 ): number {
   if (!snap) return 0;
   if (statType === 'skill') {
+    // A level goal ("level:overall" = total level) reads the level, not the XP (lib/statLevels).
+    const levelSkill = levelKeySkill(key);
+    if (levelSkill) return levelValue(snap, levelSkill);
     const xp = snap.skills?.[key]?.xp ?? 0;
     return xp < 0 ? 0 : xp;
   }
@@ -266,7 +270,7 @@ export function milestoneState(
  */
 export function baselineKnows(baseline: HiscoresSnapshot, statType: string, key: string): boolean {
   if (!baseline.partial) return true;
-  return statType === 'skill' ? baseline.skills?.[key] != null : baseline.bosses?.[key] != null;
+  return statType === 'skill' ? baseline.skills?.[levelKeySkill(key) ?? key] != null : baseline.bosses?.[key] != null;
 }
 
 /**
