@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/eventModes';
 import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+import { eliminationLengthHours } from '@/lib/gameModes/elimination';
+import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
 import { MAX_WEEKLY_METRIC_KEYS, joinWeeklyMetricPicks, weeklyMetricPicks } from '@/lib/weeklyMetricInput';
@@ -183,7 +185,7 @@ function activeRunPreset(startIso: string, endIso: string): 'weekend' | 'week' |
 const GAME_MODE_DEFAULTS: Partial<Record<Mode, string[]>> = {
   battleship: ['Fleets of 5, 4, 3 and 2', 'Captains place them, or one tap for random', 'Team suggests targets, captain calls 3 at a time', '2 points a hit, 5 more for a sink', 'Ends when one fleet is left'],
   territory: ['11 regions with a challenge each', 'Homes dealt at random, spread apart', 'Regions change hands the moment they are beaten', '1 point an hour per region, area bonuses on'],
-  elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
+  elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Leave the end blank: it runs exactly its rounds', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
 };
 
 function GameModeDefaults({ mode }: { mode: Mode }) {
@@ -679,7 +681,12 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               }
             : {}),
           ...(startDate ? { startDate } : {}),
-          ...(endDate ? { endDate } : {}),
+          ...(endDate
+            ? { endDate }
+            // An elimination with no end set runs exactly its rounds (lib/gameModes/elimination).
+            : mode === 'elimination' && startDate
+              ? { endDate: new Date(Date.parse(startDate) + eliminationLengthHours(teamCount, DEFAULT_ELIMINATION) * 3_600_000).toISOString() }
+              : {}),
           // A challenge event: a points board whose tiles are all competitive (lib/competeRules).
           ...(mode === 'challenge' ? { rules: { challenge: true } } : {}),
           // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also

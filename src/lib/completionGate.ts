@@ -1,5 +1,5 @@
 import { db } from '@/db';
-import { completions, eventParticipants, events, tiles } from '@/db/schema';
+import { completions, eliminationCuts, eventParticipants, events, tiles } from '@/db/schema';
 import { and, eq, isNull } from 'drizzle-orm';
 import { raceGraph, canCreditRaceTile, raceTileNeedsBaseline } from '@/lib/raceRoutes';
 import { parseRevealStats } from '@/lib/revealStats';
@@ -146,6 +146,17 @@ export async function evaluateCompletionGate(args: {
   // gated here. `beforeStart` marks it non-overridable for the manual route's admin bypass.
   if (!eventHasStarted(event)) {
     return { allowed: false, reason: "The event hasn't started yet.", awardedPoints: null, bounty, beforeStart: true, rules };
+  }
+
+  // ELIMINATION (lib/gameModes): a team knocked out of the rounds scores nothing more. Its players
+  // have moved on (or sit out); a straggler's late finish must not land on the board for a team that's out.
+  if (eventRules.elimination) {
+    const out = await db
+      .select({ id: eliminationCuts.id })
+      .from(eliminationCuts)
+      .where(and(eq(eliminationCuts.teamId, teamId), isNull(eliminationCuts.undoneAt)))
+      .limit(1);
+    if (out.length) return { allowed: false, reason: 'Your team is out of the elimination.', awardedPoints: null, bounty, rules };
   }
 
   if (tileRevealGated && tile.revealedAt == null) {
