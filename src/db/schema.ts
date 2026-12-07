@@ -2668,6 +2668,40 @@ export const clanOwnershipTransfers = pgTable('clan_ownership_transfers', {
 ]);
 
 /**
+ * A creator space Anvil staff build FOR a creator and hand over (lib/spaceHandovers): the space is
+ * made with a staff member as its owner, boards are built in it like any space, and a single-use
+ * claim link gives it to the creator. The claim moves ownership at once when the claimant's verified
+ * Twitch / Kick / YouTube link is the channel it was prepared for, else it waits for staff to approve
+ * the account. No 3-day hold: Anvil is the giver, and the proof or the approval is the check.
+ *
+ * status: 'open' (no claim yet) | 'pending' (claimed, awaiting staff) | 'claimed' | 'revoked'.
+ * Only the claim token's SHA-256 is kept; the link is shown once, when made.
+ */
+export const spaceHandovers = pgTable('space_handovers', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  preparedByUserId: integer('prepared_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** 'twitch' | 'kick' | 'youtube', or null: no channel to prove, staff approve every claim. */
+  platform: text('platform'),
+  /** The channel as the platform knows it: Twitch login, Kick slug, YouTube @handle or channel id. */
+  channel: text('channel'),
+  /** Who it is for and why, for staff only. */
+  note: text('note'),
+  tokenHash: text('token_hash'),
+  expiresAt: text('expires_at'),
+  status: text('status').notNull().default('open'),
+  claimantUserId: integer('claimant_user_id').references(() => users.id, { onDelete: 'set null' }),
+  claimedAt: text('claimed_at'),
+  decidedAt: text('decided_at'),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('space_handovers_token_unique').on(table.tokenHash),
+  uniqueIndex('space_handovers_live_clan_unique').on(table.clanId).where(sql`status in ('open', 'pending')`),
+  index('space_handovers_status_idx').on(table.status),
+]);
+
+/**
  * Which Anvil plugin build last played each character (the `X-Anvil-Plugin-Version` header), and when.
  *
  * A sidecar rather than columns on `accounts`: the plugin polls every 30 seconds and the accounts row
