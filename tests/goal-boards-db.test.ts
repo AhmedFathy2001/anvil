@@ -113,3 +113,22 @@ test('nobody signs up to a goals board', async () => {
   assert.equal(res.outcome, 'refused');
   assert.equal(await db.select().from(s.eventParticipants).where(eq(s.eventParticipants.eventId, ids.event)).then((r) => r.length), 1, 'still its one player');
 });
+
+test('the goals page reads the board: its character, its goals and their progress', async () => {
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  await db.insert(s.tiles).values([
+    { eventId: ids.event, position: 0, label: 'Infernal cape', tileType: 'drop', requiredAmount: 1, points: 1 },
+    { eventId: ids.event, position: 1, label: '50 PvP kills', tileType: 'pvp', requiredAmount: 50, points: 1 },
+  ]);
+  const page = await goalBoardPage(ids.event);
+  assert.ok(page);
+  assert.equal(page.rsn, 'Hc Oda');
+  assert.deepEqual(page.modes.map((m) => m.key), ['hardcore']);
+  assert.equal(page.deadline, 'No end date');
+  assert.deepEqual(page.goals.map((g) => [g.label, g.text, g.percent, g.done]), [
+    ['Infernal cape', '', 0, false],
+    ['50 PvP kills', '0 / 50', 0, false],
+  ]);
+  assert.deepEqual(page.live, [], 'not live');
+  assert.equal(await goalBoardPage(999999), null);
+});

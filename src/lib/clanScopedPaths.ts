@@ -108,6 +108,9 @@ export const PLATFORM_ROOTS = [
   // "Host an event": making a creator space (lib/creatorSpaces) is a platform act, like /clans/new.
   '/host',
   '/api/creators',
+  // Goals boards (lib/goalBoards): one character's own, never a clan's.
+  '/goals',
+  '/api/goals',
   // Friends events (lib/friendEvents): a Supporter's invite links and their own list, never a clan's.
   '/f/',
   '/api/friends',

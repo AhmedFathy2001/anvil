@@ -76,7 +76,7 @@ export async function goalBoardPage(eventId: number): Promise<GoalBoardPage | nu
   const mine = player?.teamId ? { teamId: player.teamId, playerId: player.id } : null;
   const goals: GoalLine[] = [];
   for (const tile of tileRows) {
-    const view = mine ? await tileProgressView(event, tile, mine, { staff: true, teamIds: null } as never) : null;
+    const view = mine ? await tileProgressView(event, tile, mine, { hidden: false }) : null;
     const team = view?.teams.find((t) => t.teamId === mine?.teamId);
     const current = team?.current ?? 0;
     const goal = view?.goal ?? tile.requiredAmount ?? 1;
