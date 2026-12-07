@@ -146,7 +146,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <div className="min-w-0">
         <p className="mb-3 text-[13px] text-text-dim">
           {/* clan-prefix: platform -- the board's own page is on the apex */}
-          <a href={board ? goalBoardPath(Number(board)) : '/goals'} className="hover:text-gold">
+          <a href={board ? goalBoardPath(Number(board)) : '/goals'} /* clan-prefix: platform -- goals boards live on the apex */ className="hover:text-gold">
             ← Back to the goals board
           </a>
         </p>
