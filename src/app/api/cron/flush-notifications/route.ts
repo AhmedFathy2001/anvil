@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { flushPendingNotifications } from '@/lib/notifications';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
 import { freezeStartLines, takePreStartReads } from '@/lib/startLine';
+import { startDueWeeklies } from '@/lib/weeklyStart';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { recheckPendingEventServerMembers } from '@/lib/eventDiscord';
 import { processClanEventReminders } from '@/lib/clanEvents';
@@ -47,6 +48,9 @@ export async function GET(request: Request) {
   // Then this minute's share of hiscores reads for events about to start, after the lifecycle so a
   // held start has already been pushed back.
   await takePreStartReads().catch(() => {});
+  // Weekly competitions: read everybody's starting stats before the start, hold the start for them, then
+  // flip to active and post the start (lib/weeklyStart). Every minute, so a start is never 15 late.
+  await startDueWeeklies().catch(() => {});
   // Clan events: the 15-minute reminder and "starting now", once per occurrence.
   await processClanEventReminders().catch(() => {});
   // Event Discord servers have no gateway connection, so a player who joined through their invite is

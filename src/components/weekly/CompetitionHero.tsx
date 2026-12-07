@@ -35,6 +35,8 @@ export function CountsOnChip({ countsOn }: { countsOn?: string | null }) {
  */
 
 interface Props {
+  /** The start is waiting on starting stats (lib/weeklyStart): no countdown, it starts when they are in. */
+  held?: boolean;
   title: string;
   type: CompetitionType;
   metricLabel: string;
@@ -68,7 +70,7 @@ const TYPE_WORD: Record<CompetitionType, string> = { skill: 'Skill', boss: 'Boss
 
 export default function CompetitionHero({
   title, type, metricLabel, unit, status, startDate, endDate, iconUrl, scene,
-  clanTotal, todayTotal, scoring, entered, leader, projected, previous, elapsed, totalDays, countsOn,
+  clanTotal, todayTotal, scoring, entered, leader, projected, previous, elapsed, totalDays, countsOn, held,
 }: Props) {
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
@@ -103,7 +105,7 @@ export default function CompetitionHero({
               {now !== null && (
                 <span className={`flex items-center gap-1.5 ${ended ? 'text-text-muted' : upcoming ? 'text-blue-400' : 'text-accent-green-light'}`}>
                   <span className={`h-1.5 w-1.5 rounded-full ${ended ? 'bg-text-muted' : upcoming ? 'bg-blue-400' : 'animate-pulse bg-accent-green-light'}`} />
-                  {ended ? 'Finished · final standings' : upcoming ? 'Starts soon' : `Live · day ${elapsed} of ${totalDays}`}
+                  {ended ? 'Finished · final standings' : upcoming ? (held ? 'Starting once everyone\u2019s stats are read' : 'Starts soon') : `Live · day ${elapsed} of ${totalDays}`}
                 </span>
               )}
             </div>
@@ -165,7 +167,7 @@ export default function CompetitionHero({
             </div>
           )}
 
-          {!ended && remaining !== null && remaining > 0 && (
+          {!ended && !(upcoming && held) && remaining !== null && remaining > 0 && (
             <>
               <span className="hidden self-stretch border-l border-card-border sm:block" />
               <div>

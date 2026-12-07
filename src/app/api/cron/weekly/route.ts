@@ -11,7 +11,8 @@ import {
   enrollAllPlayers,
   probeRsnForAccount,
 } from '@/lib/weekly';
-import { announceCompetitionStart, announceHalfwayIfDue } from '@/lib/competitionTeamsPosts';
+import { announceHalfwayIfDue } from '@/lib/competitionTeamsPosts';
+import { startDueWeeklies } from '@/lib/weeklyStart';
 import { log } from '@/lib/logger';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { rollWeeklySeries } from '@/lib/weeklyRepeat';
@@ -21,17 +22,6 @@ const CRON_SECRET = process.env.CRON_SECRET;
 // Default Vercel function timeout (15 s on Pro, 10 s on Hobby) is well under what this
 // loop needs. Bumped to the Pro cap; Hobby clips to 60 s automatically.
 export const maxDuration = 300;
-
-// Weekly Discord posts are best-effort: a webhook failure must never break the cron sweep.
-// Team / clan-vs-clan competitions carry their group standings, and clan vs clan posts to every
-// racing clan (lib/competitionTeamsPosts).
-async function announceWeeklyStart(comp: typeof weeklyCompetitions.$inferSelect) {
-  try {
-    await announceCompetitionStart(comp);
-  } catch (err) {
-    log.warn('weekly-cron.notify-start-fail', {}, err);
-  }
-}
 
 export async function GET(request: Request) {
   if (process.env.NODE_ENV === 'production' && !CRON_SECRET) {
@@ -63,25 +53,25 @@ export async function GET(request: Request) {
   const allComps = await db.select().from(weeklyCompetitions);
 
   for (const comp of allComps) {
-    if (comp.status === 'upcoming' && comp.startDate <= now) {
-      if (comp.endDate <= now) {
-        // Finished before it was ever marked active: results and prizes through the one finish
-        // (lib/weeklyFinish), which claims it so nothing else can post it too.
-        await finishCompetition(comp.id);
-        comp.status = 'completed';
-        continue;
-      }
-      await db.update(weeklyCompetitions)
-        .set({ status: 'active' })
-        .where(eq(weeklyCompetitions.id, comp.id));
-      comp.status = 'active';
-      // The status flip happens exactly once, so the announcement fires exactly once.
-      await announceWeeklyStart(comp);
+    if (comp.status === 'upcoming') {
+      // Starting is lib/weeklyStart's, run every minute (and once more below for beta, which has only
+      // this cron): starting stats first, then the flip and the post.
+      continue;
     } else if (comp.status === 'active' && comp.endDate <= now) {
       // Results, then prizes, exactly once: the same finish an item hunt's N-drop ending and the
       // "End now and post results" button go through (lib/weeklyFinish).
       await finishCompetition(comp.id);
       comp.status = 'completed';
+    }
+  }
+
+  // Upcoming competitions: starting stats, the start hold, the flip and the start post.
+  await startDueWeeklies().catch((err) => log.warn('weekly-cron.start-failed', {}, err));
+  for (const comp of allComps) {
+    if (comp.status === 'upcoming' && comp.startDate <= now) {
+      // clan-scope: global -- re-reading one competition this global pass already holds.
+      const [row] = await db.select({ status: weeklyCompetitions.status }).from(weeklyCompetitions).where(eq(weeklyCompetitions.id, comp.id));
+      if (row) comp.status = row.status;
     }
   }
 

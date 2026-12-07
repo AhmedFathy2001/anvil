@@ -1828,6 +1828,13 @@
       "when": 1796515184196,
       "tag": "0324_event_chat_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1796600000000,
+      "tag": "0325_start_line_holds",
+      "breakpoints": true
     }
   ]
 }

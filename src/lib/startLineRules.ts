@@ -12,14 +12,16 @@
 //   - the plugin overlay is taken AS IT STOOD AT THE START, off the per-key "last rose" times the
 //     ingest stamps (liveStatKeyTimes) — not as it stands whenever a tick gets round to it;
 //   - start line = per key max(that read, that overlay).
-// Somebody with no usable pre-start read (hiscores down, private, a 404, a held start) is left to the
-// sweep, exactly as before. Late joiners are lib/startingStats' and are never touched here.
+// Somebody with no usable pre-start read (hiscores down, private, a 404) starts from the plugin's
+// numbers at the start when it has any (a partial line, its gaps filled by the first read), and is
+// otherwise left to the sweep, exactly as before. Late joiners are lib/startingStats' and are never touched here.
 //
 // No database here, so the rules are tested directly (tests/start-line.test.ts).
 
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { baselineWithOverlay, completePartialBaseline, needsBaselineRecapture } from '@/lib/statTracking';
 import { parseStamp } from '@/lib/dbTime';
+import { startBaselineFromLiveStats } from '@/lib/liveSnapshot';
 
 /** Pre-start reads begin this long before the start. */
 export const PRESTART_LEAD_MS = 10 * 60_000;
@@ -197,7 +199,16 @@ export function decideStartLine(
   keyTimes: Record<string, string> | null | undefined,
 ): StartLineDecision {
   const startMs = parseStamp(event.startDate);
-  if (startMs == null || !read || !isPreStartRead(read.at, startMs)) return { kind: 'fallback' };
+  if (startMs == null) return { kind: 'fallback' };
+  if (!read || !isPreStartRead(read.at, startMs)) {
+    // No hiscores read (a 404, a new name, hiscores down): the plugin's numbers at the start are a
+    // starting line on their own for every skill, since it sends them all at login. Kill counts it
+    // hasn't seen are left out (`partial`) and filled by the first read (lib/statTracking).
+    if (!needsBaselineRecapture(p.statsSnapshot, p.snapshotAt, event.startDate)) return { kind: 'fallback' };
+    const { overlay, roseAfterStart } = overlayAtStart(live, keyTimes, startMs);
+    const fromPlugin = startBaselineFromLiveStats(JSON.stringify(overlay));
+    return fromPlugin ? { kind: 'line', statsSnapshot: JSON.stringify(fromPlugin), roseAfterStart } : { kind: 'fallback' };
+  }
   if (needsBaselineRecapture(p.statsSnapshot, p.snapshotAt, event.startDate)) {
     const { overlay, roseAfterStart } = overlayAtStart(live, keyTimes, startMs);
     return { kind: 'line', statsSnapshot: baselineWithOverlay(JSON.stringify(read.snapshot), overlay), roseAfterStart };

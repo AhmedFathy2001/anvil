@@ -23,7 +23,7 @@ export function useStartNow(eventId: number, onEventChange: (e: Event) => void) 
       !force &&
       !(await confirm({
         title: 'Start the event now?',
-        body: 'The event goes live, the start is announced in Discord, and members can see the board.',
+        body: 'Everyone\u2019s starting stats are read first (usually under a minute, five at most). Then the event goes live, the start is announced in Discord, and members can see the board.',
         confirmLabel: 'Start now',
         tone: 'gold',
       }))

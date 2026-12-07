@@ -395,6 +395,7 @@ export default async function WeeklyLeaderboardPage({
         elapsed={view.elapsed}
         totalDays={view.days.length}
         countsOn={competition.countsOn}
+        held={competition.startHeldFrom != null}
       />
       </div>
   );

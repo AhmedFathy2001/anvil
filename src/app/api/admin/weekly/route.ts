@@ -11,7 +11,7 @@ import { eq, count } from 'drizzle-orm';
 import { enrollAllPlayers } from '@/lib/weekly';
 import { inviteOnCreateRefused, parseCompetitionMode } from '@/lib/competitionTeams';
 import { MAX_RACING_CLANS, MAX_TEAMS, autoBalanceTeams, createTeam, inviteClanToCompetition } from '@/lib/competitionTeamsDb';
-import { announceCompetitionStart } from '@/lib/competitionTeamsPosts';
+import { startDueWeeklies } from '@/lib/weeklyStart';
 import { EFFICIENCY_METRICS } from '@/lib/constants';
 import { verifyFeeCollector } from '@/lib/auth';
 import { parseWeeklyPrizes, serializeWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
@@ -170,9 +170,10 @@ export async function POST(request: Request) {
 
   // Determine initial status based on dates
   const now = new Date().toISOString();
+  // Never born 'active': even one starting now waits for its starting stats (lib/weeklyStart), which
+  // holds it and posts the start once they are in.
   let status = 'upcoming';
-  if (startDate <= now && endDate > now) status = 'active';
-  else if (endDate <= now) status = 'completed';
+  if (endDate <= now) status = 'completed';
 
   const clan = await requireClan();
   // Which game counts (lib/competitionGame): the main game unless the form says otherwise. A skill or
@@ -271,13 +272,10 @@ export async function POST(request: Request) {
     }
   }
 
-  // A comp created to start immediately is born 'active', so the weekly cron's upcoming→active
-  // transition never fires for it — announce the start here instead. Future-dated ('upcoming')
-  // comps are announced by the cron when it flips them. Fire-and-forget so a webhook hiccup
-  // never fails creation.
-  if (status === 'active') {
-    // Team standings ride along for a teams competition (lib/competitionTeamsPosts).
-    announceCompetitionStart(comp).catch(() => {});
+  // Starting now (or already past its start): read everybody and hold the start straight away rather
+  // than at the next minute's tick, so it never shows as started without its starting lines.
+  if (startDate <= now && status === 'upcoming') {
+    void startDueWeeklies().catch(() => {});
   }
 
   track('weekly.created', { clanId: clan.id, userId: user.userId, props: { type: comp.type === 'hunt' && isRush(parseHunt(comp.hunt)) ? 'rush' : comp.type } });

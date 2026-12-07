@@ -95,10 +95,22 @@ test("a pre-start read with less XP than an earlier reading of the account is so
   assert.equal(pickPreStartRead([theirs], START, later), theirs);
 });
 
-test('no usable pre-start read: fall back to the sweep, as before', () => {
-  assert.deepEqual(decideStartLine(event, onTeam, null, { attack: 2000 }, { attack: iso(START - 1000) }), { kind: 'fallback' });
+test('no usable pre-start read and nothing from the plugin: fall back to the sweep, as before', () => {
+  assert.deepEqual(decideStartLine(event, onTeam, null, {}, {}), { kind: 'fallback' });
   const post = { snapshot: snap(1000), at: iso(START + 5000) };
   assert.deepEqual(decideStartLine(event, onTeam, post, {}, {}), { kind: 'fallback' });
+});
+
+test('no usable pre-start read but the plugin has numbers: a partial line from the plugin at the start', () => {
+  const d = decideStartLine(event, onTeam, null, { attack: 2000, zulrah: 7 }, { attack: iso(START - 1000), zulrah: iso(START - 1000) });
+  assert.equal(d.kind, 'line');
+  const line = JSON.parse((d as { statsSnapshot: string }).statsSnapshot);
+  assert.equal(line.partial, true);
+  assert.equal(line.skills.attack.xp, 2000);
+  assert.equal(line.bosses.zulrah.score, 7);
+  // A number that rose after the start isn't the start: dropped as stale only past 6.5h, else kept and reported.
+  const stale = decideStartLine(event, onTeam, null, { attack: 2000 }, { attack: iso(START - 7 * 3_600_000) });
+  assert.deepEqual(stale, { kind: 'fallback' });
 });
 
 test('a late joiner is left to lib/startingStats; a full line from at or after the start is never retaken', () => {
