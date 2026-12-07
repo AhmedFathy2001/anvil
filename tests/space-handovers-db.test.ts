@@ -80,6 +80,10 @@ test('without proof it waits for staff; decline reopens, approve hands over', as
   assert.equal((await H.claimHandover(link.token, other)).ok, false, 'a second claimant is turned away');
   assert.equal(await H.pendingHandoverCount() >= 1, true);
 
+  // They made their own space meanwhile: approving would leave them two.
+  const own = await H.prepareSpace({ staffUserId: who, name: 'Own', slug: 'own-space', platform: null, channel: null, note: null });
+  assert.ok(own.ok);
+  assert.equal((await H.staffDecide(a.id, 'approve', staff)).ok, false);
   assert.deepEqual(await H.staffDecide(a.id, 'decline', staff), { ok: true });
   assert.deepEqual(await H.claimHandover(link.token, other), { ok: true, moved: false, clanSlug: 'kick-board' });
   assert.deepEqual(await H.staffDecide(a.id, 'approve', staff), { ok: true });

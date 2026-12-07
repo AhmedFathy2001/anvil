@@ -237,6 +237,10 @@ export async function staffDecide(id: number, action: StaffAction, staffUserId: 
   if (!h) return { ok: false, error: 'Not found' };
   if (action === 'approve') {
     if (h.status !== 'pending' || h.claimantUserId == null) return { ok: false, error: 'Nobody is waiting on this space.' };
+    // Checked again now: they may have made their own space while the claim waited.
+    if ((await ownedCreatorSpaceCount(h.claimantUserId)) > 0) {
+      return { ok: false, error: 'They own a creator space now. Turn this claim away, or move the board into their space instead.' };
+    }
     return handOver(h, h.claimantUserId, staffUserId);
   }
   if (action === 'decline') {
