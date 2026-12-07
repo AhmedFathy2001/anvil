@@ -14,6 +14,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import BattleshipShip, { BATTLESHIP_SHIP_CSS } from '@/components/board/BattleshipShip';
 import ThingIcon from '@/components/ThingIcon';
+import TileCell from '@/components/TileCell';
+import { openBoardTile } from '@/hooks/useUrlTile';
 import { useDialog } from '@/components/Confirm';
 import { clanFetch } from '@/lib/clanFetch';
 import {
@@ -130,6 +132,56 @@ function SectionTitle({ children, id }: { children: ReactNode; id?: string }) {
 
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`border border-card-border rounded-xl bg-card-bg p-4 space-y-3 ${className}`}>{children}</div>;
+}
+
+/**
+ * One square of the sea: the board's own tile (TileCell: icon, name, points, your team's finish), with
+ * the battle drawn over it (hit, splash, called, the square's name, power-ups, backers). The board IS
+ * the sea, so a square reads like the tile it is everywhere else on the site.
+ */
+function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, tint, children, label }: {
+  sq: Square;
+  n: number;
+  look: CellLook | null;
+  done: boolean;
+  teamColor: string | null;
+  teamName: string;
+  selected?: boolean;
+  onClick?: () => void;
+  tint?: string;
+  children?: ReactNode;
+  label: string;
+}) {
+  return (
+    <div
+      className="relative min-h-[44px]"
+      style={{ gridColumn: (sq.cell % n) + 1, gridRow: Math.floor(sq.cell / n) + 1, outline: selected ? '2px solid #ffd35c' : undefined, outlineOffset: 1, borderRadius: 8 }}
+      aria-label={label}
+    >
+      <TileCell
+        label={sq.label}
+        icon={sq.icon}
+        completedBy={done && teamColor ? [{ teamId: 0, teamName, color: teamColor }] : []}
+        size={n}
+        points={sq.points ?? undefined}
+        onClick={onClick}
+        dimmed={look === 'miss'}
+      />
+      {(tint || (look && look !== 'open' && look !== 'done')) && (
+        <span
+          className="pointer-events-none absolute inset-0 rounded-lg border-2"
+          style={{ background: tint ?? (look ? TINT[look] : undefined), borderColor: look ? EDGE[look] : 'transparent' }}
+        />
+      )}
+      {look && look !== 'sunk' && look !== 'open' && look !== 'done' && (
+        <span className="pointer-events-none absolute inset-x-0 top-0 flex h-3/5 items-center justify-center">
+          <Marker look={look} />
+        </span>
+      )}
+      <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-[rgba(20,16,16,.7)] px-0.5 text-[9px] font-bold text-[rgba(240,231,214,.8)]">{sq.name}</span>
+      {children}
+    </div>
+  );
 }
 
 function Marker({ look }: { look: CellLook | 'none' }) {
@@ -483,29 +535,22 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
               const preview = drag && drag.cell != null ? shipCells({ len: draft[drag.idx].len, cell: drag.cell, vertical: draft[drag.idx].vertical }, n) : [];
               const ok = drag && drag.cell != null && fits(draft, drag.idx, drag.cell, draft[drag.idx].vertical, n);
               return (
-                <button
+                <SeaTile
                   key={sq.cell}
-                  type="button"
-                  disabled={!editable}
-                  onClick={() => {
-                    if (!editable) return;
+                  sq={sq}
+                  n={n}
+                  look={null}
+                  done={false}
+                  teamColor={null}
+                  teamName=""
+                  onClick={editable ? () => {
                     if (!placeAt(pick, sq.cell)) return;
                     const next = draft.findIndex((s, i) => i !== pick && s.cell == null);
                     if (next >= 0) setPick(next);
-                  }}
-                  aria-label={`${sq.name}, ${sq.label}`}
-                  className="relative flex aspect-square min-h-[44px] flex-col items-center justify-center rounded-md border border-[rgba(240,231,214,.14)] bg-[rgba(20,16,16,.12)] disabled:cursor-default"
-                  style={{
-                    gridColumn: (sq.cell % n) + 1,
-                    gridRow: Math.floor(sq.cell / n) + 1,
-                    ...(preview.includes(sq.cell) ? { background: ok ? 'rgba(224,170,30,.25)' : 'rgba(200,60,40,.3)' } : {}),
-                  }}
-                  title={sq.label}
-                >
-                  <ThingIcon src={sq.icon} alt="" size={28} className="opacity-90" />
-                  <span className="mt-0.5 hidden max-w-full truncate rounded bg-[rgba(20,16,16,.78)] px-1 text-[9px] font-semibold leading-tight text-foreground md:block">{sq.label}</span>
-                  <span className="absolute right-1 top-0.5 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
-                </button>
+                  } : undefined}
+                  tint={preview.includes(sq.cell) ? (ok ? 'rgba(224,170,30,.25)' : 'rgba(200,60,40,.3)') : undefined}
+                  label={`${sq.name}, ${sq.label}`}
+                />
               );
             })}
             {(editable ? placed : data.myFleet?.ships ?? []).map((ship) => {
@@ -742,6 +787,8 @@ function LiveView({
 
   const shownFleets = staffFleets ?? data.allFleets;
   const selSq = sel != null ? tileOfCell.get(sel) ?? null : null;
+  const myColor = data.teams.find((t) => t.id === myTeamId)?.color ?? null;
+  const myName = data.teams.find((t) => t.id === myTeamId)?.name ?? '';
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
@@ -776,36 +823,23 @@ function LiveView({
                   const look = lookOn(target.id, sq.cell);
                   const power = rules.powerUps[String(sq.tileId)];
                   const backers = data.suggestions.find((s) => s.tileId === sq.tileId)?.backers ?? 0;
-                  const r = Math.floor(sq.cell / n) + 1;
-                  const c = (sq.cell % n) + 1;
                   return (
-                    <button
+                    <SeaTile
                       key={sq.cell}
-                      type="button"
+                      sq={sq}
+                      n={n}
+                      look={look}
+                      done={onTeam && myDone.has(sq.tileId)}
+                      teamColor={myColor}
+                      teamName={myName}
+                      selected={sel === sq.cell}
                       onClick={() => setSel(sq.cell)}
-                      aria-label={`${sq.name}, ${sq.label}, ${WORD[look]}`}
-                      aria-pressed={sel === sq.cell}
-                      className={`relative flex aspect-square min-h-[44px] flex-col items-center overflow-hidden rounded-md border pt-1 ${sonarCells.has(sq.cell) ? 'bs-sonar' : ''}`}
-                      style={{
-                        gridColumn: c,
-                        gridRow: r,
-                        background: TINT[look],
-                        borderColor: EDGE[look],
-                        outline: sel === sq.cell ? '2px solid #ffd35c' : undefined,
-                        outlineOffset: 1,
-                      }}
+                      label={`${sq.name}, ${sq.label}, ${WORD[look]}`}
                     >
-                      <span className="flex h-1/2 w-1/2 items-center justify-center rounded-full bg-[radial-gradient(circle,rgba(28,23,20,.78)_55%,rgba(28,23,20,0)_72%)]" style={{ opacity: look === 'miss' || look === 'done' ? 0.45 : 1 }}>
-                        <ThingIcon src={sq.icon} alt="" size={28} />
-                      </span>
-                      <span className="mt-0.5 hidden max-w-[calc(100%-6px)] truncate rounded bg-[rgba(20,16,16,.78)] px-1 text-[10px] font-semibold leading-tight text-foreground md:block">{sq.label}</span>
-                      <span className="pointer-events-none absolute inset-x-0 top-0 flex h-3/5 items-center justify-center">
-                        <Marker look={look === 'sunk' ? 'none' : look} />
-                      </span>
-                      <span className="absolute right-1 top-0.5 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
-                      {power && <span className={`absolute bottom-0.5 left-0.5 rounded px-1 text-[8px] font-bold ${power === 'sonar' ? 'bg-[#13202a] text-[#bfe6f0]' : 'bg-[#2b1d12] text-[#f3c79a]'}`}>{power === 'sonar' ? 'SONAR' : 'STRIKE'}</span>}
-                      {backers > 0 && <span className="absolute bottom-0.5 right-0.5 rounded bg-gold px-1 text-[9px] font-bold text-brown-dark" title={`${backers} backing`}>{backers}</span>}
-                    </button>
+                      {sonarCells.has(sq.cell) && <span className="bs-sonar pointer-events-none absolute inset-0 rounded-lg" />}
+                      {power && <span className={`pointer-events-none absolute bottom-0.5 left-0.5 rounded px-1 text-[8px] font-bold ${power === 'sonar' ? 'bg-[#13202a] text-[#bfe6f0]' : 'bg-[#2b1d12] text-[#f3c79a]'}`}>{power === 'sonar' ? 'SONAR' : 'STRIKE'}</span>}
+                      {backers > 0 && <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-gold px-1 text-[9px] font-bold text-brown-dark" title={`${backers} backing`}>{backers}</span>}
+                    </SeaTile>
                   );
                 })}
                 {data.wrecks.filter((w) => w.teamId === target.id).map((w) => (
@@ -933,6 +967,11 @@ function SelectedSquare({
         </div>
       </div>
       <div className="flex flex-col gap-2">
+        {sq.points != null && (
+          <button type="button" onClick={() => openBoardTile(sq.tileId)} className="min-h-[44px] rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground hover:border-gold/60">
+            Tile details and proof
+          </button>
+        )}
         {onTeam && live && !done && rules.targeting === 'team' && !called && (
           <button type="button" disabled={busy} onClick={() => act({ action: 'target', teamId: myTeamId, tileId: sq.tileId })} className="min-h-[44px] rounded-lg border border-gold/40 px-4 text-sm font-semibold text-gold hover:bg-gold/10">
             {sug?.mine ? `Backed (${sug.backers}), tap to unback` : sug ? `Back it (${sug.backers})` : 'Suggest this square'}
