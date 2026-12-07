@@ -211,7 +211,7 @@ test('matchValue: a bank reading meets only a one-haul tile that names Bank', ()
 
 test('parseFacts: bank kind rides value facts only', () => {
   const out = parseFacts([
-    { k: 'value', src: 'Bank', kind: 'bank', gp: 1_500_000_000 },
+    { k: 'value', src: 'Bank', kind: 'bank', gp: 4_000_000_000_000 },
     { k: 'loot', src: 'Bank', kind: 'bank', items: [[995, 1]] },
   ]);
   assert.equal(out.length, 1);
