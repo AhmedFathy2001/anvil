@@ -153,6 +153,35 @@ test('matchLoot: a per-item collection tile credits the item and is gated on com
   assert.equal(completed.credits.length, 0);
 });
 
+test('matchLoot: an "all of these" tile takes another form of a listed item, filed under the listed id', () => {
+  // The log's Pharaoh's sceptre is 26945; Pyramid Plunder gives 9050.
+  const tile = drop({
+    tileId: 1,
+    requiredAmount: 2,
+    itemRequirements: [
+      { itemId: 26945, requiredAmount: 1, currentAmount: 0 },
+      { itemId: 9008, requiredAmount: 1, currentAmount: 0 },
+    ],
+  });
+  const out = { credits: [], notes: [] } as { credits: Credit[]; notes: string[] };
+  matchLoot(loot([[9050, 1]]), { trackedDrops: [tile] }, out);
+  assert.equal(out.credits.length, 1);
+  assert.equal(out.credits[0].itemId, 26945);
+  assert.equal(out.credits[0].have, 1);
+  // Its line is full: a second sceptre adds nothing.
+  const again = { credits: [], notes: [] } as { credits: Credit[]; notes: string[] };
+  matchLoot(loot([[26950, 1]]), { trackedDrops: [tile] }, again);
+  assert.equal(again.credits.length, 0);
+});
+
+test('buildRuleTable: an "all of these" tile lists every form of its items for the plugin', () => {
+  const table = buildRuleTable({
+    trackedDrops: [drop({ tileId: 1, requiredAmount: 1, itemRequirements: [{ itemId: 26945, requiredAmount: 1, currentAmount: 0 }] })],
+  } as Parameters<typeof buildRuleTable>[0]);
+  assert.ok(table.drops['26945']);
+  assert.ok(table.drops['9050']);
+});
+
 test('matchLoot: one item tracked by two tiles credits both', () => {
   const t: Tracked = {
     trackedDrops: [drop({ tileId: 1, itemIds: [100] }), drop({ tileId: 2, itemIds: [100] })],
