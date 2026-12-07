@@ -7,13 +7,19 @@ import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { PANEL_KINDS, PANEL_META, type PanelKind } from '@/lib/overlay/streamPanels';
 import { CheckboxBox } from '@/components/Checkbox';
 
-type View = 'standings' | 'feed' | 'board';
+type View = 'standings' | 'feed' | 'board' | 'goals';
 type Size = 's' | 'm' | 'l' | 'xl';
 
 const VIEWS: { key: View; label: string; hint: string }[] = [
   { key: 'standings', label: 'Standings', hint: 'Top teams and how far along they are' },
   { key: 'feed', label: 'Feed', hint: 'Latest drops and finished tiles' },
   { key: 'board', label: 'Board', hint: 'The board, with finished tiles marked' },
+];
+
+/** A goals board (lib/goalBoards) has one player: its own list of goals replaces standings and the board. */
+const GOALS_VIEWS: { key: View; label: string; hint: string }[] = [
+  { key: 'goals', label: 'Goals', hint: 'Each goal with how far along it is' },
+  { key: 'feed', label: 'Feed', hint: 'Latest drops and finished goals' },
 ];
 
 type Theme = 'classic' | 'glass' | 'lower' | 'pixel';
@@ -42,8 +48,11 @@ export default function StreamOverlayCard({
   eventId,
   defaultOpen = false,
   embedded = false,
+  goals = false,
 }: {
   eventId: number;
+  /** A goals board: its views are the goals list and the feed. */
+  goals?: boolean;
   /** Open at once (a page that is only about the overlay). */
   defaultOpen?: boolean;
   /** Inside a settings section that already draws the frame and the heading: no box, no title, no Close. */
@@ -53,7 +62,8 @@ export default function StreamOverlayCard({
   const [open, setOpen] = useState(defaultOpen);
   const [key, setKey] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const [view, setView] = useState<View>('standings');
+  const views = goals ? GOALS_VIEWS : VIEWS;
+  const [view, setView] = useState<View>(goals ? 'goals' : 'standings');
   const [size, setSize] = useState<Size>('m');
   const [celebrate, setCelebrate] = useState(true);
   const [theme, setTheme] = useState<Theme>('glass');
@@ -227,7 +237,7 @@ export default function StreamOverlayCard({
           </label>
 
           <ul className="space-y-2">
-            {VIEWS.map((v) => (
+            {views.map((v) => (
               <li key={v.key} className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -257,7 +267,7 @@ export default function StreamOverlayCard({
           </ul>
 
           <div>
-            <p className="mb-1.5 text-xs text-text-muted">Preview — {VIEWS.find((v) => v.key === view)?.hint}</p>
+            <p className="mb-1.5 text-xs text-text-muted">Preview — {views.find((v) => v.key === view)?.hint}</p>
             {/* A checkerboard behind the transparent page, so the outline reads the way it will on a scene. */}
             <iframe
               key={`${view}:${size}:${theme}:${key}`}

@@ -14,7 +14,7 @@
 // with an event seat (lib/eventPlayers) so the plugin and the stats sweep track it like any board.
 
 import crypto from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanAuditLog, clanStaff, clans, eventParticipants, events, teams, users } from '@/db/schema';
@@ -29,6 +29,7 @@ import {
   goalsHostSlug,
   mayManageGoals,
 } from '@/lib/goalBoardRules';
+import { DEFAULT_GOALS_BOARD_NAME } from '@/lib/simpleGoalTiles';
 
 export interface GoalsHost {
   id: number;
@@ -168,12 +169,13 @@ export async function createGoalBoard(opts: {
   endDate: string | null;
   worldModes?: string[] | null;
   mainGameOff?: boolean;
-  byUserId: number;
+  /** Who made it; null for the quick-add board, which the character's own plugin or profile makes. */
+  byUserId: number | null;
   byPlatformStaff: boolean;
 }): Promise<CreateBoardResult> {
   const host = await ensureGoalsHost(opts.accountId, opts.byUserId);
   const owner = await syncGoalsOwner(host);
-  if (owner == null && opts.byPlatformStaff) await seatPreparer(host, opts.byUserId);
+  if (owner == null && opts.byPlatformStaff && opts.byUserId != null) await seatPreparer(host, opts.byUserId);
   if ((await goalBoardsOf(opts.accountId)).length >= MAX_GOAL_BOARDS) {
     return { ok: false, error: `A character can keep ${MAX_GOAL_BOARDS} goals boards.` };
   }
@@ -207,6 +209,40 @@ export async function createGoalBoard(opts: {
   // The starting line for level and kill-count goals (lib/startingStats), after the response.
   void import('@/lib/startingStats').then((m) => m.captureStartingStats(event.id)).catch(() => {});
   return { ok: true, eventId: event.id, host };
+}
+
+/**
+ * The character's quick-add board ("My goals", lib/simpleGoalTiles): the one simple goals from the
+ * profile and the plugin land on. Made on first use when `create`; null when there is none yet.
+ */
+export async function defaultGoalBoard(accountId: number, create: boolean): Promise<number | null> {
+  const host = create ? await ensureGoalsHost(accountId, null) : await goalsHostOf(accountId);
+  if (!host) return null;
+  // clan-scope: this clan -- the character's own goals host.
+  const row = await db.query.clans.findFirst({ where: eq(clans.id, host.id), columns: { goalsDefaultEventId: true } });
+  if (row?.goalsDefaultEventId) {
+    // clan-scope: this clan -- still one of the host's boards?
+    const ev = await db.query.events.findFirst({ where: and(eq(events.id, row.goalsDefaultEventId), eq(events.clanId, host.id)), columns: { id: true } });
+    if (ev) return ev.id;
+  }
+  if (!create) return null;
+  const made = await createGoalBoard({ accountId, name: DEFAULT_GOALS_BOARD_NAME, endDate: null, byUserId: null, byPlatformStaff: false });
+  if (!made.ok) return null;
+  // Two quick-adds at once each make a board: the first to claim the slot keeps its, the other's goes.
+  const won = await db
+    .update(clans)
+    .set({ goalsDefaultEventId: made.eventId })
+    .where(
+      and(
+        eq(clans.id, host.id),
+        // Empty, or still naming the board that was deleted when we looked.
+        row?.goalsDefaultEventId ? eq(clans.goalsDefaultEventId, row.goalsDefaultEventId) : isNull(clans.goalsDefaultEventId),
+      ),
+    )
+    .returning({ id: clans.id });
+  if (won.length > 0) return made.eventId;
+  await db.delete(events).where(eq(events.id, made.eventId));
+  return defaultGoalBoard(accountId, false);
 }
 
 /** The board behind a goals page: the event, its host's character, or null when it is not a goals board. */

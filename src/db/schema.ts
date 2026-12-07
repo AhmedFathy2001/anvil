@@ -59,6 +59,8 @@ export const clans = pgTable('clans', {
   // A goals host's character (kind = 'goals', lib/goalBoards): one hidden host per RS character,
   // owned by whoever has that character verified. Null on every other kind.
   goalsAccountId: integer('goals_account_id').references((): AnyPgColumn => accounts.id, { onDelete: 'cascade' }),
+  /** A goals host's quick-add board (lib/goals); unset until the first simple goal. */
+  goalsDefaultEventId: integer('goals_default_event_id'),
   // The exact OSRS clan name — the only thing tying this site to a real clan in the game.
   //
   // THE one place it lives. It used to be here AND in a `clan_ingame_name` setting, with the

@@ -4,6 +4,10 @@ ALTER TABLE "clans" ADD COLUMN "goals_account_id" integer;--> statement-breakpoi
 ALTER TABLE "clans" ADD CONSTRAINT "clans_goals_account_id_accounts_id_fk" FOREIGN KEY ("goals_account_id") REFERENCES "public"."accounts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "clans_goals_account_unique" ON "clans" USING btree ("goals_account_id") WHERE goals_account_id is not null;
 --> statement-breakpoint
+-- The board quick-add goals (lib/goals) land on: "My goals", made on first use. No foreign key (events
+-- already point at clans); a deleted board just means the next quick-add makes a new one.
+ALTER TABLE "clans" ADD COLUMN "goals_default_event_id" integer;
+--> statement-breakpoint
 -- A goals host's staff IS its character's owner, whichever code path moves the character (a claim,
 -- a release, a report that reassigns it, an erasure, two logins merging). Kept here, in the
 -- database, so no path can leave an old owner holding the boards: once the character is claimed its

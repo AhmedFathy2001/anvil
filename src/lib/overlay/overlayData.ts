@@ -22,6 +22,7 @@ import { ttlMemo } from '@/lib/ttlMemo';
 
 import {
   boardPayload,
+  goalsPayload,
   feedPayload,
   isOverlayKey,
   newOverlayKey,
@@ -93,6 +94,11 @@ async function buildSnapshot(event: EventRow, opts: Pick<OverlayOptions, 'view' 
   if (opts.view === 'feed') {
     const items = curtain.hidden ? [] : await feedItems(event);
     return { header, view: 'feed', body: feedPayload(items, curtain, opts.limit) };
+  }
+  if (opts.view === 'goals') {
+    // A goals board's own list (lib/goalBoardView), the same numbers its page shows. Has no curtain.
+    const page = await import('@/lib/goalBoardView').then((m) => m.goalBoardPage(event.id, { live: false }));
+    return { header, view: 'goals', body: goalsPayload(page?.goals ?? [], opts.limit) };
   }
   return { header, view: 'board', body: await board(event, curtain) };
 }

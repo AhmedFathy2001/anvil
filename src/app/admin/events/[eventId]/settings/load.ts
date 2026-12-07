@@ -9,6 +9,7 @@ import { requireClan } from '@/lib/clanContext';
 import { atLeast } from '@/lib/clanRoles';
 import { withoutParts } from '@/lib/combo';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { requireEventForPage } from '@/lib/eventScope';
 import type { SettingsKind } from '@/lib/eventSettingsTabs';
 
@@ -22,7 +23,8 @@ export async function loadSettings(rawId: string) {
   await requireEventForPage(id);
   const [event, session, clan] = await Promise.all([db.query.events.findFirst({ where: eq(events.id, id) }), verifyUser(), requireClan()]);
   if (!event) notFound();
-  const kind: SettingsKind = { creator: isCreatorSpace(clan), streams: streamsEvents(clan) };
+  const goals = isGoalsHost(clan);
+  const kind: SettingsKind = { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals };
   return { id, event, session, clan, kind, isAdmin: atLeast(session?.role, 'admin') };
 }
 

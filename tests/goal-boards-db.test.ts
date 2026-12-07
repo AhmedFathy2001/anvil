@@ -132,3 +132,47 @@ test('the goals page reads the board: its character, its goals and their progres
   assert.deepEqual(page.live, [], 'not live');
   assert.equal(await goalBoardPage(999999), null);
 });
+
+test('simple goals live on the character’s "My goals" board, and old ones move there once', async () => {
+  const goals = await import('../src/lib/goals.ts');
+  const [person] = await db.insert(s.players).values({ displayName: 'Quick' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Quick', rsnNormalized: 'quick', claimedAt: new Date().toISOString() }).returning();
+  await db.insert(s.users).values({ displayName: 'Quick', discordId: 'd-quick', playerId: person.id });
+  // Two goals from before boards existed.
+  await db.insert(s.playerGoals).values([
+    { accountId: acct.id, kind: 'skill', metric: 'slayer', target: 99, dueOn: '2027-06-01', createdAt: new Date().toISOString() },
+    { accountId: acct.id, kind: 'boss', metric: 'vorkath', target: 500, createdAt: new Date().toISOString() },
+  ]);
+  const [a, b] = await Promise.all([goals.listGoals(acct.id), goals.listGoals(acct.id)]);
+  assert.deepEqual(a.map((g) => [g.kind, g.metric, g.target, g.dueOn]), [['skill', 'slayer', 99, '2027-06-01'], ['boss', 'vorkath', 500, null]]);
+  assert.equal(b.length, 2, 'two reads at once move them once');
+  assert.equal((await db.select().from(s.playerGoals).where(eq(s.playerGoals.accountId, acct.id))).length, 0);
+
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'skill', metric: 'slayer', target: 95 }), null);
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'clog', metric: 'Barrows Chests' }), null);
+  const now = await goals.listGoals(acct.id);
+  assert.deepEqual(now.map((g) => [g.kind, g.metric, g.target]), [['skill', 'slayer', 95], ['boss', 'vorkath', 500], ['clog', 'Barrows Chests', 0]]);
+
+  const { goalBoardsOf } = await import('../src/lib/goalBoards.ts');
+  const boards = await goalBoardsOf(acct.id);
+  assert.deepEqual(boards.map((x) => x.name), ['My goals']);
+  const cells = await db.select().from(s.tiles).where(eq(s.tiles.eventId, boards[0].id));
+  assert.equal(cells.find((c) => c.trackedStat === 'level:slayer')?.label, '95 Slayer');
+
+  await goals.deleteGoal(acct.id, now[1].id);
+  await goals.deleteGoal(acct.id, ids.host); // not one of its goals: nothing happens
+  assert.deepEqual((await goals.listGoals(acct.id)).map((g) => g.metric), ['slayer', 'Barrows Chests']);
+});
+
+test('deleting the "My goals" board just means the next quick-add makes a new one', async () => {
+  const goals = await import('../src/lib/goals.ts');
+  const { defaultGoalBoard } = await import('../src/lib/goalBoards.ts');
+  const [acct] = await db.select().from(s.accounts).where(eq(s.accounts.rsn, 'Quick'));
+  const first = await defaultGoalBoard(acct.id, false);
+  await db.delete(s.events).where(eq(s.events.id, first!));
+  assert.deepEqual(await goals.listGoals(acct.id), []);
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'boss', metric: 'Zulrah', target: 100 }), null);
+  const second = await defaultGoalBoard(acct.id, false);
+  assert.ok(second && second !== first);
+  assert.deepEqual((await goals.listGoals(acct.id)).map((g) => g.metric), ['zulrah']);
+});

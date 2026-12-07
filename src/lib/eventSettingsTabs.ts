@@ -21,6 +21,8 @@ export interface SettingsKind {
   creator: boolean;
   /** It streams its events: a creator space always, a clan with Streaming on (streamsEvents). */
   streams: boolean;
+  /** A goals board (lib/goalBoards): one player, no entry, staff or chat to set. */
+  goals?: boolean;
 }
 
 export interface TabInfo {
@@ -47,6 +49,7 @@ const SLUG: Record<SettingsTab, string> = { event: '', board: 'board', rules: 'r
 
 export function tabsFor(kind: SettingsKind): TabInfo[] {
   const t = (key: SettingsTab, label: string): TabInfo => ({ key, slug: SLUG[key], label, blurb: BLURB[key](kind) });
+  if (kind.goals) return [t('event', 'Board'), t('board', 'Play'), t('rules', 'Rules'), t('stream', 'Stream')];
   if (kind.creator) {
     return [t('event', 'Event'), t('board', 'Board & play'), t('access', 'Viewers'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }

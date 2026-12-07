@@ -62,3 +62,14 @@ test('deadline words', () => {
   assert.equal(goalDeadlineText('2027-03-12T23:59:59.000Z', null, now), 'Ends 12 Mar 2027');
   assert.equal(goalDeadlineText('2026-12-01T23:59:59.000Z', null, now), 'Ended 1 Dec 2026');
 });
+
+test('the goals overlay lists unfinished goals first and caps the list', async () => {
+  const { goalsPayload } = await import('../src/lib/overlay/overlayView.ts');
+  const g = (label: string, done: boolean, percent = 0) => ({ label, icon: null, percent, text: done ? 'Done' : '', done });
+  const out = goalsPayload([g('Cape', true, 100), g('Quiver', false, 40), g('Hair', false)], 2);
+  assert.ok('goals' in out);
+  assert.deepEqual(out.goals.map((r) => r.label), ['Quiver', 'Hair']);
+  assert.equal(out.done, 1);
+  assert.equal(out.total, 3);
+  assert.deepEqual(goalsPayload([], 5), { notice: 'No goals yet' });
+});

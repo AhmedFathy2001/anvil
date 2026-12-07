@@ -56,7 +56,7 @@ export interface GoalBoardPage {
   live: GoalStream[];
 }
 
-export async function goalBoardPage(eventId: number): Promise<GoalBoardPage | null> {
+export async function goalBoardPage(eventId: number, opts: { live?: boolean } = {}): Promise<GoalBoardPage | null> {
   const board = await goalBoard(eventId);
   if (!board) return null;
   const { event } = board;
@@ -127,7 +127,7 @@ export async function goalBoardPage(eventId: number): Promise<GoalBoardPage | nu
 
   // The owner's stream, when the character is claimed and they are live right now.
   let live: GoalStream[] = [];
-  if (account.claimedAt) {
+  if (account.claimedAt && opts.live !== false) {
     const links = await withLive(await connectedAccountsForPlayer(account.playerId)).catch(() => []);
     live = links
       .filter((l) => l.live && l.showOnProfile && (l.platform === 'twitch' || l.platform === 'kick'))

@@ -69,6 +69,12 @@ export default async function GoalBoardPage({ params }: Params) {
           >
             Settings
           </a>
+          <a
+            href={`/c/${page.hostSlug}/admin/events/${page.eventId}/settings/stream`} /* clan-prefix: platform -- the board's own host, named */
+            className="rounded-xl border border-card-border px-4 py-2 text-sm font-semibold hover:border-gold/40"
+          >
+            Stream overlay
+          </a>
         </div>
       )}
 
