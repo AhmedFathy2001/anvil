@@ -117,6 +117,9 @@ export function eventModeLabel(
     case 'bounty': return 'Bounty hunt';
     case 'ladder': return 'Ladder';
     case 'leagues': return 'Point Hunt';
+    case 'battleship': return 'Battleship';
+    case 'territory': return 'Territory war';
+    case 'elimination': return 'Elimination';
     default: return 'Bingo';
   }
 }

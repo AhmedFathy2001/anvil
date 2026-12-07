@@ -137,7 +137,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
   );
 }
 
-const GROUPS: FormatCard['group'][] = ['Team bingo', 'Surprise tasks', 'Solo & ongoing'];
+const GROUPS: FormatCard['group'][] = ['Team bingo', 'Game modes', 'Surprise tasks', 'Solo & ongoing'];
 
 /** "What are you running?" */
 function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: FormatCard[]; hidden: string[]; creator?: boolean; gap?: GapPrefill | null }) {

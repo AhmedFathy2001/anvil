@@ -9,6 +9,11 @@ import DateTimePicker from '@/components/DateTimePicker';
 import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
 import TierBonusPanel from '../TierBonusPanel';
+import BattleshipSettingsPanel from '../BattleshipSettingsPanel';
+import TerritorySettingsPanel from '../TerritorySettingsPanel';
+import EliminationSettingsPanel from '../EliminationSettingsPanel';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
@@ -586,9 +591,24 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
         <GameModeWorldsPanel event={currentEvent} />
       </div>
 
+      {/* A game mode's own settings (lib/gameModes), first: it is what this board is. */}
+      {(() => {
+        const mode = gameModeOf(parseEventRules(currentEvent.rules));
+        if (!mode) return null;
+        const boardTileRows = tiles.map((t) => ({ id: t.id, label: t.label, position: t.position, icon: t.icon }));
+        return (
+          <div id="game-mode" className="scroll-mt-28 rounded-xl">
+            {mode === 'battleship' && <BattleshipSettingsPanel event={currentEvent} tiles={boardTileRows} />}
+            {mode === 'territory' && <TerritorySettingsPanel event={currentEvent} tiles={boardTileRows} />}
+            {mode === 'elimination' && <EliminationSettingsPanel event={currentEvent} tiles={boardTileRows} />}
+          </div>
+        );
+      })()}
+
       {/* Only renders on reveal-policy boards — a classic board has nothing to schedule. */}
       <div id="opening" className="scroll-mt-28 rounded-xl">
-        <RevealRulesPanel event={currentEvent} tiles={tiles} />
+        {/* An elimination's rounds open its tiles (lib/gameModes), so there is no reveal schedule to set. */}
+        {!parseEventRules(currentEvent.rules).elimination && <RevealRulesPanel event={currentEvent} tiles={tiles} />}
       </div>
 
       {/* Points boards: a bonus per difficulty tier (rules.tierBonus). */}

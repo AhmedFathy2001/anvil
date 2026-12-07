@@ -22,7 +22,7 @@ import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_B
 import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from '@/lib/eventRules';
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
-import { scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
 import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import LiveDropBoard from '@/components/LiveDropBoard';
@@ -174,6 +174,8 @@ interface Props {
   /** The viewer's own team in this event (any board shape), for the tile dialog's "Submit proof" hand-off. */
   proofTeamId?: number | null;
   signedIn?: boolean;
+  /** A game mode's points per team (lib/gameModes modeBonusFor): battleship hits, territory hours. */
+  modeBonus?: ModeBonus | null;
   /**
    * A board of many teams of any size (lib/standingsWindow isManyTeams): the same cut list as `solo`,
    * worded as teams. `teamMembers` carries each team's member names for the row count and the search.
@@ -218,7 +220,7 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null }: Props) {
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
   const windowed = solo || manyTeams;
   // Behind the curtain the teams whose progress this page deals in are the viewer's own; the rest
@@ -434,9 +436,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           teams,
           boardPointsTotal,
           tierBands,
+          modeBonus,
         }).map((s) => [s.teamId, s]),
       ),
-    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal, tierBands],
+    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal, tierBands, modeBonus],
   );
 
   // Tier bonuses (rules.tierBonus): per tier, how far the viewer's team (the lens, or their only

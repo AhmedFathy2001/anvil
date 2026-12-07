@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import { EVENT_MODES as MODES, type EventMode as Mode } from '@/lib/eventModes';
+import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/eventModes';
+import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
 import { MAX_WEEKLY_METRIC_KEYS, joinWeeklyMetricPicks, weeklyMetricPicks } from '@/lib/weeklyMetricInput';
@@ -175,6 +176,32 @@ function activeRunPreset(startIso: string, endIso: string): 'weekend' | 'week' |
 }
 
 /** A titled block of related controls — the form is long enough that flat stacking stopped reading. */
+/**
+ * What a game mode sets up by itself (lib/gameModes/rules defaults), said once so a host knows there
+ * is nothing else to do. Every one of these can change later in Settings, Board & play.
+ */
+const GAME_MODE_DEFAULTS: Partial<Record<Mode, string[]>> = {
+  battleship: ['Fleets of 5, 4, 3 and 2', 'Captains place them, or one tap for random', 'Team suggests targets, captain calls 3 at a time', '2 points a hit, 5 more for a sink', 'Ends when one fleet is left'],
+  territory: ['11 regions with a challenge each', 'Homes dealt at random, spread apart', 'Regions change hands the moment they are beaten', '1 point an hour per region, area bonuses on'],
+  elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
+};
+
+function GameModeDefaults({ mode }: { mode: Mode }) {
+  const lines = GAME_MODE_DEFAULTS[mode];
+  if (!lines) return null;
+  return (
+    <section className="rounded-xl border border-gold/30 bg-gold/[0.05] p-4">
+      <h3 className="text-sm font-semibold text-foreground">Set for you</h3>
+      <ul className="mt-2 flex flex-wrap gap-1.5">
+        {lines.map((line) => (
+          <li key={line} className="rounded-full border border-card-border bg-brown-dark/40 px-2.5 py-1 text-xs text-foreground/80">{line}</li>
+        ))}
+      </ul>
+      <p className="mt-2 text-xs text-text-muted">Pick a date below and create it. You can change any of these later in Settings, Board &amp; play.</p>
+    </section>
+  );
+}
+
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border border-card-border rounded-xl bg-brown-dark/30 p-4">
@@ -222,7 +249,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [multiClan, setMultiClan] = useState(false);
   // Where a sign-up lands (lib/teamPlacement). Auto-balance unless the "Solo" format was picked.
   const [placement, setPlacement] = useState<TeamPlacement>(choice?.placement ?? 'auto');
-  const [teamCount, setTeamCount] = useState(DEFAULT_AUTO_TEAM_COUNT);
+  // An elimination needs a field to cut down: 8 teams by default, the rest 4 (lib/gameModes).
+  const [teamCount, setTeamCount] = useState(choice?.mode === 'elimination' ? 8 : DEFAULT_AUTO_TEAM_COUNT);
   // Players-pick limit per team; 0 = no limit.
   const [teamCap, setTeamCap] = useState(0);
   const [cashPolicy, setCashPolicy] = useState<'host-holds' | 'each-settles' | 'clans-collect-host-pays'>('host-holds');
@@ -332,6 +360,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   // How many tiles this board will actually have — N² for a square grid, N otherwise. The generator
   // draws against this number, and the create API rejects a mismatch.
   const expectedTiles = meta.square ? size * size : size;
+  // A GAME MODE (lib/gameModes): battleship, territory war, elimination. Its own rules key carries
+  // every default, so the form asks only what the board needs and the rest is set for it.
+  const gameMode = GAME_MODES.includes(mode);
 
   // Co-hosting only makes sense on a TEAM board — a whole-clan competition enters the roster as it
   // stands, and an individual ladder has no teams for a clan to be. `useMultiClan` is the toggle
@@ -343,7 +374,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
   // The three things you'll do after pressing create, in this format's terms.
   const nextSteps = [
-    presetCsv || presetLabels || drawn
+    mode === 'territory'
+      ? 'Check the 11 region challenges that came with it'
+      : presetCsv || presetLabels || drawn
       ? `Check the ${expectedTiles} tiles that came with it`
       : expectedTiles > 40
         ? `Author ${expectedTiles} tiles — the spreadsheet round-trip is faster past forty`
@@ -628,7 +661,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name,
-          boardSize: size,
+          // A battleship is a points board, where boardSize is the tile count: N×N squares (lib/gameModes).
+          boardSize: mode === 'battleship' ? size * size : size,
           format: meta.format,
           scoringMode: meta.scoringMode,
           maxAccountsPerPerson: maxAccounts,
@@ -648,7 +682,12 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           ...(endDate ? { endDate } : {}),
           // A challenge event: a points board whose tiles are all competitive (lib/competeRules).
           ...(mode === 'challenge' ? { rules: { challenge: true } } : {}),
-          ...(effectivePolicy
+          // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also
+          // a scheduled board underneath: its rounds open the tiles (lib/gameModes/elimination).
+          ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
+          ...(mode === 'territory' ? { rules: { territory: {} } } : {}),
+          ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
+          ...(effectivePolicy && !gameMode
             ? {
                 rules: {
                   revealPolicy: effectivePolicy,
@@ -662,7 +701,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                 },
               }
             : {}),
-          ...(startFrom === 'generate' && drawn
+          ...(mode === 'territory'
+            ? { tileLabels: territoryStarterRows().map((r) => r.label) }
+            : startFrom === 'generate' && drawn
             ? { tileLabels: drawn.map((t) => t.label) }
             : presetCsv
               ? { tileLabels: presetCsv.labels }
@@ -682,7 +723,9 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       // the shared importer rather than the create API, which only speaks labels. The event already
       // exists with the right labels either way, so a failed import degrades to a named-but-blank
       // board instead of losing the event.
-      const richRows = startFrom === 'generate' && drawn
+      const richRows = mode === 'territory'
+        ? territoryStarterRows()
+        : startFrom === 'generate' && drawn
         ? drawn.map((t) => ({ ...t.config, label: t.label, points: t.points, category: t.category ?? undefined }))
         : presetCsv?.rows;
       if (richRows && richRows.length > 0) {
@@ -743,8 +786,10 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
         <div className="space-y-5 min-w-0">
           {/* Where the tiles come from. Blank stays the default — most boards are authored by hand
               on the Tiles tab, and the other two are opt-in. A whole-clan competition has no tiles
-              to come from anywhere, so the row goes away rather than offering three no-ops. */}
-          {!weeklyType && (
+              to come from anywhere, so the row goes away rather than offering three no-ops. A territory
+              war comes with its own 11 regions, so it has nothing to pick either. */}
+          {gameMode && <GameModeDefaults mode={mode} />}
+          {!weeklyType && mode !== 'territory' && (
           <div>
             <label className="block text-sm font-medium text-foreground/70 mb-1.5">Start from</label>
             <div className="flex flex-wrap gap-2">
@@ -881,7 +926,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             {!weeklyOnly && (
             <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {MODES.filter((m) => !POOL_MODES.includes(m.key)).map((m) => {
+              {MODES.filter((m) => !POOL_MODES.includes(m.key) && !GAME_MODES.includes(m.key)).map((m) => {
                 // A whole-clan competition and a board format are mutually exclusive, so while a
                 // weekly is chosen NO format is selected — the picker used to leave the last board
                 // lit next to it, which read as "both".
@@ -1222,7 +1267,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             </Section>
           )}
 
-          {!weeklyType && <Section title="Board">
+          {!weeklyType && mode !== 'territory' && <Section title="Board">
             <div>
               <label className="block text-sm font-medium text-foreground/70 mb-1.5">{meta.sizeLabel}</label>
               <div className="flex items-center gap-2">
@@ -1250,7 +1295,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
           {/* Reveal-policy config — modes that hide tiles (showdown / lucky draw / bounty) and the
               ladder's rotation sub-choice. */}
-          {effectivePolicy && (
+          {effectivePolicy && !gameMode && (
             <Section title="Reveal & scoring">
               {mode === 'ladder' && (
                 <div>

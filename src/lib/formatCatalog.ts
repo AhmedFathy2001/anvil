@@ -13,7 +13,7 @@ export type FormatKey = EventMode | 'sotw' | 'botw' | 'efficiency' | 'hunt' | 'r
 
 export interface FormatCard {
   key: FormatKey;
-  group: 'Team bingo' | 'Surprise tasks' | 'Solo & ongoing';
+  group: 'Team bingo' | 'Game modes' | 'Surprise tasks' | 'Solo & ongoing';
   name: string;
   how: string;
   goodFor: string;
@@ -30,6 +30,7 @@ export interface FormatCard {
 
 export const FORMAT_GROUP_BLURB: Record<FormatCard['group'], string> = {
   'Team bingo': 'Teams race through a board you write. Every task is visible from the start.',
+  'Game modes': 'A board with a game on top. Pick one and a date: the rest is set up for you.',
   'Surprise tasks': 'You write a pool of tasks and Anvil opens them during the event, so nobody can prepare ahead.',
   'Solo & ongoing': 'No teams to build. Everyone who plays is on one leaderboard.',
 };
@@ -39,6 +40,9 @@ export const FORMAT_CARDS: readonly FormatCard[] = [
   { key: 'leagues', group: 'Team bingo', name: 'Point Hunt', how: 'A list of tasks worth different points. Harder tasks pay more, and the highest score wins.', goodFor: 'mixed skill levels, longer events', sprite: 'zenyte', choice: { mode: 'leagues' } },
   { key: 'race', group: 'Team bingo', name: 'Tile race', how: 'Tasks in order. Finish one to unlock the next — routes can branch, split and merge, and finishing a tile picks your way. First team to a finish tile wins, then whoever is furthest along.', goodFor: 'a short, tense race', sprite: 'graceful', choice: { mode: 'race' } },
   { key: 'challenge', group: 'Team bingo', name: 'Challenge', how: 'A few hard challenges, like the fastest ToA 500 or the cheapest-gear Inferno. The best result holds each one until someone beats it, and each challenge pays its top places when it ends.', goodFor: 'a speedrun or budget weekend, hours to days', sprite: 'fireCape', choice: { mode: 'challenge' } },
+  { key: 'battleship', group: 'Game modes', name: 'Battleship', how: 'A bingo board with every team\'s fleet hidden under it. Your team picks squares to fire at, and finishing a called tile shoots at every rival. Hits and sinks add points; the last fleet afloat ends it.', goodFor: '2 to 4 teams, a few days to a week', sprite: 'zenyte', tag: 'New', choice: { mode: 'battleship' } },
+  { key: 'territory', group: 'Game modes', name: 'Territory war', how: 'Gielinor split into 11 regions, each decided by one challenge. Beat the best result to take a region next to yours; every region you hold earns points each hour.', goodFor: 'clan v clan, 3 to 7 days', sprite: 'emblem', tag: 'New', choice: { mode: 'territory' } },
+  { key: 'elimination', group: 'Game modes', name: 'Elimination', how: 'Short rounds of a few tiles. The bottom teams go out at the end of every round, and their players join the teams still in, so nobody stops playing.', goodFor: 'a weekend with 4 or more teams', sprite: 'dagger', tag: 'New', choice: { mode: 'elimination' } },
   { key: 'showdown', group: 'Surprise tasks', name: 'Showdown', how: 'Tasks open at times you choose, like a new one every evening.', goodFor: 'weekend events with set times', sprite: 'dagger', feature: 'poolFormats', choice: { mode: 'showdown' } },
   { key: 'luckydraw', group: 'Surprise tasks', name: 'Lucky draw', how: 'A random task opens every so often, like a bingo caller.', goodFor: 'keeping people logged in', sprite: 'casket', feature: 'poolFormats', choice: { mode: 'luckydraw' } },
   { key: 'bounty', group: 'Surprise tasks', name: 'Bounty hunt', how: 'One task at a time. The first team to finish it takes the points, then the next appears.', goodFor: 'fast, competitive clans', sprite: 'emblem', feature: 'poolFormats', choice: { mode: 'bounty' } },
