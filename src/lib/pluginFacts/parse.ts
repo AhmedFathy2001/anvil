@@ -3,7 +3,7 @@ import { parseEncounter } from '@/lib/gearRules';
 import { parseInvocationRead, type InvocationRead } from '@/lib/toaInvocations';
 import type { Fact, SourceKind } from '@/lib/pluginFacts/match';
 
-const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog']);
+const KINDS = new Set<SourceKind>(['npc', 'event', 'pvp', 'pickpocket', 'clog', 'bank']);
 export const MAX_FACTS = 50;
 const MAX_ITEMS = 100;
 const str = (v: unknown, max = 96) => (typeof v === 'string' && v.length <= max ? v : null);
@@ -73,7 +73,7 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
     const o = f as Record<string, unknown>;
     const n = out.length;
     const kind = KINDS.has(o.kind as SourceKind) ? (o.kind as SourceKind) : null;
-    if (o.k === 'loot' && kind && Array.isArray(o.items)) {
+    if (o.k === 'loot' && kind && kind !== 'bank' && Array.isArray(o.items)) {
       const items = (o.items as unknown[])
         .slice(0, MAX_ITEMS)
         .filter((p): p is [number, number] => Array.isArray(p) && int(p[0], 1_000_000) != null && int(p[1]) != null)
@@ -82,7 +82,8 @@ export function parseFacts(raw: unknown, max = MAX_FACTS): Fact[] {
       const lvl = int(o.lvl, 1_000);
       const deaths = int(o.deaths, 255);
       if (items.length) out.push({ k: 'loot', src: str(o.src), kind, items, party: int(o.party, 255), inf: str(o.inf, 48), ...(lvl != null ? { lvl } : {}), ...(deaths != null ? { deaths } : {}) });
-    } else if (o.k === 'value' && kind && int(o.gp) != null) {
+    } else if (o.k === 'value' && kind && int(o.gp, Number.MAX_SAFE_INTEGER) != null) {
+      // gp, and a bank's worth runs to trillions: any safe integer, not an int.
       out.push({ k: 'value', src: str(o.src), kind, gp: o.gp as number });
     } else if (o.k === 'kill' && o.n && typeof o.n === 'object') {
       const n: Record<string, number> = {};

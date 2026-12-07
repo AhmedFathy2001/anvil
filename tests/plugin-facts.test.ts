@@ -192,6 +192,32 @@ test('matchValue: total mode sums every qualifying haul', () => {
   assert.equal(result.credits[1].have, 700_000);
 });
 
+test('matchValue: a bank reading meets only a one-haul tile that names Bank', () => {
+  const t: Tracked = {
+    trackedValues: [
+      { tileId: 7, label: 'Any haul', thresholdGp: 1_000_000, mode: 'single', board },
+      { tileId: 8, label: 'Bank total', thresholdGp: 5_000_000, mode: 'total', sources: ['Bank'], board },
+      { tileId: 9, label: '1B bank', thresholdGp: 1_000_000_000, mode: 'single', sources: ['Bank'], board },
+    ],
+  };
+  const low = run(t, [{ k: 'value', src: 'Bank', kind: 'bank', gp: 900_000_000 }]);
+  assert.equal(low.credits.length, 0);
+  const rich = run(t, [{ k: 'value', src: 'Bank', kind: 'bank', gp: 1_200_000_000 }]);
+  assert.deepEqual(rich.credits.map((c) => c.tileId), [9]);
+  // Loot named "Bank" by some source never meets a Bank tile.
+  const loot = run({ trackedValues: [{ tileId: 9, label: '1B bank', thresholdGp: 1, mode: 'single', sources: ['Bank'], board }] }, [{ k: 'value', src: 'Bank', kind: 'npc', gp: 5 }]);
+  assert.equal(loot.credits.length, 0);
+});
+
+test('parseFacts: bank kind rides value facts only', () => {
+  const out = parseFacts([
+    { k: 'value', src: 'Bank', kind: 'bank', gp: 4_000_000_000_000 },
+    { k: 'loot', src: 'Bank', kind: 'bank', items: [[995, 1]] },
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].k, 'value');
+});
+
 test('matchValue: sources PvP matches only pvp kills', () => {
   const mk = (): Tracked => ({
     trackedValues: [{ tileId: 7, label: 'Haul', thresholdGp: 1000, mode: 'single', sources: ['PvP'], board }],

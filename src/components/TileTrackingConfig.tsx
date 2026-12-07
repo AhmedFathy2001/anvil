@@ -309,9 +309,9 @@ const SOURCE_SUGGESTIONS = [
   ]),
 ];
 
-// Source hints for loot-value tiles — "PvP" (player-kill loot) first; "Loot Chest" (opened
-// loot keys) is already in the shared list.
-const VALUE_SOURCE_SUGGESTIONS = ['PvP', ...SOURCE_SUGGESTIONS];
+// Source hints for loot-value tiles — "PvP" (player-kill loot) and "Bank" (the bank's worth) first;
+// "Loot Chest" (opened loot keys) is already in the shared list.
+const VALUE_SOURCE_SUGGESTIONS = ['PvP', 'Bank', ...SOURCE_SUGGESTIONS];
 
 
 const RAID_LEVEL_HELP =
@@ -3820,7 +3820,9 @@ function TileTrackingEditor({
             <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
               Comma-separated. <span className="text-foreground/70">PvP</span> = loot from killing another
               player, <span className="text-foreground/70">Loot Chest</span> = opened loot keys; otherwise an
-              NPC/chest name. Leave blank to accept a qualifying haul from anywhere.
+              NPC/chest name. Leave blank to accept a qualifying haul from anywhere.{' '}
+              <span className="text-foreground/70">Bank</span> = what the bank, inventory and worn gear are worth
+              at GE prices, read when the bank opens (one-haul tiles only, plugin 1.18.0 or later).
             </p>
           </div>
         </div>

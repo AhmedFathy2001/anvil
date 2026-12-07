@@ -33,7 +33,8 @@ import { judgeToaRun, type PartyVerdict } from '@/lib/toaPartyReads';
 import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure, isSupplyMeasure } from '@/lib/competeRules';
 
-export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog';
+// 'bank' only ever rides a value fact: the bank, inventory and gear priced as the bank opens.
+export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog' | 'bank';
 
 export interface FactBoard {
   eventId: number;
@@ -488,10 +489,20 @@ function bareSource(name: string): string {
   return name.trim().toLowerCase().replace(/^the\s+/, '');
 }
 
-/** Loot-value tile source filter: "PvP" = a player kill; anything else is a source name. Empty = any. */
+/**
+ * Loot-value tile source filter: "PvP" = a player kill, "Bank" = the bank's worth (met only by a
+ * tile that names it, never by an open one); anything else is a source name. Empty = any loot.
+ */
 export function valueSourceMatches(sources: string[] | null | undefined, source: string | null, kind: SourceKind): boolean {
-  if (!sources || sources.length === 0) return true;
-  return sources.some((s) => s != null && (s.toLowerCase() === 'pvp' ? kind === 'pvp' : source != null && s.toLowerCase() === source.toLowerCase()));
+  const bank = kind === 'bank';
+  if (!sources || sources.length === 0) return !bank;
+  return sources.some((s) => {
+    if (s == null) return false;
+    const n = s.toLowerCase();
+    if (n === 'pvp') return kind === 'pvp';
+    if (n === 'bank') return bank;
+    return !bank && source != null && n === source.toLowerCase();
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -676,6 +687,8 @@ export function matchValue(fact: ValueFact, t: Tracked, out: MatchResult, skip?:
   for (const v of t.trackedValues ?? []) {
     if (v.completed || skip?.has(v.tileId)) continue;
     const total = (v.mode ?? '').toLowerCase() === 'total';
+    // A bank's worth is a reading, not a haul: it never sums toward a total.
+    if (total && fact.kind === 'bank') continue;
     if (!total && fact.gp < v.thresholdGp) continue;
     if (!valueSourceMatches(v.sources, fact.src, fact.kind)) continue;
     const amount = Math.min(fact.gp, 2_147_483_647);
