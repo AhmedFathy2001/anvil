@@ -12,7 +12,8 @@ import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { recentGameModeLog, suggestionTallies, teamVoice, type SuggestionTally } from '@/lib/gameModes/common';
 import { TERRITORY_HOW_TO_PLAY, areasHeld, canAttack, heldByTeam, incomePerHour, regionTiles, territoryPoints } from '@/lib/gameModes/territory';
-import { AREAS, REGIONS, type RegionKey } from '@/lib/gameModes/territoryMap';
+import { AREAS, REGIONS, regionName, type RegionKey } from '@/lib/gameModes/territoryMap';
+import { tilesForViewer } from '@/lib/tilesForViewer';
 import { db } from '@/db';
 import { eventParticipants, gameModeChoices } from '@/db/schema';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -113,8 +114,11 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
   const standings = phase === 'setup' ? [] : await competeStandings(event.id);
   const tileOf = new Map(standings.map((t) => [t.tileId, t]));
   const byRegion = regionTiles(rules, tileRows);
-  const labelOf = new Map(tileRows.map((t) => [t.id, t.label]));
-  const competeOf = new Map(tileRows.map((t) => [t.id, t.compete]));
+  // Which tile decides a region is worked out from every tile, but what a tile SAYS (its name, its
+  // measure) only from the tiles this viewer may see: nothing before the board is revealed.
+  const shownTiles = await tilesForViewer(event, tileRows);
+  const labelOf = new Map(shownTiles.map((t) => [t.id, t.label]));
+  const competeOf = new Map(shownTiles.map((t) => [t.id, t.compete]));
   const measureOf = (m: unknown) => (isCompeteMeasure(m) ? COMPETE_LABEL[m] : null);
   const holdings = holdingsOf(holds);
   const held = heldByTeam(holdings);
@@ -140,7 +144,7 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
       content: r.content,
       tileId,
       tileLabel: tileId != null ? labelOf.get(tileId) ?? null : null,
-      measure: measureOf(tile?.measure ?? (tileId != null ? competeOf.get(tileId) : null)),
+      measure: measureOf(tileId != null && labelOf.has(tileId) ? tile?.measure ?? competeOf.get(tileId) : null),
       holderTeamId: show ? holder : null,
       hidden: !show,
       since: show && openHold ? openHold.fromAt : null,
@@ -180,7 +184,14 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
 
   const feed = (await recentGameModeLog(event.id, 30))
     .filter((e) => staff || !scope.hidden || visible(e.teamId) || (e.otherTeamId != null && visible(e.otherTeamId)) || e.kind === 'home')
-    .map((e) => ({ id: e.id, kind: e.kind, text: e.text, at: e.at, teamId: e.teamId }));
+    // Behind the curtain a line can reach the viewer because it names THEIR team (a region taken from
+    // them). It must not name the hidden team that took it, so it is said without them.
+    .map((e) => {
+      const hiddenActor = !staff && scope.hidden && e.kind !== 'home' && !visible(e.teamId);
+      return hiddenActor
+        ? { id: e.id, kind: e.kind, text: e.kind === 'capture' && e.subject ? `Another team took ${regionName(e.subject)} from you.` : 'Another team made a move against you.', at: e.at, teamId: null }
+        : { id: e.id, kind: e.kind, text: e.text, at: e.at, teamId: e.teamId };
+    });
 
   return {
     eventId: event.id,

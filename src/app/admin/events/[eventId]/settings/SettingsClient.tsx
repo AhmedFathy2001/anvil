@@ -595,7 +595,8 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       {(() => {
         const mode = gameModeOf(parseEventRules(currentEvent.rules));
         if (!mode) return null;
-        const boardTileRows = tiles.map((t) => ({ id: t.id, label: t.label, position: t.position, icon: t.icon }));
+        // Board squares only: combo parts are already out (load.ts), missions are never squares.
+        const boardTileRows = tiles.filter((t) => !t.mission && t.parentTileId == null).map((t) => ({ id: t.id, label: t.label, position: t.position, icon: t.icon }));
         return (
           <div id="game-mode" className="scroll-mt-28 rounded-xl">
             {mode === 'battleship' && <BattleshipSettingsPanel event={currentEvent} tiles={boardTileRows} />}
