@@ -197,6 +197,8 @@ export function decideStartLine(
   read: TimedRead | null,
   live: Record<string, number>,
   keyTimes: Record<string, string> | null | undefined,
+  /** The account's last hiscores reading we took ourselves: a floor for a line from the plugin alone. */
+  lastRead?: HiscoresSnapshot | null,
 ): StartLineDecision {
   const startMs = parseStamp(event.startDate);
   if (startMs == null) return { kind: 'fallback' };
@@ -204,9 +206,11 @@ export function decideStartLine(
     // No hiscores read (a 404, a new name, hiscores down): the plugin's numbers at the start are a
     // starting line on their own for every skill, since it sends them all at login. Kill counts it
     // hasn't seen are left out (`partial`) and filled by the first read (lib/statTracking).
-    if (!needsBaselineRecapture(p.statsSnapshot, p.snapshotAt, event.startDate)) return { kind: 'fallback' };
+    // The numbers come from the player's own client, so only with a reading of ours to hold them up to
+    // (no start below it: XP and kills never go down). With none, the sweep takes them, as before.
+    if (!lastRead || !needsBaselineRecapture(p.statsSnapshot, p.snapshotAt, event.startDate)) return { kind: 'fallback' };
     const { overlay, roseAfterStart } = overlayAtStart(live, keyTimes, startMs);
-    const fromPlugin = startBaselineFromLiveStats(JSON.stringify(overlay));
+    const fromPlugin = startBaselineFromLiveStats(JSON.stringify(overlay), [lastRead]);
     return fromPlugin ? { kind: 'line', statsSnapshot: JSON.stringify(fromPlugin), roseAfterStart } : { kind: 'fallback' };
   }
   if (needsBaselineRecapture(p.statsSnapshot, p.snapshotAt, event.startDate)) {

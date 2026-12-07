@@ -185,6 +185,8 @@ test('no pre-start read but the plugin has numbers: a partial line from the plug
   const startMs = Date.now() - 15_000;
   const ev = await makeEvent('PluginOnly', startMs);
   const p = await member('Pluginonly', { ...ev, pickedAt: iso(startMs - 86_400_000), live: { attack: 2000 }, liveTimes: { attack: iso(startMs - 1000) } });
+  // An earlier reading of ours to hold the client's numbers up to.
+  await db.insert(s.accountStatSnapshots).values({ accountId: p.accountId, snapshot: JSON.stringify({ skills: { attack: { rank: 1, level: 80, xp: 1500 } }, bosses: {} }) });
   await lib.freezeStartLines(Date.now());
   const row = await participant(p.participantId);
   const line = JSON.parse(row.statsSnapshot!);

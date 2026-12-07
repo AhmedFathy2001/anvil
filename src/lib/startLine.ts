@@ -236,7 +236,7 @@ async function freezeRows(event: EventRow, rows: ParticipantRow[], nowMs: number
   for (const w of who) {
     const acct = w.accountId != null ? accts.get(w.accountId) : undefined;
     const read = pickPreStartRead(candidatesFor(w, acct, forge), startMs, acct ? { snapshot: acct.snapshot, at: acct.polledAt } : null);
-    const decision = decideStartLine(event, w.row, read, acct?.live ?? {}, acct?.keyTimes ?? {});
+    const decision = decideStartLine(event, w.row, read, acct?.live ?? {}, acct?.keyTimes ?? {}, acct?.snapshot ?? null);
     if (decision.kind === 'fallback') {
       t.fallback++;
       continue;

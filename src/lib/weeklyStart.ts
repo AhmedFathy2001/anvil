@@ -23,7 +23,8 @@ import { db } from '@/db';
 import { clanRoster, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { countsWorld } from '@/lib/competitionGame';
 import { metricKeys } from '@/lib/constants';
-import { competitionStat, liveMetricValue } from '@/lib/weeklyMetric';
+import { competitionStat, liveMetricValue, readMetricFromSnapshot } from '@/lib/weeklyMetric';
+import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { parsePluginStats } from '@/lib/pluginStats';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { overlayAtStart, PRESTART_LEAD_MS } from '@/lib/startLineRules';
@@ -35,6 +36,15 @@ import { parseStamp } from '@/lib/dbTime';
 import { log } from '@/lib/logger';
 
 type CompRow = typeof weeklyCompetitions.$inferSelect;
+
+function parseSnapshot(json: string | null): HiscoresSnapshot | null {
+  if (!json) return null;
+  try {
+    return JSON.parse(json) as HiscoresSnapshot;
+  } catch {
+    return null;
+  }
+}
 type Row = typeof weeklyParticipants.$inferSelect;
 
 /** Rows that take a starting line off the main hiscores (the rest are lib/weeklyModeScores'). */
@@ -137,7 +147,7 @@ async function raiseToPlugin(comp: CompRow, rows: Row[], startMs: number): Promi
   if (!seatIds.length) return;
   // clan-scope: global -- the seats this competition's own participant rows point at.
   const seats = await db
-    .select({ id: clanRoster.id, live: clanRoster.liveStats, times: clanRoster.liveStatKeyTimes })
+    .select({ id: clanRoster.id, live: clanRoster.liveStats, times: clanRoster.liveStatKeyTimes, last: clanRoster.statsLastSnapshot })
     .from(clanRoster)
     .where(inArray(clanRoster.id, seatIds));
   // A key that rose after the start holds play from after it: never a start (lib/startLineRules overlayAtStart
@@ -149,6 +159,7 @@ async function raiseToPlugin(comp: CompRow, rows: Row[], startMs: number): Promi
       return [s.id, overlay];
     }),
   );
+  const lastRead = new Map(seats.map((s) => [s.id, parseSnapshot(s.last)]));
   const at = new Date(startMs).toISOString();
   let raised = 0;
   let fromPlugin = 0;
@@ -161,10 +172,22 @@ async function raiseToPlugin(comp: CompRow, rows: Row[], startMs: number): Promi
     if (!fresh) continue;
 
     if (fresh.baselineValue === null) {
-      // No read at all: the plugin is the starting line when it holds every key.
-      const value = liveMetricValue(stat.type, stat.metric, overlay);
-      if (value == null) continue;
-      const parts = keys.length > 1 ? Object.fromEntries(keys.map((k) => [k, overlay[k]])) : null;
+      // No read at all: the plugin is the starting line when it holds every key. Those numbers come from
+      // the player's own client, so each is held up to the last hiscores reading we took ourselves (a
+      // start can't be below one: XP and kills never go down), and a key we have never read is not
+      // taken on the client's word alone: that player is left to the read after the start, as before.
+      if (liveMetricValue(stat.type, stat.metric, overlay) == null) continue;
+      const known = r.clanMemberId != null ? lastRead.get(r.clanMemberId) : null;
+      if (!known) continue;
+      const floored: Record<string, number> = {};
+      for (const k of keys) {
+        const f = readMetricFromSnapshot(known, stat.type, k);
+        if (f.kind !== 'value') break;
+        floored[k] = Math.max(overlay[k], f.value);
+      }
+      if (Object.keys(floored).length !== keys.length) continue;
+      const value = Object.values(floored).reduce((a, b) => a + b, 0);
+      const parts = keys.length > 1 ? floored : null;
       await db
         .update(weeklyParticipants)
         .set({ baselineValue: value, currentValue: value, lastUpdated: at, ...(parts ? { baselineParts: parts, currentParts: parts } : {}) })

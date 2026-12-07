@@ -58,7 +58,7 @@ async function comp(title: string, startMs: number, extra: Record<string, unknow
   return c;
 }
 
-async function entrant(compId: number, name: string, opts: { live?: number; liveAt?: number; baseline?: number } = {}) {
+async function entrant(compId: number, name: string, opts: { live?: number; liveAt?: number; baseline?: number; lastRead?: number } = {}) {
   const [p] = await db.insert(s.players).values({ displayName: name }).returning();
   const key = name.toLowerCase();
   const [a] = await db
@@ -71,6 +71,9 @@ async function entrant(compId: number, name: string, opts: { live?: number; live
       liveStatKeyTimes: opts.live != null ? JSON.stringify({ attack: iso(opts.liveAt ?? Date.now()) }) : null,
     })
     .returning();
+  if (opts.lastRead != null) {
+    await db.insert(s.accountStatSnapshots).values({ accountId: a.id, snapshot: JSON.stringify({ skills: { attack: { rank: 1, level: 80, xp: opts.lastRead } }, bosses: {} }) });
+  }
   const [m] = await db.insert(s.clanMemberships).values({ clanId, accountId: a.id, kind: 'member' }).returning();
   const [wp] = await db
     .insert(s.weeklyParticipants)
@@ -158,4 +161,16 @@ test('a hold gives up after its cap: started without the straggler', async () =>
   // Let the background read it asked for finish.
   await forgeAnswers(p.key, 'unranked', null);
   await until(async () => (await row(p.id)).lastUpdated != null, 'the miss to be recorded');
+});
+
+test('no read but a plugin: starts from the plugin only when we hold a reading of our own to floor it', async () => {
+  const c = await comp('Plugin SOTW', Date.now() + MIN, { startHeldFrom: iso(Date.now() - 6 * MIN) });
+  const floored = await entrant(c.id, 'Lowpush', { live: 900, liveAt: Date.now() - 10 * MIN, lastRead: 1500 });
+  const unknown = await entrant(c.id, 'Neverseen', { live: 900, liveAt: Date.now() - 10 * MIN });
+  await lib.startDueWeeklies();
+  assert.equal((await row(floored.id)).baselineValue, 1500, 'a push below our own reading is held up to it');
+  assert.equal((await row(unknown.id)).baselineValue, null, 'never on the client\u2019s word alone');
+  await forgeAnswers(floored.key, 'unranked', null).catch(() => {});
+  await forgeAnswers(unknown.key, 'unranked', null).catch(() => {});
+  await until(async () => (await row(unknown.id)).lastUpdated != null, 'the miss to be recorded');
 });

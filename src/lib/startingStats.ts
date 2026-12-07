@@ -604,7 +604,9 @@ async function captureWeeklyOne(comp: CompRow, row: WeeklyRow, owner: 'site' | '
   // The pull is the admin's deliberate re-check, so it also clears a flag the gain no longer trips
   // (the sweep only ever sets one), as the old in-request refresh did.
   if (mode === 'pull' && fresh.flagged && fresh.baselineValue !== null) {
-    const spike = checkRateSpike({ type, metric, gained: value - fresh.baselineValue, sinceIso: comp.startDate, toIso: read.at });
+    // Checked against what the row keeps (the higher of the two), not a lower read the apply refused.
+    const kept = Math.max(fresh.currentValue ?? value, value);
+    const spike = checkRateSpike({ type, metric, gained: kept - fresh.baselineValue, sinceIso: comp.startDate, toIso: read.at });
     if (!spike.flagged) await db.update(weeklyParticipants).set({ flagged: 0, flagReason: null }).where(eq(weeklyParticipants.id, fresh.id));
   }
   return outcome.outcome === 'first-captured' || outcome.outcome === 'updated' || outcome.outcome === 'unchanged';

@@ -102,14 +102,20 @@ test('no usable pre-start read and nothing from the plugin: fall back to the swe
 });
 
 test('no usable pre-start read but the plugin has numbers: a partial line from the plugin at the start', () => {
-  const d = decideStartLine(event, onTeam, null, { attack: 2000, zulrah: 7 }, { attack: iso(START - 1000), zulrah: iso(START - 1000) });
+  const times = { attack: iso(START - 1000), zulrah: iso(START - 1000) };
+  // Never on the client's word alone: with no reading of ours to hold it up to, the sweep takes it.
+  assert.deepEqual(decideStartLine(event, onTeam, null, { attack: 2000, zulrah: 7 }, times), { kind: 'fallback' });
+  const d = decideStartLine(event, onTeam, null, { attack: 2000, zulrah: 7 }, times, snap(1500));
   assert.equal(d.kind, 'line');
   const line = JSON.parse((d as { statsSnapshot: string }).statsSnapshot);
   assert.equal(line.partial, true);
   assert.equal(line.skills.attack.xp, 2000);
-  assert.equal(line.bosses.zulrah.score, 7);
+  assert.equal(line.bosses.zulrah.score, 40, 'held up to our last reading');
   // A number that rose after the start isn't the start: dropped as stale only past 6.5h, else kept and reported.
-  const stale = decideStartLine(event, onTeam, null, { attack: 2000 }, { attack: iso(START - 7 * 3_600_000) });
+  const stale = decideStartLine(event, onTeam, null, { attack: 2000 }, { attack: iso(START - 7 * 3_600_000) }, snap(1500));
+  // A doctored low push is held up to the last reading.
+  const low = decideStartLine(event, onTeam, null, { attack: 900 }, { attack: iso(START - 1000) }, snap(1500));
+  assert.equal(JSON.parse((low as { statsSnapshot: string }).statsSnapshot).skills.attack.xp, 1500);
   assert.deepEqual(stale, { kind: 'fallback' });
 });
 
