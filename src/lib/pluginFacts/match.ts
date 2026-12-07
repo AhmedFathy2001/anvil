@@ -9,7 +9,7 @@
  * request see each other's progress the way the plugin's in-memory copies did.
  */
 import { boardLabel } from '@/lib/pluginBoardTiles';
-import { foldItemForms } from '@/lib/itemVariants';
+import { foldItemForms, withItemVariants } from '@/lib/itemVariants';
 import { bossKeyForName, kcNamesForKey } from '@/lib/pluginStats';
 import { itemCap } from '@/lib/collectionSets';
 import {
@@ -34,6 +34,15 @@ import type { RunFacts } from '@/lib/competeScore';
 import { isCompeteMeasure, isSupplyMeasure } from '@/lib/competeRules';
 
 // 'bank' only ever rides a value fact: the bank, inventory and gear priced as the bank opens.
+
+/**
+ * The requirement a dropped id fills: its own, else the one whose item it is another form of. An
+ * "all of these" tile picked the log's Pharaoh's sceptre (26945) while Pyramid Plunder gives 9050.
+ */
+export function requirementFor<R extends { itemId: number }>(reqs: readonly R[], itemId: number): R | undefined {
+  return reqs.find((r) => r.itemId === itemId) ?? reqs.find((r) => withItemVariants([r.itemId]).includes(itemId));
+}
+
 export type SourceKind = 'npc' | 'event' | 'pvp' | 'pickpocket' | 'clog' | 'bank';
 
 export interface FactBoard {
@@ -609,7 +618,7 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
     for (const drop of drops) {
       if (skip?.has(drop.tileId)) continue;
       const tracks = drop.itemRequirements?.length
-        ? drop.itemRequirements.some((r) => r.itemId === itemId)
+        ? !!requirementFor(drop.itemRequirements, itemId)
         : (drop.itemIds ?? []).includes(itemId);
       if (!tracks) continue;
       const perItem = !!drop.itemRequirements?.length;
@@ -651,10 +660,11 @@ export function matchLoot(fact: LootFact, t: Tracked, out: MatchResult, skip?: S
       let amount: number;
       let trackingItemId: number | undefined;
       if (perItem) {
-        const req = drop.itemRequirements!.find((r) => r.itemId === itemId)!;
+        const req = requirementFor(drop.itemRequirements!, itemId)!;
         const cap = itemCap(req, drop.groupMode, drop.setsRequired);
         if (req.currentAmount >= cap) continue;
-        trackingItemId = itemId;
+        // Filed under the requirement's own id, so a charged sceptre fills the uncharged one's line.
+        trackingItemId = req.itemId;
         const perItemRoom = Math.max(1, cap - req.currentAmount);
         const tileRoom = contest ? Number.MAX_SAFE_INTEGER : Math.max(1, drop.requiredAmount - drop.currentAmount);
         amount = Math.min(stack, perItemRoom, tileRoom);

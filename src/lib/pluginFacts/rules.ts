@@ -19,6 +19,7 @@ import { HEALING_SIP_NAMES, ROOMS, type GearRules } from '@/lib/gearRules';
 import { AUTOCAST_SPELLS, SPELL_FAMILIES } from '@/lib/spellRules';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
 import { DIARY_AREAS } from '@/lib/constants';
+import { withItemVariants } from '@/lib/itemVariants';
 
 export interface StatTileIn {
   tileId: number;
@@ -456,7 +457,8 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
     const perItem = !!d.itemRequirements?.length;
     // A contest (lib/competeMore) never completes mid-event: every drop past the goal still ranks.
     if (!isCompeteMeasure(d.compete) && (perItem ? done.has(d.tileId) : d.currentAmount >= d.requiredAmount)) continue;
-    const ids = perItem ? d.itemRequirements!.map((r) => r.itemId) : d.itemIds ?? [];
+    // Every form of each listed item (the plugin matches by id): the log's sceptre id is not the one Plunder gives.
+    const ids = perItem ? withItemVariants(d.itemRequirements!.map((r) => r.itemId)) : d.itemIds ?? [];
     const rule: DropRule = {
       t: d.tileId,
       label: named(d),
