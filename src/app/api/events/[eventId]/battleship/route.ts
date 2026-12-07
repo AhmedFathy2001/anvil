@@ -9,6 +9,7 @@ import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { standingsScopeForSession, viewerTeamIds } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { deriveTileIcon } from '@/lib/tileIcons';
+import { tilesForViewer } from '@/lib/tilesForViewer';
 import { parseStamp } from '@/lib/dbTime';
 import {
   clearSuggestion,
@@ -165,6 +166,7 @@ export async function GET(request: Request, { params }: Params) {
     .map((l) => ({ id: l.id, kind: l.kind, teamId: l.teamId, text: l.text, at: l.at }));
 
   const tileIdByCell = squares.map((t) => t.id);
+  const shownIds = new Set((await tilesForViewer(event, squares)).map((t) => t.id));
   return NextResponse.json({
     howTo: BATTLESHIP_HOW_TO_PLAY,
     phase: phase.phase,
@@ -183,7 +185,11 @@ export async function GET(request: Request, { params }: Params) {
       endWhenSunk: rules.endWhenSunk,
       powerUps: rules.powerUps,
     },
-    squares: squares.map((t, cell) => ({ cell, name: cellName(cell, n), tileId: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points })),
+    // A square's place is public (fleets are placed on it before the start); what the tile IS stays
+    // hidden until the board is revealed to this viewer (lib/tilesForViewer).
+    squares: squares.map((t, cell) => shownIds.has(t.id)
+      ? { cell, name: cellName(cell, n), tileId: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points }
+      : { cell, name: cellName(cell, n), tileId: t.id, label: 'Hidden until the board is revealed', icon: null, points: null }),
     teams: standings,
     me: myTeamId != null || voice.staff
       ? { teamId: myTeamId, member: voice.member, decider: voice.decider, staff: voice.staff }

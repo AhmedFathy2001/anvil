@@ -29,7 +29,7 @@ import {
   type ShotView,
 } from '@/lib/gameModes/battleship';
 
-interface Square { cell: number; name: string; tileId: number; label: string; icon: string | null; points: number }
+interface Square { cell: number; name: string; tileId: number; label: string; icon: string | null; points: number | null }
 interface TeamRow { id: number; name: string; color: string; placed: boolean; ships: number; afloat: number | null; hits: number | null; shots: number | null; sinks: number | null; bonus: number | null }
 interface FeedLine { id: number; kind: string; teamId: number | null; text: string; at: string }
 interface State {
@@ -920,7 +920,7 @@ function SelectedSquare({
           <ThingIcon src={sq.icon} alt="" size={40} />
         </div>
         <div className="min-w-0 space-y-1">
-          <div className="text-xs text-text-muted">Square {sq.name}, {sq.points} {sq.points === 1 ? 'point' : 'points'}{power ? `, ${power} power-up` : ''}</div>
+          <div className="text-xs text-text-muted">Square {sq.name}{sq.points != null ? `, ${sq.points} ${sq.points === 1 ? 'point' : 'points'}` : ''}{power ? `, ${power} power-up` : ''}</div>
           <div className="text-lg font-bold text-foreground">{sq.label}</div>
           <div className="text-sm text-text-muted">{note}</div>
           {onTeam && (
