@@ -3,7 +3,9 @@ import { viewerIsClanInsider } from '@/lib/clanInsider';
 import RecordsCard from '@/components/records/RecordsCard';
 import { getAccountRecords, type AccountRecord } from '@/lib/records';
 import Persona from '@/app/members/[rsn]/Persona';
-import ProfileTabs from '@/app/members/[rsn]/ProfileTabs';
+import ProfileArcade from '@/components/character/arcade/ProfileArcade';
+import ProfileHero from '@/components/character/arcade/ProfileHero';
+import { accountMetal, caTierIndex, readPillars, sidesToNextMetal } from '@/lib/accountTiers';
 import ProfileShare from '@/app/p/[rsn]/ProfileShare';
 import { accountTypeLabel } from '@/lib/accountType';
 import {
@@ -44,13 +46,12 @@ import H2hCard from '@/components/H2hCard';
 import DisplayCase from '@/components/DisplayCase';
 import ConnectedAccounts from '@/components/ConnectedAccounts';
 import ClanCrest from '@/components/ClanCrest';
-import { ProfileAvatar, ProfileBanner } from '@/components/ProfileMedia';
+import { ProfileAvatar } from '@/components/ProfileMedia';
 import { goalsForProfile } from '@/lib/goals';
 import { goalRatesFrom } from '@/lib/statTrends';
 import { db } from '@/db';
 import { accounts, players } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { SKILLS } from '@/lib/constants';
 import type { verifyUser } from '@/lib/auth';
 import ClanLink from '@/components/ClanLink';
 import SupporterName from '@/components/SupporterName';
@@ -60,11 +61,9 @@ import { displayCaseForPlayer } from '@/lib/displayCase';
 import { profileConnectedAccounts } from '@/lib/connectedAccounts';
 import { profileSections } from '@/lib/characterProfileRules';
 import { streakForAccount } from '@/lib/activityStreaks';
-import { STREAK_MILESTONES, type Streak } from '@/lib/activityStreak';
+import type { Streak } from '@/lib/activityStreak';
 import { clanBasePath, clanPathOf } from '@/lib/clanScopedPaths';
 
-/** Max total level, derived from the skill list — 24 skills today, whatever Jagex adds tomorrow. */
-const MAX_TOTAL_LEVEL = (SKILLS.length - 1) * 99;
 
 /** Nothing to say without a clan, but the tabs still want the shape. */
 const NO_COMPETITIONS: CompetitionHistory = {
@@ -103,48 +102,6 @@ function Placing({ label, value, standing }: { label: string; value: string; sta
         </>
       )}
     </span>
-  );
-}
-
-/** Total level as the progress it is: a ring against the 2,376 cap, with the levels still to go. */
-function TotalLevelDial({ level }: { level: number }) {
-  const pct = Math.max(0, Math.min(1, level / MAX_TOTAL_LEVEL));
-  const r = 47;
-  const circumference = 2 * Math.PI * r;
-  const remaining = Math.max(0, MAX_TOTAL_LEVEL - level);
-
-  return (
-    <div className="text-center sm:ml-auto">
-      <svg
-        width="112"
-        height="112"
-        viewBox="0 0 112 112"
-        role="img"
-        aria-label={`Total level ${level.toLocaleString()} of ${MAX_TOTAL_LEVEL.toLocaleString()}`}
-      >
-        <circle cx="56" cy="56" r={r} fill="none" stroke="var(--tile-bg)" strokeWidth="9" />
-        <circle
-          cx="56"
-          cy="56"
-          r={r}
-          fill="none"
-          stroke="var(--gold)"
-          strokeWidth="9"
-          strokeLinecap="round"
-          strokeDasharray={`${(circumference * pct).toFixed(1)} ${circumference.toFixed(1)}`}
-          transform="rotate(-90 56 56)"
-        />
-        <text x="56" y="53" textAnchor="middle" fill="var(--foreground)" fontSize="23" fontWeight="700">
-          {level.toLocaleString()}
-        </text>
-        <text x="56" y="70" textAnchor="middle" fill="var(--text-muted)" fontSize="10" letterSpacing="1.4">
-          OF {MAX_TOTAL_LEVEL.toLocaleString()}
-        </text>
-      </svg>
-      <div className="text-xs text-text-muted mt-1">
-        {remaining > 0 ? `${remaining.toLocaleString()} levels to max` : 'every skill at 99'}
-      </div>
-    </div>
   );
 }
 
@@ -217,7 +174,7 @@ export default async function CharacterProfile({
   // clan-scope: global -- an OSRS account is one account however many clans roster it.
   const acct = await db.query.accounts.findFirst({
     where: eq(accounts.id, accountId),
-    columns: { playerId: true, verifiedAt: true },
+    columns: { playerId: true, verifiedAt: true, previousRsns: true },
   });
   const personId = acct?.playerId ?? null;
   // clan-scope: global -- the person's own switches, not a clan's.
@@ -333,14 +290,11 @@ export default async function CharacterProfile({
   const totalXp = skillXp > 0 ? skillXp : character?.overallXp ?? 0;
   const seat = clanCtx?.seat ?? null;
 
-  // The character's identity, shared by the full hero band and the embedded line.
-  const identity = (
+  const nameNode = (
+    <SupporterName name={rsn} tier={supporterLooks[rsn]?.tier} style={supporterLooks[rsn]?.style} tenure={supporterLooks[rsn]?.tenure} />
+  );
+  const tags = (
     <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        {!embedded && <ProfileAvatar avatar={media.avatar} size={44} eager className="border-2 border-gold/45" />}
-        <Name className={`${embedded ? 'text-2xl' : 'text-3xl'} font-bold text-gold break-words`}>
-          <SupporterName name={rsn} tier={supporterLooks[rsn]?.tier} style={supporterLooks[rsn]?.style} tenure={supporterLooks[rsn]?.tenure} />
-        </Name>
         {acct?.verifiedAt && (
           <span className="rounded-md border border-accent-green/35 bg-accent-green/10 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] text-accent-green-light">
             Verified
@@ -368,8 +322,10 @@ export default async function CharacterProfile({
             In the clan since {formatJoinDate(joinedOn, true)}
           </span>
         )}
-      </div>
-
+    </>
+  );
+  const clanLine = (
+    <>
       {/* The apex's answer to "which clan?" — the listed clan they are a member of, the
           in-game clan the plugin reported, and the person, when they chose to be shown as one. */}
       {show.platformHeader && character && (
@@ -380,9 +336,9 @@ export default async function CharacterProfile({
               {/* One inline run, so a narrow screen wraps it as a line, not as columns. */}
               <span className="min-w-0">
                 {character.clan.name}
-                {seatIsGameClan && gameClan?.title && <span className="whitespace-nowrap text-text-dim"> · {gameClan.title}</span>}
+                {seatIsGameClan && gameClan?.title && <span className="whitespace-nowrap text-text-dim">, {gameClan.title}</span>}
                 {/* The roster sync's date, else the one the player's own plugin reported. */}
-                {clanJoinedOn && <span className="whitespace-nowrap text-text-dim"> · since {formatJoinDate(clanJoinedOn)}</span>}
+                {clanJoinedOn && <span className="whitespace-nowrap text-text-dim">, since {formatJoinDate(clanJoinedOn)}</span>}
               </span>
             </ClanLink>
           )}
@@ -398,11 +354,6 @@ export default async function CharacterProfile({
           ) : gameClan ? null : (
             <span className="text-text-dim">No clan</span>
           )}
-          {show.ownerControls && (
-            <ClanLink href={`/settings/characters/${accountId}`} className="text-text-muted hover:text-gold" aria-label={`Settings for ${rsn}`}>
-              ⚙ Settings
-            </ClanLink>
-          )}
           {/* Only present when its owner turned linking on, and named by another of their
               RSNs — never by anything from Discord (apexCharacter). */}
           {character.owner && (
@@ -415,6 +366,19 @@ export default async function CharacterProfile({
           )}
         </div>
       )}
+
+    </>
+  );
+
+  // The character's identity, shared by the full hero band and the embedded line.
+  const identity = (
+    <>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Name className="text-2xl font-bold text-gold break-words">{nameNode}</Name>
+        {tags}
+      </div>
+
+      {clanLine}
 
       <p className="text-xs text-text-muted mt-1">
         {profile.statsAt
@@ -481,6 +445,69 @@ export default async function CharacterProfile({
     </>
   );
 
+  // The account's metal and its five sides (lib/accountTiers).
+  const pillars = readPillars({
+    totalLevel: profile.totalLevel,
+    ehb: eff?.ehb ?? 0,
+    logSlots: collection.synced?.obtained ?? 0,
+    caTier: caTierIndex(progress.caTiers),
+    logValue: collection.totalValue,
+  });
+  const metal = accountMetal(pillars);
+  const pastNames = parsePastNames(acct?.previousRsns ?? null, rsn);
+
+  const btn = 'inline-flex h-9 items-center rounded-lg border border-white/10 bg-black/35 px-3 text-xs font-semibold text-foreground/90 backdrop-blur-sm transition-colors hover:border-gold/60 hover:text-gold';
+  const actions = (
+    <>
+      <ClanLink href={`/p/${encodeURIComponent(rsn)}/wrapped`} className={btn}>Wrapped</ClanLink>
+      <ClanLink href={`/compare?a=${encodeURIComponent(rsn)}`} className={btn}>Compare</ClanLink>
+      {show.clanSections && (
+        <ClanLink href={`/p/${encodeURIComponent(rsn)}`} className={btn}>Public profile</ClanLink>
+      )}
+      {show.ownerControls ? (
+        <ClanLink href={`/settings/characters/${accountId}`} className={btn} aria-label={`Settings for ${rsn}`}>Settings</ClanLink>
+      ) : (
+        <ClanLink href={`/supporter/gift?to=${encodeURIComponent(rsn)}`} className={btn}>Gift Supporter</ClanLink>
+      )}
+      {eff && standings.ehp && standings.ehp.outOf > 1 && (
+        <span className="inline-flex h-9 items-center rounded-lg border border-gold/30 bg-gold/10 px-3 text-xs font-semibold text-gold">
+          #{standings.ehp.rank} of {standings.ehp.outOf} in the clan
+        </span>
+      )}
+    </>
+  );
+  const statsLine = (
+    <>
+      {profile.statsAt ? `Stats as at ${new Date(profile.statsAt).toLocaleString()}` : 'Stats from the last hiscores sweep'}
+      {trackingSince && `. Tracked since ${new Date(`${trackingSince}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}`}
+      {eff && `. ${eff.ehp.toFixed(0)} efficient hours played, ${fmtXp(totalXp)} XP${eff.ttm >= 1 ? `, ${Math.round(eff.ttm).toLocaleString()}h to max` : ', maxed'}.`}
+    </>
+  );
+  const switcher =
+    myCharacters.length > 1 ? (
+      <nav aria-label="Your characters" className="mt-4 flex flex-wrap items-center gap-1.5">
+        <span className="mr-1 text-[11px] uppercase tracking-[0.12em] text-text-dim">Your characters</span>
+        {myCharacters
+          .slice()
+          .sort((a, b) => a.rsn.localeCompare(b.rsn))
+          .map((c) =>
+            c.id === accountId ? (
+              <span key={c.id} aria-current="page" className="rounded-full border border-gold/50 bg-gold/10 px-2.5 py-0.5 text-xs text-gold">
+                {c.rsn}
+              </span>
+            ) : (
+              <ClanLink
+                key={c.id}
+                href={`/p/${encodeURIComponent(c.rsn)}`}
+                className="rounded-full border border-card-border bg-black/30 px-2.5 py-0.5 text-xs text-text-muted transition-colors hover:border-gold/40 hover:text-foreground"
+              >
+                {c.rsn}
+              </ClanLink>
+            ),
+          )}
+      </nav>
+    ) : null;
+
   return (
     <>
       {embedded ? (
@@ -488,89 +515,31 @@ export default async function CharacterProfile({
         // character is, where it places, its best stretches — and no banner.
         <div className="mt-6 mb-6 border-b border-card-border pb-5">{identity}</div>
       ) : (
-        <>
-          {media.banner && <ProfileBanner banner={media.banner} className="mt-3" />}
-
-          {/* Identity band: who they are, where they place, and how far from max — one object rather
-              than a name followed by five identically-weighted stat cards. Combat sits on the shield
-              because that is where an OSRS player looks for it. */}
-          <div
-            className="relative overflow-hidden rounded-xl border border-card-border p-5 sm:p-6 mt-3 mb-6"
-            style={{
-              background:
-                'radial-gradient(80% 160% at 0% 0%, rgba(212,160,23,.14), transparent 60%), var(--card-bg)',
-            }}
-          >
-            <div className="flex flex-wrap items-center gap-5 sm:gap-6">
-              {/* Drawn as SVG rather than a clip-path: clipping cuts the border off with the corners,
-                  which left the number floating with four stray edge marks instead of a shield. */}
-              <svg
-                width="84"
-                height="92"
-                viewBox="0 0 84 92"
-                className="hidden sm:block shrink-0"
-                role="img"
-                aria-label={profile.combatLevel ? `Combat level ${profile.combatLevel}` : 'Combat level unknown'}
-              >
-                <defs>
-                  <linearGradient id="shield-fill" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="var(--brown-light)" />
-                    <stop offset="100%" stopColor="var(--tile-bg)" />
-                  </linearGradient>
-                </defs>
-                <path
-                  d="M42 1 L82 14 V64 L42 91 L2 64 V14 Z"
-                  fill="url(#shield-fill)"
-                  stroke="var(--gold-dark)"
-                  strokeWidth="1.5"
-                  strokeLinejoin="round"
-                />
-                <text x="42" y="46" textAnchor="middle" fill="var(--gold-light)" fontSize="27" fontWeight="700">
-                  {profile.combatLevel ?? '—'}
-                </text>
-                <text x="42" y="62" textAnchor="middle" fill="var(--text-muted)" fontSize="9" letterSpacing="1.5">
-                  COMBAT
-                </text>
-              </svg>
-
-              <div className="min-w-0 flex-1">
-                {identity}
-
-                {myCharacters.length > 1 && (
-                  <nav aria-label="Your characters" className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-[11px] uppercase tracking-[0.12em] text-text-dim">Your characters</span>
-                    {myCharacters
-                      .slice()
-                      .sort((a, b) => a.rsn.localeCompare(b.rsn))
-                      .map((c) =>
-                        c.id === accountId ? (
-                          <span key={c.id} aria-current="page" className="rounded-full border border-gold/50 bg-gold/10 px-2.5 py-0.5 text-xs text-gold">
-                            {c.rsn}
-                          </span>
-                        ) : (
-                          <ClanLink
-                            key={c.id}
-                            href={`/p/${encodeURIComponent(c.rsn)}`}
-                            className="rounded-full border border-card-border px-2.5 py-0.5 text-xs text-text-muted transition-colors hover:border-gold/40 hover:text-foreground"
-                          >
-                            {c.rsn}
-                          </ClanLink>
-                        ),
-                      )}
-                  </nav>
-                )}
-              </div>
-
-              {profile.totalLevel > 0 && <TotalLevelDial level={profile.totalLevel} />}
-            </div>
-          </div>
-        </>
+        <ProfileHero
+          banner={media.banner}
+          avatar={media.avatar ? <ProfileAvatar avatar={media.avatar} size={92} eager className="rounded-none" /> : null}
+          combatLevel={profile.combatLevel}
+          name={
+            <Name className="text-3xl font-black tracking-tight text-gold break-words sm:text-4xl">{nameNode}</Name>
+          }
+          tags={tags}
+          pastNames={pastNames}
+          clanLine={clanLine}
+          actions={actions}
+          switcher={switcher}
+          metal={metal}
+          nextMetal={sidesToNextMetal(pillars)}
+          pillars={pillars}
+          logTotal={collection.synced?.total ?? 0}
+          caPoints={progress.caPoints}
+          streak={streak && streak.best > 0 ? { weeks: streak.weeks, best: streak.best } : null}
+          statsLine={statsLine}
+        />
       )}
 
       {/* The owner's streams and their Supporter display case. */}
       <ConnectedAccounts links={connected} className="-mt-3 mb-6" />
       <DisplayCase entries={showcase} showRsn={false} className="mb-6" />
-      {streak && streak.best > 0 && !embedded && <StreakHistory streak={streak} />}
 
       {/* One human, several accounts. Null for a single linked account, and for a signed-out visitor. */}
       {/* Not on the owner's own /profile: the characters above already list them all, with switching. */}
@@ -592,17 +561,14 @@ export default async function CharacterProfile({
         </div>
       )}
 
-      {/* Head-to-head (lib/h2h): this character's public record and a Challenge button; the owner
-          sees their whole record and anything waiting on them. */}
-      <H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />
-
-      <GoalsCard accountId={accountId} goals={goals.goals} editable={show.ownerControls} options={goals.options} boardId={goals.boardId} />
-
-      <ProfileTabs
-        records={<RecordsCard accountId={accountId} />}
+      <ProfileArcade
         // A same-profile display-case link changes only the query. Keying its destination remounts
         // the tab state so the requested collection page opens instead of preserving a stale tab.
         key={`${progressTab && !link.tab ? 'collection' : link.tab ?? 'stats'}:${link.page ?? ''}`}
+        records={<RecordsCard accountId={accountId} />}
+        // Head-to-head (lib/h2h): this character's public record and a Challenge button.
+        h2h={<H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />}
+        goals={<GoalsCard accountId={accountId} goals={goals.goals} editable={show.ownerControls} options={goals.options} boardId={goals.boardId} />}
         bossPages={bossPagesFor(profile.bosses)}
         clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId }}
         initial={progressTab && !link.tab ? { ...link, tab: 'collection' } : link}
@@ -611,10 +577,10 @@ export default async function CharacterProfile({
         milestones={milestones}
         history={history}
         upcoming={upcoming}
-        activityStandings={activityStandings}
         collection={collection}
         moments={moments}
         reactions={reactions}
+        streak={streak ? { weeks: streak.weeks, best: streak.best, history: streak.history } : null}
         accountProgress={
           <AccountProgressCard summary={progress} quests={questItems} combat={caItems} initialTab={progressTab} />
         }
@@ -624,6 +590,27 @@ export default async function CharacterProfile({
       {character && show.ownerControls && <ProfileShare rsn={rsn} />}
     </>
   );
+}
+
+/** The character's earlier names, newest first, without its current one. */
+function parsePastNames(raw: string | null, current: string): string[] {
+  if (!raw) return [];
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    const now = current.trim().toLowerCase();
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const n of list.map(String).reverse()) {
+      const key = n.trim().toLowerCase();
+      if (!key || key === now || seen.has(key)) continue;
+      seen.add(key);
+      out.push(n.trim());
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 const BEST_LABEL: Record<string, string> = { day: 'Best day', week: 'Best week', month: 'Best month' };
@@ -671,8 +658,8 @@ function GameClanChip({ clan }: { clan: CharacterGameClan }) {
       )}
       <span className="min-w-0">
         {clan.name}
-        {clan.title && <span className="whitespace-nowrap text-text-dim"> · {clan.title}</span>}
-        {clan.joinedOn && <span className="whitespace-nowrap text-text-dim"> · since {formatJoinDate(clan.joinedOn)}</span>}
+        {clan.title && <span className="whitespace-nowrap text-text-dim">, {clan.title}</span>}
+        {clan.joinedOn && <span className="whitespace-nowrap text-text-dim">, since {formatJoinDate(clan.joinedOn)}</span>}
       </span>
     </>
   );
@@ -707,87 +694,5 @@ function StreakChip({ streak }: { streak: Streak }) {
       </span>
       <span className="whitespace-nowrap">best {streak.best}</span>
     </span>
-  );
-}
-
-/** The last 52 weeks of the activity streak, with the milestones it has passed and the next. */
-function StreakHistory({ streak }: { streak: Streak }) {
-  const weeks = streak.history.slice(-52);
-  // Each square's week: the newest is this week once it counts, else last week; one back each.
-  const thisWeek = Date.parse(streak.resetsAt) - 7 * 86_400_000;
-  const newest = streak.safe ? thisWeek : thisWeek - 7 * 86_400_000;
-  const startOf = (i: number) => new Date(newest - (weeks.length - 1 - i) * 7 * 86_400_000);
-  const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-  const MARK = { active: 'counted', rest: 'rest week used', missed: 'missed' } as const;
-  // A month name under the first week that starts in it, per row of 26.
-  const monthAt = (i: number) => {
-    const d = startOf(i);
-    return i % 26 === 0 || d.getUTCMonth() !== startOf(i - 1).getUTCMonth() ? d.toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }) : '';
-  };
-  return (
-    <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5" aria-labelledby="streak-history">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="streak-history" className="flex items-center gap-2 font-semibold">
-          <span className="h-5 w-1 bg-gold" aria-hidden />
-          Activity streak
-        </h2>
-        <span className="text-[13px] text-text-muted">weeks with {streak.needed}+ active days · the week resets Wednesday</span>
-      </div>
-      <dl className="mt-4 flex flex-wrap gap-x-8 gap-y-3">
-        <div>
-          <dt className="text-[12px] text-text-muted">Current</dt>
-          <dd className="text-2xl font-bold tabular-nums text-[#ff8a3d]">{streak.weeks} wk</dd>
-        </div>
-        <div>
-          <dt className="text-[12px] text-text-muted">Best</dt>
-          <dd className="text-2xl font-bold tabular-nums">{streak.best} wk</dd>
-        </div>
-        <div>
-          <dt className="text-[12px] text-text-muted">This week</dt>
-          <dd className="text-2xl font-bold tabular-nums">
-            {streak.safe ? 'counts' : `${streak.thisWeek} of ${streak.needed}`}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-[12px] text-text-muted">Rest week</dt>
-          <dd className="text-2xl font-bold text-[#7ae0ff]">{streak.restBanked ? 'banked' : 'used'}</dd>
-          <dd className="max-w-[14rem] text-[11.5px] leading-snug text-text-muted">
-            {streak.restBanked
-              ? 'Nothing to claim: it covers the next week that falls short, by itself.'
-              : 'Spent this month. A new one banks on the 1st.'}
-          </dd>
-        </div>
-      </dl>
-      <div className="mt-4 grid gap-1" style={{ gridTemplateColumns: 'repeat(26, minmax(0, 1fr))' }} role="img" aria-label={`Last ${weeks.length} weeks: ${weeks.filter((w) => w === 'active').length} counted`}>
-        {weeks.map((w, i) => (
-          <span key={i} className="flex flex-col gap-0.5">
-            <i
-              title={`Week of ${day(startOf(i))}: ${MARK[w]}`}
-              className={`block h-3.5 rounded-[2px] ${w === 'active' ? 'bg-[#ff8a3d]' : w === 'rest' ? 'bg-[#7ae0ff]' : 'bg-card-border'}`}
-            />
-            <span className="h-3 overflow-visible whitespace-nowrap text-[9.5px] leading-3 text-text-muted" aria-hidden>
-              {monthAt(i)}
-            </span>
-          </span>
-        ))}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-4 text-[12px] text-text-muted">
-        <span className="flex items-center gap-1.5"><i className="block h-2.5 w-2.5 rounded-[2px] bg-[#ff8a3d]" />counted</span>
-        <span className="flex items-center gap-1.5"><i className="block h-2.5 w-2.5 rounded-[2px] bg-[#7ae0ff]" />rest week</span>
-        <span className="flex items-center gap-1.5"><i className="block h-2.5 w-2.5 rounded-[2px] bg-card-border" />missed</span>
-      </div>
-      <ul className="mt-4 grid gap-2 sm:grid-cols-4">
-        {STREAK_MILESTONES.map((m) => {
-          const got = streak.best >= m.weeks;
-          return (
-            <li key={m.weeks} className={`rounded-lg border px-3 py-2 ${got ? 'border-[#ff8a3d]/40' : 'border-card-border opacity-60'}`}>
-              <span className={`font-mono text-lg font-bold ${got ? 'text-[#ff8a3d]' : 'text-text-muted'}`}>{m.weeks}</span>{' '}
-              <span className="text-[13px] font-semibold">{m.name}</span>
-              <span className="block text-[11px] text-text-muted">{got ? 'reached' : `${m.weeks - streak.weeks} weeks to go`}</span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
