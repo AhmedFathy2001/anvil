@@ -88,3 +88,49 @@ export function mayManageGoals(viewer: { playerId: number | null; isPlatformStaf
   if (viewer.isPlatformStaff) return true;
   return owner.claimedAt != null && viewer.playerId != null && viewer.playerId === owner.accountPlayerId;
 }
+
+// ── One goal's line on the page ──────────────────────────────────────────────────────────────────
+
+export interface GoalLineInput {
+  tileType: string | null;
+  /** The stat tile's unit (lib/tileKinds statUnit): 'XP', 'KC', or '' for a level goal. Null for other kinds. */
+  statUnit: string | null;
+  current: number;
+  goal: number;
+  done: boolean;
+}
+
+/** How far along a goal is, 0–100, whole numbers; 100 only when it is done. */
+export function goalPercent(g: Pick<GoalLineInput, 'current' | 'goal' | 'done'>): number {
+  if (g.done) return 100;
+  if (g.goal <= 0) return 0;
+  return Math.min(99, Math.floor((Math.max(0, g.current) / g.goal) * 100));
+}
+
+function gp(n: number): string {
+  if (n >= 1_000_000_000) return `${+(n / 1_000_000_000).toFixed(n >= 10_000_000_000 ? 0 : 1)}b`;
+  if (n >= 1_000_000) return `${+(n / 1_000_000).toFixed(n >= 10_000_000 ? 0 : 1)}m`;
+  if (n >= 1_000) return `${Math.round(n / 1_000)}k`;
+  return String(Math.round(n));
+}
+
+/**
+ * The words beside a goal's bar: "1,382 / 1,500", "4.2m / 10m gp", "Done", or "" for a one-off goal
+ * not reached yet (an Infernal cape is had or not; "0 / 1" says nothing).
+ */
+export function goalProgressText(g: GoalLineInput): string {
+  if (g.done) return 'Done';
+  if (g.goal <= 1) return '';
+  const value = g.tileType === 'value' || g.tileType === 'valuetotal';
+  if (value) return `${gp(g.current)} / ${gp(g.goal)} gp`;
+  const unit = g.statUnit ? ` ${g.statUnit}` : '';
+  return `${Math.max(0, g.current).toLocaleString('en-US')} / ${g.goal.toLocaleString('en-US')}${unit}`;
+}
+
+/** "No end date", "Ends 12 Mar 2027", "Ended 12 Mar 2027". */
+export function goalDeadlineText(endDate: string | null, forceEndedAt: string | null, nowMs = Date.now()): string {
+  const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  if (forceEndedAt) return `Ended ${fmt(forceEndedAt)}`;
+  if (!endDate) return 'No end date';
+  return Date.parse(endDate) <= nowMs ? `Ended ${fmt(endDate)}` : `Ends ${fmt(endDate)}`;
+}

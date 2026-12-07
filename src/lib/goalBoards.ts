@@ -14,7 +14,7 @@
 // with an event seat (lib/eventPlayers) so the plugin and the stats sweep track it like any board.
 
 import crypto from 'node:crypto';
-import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanAuditLog, clanStaff, clans, eventParticipants, events, teams, users } from '@/db/schema';
@@ -107,19 +107,14 @@ export async function characterOwnerUserId(accountId: number): Promise<number | 
 
 /**
  * Keep the host's staff in step with the character: once it is claimed, its owner is the host's
- * one owner and nobody else is staff (whoever prepared it steps away). Unclaimed, nothing changes.
+ * one owner and nobody else is staff (whoever prepared it steps away). Unclaimed, a preparer stays.
+ * The rule lives in the database (drizzle/0328 anvil_sync_goals_staff), where triggers on accounts
+ * and users run it whenever a character changes hands, so no code path can leave an old owner in.
  * Returns the owner's user id, or null when unclaimed.
  */
 export async function syncGoalsOwner(host: GoalsHost): Promise<number | null> {
-  const owner = await characterOwnerUserId(host.accountId);
-  if (owner == null) return null;
-  // clan-scope: this clan -- the goals host's own staff rows.
-  await db.delete(clanStaff).where(and(eq(clanStaff.clanId, host.id), ne(clanStaff.userId, owner)));
-  await db
-    .insert(clanStaff)
-    .values({ clanId: host.id, userId: owner, role: 'owner', canEditTiles: true })
-    .onConflictDoUpdate({ target: [clanStaff.clanId, clanStaff.userId], set: { role: 'owner', canEditTiles: true } });
-  return owner;
+  await db.execute(sql`select anvil_sync_goals_staff(${host.accountId})`);
+  return characterOwnerUserId(host.accountId);
 }
 
 /** Give a platform staff member editing rights on an UNCLAIMED character's host, to prepare boards. */

@@ -1,4 +1,5 @@
 import { parsePlaces } from '@/lib/competeRules';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { encodePlaces } from '@/lib/challengePrizes';
 import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
@@ -45,6 +46,8 @@ export async function POST(
   }
 
   const clan = await requireClan();
+  // A goals board is made by lib/goalBoards (one player, its character, the board cap), never copied here.
+  if (isGoalsHost(clan)) return NextResponse.json({ error: 'A goals board has one player, its character, and is made from /goals.' }, { status: 400 });
   // A creator space on Free or Bronze runs one event at a time (lib/creatorPlans): a copy has no dates,
   // so it is live from the moment it exists — counted and inserted under the space's lock. A no-op
   // until FREEMIUM_ENFORCED is on; an ordinary clan is unchanged.

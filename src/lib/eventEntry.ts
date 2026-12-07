@@ -5,6 +5,7 @@
 // handler cannot be called from a test without faking a session.
 
 import { doorPolicy, mayJoinWith, tierOf } from '@/lib/characterState';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { mayAddressClan } from '@/lib/clanAddress';
 import { and, eq } from 'drizzle-orm';
 
@@ -137,6 +138,8 @@ export async function enterEvent(opts: {
     where: eq(clans.id, event.clanId),
     columns: { name: true, kind: true, plan: true, streaming: true, guestPolicy: true },
   }));
+  // A GOALS board (lib/goalBoards) has one player, its character, seated when it was made: nobody enters.
+  if (isGoalsHost(host)) return { outcome: 'refused', reason: 'closed', status: 403, error: 'A goals board has one player, its character, and is made from /goals.' };
   const streamed = streamedEvent(host, event);
   // A FRIENDS event (lib/friendEventRules) seats its players the same way, but is not streamed: no
   // gates and no plan meter — its cap is the host's Supporter tier, checked here and at sign-up.

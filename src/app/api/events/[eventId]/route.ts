@@ -1,4 +1,5 @@
 import { parseStamp } from '@/lib/dbTime';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
@@ -119,6 +120,14 @@ export async function PATCH(
   const { eventId } = await params;
   const id = parseInt(eventId, 10);
   const body = await request.json();
+  // A GOALS board (lib/goalBoards) keeps its shape: one player, its character, no sign-ups. Its name,
+  // deadline and rules (game modes) change here; who may enter, its type and its teams never do.
+  if (isGoalsHost(clan) && body && typeof body === 'object') {
+    // Ending it, resuming it and the editing lock are fine; only changing its type is not.
+    if (body.action === 'change-mode') return NextResponse.json({ error: 'A goals board keeps its type.' }, { status: 400 });
+    const fixed = ['format', 'scoringMode', 'boardSize', 'entry', 'entryGates', 'visibility', 'teamPlacement', 'teamFormation', 'teamCount', 'teamCap', 'openToViewers', 'advertised', 'inviteToken', 'signupOpensAt', 'signupDeadline', 'maxAccountsPerPerson'];
+    if (fixed.some((k) => k in body)) return NextResponse.json({ error: 'A goals board keeps its one player and no sign-ups.' }, { status: 400 });
+  }
   if (!isAdmin) {
     // THE RACE'S OWN BOARD RULES are part of building the board (what happens at a fork, hidden
     // tiles, easier options and lifelines), and the people who build it are its tile editors: the

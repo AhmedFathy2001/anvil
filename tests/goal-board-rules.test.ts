@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  checkGoalBoardName,
+  checkGoalDeadline,
+  goalDeadlineText,
+  goalPercent,
+  goalProgressText,
+  goalsAllowsAdminPath,
+  mayManageGoals,
+} from '../src/lib/goalBoardRules.ts';
+
+test('names are trimmed, required and capped', () => {
+  assert.deepEqual(checkGoalBoardName('  HCW   goals '), { ok: true, value: 'HCW goals' });
+  assert.equal(checkGoalBoardName('   ').ok, false);
+  assert.equal(checkGoalBoardName('x'.repeat(61)).ok, false);
+});
+
+test('a deadline is a future day, or none', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.deepEqual(checkGoalDeadline('', now), { ok: true, value: null });
+  assert.deepEqual(checkGoalDeadline('2027-03-12', now), { ok: true, value: '2027-03-12T23:59:59.000Z' });
+  assert.equal(checkGoalDeadline('2026-12-01', now).ok, false);
+  assert.equal(checkGoalDeadline('next week', now).ok, false);
+});
+
+test('only the verified owner or platform staff manage a character’s boards', () => {
+  const claimed = { accountPlayerId: 7, claimedAt: '2026-12-01' };
+  assert.equal(mayManageGoals({ playerId: 7, isPlatformStaff: false }, claimed), true);
+  assert.equal(mayManageGoals({ playerId: 8, isPlatformStaff: false }, claimed), false);
+  assert.equal(mayManageGoals({ playerId: 7, isPlatformStaff: false }, { accountPlayerId: 7, claimedAt: null }), false, 'an unclaimed character has no owner');
+  assert.equal(mayManageGoals({ playerId: null, isPlatformStaff: true }, { accountPlayerId: 7, claimedAt: null }), true);
+  assert.equal(mayManageGoals(null, claimed), false);
+});
+
+test('a goals host opens a board’s tiles and settings only', () => {
+  assert.equal(goalsAllowsAdminPath('/admin/events/53/tiles'), true);
+  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings/stream'), true);
+  assert.equal(goalsAllowsAdminPath('/admin/events/53'), false);
+  assert.equal(goalsAllowsAdminPath('/admin/dashboard'), false);
+  assert.equal(goalsAllowsAdminPath('/admin/events/53/teams'), false);
+});
+
+test('progress words per kind', () => {
+  assert.equal(goalProgressText({ tileType: 'standard', statUnit: '', current: 1382, goal: 1500, done: false }), '1,382 / 1,500');
+  assert.equal(goalProgressText({ tileType: 'valuetotal', statUnit: null, current: 4_200_000, goal: 10_000_000, done: false }), '4.2m / 10m gp');
+  assert.equal(goalProgressText({ tileType: 'value', statUnit: null, current: 0, goal: 1_000_000_000, done: false }), '0 / 1b gp');
+  assert.equal(goalProgressText({ tileType: 'pvp', statUnit: null, current: 12, goal: 50, done: false }), '12 / 50');
+  assert.equal(goalProgressText({ tileType: 'drop', statUnit: null, current: 0, goal: 1, done: false }), '', 'a one-off says nothing until done');
+  assert.equal(goalProgressText({ tileType: 'drop', statUnit: null, current: 1, goal: 1, done: true }), 'Done');
+});
+
+test('percent never reads 100 before it is done', () => {
+  assert.equal(goalPercent({ current: 1499, goal: 1500, done: false }), 99);
+  assert.equal(goalPercent({ current: 2000, goal: 1500, done: false }), 99);
+  assert.equal(goalPercent({ current: 0, goal: 1, done: true }), 100);
+});
+
+test('deadline words', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(goalDeadlineText(null, null, now), 'No end date');
+  assert.equal(goalDeadlineText('2027-03-12T23:59:59.000Z', null, now), 'Ends 12 Mar 2027');
+  assert.equal(goalDeadlineText('2026-12-01T23:59:59.000Z', null, now), 'Ended 1 Dec 2026');
+});

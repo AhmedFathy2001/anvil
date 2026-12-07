@@ -93,3 +93,23 @@ test('it stays out of clan listings', async () => {
   assert.equal(listed.length, 0);
   assert.equal(await isHiddenHost(ids.host), true);
 });
+
+test('the database keeps the staff in step when the character changes hands', async () => {
+  // The character is released, then claimed by somebody else: no code calls any sync.
+  await db.update(s.accounts).set({ claimedAt: null }).where(eq(s.accounts.id, ids.account));
+  assert.equal((await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host))).length, 0, 'released: nobody holds the boards');
+  const [person] = await db.insert(s.players).values({ displayName: 'Buyer' }).returning();
+  const [buyer] = await db.insert(s.users).values({ displayName: 'Buyer', discordId: 'd-buyer', playerId: person.id }).returning();
+  await db.update(s.accounts).set({ playerId: person.id, claimedAt: new Date().toISOString() }).where(eq(s.accounts.id, ids.account));
+  const rows = await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host));
+  assert.deepEqual(rows.map((r) => [r.userId, r.role]), [[buyer.id, 'owner']]);
+});
+
+test('nobody signs up to a goals board', async () => {
+  const { enterEvent } = await import('../src/lib/eventEntry.ts');
+  const [person] = await db.insert(s.players).values({ displayName: 'Stranger' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Stranger', rsnNormalized: 'stranger', claimedAt: new Date().toISOString(), verifiedAt: new Date().toISOString(), verificationMethod: 'plugin' }).returning();
+  const res = await enterEvent({ eventId: ids.event, playerId: person.id, accountId: acct.id, actorUserId: null });
+  assert.equal(res.outcome, 'refused');
+  assert.equal(await db.select().from(s.eventParticipants).where(eq(s.eventParticipants.eventId, ids.event)).then((r) => r.length), 1, 'still its one player');
+});
