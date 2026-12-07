@@ -3,6 +3,7 @@
 import { nextSlotAfter } from '@/lib/missionSchedule';
 import { isModeKey } from '@/lib/worldModes';
 import { cleanChatTag } from '@/lib/eventChatRules';
+import { type BattleshipRules, type EliminationRules, type TerritoryRules, gameModeRulesError, parseBattleship, parseElimination, parseTerritory } from '@/lib/gameModes/rules';
 
 // Per-event game rules — the third axis on top of (format, scoringMode). Stored as JSON in
 // `events.rules` (NULL = classic behaviour). Rules decide HOW tiles become playable (the reveal
@@ -228,6 +229,12 @@ export interface EventRules {
    * best result holds it and the placings score when it ends. A points board under the hood.
    */
   challenge?: boolean;
+  /** A BATTLESHIP board (lib/gameModes): hidden fleets on a bingo grid. Absent = not one. */
+  battleship?: BattleshipRules;
+  /** A TERRITORY WAR (lib/gameModes): regions of Gielinor held by the best result. Absent = not one. */
+  territory?: TerritoryRules;
+  /** An ELIMINATION (lib/gameModes): short rounds, the bottom teams go out. Absent = not one. */
+  elimination?: EliminationRules;
   /**
    * Game modes (lib/worldModes keys: 'leagues', 'deadman', …) whose worlds COUNT on this board.
    * Empty, the default: a kill or drop on any game-mode world is another save's, and the board
@@ -793,6 +800,9 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     chatTag: cleanChatTag(obj.chatTag),
     teamChatsPrivate: obj.teamChatsPrivate === true,
     ...(obj.challenge === true ? { challenge: true } : {}),
+    ...(parseBattleship(obj.battleship) ? { battleship: parseBattleship(obj.battleship)! } : {}),
+    ...(parseTerritory(obj.territory) ? { territory: parseTerritory(obj.territory)! } : {}),
+    ...(parseElimination(obj.elimination) ? { elimination: parseElimination(obj.elimination)! } : {}),
     ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
   };
 }
@@ -808,6 +818,8 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     return { error: 'rules must be an object' };
   }
   const o = input as Record<string, unknown>;
+  const gameModeError = gameModeRulesError(o);
+  if (gameModeError) return { error: gameModeError };
   if (o.revealPolicy !== undefined && !REVEAL_POLICIES.includes(o.revealPolicy as RevealPolicy)) {
     return { error: "rules.revealPolicy must be 'all', 'scheduled', 'interval', 'bounty', or 'rotating'" };
   }
@@ -1046,6 +1058,9 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     canonical.chatTag == null &&
     !canonical.teamChatsPrivate &&
     !canonical.challenge &&
+    !canonical.battleship &&
+    !canonical.territory &&
+    !canonical.elimination &&
     canonical.tierBonus == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said

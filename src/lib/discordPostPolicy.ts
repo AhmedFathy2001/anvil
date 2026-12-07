@@ -40,6 +40,7 @@ export const DISCORD_POST_TYPES = [
   { key: 'submissionRemoved', group: 'board', label: 'Submission removed', help: 'When staff delete one', hook: 'drops', ping: false, big: false, partner: true },
   { key: 'tileComplete', group: 'board', label: 'Tile completed', help: 'Whenever a team finishes a tile', hook: 'completions', ping: false, big: false, partner: true },
   { key: 'teamWin', group: 'board', label: 'Team wins', help: 'A team clears the board', hook: 'win', ping: false, big: true, partner: true },
+  { key: 'gameMode', group: 'board', label: 'Game mode moves', help: 'Battleship sinks, territory captures and elimination cuts', hook: 'announcements', ping: false, big: false, partner: true },
   { key: 'reveals', group: 'missions', label: 'Missions & tiles revealed', help: 'Hidden tiles and missions going live', hook: 'announcements', ping: false, big: false, partner: true },
   { key: 'claims', group: 'missions', label: 'Mission prizes & bounty claims', help: 'Who claimed what', hook: 'announcements', ping: false, big: false, partner: true },
   { key: 'signupApproved', group: 'money', label: 'Sign-up approved', help: 'Pings the player, with a reminder to pay the fee', hook: null, ping: false, big: false, partner: false },

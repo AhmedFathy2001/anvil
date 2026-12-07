@@ -1,4 +1,5 @@
 import { eventReadsDone, liveAtEnd } from '@/lib/finalReadGate';
+import { gameModeEndOrder, modeBonusFor, processGameModes } from '@/lib/gameModes/engine';
 import { settleCompeteTiles } from '@/lib/competeSettle';
 import { parseStatKeyTimes } from '@/lib/liveStats';
 import { parsePluginStats } from '@/lib/pluginStats';
@@ -425,7 +426,18 @@ export async function processEventLifecycleNotifications(): Promise<void> {
         completions: eventCompletions,
         teams: eventTeams,
         tierBands: await tierBandsForScoring(event.clanId, rules),
+        // A game mode's own points: battleship hits and sinks, territory regions held.
+        modeBonus: await modeBonusFor(event.id, rules, Date.parse(event.endDate)),
       });
+      // An elimination ranks by when each team went out, survivors first (lib/gameModes).
+      const modeOrder = await gameModeEndOrder(event.id, rules);
+      if (modeOrder && modeOrder.length) {
+        scored = [...scored].sort((a, b) => {
+          const ia = modeOrder.indexOf(a.teamId);
+          const ib = modeOrder.indexOf(b.teamId);
+          return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
+        });
+      }
       // A tile race ranks by the race's own order (lib/raceRoutes): first to finish an end tile, then
       // steps done, then who got there first — so the end post and the winner clip lead with it.
       if (event.format === 'tilerace') {
@@ -529,6 +541,9 @@ export async function processEventLifecycleNotifications(): Promise<void> {
   // Reveal-policy events: flip due tiles live (scheduled/interval draws) and reconcile the bounty
   // rotation. After the start loop above, so on the tick an event begins the "event started" post
   // lands before its first tile reveal. Never throws past its own catch.
+  // Game modes (lib/gameModes): fleets, homes and round schedules at the start, then shots, captures
+  // and cuts. Before the reveal engine, so an elimination's round schedule is set the tick it starts.
+  await processGameModes(nowMs).catch((err) => log.warn('event-lifecycle.game-modes-failed', { err: String(err) }));
   await processTileReveals().catch(() => {});
   // Running efficiency competitions keep their baselines on today's hours model (lib/efficiencyRebase). Once per process.
   await rebaseEfficiencyCompetitions().catch((err) => log.warn('event-lifecycle.efficiency-rebase-failed', { err: String(err) }));
