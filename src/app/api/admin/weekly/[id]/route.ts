@@ -136,7 +136,11 @@ export async function PUT(
 
   const updates: Record<string, unknown> = {};
   if (title !== undefined) updates.title = title;
-  if (startDate !== undefined) updates.startDate = startDate;
+  if (startDate !== undefined) {
+    updates.startDate = startDate;
+    // A new start time is a new start: any hold for starting stats begins again from it (lib/weeklyStart).
+    updates.startHeldFrom = null;
+  }
   if (endDate !== undefined) updates.endDate = endDate;
   if (status !== undefined) updates.status = status;
   // Reversible after creation: turning it off stops the cron re-entering guests; it does not remove

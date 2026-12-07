@@ -169,16 +169,30 @@ test('a push after the start is not absorbed: the line is frozen before the push
   assert.equal(JSON.parse(acct.liveStats!).attack, 2600, 'and the push itself still lands');
 });
 
-test('no pre-start read: left to the sweep (no line written), as before', async () => {
+test('no pre-start read and no plugin: left to the sweep (no line written), as before', async () => {
   const startMs = Date.now() - 15_000;
   const ev = await makeEvent('NoRead', startMs);
-  const p = await member('Noread', { ...ev, pickedAt: iso(startMs - 86_400_000), live: { attack: 2000 }, liveTimes: { attack: iso(startMs - 1000) } });
+  const p = await member('Noread', { ...ev, pickedAt: iso(startMs - 86_400_000) });
   await forgeRead('Noread', startMs + 5_000, body(1500)); // only a read after the start
   const tally = await lib.freezeStartLines(Date.now());
   assert.ok(tally.fallback >= 1);
   const row = await participant(p.participantId);
   assert.equal(row.statsSnapshot, null);
   assert.equal(row.snapshotAt, null);
+});
+
+test('no pre-start read but the plugin has numbers: a partial line from the plugin at the start', async () => {
+  const startMs = Date.now() - 15_000;
+  const ev = await makeEvent('PluginOnly', startMs);
+  const p = await member('Pluginonly', { ...ev, pickedAt: iso(startMs - 86_400_000), live: { attack: 2000 }, liveTimes: { attack: iso(startMs - 1000) } });
+  // An earlier reading of ours to hold the client's numbers up to.
+  await db.insert(s.accountStatSnapshots).values({ accountId: p.accountId, snapshot: JSON.stringify({ skills: { attack: { rank: 1, level: 80, xp: 1500 } }, bosses: {} }) });
+  await lib.freezeStartLines(Date.now());
+  const row = await participant(p.participantId);
+  const line = JSON.parse(row.statsSnapshot!);
+  assert.equal(line.partial, true);
+  assert.equal(line.skills.attack.xp, 2000);
+  assert.equal(row.snapshotAt, iso(startMs));
 });
 
 test('late joiners and events already running are untouched', async () => {

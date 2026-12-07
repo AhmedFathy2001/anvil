@@ -62,6 +62,7 @@ import { log } from '@/lib/logger';
 import { parseStamp } from '@/lib/dbTime';
 import { applyWeeklyValue, writePlayerSnapshot } from '@/lib/weekly';
 import { recordHuntRowStats } from '@/lib/huntRowStats';
+import { checkRateSpike } from '@/lib/gainsValidation';
 import { competitionStat, effectiveMetricParts, effectiveMetricValue } from '@/lib/weeklyMetric';
 
 /** Same window as the sweep's (lib/statsSweep STALE_OVERLAY_MS). */
@@ -315,7 +316,54 @@ export async function captureWeeklyStartingStats(competitionId: number, particip
     .from(weeklyParticipants)
     .where(and(eq(weeklyParticipants.competitionId, competitionId), inArray(weeklyParticipants.id, participantIds)));
   const due = rows.filter((r) => shouldCaptureWeeklyNow(comp, r, nowMs));
-  return runCaptures(due, weeklyKey, (row, owner) => captureWeeklyOne(comp, row, owner), { competitionId });
+  return captureWeeklyRows(comp, due, 'baseline');
+}
+
+/**
+ * Every row, MAX_PER_CALL at a time. "Try all" on a 176-player roster used to read the first 25 and
+ * stop; the rest waited for the sweep.
+ */
+async function captureWeeklyRows(comp: CompRow, rows: WeeklyRow[], mode: WeeklyReadMode): Promise<Tally> {
+  const total: Tally = { captured: 0, failed: 0, skipped: 0 };
+  for (let i = 0; i < rows.length; i += MAX_PER_CALL) {
+    const t = await runCaptures(rows.slice(i, i + MAX_PER_CALL), weeklyKey, (row, owner) => captureWeeklyOne(comp, row, owner, mode), { competitionId: comp.id });
+    total.captured += t.captured;
+    total.failed += t.failed;
+    total.skipped += t.skipped;
+  }
+  return total;
+}
+
+/**
+ * Starting lines for a weekly that is about to start, or is being held for them (lib/weeklyStart).
+ * Unlike the late-joiner capture this does not wait for the start: a read taken in the minutes before
+ * it is exactly the starting line (nothing scores on an upcoming competition, lib/weekly applyWeeklyValue's
+ * callers all read active ones only), and the plugin's numbers at the start are folded in when it starts.
+ */
+export function captureWeeklyBaselinesSoon(comp: CompRow, participantIds: number[]): void {
+  const ids = participantIds.filter((id) => !running.has(weeklyKey(id)));
+  if (ids.length === 0) return;
+  soon(ids.map(weeklyKey), 'starting-stats.weekly-prestart-failed', { competitionId: comp.id }, async () => {
+    const rows = await db
+      .select()
+      .from(weeklyParticipants)
+      .where(and(eq(weeklyParticipants.competitionId, comp.id), inArray(weeklyParticipants.id, ids), isNull(weeklyParticipants.baselineValue)));
+    return captureWeeklyRows(comp, rows, 'baseline');
+  });
+}
+
+/**
+ * "Pull current stats" (and "Reset every baseline"): read everybody now, in the background. Each read
+ * goes through the same apply as the sweep, with the plugin's numbers folded in (max per key), so a
+ * player logged in all day doesn't get a starting line from hiscores that haven't seen their session.
+ * It used to run inside the admin's request, one name every 1.2s, and a big roster outlived the proxy
+ * in front of the site: the page said "That did not work" while the pull went on behind it.
+ */
+export function pullWeeklyStatsSoon(comp: CompRow, rows: WeeklyRow[]): number {
+  const due = rows.filter((r) => !running.has(weeklyKey(r.id)));
+  if (due.length === 0) return 0;
+  soon(due.map((r) => weeklyKey(r.id)), 'starting-stats.weekly-pull-failed', { competitionId: comp.id }, () => captureWeeklyRows(comp, due, 'pull'));
+  return due.length;
 }
 
 type ParticipantRow = typeof eventParticipants.$inferSelect;
@@ -413,7 +461,7 @@ async function readSeat(
  * claimed (fetched_at is set) nor drained (consumed_at is set), and the drain's 24h housekeeping
  * removes it with the rest; old marks are also cleared here, for a Site-owned box with no drain.
  */
-async function recordFailedRead(rsn: string, accountId: number | null, outcome: 'unranked' | 'transient'): Promise<void> {
+export async function recordFailedRead(rsn: string, accountId: number | null, outcome: 'unranked' | 'transient'): Promise<void> {
   const rsnKey = normalizeRsn(rsn);
   if (!rsnKey) return;
   const now = new Date();
@@ -495,8 +543,14 @@ async function hasStartLine(event: EventRow, participantId: number): Promise<boo
   return r != null && !needsStartingStats(event, r);
 }
 
+/**
+ * baseline — a starting line only: a row that already has one is left alone.
+ * pull     — the admin's "Pull current stats": a row with a starting line moves its current value too.
+ */
+type WeeklyReadMode = 'baseline' | 'pull';
+
 /** One weekly participant, through the sweep's weekly apply. */
-async function captureWeeklyOne(comp: CompRow, row: WeeklyRow, owner: 'site' | 'forge'): Promise<boolean> {
+async function captureWeeklyOne(comp: CompRow, row: WeeklyRow, owner: 'site' | 'forge', mode: WeeklyReadMode = 'baseline'): Promise<boolean> {
   // An item hunt with no stat beside its drops has no starting line to take (lib/weeklyMetric).
   const stat = competitionStat(comp);
   if (!stat) return true;
@@ -530,7 +584,7 @@ async function captureWeeklyOne(comp: CompRow, row: WeeklyRow, owner: 'site' | '
   const value = m.value;
   const fresh = await db.query.weeklyParticipants.findFirst({ where: eq(weeklyParticipants.id, row.id) });
   if (!fresh) return false;
-  if (fresh.baselineValue !== null) return true; // the sweep got there first
+  if (fresh.baselineValue !== null && mode === 'baseline') return true; // the sweep got there first
   const outcome = await applyWeeklyValue({
     parts: effectiveMetricParts(read.snapshot, type, metric, read.overlay),
     participantId: fresh.id,
@@ -547,7 +601,15 @@ async function captureWeeklyOne(comp: CompRow, row: WeeklyRow, owner: 'site' | '
   // An item hunt's per-row stats start from the same read (lib/huntRowStats).
   await recordHuntRowStats(fresh.id, comp, read.snapshot, read.overlay);
   if (read.accountId != null) await writePlayerSnapshot(read.accountId, comp.id, read.snapshot);
-  return outcome.outcome === 'first-captured' || outcome.outcome === 'updated';
+  // The pull is the admin's deliberate re-check, so it also clears a flag the gain no longer trips
+  // (the sweep only ever sets one), as the old in-request refresh did.
+  if (mode === 'pull' && fresh.flagged && fresh.baselineValue !== null) {
+    // Checked against what the row keeps (the higher of the two), not a lower read the apply refused.
+    const kept = Math.max(fresh.currentValue ?? value, value);
+    const spike = checkRateSpike({ type, metric, gained: kept - fresh.baselineValue, sinceIso: comp.startDate, toIso: read.at });
+    if (!spike.flagged) await db.update(weeklyParticipants).set({ flagged: 0, flagReason: null }).where(eq(weeklyParticipants.id, fresh.id));
+  }
+  return outcome.outcome === 'first-captured' || outcome.outcome === 'updated' || outcome.outcome === 'unchanged';
 }
 
 type Read = { result: SnapshotFetch; at: string; answered: boolean };

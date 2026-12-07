@@ -16,7 +16,7 @@ import { settings, weeklyCompetitions } from '@/db/schema';
 import { getSetting, invalidateSettings, setSetting } from '@/lib/settings';
 import { setWeeklyPool } from '@/lib/coffer';
 import { enrollAllPlayers } from '@/lib/weekly';
-import { announceCompetitionStart } from '@/lib/competitionTeamsPosts';
+import { startDueWeeklies } from '@/lib/weeklyStart';
 import { competitionMode } from '@/lib/competitionTeams';
 import { autoBalanceTeams, carryOverSelectedEntrants, carryOverTeamSetup } from '@/lib/competitionTeamsDb';
 import { parseWeeklyPrizes, totalPrizeGp } from '@/lib/weeklyPrizes';
@@ -84,7 +84,8 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
       const hunt = prev.type === 'hunt' ? parseHunt(prev.hunt) : null;
       const win = nextWindow({ startDate: prev.startDate, endDate: hunt?.plannedEnd ?? prev.endDate }, now);
       const nowIso = new Date(now).toISOString();
-      const status = win.startDate <= nowIso ? 'active' : 'upcoming';
+      // Never born 'active': lib/weeklyStart reads everybody's starting stats and starts it.
+      const status = 'upcoming';
       // The competition and the marker naming it land together or not at all, so a claim that is
       // still a claim always means "no successor yet" and is safe to take over.
       const comp = await db
@@ -154,9 +155,7 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
       await carryOverSelectedEntrants(prev, comp);
       await enrollAllPlayers(comp.id);
       if (competitionMode(comp.mode) === 'teams') await autoBalanceTeams(comp).catch(() => null);
-      if (status === 'active') {
-        await announceCompetitionStart(comp).catch(() => {});
-      }
+      if (win.startDate <= nowIso) await startDueWeeklies().catch(() => null);
       started += 1;
       log.info('weekly.repeat.started', { clanId: prev.clanId, from: prev.id, to: comp.id, metric });
     } catch (err) {

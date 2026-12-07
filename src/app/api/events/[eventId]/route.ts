@@ -13,6 +13,9 @@ import { clanAuditLog, clans, events, tiles, teams, completions } from '@/db/sch
 import { eventBoardTiles } from '@/lib/comboSql';
 import { nestParts, withoutParts } from '@/lib/combo';
 import { eq, inArray, and, count, not } from 'drizzle-orm';
+import { log } from '@/lib/logger';
+import { startLinesWaiting, takePreStartReads } from '@/lib/startLine';
+import { START_HOLD_STEP_MS } from '@/lib/startHoldRules';
 import { writtenTile } from '@/lib/writtenTiles';
 import { deleteOwnedFiles, eventMediaUrls } from '@/lib/eventMediaRetention';
 import { cleanEventImageUrl } from '@/lib/eventImage';
@@ -376,6 +379,22 @@ export async function PATCH(
       throw e;
     }
 
+    // Starting stats first (lib/startHoldRules): players whose hiscores haven't been read yet hold the
+    // start, and the lifecycle tick starts it the minute they are in (five minutes at most). Read
+    // them now rather than at the next tick.
+    const waiting = await startLinesWaiting(updated, Date.now()).catch(() => 0);
+    if (waiting > 0 && !updated.startNotified) {
+      const heldNow = Date.now();
+      [updated] = await db
+        .update(events)
+        .set({ startDate: new Date(heldNow + START_HOLD_STEP_MS).toISOString(), startLinesHeldFrom: new Date(heldNow).toISOString() })
+        .where(and(eq(events.id, id), eq(events.startNotified, 0)))
+        .returning();
+      void takePreStartReads().catch(() => {});
+      log.info('events.start-now-held', { eventId: id, waiting });
+      return NextResponse.json({ ...updated, startHeldFor: waiting });
+    }
+
     // Flip startNotified atomically — only the request that wins the flip sends the Discord embed,
     // so a retried start-now (or the cron reaching the start time) can't double-post it.
     const flipped = await db
@@ -604,6 +623,8 @@ export async function PATCH(
     updates.startDate = body.startDate;
     // Re-arm the start-hold warning: a rescheduled start that again arrives unready warns anew.
     updates.startHoldNotified = 0;
+    // ...and a hold for starting stats begins again from the new time (lib/eventLifecycle).
+    updates.startLinesHeldFrom = null;
   }
   if ('endDate' in body) updates.endDate = body.endDate;
   // Team placement (lib/teamPlacement). Changing it never moves anybody already placed: it decides

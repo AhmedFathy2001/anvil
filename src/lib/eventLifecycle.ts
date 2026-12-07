@@ -29,6 +29,8 @@ import { raceGraph, rankRaceTeams } from '@/lib/raceRoutes';
 import { drawStartLocation } from '@/lib/startProof';
 import { runStandingsReveals } from '@/lib/standingsReveal';
 import { log } from '@/lib/logger';
+import { freezeStartLines, startLinesWaiting } from '@/lib/startLine';
+import { startStep } from '@/lib/startHoldRules';
 import { postEventRules } from '@/lib/eventRulesPost';
 import { runDiscordCleanups } from '@/lib/eventDiscordCleanup';
 import { sweepEndedLabSessions } from '@/lib/lab';
@@ -311,8 +313,34 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       continue;
     }
 
-    // Ready, but the start moment itself hasn't arrived yet (we looked ahead) — announce when it does.
-    if (event.startDate > now) continue;
+    // STARTING STATS: teams are ready, but a start with players whose pre-start reads haven't come
+    // back waits for them (lib/startHoldRules): pushed a little ahead each minute, for up to five
+    // minutes from when it was first due, so nobody's gains start counting before their line is in.
+    // Ready (or done waiting), it starts: at its own time, or now when it was held.
+    const stepMs = Date.now();
+    const heldFromMs = event.startLinesHeldFrom ? Date.parse(event.startLinesHeldFrom) : null;
+    const waiting = await startLinesWaiting(event, stepMs).catch(() => 0);
+    const step = startStep({ startMs: dueAt, heldFromMs: Number.isNaN(heldFromMs) ? null : heldFromMs, nowMs: stepMs, waiting });
+    if (step.kind === 'early') continue;
+    if (step.kind === 'hold') {
+      await db
+        .update(events)
+        .set({ startDate: new Date(step.until).toISOString(), startLinesHeldFrom: new Date(step.heldFrom).toISOString() })
+        .where(and(eq(events.id, event.id), eq(events.startNotified, 0)));
+      if (heldFromMs == null) log.info('event-lifecycle.start-lines-held', { eventId: event.id, waiting });
+      continue;
+    }
+    if (heldFromMs != null) {
+      // Held: it starts now, and the lines are taken at this moment (the freeze below, then every minute).
+      const startIso = new Date(step.at).toISOString();
+      await db
+        .update(events)
+        .set({ startDate: startIso, startLinesHeldFrom: null })
+        .where(and(eq(events.id, event.id), eq(events.startNotified, 0)));
+      event.startDate = startIso;
+      event.startLinesHeldFrom = null;
+      log.info('event-lifecycle.start-lines-released', { eventId: event.id, heldMs: step.at - heldFromMs, waiting });
+    }
 
     // REVEAL THE BOARD, which start-now has always done and this door never did. A new event is
     // created hidden on purpose, so an event that reached its own start time went live with its
@@ -325,6 +353,8 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       .returning({ id: events.id });
     if (flipped.length > 0) {
       log.info('event-lifecycle.start', { eventId: event.id });
+      // Start lines at the start, before the post: the minute's freeze ran before this start existed.
+      await freezeStartLines().catch(() => null);
       notifyBoardPeople(event.id);
       // No session here — the cron starts it — so the user is recorded as nobody, on purpose.
       track('event.started', { clanId: event.clanId, userId: null, props: { via: 'schedule', format: event.format } });

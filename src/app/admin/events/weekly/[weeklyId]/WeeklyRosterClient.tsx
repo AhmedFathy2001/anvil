@@ -1,7 +1,7 @@
 'use client';
 
 import type { GuestMode } from '@/lib/weeklyGuests';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
 import { useRouter } from 'next/navigation';
 import type { WeeklyStanding } from '@/lib/weeklyWorkspace';
@@ -61,6 +61,21 @@ export default function WeeklyRosterClient({
   const [busy, setBusy] = useState(false);
   const { confirm } = useDialog();
   const [message, setMessage] = useState('');
+  // A pull reads everybody in the background (lib/startingStats pullWeeklyStatsSoon): keep the page
+  // fresh until it should be done, so the numbers fill in without a reload.
+  const [pullingUntil, setPullingUntil] = useState<number | null>(null);
+  useEffect(() => {
+    if (pullingUntil == null) return;
+    const timer = setInterval(() => {
+      if (Date.now() >= pullingUntil) {
+        setPullingUntil(null);
+        setMessage('');
+        return;
+      }
+      if (document.visibilityState === 'visible') router.refresh();
+    }, 5_000);
+    return () => clearInterval(timer);
+  }, [pullingUntil, router]);
   const [names, setNames] = useState('');
   const [editing, setEditing] = useState<{ id: number; rsn: string; value: string; parts?: Record<string, string> } | null>(null);
   const split = partKeys.length > 1;
@@ -260,16 +275,42 @@ export default function WeeklyRosterClient({
     const ok = await confirm({
       title: 'Reset every baseline?',
       body:
-        'Each participant is re-anchored to their hiscores value right now, so every gain recorded so far is wiped and the competition effectively restarts.',
+        'Each participant is re-anchored to their stats right now (hiscores or plugin, whichever is higher), so every gain recorded so far is wiped and the competition effectively restarts.',
       confirmLabel: 'Reset baselines',
     });
     if (!ok) return;
     }
-    await call(
-      `/api/admin/weekly/${competitionId}/refresh`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rebaseline }) },
-      rebaseline ? 'Baselines reset from the hiscores.' : 'Stats pulled.',
-    );
+    setBusy(true);
+    setMessage('');
+    try {
+      const res = await clanFetch(`/api/admin/weekly/${competitionId}/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rebaseline }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { queued?: number; total?: number; error?: string };
+      if (!res.ok) {
+        setMessage(data.error || 'Couldn\u2019t start the pull. Try again.');
+        return;
+      }
+      const queued = data.queued ?? 0;
+      if ((data.total ?? 0) === 0) {
+        setMessage('Nothing to read: this competition doesn\u2019t track a hiscores stat.');
+        return;
+      }
+      if (queued === 0) {
+        setMessage('A pull is already running. This page updates as the stats come in.');
+      } else {
+        setMessage(`Reading ${queued} ${queued === 1 ? 'player' : 'players'} in the background. This page updates as the stats come in.`);
+      }
+      // Forge or the direct reads take about a second a name; give it that, within five minutes.
+      setPullingUntil(Date.now() + Math.min(5 * 60_000, Math.max(30_000, queued * 1_500)));
+      router.refresh();
+    } catch {
+      setMessage('Network error.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (

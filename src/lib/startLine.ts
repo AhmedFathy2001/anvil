@@ -24,7 +24,7 @@
 // Events already running are never touched: the freeze only looks at events that started within
 // FREEZE_WINDOW_MS, and only at players with no usable start line.
 
-import { and, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, accountStatSnapshots, clanRoster, eventParticipants, events, hiscoresFetches } from '@/db/schema';
 import { fetchSnapshotWithRetry, parseHiscoresBody, type HiscoresSnapshot } from '@/lib/hiscores';
@@ -36,6 +36,7 @@ import { notPractice } from '@/lib/practiceScope';
 import { startIsHeld } from '@/lib/eventStage';
 import { parseStamp } from '@/lib/dbTime';
 import { log } from '@/lib/logger';
+import { recordFailedRead } from '@/lib/startingStats';
 import {
   PRESTART_MAX_AGE_MS,
   decideStartLine,
@@ -235,7 +236,7 @@ async function freezeRows(event: EventRow, rows: ParticipantRow[], nowMs: number
   for (const w of who) {
     const acct = w.accountId != null ? accts.get(w.accountId) : undefined;
     const read = pickPreStartRead(candidatesFor(w, acct, forge), startMs, acct ? { snapshot: acct.snapshot, at: acct.polledAt } : null);
-    const decision = decideStartLine(event, w.row, read, acct?.live ?? {}, acct?.keyTimes ?? {});
+    const decision = decideStartLine(event, w.row, read, acct?.live ?? {}, acct?.keyTimes ?? {}, acct?.snapshot ?? null);
     if (decision.kind === 'fallback') {
       t.fallback++;
       continue;
@@ -310,6 +311,50 @@ export async function freezeBeforePush(accountId: number, nowMs: number = Date.n
   }
 }
 
+// ── The start-line hold ─────────────────────────────────────────────────────────────────────────
+//
+// How many players a start should still wait for (lib/eventLifecycle, lib/startHoldRules): on a team,
+// not benched, with no usable start line, no pre-start read inside the window, and no read that
+// already came back empty since the reads began. Somebody with no name to read can't be waited for.
+
+/** Players this start is still waiting on for a pre-start read. */
+export async function startLinesWaiting(event: EventRow, nowMs: number = Date.now()): Promise<number> {
+  const startMs = Math.max(parseStamp(event.startDate) ?? nowMs, nowMs);
+  // clan-scope: global -- this event's own participants, by its id.
+  const rows = (await db.select().from(eventParticipants).where(eq(eventParticipants.eventId, event.id)))
+    .filter((r) => wantsPreStartRead(r) && freezeEligible({ ...event, startDate: new Date(startMs).toISOString() }, r));
+  if (!rows.length) return 0;
+  const who = (await resolveWho(rows)).filter((w) => w.rsnKey);
+  if (!who.length) return 0;
+  const accts = await accountStates(who.map((w) => w.accountId).filter((id): id is number => id != null));
+  const forge = await forgeReads(who.map((w) => w.rsnKey), startMs);
+  // Reads that came back empty (Forge's own rows, and the marker a direct read leaves) since the
+  // reads for this start began: nothing to wait for.
+  const readsFrom = new Date((parseStamp(event.startLinesHeldFrom) ?? startMs) - PRESTART_MAX_AGE_MS);
+  const missed = new Set(
+    (
+      await db
+        .select({ rsnKey: hiscoresFetches.rsnKey })
+        .from(hiscoresFetches)
+        .where(
+          and(
+            inArray(hiscoresFetches.rsnKey, [...new Set(who.map((w) => w.rsnKey))]),
+            eq(hiscoresFetches.mode, 'main'),
+            gte(hiscoresFetches.fetchedAt, readsFrom),
+            sql`${hiscoresFetches.outcome} <> 'ok'`,
+          ),
+        )
+    ).map((r) => r.rsnKey),
+  );
+  let waiting = 0;
+  for (const w of who) {
+    if (missed.has(w.rsnKey)) continue;
+    const acct = w.accountId != null ? accts.get(w.accountId) : undefined;
+    if (!candidatesFor(w, acct, forge).some((c) => isPreStartRead(c.at, startMs))) waiting++;
+  }
+  return waiting;
+}
+
 // ── Pre-start reads ────────────────────────────────────────────────────────────────────────────────
 
 export interface PreStartTally {
@@ -330,7 +375,7 @@ export async function takePreStartReads(nowMs: number = Date.now(), owner: Sweep
   const all = await db.select().from(events).where(and(notPractice(), eq(events.startNotified, 0)));
   // A held start (lib/eventLifecycle) keeps moving: reading for it would repeat every quarter hour.
   const soon = all.filter((e) => preStartWindowOpen(e, nowMs) && !startIsHeld(e));
-  const siteBatch: Array<{ eventId: number; startMs: number; rsn: string; rsnKey: string; triesKey: string; ids: number[] }> = [];
+  const siteBatch: Array<{ eventId: number; startMs: number; rsn: string; rsnKey: string; accountId: number | null; triesKey: string; ids: number[] }> = [];
 
   for (const event of soon) {
     const startMs = parseStamp(event.startDate)!;
@@ -354,7 +399,9 @@ export async function takePreStartReads(nowMs: number = Date.now(), owner: Sweep
       e.has ||= has;
       byKey.set(w.rsnKey, e);
     }
-    let due = [...byKey.entries()].filter(([key, e]) => !e.has && (tries.get(`${event.id}:${event.startDate}:${key}`) ?? 0) < MAX_TRIES);
+    // Keyed on the start as first due: a start held for its lines moves every minute (lib/eventLifecycle).
+    const startKey = event.startLinesHeldFrom ?? event.startDate;
+    let due = [...byKey.entries()].filter(([key, e]) => !e.has && (tries.get(`${event.id}:${startKey}:${key}`) ?? 0) < MAX_TRIES);
     if (owner === 'forge' && due.length) {
       // Already waiting on Forge, or already answered in the window (even with a 404): don't ask again.
       const asked = await db
@@ -376,11 +423,11 @@ export async function takePreStartReads(nowMs: number = Date.now(), owner: Sweep
         .insert(hiscoresFetches)
         .values(take.map(([rsnKey, e]) => ({ rsn: e.rsn, rsnKey, accountId: e.accountId, priority: PRESTART_PRIORITY, mode: 'main' as const })))
         .onConflictDoNothing();
-      for (const [key] of take) bumpTries(`${event.id}:${event.startDate}:${key}`);
+      for (const [key] of take) bumpTries(`${event.id}:${startKey}:${key}`);
       tally.asked += take.length;
     } else {
       for (const [rsnKey, e] of take) {
-        siteBatch.push({ eventId: event.id, startMs, rsn: e.rsn, rsnKey, triesKey: `${event.id}:${event.startDate}:${rsnKey}`, ids: e.ids });
+        siteBatch.push({ eventId: event.id, startMs, rsn: e.rsn, rsnKey, accountId: e.accountId, triesKey: `${event.id}:${startKey}:${rsnKey}`, ids: e.ids });
       }
     }
   }
@@ -404,7 +451,7 @@ function bumpTries(key: string) {
 }
 
 /** One Site-owned read at a time; each lands on its rows' cached stats only if it came back before the start. */
-async function runSiteBatch(batch: Array<{ startMs: number; rsn: string; triesKey: string; ids: number[] }>): Promise<void> {
+async function runSiteBatch(batch: Array<{ startMs: number; rsn: string; accountId: number | null; triesKey: string; ids: number[] }>): Promise<void> {
   for (const [i, item] of batch.entries()) {
     if (i > 0) await delay(SITE_GAP_MS);
     if (Date.now() >= item.startMs) continue; // too late to be a pre-start read
@@ -412,7 +459,12 @@ async function runSiteBatch(batch: Array<{ startMs: number; rsn: string; triesKe
     const result = await fetchSnapshotWithRetry(item.rsn);
     // Stamped when it came back: never earlier than Jagex served it, so "before the start" is safe.
     const at = new Date();
-    if (result.kind !== 'value' || at.getTime() >= item.startMs) continue;
+    // A read that came back empty is recorded, so a start held for its lines stops waiting on it.
+    if (result.kind !== 'value') {
+      await recordFailedRead(item.rsn, item.accountId, result.kind).catch(() => {});
+      continue;
+    }
+    if (at.getTime() >= item.startMs) continue;
     // clan-scope: global -- participant ids this pass read off their own event.
     await db
       .update(eventParticipants)

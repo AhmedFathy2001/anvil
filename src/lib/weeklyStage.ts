@@ -16,6 +16,8 @@ export interface StageWeekly {
   endDate: string;
   /** 'upcoming' | 'active' | 'completed' — maintained by the weekly lifecycle cron. */
   status: string;
+  /** The start is waiting on starting stats (lib/weeklyStart). */
+  startHeldFrom?: string | null;
 }
 
 export interface WeeklyCounts {
@@ -114,6 +116,7 @@ export function weeklyLifecycleSteps(
 }
 
 function startsIn(comp: StageWeekly, now: number): string {
+  if (comp.startHeldFrom) return 'starting once everyone\u2019s stats are read';
   const ms = (parseStamp(comp.startDate) ?? now) - now;
   if (ms <= 0) return 'due to start';
   const days = Math.floor(ms / 86_400_000);

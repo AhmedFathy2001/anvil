@@ -672,6 +672,8 @@ export const events = pgTable('events', {
   // cron keeps nudging startDate forward while blocked, but warns exactly once. Cleared whenever
   // an admin edits startDate so a rescheduled start can warn again.
   startHoldNotified: integer('start_hold_notified').default(0),
+  /** A start waiting on everyone's starting stats: when it was first due (lib/eventLifecycle). Null when not held. */
+  startLinesHeldFrom: text('start_lines_held_from'),
   // Latch for the one-off "halfway report" post (awards so far), so concurrent ticks post it once.
   halfwayNotified: boolean('halfway_notified').notNull().default(false),
   // Set once when the draft-complete roster is posted to Discord, so the pick auto-complete
@@ -1754,6 +1756,8 @@ export const weeklyCompetitions = pgTable('weekly_competitions', {
   mediaPurgeNoticeAt: text('media_purge_notice_at'),
   mediaPurgeFinalNoticeAt: text('media_purge_final_notice_at'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
+  /** A start waiting on everyone's starting stats: when it was first due (lib/weeklyStart). Null when not held. */
+  startHeldFrom: text('start_held_from'),
   createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
   status: text('status').notNull().default('upcoming'), // 'upcoming' | 'active' | 'completed'
   // Whether auto-enrollment sweeps in guests (clan_members.is_guest = 1) alongside full members.

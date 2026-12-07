@@ -638,7 +638,7 @@ export default function TeamsDraftClient({ event, tiles, teams, players: initial
       const ok = await confirm({
         title: `Start the ${noun} now?`,
         body:
-          'The event goes live, the start is announced in Discord, and ' +
+          'Everyone\u2019s starting stats are read first (usually under a minute, five at most). Then the event goes live, the start is announced in Discord, and ' +
           (revealPolicyMode
             ? 'the board is armed — tiles then open on the rotation you configured.'
             : 'every tile is revealed to members.'),
