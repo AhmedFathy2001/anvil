@@ -12,7 +12,9 @@ import { cleanRuns, WAVE_SINCE_KEY, waveKey, waveRunKey, type WaveRun } from '@/
 import { cleanItems, countDone, isItemCategory, serializeItems } from '@/lib/memberProgressItems';
 import { decodeCombatTasks } from '@/lib/combatTasks';
 import { labQuarantine } from '@/lib/lab';
-import { worldModeIgnored } from '@/lib/worldModeRequest';
+import { worldModeIgnored, worldModeOf } from '@/lib/worldModeRequest';
+import { modeProgressKey } from '@/lib/caTierTiles';
+import { creditCaTierTiles } from '@/lib/caTierCredit';
 
 // POST /api/plugin/progress — quest points, combat-achievement points/tier, and diary counts.
 //
@@ -32,7 +34,13 @@ export const POST = withRequestScope(async function POST(request: Request) {
   // Kills, drops, XP and logs from a game-mode world (Leagues, Deadman, hardcore, …) are another
   // save's progress, never this one's (lib/worldModeRequest).
   const otherSave = worldModeIgnored(request);
-  if (otherSave) return otherSave;
+  if (otherSave) {
+    // ONE thing is kept from another save: its Combat Achievement tier, under that mode's own key, so
+    // a board counting the mode can credit "reach Elite" (lib/caTierTiles). Same 202 either way.
+    const mode = worldModeOf(request);
+    if (mode?.known) await modeCaTier(request, mode.key);
+    return otherSave;
+  }
   const rl = await rateLimit(request, 'plugin-progress', { limit: 30, windowMs: 60_000 });
   if (!rl.ok) {
     return NextResponse.json({ error: 'Too many pushes' }, { status: 429, headers: rateLimitHeaders(rl) });
@@ -153,6 +161,7 @@ export const POST = withRequestScope(async function POST(request: Request) {
     .where(and(eq(memberProgress.accountId, member.accountId), inArray(memberProgress.key, keys)));
 
   const updates = progressUpdates(new Map(existing.map((r) => [r.key, r.value])), incoming);
+  const tierBefore = existing.find((r) => r.key === 'caTier')?.value ?? null;
   if (updates.size === 0) return NextResponse.json({ ok: true, updated: 0, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
 
   const now = new Date().toISOString();
@@ -164,6 +173,9 @@ export const POST = withRequestScope(async function POST(request: Request) {
       target: [memberProgress.accountId, memberProgress.key],
       set: { value: sql`excluded.value`, updatedAt: now },
     });
+  // A higher CA tier may finish "reach Elite" tiles (lib/caTierCredit). After the write, never failing it.
+  const tierAfter = updates.get('caTier');
+  if (tierAfter != null) await creditCaTierTiles(member.accountId, tierBefore, tierAfter);
 
   return NextResponse.json({ ok: true, updated: updates.size, itemsStored, accountTypeStored, runsCounted, combatTasks: decodeReport(decode) });
 });
@@ -227,4 +239,35 @@ function decodeReport(decode: ReturnType<typeof decodeCombatTasks>) {
     unknownTasks: decode.unknownTasks,
     claimedPoints: decode.claimedPoints,
   };
+}
+
+/**
+ * A game-mode world's push: store only its CA tier, under the mode's key ("hardcore:caTier"), and
+ * credit tier tiles on boards that count the mode. Best effort: anything odd and it stores nothing.
+ */
+async function modeCaTier(request: Request, mode: string): Promise<void> {
+  try {
+    const rl = await rateLimit(request, 'plugin-progress', { limit: 30, windowMs: 60_000 });
+    if (!rl.ok) return;
+    const member = await resolvePluginMember(request);
+    if (!member) return;
+    const body = (await request.json().catch(() => null)) as { progress?: unknown } | null;
+    const tier = cleanProgress(Array.isArray(body?.progress) ? body.progress : []).get('caTier');
+    if (tier == null) return;
+    const key = modeProgressKey(mode, 'caTier');
+    const [held] = await db
+      .select({ value: memberProgress.value })
+      .from(memberProgress)
+      .where(and(eq(memberProgress.accountId, member.accountId), eq(memberProgress.key, key)));
+    const before = held?.value ?? null;
+    if (before != null && tier <= before) return;
+    const now = new Date().toISOString();
+    await db
+      .insert(memberProgress)
+      .values({ accountId: member.accountId, key, value: tier, updatedAt: now })
+      .onConflictDoUpdate({ target: [memberProgress.accountId, memberProgress.key], set: { value: tier, updatedAt: now } });
+    await creditCaTierTiles(member.accountId, before, tier, { mode });
+  } catch (e) {
+    console.error('[progress] game-mode CA tier failed', e);
+  }
 }

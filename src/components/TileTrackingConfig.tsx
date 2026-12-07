@@ -22,6 +22,7 @@ import {
 import LapCounterTip from "@/components/LapCounterTip";
 import TileBeforeYouStart from "@/components/TileBeforeYouStart";
 import { LEVEL_PREFIX, levelKeySkill } from '@/lib/statLevels';
+import { caTierSelector } from '@/lib/caTierTiles';
 import { SKILLS, SKILL_LABELS, SKILL_ALIASES, BOSSES, DIARY_AREAS, DIARY_TIERS, CA_TIERS, RAID_MODE_VARIANTS, AGILITY_COURSES, SEPULCHRE_TARGETS, COUNTER_TARGETS, lapUnitNoun } from "@/lib/constants";
 import { HISCORES_ACTIVITIES } from "@/lib/hiscoresActivities";
 import Select from '@/components/Select';
@@ -3473,7 +3474,7 @@ function TileTrackingEditor({
                 onChange={setCaTier}
                 ariaLabel="Combat Achievement tier"
                 className="flex-1"
-                options={CA_TIERS.map((t) => ({ value: t, label: `Any ${t} task` }))}
+                options={CA_TIERS.map((t) => ({ value: t, label: t }))}
               />
               <button
                 type="button"
@@ -3483,11 +3484,25 @@ function TileTrackingEditor({
                 }}
                 className="shrink-0 px-3 py-1.5 text-xs font-semibold rounded border border-gold/40 bg-gold/15 text-gold hover:bg-gold/25 transition-colors"
               >
-                + Add
+                + Any task
+              </button>
+              <button
+                type="button"
+                title="The whole tier: completes when the player's Combat Achievements reach it during the event."
+                onClick={() => {
+                  const sel = caTierSelector(caTier);
+                  setCaSelectors((prev) => (prev.includes(sel) ? prev : [...prev, sel]));
+                }}
+                className="shrink-0 px-3 py-1.5 text-xs font-semibold rounded border border-gold/40 bg-gold/15 text-gold hover:bg-gold/25 transition-colors"
+              >
+                + Tier reached
               </button>
             </div>
             <p className="text-[10px] text-text-muted mt-0.5 leading-relaxed">
-              A completion counts when the in-game &ldquo;you&rsquo;ve completed a &lt;tier&gt; combat task&rdquo;
+              <span className="text-foreground/70">Tier reached</span> (&ldquo;Tier: Elite&rdquo;) completes when the
+              player&rsquo;s Combat Achievements reach that tier during the event; someone already there can&rsquo;t
+              complete it.{' '}
+              Otherwise a completion counts when the in-game &ldquo;you&rsquo;ve completed a &lt;tier&gt; combat task&rdquo;
               message matches <span className="text-foreground/70">any</span> selector — an exact task name or
               &ldquo;Any &lt;tier&gt;&rdquo;. Players who already own a task can re-trigger the message by enabling{' '}
               <span className="text-foreground/70">Settings &rarr; Combat Achievements &rarr; Repeat completion</span>{' '}
