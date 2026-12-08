@@ -187,14 +187,21 @@ export function goalAmountOf(t: { tileType: string | null; statGoal: number | nu
   return null;
 }
 
-export type GoalEditCheck = { ok: true; patch: { label?: string; statGoal?: number; requiredAmount?: number } } | { ok: false; error: string };
+export const MAX_GOAL_DESCRIPTION = 300;
+
+export type GoalEditCheck = { ok: true; patch: { label?: string; statGoal?: number; requiredAmount?: number; description?: string | null } } | { ok: false; error: string };
 
 /** A rename and/or a new amount for one goal, checked against what it tracks. */
 export function checkGoalEdit(
   t: { tileType: string | null; statGoal: number | null; requiredAmount: number | null; trackedStat: string | null; label?: string },
-  input: { label?: unknown; amount?: unknown },
+  input: { label?: unknown; amount?: unknown; description?: unknown },
 ): GoalEditCheck {
-  const patch: { label?: string; statGoal?: number; requiredAmount?: number } = {};
+  const patch: { label?: string; statGoal?: number; requiredAmount?: number; description?: string | null } = {};
+  if (input.description !== undefined) {
+    const text = typeof input.description === 'string' ? input.description.trim() : '';
+    if (text.length > MAX_GOAL_DESCRIPTION) return { ok: false, error: `Keep the description under ${MAX_GOAL_DESCRIPTION} characters.` };
+    patch.description = text || null;
+  }
   if (input.label !== undefined) {
     const label = typeof input.label === 'string' ? input.label.trim().replace(/\s+/g, ' ') : '';
     if (!label) return { ok: false, error: 'A goal needs a name.' };

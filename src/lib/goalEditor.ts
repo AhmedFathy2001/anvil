@@ -2,6 +2,7 @@
 // the writes themselves. A head-to-head board's goals are fixed once its race has started.
 
 import { checkGoalEdit } from '@/lib/goalEditorRules';
+import { cleanEventImageUrl } from '@/lib/eventImage';
 import { syncDropTileCompletion } from '@/lib/submissions';
 import { creditStatTilesForTeam } from '@/lib/statTileCredit';
 import { and, eq, isNull } from 'drizzle-orm';
@@ -46,14 +47,22 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
  * character already meets is credited at once, the way an admin's "Recheck all tiles" would; a
  * goal already done stays done.
  */
-export async function editGoal(eventId: number, tileId: number, input: { label?: unknown; amount?: unknown }): Promise<string | null> {
+export async function editGoal(eventId: number, tileId: number, input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown }): Promise<string | null> {
   // clan-scope: global -- one goals board's own cell.
   const [tile] = await db.select().from(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId)));
   if (!tile) return 'That goal is gone.';
   const checked = checkGoalEdit(tile, input);
   if (!checked.ok) return checked.error;
-  if (Object.keys(checked.patch).length === 0) return null;
-  await db.update(tiles).set(checked.patch).where(eq(tiles.id, tileId));
+  // A picture of the owner's own (lib/eventImage): only an upload of ours, or none to fall back to
+  // the item's own art.
+  const set: Partial<typeof tiles.$inferInsert> = { ...checked.patch };
+  if (input.icon !== undefined) {
+    const icon = cleanEventImageUrl(input.icon);
+    if (!icon.ok) return icon.error;
+    set.icon = icon.value;
+  }
+  if (Object.keys(set).length === 0) return null;
+  await db.update(tiles).set(set).where(eq(tiles.id, tileId));
   if (checked.patch.statGoal != null || checked.patch.requiredAmount != null) {
     const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId)).limit(1);
     if (team) {

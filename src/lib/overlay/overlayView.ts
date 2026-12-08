@@ -316,15 +316,21 @@ export interface GoalRowOut {
   /** "1,382 / 1,500", "Done", or "" for a one-off goal not reached yet. */
   text: string;
   done: boolean;
+  /** Viewers who called it right (lib/goalViewers), for the finish pop-up; 0 when none. */
+  called?: number;
 }
 
-export type GoalsPayload = { goals: GoalRowOut[]; done: number; total: number } | OverlayNotice;
+export type GoalsPayload = { goals: GoalRowOut[]; done: number; total: number; pick?: { label: string; hype: number } } | OverlayNotice;
 
 /** The most goals the overlay draws. */
 export const MAX_GOAL_ROWS = 30;
 
 /** Each goal with its bar, unfinished first (the ones a stream is chasing), then the finished ones. */
-export function goalsPayload(goals: { label: string; icon: string | null; percent: number; text: string; done: boolean }[], limit: number): GoalsPayload {
+export function goalsPayload(
+  goals: { label: string; icon: string | null; percent: number; text: string; done: boolean; called?: number }[],
+  limit: number,
+  pick?: { label: string; hype: number } | null,
+): GoalsPayload {
   if (!goals.length) return { notice: 'No goals yet' };
   const ordered = [...goals.filter((g) => !g.done), ...goals.filter((g) => g.done)];
   const rows: GoalRowOut[] = ordered.slice(0, Math.max(1, Math.min(limit, MAX_GOAL_ROWS))).map((g) => ({
@@ -333,8 +339,9 @@ export function goalsPayload(goals: { label: string; icon: string | null; percen
     percent: Math.max(0, Math.min(100, Math.round(g.percent))),
     text: g.text,
     done: g.done,
+    ...(g.called ? { called: g.called } : {}),
   }));
-  return { goals: rows, done: goals.filter((g) => g.done).length, total: goals.length };
+  return { goals: rows, done: goals.filter((g) => g.done).length, total: goals.length, ...(pick ? { pick } : {}) };
 }
 
 // ── The wire ────────────────────────────────────────────────────────────────────────────────────

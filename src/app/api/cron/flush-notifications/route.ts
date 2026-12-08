@@ -1,3 +1,4 @@
+import { goalViewersTick } from '@/lib/goalViewers';
 import { NextResponse } from 'next/server';
 import { flushPendingNotifications } from '@/lib/notifications';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
@@ -48,6 +49,8 @@ export async function GET(request: Request) {
   // Then this minute's share of hiscores reads for events about to start, after the lifecycle so a
   // held start has already been pushed back.
   await takePreStartReads().catch(() => {});
+  // Goals boards' viewers: a finished goal settles the calls and DMs the followers (lib/goalViewers).
+  await goalViewersTick().catch(() => {});
   // Weekly competitions: read everybody's starting stats before the start, hold the start for them, then
   // flip to active and post the start (lib/weeklyStart). Every minute, so a start is never 15 late.
   await startDueWeeklies().catch(() => {});
