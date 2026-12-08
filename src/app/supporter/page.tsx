@@ -206,7 +206,7 @@ export default async function SupporterPage({ searchParams }: { searchParams: Pr
         </p>
       )}
       <EarlyBirdBadge center className="mb-4" />
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 pt-3 sm:grid-cols-3">
         {SUPPORTER_TIER_ORDER.map((id) => (
           <TierCard
             key={id}
@@ -297,11 +297,25 @@ function TierCard({
   warning: string | null;
 }) {
   const t = SUPPORTER_TIERS[id];
+  // Patron is the one we point people at: every perk, and the most help keeping Anvil running.
+  const pick = id === 'patron';
   return (
     <div
-      className={`flex flex-col gap-3 rounded-xl border p-5 ${current ? 'border-gold/60 bg-gold/[0.06]' : 'border-card-border bg-card-bg'}`}
+      className={`relative flex flex-col gap-3 rounded-xl border p-5 ${
+        current
+          ? 'border-gold/60 bg-gold/[0.06]'
+          : pick
+            ? 'border-gold bg-gold/[0.07] shadow-[0_0_0_4px_rgba(212,175,55,0.12)] sm:-my-2 sm:py-7'
+            : 'border-card-border bg-card-bg'
+      }`}
     >
+      {pick && !current && (
+        <span className="absolute -top-3 left-5 rounded-full bg-gold px-2.5 py-0.5 text-[12px] font-bold text-brown-dark">
+          Recommended
+        </span>
+      )}
       <SupporterName name={t.name} tier={id} className="text-lg font-bold" plain />
+      {pick && <p className="-mt-1.5 text-[13px] text-gold-light">Every perk, and the most help keeping Anvil running.</p>}
       <div>
         <span className="font-mono text-3xl font-bold tabular-nums">${t.yearlyUsd}</span>
         <span className="ml-1 text-sm text-text-muted">a year</span>
@@ -322,7 +336,11 @@ function TierCard({
       ) : !signedIn ? (
         <ClanLink
           href={`/login?return=${encodeURIComponent('/supporter')}`}
-          className="mt-auto rounded-lg bg-gold px-3 py-2 text-center text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+          className={
+            pick
+              ? 'mt-auto rounded-lg bg-gold px-3 py-2 text-center text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light'
+              : 'mt-auto rounded-lg border border-card-border px-3 py-2 text-center text-sm font-semibold transition-colors hover:border-gold/45'
+          }
         >
           Sign in to support
         </ClanLink>

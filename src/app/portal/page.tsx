@@ -347,6 +347,7 @@ function formatDay(stamp: string | null): string | null {
 function SupporterCard({ state, subscriptionId }: { state: SupporterState | null; subscriptionId: string | null }) {
   if (!state) {
     const from = SUPPORTER_TIERS.supporter;
+    const patron = SUPPORTER_TIERS.patron;
     return (
       <div className="rounded-2xl border border-card-border bg-card-bg p-5">
         <h3 className="display text-[18px] font-semibold">Become a Supporter</h3>
@@ -355,12 +356,21 @@ function SupporterCard({ state, subscriptionId }: { state: SupporterState | null
           their clanmates can see and more room to host. From ${from.monthlyUsd} a month.
         </p>
         <LaterPrice amount={from.monthlyUsd} per=" a month" whole className="mt-1" />
-        <div className="mt-4">
+        <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-gold/50 bg-gold/[0.06] px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-semibold">
+              <SupporterName name={patron.name} tier="patron" plain />{' '}
+              <span className="ml-1 rounded-full bg-gold px-2 py-px text-[11px] font-bold text-brown-dark">Recommended</span>
+            </p>
+            <p className="mt-0.5 text-[12.5px] text-text-muted">
+              Every perk, and the most help keeping Anvil running. ${patron.monthlyUsd} a month or ${patron.yearlyUsd} a year.
+            </p>
+          </div>
           <ClanLink
             href="/supporter"
             className="rounded-lg bg-gold px-3.5 py-1.5 text-[13px] font-semibold text-brown-dark transition-colors hover:bg-gold-light"
           >
-            Become a Supporter
+            See the tiers
           </ClanLink>
         </div>
       </div>
@@ -396,7 +406,7 @@ function SupporterCard({ state, subscriptionId }: { state: SupporterState | null
               : 'rounded-lg bg-gold px-3.5 py-1.5 text-[13px] font-semibold text-brown-dark transition-colors hover:bg-gold-light'
           }
         >
-          {top ? 'Your perks' : 'Upgrade'}
+          {top ? 'Your perks' : 'Upgrade to Patron'}
         </ClanLink>
       </div>
       {subscriptionId && <ManageOnGumroad subscriptionId={subscriptionId} />}
