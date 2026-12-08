@@ -33,6 +33,8 @@ import { buildPlayerShape } from '@/lib/playerShape';
 import PlayerShapeRadar from '@/components/PlayerShapeRadar';
 import type { ProfileLinkState } from '@/lib/profileLink';
 import { bossPagesFor } from '@/lib/clogKillcounts';
+import { bossTasksByKey, combatTasks } from '@/lib/combatTasks';
+import { BOSSES } from '@/lib/constants';
 import { dropsForAccount, momentsForMembers } from '@/lib/momentsStore';
 import { tidyProfileMoments } from '@/lib/profileMoments';
 import { profileClipCount } from '@/lib/clipFeed';
@@ -586,6 +588,7 @@ export default async function CharacterProfile({
         // Goals boards (lib/goalBoards): simple goals live on the character's "My goals" board too.
         goals={<GoalBoardsShelf accountId={accountId} owner={!!show.ownerControls} />}
         bossPages={bossPagesFor(profile.bosses)}
+        bossTasks={caItems ? bossTasksByKey(combatTasks(caItems.items), BOSSES.filter((b) => profile.bosses.some((p) => p.key === b.key && p.kc > 0))) : undefined}
         clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId }}
         initial={progressTab && !link.tab ? { ...link, tab: 'collection' } : link}
         profile={profile}

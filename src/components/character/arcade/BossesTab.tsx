@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import Input from '@/components/Input';
 import { BOSSES } from '@/lib/constants';
 import { METAL_LOOK, METALS, killTier, type Metal, type TierRead } from '@/lib/accountTiers';
+import type { BossTask } from '@/lib/combatTasks';
 import type { AccountProfile } from '@/lib/memberProfile';
 import { personalBestEntries } from '@/lib/pbGroups';
 import type { Trends } from '@/lib/statTrends';
-import { activityImageUrl, bossIconForStatKey, bossImageForStatKey } from '@/lib/tileIcons';
+import { activityImageUrl, bossIconForStatKey, bossImageForStatKey, itemIconUrl } from '@/lib/tileIcons';
 import type { CollectionLogProps } from '@/app/members/[rsn]/CollectionLog';
 import { CountUp, MetalShield, SectionHead, Segmented, Sprite, TierBar } from './parts';
 import { PanelStat } from './SkillsTab';
@@ -27,6 +28,7 @@ export default function BossesTab({
   collection,
   onOpenLogPage,
   killSteps,
+  bossTasks,
 }: {
   profile: AccountProfile;
   trends: Trends;
@@ -35,6 +37,8 @@ export default function BossesTab({
   onOpenLogPage: (page: string) => void;
   /** Each boss's own rungs (lib/accountTiers killStepsFor), keyed by stat key. */
   killSteps: Record<string, number[]>;
+  /** Each killed boss's combat tasks, keyed by stat key. */
+  bossTasks: Record<string, BossTask[]>;
 }) {
   const tierOf = useCallback((b: { key: string; kc: number }) => killTier(b.kc, killSteps[b.key]), [killSteps]);
   const bosses = useMemo(() => profile.bosses.filter((b) => b.kc > 0), [profile.bosses]);
@@ -55,6 +59,13 @@ export default function BossesTab({
     return busiest?.key ?? bosses.slice().sort((a, b) => b.kc - a.kc)[0]?.key ?? null;
   }, [bosses, trends.bosses]);
   const [picked, setPicked] = useState<string | null>(null);
+  // Warm every boss's art once, so switching bosses swaps the picture at once instead of waiting.
+  useEffect(() => {
+    for (const b of bosses) {
+      const src = bossImageForStatKey(b.key);
+      if (src) new Image().src = src;
+    }
+  }, [bosses]);
   const selected = bosses.find((b) => b.key === (picked ?? defaultKey)) ?? null;
 
   const totalKills = bosses.reduce((s, b) => s + b.kc, 0);
@@ -126,9 +137,11 @@ export default function BossesTab({
                     animationDelay: `${Math.min(i, 30) * 18}ms`,
                   }}
                 >
-                  <MetalShield metal={tier.metal} size={18} title={`${look.label} tier`} className="absolute top-2 right-2" />
-                  <div className="truncate pr-5 text-xs text-text-muted" title={bossLabel(b.key)}>
-                    {bossLabel(b.key)}
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-xs text-text-muted" title={bossLabel(b.key)}>
+                      {bossLabel(b.key)}
+                    </span>
+                    <MetalShield metal={tier.metal} size={20} shine shineDelay={(i % 12) * 180} title={`${look.label} tier`} className="-my-1" />
                   </div>
                   <div className="mt-1 flex items-center gap-2">
                     <Sprite src={bossIconForStatKey(b.key)} size={26} />
@@ -151,6 +164,7 @@ export default function BossesTab({
             trends={trends}
             page={bossPages[selected.key] ?? null}
             steps={killSteps[selected.key]}
+            tasks={bossTasks[selected.key] ?? null}
             collection={collection}
             onOpenLogPage={onOpenLogPage}
           />
@@ -187,11 +201,13 @@ function BossPanel({
   collection,
   onOpenLogPage,
   steps,
+  tasks,
 }: {
   boss: AccountProfile['bosses'][number];
   trends: Trends;
   page: string | null;
   steps: number[] | undefined;
+  tasks: BossTask[] | null;
   collection: CollectionLogProps;
   onOpenLogPage: (page: string) => void;
 }) {
@@ -209,7 +225,7 @@ function BossPanel({
       <div className="relative overflow-hidden rounded-2xl border p-5" style={{ borderColor: `${look.color}66`, background: `linear-gradient(170deg, ${look.color}2a, #1c1714 55%)` }}>
         {art && (
           // eslint-disable-next-line @next/next/no-img-element -- the boss's own picture, decoration
-          <img src={art} alt="" className="pointer-events-none absolute -top-4 -right-6 h-40 w-40 object-contain opacity-25" aria-hidden />
+          <img key={art} src={art} alt="" className="arc-fade pointer-events-none absolute -top-4 -right-6 h-40 w-40 object-contain opacity-25" aria-hidden />
         )}
         <div className="relative">
           <div className="text-sm text-text-muted">{bossLabel(boss.key)}</div>
@@ -251,40 +267,141 @@ function BossPanel({
           </div>
         )}
 
-        {times.length > 1 && (
-          <div className="relative mt-5">
-            <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-text-muted">Best times</div>
-            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
-              {times.slice(0, 8).map((t) => (
-                <div key={t.activity} className="flex justify-between gap-2">
-                  <span className="truncate text-text-muted">{t.label}</span>
-                  <span className="font-mono text-gold">{t.time}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {logPage && (
-          <button
-            type="button"
-            onClick={() => onOpenLogPage(logPage.name)}
-            className="relative mt-5 flex w-full items-center gap-3 rounded-xl border border-card-border bg-black/30 px-3 py-2.5 text-left transition-colors hover:border-gold/50"
-          >
-            <div className="min-w-0 flex-1">
-              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-text-muted">Collection log</div>
-              <div className="text-sm font-bold">
-                {logPage.obtained} of {logPage.total} {logPage.complete ? 'done' : 'slots'}
-              </div>
-              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-black/40">
-                <div className="h-full rounded-full bg-gold" style={{ width: `${logPage.total > 0 ? (logPage.obtained / logPage.total) * 100 : 0}%` }} />
-              </div>
-            </div>
-            <span className="text-xs font-semibold text-gold">Open page</span>
-          </button>
-        )}
+        <BossDetails key={boss.key} page={logPage} times={times} tasks={tasks} collection={collection} onOpenLogPage={onOpenLogPage} accent={look.light} />
       </div>
     </aside>
+  );
+}
+
+type Detail = 'log' | 'tasks' | 'times';
+
+const CA_TIER_COLOR: Record<string, string> = {
+  Easy: '#9ca3af', Medium: '#4fa96a', Hard: '#41b3d3', Elite: '#a78bfa', Master: '#d9483b', Grandmaster: '#e8b33a',
+};
+
+/** The boss's log page, its combat tasks and its best times, one at a time, right in the panel. */
+function BossDetails({
+  page,
+  times,
+  tasks,
+  collection,
+  onOpenLogPage,
+  accent,
+}: {
+  page: CollectionLogProps['pages'][number] | null;
+  times: { label: string; time: string; activity: string }[];
+  tasks: BossTask[] | null;
+  collection: CollectionLogProps;
+  onOpenLogPage: (page: string) => void;
+  accent: string;
+}) {
+  const options: [Detail, string][] = [];
+  if (page) options.push(['log', `Log ${page.obtained}/${page.total}`]);
+  if (tasks?.length) options.push(['tasks', `Tasks ${tasks.filter((t) => t.done).length}/${tasks.length}`]);
+  if (times.length) options.push(['times', times.length > 1 ? `Times ${times.length}` : 'Time']);
+  const [view, setView] = useState<Detail | null>(null);
+  const shown = view && options.some(([k]) => k === view) ? view : options[0]?.[0] ?? null;
+  if (!shown) return null;
+
+  return (
+    <div className="relative mt-5">
+      <Segmented label="Boss details" value={shown} onChange={setView} options={options} />
+      <div className="mt-3">
+        {shown === 'log' && page && <LogGrid page={page} collection={collection} onOpenLogPage={onOpenLogPage} />}
+        {shown === 'tasks' && tasks && <TaskList tasks={tasks} />}
+        {shown === 'times' && (
+          <div className="space-y-1 text-xs">
+            {times.map((t) => (
+              <div key={t.activity} className="flex justify-between gap-2 rounded-lg bg-black/25 px-2.5 py-1.5">
+                <span className="truncate text-text-muted">{t.label}</span>
+                <span className="font-mono font-bold" style={{ color: accent }}>{t.time}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function LogGrid({ page, collection, onOpenLogPage }: { page: CollectionLogProps['pages'][number]; collection: CollectionLogProps; onOpenLogPage: (page: string) => void }) {
+  const items = collection.catalogue[page.name] ?? [];
+  const owned = useMemo(() => new Set(page.ownedIds), [page.ownedIds]);
+  const kills = collection.killcounts?.[page.name] ?? [];
+  return (
+    <div>
+      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-black/40">
+        <div className="h-full rounded-full bg-gold" style={{ width: `${page.total > 0 ? (page.obtained / page.total) * 100 : 0}%` }} />
+      </div>
+      <div className="grid grid-cols-6 gap-1.5">
+        {items.map((item) => {
+          const has = owned.has(item.id);
+          const qty = collection.quantities[item.id] ?? 0;
+          return (
+            <div
+              key={item.id}
+              title={has ? `${item.name}${qty > 1 ? `, ${qty.toLocaleString()} of them` : ''}` : `${item.name}, not yet`}
+              className={`relative flex aspect-square items-center justify-center rounded-lg border ${has ? 'border-gold/45 bg-gold/10' : 'border-card-border/70 bg-black/30'}`}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- item sprite */}
+              <img src={itemIconUrl(item.id)} alt={item.name} loading="lazy" className={`h-[70%] w-[70%] object-contain ${has ? '' : 'opacity-[0.12] grayscale'}`} />
+              {has && qty > 1 && (
+                <span className="absolute -top-1 -right-1 rounded border border-card-border bg-brown-dark px-0.5 font-mono text-[8.5px] text-gold">
+                  {qty > 999 ? `${Math.round(qty / 1000)}k` : qty}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {kills.length > 1 && (
+        <div className="mt-2 text-[11px] text-text-muted">{kills.map((k) => `${k.label}: ${k.count.toLocaleString()}`).join(', ')}</div>
+      )}
+      <button type="button" onClick={() => onOpenLogPage(page.name)} className="mt-2 text-xs font-semibold text-gold hover:underline">
+        Open in the collection log
+      </button>
+    </div>
+  );
+}
+
+function TaskList({ tasks }: { tasks: BossTask[] }) {
+  const [all, setAll] = useState(false);
+  const todo = tasks.filter((t) => !t.done);
+  const list = all ? tasks : todo.length ? todo : tasks;
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap gap-1">
+        {Object.keys(CA_TIER_COLOR).map((tier) => {
+          const of = tasks.filter((t) => t.tier === tier);
+          if (!of.length) return null;
+          const done = of.filter((t) => t.done).length;
+          return (
+            <span key={tier} className="rounded-md border bg-black/30 px-1.5 py-0.5 text-[10.5px]" style={{ borderColor: `${CA_TIER_COLOR[tier]}66` }}>
+              <span style={{ color: CA_TIER_COLOR[tier] }}>{tier}</span> <span className="font-bold tabular-nums">{done}/{of.length}</span>
+            </span>
+          );
+        })}
+      </div>
+      <ul className="max-h-72 space-y-1 overflow-y-auto pr-1">
+        {list.map((t) => (
+          <li key={t.name} className={`flex gap-2 rounded-lg px-2.5 py-1.5 ${t.done ? 'bg-accent-green/10' : 'bg-black/25'}`} title={t.description ?? undefined}>
+            <span className="mt-1 h-2 w-2 shrink-0 rounded-full" style={{ background: CA_TIER_COLOR[t.tier] ?? '#888' }} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className={`block text-xs font-semibold ${t.done ? 'text-accent-green-light' : ''}`}>
+                {t.done ? '✓ ' : ''}
+                {t.name}
+              </span>
+              {t.description && <span className="block text-[11px] leading-snug text-text-muted">{t.description}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {todo.length > 0 && todo.length < tasks.length && (
+        <button type="button" onClick={() => setAll(!all)} className="mt-2 text-xs font-semibold text-gold hover:underline">
+          {all ? 'Only what is left' : `Show the ${tasks.length - todo.length} done too`}
+        </button>
+      )}
+    </div>
   );
 }
 

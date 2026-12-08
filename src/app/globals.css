@@ -582,12 +582,14 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
 
 /* ── Character profile (components/character/arcade) ─────────────────────────────────────── */
 @keyframes arc-shine { 0%, 62% { transform: translateX(-140%) skewX(-18deg); } 100% { transform: translateX(240%) skewX(-18deg); } }
+@keyframes arc-fade { from { opacity: 0; } }
 @keyframes arc-rise { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes arc-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes arc-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 @keyframes arc-glow { 0%, 100% { box-shadow: 0 0 0 1px var(--arc-glow, #e8b33a55), 0 0 14px -4px var(--arc-glow, #e8b33a55); } 50% { box-shadow: 0 0 0 1px var(--arc-glow, #e8b33a99), 0 0 24px -2px var(--arc-glow, #e8b33a88); } }
 @keyframes arc-flicker { 0%, 100% { transform: scale(1) rotate(-2deg); } 50% { transform: scale(1.08) rotate(2deg); } }
 .arc-shine { animation: arc-shine 4.5s ease-in-out infinite; }
+.arc-fade { animation: arc-fade .35s ease-out; }
 .arc-rise { animation: arc-rise .45s cubic-bezier(.2,.8,.2,1) both; }
 .arc-fill { transform-origin: left; animation: arc-fill .9s cubic-bezier(.2,.8,.2,1) both; }
 .arc-grow { transform-origin: bottom; animation: arc-grow .7s cubic-bezier(.2,.8,.2,1) both; }
@@ -595,7 +597,7 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .arc-flicker { animation: arc-flicker 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
 .arc-sprite { image-rendering: pixelated; }
 @media (prefers-reduced-motion: reduce) {
-  .arc-shine, .arc-rise, .arc-fill, .arc-grow, .arc-glow, .arc-flicker { animation: none; }
+  .arc-shine, .arc-fade, .arc-rise, .arc-fill, .arc-grow, .arc-glow, .arc-flicker { animation: none; }
 }
 /* A Patron's colours sliding along their profile's edge and avatar frame. */
 @keyframes arc-band { from { background-position: 0% 0; } to { background-position: 200% 0; } }

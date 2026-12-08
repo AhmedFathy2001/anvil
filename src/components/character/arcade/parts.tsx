@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
-import { METAL_LOOK, type Metal } from '@/lib/accountTiers';
+import { METAL_LOOK, METALS, type Metal } from '@/lib/accountTiers';
 
 // The small pieces every profile tab draws with: the metal shield, a tier bar, a number that
 // counts up when it scrolls into view, and the section heading.
@@ -15,11 +15,20 @@ export function fmtCompact(n: number): string {
   return Math.round(n).toLocaleString();
 }
 
-/** The game's armour metals as a heraldic shield. `shine` sweeps a highlight across it. */
+/**
+ * The game's armour metals as a heraldic kite shield: a bevelled rim, a raised centre ridge, rivets
+ * when there's room, and a mark that climbs with the metal (one chevron for the base metals, two and
+ * three higher up, a star for gilded). `shine` sweeps a highlight across it.
+ */
+const SHIELD = 'M32 2 L60 9 V33 C60 50 47 60 32 66 C17 60 4 50 4 33 V9 Z';
+const SHIELD_INNER = 'M32 7.5 L55 13.3 V33 C55 47 44.5 55.4 32 60.4 C19.5 55.4 9 47 9 33 V13.3 Z';
+const CHEVRON = 'M20 0 L32 8 L44 0 V6 L32 14 L20 6 Z';
+
 export function MetalShield({
   metal,
   size = 40,
   shine = false,
+  shineDelay = 0,
   children,
   className = '',
   title,
@@ -27,6 +36,8 @@ export function MetalShield({
   metal: Metal;
   size?: number;
   shine?: boolean;
+  /** Milliseconds, so a grid of shields sweeps as a wave rather than all at once. */
+  shineDelay?: number;
   children?: ReactNode;
   className?: string;
   title?: string;
@@ -34,26 +45,65 @@ export function MetalShield({
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
   const look = METAL_LOOK[metal];
   const h = size * (68 / 64);
+  const rank = METALS.indexOf(metal);
+  const chevrons = metal === 'gilded' ? 0 : rank < 3 ? 1 : rank < 5 ? 2 : 3;
+  const detailed = size >= 28;
+  const gilded = metal === 'gilded';
   return (
-    <span className={`relative inline-block shrink-0 ${className}`} style={{ width: size, height: h }} title={title}>
-      <svg viewBox="0 0 64 68" width={size} height={h} aria-hidden className="absolute inset-0 drop-shadow-[0_3px_6px_rgba(0,0,0,.5)]">
+    <span className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} inline-block shrink-0 ${className}`} style={{ width: size, height: h }} title={title}>
+      <svg viewBox="0 0 64 68" width={size} height={h} aria-hidden className="absolute inset-0 drop-shadow-[0_3px_6px_rgba(0,0,0,.55)]">
         <defs>
+          <linearGradient id={`r${id}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={gilded ? '#fff1b8' : look.light} />
+            <stop offset=".5" stopColor={look.dark} />
+            <stop offset="1" stopColor={gilded ? '#b8860b' : look.color} />
+          </linearGradient>
           <linearGradient id={`f${id}`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor={look.light} />
-            <stop offset=".45" stopColor={look.color} />
+            <stop offset=".5" stopColor={look.color} />
             <stop offset="1" stopColor={look.dark} />
           </linearGradient>
+          <radialGradient id={`g${id}`} cx=".3" cy=".18" r=".7">
+            <stop offset="0" stopColor="white" stopOpacity=".55" />
+            <stop offset=".55" stopColor="white" stopOpacity="0" />
+          </radialGradient>
           <clipPath id={`c${id}`}>
-            <path d="M32 2 L60 10 V34 C60 50 47 60 32 66 C17 60 4 50 4 34 V10 Z" />
+            <path d={SHIELD_INNER} />
           </clipPath>
         </defs>
-        <path d="M32 2 L60 10 V34 C60 50 47 60 32 66 C17 60 4 50 4 34 V10 Z" fill={`url(#f${id})`} stroke={look.dark} strokeWidth="2" strokeLinejoin="round" />
-        <path d="M32 8 L54 14.5 V34 C54 46.5 44 54.5 32 59.5 C20 54.5 10 46.5 10 34 V14.5 Z" fill="none" stroke={look.light} strokeOpacity=".55" strokeWidth="1.4" />
-        {shine && (
-          <g clipPath={`url(#c${id})`}>
-            <rect className="arc-shine" x="0" y="0" width="18" height="68" fill="white" fillOpacity=".38" />
-          </g>
-        )}
+        {/* Rim, then the face set into it. */}
+        <path d={SHIELD} fill={`url(#r${id})`} stroke="#000" strokeOpacity=".55" strokeWidth="1.2" strokeLinejoin="round" />
+        <path d={SHIELD_INNER} fill={`url(#f${id})`} />
+        <g clipPath={`url(#c${id})`}>
+          {/* The ridge: the right half in shade, a bright line down the middle. */}
+          <rect x="32" y="0" width="32" height="68" fill="#000" fillOpacity=".16" />
+          <rect x="31.2" y="0" width="1.6" height="68" fill={look.light} fillOpacity=".45" />
+          <rect x="0" y="0" width="64" height="68" fill={`url(#g${id})`} />
+          {chevrons > 0 && (
+            <g fill={look.dark} fillOpacity=".75" stroke={look.light} strokeOpacity=".5" strokeWidth=".8" strokeLinejoin="round">
+              {Array.from({ length: chevrons }, (_, i) => (
+                <path key={i} d={CHEVRON} transform={`translate(0 ${30 - (chevrons - 1) * 4.5 + i * 9})`} />
+              ))}
+            </g>
+          )}
+          {gilded && (
+            <path
+              d="M32 21 L35.6 30.2 L45.4 30.6 L37.8 36.8 L40.4 46.4 L32 41 L23.6 46.4 L26.2 36.8 L18.6 30.6 L28.4 30.2 Z"
+              fill="#fff4c4"
+              stroke="#6e4c0c"
+              strokeWidth="1.2"
+              strokeLinejoin="round"
+            />
+          )}
+          {shine && <rect className="arc-shine" x="0" y="0" width="18" height="68" fill="white" fillOpacity=".38" style={shineDelay ? { animationDelay: `${shineDelay}ms` } : undefined} />}
+        </g>
+        {detailed &&
+          [[14, 15.5], [50, 15.5], [11.5, 36], [52.5, 36]].map(([x, y]) => (
+            <g key={`${x}-${y}`}>
+              <circle cx={x} cy={y} r="1.9" fill={look.dark} />
+              <circle cx={x - 0.5} cy={y - 0.5} r="0.9" fill={look.light} fillOpacity=".85" />
+            </g>
+          ))}
       </svg>
       {children != null && (
         <span className="absolute inset-0 flex items-center justify-center pb-[8%] font-black tabular-nums text-black/80" style={{ fontSize: size * 0.3 }}>

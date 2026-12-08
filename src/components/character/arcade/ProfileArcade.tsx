@@ -10,6 +10,7 @@ import LocalTime from '@/components/LocalTime';
 import MomentReactions from '@/components/MomentReactions';
 import { BOSSES, SKILL_LABELS } from '@/lib/constants';
 import { METAL_LOOK, METALS, killTier, type Metal } from '@/lib/accountTiers';
+import type { BossTask } from '@/lib/combatTasks';
 import type { CompetitionHistory, DailyPoint, MilestoneRow, UpcomingMilestone, AccountProfile } from '@/lib/memberProfile';
 import { momentSentence } from '@/lib/moments';
 import type { MomentRow } from '@/lib/momentsStore';
@@ -97,6 +98,8 @@ export interface ProfileArcadeProps {
   bossPages?: Record<string, string>;
   /** Each boss's own kill rungs (lib/accountTiers killStepsFor), keyed by stat key. */
   killSteps?: Record<string, number[]>;
+  /** Each killed boss's combat tasks (lib/combatTasks bossTasksByKey). Absent when none synced. */
+  bossTasks?: Record<string, BossTask[]>;
   clips?: { count: number; capped: boolean; accountId: number; clanId?: number };
   streak: { weeks: number; best: number; history: string[] } | null;
 }
@@ -105,6 +108,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
   const { profile, series, milestones, history, collection, moments, reactions, initial, clips } = props;
   const bossPages = useMemo(() => props.bossPages ?? {}, [props.bossPages]);
   const killSteps = useMemo(() => props.killSteps ?? {}, [props.killSteps]);
+  const bossTasks = useMemo(() => props.bossTasks ?? {}, [props.bossTasks]);
   const [tab, setTabState] = useState<ProfileTab>(initial?.tab ?? 'stats');
   const setTab = (next: ProfileTab) => {
     setTabState(next);
@@ -171,7 +175,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
         />
       )}
       {tab === 'skills' && <SkillsTab profile={profile} trends={trends} levels={levels} />}
-      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} killSteps={killSteps} />}
+      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} killSteps={killSteps} bossTasks={bossTasks} />}
       {tab === 'collection' && (
         <div className="space-y-8">
           <CollectionHeader collection={collection} />

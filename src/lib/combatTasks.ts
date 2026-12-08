@@ -302,3 +302,51 @@ export function caLookup(tasks: CombatTask[]): CaLookup {
   });
   return { tiers: CA_TIERS, earned: points.earned, nextTier: points.nextTier, nextAt: points.nextAt, perTier, monsters };
 }
+
+// ── One boss's tasks, for the profile's boss panel ──────────────────────────────────────────────
+
+/** Hiscores keys whose label is not what the task list calls the monster. */
+const BOSS_TASK_MONSTER: Record<string, string> = {
+  artio: 'Callisto',
+  calvarion: "Vet'ion",
+  spindel: 'Venenatis',
+  corruptedGauntlet: 'Corrupted Hunllef',
+  gauntlet: 'Crystalline Hunllef',
+  chambersOfXericChallengeMode: 'Chambers of Xeric: Challenge Mode',
+  lunarChests: 'Moons of Peril',
+  solHeredit: 'Fortis Colosseum',
+  thermonuclearSmokeDevil: 'Thermonuclear Smoke Devil',
+  tombsOfAmascutExpertMode: 'Tombs of Amascut: Expert Mode',
+  theatreOfBloodHardMode: 'Theatre of Blood: Hard Mode',
+};
+
+const monsterKey = (s: string) => s.toLowerCase().replace(/^the /, '').replace(/[^a-z0-9]/g, '');
+
+export interface BossTask {
+  name: string;
+  tier: string;
+  description: string | null;
+  done: boolean;
+}
+
+/**
+ * Each listed boss's combat tasks, easiest tier first, keyed by hiscores key. A boss with no tasks
+ * in the game (or one the list names differently and nobody mapped) is simply absent.
+ */
+export function bossTasksByKey(tasks: CombatTask[], bosses: { key: string; label: string }[]): Record<string, BossTask[]> {
+  const byMonster = new Map<string, CombatTask[]>();
+  for (const t of tasks) {
+    if (!t.monster) continue;
+    const k = monsterKey(t.monster);
+    byMonster.set(k, [...(byMonster.get(k) ?? []), t]);
+  }
+  const out: Record<string, BossTask[]> = {};
+  for (const b of bosses) {
+    const list = byMonster.get(monsterKey(BOSS_TASK_MONSTER[b.key] ?? b.label));
+    if (!list?.length) continue;
+    out[b.key] = list
+      .map((t) => ({ name: t.name, tier: t.tier, description: t.description, done: t.done }))
+      .sort((a, b) => (TIER_POINTS[a.tier] ?? 0) - (TIER_POINTS[b.tier] ?? 0) || a.name.localeCompare(b.name));
+  }
+  return out;
+}
