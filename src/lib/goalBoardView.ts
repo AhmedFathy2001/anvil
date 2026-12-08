@@ -5,7 +5,8 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, completions, eventParticipants, submissions, teams, tiles } from '@/db/schema';
+import { accounts, completions, eventParticipants, players as playersTable, submissions, teams, tiles } from '@/db/schema';
+import { mediaForCharacter } from '@/lib/profileMedia';
 import { parseEventRules } from '@/lib/eventRules';
 import { worldModeDef } from '@/lib/worldModes';
 import { statUnit } from '@/lib/tileKinds';
@@ -79,6 +80,8 @@ export interface GoalBoardPage {
   waiting: boolean;
   /** The invite token while waiting; only ever shown to whoever may manage the board. */
   inviteToken: string | null;
+  /** The owner's own avatar and banner for this character (lib/profileMedia), when claimed and not banned. */
+  media: { avatar: string | null; avatarStill: string | null; banner: string | null; bannerStill: string | null; bannerPosition: number } | null;
 }
 
 export async function goalBoardPage(eventId: number, opts: { live?: boolean } = {}): Promise<GoalBoardPage | null> {
@@ -177,6 +180,25 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       .filter((s) => !!s.channel);
   }
 
+  // The streamer's own pictures, same rule as their profile: claimed, and the owner not banned.
+  let media: GoalBoardPage['media'] = null;
+  if (account.claimedAt) {
+    // clan-scope: global -- the character's own person.
+    const owner = await db.query.players.findFirst({ where: eq(playersTable.id, account.playerId), columns: { banned: true } });
+    if (owner && !owner.banned) {
+      const m = await mediaForCharacter(board.accountId, account.playerId);
+      if (m.avatar || m.banner) {
+        media = {
+          avatar: m.avatar?.src ?? null,
+          avatarStill: m.avatar?.still ?? null,
+          banner: m.banner?.src ?? null,
+          bannerStill: m.banner?.still ?? null,
+          bannerPosition: m.banner?.position ?? 50,
+        };
+      }
+    }
+  }
+
   return {
     eventId: event.id,
     name: event.name,
@@ -196,6 +218,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     versus: sideOrder.map((t) => ({ teamId: t.id, name: t.name, color: t.color, done: goals.filter((g) => g.sides.some((x) => x.teamId === t.id && x.done)).length })),
     waiting: event.startDate == null && !!event.inviteToken,
     inviteToken: event.startDate == null ? event.inviteToken : null,
+    media,
   };
 }
 

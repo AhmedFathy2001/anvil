@@ -1,5 +1,6 @@
 'use client';
 
+import ClanLink from '@/components/ClanLink';
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Input from '@/components/Input';
@@ -88,6 +89,7 @@ export default function GoalGrid({
   const editable = canEdit && !locked;
   const editingGoal = goals.find((g) => g.tileId === editing) ?? null;
   const openGoal = goals.find((g) => g.tileId === open) ?? null;
+  const totalCalls = goals.reduce((n, g) => n + (g.done ? 0 : viewers.calls[g.tileId] ?? 0), 0);
 
   return (
     <div>
@@ -101,6 +103,7 @@ export default function GoalGrid({
               selected={editing === g.tileId || open === g.tileId}
               calls={viewers.calls[g.tileId] ?? 0}
               pick={viewers.pick?.tileId === g.tileId}
+              totalCalls={totalCalls}
               onOpen={() => (setEditing(null), setAdding(false), setOpen(open === g.tileId ? null : g.tileId))}
               onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
               onEdit={editable ? () => (setAdding(false), setOpen(null), setEditing(editing === g.tileId ? null : g.tileId)) : undefined}
@@ -178,6 +181,22 @@ export default function GoalGrid({
   );
 }
 
+const NUDGE_KEY = 'anvil-goals-make-own-seen';
+function nudgeSeen(): boolean {
+  try {
+    return localStorage.getItem(NUDGE_KEY) === '1';
+  } catch {
+    return true;
+  }
+}
+function markNudgeSeen() {
+  try {
+    localStorage.setItem(NUDGE_KEY, '1');
+  } catch {
+    /* private mode: it just shows again next time */
+  }
+}
+
 /** A goal's icon: game sprites drawn crisp, a picture smooth. */
 function GoalArt({ goal, className }: { goal: Pick<GoalLine, 'icon' | 'label' | 'done' | 'percent'>; className: string }) {
   if (!goal.icon) {
@@ -225,6 +244,7 @@ function GoalSlot({
   selected,
   calls,
   pick,
+  totalCalls,
   onOpen,
   onToggle,
   onEdit,
@@ -237,10 +257,13 @@ function GoalSlot({
   calls: number;
   /** Chat's call: the most called goal. */
   pick: boolean;
+  /** Open calls across the board, for this goal's share of chat. */
+  totalCalls: number;
   onOpen: () => void;
   onToggle?: () => void;
   onEdit?: () => void;
 }) {
+  const share = totalCalls > 0 ? Math.round((calls / totalCalls) * 100) : 0;
   const bars = versus ? goal.sides : [{ teamId: 0, name: '', percent: goal.percent, color: null as string | null, done: goal.done, text: goal.text }];
   return (
     <div className="group">
@@ -248,17 +271,18 @@ function GoalSlot({
         className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-xl border transition-colors ${
           goal.done
             ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_42%,rgba(212,160,23,0.22),rgba(24,18,10,0.96)_70%)] shadow-[0_0_0_1px_rgba(212,160,23,0.3),0_0_28px_-6px_rgba(212,160,23,0.6)]'
-            : `bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.045),rgba(0,0,0,0)_65%),#16110c] shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] ${selected ? 'border-gold/60' : 'border-white/[0.07] group-hover:border-white/15'}`
+            : `bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.045),rgba(0,0,0,0)_65%),#16110c] shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] ${selected ? 'border-gold/60' : pick ? 'border-[#e2683c]/70' : 'border-white/[0.07] group-hover:border-white/15'}`
         }`}
       >
         <button type="button" onClick={onOpen} aria-label={`${goal.label}: join in`} aria-expanded={selected} className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" />
         <GoalArt goal={goal} className="pointer-events-none h-[56%] w-[56%] text-4xl" />
         {pick && !goal.done && (
-          <span className="pointer-events-none absolute inset-x-0 top-0 bg-gold/90 py-0.5 text-center text-[11px] font-bold text-brown-dark">Chat&apos;s call</span>
+          <span className="pointer-events-none absolute inset-x-0 top-0 bg-[#e2683c] py-0.5 text-center text-[11px] font-bold text-white">Chat&apos;s call</span>
         )}
         {calls > 0 && !goal.done && (
           <span className="pointer-events-none absolute bottom-5 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-gold" title={`${calls} calling it`}>
             {calls} calling it
+            {share > 0 && <span className="ml-1 font-normal text-text-muted">{share}%</span>}
           </span>
         )}
         {goal.done ? (
@@ -347,6 +371,12 @@ function GoalPanel({
   const called = mine?.call === goal.tileId;
   const cheers = viewers.cheers.filter((c) => c.tileId === goal.tileId);
   const [cheer, setCheer] = useState('');
+  // "Make your own board": once per viewer, right after their first call, never again.
+  const [nudge, setNudgeState] = useState(false);
+  const setNudge = (on: boolean) => {
+    setNudgeState(on);
+    if (on) markNudgeSeen();
+  };
   const calls = viewers.calls[goal.tileId] ?? 0;
   const right = viewers.calledRight[goal.tileId] ?? 0;
   const choice = (on: boolean) =>
@@ -368,19 +398,41 @@ function GoalPanel({
       {!goal.done ? (
         <div className="mt-4">
           {signedIn ? (
-            <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={choice(called)} aria-pressed={called}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!called && !isOwner && !nudgeSeen()) setNudge(true);
+                onAct({ action: called ? 'uncall' : 'call' });
+              }}
+              className={choice(called)}
+              aria-pressed={called}
+            >
               <span className="flex items-center justify-between gap-4">
                 <span className="text-[16px] font-bold">{called ? 'Your call' : 'Call it'}</span>
                 <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 viewer calling it' : `${calls} viewers calling it`}</span>
               </span>
               <span className="mt-1 block text-[13px] font-normal text-text-muted">
-                {called ? 'You’re calling this one. Tap again to take it back.' : 'Lock in the goal you think he finishes next. Get it right and you’re on the board.'}
+                {called ? 'You’re calling this one. Tap again to take it back.' : 'Lock in the goal you think gets finished next. Get it right and you’re on the board.'}
               </span>
             </button>
           ) : (
             <a href={loginHref} /* clan-prefix: platform -- the apex sign-in */ className="inline-block rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-brown-dark hover:bg-gold-light">
               Sign in to call it
             </a>
+          )}
+          {nudge && called && (
+            <div className="mt-3 flex max-w-xl flex-wrap items-center gap-3 rounded-xl border border-dashed border-gold/35 px-4 py-3 text-[13px] text-text-muted">
+              <span className="min-w-0 flex-1 basis-64">
+                <span className="font-semibold text-foreground">Locked in.</span> Want a board like this for your own account? It&apos;s free and signs in with Discord.
+              </span>
+              <ClanLink href="/goals" className="font-semibold text-gold hover:text-gold-light">
+                Make my board
+              </ClanLink>
+              <button type="button" onClick={() => setNudge(false)} className="rounded-lg border border-card-border px-2.5 py-1 text-[12px] hover:border-gold/45">
+                Not now
+              </button>
+            </div>
           )}
           <p className="mt-2 max-w-[62ch] text-[12px] text-text-dim">
             One call per board. Switching restarts your clock, and a call made less than {CALL_LEAD_MS / 60_000} minutes before the finish doesn&apos;t count.
