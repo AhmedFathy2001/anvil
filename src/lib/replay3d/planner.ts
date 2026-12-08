@@ -178,8 +178,19 @@ export function ids(list: Iterable<number | undefined | null>): number[] {
   return [...out];
 }
 
-/** A replay frame's actor: [key, npcId, x, y, orientation, anim, pose, spotAnim, hpRatio, hpScale]. */
-export type ReplayActor = [string, number, number, number, number, number, number, number, number, number];
+/**
+ * A replay frame's actor: [key, npcId, x, y, orientation, anim, pose, spotAnim, hpRatio, hpScale,
+ * lookRef?]. `lookRef` (newer recordings) names the entry of `looks` the player wears at that tick
+ * (the recorder writes a new one, e.g. "p5~2", whenever a player's gear changes); without it the
+ * look is looks[key]. The key alone is the actor's identity.
+ */
+export type ReplayActor = [string, number, number, number, number, number, number, number, number, number, string?];
+
+/** The `looks` entry an actor tuple wears: its look ref when it has one, else its key. */
+export function lookKeyOf(a: readonly unknown[]): string {
+  const ref = a[10];
+  return typeof ref === 'string' && ref ? ref : (a[0] as string);
+}
 
 /** What one replay frame needs drawn. `x`/`y` of actors are 1/128 tile; the area centres on "me". */
 export function replayNeeds(
@@ -193,7 +204,7 @@ export function replayNeeds(
   const parsed: PlayerLooks[] = [];
   for (const a of frame.actors) {
     if (a[1] !== -1) continue;
-    const l = parseLooks(looks?.[a[0]]);
+    const l = parseLooks(looks?.[lookKeyOf(a)]);
     if (l) parsed.push(l);
   }
   return {
@@ -238,7 +249,7 @@ export function replayNeedsAll(
     for (const a of f[2]) {
       grow(a[2] >> 7, a[3] >> 7);
       if (a[1] >= 0) npcIds.push(a[1]);
-      else players.add(a[0]);
+      else players.add(lookKeyOf(a));
       seqIds.push(a[5], a[6]);
       spotIds.push(a[7]);
     }

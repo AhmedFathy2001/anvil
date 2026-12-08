@@ -23,7 +23,7 @@
  *    back: a gap of up to MAX_GAP_TICKS is filled (the actor stays, sliding from where it was to where
  *    it comes back, still in what it was doing) instead of popping out and in.
  */
-import type { ReplayActor } from './planner';
+import { lookKeyOf, type ReplayActor } from './planner';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
@@ -87,6 +87,8 @@ export function seqFrameAt(t: SeqTiming, cycles: number, loop: boolean): number 
 /** One recorded tick of one actor. */
 export interface ActorSample {
   npcId: number;
+  /** The `looks` entry worn this tick (planner.lookKeyOf). */
+  look: string;
   x: number;
   y: number;
   orientation: number;
@@ -152,7 +154,8 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
             from[7],
             from[8],
             from[9],
-          ];
+            ...(from.length > 10 ? [from[10]] : []),
+          ] as ReplayActor;
           filled.push(j);
         }
       }
@@ -210,6 +213,7 @@ export function buildTimeline(
       const filled = madeUp.get(k)?.has(i) ?? false;
       const s: ActorSample = {
         npcId,
+        look: lookKeyOf(a),
         x,
         y,
         orientation: orientation & 2047,
@@ -274,6 +278,8 @@ export function turnAt(from: number, to: number, dt: number): number {
 export interface ActorState {
   key: string;
   npcId: number;
+  /** The `looks` entry it wears now. */
+  look: string;
   x: number;
   y: number;
   orientation: number;
@@ -351,6 +357,7 @@ export function actorStateAt(
   return {
     key: track.key,
     npcId: s.npcId,
+    look: s.look,
     x,
     y,
     orientation,

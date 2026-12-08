@@ -12,7 +12,7 @@
  */
 import { IDX, type ReplayCache } from './cache';
 import { PlayerModelLoader } from './playerModel';
-import { parseLooks, type ReplayActor, type SceneBounds, type SceneNeeds } from './planner';
+import { lookKeyOf, parseLooks, type ReplayActor, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
 import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
@@ -24,7 +24,7 @@ export { animate, PlayerModelLoader } from './playerModel';
 export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorState, type SeqTiming, type Timeline } from './actors';
 export { prefetchHitsplats } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
-export { parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
+export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
@@ -76,7 +76,7 @@ export function showFrame(view: Replay3DView, replay: Replay3D, index: number): 
     if (npcId >= 0) {
       model = view.cache.npcModels.getModel(view.cache.npcTypes.load(npcId), -1, -1);
     } else {
-      const looks = parseLooks(replay.looks?.[key]);
+      const looks = parseLooks(replay.looks?.[lookKeyOf(a)]);
       model = looks ? view.players.getModel(looks) : undefined;
     }
     view.renderer.setActor(key, model);

@@ -181,7 +181,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   /** The look an actor is drawn in at this moment (an animation can change what is in its hands). */
   const looksNow = (s: ActorState): PlayerLooks | null => {
-    const l = looks(s.key);
+    const l = looks(s.look);
     if (!l) return null;
     try {
       return view.players.looksDuringSeq(l, s.seq);
