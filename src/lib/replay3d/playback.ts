@@ -1,0 +1,563 @@
+/**
+ * Plays a replay in a mounted view: a clock (play, pause, seek, speed; time is ms from the replay's
+ * first tick) that, on every animation frame, places every actor where the client would have it
+ * (actors.ts), poses it in its animation frame, draws spot animations and projectiles, and paints
+ * health bars and hitsplats on a 2D layer over the 3D canvas.
+ *
+ *   await prefetchScene(cache, replayNeedsAll(replay.frames, replay.looks));   // everything, up front
+ *   await prefetchHitsplats(cache, hitTypesOf(replay));
+ *   const view = mountReplay3D(canvas, cache, needs, stats.bounds);
+ *   const pb = createPlayback(view, replay, { follow: 'me' });
+ *   view.renderer.start(); pb.play();
+ *
+ * API (for the viewer's controls and the Director):
+ *   pb.duration                 ms; the last tick ends at duration
+ *   pb.time() / pb.playing() / pb.speed()
+ *   pb.play() / pb.pause() / pb.seek(ms) / pb.setSpeed(x)
+ *   pb.onTick(cb(tick, ms))     fires when the shown tick changes (returns an unsubscribe)
+ *   pb.onFrame(cb(ms))          fires every drawn frame, after actors are placed
+ *   pb.tickTime(i) / pb.tickAt(ms)
+ *   pb.actorPosition(key)       scene position (three.js units) of an actor's feet, or null
+ *   pb.follow(key | null)       keep the orbit camera's target on an actor (keeps the user's angle)
+ *   pb.overlay                  the 2D canvas (hitsplats, health bars) to composite when exporting
+ *   pb.update(ms?)              apply a moment now, without waiting for a frame (export stepping)
+ *   pb.stats()                  frame time and fps, posed models cached
+ *   pb.dispose()
+ *
+ * Posed frames are cached per (model, seq, frame) as vertex arrays only; each actor keeps one mesh
+ * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
+ * geometry after the first sight of a model.
+ */
+import * as THREE from 'three';
+
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import type { Replay3D, Replay3DView } from './index';
+import { parseLooks, type PlayerLooks } from './planner';
+import { animate } from './playerModel';
+import type { Model } from './rs/model/Model';
+import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
+import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
+
+export interface PlaybackOptions {
+  /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
+  overlayParent?: HTMLElement | null;
+  /** Start again at the end instead of stopping. */
+  loop?: boolean;
+  /** Actor the camera follows from the start (e.g. "me"). */
+  follow?: string | null;
+}
+
+export interface PlaybackStats {
+  /** Average ms spent updating the replay per frame (not counting the WebGL draw). */
+  updateMs: number;
+  /** Frames per second over the last second. */
+  fps: number;
+  posesCached: number;
+  actors: number;
+}
+
+export interface Playback {
+  readonly duration: number;
+  readonly ticks: number;
+  readonly overlay: HTMLCanvasElement;
+  time(): number;
+  playing(): boolean;
+  speed(): number;
+  play(): void;
+  pause(): void;
+  seek(ms: number): void;
+  setSpeed(x: number): void;
+  onTick(cb: (tick: number, ms: number) => void): () => void;
+  onFrame(cb: (ms: number) => void): () => void;
+  tickTime(i: number): number;
+  tickAt(ms: number): number;
+  actorPosition(key: string): THREE.Vector3 | null;
+  follow(key: string | null): void;
+  update(ms?: number): void;
+  stats(): PlaybackStats;
+  dispose(): void;
+}
+
+/** Hit types a replay uses (for prefetchHitsplats). */
+export function hitTypesOf(replay: Replay3D): number[] {
+  const out = new Set<number>();
+  for (const f of replay.frames) for (const h of (f[3] ?? []) as unknown[]) if (Array.isArray(h) && typeof h[2] === 'number') out.add(h[2]);
+  return [...out];
+}
+
+const MAX_POSES = 6000;
+
+interface ActorEntry {
+  modelKey: string;
+  mesh: ActorMesh | null;
+  poseKey: string;
+  spotId: number;
+  spot: ActorMesh | null;
+  spotPoseKey: string;
+  root: THREE.Group;
+}
+
+interface ShotEntry {
+  mesh: ActorMesh | null;
+  poseKey: string;
+}
+
+export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
+  const { cache, renderer } = view;
+  const res = renderer.modelResources();
+  const bounds = view.map.bounds;
+
+  // --- seq timing ----------------------------------------------------------------------------------
+  const timings = new Map<number, SeqTiming | undefined>();
+  const timing = (seqId: number): SeqTiming | undefined => {
+    if (seqId < 0) return undefined;
+    if (timings.has(seqId)) return timings.get(seqId);
+    let t: SeqTiming | undefined;
+    try {
+      const seq = cache.seqTypes.load(seqId);
+      if (seq.isSkeletalSeq()) {
+        const n = Math.max(1, seq.getSkeletalDuration());
+        t = { lengths: new Array(n).fill(1), frameStep: seq.frameStep, maxLoops: seq.maxLoops, looping: seq.looping };
+      } else if (seq.frameIds?.length) {
+        t = { lengths: seq.frameLengths.map((l) => Math.max(1, l)), frameStep: seq.frameStep, maxLoops: seq.maxLoops, looping: seq.looping };
+      }
+    } catch {
+      t = undefined;
+    }
+    timings.set(seqId, t);
+    return t;
+  };
+  const spotTypes = new Map<number, SpotAnimType | null>();
+  const spotType = (id: number): SpotAnimType | null => {
+    if (!spotTypes.has(id)) {
+      try {
+        spotTypes.set(id, cache.spotAnimTypes.load(id));
+      } catch {
+        spotTypes.set(id, null);
+      }
+    }
+    return spotTypes.get(id) ?? null;
+  };
+  const spotTiming = (id: number) => {
+    const sa = spotType(id);
+    return sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
+  };
+  const durationOf = (t: SeqTiming | undefined) => (t ? seqDurationCycles(t) * CYCLE_MS : undefined);
+
+  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)));
+  const shots = buildShots(replay.frames as unknown[][], tl.times);
+  const hits = buildHits(replay.frames as unknown[][], tl.times);
+  const art = new HitsplatArt(cache);
+
+  // --- models and poses ----------------------------------------------------------------------------
+  const looksOf = new Map<string, PlayerLooks | null>();
+  const looks = (key: string) => {
+    if (!looksOf.has(key)) looksOf.set(key, parseLooks(replay.looks?.[key]));
+    return looksOf.get(key) ?? null;
+  };
+  const modelKeyOf = (s: ActorState): string => {
+    if (s.npcId >= 0) return `n${s.npcId}`;
+    const l = looks(s.key);
+    return l ? `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}` : '';
+  };
+  const poses = new Map<string, Pose | null>();
+  const remember = (k: string, p: Pose | null) => {
+    poses.set(k, p);
+    if (poses.size > MAX_POSES) poses.delete(poses.keys().next().value as string);
+    return p;
+  };
+  const actorModel = (s: ActorState, seq: number, frame: number): Model | undefined => {
+    if (s.npcId >= 0) return cache.npcModels.getModel(cache.npcTypes.load(s.npcId), seq, frame);
+    const l = looks(s.key);
+    return l ? view.players.getModel(l, seq, frame) : undefined;
+  };
+  const actorPose = (s: ActorState, modelKey: string): Pose | null => {
+    const k = `${modelKey}|${s.seq}|${s.frame}`;
+    if (poses.has(k)) return poses.get(k) ?? null;
+    let p: Pose | null = null;
+    try {
+      const m = actorModel(s, s.seq, s.frame);
+      p = m ? poseOf(m) : null;
+    } catch {
+      p = null;
+    }
+    return remember(k, p);
+  };
+  const spotModels = new Map<number, Model | null>();
+  const spotModel = (id: number): Model | null => {
+    if (spotModels.has(id)) return spotModels.get(id) ?? null;
+    let m: Model | null = null;
+    const sa = spotType(id);
+    try {
+      const md = sa && sa.modelId != null ? cache.models.getModel(sa.modelId) : undefined;
+      if (sa && md) {
+        if (sa.recolorFrom) for (let i = 0; i < sa.recolorFrom.length; i++) md.recolor(sa.recolorFrom[i], sa.recolorTo[i]);
+        if (sa.retextureFrom) for (let i = 0; i < sa.retextureFrom.length; i++) md.retexture(sa.retextureFrom[i], sa.retextureTo[i]);
+        m = md.light(cache.textures, sa.ambient + 64, sa.contrast + 850, -30, -50, -30);
+      }
+    } catch {
+      m = null;
+    }
+    spotModels.set(id, m);
+    return m;
+  };
+  const spotPose = (id: number, frame: number): Pose | null => {
+    const k = `s${id}|${frame}`;
+    if (poses.has(k)) return poses.get(k) ?? null;
+    const base = spotModel(id);
+    const sa = spotType(id);
+    let p: Pose | null = null;
+    try {
+      if (base && sa) p = frame >= 0 && sa.sequenceId >= 0 ? poseOf(animate(cache, base, cache.seqTypes.load(sa.sequenceId), frame), true) : poseOf(base, true);
+    } catch {
+      p = base ? poseOf(base, true) : null;
+    }
+    return remember(k, p);
+  };
+  const scaleSpot = (obj: THREE.Object3D, id: number) => {
+    const sa = spotType(id);
+    if (!sa) return;
+    obj.scale.set(sa.widthScale / 128, sa.heightScale / 128, sa.widthScale / 128);
+    obj.rotation.y = (-sa.orientation / 360) * Math.PI * 2;
+  };
+
+  // --- scene objects -------------------------------------------------------------------------------
+  const actors = new Map<string, ActorEntry>();
+  const shotEntries = new Map<ShotEvent, ShotEntry>();
+  const shotGroup = new THREE.Group();
+  renderer.scene.add(shotGroup);
+  const states = new Map<string, ActorState>();
+
+  const inBounds = (x: number, y: number) => {
+    const tx = x >> 7;
+    const ty = y >> 7;
+    return tx >= bounds.baseX && ty >= bounds.baseY && tx < bounds.baseX + bounds.sizeX && ty < bounds.baseY + bounds.sizeY;
+  };
+
+  const dropActor = (key: string) => {
+    const a = actors.get(key);
+    if (!a) return;
+    a.mesh?.dispose();
+    a.spot?.dispose();
+    renderer.removeActor(key);
+    actors.delete(key);
+  };
+
+  const showActor = (s: ActorState) => {
+    const modelKey = modelKeyOf(s);
+    let a = actors.get(s.key);
+    if (!a) {
+      const handle = renderer.setActor(s.key, undefined);
+      a = { modelKey: '', mesh: null, poseKey: '', spotId: -1, spot: null, spotPoseKey: '', root: handle.root };
+      actors.set(s.key, a);
+    }
+    if (a.modelKey !== modelKey) {
+      if (a.mesh) {
+        a.root.remove(a.mesh.object);
+        a.mesh.dispose();
+        a.mesh = null;
+      }
+      a.modelKey = modelKey;
+      a.poseKey = '';
+      let base: Model | undefined;
+      try {
+        base = modelKey ? actorModel(s, -1, -1) : undefined;
+      } catch {
+        base = undefined;
+      }
+      if (base) {
+        a.mesh = new ActorMesh(base, res);
+        a.root.add(a.mesh.object);
+      }
+    }
+    const poseKey = `${s.seq}|${s.frame}`;
+    if (a.mesh && poseKey !== a.poseKey) {
+      a.poseKey = poseKey;
+      const p = s.seq >= 0 ? actorPose(s, modelKey) : actorPose({ ...s, seq: -1, frame: -1 }, modelKey);
+      if (p) a.mesh.pose(p);
+    }
+    // Spot animation on the actor.
+    if (s.spot !== a.spotId) {
+      if (a.spot) {
+        a.root.remove(a.spot.object);
+        a.spot.dispose();
+        a.spot = null;
+      }
+      a.spotId = s.spot;
+      a.spotPoseKey = '';
+      const m = s.spot >= 0 ? spotModel(s.spot) : null;
+      if (m) {
+        a.spot = new ActorMesh(m, res, true);
+        scaleSpot(a.spot.object, s.spot);
+        a.root.add(a.spot.object);
+      }
+    }
+    if (a.spot && a.spotPoseKey !== String(s.spotFrame)) {
+      a.spotPoseKey = String(s.spotFrame);
+      const p = spotPose(s.spot, s.spotFrame);
+      if (p) a.spot.pose(p);
+    }
+    renderer.placeActor(s.key, s.x, s.y, s.orientation, s.plane);
+  };
+
+  const groundAt = (x: number, y: number, plane: number) => (inBounds(x, y) ? renderer.worldToScene(x, y, plane).y * 128 : 0);
+
+  const showShots = (ms: number, plane: number) => {
+    const live = new Set<ShotEvent>();
+    for (const sh of shots) {
+      if (ms < sh.start || ms >= sh.end) continue;
+      live.add(sh);
+      let e = shotEntries.get(sh);
+      if (!e) {
+        const m = spotModel(sh.id);
+        e = { mesh: m ? new ActorMesh(m, res, true) : null, poseKey: '' };
+        if (e.mesh) {
+          e.mesh.object.rotation.order = 'YXZ';
+          shotGroup.add(e.mesh.object);
+        }
+        shotEntries.set(sh, e);
+      }
+      if (!e.mesh) continue;
+      const from = sh.fromKey ? states.get(sh.fromKey) : undefined;
+      const to = sh.toKey ? states.get(sh.toKey) : undefined;
+      const fx = from?.x ?? sh.fromX;
+      const fy = from?.y ?? sh.fromY;
+      const tx = to?.x ?? sh.toX;
+      const ty = to?.y ?? sh.toY;
+      if (!inBounds(fx, fy) || !inBounds(tx, ty)) {
+        e.mesh.object.visible = false;
+        continue;
+      }
+      const c = (ms - sh.start) / CYCLE_MS;
+      const pt = projectileAt(fx, fy, tx, ty, groundAt(fx, fy, plane), groundAt(tx, ty, plane), sh.cycles, c);
+      const pos = renderer.worldToScene(pt.x, pt.y, plane);
+      pos.y = pt.h / 128;
+      const o = e.mesh.object;
+      o.visible = true;
+      o.position.copy(pos);
+      const sa = spotType(sh.id);
+      const sw = sa ? sa.widthScale / 128 : 1;
+      const shh = sa ? sa.heightScale / 128 : 1;
+      o.scale.set(sw, shh, sw);
+      o.rotation.y = (-pt.yaw / 2048) * Math.PI * 2;
+      o.rotation.x = (pt.pitch / 2048) * Math.PI * 2;
+      const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
+      let frame = -1;
+      if (tm) {
+        const total = seqDurationCycles(tm);
+        frame = total > 0 ? tickFrame(tm, c % total) : -1;
+      }
+      const key = String(frame);
+      if (key !== e.poseKey) {
+        e.poseKey = key;
+        const p = spotPose(sh.id, frame);
+        if (p) e.mesh.pose(p);
+      }
+    }
+    for (const [sh, e] of shotEntries) {
+      if (live.has(sh)) continue;
+      if (e.mesh) {
+        shotGroup.remove(e.mesh.object);
+        e.mesh.dispose();
+      }
+      shotEntries.delete(sh);
+    }
+  };
+
+  // --- overlay -------------------------------------------------------------------------------------
+  const glCanvas = renderer.canvas;
+  const parent = opts.overlayParent ?? glCanvas.parentElement;
+  const overlay = document.createElement('canvas');
+  overlay.className = 'replay3d-overlay';
+  Object.assign(overlay.style, { position: 'absolute', pointerEvents: 'none', left: '0px', top: '0px' });
+  if (parent) {
+    if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
+    parent.appendChild(overlay);
+  }
+  const ctx = overlay.getContext('2d');
+  const v = new THREE.Vector3();
+  const toScreen = (p: THREE.Vector3, w: number, h: number): [number, number] | null => {
+    v.copy(p).project(renderer.camera);
+    if (v.z > 1 || v.z < -1) return null;
+    return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
+  };
+  const drawOverlay = (ms: number) => {
+    if (!ctx) return;
+    const w = glCanvas.clientWidth;
+    const h = glCanvas.clientHeight;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
+      overlay.width = Math.round(w * dpr);
+      overlay.height = Math.round(h * dpr);
+    }
+    overlay.style.left = `${glCanvas.offsetLeft}px`;
+    overlay.style.top = `${glCanvas.offsetTop}px`;
+    overlay.style.width = `${w}px`;
+    overlay.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const s = Math.min(3, Math.max(1, h / 380));
+    const p = new THREE.Vector3();
+    for (const [key, st] of states) {
+      if (st.hpRatio < 0 || st.hpScale <= 0) continue;
+      const a = actors.get(key);
+      if (!a?.mesh || !a.root.visible) continue;
+      p.copy(a.root.position);
+      p.y += a.mesh.height + 15 / 128;
+      const sc = toScreen(p, w, h);
+      if (sc) drawHealthBar(ctx, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+    }
+    for (const hit of hits) {
+      if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
+      const a = actors.get(hit.key);
+      if (!a?.mesh || !a.root.visible || !states.has(hit.key)) continue;
+      p.copy(a.root.position);
+      p.y += a.mesh.height / 2;
+      const sc = toScreen(p, w, h);
+      if (!sc) continue;
+      const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
+      drawHitsplat(ctx, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+    }
+  };
+
+  // --- the clock -----------------------------------------------------------------------------------
+  let time = 0;
+  let isPlaying = false;
+  let rate = 1;
+  let lastNow = -1;
+  let shownTick = -1;
+  let followKey: string | null = opts.follow ?? null;
+  let followAt: THREE.Vector3 | null = null;
+  const tickCbs = new Set<(tick: number, ms: number) => void>();
+  const frameCbs = new Set<(ms: number) => void>();
+  let updateMs = 0;
+  let frames = 0;
+  let fps = 0;
+  let fpsWindow = performance.now();
+
+  const apply = (ms: number) => {
+    const t0 = performance.now();
+    const tick = tickAt(tl.times, ms);
+    const plane = tl.planes[tick] ?? view.plane;
+    states.clear();
+    for (const track of tl.tracks.values()) {
+      const s = actorStateAt(tl, track, ms, timing, spotTiming, tick);
+      if (!s || !inBounds(s.x, s.y)) continue;
+      states.set(track.key, s);
+    }
+    for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
+    for (const s of states.values()) showActor(s);
+    showShots(ms, plane);
+    if (followKey) {
+      const a = actors.get(followKey);
+      if (a) {
+        const at = a.root.position.clone();
+        if (followAt) {
+          const d = at.clone().sub(followAt);
+          renderer.controls.target.add(d);
+          renderer.camera.position.add(d);
+        }
+        followAt = at;
+      }
+    }
+    drawOverlay(ms);
+    if (tick !== shownTick) {
+      shownTick = tick;
+      for (const cb of tickCbs) cb(tick, ms);
+    }
+    for (const cb of frameCbs) cb(ms);
+    updateMs = updateMs * 0.9 + (performance.now() - t0) * 0.1;
+  };
+
+  const onRender = (now: number) => {
+    frames++;
+    if (now - fpsWindow >= 1000) {
+      fps = (frames * 1000) / (now - fpsWindow);
+      frames = 0;
+      fpsWindow = now;
+    }
+    if (isPlaying && lastNow >= 0) {
+      time += Math.min(250, now - lastNow) * rate;
+      if (time >= tl.duration) {
+        if (opts.loop) time %= tl.duration;
+        else {
+          time = tl.duration - 1;
+          isPlaying = false;
+        }
+      }
+    }
+    lastNow = now;
+    apply(time);
+  };
+  renderer.beforeRender.add(onRender);
+
+  const pb: Playback = {
+    duration: tl.duration,
+    ticks: tl.times.length,
+    overlay,
+    time: () => time,
+    playing: () => isPlaying,
+    speed: () => rate,
+    play() {
+      if (time >= tl.duration - 1) time = 0;
+      isPlaying = true;
+      lastNow = -1;
+    },
+    pause() {
+      isPlaying = false;
+    },
+    seek(ms) {
+      time = Math.min(Math.max(0, ms), Math.max(0, tl.duration - 1));
+      lastNow = -1;
+    },
+    setSpeed(x) {
+      rate = Math.max(0.05, Math.min(8, x));
+    },
+    onTick(cb) {
+      tickCbs.add(cb);
+      return () => tickCbs.delete(cb);
+    },
+    onFrame(cb) {
+      frameCbs.add(cb);
+      return () => frameCbs.delete(cb);
+    },
+    tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
+    tickAt: (ms) => tickAt(tl.times, ms),
+    actorPosition(key) {
+      const a = actors.get(key);
+      return a ? a.root.position.clone() : null;
+    },
+    follow(key) {
+      followKey = key;
+      followAt = null;
+    },
+    update(ms) {
+      if (ms !== undefined) pb.seek(ms);
+      apply(time);
+    },
+    stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
+    dispose() {
+      renderer.beforeRender.delete(onRender);
+      for (const key of [...actors.keys()]) dropActor(key);
+      for (const e of shotEntries.values()) e.mesh?.dispose();
+      shotEntries.clear();
+      renderer.scene.remove(shotGroup);
+      overlay.remove();
+      tickCbs.clear();
+      frameCbs.clear();
+    },
+  };
+  apply(0);
+  return pb;
+}
+
+/** The frame of a timing `c` cycles in (within one pass). */
+function tickFrame(t: SeqTiming, c: number): number {
+  let r = c;
+  for (let i = 0; i < t.lengths.length; i++) {
+    if (r < t.lengths[i]) return i;
+    r -= t.lengths[i];
+  }
+  return t.lengths.length - 1;
+}

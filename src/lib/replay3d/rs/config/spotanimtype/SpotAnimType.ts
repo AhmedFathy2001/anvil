@@ -37,6 +37,9 @@ export class SpotAnimType extends Type {
     override decodeOpcode(opcode: number, buffer: ByteBuffer): void {
         if (opcode === 1) {
             this.modelId = buffer.readUnsignedShort();
+        } else if (opcode === 3) {
+            // Newer caches (build 243 here): the model id as an int, for ids past 65535.
+            this.modelId = buffer.readInt();
         } else if (opcode === 2) {
             this.sequenceId = buffer.readUnsignedShort();
         } else if (opcode === 4) {
@@ -49,6 +52,8 @@ export class SpotAnimType extends Type {
             this.ambient = buffer.readUnsignedByte();
         } else if (opcode === 8) {
             this.contrast = buffer.readUnsignedByte();
+        } else if (opcode === 9) {
+            buffer.readString();
         } else if (opcode === 40) {
             const count = buffer.readUnsignedByte();
             this.recolorFrom = new Array<number>(count);

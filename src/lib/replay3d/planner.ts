@@ -89,7 +89,7 @@ export function locIdsInSquare(data: Int8Array, sq: MapSquareRef, b: SceneBounds
 export interface PlayerLooks {
   /**
    * Twelve equipment slots (KitType order: head, cape, amulet, weapon, torso, shield, arms, legs,
-   * hair, hands, boots, jaw). 0 is empty; 256..511 is body kit (value - 256); 512+ is an item (value - 512).
+   * hair, hands, boots, jaw). 0 is empty; 256..2047 is body kit (value - 256); 2048+ is an item (value - 2048).
    */
   equipment: number[];
   /** 0 male, 1 female. */
@@ -98,8 +98,9 @@ export interface PlayerLooks {
   colours: number[];
 }
 
+/** RuneLite's PlayerComposition offsets: 256..2047 a body kit, 2048+ an item (value - 2048). */
 export const KIT_OFFSET = 256;
-export const ITEM_OFFSET = 512;
+export const ITEM_OFFSET = 2048;
 export const EQUIPMENT_SLOTS = 12;
 
 /** A `looks` entry of a v1 replay: [equipment ×12, gender, colours ×5]. Null when it isn't one. */
@@ -202,4 +203,69 @@ export function replayNeeds(
     seqIds: opts.animations ? ids(frame.actors.flatMap((a) => [a[5], a[6]])) : [],
     spotAnimIds: opts.animations ? ids(frame.actors.map((a) => a[7])) : [],
   };
+}
+
+/** A replay frame as the planner reads it: [ms, plane, actors, hits, shots, ...]. */
+export type PlannerFrame = [number, number, ReplayActor[], unknown[], unknown[], ...unknown[]];
+
+/**
+ * What a whole replay needs to play: every tick's actors, their animations, poses and spot
+ * animations, and every projectile's spotanim. The area is centred on the box every actor (and
+ * projectile tile) stays in, at least `radius` tiles out and at most `maxRadius`, on the first
+ * tick's plane.
+ */
+export function replayNeedsAll(
+  frames: PlannerFrame[],
+  looks: Record<string, number[]> | undefined,
+  opts: { radius?: number; maxRadius?: number; margin?: number } = {},
+): SceneNeeds {
+  const { radius = 16, maxRadius = 40, margin = 3 } = opts;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const grow = (tx: number, ty: number) => {
+    x0 = Math.min(x0, tx);
+    y0 = Math.min(y0, ty);
+    x1 = Math.max(x1, tx);
+    y1 = Math.max(y1, ty);
+  };
+  const npcIds: number[] = [];
+  const seqIds: number[] = [];
+  const spotIds: number[] = [];
+  const players = new Set<string>();
+  for (const f of frames) {
+    for (const a of f[2]) {
+      grow(a[2] >> 7, a[3] >> 7);
+      if (a[1] >= 0) npcIds.push(a[1]);
+      else players.add(a[0]);
+      seqIds.push(a[5], a[6]);
+      spotIds.push(a[7]);
+    }
+    for (const s of f[4] ?? []) {
+      if (!Array.isArray(s)) continue;
+      spotIds.push(s[0] as number);
+      if (typeof s[3] === 'number' && typeof s[4] === 'number') grow(s[3], s[4]);
+      if (typeof s[5] === 'number' && typeof s[6] === 'number') grow(s[5], s[6]);
+    }
+  }
+  const me = frames[0]?.[2].find((a) => a[0] === 'me') ?? frames[0]?.[2][0];
+  let area: WorldArea;
+  if (x0 === Infinity) {
+    area = { x: me ? me[2] >> 7 : 0, y: me ? me[3] >> 7 : 0, plane: frames[0]?.[1] ?? 0, radius };
+  } else {
+    const half = Math.ceil(Math.max(x1 - x0, y1 - y0) / 2) + margin;
+    area = { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2), plane: frames[0][1], radius: Math.min(maxRadius, Math.max(radius, half)) };
+  }
+  const parsed: PlayerLooks[] = [];
+  const seen = new Set<string>();
+  for (const key of players) {
+    const l = parseLooks(looks?.[key]);
+    if (!l) continue;
+    const sig = JSON.stringify(l);
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    parsed.push(l);
+  }
+  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds) };
 }
