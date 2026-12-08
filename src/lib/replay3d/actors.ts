@@ -20,6 +20,13 @@
  *    shows the moving pose it was recorded in around this move, and when it arrives early it shows
  *    the pose recorded at the next tick (where it stands).
  *  - Turning: toward the next recorded orientation the short way round, 32 units a cycle.
+ *  - Newer recordings carry more, all optional: the client's game cycle per tick (ticks then sit at
+ *    their real cycle, and a gap of over one and a half ticks is a skip), each actor's true tile
+ *    (the head of the server's path: the actor is then moved by the client's own path stepping,
+ *    rs/movement.ts, one cycle at a time, and snapped back if it drifts more than two tiles from
+ *    where it was recorded), the action's frame (which places the animation exactly and tells a
+ *    restart from one still playing), its spot animations with their height and start delay, its
+ *    overhead icons and its overhead text.
  *  - Animations: the action animation (`animation`) plays from the tick it appears, frame-timed by the
  *    seq; when it has run out, or when there is none, the pose (idle/walk/run) loops. While moving,
  *    an action seq that leaves body parts to the movement (its interleave list) is mixed with the
@@ -35,9 +42,12 @@
  *    it comes back, still in what it was doing) instead of popping out and in.
  */
 import { lookKeyOf, type ReplayActor } from './planner';
+import { MoveType, Mover } from './rs/movement';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
+/** A start time meaning "not playing" (a placed start can be before the replay began). */
+export const NO_START = -1e15;
 /** The client's step a cycle (1/128 tile) walking and running. */
 export const WALK_STEP = 4;
 export const RUN_STEP = 8;
@@ -77,6 +87,10 @@ function frameIn(lengths: number[], from: number, cycles: number): number {
  * The frame shown `cycles` after a seq started, or -1 when it has finished. `loop` (pose animations)
  * starts over from the first frame; otherwise the seq loops back `frameStep` frames when it has one
  * (up to maxLoops times when `looping`), and ends when it hasn't.
+ *
+ * As the client steps it: each cycle bumps a counter from 0 and the frame moves on once the counter
+ * is past the frame's length (then the counter is 1), so the frame a seq starts or wraps on shows
+ * one cycle longer than its length and a whole play lasts one cycle more than the lengths add up to.
  */
 export function seqFrameAt(t: SeqTiming, cycles: number, loop: boolean): number {
   const n = t.lengths.length;
@@ -84,17 +98,30 @@ export function seqFrameAt(t: SeqTiming, cycles: number, loop: boolean): number 
   const total = seqDurationCycles(t);
   if (total <= 0) return 0;
   const c = Math.max(0, cycles);
-  if (c < total) return frameIn(t.lengths, 0, c);
-  if (loop) return frameIn(t.lengths, 0, c % total);
+  const play = total + 1;
+  if (c < play) return frameIn(t.lengths, 0, Math.max(0, c - 1));
+  if (loop) return frameIn(t.lengths, 0, Math.max(0, (c % play) - 1));
   if (t.frameStep <= 0 || t.frameStep > n) return -1;
   const loopStart = n - t.frameStep;
-  let loopLen = 0;
+  let loopLen = 1;
   for (let i = loopStart; i < n; i++) loopLen += t.lengths[i];
-  if (loopLen <= 0) return -1;
-  const over = c - total;
+  const over = c - play;
   const loops = Math.floor(over / loopLen) + 1;
   if (t.looping && loops >= t.maxLoops) return -1;
-  return frameIn(t.lengths, loopStart, over % loopLen);
+  return frameIn(t.lengths, loopStart, Math.max(0, (over % loopLen) - 1));
+}
+
+/** Cycles a seq plays before it ends or wraps (the client's stepping: one more than its lengths). */
+export function seqPlayCycles(t: SeqTiming): number {
+  return seqDurationCycles(t) + 1;
+}
+
+/** Cycles from a seq's start to the middle of frame `f` (to place a recorded frame). */
+export function seqCyclesTo(t: SeqTiming, f: number): number {
+  const i = Math.max(0, Math.min(t.lengths.length - 1, f));
+  let c = i > 0 ? 1 : 0;
+  for (let k = 0; k < i; k++) c += t.lengths[k];
+  return c + (t.lengths[i] ?? 0) / 2;
 }
 
 /** One recorded tick of one actor. */
@@ -110,16 +137,34 @@ export interface ActorSample {
   spot: number;
   hpRatio: number;
   hpScale: number;
-  /** When the current action animation / pose / spot animation started (ms from replay start; -1 none). */
+  /** When the current action animation / pose / spot animation started (ms from replay start; NO_START none). */
   animStart: number;
   poseStart: number;
   spotStart: number;
   /** Not recorded: made up to bridge a short gap (see fillGaps). */
   filled?: boolean;
+  /** The true tile (server path head), world tile x and y; absent in older recordings. */
+  tileX?: number;
+  tileY?: number;
+  /** Spot animations on the actor and when each starts (ms from replay start). */
+  spots: SpotSample[];
+  /** Overhead icons: skull and protection prayer (-1 none), and overhead text. */
+  skull: number;
+  prayer: number;
+  text: string | null;
+}
+
+export interface SpotSample {
+  id: number;
+  /** Raised this far (1/128 tile) above the actor's feet. */
+  height: number;
+  start: number;
 }
 
 export interface ActorTrack {
   key: string;
+  /** The client's path stepping replayed from true tiles (recordings that have them). */
+  sim?: SimPath;
   /** By tick index; undefined where the actor isn't in that tick. */
   samples: (ActorSample | undefined)[];
   first: number;
@@ -127,13 +172,24 @@ export interface ActorTrack {
 }
 
 export interface Timeline {
-  /** Tick start times, ms from the replay's start (tick i at i * TICK_MS). */
+  /** Tick start times, ms from the replay's start (the recorded game cycle, else tick i at i * TICK_MS). */
   times: number[];
   /** Ticks the recorder missed just before each tick (0 for a tick that came on time). */
   skips: number[];
   duration: number;
   planes: number[];
   tracks: Map<string, ActorTrack>;
+}
+
+/** Where an actor moved by the client's path stepping is at every cycle of its track. */
+export interface SimPath {
+  /** The first cycle (ms / CYCLE_MS from replay start) the arrays hold. */
+  from: number;
+  x: Float64Array;
+  y: Float64Array;
+  rotation: Int16Array;
+  /** 1 when that cycle moved it. */
+  moved: Uint8Array;
 }
 
 type Frame = [number, number, ReplayActor[], ...unknown[]];
@@ -184,18 +240,36 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
  * Builds every actor's track. `durationMs(seqId)` is how long a seq plays (for spot animations, the
  * spotanim's seq): used to tell a repeated animation from one still playing; undefined when unknown.
  */
+export interface TimelineOptions {
+  /** Frame lengths of a seq and of a spot animation's seq (to place recorded frames). */
+  timing?: (seqId: number) => SeqTiming | undefined;
+  spotTiming?: (spotId: number) => SeqTiming | undefined;
+  /** An npc's turn speed (units a cycle) and size in tiles; players turn 32 and are 1 tile. */
+  turnSpeed?: (npcId: number) => number;
+  size?: (npcId: number) => number;
+}
+
+/** The game cycle a frame was recorded at (frame element 6), when the recording has it. */
+export function frameCycle(f: readonly unknown[]): number | null {
+  const c = f[6];
+  return typeof c === 'number' && Number.isFinite(c) ? c : null;
+}
+
 export function buildTimeline(
   frames: Frame[],
   durationMs: (seqId: number) => number | undefined,
   spotDurationMs: (spotId: number) => number | undefined = () => undefined,
+  opts: TimelineOptions = {},
 ): Timeline {
-  const times = frames.map((_, i) => i * TICK_MS);
-  const skips = tickSkips(frames.map((f) => f[0]));
+  const cycles = frames.map(frameCycle);
+  const byCycle = cycles.length > 0 && cycles.every((c, i) => c != null && (i === 0 || c > cycles[i - 1]!));
+  const times = byCycle ? cycles.map((c) => (c! - cycles[0]!) * CYCLE_MS) : frames.map((_, i) => i * TICK_MS);
+  const skips = tickSkips(byCycle ? times : frames.map((f) => f[0]));
   const tracks = new Map<string, ActorTrack>();
   let skipped = false;
   const restart = (prev: ActorSample | undefined, id: number, prevId: number | undefined, prevStart: number, t: number, dur: number | undefined) => {
-    if (id < 0) return -1;
-    if (!prev || prevId !== id || prevStart < 0 || skipped) return t;
+    if (id < 0) return NO_START;
+    if (!prev || prevId !== id || prevStart <= NO_START || skipped) return t;
     if (dur !== undefined && t - prevStart >= dur) return t;
     return prevStart;
   };
@@ -220,6 +294,10 @@ export function buildTimeline(
       const a = r[i];
       if (!a) continue;
       const [key, npcId, x, y, orientation, anim, pose, spot, hpRatio, hpScale] = a;
+      const ex = a as unknown as unknown[];
+      const tile = typeof ex[11] === 'number' ? (ex[11] as number) : null;
+      const animFrame = typeof ex[12] === 'number' ? (ex[12] as number) : null;
+      const heads = Array.isArray(ex[14]) ? (ex[14] as unknown[]) : null;
       let tr = tracks.get(key);
       if (!tr) {
         tr = { key, samples: new Array(frames.length), first: i, last: i };
@@ -239,21 +317,169 @@ export function buildTimeline(
         spot,
         hpRatio,
         hpScale,
-        animStart: restart(prev, anim, prev?.anim, prev?.animStart ?? -1, t, anim >= 0 ? durationMs(anim) : undefined),
-        poseStart: pose < 0 ? -1 : prev && !skipped && prev.pose === pose && prev.poseStart >= 0 ? prev.poseStart : t,
-        spotStart: restart(prev, spot, prev?.spot, prev?.spotStart ?? -1, t, spot >= 0 ? spotDurationMs(spot) : undefined),
+        animStart:
+          animFrame != null && anim >= 0 && opts.timing?.(anim)
+            ? framedStart(prev, anim, animFrame, t, opts.timing(anim)!, skipped)
+            : restart(prev, anim, prev?.anim, prev?.animStart ?? NO_START, t, anim >= 0 ? durationMs(anim) : undefined),
+        poseStart: pose < 0 ? NO_START : prev && !skipped && prev.pose === pose && prev.poseStart > NO_START ? prev.poseStart : t,
+        spotStart: restart(prev, spot, prev?.spot, prev?.spotStart ?? NO_START, t, spot >= 0 ? spotDurationMs(spot) : undefined),
+        skull: heads && typeof heads[0] === 'number' ? (heads[0] as number) : -1,
+        prayer: heads && typeof heads[1] === 'number' ? (heads[1] as number) : -1,
+        text: typeof ex[15] === 'string' && ex[15] ? (ex[15] as string) : null,
+        spots: [],
       };
+      if (tile != null) {
+        s.tileX = tile >>> 16;
+        s.tileY = tile & 0xffff;
+      }
+      s.spots = spotsOf(ex[13], s, prev, t, skipped, opts.spotTiming, spotDurationMs);
       if (filled && prev) {
         // A made-up tick never starts an animation again: whatever was playing plays on (or ends).
         s.animStart = prev.anim === anim ? prev.animStart : s.animStart;
         s.spotStart = prev.spot === spot ? prev.spotStart : s.spotStart;
+        s.spots = prev.spots;
         s.filled = true;
       }
       tr.samples[i] = s;
     }
   });
   const duration = times.length ? times[times.length - 1] + TICK_MS : 0;
-  return { times, skips, duration, planes: frames.map((f) => f[1]), tracks };
+  const tl: Timeline = { times, skips, duration, planes: frames.map((f) => f[1]), tracks };
+  for (const track of tracks.values()) {
+    if (track.samples.some((x) => x?.tileX != null && !x.filled)) track.sim = simulate(tl, track, opts);
+  }
+  return tl;
+}
+
+/**
+ * When an action recorded at `frame` started: the same play goes on while the frame keeps moving
+ * forward (or holds), and a frame that went back (or a new id, or missed ticks) is a new play,
+ * placed so that the recorded frame is the one showing at the tick.
+ */
+function framedStart(prev: ActorSample | undefined, anim: number, frame: number, t: number, tm: SeqTiming, skipped: boolean): number {
+  const placed = t - seqCyclesTo(tm, frame) * CYCLE_MS;
+  if (!prev || skipped || prev.anim !== anim || prev.animStart <= NO_START) return placed;
+  const was = seqFrameAt(tm, (t - prev.animStart) / CYCLE_MS, false);
+  // Still running and within a frame of the recorded one: the same play.
+  return was >= 0 && Math.abs(frame - was) <= 1 ? prev.animStart : placed;
+}
+
+/** A sample's spot animations: the recorded list, else the single legacy one at the feet. */
+function spotsOf(
+  raw: unknown,
+  s: ActorSample,
+  prev: ActorSample | undefined,
+  t: number,
+  skipped: boolean,
+  spotTiming: ((id: number) => SeqTiming | undefined) | undefined,
+  spotDurationMs: (spotId: number) => number | undefined,
+): SpotSample[] {
+  if (!Array.isArray(raw)) return s.spot >= 0 && s.spotStart > NO_START ? [{ id: s.spot, height: 0, start: s.spotStart }] : [];
+  const out: SpotSample[] = [];
+  for (const e of raw) {
+    if (!Array.isArray(e) || typeof e[0] !== 'number' || e[0] < 0) continue;
+    const id = e[0];
+    const height = typeof e[1] === 'number' ? e[1] : 0;
+    const delay = typeof e[2] === 'number' ? e[2] : 0;
+    const frame = typeof e[3] === 'number' ? e[3] : 0;
+    const was = skipped ? undefined : prev?.spots.find((p) => p.id === id);
+    let start: number;
+    if (delay > 0) start = t + delay * CYCLE_MS;
+    else {
+      const tm = spotTiming?.(id);
+      start = tm ? t - seqCyclesTo(tm, frame) * CYCLE_MS : t;
+      // The same spot still playing keeps its start (it was placed at an earlier tick).
+      const dur = spotDurationMs(id);
+      if (was && was.start <= t && (dur === undefined || t - was.start < dur)) start = was.start;
+    }
+    out.push({ id, height, start });
+  }
+  return out;
+}
+
+/**
+ * Replays the client's path stepping for one actor across its whole track: at each tick the true
+ * tile it was recorded at goes into the path queue (a two-tile move as two run steps, a longer one
+ * as a jump), then the mover steps one cycle at a time. Standing, it turns to the recorded facing.
+ */
+/** How much of a correction is still left to ease out after each cycle (about 8 cycles). */
+const EASE = 0.7;
+
+function simulate(tl: Timeline, track: ActorTrack, opts: TimelineOptions): SimPath {
+  const first = track.samples[track.first]!;
+  const npc = first.npcId;
+  const size = npc >= 0 ? Math.max(1, opts.size?.(npc) ?? 1) : 1;
+  const turn = npc >= 0 ? (opts.turnSpeed?.(npc) ?? 32) : 32;
+  const from = Math.round(tl.times[track.first] / CYCLE_MS);
+  const endMs = track.last + 1 < tl.times.length ? tl.times[track.last + 1] : tl.times[track.last] + TICK_MS;
+  const n = Math.max(1, Math.round(endMs / CYCLE_MS) - from + 1);
+  const out: SimPath = { from, x: new Float64Array(n), y: new Float64Array(n), rotation: new Int16Array(n), moved: new Uint8Array(n) };
+  const m = new Mover(first.x, first.y, first.orientation, turn, size);
+  let lastX = -1;
+  let lastY = -1;
+  let offX = 0;
+  let offY = 0;
+  let next = track.first;
+  for (let c = 0; c < n; c++) {
+    const cycle = from + c;
+    // Ticks that land on this cycle: queue their step (and correct a drift) before it steps.
+    while (next <= track.last && Math.round(tl.times[next] / CYCLE_MS) <= cycle) {
+      const s = track.samples[next];
+      if (s && !s.filled) {
+        const errX = s.x - m.x;
+        const errY = s.y - m.y;
+        if (tl.skips[next] > 0 || Math.max(Math.abs(errX), Math.abs(errY)) > 256) {
+          m.place(s.x, s.y);
+          lastX = lastY = -1;
+          offX = offY = 0;
+        } else if (errX || errY) {
+          // The recorded spot is where the client really had it: move there, and ease the drawn
+          // position over a few cycles so the correction doesn't show as a hop.
+          m.x = s.x;
+          m.y = s.y;
+          offX -= errX;
+          offY -= errY;
+          // Steps it has already passed come off the queue (it would walk back to them).
+          while (m.pathLength > 1) {
+            const ox = m.pathX[m.pathLength - 1] * 128 + size * 64;
+            const oy = m.pathY[m.pathLength - 1] * 128 + size * 64;
+            const nx = m.pathX[m.pathLength - 2] * 128 + size * 64;
+            const ny = m.pathY[m.pathLength - 2] * 128 + size * 64;
+            if (Math.max(Math.abs(nx - m.x), Math.abs(ny - m.y)) > Math.max(Math.abs(nx - ox), Math.abs(ny - oy))) break;
+            m.pathLength--;
+          }
+        }
+        if (s.tileX != null && s.tileY != null) {
+          const tx = s.tileX;
+          const ty = s.tileY;
+          if (lastX < 0) {
+            if (m.x !== tx * 128 + size * 64 || m.y !== ty * 128 + size * 64) m.queue(tx, ty, MoveType.WALK);
+          } else {
+            const dx = tx - lastX;
+            const dy = ty - lastY;
+            const d = Math.max(Math.abs(dx), Math.abs(dy));
+            if (d === 1) m.queue(tx, ty, MoveType.WALK);
+            else if (d === 2) {
+              m.queue(lastX + Math.sign(dx), lastY + Math.sign(dy), MoveType.RUN);
+              m.queue(tx, ty, MoveType.RUN);
+            } else if (d > 2) m.place(tx * 128 + size * 64, ty * 128 + size * 64);
+          }
+          lastX = tx;
+          lastY = ty;
+        }
+        if (m.pathLength === 0) m.orientation = s.orientation;
+      }
+      next++;
+    }
+    m.cycle();
+    offX = Math.abs(offX) < 1 ? 0 : offX * EASE;
+    offY = Math.abs(offY) < 1 ? 0 : offY * EASE;
+    out.x[c] = m.x + offX;
+    out.y[c] = m.y + offY;
+    out.rotation[c] = m.rotation;
+    out.moved[c] = m.moved || m.pathLength > 0 ? 1 : 0;
+  }
+  return out;
 }
 
 /**
@@ -336,6 +562,12 @@ export interface ActorState {
   hpScale: number;
   /** Whether the actor is between two positions this tick. */
   moving: boolean;
+  /** Spot animations showing now, with their frame and height (1/128 tile above the feet). */
+  spots: { id: number; frame: number; height: number }[];
+  /** Overheads: skull and protection prayer icons (-1 none), overhead text. */
+  skull: number;
+  prayer: number;
+  text: string | null;
 }
 
 export function actorStateAt(
@@ -357,7 +589,23 @@ export function actorStateAt(
   let orientation = s.orientation;
   let moving = false;
   let arrived = false;
-  if (next) {
+  const sim = track.sim;
+  if (sim) {
+    const c = ms / CYCLE_MS - sim.from;
+    const i = Math.max(0, Math.min(sim.x.length - 1, Math.floor(c)));
+    // Cycle i's position is where it stands after that cycle; draw it between i-1 and i.
+    const f = Math.max(0, Math.min(1, c - i));
+    const px = i > 0 ? sim.x[i - 1] : sim.x[0];
+    const py = i > 0 ? sim.y[i - 1] : sim.y[0];
+    const pr = i > 0 ? sim.rotation[i - 1] : sim.rotation[0];
+    const jump = Math.max(Math.abs(sim.x[i] - px), Math.abs(sim.y[i] - py)) > 256;
+    x = jump ? sim.x[i] : px + (sim.x[i] - px) * f;
+    y = jump ? sim.y[i] : py + (sim.y[i] - py) * f;
+    let dr = (sim.rotation[i] - pr) & 2047;
+    if (dr > 1024) dr -= 2048;
+    orientation = (pr + dr * f + 2048) % 2048;
+    moving = sim.moved[i] === 1;
+  } else if (next) {
     [x, y] = moveAt(s.x, s.y, next.x, next.y, dt);
     const took = moveMs(next.x - s.x, next.y - s.y);
     moving = took > 0 && dt < took;
@@ -367,7 +615,27 @@ export function actorStateAt(
   // The pose: moving in the moving pose recorded around this move; standing again in the next tick's.
   let pose = s.pose;
   let poseStart = s.poseStart;
-  if (next && moving && s.x === track.samples[tick - 1]?.x && s.y === track.samples[tick - 1]?.y && next.pose !== s.pose) {
+  if (sim) {
+    const movedAt = (k: number) => {
+      const j = Math.round(tl.times[k] / CYCLE_MS) - sim.from;
+      return j >= 0 && j < sim.moved.length ? sim.moved[j] === 1 : false;
+    };
+    if (moving !== movedAt(tick)) {
+      const nx = track.samples[tick + 1];
+      if (nx && tick + 1 < tl.times.length && moving === movedAt(tick + 1)) pose = nx.pose;
+      else {
+        // The pose it was last recorded in while doing the same (moving or standing), if any.
+        for (let k = tick - 1; k >= track.first; k--) {
+          const o = track.samples[k];
+          if (o && !o.filled && movedAt(k) === moving) {
+            pose = o.pose;
+            break;
+          }
+        }
+      }
+      poseStart = t;
+    }
+  } else if (next && moving && s.x === track.samples[tick - 1]?.x && s.y === track.samples[tick - 1]?.y && next.pose !== s.pose) {
     // Set off after this sample: the pose it was caught in at the next one is the moving one.
     pose = next.pose;
     poseStart = t;
@@ -377,7 +645,7 @@ export function actorStateAt(
   }
   let seq = -1;
   let frame = -1;
-  if (s.anim >= 0 && s.animStart >= 0) {
+  if (s.anim >= 0 && s.animStart > NO_START) {
     const tm = timing(s.anim);
     if (tm) {
       const f = seqFrameAt(tm, (ms - s.animStart) / CYCLE_MS, false);
@@ -388,7 +656,7 @@ export function actorStateAt(
     }
   }
   let poseFrame = -1;
-  if (pose >= 0 && poseStart >= 0) {
+  if (pose >= 0 && poseStart > NO_START) {
     const tm = timing(pose);
     if (tm) poseFrame = seqFrameAt(tm, (ms - poseStart) / CYCLE_MS, true);
   }
@@ -398,7 +666,7 @@ export function actorStateAt(
   }
   let spot = -1;
   let spotFrame = -1;
-  if (s.spot >= 0 && s.spotStart >= 0) {
+  if (s.spot >= 0 && s.spotStart > NO_START) {
     const tm = spotTiming(s.spot);
     if (tm) {
       const f = seqFrameAt(tm, (ms - s.spotStart) / CYCLE_MS, false);
@@ -407,6 +675,17 @@ export function actorStateAt(
         spotFrame = f;
       }
     }
+  }
+  const spots: ActorState['spots'] = [];
+  for (const sp of s.spots) {
+    if (ms < sp.start) continue;
+    const tm = spotTiming(sp.id);
+    const f = tm ? seqFrameAt(tm, (ms - sp.start) / CYCLE_MS, false) : 0;
+    if (f >= 0) spots.push({ id: sp.id, frame: f, height: sp.height });
+  }
+  if (spot < 0 && spots.length) {
+    spot = spots[0].id;
+    spotFrame = spots[0].frame;
   }
   return {
     key: track.key,
@@ -425,5 +704,9 @@ export function actorStateAt(
     hpRatio: s.hpRatio,
     hpScale: s.hpScale,
     moving,
+    spots,
+    skull: s.skull,
+    prayer: s.prayer,
+    text: s.text,
   };
 }

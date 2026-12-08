@@ -31,7 +31,7 @@
  */
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
@@ -115,9 +115,8 @@ interface ActorEntry {
   modelKey: string;
   mesh: ActorMesh | null;
   poseKey: string;
-  spotId: number;
-  spot: ActorMesh | null;
-  spotPoseKey: string;
+  /** Spot animations on it, by their place in the actor's list. */
+  spots: { id: number; mesh: ActorMesh | null; poseKey: string }[];
   root: THREE.Group;
 }
 
@@ -166,9 +165,21 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const sa = spotType(id);
     return sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
   };
-  const durationOf = (t: SeqTiming | undefined) => (t ? seqDurationCycles(t) * CYCLE_MS : undefined);
+  const durationOf = (t: SeqTiming | undefined) => (t ? seqPlayCycles(t) * CYCLE_MS : undefined);
 
-  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)));
+  const npcType = (id: number) => {
+    try {
+      return cache.npcTypes.load(id);
+    } catch {
+      return null;
+    }
+  };
+  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)), {
+    timing,
+    spotTiming,
+    turnSpeed: (id) => npcType(id)?.rotationSpeed ?? 32,
+    size: (id) => npcType(id)?.size ?? 1,
+  });
   const shots = buildShots(replay.frames as unknown[][], tl.times);
   const art = new HitsplatArt(cache);
   const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
@@ -292,7 +303,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const a = actors.get(key);
     if (!a) return;
     a.mesh?.dispose();
-    a.spot?.dispose();
+    for (const sp of a.spots) sp.mesh?.dispose();
     renderer.removeActor(key);
     actors.delete(key);
   };
@@ -303,7 +314,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     let a = actors.get(s.key);
     if (!a) {
       const handle = renderer.setActor(s.key, undefined);
-      a = { modelKey: '', mesh: null, poseKey: '', spotId: -1, spot: null, spotPoseKey: '', root: handle.root };
+      a = { modelKey: '', mesh: null, poseKey: '', spots: [], root: handle.root };
       actors.set(s.key, a);
     }
     if (a.modelKey !== modelKey) {
@@ -338,27 +349,36 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       // Worked out only if the actor is drawn this frame (three/culling.ts).
       a.mesh.pose(() => actorPose(s, modelKey, poseKey));
     }
-    // Spot animation on the actor.
-    if (s.spot !== a.spotId) {
-      if (a.spot) {
-        a.root.remove(a.spot.object);
-        a.spot.dispose();
-        a.spot = null;
+    // Spot animations on the actor, each raised by its height (the client draws it that far up).
+    for (let i = 0; i < Math.max(a.spots.length, s.spots.length); i++) {
+      const want = s.spots[i];
+      let have = a.spots[i];
+      if (have && (!want || have.id !== want.id)) {
+        if (have.mesh) {
+          a.root.remove(have.mesh.object);
+          have.mesh.dispose();
+        }
+        have = a.spots[i] = { id: -1, mesh: null, poseKey: '' };
       }
-      a.spotId = s.spot;
-      a.spotPoseKey = '';
-      const m = s.spot >= 0 ? spotModel(s.spot) : null;
-      if (m) {
-        a.spot = new ActorMesh(m, res, true);
-        scaleSpot(a.spot.object, s.spot);
-        a.root.add(a.spot.object);
+      if (!want) continue;
+      if (!have || have.id !== want.id) {
+        const m = spotModel(want.id);
+        have = a.spots[i] = { id: want.id, mesh: m ? new ActorMesh(m, res, true) : null, poseKey: '' };
+        if (have.mesh) {
+          scaleSpot(have.mesh.object, want.id);
+          a.root.add(have.mesh.object);
+        }
+      }
+      if (have.mesh) {
+        have.mesh.object.position.y = want.height / 128;
+        if (have.poseKey !== String(want.frame)) {
+          have.poseKey = String(want.frame);
+          const p = spotPose(want.id, want.frame);
+          if (p) have.mesh.pose(p);
+        }
       }
     }
-    if (a.spot && a.spotPoseKey !== String(s.spotFrame)) {
-      a.spotPoseKey = String(s.spotFrame);
-      const p = spotPose(s.spot, s.spotFrame);
-      if (p) a.spot.pose(p);
-    }
+    while (a.spots.length > s.spots.length && a.spots[a.spots.length - 1].id < 0) a.spots.pop();
     renderer.placeActor(s.key, s.x, s.y, s.orientation, s.plane);
   };
 
