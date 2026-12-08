@@ -11,13 +11,14 @@
 // board's own character has finished it (its completion row); the tick below notices each new finish
 // once (goal_finish_seen), settles the calls and tells the followers.
 
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { completions, eventParticipants, goalCalls, goalCheers, goalFinishSeen, goalFollows, tiles, users } from '@/db/schema';
 import { goalBoard } from '@/lib/goalBoards';
 import { cleanCheer, settleCalls } from '@/lib/goalViewerRules';
 import { log } from '@/lib/logger';
+import { cachedShared, forgetShared } from '@/lib/pulseCache';
 
 export interface ViewerCheer {
   id: number;
@@ -56,18 +57,31 @@ async function finishedTiles(eventId: number, accountId: number): Promise<Set<nu
   return new Set(rows.map((r) => r.tileId));
 }
 
-const count = (rows: { tileId: number }[]) => rows.reduce<Record<number, number>>((m, r) => ((m[r.tileId] = (m[r.tileId] ?? 0) + 1), m), {});
+const tally = (rows: { tileId: number; n: number }[]) => Object.fromEntries(rows.map((r) => [r.tileId, Number(r.n)])) as Record<number, number>;
 
-export async function viewerState(eventId: number, viewerUserId: number | null, isOwner: boolean): Promise<ViewerState> {
+/** How long a board's crowd numbers are shared between page loads (per process). */
+const SHARED_MS = 3000;
+
+interface BoardCrowd {
+  calls: Record<number, number>;
+  followers: number;
+  cheers: (ViewerCheer & { userId: number })[];
+  callers: { name: string; right: number }[];
+  calledRight: Record<number, number>;
+}
+
+/**
+ * The crowd's side of one board: the same for every viewer, so a stream's whole chat opening the
+ * board at once reads it from the database once per few seconds (lib/pulseCache), and every count is
+ * one grouped query, never the rows themselves.
+ */
+async function boardCrowd(eventId: number): Promise<BoardCrowd> {
   // clan-scope: global -- one goals board's viewer rows.
-  const [open, settled, followers, cheers] = await Promise.all([
-    db.select({ tileId: goalCalls.tileId, userId: goalCalls.userId }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), isNull(goalCalls.settledAt))),
-    db
-      .select({ tileId: goalCalls.tileId, userId: goalCalls.userId, name: users.displayName })
-      .from(goalCalls)
-      .innerJoin(users, eq(users.id, goalCalls.userId))
-      .where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.correct, true))),
-    db.select({ n: sql<number>`count(*)::int` }).from(goalFollows).where(eq(goalFollows.eventId, eventId)),
+  const n = sql<number>`count(*)::int`;
+  const [open, right, followers, cheers, callers] = await Promise.all([
+    db.select({ tileId: goalCalls.tileId, n }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), isNull(goalCalls.settledAt))).groupBy(goalCalls.tileId),
+    db.select({ tileId: goalCalls.tileId, n }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.correct, true))).groupBy(goalCalls.tileId),
+    db.select({ n }).from(goalFollows).where(eq(goalFollows.eventId, eventId)),
     db
       .select({ id: goalCheers.id, tileId: goalCheers.tileId, userId: goalCheers.userId, name: users.displayName, body: goalCheers.body, at: goalCheers.createdAt, hiddenAt: goalCheers.hiddenAt })
       .from(goalCheers)
@@ -75,30 +89,49 @@ export async function viewerState(eventId: number, viewerUserId: number | null, 
       .where(eq(goalCheers.eventId, eventId))
       .orderBy(desc(goalCheers.createdAt))
       .limit(60),
+    db
+      .select({ name: users.displayName, right: n })
+      .from(goalCalls)
+      .innerJoin(users, eq(users.id, goalCalls.userId))
+      .where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.correct, true)))
+      .groupBy(goalCalls.userId, users.displayName)
+      .orderBy(desc(n))
+      .limit(5),
   ]);
-  const calls = count(open);
-  const top = Object.entries(calls).sort((a, b) => b[1] - a[1])[0];
-  const byCaller = new Map<number, { name: string; right: number }>();
-  for (const s of settled) byCaller.set(s.userId, { name: s.name, right: (byCaller.get(s.userId)?.right ?? 0) + 1 });
-  const following = viewerUserId
-    ? !!(await db.query.goalFollows.findFirst({ where: and(eq(goalFollows.eventId, eventId), eq(goalFollows.userId, viewerUserId)) }))
-    : false;
   return {
-    calls,
-    pick: top ? { tileId: Number(top[0]), calls: top[1] } : null,
+    calls: tally(open),
     followers: followers[0]?.n ?? 0,
-    mine: viewerUserId
-      ? {
-          call: open.find((c) => c.userId === viewerUserId)?.tileId ?? null,
-          following,
-          cheered: cheers.filter((c) => c.userId === viewerUserId).map((c) => c.tileId),
-        }
-      : null,
-    cheers: cheers
-      .filter((c) => isOwner || !c.hiddenAt || c.userId === viewerUserId)
-      .map((c) => ({ id: c.id, tileId: c.tileId, name: c.name, body: c.body, at: c.at, hidden: !!c.hiddenAt })),
-    callers: [...byCaller.values()].sort((a, b) => b.right - a.right).slice(0, 5),
-    calledRight: count(settled),
+    cheers: cheers.map((c) => ({ id: c.id, tileId: c.tileId, userId: c.userId, name: c.name, body: c.body, at: c.at, hidden: !!c.hiddenAt })),
+    callers: callers.map((c) => ({ name: c.name, right: Number(c.right) })),
+    calledRight: tally(right),
+  };
+}
+
+/**
+ * The board's viewers' side, as `viewerUserId` sees it. The crowd numbers are shared for a few
+ * seconds; the board's owner always gets them fresh (they're the one watching their own edits land).
+ */
+export async function viewerState(eventId: number, viewerUserId: number | null, isOwner: boolean): Promise<ViewerState> {
+  const crowd = isOwner ? await boardCrowd(eventId) : await cachedShared(`goal-crowd:${eventId}`, () => boardCrowd(eventId), SHARED_MS);
+  const top = Object.entries(crowd.calls).sort((a, b) => b[1] - a[1])[0];
+  let mine: ViewerState['mine'] = null;
+  if (viewerUserId) {
+    // clan-scope: global -- the viewer's own rows on one board.
+    const [call, follow, cheered] = await Promise.all([
+      db.select({ tileId: goalCalls.tileId }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.userId, viewerUserId), isNull(goalCalls.settledAt))).limit(1),
+      db.select({ userId: goalFollows.userId }).from(goalFollows).where(and(eq(goalFollows.eventId, eventId), eq(goalFollows.userId, viewerUserId))).limit(1),
+      db.select({ tileId: goalCheers.tileId }).from(goalCheers).where(and(eq(goalCheers.eventId, eventId), eq(goalCheers.userId, viewerUserId))),
+    ]);
+    mine = { call: call[0]?.tileId ?? null, following: follow.length > 0, cheered: cheered.map((c) => c.tileId) };
+  }
+  return {
+    calls: crowd.calls,
+    pick: top ? { tileId: Number(top[0]), calls: top[1] } : null,
+    followers: crowd.followers,
+    mine,
+    cheers: crowd.cheers.filter((c) => isOwner || !c.hidden || c.userId === viewerUserId).map((c) => ({ id: c.id, tileId: c.tileId, name: c.name, body: c.body, at: c.at, hidden: c.hidden })),
+    callers: crowd.callers,
+    calledRight: crowd.calledRight,
   };
 }
 
@@ -109,6 +142,13 @@ export type ViewerAction =
 
 /** One viewer action on a board, or why not. `isOwner`: may hide cheers. */
 export async function viewerAct(eventId: number, userId: number, act: ViewerAction, isOwner: boolean): Promise<string | null> {
+  const out = await applyViewerAct(eventId, userId, act, isOwner);
+  // Whoever acted sees their own change straight away (on this process; others catch up in seconds).
+  if (out === null) forgetShared(`goal-crowd:${eventId}`);
+  return out;
+}
+
+async function applyViewerAct(eventId: number, userId: number, act: ViewerAction, isOwner: boolean): Promise<string | null> {
   const board = await goalBoard(eventId);
   if (!board) return 'That board is gone.';
   if (act.action === 'follow') {
@@ -195,6 +235,7 @@ export async function goalViewersTick(): Promise<number> {
           .where(inArray(goalCalls.id, ids));
       }
     }
+    forgetShared(`goal-crowd:${f.event_id}`);
     void tellFollowers(f.event_id, f.rsn ?? 'Your streamer', f.label, settled.filter((s) => s.correct).length).catch((err: unknown) =>
       log.warn('goal-viewers.dm-failed', { message: (err as Error).message }),
     );
@@ -216,6 +257,10 @@ async function tellFollowers(eventId: number, who: string, goal: string, calledR
 /** Right calls per goal on a board, for the overlay (lib/overlay). */
 export async function calledRightByTile(eventId: number): Promise<Record<number, number>> {
   // clan-scope: global -- one goals board.
-  const rows = await db.select({ tileId: goalCalls.tileId }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.correct, true), isNotNull(goalCalls.settledAt)));
-  return count(rows);
+  const rows = await db
+    .select({ tileId: goalCalls.tileId, n: sql<number>`count(*)::int` })
+    .from(goalCalls)
+    .where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.correct, true)))
+    .groupBy(goalCalls.tileId);
+  return tally(rows);
 }

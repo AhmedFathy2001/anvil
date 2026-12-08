@@ -12,20 +12,20 @@
 const TTL_MS = 5000;
 const MAX_KEYS = 1000;
 
-const cache = new Map<string, { promise: Promise<string>; at: number }>();
+const cache = new Map<string, { promise: Promise<unknown>; at: number }>();
 
-export function cachedPulseToken(
-  key: string,
-  compute: () => Promise<string>,
-  ttlMs: number = TTL_MS,
-): Promise<string> {
+/**
+ * The same memo for any shared, viewer-free value: a board's public view that thousands of viewers
+ * load at once (a stream sending its chat to a goals board) builds once per TTL per process.
+ */
+export function cachedShared<T>(key: string, compute: () => Promise<T>, ttlMs: number = TTL_MS): Promise<T> {
   const now = Date.now();
   const hit = cache.get(key);
   if (hit && now - hit.at < ttlMs) {
-    return hit.promise;
+    return hit.promise as Promise<T>;
   }
 
-  const promise = compute().catch((err) => {
+  const promise: Promise<T> = compute().catch((err) => {
     // Don't cache a failed computation — drop it so the next poll re-runs.
     if (cache.get(key)?.promise === promise) {
       cache.delete(key);
@@ -42,4 +42,13 @@ export function cachedPulseToken(
   }
 
   return promise;
+}
+
+export function cachedPulseToken(key: string, compute: () => Promise<string>, ttlMs: number = TTL_MS): Promise<string> {
+  return cachedShared(key, compute, ttlMs);
+}
+
+/** Drop a shared value so the next read builds it fresh (this process only). */
+export function forgetShared(key: string): void {
+  cache.delete(key);
 }
