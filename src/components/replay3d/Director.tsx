@@ -158,9 +158,9 @@ export default function Director({ view, replay, playback: given, cache, subject
   );
 
   // Everything the draw loop reads, without re-subscribing it on each change.
-  const live = useRef({ time: 0, preset, shots, aspect, inMs, outMs, brand, showEnd, layers, endAt: 0, exporting: false, blend: null as null | { from: CameraPose; wall: number }, last: null as CameraPose | null });
+  const live = useRef({ time: 0, preset, shots, aspect, inMs, outMs, brand, showEnd, layers, ui: false, endAt: 0, exporting: false, blend: null as null | { from: CameraPose; wall: number }, last: null as CameraPose | null });
   useEffect(() => {
-    Object.assign(live.current, { preset, shots, aspect, inMs, outMs, brand, showEnd, layers });
+    Object.assign(live.current, { preset, shots, aspect, inMs, outMs, brand, showEnd, layers, ui: !!hud && uiOn });
   });
 
   // Hold the viewer's loop; give it back on close.
@@ -251,7 +251,7 @@ export default function Director({ view, replay, playback: given, cache, subject
           playback.play();
         }
       } else if (L.showEnd) outT = clipMs + END_CARD_MS * 0.6;
-      drawOverlay(ctx, w, h, { t: outT, clipMs, inMs: L.inMs, branding: L.brand, moments, fonts });
+      drawOverlay(ctx, w, h, { t: outT, clipMs, inMs: L.inMs, branding: L.brand, moments, fonts, interfaceShown: L.ui });
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
@@ -311,7 +311,7 @@ export default function Director({ view, replay, playback: given, cache, subject
     setExp({ kind: 'running', done: 0, total: 1 });
     try {
       const clip = await exportClip(
-        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers },
+        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers, interfaceShown: !!hud && uiOn },
         { signal: ac.signal, onProgress: (done, total) => setExp({ kind: 'running', done, total }) },
       );
       const url = URL.createObjectURL(clip.blob);

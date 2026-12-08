@@ -77,6 +77,8 @@ export interface ClipSpec {
   fonts?: OverlayFonts;
   /** Drawn in order between the scene and the branding. */
   layers?: readonly ClipLayer[];
+  /** One of the layers is the player's interface (the corner mark moves clear of it). */
+  interfaceShown?: boolean;
 }
 
 /** Output length (trim plus end card), ms. */
@@ -95,7 +97,7 @@ export async function drawClipFrame(spec: ClipSpec, ctx: CanvasRenderingContext2
   const gl = renderScene(spec.renderer, camera, w, h);
   ctx.drawImage(gl, 0, 0, w, h);
   for (const layer of spec.layers ?? []) layer(ctx, camera, w, h, at);
-  drawOverlay(ctx, w, h, { t, clipMs, inMs: spec.inMs, branding: spec.branding, moments: spec.moments, fonts: spec.fonts });
+  drawOverlay(ctx, w, h, { t, clipMs, inMs: spec.inMs, branding: spec.branding, moments: spec.moments, fonts: spec.fonts, interfaceShown: spec.interfaceShown });
 }
 
 export interface ExportRun {

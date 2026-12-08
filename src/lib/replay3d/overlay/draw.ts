@@ -89,8 +89,11 @@ function goldGradient(ctx: Ctx2D, y0: number, y1: number): CanvasGradient {
   return g;
 }
 
-/** "Made with Anvil" in a corner: bottom right, or top left on tall frames (clear of phone app UI). */
-function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts): void {
+/**
+ * "Made with Anvil" in a corner: bottom right, or top left on tall frames (clear of phone app UI) and
+ * when the player's interface fills the right side.
+ */
+function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts, topLeft = false): void {
   if (alpha <= 0) return;
   ctx.save();
   ctx.globalAlpha = alpha * 0.92;
@@ -102,7 +105,7 @@ function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: numb
   const tw = ctx.measureText(label).width;
   const bw = icon + 10 * u + tw + 24 * u;
   const bh = 36 * u;
-  const tall = h > w;
+  const tall = h > w || topLeft;
   const x = tall ? pad : w - pad - bw;
   const y = tall ? pad * 2.2 : h - pad - bh;
   ctx.fillStyle = 'rgba(16,13,12,0.62)';
@@ -254,6 +257,8 @@ export interface OverlayFrame {
   branding: Branding;
   moments?: readonly MomentCard[];
   fonts?: OverlayFonts;
+  /** The player's interface is drawn on the right: keep the corner mark top left. */
+  interfaceShown?: boolean;
 }
 
 /** Draws every branding layer for output time `f.t` on a w×h frame. */
@@ -265,7 +270,7 @@ export function drawOverlay(ctx: Ctx2D, w: number, h: number, f: OverlayFrame): 
     const m = momentAt(f.moments, f.inMs + ph.sceneMs);
     if (m) drawMoment(ctx, w, h, u, m.card, m.shown * (1 - ph.end) * (1 - ph.title), fonts);
   }
-  drawCornerMark(ctx, w, h, u, ph.mark, fonts);
+  drawCornerMark(ctx, w, h, u, ph.mark, fonts, f.interfaceShown);
   drawTitleCard(ctx, w, h, u, ph.title, f.branding, fonts);
   drawEndCard(ctx, w, h, u, ph.end, f.branding, fonts);
 }
