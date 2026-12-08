@@ -76,7 +76,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       if (!lib.webgl2Supported()) {
         setStatus({
           kind: 'error',
-          text: 'This browser can’t draw 3D (WebGL2 is off or missing). The top-down view still works.',
+          text: 'This browser can’t draw 3D (WebGL2 is off or missing). Try another browser, or turn on hardware acceleration.',
         });
         return;
       }
