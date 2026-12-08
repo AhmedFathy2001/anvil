@@ -9,8 +9,8 @@ import { checkGoalBoardName, checkGoalDeadline } from '@/lib/goalBoardRules';
 import { editableGoalBoard, updateGoalBoard } from '@/lib/goalEditor';
 
 // One goals board, from its own page (lib/goalEditor). PATCH { name?, deadline?: 'YYYY-MM-DD' | null }
-// renames it or moves its end date, invite?: boolean turns the viewers' "make your own board" line
-// on or off; DELETE removes it. Its owner, or platform staff.
+// renames it or moves its end date (a helper may too), invite?: boolean turns the viewers' "make your own board" line
+// on or off (the owner only); DELETE removes it. Its owner, or platform staff.
 
 export const dynamic = 'force-dynamic';
 
@@ -42,6 +42,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     patch.endDate = deadline.value;
   }
   if (body && 'invite' in body) {
+    if (got.board.role !== 'owner') return NextResponse.json({ error: 'Only the board’s owner can change that.' }, { status: 403 });
     if (typeof body.invite !== 'boolean') return NextResponse.json({ error: 'invite must be true or false.' }, { status: 400 });
     patch.invite = body.invite;
   }
@@ -52,6 +53,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
 export async function DELETE(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
+  if (got.board.role !== 'owner') return NextResponse.json({ error: 'Only the board’s owner can delete it.' }, { status: 403 });
   await db.delete(events).where(eq(events.id, got.board.event.id));
   return NextResponse.json({ ok: true });
 }

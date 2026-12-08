@@ -7,6 +7,7 @@ import Switch from '@/components/Switch';
 import DateTimePicker from '@/components/DateTimePicker';
 import { useDialog } from '@/components/Confirm';
 import ChallengeButton from './ChallengeButton';
+import HelpersPanel from './HelpersPanel';
 import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
 
 /**
@@ -20,6 +21,8 @@ export default function BoardTools({
   canChallenge,
   viewerHref,
   invite,
+  role,
+  rsn,
 }: {
   boardId: number;
   name: string;
@@ -30,10 +33,14 @@ export default function BoardTools({
   viewerHref: string;
   /** Viewers get the one-time "make a board of your own" line after their first call. */
   invite: boolean;
+  /** A helper (lib/goalHelpers) runs the goals but not the board's switches, helpers or deletion. */
+  role: 'owner' | 'helper';
+  rsn: string;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
-  const [panel, setPanel] = useState<'edit' | 'overlay' | null>(null);
+  const [panel, setPanel] = useState<'edit' | 'overlay' | 'helpers' | null>(null);
+  const owner = role === 'owner';
   const open = panel === 'edit';
   const setOpen = (v: boolean) => setPanel(v ? 'edit' : null);
   const [draftName, setDraftName] = useState(name);
@@ -87,6 +94,7 @@ export default function BoardTools({
   const link = 'text-sm font-semibold text-text-muted hover:text-gold';
   return (
     <div className="mt-5">
+      {!owner && <p className="mb-2 text-[13px] text-text-muted">You help run {rsn}&apos;s board.</p>}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
         <button type="button" onClick={() => setOpen(!open)} className={link} aria-expanded={open}>
           Edit board
@@ -94,7 +102,12 @@ export default function BoardTools({
         <button type="button" onClick={() => setPanel(panel === 'overlay' ? null : 'overlay')} className={link} aria-expanded={panel === 'overlay'}>
           Stream overlay
         </button>
-        {canChallenge && <ChallengeButton eventId={boardId} />}
+        {owner && (
+          <button type="button" onClick={() => setPanel(panel === 'helpers' ? null : 'helpers')} className={link} aria-expanded={panel === 'helpers'}>
+            Helpers
+          </button>
+        )}
+        {owner && canChallenge && <ChallengeButton eventId={boardId} />}
         <a href={viewerHref} /* clan-prefix: platform -- the board's own page */ className={link}>
           View as a viewer
         </a>
@@ -102,6 +115,11 @@ export default function BoardTools({
       {panel === 'overlay' && (
         <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
           <StreamOverlayCard eventId={boardId} goals defaultOpen embedded api={`/api/goals/boards/${boardId}/overlay`} />
+        </div>
+      )}
+      {panel === 'helpers' && (
+        <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
+          <HelpersPanel boardId={boardId} />
         </div>
       )}
       {open && (
@@ -123,11 +141,13 @@ export default function BoardTools({
               )}
             </label>
           </div>
+          {owner && (
           <div className="mt-4 border-t border-card-border pt-4">
             <Switch checked={inviteOn} onChange={toggleInvite} className="text-[13px]">
               Show viewers a one-time &ldquo;make a board of your own&rdquo; line after their first call
             </Switch>
           </div>
+          )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -140,9 +160,11 @@ export default function BoardTools({
             <button type="button" onClick={() => setOpen(false)} className="text-sm text-text-muted hover:text-gold">
               Cancel
             </button>
-            <button type="button" onClick={remove} disabled={busy} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
-              Delete board
-            </button>
+            {owner && (
+              <button type="button" onClick={remove} disabled={busy} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
+                Delete board
+              </button>
+            )}
           </div>
           {error && <p className="mt-3 text-sm text-accent-red">{error}</p>}
         </div>

@@ -129,6 +129,48 @@ export function goalDoneOn(at: string | null | undefined, nowMs = Date.now()): s
   return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
 }
 
+/** A goal's own date under its tile: 'By 20 Dec', 'Was due 20 Dec' once passed; null without one. */
+export function goalDueText(due: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!due || !/^\d{4}-\d{2}-\d{2}$/.test(due)) return null;
+  const ms = Date.parse(`${due}T00:00:00Z`);
+  if (!Number.isFinite(ms)) return null;
+  const sameYear = new Date(ms).getUTCFullYear() === new Date(nowMs).getUTCFullYear();
+  const day = new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+  // Due through the whole of that day.
+  return ms + 86_400_000 <= nowMs ? `Was due ${day}` : `By ${day}`;
+}
+
+/** In words, what counts toward a goal: the line the edit form shows above its fields. */
+export function goalTracksText(
+  t: { tileType: string | null; trackedStat: string | null; statType?: string | null },
+  items: { name: string }[] | null,
+): string {
+  const kind = t.tileType ?? 'standard';
+  if (kind === 'standard') {
+    if (!t.trackedStat) return 'You tick this one off yourself: nothing in the game tracks it.';
+    if (t.trackedStat.startsWith('level:')) {
+      const skill = t.trackedStat.slice(6);
+      return skill === 'overall' ? 'Tracked from the game: your total level.' : `Tracked from the game: your ${skill.charAt(0).toUpperCase()}${skill.slice(1)} level.`;
+    }
+    return t.statType === 'boss' ? 'Tracked from the game: your kill count.' : 'Tracked from the game.';
+  }
+  if (kind === 'drop') {
+    const names = (items ?? []).map((i) => i.name);
+    if (names.length === 0) return 'Tracked from the game: counts the items you picked.';
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+    return `Tracked from the game: counts when you get ${list}.`;
+  }
+  const words: Record<string, string> = {
+    ca: 'your combat achievements',
+    clog: 'your collection log',
+    raid: 'your raid completions',
+    pvp: 'your PvP kills',
+    valuetotal: 'the loot from your PKs',
+    value: 'your bank value',
+  };
+  return words[kind] ? `Tracked from the game: ${words[kind]}.` : 'Tracked from the game.';
+}
+
 /** "No end date", "Ends 12 Mar 2027", "Ended 12 Mar 2027". */
 export function goalDeadlineText(endDate: string | null, forceEndedAt: string | null, nowMs = Date.now()): string {
   const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

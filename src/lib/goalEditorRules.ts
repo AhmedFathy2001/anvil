@@ -113,7 +113,7 @@ export function checkGoalAdd(input: GoalAddInput, clogPages?: readonly string[])
     return { ok: true, tile: { label: named(`${target.toLocaleString('en-US')} ${boss.label} kills`), tileType: 'standard', trackedStat: boss.key, statType: 'boss', statGoal: target, statBasis: 'milestone', points: 1 } };
   }
   if (kind === 'item') {
-    const ids = Array.isArray(input.itemIds) ? [...new Set(input.itemIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20) : [];
+    const ids = goalItemIds(input.itemIds);
     if (ids.length === 0) return { ok: false, error: 'Pick an item.' };
     const count = Number.isFinite(target) && target > 0 ? Math.min(target, 100_000) : 1;
     const names = Array.isArray(input.itemNames) ? input.itemNames.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()).slice(0, 3) : [];
@@ -166,6 +166,20 @@ export function checkGoalAdd(input: GoalAddInput, clogPages?: readonly string[])
     return { ok: true, tile: { label: custom, tileType: 'standard', points: 1 } };
   }
   return { ok: false, error: 'Pick what kind of goal it is.' };
+}
+
+/** An item goal's picked items: whole positive ids, no repeats, at most 20. */
+export function goalItemIds(raw: unknown): number[] {
+  return Array.isArray(raw) ? [...new Set(raw.map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 20) : [];
+}
+
+/** A goal's own finish-by date: 'YYYY-MM-DD', or null/'' for none. */
+export function checkGoalDue(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw == null || raw === '') return { ok: true, value: null };
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw) || !Number.isFinite(Date.parse(`${raw}T00:00:00Z`))) return { ok: false, error: 'Pick a date.' };
+  const year = Number(raw.slice(0, 4));
+  if (year < 2013 || year > 2100) return { ok: false, error: 'Pick a date.' };
+  return { ok: true, value: raw };
 }
 
 /** A goal the owner ticks off by hand: nothing tracks it. */

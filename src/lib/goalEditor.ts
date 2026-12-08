@@ -2,7 +2,8 @@
 // the writes themselves. A head-to-head board's goals are fixed once its race has started.
 
 import { mergeEventRulesPatch } from '@/lib/eventRules';
-import { checkGoalEdit } from '@/lib/goalEditorRules';
+import { isGoalHelper } from '@/lib/goalHelpers';
+import { checkGoalDue, checkGoalEdit, goalItemIds } from '@/lib/goalEditorRules';
 import { cleanEventImageUrl } from '@/lib/eventImage';
 import { syncDropTileCompletion } from '@/lib/submissions';
 import { creditStatTilesForTeam } from '@/lib/statTileCredit';
@@ -15,7 +16,8 @@ import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
 import { MAX_GOALS_PER_BOARD } from '@/lib/goalBoardRules';
 import type { GoalTileFields } from '@/lib/goalEditorRules';
 
-export type EditableBoard = NonNullable<Awaited<ReturnType<typeof goalBoard>>> & { sides: number };
+/** `role`: the owner (or platform staff), or a helper the owner let in (lib/goalHelpers). */
+export type EditableBoard = NonNullable<Awaited<ReturnType<typeof goalBoard>>> & { sides: number; role: 'owner' | 'helper' };
 
 /** The board when this session may edit it, else null. */
 export async function editableGoalBoard(eventId: number, session: { userId: number; playerId?: number | null } | null): Promise<EditableBoard | null> {
@@ -23,10 +25,11 @@ export async function editableGoalBoard(eventId: number, session: { userId: numb
   const board = await goalBoard(eventId);
   if (!board) return null;
   const viewer = { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) };
-  if (!(await mayManageCharacterGoals(board.accountId, viewer))) return null;
+  const role = (await mayManageCharacterGoals(board.accountId, viewer)) ? 'owner' : (await isGoalHelper(eventId, session.userId)) ? 'helper' : null;
+  if (!role) return null;
   // clan-scope: global -- the board just resolved.
   const sides = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId));
-  return { ...board, sides: sides.length };
+  return { ...board, sides: sides.length, role };
 }
 
 /** A started head-to-head race keeps the goals both sides agreed to. */
@@ -48,7 +51,11 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
  * character already meets is credited at once, the way an admin's "Recheck all tiles" would; a
  * goal already done stays done.
  */
-export async function editGoal(eventId: number, tileId: number, input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown }): Promise<string | null> {
+export async function editGoal(
+  eventId: number,
+  tileId: number,
+  input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown; due?: unknown; itemIds?: unknown },
+): Promise<string | null> {
   // clan-scope: global -- one goals board's own cell.
   const [tile] = await db.select().from(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId)));
   if (!tile) return 'That goal is gone.';
@@ -62,9 +69,26 @@ export async function editGoal(eventId: number, tileId: number, input: { label?:
     if (!icon.ok) return icon.error;
     set.icon = icon.value;
   }
+  if (input.due !== undefined) {
+    const due = checkGoalDue(input.due);
+    if (!due.ok) return due.error;
+    set.goalDue = due.value;
+  }
+  // An item goal's items: the same pick as adding it, any of them counts.
+  let itemsChanged = false;
+  if (input.itemIds !== undefined) {
+    if (tile.tileType !== 'drop' || !tile.trackedItemIds) return 'Only an item goal has items to change.';
+    const ids = goalItemIds(input.itemIds);
+    if (ids.length === 0) return 'Pick at least one item.';
+    const next = JSON.stringify(ids);
+    if (next !== tile.trackedItemIds) {
+      set.trackedItemIds = next;
+      itemsChanged = true;
+    }
+  }
   if (Object.keys(set).length === 0) return null;
   await db.update(tiles).set(set).where(eq(tiles.id, tileId));
-  if (checked.patch.statGoal != null || checked.patch.requiredAmount != null) {
+  if (checked.patch.statGoal != null || checked.patch.requiredAmount != null || itemsChanged) {
     const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId)).limit(1);
     if (team) {
       const fresh = { ...tile, ...checked.patch };
