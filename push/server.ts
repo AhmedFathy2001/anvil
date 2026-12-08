@@ -22,7 +22,7 @@ import type { Duplex } from 'node:stream';
 import pg from 'pg';
 import { WebSocketServer, type WebSocket } from 'ws';
 
-import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parsePeople, parseRows } from '../src/lib/push/hub.ts';
+import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parseNoticePeople, parsePeople, parseRows } from '../src/lib/push/hub.ts';
 import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
@@ -557,6 +557,12 @@ async function listen(): Promise<void> {
     if (n.payload.startsWith('{"k":"relay"')) {
       relay.enabled = n.payload.includes('"on":true');
       log('push.relay', { on: relay.enabled });
+      return;
+    }
+    // A notice for these people: their open bells read their count (api/notices/ticket).
+    const noticed = parseNoticePeople(n.payload);
+    if (noticed) {
+      hub.tellNotice(noticed);
       return;
     }
     // One person's clan, role, sign-up or character link moved: their plugins read their config again.

@@ -16,6 +16,10 @@ import FollowButton from './FollowButton';
 import { cachedShared } from '@/lib/pulseCache';
 import { viewerState } from '@/lib/goalViewers';
 
+// Follow (a Discord DM per finished goal) is off until streamers ask for it: a big stream's followers
+// would be thousands of DMs from the shared bot at once. Existing follows stay and still get theirs.
+const FOLLOW_ON = false;
+
 type Params = { params: Promise<{ id: string }>; searchParams?: Promise<{ as?: string }> };
 
 async function load(params: Params['params']) {
@@ -95,7 +99,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
             <h1 className="display mt-0.5 text-3xl font-semibold leading-tight sm:text-[2.6rem]">{page.name}</h1>
           </div>
           <div className="ml-auto shrink-0 pt-1">
-            <FollowButton boardId={page.eventId} following={viewers.mine ? viewers.mine.following : null} followers={viewers.followers} loginHref={loginHref} />
+            {FOLLOW_ON && <FollowButton boardId={page.eventId} following={viewers.mine ? viewers.mine.following : null} followers={viewers.followers} loginHref={loginHref} />}
           </div>
         </div>
         {versus ? <Scoreboard page={page} /> : <Shelf page={page} />}
