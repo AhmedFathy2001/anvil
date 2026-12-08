@@ -92,7 +92,7 @@ export class ActorMesh {
         const v = corners[k];
         const u = uvs && layer >= 0 ? uvs[i * 6 + k * 2] : 0;
         const w = uvs && layer >= 0 ? uvs[i * 6 + k * 2 + 1] : 0;
-        target.b.vertex(vx[v], vy[v], vz[v], hsl[k], face.alpha, u, w, layer);
+        target.b.vertex(vx[v], vy[v], vz[v], hsl[k], face.alpha, u, w, layer, face.priority, 1);
         target.verts.push(v);
         target.faces.push(i);
         target.textured.push(face.textureId !== -1 ? 1 : 0);

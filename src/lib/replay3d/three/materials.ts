@@ -57,19 +57,35 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
   return { texture, layerOf: (id) => layers.get(id) ?? -1, ids: loaded.map((l) => l.id) };
 }
 
+/**
+ * How far (tiles) each step of face render priority pulls a face toward the camera. The client paints
+ * a model's faces in priority order, so where two parts lie on each other (a platebody over the
+ * chest, an emblem on a shield) the higher one wins; with a depth buffer the same faces would fight.
+ * Moving along the view ray changes only depth, never where the face lands on screen; 11 steps stay
+ * under 1/50 tile, far less than any gap between real layers.
+ */
+const PRIORITY_DEPTH_STEP = 0.0015;
+
 const vertexShader = /* glsl */ `
   in float texLayer;
   in float alpha;
+  in float prio;
+  in float cull;
   out vec3 vColor;
   out vec2 vUv;
   flat out float vLayer;
   out float vAlpha;
+  flat out float vCull;
   void main() {
     vColor = color;
     vUv = uv;
     vLayer = texLayer;
     vAlpha = alpha;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vCull = cull;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    float d = length(mv.xyz);
+    if (prio > 0.0 && d > 0.001) mv.xyz *= max(0.0, 1.0 - prio * ${PRIORITY_DEPTH_STEP.toFixed(6)} / d);
+    gl_Position = projectionMatrix * mv;
   }
 `;
 
@@ -81,8 +97,10 @@ const fragmentShader = /* glsl */ `
   in vec2 vUv;
   flat in float vLayer;
   in float vAlpha;
+  flat in float vCull;
   layout(location = 0) out vec4 outColor;
   void main() {
+    if (vCull > 0.5 && !gl_FrontFacing) discard;
     vec4 c = vec4(vColor, vAlpha);
     if (vLayer >= 0.0) {
       vec4 t = texture(textures, vec3(vUv, vLayer));

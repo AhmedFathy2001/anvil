@@ -214,6 +214,8 @@ export class ReplayRenderer {
     this.tex?.texture.dispose();
     this.mats?.opaque.dispose();
     this.mats?.alpha.dispose();
+    this.mats?.actorOpaque.dispose();
+    this.mats?.actorAlpha.dispose();
     this.renderer.dispose();
   }
 }
