@@ -4,6 +4,7 @@
  * texture's average colour), and the interface sprites and fonts (plan.ts). Groups the scene already
  * fetched are not fetched twice.
  */
+import { HUD_INTERFACES } from '../cachePaths';
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
 import { iconModelIds } from './itemIcon';
@@ -28,9 +29,16 @@ export async function prefetchHud(
     [
       [IDX.META, IDX.CONFIGS],
       [IDX.META, IDX.TEXTURES],
+      [IDX.META, IDX.INTERFACES],
     ],
     opts.signal,
   );
+  // The game's own layouts (widgets.ts), then the sprites they draw.
+  await store.fetchGroups(
+    HUD_INTERFACES.map((g) => [IDX.INTERFACES, g] as const),
+    opts.signal,
+  );
+  for (const g of HUD_INTERFACES) for (const w of cache.interfaceWidgets(g).values()) if (w.sprite >= 0 && !needs.spriteIds.includes(w.sprite)) needs.spriteIds.push(w.sprite);
   const first: GroupRef[] = needs.spriteIds.map((s) => [IDX.SPRITES, s] as const);
   if (needs.objIds.length) first.push([IDX.CONFIGS, CONFIG.OBJ], [IDX.TEXTURES, 0]);
   await store.fetchGroups(first, opts.signal);

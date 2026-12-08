@@ -60,12 +60,24 @@ export interface GameCameraOptions {
   onPan?: () => void;
   /** Called with the screen point (CSS pixels in the canvas) of a double-click or double-tap. */
   onPick?: (x: number, y: number) => void;
+  /** Called when the user first turns, zooms or pans away from the recorded view. */
+  onTakeOver?: () => void;
+}
+
+/** A camera pose in scene units: where it stands and the way it looks. */
+export interface RecordedPose {
+  position: THREE.Vector3;
+  forward: THREE.Vector3;
 }
 
 export class GameCamera {
   yaw: number = DEFAULT_VIEW.yaw;
   pitch: number = DEFAULT_VIEW.pitch;
   distance: number = DEFAULT_VIEW.distance;
+  /** The player's own camera at each moment, when the replay has it: used until the user steers. */
+  recorded: ((now: number) => RecordedPose | null) | null = null;
+  /** The user has steered: the orbit controls the camera, not the recording. */
+  free = false;
   private readonly keys = new Set<string>();
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private mode: 'turn' | 'pan' | null = null;
@@ -110,10 +122,34 @@ export class GameCamera {
     this.distance = DEFAULT_VIEW.distance;
   }
 
+  /** Back to the player's own recorded camera. */
+  useRecorded(): void {
+    this.free = false;
+  }
+
+  /** The user steers: carry on from where the recorded camera was, then let the orbit drive it. */
+  private takeOver(): void {
+    if (this.free) return;
+    this.free = true;
+    if (this.recorded) {
+      const v = viewOf(this.camera.position.clone().sub(this.target));
+      this.yaw = v.yaw;
+      this.pitch = clampPitch(v.pitch);
+      this.distance = clampDistance(v.distance);
+    }
+    this.opts.onTakeOver?.();
+  }
+
   /** Places the camera for this frame (call once per frame, after anything that moves the target). */
   update(now = performance.now()): void {
     const dt = this.lastNow < 0 ? 0 : Math.min(0.1, (now - this.lastNow) / 1000);
     this.lastNow = now;
+    const pose = !this.free && this.recorded ? this.recorded(now) : null;
+    if (pose) {
+      this.camera.position.copy(pose.position);
+      this.camera.lookAt(pose.position.clone().add(pose.forward));
+      return;
+    }
     if (this.keys.has('ArrowLeft')) this.yaw -= KEY_YAW * dt;
     if (this.keys.has('ArrowRight')) this.yaw += KEY_YAW * dt;
     if (this.keys.has('ArrowUp')) this.pitch = clampPitch(this.pitch + KEY_PITCH * dt);
@@ -130,6 +166,7 @@ export class GameCamera {
 
   private down(e: PointerEvent): void {
     this.el.focus({ preventScroll: true });
+    this.takeOver();
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
@@ -185,6 +222,7 @@ export class GameCamera {
 
   private wheel(e: WheelEvent): void {
     e.preventDefault();
+    this.takeOver();
     const lines = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
     this.distance = clampDistance(this.distance * Math.exp(lines * 0.0015));
   }
@@ -192,6 +230,7 @@ export class GameCamera {
   private key(e: KeyboardEvent, down: boolean): void {
     if (!e.key.startsWith('Arrow')) return;
     e.preventDefault();
+    if (down) this.takeOver();
     if (down) this.keys.add(e.key);
     else this.keys.delete(e.key);
   }

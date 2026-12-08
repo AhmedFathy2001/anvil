@@ -36,12 +36,14 @@ import { Dat2SeqFrameLoader, type SeqFrameLoader } from './rs/model/seq/SeqFrame
 import { IndexSkeletalSeqLoader, type SkeletalSeqLoader } from './rs/model/skeletal/SkeletalSeqLoader';
 import { SceneBuilder } from './rs/scene/SceneBuilder';
 import { SpriteTextureLoader } from './rs/texture/SpriteTextureLoader';
+import { decodeWidget, type Widget } from './hud/widgets';
 
 /** Cache index ids (RuneTek 5 / OSRS). */
 export const IDX = {
   ANIMS: 0,
   SKELETONS: 1,
   CONFIGS: 2,
+  INTERFACES: 3,
   MAPS: 5,
   MODELS: 7,
   SPRITES: 8,
@@ -113,6 +115,20 @@ export class ReplayCache {
     return this.once(`idx${id}`, () =>
       SINGLE_FILE_INDEXES.includes(id) ? new SingleFileIndex(id, this.store) : CacheIndexDat2.fromStore(id, this.store),
     );
+  }
+
+  /** An interface's components (index 3), by component id ((group << 16) | file). */
+  interfaceWidgets(group: number): Map<number, Widget> {
+    return this.once(`if${group}`, () => {
+      const a = this.index(IDX.INTERFACES).getArchive(group);
+      const out = new Map<number, Widget>();
+      for (const fid of a.fileIds) {
+        const f = a.getFile(fid);
+        const w = f ? decodeWidget((group << 16) | fid, f.data) : null;
+        if (w) out.set(w.id, w);
+      }
+      return out;
+    });
   }
 
   configArchive(group: number): Archive {
