@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { MotionImage } from '@/components/ProfileMedia';
 import type { ShownProfileMedia } from '@/lib/profileMediaRules';
 import { METAL_LOOK, PILLARS, type Metal, type PillarRead } from '@/lib/accountTiers';
-import { CountUp, Flame, MetalShield, TierBar, fmtCompact, type NumberFormat } from './parts';
+import { fmtCompact } from './format';
+import { CountUp, Flame, MetalShield, TierBar, type NumberFormat } from './parts';
 
 // The top of a character's profile: who they are, what metal the account is, and the five sides
 // that make it that metal — each with how far it is to the next rung. Everything a visitor opens
