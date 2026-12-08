@@ -1,6 +1,7 @@
 // The goals page's editor, database half (rules in lib/goalEditorRules): who may edit a board, and
 // the writes themselves. A head-to-head board's goals are fixed once its race has started.
 
+import { mergeEventRulesPatch } from '@/lib/eventRules';
 import { checkGoalEdit } from '@/lib/goalEditorRules';
 import { cleanEventImageUrl } from '@/lib/eventImage';
 import { syncDropTileCompletion } from '@/lib/submissions';
@@ -83,10 +84,16 @@ export async function removeGoal(eventId: number, tileId: number): Promise<boole
 }
 
 /** Rename a board or move its end date (null = none). */
-export async function updateGoalBoard(eventId: number, patch: { name?: string; endDate?: string | null }): Promise<void> {
+export async function updateGoalBoard(eventId: number, patch: { name?: string; endDate?: string | null; invite?: boolean }): Promise<void> {
   const set: Partial<typeof events.$inferInsert> = {};
   if (patch.name !== undefined) set.name = patch.name;
   if (patch.endDate !== undefined) set.endDate = patch.endDate;
+  if (patch.invite !== undefined) {
+    // clan-scope: global -- the board's own event row.
+    const row = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { rules: true } });
+    // Into the stored object, so turning it back on leaves no key behind.
+    set.rules = JSON.stringify(mergeEventRulesPatch(row?.rules, { noBoardInvite: patch.invite ? null : true }));
+  }
   if (Object.keys(set).length) await db.update(events).set(set).where(eq(events.id, eventId));
 }
 

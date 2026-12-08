@@ -132,3 +132,19 @@ test('a goal’s name follows its new number unless the owner renamed it', async
   const toa = checkGoalEdit({ tileType: 'drop', statGoal: null, requiredAmount: 1, trackedStat: null, label: 'Infernal cape' }, { amount: '2' });
   assert.ok(toa.ok && toa.patch.label === undefined, 'a name without the number stays');
 });
+
+test('goalDoneOn: day and month this year, with the year before it', async () => {
+  const { goalDoneOn } = await import('../src/lib/goalBoardRules');
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(goalDoneOn('2026-12-03 21:14:00', now), '3 Dec');
+  assert.equal(goalDoneOn('2025-07-30T10:00:00Z', now), '30 Jul 2025');
+  assert.equal(goalDoneOn(null, now), null);
+  assert.equal(goalDoneOn('soon', now), null);
+});
+
+test('noBoardInvite: only an explicit true turns the viewer line off', async () => {
+  const { parseEventRules } = await import('../src/lib/eventRules');
+  assert.equal(parseEventRules('{"noBoardInvite":true}').noBoardInvite, true);
+  assert.equal(parseEventRules('{}').noBoardInvite, undefined);
+  assert.equal(parseEventRules('{"noBoardInvite":"yes"}').noBoardInvite, undefined);
+});
