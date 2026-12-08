@@ -3,7 +3,8 @@
 
 import { mergeEventRulesPatch } from '@/lib/eventRules';
 import { isGoalHelper } from '@/lib/goalHelpers';
-import { checkGoalDue, checkGoalEdit, goalItemIds } from '@/lib/goalEditorRules';
+import { checkGoalAdd, checkGoalDue, checkGoalEdit, type GoalAddInput, type GoalTileFields } from '@/lib/goalEditorRules';
+import { clogPageNames } from '@/lib/clogDataset';
 import { cleanEventImageUrl } from '@/lib/eventImage';
 import { syncDropTileCompletion } from '@/lib/submissions';
 import { creditStatTilesForTeam } from '@/lib/statTileCredit';
@@ -14,7 +15,6 @@ import { completions, eventParticipants, events, teams, tiles } from '@/db/schem
 import { isPlatformStaff } from '@/lib/analytics';
 import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
 import { MAX_GOALS_PER_BOARD } from '@/lib/goalBoardRules';
-import type { GoalTileFields } from '@/lib/goalEditorRules';
 
 /** `role`: the owner (or platform staff), or a helper the owner let in (lib/goalHelpers). */
 export type EditableBoard = NonNullable<Awaited<ReturnType<typeof goalBoard>>> & { sides: number; role: 'owner' | 'helper' };
@@ -54,16 +54,26 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
 export async function editGoal(
   eventId: number,
   tileId: number,
-  input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown; due?: unknown; itemIds?: unknown },
+  input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown; due?: unknown; retrack?: unknown },
 ): Promise<string | null> {
   // clan-scope: global -- one goals board's own cell.
   const [tile] = await db.select().from(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId)));
   if (!tile) return 'That goal is gone.';
-  const checked = checkGoalEdit(tile, input);
+  // Counting something else: the same words as adding a goal (lib/goalEditorRules checkGoalAdd), and
+  // they bring their own name and number, so the in-place rename and amount don't apply on top.
+  const retrack = input.retrack != null && typeof input.retrack === 'object' ? (input.retrack as GoalAddInput) : null;
+  let tracking: GoalTileFields | null = null;
+  if (retrack) {
+    const add = checkGoalAdd(retrack, retrack.kind === 'clog' ? clogPageNames() : undefined);
+    if (!add.ok) return add.error;
+    tracking = add.tile;
+  }
+  const checked = checkGoalEdit(tile, retrack ? { description: input.description } : input);
   if (!checked.ok) return checked.error;
   // A picture of the owner's own (lib/eventImage): only an upload of ours, or none to fall back to
   // the item's own art.
   const set: Partial<typeof tiles.$inferInsert> = { ...checked.patch };
+  if (tracking) Object.assign(set, TRACKING_RESET, tracking);
   if (input.icon !== undefined) {
     const icon = cleanEventImageUrl(input.icon);
     if (!icon.ok) return icon.error;
@@ -74,33 +84,39 @@ export async function editGoal(
     if (!due.ok) return due.error;
     set.goalDue = due.value;
   }
-  // An item goal's items: the same pick as adding it, any of them counts.
-  let itemsChanged = false;
-  if (input.itemIds !== undefined) {
-    if (tile.tileType !== 'drop' || !tile.trackedItemIds) return 'Only an item goal has items to change.';
-    const ids = goalItemIds(input.itemIds);
-    if (ids.length === 0) return 'Pick at least one item.';
-    const next = JSON.stringify(ids);
-    if (next !== tile.trackedItemIds) {
-      set.trackedItemIds = next;
-      itemsChanged = true;
-    }
-  }
   if (Object.keys(set).length === 0) return null;
   await db.update(tiles).set(set).where(eq(tiles.id, tileId));
-  if (checked.patch.statGoal != null || checked.patch.requiredAmount != null || itemsChanged) {
-    const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId)).limit(1);
-    if (team) {
-      const fresh = { ...tile, ...checked.patch };
-      if (fresh.trackedStat && fresh.statType && fresh.statGoal && !fresh.autoTrackDisabled) {
-        await creditStatTilesForTeam({ eventId, teamId: team.id, statTiles: [fresh] }).catch(() => {});
-      } else {
-        await syncDropTileCompletion(tileId, team.id, { silent: true }).catch(() => {});
-      }
+  const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId)).limit(1);
+  // A goal counting something new starts over: whatever finished the old one says nothing of this.
+  if (tracking) await db.delete(completions).where(eq(completions.tileId, tileId));
+  if (team && (tracking || checked.patch.statGoal != null || checked.patch.requiredAmount != null)) {
+    const fresh = { ...tile, ...set };
+    if (fresh.trackedStat && fresh.statType && fresh.statGoal && !fresh.autoTrackDisabled) {
+      await creditStatTilesForTeam({ eventId, teamId: team.id, statTiles: [fresh as typeof tile] }).catch(() => {});
+    } else if (fresh.tileType === 'drop') {
+      await syncDropTileCompletion(tileId, team.id, { silent: true }).catch(() => {});
     }
   }
   return null;
 }
+
+/** Every column a goal's kind sets, cleared before another kind's are written over them. */
+const TRACKING_RESET: Partial<typeof tiles.$inferInsert> = {
+  tileType: 'standard',
+  trackedStat: null,
+  statType: null,
+  statGoal: null,
+  statBasis: 'gain',
+  trackedItemIds: null,
+  itemRequirements: null,
+  requiredAmount: null,
+  targetNpcs: null,
+  sourceNpcs: null,
+  conditions: null,
+  countMode: null,
+  groupMode: null,
+  setsRequired: null,
+};
 
 export async function removeGoal(eventId: number, tileId: number): Promise<boolean> {
   const gone = await db.delete(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId))).returning({ id: tiles.id });
