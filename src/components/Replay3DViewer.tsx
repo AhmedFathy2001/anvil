@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-import type { Replay3D } from '@/lib/replay3d';
+import HudOverlay from '@/components/replay3d/HudOverlay';
+import type { Replay3D, ReplayCache } from '@/lib/replay3d';
 
 type Status = { kind: 'loading'; text: string } | { kind: 'ready'; text: string } | { kind: 'error'; text: string };
 
@@ -14,6 +15,7 @@ type Status = { kind: 'loading'; text: string } | { kind: 'ready'; text: string 
 export default function Replay3DViewer({ id, fixture }: { id: number; fixture: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [status, setStatus] = useState<Status>({ kind: 'loading', text: 'Loading the replay…' });
+  const [hud, setHud] = useState<{ cache: ReplayCache; replay: Replay3D } | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -51,6 +53,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
       view.renderer.start();
+      setHud({ cache, replay });
       const kb = Math.round(stats.bytes / 1024);
       setStatus({ kind: 'ready', text: `${drawn.length} on screen. ${kb} KB of game data in ${stats.requests} requests.` });
       (window as unknown as { __replay3d?: unknown }).__replay3d = { bytes: stats.bytes, requests: stats.requests, drawn };
@@ -67,7 +70,10 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
 
   return (
     <div className="rounded-xl border border-card-border bg-card-bg p-4">
-      <canvas ref={canvas} className={`block aspect-video w-full rounded-lg bg-black/40 ${status.kind === 'error' ? 'hidden' : ''}`} />
+      <div className={`relative ${status.kind === 'error' ? 'hidden' : ''}`}>
+        <canvas ref={canvas} className="block aspect-video w-full rounded-lg bg-black/40" />
+        {hud && <HudOverlay cache={hud.cache} replay={hud.replay} />}
+      </div>
       <p className={`mt-3 text-sm ${status.kind === 'error' ? 'text-white/80' : 'text-white/60'}`}>{status.text}</p>
     </div>
   );
