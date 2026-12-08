@@ -4,11 +4,12 @@
  * this viewer (the rs-map-viewer code it builds on has no player models); the animation step is the
  * same as rs/config/npctype/NpcModelLoader's.
  *
- * Not yet done: the body colour recolours (looks.colours: hair, torso, legs, feet, skin) are not
- * applied, so every player has the kit's default colours.
+ * Body colours (looks.colours: hair, torso, legs, feet, skin) are applied with the client's tables
+ * (playerColours.ts).
  */
 import type { ReplayCache } from './cache';
 import { ITEM_OFFSET, KIT_OFFSET, type PlayerLooks } from './planner';
+import { applyBodyColours } from './playerColours';
 import type { IdkType } from './rs/config/idktype/IdkType';
 import type { ObjType } from './rs/config/objtype/ObjType';
 import type { SeqType } from './rs/config/seqtype/SeqType';
@@ -72,7 +73,9 @@ export class PlayerModelLoader {
       }
     }
     if (!parts.length) return undefined;
-    return ModelData.merge(parts, parts.length);
+    const merged = ModelData.merge(parts, parts.length);
+    applyBodyColours(merged, looks.colours);
+    return merged;
   }
 
   /**
@@ -80,7 +83,7 @@ export class PlayerModelLoader {
    * for frame-based seqs, the tick for skeletal ones, as NpcModelLoader takes them).
    */
   getModel(looks: PlayerLooks, seqId = -1, frame = -1): Model | undefined {
-    const key = `${looks.gender}:${looks.equipment.join(',')}`;
+    const key = `${looks.gender}:${looks.equipment.join(',')}:${looks.colours.join(',')}`;
     let model = this.lit.get(key);
     if (!model) {
       const data = this.getModelData(looks);

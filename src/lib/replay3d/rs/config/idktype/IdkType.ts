@@ -38,6 +38,13 @@ export class IdkType extends Type {
             for (let i = 0; i < modelCount; i++) {
                 this.modelIds[i] = buffer.readUnsignedShort();
             }
+        } else if (opcode === 5) {
+            // Newer caches (build 243 here): opcode 2 with int model ids.
+            const modelCount = buffer.readUnsignedByte();
+            this.modelIds = new Array<number>(modelCount);
+            for (let i = 0; i < modelCount; i++) {
+                this.modelIds[i] = buffer.readInt();
+            }
         } else if (opcode === 3) {
             this.nonSelectable = true;
         } else if (opcode === 40) {
@@ -58,6 +65,9 @@ export class IdkType extends Type {
             }
         } else if (opcode >= 60 && opcode < 70) {
             this.ifModelIds[opcode - 60] = buffer.readUnsignedShort();
+        } else if (opcode >= 70 && opcode < 80) {
+            // Newer caches: opcodes 60-69 with int model ids.
+            this.ifModelIds[opcode - 70] = buffer.readInt();
         }
     }
 }

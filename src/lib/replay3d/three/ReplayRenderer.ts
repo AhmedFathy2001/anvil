@@ -74,6 +74,8 @@ export class ReplayRenderer {
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
   private resize: ResizeObserver | null = null;
+  /** Called every animation frame before drawing (playback.ts advances the replay here). */
+  readonly beforeRender = new Set<(now: number) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -114,6 +116,17 @@ export class ReplayRenderer {
       m.renderOrder = 1;
       this.mapGroup.add(m);
     }
+  }
+
+  /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
+  modelResources(): { textures: TextureLoader; tex: TextureArray; mats: ReturnType<typeof sceneMaterials> } {
+    if (!this.tex || !this.mats || !this.textures) throw new Error('setMap first');
+    return { textures: this.textures, tex: this.tex, mats: this.mats };
+  }
+
+  /** The built map (scene heights, bounds). */
+  get builtMap(): BuiltScene | null {
+    return this.map;
   }
 
   /** A replay position (1/128 tile, world) in scene units: [x, groundHeight, z], with three's axes. */
@@ -179,17 +192,18 @@ export class ReplayRenderer {
     this.controls.update();
   }
 
-  renderOnce(): void {
+  renderOnce(now = performance.now()): void {
+    for (const f of this.beforeRender) f(now);
     this.controls.update();
     this.renderer.render(this.scene, this.camera);
   }
 
   start(): void {
-    const loop = () => {
+    const loop = (now: number) => {
       this.frame = requestAnimationFrame(loop);
-      this.renderOnce();
+      this.renderOnce(now);
     };
-    loop();
+    loop(performance.now());
   }
 
   dispose(): void {

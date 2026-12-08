@@ -82,7 +82,7 @@ test('planner: loc ids are read from a loc file and kept only inside the scene',
 });
 
 test('planner: looks split into items and body kits', () => {
-  const look = [512 + 1153, 0, 0, 512 + 1323, 512 + 1115, 512 + 1191, 0, 512 + 1067, 0, 256 + 33, 256 + 42, 0, 1, 3, 5, 2, 1, 0];
+  const look = [2048 + 1153, 0, 0, 2048 + 1323, 2048 + 1115, 2048 + 1191, 0, 2048 + 1067, 0, 256 + 33, 256 + 42, 0, 1, 3, 5, 2, 1, 0];
   const l = parseLooks(look);
   assert.ok(l);
   assert.equal(l.gender, 1);

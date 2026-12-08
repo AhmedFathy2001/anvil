@@ -69,6 +69,19 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## 3D replay viewer: hitsplat config decoder
+
+`decodeHitsplat` in `src/lib/replay3d/effects.ts` is a port of the opcode reader in RuneLite's cache
+library (`HitSplatLoader`).
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `cache/src/main/java/net/runelite/cache/definitions/loaders/HitSplatLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2020, Hexagon <hexagon@fking.work> (same text as above, with
+  that copyright line)
+
+The player body-colour tables in `src/lib/replay3d/playerColours.ts` are numbers the game client
+recolours player models with; they were read out of the client (see the file header), not copied from
+any project.
+
 The game cache itself (models, maps, textures) is not in this repository. `scripts/osrs-cache/fetch.ts`
 downloads a pinned cache from the OpenRS2 Archive (<https://archive.openrs2.org>) to a git-ignored
 folder; it is Jagex's game data, archived by OpenRS2, not licensed by it.
