@@ -17,12 +17,15 @@ export default function BoardTools({
   name,
   endDay,
   canChallenge,
+  viewerHref,
 }: {
   boardId: number;
   name: string;
   /** The end date as 'YYYY-MM-DD', or '' for none. */
   endDay: string;
   canChallenge: boolean;
+  /** The page as the owner's audience sees it. */
+  viewerHref: string;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
@@ -75,6 +78,9 @@ export default function BoardTools({
           Stream overlay
         </button>
         {canChallenge && <ChallengeButton eventId={boardId} />}
+        <a href={viewerHref} /* clan-prefix: platform -- the board's own page */ className={link}>
+          View as a viewer
+        </a>
       </div>
       {panel === 'overlay' && (
         <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
