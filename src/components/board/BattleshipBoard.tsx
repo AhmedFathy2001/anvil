@@ -160,7 +160,7 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
       disabled={!onClick}
       aria-label={label}
       aria-pressed={selected}
-      className="relative flex aspect-square min-h-[44px] flex-col items-center overflow-hidden rounded-md border p-0 transition-[filter] enabled:hover:brightness-125 disabled:cursor-default sm:aspect-[5/4]"
+      className="relative flex aspect-square min-h-[44px] flex-col items-center overflow-hidden rounded-md border p-0 transition-shadow enabled:hover:shadow-[inset_0_0_0_1px_rgba(255,211,92,.55)] disabled:cursor-default"
       style={{
         gridColumn: (sq.cell % n) + 1,
         gridRow: Math.floor(sq.cell / n) + 1,
@@ -170,7 +170,7 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
         outlineOffset: 1,
       }}
     >
-      <span className="relative mt-[7%] flex h-[56%] w-full items-center justify-center">
+      <span className="relative z-20 mt-[8%] flex h-[54%] w-full items-center justify-center">
         <span
           className="flex aspect-square h-full max-h-12 items-center justify-center rounded-full"
           style={{ background: 'radial-gradient(circle, rgba(28,23,20,.8) 55%, rgba(28,23,20,0) 72%)', opacity: l === 'miss' ? 0.45 : 1 }}
@@ -187,16 +187,16 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
           </span>
         )}
       </span>
-      <span className="mt-[4%] hidden max-w-[calc(100%-8px)] rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
+      <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
         {sq.label}
       </span>
-      <span className="pointer-events-none absolute right-1 top-0.5 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
+      <span className="pointer-events-none absolute right-1 top-0.5 z-20 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
       {sq.points != null && (
-        <span className="pointer-events-none absolute left-1 top-0.5 hidden text-[9px] font-bold text-gold/80 sm:block" title={`${sq.points} points`}>{sq.points}</span>
+        <span className="pointer-events-none absolute left-1 top-0.5 z-20 hidden text-[9px] font-bold text-gold/80 sm:block" title={`${sq.points} points`}>{sq.points}</span>
       )}
       {done && teamColor && (
         <span
-          className="pointer-events-none absolute left-1/2 top-[7%] ml-[14%] flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] font-black text-[#141010]"
+          className="pointer-events-none absolute left-1/2 top-[7%] z-20 ml-[14%] flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] font-black text-[#141010]"
           style={{ background: teamColor }}
           title={`${teamName} finished it`}
         >
@@ -559,7 +559,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
         <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15]">
           <div
             ref={gridRef}
-            className="relative grid gap-1 touch-none select-none"
+            className="relative grid gap-1.5 touch-none select-none sm:gap-2.5"
             style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
           >
             {data.squares.map((sq) => {
@@ -614,7 +614,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   }}
                   onPointerCancel={() => setDrag(null)}
                 >
-                  <div className="pointer-events-none absolute inset-1"><BattleshipShip len={ship.len} vertical={ship.vertical} flag={data.teams.find((t) => t.id === myTeamId)?.color ?? '#e0aa1e'} /></div>
+                  <div className="pointer-events-none absolute inset-0"><BattleshipShip len={ship.len} vertical={ship.vertical} flag={data.teams.find((t) => t.id === myTeamId)?.color ?? '#e0aa1e'} /></div>
                 </div>
               );
             })}
@@ -848,8 +848,8 @@ function LiveView({
             </div>
           </div>
           {target ? (
-            <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15] sm:p-3">
-              <div className="relative grid gap-1" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+            <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15] sm:p-4">
+              <div className="relative grid gap-1.5 sm:gap-2.5" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
                 {data.squares.map((sq) => {
                   const look = lookOn(target.id, sq.cell);
                   const power = rules.powerUps[String(sq.tileId)];
@@ -867,22 +867,22 @@ function LiveView({
                       onClick={() => setSel(sq.cell)}
                       label={`${sq.name}, ${sq.label}, ${WORD[look]}`}
                     >
-                      {sonarCells.has(sq.cell) && <span className="bs-sonar pointer-events-none absolute inset-0 rounded-lg" />}
-                      {power && <span className={`pointer-events-none absolute bottom-0.5 left-0.5 rounded px-1 text-[8px] font-bold ${power === 'sonar' ? 'bg-[#13202a] text-[#bfe6f0]' : 'bg-[#2b1d12] text-[#f3c79a]'}`}>{power === 'sonar' ? 'SONAR' : 'STRIKE'}</span>}
-                      {backers > 0 && <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-gold px-1 text-[9px] font-bold text-brown-dark" title={`${backers} backing`}>{backers}</span>}
+                      {sonarCells.has(sq.cell) && <span className="bs-sonar pointer-events-none absolute z-20 inset-0 rounded-lg" />}
+                      {power && <span className={`pointer-events-none absolute z-20 bottom-0.5 left-0.5 rounded px-1 text-[8px] font-bold ${power === 'sonar' ? 'bg-[#13202a] text-[#bfe6f0]' : 'bg-[#2b1d12] text-[#f3c79a]'}`}>{power === 'sonar' ? 'SONAR' : 'STRIKE'}</span>}
+                      {backers > 0 && <span className="pointer-events-none absolute z-20 bottom-0.5 right-0.5 rounded bg-gold px-1 text-[9px] font-bold text-brown-dark" title={`${backers} backing`}>{backers}</span>}
                     </SeaTile>
                   );
                 })}
                 {data.wrecks.filter((w) => w.teamId === target.id).map((w) => (
                   <div key={`w${w.ship.cell}`} className="pointer-events-none relative z-10 min-h-0 min-w-0" style={spanStyle(w.ship, n)}>
-                    <div className="absolute inset-1.5"><BattleshipShip len={w.ship.len} vertical={w.ship.vertical} sunk flag={target.color} /></div>
+                    <div className="absolute inset-0"><BattleshipShip len={w.ship.len} vertical={w.ship.vertical} sunk flag={target.color} /></div>
                   </div>
                 ))}
                 {(shownFleets?.find((f) => f.teamId === target.id)?.ships ?? [])
                   .filter((s) => !data.wrecks.some((w) => w.teamId === target.id && w.ship.cell === s.cell && w.ship.len === s.len))
                   .map((s) => (
                     <div key={`g${s.cell}`} className="pointer-events-none relative z-10 min-h-0 min-w-0" style={spanStyle(s, n)}>
-                      <div className="absolute inset-1.5"><BattleshipShip len={s.len} vertical={s.vertical} flag={target.color} ghost /></div>
+                      <div className="absolute inset-0"><BattleshipShip len={s.len} vertical={s.vertical} flag={target.color} ghost /></div>
                     </div>
                   ))}
               </div>

@@ -2,8 +2,8 @@
 // the areas that pay a bonus when one team holds all of them, and our own stylised drawing of the
 // world. Pure: the board, the tick, the settings panel and the tests all read this one file.
 //
-// THE DRAWING is hand-traced, simplified coastlines in our own style (no game or wiki map image is
-// used or shipped). Coordinates live in a 1152 × 816 frame; MAP_VIEWBOX crops to the land.
+// THE DRAWING: region outlines traced over the OSRS world map (public/game-modes/gielinor.webp, the
+// MAP_VIEWBOX crop of it). Coordinates live in a 1152 × 816 frame; the board tints them over the map.
 //
 // BORDERS follow real geography where regions touch by land, plus a few sea crossings so the map is
 // one connected board that plays well:

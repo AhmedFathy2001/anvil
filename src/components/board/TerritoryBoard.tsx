@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import type { TerritoryRegionView, TerritoryView } from '@/lib/gameModes/territoryView';
-import { BORDERS, MAP_ISLETS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
+import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 
 const UNCLAIMED = '#8f8170';
 const POLL_MS = 30_000;
@@ -212,33 +212,30 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
           <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
             <svg viewBox={`${W.x} ${W.y} ${W.w} ${W.h}`} className="block h-auto w-full" role="group" aria-label="Map of Gielinor">
               <defs>
-                <radialGradient id="terr-sea" cx="50%" cy="45%" r="75%">
-                  <stop offset="0%" stopColor="#2b3f56" />
-                  <stop offset="100%" stopColor="#15202d" />
-                </radialGradient>
-                <linearGradient id="terr-land" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#5d5038" />
-                  <stop offset="100%" stopColor="#3f3526" />
-                </linearGradient>
-                <pattern id="terr-wave" width="120" height="30" patternUnits="userSpaceOnUse">
-                  <path d="M8 15 q12 -6 24 0 t24 0" fill="none" stroke="rgba(210,230,255,.10)" strokeWidth="2" />
-                  <path d="M68 5 q10 -5 20 0" fill="none" stroke="rgba(210,230,255,.07)" strokeWidth="2" />
-                </pattern>
+                <filter id="terr-soft" x="-10%" y="-10%" width="120%" height="120%">
+                  <feGaussianBlur stdDeviation="7" />
+                </filter>
               </defs>
-              <rect x={W.x} y={W.y} width={W.w} height={W.h} fill="url(#terr-sea)" />
-              <rect x={W.x - 240} y={W.y - 60} width={W.w + 480} height={W.h + 120} fill="url(#terr-wave)" className="terr-waves" />
-              {MAP_ISLETS.map((d, i) => (
-                <path key={i} d={d} fill="#4a4030" stroke="#2a2219" strokeWidth={2} opacity={0.8} />
-              ))}
-              {/* Land, tinted by holder */}
+              {/* The world map itself; regions are tinted over it in their holder's colour. */}
+              <image href="/game-modes/gielinor.webp" x={W.x} y={W.y} width={W.w} height={W.h} preserveAspectRatio="none" />
+              <rect x={W.x} y={W.y} width={W.w} height={W.h} fill="rgba(10,8,8,.18)" />
               {REGIONS.map((r) => {
                 const v = regionOf.get(r.key);
-                const holder = v?.holderTeamId ?? null;
+                const holder = v?.hidden ? null : v?.holderTeamId ?? null;
                 return (
                   <g key={r.key}>
-                    <path d={r.path} fill="url(#terr-land)" stroke="#231c15" strokeWidth={3} strokeLinejoin="round" />
-                    {holder != null && <path d={r.path} fill={colorOf(holder)} opacity={0.5} className={focusRegion?.key === r.key && !setup ? 'terr-pulse' : undefined} />}
-                    {selected?.key === r.key && <path d={r.path} fill="none" stroke="#ffd35c" strokeWidth={4} strokeLinejoin="round" />}
+                    {holder != null && (
+                      <path
+                        d={r.path}
+                        fill={colorOf(holder)}
+                        opacity={0.62}
+                        filter="url(#terr-soft)"
+                        style={{ mixBlendMode: 'color' }}
+                        className={focusRegion?.key === r.key && !setup ? 'terr-pulse' : undefined}
+                      />
+                    )}
+                    {holder != null && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
+                    {selected?.key === r.key && <path d={r.path} fill="rgba(255,211,92,.08)" stroke="#ffd35c" strokeWidth={3} strokeDasharray="10 6" strokeLinejoin="round" />}
                   </g>
                 );
               })}
@@ -287,11 +284,11 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                     }}
                     className="cursor-pointer outline-none [&:focus-visible>rect:first-child]:stroke-[#ffd35c]"
                   >
-                    <rect x={x - 48} y={y - 24} width={96} height={48} rx={9} fill="#1c1714" stroke={isSel ? '#ffd35c' : c} strokeWidth={isSel ? 4 : 2.5} />
-                    <rect x={x - 46.5} y={y - 22.5} width={93} height={6} rx={3} fill={setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : c} />
+                    <rect x={x - 58} y={y - 25} width={116} height={50} rx={9} fill="#1c1714" stroke={isSel ? '#ffd35c' : c} strokeWidth={isSel ? 4 : 2.5} />
+                    <rect x={x - 56.5} y={y - 23.5} width={113} height={6} rx={3} fill={setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : c} />
                     <text x={x} y={y + 2} textAnchor="middle" fontSize={15} fontWeight={800} fill="#f0e7d6">{r.name}</text>
                     <text x={x} y={y + 17} textAnchor="middle" fontSize={11} fontWeight={600} fill={holder != null && !v?.hidden ? c : '#b3a48c'}>
-                      {sub.length > 16 ? `${sub.slice(0, 15)}…` : sub}
+                      {sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
                     </text>
                   </g>
                 );
