@@ -179,9 +179,19 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!looksOf.has(key)) looksOf.set(key, parseLooks(replay.looks?.[key]));
     return looksOf.get(key) ?? null;
   };
+  /** The look an actor is drawn in at this moment (an animation can change what is in its hands). */
+  const looksNow = (s: ActorState): PlayerLooks | null => {
+    const l = looks(s.key);
+    if (!l) return null;
+    try {
+      return view.players.looksDuringSeq(l, s.seq);
+    } catch {
+      return l;
+    }
+  };
   const modelKeyOf = (s: ActorState): string => {
     if (s.npcId >= 0) return `n${s.npcId}`;
-    const l = looks(s.key);
+    const l = looksNow(s);
     return l ? `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}` : '';
   };
   const poses = new Map<string, Pose | null>();
@@ -192,7 +202,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   const actorModel = (s: ActorState, seq: number, frame: number): Model | undefined => {
     if (s.npcId >= 0) return cache.npcModels.getModel(cache.npcTypes.load(s.npcId), seq, frame);
-    const l = looks(s.key);
+    const l = looksNow(s);
     return l ? view.players.getModel(l, seq, frame) : undefined;
   };
   /** Whether this moment mixes the action with the walk/run frame (see interleave.ts). */
@@ -287,6 +297,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     actors.delete(key);
   };
 
+  const failedModels = new Set<string>();
   const showActor = (s: ActorState) => {
     const modelKey = modelKeyOf(s);
     let a = actors.get(s.key);
@@ -304,10 +315,17 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       a.modelKey = modelKey;
       a.poseKey = '';
       let base: Model | undefined;
+      let error: unknown;
       try {
         base = modelKey ? actorModel(s, -1, -1) : undefined;
-      } catch {
+      } catch (e) {
         base = undefined;
+        error = e;
+      }
+      if (!base && !failedModels.has(modelKey)) {
+        // Said once per model, so an actor that never shows has a reason in the console.
+        failedModels.add(modelKey);
+        console.warn(`replay3d: no model for ${s.key} (${modelKey || 'no look recorded'})`, error ?? '');
       }
       if (base) {
         a.mesh = new ActorMesh(base, res);
@@ -317,8 +335,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const poseKey = poseKeyOf(s);
     if (a.mesh && poseKey !== a.poseKey) {
       a.poseKey = poseKey;
-      const p = actorPose(s, modelKey, poseKey);
-      if (p) a.mesh.pose(p);
+      // Worked out only if the actor is drawn this frame (three/culling.ts).
+      a.mesh.pose(() => actorPose(s, modelKey, poseKey));
     }
     // Spot animation on the actor.
     if (s.spot !== a.spotId) {

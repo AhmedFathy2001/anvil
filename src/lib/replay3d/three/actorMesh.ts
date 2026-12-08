@@ -62,6 +62,7 @@ export class ActorMesh {
    */
   constructor(model: Model, res: ActorMeshResources, allSeeThrough = false) {
     this.seeThrough = allSeeThrough;
+    this.object.userData.flushPose = () => this.flushPose();
     const opaque = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
     const alpha = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
     const vx = model.verticesX;
@@ -92,15 +93,15 @@ export class ActorMesh {
         const v = corners[k];
         const u = uvs && layer >= 0 ? uvs[i * 6 + k * 2] : 0;
         const w = uvs && layer >= 0 ? uvs[i * 6 + k * 2 + 1] : 0;
-        target.b.vertex(vx[v], vy[v], vz[v], hsl[k], face.alpha, u, w, layer);
+        target.b.vertex(vx[v], vy[v], vz[v], hsl[k], face.alpha, u, w, layer, face.priority, 1);
         target.verts.push(v);
         target.faces.push(i);
         target.textured.push(face.textureId !== -1 ? 1 : 0);
       }
     }
     for (const [p, mat, order] of [
-      [opaque, res.mats.opaque, 0],
-      [alpha, res.mats.alpha, 1],
+      [opaque, res.mats.actorOpaque, 0],
+      [alpha, res.mats.actorAlpha, 1],
     ] as const) {
       const g = p.b.build();
       if (!g) continue;
@@ -112,8 +113,24 @@ export class ActorMesh {
     }
   }
 
-  /** Moves every corner to a posed frame's vertices (the same model, posed: same vertex order). */
-  pose(p: Pose): void {
+  private pending: Pose | (() => Pose | null) | null = null;
+
+  /**
+   * Moves every corner to a posed frame's vertices (the same model, posed: same vertex order). The
+   * write happens when the mesh is about to be drawn (culling.ts calls flushPose), so actors out of
+   * view cost nothing; `flushPose()` forces it. Given a function, the pose itself is only worked
+   * out then too.
+   */
+  pose(p: Pose | (() => Pose | null)): void {
+    this.pending = p;
+  }
+
+  flushPose(): void {
+    const next = this.pending;
+    if (!next) return;
+    this.pending = null;
+    const p = typeof next === 'function' ? next() : next;
+    if (!p) return;
     for (const pass of this.passes) {
       const pos = pass.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;

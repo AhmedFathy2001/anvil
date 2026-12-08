@@ -29,13 +29,20 @@ export class GeometryBuilder {
   private uv: number[] = [];
   private tex: number[] = [];
   private alpha: number[] = [];
+  private prio: number[] = [];
+  private cull: number[] = [];
 
   get vertexCount(): number {
     return this.pos.length / 3;
   }
 
-  /** One vertex, in cache scene units. `hsl` is the lit 16-bit colour; textured faces use only its lightness. */
-  vertex(x: number, y: number, z: number, hsl: number, alpha: number, u: number, v: number, layer: number): void {
+  /**
+   * One vertex, in cache scene units. `hsl` is the lit 16-bit colour; textured faces use only its
+   * lightness. `priority` is the face's render priority (0-11: the client paints higher ones over
+   * lower ones where they overlap); `cull` 1 drops the face when seen from behind, as the client
+   * does for model faces (terrain is drawn from both sides).
+   */
+  vertex(x: number, y: number, z: number, hsl: number, alpha: number, u: number, v: number, layer: number, priority = 0, cull = 0): void {
     this.pos.push(x * S, -y * S, -z * S);
     if (layer >= 0) {
       const l = (hsl & 0x7f) / 127;
@@ -47,6 +54,8 @@ export class GeometryBuilder {
     this.uv.push(u, v);
     this.tex.push(layer);
     this.alpha.push(alpha / 255);
+    this.prio.push(priority);
+    this.cull.push(cull);
   }
 
   build(): THREE.BufferGeometry | null {
@@ -57,6 +66,8 @@ export class GeometryBuilder {
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('texLayer', new THREE.Float32BufferAttribute(this.tex, 1));
     g.setAttribute('alpha', new THREE.Float32BufferAttribute(this.alpha, 1));
+    g.setAttribute('prio', new THREE.Float32BufferAttribute(this.prio, 1));
+    g.setAttribute('cull', new THREE.Float32BufferAttribute(this.cull, 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -108,9 +119,9 @@ export function addModel(
     const c = model.indices3[i];
     const t = i * 6;
     const u = (k: number) => (uvs && layer >= 0 ? uvs[t + k] : 0);
-    target.vertex(ox + vx[a], oy + vy[a], oz + vz[a], hslA, face.alpha, u(0), u(1), layer);
-    target.vertex(ox + vx[b], oy + vy[b], oz + vz[b], hslB, face.alpha, u(2), u(3), layer);
-    target.vertex(ox + vx[c], oy + vy[c], oz + vz[c], hslC, face.alpha, u(4), u(5), layer);
+    target.vertex(ox + vx[a], oy + vy[a], oz + vz[a], hslA, face.alpha, u(0), u(1), layer, face.priority, 1);
+    target.vertex(ox + vx[b], oy + vy[b], oz + vz[b], hslB, face.alpha, u(2), u(3), layer, face.priority, 1);
+    target.vertex(ox + vx[c], oy + vy[c], oz + vz[c], hslC, face.alpha, u(4), u(5), layer, face.priority, 1);
   }
 }
 

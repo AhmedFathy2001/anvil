@@ -85,7 +85,7 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
     if (npc?.modelIds) modelIds.push(...npc.modelIds);
   }
   const players = new PlayerModelLoader(cache);
-  for (const l of needs.looks) modelIds.push(...players.modelIds(l));
+  for (const l of needs.looks) modelIds.push(...players.modelIds(l, needs.seqIds));
   const seqIds = [...needs.seqIds];
   for (const id of needs.spotAnimIds) {
     const sa = cache.spotAnimTypes.load(id);
