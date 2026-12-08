@@ -6,16 +6,11 @@ import { createPortal } from 'react-dom';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { METAL_LOOK, METALS, type Metal } from '@/lib/accountTiers';
 
+import { fmtCompact } from './fmtCompact';
+
+export { fmtCompact };
 // The small pieces every profile tab draws with: the metal shield, a tier bar, a number that
 // counts up when it scrolls into view, and the section heading.
-
-export function fmtCompact(n: number): string {
-  const abs = Math.abs(n);
-  if (abs >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(abs >= 10_000_000_000 ? 1 : 2)}b`;
-  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(abs >= 100_000_000 ? 0 : abs >= 10_000_000 ? 1 : 2)}m`;
-  if (abs >= 10_000) return `${Math.round(n / 1000)}k`;
-  return Math.round(n).toLocaleString();
-}
 
 /**
  * The game's armour metals as a heraldic kite shield: a bevelled rim, a raised centre ridge, rivets

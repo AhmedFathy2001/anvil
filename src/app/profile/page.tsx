@@ -23,12 +23,12 @@ import { verifyUser } from '@/lib/auth';
 import { avatarUrl } from '@/lib/discord-oauth';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import { buildLocker } from '@/lib/profileLocker';
-import { Suspense } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { getAccountProfile, getMemberProfile } from '@/lib/memberProfile';
 import { apexCharacter } from '@/lib/apexProfiles';
 import { profileLinkState } from '@/lib/profileLink';
 import { pickViewedCharacter, sortFold, type FoldCharacter } from '@/lib/characterFold';
-import CharacterStrip from './CharacterStrip';
+import CharacterSwitch from './CharacterSwitch';
 import { foldStats } from '@/lib/characterFoldRead';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import PlayerCard from './PlayerCard';
@@ -301,17 +301,7 @@ export default async function ProfilePage({
       {viewed && recordsAccount ? (
         // THE CHARACTER VIEW: no owner band — this page is about the character now.
         <>
-          <CharacterStrip
-            displayName={user.displayName}
-            supporterTier={supporterState?.tier.id ?? null}
-            supporterStyle={supporterState?.style ?? null}
-            avatar={avatar}
-            customAvatar={ownMedia.avatar}
-            characters={foldCharacters}
-            selected={viewed}
-            space={space}
-          />
-          <section id="records" className="mt-2 scroll-mt-20" aria-label={`${recordsAccount.rsn}'s profile`}>
+          <section id="records" className="mt-4 scroll-mt-20" aria-label={`${recordsAccount.rsn}'s profile`}>
             <Suspense key={recordsAccount.accountId} fallback={<RecordsSkeleton />}>
               <LockerCharacterProfile
                 clanId={clan.id}
@@ -320,6 +310,18 @@ export default async function ProfilePage({
                 viewer={session}
                 link={link}
                 progressTab={progressTab}
+                switcher={
+                  <CharacterSwitch
+                    displayName={user.displayName}
+                    supporterTier={supporterState?.tier.id ?? null}
+                    supporterStyle={supporterState?.style ?? null}
+                    avatar={avatar}
+                    customAvatar={ownMedia.avatar}
+                    characters={foldCharacters}
+                    selectedId={viewed.accountId}
+                    space={space}
+                  />
+                }
               />
             </Suspense>
           </section>
@@ -460,8 +462,10 @@ async function LockerCharacterProfile({
   viewer,
   link,
   progressTab,
+  switcher,
 }: {
   clanId: number;
+  switcher: ReactNode;
   /** No clan seat to show (a creator space, or a character this clan doesn't seat): its public profile, as /p/ renders it. */
   publicView: boolean;
   rsn: string;
@@ -482,6 +486,7 @@ async function LockerCharacterProfile({
         progressTab={progressTab}
         nameAs="h2"
         variant="embedded"
+        switcher={switcher}
       />
     );
   }
@@ -495,6 +500,7 @@ async function LockerCharacterProfile({
       progressTab={progressTab}
       nameAs="h2"
       variant="embedded"
+      switcher={switcher}
     />
   );
 }
