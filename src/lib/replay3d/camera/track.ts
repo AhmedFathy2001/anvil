@@ -16,24 +16,18 @@ export type TrackFrame = readonly [number, number, readonly ReplayActor[], ...un
 /** World position (1/128 tile) and plane → scene position. */
 export type ToScene = (x: number, y: number, plane: number) => Vec3;
 
-/** Clip length in ms: first tick to the end of the last one. */
+/**
+ * Clip length in ms: first tick to the end of the last one. Ticks play on game time, tick i at
+ * i * TICK_MS (the recorder's own timestamps wobble and jump; see actors.ts).
+ */
 export function clipDuration(frames: readonly TrackFrame[]): number {
-  if (!frames.length) return 0;
-  return frames[frames.length - 1][0] - frames[0][0] + TICK_MS;
+  return frames.length * TICK_MS;
 }
 
 /** Index of the last tick at or before clip time `t` (clamped to the frames). */
 export function tickAt(frames: readonly TrackFrame[], t: number): number {
   if (!frames.length) return -1;
-  const at = frames[0][0] + t;
-  let lo = 0;
-  let hi = frames.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (frames[mid][0] <= at) lo = mid;
-    else hi = mid - 1;
-  }
-  return lo;
+  return Math.max(0, Math.min(frames.length - 1, Math.floor(t / TICK_MS)));
 }
 
 /** Facing (client units, 0 south, 512 west, 1024 north, 1536 east) → unit vector on the scene ground. */
@@ -56,7 +50,7 @@ export function actorTrack(frames: readonly TrackFrame[], toScene: ToScene): Act
     if (i < 0) return [];
     const cur = frames[i];
     const next = frames[i + 1];
-    const f = next ? Math.min(1, Math.max(0, (frames[0][0] + t - cur[0]) / (next[0] - cur[0] || 1))) : 0;
+    const f = next ? Math.min(1, Math.max(0, t / TICK_MS - i)) : 0;
     const nextByKey = new Map<string, ReplayActor>();
     if (next && next[1] === cur[1]) for (const a of next[2]) nextByKey.set(a[0], a);
     return cur[2].map((a) => {

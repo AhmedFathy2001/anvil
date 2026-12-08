@@ -6,40 +6,46 @@ import {
   actorStateAt,
   buildTimeline,
   moveAt,
-  RUN_SPEED,
+  moveMs,
+  RUN_STEP,
+  seqCyclesTo,
   seqFrameAt,
   tickAt,
   TELEPORT_UNITS,
+  tickSkips,
   turnAt,
-  WALK_SPEED,
+  WALK_STEP,
   type SeqTiming,
 } from '../src/lib/replay3d/actors.ts';
-import { buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
+import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
 import { FIXTURE_REPLAY } from '../src/lib/replay3d/fixture.ts';
 import { replayNeedsAll, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { BODY_FIND, BODY_REPLACE, bodyRecolours } from '../src/lib/replay3d/playerColours.ts';
 
 const seq = (lengths: number[], frameStep = -1, maxLoops = 99, looping = false): SeqTiming => ({ lengths, frameStep, maxLoops, looping });
 
-test('seq timing: frames by cycle, ends, loops and frame steps', () => {
+test('seq timing: the client steps frames one cycle late (a counter past the length)', () => {
   const s = seq([3, 2, 5]);
   assert.equal(seqFrameAt(s, 0, false), 0);
-  assert.equal(seqFrameAt(s, 2.9, false), 0);
-  assert.equal(seqFrameAt(s, 3, false), 1);
-  assert.equal(seqFrameAt(s, 5, false), 2);
-  assert.equal(seqFrameAt(s, 9.9, false), 2);
-  assert.equal(seqFrameAt(s, 10, false), -1, 'an action without a frame step ends');
-  assert.equal(seqFrameAt(s, 10, true), 0, 'a pose starts over');
-  assert.equal(seqFrameAt(s, 13, true), 1);
-  // Loops back over its last 2 frames (7 cycles), forever unless `looping` caps it.
+  assert.equal(seqFrameAt(s, 3, false), 0, 'the first frame shows one cycle more than its length');
+  assert.equal(seqFrameAt(s, 4, false), 1);
+  assert.equal(seqFrameAt(s, 5, false), 1);
+  assert.equal(seqFrameAt(s, 6, false), 2);
+  assert.equal(seqFrameAt(s, 10.9, false), 2);
+  assert.equal(seqFrameAt(s, 11, false), -1, 'an action without a frame step ends after 10 + 1 cycles');
+  assert.equal(seqFrameAt(s, 11, true), 0, 'a pose starts over');
+  assert.equal(seqFrameAt(s, 15, true), 1);
+  // Loops back over its last 2 frames (7 cycles + 1), forever unless `looping` caps it.
   const step = seq([3, 2, 5], 2);
-  assert.equal(seqFrameAt(step, 10, false), 1);
-  assert.equal(seqFrameAt(step, 12, false), 2);
-  assert.equal(seqFrameAt(step, 10 + 7 * 50, false), 1);
+  assert.equal(seqFrameAt(step, 11, false), 1);
+  assert.equal(seqFrameAt(step, 14, false), 2);
+  assert.equal(seqFrameAt(step, 11 + 8 * 50, false), 1);
   const capped = seq([3, 2, 5], 2, 2, true);
-  assert.equal(seqFrameAt(capped, 10, false), 1);
-  assert.equal(seqFrameAt(capped, 17, false), -1);
+  assert.equal(seqFrameAt(capped, 11, false), 1);
+  assert.equal(seqFrameAt(capped, 19, false), -1);
   assert.equal(seqFrameAt(seq([]), 0, false), -1);
+  assert.equal(seqCyclesTo(s, 0), 1.5);
+  assert.equal(seqCyclesTo(s, 2), 1 + 5 + 2.5);
 });
 
 test('movement: walk and run speeds, arrive early, teleports wait for the tick', () => {
@@ -47,13 +53,19 @@ test('movement: walk and run speeds, arrive early, teleports wait for the tick',
   assert.deepEqual(moveAt(0, 0, 128, 0, 300, 600), [64, 0]);
   // A diagonal walk step moves both axes together and takes as long as one axis.
   assert.deepEqual(moveAt(0, 0, 128, 128, 300, 600), [64, 64]);
-  // Half a tile at walking speed is done in half the tick, then stands.
-  assert.deepEqual(moveAt(0, 0, 64, 0, 300, 600), [64, 0]);
-  assert.deepEqual(moveAt(0, 0, 64, 0, 150, 600), [32, 0]);
+  // Half a tile at walking pace (4 units a cycle) is done in 16 cycles, then stands.
+  assert.deepEqual(moveAt(0, 0, 64, 0, 300, 600), [60, 0]);
+  assert.deepEqual(moveAt(0, 0, 64, 0, 320, 600), [64, 0]);
+  assert.deepEqual(moveAt(0, 0, 64, 0, 500, 600), [64, 0]);
   // Two tiles: running, the whole tick.
   const [rx] = moveAt(0, 0, 256, 0, 300, 600);
   assert.equal(rx, 128);
-  assert.ok(RUN_SPEED > WALK_SPEED);
+  assert.equal(RUN_STEP, WALK_STEP * 2);
+  // Each axis steps on its own: one tile east and half a tile north walks diagonally, then east.
+  assert.deepEqual(moveAt(0, 0, 128, 64, 300, 600), [64, 64]);
+  assert.equal(moveMs(128, 0), 600);
+  assert.equal(moveMs(64, 0), 320, '16 cycles at 4 units');
+  assert.equal(moveMs(0, 0), 0);
   // Teleport: stays put until the next tick.
   assert.deepEqual(moveAt(0, 0, TELEPORT_UNITS + 1, 0, 500, 600), [0, 0]);
 });
@@ -118,6 +130,144 @@ test('timeline: appear and leave on ticks, restart repeated animations', () => {
   // After the action ran out, the pose shows.
   const late = actorStateAt(tl, me, 2300, timing)!;
   assert.equal(late.seq, 808, 'started at 1200, so 1100 ms in it has ended: the idle pose shows');
+});
+
+test('timeline: tick time, missed ticks snap, an attack sampled twice swings once', () => {
+  // The recorder's clock wobbles, then the client hitched for about ten ticks.
+  assert.deepEqual(tickSkips([0, 618, 1216, 7788, 7814, 8175]), [0, 0, 0, 10, 0, 0]);
+  const frames = [
+    [5000, 0, [A('p', 10, 10, { anim: 2067, pose: 2065 })], [], []],
+    [5618, 0, [A('p', 10, 10, { anim: 2067, pose: 2065 })], [], []],
+    [6216, 0, [A('p', 11, 10, { pose: 819 })], [], []],
+    [12788, 0, [A('p', 20, 10, { pose: 819 })], [], []],
+  ] as [number, number, ReplayActor[], unknown[], unknown[]][];
+  // 2067 is 31 cycles (620 ms): still on at the next tick's sample, so the same swing.
+  const timings: Record<number, SeqTiming> = { 2067: seq([1, 3, 2, 3, 7, 3, 2, 1, 5, 2, 2]), 2065: seq([21]), 819: seq([4, 4]) };
+  const tl = buildTimeline(frames, (id) => (timings[id] ? timings[id].lengths.reduce((a, b) => a + b, 0) * 20 : undefined));
+  assert.deepEqual(tl.times, [0, 600, 1200, 1800], 'tick i at i * 600 ms, whatever the stamps');
+  assert.deepEqual(tl.skips, [0, 0, 0, 10]);
+  const p = tl.tracks.get('p')!;
+  assert.equal(p.samples[1]!.animStart, 0, 'one swing, not two');
+  // Across the missed ticks the actor holds its spot, then is at the next one at once.
+  const before = actorStateAt(tl, p, 1700, (id) => timings[id])!;
+  assert.equal(before.x, 11 * 128 + 64);
+  assert.equal(before.moving, false);
+});
+
+test('poses: walk while moving, the next tick\'s pose once arrived', () => {
+  const frames = [
+    [0, 0, [A('p', 10, 10, { pose: 808 })], [], []],
+    [600, 0, [A('p', 10, 10, { pose: 808 })], [], []],
+    [1200, 0, [A('p', 10.5, 10, { pose: 819 })], [], []],
+    [1800, 0, [A('p', 11, 10, { pose: 808 })], [], []],
+  ] as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const timings: Record<number, SeqTiming> = { 808: seq([5, 5]), 819: seq([4, 4]) };
+  const timing = (id: number) => timings[id];
+  const tl = buildTimeline(frames, () => undefined);
+  const p = tl.tracks.get('p')!;
+  // Set off just after tick 1 (recorded standing): walks in the pose it was caught in at tick 2.
+  assert.equal(actorStateAt(tl, p, 700, timing)!.pose, 819);
+  // Half a tile from tick 2 is done in 320 ms; then it stands in tick 3's pose.
+  assert.equal(actorStateAt(tl, p, 1300, timing)!.pose, 819);
+  assert.equal(actorStateAt(tl, p, 1600, timing)!.pose, 808);
+});
+
+// The newer recording fields: [10] look ref, [11] true tile, [12] action frame, [13] spot list,
+// [14] overheads, [15] overhead text; frame [6] the game cycle.
+const N = (key: string, x: number, y: number, tile: [number, number] | null, more: unknown[] = [], o: { anim?: number; pose?: number; ori?: number } = {}) =>
+  [key, -1, x, y, o.ori ?? 0, o.anim ?? -1, o.pose ?? 808, -1, -1, 0, null, tile ? (tile[0] << 16) | tile[1] : null, ...more] as unknown as ReplayActor;
+
+test('new fields: game cycles time the ticks; the walk follows the recorded spots evenly', () => {
+  const c = (t: number) => t * 128 + 64;
+  // Walking east a tile a tick: the true tile leads, the drawn spot follows a little behind it (4
+  // units a cycle is 32 cycles a tile against 30-cycle ticks).
+  const E = { pose: 819, ori: 1536 };
+  const frames = [
+    [0, 0, [N('p', c(10), c(10), [10, 10], [], { ori: 1536 })], [], [], null, 1000],
+    [600, 0, [N('p', c(10), c(10), [11, 10], [], E)], [], [], null, 1030],
+    [1200, 0, [N('p', c(10) + 120, c(10), [12, 10], [], E)], [], [], null, 1061],
+    [1800, 0, [N('p', c(11) + 112, c(10), [13, 10], [], E)], [], [], null, 1090],
+    [2400, 0, [N('p', c(12) + 104, c(10), [13, 10], [], { ori: 1536 })], [], [], null, 1120],
+  ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const timings: Record<number, SeqTiming> = { 808: seq([5, 5]), 819: seq([4, 4]) };
+  const timing = (id: number) => timings[id];
+  const tl = buildTimeline(frames, () => undefined, () => undefined, { timing });
+  assert.deepEqual(tl.times, [0, 600, 1220, 1800, 2400], 'ticks at their recorded game cycle');
+  const p = tl.tracks.get('p')!;
+  assert.equal(p.sim, undefined, 'drawn from the recorded spots, not a re-stepped path');
+  // Never stands still between ticks while the path has steps queued: an even walk.
+  let stalls = 0;
+  let last = actorStateAt(tl, p, 640, timing)!.x;
+  for (let ms = 660; ms < 1800; ms += 20) {
+    const x = actorStateAt(tl, p, ms, timing)!.x;
+    if (x === last) stalls++;
+    assert.ok(x >= last, 'never steps back');
+    last = x;
+  }
+  assert.equal(stalls, 0);
+  // Standing at the last recorded spot after it.
+  const end = actorStateAt(tl, p, 2590, timing)!;
+  assert.equal(end.x, c(12) + 104, 'stands where it was last recorded');
+  assert.equal(end.moving, false);
+});
+
+test('hostile game cycles fall back to tick time and allocate nothing big', () => {
+  const c = (t: number) => t * 128 + 64;
+  const mk = (cycles: unknown[]) =>
+    cycles.map((cy, i) => [i * 600, 0, [N('p', c(10 + i), c(10), [11 + i, 10])], [], [], null, cy]) as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  for (const bad of [
+    [0, 1e15, 2e15],
+    [100, 50, 130],
+    [0, 30, 30 + 4000],
+    [0, -30, 60],
+    [0, 30.5, 61],
+    [0, Number.NaN, 60],
+    [0, '30', 60],
+  ]) {
+    const tl = buildTimeline(mk(bad), () => undefined);
+    assert.deepEqual(tl.times, [0, 600, 1200], `fell back for ${JSON.stringify(bad)}`);
+    assert.equal(tl.tracks.get('p')!.sim, undefined);
+  }
+});
+
+test('new fields: recorded frame places the action, spots rise and wait, overheads', () => {
+  const timings: Record<number, SeqTiming> = { 2067: seq([1, 3, 2, 3, 7, 3, 2, 1, 5, 2, 2]), 808: seq([5, 5]), 90: seq([20, 20]) };
+  const timing = (id: number) => timings[id];
+  const spotTiming = (id: number) => (id === 7 ? timings[90] : undefined);
+  const dur = (id: number) => (timings[id] ? (timings[id].lengths.reduce((a, b) => a + b, 0) + 1) * 20 : undefined);
+  const frames = [
+    [0, 0, [N('p', 0, 0, null, [0, [[7, 92, 10, 0]], [1, 2], 'Hi'], { anim: 2067 })], [], []],
+    [600, 0, [N('p', 0, 0, null, [10, [[7, 92, 0, 0]], [-1, -1]], { anim: 2067 })], [], []],
+    [1200, 0, [N('p', 0, 0, null, [2], { anim: 2067 })], [], []],
+  ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const tl = buildTimeline(frames, dur, (id) => dur(id === 7 ? 90 : -1), { timing, spotTiming });
+  const p = tl.tracks.get('p')!;
+  // Frame 0 at tick 0: it started half that frame's cycle before.
+  assert.equal(p.samples[0]!.animStart, -10);
+  assert.equal(p.samples[1]!.animStart, -10, 'frame 10 a tick later: the same swing');
+  assert.equal(p.samples[2]!.animStart, 1200 - seqCyclesTo(timings[2067], 2) * 20, 'frame went back: a new swing');
+  const at = (ms: number) => actorStateAt(tl, p, ms, timing, spotTiming)!;
+  assert.equal(at(100).spots.length, 0, 'the spot waits its 10-cycle delay');
+  assert.deepEqual(at(250).spots, [{ id: 7, frame: 0, height: 92 }]);
+  assert.equal(at(700).spots[0]?.frame, 1, 'still the same spot, a tick on');
+  assert.equal(at(100).skull, 1);
+  assert.equal(at(100).prayer, 2);
+  assert.equal(at(100).text, 'Hi');
+  assert.equal(at(700).prayer, -1);
+  assert.equal(at(700).text, null);
+});
+
+test('shots without a source take the attacker on the tile; nobody there, they stay on it', () => {
+  const frames = [
+    [0, 0, [A('a', 10, 10, { anim: 426 }), A('b', 10, 11), A('t', 15, 10)], [], [[1, null, null, 10, 10, 15, 10, 30], [2, null, null, 40, 40, 15, 10, 30]]],
+  ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const tl = buildTimeline(frames, () => 600);
+  const shots = buildShots(frames as unknown as unknown[][], tl.times);
+  attachShots(shots, tl);
+  assert.equal(shots[0].fromKey, 'a');
+  assert.equal(shots[0].toKey, 't');
+  assert.equal(shots[1].fromKey, null, 'nobody near: drawn from the tile');
+  assert.equal(shots[1].toKey, 't');
 });
 
 test('projectiles: leave ahead of the source, arc up, land on the target', () => {

@@ -139,6 +139,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       while (steps[step].label !== 'hitsplats') next();
       show();
       await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
+      await lib.prefetchOverheads(cache, replay.frames, abort.signal);
       if (replay.frames.some((f) => f[5] != null)) {
         next();
         show();
@@ -192,7 +193,15 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         onPick: pick,
       });
       cam.reset();
-      const placeCamera = (now: number) => cam.update(now);
+      // The player's field of view (gameView.ts): the recorded one, else fixed mode's.
+      const placeCamera = (now: number) => {
+        const fov = lib.viewFov(playback.gameView());
+        if (Math.abs(renderer.camera.fov - fov) > 0.01) {
+          renderer.camera.fov = fov;
+          renderer.camera.updateProjectionMatrix();
+        }
+        cam.update(now);
+      };
       renderer.beforeRender.add(placeCamera);
       dispose = () => {
         renderer.beforeRender.delete(placeCamera);
@@ -220,6 +229,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         requests: cache.store.requests,
         playback,
         view,
+        cam,
       };
     })().catch((e: unknown) => {
       clearInterval(poll);

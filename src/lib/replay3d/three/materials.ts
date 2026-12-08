@@ -58,19 +58,26 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
 }
 
 /**
- * How far (tiles) each step of face render priority pulls a face toward the camera. The client paints
- * a model's faces in priority order, so where two parts lie on each other (a platebody over the
- * chest, an emblem on a shield) the higher one wins; with a depth buffer the same faces would fight.
- * Moving along the view ray changes only depth, never where the face lands on screen; 11 steps stay
- * under 1/50 tile, far less than any gap between real layers.
+ * Face render priority. The client paints a model's faces in priority order (0 to 9, higher over
+ * lower, whatever their depth), and fits priorities 10 and 11 in by depth: behind the body they go
+ * under, in front they go over everything. So where two parts lie on each other (a necklace a few
+ * units inside a platebody, an emblem on a shield) the higher priority shows.
+ *
+ * With a depth buffer this is a depth pull toward the camera of PRIORITY_DEPTH_STEP tiles a priority
+ * step (on actors; priorities 10 and 11 get the full pull only on the half of the model nearer the
+ * camera than its origin, none behind). Only the depth moves: the vertex stays exactly where it is
+ * on screen, so faces of different priorities that share an edge never open a crack between them.
+ * Locs (merged into map chunks, no model origin) get a hair of pull, enough to settle coplanar faces.
  */
-const PRIORITY_DEPTH_STEP = 0.0015;
+const PRIORITY_DEPTH_STEP = 2 / 128;
+const LOC_PRIORITY_DEPTH_STEP = 0.0015;
 
 const vertexShader = /* glsl */ `
   in float texLayer;
   in float alpha;
   in float prio;
   in float cull;
+  uniform float actorMode;
   out vec3 vColor;
   out vec2 vUv;
   flat out float vLayer;
@@ -85,9 +92,23 @@ const vertexShader = /* glsl */ `
     vAlpha = alpha;
     vCull = cull;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
-    float d = length(mv.xyz);
-    if (prio > 0.0 && d > 0.001) mv.xyz *= max(0.0, 1.0 - prio * ${PRIORITY_DEPTH_STEP.toFixed(6)} / d);
     gl_Position = projectionMatrix * mv;
+    float pull = 0.0;
+    if (actorMode > 0.5) {
+      if (prio >= 10.0) {
+        vec4 origin = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        if (mv.z > origin.z) pull = 10.0 * ${PRIORITY_DEPTH_STEP.toFixed(6)};
+      } else {
+        pull = prio * ${PRIORITY_DEPTH_STEP.toFixed(6)};
+      }
+    } else {
+      pull = prio * ${LOC_PRIORITY_DEPTH_STEP.toFixed(6)};
+    }
+    float d = length(mv.xyz);
+    if (pull > 0.0 && d > 0.001) {
+      vec4 pulled = projectionMatrix * vec4(mv.xyz * max(0.05, 1.0 - pull / d), 1.0);
+      gl_Position.z = pulled.z / pulled.w * gl_Position.w;
+    }
   }
 `;
 
@@ -142,22 +163,23 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     fog: { value: new THREE.Vector4(0, 0, 1e6, 2e6) },
     fogColor: { value: new THREE.Color(0, 0, 0) },
   };
-  const make = (transparent: boolean, side: THREE.Side) =>
+  const make = (transparent: boolean, actor: boolean) =>
     new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader,
       fragmentShader,
-      uniforms,
+      // Its own actorMode; the rest are the same uniform objects (so fog is still set once).
+      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 } },
       vertexColors: true,
-      side,
+      side: actor ? ACTOR_SIDE : THREE.DoubleSide,
       transparent,
       depthWrite: !transparent,
     });
   return {
-    opaque: make(false, THREE.DoubleSide),
-    alpha: make(true, THREE.DoubleSide),
-    actorOpaque: make(false, ACTOR_SIDE),
-    actorAlpha: make(true, ACTOR_SIDE),
+    opaque: make(false, false),
+    alpha: make(true, false),
+    actorOpaque: make(false, true),
+    actorAlpha: make(true, true),
   };
 }
 

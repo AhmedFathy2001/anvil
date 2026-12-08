@@ -13,11 +13,10 @@
  * client's spots (centre, above, left, right). Health bars are the client's default 30×5 green over
  * red, shown while the recorder saw one (hpRatio ≥ 0).
  */
-import { CYCLE_MS } from './actors';
+import { CYCLE_MS, tickAt, type Timeline } from './actors';
 import { IDX, type ReplayCache } from './cache';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { Container } from './rs/cache/Container';
-import { hudScaleFor } from './hud/draw';
 import { GlyphFont } from './hud/font';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
@@ -69,6 +68,38 @@ export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
     }
   });
   return out;
+}
+
+/**
+ * Gives a shot recorded without its source (or target) the actor standing on or next to that end's
+ * tile at the tick it was fired: the one on the tile first, then one whose action started that
+ * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. Edits the
+ * shots in place.
+ */
+export function attachShots(shots: ShotEvent[], tl: Timeline): void {
+  const pick = (tx: number, ty: number, i: number, other: string | null): string | null => {
+    let best: string | null = null;
+    let bestScore = Infinity;
+    for (const tr of tl.tracks.values()) {
+      if (tr.key === other) continue;
+      const s = tr.samples[i];
+      if (!s) continue;
+      const d = Math.max(Math.abs((s.x >> 7) - tx), Math.abs((s.y >> 7) - ty));
+      if (d > 1) continue;
+      const fresh = s.anim >= 0 && s.animStart > tl.times[i] - CYCLE_MS * 30;
+      const score = d * 4 - (fresh ? 2 : 0) - (s.anim >= 0 ? 1 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = tr.key;
+      }
+    }
+    return best;
+  };
+  for (const sh of shots) {
+    const i = tickAt(tl.times, sh.start);
+    if (!sh.fromKey) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
+    if (!sh.toKey) sh.toKey = pick(sh.toX >> 7, sh.toY >> 7, i, sh.fromKey);
+  }
 }
 
 export const PROJECTILE = { startHeight: 43 * 4, endHeight: 31 * 4, slope: 16, startDistance: 64 } as const;
@@ -375,6 +406,93 @@ export class HitsplatArt {
     this.splats.set(key, out);
     return out;
   }
+
+  /** Frame `index` of a sprite group as a canvas (overhead icons), or null. */
+  frame(group: number, index: number): HTMLCanvasElement | null {
+    const key = `f${group},${index}`;
+    if (this.splats.has(key)) return this.splats.get(key) ?? null;
+    const f = index >= 0 ? this.frames(group)?.[index] : undefined;
+    let out: HTMLCanvasElement | null = null;
+    if (f) {
+      const sf = new Surface(f.canvasWidth, f.canvasHeight);
+      sf.sprite(f, 0, 0);
+      out = toCanvas(sf);
+    }
+    this.splats.set(key, out);
+    return out;
+  }
+
+  /** A line of text in a cache font, in one colour with the client's black shadow (overhead text). */
+  text(fontId: number, text: string, colour: number): HTMLCanvasElement | null {
+    const key = `t${fontId},${colour},${text}`;
+    if (this.splats.has(key)) return this.splats.get(key) ?? null;
+    const font = this.font(fontId);
+    let out: HTMLCanvasElement | null = null;
+    if (font && text) {
+      const sf = new Surface(font.width(text) + 1, font.ascent + 4);
+      font.draw(sf, text, 0, font.ascent, colour, 0x000000);
+      out = toCanvas(sf);
+    }
+    this.splats.set(key, out);
+    return out;
+  }
+}
+
+function toCanvas(sf: Surface): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = sf.width;
+  c.height = sf.height;
+  c.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, sf.width, sf.height), 0, 0);
+  return c;
+}
+
+/** Sprite groups of the overhead icons (the frame is the icon's index) and the overhead text font. */
+export const OVERHEAD = { SKULLS: 439, PRAYERS: 440, FONT: 496, TEXT_COLOUR: 0xffff00 } as const;
+
+/** Whether a replay records overhead icons or text (frame actors' [14] / [15]). */
+export function hasOverheads(frames: readonly (readonly unknown[])[]): boolean {
+  return frames.some((f) => Array.isArray(f[2]) && (f[2] as unknown[][]).some((a) => Array.isArray(a) && (a[14] != null || a[15] != null)));
+}
+
+/** Fetches the overhead icon groups and font when the replay has overheads. */
+export async function prefetchOverheads(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
+  if (!hasOverheads(frames)) return;
+  await cache.store.fetchGroups([OVERHEAD.SKULLS, OVERHEAD.PRAYERS, OVERHEAD.FONT].map((s) => [IDX.SPRITES, s] as const), signal);
+}
+
+/**
+ * An actor's overheads as the client stacks them above the point at its height + 15: the skull 30
+ * game pixels up, the protection prayer 25 above that, each centred (25 wide); the overhead text in
+ * yellow centred at its height. `(x, y)` is the height + 15 point, `ty` the height point, in CSS
+ * pixels; `s` the game-pixel scale. Text is drawn as glyphs on a canvas, never as markup.
+ */
+export function drawOverheads(
+  ctx: CanvasRenderingContext2D,
+  art: HitsplatArt,
+  o: { skull: number; prayer: number; text: string | null },
+  x: number,
+  y: number,
+  ty: number,
+  s: number,
+): void {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  let up = 30;
+  for (const [group, index] of [
+    [OVERHEAD.SKULLS, o.skull],
+    [OVERHEAD.PRAYERS, o.prayer],
+  ] as const) {
+    if (index < 0) continue;
+    const img = art.frame(group, index);
+    if (!img) continue;
+    ctx.drawImage(img, Math.round(x - 12 * s), Math.round(y - up * s), img.width * s, img.height * s);
+    up += 25;
+  }
+  if (o.text) {
+    const img = art.text(OVERHEAD.FONT, o.text, OVERHEAD.TEXT_COLOUR);
+    if (img) ctx.drawImage(img, Math.round(x - (img.width * s) / 2), Math.round(ty - img.height * s), img.width * s, img.height * s);
+  }
+  ctx.restore();
 }
 
 /** Fetches the hitsplat types and the sprites the replay's hit types draw with. */
@@ -428,14 +546,6 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
     drawText(ctx, text, x, y + s, 0xffffff, s);
   }
   ctx.restore();
-}
-
-/**
- * How much bigger than the game's own pixels to draw hitsplats and health bars on a view `h` CSS
- * pixels tall: the interface's curve (hud/draw.ts hudScaleFor), never under 1, in half steps.
- */
-export function splatScale(h: number): number {
-  return Math.max(1, hudScaleFor(h));
 }
 
 function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour: number, s: number): void {

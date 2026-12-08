@@ -36,10 +36,18 @@ export function webgl2Supported(): boolean {
 
 /** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */
 /**
- * Pixel ratio while playing in the page: capped at 1.5, which looks the same on a high-density
- * screen at a fraction of the pixels. Exports set their own size at ratio 1 (export/clip.ts).
+ * Pixel ratio while playing in the page: the screen's, up to 2 (sharp on a high-density screen).
+ * The render loop steps it down while frames run slow and back up when they recover (start()).
+ * Exports set their own size at ratio 1 (export/clip.ts).
  */
-export const LIVE_PIXEL_RATIO_MAX = 1.5;
+export const LIVE_PIXEL_RATIO_MAX = 2;
+/** The lowest the loop lowers it to, and how far a step goes. */
+const LIVE_PIXEL_RATIO_MIN = 1;
+const PIXEL_RATIO_STEP = 0.25;
+/** Frames per check, and the mean frame times (ms) that step the ratio down and back up. */
+const PACE_FRAMES = 45;
+const SLOW_FRAME_MS = 26;
+const FAST_FRAME_MS = 15;
 export function livePixelRatio(): number {
   return Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, LIVE_PIXEL_RATIO_MAX);
 }
@@ -228,9 +236,45 @@ export class ReplayRenderer {
   }
 
   start(): void {
+    // Pixel ratio by pace: frames slow for a whole check step it down; three fast checks in a row
+    // step it back up, never above where it last ran slow (so it settles instead of see-sawing).
+    let last = 0;
+    let sum = 0;
+    let count = 0;
+    let fastChecks = 0;
+    let ceiling = livePixelRatio();
+    const pace = (now: number) => {
+      // Not while an export drives the renderer (it sets its own size on the instance).
+      if (Object.hasOwn(this, 'renderOnce') || document.hidden) {
+        last = 0;
+        return;
+      }
+      if (last) {
+        sum += Math.min(250, now - last);
+        count++;
+      }
+      last = now;
+      if (count < PACE_FRAMES) return;
+      const mean = sum / count;
+      sum = count = 0;
+      const ratio = this.renderer.getPixelRatio();
+      if (mean > SLOW_FRAME_MS && ratio > LIVE_PIXEL_RATIO_MIN) {
+        ceiling = ratio - PIXEL_RATIO_STEP;
+        this.renderer.setPixelRatio(Math.max(LIVE_PIXEL_RATIO_MIN, ceiling));
+        this.fit();
+        fastChecks = 0;
+      } else if (mean < FAST_FRAME_MS && ratio < Math.min(ceiling, livePixelRatio())) {
+        if (++fastChecks >= 3) {
+          this.renderer.setPixelRatio(Math.min(ceiling, livePixelRatio(), ratio + PIXEL_RATIO_STEP));
+          this.fit();
+          fastChecks = 0;
+        }
+      } else fastChecks = 0;
+    };
     const loop = (now: number) => {
       this.frame = requestAnimationFrame(loop);
       this.renderOnce(now);
+      pace(now);
     };
     loop(performance.now());
   }

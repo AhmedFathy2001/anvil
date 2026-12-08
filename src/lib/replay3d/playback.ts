@@ -31,10 +31,11 @@
  */
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
+import { attachShots, buildHits, buildShots, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { gameViews, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -90,6 +91,8 @@ export interface Playback {
    * w×h 2D canvas (for exports and previews that use their own camera and size).
    */
   paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number): void;
+  /** The player's recorded game view at `ms` (default: now), or fixed mode's when not recorded (gameView.ts). */
+  gameView(ms?: number): GameView;
   stats(): PlaybackStats;
   dispose(): void;
 }
@@ -115,9 +118,8 @@ interface ActorEntry {
   modelKey: string;
   mesh: ActorMesh | null;
   poseKey: string;
-  spotId: number;
-  spot: ActorMesh | null;
-  spotPoseKey: string;
+  /** Spot animations on it, by their place in the actor's list. */
+  spots: { id: number; mesh: ActorMesh | null; poseKey: string }[];
   root: THREE.Group;
 }
 
@@ -166,10 +168,23 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const sa = spotType(id);
     return sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
   };
-  const durationOf = (t: SeqTiming | undefined) => (t ? seqDurationCycles(t) * CYCLE_MS : undefined);
+  const durationOf = (t: SeqTiming | undefined) => (t ? seqPlayCycles(t) * CYCLE_MS : undefined);
 
-  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)));
+  const npcType = (id: number) => {
+    try {
+      return cache.npcTypes.load(id);
+    } catch {
+      return null;
+    }
+  };
+  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)), {
+    timing,
+    spotTiming,
+    turnSpeed: (id) => npcType(id)?.rotationSpeed ?? 32,
+    size: (id) => npcType(id)?.size ?? 1,
+  });
   const shots = buildShots(replay.frames as unknown[][], tl.times);
+  attachShots(shots, tl);
   const art = new HitsplatArt(cache);
   const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
 
@@ -181,7 +196,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   /** The look an actor is drawn in at this moment (an animation can change what is in its hands). */
   const looksNow = (s: ActorState): PlayerLooks | null => {
-    const l = looks(s.key);
+    const l = looks(s.look);
     if (!l) return null;
     try {
       return view.players.looksDuringSeq(l, s.seq);
@@ -292,7 +307,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const a = actors.get(key);
     if (!a) return;
     a.mesh?.dispose();
-    a.spot?.dispose();
+    for (const sp of a.spots) sp.mesh?.dispose();
     renderer.removeActor(key);
     actors.delete(key);
   };
@@ -303,7 +318,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     let a = actors.get(s.key);
     if (!a) {
       const handle = renderer.setActor(s.key, undefined);
-      a = { modelKey: '', mesh: null, poseKey: '', spotId: -1, spot: null, spotPoseKey: '', root: handle.root };
+      a = { modelKey: '', mesh: null, poseKey: '', spots: [], root: handle.root };
       actors.set(s.key, a);
     }
     if (a.modelKey !== modelKey) {
@@ -338,27 +353,36 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       // Worked out only if the actor is drawn this frame (three/culling.ts).
       a.mesh.pose(() => actorPose(s, modelKey, poseKey));
     }
-    // Spot animation on the actor.
-    if (s.spot !== a.spotId) {
-      if (a.spot) {
-        a.root.remove(a.spot.object);
-        a.spot.dispose();
-        a.spot = null;
+    // Spot animations on the actor, each raised by its height (the client draws it that far up).
+    for (let i = 0; i < Math.max(a.spots.length, s.spots.length); i++) {
+      const want = s.spots[i];
+      let have = a.spots[i];
+      if (have && (!want || have.id !== want.id)) {
+        if (have.mesh) {
+          a.root.remove(have.mesh.object);
+          have.mesh.dispose();
+        }
+        have = a.spots[i] = { id: -1, mesh: null, poseKey: '' };
       }
-      a.spotId = s.spot;
-      a.spotPoseKey = '';
-      const m = s.spot >= 0 ? spotModel(s.spot) : null;
-      if (m) {
-        a.spot = new ActorMesh(m, res, true);
-        scaleSpot(a.spot.object, s.spot);
-        a.root.add(a.spot.object);
+      if (!want) continue;
+      if (!have || have.id !== want.id) {
+        const m = spotModel(want.id);
+        have = a.spots[i] = { id: want.id, mesh: m ? new ActorMesh(m, res, true) : null, poseKey: '' };
+        if (have.mesh) {
+          scaleSpot(have.mesh.object, want.id);
+          a.root.add(have.mesh.object);
+        }
+      }
+      if (have.mesh) {
+        have.mesh.object.position.y = want.height / 128;
+        if (have.poseKey !== String(want.frame)) {
+          have.poseKey = String(want.frame);
+          const p = spotPose(want.id, want.frame);
+          if (p) have.mesh.pose(p);
+        }
       }
     }
-    if (a.spot && a.spotPoseKey !== String(s.spotFrame)) {
-      a.spotPoseKey = String(s.spotFrame);
-      const p = spotPose(s.spot, s.spotFrame);
-      if (p) a.spot.pose(p);
-    }
+    while (a.spots.length > s.spots.length && a.spots[a.spots.length - 1].id < 0) a.spots.pop();
     renderer.placeActor(s.key, s.x, s.y, s.orientation, s.plane);
   };
 
@@ -449,8 +473,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * then its hitsplats (around half its height, in their slots), farthest actor first, so a nearer
    * actor's bar is never cut up by a farther actor's splats and vice versa.
    */
+  const views = gameViews(replay.frames as unknown[][]);
+  const viewAt = (ms: number) => views[tickAt(tl.times, ms)] ?? views[0];
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
-    const s = splatScale(h);
+    // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
+    const s = viewPixelScale(viewAt(ms), h);
     const p = new THREE.Vector3();
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();
@@ -465,7 +492,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const a = actors.get(key);
       if (!a?.mesh || !a.root.visible) continue;
       const hasBar = st.hpRatio >= 0 && st.hpScale > 0;
-      if (!hasBar && !byKey.has(key)) continue;
+      const hasHead = st.skull >= 0 || st.prayer >= 0 || !!st.text;
+      if (!hasBar && !hasHead && !byKey.has(key)) continue;
       shown.push({ a, st, d: a.root.position.distanceToSquared(camPos), key });
     }
     shown.sort((x, y) => y.d - x.d);
@@ -476,6 +504,15 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         p.y += height + 15 / 128;
         const sc = toScreen(cam, p, w, h);
         if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+      }
+      if (st.skull >= 0 || st.prayer >= 0 || st.text) {
+        p.copy(a.root.position);
+        p.y += height + 15 / 128;
+        const sc = toScreen(cam, p, w, h);
+        p.copy(a.root.position);
+        p.y += height;
+        const tc = toScreen(cam, p, w, h);
+        if (sc && tc) drawOverheads(c, art, st, sc[0], sc[1], tc[1], s);
       }
       const list = byKey.get(key);
       if (!list) continue;
@@ -614,6 +651,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       frameCbs.add(cb);
       return () => frameCbs.delete(cb);
     },
+    gameView: (ms) => viewAt(ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
     actorsAt(ms) {

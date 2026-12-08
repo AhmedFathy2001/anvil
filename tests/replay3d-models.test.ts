@@ -108,3 +108,11 @@ test('draw distance centres where the camera looks at the ground', async () => {
   cam.updateMatrixWorld();
   assert.ok(Number.isFinite(cameraFocus(cam, 0, new THREE.Vector3()).z));
 });
+
+test('gaps: a move farther than running could cover is never slid across', () => {
+  const at = (x: number) => ['p1', -1, x, 0, 0, -1, 808] as unknown as ReplayActor;
+  const tele: (ReplayActor | undefined)[] = [at(0), undefined, at(128 * 6)];
+  assert.deepEqual(fillGaps(tele), [], '6 tiles in 2 ticks is a teleport');
+  const run: (ReplayActor | undefined)[] = [at(0), undefined, at(128 * 4)];
+  assert.deepEqual(fillGaps(run), [1], '4 tiles in 2 ticks is a run');
+});
