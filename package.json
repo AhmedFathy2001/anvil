@@ -266,14 +266,18 @@
     "test:reachout": "npx tsx --test tests/reach-out.test.ts",
     "test:feedbacksurveys": "npx tsx --test tests/feedback-surveys.test.ts",
     "test:clanboosts": "npx tsx --test --test-concurrency=1 tests/clan-boost-rules.test.ts tests/clan-boosts-db.test.ts",
-    "test:handovers": "npx tsx --test --test-concurrency=1 tests/space-handover-rules.test.ts tests/space-handovers-db.test.ts"
+    "test:handovers": "npx tsx --test --test-concurrency=1 tests/space-handover-rules.test.ts tests/space-handovers-db.test.ts",
+    "test:replay3d": "npx tsx --test --test-concurrency=4 tests/replay3d*.test.ts"
   },
   "dependencies": {
     "archiver": "^5.3.2",
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
+    "fflate": "^0.8.4",
+    "gl-matrix": "^3.4.4",
     "jose": "^6.2.3",
+    "mp4-muxer": "5.2.2",
     "next": "^16.4.6",
     "nodemailer": "10.4.0",
     "osrs-json-hiscores": "^2.25.0",
@@ -282,6 +286,7 @@
     "react-dom": "19.2.3",
     "sharp": "^0.35.5",
     "tailwind-merge": "^3.6.0",
+    "three": "^0.187.0",
     "ws": "^8.22.0"
   },
   "devDependencies": {
@@ -292,10 +297,12 @@
     "@types/pg": "^8.21.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31.8",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
+    "seek-bzip": "^2.0.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
     "typescript": "^5"

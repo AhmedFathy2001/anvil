@@ -1,0 +1,386 @@
+/**
+ * The interface overlay: the player's own resizable-mode HUD (orbs by the minimap, the side panel
+ * with inventory, worn equipment and prayers, xp drops) drawn from cache sprites and item models.
+ *
+ *   const assets = new HudAssets(cache);                 // after prefetchHud
+ *   const timeline = hudTimeline(replay.frames);         // state.ts
+ *   drawHud(ctx, hudFrame(timeline, t), layout, t);      // t: replay time in ticks (fractional)
+ *
+ * Each region is composed at 1x on a Surface (pure) and scaled onto the canvas with nearest-neighbour
+ * sampling, so the same call draws the page overlay and exported video frames.
+ */
+import { IDX, type ReplayCache } from '../cache';
+import { Container } from '../rs/cache/Container';
+import { ByteBuffer } from '../rs/io/ByteBuffer';
+import { GlyphFont } from './font';
+import { renderItemIcon, iconSpec, showsStack, stackText, type PixelSprite } from './itemIcon';
+import { EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
+import { decodeSprites, type SpriteFrame } from './sprites';
+import { Surface } from './surface';
+
+export type HudTab = 'inventory' | 'equipment' | 'prayer';
+
+/** Decoded sprites, fonts and item icons, built on first use from prefetched groups. */
+export class HudAssets {
+  private readonly sprites = new Map<number, SpriteFrame[] | null>();
+  private readonly icons = new Map<number, PixelSprite | null>();
+  private readonly fonts = new Map<number, GlyphFont | null>();
+  /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
+  panelMemo: { key: unknown[]; surface: Surface } | null = null;
+
+  constructor(readonly cache: ReplayCache) {}
+
+  frames(id: number): SpriteFrame[] | null {
+    if (!this.sprites.has(id)) {
+      let out: SpriteFrame[] | null = null;
+      if (this.cache.store.holds(IDX.SPRITES, id)) {
+        try {
+          out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
+        } catch {
+          out = null;
+        }
+      }
+      this.sprites.set(id, out);
+    }
+    return this.sprites.get(id) ?? null;
+  }
+
+  sprite(id: number): SpriteFrame | undefined {
+    return this.frames(id)?.[0];
+  }
+
+  font(id: number): GlyphFont | null {
+    if (!this.fonts.has(id)) {
+      const f = this.frames(id);
+      this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f) : null);
+    }
+    return this.fonts.get(id) ?? null;
+  }
+
+  /** The icon of an item at a quantity (keyed by the stack variant the quantity picks). */
+  icon(id: number, qty: number): PixelSprite | undefined {
+    let key: number;
+    try {
+      key = iconSpec(this.cache, id, qty).obj.id;
+    } catch {
+      return undefined;
+    }
+    if (!this.icons.has(key)) {
+      let out: PixelSprite | null = null;
+      try {
+        out = renderItemIcon(this.cache, id, qty) ?? null;
+      } catch (e) {
+        console.warn('[replay3d hud] item icon', id, e);
+      }
+      this.icons.set(key, out);
+    }
+    return this.icons.get(key) ?? undefined;
+  }
+
+  showsStack(id: number, qty: number): boolean {
+    try {
+      return showsStack(this.cache, id, qty);
+    } catch {
+      return qty > 1;
+    }
+  }
+}
+
+export interface HudLayout {
+  /** Canvas size in device pixels. */
+  width: number;
+  height: number;
+  /** Device pixels per interface pixel (1 = the game at 1x). */
+  scale: number;
+  tab: HudTab;
+  assets: HudAssets;
+}
+
+/** What one drawn frame shows: the state at the tick and the xp drops still floating. */
+export interface HudFrame {
+  state: HudState;
+  xp: HudXpEvent[];
+}
+
+/** XP drops stay up this many ticks. */
+export const XP_DROP_TICKS = 4;
+
+/** The frame for replay time `t` (in ticks) from a whole-replay timeline (state.ts hudTimeline). */
+export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
+  const i = Math.max(0, Math.min(timeline.length - 1, Math.floor(t)));
+  return { state: timeline[i], xp: recentXp(timeline, i, XP_DROP_TICKS) };
+}
+
+/**
+ * A scale for a canvas `heightPx` tall: the game's 1x interface on an 800-pixel-tall view, in half
+ * steps above that (so pixels stay even), and smoothly smaller below it, never under half.
+ */
+export function hudScaleFor(heightPx: number): number {
+  const s = heightPx / 800;
+  return s >= 1 ? Math.round(s * 2) / 2 : Math.max(0.5, Math.round(s * 20) / 20);
+}
+
+// Side panel geometry (interface pixels): stone rows above and below, edges either side of the background.
+export const PANEL_W = 242;
+export const PANEL_H = 37 + 261 + 37;
+const PANEL_INNER_X = 26;
+const PANEL_INNER_Y = 37;
+const STONE_X = [0, 38, 71, 104, 137, 170, 203, 241];
+const TOP_TABS: (HudTab | null)[] = [null, null, null, 'inventory', 'equipment', 'prayer', null];
+const TOP_ICONS = [SPRITE.ICON_COMBAT, SPRITE.ICON_STATS, SPRITE.ICON_QUEST, SPRITE.ICON_INVENTORY, SPRITE.ICON_EQUIPMENT, SPRITE.ICON_PRAYER, SPRITE.ICON_MAGIC];
+const BOTTOM_ICONS = [904, -1, 905, 907, 908, 909, 910];
+
+// Orb region (interface pixels), anchored to the top-right corner; xp drops float in its left part.
+export const ORBS_W = 232;
+export const ORBS_H = 150;
+const ORB_POS: [number, number][] = [
+  [142, 6], // hitpoints
+  [142, 40], // prayer
+  [152, 72], // run
+  [174, 97], // special
+];
+
+export interface HudRegion {
+  x: number;
+  y: number;
+  surface: Surface;
+}
+
+/** Where the side panel and the orbs sit on a canvas (device pixels), and the panel's tab stones. */
+export function hudRects(layout: Pick<HudLayout, 'width' | 'height' | 'scale'>) {
+  const s = layout.scale;
+  const panel = { x: Math.round(layout.width - PANEL_W * s), y: Math.round(layout.height - PANEL_H * s), w: PANEL_W * s, h: PANEL_H * s };
+  const orbs = { x: Math.round(layout.width - ORBS_W * s), y: 0, w: ORBS_W * s, h: ORBS_H * s };
+  return { panel, orbs };
+}
+
+/** The panel's three switchable tab stones, in device pixels. */
+export function hudTabRects(layout: Pick<HudLayout, 'width' | 'height' | 'scale'>): { tab: HudTab; x: number; y: number; w: number; h: number }[] {
+  const { panel } = hudRects(layout);
+  const out: { tab: HudTab; x: number; y: number; w: number; h: number }[] = [];
+  TOP_TABS.forEach((tab, i) => {
+    if (tab) out.push({ tab, x: panel.x + STONE_X[i] * layout.scale, y: panel.y, w: (STONE_X[i + 1] - STONE_X[i]) * layout.scale, h: 37 * layout.scale });
+  });
+  return out;
+}
+
+/** The tab under a device-pixel point on the canvas, if it's one of the panel's tab stones. */
+export function hudTabAt(layout: Pick<HudLayout, 'width' | 'height' | 'scale'>, px: number, py: number): HudTab | null {
+  const { panel } = hudRects(layout);
+  const x = (px - panel.x) / layout.scale;
+  const y = (py - panel.y) / layout.scale;
+  if (y < 0 || y >= 37) return null;
+  for (let i = 0; i < 7; i++) if (x >= STONE_X[i] && x < STONE_X[i + 1]) return TOP_TABS[i];
+  return null;
+}
+
+/** Orb text colour: green when full through yellow to red when empty (as the game's orbs). */
+export function orbColor(value: number, max: number): number {
+  const r = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  const red = r <= 0.5 ? 255 : Math.round(255 * (1 - r) * 2);
+  const green = r >= 0.5 ? 255 : Math.round(255 * r * 2);
+  return (red << 16) | (green << 8);
+}
+
+function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number): void {
+  if (it.id < 0) return;
+  sf.pixels(a.icon(it.id, it.qty), x, y);
+  if (a.showsStack(it.id, it.qty)) {
+    const f = a.font(FONT.P11);
+    const { text, color } = stackText(it.qty);
+    f?.draw(sf, text, x, y + 9, color);
+  }
+}
+
+function drawInventory(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {
+  // 4 x 7 grid, 42 x 36 pitch, as the inventory interface lays it out.
+  for (let i = 0; i < 28; i++) drawItem(sf, a, st.inv[i], ox + 16 + (i % 4) * 42, oy + 8 + Math.floor(i / 4) * 36);
+}
+
+/** Equipment slot positions in the worn-equipment panel (panel-inner pixels), by equipment slot. */
+const EQ_POS: Record<number, [number, number]> = {
+  0: [77, 6], // head
+  1: [36, 45], // cape
+  2: [77, 45], // amulet
+  13: [118, 45], // ammo
+  3: [21, 85], // weapon
+  4: [77, 85], // body
+  5: [133, 85], // shield
+  7: [77, 125], // legs
+  9: [21, 165], // gloves
+  10: [77, 165], // boots
+  12: [133, 165], // ring
+};
+
+function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {
+  const tile = a.sprite(SPRITE.EQUIPMENT_TILE);
+  const link = 0x4b3f30;
+  // The little links between slots.
+  for (const [x0, y0, x1, y1] of [
+    [95, 42, 95, 45],
+    [95, 81, 95, 85],
+    [95, 121, 95, 125],
+    [95, 161, 95, 165],
+    [57, 103, 77, 103],
+    [113, 103, 133, 103],
+    [39, 121, 39, 165],
+    [151, 121, 151, 165],
+  ]) sf.fillRect(ox + x0 - 1, oy + y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0), link);
+  for (const [slotStr, [x, y]] of Object.entries(EQ_POS)) {
+    const slot = Number(slotStr);
+    sf.sprite(tile, ox + x, oy + y);
+    const it = st.eq[slot];
+    if (it && it.id >= 0) drawItem(sf, a, it, ox + x, oy + y + 2);
+    else sf.sprite(a.sprite(EQ_SLOT_ICONS[slot]), ox + x + 2, oy + y + 2, 255);
+  }
+}
+
+function drawPrayers(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {
+  const glow = a.sprite(SPRITE.PRAYER_GLOW);
+  PRAYERS.forEach(([bit, on, off], i) => {
+    const x = ox + 6 + (i % 5) * 37;
+    const y = oy + 6 + Math.floor(i / 5) * 37;
+    const active = prayerOn(st.pray, bit);
+    if (active) sf.sprite(glow, x - 2, y - 2);
+    // Every prayer shows as available (the replay doesn't record levels or unlocks).
+    sf.sprite(a.sprite(on) ?? a.sprite(off), x, y);
+  });
+  const f = a.font(FONT.P11);
+  if (f && st.orbs) f.drawCentered(sf, `${st.orbs.prayer} / ${st.orbs.maxPrayer}`, ox + 95, oy + 252, 0xff981f);
+}
+
+function drawPanel(a: HudAssets, st: HudState, tab: HudTab): Surface {
+  const sf = new Surface(PANEL_W, PANEL_H);
+  sf.sprite(a.sprite(SPRITE.EDGE_LEFT), 0, PANEL_INNER_Y);
+  sf.sprite(a.sprite(SPRITE.SIDE_BACKGROUND), PANEL_INNER_X, PANEL_INNER_Y);
+  sf.sprite(a.sprite(SPRITE.EDGE_RIGHT), PANEL_INNER_X + 190, PANEL_INNER_Y);
+  sf.sprite(a.sprite(SPRITE.TABS_TOP_ROW), 0, 0);
+  sf.sprite(a.sprite(SPRITE.TABS_BOTTOM_ROW), 0, PANEL_H - 37);
+  for (let i = 0; i < 7; i++) {
+    const x = STONE_X[i];
+    const w = STONE_X[i + 1] - x;
+    if (TOP_TABS[i] === tab) {
+      const hl = i === 0 ? SPRITE.STONE_SELECTED_TOP_LEFT : i === 6 ? SPRITE.STONE_SELECTED_TOP_RIGHT : SPRITE.STONE_SELECTED_MIDDLE;
+      sf.sprite(a.sprite(hl), x, 0);
+    }
+    const ix = x + Math.round((w - 33) / 2);
+    sf.sprite(a.sprite(TOP_ICONS[i]), ix, 0);
+    if (BOTTOM_ICONS[i] >= 0) sf.sprite(a.sprite(BOTTOM_ICONS[i]), ix, PANEL_H - 37);
+  }
+  if (tab === 'inventory') drawInventory(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  else if (tab === 'equipment') drawEquipment(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  else drawPrayers(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  return sf;
+}
+
+function drawOrb(sf: Surface, a: HudAssets, x: number, y: number, value: number, max: number, fill: number, icon: number, text?: string): void {
+  sf.sprite(a.sprite(SPRITE.ORB_FRAME), x, y);
+  const ratio = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  const empty = 26 - Math.round(26 * ratio);
+  sf.sprite(a.sprite(fill), x + 27, y + 4, 255, [empty, 26]);
+  sf.sprite(a.sprite(SPRITE.ORB_EMPTY), x + 27, y + 4, 255, [0, empty]);
+  sf.sprite(a.sprite(icon), x + 27, y + 4);
+  a.font(FONT.P11)?.drawCentered(sf, text ?? String(value), x + 15, y + 26, orbColor(value, max));
+}
+
+/** Seconds per tick, for xp drop motion. */
+const TICK_S = 0.6;
+/** Xp drops rise at the game's pace: about 50 interface pixels a second. */
+const XP_RISE = 50;
+
+function drawOrbs(a: HudAssets, frame: HudFrame, t: number): Surface {
+  const sf = new Surface(ORBS_W, ORBS_H);
+  const o = frame.state.orbs;
+  if (o) {
+    const praying = frame.state.pray !== 0;
+    drawOrb(sf, a, ...ORB_POS[0], o.hp, o.maxHp, SPRITE.ORB_HITPOINTS, SPRITE.ORB_ICON_HITPOINTS);
+    drawOrb(
+      sf,
+      a,
+      ...ORB_POS[1],
+      o.prayer,
+      o.maxPrayer,
+      praying ? SPRITE.ORB_PRAYER_ACTIVE : SPRITE.ORB_PRAYER,
+      praying ? SPRITE.ORB_ICON_PRAYER_ACTIVE : SPRITE.ORB_ICON_PRAYER,
+    );
+    drawOrb(sf, a, ...ORB_POS[2], o.run, 100, SPRITE.ORB_RUN, SPRITE.ORB_ICON_RUN);
+    drawOrb(sf, a, ...ORB_POS[3], o.spec, 100, SPRITE.ORB_SPECIAL, SPRITE.ORB_ICON_SPECIAL);
+  }
+  sf.sprite(a.sprite(SPRITE.ORB_XP), 112, 8);
+
+  // Xp drops: one line per tick's gains (skill icons, then the total), rising from below the xp orb.
+  const font = a.font(FONT.P12);
+  const byTick = new Map<number, HudXpEvent[]>();
+  for (const d of frame.xp) byTick.set(d.tick, [...(byTick.get(d.tick) ?? []), d]);
+  const right = 132;
+  for (const [tick, drops] of byTick) {
+    const age = (t - tick) * TICK_S;
+    if (age < 0) continue;
+    const baseline = Math.round(ORBS_H - 10 - age * XP_RISE);
+    if (baseline < 14) continue;
+    const alpha = baseline < 40 ? Math.round((255 * (baseline - 14)) / 26) : 255;
+    const total = drops.reduce((n, d) => n + d.amount, 0);
+    const text = total.toLocaleString('en-US');
+    let x = right - (font?.width(text) ?? 0);
+    font?.draw(sf, text, x, baseline, 0xffffff, 0x000000, alpha);
+    for (const d of [...drops].reverse()) {
+      const icon = a.sprite(SKILL_ICONS[d.skill] ?? -1);
+      if (!icon) continue;
+      const w = icon.width;
+      x -= w + 2;
+      sf.sprite({ ...icon, offsetX: 0, offsetY: 0 }, x, baseline - icon.height + 2, alpha);
+    }
+  }
+  return sf;
+}
+
+/** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
+export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
+  if (!frame.state.known) return [];
+  const { panel, orbs } = hudRects(layout);
+  const a = layout.assets;
+  const st = frame.state;
+  const key = [st.inv, st.eq, st.pray, st.orbs, layout.tab];
+  if (!a.panelMemo || a.panelMemo.key.some((k, i) => k !== key[i])) a.panelMemo = { key, surface: drawPanel(a, st, layout.tab) };
+  return [
+    { x: orbs.x, y: orbs.y, surface: drawOrbs(a, frame, t) },
+    { x: panel.x, y: panel.y, surface: a.panelMemo.surface },
+  ];
+}
+
+type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+let scratch: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
+
+function scratchCanvas(w: number, h: number) {
+  if (!scratch) {
+    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = canvas.getContext('2d') as Canvas2D | null;
+    if (!ctx) throw new Error('2D canvas unavailable');
+    scratch = { canvas, ctx };
+  }
+  if (scratch.canvas.width < w) scratch.canvas.width = w;
+  if (scratch.canvas.height < h) scratch.canvas.height = h;
+  return scratch;
+}
+
+/**
+ * Draws the HUD for `frame` onto `ctx` (whose canvas is layout.width x layout.height), over whatever
+ * is there. `t` is replay time in ticks; it moves the xp drops between ticks.
+ */
+export function drawHud(ctx: Canvas2D, frame: HudFrame, layout: HudLayout, t: number): void {
+  const regions = renderHudRegions(frame, layout, t);
+  if (!regions.length) return;
+  const smoothing = ctx.imageSmoothingEnabled;
+  // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
+  ctx.imageSmoothingEnabled = layout.scale < 1;
+  for (const r of regions) {
+    const { width: w, height: h, data } = r.surface;
+    const s = scratchCanvas(w, h);
+    s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
+    s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, Math.round(w * layout.scale), Math.round(h * layout.scale));
+  }
+  ctx.imageSmoothingEnabled = smoothing;
+}

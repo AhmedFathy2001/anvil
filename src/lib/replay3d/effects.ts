@@ -1,0 +1,468 @@
+/**
+ * Projectiles, hitsplats and health bars.
+ *
+ * Projectiles follow the client's flight: launched a little ahead of the source (64 units toward the
+ * target), at 43×4 units above the ground, landing at 31×4, rising first at the slope's angle (16 →
+ * about 22°) and arcing down under a constant pull chosen so it lands on the target at the last cycle.
+ * The recorder keeps only the spotanim, the two tiles (or the target actor) and the flight length, so
+ * heights and slope are the client's usual ones.
+ *
+ * Hitsplats are drawn from the cache: the hitsplat type's config (config group 32; decoder ported
+ * from RuneLite's cache library HitSplatLoader, BSD-2-Clause, see THIRD_PARTY_NOTICES.md) names its
+ * sprites, text colour, how long it shows and how it fades; up to four stack on an actor in the
+ * client's spots (centre, above, left, right). Health bars are the client's default 30×5 green over
+ * red, shown while the recorder saw one (hpRatio ≥ 0).
+ */
+import { CYCLE_MS } from './actors';
+import { IDX, type ReplayCache } from './cache';
+import { ByteBuffer } from './rs/io/ByteBuffer';
+import { Container } from './rs/cache/Container';
+import { hudScaleFor } from './hud/draw';
+import { GlyphFont } from './hud/font';
+import { decodeSprites, type SpriteFrame } from './hud/sprites';
+import { Surface } from './hud/surface';
+
+/** Config group of hitsplat types (index 2). */
+export const HITSPLAT_GROUP = 32;
+
+// ---------------------------------------------------------------------------------------------------
+// Projectiles
+
+/** A recorded shot: [spotanimId, fromKey, toKey, fromTileX, fromTileY, toTileX, toTileY, cycles]. */
+export type ReplayShot = [number, string | null, string | null, number, number, number, number, number];
+
+export interface ShotEvent {
+  id: number;
+  fromKey: string | null;
+  toKey: string | null;
+  /** World position, 1/128 tile. */
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  /** ms from replay start. */
+  start: number;
+  end: number;
+  cycles: number;
+}
+
+export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
+  const out: ShotEvent[] = [];
+  frames.forEach((f, i) => {
+    const shots = f[4];
+    if (!Array.isArray(shots)) return;
+    for (const s of shots as ReplayShot[]) {
+      if (!Array.isArray(s) || typeof s[0] !== 'number') continue;
+      const cycles = Math.max(1, s[7] | 0);
+      out.push({
+        id: s[0],
+        fromKey: s[1] ?? null,
+        toKey: s[2] ?? null,
+        fromX: s[3] * 128 + 64,
+        fromY: s[4] * 128 + 64,
+        toX: s[5] * 128 + 64,
+        toY: s[6] * 128 + 64,
+        start: times[i],
+        end: times[i] + cycles * CYCLE_MS,
+        cycles,
+      });
+    }
+  });
+  return out;
+}
+
+export const PROJECTILE = { startHeight: 43 * 4, endHeight: 31 * 4, slope: 16, startDistance: 64 } as const;
+
+/** Client angle units (2048 a turn) per radian. */
+const ANGLE = 2048 / (2 * Math.PI);
+
+export interface ProjectilePoint {
+  /** World position, 1/128 tile. */
+  x: number;
+  y: number;
+  /** Height above the source's ground, units (up is positive). */
+  h: number;
+  /** Client angle units: yaw 0 south, 512 west; pitch up is positive. */
+  yaw: number;
+  pitch: number;
+}
+
+/**
+ * Where a projectile is `c` cycles into its flight of `cycles`. Heights are relative: `groundFrom`
+ * and `groundTo` are the ground heights (units, up positive) under the two ends.
+ */
+export function projectileAt(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  groundFrom: number,
+  groundTo: number,
+  cycles: number,
+  c: number,
+  p: { startHeight: number; endHeight: number; slope: number; startDistance: number } = PROJECTILE,
+): ProjectilePoint {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
+  const d = Math.hypot(dx, dy);
+  const x0 = d > 0 ? fromX + (dx * p.startDistance) / d : fromX;
+  const y0 = d > 0 ? fromY + (dy * p.startDistance) / d : fromY;
+  const z0 = groundFrom + p.startHeight;
+  const z1 = groundTo + p.endHeight;
+  const T = Math.max(1, cycles);
+  const t = Math.min(T, Math.max(0, c));
+  const vx = (toX - x0) / T;
+  const vy = (toY - y0) / T;
+  const speed = Math.hypot(vx, vy);
+  const vz = speed * Math.tan(p.slope * 0.02454369);
+  const a = (2 * (z1 - z0 - vz * T)) / (T * T);
+  const vzNow = vz + a * t;
+  return {
+    x: x0 + vx * t,
+    y: y0 + vy * t,
+    h: z0 + vz * t + 0.5 * a * t * t,
+    yaw: (Math.atan2(vx, vy) * ANGLE + 1024 + 2048) % 2048,
+    pitch: Math.atan2(vzNow, speed) * ANGLE,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Hits
+
+/** A recorded hit: [actorKey, amount, hitsplatType]. */
+export type ReplayHit = [string, number, number];
+
+export interface HitEvent {
+  key: string;
+  amount: number;
+  type: number;
+  start: number;
+  /** Which of the client's four spots it takes (0 centre, 1 above, 2 left, 3 right). */
+  slot: number;
+}
+
+/** Every hit, in its tick, slotted the way the client stacks up to four on one actor. */
+export function buildHits(frames: unknown[][], times: number[], showMs = 70 * CYCLE_MS): HitEvent[] {
+  const out: HitEvent[] = [];
+  const busy = new Map<string, number[]>();
+  frames.forEach((f, i) => {
+    const hits = f[3];
+    if (!Array.isArray(hits)) return;
+    for (const h of hits as ReplayHit[]) {
+      if (!Array.isArray(h) || typeof h[0] !== 'string') continue;
+      const t = times[i];
+      const until = busy.get(h[0]) ?? [0, 0, 0, 0];
+      let slot = until.findIndex((u) => u <= t);
+      if (slot < 0) slot = until.indexOf(Math.min(...until));
+      until[slot] = t + showMs;
+      busy.set(h[0], until);
+      out.push({ key: h[0], amount: h[1] | 0, type: h[2] | 0, start: t, slot });
+    }
+  });
+  return out;
+}
+
+/** The client's spot offsets (screen pixels, before scaling) for hitsplat slots 0-3. */
+export const HITSPLAT_SLOTS: readonly [number, number][] = [
+  [0, 0],
+  [0, -20],
+  [-15, -10],
+  [15, -10],
+];
+
+// ---------------------------------------------------------------------------------------------------
+// Hitsplat types (config group 32)
+
+export interface HitsplatType {
+  font: number;
+  textColour: number;
+  icon: number;
+  left: number;
+  middle: number;
+  right: number;
+  scrollX: number;
+  scrollY: number;
+  format: string;
+  displayCycles: number;
+  fadeStart: number;
+  textOffsetY: number;
+  /** Varbit-chosen variants (the last entry is the default) or null. */
+  multi: number[] | null;
+}
+
+/**
+ * Decodes a hitsplat type. Port of RuneLite cache's HitSplatLoader, Copyright (c) 2020, Hexagon
+ * <hexagon@fking.work>, BSD-2-Clause (licence text in THIRD_PARTY_NOTICES.md).
+ */
+export function decodeHitsplat(data: Int8Array): HitsplatType {
+  const d: HitsplatType = {
+    font: -1,
+    textColour: 0xffffff,
+    icon: -1,
+    left: -1,
+    middle: -1,
+    right: -1,
+    scrollX: 0,
+    scrollY: 0,
+    format: '',
+    displayCycles: 70,
+    fadeStart: -1,
+    textOffsetY: 0,
+    multi: null,
+  };
+  const b = new ByteBuffer(data);
+  while (b.remaining > 0) {
+    const op = b.readUnsignedByte();
+    if (op === 0) break;
+    else if (op === 1) d.font = b.readBigSmart();
+    else if (op === 2) d.textColour = b.readMedium() & 0xffffff;
+    else if (op === 3) d.icon = b.readBigSmart();
+    else if (op === 4) d.left = b.readBigSmart();
+    else if (op === 5) d.middle = b.readBigSmart();
+    else if (op === 6) d.right = b.readBigSmart();
+    else if (op === 7) d.scrollX = b.readShort();
+    else if (op === 8) {
+      b.readByte();
+      d.format = b.readString();
+    } else if (op === 9) d.displayCycles = b.readUnsignedShort();
+    else if (op === 10) d.scrollY = b.readShort();
+    else if (op === 11) d.fadeStart = 0;
+    else if (op === 12) b.readUnsignedByte();
+    else if (op === 13) d.textOffsetY = b.readShort();
+    else if (op === 14) d.fadeStart = b.readUnsignedShort();
+    else if (op === 17 || op === 18) {
+      b.readUnsignedShort();
+      b.readUnsignedShort();
+      let id = -1;
+      if (op === 18) {
+        id = b.readUnsignedShort();
+        if (id === 0xffff) id = -1;
+      }
+      const len = b.readUnsignedByte();
+      const multi: number[] = [];
+      for (let i = 0; i <= len; i++) {
+        const v = b.readUnsignedShort();
+        multi.push(v === 0xffff ? -1 : v);
+      }
+      multi.push(id);
+      d.multi = multi;
+    } else break;
+  }
+  return d;
+}
+
+/** The text a hitsplat shows for an amount ("%1" is the amount). */
+export function hitsplatText(t: HitsplatType, amount: number): string {
+  return t.format.split('%1').join(String(amount));
+}
+
+/** Opacity of a hitsplat `c` cycles in (0 when gone). */
+export function hitsplatAlpha(t: HitsplatType, c: number): number {
+  if (c < 0 || c >= t.displayCycles) return 0;
+  if (t.fadeStart < 0 || c < t.fadeStart) return 1;
+  const span = t.displayCycles - t.fadeStart;
+  return span > 0 ? Math.max(0, 1 - (c - t.fadeStart) / span) : 0;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Drawing (browser only)
+
+/** Font hitsplats without their own use (the client's plain 11). */
+const HITSPLAT_FONT = 494;
+
+/** Hitsplat types and their sprites and fonts, read from the cache (prefetchHitsplats first). */
+export class HitsplatArt {
+  private readonly types = new Map<number, HitsplatType | null>();
+  private readonly groups = new Map<number, SpriteFrame[] | null>();
+  private readonly fonts = new Map<number, GlyphFont | null>();
+  private readonly splats = new Map<string, HTMLCanvasElement | null>();
+
+  constructor(private readonly cache: ReplayCache) {}
+
+  type(id: number, depth = 0): HitsplatType | null {
+    if (this.types.has(id)) return this.types.get(id) ?? null;
+    let t: HitsplatType | null = null;
+    try {
+      const file = this.cache.configArchive(HITSPLAT_GROUP).getFile(id);
+      if (file) t = decodeHitsplat(file.data);
+      if (t?.multi && depth < 2) {
+        const pick = t.multi.find((v) => v >= 0) ?? -1;
+        t = pick >= 0 ? this.type(pick, depth + 1) : t;
+      }
+    } catch {
+      t = null;
+    }
+    this.types.set(id, t);
+    return t;
+  }
+
+  /** A sprite group, decoded with its alpha plane (hud/sprites.ts): the anti-aliased rims stay soft, not speckled. */
+  private frames(id: number): SpriteFrame[] | null {
+    if (id < 0) return null;
+    if (!this.groups.has(id)) {
+      let out: SpriteFrame[] | null = null;
+      try {
+        if (this.cache.store.holds(IDX.SPRITES, id)) out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
+      } catch {
+        out = null;
+      }
+      this.groups.set(id, out);
+    }
+    return this.groups.get(id) ?? null;
+  }
+
+  sprite(id: number): SpriteFrame | null {
+    return this.frames(id)?.[0] ?? null;
+  }
+
+  font(id: number): GlyphFont | null {
+    const fid = id >= 0 ? id : HITSPLAT_FONT;
+    if (!this.fonts.has(fid)) {
+      const f = this.frames(fid);
+      this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f) : null);
+    }
+    return this.fonts.get(fid) ?? null;
+  }
+
+  /**
+   * One hitsplat (sprites and number) drawn at the game's own size, pixel for pixel, as the client
+   * lays it out: icon, left cap, the middle tiled under the text, right cap, all centred on one line.
+   * Null when the type has no sprites (the caller draws a plain disc).
+   */
+  splat(t: HitsplatType, text: string): HTMLCanvasElement | null {
+    const key = `${t.icon},${t.left},${t.middle},${t.right},${t.font},${t.textColour},${t.textOffsetY},${text}`;
+    if (this.splats.has(key)) return this.splats.get(key) ?? null;
+    const icon = this.sprite(t.icon);
+    const left = this.sprite(t.left);
+    const mid = this.sprite(t.middle);
+    const right = this.sprite(t.right);
+    let out: HTMLCanvasElement | null = null;
+    if (icon || left || mid || right) {
+      const font = this.font(t.font);
+      const tw = font ? font.width(text) : text.length * 6;
+      const fw = (f: SpriteFrame | null) => (f ? f.canvasWidth : 0);
+      const midW = mid ? Math.max(tw, fw(mid)) : 0;
+      const width = fw(icon) + fw(left) + midW + fw(right);
+      const height = Math.max(...[icon, left, mid, right].map((f) => (f ? f.canvasHeight : 0)), font ? font.ascent + 2 : 0);
+      const sf = new Surface(width, height);
+      let x = 0;
+      const put = (f: SpriteFrame | null) => {
+        if (!f) return;
+        sf.sprite(f, x, Math.floor((height - f.canvasHeight) / 2));
+        x += f.canvasWidth;
+      };
+      put(icon);
+      put(left);
+      const textX = mid ? x + ((midW - tw) >> 1) : icon && !left && !right ? (width - tw) >> 1 : x;
+      if (mid) {
+        for (let px = 0; px < midW; px += mid.canvasWidth) sf.sprite(mid, x + Math.min(px, midW - mid.canvasWidth), Math.floor((height - mid.canvasHeight) / 2));
+        x += midW;
+      }
+      put(right);
+      if (font && text) font.draw(sf, text, textX, Math.floor((height + font.ascent) / 2) + t.textOffsetY, t.textColour);
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      c.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+      out = c;
+    }
+    this.splats.set(key, out);
+    return out;
+  }
+}
+
+/** Fetches the hitsplat types and the sprites the replay's hit types draw with. */
+export async function prefetchHitsplats(cache: ReplayCache, hitTypes: number[], signal?: AbortSignal): Promise<void> {
+  if (!hitTypes.length) return;
+  await cache.store.fetchGroups([[IDX.CONFIGS, HITSPLAT_GROUP]], signal);
+  const art = new HitsplatArt(cache);
+  const spriteIds = new Set<number>();
+  for (const id of hitTypes) {
+    const t = art.type(id);
+    if (t) for (const s of [t.icon, t.left, t.middle, t.right]) if (s >= 0) spriteIds.add(s);
+    if (t) spriteIds.add(t.font >= 0 ? t.font : HITSPLAT_FONT);
+  }
+  if (spriteIds.size) await cache.store.fetchGroups([...spriteIds].map((s) => [IDX.SPRITES, s] as const), signal);
+}
+
+const FALLBACK_COLOURS: Record<number, string> = { 12: '#2b5fbf', 13: '#2b5fbf', 65: '#2f8f2f', 5: '#1d6b63', 4: '#c8a000', 6: '#b04ab4' };
+
+/**
+ * Draws one hitsplat centred at (x, y) (CSS pixels), `c` cycles in, `s` times its game size. The
+ * splat is built at the game's size and scaled without smoothing, so edges stay crisp.
+ */
+export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | null, hit: HitEvent, x: number, y: number, c: number, s: number): void {
+  const t = art?.type(hit.type) ?? null;
+  const shown = t ?? { ...decodeHitsplat(new Int8Array([0])), format: '%1' };
+  const alpha = hitsplatAlpha(shown, c);
+  if (alpha <= 0) return;
+  const u = shown.displayCycles > 0 ? c / shown.displayCycles : 0;
+  x += shown.scrollX * u * s;
+  y += shown.scrollY * u * s;
+  const text = hitsplatText(shown, hit.amount);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const img = t && art ? art.splat(t, text) : null;
+  if (img) {
+    ctx.imageSmoothingEnabled = false;
+    const w = img.width * s;
+    const h = img.height * s;
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
+  } else {
+    // No art: a round splat in the type's colour.
+    const r = 11 * s;
+    ctx.fillStyle = FALLBACK_COLOURS[hit.type] ?? '#b01c1c';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, s);
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.stroke();
+    ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
+    drawText(ctx, text, x, y + s, 0xffffff, s);
+  }
+  ctx.restore();
+}
+
+/**
+ * How much bigger than the game's own pixels to draw hitsplats and health bars on a view `h` CSS
+ * pixels tall: the interface's curve (hud/draw.ts hudScaleFor), never under 1, in half steps.
+ */
+export function splatScale(h: number): number {
+  return Math.max(1, hudScaleFor(h));
+}
+
+function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour: number, s: number): void {
+  if (!text) return;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#000';
+  ctx.fillText(text, x + s, y + s);
+  ctx.fillStyle = `#${colour.toString(16).padStart(6, '0')}`;
+  ctx.fillText(text, x, y);
+}
+
+/** The client's default health bar: 30×5, green over red, centred on x with its top at y. */
+export function drawHealthBar(ctx: CanvasRenderingContext2D, ratio: number, scale: number, x: number, y: number, s: number): void {
+  if (ratio < 0 || scale <= 0) return;
+  const w = 30 * s;
+  const h = 5 * s;
+  let green = Math.round((Math.min(ratio, scale) * w) / scale);
+  if (ratio > 0 && green < s) green = s;
+  const x0 = Math.round(x - w / 2);
+  const y0 = Math.round(y);
+  ctx.fillStyle = '#ff0000';
+  ctx.fillRect(x0, y0, w, h);
+  ctx.fillStyle = '#00ff00';
+  ctx.fillRect(x0, y0, green, h);
+}
+
+/** Hits showing at `ms`. */
+export function hitsAt(hits: HitEvent[], ms: number, maxMs = 200 * CYCLE_MS): HitEvent[] {
+  return hits.filter((h) => h.start <= ms && ms - h.start < maxMs);
+}
+
+/** Shots in the air at `ms`. */
+export function shotsAt(shots: ShotEvent[], ms: number): ShotEvent[] {
+  return shots.filter((s) => s.start <= ms && ms < s.end);
+}

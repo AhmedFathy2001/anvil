@@ -1,0 +1,19 @@
+/**
+ * The player's own interface over a replay (inventory, worn equipment, prayers, orbs, xp drops),
+ * from the replay's `ui` data and the game cache's sprites, fonts and item models.
+ *
+ *   await prefetchHud(cache, replay.frames);              // items' configs and models, sprites, fonts
+ *   const assets = new HudAssets(cache);
+ *   const timeline = hudTimeline(replay.frames);          // the state at every tick
+ *   drawHud(ctx, hudFrame(timeline, t), { width, height, scale, tab: 'inventory', assets }, t);
+ */
+export { drawHud, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
+export type { HudFrame, HudLayout, HudRegion, HudTab } from './draw';
+export { GlyphFont } from './font';
+export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
+export { FONT, hudNeeds, hudObjIds, hudSpriteIds, PRAYERS, SKILL_ICONS, SPRITE, type HudNeeds } from './plan';
+export { prefetchHud, type HudPrefetchStats } from './prefetch';
+export { decodeSprites, type SpriteFrame } from './sprites';
+export { applyHudPatch, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
+export type { HudItem, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent } from './state';
+export { Surface } from './surface';

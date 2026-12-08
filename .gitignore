@@ -83,3 +83,6 @@ docs/PLUGIN_SUBMISSION.md
 
 # Written by `next dev` on every start; local only.
 /AGENTS.md
+
+# OSRS cache split for the 3D replay viewer (scripts/osrs-cache/fetch.ts)
+.osrs-cache/

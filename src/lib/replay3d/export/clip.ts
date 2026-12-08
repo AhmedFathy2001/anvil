@@ -1,0 +1,128 @@
+/**
+ * Exporting a directed clip: for each output frame, seek playback to its clip time, put the camera
+ * where the shots say, draw the scene at the export size, then the layers (hitsplats, interface),
+ * then the branding on top, and hand the
+ * frame to the encoder. Deterministic: same shots, same trim, same video.
+ */
+import * as THREE from 'three';
+
+import { applyPose } from '../camera/three';
+import { poseAtTime } from '../camera/shots';
+import type { ActorsAt, PresetId, Shot } from '../camera/types';
+import { drawOverlay, type OverlayFonts } from '../overlay/draw';
+import { outputLength, phaseAt, type Branding, type MomentCard } from '../overlay/timeline';
+import type { ReplayRenderer } from '../three/ReplayRenderer';
+import { encodeFrames, type EncodedClip } from './encode';
+import { EXPORT_FPS, frameCount, outputSize, type Aspect, type Quality } from './formats';
+import type { PlaybackLike } from './playback';
+
+const size = new THREE.Vector2();
+
+/** Draws the scene with `camera` into the renderer's canvas at w×h (resizing its buffer only when needed). */
+export function renderScene(r: ReplayRenderer, camera: THREE.PerspectiveCamera, w: number, h: number): HTMLCanvasElement {
+  if (r.renderer.getPixelRatio() !== 1) r.renderer.setPixelRatio(1);
+  r.renderer.getSize(size);
+  if (size.x !== w || size.y !== h) r.renderer.setSize(w, h, false);
+  if (camera.aspect !== w / h) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  r.renderer.render(r.scene, camera);
+  return r.renderer.domElement;
+}
+
+/**
+ * Pauses the viewer's own drawing (and its orbit camera) while the Director draws into the same
+ * WebGL canvas. The before-render hooks still run each frame, so the playback clock keeps going.
+ * Returns the undo, which also puts the canvas back to its on-page size.
+ */
+export function holdLiveLoop(r: ReplayRenderer): () => void {
+  const target = r as unknown as { renderOnce: (now?: number) => void };
+  target.renderOnce = (now = performance.now()) => {
+    for (const f of r.beforeRender) f(now);
+  };
+  return () => {
+    delete (target as Partial<typeof target>).renderOnce; // back to the prototype's
+    const c = r.renderer.domElement;
+    const w = c.clientWidth || 800;
+    const h = c.clientHeight || 450;
+    r.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.renderer.setSize(w, h, false);
+    r.camera.aspect = w / h;
+    r.camera.updateProjectionMatrix();
+  };
+}
+
+/**
+ * A layer drawn over the scene and under the branding (hitsplats, the interface): w×h at scene
+ * time `sceneMs`, through `camera`.
+ */
+export type ClipLayer = (ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, sceneMs: number) => void;
+
+export interface ClipSpec {
+  renderer: ReplayRenderer;
+  playback: PlaybackLike;
+  actorsAt: ActorsAt;
+  subject: string;
+  /** Saved shots; when empty the whole clip uses `preset`. */
+  shots: readonly Shot[];
+  preset: PresetId;
+  /** Trim, clip ms. */
+  inMs: number;
+  outMs: number;
+  aspect: Aspect;
+  quality: Quality;
+  branding: Branding;
+  moments?: readonly MomentCard[];
+  fonts?: OverlayFonts;
+  /** Drawn in order between the scene and the branding. */
+  layers?: readonly ClipLayer[];
+  /** One of the layers is the player's interface (the corner mark moves clear of it). */
+  interfaceShown?: boolean;
+}
+
+/** Output length (trim plus end card), ms. */
+export const clipOutputMs = (s: Pick<ClipSpec, 'inMs' | 'outMs' | 'branding'>) => outputLength(Math.max(0, s.outMs - s.inMs), s.branding);
+
+/** Draws output time `t` of a clip onto a 2D canvas of w×h. */
+export async function drawClipFrame(spec: ClipSpec, ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, t: number): Promise<void> {
+  const clipMs = Math.max(0, spec.outMs - spec.inMs);
+  const ph = phaseAt(t, clipMs, spec.branding);
+  const at = spec.inMs + ph.sceneMs;
+  await spec.playback.seek(at);
+  // No saved shots: the one preset runs from the in-point.
+  const shots = spec.shots.length ? spec.shots : [{ id: 'all', at: spec.inMs, preset: spec.preset }];
+  const pose = poseAtTime(shots, { actorsAt: spec.actorsAt, subject: spec.subject, aspect: w / h }, at, spec.preset);
+  applyPose(camera, pose);
+  const gl = renderScene(spec.renderer, camera, w, h);
+  ctx.drawImage(gl, 0, 0, w, h);
+  for (const layer of spec.layers ?? []) layer(ctx, camera, w, h, at);
+  drawOverlay(ctx, w, h, { t, clipMs, inMs: spec.inMs, branding: spec.branding, moments: spec.moments, fonts: spec.fonts, interfaceShown: spec.interfaceShown });
+}
+
+export interface ExportRun {
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+  forceFallback?: boolean;
+}
+
+/** Renders and encodes the whole clip. Hold the live loop (holdLiveLoop) around this. */
+export async function exportClip(spec: ClipSpec, run: ExportRun = {}): Promise<EncodedClip> {
+  const { width, height } = outputSize(spec.aspect, spec.quality);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('No 2D canvas');
+  const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 500);
+  const frames = frameCount(clipOutputMs(spec), EXPORT_FPS);
+  return encodeFrames({
+    canvas,
+    frames,
+    fps: EXPORT_FPS,
+    signal: run.signal,
+    onProgress: run.onProgress,
+    forceFallback: run.forceFallback,
+    draw: (_i, ms) => drawClipFrame(spec, ctx, camera, width, height, ms),
+  });
+}

@@ -63,6 +63,16 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // Vendored OSRS cache decoders (rs-map-viewer, BSD-2-Clause; see THIRD_PARTY_NOTICES.md). Kept
+    // close to upstream so fixes can be diffed against it, so its own style is not rewritten here.
+    files: ["src/lib/replay3d/rs/**", "src/lib/replay3d/util/**"],
+    rules: {
+      "@typescript-eslint/no-unused-vars": "off",
+      "prefer-const": "off",
+      "@typescript-eslint/no-this-alias": "off",
+    },
+  },
+  {
     // `useTestDatabase()` is not a React hook — it stands a Postgres database up for one suite. The
     // rules-of-hooks check goes by the `use` prefix alone, so it fired once per DB-backed suite:
     // every error `npm run lint` reported was this same false positive, twenty-one of them, which

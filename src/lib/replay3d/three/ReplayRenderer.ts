@@ -1,0 +1,219 @@
+/**
+ * The 3D replay view: a three.js renderer, the map meshes, one Object3D per actor and an orbit
+ * camera. Everything is in tile units with the scene's south-west corner at the origin (see
+ * geometry.ts for the axes); `worldToScene` converts a replay position.
+ *
+ * Usage (and what later steps build on):
+ *   const r = new ReplayRenderer(canvas);
+ *   r.setMap(built, textureArray);                       // built: buildSceneGeometry(...)
+ *   const a = r.setActor('me', model);                    // model: rs Model (npc/player loaders)
+ *   r.placeActor('me', x, y, orientation);               // replay units: 1/128 tile, 0-2047
+ *   r.lookAt(x, y);  r.start();  ...  r.dispose();
+ * To animate, call setActor again with a posed model (playerModel.animate / NpcModelLoader.getModel
+ * with a seq and frame); the actor's transform is kept.
+ */
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+import type { Model } from '../rs/model/Model';
+import type { TextureLoader } from '../rs/texture/TextureLoader';
+import { addModel, newPair, UNITS_PER_TILE } from './geometry';
+import { sceneMaterials, type TextureArray } from './materials';
+import type { BuiltScene } from './sceneMesh';
+
+/** One full turn in the client's angle units. */
+const ANGLE_UNITS = 2048;
+
+export function webgl2Supported(): boolean {
+  if (typeof document === 'undefined') return false;
+  try {
+    return !!document.createElement('canvas').getContext('webgl2');
+  } catch {
+    return false;
+  }
+}
+
+/** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */
+export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>): THREE.Group {
+  const pair = newPair();
+  addModel(pair, model, textures, tex.layerOf);
+  const g = new THREE.Group();
+  const opaque = pair.opaque.build();
+  const alpha = pair.alpha.build();
+  if (opaque) g.add(new THREE.Mesh(opaque, mats.opaque));
+  if (alpha) {
+    const m = new THREE.Mesh(alpha, mats.alpha);
+    m.renderOrder = 1;
+    g.add(m);
+  }
+  return g;
+}
+
+function disposeObject(o: THREE.Object3D): void {
+  o.traverse((c) => {
+    if (c instanceof THREE.Mesh) c.geometry.dispose();
+  });
+}
+
+export interface ActorHandle {
+  root: THREE.Group;
+  /** The current model's meshes (replaced by setActor). */
+  body: THREE.Group | null;
+}
+
+export class ReplayRenderer {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  readonly controls: OrbitControls;
+  private map: BuiltScene | null = null;
+  private tex: TextureArray | null = null;
+  private mats: ReturnType<typeof sceneMaterials> | null = null;
+  private textures: TextureLoader | null = null;
+  private mapGroup = new THREE.Group();
+  readonly actors = new Map<string, ActorHandle>();
+  private frame = 0;
+  private resize: ResizeObserver | null = null;
+  /** Called every animation frame before drawing (playback.ts advances the replay here). */
+  readonly beforeRender = new Set<(now: number) => void>();
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.scene.background = new THREE.Color(0x0b0d10);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+    this.camera.position.set(10, 12, 14);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.controls.minDistance = 2;
+    this.controls.maxDistance = 80;
+    this.scene.add(this.mapGroup);
+    this.fit();
+    this.resize = new ResizeObserver(() => this.fit());
+    this.resize.observe(canvas);
+  }
+
+  private fit(): void {
+    const w = this.canvas.clientWidth || 800;
+    const h = this.canvas.clientHeight || 450;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** The map (terrain + locs) and the textures every later model is drawn with. */
+  setMap(built: BuiltScene, tex: TextureArray, textures: TextureLoader): void {
+    this.map = built;
+    this.tex = tex;
+    this.textures = textures;
+    this.mats = sceneMaterials(tex);
+    disposeObject(this.mapGroup);
+    this.mapGroup.clear();
+    if (built.opaque) this.mapGroup.add(new THREE.Mesh(built.opaque, this.mats.opaque));
+    if (built.alpha) {
+      const m = new THREE.Mesh(built.alpha, this.mats.alpha);
+      m.renderOrder = 1;
+      this.mapGroup.add(m);
+    }
+  }
+
+  /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
+  modelResources(): { textures: TextureLoader; tex: TextureArray; mats: ReturnType<typeof sceneMaterials> } {
+    if (!this.tex || !this.mats || !this.textures) throw new Error('setMap first');
+    return { textures: this.textures, tex: this.tex, mats: this.mats };
+  }
+
+  /** The built map (scene heights, bounds). */
+  get builtMap(): BuiltScene | null {
+    return this.map;
+  }
+
+  /** A replay position (1/128 tile, world) in scene units: [x, groundHeight, z], with three's axes. */
+  worldToScene(x: number, y: number, plane: number): THREE.Vector3 {
+    if (!this.map) throw new Error('setMap first');
+    const { scene, bounds } = this.map;
+    const sx = x - bounds.baseX * UNITS_PER_TILE;
+    const sz = y - bounds.baseY * UNITS_PER_TILE;
+    const tx = sx >> 7;
+    const ty = sz >> 7;
+    let level = plane;
+    // A bridge: the tile's level-1 floor is drawn at level 0, so stand on the level above.
+    if (level < 3 && tx >= 0 && ty >= 0 && tx < scene.sizeX && ty < scene.sizeY && (scene.tileRenderFlags[1][tx][ty] & 2) === 2) level++;
+    const h = scene.getHeightInterpolated(level, sx, sz);
+    return new THREE.Vector3(sx / UNITS_PER_TILE, -h / UNITS_PER_TILE, -sz / UNITS_PER_TILE);
+  }
+
+  /** Puts (or replaces) an actor's model. Its placement is kept. */
+  setActor(key: string, model: Model | undefined): ActorHandle {
+    if (!this.tex || !this.mats || !this.textures) throw new Error('setMap first');
+    let a = this.actors.get(key);
+    if (!a) {
+      a = { root: new THREE.Group(), body: null };
+      a.root.name = key;
+      this.scene.add(a.root);
+      this.actors.set(key, a);
+    }
+    if (a.body) {
+      a.root.remove(a.body);
+      disposeObject(a.body);
+      a.body = null;
+    }
+    if (model) {
+      a.body = modelObject(model, this.textures, this.tex, this.mats);
+      a.root.add(a.body);
+    }
+    return a;
+  }
+
+  /** Moves an actor to a replay position and facing (0 south, 512 west, 1024 north, 1536 east). */
+  placeActor(key: string, x: number, y: number, orientation: number, plane: number): void {
+    const a = this.actors.get(key);
+    if (!a) return;
+    a.root.position.copy(this.worldToScene(x, y, plane));
+    a.root.rotation.y = (-orientation / ANGLE_UNITS) * Math.PI * 2;
+  }
+
+  removeActor(key: string): void {
+    const a = this.actors.get(key);
+    if (!a) return;
+    this.scene.remove(a.root);
+    disposeObject(a.root);
+    this.actors.delete(key);
+  }
+
+  /** Points the orbit camera at a replay position, keeping its current offset. */
+  lookAt(x: number, y: number, plane: number): void {
+    const target = this.worldToScene(x, y, plane);
+    target.y += 1;
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).add(offset);
+    this.controls.update();
+  }
+
+  renderOnce(now = performance.now()): void {
+    for (const f of this.beforeRender) f(now);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  start(): void {
+    const loop = (now: number) => {
+      this.frame = requestAnimationFrame(loop);
+      this.renderOnce(now);
+    };
+    loop(performance.now());
+  }
+
+  dispose(): void {
+    cancelAnimationFrame(this.frame);
+    this.resize?.disconnect();
+    this.controls.dispose();
+    disposeObject(this.scene);
+    this.tex?.texture.dispose();
+    this.mats?.opaque.dispose();
+    this.mats?.alpha.dispose();
+    this.renderer.dispose();
+  }
+}

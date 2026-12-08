@@ -31,4 +31,93 @@ already loads from Google Fonts, bundled so the server can draw them onto link c
 
 ---
 
+## 3D replay viewer: OSRS cache decoders
+
+`src/lib/replay3d/rs/` and `src/lib/replay3d/util/` are adapted from rs-map-viewer (the cache,
+config, model, animation, texture, map and scene-building code), trimmed to what the replay viewer
+needs. Each adapted file names its upstream in a header comment.
+
+- **Source:** rs-map-viewer by dennisdev — <https://github.com/dennisdev/rs-map-viewer>, read at
+  commit `d3c569b1cde38aac6182dd141fc4c84beaf06798`
+- **Licence:** BSD-2-Clause
+
+```
+BSD 2-Clause License
+
+Copyright (c) 2022-2023, dennisdev
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## 3D replay viewer: hitsplat config decoder
+
+`decodeHitsplat` in `src/lib/replay3d/effects.ts` is a port of the opcode reader in RuneLite's cache
+library (`HitSplatLoader`).
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `cache/src/main/java/net/runelite/cache/definitions/loaders/HitSplatLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2020, Hexagon <hexagon@fking.work> (same text as above, with
+  that copyright line)
+
+The player body-colour tables in `src/lib/replay3d/playerColours.ts` are numbers the game client
+recolours player models with; they were read out of the client (see the file header), not copied from
+any project.
+
+The game cache itself (models, maps, textures) is not in this repository. `scripts/osrs-cache/fetch.ts`
+downloads a pinned cache from the OpenRS2 Archive (<https://archive.openrs2.org>) to a git-ignored
+folder; it is Jagex's game data, archived by OpenRS2, not licensed by it.
+
+## 3D replay clips: MP4 muxer
+
+The clip export (`src/lib/replay3d/export/`) writes MP4 files with the `mp4-muxer` npm package,
+used as a dependency (not copied).
+
+- **Source:** mp4-muxer by Vanilagy — <https://github.com/Vanilagy/mp4-muxer>, version 5.2.2
+- **Licence:** MIT
+
+```
+MIT License
+
+Copyright (c) 2023 Vanilagy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
 Old School RuneScape is a trademark of Jagex Ltd. Anvil is not affiliated with or endorsed by Jagex.

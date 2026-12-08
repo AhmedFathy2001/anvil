@@ -1,0 +1,118 @@
+/**
+ * The map around a replay as three.js meshes: SceneBuilder (rs/scene) decodes the map squares'
+ * terrain and locs into a Scene; this walks it the way rs-map-viewer's SceneLocs/SdMapDataLoader do
+ * (src/mapviewer/webgl/loc/SceneLocs.ts, loader/SdMapDataLoader.ts; BSD-2-Clause, see
+ * THIRD_PARTY_NOTICES.md) and merges every tile and loc model into one opaque and one see-through mesh.
+ * Animated and multi-state locs are drawn in their resting state.
+ */
+import * as THREE from 'three';
+
+import type { ReplayCache } from '../cache';
+import type { SceneBounds } from '../planner';
+import type { ContourGroundInfo } from '../rs/config/loctype/LocModelLoader';
+import { Model } from '../rs/model/Model';
+import { LocEntity } from '../rs/scene/entity/LocEntity';
+import type { Entity } from '../rs/scene/entity/Entity';
+import { Scene } from '../rs/scene/Scene';
+import type { SceneLoc } from '../rs/scene/SceneLoc';
+import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } from './geometry';
+
+export interface BuiltScene {
+  /** The decoded scene (heights, tiles), for placing actors on the ground. */
+  scene: Scene;
+  bounds: SceneBounds;
+  /** Terrain and locs, in tile units with the scene's south-west corner at the origin. */
+  opaque: THREE.BufferGeometry | null;
+  alpha: THREE.BufferGeometry | null;
+}
+
+/**
+ * Decodes the scene for `bounds` (world tiles) and returns its geometry. `plane` is the viewer's
+ * level: tiles whose lowest visible level is above it (roofs over the player) are left out.
+ */
+export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
+  const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+  const textures = cache.textures;
+  const out = newPair();
+
+  for (let level = 0; level < scene.levels; level++) {
+    for (let tx = 0; tx < scene.sizeX; tx++) {
+      for (let ty = 0; ty < scene.sizeY; ty++) {
+        const tile = scene.tiles[level][tx][ty];
+        if (!tile || (tile.minLevel > plane && !scene.isPlayerLevel(level, tx, ty, plane))) continue;
+        if (tile.tileModel && tile.minLevel <= plane) addTile(out, tile.tileModel, textures, layerOf);
+        const fd = tile.floorDecoration;
+        if (fd) addEntity(out, cache, layerOf, scene, fd.entity, fd, 0, 0);
+        const wall = tile.wall;
+        if (wall) {
+          addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0);
+          addEntity(out, cache, layerOf, scene, wall.entity1, wall, 0, 0);
+        }
+        const wd = tile.wallDecoration;
+        if (wd) {
+          addEntity(out, cache, layerOf, scene, wd.entity0, wd, wd.offsetX, wd.offsetY);
+          addEntity(out, cache, layerOf, scene, wd.entity1, wd, 0, 0);
+        }
+        for (const loc of tile.locs) {
+          if (loc.startX !== tx || loc.startY !== ty) continue;
+          addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
+        }
+      }
+    }
+  }
+  return { scene, bounds, opaque: out.opaque.build(), alpha: out.alpha.build() };
+}
+
+function addEntity(
+  out: GeometryPair,
+  cache: ReplayCache,
+  layerOf: TextureLayerOf,
+  scene: Scene,
+  entity: Entity | undefined,
+  sceneLoc: SceneLoc,
+  offX: number,
+  offY: number,
+): void {
+  if (!entity) return;
+  const textures = cache.textures;
+  if (entity instanceof Model) {
+    addModel(out, entity, textures, layerOf, sceneLoc.x + offX, sceneLoc.height, sceneLoc.y + offY, true);
+    return;
+  }
+  if (!(entity instanceof LocEntity)) return;
+  // A loc kept as an entity (animated, or multi-state): its resting model, placed as
+  // SdMapDataLoader.addLocEntities places it.
+  let locType = cache.locTypes.load(entity.id);
+  if (locType.transforms) {
+    const t = locType.transform(cache.varManager, cache.locTypes);
+    if (!t) return;
+    locType = t;
+  }
+  let sizeX = locType.sizeX;
+  let sizeY = locType.sizeY;
+  if (entity.rotation === 1 || entity.rotation === 3) [sizeX, sizeY] = [sizeY, sizeX];
+  const { tileX, tileY } = entity;
+  const startX = (sizeX >> 1) + tileX;
+  const endX = ((sizeX + 1) >> 1) + tileX;
+  const startY = (sizeY >> 1) + tileY;
+  const endY = ((sizeY + 1) >> 1) + tileY;
+  const hm = scene.tileHeights[entity.level];
+  const clampX = (v: number) => Math.min(v, scene.sizeX);
+  const clampY = (v: number) => Math.min(v, scene.sizeY);
+  const centerHeight =
+    (hm[clampX(endX)][clampY(endY)] + hm[clampX(startX)][clampY(endY)] + hm[clampX(startX)][clampY(startY)] + hm[clampX(endX)][clampY(startY)]) >> 2;
+  const entityX = (tileX << 7) + (sizeX << 6);
+  const entityZ = (tileY << 7) + (sizeY << 6);
+  const contour: ContourGroundInfo = {
+    type: locType.contourGroundType,
+    param: locType.contourGroundParam,
+    heightMap: hm,
+    heightMapAbove: entity.level < scene.levels - 1 ? scene.tileHeights[entity.level + 1] : undefined,
+    entityX,
+    entityY: centerHeight,
+    entityZ,
+  };
+  const model = cache.locModels.getModelAnimated(locType, entity.type, entity.rotation, -1, -1, contour);
+  if (!model) return;
+  addModel(out, model, textures, layerOf, sceneLoc.x + offX, centerHeight, sceneLoc.y + offY, true);
+}

@@ -1,0 +1,202 @@
+/**
+ * The replay viewer's handle on the cache: the vendored rs-map-viewer loaders (rs/), wired to a
+ * FlatStore that holds only the groups prefetched for one replay. Every getter is synchronous and
+ * built on first use; calling one before its groups were fetched throws MissingGroupError (flatStore).
+ * prefetch.ts decides what to fetch; this file only decides how the loaders are put together.
+ */
+import { OSRS_CACHE_ID, OSRS_CACHE_REVISION } from './cachePaths';
+import { FlatStore, type FlatStoreOptions } from './flatStore';
+import { ApiType } from './rs/cache/ApiType';
+import { Archive } from './rs/cache/Archive';
+import type { ArchiveFile } from './rs/cache/ArchiveFile';
+import type { CacheIndex } from './rs/cache/CacheIndex';
+import { CacheIndexDat2, CacheStoreIndexSync } from './rs/cache/CacheIndex';
+import type { CacheInfo } from './rs/cache/CacheInfo';
+import { Container } from './rs/cache/Container';
+import { ReferenceTable } from './rs/cache/ref/ReferenceTable';
+import type { CacheStore } from './rs/cache/store/CacheStore';
+import { ArchiveOverlayFloorTypeLoader, ArchiveUnderlayFloorTypeLoader } from './rs/config/floortype/FloorTypeLoader';
+import { IdkType } from './rs/config/idktype/IdkType';
+import { LocModelLoader } from './rs/config/loctype/LocModelLoader';
+import { ArchiveLocTypeLoader } from './rs/config/loctype/LocTypeLoader';
+import { NpcModelLoader } from './rs/config/npctype/NpcModelLoader';
+import { ArchiveNpcTypeLoader } from './rs/config/npctype/NpcTypeLoader';
+import { ArchiveObjTypeLoader } from './rs/config/objtype/ObjTypeLoader';
+import { ArchiveSeqTypeLoader } from './rs/config/seqtype/SeqTypeLoader';
+import { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
+import { ArchiveTypeLoader } from './rs/config/TypeLoader';
+import { ArchiveVarBitTypeLoader } from './rs/config/vartype/bit/VarBitTypeLoader';
+import { VarManager } from './rs/config/vartype/VarManager';
+import { ByteBuffer } from './rs/io/ByteBuffer';
+import { ModernMapFileIndex } from './rs/map/MapFileIndex';
+import { ModernMapFileLoader } from './rs/map/MapFileLoader';
+import { IndexModelLoader } from './rs/model/ModelLoader';
+import { IndexSeqBaseLoader } from './rs/model/seq/SeqBaseLoader';
+import { Dat2SeqFrameLoader, type SeqFrameLoader } from './rs/model/seq/SeqFrameLoader';
+import { IndexSkeletalSeqLoader, type SkeletalSeqLoader } from './rs/model/skeletal/SkeletalSeqLoader';
+import { SceneBuilder } from './rs/scene/SceneBuilder';
+import { SpriteTextureLoader } from './rs/texture/SpriteTextureLoader';
+
+/** Cache index ids (RuneTek 5 / OSRS). */
+export const IDX = {
+  ANIMS: 0,
+  SKELETONS: 1,
+  CONFIGS: 2,
+  MAPS: 5,
+  MODELS: 7,
+  SPRITES: 8,
+  TEXTURES: 9,
+  ANIM_KEYFRAMES: 22,
+  META: 255,
+} as const;
+
+/** Config groups inside index 2. */
+export const CONFIG = {
+  UNDERLAY: 1,
+  IDK: 3,
+  OVERLAY: 4,
+  LOC: 6,
+  NPC: 9,
+  OBJ: 10,
+  SEQ: 12,
+  SPOTANIM: 13,
+  VARBIT: 14,
+} as const;
+
+/**
+ * Indexes whose groups always hold exactly one file (id 0). Read without their reference tables, which
+ * are large (models' alone is ~0.5 MB) and say nothing the viewer needs.
+ */
+export const SINGLE_FILE_INDEXES: readonly number[] = [IDX.SKELETONS, IDX.MODELS, IDX.SPRITES];
+
+/** An index read without its reference table: every group is one container holding file 0. */
+class SingleFileIndex extends CacheStoreIndexSync {
+  constructor(id: number, store: CacheStore<ApiType.SYNC>) {
+    super(id, ReferenceTable.INVALID_TABLE, store);
+  }
+
+  override archiveExists(archiveId: number): boolean {
+    return this.read(archiveId).length > 0;
+  }
+
+  override getArchive(id: number): Archive {
+    const data = this.read(id);
+    if (data.length === 0) throw new Error(`group ${this.id}/${id} not in the cache`);
+    return Archive.create(id, Container.decode(new ByteBuffer(data)).data);
+  }
+
+  override getFile(archiveId: number, fileId: number): ArchiveFile | undefined {
+    return fileId === 0 ? this.getArchive(archiveId).getFile(0) : undefined;
+  }
+}
+
+export function osrsCacheInfo(id = OSRS_CACHE_ID, revision = OSRS_CACHE_REVISION): CacheInfo {
+  return { name: `openrs2-${id}`, game: 'oldschool', environment: 'live', revision, timestamp: '', size: 0 };
+}
+
+export class ReplayCache {
+  readonly store: FlatStore;
+  readonly info: CacheInfo;
+  private readonly memo = new Map<string, unknown>();
+
+  constructor(opts: FlatStoreOptions & { store?: FlatStore } = {}) {
+    this.store = opts.store ?? new FlatStore(opts);
+    this.info = osrsCacheInfo(this.store.cacheId);
+  }
+
+  private once<T>(key: string, make: () => T): T {
+    if (!this.memo.has(key)) this.memo.set(key, make());
+    return this.memo.get(key) as T;
+  }
+
+  index(id: number): CacheIndex {
+    return this.once(`idx${id}`, () =>
+      SINGLE_FILE_INDEXES.includes(id) ? new SingleFileIndex(id, this.store) : CacheIndexDat2.fromStore(id, this.store),
+    );
+  }
+
+  configArchive(group: number): Archive {
+    return this.once(`cfg${group}`, () => this.index(IDX.CONFIGS).getArchive(group));
+  }
+
+  get underlays() {
+    return this.once('underlays', () => new ArchiveUnderlayFloorTypeLoader(this.info, this.configArchive(CONFIG.UNDERLAY)));
+  }
+  get overlays() {
+    return this.once('overlays', () => new ArchiveOverlayFloorTypeLoader(this.info, this.configArchive(CONFIG.OVERLAY)));
+  }
+  get locTypes() {
+    return this.once('locTypes', () => new ArchiveLocTypeLoader(this.info, this.configArchive(CONFIG.LOC)));
+  }
+  get npcTypes() {
+    return this.once('npcTypes', () => new ArchiveNpcTypeLoader(this.info, this.configArchive(CONFIG.NPC)));
+  }
+  get objTypes() {
+    return this.once('objTypes', () => new ArchiveObjTypeLoader(this.info, this.configArchive(CONFIG.OBJ)));
+  }
+  get seqTypes() {
+    return this.once('seqTypes', () => new ArchiveSeqTypeLoader(this.info, this.configArchive(CONFIG.SEQ)));
+  }
+  get idkTypes() {
+    return this.once('idkTypes', () => new ArchiveTypeLoader(IdkType, this.info, this.configArchive(CONFIG.IDK)));
+  }
+  get spotAnimTypes() {
+    return this.once('spotAnimTypes', () => new ArchiveTypeLoader(SpotAnimType, this.info, this.configArchive(CONFIG.SPOTANIM)));
+  }
+  get varManager() {
+    return this.once('varManager', () => new VarManager(new ArchiveVarBitTypeLoader(this.info, this.configArchive(CONFIG.VARBIT))));
+  }
+
+  get models() {
+    return this.once('models', () => new IndexModelLoader(this.index(IDX.MODELS)));
+  }
+  get textures() {
+    return this.once('textures', () => SpriteTextureLoader.load(this.index(IDX.TEXTURES), this.index(IDX.SPRITES), this.info.revision >= 233));
+  }
+  get seqBases() {
+    return this.once('seqBases', () => new IndexSeqBaseLoader(this.info, this.index(IDX.SKELETONS)));
+  }
+  get seqFrames() {
+    return this.once('seqFrames', () => new Dat2SeqFrameLoader(this.info, this.index(IDX.ANIMS), this.seqBases));
+  }
+  get skeletalSeqs() {
+    return this.once('skeletalSeqs', () => new IndexSkeletalSeqLoader(this.index(IDX.ANIM_KEYFRAMES), this.seqBases));
+  }
+
+  /**
+   * Frame and keyframe loaders that open their index only when a frame is first asked for, so a
+   * static scene never needs the frames' reference tables.
+   */
+  private get lazyFrames(): SeqFrameLoader {
+    return this.once('lazyFrames', () => ({ load: (id: number) => this.seqFrames.load(id), clearCache: () => this.seqFrames.clearCache() }));
+  }
+  private get lazySkeletal(): SkeletalSeqLoader {
+    return this.once('lazySkeletal', () => ({ load: (id: number) => this.skeletalSeqs.load(id), clearCache: () => this.skeletalSeqs.clearCache() }));
+  }
+
+  get locModels() {
+    return this.once(
+      'locModels',
+      () => new LocModelLoader(this.locTypes, this.models, this.textures, this.seqTypes, this.lazyFrames, this.lazySkeletal),
+    );
+  }
+  get npcModels() {
+    return this.once(
+      'npcModels',
+      () =>
+        new NpcModelLoader(this.npcTypes, this.models, this.textures, this.seqTypes, this.lazyFrames, this.lazySkeletal, this.varManager),
+    );
+  }
+  get mapFiles() {
+    return this.once('mapFiles', () => {
+      const maps = this.index(IDX.MAPS);
+      return new ModernMapFileLoader(maps, new ModernMapFileIndex(maps));
+    });
+  }
+  get sceneBuilder() {
+    return this.once(
+      'sceneBuilder',
+      () => new SceneBuilder(this.info, this.mapFiles, this.underlays, this.overlays, this.locTypes, this.locModels, new Map()),
+    );
+  }
+}
