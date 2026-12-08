@@ -3,7 +3,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
-import type { Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
+import Switch from '@/components/Switch';
+import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -30,6 +31,11 @@ interface Scene {
   replay: Replay3D;
   cache: ReplayCache;
   playback: Playback;
+  cam: GameCamera;
+  /** The recording player's key (what "Follow me" follows). */
+  me: string | null;
+  /** Follows `key` (snapping the camera onto it) or stops following (null). */
+  follow: (key: string | null) => void;
 }
 
 /**
@@ -57,6 +63,8 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
   const [directing, setDirecting] = useState(false);
   /** Bumped by the Retry button: runs the whole load again (the browser keeps what already came). */
   const [attempt, setAttempt] = useState(0);
+  /** The actor the camera follows (null: free). */
+  const [following, setFollowing] = useState<string | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -147,7 +155,48 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         follow: me?.[0] ?? null,
         overlayParent: overlayHost.current,
       });
+      // The game's camera controls (drag/keys turn, wheel/pinch zoom, right- or shift-drag pans and
+      // lets go, double-click an actor to follow it). Placed after the playback moved the target.
+      const { renderer } = view;
+      renderer.controls.enabled = false;
+      const follow = (key: string | null) => {
+        const at = key ? playback.actorPosition(key) : null;
+        if (at) renderer.controls.target.set(at.x, at.y + 1, at.z);
+        playback.follow(at ? key : null);
+        setFollowing(at ? key : null);
+      };
+      const pick = (x: number, y: number) => {
+        const w = renderer.canvas.clientWidth;
+        const h = renderer.canvas.clientHeight;
+        let best: string | null = null;
+        let bestD = 48 * 48;
+        for (const key of renderer.actors.keys()) {
+          const p = playback.actorPosition(key);
+          if (!p) continue;
+          p.y += 0.8;
+          p.project(renderer.camera);
+          if (p.z < -1 || p.z > 1) continue;
+          const d = ((p.x * 0.5 + 0.5) * w - x) ** 2 + ((-p.y * 0.5 + 0.5) * h - y) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            best = key;
+          }
+        }
+        if (best) follow(best);
+      };
+      const cam = new lib.GameCamera(renderer.camera, renderer.controls.target, renderer.canvas, {
+        onPan: () => {
+          playback.follow(null);
+          setFollowing(null);
+        },
+        onPick: pick,
+      });
+      cam.reset();
+      const placeCamera = (now: number) => cam.update(now);
+      renderer.beforeRender.add(placeCamera);
       dispose = () => {
+        renderer.beforeRender.delete(placeCamera);
+        cam.dispose();
         playback.dispose();
         view.renderer.dispose();
       };
@@ -159,7 +208,8 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
       playback.play();
-      setScene({ view, replay, cache, playback });
+      setScene({ view, replay, cache, playback, cam, me: me?.[0] ?? null, follow });
+      setFollowing(me?.[0] ?? null);
       const kb = Math.round(cache.store.bytesFetched / 1024);
       setStatus({
         kind: 'ready',
@@ -282,6 +332,25 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
               ))}
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
+          </div>
+        )}
+        {scene && (
+          <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <Switch checked={!!scene.me && following === scene.me} onChange={(on) => scene.follow(on ? scene.me : null)} disabled={!scene.me}>
+              Follow me
+            </Switch>
+            {following && following !== scene.me && <span className="text-white/60">Following the actor you picked</span>}
+            <button
+              type="button"
+              onClick={() => {
+                scene.cam.reset();
+                scene.follow(scene.me);
+              }}
+              className="rounded-md border border-card-border px-3 py-1 hover:border-gold"
+            >
+              Reset camera
+            </button>
+            <span className="ml-auto text-xs text-white/40">Drag to turn, scroll to zoom, right-drag to pan, double-click someone to follow them</span>
           </div>
         )}
         <div className="mt-3 flex items-center gap-3">
