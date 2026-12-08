@@ -72,6 +72,19 @@ export function encodeArgs(input: string, output: string, videoKbps: number, hei
   ];
 }
 
+/**
+ * The whole clip, stream-copied into an MP4 that starts playing before it has all loaded (faststart):
+ * the copy the site keeps (lib/clipVideo). No re-encode, so it costs little more than the copy itself.
+ */
+export function remuxArgs(input: string, output: string, format: 'mov' | 'matroska' = 'mov'): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-y', ...inputFrom(format, input), '-map', '0:v:0', '-map', '0:a?', '-c', 'copy', '-movflags', '+faststart', output];
+}
+
+/** A poster still a few seconds from the end (the moment sits near the end), at most 720 high. */
+export function posterArgs(input: string, output: string): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-y', '-sseof', '-3', ...inputFrom('mov', input), '-frames:v', '1', '-vf', "scale=-2:'min(720,ih)'", '-q:v', '4', '-f', 'image2', output];
+}
+
 function run(cmd: string, args: string[]): Promise<string> {
   return new Promise((resolve, reject) => {
     // nice: the box serves the site; a clip can wait.
@@ -122,10 +135,51 @@ export async function fitClip(bytes: ArrayBuffer, fileName: string, capBytes: nu
 
 function fitQueued(bytes: ArrayBuffer, format: 'mov' | 'matroska', capBytes: number, filename: string): Promise<FittedClip | null> {
   if (queued >= CLIP_QUEUE_MAX) return Promise.reject(new ClipBusyError('clip queue full'));
+  return inQueue(() => fitOnDisk(bytes, format, capBytes, filename));
+}
+
+/** Run one job after the ones before it (one ffmpeg at a time). */
+function inQueue<T>(fn: () => Promise<T>): Promise<T> {
   queued++;
-  const job = queue.then(() => fitOnDisk(bytes, format, capBytes, filename)).finally(() => queued--);
+  const job = queue.then(fn).finally(() => queued--);
   queue = job.catch(() => undefined);
   return job;
+}
+
+/** The copy the site keeps: the whole clip as an MP4, and a poster still when one could be cut. */
+export interface StorableClip {
+  video: Buffer;
+  poster: Buffer | null;
+}
+
+/**
+ * The original clip remuxed to an MP4 (stream copy, lib/clipVideo stores it), with a JPEG poster. Null
+ * when it isn't a container we take, ffmpeg can't read it, or the MP4 comes out bigger than `maxBytes`.
+ * Runs in the same one-at-a-time queue as fitting, but is never refused for a full queue: by now the
+ * upload is already admitted and posted, and a remux is cheap.
+ */
+export async function storableClip(bytes: ArrayBuffer, maxBytes: number): Promise<StorableClip | null> {
+  const format = containerOf(new Uint8Array(bytes, 0, Math.min(16, bytes.byteLength)));
+  if (!format) return null;
+  return inQueue(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'anvil-clipstore-'));
+    try {
+      const input = join(dir, 'in');
+      await writeFile(input, Buffer.from(bytes));
+      const out = join(dir, 'clip.mp4');
+      await run('ffmpeg', remuxArgs(input, out, format));
+      if ((await stat(out)).size > maxBytes) return null;
+      const still = join(dir, 'poster.jpg');
+      const poster = await run('ffmpeg', posterArgs(out, still))
+        .then(() => readFile(still))
+        .catch(() => null);
+      return { video: await readFile(out), poster: poster && poster.byteLength > 0 ? poster : null };
+    } catch {
+      return null;
+    } finally {
+      await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  });
 }
 
 async function fitOnDisk(bytes: ArrayBuffer, format: 'mov' | 'matroska', capBytes: number, filename: string): Promise<FittedClip | null> {

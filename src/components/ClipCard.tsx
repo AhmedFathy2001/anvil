@@ -11,13 +11,15 @@ import { ArcadeModal } from '@/components/character/arcade/parts';
 import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 import { CLIP_TITLE_MAX } from '@/lib/clipFeedRules';
 import Input from '@/components/Input';
+import ClanLink from '@/components/ClanLink';
 
 const fmtCoins = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`;
 
 /**
  * One public clip (lib/clipFeed): a still with a play button that loads the video only when pressed
- * (it plays from Discord through /api/clips/:id), and its caption, the anchor moment first.
+ * (through /api/clips/:id: the site's own copy, or Discord for older clips), and its caption, the
+ * anchor moment first. A video that expired from its owner's storage shows ExpiredVideo instead.
  *
  * Its menu (drizzle/0311) holds only what this viewer may do: the owner hides, shows or deletes it;
  * the clan's staff hide it from the clan's feed. A clip whose Discord message is gone says so and,
@@ -136,6 +138,8 @@ export function ClipFigure({
       >
         {gone ? (
           <div className="flex aspect-video w-full items-center justify-center bg-brown-dark/40 text-[13px] text-text-muted">Clip no longer available</div>
+        ) : clip.videoExpired ? (
+          <ExpiredVideo replay={clip.replay} className={featured ? 'aspect-video lg:aspect-auto lg:flex-1' : 'aspect-video'} />
         ) : (
           <div className={featured ? 'aspect-video min-h-0 lg:aspect-auto lg:flex-1' : ''}>
           <ClipThumb
@@ -211,6 +215,8 @@ export function ClipFigure({
         <div className="flex aspect-video w-full items-center justify-center rounded-lg border border-dashed border-card-border bg-brown-dark/40 text-[13px] text-text-muted">
           Clip no longer available
         </div>
+      ) : clip.videoExpired ? (
+        <ExpiredVideo replay={clip.replay} className="aspect-video rounded-lg border border-dashed border-card-border" />
       ) : (
         <ClipThumb src={clip.src} poster={clip.poster} label={head ?? `Clip of ${clip.rsn}`} onGone={leave} />
       )}
@@ -240,6 +246,23 @@ export function ClipFigure({
   );
 }
 
+/**
+ * In place of a video that expired to make room in its owner's storage (lib/clipStorage): says so, and
+ * offers the clip's scene replay when it has one.
+ */
+export function ExpiredVideo({ replay, className = 'aspect-video' }: { replay?: string; className?: string }) {
+  return (
+    <div className={`flex w-full flex-col items-center justify-center gap-2 bg-brown-dark/40 px-4 text-center ${className}`}>
+      <span className="text-[13px] text-text-muted">This clip&rsquo;s video has expired</span>
+      {replay && (
+        <ClanLink href={replay} className="rounded-lg border border-gold/40 px-3 py-1 text-[12.5px] font-semibold text-gold hover:border-gold hover:text-gold-light">
+          Watch replay
+        </ClanLink>
+      )}
+    </div>
+  );
+}
+
 /** The card's words: an owner's title leads when there is one, with the caption's own line above it. */
 function clipHeadline(clip: FeedClip) {
   const [head, ...rest] = clip.caption;
@@ -257,7 +280,7 @@ export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => v
   const where = [clip.board, clip.clan].filter(Boolean).join(', ');
   return (
     <ArcadeModal label={headline} onClose={onClose} wide>
-      <ClipPlayer src={clip.src} label={headline} onError={onClose} />
+      {clip.videoExpired ? <ExpiredVideo replay={clip.replay} /> : <ClipPlayer src={clip.src} label={headline} onError={onClose} />}
       <div className="flex items-start gap-4 p-5">
         <span className="mt-1 rounded-md px-2 py-0.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-black" style={{ background: lead.tone }}>
           {lead.kind}

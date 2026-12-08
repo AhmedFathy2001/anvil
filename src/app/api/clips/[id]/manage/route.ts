@@ -4,6 +4,7 @@ import { verifyUser } from '@/lib/auth';
 import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned, setClipTitle } from '@/lib/clipFeed';
 import { CLIP_PIN_MAX, cleanClipTitle } from '@/lib/clipFeedRules';
 import { rateLimit } from '@/lib/rate-limit';
+import { clipPinFits } from '@/lib/clipStorage';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,6 +46,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (action === 'pin' || action === 'unpin') {
     if (clip.userId !== session.userId) return notFound();
+    if (action === 'pin' && !clip.pinnedAt) {
+      // Pins never expire, so they must fit the owner's clip storage (lib/clipStorage).
+      const fits = await clipPinFits(clip);
+      if (!fits.ok) return NextResponse.json({ error: fits.error }, { status: 409, headers: noStore });
+    }
     if ((await setClipPinned(clip, action === 'pin')) === 'full') {
       return NextResponse.json({ error: `You can pin ${CLIP_PIN_MAX} clips. Unpin one first.` }, { status: 409, headers: noStore });
     }

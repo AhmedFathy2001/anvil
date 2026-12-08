@@ -27,6 +27,7 @@ import {
   perWindowNeedsConfirm,
   type ClipPrefs,
 } from '@/lib/clipRules';
+import { CLIP_EXPIRY_GRACE_MS, clipStorageSummary } from '@/lib/clipStorageRules';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
@@ -853,6 +854,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             </>
           )}
         </p>
+        {(p.clips.obs || view.clipStorage.used > 0) && <ClipStorageBar used={view.clipStorage.used} quota={view.clipStorage.quota} topTier={view.clipTier === CLIP_TOP_TIER} />}
         <div className="grid gap-2 sm:grid-cols-2">
           {CLIP_KINDS.map((k) => (
             <Checkbox
@@ -897,6 +899,47 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         {hide('channel', 'Chat channel', 'Hide friends chat (the chat channel) lines.')}
         {hide('group', 'Group chat', 'Hide your group ironman channel.')}
       </PrefGroup>
+    </div>
+  );
+}
+
+/**
+ * Clip video storage (lib/clipStorage): the person's kept OBS videos against their budget, as a bar.
+ * Past it, the oldest unpinned videos expire after a grace; the words say so before it happens.
+ */
+function ClipStorageBar({ used, quota, topTier }: { used: number; quota: number; topTier: boolean }) {
+  const s = clipStorageSummary(used, quota);
+  const graceDays = Math.round(CLIP_EXPIRY_GRACE_MS / 86_400_000);
+  const tone = s.level === 100 ? 'bg-red-400' : s.level === 80 ? 'bg-amber-400' : 'bg-gold';
+  return (
+    <div className="rounded-lg border border-card-border bg-brown-dark/40 p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[13px] font-semibold text-foreground">Clip storage</span>
+        <span className="ml-auto font-mono text-[12.5px] text-text-muted">{s.text}</span>
+      </div>
+      <div
+        className="mt-2 h-2 overflow-hidden rounded-full bg-card-border/60"
+        role="progressbar"
+        aria-label="Clip storage used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(s.fill * 100)}
+      >
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(s.fill > 0 ? 2 : 0, s.fill * 100)}%` }} />
+      </div>
+      <p className="mt-2 text-[12px] text-text-muted">
+        {s.level === 100
+          ? `Full. Your oldest unpinned clip videos expire ${graceDays} days after you went over; their cards and replays stay. Pinned clips are never expired.`
+          : 'The site keeps your OBS videos so they play here. Pinned clips are never expired.'}
+        {!topTier && (
+          <>
+            {' '}
+            <ClanLink href={SUPPORTER_HREF} className="text-gold hover:text-gold-light">
+              Supporters get more room.
+            </ClanLink>
+          </>
+        )}
+      </p>
     </div>
   );
 }
