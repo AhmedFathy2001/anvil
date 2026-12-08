@@ -163,6 +163,17 @@ export function interleaveByTime<M, C>(
 
 /** Clips per page in the tab. */
 export const PROFILE_CLIPS_PAGE = 12;
+/** Clips a character may pin to the top of their profile's Clips (drizzle/0332). */
+export const CLIP_PIN_MAX = 3;
+/** The longest title an owner can give a clip. */
+export const CLIP_TITLE_MAX = 80;
+
+/** An owner's title as stored: one line, trimmed, capped; empty is null (the caption leads again). */
+export function cleanClipTitle(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const t = raw.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CLIP_TITLE_MAX).trim();
+  return t || null;
+}
 /** The most a profile counts for its tab label; past it the label says "N+". */
 export const PROFILE_CLIPS_COUNT_CAP = 200;
 const SEARCH_MAX = 60;

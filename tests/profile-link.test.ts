@@ -23,3 +23,17 @@ test('unknown tabs cannot override a collection page destination', () => {
     page: 'Zulrah',
   });
 });
+
+test('folded tabs keep their old links working', () => {
+  assert.equal(profileLinkState({ tab: 'records' }).tab, 'moments');
+  assert.equal(profileLinkState({ tab: 'trophies' }).tab, 'moments');
+  assert.equal(profileLinkState({ tab: 'clips' }).tab, 'moments');
+  assert.equal(profileLinkState({ tab: 'luck' }).tab, 'collection');
+  assert.equal(profileLinkState({ tab: 'overview' }).tab, 'stats');
+});
+
+test('an old stat link opens the tab that now holds it', () => {
+  assert.equal(profileLinkState({ stat: 'bosses' }).tab, 'bosses');
+  assert.equal(profileLinkState({ stat: 'clues' }).tab, 'skills');
+  assert.equal(profileLinkState({ tab: 'overview', stat: 'bosses' }).tab, 'stats');
+});

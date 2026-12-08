@@ -49,7 +49,7 @@ test('milestone filter returns milestone rows only', () => {
 });
 
 test('the old Best days view is gone', () => {
-  const tabs = readFileSync('src/app/members/[rsn]/ProfileTabs.tsx', 'utf8');
+  const tabs = readFileSync('src/components/character/arcade/ProfileArcade.tsx', 'utf8');
   assert.ok(!tabs.includes('Best days'));
   assert.ok(!readFileSync('src/lib/memberProfile.ts', 'utf8').includes('export async function getRecords'));
   assert.ok(existsSync('src/components/records/RecordsCard.tsx'));

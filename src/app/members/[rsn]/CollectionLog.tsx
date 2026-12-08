@@ -90,7 +90,12 @@ export default function CollectionLog({
   gameStats,
   closest,
   initialPage,
-}: CollectionLogProps & { initialPage?: string }) {
+  bare = false,
+}: CollectionLogProps & {
+  initialPage?: string;
+  /** The profile draws its own count and recent unlocks above the log: skip those here. */
+  bare?: boolean;
+}) {
   // Open on the page the link names (`?page=`), else the fullest — someone's log is most interesting
   // where they've actually played.
   const initial = useMemo(() => {
@@ -282,6 +287,7 @@ export default function CollectionLog({
       )}
 
       {/* Header: the one number everybody wants, and how fresh it is. */}
+      {!bare && (
       <div className="border border-card-border rounded-xl bg-card-bg p-4">
         <div className="flex flex-wrap items-end justify-between gap-3 mb-3">
           <div>
@@ -315,8 +321,9 @@ export default function CollectionLog({
           <div className="h-full bg-gold rounded-full" style={{ width: `${pct}%` }} />
         </div>
       </div>
+      )}
 
-      {recent.length > 0 && (
+      {!bare && recent.length > 0 && (
         <div>
           <h3 className="text-sm font-semibold mb-2 flex items-center gap-2">
             <span className="w-1 h-4 bg-gold rounded-full" />

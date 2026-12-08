@@ -1863,6 +1863,13 @@
       "when": 1797000100000,
       "tag": "0331_notice_push",
       "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1797000200000,
+      "tag": "0332_clip_pins",
+      "breakpoints": true
     }
   ]
 }
