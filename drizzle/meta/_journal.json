@@ -1884,6 +1884,13 @@
       "when": 1797000400000,
       "tag": "0334_goal_helpers",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1797000500000,
+      "tag": "0335_clip_storage",
+      "breakpoints": true
     }
   ]
 }

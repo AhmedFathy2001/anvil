@@ -6445,10 +6445,22 @@ export const clips = pgTable('clips', {
   pinnedAt: timestamp('pinned_at', { withTimezone: true }),
   /** The owner's own name for it (CLIP_TITLE_MAX), shown in place of the caption's headline. Null: the caption leads. */
   title: text('title'),
+  // drizzle/0335. The video itself, kept in our own object storage (lib/clipVideo): the site's copy is
+  // the one its own pages play. Keys are unguessable (clips/<userId>/<random>.mp4), without S3_KEY_PREFIX.
+  /** The stored MP4's object key; null when none is held (an older Discord-only clip, or it expired). */
+  videoKey: text('video_key'),
+  /** Its poster still's object key (JPEG), when one could be cut. */
+  posterKey: text('poster_key'),
+  /** Bytes held for it (video + poster): what counts toward its owner's storage (lib/clipStorageRules). */
+  videoBytes: bigint('video_bytes', { mode: 'number' }),
+  videoStoredAt: timestamp('video_stored_at', { withTimezone: true }),
+  /** Its video was expired to bring its owner back under their storage; the card and any replay stay. */
+  videoExpiredAt: timestamp('video_expired_at', { withTimezone: true }),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
   index('clips_user_file_idx').on(t.userId, t.fileHash),
+  index('clips_user_video_idx').on(t.userId).where(sql`${t.videoKey} is not null`),
 ]);
 export type Clip = typeof clips.$inferSelect;
 
@@ -6467,6 +6479,18 @@ export const clipReplays = pgTable('clip_replays', {
   ticks: integer('ticks'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
+});
+
+/**
+ * A person's clip storage standing (lib/clipStorage, drizzle/0335): when they first went over their
+ * quota (the 7-day grace before the oldest unpinned videos expire counts from it) and the highest
+ * warning already sent (0, 80 or 100), so each crossing is told once.
+ */
+export const clipStorageState = pgTable('clip_storage_state', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  overSince: timestamp('over_since', { withTimezone: true }),
+  notifiedPct: integer('notified_pct').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
