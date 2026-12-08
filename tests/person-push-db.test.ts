@@ -98,3 +98,10 @@ test('re-linking the character tells the person', async () => {
   await settle();
   assert.deepEqual(people(), [[ids.user]], 'link moved; a rename is silent');
 });
+
+test('a notice written for someone tells their notice bells', async () => {
+  heard = [];
+  await db.insert(s.userNotices).values({ userId: ids.user, kind: 'test', title: 'Hi', body: 'There', createdAt: new Date().toISOString() });
+  await settle();
+  assert.deepEqual(heard.filter((h) => h.k === 'notice').map((h) => h.p), [[ids.user]]);
+});

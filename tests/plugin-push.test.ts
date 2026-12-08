@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { NUDGE, ViewHub, parseChange, parseFeed, parsePeople, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
+import { NUDGE, ViewHub, parseChange, parseFeed, parseNoticePeople, parsePeople, parseRows, parseViewKey, teamDelta, teamKey, tileKey, type PushChange } from '../src/lib/push/hub.ts';
 import { signTicket, ticketKey, verifyTicket, TICKET_TTL_MS } from '../src/lib/push/ticket.ts';
 
 const key = ticketKey('secret');
@@ -550,4 +550,22 @@ test('a team channel line skips the person’s client that plays another team on
   assert.equal(got.team2.length, 0, 'the other-team character’s client');
   assert.equal(got.elsewhere.length, 1, 'a character not seated on that board is still the person');
   assert.equal(got.staff.length, 1, 'staff who read every team');
+});
+
+test('a new notice wakes only that person\'s notice bells', () => {
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got: string[] = [];
+  const client = (name: string, userId: number, extra: object) =>
+    hub.add({ scope: { userId, eventIds: [], teamId: null, ...extra }, send: (m) => got.push(`${name} ${m}`), rescope: () => {} });
+  client('7bell', 7, { web: true, notice: true });
+  client('7bell2', 7, { web: true, notice: true });
+  client('7plugin', 7, { me: true });
+  client('8bell', 8, { web: true, notice: true });
+  // What migration 0331's json_build_object writes, and the compact form.
+  const people = parseNoticePeople('{"k" : "notice", "p" : [7]}');
+  assert.deepEqual(people, [7]);
+  assert.equal(hub.tellNotice(people!), 2);
+  assert.deepEqual(got.sort(), ['7bell {"t":"notice"}', '7bell2 {"t":"notice"}']);
+  assert.equal(parseNoticePeople('{"k":"person","p":[7]}'), null, 'a person change is not a notice');
+  assert.equal(parsePeople('{"k":"notice","p":[7]}'), null, 'nor the other way round');
 });

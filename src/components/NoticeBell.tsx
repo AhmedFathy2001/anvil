@@ -60,12 +60,23 @@ function ago(iso: string): string {
 
 // One poller for the page however many bells are mounted (the nav draws one for wide screens and one
 // for phones), so the count is fetched once and the chime plays once.
+//
+// With the push socket up (api/notices/ticket → push/server.ts), a new notice says so the moment it
+// is written ({"t":"notice"}), so the bell reads its count then and otherwise only rarely: tens of
+// thousands of open tabs each polling once a minute was most of the site's signed-in traffic. Without
+// the socket (no push server, blocked, reconnecting) it polls as before.
 type Pulse = { unread: number };
 const listeners = new Set<(p: Pulse) => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let newest: number | null = null;
 let seeded = false;
 let last: Pulse = { unread: 0 };
+let lastPoll = 0;
+
+/** With the socket up: a backstop for counts that move without a notice row (what's new, claims). */
+const SOCKET_POLL_MS = 10 * 60_000;
+/** With the socket up, coming back to the tab reads the count only if it's this old. */
+const SOCKET_FOCUS_MS = 5 * 60_000;
 
 function publish(p: Pulse) {
   last = p;
@@ -74,6 +85,7 @@ function publish(p: Pulse) {
 
 async function pollOnce() {
   if (document.visibilityState !== 'visible') return;
+  lastPoll = Date.now();
   try {
     const res = await fetch('/api/notices?count=1', { cache: 'no-store' });
     if (!res.ok) return;
@@ -88,26 +100,104 @@ async function pollOnce() {
   }
 }
 
-const onFocus = () => void pollOnce();
+// The socket: one per page, dialled while the tab is visible, redialled with backoff.
+let ws: WebSocket | null = null;
+let socketUp = false;
+let noPush = typeof WebSocket === 'undefined';
+let dialing = false;
+let retryMs = 2000;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function retry() {
+  if (retryTimer || noPush || listeners.size === 0) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    void connect();
+  }, retryMs);
+  retryMs = Math.min(retryMs * 2, 5 * 60_000);
+}
+
+async function connect() {
+  if (noPush || ws || dialing || listeners.size === 0 || document.visibilityState !== 'visible') return;
+  dialing = true;
+  let pass: { url: string; ticket: string };
+  try {
+    const res = await fetch('/api/notices/ticket', { cache: 'no-store' });
+    // No push server here, or signed out: poll for this page's life.
+    if (res.status === 204 || res.status === 401 || res.status === 404) {
+      noPush = true;
+      return;
+    }
+    if (!res.ok) return retry();
+    pass = (await res.json()) as { url: string; ticket: string };
+  } catch {
+    return retry();
+  } finally {
+    dialing = false;
+  }
+  let sock: WebSocket;
+  try {
+    const u = new URL(pass.url);
+    u.searchParams.set('ticket', pass.ticket);
+    sock = new WebSocket(u.toString());
+  } catch {
+    return retry();
+  }
+  ws = sock;
+  sock.onopen = () => {
+    socketUp = true;
+    retryMs = 2000;
+  };
+  sock.onmessage = (e) => {
+    if (typeof e.data === 'string' && e.data.startsWith('{"t":"notice"')) void pollOnce();
+  };
+  sock.onclose = () => {
+    if (ws === sock) ws = null;
+    // Whatever landed while it was down.
+    if (socketUp) void pollOnce();
+    socketUp = false;
+    retry();
+  };
+}
+
+function closeSocket() {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+  const s = ws;
+  ws = null;
+  socketUp = false;
+  s?.close();
+}
+
+const onTick = () => {
+  if (!socketUp || Date.now() - lastPoll >= SOCKET_POLL_MS) void pollOnce();
+};
+const onFocus = () => {
+  if (document.visibilityState === 'visible') void connect();
+  if (!socketUp || Date.now() - lastPoll >= SOCKET_FOCUS_MS) void pollOnce();
+};
+const onSeen = () => void pollOnce();
 
 function subscribe(l: (p: Pulse) => void): () => void {
   listeners.add(l);
   l(last);
   if (listeners.size === 1) {
     void pollOnce();
-    timer = setInterval(onFocus, POLL_MS);
+    void connect();
+    timer = setInterval(onTick, POLL_MS);
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener('focus', onFocus);
-    window.addEventListener(WHATS_NEW_SEEN_EVENT, onFocus);
+    window.addEventListener(WHATS_NEW_SEEN_EVENT, onSeen);
   }
   return () => {
     listeners.delete(l);
     if (listeners.size === 0) {
       if (timer) clearInterval(timer);
       timer = null;
+      closeSocket();
       document.removeEventListener('visibilitychange', onFocus);
       window.removeEventListener('focus', onFocus);
-      window.removeEventListener(WHATS_NEW_SEEN_EVENT, onFocus);
+      window.removeEventListener(WHATS_NEW_SEEN_EVENT, onSeen);
     }
   };
 }

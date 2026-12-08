@@ -263,6 +263,13 @@ export class ViewHub {
     return n;
   }
 
+  /** A notice was written for these people: their open bells read their count again. */
+  tellNotice(people: number[]): number {
+    let n = 0;
+    for (const u of people) for (const c of this.people.get(u) ?? []) if (c.scope.notice) (c.send(NOTICE), n++);
+    return n;
+  }
+
   dispatch(change: PushChange): void {
     // Overlays first: a board nobody has the plugin open on can still be on stream.
     this.nudge(change.e);
@@ -565,6 +572,20 @@ export function parseRows(payload: string): RowsNotice | null {
 /** A NOTIFY payload as a change, or null when it isn't one of ours. */
 /** A person-only NOTIFY (migration 0322): {"k":"person","p":[user ids]}; null for anything else. */
 const ME = JSON.stringify({ t: 'me' });
+
+const NOTICE = '{"t":"notice"}';
+
+/** {"k":"notice","p":[userId]} from migration 0331's user_notices trigger, or null. */
+export function parseNoticePeople(payload: string): number[] | null {
+  if (!payload.startsWith('{"k":"notice"') && !payload.startsWith('{"k" : "notice"')) return null;
+  try {
+    const p = JSON.parse(payload);
+    const ids = Array.isArray(p?.p) ? p.p.filter((n: unknown): n is number => Number.isInteger(n)) : [];
+    return ids.length ? ids : null;
+  } catch {
+    return null;
+  }
+}
 
 export function parsePeople(payload: string): number[] | null {
   if (!payload.startsWith('{"k" : "person"') && !payload.startsWith('{"k":"person"')) return null;

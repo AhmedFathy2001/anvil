@@ -49,6 +49,11 @@ export interface PushScope {
    */
   web?: boolean;
   /**
+   * A browser tab's notice bell (api/notices/ticket): it hears {"t":"notice"} when one of this user's
+   * notices is written (migration 0331's trigger), and reads its count then instead of polling.
+   */
+  notice?: boolean;
+  /**
    * Chat relay (lib/push/relay): this plugin may send its own chat lines and hear others' — signed in,
    * with staff's switch on. The character it speaks as (its Anvil name), its account-type icon, its
    * roster clan and the world it asked from: the rooms it is in come from here, never from the socket.
