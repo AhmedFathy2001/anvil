@@ -12,7 +12,7 @@
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { AREAS, DISTANCES, REGION_KEYS, type RegionKey, isRegionKey, neighbours } from '@/lib/gameModes/territoryMap';
 
-export const TERRITORY_HOW_TO_PLAY = 'Beat the times on your gold bar to take or keep regions.';
+export const TERRITORY_HOW_TO_PLAY = 'Hold regions to earn points every hour. Win one by beating the best result on its challenge.';
 
 export const HOUR_MS = 3_600_000;
 

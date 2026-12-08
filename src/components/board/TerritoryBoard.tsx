@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
+import { openBoardTile } from '@/hooks/useUrlTile';
 import type { TerritoryRegionView, TerritoryView } from '@/lib/gameModes/territoryView';
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 import { REGION_BOXES } from '@/lib/gameModes/territoryShapes';
@@ -297,6 +298,33 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
           </p>
         </div>
       )}
+      {/* How you score: always on the page, in three steps */}
+      <ol className="grid gap-2 sm:grid-cols-3" aria-label="How you score">
+        {[
+          {
+            title: 'Win a region',
+            body: `Every region has one challenge, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}". The team with the best result holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`,
+          },
+          {
+            title: 'Hold it to score',
+            body: `Every region you hold earns ${view.rules.pointsPerHour} point${view.rules.pointsPerHour === 1 ? '' : 's'} an hour until the end.${view.rules.areaBonus > 0 ? ` Hold a whole area, like Kourend and Varlamore, for ${view.rules.areaBonus} more an hour.` : ''} Most points at the end wins.`,
+          },
+          {
+            title: view.rules.attack === 'any' ? 'Take any region' : 'Push from your borders',
+            body: view.rules.attack === 'any'
+              ? 'Any region can be taken: beat the best result on its challenge.'
+              : 'You can only take regions next to ones you hold (hover one to see its arrows). Beat the holder’s best result and it’s yours.',
+          },
+        ].map((step, i) => (
+          <li key={step.title} className="flex gap-3 rounded-xl border border-card-border bg-card-bg p-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold text-sm font-black text-brown-dark" aria-hidden>{i + 1}</span>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-foreground">{step.title}</div>
+              <p className="text-xs text-text-muted">{step.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
       {view.curtain && <p className="rounded-xl border border-card-border bg-card-bg px-4 py-2 text-xs text-text-muted">{view.curtain} You can see your own team&apos;s regions and results.</p>}
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -649,8 +677,8 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
             <thead>
               <tr className="text-left text-xs text-text-muted">
                 <th className="pb-2 font-medium">Team</th>
-                <th className="pb-2 text-right font-medium">Regions</th>
-                <th className="pb-2 text-right font-medium">An hour</th>
+                <th className="pb-2 text-right font-medium">Regions held</th>
+                <th className="pb-2 text-right font-medium">Earning</th>
                 <th className="pb-2 text-right font-medium">Points</th>
               </tr>
             </thead>
@@ -662,15 +690,15 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                     {t.name}
                   </td>
                   <td className="py-2 text-right tabular-nums">{t.regions ?? 'Hidden'}</td>
-                  <td className="py-2 text-right tabular-nums">{t.income != null ? `+${t.income}` : ''}</td>
+                  <td className="py-2 text-right tabular-nums">{t.income != null ? `+${t.income} an hour` : ''}</td>
                   <td className="py-2 text-right font-semibold tabular-nums">{t.points ?? ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
           <p className="mt-2 text-xs text-text-muted">
-            Each region held earns {view.rules.pointsPerHour} point{view.rules.pointsPerHour === 1 ? '' : 's'} an hour.
-            {view.rules.areaBonus > 0 ? ` A whole area adds ${view.rules.areaBonus} more an hour.` : ''}
+            Points build up every hour from the regions a team holds, so a team earning more an hour can still catch the leader.
+            Most points at the end wins.
           </p>
         </div>
 
@@ -822,6 +850,15 @@ function RegionPanel({
           </div>
         )}
         {yours && <div className="mt-1 text-text-muted">{yours}</div>}
+        {r.tileId != null && r.tileLabel && (
+          <button
+            type="button"
+            onClick={() => openBoardTile(r.tileId!)}
+            className="mt-2 min-h-[44px] rounded-lg border border-card-border px-3 text-sm font-semibold text-foreground hover:border-gold/60"
+          >
+            Challenge details and proof
+          </button>
+        )}
       </div>
       <p className="text-xs text-text-muted">
         Worth +{view.rules.pointsPerHour} an hour{area && view.rules.areaBonus > 0 ? `, part of ${area.name} (+${view.rules.areaBonus} an hour for the whole area)` : ''}.
