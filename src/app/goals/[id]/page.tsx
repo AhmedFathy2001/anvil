@@ -15,7 +15,7 @@ import GoalGrid from './GoalGrid';
 import FollowButton from './FollowButton';
 import { viewerState } from '@/lib/goalViewers';
 
-type Params = { params: Promise<{ id: string }> };
+type Params = { params: Promise<{ id: string }>; searchParams?: Promise<{ as?: string }> };
 
 async function load(params: Params['params']) {
   const id = Number((await params).id);
@@ -32,19 +32,22 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
-export default async function GoalBoardPageView({ params }: Params) {
+export default async function GoalBoardPageView({ params, searchParams }: Params) {
   const host = (await headers()).get('host');
   if (!isApexHost(host)) notFound();
   const page = await load(params);
   if (!page) notFound();
 
   const session = await verifyUser();
-  const canEdit =
+  const owner =
     !!session &&
     mayManageGoals(
       { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) },
       { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null },
     );
+  // "View as a viewer" (?as=viewer): the owner sees the page the way their audience does.
+  const asViewer = owner && (await searchParams)?.as === 'viewer';
+  const canEdit = owner && !asViewer;
   const versus = page.versus.length > 1;
   const viewers = await viewerState(page.eventId, session?.userId ?? null, canEdit);
   const loginHref = `/login?next=/goals/${page.eventId}`;
@@ -58,6 +61,16 @@ export default async function GoalBoardPageView({ params }: Params) {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      {asViewer && (
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/40 bg-gold/[0.08] px-4 py-3">
+          <p className="text-sm">
+            <span className="font-semibold text-gold">Viewing as a viewer.</span> <span className="text-text-muted">This is the board your audience sees; your edit controls are hidden.</span>
+          </p>
+          <a href={`/goals/${page.eventId}`} /* clan-prefix: platform -- the board's own page */ className="text-sm font-semibold text-gold hover:text-gold-light">
+            Back to editing
+          </a>
+        </div>
+      )}
       <header className="relative overflow-hidden rounded-2xl border border-card-border bg-[radial-gradient(120%_140%_at_0%_0%,rgba(212,160,23,0.10),transparent_55%),linear-gradient(180deg,rgba(255,255,255,0.02),transparent)] px-5 pb-6 pt-6 sm:px-8 sm:pt-8">
         <div className="flex items-start gap-4">
           {page.modes[0]?.icon && (
@@ -88,6 +101,7 @@ export default async function GoalBoardPageView({ params }: Params) {
             name={page.name}
             endDay={endDate ? endDate.slice(0, 10) : ''}
             canChallenge={!versus && !page.waiting && !page.over && page.goals.length > 0}
+            viewerHref={`/goals/${page.eventId}?as=viewer`}
           />
         )}
       </header>
