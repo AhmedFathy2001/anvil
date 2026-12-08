@@ -73,6 +73,38 @@ The game cache itself (models, maps, textures) is not in this repository. `scrip
 downloads a pinned cache from the OpenRS2 Archive (<https://archive.openrs2.org>) to a git-ignored
 folder; it is Jagex's game data, archived by OpenRS2, not licensed by it.
 
+## 3D replay clips: MP4 muxer
+
+The clip export (`src/lib/replay3d/export/`) writes MP4 files with the `mp4-muxer` npm package,
+used as a dependency (not copied).
+
+- **Source:** mp4-muxer by Vanilagy — <https://github.com/Vanilagy/mp4-muxer>, version 5.2.2
+- **Licence:** MIT
+
+```
+MIT License
+
+Copyright (c) 2023 Vanilagy
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ---
 
 Old School RuneScape is a trademark of Jagex Ltd. Anvil is not affiliated with or endorsed by Jagex.
