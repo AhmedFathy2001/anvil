@@ -262,7 +262,6 @@ export const PERSON_DATA: PersonDataEntry[] = [
     'the clan’s sign-up record (team, status, fees) stays on the seat; the schema would delete it, so it is detached first and the answers they typed are emptied',
     ex('event_signups', 'event_id', 'clan_member_id', 'profile_data', 'status', 'signed_up_at')),
   e('feedback', 'user_id', 'user', 'detach', 'sql', 'the feedback text stays; who sent it, the contact they left and the snapshot of their clans are cleared', { scrub: ['contact', 'context', 'client_info'], ...ex('feedback', 'kind', 'subject', 'body', 'details', 'attachments', 'contact', 'page_url', 'created_at') }),
-  own('goal_hypes', 'user_id', 'the goal they want next on a streamer’s goals board', ex('goal_hypes', 'event_id', 'tile_id', 'created_at')),
   own('goal_calls', 'user_id', 'their calls of which goal a streamer finishes next, and whether they were right', ex('goal_calls', 'event_id', 'tile_id', 'created_at', 'correct')),
   own('goal_follows', 'user_id', 'the goals boards they follow for a DM when a goal is done', ex('goal_follows', 'event_id', 'created_at')),
   own('goal_cheers', 'user_id', 'their cheers on streamers’ finished goals', ex('goal_cheers', 'event_id', 'tile_id', 'body', 'created_at')),

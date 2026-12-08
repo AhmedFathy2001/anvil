@@ -320,7 +320,7 @@ export interface GoalRowOut {
   called?: number;
 }
 
-export type GoalsPayload = { goals: GoalRowOut[]; done: number; total: number; pick?: { label: string; hype: number } } | OverlayNotice;
+export type GoalsPayload = { goals: GoalRowOut[]; done: number; total: number; pick?: { label: string; calls: number } } | OverlayNotice;
 
 /** The most goals the overlay draws. */
 export const MAX_GOAL_ROWS = 30;
@@ -329,7 +329,7 @@ export const MAX_GOAL_ROWS = 30;
 export function goalsPayload(
   goals: { label: string; icon: string | null; percent: number; text: string; done: boolean; called?: number }[],
   limit: number,
-  pick?: { label: string; hype: number } | null,
+  pick?: { label: string; calls: number } | null,
 ): GoalsPayload {
   if (!goals.length) return { notice: 'No goals yet' };
   const ordered = [...goals.filter((g) => !g.done), ...goals.filter((g) => g.done)];

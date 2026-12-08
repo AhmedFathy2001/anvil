@@ -7,12 +7,12 @@ import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
 import { viewerAct, type ViewerAction } from '@/lib/goalViewers';
 
 // A viewer joining in on a goals board (lib/goalViewers): POST { action, tileId?, body?, cheerId? }.
-//   hype / unhype, call / uncall, follow / unfollow, cheer (a finished goal), hide-cheer / show-cheer
+//   call / uncall, follow / unfollow, cheer (a finished goal), hide-cheer / show-cheer
 //   (the board's owner). Anyone signed in; nothing staked.
 
 export const dynamic = 'force-dynamic';
 
-const ACTIONS = new Set(['hype', 'unhype', 'call', 'uncall', 'follow', 'unfollow', 'cheer', 'hide-cheer', 'show-cheer']);
+const ACTIONS = new Set(['call', 'uncall', 'follow', 'unfollow', 'cheer', 'hide-cheer', 'show-cheer']);
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await verifyUser();

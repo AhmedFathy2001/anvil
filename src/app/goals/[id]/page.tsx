@@ -144,17 +144,17 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
             <div>
               {pickGoal && (
                 <p className="text-[13px] text-text-muted">
-                  Chat wants <span className="font-semibold text-gold">{pickGoal.label}</span> next.
+                  Chat&apos;s calling <span className="font-semibold text-gold">{pickGoal.label}</span> ({viewers.pick!.calls})
                 </p>
               )}
               {viewers.callers.length > 0 && (
                 <>
-                  <h2 className={`text-[15px] font-semibold ${pickGoal ? 'mt-5' : ''}`}>Best callers</h2>
+                  <h2 className={`text-[15px] font-semibold ${pickGoal ? 'mt-5' : ''}`}>Called it</h2>
                   <ol className="mt-2 space-y-1.5">
                     {viewers.callers.map((c, i) => (
                       <li key={c.name} className="flex items-baseline justify-between gap-3 text-[13px]">
                         <span className={i === 0 ? 'font-semibold text-gold' : ''}>{c.name}</span>
-                        <span className="tabular-nums text-text-muted">{c.right === 1 ? '1 right' : `${c.right} right`}</span>
+                        <span className="tabular-nums text-text-muted">{c.right === 1 ? '1 call' : `${c.right} calls`}</span>
                       </li>
                     ))}
                   </ol>

@@ -259,7 +259,7 @@ test('the goals page edits a goal in place', async () => {
   assert.ok(await E.editGoal(ids.event, 999_999, { label: 'x' }), 'a goal on another board is not found');
 });
 
-test('viewers hype, call, follow and cheer; a finish settles the calls once', async () => {
+test('viewers call, follow and cheer; a finish settles the calls once', async () => {
   const V = await import('../src/lib/goalViewers.ts');
   const E = await import('../src/lib/goalEditor.ts');
   const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
@@ -277,15 +277,16 @@ test('viewers hype, call, follow and cheer; a finish settles the calls once', as
   const cape = await tileOf('Cape');
   const quiver = await tileOf('Quiver');
 
-  assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'hype', tileId: cape }, false), null);
-  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: quiver }, false), null);
-  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: cape }, false), null, 'picking another moves the hype');
   assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'call', tileId: cape }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'call', tileId: quiver }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'call', tileId: cape }, false), null, 'a new call replaces the open one');
+  const st0 = await V.viewerState(ids.event, v2.id, false);
+  assert.deepEqual([st0.calls[cape], st0.calls[quiver] ?? 0, st0.pick, st0.mine?.call], [2, 0, { tileId: cape, calls: 2 }, cape]);
   assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'call', tileId: quiver }, false), null);
   assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'follow' }, false), null);
   assert.ok(await V.viewerAct(ids.event, v1.id, { action: 'cheer', tileId: cape, body: 'gz' }, false), 'no cheering an unfinished goal');
   let st = await V.viewerState(ids.event, v1.id, false);
-  assert.deepEqual([st.hype[cape], st.hype[quiver] ?? 0, st.pick?.tileId, st.followers, st.mine?.call], [2, 0, cape, 1, cape]);
+  assert.deepEqual([st.calls[cape], st.calls[quiver], st.followers, st.mine?.call], [1, 1, 1, cape]);
 
   // v1's call is old enough; the finish lands now.
   await db.execute(sql`update goal_calls set created_at = to_char(now() at time zone 'utc' - interval '1 hour', 'YYYY-MM-DD HH24:MI:SS') where user_id = ${v1.id}`);
@@ -295,10 +296,10 @@ test('viewers hype, call, follow and cheer; a finish settles the calls once', as
   st = await V.viewerState(ids.event, v1.id, false);
   assert.deepEqual(st.callers, [{ name: 'Viewer One', right: 1 }]);
   assert.equal(st.calledRight[cape], 1);
-  assert.equal(st.hype[cape] ?? 0, 0, 'a done goal sheds its hype');
+  assert.equal(st.calls[quiver] ?? 0, 0, 'a finish settles every open call, the wrong ones too');
   assert.equal(st.mine?.call, null, 'the call is settled');
 
-  assert.ok(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: cape }, false), 'no hyping a done goal');
+  assert.ok(await V.viewerAct(ids.event, v2.id, { action: 'call', tileId: cape }, false), 'no calling a done goal');
   assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'cheer', tileId: cape, body: 'huge' }, false), null);
   const cheer = (await V.viewerState(ids.event, null, false)).cheers[0];
   assert.equal(cheer.body, 'huge');
