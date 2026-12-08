@@ -64,3 +64,10 @@ test('a level tile wears its skill icon, total level the Stats icon', async () =
   assert.match(deriveTileIcon({ tileType: 'standard', trackedStat: 'level:overall', statType: 'skill' }) ?? '', /Stats_icon/);
   assert.match(deriveTileIcon({ tileType: 'standard', trackedStat: 'level:slayer', statType: 'skill' }) ?? '', /Slayer_icon/);
 });
+
+test('PK loot wears the skull, a Doom delve the boss', async () => {
+  const { deriveTileIcon } = await import('../src/lib/tileIcons.ts');
+  assert.match(deriveTileIcon({ tileType: 'valuetotal', sourceNpcs: '["PvP"]' }) ?? '', /Skull/);
+  assert.doesNotMatch(deriveTileIcon({ tileType: 'valuetotal', sourceNpcs: '["Vorkath"]' }) ?? '', /Skull/);
+  assert.ok(deriveTileIcon({ tileType: 'raid', conditions: '{"v":1,"raids":[{"raid":"doom","modes":["normal"],"depth":10}]}' }));
+});
