@@ -81,6 +81,7 @@ const fragmentShader = /* glsl */ `
   in vec2 vUv;
   flat in float vLayer;
   in float vAlpha;
+  layout(location = 0) out vec4 outColor;
   void main() {
     vec4 c = vec4(vColor, vAlpha);
     if (vLayer >= 0.0) {
@@ -89,7 +90,7 @@ const fragmentShader = /* glsl */ `
       c.rgb *= pow(t.rgb, vec3(brightness));
     }
     if (c.a < 0.01) discard;
-    gl_FragColor = c;
+    outColor = c;
   }
 `;
 
