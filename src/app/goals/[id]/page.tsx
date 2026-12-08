@@ -13,6 +13,7 @@ import CopyLinkButton from '@/components/CopyLinkButton';
 import BoardTools from './BoardTools';
 import GoalGrid from './GoalGrid';
 import FollowButton from './FollowButton';
+import { cachedShared } from '@/lib/pulseCache';
 import { viewerState } from '@/lib/goalViewers';
 
 type Params = { params: Promise<{ id: string }>; searchParams?: Promise<{ as?: string }> };
@@ -20,7 +21,8 @@ type Params = { params: Promise<{ id: string }>; searchParams?: Promise<{ as?: s
 async function load(params: Params['params']) {
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return null;
-  return goalBoardPage(id);
+  // A stream can send its whole chat here at once: viewers share one build per few seconds.
+  return cachedShared(`goal-page:${id}`, () => goalBoardPage(id), 3000);
 }
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
@@ -35,7 +37,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 export default async function GoalBoardPageView({ params, searchParams }: Params) {
   const host = (await headers()).get('host');
   if (!isApexHost(host)) notFound();
-  const page = await load(params);
+  let page = await load(params);
   if (!page) notFound();
 
   const session = await verifyUser();
@@ -48,6 +50,8 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
   // "View as a viewer" (?as=viewer): the owner sees the page the way their audience does.
   const asViewer = owner && (await searchParams)?.as === 'viewer';
   const canEdit = owner && !asViewer;
+  // The owner watches their own edits land: never the shared copy.
+  if (owner) page = (await goalBoardPage(page.eventId)) ?? page;
   const versus = page.versus.length > 1;
   const viewers = await viewerState(page.eventId, session?.userId ?? null, canEdit);
   const loginHref = `/login?next=/goals/${page.eventId}`;
