@@ -1,7 +1,7 @@
 'use client';
 
 import ChipsInput from '@/components/ChipsInput';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import CollapsibleSection from '@/components/CollapsibleSection';
@@ -25,8 +25,11 @@ import {
   clipLimitsFor,
   clipsPerWindow,
   perWindowNeedsConfirm,
+  REPLAY_AFTER,
+  REPLAY_BEFORE,
   type ClipPrefs,
 } from '@/lib/clipRules';
+import Slider from '@/components/Slider';
 import { CLIP_EXPIRY_GRACE_MS, clipStorageSummary } from '@/lib/clipStorageRules';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
@@ -868,6 +871,12 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           ))}
         </div>
         <PrefRow
+          title="Replay length"
+          hint="How much of the moment your scene replays keep: seconds before it, and after it for the aftermath. A clip that also records OBS keeps OBS's own length."
+        >
+          <ReplayWindow before={p.clips.before} after={p.clips.after} disabled={busy || !p.clips.on} onSave={(v) => saveClips(v)} />
+        </PrefRow>
+        <PrefRow
           title="Share my clips with my clan"
           hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips, and with neither they stay on your computer."
         >
@@ -940,6 +949,32 @@ function ClipStorageBar({ used, quota, topTier }: { used: number; quota: number;
           </>
         )}
       </p>
+    </div>
+  );
+}
+
+/** Two sliders for the replay window; saved a moment after the last change, not on every step. */
+function ReplayWindow({ before, after, disabled, onSave }: { before: number; after: number; disabled: boolean; onSave: (v: { before: number; after: number }) => void }) {
+  const [v, setV] = useState({ before, after });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const change = (next: { before: number; after: number }) => {
+    setV(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => onSave(next), 500);
+  };
+  return (
+    <div className="flex w-56 flex-col gap-2 text-[12.5px] text-text-muted">
+      <label className="flex flex-col gap-1">
+        <span>{v.before} seconds before</span>
+        <Slider value={v.before} min={REPLAY_BEFORE.min} max={REPLAY_BEFORE.max} step={1} disabled={disabled} ariaLabel="Seconds before the moment" onChange={(n) => change({ ...v, before: n })} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span>{v.after} seconds after</span>
+        <Slider value={v.after} min={REPLAY_AFTER.min} max={REPLAY_AFTER.max} step={1} disabled={disabled} ariaLabel="Seconds after the moment" onChange={(n) => change({ ...v, after: n })} />
+      </label>
     </div>
   );
 }
