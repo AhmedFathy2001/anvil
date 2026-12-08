@@ -45,9 +45,12 @@ export default function HelpersPanel({ boardId }: { boardId: number }) {
   async function remove(h: { userId: number; name: string }) {
     setBusy(true);
     const res = await fetch(`/api/goals/boards/${boardId}/helpers?userId=${h.userId}`, { method: 'DELETE' }).catch(() => null);
+    const d: { path?: string } = res ? await res.json().catch(() => ({})) : {};
     setBusy(false);
     if (!res?.ok) return setError('That didn’t work. Try again.');
     setHelpers((cur) => (cur ?? []).filter((x) => x.userId !== h.userId));
+    // Their link stopped working with them: the new one is what to send from now on.
+    if (d.path) setPath(d.path);
   }
 
   return (
@@ -55,7 +58,7 @@ export default function HelpersPanel({ boardId }: { boardId: number }) {
       <p className="font-semibold">Let your mods run the board</p>
       <p className="mt-1 max-w-[62ch] text-text-muted">
         Send this link to the people you trust. Once they sign in and accept, they can add and edit goals, tick off the ones done by hand, set dates and hide cheers.
-        They can&apos;t delete the board or add other helpers.
+        They can&apos;t delete the board or add other helpers. Removing someone also makes a new link.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {path && <CopyLinkButton path={path} label="Copy the helper link" />}

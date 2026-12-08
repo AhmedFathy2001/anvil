@@ -8,7 +8,8 @@ import { goalHelperToken, goalHelpersOf, removeGoalHelper } from '@/lib/goalHelp
 // A goals board's helpers (lib/goalHelpers), managed by its owner:
 //   GET                    the helpers and the link to send
 //   POST { action: 'new-link' }  replaces the link; the old one stops working
-//   DELETE ?userId=        removes a helper (a helper may remove themselves)
+//   DELETE ?userId=        removes a helper (a helper may remove themselves); the owner removing
+//                          someone also replaces the link, so they can't rejoin by it
 
 export const dynamic = 'force-dynamic';
 
@@ -49,5 +50,10 @@ export async function DELETE(request: Request, { params }: Ctx) {
   if (!Number.isInteger(userId) || userId <= 0) return NextResponse.json({ error: 'Who?' }, { status: 400 });
   if (got.board.role !== 'owner' && userId !== got.session.userId) return NextResponse.json({ error: 'Only the board’s owner can do that.' }, { status: 403 });
   await removeGoalHelper(got.board.event.id, userId);
+  // The owner removing someone: the link they joined by stops working too, or they'd just rejoin.
+  if (got.board.role === 'owner' && userId !== got.session.userId) {
+    const token = await goalHelperToken(got.board.event.id, true);
+    return NextResponse.json({ ok: true, path: `/goals/help/${token}` });
+  }
   return NextResponse.json({ ok: true });
 }
