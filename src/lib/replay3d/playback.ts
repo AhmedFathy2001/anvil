@@ -34,7 +34,7 @@ import * as THREE from 'three';
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { attachShots, buildHits, buildShots, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
 import { gameViews, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -184,6 +184,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     size: (id) => npcType(id)?.size ?? 1,
   });
   const shots = buildShots(replay.frames as unknown[][], tl.times);
+  attachShots(shots, tl);
   const art = new HitsplatArt(cache);
   const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
 
@@ -491,7 +492,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const a = actors.get(key);
       if (!a?.mesh || !a.root.visible) continue;
       const hasBar = st.hpRatio >= 0 && st.hpScale > 0;
-      if (!hasBar && !byKey.has(key)) continue;
+      const hasHead = st.skull >= 0 || st.prayer >= 0 || !!st.text;
+      if (!hasBar && !hasHead && !byKey.has(key)) continue;
       shown.push({ a, st, d: a.root.position.distanceToSquared(camPos), key });
     }
     shown.sort((x, y) => y.d - x.d);
@@ -502,6 +504,15 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         p.y += height + 15 / 128;
         const sc = toScreen(cam, p, w, h);
         if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+      }
+      if (st.skull >= 0 || st.prayer >= 0 || st.text) {
+        p.copy(a.root.position);
+        p.y += height + 15 / 128;
+        const sc = toScreen(cam, p, w, h);
+        p.copy(a.root.position);
+        p.y += height;
+        const tc = toScreen(cam, p, w, h);
+        if (sc && tc) drawOverheads(c, art, st, sc[0], sc[1], tc[1], s);
       }
       const list = byKey.get(key);
       if (!list) continue;

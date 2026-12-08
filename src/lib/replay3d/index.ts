@@ -22,7 +22,7 @@ export { OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
 export { FlatStore, MissingGroupError } from './flatStore';
 export { animate, PlayerModelLoader } from './playerModel';
 export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorState, type SeqTiming, type Timeline } from './actors';
-export { prefetchHitsplats } from './effects';
+export { drawOverheads, hasOverheads, OVERHEAD, prefetchHitsplats, prefetchOverheads } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
 export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';

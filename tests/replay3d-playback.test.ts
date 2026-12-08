@@ -17,7 +17,7 @@ import {
   WALK_STEP,
   type SeqTiming,
 } from '../src/lib/replay3d/actors.ts';
-import { buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
+import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
 import { FIXTURE_REPLAY } from '../src/lib/replay3d/fixture.ts';
 import { replayNeedsAll, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { BODY_FIND, BODY_REPLACE, bodyRecolours } from '../src/lib/replay3d/playerColours.ts';
@@ -257,6 +257,19 @@ test('new fields: recorded frame places the action, spots rise and wait, overhea
   assert.equal(at(100).text, 'Hi');
   assert.equal(at(700).prayer, -1);
   assert.equal(at(700).text, null);
+});
+
+test('shots without a source take the attacker on the tile; nobody there, they stay on it', () => {
+  const frames = [
+    [0, 0, [A('a', 10, 10, { anim: 426 }), A('b', 10, 11), A('t', 15, 10)], [], [[1, null, null, 10, 10, 15, 10, 30], [2, null, null, 40, 40, 15, 10, 30]]],
+  ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const tl = buildTimeline(frames, () => 600);
+  const shots = buildShots(frames as unknown as unknown[][], tl.times);
+  attachShots(shots, tl);
+  assert.equal(shots[0].fromKey, 'a');
+  assert.equal(shots[0].toKey, 't');
+  assert.equal(shots[1].fromKey, null, 'nobody near: drawn from the tile');
+  assert.equal(shots[1].toKey, 't');
 });
 
 test('projectiles: leave ahead of the source, arc up, land on the target', () => {

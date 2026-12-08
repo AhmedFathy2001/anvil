@@ -139,6 +139,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       while (steps[step].label !== 'hitsplats') next();
       show();
       await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
+      await lib.prefetchOverheads(cache, replay.frames, abort.signal);
       if (replay.frames.some((f) => f[5] != null)) {
         next();
         show();
