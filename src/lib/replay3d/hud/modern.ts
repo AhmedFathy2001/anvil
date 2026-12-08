@@ -1,0 +1,364 @@
+/**
+ * The resizable-modern interface (the game's "bottom line" layout), laid out from the cache's own
+ * interface definitions (widgets.ts): 164 is the frame (minimap box, the side panel and its two tab
+ * rows), 160 the orbs mounted into the minimap box. Static parts draw as the cache defines them;
+ * the parts the client's scripts set at runtime are filled in here: the minimap and compass turned
+ * with the camera, the orbs' levels and numbers, the selected tab's stone, the open tab's contents.
+ *
+ * Everything is composed at 1x on Surfaces in the recorded game window's interface pixels, then
+ * scaled onto the canvas by drawHud, as the fixed layout is.
+ */
+import { COSINE, SINE } from '../rs/MathConstants';
+import type { HudAssets, HudFrame, HudRegion, HudTab } from './draw';
+import { FONT, SPRITE } from './plan';
+import { Surface } from './surface';
+import type { SpriteFrame } from './sprites';
+import { layoutInterface, WidgetType, type Rect, type Widget } from './widgets';
+
+/** The frame (resizable modern) and the orbs interface. */
+export const IF_MODERN = 164;
+export const IF_ORBS = 160;
+export const IF_CHAT = 162;
+const C = (file: number) => (IF_MODERN << 16) | file;
+const O = (file: number) => (IF_ORBS << 16) | file;
+
+/** Components of 164 the layout reads. */
+const MINIMAP_BOX = C(92);
+const ORBS_MOUNT = C(33);
+const CHAT_MOUNT = C(93);
+/** The chatbox's button row (filter buttons along its bottom edge). */
+const CHAT_BUTTONS = (IF_CHAT << 16) | 1;
+const COMPASS_MASK = C(29);
+const MAP_MASK = C(30);
+const COMPASS = C(31);
+const BOTTOM_ROW = C(94);
+const TOP_ROW = C(95);
+const PANEL = C(96);
+const TAB_AREA = C(72);
+/** The tab rows: the selected-tab stones (one drawn, for the open tab) and the icons. */
+const TOP_STONES = [52, 53, 54, 55, 56, 57, 58].map(C);
+const TOP_ICONS = [59, 60, 61, 62, 63, 64, 65].map(C);
+const BOTTOM_STONES = [38, 39, 40, 41, 42, 43].map(C);
+const BOTTOM_ICON_COMPS = [44, 45, 46, 47, 48, 49].map(C);
+/** The top row's tabs, left to right; null ones aren't switchable in the viewer yet. */
+export const MODERN_TOP_TABS: (HudTab | null)[] = [null, null, null, 'inventory', 'equipment', 'prayer', null];
+/**
+ * The bottom row as the player's client shows it, right to left from the row's right edge (the game's
+ * scripts rearrange the cache default): music, emotes, settings, logout, account, friends, then the
+ * chat channel at the far left.
+ */
+const BOTTOM_ICONS_RTL = [910, 909, 908, 907, 1709, 905, 904];
+
+/** The orbs: frame, fill, the "empty" cover above the level, icon, and number components. */
+const ORBS = [
+  { fill: O(11), cover: O(14), icon: O(17), text: O(10) },
+  { fill: O(22), cover: O(23), icon: O(25), text: O(21) },
+  { fill: O(30), cover: O(31), icon: O(33), text: O(29) },
+  { fill: O(38), cover: O(39), icon: O(42), text: O(37) },
+] as const;
+const ORB_SPRITE_SKIP = new Set<number>([...ORBS.flatMap((o) => [o.fill, o.icon, o.text]), C(34), C(35)]);
+
+/** The minimap image of the loaded scene (MinimapRenderer): 4 pixels a tile, north up, row 0 north. */
+export interface MinimapImage {
+  pixels: Int32Array;
+  width: number;
+  height: number;
+  /** The scene's south-west corner, in tiles. */
+  baseX: number;
+  baseY: number;
+}
+
+/** What the minimap shows at a moment: where the player stands, the camera yaw, and the dots. */
+export interface HudWorld {
+  map: MinimapImage | null;
+  /** World position, 1/128 tile. */
+  me: { x: number; y: number } | null;
+  /** Camera yaw, 2048 units. */
+  yaw: number;
+  /** Dots: world position (1/128 tile) and the mapdot frame (0 item, 1 npc, 2 player, 3 friend, 4 team, 5 clan). */
+  dots: { x: number; y: number; kind: number }[];
+}
+
+/** The laid-out frame for a recorded game window. */
+export interface ModernLayout {
+  rects: Map<number, Rect>;
+  widgets: Map<number, Widget>;
+  order: number[];
+}
+
+/** Lays the frame and orbs out over a `w` x `h` game window. */
+export function modernLayout(frame: ReadonlyMap<number, Widget>, orbs: ReadonlyMap<number, Widget>, w: number, h: number, chat: ReadonlyMap<number, Widget> = new Map()): ModernLayout {
+  const widgets = new Map<number, Widget>([...frame, ...orbs, ...chat]);
+  // Narrower than both tab rows side by side with the chatbox (the client's script checks this), the
+  // top row stacks above the side panel, right-aligned like the bottom row: the two-row look.
+  const top = widgets.get(TOP_ROW);
+  const panel = widgets.get(PANEL);
+  const bottom = widgets.get(BOTTOM_ROW);
+  if (top && panel && bottom && w < STACK_BELOW) widgets.set(TOP_ROW, { ...top, x: bottom.x, y: panel.y + panel.height });
+  const own = new Map([...widgets].filter(([id]) => id >> 16 === IF_MODERN));
+  const rects = layoutInterface(own, { x: 0, y: 0, w, h }, new Map([[ORBS_MOUNT, orbs], [CHAT_MOUNT, chat]]));
+  return { rects, widgets, order: [...rects.keys()] };
+}
+
+/** At this game-window width and wider, the tab rows run as one line along the bottom. */
+const STACK_BELOW = 1000;
+
+/** Where a mounted interface's root components hang in the frame. */
+const mountOf = (id: number) => (id >> 16 === IF_CHAT ? CHAT_MOUNT : ORBS_MOUNT);
+
+/** Whether a component and all its parents are visible. */
+function shown(l: ModernLayout, id: number): boolean {
+  for (let w = l.widgets.get(id), n = 0; w && n < 64; w = l.widgets.get(w.parent), n++) {
+    if (w.hidden) return false;
+    if (w.parent < 0 && (w.id >> 16) !== IF_MODERN) return shown(l, mountOf(w.id));
+  }
+  return true;
+}
+
+/** Whether `id` sits under `root` in the layout (mounted interfaces count as under their mount). */
+function under(l: ModernLayout, id: number, root: number): boolean {
+  for (let w = l.widgets.get(id), n = 0; w && n < 64; n++) {
+    if (w.id === root) return true;
+    const p = w.parent < 0 && (w.id >> 16) !== IF_MODERN ? mountOf(w.id) : w.parent;
+    w = l.widgets.get(p);
+  }
+  return false;
+}
+
+function spriteTiled(sf: Surface, s: SpriteFrame | undefined, r: Rect, ox: number, oy: number): void {
+  if (!s) return;
+  const sw = s.canvasWidth || s.width;
+  const sh = s.canvasHeight || s.height;
+  for (let y = 0; y < r.h; y += sh) for (let x = 0; x < r.w; x += sw) sf.sprite(s, r.x - ox + x, r.y - oy + y);
+}
+
+/** Draws every visible static sprite under `root`, in layout order, onto `sf` (whose origin is `ox, oy`). */
+function drawStatic(sf: Surface, a: HudAssets, l: ModernLayout, root: number, ox: number, oy: number, skip: (id: number) => boolean): void {
+  for (const id of l.order) {
+    if (!under(l, id, root) || skip(id) || !shown(l, id)) continue;
+    const w = l.widgets.get(id)!;
+    if (w.type !== WidgetType.Graphic || w.sprite < 0) continue;
+    const r = l.rects.get(id)!;
+    const s = a.sprite(w.sprite);
+    if (w.tiled) spriteTiled(sf, s, r, ox, oy);
+    else if (s && (s.canvasWidth !== r.w || s.canvasHeight !== r.h) && r.w > 0 && r.h > 0) sf.spriteScaled(s, r.x - ox, r.y - oy, r.w, r.h);
+    else sf.sprite(s, r.x - ox, r.y - oy);
+  }
+}
+
+/** The minimap: the map image turned with the camera, inside the mask's open pixels, then the dots. */
+function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number, world: HudWorld): void {
+  const mask = a.sprite(1178);
+  const map = world.map;
+  if (!mask || !map || !world.me) return;
+  const yaw = world.yaw & 2047;
+  const sin = SINE[yaw] / 65536;
+  const cos = COSINE[yaw] / 65536;
+  const cx = r.w / 2;
+  const cy = r.h / 2;
+  // The player's spot on the map image (4 px a tile; image rows run north to south).
+  const mx = ((world.me.x - map.baseX * 128) / 128) * 4;
+  const my = map.height - ((world.me.y - map.baseY * 128) / 128) * 4;
+  const open = (x: number, y: number) => {
+    const sx = x - mask.offsetX;
+    const sy = y - mask.offsetY;
+    if (sx < 0 || sy < 0 || sx >= mask.width || sy >= mask.height) return true;
+    return mask.rgba[(sy * mask.width + sx) * 4 + 3] === 0;
+  };
+  for (let y = 0; y < r.h; y++) {
+    for (let x = 0; x < r.w; x++) {
+      if (!open(x, y)) continue;
+      // Screen to map: undo the camera's turn (screen up is the way the camera faces).
+      const dx = x - cx;
+      const up = cy - y;
+      const east = dx * cos - up * sin;
+      const north = dx * sin + up * cos;
+      const px = Math.floor(mx + east);
+      const py = Math.floor(my - north);
+      const c = px >= 0 && py >= 0 && px < map.width && py < map.height ? map.pixels[py * map.width + px] : 0;
+      sf.plot(r.x - ox + x, r.y - oy + y, c || 0, 255);
+    }
+  }
+  const dots = a.frames(300);
+  const toScreen = (wx: number, wy: number): [number, number] => {
+    const e = ((wx - world.me!.x) / 128) * 4;
+    const n = ((wy - world.me!.y) / 128) * 4;
+    return [Math.round(cx + e * cos + n * sin), Math.round(cy - (n * cos - e * sin))];
+  };
+  for (const d of world.dots) {
+    const s = dots?.[d.kind];
+    if (!s) continue;
+    const [x, y] = toScreen(d.x, d.y);
+    if (!open(x, y)) continue;
+    sf.sprite(s, r.x - ox + x - 2, r.y - oy + y - 2);
+  }
+  // The player: a white 3x3 square at the centre.
+  sf.fillRect(r.x - ox + Math.round(cx) - 1, r.y - oy + Math.round(cy) - 1, 3, 3, 0xffffff);
+}
+
+/** The compass (sprite 169) turned with the camera inside its round mask. */
+function drawCompass(sf: Surface, a: HudAssets, r: Rect, maskRect: Rect | undefined, ox: number, oy: number, yaw: number): void {
+  const comp = a.sprite(169);
+  const mask = a.sprite(1179);
+  if (!comp) return;
+  const ang = ((yaw & 2047) / 2048) * Math.PI * 2;
+  const sin = Math.sin(ang);
+  const cos = Math.cos(ang);
+  const scx = comp.canvasWidth / 2;
+  const scy = comp.canvasHeight / 2;
+  const m = maskRect ?? r;
+  for (let y = 0; y < m.h; y++) {
+    for (let x = 0; x < m.w; x++) {
+      if (mask) {
+        const sx = x - mask.offsetX;
+        const sy = y - mask.offsetY;
+        if (sx >= 0 && sy >= 0 && sx < mask.width && sy < mask.height && mask.rgba[(sy * mask.width + sx) * 4 + 3] !== 0) continue;
+      }
+      const dx = x - m.w / 2;
+      const dy = y - m.h / 2;
+      const u = Math.floor(scx + dx * cos - dy * sin) - comp.offsetX;
+      const v = Math.floor(scy + dx * sin + dy * cos) - comp.offsetY;
+      if (u < 0 || v < 0 || u >= comp.width || v >= comp.height) continue;
+      const k = (v * comp.width + u) * 4;
+      if (!comp.rgba[k + 3]) continue;
+      sf.plot(m.x - ox + x, m.y - oy + y, (comp.rgba[k] << 16) | (comp.rgba[k + 1] << 8) | comp.rgba[k + 2], comp.rgba[k + 3]);
+    }
+  }
+}
+
+function orbColor(value: number, max: number): number {
+  const r = max > 0 ? Math.max(0, Math.min(1, value / max)) : 0;
+  const red = r <= 0.5 ? 255 : Math.round(255 * (1 - r) * 2);
+  const green = r >= 0.5 ? 255 : Math.round(255 * r * 2);
+  return (red << 16) | (green << 8);
+}
+
+/** The minimap box: frame, minimap, compass, orbs with their levels. Redrawn every frame (it turns). */
+export function drawMinimapBox(a: HudAssets, l: ModernLayout, frame: HudFrame, world: HudWorld): HudRegion | null {
+  const box = l.rects.get(MINIMAP_BOX);
+  if (!box) return null;
+  const sf = new Surface(box.w, box.h);
+  const skip = (id: number) => id === COMPASS_MASK || id === MAP_MASK || ORB_SPRITE_SKIP.has(id) || ORBS.some((o) => under(l, id, o.cover));
+  // The map goes under the frame: draw it first, then the frame and everything else.
+  const mr = l.rects.get(MAP_MASK);
+  if (mr) drawMinimap(sf, a, mr, box.x, box.y, world);
+  drawStatic(sf, a, l, MINIMAP_BOX, box.x, box.y, skip);
+  const cr = l.rects.get(COMPASS);
+  if (cr) drawCompass(sf, a, cr, l.rects.get(COMPASS_MASK), box.x, box.y, world.yaw);
+  const o = frame.state.orbs;
+  if (o && shown(l, ORBS_MOUNT)) {
+    const praying = frame.state.pray !== 0;
+    const vals: [number, number, number, number][] = [
+      [o.hp, o.maxHp, SPRITE.ORB_HITPOINTS, SPRITE.ORB_ICON_HITPOINTS],
+      [o.prayer, o.maxPrayer, praying ? SPRITE.ORB_PRAYER_ACTIVE : SPRITE.ORB_PRAYER, praying ? SPRITE.ORB_ICON_PRAYER_ACTIVE : SPRITE.ORB_ICON_PRAYER],
+      [o.run, 100, SPRITE.ORB_RUN, SPRITE.ORB_ICON_RUN],
+      [o.spec, 100, SPRITE.ORB_SPECIAL, SPRITE.ORB_ICON_SPECIAL],
+    ];
+    const font = a.font(FONT.P11);
+    ORBS.forEach((c, i) => {
+      const [v, max, fill, icon] = vals[i];
+      const fr = l.rects.get(c.fill);
+      const tr = l.rects.get(c.text);
+      if (!fr) return;
+      const ratio = max > 0 ? Math.max(0, Math.min(1, v / max)) : 0;
+      const empty = fr.h - Math.round(fr.h * ratio);
+      sf.sprite(a.sprite(fill), fr.x - box.x, fr.y - box.y, 255, [empty, fr.h]);
+      sf.sprite(a.sprite(SPRITE.ORB_EMPTY), fr.x - box.x, fr.y - box.y, 255, [0, empty]);
+      sf.sprite(a.sprite(icon), fr.x - box.x, fr.y - box.y);
+      if (tr && font) font.drawCentered(sf, String(v), tr.x - box.x + Math.round(tr.w / 2), tr.y - box.y + 10, orbColor(v, max));
+    });
+  }
+  return { x: box.x, y: box.y, surface: sf };
+}
+
+/** The side panel: both tab rows (the open tab's stone lit) and the tab area's background. */
+export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab, contents: (sf: Surface, x: number, y: number) => void): HudRegion | null {
+  const parts = [TOP_ROW, PANEL, BOTTOM_ROW].map((id) => l.rects.get(id)).filter((r): r is Rect => !!r);
+  if (!parts.length) return null;
+  const x0 = Math.min(...parts.map((r) => r.x));
+  const y0 = Math.min(...parts.map((r) => r.y));
+  const x1 = Math.max(...parts.map((r) => r.x + r.w));
+  const y1 = Math.max(...parts.map((r) => r.y + r.h));
+  const sf = new Surface(x1 - x0, y1 - y0);
+  const sel = MODERN_TOP_TABS.indexOf(tab);
+  const rowSkip = (id: number) => TOP_STONES.includes(id) || BOTTOM_STONES.includes(id) || BOTTOM_ICON_COMPS.includes(id);
+  // The side panel's own background stays off: players' clients show it see-through (the common setting).
+  for (const root of [TOP_ROW, BOTTOM_ROW]) drawStatic(sf, a, l, root, x0, y0, (id) => rowSkip(id) || TOP_ICONS.includes(id));
+  // The open tab's red stone, then the top icons over the stones.
+  const st = sel >= 0 ? l.rects.get(TOP_STONES[sel]) : undefined;
+  if (st) sf.sprite(a.sprite(l.widgets.get(TOP_STONES[sel])!.sprite), st.x - x0, st.y - y0);
+  for (const id of TOP_ICONS) {
+    const r = l.rects.get(id);
+    const w = l.widgets.get(id);
+    const s = w ? a.sprite(w.sprite) : undefined;
+    if (r && s) sf.sprite(s, r.x - x0 + Math.round((r.w - s.canvasWidth) / 2), r.y - y0 + Math.round((r.h - s.canvasHeight) / 2));
+  }
+  const bottom = l.rects.get(BOTTOM_ROW);
+  if (bottom) {
+    BOTTOM_ICONS_RTL.forEach((sprite, i) => {
+      const s = a.sprite(sprite);
+      if (!s) return;
+      const x = bottom.x + bottom.w - 33 * (i + 1);
+      sf.sprite(s, x - x0 + Math.round((33 - s.canvasWidth) / 2), bottom.y - y0 + Math.round((36 - s.canvasHeight) / 2));
+    });
+  }
+  const area = l.rects.get(TAB_AREA);
+  if (area) contents(sf, area.x - x0, area.y - y0);
+  return { x: x0, y: y0, surface: sf };
+}
+
+/** The top row's switchable tabs, in interface pixels of the game window. */
+export function modernTabRects(l: ModernLayout): { tab: HudTab; x: number; y: number; w: number; h: number }[] {
+  const out: { tab: HudTab; x: number; y: number; w: number; h: number }[] = [];
+  MODERN_TOP_TABS.forEach((tab, i) => {
+    const r = l.rects.get(TOP_STONES[i]);
+    if (tab && r) out.push({ tab, x: r.x, y: r.y, w: r.w, h: r.h });
+  });
+  return out;
+}
+
+/** Chat line colours in the transparent chatbox: game messages white, names white, what people say light blue. */
+const CHAT_GAME = 0xffffff;
+const CHAT_NAME = 0xffffff;
+const CHAT_SAID = 0x9090ff;
+/** Each filter's state line: "On" in green. */
+const FILTER_ON = 0x00ff00;
+
+/** The chatbox: the filter buttons as the cache lays them out, and the last recorded lines above them. */
+export function drawChatbox(a: HudAssets, l: ModernLayout, frame: HudFrame): HudRegion | null {
+  const box = l.rects.get(CHAT_MOUNT);
+  if (!box || box.w <= 0 || box.h <= 0) return null;
+  const sf = new Surface(box.w, box.h);
+  const font = a.font(FONT.P11);
+  const row = l.rects.get(CHAT_BUTTONS);
+  if (row) {
+    drawStatic(sf, a, l, CHAT_BUTTONS, box.x, box.y, () => false);
+    for (const id of l.order) {
+      const w = l.widgets.get(id);
+      if (!w || w.type !== WidgetType.Text || id >> 16 !== IF_CHAT || !under(l, id, CHAT_BUTTONS) || !shown(l, id)) continue;
+      const r = l.rects.get(id)!;
+      const cx = r.x - box.x + Math.round(r.w / 2);
+      const [label, second] = w.text.split('<br>');
+      if (!label) continue;
+      if (second === undefined) font?.drawCentered(sf, label, cx, r.y - box.y + 15, 0xffffff);
+      else {
+        font?.drawCentered(sf, label, cx, r.y - box.y + 10, 0xffffff);
+        font?.drawCentered(sf, 'On', cx, r.y - box.y + 21, FILTER_ON);
+      }
+    }
+  }
+  // The lines, newest at the bottom, just above the buttons.
+  const lines = frame.state.chat;
+  let y = (row ? row.y - box.y : box.h) - 4;
+  for (let i = lines.length - 1; i >= 0 && y > 12 && font; i--, y -= 14) {
+    const c = lines[i];
+    let x = 4;
+    if (c.name) {
+      const name = `${c.name}: `;
+      font.draw(sf, name, x, y, CHAT_NAME);
+      x += font.width(name);
+    }
+    font.draw(sf, c.text, x, y, c.name ? CHAT_SAID : CHAT_GAME);
+  }
+  return { x: box.x, y: box.y, surface: sf };
+}

@@ -14,9 +14,10 @@ import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
 import { renderItemIcon, iconSpec, showsStack, stackText, type PixelSprite } from './itemIcon';
-import { EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
+import { drawChatbox, drawMinimapBox, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
 
 export type HudTab = 'inventory' | 'equipment' | 'prayer';
@@ -27,7 +28,7 @@ export class HudAssets {
   private readonly icons = new Map<number, PixelSprite | null>();
   private readonly fonts = new Map<number, GlyphFont | null>();
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
-  panelMemo: { key: unknown[]; surface: Surface } | null = null;
+  panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
 
   constructor(readonly cache: ReplayCache) {}
 
@@ -95,6 +96,9 @@ export interface HudLayout {
   scale: number;
   tab: HudTab;
   assets: HudAssets;
+  /** The game's resizable-modern layout for the recorded window (modern.ts), and what its minimap shows. */
+  modern?: ModernLayout;
+  world?: HudWorld;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -116,7 +120,9 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
  * A scale for a canvas `heightPx` tall: the game's 1x interface on an 800-pixel-tall view, in half
  * steps above that (so pixels stay even), and smoothly smaller below it, never under half.
  */
-export function hudScaleFor(heightPx: number): number {
+export function hudScaleFor(heightPx: number, viewportH?: number): number {
+  // The player's own window, when recorded: the interface at the size it was against the game view.
+  if (viewportH && viewportH > 0) return heightPx / viewportH;
   const s = heightPx / 800;
   return s >= 1 ? Math.round(s * 2) / 2 : Math.max(0.5, Math.round(s * 20) / 20);
 }
@@ -129,7 +135,6 @@ const PANEL_INNER_Y = 37;
 const STONE_X = [0, 38, 71, 104, 137, 170, 203, 241];
 const TOP_TABS: (HudTab | null)[] = [null, null, null, 'inventory', 'equipment', 'prayer', null];
 const TOP_ICONS = [SPRITE.ICON_COMBAT, SPRITE.ICON_STATS, SPRITE.ICON_QUEST, SPRITE.ICON_INVENTORY, SPRITE.ICON_EQUIPMENT, SPRITE.ICON_PRAYER, SPRITE.ICON_MAGIC];
-const BOTTOM_ICONS = [904, -1, 905, 907, 908, 909, 910];
 
 // Orb region (interface pixels), anchored to the top-right corner; xp drops float in its left part.
 export const ORBS_W = 232;
@@ -156,7 +161,8 @@ export function hudRects(layout: Pick<HudLayout, 'width' | 'height' | 'scale'>) 
 }
 
 /** The panel's three switchable tab stones, in device pixels. */
-export function hudTabRects(layout: Pick<HudLayout, 'width' | 'height' | 'scale'>): { tab: HudTab; x: number; y: number; w: number; h: number }[] {
+export function hudTabRects(layout: Pick<HudLayout, 'width' | 'height' | 'scale' | 'modern'>): { tab: HudTab; x: number; y: number; w: number; h: number }[] {
+  if (layout.modern) return modernTabRects(layout.modern).map((r) => ({ ...r, x: r.x * layout.scale, y: r.y * layout.scale, w: r.w * layout.scale, h: r.h * layout.scale }));
   const { panel } = hudRects(layout);
   const out: { tab: HudTab; x: number; y: number; w: number; h: number }[] = [];
   TOP_TABS.forEach((tab, i) => {
@@ -308,16 +314,19 @@ function drawOrbs(a: HudAssets, frame: HudFrame, t: number): Surface {
     drawOrb(sf, a, ...ORB_POS[3], o.spec, 100, SPRITE.ORB_SPECIAL, SPRITE.ORB_ICON_SPECIAL);
   }
   sf.sprite(a.sprite(SPRITE.ORB_XP), 112, 8);
+  drawXpDrops(sf, a, frame, t, 132);
+  return sf;
+}
 
-  // Xp drops: one line per tick's gains (skill icons, then the total), rising from below the xp orb.
+/** Xp drops: one line per tick's gains (skill icons, then the total), rising, right-aligned at `right`. */
+function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, right: number): void {
   const font = a.font(FONT.P12);
   const byTick = new Map<number, HudXpEvent[]>();
   for (const d of frame.xp) byTick.set(d.tick, [...(byTick.get(d.tick) ?? []), d]);
-  const right = 132;
   for (const [tick, drops] of byTick) {
     const age = (t - tick) * TICK_S;
     if (age < 0) continue;
-    const baseline = Math.round(ORBS_H - 10 - age * XP_RISE);
+    const baseline = Math.round(sf.height - 10 - age * XP_RISE);
     if (baseline < 14) continue;
     const alpha = baseline < 40 ? Math.round((255 * (baseline - 14)) / 26) : 255;
     const total = drops.reduce((n, d) => n + d.amount, 0);
@@ -332,12 +341,12 @@ function drawOrbs(a: HudAssets, frame: HudFrame, t: number): Surface {
       sf.sprite({ ...icon, offsetX: 0, offsetY: 0 }, x, baseline - icon.height + 2, alpha);
     }
   }
-  return sf;
 }
 
 /** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
+  if (layout.modern && layout.world) return renderModern(frame, layout, layout.modern, layout.world, t);
   const { panel, orbs } = hudRects(layout);
   const a = layout.assets;
   const st = frame.state;
@@ -347,6 +356,35 @@ export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number):
     { x: orbs.x, y: orbs.y, surface: drawOrbs(a, frame, t) },
     { x: panel.x, y: panel.y, surface: a.panelMemo.surface },
   ];
+}
+
+/** The resizable-modern regions, in interface pixels of the game window (drawHud scales them). */
+function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world: HudWorld, t: number): HudRegion[] {
+  const a = layout.assets;
+  const st = frame.state;
+  const key = [st.inv, st.eq, st.pray, layout.tab, l];
+  if (!a.panelMemo || a.panelMemo.key.length !== key.length || a.panelMemo.key.some((k, i) => k !== key[i])) {
+    const panel = drawModernPanel(a, l, layout.tab, (sf, x, y) => {
+      if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y);
+      else if (layout.tab === 'equipment') drawEquipment(sf, a, st, x, y);
+      else drawPrayers(sf, a, st, x, y);
+    });
+    a.panelMemo = { key, surface: panel?.surface ?? new Surface(1, 1), at: panel ? [panel.x, panel.y] : [0, 0] };
+  }
+  const out: HudRegion[] = [];
+  const box = drawMinimapBox(a, l, frame, world);
+  if (box) {
+    // Xp drops float to the left of the minimap box.
+    const xp = new Surface(140, 150);
+    drawXpDrops(xp, a, frame, t, 136);
+    out.push({ x: box.x - 140, y: 0, surface: xp }, box);
+  }
+  const chat = drawChatbox(a, l, frame);
+  if (chat) out.push(chat);
+  const [px, py] = a.panelMemo.at ?? [0, 0];
+  out.push({ x: px, y: py, surface: a.panelMemo.surface });
+  // Interface pixels to device pixels.
+  return out.map((r) => ({ ...r, x: Math.round(r.x * layout.scale), y: Math.round(r.y * layout.scale) }));
 }
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;

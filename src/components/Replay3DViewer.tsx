@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import HudOverlay from '@/components/replay3d/HudOverlay';
 import Switch from '@/components/Switch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
+import type { HudWorld, MinimapImage } from '@/lib/replay3d/hud';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -36,6 +37,8 @@ interface Scene {
   me: string | null;
   /** Follows `key` (snapping the camera onto it) or stops following (null). */
   follow: (key: string | null) => void;
+  /** What the HUD's minimap shows now (null until its map is ready). */
+  world: () => HudWorld | null;
 }
 
 /**
@@ -239,7 +242,30 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
       playback.play();
-      setScene({ view, replay, cache, playback, cam, me: me?.[0] ?? null, follow });
+      // The HUD's minimap: the scene drawn the client's way once (when its sprites have arrived), then
+      // the player's spot, the camera yaw and everyone's dots each frame, in world units.
+      const built = renderer.builtScene;
+      let mapImage: MinimapImage | null | undefined;
+      let hud: typeof import('@/lib/replay3d/hud') | null = null;
+      void import('@/lib/replay3d/hud').then((m) => (hud = m));
+      const toWorld = (p: { x: number; z: number }) => (built ? { x: p.x * 128 + built.bounds.baseX * 128, y: -p.z * 128 + built.bounds.baseY * 128 } : null);
+      const world = (): HudWorld | null => {
+        if (!built || !hud) return null;
+        if (mapImage === undefined) {
+          if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
+          mapImage = hud.minimapImage(cache, built, first[1]);
+        }
+        const feet = me ? playback.actorPosition(me[0]) : null;
+        const dots: HudWorld['dots'] = [];
+        for (const key of renderer.actors.keys()) {
+          if (key === me?.[0]) continue;
+          const p = playback.actorPosition(key);
+          const w = p && toWorld(p);
+          if (w) dots.push({ ...w, kind: key.startsWith('n') ? 1 : 2 });
+        }
+        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw: playback.gameView().yaw, dots };
+      };
+      setScene({ view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world });
       setFollowing(me?.[0] ?? null);
       const kb = Math.round(cache.store.bytesFetched / 1024);
       setStatus({
@@ -310,7 +336,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
             </div>
           )}
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && !directing && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} />}
+          {scene && !directing && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">

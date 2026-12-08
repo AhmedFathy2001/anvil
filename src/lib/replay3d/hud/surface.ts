@@ -67,6 +67,24 @@ export class Surface {
     }
   }
 
+  /** A sprite stretched (nearest) so its canvas fills w x h at x, y: how the client draws an untiled graphic in a bigger component. */
+  spriteScaled(s: SpriteFrame | undefined, x: number, y: number, w: number, h: number): void {
+    if (!s || !s.width) return;
+    const cw = s.canvasWidth || s.width;
+    const ch = s.canvasHeight || s.height;
+    for (let dy = 0; dy < h; dy++) {
+      const sy = Math.floor((dy * ch) / h) - s.offsetY;
+      if (sy < 0 || sy >= s.height) continue;
+      for (let dx = 0; dx < w; dx++) {
+        const sx = Math.floor((dx * cw) / w) - s.offsetX;
+        if (sx < 0 || sx >= s.width) continue;
+        const k = (sy * s.width + sx) * 4;
+        const a = s.rgba[k + 3];
+        if (a) this.plot(x + dx, y + dy, (s.rgba[k] << 16) | (s.rgba[k + 1] << 8) | s.rgba[k + 2], a);
+      }
+    }
+  }
+
   /** A sprite's alpha mask in one colour (glyphs). */
   mask(s: SpriteFrame | undefined, x: number, y: number, rgb: number, alpha = 255): void {
     if (!s || !s.width) return;

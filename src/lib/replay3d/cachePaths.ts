@@ -23,9 +23,11 @@ export const OSRS_CACHE_ROUTE = '/api/osrs-cache';
 
 /**
  * The cache indexes the viewer reads (and the fetch script keeps): 0 frames, 1 skeletons (bases),
- * 2 configs, 5 maps, 7 models, 8 sprites, 9 textures, 22 skeletal keyframes, 255 reference tables.
+ * 2 configs, 3 interfaces, 5 maps, 7 models, 8 sprites, 9 textures, 22 skeletal keyframes, 255 reference tables.
  */
-export const SERVED_INDEXES: readonly number[] = [0, 1, 2, 5, 7, 8, 9, 22, 255];
+export const SERVED_INDEXES: readonly number[] = [0, 1, 2, 3, 5, 7, 8, 9, 22, 255];
+/** The interfaces the replay HUD lays out (index 3): orbs, chatbox, resizable modern, and the side tabs. */
+export const HUD_INTERFACES: readonly number[] = [149, 160, 162, 164, 218, 320, 387, 541, 593];
 /** Group ids are non-negative and well under 2^31; anything longer is refused before parsing. */
 const INT_RE = /^(0|[1-9][0-9]{0,8})$/;
 

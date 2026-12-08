@@ -164,6 +164,11 @@ export class ReplayRenderer {
     return this.map;
   }
 
+  /** The decoded scene and where it lies, once set (for the HUD's minimap). */
+  get builtScene(): BuiltScene | null {
+    return this.map;
+  }
+
   /** A client point (world 1/128 tile, height `h` with down +) in scene units, off the ground. */
   clientToScene(x: number, y: number, h: number): THREE.Vector3 {
     if (!this.map) throw new Error('setMap first');

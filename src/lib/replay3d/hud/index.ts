@@ -17,3 +17,5 @@ export { decodeSprites, type SpriteFrame } from './sprites';
 export { applyHudPatch, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
 export type { HudItem, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent } from './state';
 export { Surface } from './surface';
+export { IF_CHAT, IF_MODERN, IF_ORBS, modernLayout, type HudWorld, type MinimapImage, type ModernLayout } from './modern';
+export { minimapImage } from './minimap';

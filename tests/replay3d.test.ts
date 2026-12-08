@@ -37,7 +37,7 @@ test('cache paths: only <cacheId>/<served index>/<group>.dat parses', () => {
     '2778/7/1.DAT',
     '2778/7/1.json',
     '2778/7/%2e%2e.dat',
-    '2778/3/1.dat', // index not served
+    '2778/4/1.dat', // index not served
     '2778/256/1.dat',
     '2778/07/1.dat',
     'x/7/1.dat',

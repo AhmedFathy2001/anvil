@@ -6,6 +6,9 @@ import type { Replay3D, ReplayCache } from '@/lib/replay3d';
 import type { HudTab } from '@/lib/replay3d/hud';
 
 type HudLib = typeof import('@/lib/replay3d/hud');
+type HudWorld = import('@/lib/replay3d/hud').HudWorld;
+type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
+import { frameCam, gameViews } from '@/lib/replay3d/gameView';
 
 /**
  * The player's own interface drawn over the 3D replay: orbs top-right, the side panel bottom-right
@@ -16,7 +19,20 @@ type HudLib = typeof import('@/lib/replay3d/hud');
  * so the overlay follows the 3D playback without re-rendering React; `tick` is the same as a prop.
  * With neither, the overlay plays the replay's ticks on its own clock, looping.
  */
-export default function HudOverlay({ cache, replay, tick, clock }: { cache: ReplayCache; replay: Replay3D; tick?: number; clock?: () => number }) {
+export default function HudOverlay({
+  cache,
+  replay,
+  tick,
+  clock,
+  world,
+}: {
+  cache: ReplayCache;
+  replay: Replay3D;
+  tick?: number;
+  clock?: () => number;
+  /** What the minimap shows now (the player's spot, camera yaw, dots); with it, the game's own layout is drawn. */
+  world?: () => HudWorld | null;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
   const [on, setOn] = useState(true);
@@ -24,10 +40,12 @@ export default function HudOverlay({ cache, replay, tick, clock }: { cache: Repl
   const [tabs, setTabs] = useState<{ tab: HudTab; x: number; y: number; w: number; h: number }[]>([]);
   const tickRef = useRef(tick);
   const clockRef = useRef(clock);
+  const worldRef = useRef(world);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
-  }, [tick, clock]);
+    worldRef.current = world;
+  }, [tick, clock, world]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -49,9 +67,13 @@ export default function HudOverlay({ cache, replay, tick, clock }: { cache: Repl
     const ctx = el.getContext('2d');
     if (!ctx) return;
     const timeline = lib.hud.hudTimeline(replay.frames);
+    // The recorded game window's height: the interface is drawn at its size against the game view.
+    const vpH = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0].height : undefined;
     const start = performance.now();
     let raf = 0;
     let lastKey = '';
+    let modern: ModernLayout | undefined;
+    let lastSize = '';
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const dpr = window.devicePixelRatio || 1;
@@ -62,10 +84,23 @@ export default function HudOverlay({ cache, replay, tick, clock }: { cache: Repl
         el.width = w;
         el.height = h;
       }
-      const layout = { width: w, height: h, scale: lib.hud.hudScaleFor(h), tab, assets: lib.assets };
+      const scale = lib.hud.hudScaleFor(h, vpH);
       const key = `${w}x${h}`;
-      if (key !== lastKey) {
-        lastKey = key;
+      if (key !== lastSize && vpH) {
+        lastSize = key;
+        // The game's own layout over this canvas, in interface pixels (anchored to its edges, as the client does).
+        try {
+          modern = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), Math.round(w / scale), Math.round(h / scale), cache.interfaceWidgets(lib.hud.IF_CHAT));
+        } catch {
+          modern = undefined;
+        }
+      }
+      const wv = worldRef.current?.() ?? undefined;
+      const layout = { width: w, height: h, scale, tab, assets: lib.assets, modern: wv ? modern : undefined, world: wv };
+      // The tab buttons follow whichever layout is drawn.
+      const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
+      if (tabsKey !== lastKey) {
+        lastKey = tabsKey;
         setTabs(lib.hud.hudTabRects(layout).map((r) => ({ ...r, x: r.x / dpr, y: r.y / dpr, w: r.w / dpr, h: r.h / dpr })));
       }
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
@@ -74,7 +109,7 @@ export default function HudOverlay({ cache, replay, tick, clock }: { cache: Repl
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [lib, on, tab, replay]);
+  }, [lib, on, tab, replay, cache]);
 
   if (!hasUi) return null;
   return (

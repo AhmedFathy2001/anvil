@@ -40,9 +40,20 @@ export interface HudState {
   orbs: HudOrbs | null;
   /** Experience gained this tick (empty on most ticks). */
   xp: readonly HudXpDrop[];
+  /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
+  chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
   known: boolean;
 }
+
+export interface HudChatLine {
+  type: number;
+  name: string;
+  text: string;
+}
+
+/** Chat lines kept (the chatbox shows the last few that fit). */
+export const CHAT_KEEP = 50;
 
 /** The `ui` element of a frame, as the plugin writes it. */
 export interface HudPatch {
@@ -51,6 +62,7 @@ export interface HudPatch {
   pray?: number;
   orbs?: number[];
   xp?: number[];
+  chat?: unknown[];
 }
 
 export const INV_SLOTS = 28;
@@ -68,6 +80,7 @@ export const EMPTY_HUD: HudState = Object.freeze({
   pray: 0,
   orbs: null,
   xp: NO_XP,
+  chat: Object.freeze([]) as readonly HudChatLine[],
   known: false,
 });
 
@@ -131,6 +144,14 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   if ('xp' in patch) {
     const xp = parseXp(patch.xp);
     if (xp.length) next.xp = xp;
+  }
+  if (Array.isArray(patch.chat)) {
+    const lines: HudChatLine[] = [];
+    for (const l of patch.chat) {
+      if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 32) : '', text: l[2].slice(0, 200) });
+    }
+    if (lines.length) next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
   }
   return next;
 }
