@@ -212,6 +212,26 @@ test('new fields: game cycles time the ticks, the client steps along true tiles'
   assert.equal(end.moving, false);
 });
 
+test('hostile game cycles fall back to tick time and allocate nothing big', () => {
+  const c = (t: number) => t * 128 + 64;
+  const mk = (cycles: unknown[]) =>
+    cycles.map((cy, i) => [i * 600, 0, [N('p', c(10 + i), c(10), [11 + i, 10])], [], [], null, cy]) as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  for (const bad of [
+    [0, 1e15, 2e15],
+    [100, 50, 130],
+    [0, 30, 30 + 4000],
+    [0, -30, 60],
+    [0, 30.5, 61],
+    [0, Number.NaN, 60],
+    [0, '30', 60],
+  ]) {
+    const tl = buildTimeline(mk(bad), () => undefined);
+    assert.deepEqual(tl.times, [0, 600, 1200], `fell back for ${JSON.stringify(bad)}`);
+    const sim = tl.tracks.get('p')!.sim!;
+    assert.ok(sim.x.length <= 3 * 30 + 31);
+  }
+});
+
 test('new fields: recorded frame places the action, spots rise and wait, overheads', () => {
   const timings: Record<number, SeqTiming> = { 2067: seq([1, 3, 2, 3, 7, 3, 2, 1, 5, 2, 2]), 808: seq([5, 5]), 90: seq([20, 20]) };
   const timing = (id: number) => timings[id];

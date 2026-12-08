@@ -249,10 +249,13 @@ export interface TimelineOptions {
   size?: (npcId: number) => number;
 }
 
+/** The most cycles between two frames still read as game time (100 ticks). */
+export const MAX_CYCLE_GAP = 3000;
+
 /** The game cycle a frame was recorded at (frame element 6), when the recording has it. */
 export function frameCycle(f: readonly unknown[]): number | null {
   const c = f[6];
-  return typeof c === 'number' && Number.isFinite(c) ? c : null;
+  return typeof c === 'number' && Number.isSafeInteger(c) && c >= 0 ? c : null;
 }
 
 export function buildTimeline(
@@ -262,7 +265,10 @@ export function buildTimeline(
   opts: TimelineOptions = {},
 ): Timeline {
   const cycles = frames.map(frameCycle);
-  const byCycle = cycles.length > 0 && cycles.every((c, i) => c != null && (i === 0 || c > cycles[i - 1]!));
+  // Game cycles time the ticks only when every frame has one and each comes after the last by no
+  // more than MAX_CYCLE_GAP (garbage or a huge jump would stretch the replay and its buffers).
+  const byCycle =
+    cycles.length > 0 && cycles.every((c, i) => c != null && (i === 0 || (c > cycles[i - 1]! && c - cycles[i - 1]! <= MAX_CYCLE_GAP)));
   const times = byCycle ? cycles.map((c) => (c! - cycles[0]!) * CYCLE_MS) : frames.map((_, i) => i * TICK_MS);
   const skips = tickSkips(byCycle ? times : frames.map((f) => f[0]));
   const tracks = new Map<string, ActorTrack>();
@@ -405,7 +411,7 @@ function spotsOf(
 /** How much of a correction is still left to ease out after each cycle (about 8 cycles). */
 const EASE = 0.7;
 
-function simulate(tl: Timeline, track: ActorTrack, opts: TimelineOptions): SimPath {
+function simulate(tl: Timeline, track: ActorTrack, opts: TimelineOptions): SimPath | undefined {
   const first = track.samples[track.first]!;
   const npc = first.npcId;
   const size = npc >= 0 ? Math.max(1, opts.size?.(npc) ?? 1) : 1;
@@ -413,6 +419,8 @@ function simulate(tl: Timeline, track: ActorTrack, opts: TimelineOptions): SimPa
   const from = Math.round(tl.times[track.first] / CYCLE_MS);
   const endMs = track.last + 1 < tl.times.length ? tl.times[track.last + 1] : tl.times[track.last] + TICK_MS;
   const n = Math.max(1, Math.round(endMs / CYCLE_MS) - from + 1);
+  // Bounded by the ticks it spans (buildTimeline already bounds the gaps; this is the backstop).
+  if (n > (track.last - track.first + 2) * MAX_CYCLE_GAP) return undefined;
   const out: SimPath = { from, x: new Float64Array(n), y: new Float64Array(n), rotation: new Int16Array(n), moved: new Uint8Array(n) };
   const m = new Mover(first.x, first.y, first.orientation, turn, size);
   let lastX = -1;
