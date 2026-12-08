@@ -48,8 +48,12 @@ export const CLIP_PENDING_GRACE_MS = 2 * 60_000;
 export const CLIP_TOKEN_TTL_MS = 10 * 60_000;
 
 export interface ClipPrefs {
-  /** The member's Clips switch. Off by default. */
+  /** The member's Clips switch: scene replays (the site redraws the moment from game data). On by default. */
   on: boolean;
+  /** Also save a video from OBS's replay buffer. Off by default; on for anyone who had Clips on before it existed. */
+  obs: boolean;
+  /** Record the player's voice too. Stored only: nothing records it yet. */
+  voice: boolean;
   kinds: ClipKind[];
   /** Post to the clan's clips channel when it has one. */
   share: boolean;
@@ -57,7 +61,7 @@ export interface ClipPrefs {
   perWindow: boolean;
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -84,12 +88,20 @@ export const PER_WINDOW_CONFIRM = {
   cancelLabel: 'Cancel',
 } as const;
 
-/** Anything (stored JSON, a PATCH body, nothing) → complete ClipPrefs. */
+/**
+ * Anything (stored JSON, a PATCH body, nothing) → complete ClipPrefs. Prefs stored before `obs`
+ * existed meant OBS video by Clips on, so a stored `on: true` with no `obs` keeps OBS on.
+ */
 export function normalizeClipPrefs(raw: unknown): ClipPrefs {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const kinds: ClipKind[] = Array.isArray(o.kinds) ? CLIP_KINDS.filter((k) => (o.kinds as unknown[]).includes(k)) : [...CLIP_DEFAULTS.kinds];
   return {
-    on: typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
+    // Prefs saved before `obs` existed (2026-12) stored Clips OFF by default, not by choice: they read as ON
+    // (scene replays), with OBS kept only for people who had switched Clips on. Saving again stores `obs`,
+    // and from then on the stored `on` is a real choice.
+    on: typeof o.obs !== 'boolean' ? true : typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
+    obs: typeof o.obs === 'boolean' ? o.obs : o.on === true,
+    voice: typeof o.voice === 'boolean' ? o.voice : CLIP_DEFAULTS.voice,
     kinds,
     share: typeof o.share === 'boolean' ? o.share : CLIP_DEFAULTS.share,
     perWindow: typeof o.perWindow === 'boolean' ? o.perWindow : CLIP_DEFAULTS.perWindow,
@@ -270,7 +282,7 @@ export function clipsPerWindow(l: ClipLimits): number {
 
 /** Whether a held clip uses up allowance: a real clip, or one ordered so recently its upload may still come. */
 export function countsTowardLimit(c: { status?: string; createdAt: number }, now: number): boolean {
-  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'local') return true;
+  if (c.status == null || c.status === 'posting' || c.status === 'posted' || c.status === 'local' || c.status === 'replay') return true;
   return c.status === 'pending' && now - c.createdAt < CLIP_PENDING_GRACE_MS;
 }
 
@@ -378,6 +390,16 @@ export function planClips(
     plan.fresh.push({ key: m.key, saveAt, moments: [m] });
   }
   return plan;
+}
+
+/**
+ * How a new clip is kept. OBS off: a scene replay only ('replay', no upload token), never shown as
+ * a video kept on the player's computer. OBS on: an upload token when it has somewhere to post,
+ * else 'local' (OBS keeps the file).
+ */
+export function newClipStatus(prefs: Pick<ClipPrefs, 'obs'>, hasDestination: boolean): 'pending' | 'local' | 'replay' {
+  if (!prefs.obs) return 'replay';
+  return hasDestination ? 'pending' : 'local';
 }
 
 export type ClipDestination = { kind: 'clan'; clanId: number } | { kind: 'personal'; hookIds: number[] } | null;

@@ -825,19 +825,22 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
 
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
 
-      <PrefGroup title="Clips" summary={p.clips.on ? 'On' : 'Off'} id="posts-clips">
+      <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips">
+        <PrefRow title="Clips" hint="When one of the moments below happens, the site redraws it from your game data as a replay you can watch. Nothing to set up.">
+          <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
+        </PrefRow>
         <PrefRow
-          title="Clips"
+          title="Record video with OBS"
           hint={
             <>
-              Your plugin saves a short video from OBS&rsquo;s replay buffer when one of the moments below happens. Needs OBS running with its replay buffer and WebSocket server on.{' '}
+              Your plugin also saves a short video from OBS&rsquo;s replay buffer and posts it to Discord. Needs OBS running with its replay buffer and WebSocket server on.{' '}
               <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
                 Set up OBS
               </ClanLink>
             </>
           }
         >
-          <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
+          <Switch checked={p.clips.obs} onChange={(v) => saveClips({ obs: v })} disabled={busy || !p.clips.on} label="Record video with OBS" />
         </PrefRow>
         <p className="text-[12.5px] text-text-muted">
           Up to {clipsPerWindow(clipLimitsFor(view.clipTier))} clips per 10 minutes.
@@ -864,9 +867,9 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         </div>
         <PrefRow
           title="Share my clips with my clan"
-          hint="Posts to your clan's clips channel when it has one. Otherwise clips go to your own webhooks that take clips, and with neither they stay on your computer."
+          hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips, and with neither they stay on your computer."
         >
-          <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on} label="Share my clips with my clan" />
+          <Switch checked={p.clips.share} onChange={(v) => saveClips({ share: v })} disabled={busy || !p.clips.on || !p.clips.obs} label="Share my clips with my clan" />
         </PrefRow>
         <PrefRow
           title="I play on more than one client"
@@ -879,7 +882,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             </>
           }
         >
-          <Switch checked={p.clips.perWindow} onChange={(v) => void savePerWindow(v)} disabled={busy || !p.clips.on} label="I play on more than one client" />
+          <Switch checked={p.clips.perWindow} onChange={(v) => void savePerWindow(v)} disabled={busy || !p.clips.on || !p.clips.obs} label="I play on more than one client" />
         </PrefRow>
       </PrefGroup>
 
