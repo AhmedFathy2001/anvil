@@ -371,6 +371,24 @@ export class ObjType extends Type {
             buffer.readInt();
             buffer.readInt();
             buffer.readNullString();
+        } else if (opcode === 43) {
+            // Added after rs-map-viewer's last revision: sub-options of an inventory op (as
+            // RuneLite's ItemLoader reads them). Not used here.
+            buffer.readUnsignedByte();
+            while (buffer.readUnsignedByte() !== 0) {
+                buffer.readString();
+            }
+        } else if (opcode === 99) {
+            buffer.readUnsignedShort();
+        } else if (opcode === 160) {
+            // stackable variant flag
+        } else if (opcode === 161) {
+            const count = buffer.readUnsignedShort();
+            for (let i = 0; i < count; i++) {
+                buffer.readUnsignedShort();
+            }
+        } else if (opcode === 251) {
+            // Added after rs-map-viewer's last revision (seen in build 243): a flag, no data.
         } else if (opcode === 249) {
             this.params = Type.readParamsMap(buffer, this.params);
         } else {

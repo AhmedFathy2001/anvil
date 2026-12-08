@@ -470,6 +470,10 @@ export class NpcType extends Type {
             const v = buffer.readUnsignedByte();
         } else if (opcode >= 170 && opcode < 176) {
             buffer.readUnsignedShort();
+        } else if (opcode === 124) {
+            // Added after rs-map-viewer's last revision (seen in build 243): an unsigned short,
+            // the npc's overhead height. Not used here.
+            buffer.readUnsignedShort();
         } else if (opcode === 249) {
             this.params = Type.readParamsMap(buffer, this.params);
         } else if (opcode === 251) {

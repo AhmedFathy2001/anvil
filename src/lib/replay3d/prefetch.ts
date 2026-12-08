@@ -1,0 +1,145 @@
+/**
+ * Fetches every cache group one scene needs, in the phases planner.ts describes, so that afterwards
+ * the loaders in cache.ts (and the scene/actor builders) run synchronously without touching the
+ * network. Returns what it cost.
+ */
+import { CONFIG, IDX, type ReplayCache } from './cache';
+import type { GroupRef } from './flatStore';
+import { PlayerModelLoader } from './playerModel';
+import {
+  configGroupsFor,
+  frameArchiveIds,
+  frameBaseId,
+  ids,
+  locIdsInSquare,
+  mapSquaresFor,
+  sceneBoundsFor,
+  type SceneBounds,
+  type SceneNeeds,
+  skeletalBaseId,
+} from './planner';
+import type { LocType } from './rs/config/loctype/LocType';
+import type { NpcType } from './rs/config/npctype/NpcType';
+
+/** The fetch script decrypts map groups, so the loaders never need a key. */
+const NO_KEYS = new Map<number, number[]>();
+
+export interface PrefetchStats {
+  bytes: number;
+  requests: number;
+  ms: number;
+  bounds: SceneBounds;
+}
+
+export interface PrefetchOptions {
+  signal?: AbortSignal;
+  /** Called after each phase with a short label (for a loading readout). */
+  onPhase?: (label: string) => void;
+}
+
+function effectiveLoc(cache: ReplayCache, loc: LocType): LocType | undefined {
+  return loc.transforms ? loc.transform(cache.varManager, cache.locTypes) : loc;
+}
+
+function effectiveNpc(cache: ReplayCache, npc: NpcType): NpcType | undefined {
+  return npc.transforms ? npc.transform(cache.varManager, cache.npcTypes) : npc;
+}
+
+export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts: PrefetchOptions = {}): Promise<PrefetchStats> {
+  const t0 = performance.now();
+  const { store } = cache;
+  const startBytes = store.bytesFetched;
+  const startRequests = store.requests;
+  const phase = (label: string) => opts.onPhase?.(label);
+  const animated = needs.seqIds.length > 0 || needs.spotAnimIds.length > 0;
+
+  // 1. Reference tables of the multi-file indexes, then configs, map squares and texture definitions.
+  const tables: GroupRef[] = [IDX.CONFIGS, IDX.MAPS, IDX.TEXTURES].map((i) => [IDX.META, i] as const);
+  if (animated) tables.push([IDX.META, IDX.ANIMS], [IDX.META, IDX.ANIM_KEYFRAMES]);
+  await store.fetchGroups(tables, opts.signal);
+  phase('configs and map');
+
+  const bounds = sceneBoundsFor(needs.area);
+  const squares = mapSquaresFor(bounds).filter((sq) => cache.index(IDX.MAPS).archiveExists(sq.group));
+  await store.fetchGroups(
+    [
+      ...configGroupsFor(needs, CONFIG).map((g) => [IDX.CONFIGS, g] as const),
+      ...squares.map((sq) => [IDX.MAPS, sq.group] as const),
+      [IDX.TEXTURES, 0] as const,
+    ],
+    opts.signal,
+  );
+
+  // 2. Models: the locs placed in the scene, the npcs, the players' gear and kit, the spotanims.
+  const modelIds: number[] = [];
+  for (const sq of squares) {
+    const locData = cache.mapFiles.getLocData(sq.mapX, sq.mapY, NO_KEYS);
+    if (!locData) continue;
+    for (const id of locIdsInSquare(locData, sq, bounds)) {
+      const loc = effectiveLoc(cache, cache.locTypes.load(id));
+      if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+    }
+  }
+  for (const id of needs.npcIds) {
+    const npc = effectiveNpc(cache, cache.npcTypes.load(id));
+    if (npc?.modelIds) modelIds.push(...npc.modelIds);
+  }
+  const players = new PlayerModelLoader(cache);
+  for (const l of needs.looks) modelIds.push(...players.modelIds(l));
+  const seqIds = [...needs.seqIds];
+  for (const id of needs.spotAnimIds) {
+    const sa = cache.spotAnimTypes.load(id);
+    modelIds.push(sa.modelId);
+    seqIds.push(sa.sequenceId);
+  }
+  await store.fetchGroups(
+    ids(modelIds).map((m) => [IDX.MODELS, m] as const),
+    opts.signal,
+  );
+  phase('models');
+
+  // 3. Texture sprites (every floor overlay's, a few dozen, and every fetched model's faces), animation
+  // frames and keyframes.
+  const textureIds: number[] = [];
+  const overlays = cache.overlays;
+  for (let id = 0; id < overlays.getCount(); id++) textureIds.push(overlays.load(id).textureId);
+  for (const m of ids(modelIds)) {
+    const md = cache.models.getModel(m);
+    if (md?.faceTextures) for (const t of md.faceTextures) textureIds.push(t);
+  }
+  const textureDefs = cache.textures.definitions;
+  const spriteIds = ids(textureIds).flatMap((t) => textureDefs.get(t)?.spriteIds ?? []);
+  const groups: GroupRef[] = ids(spriteIds).map((s) => [IDX.SPRITES, s] as const);
+  const frameIds: number[] = [];
+  const skeletalIds: number[] = [];
+  for (const id of ids(seqIds)) {
+    const seq = cache.seqTypes.load(id);
+    if (seq.isSkeletalSeq()) skeletalIds.push(seq.skeletalId);
+    else if (seq.frameIds) frameIds.push(...seq.frameIds);
+  }
+  const frameArchives = frameArchiveIds(frameIds);
+  const keyframeArchives = frameArchiveIds(skeletalIds);
+  groups.push(...frameArchives.map((a) => [IDX.ANIMS, a] as const), ...keyframeArchives.map((a) => [IDX.ANIM_KEYFRAMES, a] as const));
+  await store.fetchGroups(groups, opts.signal);
+  phase('textures and animations');
+
+  // 4. Skeletons the frames and keyframes are built on.
+  if (frameArchives.length || keyframeArchives.length) {
+    const baseIds: number[] = [];
+    for (const a of frameArchives) {
+      if (!cache.index(IDX.ANIMS).archiveExists(a)) continue;
+      for (const f of cache.index(IDX.ANIMS).getArchive(a).files.values()) baseIds.push(frameBaseId(f.data));
+    }
+    for (const a of keyframeArchives) {
+      if (!cache.index(IDX.ANIM_KEYFRAMES).archiveExists(a)) continue;
+      for (const f of cache.index(IDX.ANIM_KEYFRAMES).getArchive(a).files.values()) baseIds.push(skeletalBaseId(f.data));
+    }
+    await store.fetchGroups(
+      ids(baseIds).map((b) => [IDX.SKELETONS, b] as const),
+      opts.signal,
+    );
+    phase('skeletons');
+  }
+
+  return { bytes: store.bytesFetched - startBytes, requests: store.requests - startRequests, ms: performance.now() - t0, bounds };
+}

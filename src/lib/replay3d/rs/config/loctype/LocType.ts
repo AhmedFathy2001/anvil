@@ -165,6 +165,28 @@ export class LocType extends Type {
         return this.cacheInfo.game === "runescape" && this.cacheInfo.revision >= 670;
     }
 
+    private readSigned24(buffer: ByteBuffer): number {
+        return (buffer.readUnsignedMedium() << 8) >> 8;
+    }
+
+    private decodeTransforms24(buffer: ByteBuffer, withDefault: boolean): void {
+        this.transformVarbit = buffer.readUnsignedShort();
+        if (this.transformVarbit === 65535) {
+            this.transformVarbit = -1;
+        }
+        this.transformVarp = buffer.readUnsignedShort();
+        if (this.transformVarp === 65535) {
+            this.transformVarp = -1;
+        }
+        const fallback = withDefault ? this.readSigned24(buffer) : -1;
+        const count = buffer.readUnsignedByte();
+        this.transforms = new Array(count + 2);
+        for (let i = 0; i <= count; i++) {
+            this.transforms[i] = this.readSigned24(buffer);
+        }
+        this.transforms[count + 1] = fallback;
+    }
+
     override decodeOpcode(opcode: number, buffer: ByteBuffer): void {
         if (this.isNewModelsFormat() && (opcode === 1 || opcode === 5)) {
             // something in preferences, true breaks some roofs?
@@ -450,10 +472,16 @@ export class LocType extends Type {
             } else {
                 const aBoolean1878 = true;
             }
-        } else if (opcode === 97) {
-            const adjustMapSceneRotation = true;
-        } else if (opcode === 98) {
-            const hasAnimation = true;
+        } else if (opcode === 97 || opcode === 98) {
+            if (this.cacheInfo.game === "oldschool" && this.cacheInfo.revision >= 243) {
+                // Added after rs-map-viewer's last revision (seen in build 243): opcode 77/92's
+                // multiloc, with 24-bit signed loc ids (format as RuneLite's ObjectLoader reads it).
+                this.decodeTransforms24(buffer, opcode === 98);
+            } else if (opcode === 97) {
+                const adjustMapSceneRotation = true;
+            } else {
+                const hasAnimation = true;
+            }
         } else if (opcode === 99) {
             const cursor1op = buffer.readUnsignedByte();
             const cursor1 = buffer.readUnsignedShort();
