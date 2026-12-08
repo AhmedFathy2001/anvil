@@ -273,6 +273,8 @@
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",
     "exceljs": "^4.4.0",
+    "fflate": "^0.8.4",
+    "gl-matrix": "^3.4.4",
     "jose": "^6.2.3",
     "next": "^16.4.6",
     "nodemailer": "10.4.0",
@@ -282,6 +284,7 @@
     "react-dom": "19.2.3",
     "sharp": "^0.35.5",
     "tailwind-merge": "^3.6.0",
+    "three": "^0.187.0",
     "ws": "^8.22.0"
   },
   "devDependencies": {
@@ -292,6 +295,7 @@
     "@types/pg": "^8.21.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
     "@types/ws": "^8.18.1",
     "drizzle-kit": "^0.31.8",
     "eslint": "^9",
