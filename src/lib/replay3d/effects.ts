@@ -17,7 +17,6 @@ import { CYCLE_MS } from './actors';
 import { IDX, type ReplayCache } from './cache';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { Container } from './rs/cache/Container';
-import { hudScaleFor } from './hud/draw';
 import { GlyphFont } from './hud/font';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
@@ -428,14 +427,6 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
     drawText(ctx, text, x, y + s, 0xffffff, s);
   }
   ctx.restore();
-}
-
-/**
- * How much bigger than the game's own pixels to draw hitsplats and health bars on a view `h` CSS
- * pixels tall: the interface's curve (hud/draw.ts hudScaleFor), never under 1, in half steps.
- */
-export function splatScale(h: number): number {
-  return Math.max(1, hudScaleFor(h));
 }
 
 function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour: number, s: number): void {

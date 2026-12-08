@@ -86,3 +86,4 @@ export function showFrame(view: Replay3DView, replay: Replay3D, index: number): 
   for (const key of [...view.renderer.actors.keys()]) if (!drawn.includes(key)) view.renderer.removeActor(key);
   return drawn;
 }
+export { FIXED_VIEW, frameCam, gameViews, viewFov, viewPixelScale, type GameView } from './gameView';

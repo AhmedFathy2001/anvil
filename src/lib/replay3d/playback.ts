@@ -34,7 +34,8 @@ import * as THREE from 'three';
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
+import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { gameViews, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -90,6 +91,8 @@ export interface Playback {
    * w×h 2D canvas (for exports and previews that use their own camera and size).
    */
   paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number): void;
+  /** The player's recorded game view at `ms` (default: now), or fixed mode's when not recorded (gameView.ts). */
+  gameView(ms?: number): GameView;
   stats(): PlaybackStats;
   dispose(): void;
 }
@@ -469,8 +472,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * then its hitsplats (around half its height, in their slots), farthest actor first, so a nearer
    * actor's bar is never cut up by a farther actor's splats and vice versa.
    */
+  const views = gameViews(replay.frames as unknown[][]);
+  const viewAt = (ms: number) => views[tickAt(tl.times, ms)] ?? views[0];
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
-    const s = splatScale(h);
+    // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
+    const s = viewPixelScale(viewAt(ms), h);
     const p = new THREE.Vector3();
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();
@@ -634,6 +640,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       frameCbs.add(cb);
       return () => frameCbs.delete(cb);
     },
+    gameView: (ms) => viewAt(ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
     actorsAt(ms) {

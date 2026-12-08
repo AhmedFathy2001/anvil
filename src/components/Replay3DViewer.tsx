@@ -192,7 +192,15 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         onPick: pick,
       });
       cam.reset();
-      const placeCamera = (now: number) => cam.update(now);
+      // The player's field of view (gameView.ts): the recorded one, else fixed mode's.
+      const placeCamera = (now: number) => {
+        const fov = lib.viewFov(playback.gameView());
+        if (Math.abs(renderer.camera.fov - fov) > 0.01) {
+          renderer.camera.fov = fov;
+          renderer.camera.updateProjectionMatrix();
+        }
+        cam.update(now);
+      };
       renderer.beforeRender.add(placeCamera);
       dispose = () => {
         renderer.beforeRender.delete(placeCamera);
