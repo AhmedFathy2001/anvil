@@ -94,18 +94,39 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
-/** The opaque and the see-through material over one texture array. */
-export function sceneMaterials(textures: TextureArray): { opaque: THREE.ShaderMaterial; alpha: THREE.ShaderMaterial } {
-  const make = (transparent: boolean) =>
+export interface SceneMaterials {
+  /** Terrain and locs: both sides drawn. */
+  opaque: THREE.ShaderMaterial;
+  alpha: THREE.ShaderMaterial;
+  /**
+   * Actors (players, NPCs, spot animations): the client draws only the faces that face the camera,
+   * so the insides of armour and the backs of capes don't show through each other.
+   */
+  actorOpaque: THREE.ShaderMaterial;
+  actorAlpha: THREE.ShaderMaterial;
+}
+
+/** The opaque and the see-through materials over one texture array. */
+export function sceneMaterials(textures: TextureArray): SceneMaterials {
+  const uniforms = { textures: { value: textures.texture }, brightness: { value: 1.0 } };
+  const make = (transparent: boolean, side: THREE.Side) =>
     new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader,
       fragmentShader,
-      uniforms: { textures: { value: textures.texture }, brightness: { value: 1.0 } },
+      uniforms,
       vertexColors: true,
-      side: THREE.DoubleSide,
+      side,
       transparent,
       depthWrite: !transparent,
     });
-  return { opaque: make(false), alpha: make(true) };
+  return {
+    opaque: make(false, THREE.DoubleSide),
+    alpha: make(true, THREE.DoubleSide),
+    actorOpaque: make(false, ACTOR_SIDE),
+    actorAlpha: make(true, ACTOR_SIDE),
+  };
 }
+
+/** Which winding the client's front faces have once in three.js axes (geometry.ts). */
+const ACTOR_SIDE: THREE.Side = THREE.FrontSide;

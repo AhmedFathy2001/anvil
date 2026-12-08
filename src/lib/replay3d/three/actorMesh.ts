@@ -99,8 +99,8 @@ export class ActorMesh {
       }
     }
     for (const [p, mat, order] of [
-      [opaque, res.mats.opaque, 0],
-      [alpha, res.mats.alpha, 1],
+      [opaque, res.mats.actorOpaque, 0],
+      [alpha, res.mats.actorAlpha, 1],
     ] as const) {
       const g = p.b.build();
       if (!g) continue;
