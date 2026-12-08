@@ -16,7 +16,11 @@
 import { CYCLE_MS } from './actors';
 import { IDX, type ReplayCache } from './cache';
 import { ByteBuffer } from './rs/io/ByteBuffer';
-import { SpriteLoader } from './rs/sprite/SpriteLoader';
+import { Container } from './rs/cache/Container';
+import { hudScaleFor } from './hud/draw';
+import { GlyphFont } from './hud/font';
+import { decodeSprites, type SpriteFrame } from './hud/sprites';
+import { Surface } from './hud/surface';
 
 /** Config group of hitsplat types (index 2). */
 export const HITSPLAT_GROUP = 32;
@@ -263,19 +267,15 @@ export function hitsplatAlpha(t: HitsplatType, c: number): number {
 // ---------------------------------------------------------------------------------------------------
 // Drawing (browser only)
 
-interface SpriteImage {
-  canvas: HTMLCanvasElement;
-  /** Offset of the drawn pixels inside the sprite's full frame, and the frame size. */
-  ox: number;
-  oy: number;
-  w: number;
-  h: number;
-}
+/** Font hitsplats without their own use (the client's plain 11). */
+const HITSPLAT_FONT = 494;
 
-/** Hitsplat types and their sprites, read from the cache (prefetchHitsplats first). */
+/** Hitsplat types and their sprites and fonts, read from the cache (prefetchHitsplats first). */
 export class HitsplatArt {
   private readonly types = new Map<number, HitsplatType | null>();
-  private readonly sprites = new Map<number, SpriteImage | null>();
+  private readonly groups = new Map<number, SpriteFrame[] | null>();
+  private readonly fonts = new Map<number, GlyphFont | null>();
+  private readonly splats = new Map<string, HTMLCanvasElement | null>();
 
   constructor(private readonly cache: ReplayCache) {}
 
@@ -296,39 +296,78 @@ export class HitsplatArt {
     return t;
   }
 
-  sprite(id: number): SpriteImage | null {
+  /** A sprite group, decoded with its alpha plane (hud/sprites.ts): the anti-aliased rims stay soft, not speckled. */
+  private frames(id: number): SpriteFrame[] | null {
     if (id < 0) return null;
-    if (this.sprites.has(id)) return this.sprites.get(id) ?? null;
-    let img: SpriteImage | null = null;
-    try {
-      if (this.cache.store.holds(IDX.SPRITES, id)) {
-        const s = SpriteLoader.loadIntoIndexedSprite(this.cache.index(IDX.SPRITES), id);
-        if (s && s.subWidth > 0 && s.subHeight > 0) {
-          const canvas = document.createElement('canvas');
-          canvas.width = s.subWidth;
-          canvas.height = s.subHeight;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            const data = ctx.createImageData(s.subWidth, s.subHeight);
-            for (let p = 0; p < s.pixels.length; p++) {
-              const idx = s.pixels[p] & 0xff;
-              if (idx === 0) continue;
-              const rgb = s.palette[idx];
-              data.data[p * 4] = (rgb >> 16) & 0xff;
-              data.data[p * 4 + 1] = (rgb >> 8) & 0xff;
-              data.data[p * 4 + 2] = rgb & 0xff;
-              data.data[p * 4 + 3] = 0xff;
-            }
-            ctx.putImageData(data, 0, 0);
-            img = { canvas, ox: s.xOffset, oy: s.yOffset, w: s.width, h: s.height };
-          }
-        }
+    if (!this.groups.has(id)) {
+      let out: SpriteFrame[] | null = null;
+      try {
+        if (this.cache.store.holds(IDX.SPRITES, id)) out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
+      } catch {
+        out = null;
       }
-    } catch {
-      img = null;
+      this.groups.set(id, out);
     }
-    this.sprites.set(id, img);
-    return img;
+    return this.groups.get(id) ?? null;
+  }
+
+  sprite(id: number): SpriteFrame | null {
+    return this.frames(id)?.[0] ?? null;
+  }
+
+  font(id: number): GlyphFont | null {
+    const fid = id >= 0 ? id : HITSPLAT_FONT;
+    if (!this.fonts.has(fid)) {
+      const f = this.frames(fid);
+      this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f) : null);
+    }
+    return this.fonts.get(fid) ?? null;
+  }
+
+  /**
+   * One hitsplat (sprites and number) drawn at the game's own size, pixel for pixel, as the client
+   * lays it out: icon, left cap, the middle tiled under the text, right cap, all centred on one line.
+   * Null when the type has no sprites (the caller draws a plain disc).
+   */
+  splat(t: HitsplatType, text: string): HTMLCanvasElement | null {
+    const key = `${t.icon},${t.left},${t.middle},${t.right},${t.font},${t.textColour},${t.textOffsetY},${text}`;
+    if (this.splats.has(key)) return this.splats.get(key) ?? null;
+    const icon = this.sprite(t.icon);
+    const left = this.sprite(t.left);
+    const mid = this.sprite(t.middle);
+    const right = this.sprite(t.right);
+    let out: HTMLCanvasElement | null = null;
+    if (icon || left || mid || right) {
+      const font = this.font(t.font);
+      const tw = font ? font.width(text) : text.length * 6;
+      const fw = (f: SpriteFrame | null) => (f ? f.canvasWidth : 0);
+      const midW = mid ? Math.max(tw, fw(mid)) : 0;
+      const width = fw(icon) + fw(left) + midW + fw(right);
+      const height = Math.max(...[icon, left, mid, right].map((f) => (f ? f.canvasHeight : 0)), font ? font.ascent + 2 : 0);
+      const sf = new Surface(width, height);
+      let x = 0;
+      const put = (f: SpriteFrame | null) => {
+        if (!f) return;
+        sf.sprite(f, x, Math.floor((height - f.canvasHeight) / 2));
+        x += f.canvasWidth;
+      };
+      put(icon);
+      put(left);
+      const textX = mid ? x + ((midW - tw) >> 1) : icon && !left && !right ? (width - tw) >> 1 : x;
+      if (mid) {
+        for (let px = 0; px < midW; px += mid.canvasWidth) sf.sprite(mid, x + Math.min(px, midW - mid.canvasWidth), Math.floor((height - mid.canvasHeight) / 2));
+        x += midW;
+      }
+      put(right);
+      if (font && text) font.draw(sf, text, textX, Math.floor((height + font.ascent) / 2) + t.textOffsetY, t.textColour);
+      const c = document.createElement('canvas');
+      c.width = width;
+      c.height = height;
+      c.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+      out = c;
+    }
+    this.splats.set(key, out);
+    return out;
   }
 }
 
@@ -341,13 +380,17 @@ export async function prefetchHitsplats(cache: ReplayCache, hitTypes: number[], 
   for (const id of hitTypes) {
     const t = art.type(id);
     if (t) for (const s of [t.icon, t.left, t.middle, t.right]) if (s >= 0) spriteIds.add(s);
+    if (t) spriteIds.add(t.font >= 0 ? t.font : HITSPLAT_FONT);
   }
   if (spriteIds.size) await cache.store.fetchGroups([...spriteIds].map((s) => [IDX.SPRITES, s] as const), signal);
 }
 
 const FALLBACK_COLOURS: Record<number, string> = { 12: '#2b5fbf', 13: '#2b5fbf', 65: '#2f8f2f', 5: '#1d6b63', 4: '#c8a000', 6: '#b04ab4' };
 
-/** Draws one hitsplat centred at (x, y) (CSS pixels), `c` cycles in, scaled by `s`. */
+/**
+ * Draws one hitsplat centred at (x, y) (CSS pixels), `c` cycles in, `s` times its game size. The
+ * splat is built at the game's size and scaled without smoothing, so edges stay crisp.
+ */
 export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | null, hit: HitEvent, x: number, y: number, c: number, s: number): void {
   const t = art?.type(hit.type) ?? null;
   const shown = t ?? { ...decodeHitsplat(new Int8Array([0])), format: '%1' };
@@ -359,36 +402,12 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
   const text = hitsplatText(shown, hit.amount);
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.imageSmoothingEnabled = false;
-  ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
-  const tw = ctx.measureText(text).width;
-  const icon = t ? art!.sprite(t.icon) : null;
-  const left = t ? art!.sprite(t.left) : null;
-  const mid = t ? art!.sprite(t.middle) : null;
-  const right = t ? art!.sprite(t.right) : null;
-  if (icon || left || mid || right) {
-    const midW = mid ? Math.max(tw, mid.w * s) : 0;
-    const total = (icon ? icon.w * s : 0) + (left ? left.w * s : 0) + midW + (right ? right.w * s : 0);
-    let cx = x - total / 2;
-    const draw = (img: SpriteImage, dx: number, width?: number) => {
-      const w = width ?? img.canvas.width * s;
-      ctx.drawImage(img.canvas, dx + img.ox * s, y - (img.h * s) / 2 + img.oy * s, w, img.canvas.height * s);
-    };
-    if (icon) {
-      draw(icon, cx);
-      cx += icon.w * s;
-    }
-    if (left) {
-      draw(left, cx);
-      cx += left.w * s;
-    }
-    const textX = mid ? cx + midW / 2 : icon && !left && !right ? x : cx + tw / 2;
-    if (mid) {
-      for (let px = 0; px < midW; px += mid.canvas.width * s) draw(mid, cx + px, Math.min(mid.canvas.width * s, midW - px));
-      cx += midW;
-    }
-    if (right) draw(right, cx);
-    drawText(ctx, text, textX, y + (shown.textOffsetY + 1) * s, shown.textColour, s);
+  const img = t && art ? art.splat(t, text) : null;
+  if (img) {
+    ctx.imageSmoothingEnabled = false;
+    const w = img.width * s;
+    const h = img.height * s;
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), w, h);
   } else {
     // No art: a round splat in the type's colour.
     const r = 11 * s;
@@ -399,9 +418,18 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
     ctx.lineWidth = Math.max(1, s);
     ctx.strokeStyle = 'rgba(0,0,0,0.75)';
     ctx.stroke();
+    ctx.font = `bold ${Math.round(11 * s)}px Arial, sans-serif`;
     drawText(ctx, text, x, y + s, 0xffffff, s);
   }
   ctx.restore();
+}
+
+/**
+ * How much bigger than the game's own pixels to draw hitsplats and health bars on a view `h` CSS
+ * pixels tall: the interface's curve (hud/draw.ts hudScaleFor), never under 1, in half steps.
+ */
+export function splatScale(h: number): number {
+  return Math.max(1, hudScaleFor(h));
 }
 
 function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, colour: number, s: number): void {
