@@ -11,6 +11,7 @@ import { ArcadeModal } from '@/components/character/arcade/parts';
 import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 import { CLIP_TITLE_MAX } from '@/lib/clipFeedRules';
 import Input from '@/components/Input';
+import ClanLink from '@/components/ClanLink';
 
 const fmtCoins = (n: number) =>
   n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`;
@@ -254,9 +255,9 @@ export function ExpiredVideo({ replay, className = 'aspect-video' }: { replay?: 
     <div className={`flex w-full flex-col items-center justify-center gap-2 bg-brown-dark/40 px-4 text-center ${className}`}>
       <span className="text-[13px] text-text-muted">This clip&rsquo;s video has expired</span>
       {replay && (
-        <a href={replay} className="rounded-lg border border-gold/40 px-3 py-1 text-[12.5px] font-semibold text-gold hover:border-gold hover:text-gold-light">
+        <ClanLink href={replay} className="rounded-lg border border-gold/40 px-3 py-1 text-[12.5px] font-semibold text-gold hover:border-gold hover:text-gold-light">
           Watch replay
-        </a>
+        </ClanLink>
       )}
     </div>
   );

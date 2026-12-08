@@ -19,18 +19,25 @@ import {
 } from '@/lib/clipStorageRules';
 import { clipVideoKeys, storeClipVideo, type ClipVideoDeps } from '@/lib/clipVideo';
 import { log } from '@/lib/logger';
-import { del, objectUrl, put } from '@/lib/storage';
+import { clipsBucket, delKeys, put } from '@/lib/storage';
 import { supporterForUser, supporterForUsers } from '@/lib/supporter';
 
 /** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused). lib/notices links it to the Clips settings. */
 export const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 
-/** The real store: lib/clipFit remux, lib/storage put/del. */
-export const clipVideoDeps: ClipVideoDeps = {
-  remux: storableClip,
-  put: (key, body, contentType, opts) => put(key, body, contentType, opts),
-  del: (keys) => del(keys.map((k) => objectUrl(k))),
-};
+/**
+ * The real store: lib/clipFit remux, lib/storage put/delete in the PRIVATE clips bucket
+ * (S3_CLIPS_BUCKET, lib/storage clipsBucket). Null when there is none (production without it).
+ */
+export function clipVideoDeps(): ClipVideoDeps | null {
+  const bucket = clipsBucket();
+  if (!bucket) return null;
+  return {
+    remux: storableClip,
+    put: (key, body, contentType, opts) => put(key, body, contentType, { ...opts, bucket }),
+    del: (keys) => delKeys(keys, bucket),
+  };
+}
 
 /** What a person's stored clip videos add up to, and the part of it that is pinned. */
 export interface ClipStorageUsage {
@@ -95,6 +102,8 @@ export async function refreshClipStorage(userId: number, now = Date.now(), usage
  * login across all their characters. A refusal tells them once a day at most.
  */
 export async function clipStorageGate(userId: number, incoming: number, now = Date.now()): Promise<{ ok: true } | { ok: false; error: string; usage: ClipStorageUsage }> {
+  // No clips bucket: nothing is kept, so nothing to refuse for.
+  if (!clipsBucket()) return { ok: true };
   const [usage, state] = await Promise.all([clipStorageUsage(userId), db.query.clipStorageState.findFirst({ where: eq(clipStorageState.userId, userId) })]);
   const verdict = clipUploadVerdict({ ...usage, incoming, overSince: state?.overSince?.getTime() ?? null, now });
   if (verdict === 'ok') return { ok: true };
@@ -135,7 +144,11 @@ export async function clipPinFits(clip: Pick<Clip, 'userId' | 'videoKey' | 'vide
  * Keep a just-posted clip's video in storage and record it on the clip. Never throws: a clip that
  * can't be kept stays as it was (Discord-only), and the reason is logged.
  */
-export async function saveClipVideo(clip: Pick<Clip, 'id' | 'userId'>, upload: ArrayBuffer, deps: ClipVideoDeps = clipVideoDeps): Promise<boolean> {
+export async function saveClipVideo(clip: Pick<Clip, 'id' | 'userId'>, upload: ArrayBuffer, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<boolean> {
+  if (!deps) {
+    log.warn('clip-storage.no-bucket', { clipId: clip.id });
+    return false;
+  }
   try {
     const stored = await storeClipVideo(deps, clip.userId, upload);
     if (!stored) {
@@ -158,10 +171,12 @@ export async function saveClipVideo(clip: Pick<Clip, 'id' | 'userId'>, upload: A
  * Delete a clip's stored objects and forget them. `expired`: the quota took it (the card stays and
  * says so); otherwise the owner deleted the clip.
  */
-export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey' | 'posterKey'>, opts: { expired: boolean }, deps: ClipVideoDeps = clipVideoDeps): Promise<void> {
+export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey' | 'posterKey'>, opts: { expired: boolean }, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<void> {
   const keys = clipVideoKeys(clip);
   if (keys.length === 0) return;
-  await deps.del(keys);
+  // No bucket configured any more: the objects can't be reached from here; the row still forgets them.
+  if (deps) await deps.del(keys);
+  else log.warn('clip-storage.drop-no-bucket', { clipId: clip.id });
   await db
     .update(clips)
     .set({ videoKey: null, posterKey: null, ...(opts.expired ? { videoExpiredAt: new Date() } : {}) })

@@ -93,12 +93,14 @@ function contentTypeFromKey(key: string): string {
 export interface PutOptions {
   timeoutMs?: number;
   cacheControl?: string;
+  /** Another bucket on the same endpoint and credentials (clipsBucket); default the main media bucket. */
+  bucket?: string;
 }
 
 async function s3Put(key: string, body: StorageBody, contentType?: string, opts: PutOptions = {}): Promise<PutResult> {
   const cfg = s3Config();
   const objectKey = prefixedKey(cfg, key);
-  const target = `${cfg.endpoint}/${cfg.bucket}/${objectKey}`;
+  const target = `${cfg.endpoint}/${opts.bucket ?? cfg.bucket}/${objectKey}`;
   const ct = contentType ?? contentTypeFromKey(key);
   const bytes = body instanceof File ? Buffer.from(await body.arrayBuffer()) : Buffer.from(body);
 
@@ -233,12 +235,45 @@ export async function put(key: string, body: StorageBody, contentType?: string, 
  * `expiresSec` seconds from now, straight from the bucket's endpoint (no CDN copy to outlive it). The
  * Range header isn't signed, so a player can still seek. Ask only after the viewer's check.
  */
-export async function presignedGet(key: string, expiresSec = 600): Promise<string> {
+export async function presignedGet(key: string, expiresSec = 600, bucket?: string): Promise<string> {
   const cfg = s3Config();
-  const target = new URL(`${cfg.endpoint}/${cfg.bucket}/${prefixedKey(cfg, key)}`);
+  const target = new URL(`${cfg.endpoint}/${bucket ?? cfg.bucket}/${prefixedKey(cfg, key)}`);
   target.searchParams.set('X-Amz-Expires', String(Math.max(1, Math.min(604_800, Math.round(expiresSec)))));
   const signed = await cfg.client.sign(target.toString(), { method: 'GET', aws: { signQuery: true } });
   return signed.url;
+}
+
+/**
+ * Delete objects by KEY (as given to put) from `bucket`, default the main one. Best effort, like del.
+ * Keys must be ones we made (lib/clipStorageRules clipObjectKeys): no climbing out of the bucket.
+ */
+export async function delKeys(keys: string[], bucket?: string): Promise<void> {
+  const cfg = s3Config();
+  await Promise.all(
+    keys
+      .filter((k) => k && !k.split('/').some((seg) => seg === '..' || seg === '.') && !k.startsWith('/'))
+      .map((k) => cfg.client.fetch(`${cfg.endpoint}/${bucket ?? cfg.bucket}/${prefixedKey(cfg, k)}`, { method: 'DELETE' }).catch(() => undefined)),
+  );
+}
+
+let clipsBucketWarned = false;
+
+/**
+ * The PRIVATE bucket clip videos and posters live in (S3_CLIPS_BUCKET, same endpoint and credentials,
+ * no public domain): they are only ever served by short-lived signed links after the viewer's check,
+ * so a link once seen can't be turned into a lasting public URL. Unset: in production (prod and beta)
+ * null, and clip videos aren't kept (Discord posting goes on as before); in dev the main bucket, with
+ * one warning.
+ */
+export function clipsBucket(): string | null {
+  const b = process.env.S3_CLIPS_BUCKET?.trim();
+  if (b) return b;
+  if (process.env.NODE_ENV === 'production') return null;
+  if (!clipsBucketWarned) {
+    clipsBucketWarned = true;
+    console.warn('[storage] S3_CLIPS_BUCKET is not set: clip videos go to the main (public) bucket. Dev only.');
+  }
+  return s3Config().bucket;
 }
 
 /** The public URL an object stored under `key` (by put) is served from. */

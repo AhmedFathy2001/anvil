@@ -1,6 +1,6 @@
 // Clips in public: the clan feed's clips, a member's profile clips, and a fresh link to play one.
 // The rules are lib/clipFeedRules (pure); this is the reading. A clip plays from the site's own copy
-// in object storage when it has one (lib/clipStorage, drizzle/0334), else from the Discord message it
+// in object storage when it has one (lib/clipStorage, drizzle/0335), else from the Discord message it
 // was posted as (clips from before the site kept videos).
 
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
@@ -38,7 +38,7 @@ import { deleteWebhookMessageState, readWebhookMessage, type PostedWebhookMessag
 import { deleteArchiveCopy, readArchiveCopy } from '@/lib/clipArchive';
 import { clipCopies, copiesOutcome, FRESH_LINK_MS, type CopyKind, type CopyState } from '@/lib/clipArchiveRules';
 import { log } from '@/lib/logger';
-import { presignedGet } from '@/lib/storage';
+import { clipsBucket, presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
@@ -443,15 +443,21 @@ const fresh = new Map<number, { url: string; poster: string | null; until: numbe
 export const CLIP_LINK_TTL_S = 600;
 
 /**
- * The site's own copy (drizzle/0334), as short-lived signed links (lib/storage presignedGet), never a
- * public URL: every play passes the viewer's check first (publicClipFor, or the owner's locker route),
+ * The site's own copy (drizzle/0335), kept in the PRIVATE clips bucket (S3_CLIPS_BUCKET, no public
+ * domain), as short-lived signed links (lib/storage presignedGet), never a public URL: every play
+ * passes the viewer's check first (publicClipFor, or the owner's locker route),
  * so hiding, deleting, a ban or a lost seat shuts the video off within CLIP_LINK_TTL_S, with no CDN
  * copy to outlive it. Range requests work on the signed link. 'expired': the quota took it. Null: the
  * site never kept this one (older clips), so Discord is asked.
  */
 export async function storedClipMedia(clip: Pick<Clip, 'videoKey' | 'posterKey' | 'videoExpiredAt'>): Promise<{ url: string; poster: string | null } | 'expired' | null> {
-  if (clip.videoKey) {
-    const [url, poster] = await Promise.all([presignedGet(clip.videoKey, CLIP_LINK_TTL_S), clip.posterKey ? presignedGet(clip.posterKey, CLIP_LINK_TTL_S) : null]);
+  // The PRIVATE clips bucket (lib/storage clipsBucket): no public domain serves its keys.
+  const bucket = clip.videoKey ? clipsBucket() : null;
+  if (clip.videoKey && bucket) {
+    const [url, poster] = await Promise.all([
+      presignedGet(clip.videoKey, CLIP_LINK_TTL_S, bucket),
+      clip.posterKey ? presignedGet(clip.posterKey, CLIP_LINK_TTL_S, bucket) : null,
+    ]);
     return { url, poster };
   }
   return clip.videoExpiredAt ? 'expired' : null;
