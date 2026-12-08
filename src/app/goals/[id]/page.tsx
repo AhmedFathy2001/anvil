@@ -118,7 +118,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               <h1 className="display mt-1 text-[2rem] font-bold leading-[1.05] sm:text-[3.1rem]">{page.name}</h1>
             </div>
             {!versus && page.goals.length > 0 && (
-              <div className="shrink-0 text-right">
+              <div className="shrink-0 sm:text-right">
                 <p className="display text-5xl font-bold leading-none tabular-nums text-gold sm:text-6xl">
                   {page.doneCount}
                   <span className="text-2xl text-text-dim sm:text-3xl"> / {page.goals.length}</span>
