@@ -9,23 +9,28 @@ import { SectionHead } from './parts';
 /**
  * The newest few clips on the Overview: the moments themselves, on video, where a visitor sees them
  * first. The full searchable list stays on the Moments tab. Same feed as that tab (/api/profile-clips),
- * so the same clips are hidden from the same people.
+ * so the same clips are hidden from the same people. Pinned clips lead, then the newest.
  */
 export default function LatestClips({ accountId, clanId, count, capped, onAll }: { accountId: number; clanId?: number; count: number; capped: boolean; onAll: () => void }) {
   const [clips, setClips] = useState<FeedClip[] | null>(null);
 
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let live = true;
     const params = new URLSearchParams({ account: String(accountId) });
     if (clanId != null) params.set('clan', String(clanId));
     fetch(`/api/profile-clips?${params}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? (r.json() as Promise<{ clips: FeedClip[] }>) : { clips: [] }))
-      .then((b) => live && setClips(b.clips.slice(0, 3)))
+      .then((r) => (r.ok ? (r.json() as Promise<{ clips: FeedClip[]; pinned?: FeedClip[] }>) : { clips: [] as FeedClip[], pinned: [] as FeedClip[] }))
+      .then((b) => {
+        const pins = b.pinned ?? [];
+        const ids = new Set(pins.map((c) => c.id));
+        if (live) setClips([...pins, ...b.clips.filter((c) => !ids.has(c.id))].slice(0, 3));
+      })
       .catch(() => live && setClips([]));
     return () => {
       live = false;
     };
-  }, [accountId, clanId]);
+  }, [accountId, clanId, reload]);
 
   if (clips && clips.length === 0) return null;
   return (
@@ -44,7 +49,7 @@ export default function LatestClips({ accountId, clanId, count, capped, onAll }:
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {clips.map((c) => (
-            <ClipFigure key={c.id} clip={c} look="profile" onGone={(id) => setClips((cur) => (cur ?? []).filter((x) => x.id !== id))} />
+            <ClipFigure key={`${c.id}-${c.pinned ? 1 : 0}`} clip={c} look="profile" onPinChange={() => setReload((n) => n + 1)} onGone={(id) => setClips((cur) => (cur ?? []).filter((x) => x.id !== id))} />
           ))}
         </div>
       )}

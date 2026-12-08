@@ -6437,6 +6437,8 @@ export const clips = pgTable('clips', {
   /** Archive posts tried and failed so far; the retry stops after a few. */
   archiveTries: integer('archive_tries').notNull().default(0),
   archiveTriedAt: timestamp('archive_tried_at', { withTimezone: true }),
+  /** Pinned by its owner to the top of their profile's clips (drizzle/0332); at most CLIP_PIN_MAX per character. */
+  pinnedAt: timestamp('pinned_at', { withTimezone: true }),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),

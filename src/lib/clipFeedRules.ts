@@ -163,6 +163,8 @@ export function interleaveByTime<M, C>(
 
 /** Clips per page in the tab. */
 export const PROFILE_CLIPS_PAGE = 12;
+/** Clips a character may pin to the top of their profile's Clips (drizzle/0332). */
+export const CLIP_PIN_MAX = 3;
 /** The most a profile counts for its tab label; past it the label says "N+". */
 export const PROFILE_CLIPS_COUNT_CAP = 200;
 const SEARCH_MAX = 60;

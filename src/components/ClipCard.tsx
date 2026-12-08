@@ -5,7 +5,9 @@ import { useState } from 'react';
 import ActionMenu, { type ActionItem } from '@/components/ActionMenu';
 import { useDialog } from '@/components/Confirm';
 import type { FeedClip } from '@/lib/clipFeed';
+import ClipPlayer from '@/components/ClipPlayer';
 import ClipThumb from '@/components/ClipThumb';
+import { ArcadeModal } from '@/components/character/arcade/parts';
 import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 
 const fmtCoins = (n: number) =>
@@ -25,6 +27,7 @@ export function ClipFigure({
   onGone,
   look = 'feed',
   featured = false,
+  onPinChange,
 }: {
   clip: FeedClip;
   compact?: boolean;
@@ -33,7 +36,10 @@ export function ClipFigure({
   look?: 'feed' | 'profile';
   /** The big first card of a profile's clips. */
   featured?: boolean;
+  /** After a pin or unpin went through: the list re-reads its order. */
+  onPinChange?: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const { confirm, notify } = useDialog();
   const [hidden, setHidden] = useState(!!clip.hidden);
   const [clanHidden, setClanHidden] = useState(!!clip.clanHidden);
@@ -49,7 +55,7 @@ export function ClipFigure({
     if (onGone) setTimeout(() => onGone(clip.id), 2500);
   };
 
-  const act = async (action: 'hide' | 'show' | 'clan-hide' | 'clan-show') => {
+  const act = async (action: 'hide' | 'show' | 'clan-hide' | 'clan-show' | 'pin' | 'unpin') => {
     setBusy(true);
     try {
       const res = await fetch(`/api/clips/${clip.id}/manage`, {
@@ -57,8 +63,13 @@ export function ClipFigure({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       });
-      if (!res.ok) throw new Error(String(res.status));
-      if (action === 'hide' || action === 'show') {
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error || 'That didn’t work, try again.');
+      }
+      if (action === 'pin' || action === 'unpin') {
+        onPinChange?.();
+      } else if (action === 'hide' || action === 'show') {
         setHidden(action === 'hide');
         setActions((a) => (a ? { ...a, hide: action === 'show', show: action === 'hide' } : a));
       } else {
@@ -67,8 +78,8 @@ export function ClipFigure({
         if (action === 'clan-hide') leave();
         else setActions((a) => (a ? { ...a, clanHide: true, clanShow: false } : a));
       }
-    } catch {
-      notify('That didn’t work, try again.');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'That didn’t work, try again.');
     } finally {
       setBusy(false);
     }
@@ -97,6 +108,8 @@ export function ClipFigure({
   };
 
   const items: ActionItem[] = [];
+  if (actions?.pin) items.push({ label: 'Pin to the top of my profile', onClick: () => void act('pin'), disabled: busy });
+  if (actions?.unpin) items.push({ label: 'Unpin', onClick: () => void act('unpin'), disabled: busy });
   if (actions?.hide) items.push({ label: 'Hide from my profile and the clan feed', onClick: () => void act('hide'), disabled: busy });
   if (actions?.show) items.push({ label: 'Show again', onClick: () => void act('show'), disabled: busy });
   if (actions?.clanHide) items.push({ label: 'Hide from the clan feed', onClick: () => void act('clan-hide'), disabled: busy });
@@ -127,6 +140,7 @@ export function ClipFigure({
             label={head ?? `Clip of ${clip.rsn}`}
             onGone={leave}
             fill={featured}
+            onOpen={() => setOpen(true)}
             frame=""
             overlay={
               <span className="pointer-events-none absolute inset-0 z-[1]">
@@ -137,6 +151,9 @@ export function ClipFigure({
                 >
                   {lead.kind}
                 </span>
+                {clip.pinned && (
+                  <span className="absolute top-2.5 left-2.5 translate-y-7 rounded-md bg-black/70 px-2 py-0.5 text-[10.5px] font-bold text-gold ring-1 ring-gold/40">Pinned</span>
+                )}
                 <span className="absolute top-2.5 right-3 text-[11px] font-semibold text-white/85 drop-shadow">{clipAgo(clip.at)}</span>
               </span>
             }
@@ -161,6 +178,33 @@ export function ClipFigure({
           </span>
           {!gone && items.length > 0 && <ActionMenu items={items} label="Clip actions" />}
         </figcaption>
+        {open && (
+          <ArcadeModal label={lead.title || `Clip of ${clip.rsn}`} onClose={() => setOpen(false)} wide>
+            <ClipPlayer src={clip.src} label={lead.title || `Clip of ${clip.rsn}`} onError={() => setOpen(false)} />
+            <div className="flex items-start gap-4 p-5">
+              <span className="mt-1 rounded-md px-2 py-0.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-black" style={{ background: lead.tone }}>
+                {lead.kind}
+              </span>
+              <span className="min-w-0 flex-1">
+                {lead.kicker && <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">{lead.kicker}</span>}
+                <span className="flex items-baseline gap-2 text-2xl font-black">
+                  {lead.title || clip.rsn}
+                  {lead.coins != null && <span className="font-mono text-base text-gold">{fmtCoins(lead.coins)}</span>}
+                </span>
+                {more.map((m, i) => (
+                  <span key={i} className="mt-1 flex items-center gap-1.5 text-sm text-text-muted">
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: m.tone }} aria-hidden />
+                    {m.kicker ? `${m.kicker}: ${m.title}` : m.title}
+                  </span>
+                ))}
+                <span className="mt-2 block text-xs text-text-dim">
+                  {clip.rsn}, {clipAgo(clip.at)}
+                  {where ? `, ${where}` : ''}
+                </span>
+              </span>
+            </div>
+          </ArcadeModal>
+        )}
       </figure>
     );
   }

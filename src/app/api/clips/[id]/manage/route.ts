@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
-import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden } from '@/lib/clipFeed';
+import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned } from '@/lib/clipFeed';
+import { CLIP_PIN_MAX } from '@/lib/clipFeedRules';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 const PER_USER = { limit: 30, windowMs: 60_000 };
-const ACTIONS = ['hide', 'show', 'clan-hide', 'clan-show'] as const;
+const ACTIONS = ['hide', 'show', 'clan-hide', 'clan-show', 'pin', 'unpin'] as const;
 type Action = (typeof ACTIONS)[number];
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -17,6 +18,7 @@ const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, 
  * POST /api/clips/:id/manage {action} — hide or show a clip (drizzle/0311).
  *   hide / show: its owner, off their profile and the clan feed (they still see it, marked).
  *   clan-hide / clan-show: the clan's moderators and up, off the clan's feed and public profiles.
+ *   pin / unpin: its owner, to the top of their profile's clips (drizzle/0332), CLIP_PIN_MAX at most.
  * DELETE /api/clips/:id/manage — its owner deletes it: the Discord message, then the clip.
  * Someone who may not act gets the same 404 as a clip that isn't there.
  */
@@ -34,7 +36,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const clip = await clipForAction(id);
   if (!clip) return notFound();
-  if (action === 'hide' || action === 'show') {
+  if (action === 'pin' || action === 'unpin') {
+    if (clip.userId !== session.userId) return notFound();
+    if ((await setClipPinned(clip, action === 'pin')) === 'full') {
+      return NextResponse.json({ error: `You can pin ${CLIP_PIN_MAX} clips. Unpin one first.` }, { status: 409, headers: noStore });
+    }
+  } else if (action === 'hide' || action === 'show') {
     if (clip.userId !== session.userId) return notFound();
     await setClipHidden(clip.id, action === 'hide');
   } else {

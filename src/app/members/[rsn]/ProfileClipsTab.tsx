@@ -19,6 +19,7 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
   const [debounced, setDebounced] = useState('');
   const [kind, setKind] = useState('');
   const [clips, setClips] = useState<FeedClip[]>([]);
+  const [pinned, setPinned] = useState<FeedClip[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -42,9 +43,10 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
     try {
       const res = await fetch(`/api/profile-clips?${params}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { clips: FeedClip[]; next: string | null };
+      const body = (await res.json()) as { clips: FeedClip[]; next: string | null; pinned?: FeedClip[] };
       if (id !== asked.current) return;
       setClips((cur) => (before ? [...cur, ...body.clips] : body.clips));
+      if (!before) setPinned(body.pinned ?? []);
       setNext(body.next);
     } catch {
       if (id === asked.current) setFailed(true);
@@ -60,6 +62,9 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
   }, [debounced, kind, accountId, clanId]);
 
   const filtered = debounced.length >= 2 || kind !== '';
+  // Pins first (only on the plain list), then the rest newest first without repeating them.
+  const pinIds = new Set(pinned.map((c) => c.id));
+  const shownClips = filtered ? clips : [...pinned, ...clips.filter((c) => !pinIds.has(c.id))];
   return (
     <section>
       <div className="mb-4 flex flex-col gap-2 sm:flex-row">
@@ -71,21 +76,30 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
         </div>
       </div>
 
-      {clips.length > 0 && (
+      {shownClips.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {clips.map((c, i) => {
+          {shownClips.map((c, i) => {
             // The newest clip leads, twice the size, while the list is unfiltered.
-            const lead = i === 0 && !filtered && clips.length >= 3;
+            const lead = i === 0 && !filtered && shownClips.length >= 3;
             return (
-              <div key={c.id} className={lead ? 'sm:col-span-2 lg:row-span-2' : ''}>
-                <ClipFigure clip={c} look="profile" featured={lead} onGone={(id) => setClips((cur) => cur.filter((x) => x.id !== id))} />
+              <div key={`${c.id}-${c.pinned ? 1 : 0}`} className={lead ? 'sm:col-span-2 lg:row-span-2' : ''}>
+                <ClipFigure
+                  clip={c}
+                  look="profile"
+                  featured={lead}
+                  onPinChange={() => void load(null)}
+                  onGone={(id) => {
+                    setClips((cur) => cur.filter((x) => x.id !== id));
+                    setPinned((cur) => cur.filter((x) => x.id !== id));
+                  }}
+                />
               </div>
             );
           })}
         </div>
       )}
 
-      {!loading && !failed && clips.length === 0 && (
+      {!loading && !failed && shownClips.length === 0 && (
         <div className="rounded-xl border border-dashed border-card-border p-8 text-center text-sm text-text-muted">
           {filtered ? 'No clips match that.' : 'No clips to show.'}
         </div>

@@ -29,6 +29,7 @@ export default function ClipThumb({
   frame = 'rounded-lg border border-card-border',
   overlay,
   fill = false,
+  onOpen,
 }: {
   src: string;
   poster: string;
@@ -40,6 +41,8 @@ export default function ClipThumb({
   overlay?: ReactNode;
   /** Fill the parent's height instead of keeping 16:9 (the parent sets the size). */
   fill?: boolean;
+  /** Pressed: open the clip somewhere else (a dialog) instead of playing it in place. */
+  onOpen?: () => void;
 }) {
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
@@ -62,7 +65,7 @@ export default function ClipThumb({
     return <video controls autoPlay src={src} aria-label={label} className={box} onError={() => void failed(src, () => setBroken(true))} />;
   }
   return (
-    <button type="button" onClick={() => setPlaying(true)} aria-label={`Play: ${label}`} className={`${box} group`}>
+    <button type="button" onClick={() => (onOpen ? onOpen() : setPlaying(true))} aria-label={`Play: ${label}`} className={`${box} group`}>
       {posterFailed ? (
         <video
           preload="metadata"
