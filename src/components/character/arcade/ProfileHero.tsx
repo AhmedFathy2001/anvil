@@ -44,8 +44,20 @@ function toNext(p: PillarRead): string {
   }
 }
 
+export interface HeroSupporter {
+  /** Supporter, Champion, Patron. */
+  tier: string;
+  /** "1 year, 2 months" of unbroken support, when known. */
+  since: string | null;
+  /** Their name colours (the tier's, or the ones they picked), at least two stops. */
+  colors: string[];
+  /** Patron colours keep moving. */
+  moving: boolean;
+}
+
 export interface ProfileHeroProps {
   banner: ShownProfileMedia['banner'];
+  supporter: HeroSupporter | null;
   avatar: ReactNode;
   combatLevel: number | null;
   name: ReactNode;
@@ -69,30 +81,57 @@ export interface ProfileHeroProps {
 
 export default function ProfileHero(p: ProfileHeroProps) {
   const look = METAL_LOOK[p.metal];
+  const sup = p.supporter;
+  const supGrad = sup ? `linear-gradient(90deg, ${(sup.moving ? [...sup.colors, sup.colors[0]] : sup.colors).join(', ')})` : '';
   return (
     <section
       className="relative mt-3 mb-6 overflow-hidden rounded-2xl border bg-[#0f0c0a]"
       style={{ borderColor: `${look.color}55`, boxShadow: `0 0 0 1px #00000080, 0 24px 60px -30px ${look.color}66` }}
     >
-      {/* Their banner as the backdrop, faded into the card; without one, the account's metal. */}
+      {/* Their banner across the top at full strength, melting into the card; without one, the
+          account's metal glows there instead. */}
       <div className="absolute inset-0" aria-hidden>
         {p.banner ? (
-          <MotionImage media={p.banner} eager className="h-full w-full object-cover opacity-45" style={{ objectPosition: `50% ${p.banner.position}%` }} />
+          <div
+            className="absolute inset-x-0 top-0 h-[300px] sm:h-[280px]"
+            style={{ WebkitMaskImage: 'linear-gradient(180deg, #000 45%, transparent 100%)', maskImage: 'linear-gradient(180deg, #000 45%, transparent 100%)' }}
+          >
+            <MotionImage media={p.banner} eager className="h-full w-full object-cover" style={{ objectPosition: `50% ${p.banner.position}%` }} />
+            {/* Enough shade behind the name to read it, the rest of the picture left alone. */}
+            <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, #0f0c0ae6 0%, #0f0c0a99 38%, #0f0c0a1a 70%, #0f0c0a66 100%)' }} />
+          </div>
         ) : null}
         <div
           className="absolute inset-0"
           style={{
-            background: `radial-gradient(70% 120% at 100% 0%, ${look.color}38, transparent 60%), radial-gradient(60% 100% at 0% 0%, #e8b33a1f, transparent 55%), linear-gradient(180deg, #0f0c0a33 0%, #0f0c0acc 55%, #0f0c0a 100%)`,
+            background: p.banner
+              ? `radial-gradient(60% 80% at 100% 100%, ${look.color}22, transparent 60%)`
+              : `radial-gradient(70% 120% at 100% 0%, ${look.color}38, transparent 60%), radial-gradient(60% 100% at 0% 0%, #e8b33a1f, transparent 55%), linear-gradient(180deg, #0f0c0a33 0%, #0f0c0acc 55%, #0f0c0a 100%)`,
           }}
         />
       </div>
+
+      {/* A Supporter's colours run along the top edge of their card. */}
+      {sup && (
+        <div
+          className={`absolute inset-x-0 top-0 h-[3px] ${sup.moving ? 'arc-band' : ''}`}
+          style={{ background: supGrad, backgroundSize: sup.moving ? '200% 100%' : undefined }}
+          aria-hidden
+        />
+      )}
 
       <div className="relative px-5 pt-6 pb-5 sm:px-7 sm:pt-8">
         <div className="flex flex-wrap items-center gap-5 sm:gap-7">
           {/* Avatar with the combat level pinned to it, where a player looks for it in game. */}
           <div className="relative shrink-0">
-            <div className="flex h-[92px] w-[92px] items-center justify-center overflow-hidden rounded-2xl border-2 bg-brown-dark" style={{ borderColor: `${look.color}aa` }}>
-              {p.avatar ?? <span className="text-4xl font-black text-gold/70">{'?'}</span>}
+            {/* A Supporter's avatar sits in a frame of their colours; everyone else's in their metal. */}
+            <div
+              className={`rounded-[18px] p-[3px] shadow-[0_10px_30px_-10px_#000] ${sup?.moving ? 'arc-band' : ''}`}
+              style={{ background: sup ? supGrad : `${look.color}aa`, backgroundSize: sup?.moving ? '200% 100%' : undefined }}
+            >
+              <div className="flex h-[92px] w-[92px] items-center justify-center overflow-hidden rounded-[15px] bg-brown-dark">
+                {p.avatar ?? <span className="text-4xl font-black text-gold/70">{'?'}</span>}
+              </div>
             </div>
             {p.combatLevel != null && (
               <span
@@ -110,6 +149,16 @@ export default function ProfileHero(p: ProfileHeroProps) {
               {p.name}
               {p.tags}
             </div>
+            {sup && (
+              <div className="mt-1.5 inline-flex items-center rounded-full p-px" style={{ background: supGrad }}>
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[#0f0c0a]/90 px-2.5 py-0.5 text-[11px] font-bold">
+                  <span className="uppercase tracking-[0.14em]" style={{ color: sup.colors[0] }}>
+                    {sup.tier}
+                  </span>
+                  {sup.since && <span className="font-medium text-text-muted">for {sup.since}</span>}
+                </span>
+              </div>
+            )}
             {p.pastNames.length > 0 && (
               <p className="mt-1 text-[13px] text-text-muted">
                 Formerly{' '}

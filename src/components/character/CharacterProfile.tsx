@@ -55,7 +55,7 @@ import { eq } from 'drizzle-orm';
 import type { verifyUser } from '@/lib/auth';
 import ClanLink from '@/components/ClanLink';
 import SupporterName from '@/components/SupporterName';
-import { supporterLooksByName } from '@/lib/supporter';
+import { SUPPORTER_TIERS, inkForSurface, supporterInk, supporterLooksByName, tenureLabel } from '@/lib/supporter';
 import { mediaForCharacter } from '@/lib/profileMedia';
 import { displayCaseForPlayer } from '@/lib/displayCase';
 import { profileConnectedAccounts } from '@/lib/connectedAccounts';
@@ -290,6 +290,20 @@ export default async function CharacterProfile({
   const totalXp = skillXp > 0 ? skillXp : character?.overallXp ?? 0;
   const seat = clanCtx?.seat ?? null;
 
+  // Their Supporter standing, worn on the hero: the tier's (or their own chosen) colours and how long.
+  const look = supporterLooks[rsn];
+  const supporter = look?.tier
+    ? (() => {
+        const ink = inkForSurface(supporterInk(look.tier, look.style), 'dark');
+        return {
+          tier: SUPPORTER_TIERS[look.tier].name,
+          since: look.tenure && look.tenure.months > 0 ? tenureLabel(look.tenure.months) : null,
+          colors: ink.grad && ink.grad.length > 1 ? ink.grad : [ink.color, ink.color],
+          moving: !!ink.move,
+        };
+      })()
+    : null;
+
   const nameNode = (
     <SupporterName name={rsn} tier={supporterLooks[rsn]?.tier} style={supporterLooks[rsn]?.style} tenure={supporterLooks[rsn]?.tenure} />
   );
@@ -517,6 +531,7 @@ export default async function CharacterProfile({
       ) : (
         <ProfileHero
           banner={media.banner}
+          supporter={supporter}
           avatar={media.avatar ? <ProfileAvatar avatar={media.avatar} size={92} eager className="rounded-none" /> : null}
           combatLevel={profile.combatLevel}
           name={

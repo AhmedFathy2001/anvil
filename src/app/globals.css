@@ -597,3 +597,7 @@ input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; marg
 @media (prefers-reduced-motion: reduce) {
   .arc-shine, .arc-rise, .arc-fill, .arc-grow, .arc-glow, .arc-flicker { animation: none; }
 }
+/* A Patron's colours sliding along their profile's edge and avatar frame. */
+@keyframes arc-band { from { background-position: 0% 0; } to { background-position: 200% 0; } }
+.arc-band { animation: arc-band 6s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .arc-band { animation: none; } }
