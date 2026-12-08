@@ -4,19 +4,30 @@
  * way it faces and which animation frame it shows at any millisecond of the replay.
  *
  * The rules follow the game client:
- *  - Time: one tick is 600 ms, one client cycle 20 ms; animation frame lengths are in cycles.
- *  - Walking/running: the client steps x and y on their own at 4 units (1/128 tile) a cycle walking,
- *    twice that running, so a step takes as long as its longer axis. A recorded position is where the
- *    actor stood when the tick was sampled, so between two ticks it slides from one to the next at
- *    that speed (never slower than needed to arrive by the next tick) and then stands; a jump of more
- *    than a few tiles is a teleport and happens at the tick boundary.
+ *  - Time: one tick is 600 ms, one client cycle 20 ms; animation frame lengths are in cycles. Tick i
+ *    plays at i * 600 ms whatever the recorder's clock said: its timestamps wobble by tens of ms and
+ *    jump when the client hitched, and playing those would stutter. A tick that came more than one
+ *    tick late follows missed ticks (`skips`): nothing glides across it, the actors snap to where
+ *    they are next, as the client does after lag.
+ *  - Walking/running: the client steps x and y on their own, each by up to its speed a cycle (4
+ *    units, 1/128 tile, walking; 8 running; it speeds up when it falls behind), so a diagonal leg
+ *    ends in a straight one when the axes differ. A recorded position is where the actor stood when
+ *    the tick was sampled, so between two ticks it moves at that speed, never slower than needed to
+ *    arrive by the next tick (so a steady walk is one even glide), then stands; a jump of more than a
+ *    few tiles is a teleport and happens at the tick boundary.
+ *  - Poses: the client shows the walk or run pose while the actor moves and its idle (or turn) pose
+ *    as soon as it stands. The recorder samples the pose once a tick, so while moving the actor
+ *    shows the moving pose it was recorded in around this move, and when it arrives early it shows
+ *    the pose recorded at the next tick (where it stands).
  *  - Turning: toward the next recorded orientation the short way round, 32 units a cycle.
  *  - Animations: the action animation (`animation`) plays from the tick it appears, frame-timed by the
  *    seq; when it has run out, or when there is none, the pose (idle/walk/run) loops. While moving,
  *    an action seq that leaves body parts to the movement (its interleave list) is mixed with the
  *    walk/run frame (playback.ts does the mixing). The recorder
- *    only sees ids, so an animation still there after its own length was started again (attacks
- *    repeat the same id) and restarts at that tick; a changed id restarts at once.
+ *    only sees ids, so an animation still there once its own length has run was started again
+ *    (attacks repeat the same id) and restarts at that tick; one sampled again before its end is the
+ *    same play going on (an attack a little over a tick long shows in two ticks; restarting it would
+ *    swing twice); a changed id restarts at once.
  *  - Spot animations work the same way as action animations.
  *  - An actor appears at the first tick it is recorded and goes at the tick it is no longer. The
  *    recorder keeps at most 48 actors a tick, so in a crowd some drop out for a tick or two and come
@@ -27,9 +38,11 @@ import { lookKeyOf, type ReplayActor } from './planner';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
-/** 1/128-tile units per ms: one tile a tick walking, two running. */
-export const WALK_SPEED = 128 / TICK_MS;
-export const RUN_SPEED = 256 / TICK_MS;
+/** The client's step a cycle (1/128 tile) walking and running. */
+export const WALK_STEP = 4;
+export const RUN_STEP = 8;
+/** A tick's move longer than this (on its longer axis) is a run. */
+const RUN_UNITS = 160;
 /** The longest absence (ticks) bridged as if the actor had stayed; a longer one is a real exit. */
 export const MAX_GAP_TICKS = 4;
 /** A move longer than this (1/128 tile, on its longer axis) in one tick is a teleport. */
@@ -114,8 +127,10 @@ export interface ActorTrack {
 }
 
 export interface Timeline {
-  /** Tick start times, ms from the replay's start. */
+  /** Tick start times, ms from the replay's start (tick i at i * TICK_MS). */
   times: number[];
+  /** Ticks the recorder missed just before each tick (0 for a tick that came on time). */
+  skips: number[];
   duration: number;
   planes: number[];
   tracks: Map<string, ActorTrack>;
@@ -174,13 +189,14 @@ export function buildTimeline(
   durationMs: (seqId: number) => number | undefined,
   spotDurationMs: (spotId: number) => number | undefined = () => undefined,
 ): Timeline {
-  const t0 = frames.length ? frames[0][0] : 0;
-  const times = frames.map((f) => f[0] - t0);
+  const times = frames.map((_, i) => i * TICK_MS);
+  const skips = tickSkips(frames.map((f) => f[0]));
   const tracks = new Map<string, ActorTrack>();
+  let skipped = false;
   const restart = (prev: ActorSample | undefined, id: number, prevId: number | undefined, prevStart: number, t: number, dur: number | undefined) => {
     if (id < 0) return -1;
-    if (!prev || prevId !== id || prevStart < 0) return t;
-    if (dur !== undefined && t - prevStart >= dur - CYCLE_MS) return t;
+    if (!prev || prevId !== id || prevStart < 0 || skipped) return t;
+    if (dur !== undefined && t - prevStart >= dur) return t;
     return prevStart;
   };
   // Each actor's recorded ticks, with short gaps bridged.
@@ -199,6 +215,7 @@ export function buildTimeline(
   }
   frames.forEach((_, i) => {
     const t = times[i];
+    skipped = skips[i] > 0;
     for (const [k, r] of raw) {
       const a = r[i];
       if (!a) continue;
@@ -223,7 +240,7 @@ export function buildTimeline(
         hpRatio,
         hpScale,
         animStart: restart(prev, anim, prev?.anim, prev?.animStart ?? -1, t, anim >= 0 ? durationMs(anim) : undefined),
-        poseStart: pose < 0 ? -1 : prev && prev.pose === pose && prev.poseStart >= 0 ? prev.poseStart : t,
+        poseStart: pose < 0 ? -1 : prev && !skipped && prev.pose === pose && prev.poseStart >= 0 ? prev.poseStart : t,
         spotStart: restart(prev, spot, prev?.spot, prev?.spotStart ?? -1, t, spot >= 0 ? spotDurationMs(spot) : undefined),
       };
       if (filled && prev) {
@@ -236,7 +253,20 @@ export function buildTimeline(
     }
   });
   const duration = times.length ? times[times.length - 1] + TICK_MS : 0;
-  return { times, duration, planes: frames.map((f) => f[1]), tracks };
+  return { times, skips, duration, planes: frames.map((f) => f[1]), tracks };
+}
+
+/**
+ * The ticks missed before each tick, from the recorder's own clock: a gap of more than one and a
+ * half ticks since the last sample. A late tick is often followed by one that came early (the client
+ * catching up), which counts as on time.
+ */
+export function tickSkips(stamps: readonly number[]): number[] {
+  return stamps.map((ms, i) => {
+    if (i === 0) return 0;
+    const gap = ms - stamps[i - 1];
+    return gap > TICK_MS * 1.5 ? Math.round(gap / TICK_MS) - 1 : 0;
+  });
 }
 
 /** The tick showing at `ms` (the last one started), clamped to the replay. */
@@ -252,17 +282,28 @@ export function tickAt(times: number[], ms: number): number {
   return lo;
 }
 
-/** Where a move from (x0,y0) to (x1,y1) over a tick of `span` ms has got to after `dt` ms. */
-export function moveAt(x0: number, y0: number, x1: number, y1: number, dt: number, span: number): [number, number] {
+/**
+ * Where a move from (x0,y0) to (x1,y1) over a tick of `span` ms has got to after `dt` ms: each axis
+ * on its own at the client's step a cycle (walk or run by the distance), or faster when that would
+ * not arrive in time.
+ */
+export function moveAt(x0: number, y0: number, x1: number, y1: number, dt: number, span = TICK_MS): [number, number] {
   const dx = x1 - x0;
   const dy = y1 - y0;
   const d = Math.max(Math.abs(dx), Math.abs(dy));
   if (d === 0) return [x0, y0];
   if (d > TELEPORT_UNITS) return [x0, y0];
-  const speed = d > 160 ? RUN_SPEED : WALK_SPEED;
-  const moveMs = Math.min(span, d / speed);
-  const u = Math.min(1, Math.max(0, dt / moveMs));
-  return [x0 + dx * u, y0 + dy * u];
+  const step = Math.max(d > RUN_UNITS ? RUN_STEP : WALK_STEP, (d * CYCLE_MS) / span);
+  const go = (step * Math.max(0, dt)) / CYCLE_MS;
+  return [x0 + Math.sign(dx) * Math.min(Math.abs(dx), go), y0 + Math.sign(dy) * Math.min(Math.abs(dy), go)];
+}
+
+/** How long (ms) the move from one sample to the next takes (moveAt's pace); 0 when it stays. */
+export function moveMs(dx: number, dy: number, span = TICK_MS): number {
+  const d = Math.max(Math.abs(dx), Math.abs(dy));
+  if (d === 0 || d > TELEPORT_UNITS) return 0;
+  const step = Math.max(d > RUN_UNITS ? RUN_STEP : WALK_STEP, (d * CYCLE_MS) / span);
+  return (d / step) * CYCLE_MS;
 }
 
 /** Orientation turned from `from` toward `to` the short way after `dt` ms (0-2047). */
@@ -308,18 +349,31 @@ export function actorStateAt(
   const s = track.samples[tick];
   if (!s) return null;
   const t = tl.times[tick];
-  const next = track.samples[tick + 1];
-  const span = tick + 1 < tl.times.length ? tl.times[tick + 1] - t : TICK_MS;
+  // Across missed ticks nothing glides: the actor holds this sample, then snaps to the next.
+  const next = tl.skips?.[tick + 1] ? undefined : track.samples[tick + 1];
   const dt = ms - t;
   let x = s.x;
   let y = s.y;
   let orientation = s.orientation;
   let moving = false;
+  let arrived = false;
   if (next) {
-    [x, y] = moveAt(s.x, s.y, next.x, next.y, dt, span);
-    const d = Math.max(Math.abs(next.x - s.x), Math.abs(next.y - s.y));
-    moving = d > 0 && d <= TELEPORT_UNITS && (x !== next.x || y !== next.y);
+    [x, y] = moveAt(s.x, s.y, next.x, next.y, dt);
+    const took = moveMs(next.x - s.x, next.y - s.y);
+    moving = took > 0 && dt < took;
+    arrived = took > 0 && !moving;
     orientation = turnAt(s.orientation, next.orientation, dt);
+  }
+  // The pose: moving in the moving pose recorded around this move; standing again in the next tick's.
+  let pose = s.pose;
+  let poseStart = s.poseStart;
+  if (next && moving && s.x === track.samples[tick - 1]?.x && s.y === track.samples[tick - 1]?.y && next.pose !== s.pose) {
+    // Set off after this sample: the pose it was caught in at the next one is the moving one.
+    pose = next.pose;
+    poseStart = t;
+  } else if (next && arrived && next.pose !== s.pose) {
+    pose = next.pose;
+    poseStart = t + moveMs(next.x - s.x, next.y - s.y);
   }
   let seq = -1;
   let frame = -1;
@@ -334,12 +388,12 @@ export function actorStateAt(
     }
   }
   let poseFrame = -1;
-  if (s.pose >= 0 && s.poseStart >= 0) {
-    const tm = timing(s.pose);
-    if (tm) poseFrame = seqFrameAt(tm, (ms - s.poseStart) / CYCLE_MS, true);
+  if (pose >= 0 && poseStart >= 0) {
+    const tm = timing(pose);
+    if (tm) poseFrame = seqFrameAt(tm, (ms - poseStart) / CYCLE_MS, true);
   }
   if (seq < 0 && poseFrame >= 0) {
-    seq = s.pose;
+    seq = pose;
     frame = poseFrame;
   }
   let spot = -1;
@@ -364,7 +418,7 @@ export function actorStateAt(
     plane: tl.planes[tick],
     seq,
     frame,
-    pose: poseFrame >= 0 ? s.pose : -1,
+    pose: poseFrame >= 0 ? pose : -1,
     poseFrame,
     spot,
     spotFrame,

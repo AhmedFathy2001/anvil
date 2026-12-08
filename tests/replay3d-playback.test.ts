@@ -6,12 +6,14 @@ import {
   actorStateAt,
   buildTimeline,
   moveAt,
-  RUN_SPEED,
+  moveMs,
+  RUN_STEP,
   seqFrameAt,
   tickAt,
   TELEPORT_UNITS,
+  tickSkips,
   turnAt,
-  WALK_SPEED,
+  WALK_STEP,
   type SeqTiming,
 } from '../src/lib/replay3d/actors.ts';
 import { buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
@@ -47,13 +49,19 @@ test('movement: walk and run speeds, arrive early, teleports wait for the tick',
   assert.deepEqual(moveAt(0, 0, 128, 0, 300, 600), [64, 0]);
   // A diagonal walk step moves both axes together and takes as long as one axis.
   assert.deepEqual(moveAt(0, 0, 128, 128, 300, 600), [64, 64]);
-  // Half a tile at walking speed is done in half the tick, then stands.
-  assert.deepEqual(moveAt(0, 0, 64, 0, 300, 600), [64, 0]);
-  assert.deepEqual(moveAt(0, 0, 64, 0, 150, 600), [32, 0]);
+  // Half a tile at walking pace (4 units a cycle) is done in 16 cycles, then stands.
+  assert.deepEqual(moveAt(0, 0, 64, 0, 300, 600), [60, 0]);
+  assert.deepEqual(moveAt(0, 0, 64, 0, 320, 600), [64, 0]);
+  assert.deepEqual(moveAt(0, 0, 64, 0, 500, 600), [64, 0]);
   // Two tiles: running, the whole tick.
   const [rx] = moveAt(0, 0, 256, 0, 300, 600);
   assert.equal(rx, 128);
-  assert.ok(RUN_SPEED > WALK_SPEED);
+  assert.equal(RUN_STEP, WALK_STEP * 2);
+  // Each axis steps on its own: one tile east and half a tile north walks diagonally, then east.
+  assert.deepEqual(moveAt(0, 0, 128, 64, 300, 600), [64, 64]);
+  assert.equal(moveMs(128, 0), 600);
+  assert.equal(moveMs(64, 0), 320, '16 cycles at 4 units');
+  assert.equal(moveMs(0, 0), 0);
   // Teleport: stays put until the next tick.
   assert.deepEqual(moveAt(0, 0, TELEPORT_UNITS + 1, 0, 500, 600), [0, 0]);
 });
@@ -118,6 +126,46 @@ test('timeline: appear and leave on ticks, restart repeated animations', () => {
   // After the action ran out, the pose shows.
   const late = actorStateAt(tl, me, 2300, timing)!;
   assert.equal(late.seq, 808, 'started at 1200, so 1100 ms in it has ended: the idle pose shows');
+});
+
+test('timeline: tick time, missed ticks snap, an attack sampled twice swings once', () => {
+  // The recorder's clock wobbles, then the client hitched for about ten ticks.
+  assert.deepEqual(tickSkips([0, 618, 1216, 7788, 7814, 8175]), [0, 0, 0, 10, 0, 0]);
+  const frames = [
+    [5000, 0, [A('p', 10, 10, { anim: 2067, pose: 2065 })], [], []],
+    [5618, 0, [A('p', 10, 10, { anim: 2067, pose: 2065 })], [], []],
+    [6216, 0, [A('p', 11, 10, { pose: 819 })], [], []],
+    [12788, 0, [A('p', 20, 10, { pose: 819 })], [], []],
+  ] as [number, number, ReplayActor[], unknown[], unknown[]][];
+  // 2067 is 31 cycles (620 ms): still on at the next tick's sample, so the same swing.
+  const timings: Record<number, SeqTiming> = { 2067: seq([1, 3, 2, 3, 7, 3, 2, 1, 5, 2, 2]), 2065: seq([21]), 819: seq([4, 4]) };
+  const tl = buildTimeline(frames, (id) => (timings[id] ? timings[id].lengths.reduce((a, b) => a + b, 0) * 20 : undefined));
+  assert.deepEqual(tl.times, [0, 600, 1200, 1800], 'tick i at i * 600 ms, whatever the stamps');
+  assert.deepEqual(tl.skips, [0, 0, 0, 10]);
+  const p = tl.tracks.get('p')!;
+  assert.equal(p.samples[1]!.animStart, 0, 'one swing, not two');
+  // Across the missed ticks the actor holds its spot, then is at the next one at once.
+  const before = actorStateAt(tl, p, 1700, (id) => timings[id])!;
+  assert.equal(before.x, 11 * 128 + 64);
+  assert.equal(before.moving, false);
+});
+
+test('poses: walk while moving, the next tick\'s pose once arrived', () => {
+  const frames = [
+    [0, 0, [A('p', 10, 10, { pose: 808 })], [], []],
+    [600, 0, [A('p', 10, 10, { pose: 808 })], [], []],
+    [1200, 0, [A('p', 10.5, 10, { pose: 819 })], [], []],
+    [1800, 0, [A('p', 11, 10, { pose: 808 })], [], []],
+  ] as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const timings: Record<number, SeqTiming> = { 808: seq([5, 5]), 819: seq([4, 4]) };
+  const timing = (id: number) => timings[id];
+  const tl = buildTimeline(frames, () => undefined);
+  const p = tl.tracks.get('p')!;
+  // Set off just after tick 1 (recorded standing): walks in the pose it was caught in at tick 2.
+  assert.equal(actorStateAt(tl, p, 700, timing)!.pose, 819);
+  // Half a tile from tick 2 is done in 320 ms; then it stands in tick 3's pose.
+  assert.equal(actorStateAt(tl, p, 1300, timing)!.pose, 819);
+  assert.equal(actorStateAt(tl, p, 1600, timing)!.pose, 808);
 });
 
 test('projectiles: leave ahead of the source, arc up, land on the target', () => {

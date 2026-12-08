@@ -220,6 +220,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         requests: cache.store.requests,
         playback,
         view,
+        cam,
       };
     })().catch((e: unknown) => {
       clearInterval(poll);
