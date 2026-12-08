@@ -1,4 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { NextResponse } from 'next/server';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
 import { and, desc, eq } from 'drizzle-orm';
@@ -208,6 +209,8 @@ export async function POST(request: Request) {
   // the `tiles.accepted_sources` column produced exactly that orphan state for
   // event #8 — recoverable only via a manual backfill.
   const clan = await requireClan();
+  // A goals host's boards are made by lib/goalBoards (one player, its character), never here.
+  if (isGoalsHost(clan)) return NextResponse.json({ error: 'A goals board has one player, its character, and is made from /goals.' }, { status: 400 });
   // A creator space that advertises itself on Anvil starts its new events advertised too
   // (anvilosrs.com/events). Only a starting position: the host flips it per event in settings.
   // A FRIENDS host (lib/friendEventRules) makes private boards only: invited-only, never advertised,

@@ -82,7 +82,9 @@ test('goals: add from the form, then remove; someone else’s character can’t 
 
   const added = await V.pluginAct(asMe(), 'goal-add', { kind: 'skill' }, { metric: 'slayer', target: '99', due: '30' });
   assert.ok(texts(added!.ui).includes('99 Slayer'));
-  const [goal] = await db.select().from(s.playerGoals);
+  // A simple goal is a tile on the character's "My goals" board (lib/goals).
+  const [acct] = await db.select().from(s.accounts).where(eq(s.accounts.rsn, 'Ui Main'));
+  const [goal] = await (await import('../src/lib/goals.ts')).listGoals(acct.id);
   assert.match(goal.dueOn ?? '', /^\d{4}-\d{2}-\d{2}$/);
 
   const refused = await V.pluginAct(asMe(), 'goal-add', { kind: 'skill' }, { metric: 'notaskill', target: '99', due: '' });

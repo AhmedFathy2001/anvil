@@ -19,7 +19,7 @@
 
 import crypto from 'node:crypto';
 
-export const OVERLAY_VIEWS = ['standings', 'feed', 'board'] as const;
+export const OVERLAY_VIEWS = ['standings', 'feed', 'board', 'goals'] as const;
 export type OverlayView = (typeof OVERLAY_VIEWS)[number];
 
 /**
@@ -305,13 +305,44 @@ export function boardPayload(opts: {
   return { cols: Math.min(cols, cells.length), cells };
 }
 
+// ── Goals (a goals board, lib/goalBoards) ──────────────────────────────────────────────────────
+
+export interface GoalRowOut {
+  label: string;
+  icon: string | null;
+  /** 0–100. */
+  percent: number;
+  /** "1,382 / 1,500", "Done", or "" for a one-off goal not reached yet. */
+  text: string;
+  done: boolean;
+}
+
+export type GoalsPayload = { goals: GoalRowOut[]; done: number; total: number } | OverlayNotice;
+
+/** The most goals the overlay draws. */
+export const MAX_GOAL_ROWS = 30;
+
+/** Each goal with its bar, unfinished first (the ones a stream is chasing), then the finished ones. */
+export function goalsPayload(goals: { label: string; icon: string | null; percent: number; text: string; done: boolean }[], limit: number): GoalsPayload {
+  if (!goals.length) return { notice: 'No goals yet' };
+  const ordered = [...goals.filter((g) => !g.done), ...goals.filter((g) => g.done)];
+  const rows: GoalRowOut[] = ordered.slice(0, Math.max(1, Math.min(limit, MAX_GOAL_ROWS))).map((g) => ({
+    label: g.label,
+    icon: safeIcon(g.icon),
+    percent: Math.max(0, Math.min(100, Math.round(g.percent))),
+    text: g.text,
+    done: g.done,
+  }));
+  return { goals: rows, done: goals.filter((g) => g.done).length, total: goals.length };
+}
+
 // ── The wire ────────────────────────────────────────────────────────────────────────────────────
 
 export interface OverlayPayload {
   header: OverlayHeader;
   view: OverlayView;
   /** Standings / feed / board, by `view`. */
-  body: StandingsPayload | FeedPayload | BoardPayload;
+  body: StandingsPayload | FeedPayload | BoardPayload | GoalsPayload;
   /** Show the small "Anvil" mark in the corner (a creator space's plan — lib/creatorPlans). */
   mark?: boolean;
 }

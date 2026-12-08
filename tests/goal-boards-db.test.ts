@@ -1,0 +1,216 @@
+// Goals boards against a real database: staff prepare one for a character nobody has claimed, it is
+// theirs to edit until the character is claimed, then the character's owner is its only staff; the
+// board is a live one-player board the plugin's other-boards fold finds; and it never shows up in
+// the clan listings friends hosts are kept out of.
+//
+// Run: TEST_DATABASE_URL=... npx tsx --test tests/goal-boards-db.test.ts
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { and, eq } from 'drizzle-orm';
+
+import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
+
+const DB = useTestDatabase('goal-boards');
+let db: Awaited<ReturnType<typeof loadDb>>['db'];
+let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
+let s: Awaited<ReturnType<typeof loadDb>>['schema'];
+const ids = {} as Record<string, number>;
+
+before(async () => {
+  await resetDatabase(DB);
+  ({ db, pool, schema: s } = await loadDb());
+  const [staffPerson] = await db.insert(s.players).values({ displayName: 'Staffer' }).returning();
+  const [staffer] = await db.insert(s.users).values({ displayName: 'Staffer', discordId: 'd-staff', playerId: staffPerson.id, platformRole: 'staff' }).returning();
+  ids.staff = staffer.id;
+  // A creator's character, seen by nobody yet: its person is a placeholder until it is claimed.
+  const [placeholder] = await db.insert(s.players).values({ displayName: 'Hc Oda' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: placeholder.id, rsn: 'Hc Oda', rsnNormalized: 'hc oda' }).returning();
+  ids.account = acct.id;
+  ids.placeholder = placeholder.id;
+});
+
+after(async () => {
+  await pool.end();
+  await dropDatabase(DB);
+});
+
+test('staff prepare a board for an unclaimed character and may edit it', async () => {
+  const goals = await import('../src/lib/goalBoards.ts');
+  assert.equal(await goals.mayManageCharacterGoals(ids.account, { playerId: null, isPlatformStaff: true }), true);
+  assert.equal(await goals.mayManageCharacterGoals(ids.account, { playerId: 999, isPlatformStaff: false }), false, 'a stranger may not');
+
+  const made = await goals.createGoalBoard({ accountId: ids.account, name: 'HCW goals', endDate: null, worldModes: ['hardcore'], mainGameOff: true, byUserId: ids.staff, byPlatformStaff: true });
+  assert.ok(made.ok);
+  ids.event = made.eventId;
+  ids.host = made.host.id;
+
+  const [host] = await db.select().from(s.clans).where(eq(s.clans.id, ids.host));
+  assert.equal(host.kind, 'goals');
+  assert.equal(host.goalsAccountId, ids.account);
+  assert.equal(host.platformHidden, true);
+  const staffRows = await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host));
+  assert.deepEqual(staffRows.map((r) => r.userId), [ids.staff], 'the preparer edits it while nobody owns the character');
+
+  const [ev] = await db.select().from(s.events).where(eq(s.events.id, ids.event));
+  assert.equal(ev.scoringMode, 'points');
+  assert.equal(ev.endDate, null, 'no deadline: it runs until ended');
+  assert.deepEqual(JSON.parse(ev.rules!).worldModes, ['hardcore']);
+  const players = await db.select().from(s.eventParticipants).where(eq(s.eventParticipants.eventId, ids.event));
+  assert.equal(players.length, 1);
+  assert.equal(players[0].accountId, ids.account);
+  assert.ok(players[0].clanMemberId, 'seated with an event seat, so the plugin and the sweep track it');
+  assert.ok(players[0].teamId);
+
+  const again = await goals.ensureGoalsHost(ids.account, ids.staff);
+  assert.equal(again.id, ids.host, 'one host per character');
+});
+
+test('once the character is claimed its owner is the only staff, and the board finds them', async () => {
+  const goals = await import('../src/lib/goalBoards.ts');
+  // The creator signs in and verifies the character (claiming moves it onto their person).
+  const [person] = await db.insert(s.players).values({ displayName: 'Odablock' }).returning();
+  const [owner] = await db.insert(s.users).values({ displayName: 'Odablock', discordId: 'd-oda', playerId: person.id }).returning();
+  await db.update(s.accounts).set({ playerId: person.id, claimedAt: new Date().toISOString() }).where(eq(s.accounts.id, ids.account));
+
+  assert.equal(await goals.syncGoalsOwner({ id: ids.host, slug: 'x', accountId: ids.account }), owner.id);
+  const staffRows = await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host));
+  assert.deepEqual(staffRows.map((r) => [r.userId, r.role]), [[owner.id, 'owner']], 'the preparer stepped away');
+  assert.equal(await goals.mayManageCharacterGoals(ids.account, { playerId: person.id, isPlatformStaff: false }), true);
+  assert.deepEqual((await goals.goalBoardsOf(ids.account)).map((b) => b.id), [ids.event]);
+  assert.equal((await goals.goalBoard(ids.event))?.accountId, ids.account);
+});
+
+test("the plugin's other-boards fold finds the board for the character", async () => {
+  const { liveBoardsForCharacter } = await import('../src/lib/pluginBoards.ts');
+  const boards = await liveBoardsForCharacter(new Request('https://example.test/api/plugin/config'), ids.account);
+  assert.deepEqual(boards.map((b) => b.eventId), [ids.event]);
+});
+
+test('it stays out of clan listings', async () => {
+  const { notFriendsEvent, isHiddenHost } = await import('../src/lib/friendEventsSql.ts');
+  const listed = await db.select({ id: s.events.id }).from(s.events).where(and(eq(s.events.id, ids.event), notFriendsEvent(s.events.clanId)));
+  assert.equal(listed.length, 0);
+  assert.equal(await isHiddenHost(ids.host), true);
+});
+
+test('the database keeps the staff in step when the character changes hands', async () => {
+  // The character is released, then claimed by somebody else: no code calls any sync.
+  await db.update(s.accounts).set({ claimedAt: null }).where(eq(s.accounts.id, ids.account));
+  assert.equal((await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host))).length, 0, 'released: nobody holds the boards');
+  const [person] = await db.insert(s.players).values({ displayName: 'Buyer' }).returning();
+  const [buyer] = await db.insert(s.users).values({ displayName: 'Buyer', discordId: 'd-buyer', playerId: person.id }).returning();
+  await db.update(s.accounts).set({ playerId: person.id, claimedAt: new Date().toISOString() }).where(eq(s.accounts.id, ids.account));
+  const rows = await db.select().from(s.clanStaff).where(eq(s.clanStaff.clanId, ids.host));
+  assert.deepEqual(rows.map((r) => [r.userId, r.role]), [[buyer.id, 'owner']]);
+});
+
+test('nobody signs up to a goals board', async () => {
+  const { enterEvent } = await import('../src/lib/eventEntry.ts');
+  const [person] = await db.insert(s.players).values({ displayName: 'Stranger' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Stranger', rsnNormalized: 'stranger', claimedAt: new Date().toISOString(), verifiedAt: new Date().toISOString(), verificationMethod: 'plugin' }).returning();
+  const res = await enterEvent({ eventId: ids.event, playerId: person.id, accountId: acct.id, actorUserId: null });
+  assert.equal(res.outcome, 'refused');
+  assert.equal(await db.select().from(s.eventParticipants).where(eq(s.eventParticipants.eventId, ids.event)).then((r) => r.length), 1, 'still its one player');
+});
+
+test('the goals page reads the board: its character, its goals and their progress', async () => {
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  await db.insert(s.tiles).values([
+    { eventId: ids.event, position: 0, label: 'Infernal cape', tileType: 'drop', requiredAmount: 1, points: 1 },
+    { eventId: ids.event, position: 1, label: '50 PvP kills', tileType: 'pvp', requiredAmount: 50, points: 1 },
+  ]);
+  const page = await goalBoardPage(ids.event);
+  assert.ok(page);
+  assert.equal(page.rsn, 'Hc Oda');
+  assert.deepEqual(page.modes.map((m) => m.key), ['hardcore']);
+  assert.equal(page.deadline, 'No end date');
+  assert.deepEqual(page.goals.map((g) => [g.label, g.text, g.percent, g.done]), [
+    ['Infernal cape', '', 0, false],
+    ['50 PvP kills', '0 / 50', 0, false],
+  ]);
+  assert.deepEqual(page.live, [], 'not live');
+  assert.equal(await goalBoardPage(999999), null);
+});
+
+test('simple goals live on the character’s "My goals" board, and old ones move there once', async () => {
+  const goals = await import('../src/lib/goals.ts');
+  const [person] = await db.insert(s.players).values({ displayName: 'Quick' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Quick', rsnNormalized: 'quick', claimedAt: new Date().toISOString() }).returning();
+  await db.insert(s.users).values({ displayName: 'Quick', discordId: 'd-quick', playerId: person.id });
+  // Two goals from before boards existed.
+  await db.insert(s.playerGoals).values([
+    { accountId: acct.id, kind: 'skill', metric: 'slayer', target: 99, dueOn: '2027-06-01', createdAt: new Date().toISOString() },
+    { accountId: acct.id, kind: 'boss', metric: 'vorkath', target: 500, createdAt: new Date().toISOString() },
+  ]);
+  const [a, b] = await Promise.all([goals.listGoals(acct.id), goals.listGoals(acct.id)]);
+  assert.deepEqual(a.map((g) => [g.kind, g.metric, g.target, g.dueOn]), [['skill', 'slayer', 99, '2027-06-01'], ['boss', 'vorkath', 500, null]]);
+  assert.equal(b.length, 2, 'two reads at once move them once');
+  assert.equal((await db.select().from(s.playerGoals).where(eq(s.playerGoals.accountId, acct.id))).length, 0);
+
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'skill', metric: 'slayer', target: 95 }), null);
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'clog', metric: 'Barrows Chests' }), null);
+  const now = await goals.listGoals(acct.id);
+  assert.deepEqual(now.map((g) => [g.kind, g.metric, g.target]), [['skill', 'slayer', 95], ['boss', 'vorkath', 500], ['clog', 'Barrows Chests', 0]]);
+
+  const { goalBoardsOf } = await import('../src/lib/goalBoards.ts');
+  const boards = await goalBoardsOf(acct.id);
+  assert.deepEqual(boards.map((x) => x.name), ['My goals']);
+  const cells = await db.select().from(s.tiles).where(eq(s.tiles.eventId, boards[0].id));
+  assert.equal(cells.find((c) => c.trackedStat === 'level:slayer')?.label, '95 Slayer');
+
+  await goals.deleteGoal(acct.id, now[1].id);
+  await goals.deleteGoal(acct.id, ids.host); // not one of its goals: nothing happens
+  assert.deepEqual((await goals.listGoals(acct.id)).map((g) => g.metric), ['slayer', 'Barrows Chests']);
+});
+
+test('deleting the "My goals" board just means the next quick-add makes a new one', async () => {
+  const goals = await import('../src/lib/goals.ts');
+  const { defaultGoalBoard } = await import('../src/lib/goalBoards.ts');
+  const [acct] = await db.select().from(s.accounts).where(eq(s.accounts.rsn, 'Quick'));
+  const first = await defaultGoalBoard(acct.id, false);
+  await db.delete(s.events).where(eq(s.events.id, first!));
+  assert.deepEqual(await goals.listGoals(acct.id), []);
+  assert.equal(await goals.saveGoal(acct.id, { kind: 'boss', metric: 'Zulrah', target: 100 }), null);
+  const second = await defaultGoalBoard(acct.id, false);
+  assert.ok(second && second !== first);
+  assert.deepEqual((await goals.listGoals(acct.id)).map((g) => g.metric), ['zulrah']);
+});
+
+test('head to head: a copy with an invite, one opponent, both start together', async () => {
+  const V = await import('../src/lib/goalVersus.ts');
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  const made = await V.createVersusBoard({ sourceEventId: ids.event, endDate: null });
+  assert.ok(made.ok);
+  const [ev] = await db.select().from(s.events).where(eq(s.events.id, made.eventId));
+  assert.equal(ev.startDate, null, 'waits for the opponent');
+  assert.ok(ev.inviteToken);
+  assert.equal((await db.select().from(s.tiles).where(eq(s.tiles.eventId, made.eventId))).length, 2, 'the same goals');
+  const waiting = await goalBoardPage(made.eventId, { live: false });
+  assert.equal(waiting?.waiting, true);
+
+  // A copy of a head-to-head board is refused.
+  assert.equal((await V.createVersusBoard({ sourceEventId: made.eventId, endDate: null })).ok, false);
+  // The challenger's own character can't take the other side.
+  assert.equal((await V.joinVersusBoard(ev.inviteToken!, ids.account)).ok, false);
+
+  const [person] = await db.insert(s.players).values({ displayName: 'Rival' }).returning();
+  const [rival] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Rival', rsnNormalized: 'rival', claimedAt: new Date().toISOString() }).returning();
+  const [third] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Third', rsnNormalized: 'third', claimedAt: new Date().toISOString() }).returning();
+  const [a, b] = await Promise.all([V.joinVersusBoard(ev.inviteToken!, rival.id), V.joinVersusBoard(ev.inviteToken!, third.id)]);
+  assert.equal([a, b].filter((r) => r.ok).length, 1, 'one opponent only');
+  const winner = a.ok ? rival : third;
+
+  const [started] = await db.select().from(s.events).where(eq(s.events.id, made.eventId));
+  assert.ok(started.startDate);
+  assert.equal(started.inviteToken, null);
+  const page = await goalBoardPage(made.eventId, { live: false });
+  assert.deepEqual(page?.versus.map((v) => v.name), ['Hc Oda', winner.rsn], 'the board’s character first');
+  assert.equal(page?.goals[0].sides.length, 2);
+  assert.equal(page?.waiting, false);
+
+  const { liveBoardsForCharacter } = await import('../src/lib/pluginBoards.ts');
+  assert.ok((await liveBoardsForCharacter(new Request('https://example.test/'), winner.id)).some((x) => x.eventId === made.eventId), 'the plugin tracks it for the opponent');
+  assert.deepEqual((await V.versusBoardsJoined([winner.id])).map((x) => x.id), [made.eventId]);
+  assert.equal(await V.versusInvite(ev.inviteToken!), null, 'the link is spent');
+});

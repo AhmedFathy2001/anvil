@@ -24,7 +24,7 @@ import { accounts, events, tiles, teams, completions, eventSignups, clanRoster, 
 import { nestParts } from '@/lib/combo';
 import { tileFullPoints } from '@/lib/boardScoring';
 import { and, eq, isNull, inArray, count } from 'drizzle-orm';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
 import { parsePlacePrize, prizeLine, settledPlaces } from '@/lib/challengePrizes';
@@ -89,6 +89,7 @@ import { eventActivityIsValid } from '@/lib/completionGate';
 import LocalTime from '@/components/LocalTime';
 import { isCreatorSpace, seatsEventPlayers, streamedEvent } from '@/lib/creatorSpaces';
 import { isFriendsHost } from '@/lib/friendEventRules';
+import { goalBoardPath, isGoalsHost } from '@/lib/goalBoardRules';
 import { withSearchText } from '@/lib/tileSearchText';
 import { standingsLayout } from '@/lib/standingsWindow';
 import { placementOf } from '@/lib/teamPlacement';
@@ -701,6 +702,8 @@ export default async function EventScoreboardPage({
 
   // The icon falls back to the HOST's logo, even when this page is reached at a co-host's address.
   const hostClan = event.clanId === clan.id ? clan : await resolveClanById(event.clanId);
+  // A goals board (lib/goalBoards) has its own page on the apex.
+  if (isGoalsHost(hostClan)) redirect(goalBoardPath(event.id)); // clan-prefix: platform -- goals boards live on the apex
   // Suggestions open to every player of this (co-host) clan, before the board starts.
   const cohostSuggest =
     event.clanId !== clan.id &&

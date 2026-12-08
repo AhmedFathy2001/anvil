@@ -27,11 +27,14 @@ export default function GoalsCard({
   goals,
   editable,
   options,
+  boardId = null,
 }: {
   accountId: number;
   goals: GoalView[];
   editable: boolean;
   options: GoalOptions;
+  /** The character's "My goals" board (lib/goalBoards), where these goals live. */
+  boardId?: number | null;
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -89,11 +92,18 @@ export default function GoalsCard({
             </span>
           )}
         </h2>
-        {editable && !adding && (
-          <button type="button" onClick={() => setAdding(true)} className="text-sm text-gold hover:underline">
-            + Add goal
-          </button>
-        )}
+        <div className="flex items-center gap-4">
+          {boardId != null && (
+            <a href={`/goals/${boardId}`} /* clan-prefix: platform -- goals boards live on the apex */ className="text-sm text-text-muted hover:text-gold">
+              Goals board
+            </a>
+          )}
+          {editable && !adding && (
+            <button type="button" onClick={() => setAdding(true)} className="text-sm text-gold hover:underline">
+              + Add goal
+            </button>
+          )}
+        </div>
       </div>
 
       {goals.length === 0 ? (

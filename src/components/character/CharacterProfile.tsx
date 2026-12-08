@@ -596,7 +596,7 @@ export default async function CharacterProfile({
           sees their whole record and anything waiting on them. */}
       <H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />
 
-      <GoalsCard accountId={accountId} goals={goals.goals} editable={show.ownerControls} options={goals.options} />
+      <GoalsCard accountId={accountId} goals={goals.goals} editable={show.ownerControls} options={goals.options} boardId={goals.boardId} />
 
       <ProfileTabs
         records={<RecordsCard accountId={accountId} />}

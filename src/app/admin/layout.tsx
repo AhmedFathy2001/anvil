@@ -1,4 +1,5 @@
 import ModeratorGuide from '@/app/admin/_components/ModeratorGuide';
+import { goalBoardPath, goalsAllowsAdminPath, isGoalsHost } from '@/lib/goalBoardRules';
 import { headers } from 'next/headers';
 import { supporterForUser } from '@/lib/supporter';
 import { adminGateTarget, redirectFor } from '@/lib/adminAccess';
@@ -137,6 +138,22 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   // A FRIENDS host (lib/friendEventRules) has its events and nothing else: no dashboard, people,
   // Discord, settings or plan. Its home is the owner's /host/friends on the apex; any other admin
   // address goes there.
+  // A GOALS host (lib/goalBoards): one board's tiles and settings, edited from its /goals page.
+  if (isGoalsHost(clan)) {
+    const board = /^\/admin\/events\/(\d+)/.exec(pathname)?.[1];
+    if (!goalsAllowsAdminPath(pathname)) redirect(board ? goalBoardPath(Number(board)) : '/goals'); // clan-prefix: platform -- goals boards live on the apex
+    return (
+      <div className="min-w-0">
+        <p className="mb-3 text-[13px] text-text-dim">
+          {/* clan-prefix: platform -- the board's own page is on the apex */}
+          <a href={board ? goalBoardPath(Number(board)) : '/goals'} /* clan-prefix: platform -- goals boards live on the apex */ className="hover:text-gold">
+            ← Back to the goals board
+          </a>
+        </p>
+        {children}
+      </div>
+    );
+  }
   if (isFriendsHost(clan)) {
     if (!friendsAllowsAdminPath(pathname)) redirect('/host/friends'); // clan-prefix: platform -- the friends host's home is on the apex
     const friendsUser = {

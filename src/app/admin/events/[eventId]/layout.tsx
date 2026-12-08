@@ -1,4 +1,5 @@
 import { placementOf } from '@/lib/teamPlacement';
+import { isGoalsHost } from '@/lib/goalBoardRules';
 import { redirect } from 'next/navigation';
 import { getClanFeatures } from '@/lib/clanFeatures';
 import { isTileRaceFormat, isPointsMode, eventShapeBadge } from '@/lib/utils';
@@ -253,7 +254,7 @@ async function homeSettingsFor(role: string | null | undefined, clanId: number):
   // clan-scope: this clan -- the event's own clan, for its kind.
   const clan = await db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true } });
   // A friends host has no settings page of its own (lib/friendEventRules FRIENDS_ADMIN_PATHS).
-  if (isFriendsHost(clan)) return null;
+  if (isFriendsHost(clan) || isGoalsHost(clan)) return null;
   return isCreatorSpace(clan) ? { href: '/admin/space', label: 'Space settings' } : { href: '/admin/clan', label: 'Clan settings' };
 }
 

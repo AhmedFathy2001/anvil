@@ -24,7 +24,7 @@ export default async function StreamSettingsPage({ params }: { params: Promise<{
             title="Stream overlay"
             description="Browser sources for OBS: the standings, the drop feed or the board, in your look and colour. Channel panels for your About section are underneath."
           >
-            <StreamOverlayCard eventId={id} defaultOpen embedded />
+            <StreamOverlayCard eventId={id} defaultOpen embedded goals={!!kind.goals} />
           </SettingsCard>
         </div>
       )}

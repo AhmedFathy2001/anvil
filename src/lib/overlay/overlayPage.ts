@@ -39,7 +39,7 @@ export function overlayHtml(key: string, opts: OverlayOptions, nonce: string): s
   const cfg = scriptJson({ key, view: opts.view, limit: opts.limit, title: opts.title, poll: OVERLAY_POLL_MS, livePoll: OVERLAY_LIVE_POLL_MS, celebrate: opts.celebrate });
   const px = (n: number) => `${Math.round(n * opts.scale * 10) / 10}px`;
   // The board has no lower-third form (a grid does not fit a bar): it draws as glass there.
-  const theme: OverlayTheme = opts.theme === 'lower' && opts.view === 'board' ? 'glass' : opts.theme;
+  const theme: OverlayTheme = opts.theme === 'lower' && (opts.view === 'board' || opts.view === 'goals') ? 'glass' : opts.theme;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -67,6 +67,8 @@ body{font-family:"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;font-
 .item img{width:${px(36)};height:${px(36)};image-rendering:pixelated;filter:drop-shadow(0 0 ${px(2)} #000)}
 .item .who{font-size:var(--fs-s);opacity:.95}
 .tag{font-size:var(--fs-s)}
+.goal img{width:${px(28)};height:${px(28)};image-rendering:pixelated;filter:drop-shadow(0 0 ${px(2)} #000)}
+.goal.done .team{opacity:.75}
 @keyframes in{from{opacity:0;transform:translateY(${px(-8)})}to{opacity:1;transform:none}}
 .grid{display:inline-grid;gap:var(--gap)}
 .cell{position:relative;width:var(--cell);height:var(--cell);border-radius:${px(8)};background:rgba(0,0,0,.6);box-shadow:inset 0 0 0 ${px(2)} rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;overflow:hidden}
@@ -185,9 +187,17 @@ function board(b){bodyEl.textContent='';var g=el('div','grid');g.style.gridTempl
  if(c.icon){var img=el('img');img.src=c.icon;img.alt='';cell.appendChild(img);}else cell.appendChild(el('span','lbl o',c.label));
  if(c.done.length>1){var d=el('div','dots');c.done.forEach(function(col){var i=el('i');i.style.background=col;d.appendChild(i);});cell.appendChild(d);}
  g.appendChild(cell);});bodyEl.appendChild(g);prevB=now;celebrate(wins,'tiles done');}
+function goals(b){bodyEl.textContent='';var now={},wins=[];
+ b.goals.forEach(function(g){var row=el('div','row goal'+(g.done?' done':''));
+ if(prevG&&prevG[g.label]===false&&g.done&&cfg.celebrate){row.className+=' pop';wins.push({t:g.label+' done',c:'#4ade80'});}now[g.label]=g.done;
+ if(g.icon){var img=el('img');img.src=g.icon;img.alt='';row.appendChild(img);}
+ row.appendChild(el('div','team o',g.label));var bar=el('div','bar'),fill=el('i');fill.style.width=g.percent+'%';fill.style.background=g.done?'#4ade80':'var(--accent)';bar.appendChild(fill);row.appendChild(bar);
+ if(g.text)row.appendChild(el('div','score o',g.text));bodyEl.appendChild(row);});
+ var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);prevG=now;celebrate(wins,'goals done');}
+var prevG=null;
 function render(p){last=p;nameEl.textContent=p.header.name;clock();markEl.style.display=p.mark?'flex':'none';var b=p.body;
  if(b.notice!=null)return notice(b.notice);
- if(p.view==='standings')standings(b);else if(p.view==='feed')feed(b);else board(b);}
+ if(p.view==='standings')standings(b);else if(p.view==='feed')feed(b);else if(p.view==='goals')goals(b);else board(b);}
 var pollT=null,busy=false,again=false,dead=false,ws=null,live=false,tries=0;
 function soon(ms){clearTimeout(pollT);pollT=setTimeout(poll,ms);}
 function poll(){if(busy){again=true;return;}busy=true;var h={};if(etag)h['If-None-Match']=etag;
