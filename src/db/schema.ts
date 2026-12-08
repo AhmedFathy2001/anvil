@@ -1,5 +1,6 @@
 import {
   pgTable,
+  customType,
   pgView,
   text,
   integer,
@@ -6447,6 +6448,23 @@ export const clips = pgTable('clips', {
   index('clips_user_file_idx').on(t.userId, t.fileHash),
 ]);
 export type Clip = typeof clips.$inferSelect;
+
+/** drizzle/0333. Postgres bytea as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/**
+ * A clip's scene replay (lib/clipReplay): the plugin's per-tick record of the moment, gzipped JSON.
+ * Issued with the clip (one-use token, hash kept), filled when the plugin uploads it.
+ */
+export const clipReplays = pgTable('clip_replays', {
+  clipId: integer('clip_id').primaryKey().references(() => clips.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  data: bytea('data'),
+  bytes: integer('bytes'),
+  ticks: integer('ticks'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
+});
 
 /**
  * The market's prices once a day (lib/priceSnapshots), so a gear-budget tile judges every run on the

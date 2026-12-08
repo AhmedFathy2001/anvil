@@ -23,6 +23,7 @@ import { isHiddenHost } from '@/lib/friendEventsSql';
 import { parseWebhookUrls, pickWebhookUrl } from '@/lib/discord';
 import { parseKinds } from '@/lib/emissionRouting';
 import { webhookIdOf } from '@/lib/webhookPool';
+import { issueReplayToken } from '@/lib/clipReplay';
 
 /**
  * The clips table (lib/clipRules decides, this keeps). A clip is handed to the plugin as a token;
@@ -82,6 +83,8 @@ export interface ClipOrder {
   token: string | null;
   /** The anchor moment's caption text without the player's name ("killed Zezima"), for the plugin's "Anvil: clipping: <label>". */
   label: string;
+  /** The scene replay's upload token (lib/clipReplay): the plugin sends its tick record up to saveAt. */
+  replay: string;
 }
 
 /** The person's own Supporter tier for their clip allowance; free when it can't be read. */
@@ -152,16 +155,21 @@ export async function clipsForPush(opts: {
     const orders: ClipOrder[] = [];
     for (const c of plan.fresh) {
       const token = dest ? randomBytes(24).toString('base64url') : null;
-      await tx.insert(clips).values({
-        userId,
-        accountId,
-        clanId,
-        tokenHash: token ? hashClipToken(token) : null,
-        moments: c.moments,
-        saveAt: new Date(c.saveAt),
-        status: token ? 'pending' : 'local',
-      });
-      orders.push({ key: c.key, saveAt: c.saveAt, token, label: clipLabel(c.moments) });
+      const [row] = await tx
+        .insert(clips)
+        .values({
+          userId,
+          accountId,
+          clanId,
+          tokenHash: token ? hashClipToken(token) : null,
+          moments: c.moments,
+          saveAt: new Date(c.saveAt),
+          status: token ? 'pending' : 'local',
+        })
+        .returning({ id: clips.id });
+      // Every clip also gets a scene replay (lib/clipReplay): kept here, so it needs no destination.
+      const replay = await issueReplayToken(tx, row.id);
+      orders.push({ key: c.key, saveAt: c.saveAt, token, label: clipLabel(c.moments), replay });
     }
     return { clips: orders, clipSkips: plan.skips };
   });
