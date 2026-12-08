@@ -7,6 +7,7 @@ import {
   clipDestination,
   clipLabel,
   clipLimitsFor,
+  newClipStatus,
   CLIP_TOKEN_TTL_MS,
   CLIP_WINDOW_MS,
   planClips,
@@ -87,6 +88,9 @@ export interface ClipOrder {
   replay: string;
 }
 
+/** A replay-only clip (OBS off): no `token` at all, so the plugin knows there is no video to save. */
+export type ReplayOrder = Omit<ClipOrder, 'token'>;
+
 /** The person's own Supporter tier for their clip allowance; free when it can't be read. */
 export async function clipTierFor(userId: number): Promise<SupporterTierId | null> {
   return supporterForUser(userId)
@@ -96,7 +100,10 @@ export async function clipTierFor(userId: number): Promise<SupporterTierId | nul
 
 /** What a push's clip step answers: the clips to save, and why the other wanted moments made none. */
 export interface ClipReply {
+  /** OBS clips (the member records video): old plugins read only these. */
   clips: ClipOrder[];
+  /** Scene-replay-only clips (OBS off), apart so plugins from before replays never see one. */
+  replays: ReplayOrder[];
   clipSkips: ClipSkip[];
 }
 
@@ -104,8 +111,9 @@ export interface ClipReply {
  * Turn a push's clip-worthy moments into clip orders for the plugin. Moments close to a clip already
  * held fold into it and order nothing new; the rest start clips while the person's allowance
  * (lib/clipRules clipAllowance, by their own Supporter tier) has room. A moment already on one of
- * their clips (a retried push) orders nothing again. With no destination the clip is kept as
- * 'local' (token null): the plugin saves it and uploads nothing.
+ * their clips (a retried push) orders nothing again. With OBS on and no destination the clip is kept
+ * as 'local' (token null): the plugin saves it and uploads nothing. With OBS off it is 'replay': only
+ * its scene replay, ordered in `replays`.
  */
 export async function clipsForPush(opts: {
   userId: number;
@@ -116,11 +124,11 @@ export async function clipsForPush(opts: {
   now: number;
 }): Promise<ClipReply> {
   const { userId, accountId, clanId, prefs, candidates, now } = opts;
-  if (!prefs.on || candidates.length === 0) return { clips: [], clipSkips: [] };
+  if (!prefs.on || candidates.length === 0) return { clips: [], replays: [], clipSkips: [] };
   // Per PERSON, not per character: two clients on one PC share one OBS, which tells every client
   // about every save. A second character's moment near a held clip folds into it, so only one client
   // is ever asked to save. Locked per person so two clients' pushes landing together can't both start one.
-  const [dest, tier] = await Promise.all([resolveClipDestination(userId, clanId, prefs), clipTierFor(userId)]);
+  const [dest, tier] = await Promise.all([prefs.obs ? resolveClipDestination(userId, clanId, prefs) : null, clipTierFor(userId)]);
   const since = new Date(now - CLIP_WINDOW_MS);
   const keys = [...new Set(candidates.map((c) => c.key))];
   return db.transaction(async (tx) => {
@@ -129,7 +137,7 @@ export async function clipsForPush(opts: {
       .select({ id: clips.id, saveAt: clips.saveAt, createdAt: clips.createdAt, status: clips.status, removedAt: clips.removedAt, kind: sql<string | null>`${clips.moments}->0->>'kind'` })
       .from(clips)
       // Same clan only: one character's moments never ride into another clan's channel.
-      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local'])));
+      .where(and(eq(clips.userId, userId), sameClan(clanId), gte(clips.createdAt, since), inArray(clips.status, ['pending', 'posting', 'posted', 'local', 'replay'])));
     // A retried push resends the same keys: any of this person's clips, in any clan, already holding
     // one is that moment's clip.
     const taken = await tx.execute<{ key: string }>(sql`
@@ -153,8 +161,10 @@ export async function clipsForPush(opts: {
     }
 
     const orders: ClipOrder[] = [];
+    const replays: ReplayOrder[] = [];
+    const status = newClipStatus(prefs, dest != null);
     for (const c of plan.fresh) {
-      const token = dest ? randomBytes(24).toString('base64url') : null;
+      const token = status === 'pending' ? randomBytes(24).toString('base64url') : null;
       const [row] = await tx
         .insert(clips)
         .values({
@@ -164,14 +174,16 @@ export async function clipsForPush(opts: {
           tokenHash: token ? hashClipToken(token) : null,
           moments: c.moments,
           saveAt: new Date(c.saveAt),
-          status: token ? 'pending' : 'local',
+          status,
         })
         .returning({ id: clips.id });
       // Every clip also gets a scene replay (lib/clipReplay): kept here, so it needs no destination.
       const replay = await issueReplayToken(tx, row.id);
-      orders.push({ key: c.key, saveAt: c.saveAt, token, label: clipLabel(c.moments), replay });
+      const order = { key: c.key, saveAt: c.saveAt, label: clipLabel(c.moments), replay };
+      if (status === 'replay') replays.push(order);
+      else orders.push({ ...order, token });
     }
-    return { clips: orders, clipSkips: plan.skips };
+    return { clips: orders, replays, clipSkips: plan.skips };
   });
 }
 

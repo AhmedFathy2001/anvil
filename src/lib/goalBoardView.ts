@@ -15,7 +15,7 @@ import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
-import { goalDeadlineText, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
+import { goalDeadlineText, goalDoneOn, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
 
 export interface GoalSide {
   teamId: number;
@@ -42,6 +42,8 @@ export interface GoalLine {
   amount: { amount: number; unit: 'level' | 'kills' | 'gp' | 'count' } | null;
   /** The owner set a picture of their own (tiles.icon), not the item's art. */
   customIcon: boolean;
+  /** When the board's own character finished it ('3 Dec'), or null. */
+  doneOn: string | null;
 }
 
 export interface GoalFeedLine {
@@ -82,6 +84,8 @@ export interface GoalBoardPage {
   inviteToken: string | null;
   /** The owner's own avatar and banner for this character (lib/profileMedia), when claimed and not banned. */
   media: { avatar: string | null; avatarStill: string | null; banner: string | null; bannerStill: string | null; bannerPosition: number } | null;
+  /** The owner's switch: viewers get the one-time "make a board of your own" line after a call. */
+  invite: boolean;
 }
 
 export async function goalBoardPage(eventId: number, opts: { live?: boolean } = {}): Promise<GoalBoardPage | null> {
@@ -106,6 +110,16 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     .where(and(eq(tiles.eventId, event.id), isNull(tiles.parentTileId), isNull(tiles.easeLevel)))
     .orderBy(asc(tiles.position));
   const mine = player?.teamId ? { teamId: player.teamId, playerId: player.id } : null;
+  // When each goal was finished, for the date under a done tile.
+  // clan-scope: global -- this board's own completions.
+  const doneAtRows = mine
+    ? await db
+        .select({ tileId: completions.tileId, at: completions.completedAt })
+        .from(completions)
+        .innerJoin(tiles, eq(tiles.id, completions.tileId))
+        .where(and(eq(tiles.eventId, event.id), eq(completions.teamId, mine.teamId)))
+    : [];
+  const doneAt = new Map(doneAtRows.filter((r) => r.at).map((r) => [r.tileId, r.at!]));
   const goals: GoalLine[] = [];
   for (const tile of tileRows) {
     const view = mine ? await tileProgressView(event, tile, mine, { hidden: false }) : null;
@@ -129,6 +143,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       manual: isManualGoal(tile),
       amount: goalAmountOf(tile),
       customIcon: !!tile.icon,
+      doneOn: done ? goalDoneOn(doneAt.get(tile.id)) : null,
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,
@@ -219,6 +234,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     waiting: event.startDate == null && !!event.inviteToken,
     inviteToken: event.startDate == null ? event.inviteToken : null,
     media,
+    invite: !rules.noBoardInvite,
   };
 }
 

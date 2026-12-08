@@ -141,6 +141,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               endDay={endDate ? endDate.slice(0, 10) : ''}
               canChallenge={!versus && !page.waiting && !page.over && page.goals.length > 0}
               viewerHref={`/goals/${page.eventId}?as=viewer`}
+              invite={page.invite}
             />
           )}
         </div>
@@ -177,6 +178,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
             viewers={viewers}
             signedIn={!!session}
             loginHref={loginHref}
+            invite={page.invite}
           />
         </section>
         <aside aria-label="Chat" className="space-y-6">

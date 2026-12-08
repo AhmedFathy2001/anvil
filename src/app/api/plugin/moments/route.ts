@@ -219,7 +219,7 @@ function observationsOf(pushed: unknown[], now: number, fallen: boolean): { obse
   return { observations, sent };
 }
 
-const NO_CLIPS: ClipReply = { clips: [], clipSkips: [] };
+const NO_CLIPS: ClipReply = { clips: [], replays: [], clipSkips: [] };
 
 /**
  * OBS clips (lib/clipRules) for one push: the member's ticked kinds from what the plugin saw (drops

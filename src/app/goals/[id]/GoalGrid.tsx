@@ -36,6 +36,7 @@ export default function GoalGrid({
   viewers,
   signedIn,
   loginHref,
+  invite,
 }: {
   boardId: number;
   goals: GoalLine[];
@@ -47,6 +48,8 @@ export default function GoalGrid({
   viewers: ViewerState;
   signedIn: boolean;
   loginHref: string;
+  /** The owner lets the one-time "make a board of your own" line show after a viewer's call. */
+  invite: boolean;
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -136,6 +139,7 @@ export default function GoalGrid({
           signedIn={signedIn}
           loginHref={loginHref}
           isOwner={canEdit}
+          invite={invite}
           busy={busy === openGoal.tileId}
           onAct={(body) => act(openGoal.tileId, { tileId: openGoal.tileId, ...body })}
           onEdit={editable ? () => (setOpen(null), setEditing(openGoal.tileId)) : undefined}
@@ -330,7 +334,7 @@ function GoalSlot({
         </div>
       ) : (
         <p className="mt-0.5 flex items-baseline gap-2 text-[12px] tabular-nums text-text-muted">
-          <span>{goal.done ? 'Done' : goal.text || 'Not yet'}</span>
+          <span>{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not yet'}</span>
           {onToggle && (
             <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
               {goal.done ? 'Undo' : 'Mark done'}
@@ -352,6 +356,7 @@ function GoalPanel({
   signedIn,
   loginHref,
   isOwner,
+  invite,
   busy,
   onAct,
   onEdit,
@@ -362,6 +367,7 @@ function GoalPanel({
   signedIn: boolean;
   loginHref: string;
   isOwner: boolean;
+  invite: boolean;
   busy: boolean;
   onAct: (body: Record<string, unknown>) => void;
   onEdit?: () => void;
@@ -387,7 +393,7 @@ function GoalPanel({
         <GoalIcon goal={goal} />
         <div className="min-w-0 flex-1">
           <p className={`text-[16px] font-semibold ${goal.done ? 'text-gold' : ''}`}>{goal.label}</p>
-          <p className="text-[13px] text-text-muted">{goal.done ? 'Done' : goal.text || 'Not started yet'}</p>
+          <p className="text-[13px] text-text-muted">{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not started yet'}</p>
           {goal.description && <p className="mt-1.5 max-w-[60ch] text-[14px] text-text-muted">{goal.description}</p>}
         </div>
         <button type="button" onClick={onClose} className="text-sm text-text-muted hover:text-gold">
@@ -402,7 +408,7 @@ function GoalPanel({
               type="button"
               disabled={busy}
               onClick={() => {
-                if (!called && !isOwner && !nudgeSeen()) setNudge(true);
+                if (!called && !isOwner && invite && !nudgeSeen()) setNudge(true);
                 onAct({ action: called ? 'uncall' : 'call' });
               }}
               className={choice(called)}

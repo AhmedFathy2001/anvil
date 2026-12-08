@@ -240,6 +240,11 @@ export interface EventRules {
    * with at least one mode named — a board that counts nothing is not a board. Ask `boardCountsWorld`.
    */
   mainGameOff: boolean;
+  /**
+   * A goals board whose owner turned off the one-time "make a board of your own" line viewers see
+   * after their first call. Absent = shown.
+   */
+  noBoardInvite?: boolean;
   /** Standings curtain. Default live; see StandingsVisibility. */
   standings: StandingsRule;
   /** 'interval' policy: minutes between draws. */
@@ -753,6 +758,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
   return {
     worldModes: parseWorldModesRule(obj.worldModes),
     mainGameOff: obj.mainGameOff === true && parseWorldModesRule(obj.worldModes).length > 0,
+    ...(obj.noBoardInvite === true ? { noBoardInvite: true } : {}),
     monthlyAward,
     signupFields,
     revealPolicy: policy,
