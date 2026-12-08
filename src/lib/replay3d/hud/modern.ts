@@ -57,6 +57,8 @@ const ORBS = [
   { fill: O(38), cover: O(39), icon: O(42), text: O(37) },
 ] as const;
 const ORB_SPRITE_SKIP = new Set<number>([...ORBS.flatMap((o) => [o.fill, o.icon, o.text]), C(34), C(35)]);
+/** Orbs interface parts the client's scripts hide for most players (store and activity orbs). */
+const HIDDEN_ORBS = [O(43), O(48)];
 
 /** The minimap image of the loaded scene (MinimapRenderer): 4 pixels a tile, north up, row 0 north. */
 export interface MinimapImage {
@@ -94,7 +96,13 @@ export function modernLayout(frame: ReadonlyMap<number, Widget>, orbs: ReadonlyM
   const top = widgets.get(TOP_ROW);
   const panel = widgets.get(PANEL);
   const bottom = widgets.get(BOTTOM_ROW);
-  if (top && panel && bottom && w < STACK_BELOW) widgets.set(TOP_ROW, { ...top, x: bottom.x, y: panel.y + panel.height });
+  const area = widgets.get(TAB_AREA);
+  if (top && panel && bottom && w < STACK_BELOW) {
+    // Stacked, the panel shrinks to its tab content's height (the client's own two-row look).
+    const ph = area ? area.height : panel.height;
+    widgets.set(PANEL, { ...panel, height: ph });
+    widgets.set(TOP_ROW, { ...top, x: bottom.x, y: panel.y + ph });
+  }
   const own = new Map([...widgets].filter(([id]) => id >> 16 === IF_MODERN));
   const rects = layoutInterface(own, { x: 0, y: 0, w, h }, new Map([[ORBS_MOUNT, orbs], [CHAT_MOUNT, chat]]));
   return { rects, widgets, order: [...rects.keys()] };
@@ -238,7 +246,7 @@ export function drawMinimapBox(a: HudAssets, l: ModernLayout, frame: HudFrame, w
   const box = l.rects.get(MINIMAP_BOX);
   if (!box) return null;
   const sf = new Surface(box.w, box.h);
-  const skip = (id: number) => id === COMPASS_MASK || id === MAP_MASK || ORB_SPRITE_SKIP.has(id) || ORBS.some((o) => under(l, id, o.cover));
+  const skip = (id: number) => HIDDEN_ORBS.some((h) => under(l, id, h)) || id === COMPASS_MASK || id === MAP_MASK || ORB_SPRITE_SKIP.has(id) || ORBS.some((o) => under(l, id, o.cover));
   // The map goes under the frame: draw it first, then the frame and everything else.
   const mr = l.rects.get(MAP_MASK);
   if (mr) drawMinimap(sf, a, mr, box.x, box.y, world);
