@@ -141,10 +141,16 @@ export interface HitEvent {
   slot: number;
 }
 
-/** Every hit, in its tick, slotted the way the client stacks up to four on one actor. */
-export function buildHits(frames: unknown[][], times: number[], showMs = 70 * CYCLE_MS): HitEvent[] {
+/**
+ * Every hit, in its tick, slotted the way the client stacks up to four on one actor: a slot is free
+ * again once the splat in it has gone, which is its type's own display time (`showMs`, ms, or per
+ * hitsplat type; the client's default is 70 cycles). Keeping a slot busy longer than its splat shows
+ * pushes the next hit up a slot for no reason, onto the health bar.
+ */
+export function buildHits(frames: unknown[][], times: number[], showMs: number | ((type: number) => number) = 70 * CYCLE_MS): HitEvent[] {
   const out: HitEvent[] = [];
   const busy = new Map<string, number[]>();
+  const shown = typeof showMs === 'number' ? () => showMs : showMs;
   frames.forEach((f, i) => {
     const hits = f[3];
     if (!Array.isArray(hits)) return;
@@ -154,7 +160,7 @@ export function buildHits(frames: unknown[][], times: number[], showMs = 70 * CY
       const until = busy.get(h[0]) ?? [0, 0, 0, 0];
       let slot = until.findIndex((u) => u <= t);
       if (slot < 0) slot = until.indexOf(Math.min(...until));
-      until[slot] = t + showMs;
+      until[slot] = t + shown(h[2] | 0);
       busy.set(h[0], until);
       out.push({ key: h[0], amount: h[1] | 0, type: h[2] | 0, start: t, slot });
     }

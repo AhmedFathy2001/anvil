@@ -76,6 +76,8 @@ export class ReplayRenderer {
   private resize: ResizeObserver | null = null;
   /** Called every animation frame before drawing (playback.ts advances the replay here). */
   readonly beforeRender = new Set<(now: number) => void>();
+  /** Called every frame once the camera has its final place for that frame (2D overlays project here). */
+  readonly afterCamera = new Set<(now: number) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -195,6 +197,8 @@ export class ReplayRenderer {
   renderOnce(now = performance.now()): void {
     for (const f of this.beforeRender) f(now);
     this.controls.update();
+    this.camera.updateMatrixWorld();
+    for (const f of this.afterCamera) f(now);
     this.renderer.render(this.scene, this.camera);
   }
 

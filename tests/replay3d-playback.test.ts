@@ -198,3 +198,22 @@ test('whole-replay planning: every actor, seq and projectile', () => {
   assert.equal(far.area.x, 3230);
   assert.equal(far.area.radius, 33);
 });
+
+test('hits: a slot frees when its splat has gone, by the type\'s own display time', () => {
+  // Two hits on one actor 1.2 s apart: with a 50-cycle (1 s) type the second reuses the centre
+  // slot; with the old fixed 70 cycles it was pushed up onto the health bar.
+  const frames = [
+    [0, 0, [], [['a', 1, 17]], []],
+    [0, 0, [], [], []],
+    [0, 0, [], [['a', 16, 17]], []],
+  ];
+  const byType = buildHits(frames, [0, 600, 1200], () => 50 * 20);
+  assert.deepEqual(
+    byType.map((h) => h.slot),
+    [0, 0],
+  );
+  assert.deepEqual(
+    buildHits(frames, [0, 600, 1200], 70 * 20).map((h) => h.slot),
+    [0, 1],
+  );
+});

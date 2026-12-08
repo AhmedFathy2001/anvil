@@ -162,8 +162,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
 
   const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)));
   const shots = buildShots(replay.frames as unknown[][], tl.times);
-  const hits = buildHits(replay.frames as unknown[][], tl.times);
   const art = new HitsplatArt(cache);
+  const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
 
   // --- models and poses ----------------------------------------------------------------------------
   const looksOf = new Map<string, PlayerLooks | null>();
@@ -417,29 +417,50 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (v.z > 1 || v.z < -1) return null;
     return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
   };
-  /** Health bars and hitsplats at `ms`, seen through `cam`, onto a w×h area of `c` (its current transform). */
+  /**
+   * Health bars and hitsplats at `ms`, seen through `cam`, onto a w×h area of `c` (its current
+   * transform). As the client does: actor by actor, its health bar (above its model's height) and
+   * then its hitsplats (around half its height, in their slots), farthest actor first, so a nearer
+   * actor's bar is never cut up by a farther actor's splats and vice versa.
+   */
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
     const s = splatScale(h);
     const p = new THREE.Vector3();
-    for (const [key, st] of states) {
-      if (st.hpRatio < 0 || st.hpScale <= 0) continue;
-      const a = actors.get(key);
-      if (!a?.mesh || !a.root.visible) continue;
-      p.copy(a.root.position);
-      p.y += a.mesh.height + 15 / 128;
-      const sc = toScreen(cam, p, w, h);
-      if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
-    }
+    const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const byKey = new Map<string, typeof hits>();
     for (const hit of hits) {
       if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
-      const a = actors.get(hit.key);
-      if (!a?.mesh || !a.root.visible || !states.has(hit.key)) continue;
+      const list = byKey.get(hit.key);
+      if (list) list.push(hit);
+      else byKey.set(hit.key, [hit]);
+    }
+    const shown: { a: NonNullable<ReturnType<typeof actors.get>>; st: ActorState; d: number; key: string }[] = [];
+    for (const [key, st] of states) {
+      const a = actors.get(key);
+      if (!a?.mesh || !a.root.visible) continue;
+      const hasBar = st.hpRatio >= 0 && st.hpScale > 0;
+      if (!hasBar && !byKey.has(key)) continue;
+      shown.push({ a, st, d: a.root.position.distanceToSquared(camPos), key });
+    }
+    shown.sort((x, y) => y.d - x.d);
+    for (const { a, st, key } of shown) {
+      const height = a.mesh!.height;
+      if (st.hpRatio >= 0 && st.hpScale > 0) {
+        p.copy(a.root.position);
+        p.y += height + 15 / 128;
+        const sc = toScreen(cam, p, w, h);
+        if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+      }
+      const list = byKey.get(key);
+      if (!list) continue;
       p.copy(a.root.position);
-      p.y += a.mesh.height / 2;
+      p.y += height / 2;
       const sc = toScreen(cam, p, w, h);
       if (!sc) continue;
-      const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
-      drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+      for (const hit of list) {
+        const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
+        drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+      }
     }
   };
   const drawOverlay = (ms: number) => {
@@ -502,7 +523,6 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         followAt = at;
       }
     }
-    drawOverlay(ms);
     if (tick !== shownTick) {
       shownTick = tick;
       for (const cb of tickCbs) cb(tick, ms);
@@ -532,6 +552,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     apply(time);
   };
   renderer.beforeRender.add(onRender);
+  // The overlay is drawn after the camera has moved for this frame (follow, damping), with the same
+  // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
+  const onCamera = () => drawOverlay(appliedMs);
+  renderer.afterCamera.add(onCamera);
 
   const pb: Playback = {
     duration: tl.duration,
@@ -584,6 +608,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {
       renderer.beforeRender.delete(onRender);
+      renderer.afterCamera.delete(onCamera);
       for (const key of [...actors.keys()]) dropActor(key);
       for (const e of shotEntries.values()) e.mesh?.dispose();
       shotEntries.clear();
