@@ -359,8 +359,8 @@ function GoalPanel({
   const hype = viewers.hype[goal.tileId] ?? 0;
   const calls = viewers.calls[goal.tileId] ?? 0;
   const right = viewers.calledRight[goal.tileId] ?? 0;
-  const pill = (on: boolean) =>
-    `rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/15 text-gold' : 'border-card-border hover:border-gold/50'}`;
+  const choice = (on: boolean) =>
+    `rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/[0.12] text-gold' : 'border-card-border hover:border-gold/50'}`;
   return (
     <section className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5" aria-label={goal.label}>
       <div className="flex items-start gap-3">
@@ -378,15 +378,27 @@ function GoalPanel({
       {!goal.done ? (
         <div className="mt-4">
           {signedIn ? (
-            <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={() => onAct({ action: hyped ? 'unhype' : 'hype' })} className={pill(hyped)} aria-pressed={hyped}>
-                <span className="inline-flex items-center gap-1.5 text-orange-300">
-                  <Flame />
-                </span>{' '}
-                {hyped ? 'Hyped' : 'Hype this one'} <span className="tabular-nums text-text-muted">{hype}</span>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" disabled={busy} onClick={() => onAct({ action: hyped ? 'unhype' : 'hype' })} className={choice(hyped)} aria-pressed={hyped}>
+                <span className="flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 text-[15px] font-bold">
+                    <span className="text-orange-300">
+                      <Flame />
+                    </span>
+                    {hyped ? 'Hyped' : 'Hype it'}
+                  </span>
+                  <span className="text-[12px] tabular-nums text-text-muted">{hype} hype</span>
+                </span>
+                <span className="mt-0.5 block text-[12px] font-normal text-text-muted">Chat&apos;s vote for what gets grinded next. Top hype goes on stream.</span>
               </button>
-              <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={pill(called)} aria-pressed={called}>
-                {called ? 'Your call: this one next' : 'Call it next'} <span className="tabular-nums text-text-muted">{calls}</span>
+              <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={choice(called)} aria-pressed={called}>
+                <span className="flex items-center justify-between gap-3">
+                  <span className="text-[15px] font-bold">{called ? 'You’re calling it' : 'Call it'}</span>
+                  <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 calling it' : `${calls} calling it`}</span>
+                </span>
+                <span className="mt-0.5 block text-[12px] font-normal text-text-muted">
+                  Your prediction: this is the next goal done. Lock it in {CALL_LEAD_MS / 60_000}+ min early or it doesn&apos;t count.
+                </span>
               </button>
             </div>
           ) : (
@@ -395,14 +407,14 @@ function GoalPanel({
             </a>
           )}
           <p className="mt-2 max-w-[62ch] text-[12px] text-text-dim">
-            Hype is the goal you want next; the most hyped one shows on stream. Your call is the goal you think gets done next. It counts if you made it at least {CALL_LEAD_MS / 60_000} minutes before.
+            One hype and one call per board. Switch any time; calling a new one restarts your clock.
           </p>
         </div>
       ) : (
         <div className="mt-4 space-y-3">
           {right > 0 && (
             <p className="text-[13px] font-semibold text-gold">
-              {right === 1 ? 'One viewer called it.' : `${right} viewers called it.`}
+              {right === 1 ? '1 viewer called it.' : `${right} viewers called it.`}
             </p>
           )}
           {cheers.length > 0 && (
