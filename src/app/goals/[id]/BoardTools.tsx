@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Input from '@/components/Input';
+import Switch from '@/components/Switch';
 import DateTimePicker from '@/components/DateTimePicker';
 import { useDialog } from '@/components/Confirm';
 import ChallengeButton from './ChallengeButton';
@@ -18,6 +19,7 @@ export default function BoardTools({
   endDay,
   canChallenge,
   viewerHref,
+  invite,
 }: {
   boardId: number;
   name: string;
@@ -26,6 +28,8 @@ export default function BoardTools({
   canChallenge: boolean;
   /** The page as the owner's audience sees it. */
   viewerHref: string;
+  /** Viewers get the one-time "make a board of your own" line after their first call. */
+  invite: boolean;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
@@ -37,6 +41,19 @@ export default function BoardTools({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const today = new Date().toISOString().slice(0, 10);
+  const [inviteOn, setInviteOn] = useState(invite);
+
+  // Saves on its own, apart from the name and date.
+  async function toggleInvite(next: boolean) {
+    setInviteOn(next);
+    setError(null);
+    const res = await fetch(`/api/goals/boards/${boardId}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ invite: next }) });
+    if (!res.ok) {
+      setInviteOn(!next);
+      const data: { error?: string } = await res.json().catch(() => ({}));
+      setError(data.error ?? 'That didn’t save. Try again.');
+    }
+  }
 
   async function send(method: 'PATCH' | 'DELETE', body?: object) {
     setBusy(true);
@@ -105,6 +122,11 @@ export default function BoardTools({
                 </button>
               )}
             </label>
+          </div>
+          <div className="mt-4 border-t border-card-border pt-4">
+            <Switch checked={inviteOn} onChange={toggleInvite} className="text-[13px]">
+              Show viewers a one-time &ldquo;make a board of your own&rdquo; line after their first call
+            </Switch>
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button

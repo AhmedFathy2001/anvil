@@ -117,6 +117,18 @@ export function goalProgressText(g: GoalLineInput): string {
   return `${Math.max(0, g.current).toLocaleString('en-US')} / ${g.goal.toLocaleString('en-US')}${unit}`;
 }
 
+/**
+ * The date under a finished goal: '3 Dec' this year, '3 Dec 2025' before it. Takes the database's
+ * 'YYYY-MM-DD HH:MM:SS' (UTC) or an ISO string; null when it has none.
+ */
+export function goalDoneOn(at: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!at) return null;
+  const ms = Date.parse(/^\d{4}-\d{2}-\d{2} /.test(at) ? at.replace(' ', 'T') + 'Z' : at);
+  if (!Number.isFinite(ms)) return null;
+  const sameYear = new Date(ms).getUTCFullYear() === new Date(nowMs).getUTCFullYear();
+  return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' });
+}
+
 /** "No end date", "Ends 12 Mar 2027", "Ended 12 Mar 2027". */
 export function goalDeadlineText(endDate: string | null, forceEndedAt: string | null, nowMs = Date.now()): string {
   const fmt = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });

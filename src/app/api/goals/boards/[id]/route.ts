@@ -9,7 +9,8 @@ import { checkGoalBoardName, checkGoalDeadline } from '@/lib/goalBoardRules';
 import { editableGoalBoard, updateGoalBoard } from '@/lib/goalEditor';
 
 // One goals board, from its own page (lib/goalEditor). PATCH { name?, deadline?: 'YYYY-MM-DD' | null }
-// renames it or moves its end date; DELETE removes it. Its owner, or platform staff.
+// renames it or moves its end date, invite?: boolean turns the viewers' "make your own board" line
+// on or off; DELETE removes it. Its owner, or platform staff.
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const patch: { name?: string; endDate?: string | null } = {};
+  const patch: { name?: string; endDate?: string | null; invite?: boolean } = {};
   if (body && 'name' in body) {
     const name = checkGoalBoardName(body.name);
     if (!name.ok) return NextResponse.json({ error: name.error }, { status: 400 });
@@ -39,6 +40,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const deadline = checkGoalDeadline(body.deadline);
     if (!deadline.ok) return NextResponse.json({ error: deadline.error }, { status: 400 });
     patch.endDate = deadline.value;
+  }
+  if (body && 'invite' in body) {
+    if (typeof body.invite !== 'boolean') return NextResponse.json({ error: 'invite must be true or false.' }, { status: 400 });
+    patch.invite = body.invite;
   }
   await updateGoalBoard(got.board.event.id, patch);
   return NextResponse.json({ ok: true });
