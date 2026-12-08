@@ -87,3 +87,24 @@ test('merge: every part keeps its own vertices and skins, even where they touch 
   assert.deepEqual([merged.indices1[1], merged.indices2[1], merged.indices3[1]], [3, 4, 5]);
   assert.deepEqual([...merged.verticesX], [0, 10, 0, 10, 20, 10]);
 });
+
+test('draw distance centres where the camera looks at the ground', async () => {
+  const THREE = await import('three');
+  const { cameraFocus } = await import('../src/lib/replay3d/three/culling.ts');
+  const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+  cam.position.set(10, 10, 0);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  const f = cameraFocus(cam, 0, new THREE.Vector3());
+  assert.ok(Math.abs(f.x) < 1e-6 && Math.abs(f.y) < 1e-6 && Math.abs(f.z) < 1e-6);
+  // Pulled far out along the same line: the same focus.
+  cam.position.set(60, 60, 0);
+  cam.updateMatrixWorld();
+  const g = cameraFocus(cam, 0, new THREE.Vector3());
+  assert.ok(Math.abs(g.x) < 1e-4 && Math.abs(g.z) < 1e-4);
+  // Looking at the horizon: a point ahead, not infinity.
+  cam.position.set(0, 5, 0);
+  cam.lookAt(0, 5, -10);
+  cam.updateMatrixWorld();
+  assert.ok(Number.isFinite(cameraFocus(cam, 0, new THREE.Vector3()).z));
+});

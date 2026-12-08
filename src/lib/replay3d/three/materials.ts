@@ -76,7 +76,9 @@ const vertexShader = /* glsl */ `
   flat out float vLayer;
   out float vAlpha;
   flat out float vCull;
+  out vec2 vWorld;
   void main() {
+    vWorld = (modelMatrix * vec4(position, 1.0)).xz;
     vColor = color;
     vUv = uv;
     vLayer = texLayer;
@@ -98,9 +100,14 @@ const fragmentShader = /* glsl */ `
   flat in float vLayer;
   in float vAlpha;
   flat in float vCull;
+  in vec2 vWorld;
+  uniform vec4 fog;
+  uniform vec3 fogColor;
   layout(location = 0) out vec4 outColor;
   void main() {
     if (vCull > 0.5 && !gl_FrontFacing) discard;
+    float fogAmount = smoothstep(fog.z, fog.w, distance(vWorld, fog.xy));
+    if (fogAmount >= 1.0) discard;
     vec4 c = vec4(vColor, vAlpha);
     if (vLayer >= 0.0) {
       vec4 t = texture(textures, vec3(vUv, vLayer));
@@ -108,6 +115,7 @@ const fragmentShader = /* glsl */ `
       c.rgb *= pow(t.rgb, vec3(brightness));
     }
     if (c.a < 0.01) discard;
+    c.rgb = mix(c.rgb, fogColor, fogAmount);
     outColor = c;
   }
 `;
@@ -126,7 +134,14 @@ export interface SceneMaterials {
 
 /** The opaque and the see-through materials over one texture array. */
 export function sceneMaterials(textures: TextureArray): SceneMaterials {
-  const uniforms = { textures: { value: textures.texture }, brightness: { value: 1.0 } };
+  // One uniforms object for every material, so the draw distance (culling.ts) is set once a frame.
+  // fog: focus x, z (scene tiles), fade start, fade end (tiles from the focus); off until set.
+  const uniforms = {
+    textures: { value: textures.texture },
+    brightness: { value: 1.0 },
+    fog: { value: new THREE.Vector4(0, 0, 1e6, 2e6) },
+    fogColor: { value: new THREE.Color(0, 0, 0) },
+  };
   const make = (transparent: boolean, side: THREE.Side) =>
     new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,

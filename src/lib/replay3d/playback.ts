@@ -327,8 +327,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const poseKey = poseKeyOf(s);
     if (a.mesh && poseKey !== a.poseKey) {
       a.poseKey = poseKey;
-      const p = actorPose(s, modelKey, poseKey);
-      if (p) a.mesh.pose(p);
+      // Worked out only if the actor is drawn this frame (three/culling.ts).
+      a.mesh.pose(() => actorPose(s, modelKey, poseKey));
     }
     // Spot animation on the actor.
     if (s.spot !== a.spotId) {

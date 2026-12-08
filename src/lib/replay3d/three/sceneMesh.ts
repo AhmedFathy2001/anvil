@@ -17,13 +17,31 @@ import { Scene } from '../rs/scene/Scene';
 import type { SceneLoc } from '../rs/scene/SceneLoc';
 import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } from './geometry';
 
+/** Tiles a side of a map chunk: the unit the draw distance shows or hides. */
+export const CHUNK_TILES = 8;
+
+/** The terrain and locs of one CHUNK_TILES square (locs by the tile they start on). */
+export interface MapChunk {
+  /** Centre, in scene tiles (x east, y north from the scene's south-west corner). */
+  centerX: number;
+  centerY: number;
+  opaque: THREE.BufferGeometry | null;
+  alpha: THREE.BufferGeometry | null;
+}
+
 export interface BuiltScene {
   /** The decoded scene (heights, tiles), for placing actors on the ground. */
   scene: Scene;
   bounds: SceneBounds;
-  /** Terrain and locs, in tile units with the scene's south-west corner at the origin. */
+  /**
+   * Terrain and locs, in tile units with the scene's south-west corner at the origin, one merged
+   * mesh pair per chunk so the draw distance can leave far chunks out (null: see chunks).
+   */
   opaque: THREE.BufferGeometry | null;
   alpha: THREE.BufferGeometry | null;
+  chunks: MapChunk[];
+  /** Average ground height of the viewer's level, three.js Y (for finding where the camera looks). */
+  groundY: number;
 }
 
 /**
@@ -33,11 +51,18 @@ export interface BuiltScene {
 export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
   const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
   const textures = cache.textures;
-  const out = newPair();
+  const pairs = new Map<number, GeometryPair>();
+  const chunkOf = (tx: number, ty: number): GeometryPair => {
+    const k = Math.floor(tx / CHUNK_TILES) * 4096 + Math.floor(ty / CHUNK_TILES);
+    let p = pairs.get(k);
+    if (!p) pairs.set(k, (p = newPair()));
+    return p;
+  };
 
   for (let level = 0; level < scene.levels; level++) {
     for (let tx = 0; tx < scene.sizeX; tx++) {
       for (let ty = 0; ty < scene.sizeY; ty++) {
+        const out = chunkOf(tx, ty);
         const tile = scene.tiles[level][tx][ty];
         if (!tile || (tile.minLevel > plane && !scene.isPlayerLevel(level, tx, ty, plane))) continue;
         if (tile.tileModel && tile.minLevel <= plane) addTile(out, tile.tileModel, textures, layerOf);
@@ -60,7 +85,27 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
       }
     }
   }
-  return { scene, bounds, opaque: out.opaque.build(), alpha: out.alpha.build() };
+  const chunks: MapChunk[] = [];
+  for (const [k, p] of pairs) {
+    const opaque = p.opaque.build();
+    const alpha = p.alpha.build();
+    if (!opaque && !alpha) continue;
+    chunks.push({
+      centerX: Math.floor(k / 4096) * CHUNK_TILES + CHUNK_TILES / 2,
+      centerY: (k % 4096) * CHUNK_TILES + CHUNK_TILES / 2,
+      opaque,
+      alpha,
+    });
+  }
+  let sum = 0;
+  let n = 0;
+  const hm = scene.tileHeights[Math.min(plane, scene.levels - 1)];
+  for (let x = 0; x < scene.sizeX; x++) for (let y = 0; y < scene.sizeY; y++) {
+    sum += hm[x][y];
+    n++;
+  }
+  const groundY = n ? -sum / n / 128 : 0;
+  return { scene, bounds, opaque: null, alpha: null, chunks, groundY };
 }
 
 function addEntity(

@@ -62,6 +62,7 @@ export class ActorMesh {
    */
   constructor(model: Model, res: ActorMeshResources, allSeeThrough = false) {
     this.seeThrough = allSeeThrough;
+    this.object.userData.flushPose = () => this.flushPose();
     const opaque = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
     const alpha = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
     const vx = model.verticesX;
@@ -112,8 +113,24 @@ export class ActorMesh {
     }
   }
 
-  /** Moves every corner to a posed frame's vertices (the same model, posed: same vertex order). */
-  pose(p: Pose): void {
+  private pending: Pose | (() => Pose | null) | null = null;
+
+  /**
+   * Moves every corner to a posed frame's vertices (the same model, posed: same vertex order). The
+   * write happens when the mesh is about to be drawn (culling.ts calls flushPose), so actors out of
+   * view cost nothing; `flushPose()` forces it. Given a function, the pose itself is only worked
+   * out then too.
+   */
+  pose(p: Pose | (() => Pose | null)): void {
+    this.pending = p;
+  }
+
+  flushPose(): void {
+    const next = this.pending;
+    if (!next) return;
+    this.pending = null;
+    const p = typeof next === 'function' ? next() : next;
+    if (!p) return;
     for (const pass of this.passes) {
       const pos = pass.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;
