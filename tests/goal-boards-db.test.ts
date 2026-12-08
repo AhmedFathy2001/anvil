@@ -352,7 +352,7 @@ test('a goal changes what it counts: any item, all items, or another kind; it st
   assert.equal(row.trackedItemIds, null);
   assert.deepEqual(JSON.parse(row.itemRequirements!).map((r: { itemId: number; requiredAmount: number }) => [r.itemId, r.requiredAmount]), [[21079, 1], [21034, 1]]);
   assert.equal(row.label, 'Augury / Dex', 'the name it was given stays');
-  let l = await line();
+  const l = await line();
   assert.equal(l.itemMatch, 'all');
   assert.deepEqual(l.items!.map((i) => i.name), ['Arcane prayer scroll', 'Dexterous prayer scroll']);
   assert.match(l.tracks, /every one of Arcane prayer scroll and Dexterous prayer scroll/);
