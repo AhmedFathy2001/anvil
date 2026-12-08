@@ -6,7 +6,6 @@ import ClanLink from '@/components/ClanLink';
 import SettingsNav from './SettingsNav';
 import { SaveBarProvider } from './SaveBar';
 import { idParam } from '@/lib/routeIds';
-import { isGoalsHost } from '@/lib/goalBoardRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,16 +19,6 @@ export default async function EventSettingsLayout({ children, params }: { childr
   await requireEventForPage(id);
   const clan = await requireClan();
   const kind = { creator: isCreatorSpace(clan), streams: streamsEvents(clan) };
-  // A goals board (lib/goalBoards) is set up on its own page; only the stream overlay lives here.
-  if (isGoalsHost(clan)) {
-    return (
-      <div className="max-w-4xl">
-        <SaveBarProvider>
-          <div className="space-y-6">{children}</div>
-        </SaveBarProvider>
-      </div>
-    );
-  }
   return (
     <div className="max-w-4xl">
       <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} />

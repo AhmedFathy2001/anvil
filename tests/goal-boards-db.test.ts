@@ -244,3 +244,17 @@ test('the goals page editor: add, tick, remove; a started race keeps its goals',
   const raceBoard = await E.editableGoalBoard(race.id, { userId: owner.id, playerId: owner.playerId });
   assert.ok(raceBoard && E.goalsLocked(raceBoard));
 });
+
+test('the goals page edits a goal in place', async () => {
+  const E = await import('../src/lib/goalEditor.ts');
+  const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
+  const pk = checkGoalAdd({ kind: 'pk', target: '10m' });
+  assert.ok(pk.ok);
+  assert.equal(await E.addGoal(ids.event, pk.tile), null);
+  const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, '10m PK')));
+  assert.equal(await E.editGoal(ids.event, tile.id, { label: '25m PK', amount: '25m' }), null);
+  const [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual([after.label, after.requiredAmount], ['25m PK', 25_000_000]);
+  assert.ok(await E.editGoal(ids.event, tile.id, { amount: 'lots' }), 'a nonsense amount is refused');
+  assert.ok(await E.editGoal(ids.event, 999_999, { label: 'x' }), 'a goal on another board is not found');
+});

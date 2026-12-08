@@ -6,30 +6,29 @@ import Input from '@/components/Input';
 import DateTimePicker from '@/components/DateTimePicker';
 import { useDialog } from '@/components/Confirm';
 import ChallengeButton from './ChallengeButton';
+import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
 
 /**
  * The owner's tools, kept small so the page stays the goals: rename the board or move its end date,
- * the stream overlay, a head-to-head challenge, and the full tile editor for anything unusual.
+ * the stream overlay, and a head-to-head challenge.
  */
 export default function BoardTools({
   boardId,
   name,
   endDay,
-  overlayHref,
-  advancedHref,
   canChallenge,
 }: {
   boardId: number;
   name: string;
   /** The end date as 'YYYY-MM-DD', or '' for none. */
   endDay: string;
-  overlayHref: string;
-  advancedHref: string;
   canChallenge: boolean;
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
-  const [open, setOpen] = useState(false);
+  const [panel, setPanel] = useState<'edit' | 'overlay' | null>(null);
+  const open = panel === 'edit';
+  const setOpen = (v: boolean) => setPanel(v ? 'edit' : null);
   const [draftName, setDraftName] = useState(name);
   const [deadline, setDeadline] = useState(endDay);
   const [busy, setBusy] = useState(false);
@@ -72,14 +71,16 @@ export default function BoardTools({
         <button type="button" onClick={() => setOpen(!open)} className={link} aria-expanded={open}>
           Edit board
         </button>
-        <a href={overlayHref} /* clan-prefix: platform -- the board's own host, named */ className={link}>
+        <button type="button" onClick={() => setPanel(panel === 'overlay' ? null : 'overlay')} className={link} aria-expanded={panel === 'overlay'}>
           Stream overlay
-        </a>
-        <a href={advancedHref} /* clan-prefix: platform -- the board's own host, named */ className={link}>
-          Advanced editor
-        </a>
+        </button>
         {canChallenge && <ChallengeButton eventId={boardId} />}
       </div>
+      {panel === 'overlay' && (
+        <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
+          <StreamOverlayCard eventId={boardId} goals defaultOpen embedded api={`/api/goals/boards/${boardId}/overlay`} />
+        </div>
+      )}
       {open && (
         <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
           <div className="grid gap-4 sm:grid-cols-2">

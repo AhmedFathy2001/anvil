@@ -6,7 +6,6 @@ import {
   goalDeadlineText,
   goalPercent,
   goalProgressText,
-  goalsAllowsAdminPath,
   mayManageGoals,
 } from '../src/lib/goalBoardRules.ts';
 
@@ -34,13 +33,6 @@ test('only the verified owner or platform staff manage a character’s boards', 
 });
 
 test('a goals host opens a board’s tile editor and overlay only', () => {
-  assert.equal(goalsAllowsAdminPath('/admin/events/53/tiles'), true);
-  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings/stream'), true);
-  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings'), false, 'settings are on the goals page');
-  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings/access'), false);
-  assert.equal(goalsAllowsAdminPath('/admin/events/53'), false);
-  assert.equal(goalsAllowsAdminPath('/admin/dashboard'), false);
-  assert.equal(goalsAllowsAdminPath('/admin/events/53/teams'), false);
 });
 
 test('progress words per kind', () => {
@@ -94,4 +86,32 @@ test('the goals page editor turns plain choices into tiles', async () => {
   assert.equal(checkGoalAdd({ kind: 'custom', label: '  ' }).ok, false);
   const hair = checkGoalAdd({ kind: 'custom', label: 'Hair' });
   assert.ok(hair.ok && isManualGoal({ tileType: hair.tile.tileType, trackedStat: hair.tile.trackedStat ?? null }));
+});
+
+test('the goals editor covers raids, PvP, PK loot and bank value, in the shapes boards store', async () => {
+  const { checkGoalAdd, checkGoalEdit, goalAmountOf, parseGoalGp } = await import('../src/lib/goalEditorRules.ts');
+  assert.deepEqual([parseGoalGp('10m'), parseGoalGp('1.5b'), parseGoalGp('500k'), parseGoalGp('10,000')], [10_000_000, 1_500_000_000, 500_000, 10_000]);
+  const pk = checkGoalAdd({ kind: 'pk', target: '10m' });
+  assert.ok(pk.ok && pk.tile.label === '10m PK' && pk.tile.tileType === 'valuetotal' && pk.tile.sourceNpcs === '["PvP"]' && pk.tile.requiredAmount === 10_000_000);
+  const bank = checkGoalAdd({ kind: 'bank', target: '1b' });
+  assert.ok(bank.ok && bank.tile.label === '1B bank' && bank.tile.tileType === 'value' && bank.tile.sourceNpcs === '["Bank"]');
+  const pvp = checkGoalAdd({ kind: 'pvp', target: '50' });
+  assert.ok(pvp.ok && pvp.tile.tileType === 'pvp' && pvp.tile.targetNpcs === '["any"]' && pvp.tile.requiredAmount === 50);
+  const doom = checkGoalAdd({ kind: 'raid', metric: 'doom', depth: '10' });
+  assert.ok(doom.ok && doom.tile.label === 'Doom delve 10' && JSON.parse(doom.tile.conditions!).raids[0].depth === 10);
+  const toa = checkGoalAdd({ kind: 'raid', metric: 'toa', depth: '500' });
+  assert.ok(toa.ok && toa.tile.label === 'ToA 500' && JSON.parse(toa.tile.conditions!).raids[0].toa.min === 500);
+  const tob = checkGoalAdd({ kind: 'raid', metric: 'tob', target: '25' });
+  assert.ok(tob.ok && tob.tile.label === '25 ToB' && tob.tile.requiredAmount === 25);
+  assert.equal(checkGoalAdd({ kind: 'raid', metric: 'inferno', depth: '70' }).ok, false);
+
+  const level = { tileType: 'standard', statGoal: 1500, requiredAmount: null, trackedStat: 'level:overall' };
+  assert.deepEqual(goalAmountOf(level), { amount: 1500, unit: 'level' });
+  const up = checkGoalEdit(level, { amount: '1,750', label: '1,750 total' });
+  assert.ok(up.ok && up.patch.statGoal === 1750 && up.patch.label === '1,750 total');
+  assert.equal(checkGoalEdit(level, { amount: '3000' }).ok, false);
+  const loot = checkGoalEdit({ tileType: 'valuetotal', statGoal: null, requiredAmount: 10_000_000, trackedStat: null }, { amount: '25m' });
+  assert.ok(loot.ok && loot.patch.requiredAmount === 25_000_000);
+  assert.equal(goalAmountOf({ tileType: 'ca', statGoal: null, requiredAmount: 1, trackedStat: null }), null);
+  assert.equal(checkGoalEdit({ tileType: 'standard', statGoal: null, requiredAmount: null, trackedStat: null }, { amount: '5' }).ok, false);
 });

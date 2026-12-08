@@ -1,6 +1,9 @@
 // The goals page's editor, database half (rules in lib/goalEditorRules): who may edit a board, and
 // the writes themselves. A head-to-head board's goals are fixed once its race has started.
 
+import { checkGoalEdit } from '@/lib/goalEditorRules';
+import { syncDropTileCompletion } from '@/lib/submissions';
+import { creditStatTilesForTeam } from '@/lib/statTileCredit';
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -35,6 +38,33 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
   if (cells.length >= MAX_GOALS_PER_BOARD) return `A board holds up to ${MAX_GOALS_PER_BOARD} goals.`;
   const position = cells.reduce((m, c) => Math.max(m, c.position), -1) + 1;
   await db.insert(tiles).values({ eventId, position, ...tile, statBasis: tile.statBasis ?? 'gain' });
+  return null;
+}
+
+/**
+ * Rename a goal or change its amount (lib/goalEditorRules checkGoalEdit). A lowered amount the
+ * character already meets is credited at once, the way an admin's "Recheck all tiles" would; a
+ * goal already done stays done.
+ */
+export async function editGoal(eventId: number, tileId: number, input: { label?: unknown; amount?: unknown }): Promise<string | null> {
+  // clan-scope: global -- one goals board's own cell.
+  const [tile] = await db.select().from(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId)));
+  if (!tile) return 'That goal is gone.';
+  const checked = checkGoalEdit(tile, input);
+  if (!checked.ok) return checked.error;
+  if (Object.keys(checked.patch).length === 0) return null;
+  await db.update(tiles).set(checked.patch).where(eq(tiles.id, tileId));
+  if (checked.patch.statGoal != null || checked.patch.requiredAmount != null) {
+    const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.eventId, eventId)).limit(1);
+    if (team) {
+      const fresh = { ...tile, ...checked.patch };
+      if (fresh.trackedStat && fresh.statType && fresh.statGoal && !fresh.autoTrackDisabled) {
+        await creditStatTilesForTeam({ eventId, teamId: team.id, statTiles: [fresh] }).catch(() => {});
+      } else {
+        await syncDropTileCompletion(tileId, team.id, { silent: true }).catch(() => {});
+      }
+    }
+  }
   return null;
 }
 
