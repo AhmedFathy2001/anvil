@@ -1095,6 +1095,9 @@ export const tiles = pgTable('tiles', {
   revealAt: text('reveal_at'),
   revealedAt: text('revealed_at'),
   closedAt: text('closed_at'),
+  // A goals board's own finish-by date for this one goal ('YYYY-MM-DD'), set by its owner or a
+  // helper. Shown only; nothing closes on it. Null on every bingo tile.
+  goalDue: text('goal_due'),
   // MISSION tiles (DMM-All-Stars-style objectives dropped mid-event). A mission is hidden until
   // ANNOUNCED (which stamps revealedAt, the decay anchor) — independent of the board's revealPolicy,
   // so a classic bingo can still drop missions while its normal tiles stay visible. Announced from
@@ -6560,4 +6563,19 @@ export const goalFinishSeen = pgTable('goal_finish_seen', {
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
   completedAt: text('completed_at').notNull(),
   seenAt: text('seen_at').default(utcNow).notNull(),
+});
+
+// People the owner of a goals board lets run it for them (a streamer's mods): they edit the goals,
+// tick manual ones and hide cheers; only the owner deletes the board or changes who helps.
+export const goalBoardHelpers = pgTable('goal_board_helpers', {
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').default(utcNow).notNull(),
+}, (table) => [primaryKey({ columns: [table.eventId, table.userId] })]);
+
+// The link a board's owner sends to the people who should help: one per board, replaced on demand.
+export const goalBoardHelperLinks = pgTable('goal_board_helper_links', {
+  eventId: integer('event_id').primaryKey().references(() => events.id, { onDelete: 'cascade' }),
+  token: text('token').notNull().unique(),
+  createdAt: text('created_at').default(utcNow).notNull(),
 });

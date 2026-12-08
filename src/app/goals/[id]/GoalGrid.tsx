@@ -7,6 +7,7 @@ import Input from '@/components/Input';
 import Select from '@/components/Select';
 import Textarea from '@/components/Textarea';
 import ImageUpload from '@/components/ImageUpload';
+import DateTimePicker from '@/components/DateTimePicker';
 import type { GoalLine } from '@/lib/goalBoardView';
 import type { ViewerState } from '@/lib/goalViewers';
 import { CALL_LEAD_MS, MAX_CHEER } from '@/lib/goalViewerRules';
@@ -335,6 +336,7 @@ function GoalSlot({
       ) : (
         <p className="mt-0.5 flex items-baseline gap-2 text-[12px] tabular-nums text-text-muted">
           <span>{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not yet'}</span>
+          {goal.dueText && <span className={goal.dueText.startsWith('Was') ? 'text-accent-red/80' : 'text-text-dim'}>{goal.dueText}</span>}
           {onToggle && (
             <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
               {goal.done ? 'Undo' : 'Mark done'}
@@ -393,7 +395,10 @@ function GoalPanel({
         <GoalIcon goal={goal} />
         <div className="min-w-0 flex-1">
           <p className={`text-[16px] font-semibold ${goal.done ? 'text-gold' : ''}`}>{goal.label}</p>
-          <p className="text-[13px] text-text-muted">{goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not started yet'}</p>
+          <p className="text-[13px] text-text-muted">
+            {goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not started yet'}
+            {goal.dueText && <span className="ml-2">{goal.dueText}</span>}
+          </p>
           {goal.description && <p className="mt-1.5 max-w-[60ch] text-[14px] text-text-muted">{goal.description}</p>}
         </div>
         <button type="button" onClick={onClose} className="text-sm text-text-muted hover:text-gold">
@@ -510,10 +515,13 @@ function EditGoal({
   goal: GoalLine;
   busy: boolean;
   onCancel: () => void;
-  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null }) => void;
+  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null; due: string | null; itemIds?: number[] }) => void;
   onRemove: () => void;
 }) {
   const unit = goal.amount?.unit;
+  const [due, setDue] = useState(goal.due ?? '');
+  const [items, setItems] = useState(goal.items ?? []);
+  const today = new Date().toISOString().slice(0, 10);
   const [name, setName] = useState(goal.label);
   const [about, setAbout] = useState(goal.description ?? '');
   // undefined = leave the picture as it is; a URL = the owner's upload; null = back to the item's art.
@@ -524,12 +532,22 @@ function EditGoal({
       className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ label: name, description: about, ...(goal.amount ? { amount } : {}), ...(picture !== undefined ? { icon: picture } : {}) });
+        onSave({
+          label: name,
+          description: about,
+          due: due || null,
+          ...(goal.amount ? { amount } : {}),
+          ...(picture !== undefined ? { icon: picture } : {}),
+          ...(goal.items ? { itemIds: items.map((i) => i.id) } : {}),
+        });
       }}
     >
       <div className="flex items-center gap-3">
         <GoalIcon goal={goal} />
-        <p className="text-[15px] font-semibold">Edit goal</p>
+        <div className="min-w-0">
+          <p className="text-[15px] font-semibold">Edit goal</p>
+          <p className={`text-[12.5px] ${goal.manual ? 'text-text-muted' : 'text-accent-green-light'}`}>{goal.tracks}</p>
+        </div>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block">
@@ -547,6 +565,23 @@ function EditGoal({
             />
           </label>
         )}
+        {goal.items && (
+          <div className="sm:col-span-2">
+            <span className="text-[13px] font-medium">Items (any of them counts)</span>
+            <ItemPicker items={items} onChange={setItems} />
+          </div>
+        )}
+        <label className="block">
+          <span className="text-[13px] font-medium">Finish by (optional)</span>
+          <div className="mt-1">
+            <DateTimePicker dateOnly value={due} onChange={setDue} min={goal.due && goal.due < today ? goal.due : today} placeholder="No date" ariaLabel="Finish by" />
+          </div>
+          {due && (
+            <button type="button" onClick={() => setDue('')} className="mt-1 text-[12px] text-text-dim hover:text-gold">
+              No date
+            </button>
+          )}
+        </label>
         <label className="block sm:col-span-2">
           <span className="text-[13px] font-medium">Description (optional)</span>
           <Textarea className="mt-1" rows={2} maxLength={300} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Why it matters, or the rules you set yourself" />
@@ -566,7 +601,7 @@ function EditGoal({
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        <button type="submit" disabled={busy || !name.trim()} className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
+        <button type="submit" disabled={busy || !name.trim() || (!!goal.items && items.length === 0)} className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
           {busy ? 'Saving…' : 'Save'}
         </button>
         <button type="button" onClick={onCancel} className="text-sm text-text-muted hover:text-gold">
@@ -597,9 +632,6 @@ function AddGoal({
   const [depth, setDepth] = useState('');
   const [label, setLabel] = useState('');
   const [items, setItems] = useState<{ id: number; name: string }[]>([]);
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<{ id: number; name: string }[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const metricOptions = useMemo(() => {
     if (kind === 'level') return [{ value: 'overall', label: 'Total level' }, ...options.skills.filter((s) => s !== 'overall').map((s) => ({ value: s, label: cap(s) }))];
@@ -618,17 +650,6 @@ function AddGoal({
     setMetric(
       k === 'level' ? 'overall' : k === 'kc' ? options.bosses[0]?.key ?? '' : k === 'ca' ? 'Elite' : k === 'clog' ? options.clogPages[0] ?? '' : k === 'raid' ? 'cox' : '',
     );
-  }
-
-  function search(q: string) {
-    setQuery(q);
-    if (timer.current) clearTimeout(timer.current);
-    if (q.trim().length < 2) return setResults([]);
-    timer.current = setTimeout(async () => {
-      const res = await fetch(`/api/gear/items-search?q=${encodeURIComponent(q.trim())}`).catch(() => null);
-      const data: { items?: { id: number; name: string }[] } = res ? await res.json().catch(() => ({})) : {};
-      setResults((data.items ?? []).filter((r) => !items.some((i) => i.id === r.id)).slice(0, 8));
-    }, 250);
   }
 
   const needsTarget = kind === 'level' || kind === 'kc' || kind === 'pvp' || kind === 'pk' || kind === 'bank';
@@ -712,41 +733,7 @@ function AddGoal({
           <>
             <div className="sm:col-span-2">
               <span className="text-[13px] font-medium">Items (any of them counts)</span>
-              {items.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {items.map((i) => (
-                    <button
-                      key={i.id}
-                      type="button"
-                      onClick={() => setItems(items.filter((x) => x.id !== i.id))}
-                      className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[13px] text-gold hover:border-accent-red hover:text-accent-red"
-                      aria-label={`Remove ${i.name}`}
-                    >
-                      {i.name} ×
-                    </button>
-                  ))}
-                </div>
-              )}
-              <Input className="mt-1.5" value={query} onChange={(e) => search(e.target.value)} placeholder="Search for an item" />
-              {results.length > 0 && (
-                <ul className="mt-1 overflow-hidden rounded-lg border border-card-border">
-                  {results.map((r) => (
-                    <li key={r.id}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setItems([...items, r]);
-                          setResults([]);
-                          setQuery('');
-                        }}
-                        className="w-full px-3 py-2 text-left text-sm hover:bg-white/5"
-                      >
-                        {r.name}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <ItemPicker items={items} onChange={setItems} />
             </div>
             <label className="block">
               <span className="text-[13px] font-medium">How many</span>
@@ -784,5 +771,63 @@ function AddGoal({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Pick items by name: the chosen ones as chips (click to drop one), a search below. */
+function ItemPicker({ items, onChange }: { items: { id: number; name: string }[]; onChange: (next: { id: number; name: string }[]) => void }) {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<{ id: number; name: string }[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function search(q: string) {
+    setQuery(q);
+    if (timer.current) clearTimeout(timer.current);
+    if (q.trim().length < 2) return setResults([]);
+    timer.current = setTimeout(async () => {
+      const res = await fetch(`/api/gear/items-search?q=${encodeURIComponent(q.trim())}`).catch(() => null);
+      const data: { items?: { id: number; name: string }[] } = res ? await res.json().catch(() => ({})) : {};
+      setResults((data.items ?? []).filter((r) => !items.some((i) => i.id === r.id)).slice(0, 8));
+    }, 250);
+  }
+
+  return (
+    <>
+      {items.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {items.map((i) => (
+            <button
+              key={i.id}
+              type="button"
+              onClick={() => onChange(items.filter((x) => x.id !== i.id))}
+              className="rounded-full border border-gold/40 bg-gold/10 px-2.5 py-1 text-[13px] text-gold hover:border-accent-red hover:text-accent-red"
+              aria-label={`Remove ${i.name}`}
+            >
+              {i.name} ×
+            </button>
+          ))}
+        </div>
+      )}
+      <Input className="mt-1.5" value={query} onChange={(e) => search(e.target.value)} placeholder="Search for an item" />
+      {results.length > 0 && (
+        <ul className="mt-1 overflow-hidden rounded-lg border border-card-border">
+          {results.map((r) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange([...items, r]);
+                  setResults([]);
+                  setQuery('');
+                }}
+                className="w-full px-3 py-2 text-left text-sm hover:bg-white/5"
+              >
+                {r.name}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

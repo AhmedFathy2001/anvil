@@ -148,3 +148,28 @@ test('noBoardInvite: only an explicit true turns the viewer line off', async () 
   assert.equal(parseEventRules('{}').noBoardInvite, undefined);
   assert.equal(parseEventRules('{"noBoardInvite":"yes"}').noBoardInvite, undefined);
 });
+
+test('goalDueText: by a date, then was due once the day has passed', async () => {
+  const { goalDueText } = await import('../src/lib/goalBoardRules');
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  assert.equal(goalDueText('2026-12-20', now), 'By 20 Dec');
+  assert.equal(goalDueText('2026-12-08', now), 'By 8 Dec', 'due through the whole day');
+  assert.equal(goalDueText('2026-12-07', now), 'Was due 7 Dec');
+  assert.equal(goalDueText('2027-01-02', now), 'By 2 Jan 2027');
+  assert.equal(goalDueText(null, now), null);
+});
+
+test('goalTracksText says what counts, so a tracked goal never reads as manual', async () => {
+  const { goalTracksText } = await import('../src/lib/goalBoardRules');
+  assert.match(goalTracksText({ tileType: 'standard', trackedStat: null }, null), /tick this one off yourself/);
+  assert.equal(goalTracksText({ tileType: 'drop', trackedStat: null }, [{ name: 'Arcane prayer scroll' }, { name: 'Dexterous prayer scroll' }]), 'Tracked from the game: counts when you get Arcane prayer scroll or Dexterous prayer scroll.');
+  assert.equal(goalTracksText({ tileType: 'standard', trackedStat: 'level:overall', statType: 'skill' }, null), 'Tracked from the game: your total level.');
+  assert.equal(goalTracksText({ tileType: 'ca', trackedStat: null }, null), 'Tracked from the game: your combat achievements.');
+});
+
+test('checkGoalDue takes a day or nothing', async () => {
+  const { checkGoalDue } = await import('../src/lib/goalEditorRules');
+  assert.deepEqual(checkGoalDue('2027-02-03'), { ok: true, value: '2027-02-03' });
+  assert.deepEqual(checkGoalDue(''), { ok: true, value: null });
+  assert.equal(checkGoalDue('tomorrow').ok, false);
+});

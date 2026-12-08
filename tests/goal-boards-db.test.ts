@@ -321,3 +321,57 @@ test('a goal takes a description and only a picture uploaded here', async () => 
   [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
   assert.deepEqual([after.description, after.icon], [null, null]);
 });
+
+test('a goal takes its own finish-by date', async () => {
+  const E = await import('../src/lib/goalEditor.ts');
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  const [tile] = await db.select().from(s.tiles).where(eq(s.tiles.eventId, ids.event)).limit(1);
+  assert.equal(await E.editGoal(ids.event, tile.id, { due: '2099-03-04' }), null);
+  const line = (await goalBoardPage(ids.event, { live: false }))!.goals.find((g) => g.tileId === tile.id)!;
+  assert.equal(line.due, '2099-03-04');
+  assert.ok(await E.editGoal(ids.event, tile.id, { due: 'soon' }), 'not a date');
+  assert.equal(await E.editGoal(ids.event, tile.id, { due: null }), null);
+  const [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.equal(after.goalDue, null);
+});
+
+test('an item goal changes its items in place; other goals have none to change', async () => {
+  const E = await import('../src/lib/goalEditor.ts');
+  const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
+  const add = checkGoalAdd({ kind: 'item', itemIds: [21079], itemNames: ['Arcane prayer scroll'] });
+  assert.ok(add.ok);
+  assert.equal(await E.addGoal(ids.event, add.tile), null);
+  const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, 'Arcane prayer scroll')));
+  assert.equal(await E.editGoal(ids.event, tile.id, { itemIds: [21079, 21034] }), null);
+  const [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual(JSON.parse(after.trackedItemIds!), [21079, 21034]);
+  assert.ok(await E.editGoal(ids.event, tile.id, { itemIds: [] }), 'an item goal keeps at least one item');
+  const [pk] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, '25m PK')));
+  assert.ok(await E.editGoal(ids.event, pk.id, { itemIds: [1] }), 'a PK goal has no items');
+});
+
+test('helpers: one link from the owner; a helper edits but never owns', async () => {
+  const H = await import('../src/lib/goalHelpers.ts');
+  const E = await import('../src/lib/goalEditor.ts');
+  const [mod] = await db.insert(s.users).values({ displayName: 'KickMod', discordId: 'd-mod' }).returning();
+  assert.equal(await E.editableGoalBoard(ids.event, { userId: mod.id, playerId: null }), null, 'not before joining');
+
+  const token = await H.goalHelperToken(ids.event);
+  assert.equal(await H.goalHelperToken(ids.event), token, 'the same link until replaced');
+  assert.deepEqual(await H.joinGoalHelpers(token, mod.id), { eventId: ids.event });
+  assert.deepEqual(await H.joinGoalHelpers(token, mod.id), { eventId: ids.event }, 'joining twice is fine');
+  const board = await E.editableGoalBoard(ids.event, { userId: mod.id, playerId: null });
+  assert.equal(board?.role, 'helper');
+  assert.deepEqual((await H.goalHelpersOf(ids.event)).map((h) => h.name), ['KickMod']);
+
+  const [owner] = await db.select().from(s.users).where(eq(s.users.discordId, 'd-buyer'));
+  assert.equal((await E.editableGoalBoard(ids.event, { userId: owner.id, playerId: owner.playerId }))?.role, 'owner');
+
+  const fresh = await H.goalHelperToken(ids.event, true);
+  assert.notEqual(fresh, token);
+  const [late] = await db.insert(s.users).values({ displayName: 'Late', discordId: 'd-late' }).returning();
+  assert.ok('error' in (await H.joinGoalHelpers(token, late.id)), 'the old link stops working');
+
+  await H.removeGoalHelper(ids.event, mod.id);
+  assert.equal(await E.editableGoalBoard(ids.event, { userId: mod.id, playerId: null }), null, 'removed: no more editing');
+});

@@ -5,6 +5,7 @@ import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { isPlatformStaff } from '@/lib/analytics';
 import { goalBoard, mayManageCharacterGoals } from '@/lib/goalBoards';
 import { viewerAct, type ViewerAction } from '@/lib/goalViewers';
+import { isGoalHelper } from '@/lib/goalHelpers';
 
 // A viewer joining in on a goals board (lib/goalViewers): POST { action, tileId?, body?, cheerId? }.
 //   call / uncall, follow / unfollow, cheer (a finished goal), hide-cheer / show-cheer
@@ -24,7 +25,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!board) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const body = (await request.json().catch(() => null)) as (Record<string, unknown> & { action?: unknown }) | null;
   if (!body || typeof body.action !== 'string' || !ACTIONS.has(body.action)) return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
-  const isOwner = await mayManageCharacterGoals(board.accountId, { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) });
+  // A helper the owner let in hides cheers too (lib/goalHelpers).
+  const isOwner =
+    (await mayManageCharacterGoals(board.accountId, { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) })) ||
+    (await isGoalHelper(eventId, session.userId));
   const refused = await viewerAct(eventId, session.userId, body as unknown as ViewerAction, isOwner);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
   return NextResponse.json({ ok: true });

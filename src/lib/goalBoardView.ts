@@ -15,7 +15,8 @@ import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
-import { goalDeadlineText, goalDoneOn, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
+import { goalDeadlineText, goalDoneOn, goalDueText, goalPercent, goalProgressText, goalTracksText } from '@/lib/goalBoardRules';
+import { itemNames } from '@/lib/gearCheck';
 
 export interface GoalSide {
   teamId: number;
@@ -44,6 +45,14 @@ export interface GoalLine {
   customIcon: boolean;
   /** When the board's own character finished it ('3 Dec'), or null. */
   doneOn: string | null;
+  /** The goal's own finish-by date ('YYYY-MM-DD'), or null. */
+  due: string | null;
+  /** 'By 20 Dec', or 'Was due 20 Dec' once it passed unfinished; null without a date or once done. */
+  dueText: string | null;
+  /** In words, what counts toward it: what the edit form shows, so nobody mistakes it for manual. */
+  tracks: string;
+  /** An item goal's items (any of them counts); null for other kinds. */
+  items: { id: number; name: string }[] | null;
 }
 
 export interface GoalFeedLine {
@@ -88,7 +97,8 @@ export interface GoalBoardPage {
   invite: boolean;
 }
 
-export async function goalBoardPage(eventId: number, opts: { live?: boolean } = {}): Promise<GoalBoardPage | null> {
+/** `itemNames`: name an item goal's items (the edit form's needs), off the shared viewer copy. */
+export async function goalBoardPage(eventId: number, opts: { live?: boolean; itemNames?: boolean } = {}): Promise<GoalBoardPage | null> {
   const board = await goalBoard(eventId);
   if (!board) return null;
   const { event } = board;
@@ -120,8 +130,14 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
         .where(and(eq(tiles.eventId, event.id), eq(completions.teamId, mine.teamId)))
     : [];
   const doneAt = new Map(doneAtRows.filter((r) => r.at).map((r) => [r.tileId, r.at!]));
+  // Item goals name their items; the names come from the game's item list, cached.
+  const anyItems = opts.itemNames && tileRows.some((t) => t.tileType === 'drop' && t.trackedItemIds);
+  const none = new Map<number, string>();
+  // The list is a fetch when cold: never hold the page more than two seconds for it.
+  const names = anyItems ? await Promise.race([itemNames().catch(() => none), new Promise<Map<number, string>>((r) => setTimeout(() => r(none), 2000))]) : none;
   const goals: GoalLine[] = [];
   for (const tile of tileRows) {
+    const items = tile.tileType === 'drop' && tile.trackedItemIds ? parseItemIds(tile.trackedItemIds).map((id) => ({ id, name: names.get(id) ?? `Item ${id}` })) : null;
     const view = mine ? await tileProgressView(event, tile, mine, { hidden: false }) : null;
     const team = view?.teams.find((t) => t.teamId === mine?.teamId);
     const current = team?.current ?? 0;
@@ -144,6 +160,10 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       amount: goalAmountOf(tile),
       customIcon: !!tile.icon,
       doneOn: done ? goalDoneOn(doneAt.get(tile.id)) : null,
+      due: tile.goalDue ?? null,
+      dueText: done ? null : goalDueText(tile.goalDue),
+      tracks: goalTracksText(tile, items),
+      items,
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,
@@ -236,6 +256,15 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     media,
     invite: !rules.noBoardInvite,
   };
+}
+
+function parseItemIds(raw: string): number[] {
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The channel name a player embed takes: the last path segment of the channel URL, else the handle. */

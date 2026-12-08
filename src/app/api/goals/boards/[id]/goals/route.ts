@@ -9,9 +9,10 @@ import { addGoal, editGoal, editableGoalBoard, goalsLocked, removeGoal, setManua
 // A goals board's goals, from its own page (lib/goalEditor):
 //   POST   { kind, metric?, target?, itemIds?, itemNames?, label? }  adds one (lib/goalEditorRules)
 //   PATCH  { tileId, done }                                         ticks a manual goal, or undoes it
-//   PATCH  { tileId, label?, amount?, description?, icon? }         edits a goal (icon: our upload, or null)
+//   PATCH  { tileId, label?, amount?, description?, icon?, due?, itemIds? } edits a goal (icon: our upload,
+//          or null; due: 'YYYY-MM-DD' or null; itemIds: an item goal's items)
 //   DELETE ?tileId=                                                  removes one
-// Its owner, or platform staff. A started head-to-head race's goals are fixed.
+// Its owner, a helper they let in (lib/goalHelpers), or platform staff. A started head-to-head race's goals are fixed.
 
 export const dynamic = 'force-dynamic';
 
@@ -45,10 +46,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if ('error' in got) return got.error;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const tileId = Number(body?.tileId);
-  if (body && ('label' in body || 'amount' in body || 'description' in body || 'icon' in body)) {
+  if (body && ['label', 'amount', 'description', 'icon', 'due', 'itemIds'].some((k) => k in body)) {
     const locked = goalsLocked(got.board);
     if (locked) return NextResponse.json({ error: locked }, { status: 400 });
-    const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount, description: body.description, icon: body.icon });
+    const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount, description: body.description, icon: body.icon, due: body.due, itemIds: body.itemIds });
     if (refused) return NextResponse.json({ error: refused }, { status: 400 });
     return NextResponse.json({ ok: true });
   }
