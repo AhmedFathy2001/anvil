@@ -11,7 +11,7 @@ import { goalBoardPage, type GoalBoardPage, type GoalStream } from '@/lib/goalBo
 import { mayManageGoals } from '@/lib/goalBoardRules';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import BoardTools from './BoardTools';
-import GoalGrid from './GoalGrid';
+import GoalGrid, { GoalIcon } from './GoalGrid';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -46,20 +46,28 @@ export default async function GoalBoardPageView({ params }: Params) {
   const versus = page.versus.length > 1;
   const parent = (host ?? '').split(':')[0];
   const endDate = canEdit ? (await goalBoard(page.eventId))?.event.endDate ?? null : null;
-  const admin = `/c/${page.hostSlug}/admin/events/${page.eventId}`;
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <header>
-        <p className="text-[15px] font-semibold text-gold">{page.rsn}</p>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-2">
-          <h1 className="display text-3xl font-semibold sm:text-4xl">{page.name}</h1>
-          {page.modes.map((m) => (
-            <span key={m.key} className="rounded-full border border-gold/30 bg-gold/10 px-2.5 py-0.5 text-[12px] font-semibold text-gold">
-              {m.label}
-              {page.mainGameOff ? ' only' : ''}
-            </span>
-          ))}
+    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <header className="relative overflow-hidden rounded-2xl border border-card-border bg-[radial-gradient(120%_140%_at_0%_0%,rgba(212,160,23,0.10),transparent_55%),linear-gradient(180deg,rgba(255,255,255,0.02),transparent)] px-5 pb-6 pt-6 sm:px-8 sm:pt-8">
+        <div className="flex items-start gap-4">
+          {page.modes[0]?.icon && (
+            // eslint-disable-next-line @next/next/no-img-element -- the mode's own wiki icon
+            <img src={page.modes[0].icon} alt="" className="mt-1 h-12 w-12 shrink-0 object-contain [image-rendering:pixelated] drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)]" />
+          )}
+          <div className="min-w-0">
+            <p className="text-[15px] font-semibold text-gold">
+              {page.rsn}
+              {page.modes.length > 0 && (
+                <span className="font-normal text-text-muted">
+                  {' '}
+                  on {page.modes.map((m) => m.label).join(' and ')}
+                  {page.mainGameOff ? ' only' : ''}
+                </span>
+              )}
+            </p>
+            <h1 className="display mt-0.5 text-3xl font-semibold leading-tight sm:text-[2.6rem]">{page.name}</h1>
+          </div>
         </div>
         {versus ? <Scoreboard page={page} /> : <Shelf page={page} />}
         {canEdit && (
@@ -67,8 +75,6 @@ export default async function GoalBoardPageView({ params }: Params) {
             boardId={page.eventId}
             name={page.name}
             endDay={endDate ? endDate.slice(0, 10) : ''}
-            overlayHref={`${admin}/settings/stream`}
-            advancedHref={`${admin}/tiles`}
             canChallenge={!versus && !page.waiting && !page.over && page.goals.length > 0}
           />
         )}
@@ -88,7 +94,7 @@ export default async function GoalBoardPageView({ params }: Params) {
 
       {page.live.length > 0 && <LiveStream stream={page.live[0]} parent={parent} rsn={page.rsn} />}
 
-      <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_16rem]">
+      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_15rem]">
         <section aria-label="Goals">
           <GoalGrid
             boardId={page.eventId}
@@ -128,29 +134,29 @@ export default async function GoalBoardPageView({ params }: Params) {
   );
 }
 
-/** One segment per goal, each filled to how far along it is: the whole sheet at a glance. */
+/**
+ * The trophy shelf: every goal's icon in a row, dim until it is done and lit when it is. The whole
+ * sheet at a glance, and the one loud thing on the page.
+ */
 function Shelf({ page }: { page: GoalBoardPage }) {
+  const left = page.goals.length - page.doneCount;
   return (
     <div className="mt-6">
-      <div className="flex items-baseline justify-between gap-4 text-[14px]">
-        <p>
-          <span className="font-semibold text-foreground">{page.doneCount}</span>
-          <span className="text-text-muted"> of {page.goals.length} done</span>
-        </p>
-        <p className="text-text-muted">{page.deadline}</p>
-      </div>
       {page.goals.length > 0 && (
-        <div className="mt-2.5 flex h-3 gap-1" role="img" aria-label={`${page.doneCount} of ${page.goals.length} goals done`}>
+        <ul className="flex flex-wrap gap-1.5" aria-label={`${page.doneCount} of ${page.goals.length} goals done`}>
           {page.goals.map((g) => (
-            <div key={g.tileId} className="relative flex-1 overflow-hidden rounded-[3px] bg-white/[0.07]" title={g.label}>
-              <div
-                className={`absolute inset-y-0 left-0 ${g.done ? 'bg-gold shadow-[0_0_10px_rgba(212,160,23,0.7)]' : 'bg-gold/45'}`}
-                style={{ width: `${g.done ? 100 : g.percent}%` }}
-              />
-            </div>
+            <li key={g.tileId} title={`${g.label}${g.done ? ', done' : ''}`} className={g.done ? '' : 'opacity-45 grayscale'}>
+              <GoalIcon goal={g} size="sm" />
+            </li>
           ))}
-        </div>
+        </ul>
       )}
+      <p className="mt-4 text-[14px] text-text-muted">
+        <span className="font-semibold text-foreground">
+          {page.doneCount} of {page.goals.length}
+        </span>{' '}
+        done{left > 0 && page.doneCount > 0 ? `, ${left} to go` : ''}. {page.deadline}
+      </p>
     </div>
   );
 }

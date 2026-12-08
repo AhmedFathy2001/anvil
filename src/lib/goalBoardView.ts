@@ -13,7 +13,7 @@ import { tileProgressView } from '@/lib/tileTrackerView';
 import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
 import { deriveTileIcon } from '@/lib/tileIcons';
-import { isManualGoal } from '@/lib/goalEditorRules';
+import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
 import { goalDeadlineText, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
 
 export interface GoalSide {
@@ -37,6 +37,8 @@ export interface GoalLine {
   done: boolean;
   /** Ticked off by hand: nothing tracks it (lib/goalEditorRules isManualGoal). */
   manual: boolean;
+  /** The number its owner can change in place (lib/goalEditorRules goalAmountOf), or null. */
+  amount: { amount: number; unit: 'level' | 'kills' | 'gp' | 'count' } | null;
 }
 
 export interface GoalFeedLine {
@@ -120,6 +122,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       description: tile.description,
       icon: deriveTileIcon(tile),
       manual: isManualGoal(tile),
+      amount: goalAmountOf(tile),
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,

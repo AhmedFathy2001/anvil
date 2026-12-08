@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import type { GoalLine } from '@/lib/goalBoardView';
-import { GOAL_ADD_KINDS, type GoalAddKind } from '@/lib/goalEditorRules';
+import { GOAL_ADD_KINDS, GOAL_RAIDS, shortGp, type GoalAddKind } from '@/lib/goalEditorRules';
 
 export interface GoalOptions {
   skills: string[];
@@ -69,45 +69,17 @@ export default function GoalGrid({
 
   return (
     <div>
-      <ul className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
+      <ul className="grid gap-3 md:grid-cols-2">
         {goals.map((g) => (
-          <li key={g.tileId} className="group relative">
-            <Slot goal={g} versus={versus} />
-            <p className={`mt-2 text-[14px] font-medium leading-snug ${g.done ? 'text-gold' : 'text-foreground'}`}>{g.label}</p>
-            {versus ? (
-              <div className="mt-0.5 space-y-0.5">
-                {g.sides.map((s) => (
-                  <p key={s.teamId} className="text-[12px] tabular-nums text-text-muted">
-                    <span style={{ color: s.color ?? undefined }}>{s.name}</span> {s.done ? 'done' : s.text || 'not yet'}
-                  </p>
-                ))}
-              </div>
-            ) : (
-              g.text && <p className="mt-0.5 text-[12px] tabular-nums text-text-muted">{g.text}</p>
-            )}
-            {canEdit && g.manual && !versus && (
-              <button
-                type="button"
-                disabled={busy === g.tileId}
-                onClick={() => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done }))}
-                className="mt-1 text-[12px] font-semibold text-gold hover:text-gold-light disabled:opacity-60"
-              >
-                {g.done ? 'Undo' : 'Mark done'}
-              </button>
-            )}
-            {editable && (
-              <button
-                type="button"
-                aria-label={`Remove ${g.label}`}
-                disabled={busy === g.tileId}
-                onClick={() => run(g.tileId, () => call('DELETE', undefined, `?tileId=${g.tileId}`))}
-                className="absolute right-1.5 top-1.5 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-text-muted opacity-0 transition-opacity hover:text-accent-red focus:opacity-100 group-hover:opacity-100 max-sm:opacity-100"
-              >
-                <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
-                  <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-                </svg>
-              </button>
-            )}
+          <li key={g.tileId}>
+            <GoalRow
+              goal={g}
+              versus={versus}
+              busy={busy === g.tileId}
+              onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
+              onRemove={editable ? () => run(g.tileId, () => call('DELETE', undefined, `?tileId=${g.tileId}`)) : undefined}
+              onSave={editable ? (body) => run(g.tileId, () => call('PATCH', { tileId: g.tileId, ...body })) : undefined}
+            />
           </li>
         ))}
         {editable && !adding && (
@@ -115,12 +87,15 @@ export default function GoalGrid({
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-white/10 text-text-muted transition-colors hover:border-gold/50 hover:text-gold"
+              className="flex h-full min-h-[5.5rem] w-full items-center gap-4 rounded-xl border border-dashed border-white/12 px-4 text-left text-text-muted transition-colors hover:border-gold/50 hover:bg-gold/[0.03] hover:text-gold"
             >
-              <span className="text-3xl leading-none" aria-hidden>
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-current text-2xl leading-none" aria-hidden>
                 +
               </span>
-              <span className="text-sm font-semibold">Add a goal</span>
+              <span>
+                <span className="block text-[15px] font-semibold">Add a goal</span>
+                <span className="block text-[13px] text-text-dim">A level, a kill count, an item, or anything else</span>
+              </span>
             </button>
           </li>
         )}
@@ -144,46 +119,162 @@ export default function GoalGrid({
   );
 }
 
-function Slot({ goal, versus }: { goal: GoalLine; versus: boolean }) {
-  const started = goal.percent > 0;
+/** A goal's icon in its slot: game sprites drawn crisp, a picture smooth. */
+export function GoalIcon({ goal, size = 'md' }: { goal: Pick<GoalLine, 'icon' | 'label' | 'done' | 'percent'>; size?: 'sm' | 'md' }) {
+  const box = size === 'sm' ? 'h-9 w-9 rounded-md' : 'h-14 w-14 rounded-lg';
   return (
-    <div
-      className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-lg border ${
+    <span
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden border ${box} ${
         goal.done
-          ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_40%,rgba(212,160,23,0.18),rgba(20,15,10,0.9)_70%)] shadow-[0_0_0_1px_rgba(212,160,23,0.35),0_0_24px_-6px_rgba(212,160,23,0.55)]'
-          : 'border-white/[0.06] bg-[#16110c] shadow-[inset_0_3px_8px_rgba(0,0,0,0.65)]'
+          ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_45%,rgba(212,160,23,0.28),rgba(30,22,12,0.95)_72%)]'
+          : 'border-white/[0.07] bg-[#120e0a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)]'
       }`}
     >
       {goal.icon ? (
-        // eslint-disable-next-line @next/next/no-img-element -- wiki item art through our cache
+        // eslint-disable-next-line @next/next/no-img-element -- wiki sprites and uploads through our cache
         <img
           src={goal.icon}
           alt=""
           loading="lazy"
-          className={`h-[58%] w-[58%] object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] ${goal.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded-md'} ${
-            goal.done ? '' : started ? 'opacity-75' : 'opacity-40 grayscale'
-          }`}
+          className={`h-[72%] w-[72%] object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] ${
+            goal.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded-sm'
+          } ${goal.done || goal.percent > 0 ? '' : 'opacity-80 saturate-[0.65]'}`}
         />
       ) : (
-        <span className={`display text-4xl font-semibold ${goal.done ? 'text-gold' : 'text-white/15'}`} aria-hidden>
+        <span className={`display font-semibold ${size === 'sm' ? 'text-base' : 'text-2xl'} ${goal.done ? 'text-gold' : 'text-white/25'}`} aria-hidden>
           {goal.label.trim().charAt(0).toUpperCase()}
         </span>
       )}
-      {goal.done && (
-        <span className="absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-gold text-brown-dark" aria-label="Done">
-          <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden>
-            <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      )}
-      {!goal.done && (
-        <div className="absolute inset-x-2 bottom-2 space-y-1">
-          {(versus ? goal.sides : [{ teamId: 0, percent: goal.percent, color: null as string | null }]).map((s) => (
-            <div key={s.teamId} className="h-1 overflow-hidden rounded-full bg-black/60">
-              <div className="h-full rounded-full" style={{ width: `${s.percent}%`, background: s.color ?? '#d4a017' }} />
+    </span>
+  );
+}
+
+function GoalRow({
+  goal,
+  versus,
+  busy,
+  onToggle,
+  onRemove,
+  onSave,
+}: {
+  goal: GoalLine;
+  versus: boolean;
+  busy: boolean;
+  onToggle?: () => void;
+  onRemove?: () => void;
+  onSave?: (body: { label: string; amount?: string }) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const shown = (a: NonNullable<GoalLine['amount']>) => (a.unit === 'gp' ? shortGp(a.amount) : String(a.amount));
+  const [name, setName] = useState(goal.label);
+  const [amount, setAmount] = useState(goal.amount ? shown(goal.amount) : '');
+  if (editing && onSave) {
+    const unit = goal.amount?.unit;
+    return (
+      <form
+        className="flex h-full flex-col gap-3 rounded-xl border border-gold/40 bg-card-bg px-4 py-3.5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          await onSave({ label: name, ...(goal.amount ? { amount } : {}) });
+          setEditing(false);
+        }}
+      >
+        <div className="flex items-center gap-3">
+          <GoalIcon goal={goal} size="sm" />
+          <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Goal name" className="flex-1" />
+        </div>
+        {unit && (
+          <label className="flex items-center gap-3 text-[13px] text-text-muted">
+            <span className="w-24 shrink-0">{unit === 'level' ? 'Level' : unit === 'kills' ? 'Kills' : unit === 'gp' ? 'Worth' : 'How many'}</span>
+            <Input
+              value={amount}
+              inputMode={unit === 'gp' ? 'text' : 'numeric'}
+              onChange={(e) => setAmount(unit === 'gp' ? e.target.value.replace(/[^\d.,kmbKMB]/g, '') : e.target.value.replace(/[^\d,]/g, ''))}
+              aria-label="Amount"
+              className="flex-1"
+            />
+          </label>
+        )}
+        <div className="flex items-center gap-3">
+          <button type="submit" disabled={busy || !name.trim()} className="rounded-lg bg-gold px-4 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
+            {busy ? 'Saving…' : 'Save'}
+          </button>
+          <button type="button" onClick={() => setEditing(false)} className="text-sm text-text-muted hover:text-gold">
+            Cancel
+          </button>
+          {onRemove && (
+            <button type="button" disabled={busy} onClick={onRemove} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
+              Remove goal
+            </button>
+          )}
+        </div>
+      </form>
+    );
+  }
+  const bars = versus ? goal.sides : [{ teamId: 0, name: '', percent: goal.percent, color: null as string | null, done: goal.done, text: goal.text }];
+  return (
+    <div
+      className={`group relative flex h-full items-center gap-4 rounded-xl border py-3.5 pl-4 transition-colors ${onSave ? 'pr-11' : 'pr-4'} ${
+        goal.done
+          ? 'border-gold/40 bg-[linear-gradient(100deg,rgba(212,160,23,0.12),rgba(212,160,23,0.02)_60%)]'
+          : 'border-card-border bg-card-bg hover:border-white/15'
+      }`}
+    >
+      <GoalIcon goal={goal} />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className={`truncate text-[15px] font-semibold ${goal.done ? 'text-gold' : 'text-foreground'}`} title={goal.label}>
+            {goal.label}
+          </p>
+          {!versus && (
+            <span className={`shrink-0 text-[13px] font-semibold tabular-nums ${goal.done ? 'text-gold' : goal.percent > 0 ? 'text-foreground' : 'text-text-dim'}`}>
+              {goal.done ? 'Done' : `${goal.percent}%`}
+            </span>
+          )}
+        </div>
+        <div className="mt-2 space-y-1.5">
+          {bars.map((s) => (
+            <div key={s.teamId}>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                <div
+                  className={`h-full rounded-full ${s.done ? 'shadow-[0_0_8px_rgba(212,160,23,0.6)]' : ''}`}
+                  style={{ width: `${s.done ? 100 : Math.max(s.percent, 0)}%`, background: s.color ?? '#d4a017' }}
+                />
+              </div>
+              {versus && (
+                <p className="mt-0.5 text-[12px] tabular-nums text-text-muted">
+                  <span style={{ color: s.color ?? undefined }}>{s.name}</span> {s.done ? 'done' : s.text || 'not yet'}
+                </p>
+              )}
             </div>
           ))}
         </div>
+        {!versus && (
+          <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px]">
+            <span className="tabular-nums text-text-muted">{goal.done ? 'Finished' : goal.text || (goal.manual ? 'Ticked off by hand' : 'Not yet')}</span>
+            {onToggle && (
+              <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
+                {goal.done ? 'Undo' : 'Mark done'}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+      {onSave && (
+        <button
+          type="button"
+          aria-label={`Edit ${goal.label}`}
+          onClick={() => {
+            setName(goal.label);
+            setAmount(goal.amount ? shown(goal.amount) : '');
+            setEditing(true);
+          }}
+          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md text-text-dim opacity-0 transition-opacity hover:bg-white/5 hover:text-gold focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
+        >
+          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+            <path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+        </button>
       )}
     </div>
   );
@@ -203,6 +294,7 @@ function AddGoal({
   const [kind, setKind] = useState<GoalAddKind>('level');
   const [metric, setMetric] = useState('overall');
   const [target, setTarget] = useState('');
+  const [depth, setDepth] = useState('');
   const [label, setLabel] = useState('');
   const [items, setItems] = useState<{ id: number; name: string }[]>([]);
   const [query, setQuery] = useState('');
@@ -214,14 +306,18 @@ function AddGoal({
     if (kind === 'kc') return options.bosses.map((b) => ({ value: b.key, label: b.label }));
     if (kind === 'ca') return options.caTiers.map((t) => ({ value: t, label: t }));
     if (kind === 'clog') return options.clogPages.map((p) => ({ value: p, label: p }));
+    if (kind === 'raid') return GOAL_RAIDS.map((r) => ({ value: r.id, label: r.label }));
     return [];
   }, [kind, options]);
 
   function pick(k: GoalAddKind) {
     setKind(k);
     setTarget('');
+    setDepth('');
     setItems([]);
-    setMetric(k === 'level' ? 'overall' : k === 'kc' ? options.bosses[0]?.key ?? '' : k === 'ca' ? 'Elite' : k === 'clog' ? options.clogPages[0] ?? '' : '');
+    setMetric(
+      k === 'level' ? 'overall' : k === 'kc' ? options.bosses[0]?.key ?? '' : k === 'ca' ? 'Elite' : k === 'clog' ? options.clogPages[0] ?? '' : k === 'raid' ? 'cox' : '',
+    );
   }
 
   function search(q: string) {
@@ -235,9 +331,19 @@ function AddGoal({
     }, 250);
   }
 
-  const needsTarget = kind === 'level' || kind === 'kc';
+  const needsTarget = kind === 'level' || kind === 'kc' || kind === 'pvp' || kind === 'pk' || kind === 'bank';
+  const raid = kind === 'raid' ? GOAL_RAIDS.find((r) => r.id === metric) : undefined;
   const ready =
-    kind === 'custom' ? label.trim() !== '' : kind === 'item' ? items.length > 0 : needsTarget ? metric !== '' && target.trim() !== '' : metric !== '';
+    kind === 'custom'
+      ? label.trim() !== ''
+      : kind === 'item'
+        ? items.length > 0
+        : kind === 'pvp' || kind === 'pk' || kind === 'bank'
+          ? target.trim() !== ''
+          : needsTarget
+            ? metric !== '' && target.trim() !== ''
+            : metric !== '';
+  const gp = kind === 'pk' || kind === 'bank';
 
   return (
     <div className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5">
@@ -262,7 +368,7 @@ function AddGoal({
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {metricOptions.length > 0 && (
           <label className="block">
-            <span className="text-[13px] font-medium">{kind === 'level' ? 'Skill' : kind === 'kc' ? 'Boss' : kind === 'ca' ? 'Tier' : 'Page'}</span>
+            <span className="text-[13px] font-medium">{kind === 'level' ? 'Skill' : kind === 'kc' ? 'Boss' : kind === 'ca' ? 'Tier' : kind === 'raid' ? 'Raid' : 'Page'}</span>
             <div className="mt-1">
               <Select value={metric} onChange={setMetric} options={metricOptions} ariaLabel="What for" />
             </div>
@@ -270,15 +376,37 @@ function AddGoal({
         )}
         {needsTarget && (
           <label className="block">
-            <span className="text-[13px] font-medium">{kind === 'level' ? (metric === 'overall' ? 'Total level' : 'Level') : 'Kills'}</span>
+            <span className="text-[13px] font-medium">
+              {kind === 'level' ? (metric === 'overall' ? 'Total level' : 'Level') : kind === 'pk' ? 'Loot worth' : kind === 'bank' ? 'Bank worth' : 'Kills'}
+            </span>
             <Input
               className="mt-1"
-              inputMode="numeric"
+              inputMode={gp ? 'text' : 'numeric'}
               value={target}
-              onChange={(e) => setTarget(e.target.value.replace(/[^\d,]/g, ''))}
-              placeholder={kind === 'level' ? (metric === 'overall' ? '1500' : '99') : '500'}
+              onChange={(e) => setTarget(gp ? e.target.value.replace(/[^\d.,kmbKMB]/g, '') : e.target.value.replace(/[^\d,]/g, ''))}
+              placeholder={kind === 'level' ? (metric === 'overall' ? '1500' : '99') : kind === 'pk' ? '10m' : kind === 'bank' ? '1b' : kind === 'pvp' ? '50' : '500'}
             />
           </label>
+        )}
+        {kind === 'raid' && (
+          <>
+            {raid?.depth && (
+              <label className="block">
+                <span className="text-[13px] font-medium">{raid.depth.word === 'invocation' ? 'Invocation (optional)' : `${raid.depth.word.charAt(0).toUpperCase()}${raid.depth.word.slice(1)} (optional)`}</span>
+                <Input
+                  className="mt-1"
+                  inputMode="numeric"
+                  value={depth}
+                  onChange={(e) => setDepth(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder={raid.depth.word === 'invocation' ? '500' : String(raid.depth.max)}
+                />
+              </label>
+            )}
+            <label className="block">
+              <span className="text-[13px] font-medium">How many times</span>
+              <Input className="mt-1" inputMode="numeric" value={target} onChange={(e) => setTarget(e.target.value.replace(/[^\d,]/g, ''))} placeholder="1" />
+            </label>
+          </>
         )}
         {kind === 'item' && (
           <>
@@ -340,7 +468,8 @@ function AddGoal({
             onAdd({
               kind,
               metric,
-              target: kind === 'item' ? target || '1' : target,
+              target: kind === 'item' || kind === 'raid' ? target || '1' : target,
+              depth,
               itemIds: items.map((i) => i.id),
               itemNames: items.map((i) => i.name),
               label,

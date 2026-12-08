@@ -49,8 +49,11 @@ export default function StreamOverlayCard({
   defaultOpen = false,
   embedded = false,
   goals = false,
+  api,
 }: {
   eventId: number;
+  /** Where the link is made, when not the event's own clan route: a goals board's page passes its own. */
+  api?: string;
   /** A goals board: its views are the goals list and the feed. */
   goals?: boolean;
   /** Open at once (a page that is only about the overlay). */
@@ -76,7 +79,7 @@ export default function StreamOverlayCard({
     if (!open || key !== undefined) return;
     let alive = true;
     setOrigin(window.location.origin);
-    clanFetch(`/api/events/${eventId}/overlay`)
+    clanFetch(api ?? `/api/events/${eventId}/overlay`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (!alive) return;
@@ -87,7 +90,7 @@ export default function StreamOverlayCard({
     return () => {
       alive = false;
     };
-  }, [open, key, eventId]);
+  }, [open, key, eventId, api]);
 
   const path = (v: View) =>
     key
@@ -99,7 +102,7 @@ export default function StreamOverlayCard({
   async function call(method: 'POST' | 'DELETE') {
     setBusy(true);
     try {
-      const r = await clanFetch(`/api/events/${eventId}/overlay`, { method });
+      const r = await clanFetch(api ?? `/api/events/${eventId}/overlay`, { method });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
         notify(d.error || 'Could not update the overlay link', 'error');
@@ -170,7 +173,7 @@ export default function StreamOverlayCard({
       ) : key === null ? (
         <div className="space-y-3">
           <p className="max-w-[60ch] text-sm text-text-muted">
-            Show the standings, the drop feed or the board on stream. Add a link to OBS as a Browser source; it updates by itself every few seconds.
+            {goals ? 'Show your goals or your latest progress on stream.' : 'Show the standings, the drop feed or the board on stream.'} Add a link to OBS as a Browser source; it updates by itself every few seconds.
           </p>
           <button
             type="button"
@@ -311,7 +314,7 @@ export default function StreamOverlayCard({
         </div>
       )}
 
-      {key !== undefined && (
+      {key !== undefined && !goals && (
         <div className="mt-4">
           <PanelsSection eventId={eventId} origin={origin} copied={copied} onCopy={copy} />
         </div>

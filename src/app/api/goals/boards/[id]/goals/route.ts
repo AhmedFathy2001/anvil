@@ -4,11 +4,12 @@ import { verifyUser } from '@/lib/auth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { clogPageNames } from '@/lib/clogDataset';
 import { checkGoalAdd } from '@/lib/goalEditorRules';
-import { addGoal, editableGoalBoard, goalsLocked, removeGoal, setManualGoalDone } from '@/lib/goalEditor';
+import { addGoal, editGoal, editableGoalBoard, goalsLocked, removeGoal, setManualGoalDone } from '@/lib/goalEditor';
 
 // A goals board's goals, from its own page (lib/goalEditor):
 //   POST   { kind, metric?, target?, itemIds?, itemNames?, label? }  adds one (lib/goalEditorRules)
 //   PATCH  { tileId, done }                                         ticks a manual goal, or undoes it
+//   PATCH  { tileId, label?, amount? }                              renames a goal or changes its amount
 //   DELETE ?tileId=                                                  removes one
 // Its owner, or platform staff. A started head-to-head race's goals are fixed.
 
@@ -43,7 +44,15 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const got = await load(request, params);
   if ('error' in got) return got.error;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-  const refused = await setManualGoalDone(got.board, Number(body?.tileId), body?.done === true);
+  const tileId = Number(body?.tileId);
+  if (body && ('label' in body || 'amount' in body)) {
+    const locked = goalsLocked(got.board);
+    if (locked) return NextResponse.json({ error: locked }, { status: 400 });
+    const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount });
+    if (refused) return NextResponse.json({ error: refused }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
+  const refused = await setManualGoalDone(got.board, tileId, body?.done === true);
   if (refused) return NextResponse.json({ error: refused }, { status: 400 });
   return NextResponse.json({ ok: true });
 }

@@ -62,17 +62,6 @@ export function goalBoardPath(eventId: number): string {
   return `/goals/${eventId}`;
 }
 
-/**
- * Admin pages a goals host has: a board's tiles and settings. Everything else (dashboard, people,
- * Discord, plan, co-hosts) belongs to clans and goes to the board's own page instead.
- */
-export function goalsAllowsAdminPath(pathname: string): boolean {
-  const parts = pathname.split('/').filter(Boolean); // admin, events, <id>, <tab>
-  if (parts[0] !== 'admin' || parts[1] !== 'events' || !/^\d+$/.test(parts[2] ?? '')) return false;
-  // The advanced tile editor and the stream overlay; everything else is on the goals page itself.
-  return parts[3] === 'tiles' || (parts[3] === 'settings' && parts[4] === 'stream');
-}
-
 /** Everything a goals host has off: friends hosts' list, plus sign-up machinery a one-player board never uses. */
 export const GOALS_FEATURES_OFF: readonly FeatureKey[] = [...FRIENDS_FEATURES_OFF];
 
