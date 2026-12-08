@@ -22,6 +22,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
   const [pb, setPb] = useState<Playback | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [tickMs, setTickMs] = useState(0);
   const [status, setStatus] = useState<Status>({ kind: 'loading', text: 'Loading the replay…' });
 
   useEffect(() => {
@@ -68,6 +69,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         if (clock.current) clock.current.textContent = `${(ms / 1000).toFixed(1)}s / ${(playback.duration / 1000).toFixed(1)}s`;
         setPlaying((p) => (p === playback.playing() ? p : playback.playing()));
       });
+      playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
       playback.play();
       setPb(playback);
@@ -115,6 +117,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
             aria-label="Position"
             aria-valuemin={0}
             aria-valuemax={Math.round(pb.duration / 1000)}
+            aria-valuenow={Math.round(tickMs / 1000)}
             tabIndex={0}
             className="relative h-2 flex-1 cursor-pointer rounded-full bg-white/10"
             onPointerDown={(e) => {

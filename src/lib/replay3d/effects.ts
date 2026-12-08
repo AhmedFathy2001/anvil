@@ -186,7 +186,10 @@ export interface HitsplatType {
   multi: number[] | null;
 }
 
-/** Decodes a hitsplat type (port of RuneLite cache's HitSplatLoader). */
+/**
+ * Decodes a hitsplat type. Port of RuneLite cache's HitSplatLoader, Copyright (c) 2020, Hexagon
+ * <hexagon@fking.work>, BSD-2-Clause (licence text in THIRD_PARTY_NOTICES.md).
+ */
 export function decodeHitsplat(data: Int8Array): HitsplatType {
   const d: HitsplatType = {
     font: -1,

@@ -33,6 +33,7 @@ import * as THREE from 'three';
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
 import type { Replay3D, Replay3DView } from './index';
+import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
 import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
@@ -172,12 +173,32 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const l = looks(s.key);
     return l ? view.players.getModel(l, seq, frame) : undefined;
   };
-  const actorPose = (s: ActorState, modelKey: string): Pose | null => {
-    const k = `${modelKey}|${s.seq}|${s.frame}`;
+  /** Whether this moment mixes the action with the walk/run frame (see interleave.ts). */
+  const mixes = (s: ActorState): boolean => {
+    if (!s.moving || s.seq < 0 || s.seq === s.pose || s.pose < 0 || s.poseFrame < 0) return false;
+    if (s.npcId >= 0) {
+      const t = cache.npcTypes.load(s.npcId);
+      if (t.widthScale !== 128 || t.heightScale !== 128) return false;
+    }
+    try {
+      return canInterleave(cache.seqTypes.load(s.seq), cache.seqTypes.load(s.pose));
+    } catch {
+      return false;
+    }
+  };
+  const poseKeyOf = (s: ActorState) => (mixes(s) ? `${s.seq}|${s.frame}|${s.pose}|${s.poseFrame}` : `${s.seq}|${s.frame}`);
+  const actorPose = (s: ActorState, modelKey: string, poseKey: string): Pose | null => {
+    const k = `${modelKey}|${poseKey}`;
     if (poses.has(k)) return poses.get(k) ?? null;
     let p: Pose | null = null;
     try {
-      const m = actorModel(s, s.seq, s.frame);
+      let m: Model | undefined;
+      if (s.seq >= 0 && mixes(s)) {
+        const base = actorModel(s, -1, -1);
+        m = base ? animateInterleaved(cache, base, cache.seqTypes.load(s.seq), s.frame, cache.seqTypes.load(s.pose), s.poseFrame) : undefined;
+      } else {
+        m = actorModel(s, s.seq, s.frame);
+      }
       p = m ? poseOf(m) : null;
     } catch {
       p = null;
@@ -271,10 +292,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         a.root.add(a.mesh.object);
       }
     }
-    const poseKey = `${s.seq}|${s.frame}`;
+    const poseKey = poseKeyOf(s);
     if (a.mesh && poseKey !== a.poseKey) {
       a.poseKey = poseKey;
-      const p = s.seq >= 0 ? actorPose(s, modelKey) : actorPose({ ...s, seq: -1, frame: -1 }, modelKey);
+      const p = actorPose(s, modelKey, poseKey);
       if (p) a.mesh.pose(p);
     }
     // Spot animation on the actor.

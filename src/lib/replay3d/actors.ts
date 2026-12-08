@@ -12,7 +12,9 @@
  *    than a few tiles is a teleport and happens at the tick boundary.
  *  - Turning: toward the next recorded orientation the short way round, 32 units a cycle.
  *  - Animations: the action animation (`animation`) plays from the tick it appears, frame-timed by the
- *    seq; when it has run out, or when there is none, the pose (idle/walk/run) loops. The recorder
+ *    seq; when it has run out, or when there is none, the pose (idle/walk/run) loops. While moving,
+ *    an action seq that leaves body parts to the movement (its interleave list) is mixed with the
+ *    walk/run frame (playback.ts does the mixing). The recorder
  *    only sees ids, so an animation still there after its own length was started again (attacks
  *    repeat the same id) and restarts at that tick; a changed id restarts at once.
  *  - Spot animations work the same way as action animations.
@@ -207,6 +209,9 @@ export interface ActorState {
   plane: number;
   seq: number;
   frame: number;
+  /** The pose (idle/walk/run) seq and its frame, also while an action animation plays (interleaving). */
+  pose: number;
+  poseFrame: number;
   spot: number;
   spotFrame: number;
   hpRatio: number;
@@ -251,15 +256,14 @@ export function actorStateAt(
       }
     }
   }
-  if (seq < 0 && s.pose >= 0 && s.poseStart >= 0) {
+  let poseFrame = -1;
+  if (s.pose >= 0 && s.poseStart >= 0) {
     const tm = timing(s.pose);
-    if (tm) {
-      const f = seqFrameAt(tm, (ms - s.poseStart) / CYCLE_MS, true);
-      if (f >= 0) {
-        seq = s.pose;
-        frame = f;
-      }
-    }
+    if (tm) poseFrame = seqFrameAt(tm, (ms - s.poseStart) / CYCLE_MS, true);
+  }
+  if (seq < 0 && poseFrame >= 0) {
+    seq = s.pose;
+    frame = poseFrame;
   }
   let spot = -1;
   let spotFrame = -1;
@@ -282,6 +286,8 @@ export function actorStateAt(
     plane: tl.planes[tick],
     seq,
     frame,
+    pose: poseFrame >= 0 ? s.pose : -1,
+    poseFrame,
     spot,
     spotFrame,
     hpRatio: s.hpRatio,
