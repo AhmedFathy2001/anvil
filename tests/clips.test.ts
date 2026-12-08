@@ -64,11 +64,15 @@ test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clo
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
 });
 
-test('clip prefs from before OBS was its own switch: Clips on meant OBS, off stays off', () => {
+test('clip prefs from before OBS was its own switch: Clips on meant OBS; a stored off was the old default, so replays come on', () => {
   // Stored before `obs` existed: on was "connect to OBS".
   assert.equal(normalizeClipPrefs({ on: true, kinds: ['pet'], share: true, perWindow: true }).obs, true);
-  assert.equal(normalizeClipPrefs({ on: false, kinds: ['pet'], share: true, perWindow: false }).on, false);
   assert.equal(normalizeClipPrefs({ on: false, kinds: ['pet'], share: true, perWindow: false }).obs, false);
+  // Stored OFF before `obs` existed was the old default, not a choice: replays come on, OBS stays off.
+  assert.equal(normalizeClipPrefs({ on: false, kinds: ['pet'], share: true, perWindow: false }).on, true);
+  assert.equal(normalizeClipPrefs({ on: true, kinds: ['pet'] }).on, true);
+  // Saved after: an explicit off sticks.
+  assert.equal(normalizeClipPrefs({ on: false, obs: false }).on, false);
   // Once stored, the obs choice wins over the back-compat rule, both ways.
   assert.equal(normalizeClipPrefs({ on: true, obs: false }).obs, false);
   assert.equal(normalizeClipPrefs({ on: false, obs: true }).obs, true);

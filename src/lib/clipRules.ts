@@ -96,7 +96,10 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
   const o = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const kinds: ClipKind[] = Array.isArray(o.kinds) ? CLIP_KINDS.filter((k) => (o.kinds as unknown[]).includes(k)) : [...CLIP_DEFAULTS.kinds];
   return {
-    on: typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
+    // Prefs saved before `obs` existed (2026-12) stored Clips OFF by default, not by choice: they read as ON
+    // (scene replays), with OBS kept only for people who had switched Clips on. Saving again stores `obs`,
+    // and from then on the stored `on` is a real choice.
+    on: typeof o.obs !== 'boolean' ? true : typeof o.on === 'boolean' ? o.on : CLIP_DEFAULTS.on,
     obs: typeof o.obs === 'boolean' ? o.obs : o.on === true,
     voice: typeof o.voice === 'boolean' ? o.voice : CLIP_DEFAULTS.voice,
     kinds,
