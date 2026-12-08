@@ -14,9 +14,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import BattleshipShip, { BATTLESHIP_SHIP_CSS } from '@/components/board/BattleshipShip';
 import ThingIcon from '@/components/ThingIcon';
-import TileCell from '@/components/TileCell';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { useDialog } from '@/components/Confirm';
+import { useModalA11y } from '@/hooks/useModalA11y';
 import { clanFetch } from '@/lib/clanFetch';
 import {
   BATTLESHIP_HOW_TO_PLAY,
@@ -135,9 +135,9 @@ function Card({ children, className = '' }: { children: ReactNode; className?: s
 }
 
 /**
- * One square of the sea: the board's own tile (TileCell: icon, name, points, your team's finish), with
- * the battle drawn over it (hit, splash, called, the square's name, power-ups, backers). The board IS
- * the sea, so a square reads like the tile it is everywhere else on the site.
+ * One square of the sea, drawn like the mockup: the tile's own icon in a dark ring, its name on a chip
+ * under it, the square's grid name in the corner. The battle (called, hit, splash, repaired) is drawn
+ * centred ON the icon so the two always line up; the tile's details open from the square's popup.
  */
 function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, tint, children, label }: {
   sq: Square;
@@ -152,56 +152,80 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
   children?: ReactNode;
   label: string;
 }) {
+  const l: CellLook = look ?? 'open';
   return (
-    <div
-      className="relative min-h-[44px]"
-      style={{ gridColumn: (sq.cell % n) + 1, gridRow: Math.floor(sq.cell / n) + 1, outline: selected ? '2px solid #ffd35c' : undefined, outlineOffset: 1, borderRadius: 8 }}
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
       aria-label={label}
+      aria-pressed={selected}
+      className="relative flex aspect-square min-h-[44px] flex-col items-center overflow-hidden rounded-md border p-0 transition-[filter] enabled:hover:brightness-125 disabled:cursor-default sm:aspect-[5/4]"
+      style={{
+        gridColumn: (sq.cell % n) + 1,
+        gridRow: Math.floor(sq.cell / n) + 1,
+        background: tint ?? TINT[l],
+        borderColor: EDGE[l],
+        outline: selected ? '2px solid #ffd35c' : '0 solid transparent',
+        outlineOffset: 1,
+      }}
     >
-      <TileCell
-        label={sq.label}
-        icon={sq.icon}
-        completedBy={done && teamColor ? [{ teamId: 0, teamName, color: teamColor }] : []}
-        size={n}
-        points={sq.points ?? undefined}
-        onClick={onClick}
-        dimmed={look === 'miss'}
-      />
-      {(tint || (look && look !== 'open' && look !== 'done')) && (
+      <span className="relative mt-[7%] flex h-[56%] w-full items-center justify-center">
         <span
-          className="pointer-events-none absolute inset-0 rounded-lg border-2"
-          style={{ background: tint ?? (look ? TINT[look] : undefined), borderColor: look ? EDGE[look] : 'transparent' }}
-        />
+          className="flex aspect-square h-full max-h-12 items-center justify-center rounded-full"
+          style={{ background: 'radial-gradient(circle, rgba(28,23,20,.8) 55%, rgba(28,23,20,0) 72%)', opacity: l === 'miss' ? 0.45 : 1 }}
+        >
+          {sq.icon ? (
+            <ThingIcon src={sq.icon} alt="" size={30} className="!h-[62%] !w-[62%]" />
+          ) : (
+            <span className="text-[10px] font-bold text-gold/70">{sq.name}</span>
+          )}
+        </span>
+        {l !== 'open' && l !== 'done' && l !== 'sunk' && (
+          <span className="pointer-events-none absolute left-1/2 top-1/2 flex aspect-square h-[125%] -translate-x-1/2 -translate-y-1/2 items-center justify-center">
+            <Marker look={l} />
+          </span>
+        )}
+      </span>
+      <span className="mt-[4%] hidden max-w-[calc(100%-8px)] rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
+        {sq.label}
+      </span>
+      <span className="pointer-events-none absolute right-1 top-0.5 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
+      {sq.points != null && (
+        <span className="pointer-events-none absolute left-1 top-0.5 hidden text-[9px] font-bold text-gold/80 sm:block" title={`${sq.points} points`}>{sq.points}</span>
       )}
-      {look && look !== 'sunk' && look !== 'open' && look !== 'done' && (
-        <span className="pointer-events-none absolute inset-x-0 top-0 flex h-3/5 items-center justify-center">
-          <Marker look={look} />
+      {done && teamColor && (
+        <span
+          className="pointer-events-none absolute left-1/2 top-[7%] ml-[14%] flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] font-black text-[#141010]"
+          style={{ background: teamColor }}
+          title={`${teamName} finished it`}
+        >
+          ✓
         </span>
       )}
-      <span className="pointer-events-none absolute right-1 top-0.5 rounded bg-[rgba(20,16,16,.7)] px-0.5 text-[9px] font-bold text-[rgba(240,231,214,.8)]">{sq.name}</span>
       {children}
-    </div>
+    </button>
   );
 }
 
 function Marker({ look }: { look: CellLook | 'none' }) {
   if (look === 'called')
     return (
-      <svg className="bs-cross h-3/5 w-3/5" viewBox="0 0 34 34" aria-hidden>
+      <svg className="bs-cross h-full w-full" viewBox="0 0 34 34" aria-hidden>
         <circle cx="17" cy="17" r="12" fill="none" stroke="#ffd35c" strokeWidth="1.6" strokeDasharray="5 4" />
         <path d="M17 1v8M17 25v8M1 17h8M25 17h8" stroke="#ffd35c" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     );
   if (look === 'miss')
     return (
-      <span className="relative block h-3/5 w-3/5">
+      <span className="relative block h-[80%] w-[80%]">
         <span className="bs-ripple absolute inset-0 rounded-full border-2 border-[rgba(220,240,255,.85)]" />
         <span className="bs-ripple2 absolute inset-0 rounded-full border-2 border-[rgba(220,240,255,.6)]" />
       </span>
     );
   if (look === 'hit')
     return (
-      <svg className="h-3/5 w-3/5" viewBox="0 0 40 40" aria-hidden>
+      <svg className="h-full w-full" viewBox="0 0 40 40" aria-hidden>
         <circle cx="20" cy="24" r="16" fill="rgba(240,120,40,.28)" />
         <path d="M6 30l6-4 5 3 6-5 5 4 6-3-2 6H8z" fill="#3a2414" />
         <g className="bs-flame">
@@ -212,7 +236,7 @@ function Marker({ look }: { look: CellLook | 'none' }) {
     );
   if (look === 'patched')
     return (
-      <svg className="h-2/5 w-3/5" viewBox="0 0 44 30" aria-hidden>
+      <svg className="h-[70%] w-full" viewBox="0 0 44 30" aria-hidden>
         <rect x="4" y="6" width="36" height="8" rx="1" fill="#a7824c" stroke="#4a2e16" transform="rotate(-8 22 10)" />
         <rect x="4" y="16" width="36" height="8" rx="1" fill="#c59a5c" stroke="#4a2e16" transform="rotate(6 22 20)" />
       </svg>
@@ -304,8 +328,15 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
   }
   if (!data) {
     return (
-      <section className="mb-6" aria-busy>
-        <Card><p className="text-sm text-text-muted">Loading the fleets…</p></Card>
+      <section className="mb-6 space-y-4" aria-busy>
+        <style>{SEA_CSS}</style>
+        <div className="h-5 w-48 animate-pulse rounded bg-card-border/60" />
+        <Card className="xl:w-[61.5%]">
+          <SectionTitle>Loading the fleets</SectionTitle>
+          <div className="bs-sea grid aspect-[5/4] w-full grid-cols-7 gap-1 rounded-xl border border-[#5a4526] p-2 sm:p-3">
+            {Array.from({ length: 49 }, (_, i) => <span key={i} className="rounded-md border border-[rgba(240,231,214,.08)]" />)}
+          </div>
+        </Card>
       </section>
     );
   }
@@ -558,7 +589,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
               return (
                 <div
                   key={`${ship.len}-${ship.cell}`}
-                  className={`bs-bob z-10 p-1 ${editable ? 'cursor-grab' : 'pointer-events-none'} ${idx === pick && editable ? 'rounded-lg outline-2 outline-dashed outline-[#ffd35c]' : ''}`}
+                  className={`bs-bob relative z-10 min-h-0 min-w-0 ${editable ? 'cursor-grab' : 'pointer-events-none'} ${idx === pick && editable ? 'rounded-lg outline-2 outline-dashed outline-[#ffd35c]' : ''}`}
                   style={{ ...spanStyle(ship, n), opacity: drag?.idx === idx ? 0.45 : 0.96 }}
                   onPointerDown={(e) => {
                     if (!editable || idx < 0) return;
@@ -583,7 +614,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   }}
                   onPointerCancel={() => setDrag(null)}
                 >
-                  <BattleshipShip len={ship.len} vertical={ship.vertical} flag={data.teams.find((t) => t.id === myTeamId)?.color ?? '#e0aa1e'} />
+                  <div className="pointer-events-none absolute inset-1"><BattleshipShip len={ship.len} vertical={ship.vertical} flag={data.teams.find((t) => t.id === myTeamId)?.color ?? '#e0aa1e'} /></div>
                 </div>
               );
             })}
@@ -746,7 +777,7 @@ function LiveView({
   tab: number | null;
   setTab: (t: number) => void;
   sel: number | null;
-  setSel: (c: number) => void;
+  setSel: (c: number | null) => void;
   staffFleets: { teamId: number; ships: Ship[] }[] | null;
   onStaffFleets: (show: boolean) => void;
   onUndo: (s: ShotView) => void;
@@ -843,15 +874,15 @@ function LiveView({
                   );
                 })}
                 {data.wrecks.filter((w) => w.teamId === target.id).map((w) => (
-                  <div key={`w${w.ship.cell}`} className="pointer-events-none z-10 p-1.5" style={spanStyle(w.ship, n)}>
-                    <BattleshipShip len={w.ship.len} vertical={w.ship.vertical} sunk flag={target.color} />
+                  <div key={`w${w.ship.cell}`} className="pointer-events-none relative z-10 min-h-0 min-w-0" style={spanStyle(w.ship, n)}>
+                    <div className="absolute inset-1.5"><BattleshipShip len={w.ship.len} vertical={w.ship.vertical} sunk flag={target.color} /></div>
                   </div>
                 ))}
                 {(shownFleets?.find((f) => f.teamId === target.id)?.ships ?? [])
                   .filter((s) => !data.wrecks.some((w) => w.teamId === target.id && w.ship.cell === s.cell && w.ship.len === s.len))
                   .map((s) => (
-                    <div key={`g${s.cell}`} className="pointer-events-none z-10 p-1.5" style={spanStyle(s, n)}>
-                      <BattleshipShip len={s.len} vertical={s.vertical} flag={target.color} ghost />
+                    <div key={`g${s.cell}`} className="pointer-events-none relative z-10 min-h-0 min-w-0" style={spanStyle(s, n)}>
+                      <div className="absolute inset-1.5"><BattleshipShip len={s.len} vertical={s.vertical} flag={target.color} ghost /></div>
                     </div>
                   ))}
               </div>
@@ -867,6 +898,10 @@ function LiveView({
             {rules.repairs && <span><strong className="text-[#d7b27a]">Planks</strong> repaired</span>}
             {onTeam && Object.values(rules.powerUps).includes('sonar') && <span><strong className="text-[#8fd0ea]">Pulsing edge</strong> sonar found a ship near</span>}
           </div>
+          <p className="text-xs text-text-muted">
+            {rules.hitPoints} {rules.hitPoints === 1 ? 'point' : 'points'} a hit, +{rules.sinkPoints} for the hit that sinks a ship, on top of tile points. They count in the standings below.
+            {rules.endWhenSunk ? ' Sink every rival fleet to end it early.' : ''}
+          </p>
           {staff && (
             <div className="flex flex-wrap items-center gap-3 border-t border-card-border pt-3">
               <button
@@ -883,7 +918,9 @@ function LiveView({
         </Card>
 
         {selSq && (
+          <SquarePopup onClose={() => setSel(null)} title={`Square ${selSq.name}, ${selSq.label}`}>
           <SelectedSquare
+            onClose={() => setSel(null)}
             data={data}
             sq={selSq}
             onTeam={onTeam}
@@ -897,6 +934,7 @@ function LiveView({
             onUndo={onUndo}
             teamName={teamName}
           />
+          </SquarePopup>
         )}
       </div>
 
@@ -908,7 +946,6 @@ function LiveView({
             if (sq) setSel(sq.cell);
           }} />
         )}
-        <Standings data={data} myTeamId={myTeamId} />
         <Feed data={data} />
       </div>
     </div>
@@ -916,8 +953,9 @@ function LiveView({
 }
 
 function SelectedSquare({
-  data, sq, onTeam, decider, staff, busy, live, myTeamId, lookOn, act, onUndo, teamName,
+  onClose, data, sq, onTeam, decider, staff, busy, live, myTeamId, lookOn, act, onUndo, teamName,
 }: {
+  onClose: () => void;
   data: State;
   sq: Square;
   onTeam: boolean;
@@ -948,7 +986,7 @@ function SelectedSquare({
           : 'Open. Once called, finishing it fires at every rival.';
   const shotsHere = data.shots.filter((s) => s.cell === sq.cell && s.via !== 'sonar');
   return (
-    <Card className="flex flex-wrap items-center justify-between gap-4 space-y-0">
+    <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="flex min-w-0 flex-[1_1_18rem] items-center gap-3">
         <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-card-border bg-brown-dark">
           <ThingIcon src={sq.icon} alt="" size={40} />
@@ -968,7 +1006,7 @@ function SelectedSquare({
       </div>
       <div className="flex flex-col gap-2">
         {sq.points != null && (
-          <button type="button" onClick={() => openBoardTile(sq.tileId)} className="min-h-[44px] rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground hover:border-gold/60">
+          <button type="button" onClick={() => { onClose(); openBoardTile(sq.tileId); }} className="min-h-[44px] rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground hover:border-gold/60">
             Tile details and proof
           </button>
         )}
@@ -997,7 +1035,7 @@ function SelectedSquare({
           </div>
         )}
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -1147,33 +1185,31 @@ function CallsCard({
   );
 }
 
-function Standings({ data, myTeamId }: { data: State; myTeamId: number | null }) {
-  const rows = [...data.teams].sort((a, b) => (b.bonus ?? -1) - (a.bonus ?? -1) || (b.hits ?? -1) - (a.hits ?? -1));
+/** A square's popup: over the page, Escape or the backdrop closes it. A bottom sheet on a phone. */
+function SquarePopup({ onClose, title, children }: { onClose: () => void; title: string; children: ReactNode }) {
+  const ref = useModalA11y<HTMLDivElement>({ onClose });
   return (
-    <Card>
-      <SectionTitle>Fleet standings</SectionTitle>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-x-3 gap-y-1.5 text-sm">
-        <span className="text-xs text-text-muted">Fleet</span>
-        <span className="text-xs text-text-muted">Afloat</span>
-        <span className="text-xs text-text-muted">Hits</span>
-        <span className="text-xs text-text-muted">Bonus</span>
-        {rows.map((t) => (
-          <div key={t.id} className="contents">
-            <span className="flex min-w-0 items-center gap-2 truncate">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: t.color }} />
-              <span className="truncate">{t.name}{t.id === myTeamId ? ' (you)' : ''}</span>
-            </span>
-            <span>{t.afloat ?? 'hidden'}</span>
-            <span>{t.hits ?? 'hidden'}</span>
-            <strong className={t.id === rows[0]?.id && t.bonus ? 'text-gold' : ''}>{t.bonus ?? 'hidden'}</strong>
-          </div>
-        ))}
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center" onClick={onClose}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        tabIndex={-1}
+        className="relative w-full max-w-xl rounded-xl border border-card-border bg-card-bg p-5 pr-12 shadow-2xl focus:outline-none"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-lg text-xl text-text-muted hover:text-foreground"
+        >
+          ×
+        </button>
+        {children}
       </div>
-      <p className="text-xs text-text-muted">
-        {data.rules.hitPoints} {data.rules.hitPoints === 1 ? 'point' : 'points'} a hit, +{data.rules.sinkPoints} for the hit that sinks a ship, on top of tile points.
-        {data.rules.endWhenSunk ? ' Sink every rival fleet to end it early.' : ''}
-      </p>
-    </Card>
+    </div>
   );
 }
 
