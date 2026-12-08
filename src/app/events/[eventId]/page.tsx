@@ -991,7 +991,7 @@ export default async function EventScoreboardPage({
         {gameModeKey && <GameModeBoard eventId={event.id} mode={gameModeKey} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient
-          hideTileList={gameModeKey === 'battleship'}
+          hideTileList={gameModeKey === 'battleship' || gameModeKey === 'elimination'}
             modeBonus={modeBonus}
           creator={isCreatorSpace(hostClan)}
           curtain={curtain}

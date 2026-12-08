@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import ThingIcon from '@/components/ThingIcon';
 import { clanFetch } from '@/lib/clanFetch';
+import { openBoardTile } from '@/hooks/useUrlTile';
 import { formatCountdown } from '@/lib/eventTime';
 import { ordinal, outWords } from '@/lib/gameModes/elimination';
 import type { EliminationView } from '@/lib/gameModes/eliminationDb';
@@ -144,69 +145,154 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
   const v = view;
   const live = v.phase === 'live';
   const ended = v.phase === 'ended';
-  const roundNow = live ? v.current : 0;
+  const afterFinal = live && v.current > v.roundTotal;
+  const roundNow = live && !afterFinal ? v.current : 0;
   const isFinal = roundNow === v.roundTotal;
   const left = v.cutAtMs != null ? v.cutAtMs - now : 0;
+  const thisRound = v.rounds.find((r) => r.n === roundNow) ?? null;
+  const fuse = thisRound ? Math.max(0, Math.min(1, (thisRound.endMs - now) / Math.max(1, thisRound.endMs - thisRound.startMs))) : 0;
+  const lastMinutes = live && !afterFinal && v.cutAtMs != null && left > 0 && left < 15 * 60_000;
+
+  // The bubble: the last safe team and the first one below the line.
+  const safeCount = v.standings.length - v.outThisRound;
+  const lastSafe = !v.standingsHidden && v.outThisRound > 0 && !isFinal ? v.standings[safeCount - 1] ?? null : null;
+  const firstOut = !v.standingsHidden && v.outThisRound > 0 && !isFinal ? v.standings[safeCount] ?? null : null;
+  const bubbleGap = lastSafe && firstOut ? (lastSafe.points ?? 0) - (firstOut.points ?? 0) : null;
+
+  // A cut in the last 15 minutes gets its moment.
+  const lastCut = v.feed.find((f) => f.kind === 'cut');
+  const freshCut = lastCut && now - Date.parse(lastCut.at) < 15 * 60_000 && now - Date.parse(lastCut.at) >= 0 ? lastCut : null;
+
+  const hiddenIn = (n: number) => v.pool.filter((p) => p.round === n && p.state === 'hidden').length;
+  const outIn = (n: number) => v.knockedOut.filter((t) => t.round === n);
+  const teamsLeft = v.standings.length;
+
+  const title = ended
+    ? 'Final placings'
+    : afterFinal
+      ? 'The final is over'
+      : live
+        ? (isFinal ? 'The final' : `Round ${roundNow} of ${v.roundTotal}`)
+        : 'Before the start';
+  const sub = ended
+    ? `${v.final?.[0]?.name ?? 'The winner'} is the last team standing.`
+    : afterFinal
+      ? 'The results land at the next check, any minute now.'
+      : live
+        ? isFinal
+          ? `${teamsLeft} teams left. Top team when the clock hits zero wins it all.`
+          : `${teamsLeft} teams left. ${v.outThisRound === 1 ? 'One goes' : `${v.outThisRound} go`} out when the clock hits zero.`
+        : `${v.plan.sentence}. ${v.plan.roundLabel} a round.`;
 
   return (
     <section className="mb-6 space-y-4" aria-labelledby="elimination-title">
       <style>{`
-        @keyframes elim-danger{0%,100%{background-color:rgba(183,68,44,.10)}50%{background-color:rgba(183,68,44,.24)}}
+        @keyframes elim-danger{0%,100%{background-color:rgba(183,68,44,.10)}50%{background-color:rgba(183,68,44,.26)}}
         .elim-danger{animation:elim-danger 1.8s ease-in-out infinite}
         @keyframes elim-tick{0%,100%{opacity:1}50%{opacity:.55}}
         .elim-tick{animation:elim-tick 1s steps(2) infinite}
-        @media (prefers-reduced-motion:reduce){.elim-danger,.elim-tick{animation:none}}
+        @keyframes elim-alarm{0%,100%{box-shadow:0 0 0 1px rgba(183,68,44,.6),0 0 0 0 rgba(255,90,60,0)}50%{box-shadow:0 0 0 1px rgba(255,120,90,.9),0 0 32px 4px rgba(255,90,60,.28)}}
+        .elim-alarm{animation:elim-alarm 1.2s ease-in-out infinite}
+        @keyframes elim-spark{0%,100%{opacity:1;transform:translate(50%,-50%) scale(1)}50%{opacity:.6;transform:translate(50%,-50%) scale(1.5)}}
+        .elim-spark{animation:elim-spark .5s ease-in-out infinite}
+        @keyframes elim-slam{0%{transform:scale(1.25);opacity:0}60%{transform:scale(.97);opacity:1}100%{transform:scale(1)}}
+        .elim-slam{animation:elim-slam .5s cubic-bezier(.2,.8,.3,1.2) both}
+        @keyframes elim-sweep{from{background-position:-200% 0}to{background-position:200% 0}}
+        .elim-sweep{background-image:linear-gradient(100deg,transparent 30%,rgba(255,211,92,.10) 50%,transparent 70%);background-size:200% 100%;animation:elim-sweep 3.5s linear infinite}
+        @media (prefers-reduced-motion:reduce){.elim-danger,.elim-tick,.elim-alarm,.elim-spark,.elim-slam,.elim-sweep{animation:none}}
       `}</style>
 
-      {/* Header: where we are and the clock to the cut. */}
-      <div className="rounded-xl border border-card-border bg-card-bg p-4 sm:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-xs uppercase tracking-wide text-gold">Elimination</p>
-            <h2 id="elimination-title" className="text-xl font-bold text-foreground">
-              {ended ? 'Final placings' : live ? (isFinal ? 'The final' : `Round ${roundNow} of ${v.roundTotal}`) : 'Before the start'}
-            </h2>
-            <p className="mt-1 text-sm text-text-muted">{v.howTo}</p>
+      {/* The banner: where we are, how many are left, and the clock to the cut. */}
+      <div className={`relative overflow-hidden rounded-xl border bg-card-bg p-4 sm:p-5 ${lastMinutes ? 'elim-alarm border-[#b7442c]' : 'border-card-border'}`}>
+        {live && !afterFinal && <div aria-hidden className="elim-sweep pointer-events-none absolute inset-0" />}
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <div className="h-5 w-1 rounded bg-gold" />
+              <span className="text-xs font-semibold uppercase tracking-widest text-text-muted">
+                Elimination, {v.teamCount} teams{live && !afterFinal ? `, ${teamsLeft} left` : ''}
+              </span>
+            </div>
+            <h2 id="elimination-title" className="text-2xl font-extrabold text-foreground sm:text-3xl">{title}</h2>
+            <p className="text-sm text-text-muted">{sub}</p>
+            {live && !afterFinal && <p className="text-sm text-gold">{v.howTo}</p>}
           </div>
-          {live && v.cutAtMs != null && (
-            <div className="rounded-lg border border-gold/40 bg-brown-dark px-4 py-2 text-right">
-              <div className="text-[11px] text-text-muted">{isFinal ? 'Final ends in' : `Round ${roundNow} cut in`}</div>
-              <div className={`font-mono text-2xl font-bold tabular-nums text-gold ${left < 3_600_000 ? 'elim-tick' : ''}`}>{clock(left)}</div>
-              <div className="text-[11px] text-text-muted">{isFinal ? 'top team wins' : outWords(v.outThisRound)}</div>
+          {live && !afterFinal && v.cutAtMs != null && (
+            <div className="w-full rounded-xl border border-[#b7442c] bg-brown-dark/80 px-4 py-3 sm:w-auto sm:min-w-[15rem]">
+              <div className="text-xs text-text-muted">{isFinal ? 'The final ends in' : `Round ${roundNow} cut in`}</div>
+              <div className={`font-mono text-3xl font-extrabold tabular-nums text-[#ff9a85] sm:text-4xl ${left < 3_600_000 ? 'elim-tick' : ''}`}>{clock(left)}</div>
+              <div className="relative mt-2 h-1.5 rounded-full bg-[#2a221b]" aria-hidden>
+                <div className="h-full rounded-full bg-gradient-to-r from-[#b7442c] to-[#ffb35c]" style={{ width: `${fuse * 100}%` }} />
+                <span className="elim-spark absolute top-1/2 h-2.5 w-2.5 rounded-full bg-[#ffd35c] shadow-[0_0_10px_3px_rgba(255,180,80,.7)]" style={{ right: `${100 - fuse * 100}%` }} />
+              </div>
+              <div className="mt-1.5 text-xs font-semibold text-[#ff9a85]">{isFinal ? 'Top team wins' : outWords(v.outThisRound)}</div>
             </div>
           )}
         </div>
-        {!live && !ended && (
-          <p className="mt-3 text-sm text-foreground/85">
-            {v.plan.sentence}. {v.plan.roundLabel} a round
-            {v.startMs != null ? `, starting ${new Date(v.startMs).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}.
-          </p>
+
+        {/* The bubble. */}
+        {live && !afterFinal && lastSafe && firstOut && (
+          <div className="relative mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#b7442c]/60 bg-[#b7442c]/10 px-3 py-2 text-sm">
+            <span className="text-xs font-bold uppercase tracking-wide text-[#ff9a85]">On the bubble</span>
+            <span className="text-foreground">
+              <strong style={{ color: firstOut.color }}>{firstOut.name}</strong>
+              {bubbleGap === 0
+                ? <> are level with <strong style={{ color: lastSafe.color }}>{lastSafe.name}</strong>. The next tile decides it.</>
+                : <> are {bubbleGap} {bubbleGap === 1 ? 'point' : 'points'} behind <strong style={{ color: lastSafe.color }}>{lastSafe.name}</strong>. One tile could flip it.</>}
+            </span>
+            {v.myLine && !isFinal && (
+              <span className={`ml-auto text-xs font-semibold ${v.myLine.danger ? 'text-[#ff9a85]' : 'text-accent-green-light'}`}>
+                {v.myLine.danger ? (v.myLine.gap === 0 ? "You're below the line on ties." : `You're below the line, ${v.myLine.gap} behind.`) : v.myLine.gap === 0 ? "You're safe, but only on ties." : `You're safe by ${v.myLine.gap}.`}
+              </span>
+            )}
+          </div>
         )}
 
-        {/* The round strip. */}
-        <ol className="mt-4 flex gap-2 overflow-x-auto pb-1">
+        {/* The rounds. */}
+        <ol className="relative mt-4 grid grid-cols-1 gap-2 sm:[grid-template-columns:var(--elim-cols)]" style={{ ['--elim-cols' as string]: `repeat(${Math.max(1, v.rounds.length)}, minmax(0, 1fr))` }}>
           {v.rounds.map((r) => {
-            const now = r.status === 'now' && live;
-            const done = r.status === 'done';
+            const isNow = r.status === 'now' && live && !afterFinal;
+            const done = r.status === 'done' || afterFinal || ended;
+            const gone = outIn(r.n);
+            const waitMs = r.startMs - now;
+            const locked = !done && !isNow;
             return (
               <li
                 key={r.n}
-                className={`min-w-[7.5rem] flex-1 rounded-lg border px-3 py-2 ${now ? 'border-gold bg-gold/10' : 'border-card-border bg-brown-dark'}`}
-                aria-current={now ? 'step' : undefined}
+                aria-current={isNow ? 'step' : undefined}
+                className={`relative min-w-0 rounded-lg border px-3 py-2 ${isNow ? 'border-gold bg-gold/10' : done ? 'border-card-border bg-brown-dark/60' : 'border-dashed border-card-border bg-brown-dark/40'}`}
               >
-                <div className={`text-xs font-semibold ${now ? 'text-gold' : done ? 'text-text-muted' : 'text-foreground'}`}>
-                  {r.final ? 'Final' : `Round ${r.n}`}
-                  {v.startMs != null && <span className="font-normal text-text-muted"> {when(r.startMs)}</span>}
+                <div className="flex items-baseline justify-between gap-2 text-xs">
+                  <strong className={isNow ? 'text-gold' : done ? 'text-text-muted' : 'text-foreground'}>{r.final ? 'Final' : `Round ${r.n}`}</strong>
+                  {v.startMs != null && <span className="truncate text-text-muted">{when(r.startMs)}</span>}
                 </div>
-                <div className={`text-sm ${done ? 'text-text-muted' : 'text-foreground'}`}>{r.final ? `${r.teams} left` : `${r.teams} teams`}</div>
-                <div className={`text-[11px] ${now ? 'text-red-300' : 'text-text-muted'}`}>
-                  {r.final ? 'winner takes it' : done ? `${r.out} out, done` : outWords(r.out)}
-                </div>
+                <div className={`text-sm font-semibold ${done ? 'text-text-muted' : 'text-foreground'}`}>{r.final ? `Final ${r.teams}` : `${r.teams} teams`}</div>
+                {done && gone.length > 0 ? (
+                  <div className="truncate text-xs text-[#ff9a85]">
+                    <span className="line-through decoration-[#ff9a85]/70">{gone.map((t) => t.name).join(', ')}</span> out
+                  </div>
+                ) : isNow ? (
+                  <div className="text-xs font-semibold text-[#ff9a85]">{r.final ? 'Winner takes it' : outWords(r.out)}</div>
+                ) : locked ? (
+                  <div className="text-xs text-text-muted">
+                    {hiddenIn(r.n) > 0 ? `${hiddenIn(r.n)} tiles, sealed` : 'Sealed'}{waitMs > 0 ? `, opens in ${formatCountdown(waitMs)}` : ''}
+                  </div>
+                ) : (
+                  <div className="text-xs text-text-muted">{r.final ? 'Winner decided' : 'Done'}</div>
+                )}
               </li>
             );
           })}
         </ol>
       </div>
+
+      {/* A fresh knockout gets its moment. */}
+      {freshCut && (
+        <div className="elim-slam rounded-xl border border-[#b7442c] bg-[#b7442c]/15 px-4 py-3">
+          <div className="text-xs font-extrabold uppercase tracking-[0.2em] text-[#ff9a85]">Knocked out</div>
+          <div className="text-lg font-bold text-foreground">{freshCut.text}</div>
+        </div>
+      )}
 
       {/* Knocked out? You keep playing. */}
       {v.viewer.out && !ended && (
@@ -226,6 +312,125 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
       )}
 
       {note && <p className={`text-sm ${note.ok ? 'text-accent-green-light' : 'text-red-400'}`}>{note.text}</p>}
+
+      {/* The draft. */}
+      {v.draft && <DraftPanel v={v} now={now} busy={busy} act={act} />}
+
+      {/* Final placings: a podium, then the rest in the order they fell. */}
+      {ended && v.final && (
+        <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
+          <SectionTitle>Last team standing</SectionTitle>
+          <ol className="space-y-1.5">
+            {[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => (
+              <li key={t.teamId} className={`flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 ${i === 0 ? 'elim-slam border-gold bg-gold/10' : 'border-card-border bg-brown-dark'}`}>
+                <span className={`w-10 text-sm tabular-nums ${i === 0 ? 'font-bold text-gold' : 'text-text-muted'}`}>{ordinal(i + 1)}</span>
+                <span aria-hidden className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
+                <span className={`flex-1 truncate ${i === 0 ? 'text-base font-bold text-gold' : 'text-sm text-foreground'}`}>{t.name}</span>
+                <span className="text-xs text-text-muted">{i === 0 ? 'Winner' : t.note}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {live && !afterFinal && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+          {/* This round's tiles. */}
+          <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
+            <SectionTitle aside={`${v.tiles.length} ${v.tiles.length === 1 ? 'tile' : 'tiles'}, points reset each round`}>{isFinal ? 'The final’s board' : 'This round’s board'}</SectionTitle>
+            {v.tiles.length === 0 ? (
+              <p className="text-sm text-text-muted">No tiles open this round. Event points decide ties.</p>
+            ) : (
+              <ul className="space-y-2">
+                {v.tiles.map((t) => {
+                  const pct = t.teamsDone != null && teamsLeft > 0 ? Math.round((t.teamsDone / teamsLeft) * 100) : null;
+                  return (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => openBoardTile(t.id)}
+                        className={`flex min-h-14 w-full items-center gap-3 rounded-lg border px-3 py-2 text-left transition-colors hover:border-gold/60 ${t.mineDone ? 'border-accent-green-light/40 bg-accent-green-light/5' : 'border-card-border bg-brown-dark'}`}
+                      >
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#141010] ring-1 ring-card-border">
+                          <ThingIcon src={t.icon} alt="" size={30} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-foreground">{t.label}</span>
+                          <span className="block text-xs text-text-muted">
+                            {t.mineDone ? 'Your team has it.' : v.viewer.teamId != null ? 'Not done yet.' : 'Open.'}
+                            {t.teamsDone != null ? ` ${t.teamsDone} of ${teamsLeft} teams have it.` : ''}
+                          </span>
+                        </span>
+                        {pct != null && (
+                          <span className="hidden h-2 w-24 overflow-hidden rounded-full bg-[#2a221b] sm:block" aria-hidden>
+                            <span className="block h-full rounded-full bg-gold" style={{ width: `${pct}%` }} />
+                          </span>
+                        )}
+                        <strong className="w-10 text-right text-sm tabular-nums text-gold">+{t.points}</strong>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="text-xs text-text-muted">Tap a tile for its details and to send proof.</p>
+          </div>
+
+          {/* Round standings with the cut line. */}
+          <Standings v={v} />
+        </div>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* The shrinking pool. */}
+        {(live || ended) && v.pool.some((t) => t.state !== 'spare') && (
+          <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
+            <SectionTitle aside={`${v.pool.filter((t) => t.state === 'gone').length} gone, ${v.pool.filter((t) => t.state === 'hidden').length} sealed`}>The board shrinks</SectionTitle>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-1.5">
+              {v.pool
+                .filter((t) => t.state !== 'spare')
+                .map((t, i) => (
+                  <div
+                    key={i}
+                    title={t.label ?? (t.round ? `Sealed until round ${t.round}` : 'Sealed')}
+                    className={`relative flex aspect-square min-h-11 items-center justify-center rounded-md border ${
+                      t.state === 'live' ? 'border-gold bg-gold/10' : t.state === 'gone' ? 'border-card-border bg-brown-dark opacity-40' : 'border-dashed border-card-border bg-brown-dark/50'
+                    }`}
+                  >
+                    {t.state === 'hidden' ? (
+                      <span className="flex flex-col items-center text-[10px] leading-tight text-text-muted">
+                        <svg aria-hidden viewBox="0 0 16 16" className="h-3.5 w-3.5 fill-current opacity-70"><path d="M5 7V5a3 3 0 0 1 6 0v2h1v7H4V7zm1.5 0h3V5a1.5 1.5 0 0 0-3 0z" /></svg>
+                        {t.round === v.roundTotal ? 'Final' : t.round ? `R${t.round}` : ''}
+                      </span>
+                    ) : (
+                      <>
+                        <ThingIcon src={t.icon} alt={t.label ?? ''} size={28} />
+                        {t.state === 'gone' && <span aria-hidden className="absolute left-1 right-1 top-1/2 h-0.5 -rotate-[20deg] bg-[#b7442c]" />}
+                      </>
+                    )}
+                  </div>
+                ))}
+            </div>
+            <p className="text-xs text-text-muted">Each round opens a few tiles and closes them at the cut. The hardest come first, so later rounds are short and frantic. Struck tiles are gone; sealed ones open in their round.</p>
+          </div>
+        )}
+
+        {/* Knocked-out teams. */}
+        {!ended && v.knockedOut.length > 0 && (
+          <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
+            <SectionTitle aside={`${v.knockedOut.length} of ${v.teamCount} teams`}>Knocked out</SectionTitle>
+            <ul className="space-y-1.5">
+              {v.knockedOut.map((t) => (
+                <li key={t.teamId} className="flex min-h-11 items-center gap-3 rounded-lg border border-card-border bg-brown-dark/60 px-3 py-2">
+                  <span aria-hidden className="h-3 w-3 shrink-0 rounded-full opacity-50 grayscale" style={{ background: t.color }} />
+                  <span className="flex-1 truncate text-sm text-text-muted line-through decoration-[#b7442c]">{t.name}</span>
+                  <span className="text-xs text-[#ff9a85]">Out in round {t.round}, {ordinal(t.place)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
 
       {/* Staff controls. */}
       {v.staff && (live || v.staff.undo) && (
@@ -261,124 +466,40 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
         </div>
       )}
 
-      {/* The draft. */}
-      {v.draft && <DraftPanel v={v} now={now} busy={busy} act={act} />}
-
-      {/* Final placings. */}
-      {ended && v.final && (
-        <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
-          <SectionTitle>Final placings</SectionTitle>
-          <ol className="space-y-1.5">
-            {[...v.final.map((t) => ({ ...t, note: 'reached the final' })), ...v.knockedOut.map((t) => ({ ...t, note: `out in round ${t.round}` }))].map((t, i) => (
-              <li key={t.teamId} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${i === 0 ? 'border-gold bg-gold/10' : 'border-card-border bg-brown-dark'}`}>
-                <span className={`w-10 text-sm tabular-nums ${i === 0 ? 'text-gold font-bold' : 'text-text-muted'}`}>{ordinal(i + 1)}</span>
-                <span aria-hidden className="h-3 w-3 shrink-0 rounded-full" style={{ background: t.color }} />
-                <span className="flex-1 truncate text-sm text-foreground">{t.name}</span>
-                <span className="text-xs text-text-muted">{t.note}</span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-
-      {live && (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {/* This round's tiles. */}
-          <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
-            <SectionTitle aside={`${v.tiles.length} tiles, points count for this round only`}>{isFinal ? 'The final’s tiles' : 'This round’s tiles'}</SectionTitle>
-            {v.tiles.length === 0 ? (
-              <p className="text-sm text-text-muted">No tiles open this round. Event points decide ties.</p>
-            ) : (
-              <ul className="space-y-2">
-                {v.tiles.map((t) => (
-                  <li key={t.id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${t.mineDone ? 'border-accent-green-light/40 bg-accent-green-light/5' : 'border-card-border bg-brown-dark'}`}>
-                    <ThingIcon src={t.icon} alt="" size={32} />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-medium text-foreground">{t.label}</div>
-                      <div className="text-[11px] text-text-muted">
-                        {t.mineDone ? 'Your team has it. ' : v.viewer.teamId != null ? 'Not done yet. ' : ''}
-                        {t.teamsDone != null ? `${t.teamsDone} ${t.teamsDone === 1 ? 'team has' : 'teams have'} it.` : ''}
-                      </div>
-                    </div>
-                    <span className="text-sm font-semibold tabular-nums text-gold">+{t.points}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          {/* Round standings with the cut line. */}
-          <Standings v={v} />
-        </div>
-      )}
-
-      {/* The shrinking pool. */}
-      {(live || ended) && v.pool.length > 0 && (
-        <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-3">
-          <SectionTitle>The board shrinks</SectionTitle>
-          <div className="flex flex-wrap gap-1.5">
-            {v.pool
-              .filter((t) => t.state !== 'spare')
-              .map((t, i) => (
-                <div
-                  key={i}
-                  title={t.label ?? (t.round ? `Opens in round ${t.round}` : 'Hidden')}
-                  className={`flex h-11 w-11 items-center justify-center rounded-md border ${
-                    t.state === 'live' ? 'border-gold bg-gold/10' : t.state === 'gone' ? 'border-card-border bg-brown-dark opacity-35' : 'border-card-border bg-brown-dark'
-                  }`}
-                >
-                  {t.state === 'hidden' ? (
-                    <span className="text-[10px] text-text-muted">{t.round ? `R${t.round}` : '?'}</span>
-                  ) : (
-                    <span className={t.state === 'gone' ? 'relative' : ''}>
-                      <ThingIcon src={t.icon} alt={t.label ?? ''} size={28} />
-                      {t.state === 'gone' && <span aria-hidden className="absolute left-0 right-0 top-1/2 h-px -rotate-45 bg-red-400" />}
-                    </span>
-                  )}
-                </div>
-              ))}
-          </div>
-          <p className="text-xs text-text-muted">
-            Each round opens a few tiles and closes them at the cut. The hardest ones come first, so later rounds are short and frantic. Faded tiles are gone; the rest open in their round.
-          </p>
-        </div>
-      )}
-
-      {/* Knocked-out teams. */}
-      {!ended && v.knockedOut.length > 0 && (
-        <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-2">
-          <SectionTitle>Knocked out</SectionTitle>
-          <ul className="flex flex-wrap gap-2">
-            {v.knockedOut.map((t) => (
-              <li key={t.teamId} className="flex items-center gap-2 rounded-lg border border-card-border bg-brown-dark px-3 py-1.5 text-sm text-text-muted">
-                <span aria-hidden className="h-2.5 w-2.5 rounded-full opacity-60" style={{ background: t.color }} />
-                <span className="line-through decoration-red-400/70">{t.name}</span>
-                <span className="text-[11px]">round {t.round}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {/* The feed. */}
       {v.feed.length > 0 && (
         <div className="rounded-xl border border-card-border bg-card-bg p-4 space-y-2">
           <SectionTitle>What happened</SectionTitle>
           <ul className="space-y-1.5">
-            {v.feed.slice(0, 12).map((f) => (
-              <li key={f.id} className="flex gap-3 text-sm">
-                <span className="w-14 shrink-0 text-[11px] tabular-nums text-text-muted">
-                  {new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-                </span>
-                <span className={f.kind === 'cut' ? 'text-red-300' : f.kind === 'cut-undone' ? 'text-accent-green-light' : 'text-foreground/85'}>{f.text}</span>
-              </li>
-            ))}
+            {v.feed.slice(0, 12).map((f) => {
+              const tag = FEED_TAG[f.kind] ?? null;
+              return (
+                <li key={f.id} className="flex gap-3 text-sm">
+                  <span className="w-14 shrink-0 pt-0.5 text-[11px] tabular-nums text-text-muted">
+                    {new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                  <span className="text-foreground/85">
+                    {tag && <strong className={`mr-1.5 ${tag.cls}`}>{tag.word}</strong>}
+                    {f.text}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
     </section>
   );
 }
+
+const FEED_TAG: Record<string, { word: string; cls: string }> = {
+  cut: { word: 'OUT', cls: 'text-[#ff9a85]' },
+  'cut-undone': { word: 'BACK', cls: 'text-accent-green-light' },
+  round: { word: 'ROUND', cls: 'text-gold' },
+  move: { word: 'MOVE', cls: 'text-[#8fd0ea]' },
+  draft: { word: 'DRAFT', cls: 'text-[#8fd0ea]' },
+  hold: { word: 'HOLD', cls: 'text-gold' },
+};
 
 function Standings({ v }: { v: EliminationView }) {
   const isFinal = v.current === v.roundTotal;
@@ -393,9 +514,9 @@ function Standings({ v }: { v: EliminationView }) {
           {isFinal
             ? `You're ${ordinal(v.myLine.place)}.`
             : v.myLine.danger
-              ? `You're ${ordinal(v.myLine.place)}, ${outWords(v.myLine.out)}, ${v.myLine.gap} behind.`
+              ? `You're ${ordinal(v.myLine.place)}, ${outWords(v.myLine.out)}, ${v.myLine.gap === 0 ? 'level on points' : `${v.myLine.gap} behind`}.`
               : v.myLine.out
-                ? `You're ${ordinal(v.myLine.place)}, ${v.myLine.gap} clear of the line.`
+                ? v.myLine.gap === 0 ? `You're ${ordinal(v.myLine.place)}, level with the line. Ties go to event points.` : `You're ${ordinal(v.myLine.place)}, ${v.myLine.gap} clear of the line.`
                 : `You're ${ordinal(v.myLine.place)}.`}
         </p>
       )}
