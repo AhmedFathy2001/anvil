@@ -177,7 +177,7 @@ test('poses: walk while moving, the next tick\'s pose once arrived', () => {
 const N = (key: string, x: number, y: number, tile: [number, number] | null, more: unknown[] = [], o: { anim?: number; pose?: number; ori?: number } = {}) =>
   [key, -1, x, y, o.ori ?? 0, o.anim ?? -1, o.pose ?? 808, -1, -1, 0, null, tile ? (tile[0] << 16) | tile[1] : null, ...more] as unknown as ReplayActor;
 
-test('new fields: game cycles time the ticks, the client steps along true tiles', () => {
+test('new fields: game cycles time the ticks; the walk follows the recorded spots evenly', () => {
   const c = (t: number) => t * 128 + 64;
   // Walking east a tile a tick: the true tile leads, the drawn spot follows a little behind it (4
   // units a cycle is 32 cycles a tile against 30-cycle ticks).
@@ -194,7 +194,7 @@ test('new fields: game cycles time the ticks, the client steps along true tiles'
   const tl = buildTimeline(frames, () => undefined, () => undefined, { timing });
   assert.deepEqual(tl.times, [0, 600, 1220, 1800, 2400], 'ticks at their recorded game cycle');
   const p = tl.tracks.get('p')!;
-  assert.ok(p.sim, 'true tiles: the client stepping is replayed');
+  assert.equal(p.sim, undefined, 'drawn from the recorded spots, not a re-stepped path');
   // Never stands still between ticks while the path has steps queued: an even walk.
   let stalls = 0;
   let last = actorStateAt(tl, p, 640, timing)!.x;
@@ -205,10 +205,9 @@ test('new fields: game cycles time the ticks, the client steps along true tiles'
     last = x;
   }
   assert.equal(stalls, 0);
-  // 4 units a cycle is a little under a tile a tick, so it runs behind, as the client does, and
-  // arrives on the last true tile a few cycles after that tick.
+  // Standing at the last recorded spot after it.
   const end = actorStateAt(tl, p, 2590, timing)!;
-  assert.equal(end.x, c(13), 'arrives on the last true tile');
+  assert.equal(end.x, c(12) + 104, 'stands where it was last recorded');
   assert.equal(end.moving, false);
 });
 
@@ -227,8 +226,7 @@ test('hostile game cycles fall back to tick time and allocate nothing big', () =
   ]) {
     const tl = buildTimeline(mk(bad), () => undefined);
     assert.deepEqual(tl.times, [0, 600, 1200], `fell back for ${JSON.stringify(bad)}`);
-    const sim = tl.tracks.get('p')!.sim!;
-    assert.ok(sim.x.length <= 3 * 30 + 31);
+    assert.equal(tl.tracks.get('p')!.sim, undefined);
   }
 });
 

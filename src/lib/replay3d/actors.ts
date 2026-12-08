@@ -55,6 +55,8 @@ export const RUN_STEP = 8;
 const RUN_UNITS = 160;
 /** The longest absence (ticks) bridged as if the actor had stayed; a longer one is a real exit. */
 export const MAX_GAP_TICKS = 4;
+/** The most a gap's slide may cover a tick (1/128 tile): a little over running's two tiles. */
+const RUN_GAP_UNITS = 128 * 2.25;
 /** A move longer than this (1/128 tile, on its longer axis) in one tick is a teleport. */
 export const TELEPORT_UNITS = 128 * 4;
 /** Orientation units a millisecond (32 a cycle). */
@@ -210,7 +212,9 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
     if (last >= 0 && gap > 0 && gap <= maxGap) {
       const from = ticks[last]!;
       // The npc id must match (a key is reused only by the same actor), else it is a different one.
-      if (from[1] === a[1]) {
+      // Farther than running could take it in the gap is a teleport or another life: no slide.
+      const far = Math.max(Math.abs(a[2] - from[2]), Math.abs(a[3] - from[3])) > (gap + 1) * RUN_GAP_UNITS;
+      if (from[1] === a[1] && !far) {
         for (let j = last + 1; j < i; j++) {
           const u = (j - last) / (i - last);
           const moved = from[2] !== a[2] || from[3] !== a[3];
@@ -352,7 +356,9 @@ export function buildTimeline(
   const duration = times.length ? times[times.length - 1] + TICK_MS : 0;
   const tl: Timeline = { times, skips, duration, planes: frames.map((f) => f[1]), tracks };
   for (const track of tracks.values()) {
-    if (track.samples.some((x) => x?.tileX != null && !x.filled)) track.sim = simulate(tl, track, opts);
+    // Positions come straight from the recorded ones (the client's own, each tick): a re-stepped path
+    // drifted from them and snapped back every tick. simulate() stays for a later, measured return.
+    void simulate;
   }
   return tl;
 }
@@ -527,16 +533,24 @@ export function moveAt(x0: number, y0: number, x1: number, y1: number, dt: numbe
   const d = Math.max(Math.abs(dx), Math.abs(dy));
   if (d === 0) return [x0, y0];
   if (d > TELEPORT_UNITS) return [x0, y0];
-  const step = Math.max(d > RUN_UNITS ? RUN_STEP : WALK_STEP, (d * CYCLE_MS) / span);
+  const step = paceOf(d, span);
   const go = (step * Math.max(0, dt)) / CYCLE_MS;
   return [x0 + Math.sign(dx) * Math.min(Math.abs(dx), go), y0 + Math.sign(dy) * Math.min(Math.abs(dy), go)];
+}
+
+/** Units a cycle for a move of `d` over a tick of `span` ms: the client's walk or run step, or spread over
+ * the whole tick when the move nearly fills it (a steady walk on a slightly long tick never pauses). */
+function paceOf(d: number, span: number): number {
+  const client = d > RUN_UNITS ? RUN_STEP : WALK_STEP;
+  const even = (d * CYCLE_MS) / span;
+  return even >= client * 0.85 ? even : client;
 }
 
 /** How long (ms) the move from one sample to the next takes (moveAt's pace); 0 when it stays. */
 export function moveMs(dx: number, dy: number, span = TICK_MS): number {
   const d = Math.max(Math.abs(dx), Math.abs(dy));
   if (d === 0 || d > TELEPORT_UNITS) return 0;
-  const step = Math.max(d > RUN_UNITS ? RUN_STEP : WALK_STEP, (d * CYCLE_MS) / span);
+  const step = paceOf(d, span);
   return (d / step) * CYCLE_MS;
 }
 
@@ -614,8 +628,10 @@ export function actorStateAt(
     orientation = (pr + dr * f + 2048) % 2048;
     moving = sim.moved[i] === 1;
   } else if (next) {
-    [x, y] = moveAt(s.x, s.y, next.x, next.y, dt);
-    const took = moveMs(next.x - s.x, next.y - s.y);
+    // Paced to this tick's real length (ticks run 570 to 630 ms), so a steady walk never waits.
+    const span = tick + 1 < tl.times.length ? tl.times[tick + 1] - t : TICK_MS;
+    [x, y] = moveAt(s.x, s.y, next.x, next.y, dt, span);
+    const took = moveMs(next.x - s.x, next.y - s.y, span);
     moving = took > 0 && dt < took;
     arrived = took > 0 && !moving;
     orientation = turnAt(s.orientation, next.orientation, dt);
