@@ -1,0 +1,46 @@
+/**
+ * Fetches what the interface overlay draws: the item configs and inventory models of every item the
+ * replay's inventory and equipment hold, the texture definitions (textured item faces take their
+ * texture's average colour), and the interface sprites and fonts (plan.ts). Groups the scene already
+ * fetched are not fetched twice.
+ */
+import { CONFIG, IDX, type ReplayCache } from '../cache';
+import type { GroupRef } from '../flatStore';
+import { iconModelIds } from './itemIcon';
+import { hudNeeds, type HudNeeds } from './plan';
+
+export interface HudPrefetchStats {
+  bytes: number;
+  requests: number;
+  needs: HudNeeds;
+}
+
+export async function prefetchHud(
+  cache: ReplayCache,
+  frames: readonly (readonly unknown[])[],
+  opts: { signal?: AbortSignal } = {},
+): Promise<HudPrefetchStats> {
+  const { store } = cache;
+  const b0 = store.bytesFetched;
+  const r0 = store.requests;
+  const needs = hudNeeds(frames);
+  await store.fetchGroups(
+    [
+      [IDX.META, IDX.CONFIGS],
+      [IDX.META, IDX.TEXTURES],
+    ],
+    opts.signal,
+  );
+  const first: GroupRef[] = needs.spriteIds.map((s) => [IDX.SPRITES, s] as const);
+  if (needs.objIds.length) first.push([IDX.CONFIGS, CONFIG.OBJ], [IDX.TEXTURES, 0]);
+  await store.fetchGroups(first, opts.signal);
+  if (needs.objIds.length) {
+    const models = new Set<number>();
+    for (const id of needs.objIds) for (const m of iconModelIds(cache, id)) models.add(m);
+    await store.fetchGroups(
+      [...models].map((m) => [IDX.MODELS, m] as const),
+      opts.signal,
+    );
+  }
+  return { bytes: store.bytesFetched - b0, requests: store.requests - r0, needs };
+}

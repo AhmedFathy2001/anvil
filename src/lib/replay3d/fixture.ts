@@ -3,7 +3,8 @@
  * (/replay/0/3d?fixture=1, development only), 12 ticks in Lumbridge castle courtyard: the player in
  * iron armour casts Wind Strike at a goblin walking up to him (cast graphic, projectile, impact
  * graphic, hitsplats, health bars), the goblin fights back, another player runs past and a cow
- * wanders. Ids are from cache 2778.
+ * wanders. The player's interface (items, prayers, orbs, xp
+ * drops) rides along in frame element 5. Ids are from cache 2778.
  */
 import type { ReplayActor } from './planner';
 import type { Replay3D } from './index';
@@ -85,9 +86,35 @@ const shots: Record<number, unknown[][]> = {
   1: [[91, 'me', 'n101', 3222, 3218, 3226, 3219, 56]],
 };
 
+/**
+ * The player's interface (frame element 5): the full state on the first tick, then only what changed.
+ * Stacks show the three stack-number colours (coins in millions, fire runes in thousands, the rest
+ * plain), a banknote, worn iron gear, Protect from Melee and Piety on, then the fight's xp drops and hits on the orbs.
+ */
+const UI: Record<number, Record<string, unknown>> = {
+  0: {
+    inv: [995, 12_345_678, 385, 1, 385, 1, 385, 1, 2434, 1, 560, 2000, 554, 150_000, 380, 50, 1333, 1, 4151, 1, 12006, 1, 6585, 1, ...Array(16 * 2).fill(-1)],
+    eq: [1153, 1, -1, 0, 1704, 1, 1323, 1, 1115, 1, 1191, 1, -1, 0, 1067, 1, -1, 0, -1, 0, -1, 0, -1, 0, 2550, 1, 882, 150],
+    pray: (1 << 14) | (1 << 26),
+    orbs: [72, 99, 43, 70, 86, 100],
+  },
+  // Ate a lobster before the fight.
+  2: { orbs: [80, 99, 42, 70, 86, 100], inv: [995, 12_345_678, -1, 0, 385, 1, 385, 1, 2434, 1, 560, 2000, 554, 150_000, 380, 50, 1333, 1, 4151, 1, 12006, 1, 6585, 1] },
+  // Wind Strike lands: magic and hitpoints xp; Piety goes off.
+  3: { xp: [6, 22, 3, 10], orbs: [80, 99, 41, 70, 85, 75], pray: 1 << 14 },
+  6: { orbs: [78, 99, 40, 70, 86, 75] },
+  // The kick lands.
+  8: { xp: [2, 28, 3, 9] },
+  10: { orbs: [76, 99, 39, 70, 87, 75] },
+};
+
 export const FIXTURE_REPLAY: Replay3D = {
   v: 1,
-  frames: Array.from({ length: 12 }, (_, i) => [i * 600, 0, tick(i), hits[i] ?? [], shots[i] ?? []]),
+  frames: Array.from({ length: 12 }, (_, i) => {
+    const f: Replay3D['frames'][number] = [i * 600, 0, tick(i), hits[i] ?? [], shots[i] ?? []];
+    if (UI[i]) f.push(UI[i]);
+    return f;
+  }),
   looks: {
     // head, cape, amulet, weapon, torso, shield, arms, legs, hair, hands, boots, jaw; gender; colours
     me: [2048 + 1153, 0, 0, 2048 + 1323, 2048 + 1115, 2048 + 1191, 0, 2048 + 1067, 0, 256 + 33, 256 + 42, 0, 0, 0, 0, 0, 0, 0],

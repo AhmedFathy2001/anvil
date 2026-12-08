@@ -269,3 +269,6 @@ export function replayNeedsAll(
   }
   return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds) };
 }
+
+/** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
+export { hudNeeds, type HudNeeds } from './hud/plan';

@@ -1,0 +1,172 @@
+/**
+ * The player's own interface at any tick of a replay, from the frames' `ui` element (lib/clipReplay):
+ * the first frame carries the full state, later frames carry only the keys that changed that tick.
+ * `xp` is an event (experience gained that tick), not state: it never carries over.
+ *
+ * Pure: frames in, plain objects out. Unchanged parts are shared between ticks, so a whole-replay
+ * timeline costs little.
+ */
+
+/** One container slot. `id` -1 is empty. */
+export interface HudItem {
+  id: number;
+  qty: number;
+}
+
+export interface HudOrbs {
+  hp: number;
+  maxHp: number;
+  prayer: number;
+  maxPrayer: number;
+  /** Run energy, 0-100. */
+  run: number;
+  /** Special attack energy, 0-100. */
+  spec: number;
+}
+
+export interface HudXpDrop {
+  /** RuneLite Skill ordinal (attack 0, defence 1, strength 2, hitpoints 3, ...). */
+  skill: number;
+  amount: number;
+}
+
+export interface HudState {
+  /** Inventory (container 93), always 28 slots. */
+  inv: readonly HudItem[];
+  /** Equipment (container 94) by equipment slot, always 14 slots. */
+  eq: readonly HudItem[];
+  /** Varp 83: bit i on when the i-th standard prayer is active. */
+  pray: number;
+  orbs: HudOrbs | null;
+  /** Experience gained this tick (empty on most ticks). */
+  xp: readonly HudXpDrop[];
+  /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
+  known: boolean;
+}
+
+/** The `ui` element of a frame, as the plugin writes it. */
+export interface HudPatch {
+  inv?: number[];
+  eq?: number[];
+  pray?: number;
+  orbs?: number[];
+  xp?: number[];
+}
+
+export const INV_SLOTS = 28;
+export const EQ_SLOTS = 14;
+
+/** Equipment slot indexes (container 94). 6, 8 and 11 are the body's arms, hair and jaw: never items. */
+export const EQ = { HEAD: 0, CAPE: 1, AMULET: 2, WEAPON: 3, BODY: 4, SHIELD: 5, LEGS: 7, GLOVES: 9, BOOTS: 10, RING: 12, AMMO: 13 } as const;
+
+const EMPTY: HudItem = Object.freeze({ id: -1, qty: 0 });
+const NO_XP: readonly HudXpDrop[] = Object.freeze([]);
+
+export const EMPTY_HUD: HudState = Object.freeze({
+  inv: Object.freeze(Array.from({ length: INV_SLOTS }, () => EMPTY)),
+  eq: Object.freeze(Array.from({ length: EQ_SLOTS }, () => EMPTY)),
+  pray: 0,
+  orbs: null,
+  xp: NO_XP,
+  known: false,
+});
+
+const int = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback);
+
+/** `[id, qty, id, qty, ...]` into `size` slots (missing slots empty; extra pairs dropped). */
+export function parseItems(flat: unknown, size: number): HudItem[] {
+  const out: HudItem[] = [];
+  const arr = Array.isArray(flat) ? flat : [];
+  for (let i = 0; i < size; i++) {
+    const id = int(arr[i * 2], -1);
+    const qty = int(arr[i * 2 + 1]);
+    out.push(id < 0 ? EMPTY : { id, qty });
+  }
+  return out;
+}
+
+export function parseOrbs(v: unknown): HudOrbs | null {
+  if (!Array.isArray(v) || v.length < 6) return null;
+  const [hp, maxHp, prayer, maxPrayer, run, spec] = v.map((n) => int(n));
+  return { hp, maxHp, prayer, maxPrayer, run, spec };
+}
+
+export function parseXp(v: unknown): HudXpDrop[] {
+  if (!Array.isArray(v)) return [];
+  const out: HudXpDrop[] = [];
+  for (let i = 0; i + 1 < v.length; i += 2) {
+    const skill = int(v[i], -1);
+    const amount = int(v[i + 1]);
+    if (skill >= 0 && amount > 0) out.push({ skill, amount });
+  }
+  return out;
+}
+
+/** The `ui` element of a frame (index 5), or undefined. */
+export function framePatch(frame: readonly unknown[] | undefined): HudPatch | undefined {
+  const ui = frame?.[5];
+  return ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as HudPatch) : undefined;
+}
+
+/** Same items as before? (keeps the previous array so unchanged containers stay shared) */
+function sameItems(a: readonly HudItem[], b: readonly HudItem[]): boolean {
+  for (let i = 0; i < a.length; i++) if (a[i].id !== b[i].id || a[i].qty !== b[i].qty) return false;
+  return true;
+}
+
+/** The state after one tick: `prev` patched by the tick's `ui` (xp replaced, never accumulated). */
+export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudState {
+  if (!patch) return prev.xp.length ? { ...prev, xp: NO_XP } : prev;
+  const next: HudState = { ...prev, xp: NO_XP, known: true };
+  if ('inv' in patch) {
+    const inv = parseItems(patch.inv, INV_SLOTS);
+    if (!sameItems(inv, prev.inv)) next.inv = inv;
+  }
+  if ('eq' in patch) {
+    const eq = parseItems(patch.eq, EQ_SLOTS);
+    if (!sameItems(eq, prev.eq)) next.eq = eq;
+  }
+  if ('pray' in patch) next.pray = int(patch.pray) >>> 0;
+  if ('orbs' in patch) next.orbs = parseOrbs(patch.orbs) ?? prev.orbs;
+  if ('xp' in patch) {
+    const xp = parseXp(patch.xp);
+    if (xp.length) next.xp = xp;
+  }
+  return next;
+}
+
+/** The interface at tick `index` (clamped), folding every frame's patch up to it. */
+export function hudStateAt(frames: readonly (readonly unknown[])[], index: number): HudState {
+  let s = EMPTY_HUD;
+  const end = Math.min(Math.floor(index), frames.length - 1);
+  for (let i = 0; i <= end; i++) s = applyHudPatch(s, framePatch(frames[i]));
+  return s;
+}
+
+/** The interface at every tick (index i = state after frame i). */
+export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[] {
+  const out: HudState[] = [];
+  let s = EMPTY_HUD;
+  for (const f of frames) out.push((s = applyHudPatch(s, framePatch(f))));
+  return out;
+}
+
+/** An xp drop still on screen: `tick` is the tick it was gained on. */
+export interface HudXpEvent extends HudXpDrop {
+  tick: number;
+}
+
+/**
+ * Xp drops gained in the `window` ticks up to and including `index`, oldest first (the renderer floats
+ * them up by age).
+ */
+export function recentXp(timeline: readonly HudState[], index: number, window = 4): HudXpEvent[] {
+  const out: HudXpEvent[] = [];
+  const at = Math.floor(index);
+  const end = Math.min(at, timeline.length - 1);
+  for (let i = Math.max(0, at - window + 1); i <= end; i++) for (const d of timeline[i].xp) out.push({ ...d, tick: i });
+  return out;
+}
+
+/** Whether standard prayer `bit` (varp 83 bit) is on. */
+export const prayerOn = (pray: number, bit: number) => ((pray >>> bit) & 1) === 1;
