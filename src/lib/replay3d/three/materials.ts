@@ -1,0 +1,110 @@
+/**
+ * The one material everything is drawn with: pre-lit vertex colours, optionally multiplied by a layer
+ * of the texture array (as rs-map-viewer's main shader does: texture × face lightness), and per-vertex
+ * alpha. Unlit on purpose: the cache's models carry their own baked light.
+ */
+import * as THREE from 'three';
+
+import type { TextureLoader } from '../rs/texture/TextureLoader';
+import type { TextureLayerOf } from './geometry';
+
+const TEXTURE_SIZE = 128;
+
+export interface TextureArray {
+  texture: THREE.DataArrayTexture;
+  layerOf: TextureLayerOf;
+  /** Texture ids loaded, in layer order (layer 0 is plain white). */
+  ids: number[];
+}
+
+/**
+ * A texture array of every texture in `ids` whose sprite can be read (prefetch fetched the sprites of
+ * the textures a scene uses; the rest stay out and draw in their average colour).
+ */
+export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>): TextureArray {
+  const loaded: { id: number; pixels: Int32Array; opaque: boolean }[] = [];
+  for (const id of ids) {
+    try {
+      loaded.push({ id, pixels: textures.getPixelsArgb(id, TEXTURE_SIZE, true, 1.0), opaque: !textures.isTransparent(id) });
+    } catch {
+      // sprite not fetched or unreadable: falls back to the average colour
+    }
+  }
+  const px = TEXTURE_SIZE * TEXTURE_SIZE;
+  const data = new Uint8Array((loaded.length + 1) * px * 4);
+  data.fill(0xff, 0, px * 4);
+  const layers = new Map<number, number>();
+  loaded.forEach(({ id, pixels, opaque }, i) => {
+    layers.set(id, i + 1);
+    let o = (i + 1) * px * 4;
+    for (let p = 0; p < px; p++) {
+      const argb = pixels[p];
+      data[o++] = (argb >> 16) & 0xff;
+      data[o++] = (argb >> 8) & 0xff;
+      data[o++] = argb & 0xff;
+      // An opaque texture's black pixels are black, not holes (only see-through textures cut out).
+      data[o++] = opaque ? 0xff : (argb >>> 24) & 0xff;
+    }
+  });
+  const texture = new THREE.DataArrayTexture(data, TEXTURE_SIZE, TEXTURE_SIZE, loaded.length + 1);
+  texture.format = THREE.RGBAFormat;
+  texture.type = THREE.UnsignedByteType;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.needsUpdate = true;
+  return { texture, layerOf: (id) => layers.get(id) ?? -1, ids: loaded.map((l) => l.id) };
+}
+
+const vertexShader = /* glsl */ `
+  in float texLayer;
+  in float alpha;
+  out vec3 vColor;
+  out vec2 vUv;
+  flat out float vLayer;
+  out float vAlpha;
+  void main() {
+    vColor = color;
+    vUv = uv;
+    vLayer = texLayer;
+    vAlpha = alpha;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const fragmentShader = /* glsl */ `
+  precision highp sampler2DArray;
+  uniform sampler2DArray textures;
+  uniform float brightness;
+  in vec3 vColor;
+  in vec2 vUv;
+  flat in float vLayer;
+  in float vAlpha;
+  void main() {
+    vec4 c = vec4(vColor, vAlpha);
+    if (vLayer >= 0.0) {
+      vec4 t = texture(textures, vec3(vUv, vLayer));
+      if (t.a < 0.5) discard;
+      c.rgb *= pow(t.rgb, vec3(brightness));
+    }
+    if (c.a < 0.01) discard;
+    gl_FragColor = c;
+  }
+`;
+
+/** The opaque and the see-through material over one texture array. */
+export function sceneMaterials(textures: TextureArray): { opaque: THREE.ShaderMaterial; alpha: THREE.ShaderMaterial } {
+  const make = (transparent: boolean) =>
+    new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader,
+      fragmentShader,
+      uniforms: { textures: { value: textures.texture }, brightness: { value: 1.0 } },
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      transparent,
+      depthWrite: !transparent,
+    });
+  return { opaque: make(false), alpha: make(true) };
+}

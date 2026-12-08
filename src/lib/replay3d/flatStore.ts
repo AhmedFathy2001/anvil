@@ -54,6 +54,11 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     return this.groups.has(k) || this.absent.has(k);
   }
 
+  /** Whether a group was fetched and found (not merely asked for). */
+  holds(index: number, group: number): boolean {
+    return this.groups.has(key(index, group));
+  }
+
   /** Puts a group in directly (tests, or a page that already holds the bytes). */
   put(index: number, group: number, data: Int8Array): void {
     this.groups.set(key(index, group), data);
