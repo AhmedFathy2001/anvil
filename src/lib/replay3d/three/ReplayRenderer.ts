@@ -164,6 +164,13 @@ export class ReplayRenderer {
     return this.map;
   }
 
+  /** A client point (world 1/128 tile, height `h` with down +) in scene units, off the ground. */
+  clientToScene(x: number, y: number, h: number): THREE.Vector3 {
+    if (!this.map) throw new Error('setMap first');
+    const { bounds } = this.map;
+    return new THREE.Vector3((x - bounds.baseX * UNITS_PER_TILE) / UNITS_PER_TILE, -h / UNITS_PER_TILE, -(y - bounds.baseY * UNITS_PER_TILE) / UNITS_PER_TILE);
+  }
+
   /** A replay position (1/128 tile, world) in scene units: [x, groundHeight, z], with three's axes. */
   worldToScene(x: number, y: number, plane: number): THREE.Vector3 {
     if (!this.map) throw new Error('setMap first');

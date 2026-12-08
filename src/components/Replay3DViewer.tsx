@@ -61,6 +61,8 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
     text: 'Loading the replay…',
   });
   const [directing, setDirecting] = useState(false);
+  /** Showing the player's own recorded camera (until they steer). */
+  const [ownView, setOwnView] = useState(false);
   /** Bumped by the Retry button: runs the whole load again (the browser keeps what already came). */
   const [attempt, setAttempt] = useState(0);
   /** The actor the camera follows (null: free). */
@@ -191,8 +193,28 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
           setFollowing(null);
         },
         onPick: pick,
+        onTakeOver: () => setOwnView(false),
       });
       cam.reset();
+      // The player's own camera, as recorded (gameView.ts): from where it stood, or back from the
+      // followed player by the client's own distance. Used until the user steers.
+      const meKey = me?.[0] ?? null;
+      if (replay.frames.some((f) => lib.frameCam(f))) {
+        cam.recorded = () => {
+          const feet = meKey ? playback.actorPosition(meKey) : null;
+          if (!feet) return null;
+          const v = playback.gameView();
+          const c = lib.clientCamera(v, { x: 0, y: 0, h: 0 });
+          // Scene axes: x east, y up, z south (client h is down +, y north).
+          const forward = feet.clone().set(c.forward.x, -c.forward.h, -c.forward.y);
+          const position =
+            v.camX != null
+              ? renderer.clientToScene(v.camX, v.camY!, v.camZ!)
+              : feet.clone().setY(feet.y + lib.FOCAL_HEIGHT / 128).addScaledVector(forward, -lib.cameraDistance(v.pitch) / 128);
+          return { position, forward };
+        };
+        setOwnView(true);
+      }
       // The player's field of view (gameView.ts): the recorded one, else fixed mode's.
       const placeCamera = (now: number) => {
         const fov = lib.viewFov(playback.gameView());
@@ -355,10 +377,15 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
               onClick={() => {
                 scene.cam.reset();
                 scene.follow(scene.me);
+                if (scene.cam.recorded) {
+                  scene.cam.useRecorded();
+                  setOwnView(true);
+                }
               }}
-              className="rounded-md border border-card-border px-3 py-1 hover:border-gold"
+              disabled={ownView}
+              className="rounded-md border border-card-border px-3 py-1 hover:border-gold disabled:opacity-50"
             >
-              Reset camera
+              {scene.cam.recorded ? 'Your view' : 'Reset camera'}
             </button>
             <span className="ml-auto text-xs text-white/40">Drag to turn, scroll to zoom, right-drag to pan, double-click someone to follow them</span>
           </div>
