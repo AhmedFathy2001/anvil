@@ -2,7 +2,8 @@
  * Sprites from the cache's sprite index (8), decoded to RGBA. One group holds one or more frames
  * (a font is one group of 256 glyph frames). The format is the client's: palette-indexed pixels,
  * row- or column-major, with an optional alpha plane (flag 2), which rs/sprite/SpriteLoader doesn't
- * read, hence this small decoder. Pure: bytes in, pixels out.
+ * read, hence this small decoder. Palette index 0 is transparent unless an alpha plane with any
+ * non-zero value says otherwise. Pure: bytes in, pixels out.
  */
 
 export interface SpriteFrame {
@@ -55,15 +56,22 @@ export function decodeSprites(data: Int8Array | Uint8Array): SpriteFrame[] {
     const idx = new Uint8Array(n);
     for (let k = 0; k < n; k++) idx[at(k)] = b[r++];
     const alpha = new Uint8Array(n);
-    if (flags & 2) for (let k = 0; k < n; k++) alpha[at(k)] = b[r++];
-    else for (let k = 0; k < n; k++) alpha[k] = idx[k] ? 255 : 0;
+    let planeUsed = false;
+    if (flags & 2)
+      for (let k = 0; k < n; k++) {
+        const a = (alpha[at(k)] = b[r++]);
+        if (a) planeUsed = true;
+      }
+    // Some sprites carry an all-zero alpha plane (the selected-tab stones): the client draws those by
+    // palette index alone, as if there were no plane.
+    if (!planeUsed) for (let k = 0; k < n; k++) alpha[k] = idx[k] ? 255 : 0;
     const rgba = new Uint8ClampedArray(n * 4);
     for (let k = 0; k < n; k++) {
       const c = palette[idx[k]];
       rgba[k * 4] = (c >> 16) & 0xff;
       rgba[k * 4 + 1] = (c >> 8) & 0xff;
       rgba[k * 4 + 2] = c & 0xff;
-      rgba[k * 4 + 3] = idx[k] ? alpha[k] : 0;
+      rgba[k * 4 + 3] = alpha[k];
     }
     frames.push({ canvasWidth, canvasHeight, offsetX: offX[i], offsetY: offY[i], width: w, height: h, rgba });
   }

@@ -112,10 +112,13 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   return { state: timeline[i], xp: recentXp(timeline, i, XP_DROP_TICKS) };
 }
 
-/** A scale that keeps the HUD about as big, relative to the view, as the game's at 1080p. */
+/**
+ * A scale for a canvas `heightPx` tall: the game's 1x interface on an 800-pixel-tall view, in half
+ * steps above that (so pixels stay even), and smoothly smaller below it, never under half.
+ */
 export function hudScaleFor(heightPx: number): number {
-  const s = heightPx / 1000;
-  return s >= 1 ? Math.round(s * 2) / 2 : Math.max(0.5, Math.round(s * 4) / 4);
+  const s = heightPx / 800;
+  return s >= 1 ? Math.round(s * 2) / 2 : Math.max(0.5, Math.round(s * 20) / 20);
 }
 
 // Side panel geometry (interface pixels): stone rows above and below, edges either side of the background.
@@ -370,7 +373,8 @@ export function drawHud(ctx: Canvas2D, frame: HudFrame, layout: HudLayout, t: nu
   const regions = renderHudRegions(frame, layout, t);
   if (!regions.length) return;
   const smoothing = ctx.imageSmoothingEnabled;
-  ctx.imageSmoothingEnabled = false;
+  // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
+  ctx.imageSmoothingEnabled = layout.scale < 1;
   for (const r of regions) {
     const { width: w, height: h, data } = r.surface;
     const s = scratchCanvas(w, h);

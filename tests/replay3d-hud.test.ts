@@ -120,11 +120,11 @@ test('item icons: outline rings drawn pixels, shadow falls down-right', () => {
 });
 
 /** A one-frame, two-colour sprite group in the cache's format. */
-function spriteGroup(flags: number): Uint8Array {
+function spriteGroup(flags: number, alphas = [255, 128, 0, 64]): Uint8Array {
   const w = 2;
   const h = 2;
   const idx = flags & 1 ? [1, 0, 2, 1] /* column-major of [[1,2],[0,1]] */ : [1, 2, 0, 1];
-  const px = [flags, ...idx, ...(flags & 2 ? [255, 128, 0, 64] : [])];
+  const px = [flags, ...idx, ...(flags & 2 ? alphas : [])];
   const palette = [0xff, 0, 0, 0, 0, 0xff];
   const tail = [0, 4, 0, 4, 2, 0, 1, 0, 1, 0, w, 0, h, 0, 1];
   return new Uint8Array([...px, ...palette, ...tail]);
@@ -141,6 +141,8 @@ test('sprites: palette, offsets, column-major and alpha planes', () => {
   assert.equal(a.rgba[3], 255);
   assert.equal(a.rgba[7], 128);
   assert.equal(a.rgba[15], 64);
+  const [z] = decodeSprites(spriteGroup(2, [0, 0, 0, 0]));
+  assert.deepEqual([...z.rgba], [...f.rgba], 'an all-zero alpha plane is ignored');
 });
 
 test('glyph font: advances from glyph bearing + width, text lands on the baseline', () => {
