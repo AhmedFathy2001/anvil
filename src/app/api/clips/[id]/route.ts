@@ -10,9 +10,9 @@ export const dynamic = 'force-dynamic';
 const PER_IP = { limit: 60, windowMs: 60_000 };
 
 /**
- * GET /api/clips/:id — a clip posted to a clan's clips channel, as a redirect to its video: the site's
- * own copy on the media host when it kept one (lib/clipStorage; the host serves ranges for seeking and
- * Cloudflare caches it), else a fresh Discord link.
+ * GET /api/clips/:id — a clip posted to a clan's clips channel, as a redirect to its video: a
+ * 10-minute signed link to the site's own copy when it kept one (lib/clipFeed storedClipMedia; ranges
+ * work for seeking, nothing public outlives a hide or delete), else a fresh Discord link.
  *
  * Who may play it is who may see it (lib/clipFeed publicClipFor, rules in lib/clipFeedRules): the
  * clan feed and the member's profile list it under the same answer. A clip that went to a personal

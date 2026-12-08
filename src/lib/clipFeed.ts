@@ -38,7 +38,7 @@ import { deleteWebhookMessageState, readWebhookMessage, type PostedWebhookMessag
 import { deleteArchiveCopy, readArchiveCopy } from '@/lib/clipArchive';
 import { clipCopies, copiesOutcome, FRESH_LINK_MS, type CopyKind, type CopyState } from '@/lib/clipArchiveRules';
 import { log } from '@/lib/logger';
-import { objectUrl } from '@/lib/storage';
+import { presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
@@ -439,13 +439,21 @@ const fresh = new Map<number, { url: string; poster: string | null; until: numbe
  * message read gives both: the attachment's `proxy_url`). Null when it is no longer on Discord.
  * Ask only after the viewer's check.
  */
+/** How long a signed link to a kept clip video or poster works. */
+export const CLIP_LINK_TTL_S = 600;
+
 /**
- * The site's own copy (drizzle/0334): its public URL on the media host (S3_PUBLIC_BASE_URL, an R2 custom
- * domain behind Cloudflare: edge-cached, takes range requests for seeking). 'expired': the quota took
- * it. Null: the site never kept this one (older clips), so Discord is asked.
+ * The site's own copy (drizzle/0334), as short-lived signed links (lib/storage presignedGet), never a
+ * public URL: every play passes the viewer's check first (publicClipFor, or the owner's locker route),
+ * so hiding, deleting, a ban or a lost seat shuts the video off within CLIP_LINK_TTL_S, with no CDN
+ * copy to outlive it. Range requests work on the signed link. 'expired': the quota took it. Null: the
+ * site never kept this one (older clips), so Discord is asked.
  */
-export function storedClipMedia(clip: Pick<Clip, 'videoKey' | 'posterKey' | 'videoExpiredAt'>): { url: string; poster: string | null } | 'expired' | null {
-  if (clip.videoKey) return { url: objectUrl(clip.videoKey), poster: clip.posterKey ? objectUrl(clip.posterKey) : null };
+export async function storedClipMedia(clip: Pick<Clip, 'videoKey' | 'posterKey' | 'videoExpiredAt'>): Promise<{ url: string; poster: string | null } | 'expired' | null> {
+  if (clip.videoKey) {
+    const [url, poster] = await Promise.all([presignedGet(clip.videoKey, CLIP_LINK_TTL_S), clip.posterKey ? presignedGet(clip.posterKey, CLIP_LINK_TTL_S) : null]);
+    return { url, poster };
+  }
   return clip.videoExpiredAt ? 'expired' : null;
 }
 
@@ -476,7 +484,7 @@ export async function clipMedia(
   clip: Clip,
   now = Date.now(),
 ): Promise<{ state: 'ok'; media: { url: string; poster: string | null } } | { state: 'gone' | 'error' | 'expired' }> {
-  const stored = storedClipMedia(clip);
+  const stored = await storedClipMedia(clip);
   if (stored === 'expired') return { state: 'expired' };
   if (stored) return { state: 'ok', media: stored };
   const hit = fresh.get(clip.id);

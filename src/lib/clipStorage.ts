@@ -8,9 +8,11 @@ import { clipStorageState, clips, userNotices, type Clip } from '@/db/schema';
 import { storableClip } from '@/lib/clipFit';
 import {
   clipGraceOver,
+  clipPinAllowed,
   clipStorageNoticeText,
   clipStorageQuota,
-  clipUploadRefused,
+  clipUploadVerdict,
+  formatClipBytes,
   nextClipStanding,
   pickClipsToExpire,
   type ClipWarnPct,
@@ -20,7 +22,7 @@ import { log } from '@/lib/logger';
 import { del, objectUrl, put } from '@/lib/storage';
 import { supporterForUser, supporterForUsers } from '@/lib/supporter';
 
-/** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused). */
+/** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused). lib/notices links it to the Clips settings. */
 export const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 
 /** The real store: lib/clipFit remux, lib/storage put/del. */
@@ -61,8 +63,9 @@ export async function clipStorageUsage(userId: number): Promise<ClipStorageUsage
   return { ...u, quota: clipStorageQuota(tier) };
 }
 
-async function notify(userId: number, which: 'warn80' | 'warn100' | 'expired' | 'refused', facts: Parameters<typeof clipStorageNoticeText>[1]): Promise<void> {
+async function notify(userId: number, which: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full', facts: Parameters<typeof clipStorageNoticeText>[1]): Promise<void> {
   const text = clipStorageNoticeText(which, facts);
+  // ref_id: 80 / 100 the warnings, 0 an expiry, -1 a refused upload (either reason).
   const refId = which === 'warn80' ? 80 : which === 'warn100' ? 100 : which === 'expired' ? 0 : -1;
   await db
     .insert(userNotices)
@@ -88,13 +91,15 @@ export async function refreshClipStorage(userId: number, now = Date.now(), usage
 }
 
 /**
- * May a new video be kept? Not when pinned clips alone fill the budget (nothing may be expired for it).
- * A refusal tells them once a day at most.
+ * May a new video of `incoming` bytes be kept (lib/clipStorageRules clipUploadVerdict)? Counted per
+ * login across all their characters. A refusal tells them once a day at most.
  */
-export async function clipStorageGate(userId: number): Promise<{ ok: true } | { ok: false; error: string; usage: ClipStorageUsage }> {
-  const usage = await clipStorageUsage(userId);
-  if (!clipUploadRefused(usage.pinned, usage.quota)) return { ok: true };
-  const text = clipStorageNoticeText('refused', { used: usage.pinned, quota: usage.quota });
+export async function clipStorageGate(userId: number, incoming: number, now = Date.now()): Promise<{ ok: true } | { ok: false; error: string; usage: ClipStorageUsage }> {
+  const [usage, state] = await Promise.all([clipStorageUsage(userId), db.query.clipStorageState.findFirst({ where: eq(clipStorageState.userId, userId) })]);
+  const verdict = clipUploadVerdict({ ...usage, incoming, overSince: state?.overSince?.getTime() ?? null, now });
+  if (verdict === 'ok') return { ok: true };
+  const facts = verdict === 'pinned' ? { used: usage.pinned, quota: usage.quota } : { used: usage.used, quota: usage.quota };
+  const text = clipStorageNoticeText(verdict === 'pinned' ? 'refused' : 'full', facts);
   const [recent] = await db
     .select({ id: userNotices.id })
     .from(userNotices)
@@ -103,13 +108,27 @@ export async function clipStorageGate(userId: number): Promise<{ ok: true } | { 
         eq(userNotices.userId, userId),
         eq(userNotices.kind, CLIP_STORAGE_NOTICE_KIND),
         eq(userNotices.refId, -1),
-        gte(userNotices.createdAt, new Date(Date.now() - 86_400_000).toISOString()),
+        gte(userNotices.createdAt, new Date(now - 86_400_000).toISOString()),
       ),
     )
     .orderBy(desc(userNotices.id))
     .limit(1);
-  if (!recent) await notify(userId, 'refused', { used: usage.pinned, quota: usage.quota });
+  if (!recent) await notify(userId, verdict === 'pinned' ? 'refused' : 'full', facts);
   return { ok: false, error: `${text.title}. ${text.body}`, usage };
+}
+
+/**
+ * May this clip be pinned? Pins never expire, so pinned clips plus this one must fit the owner's budget
+ * (per login, across their characters). A clip the site keeps no video for weighs nothing.
+ */
+export async function clipPinFits(clip: Pick<Clip, 'userId' | 'videoKey' | 'videoBytes'>): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!clip.videoKey || !clip.videoBytes) return { ok: true };
+  const usage = await clipStorageUsage(clip.userId);
+  if (clipPinAllowed(usage.pinned, clip.videoBytes, usage.quota)) return { ok: true };
+  return {
+    ok: false,
+    error: `Pinned clips never expire, and pinning this one would put them past your ${formatClipBytes(usage.quota)} of clip storage (${formatClipBytes(usage.pinned)} pinned now). Unpin another first.`,
+  };
 }
 
 /**

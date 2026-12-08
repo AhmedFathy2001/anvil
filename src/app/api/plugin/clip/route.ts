@@ -52,7 +52,7 @@ import { events, practiceBoards, type Clip } from '@/db/schema';
  * keeps the message reference. The site also keeps the video itself (lib/clipStorage, R2), and its own
  * clip pages play that copy.
  * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file),
- * 507 storage full of pinned clips (the plugin keeps the file).
+ * 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
  */
 
 // Discord's own webhook upload ceiling for a non-boosted guild is 10MB (boosts raise it, but a
@@ -310,10 +310,10 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     return new NextResponse(null, { status: 204 });
   }
 
-  // The site keeps every clip's video (lib/clipStorage). When pinned clips alone fill the person's
-  // storage, nothing may be expired to make room: the clip is refused, they're told why (a notice, and
+  // The site keeps every clip's video (lib/clipStorage). Refused when it can't fit and nothing may be
+  // expired to make room (pinned clips fill it, or the grace is over): they're told why (a notice, and
   // this answer for the plugin's chat line), and the plugin keeps its file.
-  const gate = await clipStorageGate(userId);
+  const gate = await clipStorageGate(userId, file.size);
   if (!gate.ok) {
     await settleClip(clip.id, { status: 'failed' });
     return NextResponse.json({ error: gate.error }, { status: 507 });

@@ -4,8 +4,8 @@
 // A person's OBS clip videos are kept in our object storage (R2), and they count toward one budget by
 // their own Supporter tier. Past it nothing is silent: a warning at 80%, another at 100%, and only after
 // a 7-day grace from first going over do the OLDEST UNPINNED videos expire (deleted from storage, the
-// clip card and its scene replay kept). Pinned clips are never expired; when pinned clips alone fill the
-// budget, new uploads are refused instead.
+// clip card and its scene replay kept). Pinned clips are never expired, so a pin that would pass the
+// budget is refused, and so is an upload that nothing can be expired to make room for.
 
 import type { SupporterTierId } from './supporterTiers.ts';
 
@@ -103,9 +103,36 @@ export function pickClipsToExpire(clips: readonly StoredClip[], quotaBytes: numb
   return out;
 }
 
-/** Pinned clips alone fill the budget: a new video has nowhere to go and nothing may be expired for it. */
-export function clipUploadRefused(pinnedBytes: number, quotaBytes: number): boolean {
-  return pinnedBytes >= quotaBytes;
+/** One person's storage as the upload gate weighs it (summed per login, across all their characters). */
+export interface ClipUploadFacts {
+  used: number;
+  pinned: number;
+  quota: number;
+  /** The new upload's size. */
+  incoming: number;
+  /** When they first went over (clip_storage_state), ms; null when not over. */
+  overSince: number | null;
+  now: number;
+}
+
+/**
+ * May a new video be kept?
+ *  - 'ok': it fits, or they are over but within the grace and unpinned videos exist that the expiry
+ *    can take to make room for it.
+ *  - 'pinned': pinned clips plus this one already pass the budget; nothing may be expired for it.
+ *  - 'full': over the budget and the grace has run out; wait for the expiry or delete clips.
+ */
+export function clipUploadVerdict(f: ClipUploadFacts): 'ok' | 'pinned' | 'full' {
+  const incoming = Math.max(0, f.incoming);
+  if (f.used + incoming <= f.quota) return 'ok';
+  if (f.pinned + incoming > f.quota || f.used - f.pinned <= 0) return 'pinned';
+  if (clipGraceOver(f.overSince, f.now)) return 'full';
+  return 'ok';
+}
+
+/** May this clip be pinned? Not when pinned clips plus this one would pass the budget (pins never expire). */
+export function clipPinAllowed(pinnedBytes: number, clipBytes: number, quotaBytes: number): boolean {
+  return pinnedBytes + Math.max(0, clipBytes) <= quotaBytes;
 }
 
 /** "2.1 GB", "350 MB", "5 GB": one decimal under 10, whole numbers above. */
@@ -139,7 +166,7 @@ export const CLIP_STORAGE_HREF = '/settings/posts#posts-clips';
 
 /** The words of each notice (user_notices kind 'clip-storage'). */
 export function clipStorageNoticeText(
-  kind: 'warn80' | 'warn100' | 'expired' | 'refused',
+  kind: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full',
   facts: { used: number; quota: number; graceDays?: number; expired?: number },
 ): { title: string; body: string } {
   const of = `${formatClipBytes(facts.used)} of ${formatClipBytes(facts.quota)}`;
@@ -159,10 +186,15 @@ export function clipStorageNoticeText(
         body: `Your clip storage was over ${formatClipBytes(facts.quota)} for ${days} days, so your oldest unpinned ${n === 1 ? 'video was' : 'videos were'} removed. The clip cards and replays stay.`,
       };
     }
+    case 'full':
+      return {
+        title: 'A clip wasn’t saved: clip storage full',
+        body: `Your clip videos use ${of} and the ${days}-day grace is over. Delete clips, or wait for your oldest unpinned videos to expire, to make room.`,
+      };
     case 'refused':
       return {
         title: 'A clip wasn’t saved: storage full of pinned clips',
-        body: `Your pinned clips use ${of}. Unpin or delete some to make room for new clips.`,
+        body: `Your pinned clips use ${of}, and pinned clips never expire. Unpin or delete some to make room for new clips.`,
       };
   }
 }

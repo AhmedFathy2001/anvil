@@ -228,6 +228,19 @@ export async function put(key: string, body: StorageBody, contentType?: string, 
   return s3Put(key, body, safeContentType, opts);
 }
 
+/**
+ * A short-lived signed GET for a private object (clip videos and posters, lib/clipFeed): good for
+ * `expiresSec` seconds from now, straight from the bucket's endpoint (no CDN copy to outlive it). The
+ * Range header isn't signed, so a player can still seek. Ask only after the viewer's check.
+ */
+export async function presignedGet(key: string, expiresSec = 600): Promise<string> {
+  const cfg = s3Config();
+  const target = new URL(`${cfg.endpoint}/${cfg.bucket}/${prefixedKey(cfg, key)}`);
+  target.searchParams.set('X-Amz-Expires', String(Math.max(1, Math.min(604_800, Math.round(expiresSec)))));
+  const signed = await cfg.client.sign(target.toString(), { method: 'GET', aws: { signQuery: true } });
+  return signed.url;
+}
+
 /** The public URL an object stored under `key` (by put) is served from. */
 export function objectUrl(key: string): string {
   const cfg = s3Config();

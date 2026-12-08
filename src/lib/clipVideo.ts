@@ -22,8 +22,11 @@ export interface StoredVideo {
   videoBytes: number;
 }
 
-/** A clip's keys never change once written, so the media host and Cloudflare may keep it for good. */
-export const CLIP_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+/**
+ * Clips are served only through short-lived signed links (lib/clipFeed storedClipMedia), never the
+ * public media host: a browser may keep its copy as long as the link lives, nothing shared may keep it.
+ */
+export const CLIP_CACHE_CONTROL = 'private, max-age=600';
 /** A 100 MB PUT needs longer than a screenshot's 15 s. */
 const VIDEO_PUT_TIMEOUT_MS = 120_000;
 

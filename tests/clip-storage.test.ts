@@ -10,7 +10,8 @@ import {
   clipStorageLevel,
   clipStorageQuota,
   clipStorageSummary,
-  clipUploadRefused,
+  clipPinAllowed,
+  clipUploadVerdict,
   formatClipBytes,
   nextClipStanding,
   pickClipsToExpire,
@@ -101,10 +102,35 @@ test('ties on storage time go by id', () => {
   assert.deepEqual(pickClipsToExpire(clips, 3 * GB), [7]);
 });
 
-test('uploads refused only when pinned alone fill the budget', () => {
-  assert.equal(clipUploadRefused(4.9 * GB, 5 * GB), false);
-  assert.equal(clipUploadRefused(5 * GB, 5 * GB), true);
-  assert.equal(clipUploadRefused(6 * GB, 5 * GB), true);
+test('upload gate: fits, or over within the grace while unpinned videos can expire', () => {
+  const base = { quota: 5 * GB, now: 10 * CLIP_EXPIRY_GRACE_MS, overSince: null as number | null };
+  assert.equal(clipUploadVerdict({ ...base, used: 4 * GB, pinned: 0, incoming: 100 * MB }), 'ok', 'fits');
+  assert.equal(clipUploadVerdict({ ...base, used: 5 * GB, pinned: 1 * GB, incoming: 100 * MB }), 'ok', 'over, unpinned can expire, grace not started');
+  assert.equal(clipUploadVerdict({ ...base, used: 6 * GB, pinned: 1 * GB, incoming: 100 * MB, overSince: base.now - 1000 }), 'ok', 'within the grace');
+  assert.equal(clipUploadVerdict({ ...base, used: 6 * GB, pinned: 1 * GB, incoming: 100 * MB, overSince: base.now - CLIP_EXPIRY_GRACE_MS }), 'full', 'grace over');
+});
+
+test('upload gate: refused when pinned plus the new file pass the budget, or nothing unpinned exists', () => {
+  const base = { quota: 5 * GB, now: 1, overSince: null };
+  assert.equal(clipUploadVerdict({ ...base, used: 5 * GB, pinned: 5 * GB, incoming: 1 }), 'pinned');
+  assert.equal(clipUploadVerdict({ ...base, used: 5 * GB, pinned: 4.95 * GB, incoming: 100 * MB }), 'pinned', 'pinned + incoming > quota');
+  assert.equal(clipUploadVerdict({ ...base, used: 4.99 * GB, pinned: 4.99 * GB, incoming: 20 * MB }), 'pinned');
+  assert.equal(clipUploadVerdict({ ...base, used: 4.9 * GB, pinned: 4.9 * GB, incoming: 50 * MB }), 'ok', 'still fits');
+});
+
+test('pins must fit the budget with this clip', () => {
+  assert.equal(clipPinAllowed(4 * GB, 500 * MB, 5 * GB), true);
+  assert.equal(clipPinAllowed(4.9 * GB, 200 * MB, 5 * GB), false);
+  assert.equal(clipPinAllowed(5 * GB, 0, 5 * GB), true, 'a clip with no kept video weighs nothing');
+  // Pinning past the budget is the only way pinned bytes could exceed it; with pins capped, the
+  // expiry can always bring an over-budget person back under by taking unpinned videos.
+  const clips = [
+    { id: 1, bytes: 2 * GB, pinned: true, storedAt: 1 },
+    { id: 2, bytes: 2 * GB, pinned: true, storedAt: 2 },
+    { id: 3, bytes: 2 * GB, pinned: false, storedAt: 3 },
+  ];
+  assert.equal(clipPinAllowed(4 * GB, 2 * GB, 5 * GB), false, 'third pin refused');
+  assert.deepEqual(pickClipsToExpire(clips, 5 * GB), [3]);
 });
 
 test('sizes and the settings line', () => {
