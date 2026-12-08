@@ -12,6 +12,7 @@ import {
   planBatches,
   type BatchRef,
 } from '../src/lib/replay3d/cacheBatch.ts';
+import { type CacheFs, serveCache } from '../src/lib/replay3d/cacheServe.ts';
 import { FlatStore } from '../src/lib/replay3d/flatStore.ts';
 
 const ROUTE = '/api/osrs-cache';
@@ -191,4 +192,73 @@ test('flat store: the page abort stops the load at once', async () => {
   const p = store.fetchGroups([[7, 1]], ctl.signal);
   ctl.abort(new Error('left the page'));
   await assert.rejects(p, /left the page/);
+});
+
+// --- the route's answers (lib/replay3d/cacheServe) -------------------------------------------------
+
+/** A fake cache on "disk": `files` by path under /c, and errors to throw for some paths. */
+function fakeFs(files: Record<string, number[]>, errors: Record<string, string> = {}): CacheFs {
+  return {
+    read: async (file) => {
+      const rel = file.slice('/c/'.length);
+      if (errors[rel]) throw Object.assign(new Error(errors[rel]), { code: errors[rel] });
+      const f = files[rel];
+      if (!f) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return new Uint8Array(f);
+    },
+    exists: async (file) => file.slice('/c/'.length) in files,
+  };
+}
+const disk = { '2778/manifest.json': [123], '2778/7/1.dat': [1], '2778/7/2.dat': [2] };
+const segs = (p: string) => p.split('/');
+
+test('route: a found group, or a batch of found groups, is immutable at the edge', async () => {
+  const one = await serveCache(segs('2778/7/1.dat'), '/c', fakeFs(disk));
+  assert.equal(one.status, 200);
+  assert.match(one.headers['Cache-Control'], /immutable/);
+  assert.match(one.headers['Cloudflare-CDN-Cache-Control'], /immutable/);
+  const b = await serveCache(segs('2778/batch/7:1-2.bin'), '/c', fakeFs(disk));
+  assert.equal(b.status, 200);
+  assert.match(b.headers['CDN-Cache-Control'], /immutable/);
+});
+
+test('route: a missing group is absent, but only cached briefly', async () => {
+  const one = await serveCache(segs('2778/7/9.dat'), '/c', fakeFs(disk));
+  assert.equal(one.status, 404);
+  assert.equal(one.headers['Cache-Control'], 'public, max-age=300');
+  const b = await serveCache(segs('2778/batch/7:1-3.bin'), '/c', fakeFs(disk));
+  assert.equal(b.status, 200);
+  assert.equal(b.headers['Cache-Control'], 'public, max-age=300');
+  const got: (number[] | null | undefined)[] = [];
+  const d = new BatchDecoder(3, (i, data) => (got[i] = data ? [...data] : data));
+  d.push(b.body as Uint8Array);
+  d.finish();
+  assert.deepEqual(got, [[1], [2], null]);
+});
+
+test('route: an unknown cache id is a short-lived 404, never "absent" groups', async () => {
+  for (const p of ['2779/7/1.dat', '2779/batch/7:1-2.bin']) {
+    const a = await serveCache(segs(p), '/c', fakeFs(disk));
+    assert.equal(a.status, 404, p);
+    assert.equal(a.headers['Cache-Control'], 'public, max-age=300', p);
+  }
+});
+
+test('route: any other read error is a 503 nobody stores', async () => {
+  for (const code of ['EIO', 'EMFILE']) {
+    const f = fakeFs(disk, { '2778/7/2.dat': code });
+    const one = await serveCache(segs('2778/7/2.dat'), '/c', f);
+    assert.equal(one.status, 503, code);
+    assert.equal(one.headers['Cache-Control'], 'no-store');
+    const b = await serveCache(segs('2778/batch/7:1-2.bin'), '/c', f);
+    assert.equal(b.status, 503, code);
+    assert.equal(b.headers['Cache-Control'], 'no-store');
+    assert.equal(b.headers['CDN-Cache-Control'], undefined);
+  }
+});
+
+test('route: malformed paths are refused', async () => {
+  for (const p of ['2778/7/1.bin', '2778/batch/7:1,2.bin', '2778/batch/7:1-2.dat', '2778/../7/1.dat']) {
+    assert.equal((await serveCache(segs(p), '/c', fakeFs(disk))).status, 404, p);
+  }
 });
