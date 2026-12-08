@@ -101,7 +101,8 @@ export function parseOverlayOptions(params: URLSearchParams): OverlayOptions {
   return {
     view: v,
     scale,
-    limit: clampInt(params.get('limit'), 1, 20, v === 'feed' ? 6 : 5),
+    // A goals list shows the whole sheet unless the link asks for fewer: a streamer's goals are the point.
+    limit: v === 'goals' ? clampInt(params.get('limit'), 1, MAX_GOAL_ROWS, MAX_GOAL_ROWS) : clampInt(params.get('limit'), 1, 20, v === 'feed' ? 6 : 5),
     title: params.get('title') !== '0',
     accent: /^[0-9a-f]{6}$/i.test(accentRaw) ? `#${accentRaw.toLowerCase()}` : DEFAULT_ACCENT,
     align: params.get('align') === 'right' ? 'right' : 'left',
@@ -345,6 +346,8 @@ export interface OverlayPayload {
   body: StandingsPayload | FeedPayload | BoardPayload | GoalsPayload;
   /** Show the small "Anvil" mark in the corner (a creator space's plan — lib/creatorPlans). */
   mark?: boolean;
+  /** What the mark's small line reads, when not the site's own name: a goals board's own address. */
+  markUrl?: string;
 }
 
 /** A weak ETag over the payload, so a poll that changes nothing costs a 304 and no body. */

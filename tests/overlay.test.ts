@@ -285,3 +285,10 @@ test('the overlay page carries the celebrate flag to its script', () => {
   const off = overlayHtml('k'.repeat(32), { view: 'board', scale: 1, limit: 5, title: true, accent: '#e0aa1e', align: 'left', celebrate: false, theme: 'classic' }, 'n');
   assert.match(off, /"celebrate":false/);
 });
+
+test('a goals overlay shows the whole sheet unless the link asks for fewer', async () => {
+  const { parseOverlayOptions, MAX_GOAL_ROWS } = await import('../src/lib/overlay/overlayView.ts');
+  assert.equal(parseOverlayOptions(new URLSearchParams('view=goals')).limit, MAX_GOAL_ROWS);
+  assert.equal(parseOverlayOptions(new URLSearchParams('view=goals&limit=8')).limit, 8);
+  assert.equal(parseOverlayOptions(new URLSearchParams('view=standings')).limit, 5);
+});

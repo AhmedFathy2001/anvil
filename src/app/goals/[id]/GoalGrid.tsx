@@ -39,6 +39,7 @@ export default function GoalGrid({
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | 'add' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,40 +67,61 @@ export default function GoalGrid({
   }
 
   const editable = canEdit && !locked;
+  const editingGoal = goals.find((g) => g.tileId === editing) ?? null;
 
   return (
     <div>
-      <ul className="grid gap-3 md:grid-cols-2">
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4">
         {goals.map((g) => (
           <li key={g.tileId}>
-            <GoalRow
+            <GoalSlot
               goal={g}
               versus={versus}
               busy={busy === g.tileId}
+              selected={editing === g.tileId}
               onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
-              onRemove={editable ? () => run(g.tileId, () => call('DELETE', undefined, `?tileId=${g.tileId}`)) : undefined}
-              onSave={editable ? (body) => run(g.tileId, () => call('PATCH', { tileId: g.tileId, ...body })) : undefined}
+              onEdit={editable ? () => (setAdding(false), setEditing(editing === g.tileId ? null : g.tileId)) : undefined}
             />
           </li>
         ))}
-        {editable && !adding && (
+        {editable && (
           <li>
             <button
               type="button"
-              onClick={() => setAdding(true)}
-              className="flex h-full min-h-[5.5rem] w-full items-center gap-4 rounded-xl border border-dashed border-white/12 px-4 text-left text-text-muted transition-colors hover:border-gold/50 hover:bg-gold/[0.03] hover:text-gold"
+              onClick={() => (setEditing(null), setAdding(!adding))}
+              aria-expanded={adding}
+              className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed transition-colors ${
+                adding ? 'border-gold/60 text-gold' : 'border-white/10 text-text-muted hover:border-gold/50 hover:text-gold'
+              }`}
             >
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg border border-dashed border-current text-2xl leading-none" aria-hidden>
+              <span className="text-3xl leading-none" aria-hidden>
                 +
               </span>
-              <span>
-                <span className="block text-[15px] font-semibold">Add a goal</span>
-                <span className="block text-[13px] text-text-dim">A level, a kill count, an item, or anything else</span>
-              </span>
+              <span className="text-sm font-semibold">Add a goal</span>
             </button>
           </li>
         )}
       </ul>
+      {editable && editingGoal && (
+        <EditGoal
+          key={editingGoal.tileId}
+          goal={editingGoal}
+          busy={busy === editingGoal.tileId}
+          onCancel={() => setEditing(null)}
+          onSave={(body) =>
+            run(editingGoal.tileId, async () => {
+              await call('PATCH', { tileId: editingGoal.tileId, ...body });
+              setEditing(null);
+            })
+          }
+          onRemove={() =>
+            run(editingGoal.tileId, async () => {
+              await call('DELETE', undefined, `?tileId=${editingGoal.tileId}`);
+              setEditing(null);
+            })
+          }
+        />
+      )}
       {editable && adding && (
         <AddGoal
           options={options}
@@ -119,164 +141,185 @@ export default function GoalGrid({
   );
 }
 
-/** A goal's icon in its slot: game sprites drawn crisp, a picture smooth. */
+/** A goal's icon: game sprites drawn crisp, a picture smooth. */
+function GoalArt({ goal, className }: { goal: Pick<GoalLine, 'icon' | 'label' | 'done' | 'percent'>; className: string }) {
+  if (!goal.icon) {
+    return (
+      <span className={`display font-semibold ${goal.done ? 'text-gold' : 'text-white/25'}`} aria-hidden>
+        {goal.label.trim().charAt(0).toUpperCase()}
+      </span>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- wiki sprites and uploads through our cache
+    <img
+      src={goal.icon}
+      alt=""
+      loading="lazy"
+      className={`${className} object-contain drop-shadow-[0_3px_3px_rgba(0,0,0,0.85)] ${goal.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded-md'} ${
+        goal.done || goal.percent > 0 ? '' : 'opacity-85 saturate-[0.7]'
+      }`}
+    />
+  );
+}
+
+/** A small icon well, for the header's shelf and the edit panel. */
 export function GoalIcon({ goal, size = 'md' }: { goal: Pick<GoalLine, 'icon' | 'label' | 'done' | 'percent'>; size?: 'sm' | 'md' }) {
-  const box = size === 'sm' ? 'h-9 w-9 rounded-md' : 'h-14 w-14 rounded-lg';
+  const box = size === 'sm' ? 'h-9 w-9 rounded-md text-base' : 'h-14 w-14 rounded-lg text-2xl';
   return (
     <span
       className={`relative flex shrink-0 items-center justify-center overflow-hidden border ${box} ${
-        goal.done
-          ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_45%,rgba(212,160,23,0.28),rgba(30,22,12,0.95)_72%)]'
-          : 'border-white/[0.07] bg-[#120e0a] shadow-[inset_0_2px_6px_rgba(0,0,0,0.7)]'
+        goal.done ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_45%,rgba(212,160,23,0.28),rgba(30,22,12,0.95)_72%)]' : 'border-white/[0.07] bg-[#120e0a]'
       }`}
     >
-      {goal.icon ? (
-        // eslint-disable-next-line @next/next/no-img-element -- wiki sprites and uploads through our cache
-        <img
-          src={goal.icon}
-          alt=""
-          loading="lazy"
-          className={`h-[72%] w-[72%] object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] ${
-            goal.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded-sm'
-          } ${goal.done || goal.percent > 0 ? '' : 'opacity-80 saturate-[0.65]'}`}
-        />
-      ) : (
-        <span className={`display font-semibold ${size === 'sm' ? 'text-base' : 'text-2xl'} ${goal.done ? 'text-gold' : 'text-white/25'}`} aria-hidden>
-          {goal.label.trim().charAt(0).toUpperCase()}
-        </span>
-      )}
+      <GoalArt goal={goal} className="h-[72%] w-[72%]" />
     </span>
   );
 }
 
-function GoalRow({
+/**
+ * One goal as a slot on the board: the item in a dark well, a gold frame and glow once it's done,
+ * how far along it is as a bar on the slot's floor, and its name and figures underneath.
+ */
+function GoalSlot({
   goal,
   versus,
   busy,
+  selected,
   onToggle,
-  onRemove,
-  onSave,
+  onEdit,
 }: {
   goal: GoalLine;
   versus: boolean;
   busy: boolean;
+  selected: boolean;
   onToggle?: () => void;
-  onRemove?: () => void;
-  onSave?: (body: { label: string; amount?: string }) => Promise<void>;
+  onEdit?: () => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const shown = (a: NonNullable<GoalLine['amount']>) => (a.unit === 'gp' ? shortGp(a.amount) : String(a.amount));
-  const [name, setName] = useState(goal.label);
-  const [amount, setAmount] = useState(goal.amount ? shown(goal.amount) : '');
-  if (editing && onSave) {
-    const unit = goal.amount?.unit;
-    return (
-      <form
-        className="flex h-full flex-col gap-3 rounded-xl border border-gold/40 bg-card-bg px-4 py-3.5"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          await onSave({ label: name, ...(goal.amount ? { amount } : {}) });
-          setEditing(false);
-        }}
+  const bars = versus ? goal.sides : [{ teamId: 0, name: '', percent: goal.percent, color: null as string | null, done: goal.done, text: goal.text }];
+  return (
+    <div className="group">
+      <div
+        className={`relative flex aspect-square items-center justify-center overflow-hidden rounded-xl border transition-colors ${
+          goal.done
+            ? 'border-gold/70 bg-[radial-gradient(circle_at_50%_42%,rgba(212,160,23,0.22),rgba(24,18,10,0.96)_70%)] shadow-[0_0_0_1px_rgba(212,160,23,0.3),0_0_28px_-6px_rgba(212,160,23,0.6)]'
+            : `bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.045),rgba(0,0,0,0)_65%),#16110c] shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] ${selected ? 'border-gold/60' : 'border-white/[0.07] group-hover:border-white/15'}`
+        }`}
       >
-        <div className="flex items-center gap-3">
-          <GoalIcon goal={goal} size="sm" />
-          <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} aria-label="Goal name" className="flex-1" />
+        <GoalArt goal={goal} className="h-[56%] w-[56%] text-4xl" />
+        {goal.done ? (
+          <span className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-brown-dark" aria-label="Done">
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+              <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        ) : (
+          !versus &&
+          goal.percent > 0 && <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-gold">{goal.percent}%</span>
+        )}
+        {!goal.done && (
+          <div className="absolute inset-x-2.5 bottom-2.5 space-y-1">
+            {bars.map((s) => (
+              <div key={s.teamId} className="h-1.5 overflow-hidden rounded-full bg-black/60">
+                <div className="h-full rounded-full" style={{ width: `${Math.max(s.percent, 0)}%`, background: s.color ?? '#d4a017' }} />
+              </div>
+            ))}
+          </div>
+        )}
+        {onEdit && (
+          <button
+            type="button"
+            aria-label={`Edit ${goal.label}`}
+            onClick={onEdit}
+            className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-text-muted opacity-0 transition-opacity hover:text-gold focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
+          >
+            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
+              <path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            </svg>
+          </button>
+        )}
+      </div>
+      <p className={`mt-2 text-[14px] font-semibold leading-snug ${goal.done ? 'text-gold' : 'text-foreground'}`}>{goal.label}</p>
+      {versus ? (
+        <div className="mt-0.5 space-y-0.5">
+          {goal.sides.map((s) => (
+            <p key={s.teamId} className="text-[12px] tabular-nums text-text-muted">
+              <span style={{ color: s.color ?? undefined }}>{s.name}</span> {s.done ? 'done' : s.text || 'not yet'}
+            </p>
+          ))}
         </div>
+      ) : (
+        <p className="mt-0.5 flex items-baseline gap-2 text-[12px] tabular-nums text-text-muted">
+          <span>{goal.done ? 'Done' : goal.text || 'Not yet'}</span>
+          {onToggle && (
+            <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
+              {goal.done ? 'Undo' : 'Mark done'}
+            </button>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The goal being edited, below the board: rename it, change its number, or remove it. */
+function EditGoal({
+  goal,
+  busy,
+  onCancel,
+  onSave,
+  onRemove,
+}: {
+  goal: GoalLine;
+  busy: boolean;
+  onCancel: () => void;
+  onSave: (body: { label: string; amount?: string }) => void;
+  onRemove: () => void;
+}) {
+  const unit = goal.amount?.unit;
+  const [name, setName] = useState(goal.label);
+  const [amount, setAmount] = useState(goal.amount ? (goal.amount.unit === 'gp' ? shortGp(goal.amount.amount) : String(goal.amount.amount)) : '');
+  return (
+    <form
+      className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave({ label: name, ...(goal.amount ? { amount } : {}) });
+      }}
+    >
+      <div className="flex items-center gap-3">
+        <GoalIcon goal={goal} />
+        <p className="text-[15px] font-semibold">Edit goal</p>
+      </div>
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
+        <label className="block">
+          <span className="text-[13px] font-medium">Name</span>
+          <Input className="mt-1" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+        </label>
         {unit && (
-          <label className="flex items-center gap-3 text-[13px] text-text-muted">
-            <span className="w-24 shrink-0">{unit === 'level' ? 'Level' : unit === 'kills' ? 'Kills' : unit === 'gp' ? 'Worth' : 'How many'}</span>
+          <label className="block">
+            <span className="text-[13px] font-medium">{unit === 'level' ? 'Level' : unit === 'kills' ? 'Kills' : unit === 'gp' ? 'Worth' : 'How many'}</span>
             <Input
+              className="mt-1"
               value={amount}
               inputMode={unit === 'gp' ? 'text' : 'numeric'}
               onChange={(e) => setAmount(unit === 'gp' ? e.target.value.replace(/[^\d.,kmbKMB]/g, '') : e.target.value.replace(/[^\d,]/g, ''))}
-              aria-label="Amount"
-              className="flex-1"
             />
           </label>
         )}
-        <div className="flex items-center gap-3">
-          <button type="submit" disabled={busy || !name.trim()} className="rounded-lg bg-gold px-4 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
-            {busy ? 'Saving…' : 'Save'}
-          </button>
-          <button type="button" onClick={() => setEditing(false)} className="text-sm text-text-muted hover:text-gold">
-            Cancel
-          </button>
-          {onRemove && (
-            <button type="button" disabled={busy} onClick={onRemove} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
-              Remove goal
-            </button>
-          )}
-        </div>
-      </form>
-    );
-  }
-  const bars = versus ? goal.sides : [{ teamId: 0, name: '', percent: goal.percent, color: null as string | null, done: goal.done, text: goal.text }];
-  return (
-    <div
-      className={`group relative flex h-full items-center gap-4 rounded-xl border py-3.5 pl-4 transition-colors ${onSave ? 'pr-11' : 'pr-4'} ${
-        goal.done
-          ? 'border-gold/40 bg-[linear-gradient(100deg,rgba(212,160,23,0.12),rgba(212,160,23,0.02)_60%)]'
-          : 'border-card-border bg-card-bg hover:border-white/15'
-      }`}
-    >
-      <GoalIcon goal={goal} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className={`truncate text-[15px] font-semibold ${goal.done ? 'text-gold' : 'text-foreground'}`} title={goal.label}>
-            {goal.label}
-          </p>
-          {!versus && (
-            <span className={`shrink-0 text-[13px] font-semibold tabular-nums ${goal.done ? 'text-gold' : goal.percent > 0 ? 'text-foreground' : 'text-text-dim'}`}>
-              {goal.done ? 'Done' : `${goal.percent}%`}
-            </span>
-          )}
-        </div>
-        <div className="mt-2 space-y-1.5">
-          {bars.map((s) => (
-            <div key={s.teamId}>
-              <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
-                <div
-                  className={`h-full rounded-full ${s.done ? 'shadow-[0_0_8px_rgba(212,160,23,0.6)]' : ''}`}
-                  style={{ width: `${s.done ? 100 : Math.max(s.percent, 0)}%`, background: s.color ?? '#d4a017' }}
-                />
-              </div>
-              {versus && (
-                <p className="mt-0.5 text-[12px] tabular-nums text-text-muted">
-                  <span style={{ color: s.color ?? undefined }}>{s.name}</span> {s.done ? 'done' : s.text || 'not yet'}
-                </p>
-              )}
-            </div>
-          ))}
-        </div>
-        {!versus && (
-          <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px]">
-            <span className="tabular-nums text-text-muted">{goal.done ? 'Finished' : goal.text || (goal.manual ? 'Ticked off by hand' : 'Not yet')}</span>
-            {onToggle && (
-              <button type="button" disabled={busy} onClick={onToggle} className="font-semibold text-gold hover:text-gold-light disabled:opacity-60">
-                {goal.done ? 'Undo' : 'Mark done'}
-              </button>
-            )}
-          </div>
-        )}
       </div>
-      {onSave && (
-        <button
-          type="button"
-          aria-label={`Edit ${goal.label}`}
-          onClick={() => {
-            setName(goal.label);
-            setAmount(goal.amount ? shown(goal.amount) : '');
-            setEditing(true);
-          }}
-          className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md text-text-dim opacity-0 transition-opacity hover:bg-white/5 hover:text-gold focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
-        >
-          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
-            <path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
-          </svg>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <button type="submit" disabled={busy || !name.trim()} className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
+          {busy ? 'Saving…' : 'Save'}
         </button>
-      )}
-    </div>
+        <button type="button" onClick={onCancel} className="text-sm text-text-muted hover:text-gold">
+          Cancel
+        </button>
+        <button type="button" disabled={busy} onClick={onRemove} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
+          Remove goal
+        </button>
+      </div>
+    </form>
   );
 }
 

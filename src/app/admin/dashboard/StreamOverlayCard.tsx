@@ -276,7 +276,7 @@ export default function StreamOverlayCard({
               key={`${view}:${size}:${theme}:${key}`}
               src={path(view)}
               title="Overlay preview"
-              className="h-72 w-full rounded-lg border border-card-border"
+              className={`${view === 'goals' ? 'h-[34rem]' : 'h-72'} w-full rounded-lg border border-card-border`}
               style={{
                 backgroundColor: '#3a3a3a',
                 backgroundImage:
