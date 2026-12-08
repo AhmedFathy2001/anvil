@@ -42,14 +42,12 @@ import { siteReactions } from '@/lib/siteReactions';
 import { getCollectionLog } from '@/lib/clogRead';
 import { getMemberItems, getMemberProgress } from '@/lib/memberProgressRead';
 import AccountProgressCard from '@/components/AccountProgressCard';
-import GoalsCard from '@/components/GoalsCard';
+import GoalBoardsShelf from '@/components/character/arcade/GoalBoardsShelf';
 import H2hCard from '@/components/H2hCard';
 import DisplayCase from '@/components/DisplayCase';
 import ConnectedAccounts from '@/components/ConnectedAccounts';
 import ClanCrest from '@/components/ClanCrest';
 import { ProfileAvatar } from '@/components/ProfileMedia';
-import { goalsForProfile } from '@/lib/goals';
-import { goalRatesFrom } from '@/lib/statTrends';
 import { db } from '@/db';
 import { accounts, players } from '@/db/schema';
 import { eq } from 'drizzle-orm';
@@ -262,7 +260,6 @@ export default async function CharacterProfile({
 
   // In a clan, its drops / pets / deaths in "Lately" take the clan feed's reactions (lib/siteReactions).
   const reactions = clanCtx ? await siteReactions(moments, { clanId: clanCtx.clanId }, viewer?.userId ?? null).catch(() => undefined) : undefined;
-  const goals = await goalsForProfile(accountId, profile, collection.synced ? collection.pages : null, goalRatesFrom(series));
   const upcoming = getUpcomingMilestones(profile);
   const shape = clanCtx
     ? buildPlayerShape({
@@ -586,7 +583,8 @@ export default async function CharacterProfile({
         records={<RecordsCard accountId={accountId} />}
         // Head-to-head (lib/h2h): this character's public record and a Challenge button.
         h2h={<H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />}
-        goals={<GoalsCard accountId={accountId} goals={goals.goals} editable={show.ownerControls} options={goals.options} boardId={goals.boardId} />}
+        // Goals boards (lib/goalBoards): simple goals live on the character's "My goals" board too.
+        goals={<GoalBoardsShelf accountId={accountId} owner={!!show.ownerControls} />}
         bossPages={bossPagesFor(profile.bosses)}
         clips={{ count: clips, capped: clips >= PROFILE_CLIPS_COUNT_CAP, accountId, clanId: clanCtx?.clanId }}
         initial={progressTab && !link.tab ? { ...link, tab: 'collection' } : link}

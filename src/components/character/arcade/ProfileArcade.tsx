@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import CollectionLog, { type CollectionLogProps } from '@/app/members/[rsn]/CollectionLog';
 import PersonalLuck from '@/app/members/[rsn]/PersonalLuck';
 import ProfileClipsTab from '@/app/members/[rsn]/ProfileClipsTab';
+import LatestClips from './LatestClips';
 import LocalTime from '@/components/LocalTime';
 import MomentReactions from '@/components/MomentReactions';
 import { BOSSES, SKILL_LABELS } from '@/lib/constants';
@@ -189,7 +190,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
           {props.records}
           <Trophies history={history} />
           {hasClips && clips && (
-            <section>
+            <section id="clips" className="scroll-mt-20">
               <SectionHead title="Clips" aside={`${clips.count}${clips.capped ? '+' : ''}`} />
               <ProfileClipsTab accountId={clips.accountId} clanId={clips.clanId} />
             </section>
@@ -262,6 +263,7 @@ function Overview({
   upcoming,
   goals,
   h2h,
+  clips,
   streak,
   trends,
   feed,
@@ -312,7 +314,23 @@ function Overview({
         </div>
       </section>
 
+      {/* Their goals boards: what they're chasing, right under what they did this week. */}
+      {goals}
+
       <TrophyShelf profile={profile} collection={collection} trends={trends} killSteps={killSteps} onTab={onTab} />
+
+      {clips && clips.count > 0 && (
+        <LatestClips
+          accountId={clips.accountId}
+          clanId={clips.clanId}
+          count={clips.count}
+          capped={clips.capped}
+          onAll={() => {
+            onTab('moments');
+            requestAnimationFrame(() => document.getElementById('clips')?.scrollIntoView({ behavior: 'smooth' }));
+          }}
+        />
+      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <NextUnlocks profile={profile} collection={collection} upcoming={upcoming} bossPages={bossPages} killSteps={killSteps} onOpenLogPage={onOpenLogPage} onTab={onTab} />
@@ -334,7 +352,6 @@ function Overview({
         </section>
       </div>
 
-      {goals}
       {h2h}
     </div>
   );
