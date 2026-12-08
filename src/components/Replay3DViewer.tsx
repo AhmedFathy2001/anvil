@@ -8,7 +8,20 @@ import type { Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
 
-type Status = { kind: 'loading'; text: string } | { kind: 'ready'; text: string } | { kind: 'error'; text: string };
+type Status = { kind: 'loading'; text: string; progress?: number } | { kind: 'ready'; text: string } | { kind: 'error'; text: string; retry?: boolean };
+
+/**
+ * The loading steps in the order prefetchScene reports them (its onPhase fires as each ends), then
+ * the hitsplats and the interface, with their rough share of a replay's game data.
+ */
+const LOAD_STEPS = [
+  { label: 'the map', share: 15 },
+  { label: 'the models', share: 45 },
+  { label: 'textures and animations', share: 25 },
+  { label: 'skeletons', share: 7 },
+  { label: 'hitsplats', share: 2 },
+  { label: 'the interface', share: 6 },
+];
 
 const SPEEDS = [0.5, 1, 2];
 
@@ -37,17 +50,26 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [tickMs, setTickMs] = useState(0);
-  const [status, setStatus] = useState<Status>({ kind: 'loading', text: 'Loading the replay…' });
+  const [status, setStatus] = useState<Status>({
+    kind: 'loading',
+    text: 'Loading the replay…',
+  });
   const [directing, setDirecting] = useState(false);
+  /** Bumped by the Retry button: runs the whole load again (the browser keeps what already came). */
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const abort = new AbortController();
     let dispose: (() => void) | undefined;
     let poll: ReturnType<typeof setInterval> | undefined;
+    let loaded = false;
     (async () => {
       const lib = await import('@/lib/replay3d');
       if (!lib.webgl2Supported()) {
-        setStatus({ kind: 'error', text: 'This browser can’t draw 3D (WebGL2 is off or missing). The top-down view still works.' });
+        setStatus({
+          kind: 'error',
+          text: 'This browser can’t draw 3D (WebGL2 is off or missing). The top-down view still works.',
+        });
         return;
       }
       let replay: Replay3D;
@@ -56,7 +78,10 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       } else {
         const r = await fetch(`/api/replays/${id}`, { signal: abort.signal });
         if (!r.ok) {
-          setStatus({ kind: 'error', text: r.status === 404 ? 'This replay isn’t there, or isn’t yours to see.' : `Couldn’t load the replay (${r.status}).` });
+          setStatus({
+            kind: 'error',
+            text: r.status === 404 ? 'This replay isn’t there, or isn’t yours to see.' : `Couldn’t load the replay (${r.status}).`,
+          });
           return;
         }
         replay = (await r.json()) as Replay3D;
@@ -67,36 +92,61 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         return;
       }
 
-      // One loading phase for everything the replay draws, with a running readout.
+      // One loading phase for everything the replay draws, with a running readout and a bar. Each
+      // step's groups are only known once the step before has landed, so the bar gives every step a
+      // fixed share (roughly its share of the bytes) and fills that share as its groups arrive.
       const needs = lib.replayNeedsAll(replay.frames, replay.looks);
       const cache = new lib.ReplayCache();
-      let label = 'the map';
+      const store = cache.store;
+      const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || replay.frames.some((f) => f[5] != null));
+      const total = steps.reduce((n, st) => n + st.share, 0);
+      let step = 0;
+      let before = 0;
+      let base = { planned: 0, loaded: 0 };
+      const next = () => {
+        before += steps[step]?.share ?? 0;
+        step = Math.min(step + 1, steps.length - 1);
+        base = { planned: store.groupsPlanned, loaded: store.groupsLoaded };
+      };
       const show = () => {
-        const kb = Math.round(cache.store.bytesFetched / 1024);
-        setStatus({ kind: 'loading', text: `Loading the game data: ${label} (${kb} KB, ${cache.store.requests} files)…` });
+        const planned = store.groupsPlanned - base.planned;
+        const within = planned > 0 ? (store.groupsLoaded - base.loaded) / planned : 0;
+        const done = (before + (steps[step]?.share ?? 0) * within) / total;
+        const kb = Math.round(store.bytesFetched / 1024);
+        setStatus({
+          kind: 'loading',
+          text: `Loading the game data: ${steps[step]?.label ?? ''} (${kb} KB, ${store.groupsLoaded} of ${store.groupsPlanned} files)…`,
+          progress: Math.min(1, Math.max(0, done)),
+        });
       };
       show();
-      poll = setInterval(show, 250);
+      poll = setInterval(show, 200);
       const stats = await lib.prefetchScene(cache, needs, {
         signal: abort.signal,
-        onPhase: (p) => {
-          label = p;
+        onPhase: () => {
+          next();
           show();
         },
       });
-      label = 'hitsplats';
+      while (steps[step].label !== 'hitsplats') next();
+      show();
       await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
       if (replay.frames.some((f) => f[5] != null)) {
-        label = 'the interface';
+        next();
+        show();
         await lib.prefetchHud(cache, replay.frames, { signal: abort.signal });
       }
       clearInterval(poll);
+      loaded = true;
       if (abort.signal.aborted || !canvas.current) return;
 
       const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds);
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
-      const playback = lib.createPlayback(view, replay, { follow: me?.[0] ?? null, overlayParent: overlayHost.current });
+      const playback = lib.createPlayback(view, replay, {
+        follow: me?.[0] ?? null,
+        overlayParent: overlayHost.current,
+      });
       dispose = () => {
         playback.dispose();
         view.renderer.dispose();
@@ -111,19 +161,32 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       playback.play();
       setScene({ view, replay, cache, playback });
       const kb = Math.round(cache.store.bytesFetched / 1024);
-      setStatus({ kind: 'ready', text: `${replay.frames.length} ticks. ${kb} KB of game data in ${cache.store.requests} requests.` });
-      (window as unknown as { __replay3d?: unknown }).__replay3d = { bytes: cache.store.bytesFetched, requests: cache.store.requests, playback, view };
+      setStatus({
+        kind: 'ready',
+        text: `${replay.frames.length} ticks. ${kb} KB of game data in ${cache.store.requests} requests.`,
+      });
+      (window as unknown as { __replay3d?: unknown }).__replay3d = {
+        bytes: cache.store.bytesFetched,
+        requests: cache.store.requests,
+        playback,
+        view,
+      };
     })().catch((e: unknown) => {
+      clearInterval(poll);
       if (abort.signal.aborted) return;
       console.error('[replay3d]', e);
-      setStatus({ kind: 'error', text: 'Couldn’t draw this replay in 3D.' });
+      setStatus({
+        kind: 'error',
+        text: loaded ? 'Couldn’t draw this replay in 3D.' : 'Couldn’t load the game data. Check your connection and try again.',
+        retry: true,
+      });
     });
     return () => {
       abort.abort();
       clearInterval(poll);
       dispose?.();
     };
-  }, [id, fixture]);
+  }, [id, fixture, attempt]);
 
   const pb = scene?.playback ?? null;
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
@@ -148,6 +211,22 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       <div className={`rounded-xl border border-card-border bg-card-bg p-4 ${directing ? 'hidden' : ''}`}>
         <div className={`relative ${status.kind === 'error' ? 'hidden' : ''}`}>
           <canvas ref={canvas} className="block aspect-video w-full rounded-lg bg-black/40" />
+          {status.kind === 'loading' && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8">
+              <p className="text-sm font-semibold text-white/80">Building the scene</p>
+              <div
+                role="progressbar"
+                aria-label="Loading the game data"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round((status.progress ?? 0) * 100)}
+                className="h-2 w-full max-w-sm overflow-hidden rounded-full bg-white/10"
+              >
+                <div className="h-full rounded-full bg-gold transition-[width] duration-200" style={{ width: `${(status.progress ?? 0) * 100}%` }} />
+              </div>
+              <p className="text-xs tabular-nums text-white/60">{Math.round((status.progress ?? 0) * 100)}%</p>
+            </div>
+          )}
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
           {scene && !directing && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} />}
         </div>
@@ -207,6 +286,18 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         )}
         <div className="mt-3 flex items-center gap-3">
           <p className={`text-sm ${status.kind === 'error' ? 'text-white/80' : 'text-white/60'}`}>{status.text}</p>
+          {status.kind === 'error' && status.retry && (
+            <button
+              type="button"
+              onClick={() => {
+                setStatus({ kind: 'loading', text: 'Loading the replay…' });
+                setAttempt((a) => a + 1);
+              }}
+              className="rounded-md border border-card-border px-3 py-1 text-sm hover:border-gold"
+            >
+              Retry
+            </button>
+          )}
           {scene && (
             <button
               type="button"
