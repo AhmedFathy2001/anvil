@@ -58,3 +58,9 @@ test('labels and units read as levels', () => {
   assert.equal(statUnit('slayer', 'skill'), 'XP');
   assert.equal(statUnit('zulrah', 'boss'), 'KC');
 });
+
+test('a level tile wears its skill icon, total level the Stats icon', async () => {
+  const { deriveTileIcon } = await import('../src/lib/tileIcons.ts');
+  assert.match(deriveTileIcon({ tileType: 'standard', trackedStat: 'level:overall', statType: 'skill' }) ?? '', /Stats_icon/);
+  assert.match(deriveTileIcon({ tileType: 'standard', trackedStat: 'level:slayer', statType: 'skill' }) ?? '', /Slayer_icon/);
+});
