@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 
+import { useModalA11y } from '@/hooks/useModalA11y';
 import { METAL_LOOK, METALS, type Metal } from '@/lib/accountTiers';
 
 // The small pieces every profile tab draws with: the metal shield, a tier bar, a number that
@@ -225,5 +227,35 @@ export function Flame({ size = 18, lit = true }: { size?: number; lit?: boolean 
       <path d="M12 2c1 3.5 5 5.5 5 11a5 5 0 0 1-10 0c0-2.4 1.1-3.8 2.3-5 .3 1.6 1 2.7 2.2 3.2C11 8.6 11 5 12 2Z" fill={lit ? '#ff8a3d' : '#4a3d30'} />
       <path d="M12 12.5c.7 1.4 2.2 2.2 2.2 4a2.2 2.2 0 0 1-4.4 0c0-1.2.6-2 1.2-2.6.2.7.6 1 1 1.1-.3-.9-.3-1.6 0-2.5Z" fill={lit ? '#ffd35c' : '#5c4c3c'} />
     </svg>
+  );
+}
+
+/** A centred dialog over a dimmed page; Escape, the backdrop and the x close it. */
+export function ArcadeModal({ label, onClose, children, wide = false }: { label: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useModalA11y<HTMLDivElement>({ onClose });
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-6" onClick={onClose}>
+      <div
+        ref={ref}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        tabIndex={-1}
+        onClick={(e) => e.stopPropagation()}
+        className={`arc-rise relative max-h-full w-full overflow-y-auto rounded-2xl border border-card-border bg-card-bg shadow-2xl focus:outline-none ${wide ? 'max-w-5xl' : 'max-w-lg'}`}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-lg leading-none text-white/80 hover:text-white"
+        >
+          ×
+        </button>
+        {children}
+      </div>
+    </div>,
+    document.body,
   );
 }

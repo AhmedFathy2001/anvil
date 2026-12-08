@@ -582,7 +582,7 @@ export default async function CharacterProfile({
         // A same-profile display-case link changes only the query. Keying its destination remounts
         // the tab state so the requested collection page opens instead of preserving a stale tab.
         key={`${progressTab && !link.tab ? 'collection' : link.tab ?? 'stats'}:${link.page ?? ''}`}
-        records={<RecordsCard accountId={accountId} />}
+        records={records.length > 0 ? <RecordsCard accountId={accountId} /> : null}
         // Head-to-head (lib/h2h): this character's public record and a Challenge button.
         h2h={<H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />}
         // Goals boards (lib/goalBoards): simple goals live on the character's "My goals" board too.

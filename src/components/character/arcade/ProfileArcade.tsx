@@ -12,6 +12,7 @@ import { BOSSES, SKILL_LABELS } from '@/lib/constants';
 import { METAL_LOOK, METALS, killTier, type Metal } from '@/lib/accountTiers';
 import type { BossTask } from '@/lib/combatTasks';
 import type { CompetitionHistory, DailyPoint, MilestoneRow, UpcomingMilestone, AccountProfile } from '@/lib/memberProfile';
+import { groupLootHauls, type LootHaul } from '@/lib/lootHauls';
 import { momentSentence } from '@/lib/moments';
 import type { MomentRow } from '@/lib/momentsStore';
 import { TAB_SLUG, profileLinkState, type ProfileLinkState, type ProfileTab } from '@/lib/profileLink';
@@ -22,7 +23,7 @@ import { totalXpLabel } from '@/lib/totalXpMilestones';
 import { setUrlParams } from '@/lib/urlState';
 import { progressToLevel } from '@/lib/xp';
 import BossesTab from './BossesTab';
-import { CountUp, Flame, MetalShield, SectionHead, Segmented, Sprite, TierBar, fmtCompact } from './parts';
+import { ArcadeModal, CountUp, Flame, MetalShield, SectionHead, Segmented, Sprite, TierBar, fmtCompact } from './parts';
 import SkillsTab from './SkillsTab';
 
 // The character profile's tabs. Five, one question each: how are they doing (Overview), and then
@@ -70,6 +71,8 @@ interface FeedEntry {
   at: string;
   icon: string | null;
   momentId?: number;
+  /** PK loot or a loot key's contents, one row for the pile (lib/lootHauls). */
+  haul?: LootHaul;
 }
 
 const KIND: Record<FeedKind, { label: string; color: string }> = {
@@ -121,6 +124,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
     setTabState((cur) => (cur === fromUrl ? cur : fromUrl));
   }, []);
   const [logPage, setLogPage] = useState<string | undefined>(initial?.page);
+  const [momentsView, setMomentsView] = useState<MomentsView>('feed');
   const openLogPage = (page: string) => {
     setLogPage(page);
     setTabState('collection');
@@ -171,6 +175,11 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
           trends={trends}
           feed={feed}
           onTab={setTab}
+          onClips={() => {
+            setMomentsView('clips');
+            setTab('moments');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
           onOpenLogPage={openLogPage}
         />
       )}
@@ -189,20 +198,53 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
           )}
         </div>
       )}
-      {tab === 'moments' && (
-        <div className="space-y-8">
-          {props.records}
-          <Trophies history={history} />
-          {hasClips && clips && (
-            <section id="clips" className="scroll-mt-20">
-              <SectionHead title="Clips" aside={`${clips.count}${clips.capped ? '+' : ''}`} />
-              <ProfileClipsTab accountId={clips.accountId} clanId={clips.clanId} />
-            </section>
-          )}
-          <Feed feed={feed} reactions={reactions} />
+      {tab === 'moments' && <MomentsTab feed={feed} reactions={reactions} history={history} records={props.records} clips={hasClips ? clips : undefined} view={momentsView} onView={setMomentsView} />}
+    </>
+  );
+}
+
+type MomentsView = 'feed' | 'clips' | 'records' | 'trophies';
+
+/** One part of the Moments tab at a time, so a long clip list never buries the feed under it. */
+function MomentsTab({
+  feed,
+  reactions,
+  history,
+  records,
+  clips,
+  view,
+  onView,
+}: {
+  feed: FeedEntry[];
+  reactions?: SiteReactions;
+  history: CompetitionHistory;
+  records?: ReactNode;
+  clips?: ProfileArcadeProps['clips'];
+  view: MomentsView;
+  onView: (v: MomentsView) => void;
+}) {
+  const trophies = history.events.length + history.weeklies.length;
+  const options: [MomentsView, string][] = [['feed', 'Lately']];
+  if (clips && clips.count > 0) options.push(['clips', `Clips ${clips.count}${clips.capped ? '+' : ''}`]);
+  if (records) options.push(['records', 'Records']);
+  if (trophies > 0) options.push(['trophies', `Trophies ${trophies}`]);
+  const shown = options.some(([k]) => k === view) ? view : 'feed';
+  return (
+    <div className="space-y-5">
+      {options.length > 1 && (
+        <div className="sticky top-14 z-10 -mx-1 bg-background/90 px-1 py-2 backdrop-blur">
+          <Segmented label="Moments" value={shown} onChange={onView} options={options} />
         </div>
       )}
-    </>
+      {shown === 'feed' && <Feed feed={feed} reactions={reactions} />}
+      {shown === 'clips' && clips && (
+        <section id="clips" className="scroll-mt-20">
+          <ProfileClipsTab accountId={clips.accountId} clanId={clips.clanId} />
+        </section>
+      )}
+      {shown === 'records' && records}
+      {shown === 'trophies' && <Trophies history={history} />}
+    </div>
   );
 }
 
@@ -243,7 +285,19 @@ function useFeed(collection: CollectionLogProps, milestones: MilestoneRow[], mom
       if (reported.has(u.itemId)) continue;
       out.push({ key: `clog-${u.itemId}`, kind: 'unlock', label: u.name, value: u.kcAtUnlock != null ? `${u.kcAtUnlock.toLocaleString()} KC` : null, at: u.at, icon: itemIconUrl(u.itemId) });
     }
-    for (const m of moments) {
+    const { hauls, rest } = groupLootHauls(moments);
+    for (const h of hauls) {
+      out.push({
+        key: h.key,
+        kind: 'drop',
+        label: h.lootKey ? 'Loot key' : `PK loot from ${h.source}`,
+        value: `${fmtCompact(h.totalGp)} gp`,
+        at: h.at,
+        icon: h.items[0]?.itemId != null ? itemIconUrl(h.items[0].itemId) : null,
+        haul: h,
+      });
+    }
+    for (const m of rest) {
       out.push({
         key: `moment-${m.id}`,
         momentId: m.id,
@@ -274,6 +328,7 @@ function Overview({
   bossPages,
   killSteps,
   onTab,
+  onClips,
   onOpenLogPage,
 }: ProfileArcadeProps & {
   trends: ReturnType<typeof statTrends>;
@@ -281,6 +336,7 @@ function Overview({
   bossPages: Record<string, string>;
   killSteps: Record<string, number[]>;
   onTab: (t: ProfileTab) => void;
+  onClips: () => void;
   onOpenLogPage: (page: string) => void;
 }) {
   // The last 7 days against the 7 before.
@@ -330,8 +386,7 @@ function Overview({
           count={clips.count}
           capped={clips.capped}
           onAll={() => {
-            onTab('moments');
-            requestAnimationFrame(() => document.getElementById('clips')?.scrollIntoView({ behavior: 'smooth' }));
+            onClips();
           }}
         />
       )}
@@ -650,7 +705,72 @@ function NextUnlocks({
   );
 }
 
+function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; index: number; dated: boolean }) {
+  const [open, setOpen] = useState(false);
+  const k = KIND.drop;
+  const shown = haul.items.slice(0, 6);
+  return (
+    <li className="arc-rise" style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }}>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors hover:border-gold/60"
+        style={{ borderColor: `${k.color}44`, background: `linear-gradient(100deg, ${k.color}14, var(--card-bg) 45%)` }}
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${k.color}1f` }}>
+          <Sprite src={haul.lootKey ? wikiImageUrl('Loot_key.png') : SKULL_ICON} size={24} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm">{e.label}</span>
+          <span className="mt-0.5 flex items-center gap-1">
+            {shown.map((it) => (
+              <Sprite key={it.momentId} src={it.itemId != null ? itemIconUrl(it.itemId) : null} size={20} />
+            ))}
+            {haul.items.length > shown.length && <span className="text-[11px] text-text-muted">and {haul.items.length - shown.length} more</span>}
+            {dated && (
+              <span className="ml-1 text-[11px] text-text-dim">
+                <LocalTime date={e.at} format="date" />
+              </span>
+            )}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span className="block font-mono text-sm font-bold text-gold">{e.value}</span>
+          <span className="block text-[10.5px] text-text-muted">{haul.items.length} items</span>
+        </span>
+      </button>
+      {open && (
+        <ArcadeModal label={e.label} onClose={() => setOpen(false)}>
+          <div className="p-5">
+            <div className="text-[10px] font-bold uppercase tracking-[0.16em]" style={{ color: k.color }}>
+              {haul.lootKey ? 'Loot key' : 'PK loot'}
+            </div>
+            <div className="mt-0.5 pr-8 text-xl font-black">{haul.lootKey ? 'Loot key opened' : `Off ${haul.source}`}</div>
+            <div className="mt-1 text-sm text-text-muted">
+              <span className="font-mono font-bold text-gold">{haul.totalGp.toLocaleString()} gp</span> in {haul.items.length} items,{' '}
+              <LocalTime date={haul.at} />
+            </div>
+            <ul className="mt-4 space-y-1">
+              {haul.items.map((it) => (
+                <li key={it.momentId} className="flex items-center gap-3 rounded-lg bg-black/25 px-2.5 py-1.5">
+                  <Sprite src={it.itemId != null ? itemIconUrl(it.itemId) : null} size={26} />
+                  <span className="min-w-0 flex-1 truncate text-sm">
+                    {it.quantity > 1 && <span className="font-mono text-text-muted">{it.quantity.toLocaleString()} x </span>}
+                    {it.name}
+                  </span>
+                  <span className="shrink-0 font-mono text-sm text-gold">{fmtCompact(it.valueGp)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </ArcadeModal>
+      )}
+    </li>
+  );
+}
+
 function FeedRow({ e, index, reactions, dated = true }: { e: FeedEntry; index: number; reactions?: SiteReactions; dated?: boolean }) {
+  if (e.haul) return <HaulRow e={e} haul={e.haul} index={index} dated={dated} />;
   const k = KIND[e.kind];
   return (
     <li className="arc-rise flex items-center gap-3 rounded-xl border border-card-border bg-card-bg px-3 py-2" style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }}>
