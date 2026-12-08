@@ -21,8 +21,28 @@ export async function POST(request: Request) {
   const token = request.headers.get('x-replay-token');
   if (!token) return NextResponse.json({ error: 'No replay token' }, { status: 400 });
   if (Number(request.headers.get('content-length') || 0) > REPLAY_MAX_BYTES) return NextResponse.json({ error: 'Replay too large' }, { status: 413 });
-  const body = Buffer.from(await request.arrayBuffer());
+  // Counted as it arrives: a body with no (or a false) length stops at the cap, never read whole.
+  const body = await readCapped(request, REPLAY_MAX_BYTES);
+  if (!body) return NextResponse.json({ error: 'Replay too large' }, { status: 413 });
   const character = await resolvePluginCharacter(request);
   const r = await storeReplay(token, auth.userId, character?.accountId ?? null, body);
   return r.ok ? NextResponse.json({ id: r.clipId, ticks: r.ticks }) : NextResponse.json({ error: r.error }, { status: r.status });
+}
+
+/** The body, or null once it passes `max` bytes (reading stops there). */
+async function readCapped(request: Request, max: number): Promise<Buffer | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(parts);
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
 }
