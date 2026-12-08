@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react';
 import { formatJoinDate } from '@/lib/clanJoinDate';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import RecordsCard from '@/components/records/RecordsCard';
-import { getAccountRecords, type AccountRecord } from '@/lib/records';
+import { getAccountRecords } from '@/lib/records';
 import Persona from '@/app/members/[rsn]/Persona';
 import ProfileArcade from '@/components/character/arcade/ProfileArcade';
 import ProfileHero from '@/components/character/arcade/ProfileHero';
@@ -63,7 +64,6 @@ import { displayCaseForPlayer } from '@/lib/displayCase';
 import { profileConnectedAccounts } from '@/lib/connectedAccounts';
 import { profileSections } from '@/lib/characterProfileRules';
 import { streakForAccount } from '@/lib/activityStreaks';
-import type { Streak } from '@/lib/activityStreak';
 import { clanBasePath, clanPathOf } from '@/lib/clanScopedPaths';
 
 
@@ -87,27 +87,6 @@ function fmtXp(xp: number): string {
 }
 
 /**
- * One number and its clan placing, as a single chip.
- *
- * The placing used to be grey small-print under a card; here it rides with the number, because
- * "277 EHP" means nothing on its own and "#1 of 41" is the whole point of tracking a clan. With no
- * clan behind the page (/p/) the chip is the number alone.
- */
-function Placing({ label, value, standing }: { label: string; value: string; standing?: Standing | null }) {
-  return (
-    <span className="text-xs border border-card-border rounded-full px-3 py-1 bg-brown-dark text-text-muted">
-      {label} <span className="text-foreground font-semibold tabular-nums">{value}</span>
-      {standing && standing.outOf > 1 && (
-        <>
-          {' · '}
-          <span className="text-gold tabular-nums">#{standing.rank}</span> of {standing.outOf}
-        </>
-      )}
-    </span>
-  );
-}
-
-/**
  * Where the profile is being shown.
  *
  *   public — /p/<rsn>: the caller has already applied apexCharacter's rule.
@@ -127,11 +106,12 @@ export interface CharacterProfileProps {
   /** The character's name is the page heading, except on /profile, which has its own. */
   nameAs?: 'h1' | 'h2';
   /**
-   * 'embedded' — inside the owner's /profile, under their own person card. No banner and no hero
-   * band (the card above already is one): a compact character line with the placings and best
-   * days, then the rest of the profile. The page's own chips switch characters, so no switcher.
+   * 'embedded' — inside the owner's /profile. The same hero as everywhere else, with the locker's
+   * own character switcher in it (`switcher`) in place of the /p/ one.
    */
   variant?: 'full' | 'embedded';
+  /** Replaces the hero's own "your characters" row: the locker passes its switcher here. */
+  switcher?: ReactNode;
 }
 
 /**
@@ -152,6 +132,7 @@ export default async function CharacterProfile({
   progressTab,
   nameAs = 'h1',
   variant = 'full',
+  switcher: switcherSlot,
 }: CharacterProfileProps) {
   const Name = nameAs;
   const embedded = variant === 'embedded';
@@ -395,81 +376,6 @@ export default async function CharacterProfile({
     </>
   );
 
-  // The character's identity, shared by the full hero band and the embedded line.
-  const identity = (
-    <>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Name className="text-2xl font-bold text-gold break-words">{nameNode}</Name>
-        {tags}
-      </div>
-
-      {clanLine}
-
-      <p className="text-xs text-text-muted mt-1">
-        {profile.statsAt
-          ? `Stats as at ${new Date(profile.statsAt).toLocaleString()}`
-          : 'Stats from the last hiscores sweep'}
-        {trackingSince && (
-          <>
-            {' · '}
-            <span title="History before this day was never recorded">
-              Tracked since {new Date(`${trackingSince}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
-            </span>
-          </>
-        )}
-        {show.clanSections && (
-          <>
-            {' · '}
-            {/* The same character on the platform — the two pages used to have no way between them. */}
-            <ClanLink href={`/p/${encodeURIComponent(rsn)}`} className="text-gold hover:underline">
-              Public profile ↗
-            </ClanLink>
-          </>
-        )}
-        {' · '}
-        {/* Their year and finished months as shareable cards (app/p/[rsn]/wrapped). */}
-        <ClanLink href={`/p/${encodeURIComponent(rsn)}/wrapped`} className="text-gold hover:underline">
-          Wrapped
-        </ClanLink>
-        {' · '}
-        {/* Side by side with somebody else — the compare page asks for the other name. */}
-        <ClanLink href={`/compare?a=${encodeURIComponent(rsn)}`} className="text-gold hover:underline">
-          Compare ↗
-        </ClanLink>
-        {/* Someone else's character: buy them Supporter. Quiet, last, never a pitch on your own page. */}
-        {!show.ownerControls && (
-          <>
-            {' · '}
-            <ClanLink href={`/supporter/gift?to=${encodeURIComponent(rsn)}`} className="text-text-muted hover:text-gold">
-              Gift Supporter
-            </ClanLink>
-          </>
-        )}
-      </p>
-
-      {(eff || totalXp > 0 || embedded) && (
-        <div className="flex flex-wrap gap-2 mt-3">
-          {eff && <Placing label="Hours played" value={eff.ehp.toFixed(1)} standing={standings.ehp} />}
-          {eff && <Placing label="Hours bossed" value={eff.ehb.toFixed(1)} standing={standings.ehb} />}
-          <Placing label="XP" value={fmtXp(totalXp)} standing={standings.xp} />
-          {streak && streak.best > 0 && <StreakChip streak={streak} />}
-          {eff && (
-            <span className="text-xs border border-card-border rounded-full px-3 py-1 bg-brown-dark text-text-muted">
-              {eff.ttm >= 1 ? (
-                <>
-                  <span className="text-gold font-semibold tabular-nums">{Math.round(eff.ttm).toLocaleString()}h</span> to max
-                </>
-              ) : (
-                <span className="text-gold font-semibold">maxed</span>
-              )}
-            </span>
-          )}
-          {embedded && <EmbeddedFacts profile={profile} records={records} />}
-        </div>
-      )}
-    </>
-  );
-
   // The account's metal and its five sides (lib/accountTiers).
   const pillars = readPillars({
     totalLevel: profile.totalLevel,
@@ -535,11 +441,6 @@ export default async function CharacterProfile({
 
   return (
     <>
-      {embedded ? (
-        // Inside /profile: the person card above is the hero, so this is one compact line — who the
-        // character is, where it places, its best stretches — and no banner.
-        <div className="mt-6 mb-6 border-b border-card-border pb-5">{identity}</div>
-      ) : (
         <ProfileHero
           banner={media.banner}
           supporter={supporter}
@@ -552,7 +453,7 @@ export default async function CharacterProfile({
           pastNames={pastNames}
           clanLine={clanLine}
           actions={actions}
-          switcher={switcher}
+          switcher={switcherSlot ?? switcher}
           metal={metal}
           nextMetal={sidesToNextMetal(pillars)}
           pillars={pillars}
@@ -561,7 +462,6 @@ export default async function CharacterProfile({
           streak={streak && streak.best > 0 ? { weeks: streak.weeks, best: streak.best } : null}
           statsLine={statsLine}
         />
-      )}
 
       {/* The owner's streams and their Supporter display case. */}
       <ConnectedAccounts links={connected} className="-mt-3 mb-6" />
@@ -570,13 +470,6 @@ export default async function CharacterProfile({
       {/* One human, several accounts. Null for a single linked account, and for a signed-out visitor. */}
       {/* Not on the owner's own /profile: the characters above already list them all, with switching. */}
       {persona && seat && !embedded && <Persona persona={persona} currentMemberId={seat.id} />}
-
-      {/* What kind of account this is, against the clan, before the tabs break it into numbers. */}
-      {shape && !shape.empty && (
-        <div className="mb-6">
-          <PlayerShapeRadar shape={shape} rsn={rsn} />
-        </div>
-      )}
 
       {/* The tabs render with or without a hiscores snapshot: gating them hid everything the plugin
           pushes on its own (collection log, quests, combat achievements, records). */}
@@ -595,6 +488,8 @@ export default async function CharacterProfile({
         key={`${progressTab && !link.tab ? 'collection' : link.tab ?? 'stats'}:${link.page ?? ''}`}
         records={records.length > 0 ? <RecordsCard accountId={accountId} /> : null}
         // Head-to-head (lib/h2h): this character's public record and a Challenge button.
+        // What kind of account this is, against the clan: in the Overview, not above the tabs.
+        shape={shape && !shape.empty ? <PlayerShapeRadar shape={shape} rsn={rsn} /> : null}
         h2h={<H2hCard accountId={accountId} rsn={rsn} viewerPlayerId={viewerPlayerId} />}
         // Goals boards (lib/goalBoards): simple goals live on the character's "My goals" board too.
         goals={<GoalBoardsShelf accountId={accountId} owner={!!show.ownerControls} />}
@@ -644,39 +539,6 @@ function parsePastNames(raw: string | null, current: string): string[] {
   }
 }
 
-const BEST_LABEL: Record<string, string> = { day: 'Best day', week: 'Best week', month: 'Best month' };
-
-/**
- * The embedded line's extra chips: combat and total level (the hero's shield and dial), and the
- * best XP day / week / month — the numbers /profile's old "Personal bests" card carried.
- */
-function EmbeddedFacts({ profile, records }: { profile: AccountProfile; records: AccountRecord[] }) {
-  const chip = 'text-xs border border-card-border rounded-full px-3 py-1 bg-brown-dark text-text-muted';
-  return (
-    <>
-      {profile.combatLevel != null && (
-        <span className={chip}>
-          Combat <span className="text-foreground font-semibold tabular-nums">{profile.combatLevel}</span>
-        </span>
-      )}
-      {profile.totalLevel > 0 && (
-        <span className={chip}>
-          Total <span className="text-foreground font-semibold tabular-nums">{profile.totalLevel.toLocaleString()}</span>
-        </span>
-      )}
-      {(['day', 'week', 'month'] as const).map((period) => {
-        const r = records.find((x) => x.period === period && x.metric === 'overall');
-        if (!r) return null;
-        return (
-          <span key={period} className={chip} title={`Ending ${r.endedAt.slice(0, 10)}`}>
-            {BEST_LABEL[period]} <span className="text-gold font-semibold tabular-nums">{fmtXp(r.value)}</span> XP
-          </span>
-        );
-      })}
-    </>
-  );
-}
-
 /**
  * The in-game clan, when it is not the Anvil clan already shown: its Anvil page when it has a listed
  * one, else its ghost page — or plain text for an Anvil clan that keeps itself off public pages.
@@ -704,26 +566,5 @@ function GameClanChip({ clan }: { clan: CharacterGameClan }) {
     >
       {body}
     </ClanLink>
-  );
-}
-
-/** The weekly activity streak (lib/activityStreak) as one chip, its last 12 weeks in the hover. */
-function StreakChip({ streak }: { streak: Streak }) {
-  const recent = streak.history.slice(-12);
-  const label = streak.weeks > 0 ? `${streak.weeks}-week streak` : 'No streak this week';
-  const detail = streak.safe ? 'this week counts' : `${streak.thisWeek} of ${streak.needed} days this week`;
-  return (
-    <span
-      className="inline-flex items-center gap-2 rounded-full border border-card-border bg-brown-dark px-3 py-1 text-xs text-text-muted"
-      title={`Weeks with ${streak.needed}+ active days, in a row · ${detail}${streak.restBanked ? ' · rest week banked' : ''}`}
-    >
-      <span className={`whitespace-nowrap font-semibold tabular-nums ${streak.weeks > 0 ? 'text-[#ff8a3d]' : ''}`}>{label}</span>
-      <span className="flex gap-[2px]" aria-hidden>
-        {recent.map((m, i) => (
-          <i key={i} className={`block h-2.5 w-1.5 rounded-[1px] ${m === 'active' ? 'bg-[#ff8a3d]' : m === 'rest' ? 'bg-[#7ae0ff]' : 'bg-card-border'}`} />
-        ))}
-      </span>
-      <span className="whitespace-nowrap">best {streak.best}</span>
-    </span>
   );
 }

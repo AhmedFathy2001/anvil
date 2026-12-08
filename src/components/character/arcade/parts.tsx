@@ -3,13 +3,12 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { fmtCompact } from './format';
-
-export { fmtCompact };
-
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { METAL_LOOK, METALS, type Metal } from '@/lib/accountTiers';
 
+import { fmtCompact } from './fmtCompact';
+
+export { fmtCompact };
 // The small pieces every profile tab draws with: the metal shield, a tier bar, a number that
 // counts up when it scrolls into view, and the section heading.
 

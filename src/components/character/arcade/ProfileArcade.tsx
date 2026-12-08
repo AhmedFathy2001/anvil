@@ -100,6 +100,8 @@ export interface ProfileArcadeProps {
   accountProgress?: ReactNode;
   records?: ReactNode;
   goals?: ReactNode;
+  /** The player-shape radar (against the clan), shown in the Overview. */
+  shape?: ReactNode;
   h2h?: ReactNode;
   initial?: ProfileLinkState;
   bossPages?: Record<string, string>;
@@ -334,6 +336,7 @@ function Overview({
   collection,
   upcoming,
   goals,
+  shape,
   h2h,
   clips,
   streak,
@@ -424,6 +427,8 @@ function Overview({
           )}
         </section>
       </div>
+
+      {shape}
 
       {h2h}
     </div>

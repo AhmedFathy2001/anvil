@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { MotionImage } from '@/components/ProfileMedia';
 import type { ShownProfileMedia } from '@/lib/profileMediaRules';
 import { METAL_LOOK, PILLARS, type Metal, type PillarRead } from '@/lib/accountTiers';
-import { fmtCompact } from './format';
+import { fmtCompact } from './fmtCompact';
 import { CountUp, Flame, MetalShield, TierBar, type NumberFormat } from './parts';
 
 // The top of a character's profile: who they are, what metal the account is, and the five sides

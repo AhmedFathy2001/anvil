@@ -1877,6 +1877,13 @@
       "when": 1797000300000,
       "tag": "0333_clip_replays",
       "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "7",
+      "when": 1797000400000,
+      "tag": "0334_goal_helpers",
+      "breakpoints": true
     }
   ]
 }

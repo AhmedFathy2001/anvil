@@ -17,6 +17,7 @@ import FollowButton from './FollowButton';
 import AnvilNote from './AnvilNote';
 import { cachedShared } from '@/lib/pulseCache';
 import { viewerState } from '@/lib/goalViewers';
+import { isGoalHelper } from '@/lib/goalHelpers';
 
 // Follow (a Discord DM per finished goal) is off until streamers ask for it: a big stream's followers
 // would be thousands of DMs from the shared bot at once. Existing follows stay and still get theirs.
@@ -53,11 +54,14 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
       { playerId: session.playerId ?? null, isPlatformStaff: await isPlatformStaff(session.userId) },
       { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null },
     );
+  // A helper the owner let in (lib/goalHelpers): runs the board, minus deleting it and its switches.
+  const helper = !owner && !!session && (await isGoalHelper(page.eventId, session.userId));
+  const manager = owner || helper;
   // "View as a viewer" (?as=viewer): the owner sees the page the way their audience does.
-  const asViewer = owner && (await searchParams)?.as === 'viewer';
-  const canEdit = owner && !asViewer;
-  // The owner watches their own edits land: never the shared copy.
-  if (owner) page = (await goalBoardPage(page.eventId)) ?? page;
+  const asViewer = manager && (await searchParams)?.as === 'viewer';
+  const canEdit = manager && !asViewer;
+  // Whoever runs the board watches their own edits land: never the shared copy.
+  if (manager) page = (await goalBoardPage(page.eventId, { itemNames: canEdit })) ?? page;
   const versus = page.versus.length > 1;
   const viewers = await viewerState(page.eventId, session?.userId ?? null, canEdit);
   const loginHref = `/login?next=/goals/${page.eventId}`;
@@ -85,15 +89,18 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
           </a>
         </div>
       )}
-      <header className="relative overflow-hidden rounded-2xl border border-card-border bg-[#1b140d]">
+      {/* Not overflow-hidden: the owner's tools open pickers that must hang below the header. */}
+      <header className="relative rounded-2xl border border-card-border bg-[#1b140d]">
         {page.media?.banner && (
-          <picture>
-            {page.media.bannerStill && <source srcSet={page.media.bannerStill} media="(prefers-reduced-motion: reduce)" />}
-            <img src={page.media.banner} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${page.media.bannerPosition}%` }} />
-          </picture>
+          <div className="absolute inset-0 overflow-hidden rounded-2xl">
+            <picture>
+              {page.media.bannerStill && <source srcSet={page.media.bannerStill} media="(prefers-reduced-motion: reduce)" />}
+              <img src={page.media.banner} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${page.media.bannerPosition}%` }} />
+            </picture>
+          </div>
         )}
         <div
-          className={`relative px-5 pb-6 pt-6 sm:px-8 sm:pt-8 ${
+          className={`relative rounded-2xl px-5 pb-6 pt-6 sm:px-8 sm:pt-8 ${
             page.media?.banner
               ? 'bg-[linear-gradient(90deg,rgba(27,20,13,0.96)_0%,rgba(27,20,13,0.86)_55%,rgba(27,20,13,0.55)_100%)]'
               : 'bg-[radial-gradient(120%_140%_at_0%_0%,rgba(212,160,23,0.14),transparent_55%)]'
@@ -142,6 +149,8 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
               canChallenge={!versus && !page.waiting && !page.over && page.goals.length > 0}
               viewerHref={`/goals/${page.eventId}?as=viewer`}
               invite={page.invite}
+              role={owner ? 'owner' : 'helper'}
+              rsn={page.rsn}
             />
           )}
         </div>
