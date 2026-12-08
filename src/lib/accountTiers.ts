@@ -1,5 +1,5 @@
 // The profile's tier ladder: one metal scale for the whole account, each of its five sides, and every
-// boss's kill count. Pure, so the client can draw it and the tests can pin it.
+// boss's kill count (in hours at that boss, so a hard boss climbs on far fewer kills). Pure, so the client can draw it and the tests can pin it.
 //
 // The metals are the game's own armour ladder, which every player already ranks without being
 // told, with a gilded rung on top for the last few percent.
@@ -49,12 +49,41 @@ export function readTier(value: number, steps: readonly number[]): TierRead {
   return { metal, next: METALS[i + 1], nextAt: to, progress: Math.max(0, Math.min(1, (value - from) / (to - from))) };
 }
 
-/** Kill-count rungs for a single boss: iron at 50 kills up to gilded at 2,000. */
+/** Kill-count rungs for a boss with no known kill rate: iron at 50 kills up to gilded at 2,000. */
 export const KILL_STEPS = [50, 100, 250, 500, 750, 1000, 2000] as const;
 
-/** A boss with any kills is at least bronze. */
-export function killTier(kc: number): TierRead {
-  return readTier(kc, KILL_STEPS);
+/**
+ * A boss's rungs are hours spent at it, not kills: 2,000 Scorpia is a weekend, 2,000 Zuk is a
+ * lifetime. Iron is a couple of hours in, gilded is 200 hours at an efficient pace.
+ */
+export const KILL_HOURS = [2, 5, 12, 25, 50, 100, 200] as const;
+
+const NICE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 8, 10];
+
+/** A kill count a player would say out loud: 1560 → 1,500, 38 → 40, 6 stays 6. */
+export function niceCount(n: number): number {
+  if (n < 10) return Math.max(1, Math.round(n));
+  const mag = 10 ** Math.floor(Math.log10(n));
+  const r = n / mag;
+  let best = NICE[0];
+  for (const c of NICE) if (Math.abs(Math.log(c / r)) < Math.abs(Math.log(best / r))) best = c;
+  return Math.round(best * mag);
+}
+
+/** One boss's seven rungs from its kills per hour (lib/efficiency bossKillsPerHour); the fixed ladder without one. */
+export function killStepsFor(killsPerHour: number | null | undefined): number[] {
+  if (!killsPerHour || !Number.isFinite(killsPerHour) || killsPerHour <= 0) return [...KILL_STEPS];
+  const out: number[] = [];
+  for (const h of KILL_HOURS) {
+    const v = niceCount(h * killsPerHour);
+    out.push(out.length && v <= out[out.length - 1] ? out[out.length - 1] + 1 : v);
+  }
+  return out;
+}
+
+/** A boss with any kills is at least bronze. Pass the boss's own rungs (killStepsFor). */
+export function killTier(kc: number, steps: readonly number[] = KILL_STEPS): TierRead {
+  return readTier(kc, steps);
 }
 
 export type PillarKey = 'skilling' | 'bossing' | 'collection' | 'feats' | 'wealth';

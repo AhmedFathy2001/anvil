@@ -5,7 +5,8 @@ import { getAccountRecords, type AccountRecord } from '@/lib/records';
 import Persona from '@/app/members/[rsn]/Persona';
 import ProfileArcade from '@/components/character/arcade/ProfileArcade';
 import ProfileHero from '@/components/character/arcade/ProfileHero';
-import { accountMetal, caTierIndex, readPillars, sidesToNextMetal } from '@/lib/accountTiers';
+import { accountMetal, caTierIndex, killStepsFor, readPillars, sidesToNextMetal } from '@/lib/accountTiers';
+import { bossKillsPerHour } from '@/lib/efficiency';
 import ProfileShare from '@/app/p/[rsn]/ProfileShare';
 import { accountTypeLabel } from '@/lib/accountType';
 import {
@@ -577,6 +578,8 @@ export default async function CharacterProfile({
       )}
 
       <ProfileArcade
+        // Each boss's rungs from its main-game kill rate: everyone climbs the same ladder per boss.
+        killSteps={Object.fromEntries(profile.bosses.filter((b) => b.kc > 0).map((b) => [b.key, killStepsFor(bossKillsPerHour(b.key))]))}
         // A same-profile display-case link changes only the query. Keying its destination remounts
         // the tab state so the requested collection page opens instead of preserving a stale tab.
         key={`${progressTab && !link.tab ? 'collection' : link.tab ?? 'stats'}:${link.page ?? ''}`}

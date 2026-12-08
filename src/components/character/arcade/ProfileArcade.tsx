@@ -8,7 +8,7 @@ import ProfileClipsTab from '@/app/members/[rsn]/ProfileClipsTab';
 import LocalTime from '@/components/LocalTime';
 import MomentReactions from '@/components/MomentReactions';
 import { BOSSES, SKILL_LABELS } from '@/lib/constants';
-import { METAL_LOOK, killTier, type Metal } from '@/lib/accountTiers';
+import { METAL_LOOK, METALS, killTier, type Metal } from '@/lib/accountTiers';
 import type { CompetitionHistory, DailyPoint, MilestoneRow, UpcomingMilestone, AccountProfile } from '@/lib/memberProfile';
 import { momentSentence } from '@/lib/moments';
 import type { MomentRow } from '@/lib/momentsStore';
@@ -94,6 +94,8 @@ export interface ProfileArcadeProps {
   h2h?: ReactNode;
   initial?: ProfileLinkState;
   bossPages?: Record<string, string>;
+  /** Each boss's own kill rungs (lib/accountTiers killStepsFor), keyed by stat key. */
+  killSteps?: Record<string, number[]>;
   clips?: { count: number; capped: boolean; accountId: number; clanId?: number };
   streak: { weeks: number; best: number; history: string[] } | null;
 }
@@ -101,6 +103,7 @@ export interface ProfileArcadeProps {
 export default function ProfileArcade(props: ProfileArcadeProps) {
   const { profile, series, milestones, history, collection, moments, reactions, initial, clips } = props;
   const bossPages = useMemo(() => props.bossPages ?? {}, [props.bossPages]);
+  const killSteps = useMemo(() => props.killSteps ?? {}, [props.killSteps]);
   const [tab, setTabState] = useState<ProfileTab>(initial?.tab ?? 'stats');
   const setTab = (next: ProfileTab) => {
     setTabState(next);
@@ -159,6 +162,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
         <Overview
           {...props}
           bossPages={bossPages}
+          killSteps={killSteps}
           trends={trends}
           feed={feed}
           onTab={setTab}
@@ -166,7 +170,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
         />
       )}
       {tab === 'skills' && <SkillsTab profile={profile} trends={trends} levels={levels} />}
-      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} />}
+      {tab === 'bosses' && <BossesTab profile={profile} trends={trends} bossPages={bossPages} collection={collection} onOpenLogPage={openLogPage} killSteps={killSteps} />}
       {tab === 'collection' && (
         <div className="space-y-8">
           <CollectionHeader collection={collection} />
@@ -262,12 +266,14 @@ function Overview({
   trends,
   feed,
   bossPages,
+  killSteps,
   onTab,
   onOpenLogPage,
 }: ProfileArcadeProps & {
   trends: ReturnType<typeof statTrends>;
   feed: FeedEntry[];
   bossPages: Record<string, string>;
+  killSteps: Record<string, number[]>;
   onTab: (t: ProfileTab) => void;
   onOpenLogPage: (page: string) => void;
 }) {
@@ -306,10 +312,10 @@ function Overview({
         </div>
       </section>
 
-      <TrophyShelf profile={profile} collection={collection} trends={trends} onTab={onTab} />
+      <TrophyShelf profile={profile} collection={collection} trends={trends} killSteps={killSteps} onTab={onTab} />
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <NextUnlocks profile={profile} collection={collection} upcoming={upcoming} bossPages={bossPages} onOpenLogPage={onOpenLogPage} onTab={onTab} />
+        <NextUnlocks profile={profile} collection={collection} upcoming={upcoming} bossPages={bossPages} killSteps={killSteps} onOpenLogPage={onOpenLogPage} onTab={onTab} />
         <section>
           <SectionHead title="Latest">
             <button type="button" onClick={() => onTab('moments')} className="text-xs font-semibold text-gold hover:underline">
@@ -411,16 +417,24 @@ function TrophyShelf({
   profile,
   collection,
   trends,
+  killSteps,
   onTab,
 }: {
   profile: AccountProfile;
   collection: CollectionLogProps;
   trends: ReturnType<typeof statTrends>;
+  killSteps: Record<string, number[]>;
   onTab: (t: ProfileTab) => void;
 }) {
   const rarest = collection.showcase[0] ?? null;
   const priciest = collection.valuable[0] ?? null;
-  const topBoss = profile.bosses.filter((b) => b.kc > 0).sort((a, b) => b.kc - a.kc)[0] ?? null;
+  // Their proudest boss: the highest rung for that boss, then the most hours there. 3,000 Scorpia
+  // loses to 100 Zuk.
+  const rung = (b: { key: string; kc: number }) => {
+    const t = killTier(b.kc, killSteps[b.key]);
+    return METALS.indexOf(t.metal) + (t.next ? t.progress : 0);
+  };
+  const topBoss = profile.bosses.filter((b) => b.kc > 0).sort((a, b) => rung(b) - rung(a) || b.ehb - a.ehb)[0] ?? null;
   const topSkill = profile.skills.filter((s) => s.key !== 'overall').sort((a, b) => b.xp - a.xp)[0] ?? null;
   const cards: ReactNode[] = [];
   if (rarest) {
@@ -452,11 +466,11 @@ function TrophyShelf({
     );
   }
   if (topBoss) {
-    const tier = killTier(topBoss.kc);
+    const tier = killTier(topBoss.kc, killSteps[topBoss.key]);
     cards.push(
       <ShelfCard
         key="boss"
-        kicker="Most killed"
+        kicker="Best boss"
         title={bossLabel(topBoss.key)}
         icon={bossIconForStatKey(topBoss.key, 2)}
         glow={METAL_LOOK[tier.metal].color}
@@ -533,6 +547,7 @@ function NextUnlocks({
   collection,
   upcoming,
   bossPages,
+  killSteps,
   onOpenLogPage,
   onTab,
 }: {
@@ -540,6 +555,7 @@ function NextUnlocks({
   collection: CollectionLogProps;
   upcoming: UpcomingMilestone[];
   bossPages: Record<string, string>;
+  killSteps: Record<string, number[]>;
   onOpenLogPage: (page: string) => void;
   onTab: (t: ProfileTab) => void;
 }) {
@@ -551,7 +567,7 @@ function NextUnlocks({
       out.push({ key: `99-${s.key}`, title: `99 ${SKILL_LABELS[s.key] ?? s.key}`, icon: skillIconUrl(s.key), progress: p.progress, left: `${fmtCompact(p.xpToNext)} XP`, reward: { text: 'Skillcape' }, go: () => onTab('skills') });
     }
     for (const b of profile.bosses) {
-      const t = killTier(b.kc);
+      const t = killTier(b.kc, killSteps[b.key]);
       if (b.kc <= 0 || !t.next || t.nextAt == null) continue;
       out.push({
         key: `kc-${b.key}`,
@@ -572,7 +588,7 @@ function NextUnlocks({
       out.push({ key: `up-${u.label}`, title: u.label, icon: null, progress: u.progress, left: u.remaining, reward: { text: 'Milestone' } });
     }
     return out.sort((a, b) => b.progress - a.progress).slice(0, 6);
-  }, [profile.skills, profile.bosses, collection.pages, upcoming, bossPages, onOpenLogPage, onTab]);
+  }, [profile.skills, profile.bosses, collection.pages, upcoming, bossPages, killSteps, onOpenLogPage, onTab]);
 
   if (quests.length === 0) return null;
   return (

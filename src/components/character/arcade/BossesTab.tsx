@@ -1,10 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import Input from '@/components/Input';
 import { BOSSES } from '@/lib/constants';
-import { METAL_LOOK, METALS, killTier, type Metal } from '@/lib/accountTiers';
+import { METAL_LOOK, METALS, killTier, type Metal, type TierRead } from '@/lib/accountTiers';
 import type { AccountProfile } from '@/lib/memberProfile';
 import { personalBestEntries } from '@/lib/pbGroups';
 import type { Trends } from '@/lib/statTrends';
@@ -26,23 +26,27 @@ export default function BossesTab({
   bossPages,
   collection,
   onOpenLogPage,
+  killSteps,
 }: {
   profile: AccountProfile;
   trends: Trends;
   bossPages: Record<string, string>;
   collection: CollectionLogProps;
   onOpenLogPage: (page: string) => void;
+  /** Each boss's own rungs (lib/accountTiers killStepsFor), keyed by stat key. */
+  killSteps: Record<string, number[]>;
 }) {
+  const tierOf = useCallback((b: { key: string; kc: number }) => killTier(b.kc, killSteps[b.key]), [killSteps]);
   const bosses = useMemo(() => profile.bosses.filter((b) => b.kc > 0), [profile.bosses]);
   const [sort, setSort] = useState<Sort>('kills');
   const ordered = useMemo(() => {
     const list = bosses.slice();
     if (sort === 'kills') list.sort((a, b) => b.kc - a.kc);
     if (sort === 'hours') list.sort((a, b) => b.ehb - a.ehb);
-    if (sort === 'close') list.sort((a, b) => closeness(b.kc) - closeness(a.kc));
+    if (sort === 'close') list.sort((a, b) => closeness(tierOf(b)) - closeness(tierOf(a)));
     if (sort === 'week') list.sort((a, b) => (trends.bosses[b.key]?.week ?? 0) - (trends.bosses[a.key]?.week ?? 0) || b.kc - a.kc);
     return list;
-  }, [bosses, sort, trends.bosses]);
+  }, [bosses, sort, trends.bosses, tierOf]);
   const defaultKey = useMemo(() => {
     const busiest = bosses.reduce<{ key: string; week: number } | null>((best, b) => {
       const w = trends.bosses[b.key]?.week ?? 0;
@@ -58,11 +62,11 @@ export default function BossesTab({
   const byMetal = useMemo(() => {
     const out = new Map<Metal, number>();
     for (const b of bosses) {
-      const m = killTier(b.kc).metal;
+      const m = tierOf(b).metal;
       out.set(m, (out.get(m) ?? 0) + 1);
     }
     return out;
-  }, [bosses]);
+  }, [bosses, tierOf]);
 
   if (bosses.length === 0) {
     return <p className="rounded-xl border border-dashed border-card-border p-8 text-center text-sm text-text-muted">No boss kills on the hiscores yet.</p>;
@@ -105,7 +109,7 @@ export default function BossesTab({
           </SectionHead>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
             {ordered.map((b, i) => {
-              const tier = killTier(b.kc);
+              const tier = tierOf(b);
               const look = METAL_LOOK[tier.metal];
               const week = trends.bosses[b.key]?.week ?? 0;
               const isSel = selected?.key === b.key;
@@ -146,6 +150,7 @@ export default function BossesTab({
             boss={selected}
             trends={trends}
             page={bossPages[selected.key] ?? null}
+            steps={killSteps[selected.key]}
             collection={collection}
             onOpenLogPage={onOpenLogPage}
           />
@@ -158,8 +163,7 @@ export default function BossesTab({
 }
 
 /** How close a kill count is to its next tier, 0–1; a gilded boss sorts last. */
-function closeness(kc: number): number {
-  const t = killTier(kc);
+function closeness(t: TierRead): number {
   return t.next ? t.progress : -1;
 }
 
@@ -182,14 +186,16 @@ function BossPanel({
   page,
   collection,
   onOpenLogPage,
+  steps,
 }: {
   boss: AccountProfile['bosses'][number];
   trends: Trends;
   page: string | null;
+  steps: number[] | undefined;
   collection: CollectionLogProps;
   onOpenLogPage: (page: string) => void;
 }) {
-  const tier = killTier(boss.kc);
+  const tier = killTier(boss.kc, steps);
   const look = METAL_LOOK[tier.metal];
   const trend = trends.bosses[boss.key];
   const weeks = trend?.weeks ?? [];

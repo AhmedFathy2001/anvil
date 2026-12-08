@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountMetal, caTierIndex, killTier, readPillars, readTier, sidesToNextMetal } from '../src/lib/accountTiers.ts';
+import { accountMetal, caTierIndex, killStepsFor, killTier, niceCount, readPillars, readTier, sidesToNextMetal } from '../src/lib/accountTiers.ts';
 
 test('a value below the first step is bronze, heading for iron', () => {
   const t = readTier(25, [50, 100, 250, 500, 750, 1000, 2000]);
@@ -44,4 +44,27 @@ test('ca tier index is the highest cleared tier', () => {
   const names = ['Easy', 'Medium', 'Hard', 'Elite', 'Master', 'Grandmaster'];
   assert.equal(caTierIndex(names.map((name, i) => ({ name, cleared: i < 4 }))), 4);
   assert.equal(caTierIndex(names.map((name) => ({ name, cleared: false }))), 0);
+});
+
+test('boss rungs follow the boss: Zuk climbs on a handful of kills, Scorpia needs thousands', () => {
+  const zuk = killStepsFor(1);
+  assert.deepEqual(zuk, [2, 5, 10, 25, 50, 100, 200]);
+  assert.equal(killTier(200, zuk).metal, 'gilded');
+  const scorpia = killStepsFor(130);
+  assert.equal(killTier(3087, scorpia).metal, 'adamant');
+  assert.equal(scorpia[6], 25000);
+});
+
+test('rungs are round numbers and always climb', () => {
+  assert.equal(niceCount(1560), 1500);
+  assert.equal(niceCount(38.4), 40);
+  assert.equal(niceCount(6.4), 6);
+  for (const rate of [0.3, 1, 2.7, 3.2, 34, 46, 250]) {
+    const s = killStepsFor(rate);
+    for (let i = 1; i < s.length; i++) assert.ok(s[i] > s[i - 1], `${rate}: ${s}`);
+  }
+});
+
+test('a boss without a rate keeps the fixed ladder', () => {
+  assert.deepEqual(killStepsFor(null), [50, 100, 250, 500, 750, 1000, 2000]);
 });
