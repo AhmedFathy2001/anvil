@@ -115,3 +115,20 @@ test('the goals editor covers raids, PvP, PK loot and bank value, in the shapes 
   assert.equal(goalAmountOf({ tileType: 'ca', statGoal: null, requiredAmount: 1, trackedStat: null }), null);
   assert.equal(checkGoalEdit({ tileType: 'standard', statGoal: null, requiredAmount: null, trackedStat: null }, { amount: '5' }).ok, false);
 });
+
+test('a goal’s name follows its new number unless the owner renamed it', async () => {
+  const { checkGoalEdit } = await import('../src/lib/goalEditorRules.ts');
+  const kc = { tileType: 'standard', statGoal: 500, requiredAmount: null, trackedStat: 'vorkath', label: '500 Vorkath kills' };
+  const a = checkGoalEdit(kc, { amount: '600', label: '500 Vorkath kills' });
+  assert.ok(a.ok && a.patch.label === '600 Vorkath kills');
+  const b = checkGoalEdit(kc, { amount: '600', label: 'Vork grind' });
+  assert.ok(b.ok && b.patch.label === 'Vork grind');
+  const total = checkGoalEdit({ tileType: 'standard', statGoal: 1500, requiredAmount: null, trackedStat: 'level:overall', label: '1,500 total level' }, { amount: '1750' });
+  assert.ok(total.ok && total.patch.label === '1,750 total level');
+  const pk = checkGoalEdit({ tileType: 'valuetotal', statGoal: null, requiredAmount: 10_000_000, trackedStat: null, label: '10m PK' }, { amount: '25m' });
+  assert.ok(pk.ok && pk.patch.label === '25m PK');
+  const bank = checkGoalEdit({ tileType: 'value', statGoal: null, requiredAmount: 1_000_000_000, trackedStat: null, label: '1B bank' }, { amount: '2b' });
+  assert.ok(bank.ok && bank.patch.label === '2B bank');
+  const toa = checkGoalEdit({ tileType: 'drop', statGoal: null, requiredAmount: 1, trackedStat: null, label: 'Infernal cape' }, { amount: '2' });
+  assert.ok(toa.ok && toa.patch.label === undefined, 'a name without the number stays');
+});
