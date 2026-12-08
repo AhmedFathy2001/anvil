@@ -17,7 +17,7 @@ let pool: Awaited<ReturnType<typeof loadDb>>['pool'];
 let s: Awaited<ReturnType<typeof loadDb>>['schema'];
 let store: typeof import('../src/lib/clipStore.ts');
 
-const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true, kinds: ['pet', 'drop', 'death'] };
+const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true, obs: true, kinds: ['pet', 'drop', 'death'] };
 let n = 0;
 
 async function person(): Promise<{ userId: number; accountId: number }> {

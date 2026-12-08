@@ -25,6 +25,7 @@ import {
   clipLimitsFor,
   clipsPerWindow,
   countsTowardLimit,
+  newClipStatus,
   normalizeClipPrefs,
   observedClipCandidates,
   parseClipMoments,
@@ -43,18 +44,64 @@ const NOW = 1_800_000_000_000;
 const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
-test('clip prefs: off by default, pet/drop/clog/ca ticked, sharing on', () => {
-  assert.deepEqual(normalizeClipPrefs(null), { on: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false });
+test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clog/ca ticked, sharing on', () => {
+  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
+  assert.deepEqual(normalizeClipPrefs(null), fresh);
+  assert.deepEqual(normalizeClipPrefs({}), fresh);
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
   assert.deepEqual(normalizeNotifyPrefs(null).clips, CLIP_DEFAULTS);
+  // Stored prefs with no clips at all (saved before clips existed) take the new default.
+  assert.deepEqual(normalizeNotifyPrefs({ pets: true }).clips, CLIP_DEFAULTS);
   // Junk kinds are dropped; an empty list stays empty (nothing ticked).
-  assert.deepEqual(normalizeClipPrefs({ on: true, kinds: ['pet', 'nope', 'death'], share: false }), { on: true, kinds: ['pet', 'death'], share: false, perWindow: false });
+  assert.deepEqual(normalizeClipPrefs({ on: true, kinds: ['pet', 'nope', 'death'], share: false }), {
+    on: true,
+    obs: true,
+    voice: false,
+    kinds: ['pet', 'death'],
+    share: false,
+    perWindow: false,
+  });
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
 });
 
-test('pluginMe carries the Clips switch', () => {
-  assert.equal(pluginMe(NOTIFY_DEFAULTS, null, NO_CLAN_DROPS, null).clips, false);
-  assert.equal(pluginMe({ ...NOTIFY_DEFAULTS, clips: ON }, null, NO_CLAN_DROPS, null).clips, true);
+test('clip prefs from before OBS was its own switch: Clips on meant OBS, off stays off', () => {
+  // Stored before `obs` existed: on was "connect to OBS".
+  assert.equal(normalizeClipPrefs({ on: true, kinds: ['pet'], share: true, perWindow: true }).obs, true);
+  assert.equal(normalizeClipPrefs({ on: false, kinds: ['pet'], share: true, perWindow: false }).on, false);
+  assert.equal(normalizeClipPrefs({ on: false, kinds: ['pet'], share: true, perWindow: false }).obs, false);
+  // Once stored, the obs choice wins over the back-compat rule, both ways.
+  assert.equal(normalizeClipPrefs({ on: true, obs: false }).obs, false);
+  assert.equal(normalizeClipPrefs({ on: false, obs: true }).obs, true);
+  assert.equal(normalizeClipPrefs({ voice: true }).voice, true);
+  assert.equal(normalizeClipPrefs({ voice: 'yes' }).voice, false);
+  // A round trip through the stored shape keeps every choice.
+  const mine = normalizeClipPrefs({ on: true, obs: false, voice: true, kinds: ['pk'], share: false, perWindow: false });
+  assert.deepEqual(normalizeClipPrefs(JSON.parse(JSON.stringify(mine))), mine);
+  assert.deepEqual(normalizeNotifyPrefs(JSON.parse(JSON.stringify({ ...NOTIFY_DEFAULTS, clips: mine }))).clips, mine);
+});
+
+test('pluginMe: clips means OBS video (what old plugins read), replays means the Clips switch', () => {
+  const me = (clips: Partial<ClipPrefs>) => pluginMe({ ...NOTIFY_DEFAULTS, clips: { ...CLIP_DEFAULTS, ...clips } }, null, NO_CLAN_DROPS, null);
+  // A new member: replays on, no OBS, so an old plugin never looks for OBS.
+  assert.deepEqual(pick(pluginMe(NOTIFY_DEFAULTS, null, NO_CLAN_DROPS, null)), { clips: false, replays: true, clipsPerWindow: false });
+  assert.deepEqual(pick(me({ on: true, obs: true })), { clips: true, replays: true, clipsPerWindow: false });
+  assert.deepEqual(pick(me({ on: true, obs: true, perWindow: true })), { clips: true, replays: true, clipsPerWindow: true });
+  assert.deepEqual(pick(me({ on: true, obs: false, perWindow: true })), { clips: false, replays: true, clipsPerWindow: false });
+  assert.deepEqual(pick(me({ on: false, obs: true, perWindow: true })), { clips: false, replays: false, clipsPerWindow: false });
+  // Someone who had Clips on before keeps OBS clips.
+  const old = normalizeNotifyPrefs({ clips: { on: true, kinds: ['pet'], share: true, perWindow: false } });
+  assert.deepEqual(pick(pluginMe(old, null, NO_CLAN_DROPS, null)), { clips: true, replays: true, clipsPerWindow: false });
+});
+
+const pick = (m: { clips: boolean; replays: boolean; clipsPerWindow: boolean }) => ({ clips: m.clips, replays: m.replays, clipsPerWindow: m.clipsPerWindow });
+
+test('a new clip: replay-only with OBS off, else an upload when it has somewhere to post', () => {
+  assert.equal(newClipStatus({ obs: false }, true), 'replay');
+  assert.equal(newClipStatus({ obs: false }, false), 'replay');
+  assert.equal(newClipStatus({ obs: true }, true), 'pending');
+  assert.equal(newClipStatus({ obs: true }, false), 'local');
+  // Replay-only clips count toward the allowance like any other.
+  assert.equal(countsTowardLimit({ status: 'replay', createdAt: NOW - CLIP_WINDOW_MS + 1 }, NOW), true);
 });
 
 test('personal webhooks can take clips', () => {
@@ -62,7 +109,7 @@ test('personal webhooks can take clips', () => {
 });
 
 test('plan: Clips off orders nothing; unticked kinds order nothing', () => {
-  assert.deepEqual(planClips([m('a', 'pet', NOW)], [], CLIP_DEFAULTS, NOW), { fresh: [], folds: [], skips: [] });
+  assert.deepEqual(planClips([m('a', 'pet', NOW)], [], { ...CLIP_DEFAULTS, on: false }, NOW), { fresh: [], folds: [], skips: [] });
   assert.equal(planClips([m('a', 'death', NOW)], [], ON, NOW).fresh.length, 0);
 });
 
@@ -141,9 +188,9 @@ test('the clip hotkey is always clipped and captioned with what the player was d
   ]);
   assert.deepEqual(got.map((m) => m.text), ['clipped this in the Theatre of Blood (Hard)', 'clipped this fighting Vorkath', 'clipped this', 'clipped this in the Tombs of Amascut (Entry)']);
   assert.ok(got.every((m) => m.kind === 'manual'));
-  const plan = planClips(got.slice(0, 1), [], { on: true, kinds: [], share: true, perWindow: false }, Date.now());
+  const plan = planClips(got.slice(0, 1), [], { ...CLIP_DEFAULTS, on: true, kinds: [] }, Date.now());
   assert.equal(plan.fresh.length, 1, 'clipped with no kinds ticked');
-  assert.equal(planClips(got.slice(0, 1), [], { on: false, kinds: [], share: true, perWindow: false }, Date.now()).fresh.length, 0, 'never with Clips off');
+  assert.equal(planClips(got.slice(0, 1), [], { ...CLIP_DEFAULTS, on: false, kinds: [] }, Date.now()).fresh.length, 0, 'never with Clips off');
 });
 
 // ---- Allowance: a bucket of `capacity`, one back per refill, never more than `ceiling` per window.
@@ -373,7 +420,7 @@ test('ally deaths: no name, a wipe is one clip (60 s), and one ally clip per 2 m
   ]);
   assert.deepEqual(got.map((m) => m.text), ['saw a clanmate die', 'saw a friend die']);
   assert.ok(!JSON.stringify(got).includes('Zezima'), 'no name, even if one were sent');
-  const prefs = { on: true, kinds: ['ally' as const], share: true, perWindow: false };
+  const prefs: ClipPrefs = { ...CLIP_DEFAULTS, on: true, kinds: ['ally'] };
   const plan = planClips(got, [], prefs, now);
   assert.equal(plan.fresh.length, 1, '35 s apart: one clip');
   assert.equal(plan.fresh[0].moments.length, 2);

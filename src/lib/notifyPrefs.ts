@@ -407,8 +407,10 @@ export interface PluginMe {
   noShot: string[];
   /** Private hook kinds that are on, with their floor (GE gp). */
   on: Record<string, number>;
-  /** The member's Clips switch: the plugin connects to OBS only when it is on. */
+  /** OBS video: Clips and "Record video with OBS" both on. The plugin connects to OBS only when it is on (all plugins read it so). */
   clips: boolean;
+  /** The Clips switch: the plugin keeps scene replays and its clip hotkey works. Plugins from before replays ignore it. */
+  replays: boolean;
   /** Each client clips its own window through OBS Source Record (multi-client players). */
   clipsPerWindow: boolean;
 }
@@ -453,7 +455,8 @@ export function pluginMe(
     watch: pluginWatches(watchesFor(prefs.announce, clanKinds)),
     noShot: noShotList(prefs.announce, clanKinds),
     on: hookKindsOn(prefs.announce),
-    clips: prefs.clips.on,
-    clipsPerWindow: prefs.clips.on && prefs.clips.perWindow,
+    clips: prefs.clips.on && prefs.clips.obs,
+    replays: prefs.clips.on,
+    clipsPerWindow: prefs.clips.on && prefs.clips.obs && prefs.clips.perWindow,
   };
 }
