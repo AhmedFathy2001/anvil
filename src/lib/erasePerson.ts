@@ -191,7 +191,7 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
   const email = user.email?.trim() || null;
 
   // ── Stored images and clip videos to delete once this commits ─────────────────────────────────
-  for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(eq(clips.userId, userId))) clipKeys.push(...clipVideoKeys(c));
+  for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(or(eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined))) clipKeys.push(...clipVideoKeys(c));
   const media = [
     ...(await tx.select().from(profileMedia).where(eq(profileMedia.userId, userId))),
     ...(ids.account.length || playerId != null
