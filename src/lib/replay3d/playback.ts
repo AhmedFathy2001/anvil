@@ -32,6 +32,8 @@
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { facingVector } from './camera/track';
+import type { ActorPoint } from './camera/types';
 import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -75,6 +77,12 @@ export interface Playback {
   tickTime(i: number): number;
   tickAt(ms: number): number;
   actorPosition(key: string): THREE.Vector3 | null;
+  /**
+   * Every actor at replay time `ms` as the playback draws it (the client's walk/run steps and turn
+   * speed, not a straight line between ticks), in scene units: what camera presets follow. Pure in
+   * `ms`, so a preset seeks and exports the same way every time.
+   */
+  actorsAt(ms: number): ActorPoint[];
   follow(key: string | null): void;
   update(ms?: number): void;
   /**
@@ -557,6 +565,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const onCamera = () => drawOverlay(appliedMs);
   renderer.afterCamera.add(onCamera);
 
+  const pointsCache = new Map<number, ActorPoint[]>();
   const pb: Playback = {
     duration: tl.duration,
     ticks: tl.times.length,
@@ -589,6 +598,22 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     },
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
+    actorsAt(ms) {
+      // Presets ask for the same few moments many times a frame (smoothing samples, blends).
+      const hit = pointsCache.get(ms);
+      if (hit) return hit;
+      const tick = tickAt(tl.times, ms);
+      const out: ActorPoint[] = [];
+      for (const track of tl.tracks.values()) {
+        const st = actorStateAt(tl, track, ms, timing, spotTiming, tick);
+        if (!st || !inBounds(st.x, st.y)) continue;
+        const p = renderer.worldToScene(st.x, st.y, st.plane);
+        out.push({ key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) });
+      }
+      if (pointsCache.size >= 256) pointsCache.clear();
+      pointsCache.set(ms, out);
+      return out;
+    },
     actorPosition(key) {
       const a = actors.get(key);
       return a ? a.root.position.clone() : null;

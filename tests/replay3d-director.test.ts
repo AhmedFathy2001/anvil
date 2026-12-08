@@ -53,9 +53,10 @@ test('presets are pure functions of time', () => {
 });
 
 test('follow sits behind the subject, looking at it', () => {
-  // At t=0 "me" faces north (scene -z), so the camera is south of it (larger z) and above.
+  // "me" faces north on the first tick, then east for the rest of the clip: the heading is what it
+  // settles to, so even at t=0 the camera is west of it (smaller x), not swinging round from south.
   const pose = presetPose('follow', { ...base, t: 0, start: 0 });
-  assert.ok(pose.position.z > pose.target.z + 3);
+  assert.ok(pose.position.x < pose.target.x - 3);
   assert.ok(pose.position.y > pose.target.y);
   near(pose.target.x, 10);
 });
@@ -171,4 +172,18 @@ test('integration: the real playback drives the Director (seek applies at once, 
   near(tickPosition(real, 900), 1.5);
   near(tickPosition(real, 2700), 4.5);
   near(tickPosition(real, 0), 0);
+});
+
+test('follow: no swing at the start when the first tick faces south and the rest north', () => {
+  const turn: TrackFrame[] = [[0, 0, [actor('me', 10, 10, 0)]]];
+  for (let i = 1; i < 10; i++) turn.push([i * 600, 0, [actor('me', 10, 10, 1024)]]);
+  const ctx = (t: number) => ({ actorsAt: actorTrack(turn, toScene), subject: 'me', aspect: 16 / 9, t, start: 0 });
+  const p0 = presetPose('follow', ctx(0)).position;
+  for (const t of [300, 600, 1200, 2400]) {
+    const p = presetPose('follow', ctx(t)).position;
+    near(p.x, p0.x);
+    near(p.z, p0.z);
+  }
+  // Behind a subject that faces north (scene -z) is to its south (+z): the first tick's south is ignored.
+  assert.ok(p0.z > -10 + 3, String(p0.z));
 });
