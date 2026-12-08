@@ -176,3 +176,41 @@ test('deleting the "My goals" board just means the next quick-add makes a new on
   assert.ok(second && second !== first);
   assert.deepEqual((await goals.listGoals(acct.id)).map((g) => g.metric), ['zulrah']);
 });
+
+test('head to head: a copy with an invite, one opponent, both start together', async () => {
+  const V = await import('../src/lib/goalVersus.ts');
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  const made = await V.createVersusBoard({ sourceEventId: ids.event, endDate: null });
+  assert.ok(made.ok);
+  const [ev] = await db.select().from(s.events).where(eq(s.events.id, made.eventId));
+  assert.equal(ev.startDate, null, 'waits for the opponent');
+  assert.ok(ev.inviteToken);
+  assert.equal((await db.select().from(s.tiles).where(eq(s.tiles.eventId, made.eventId))).length, 2, 'the same goals');
+  const waiting = await goalBoardPage(made.eventId, { live: false });
+  assert.equal(waiting?.waiting, true);
+
+  // A copy of a head-to-head board is refused.
+  assert.equal((await V.createVersusBoard({ sourceEventId: made.eventId, endDate: null })).ok, false);
+  // The challenger's own character can't take the other side.
+  assert.equal((await V.joinVersusBoard(ev.inviteToken!, ids.account)).ok, false);
+
+  const [person] = await db.insert(s.players).values({ displayName: 'Rival' }).returning();
+  const [rival] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Rival', rsnNormalized: 'rival', claimedAt: new Date().toISOString() }).returning();
+  const [third] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Third', rsnNormalized: 'third', claimedAt: new Date().toISOString() }).returning();
+  const [a, b] = await Promise.all([V.joinVersusBoard(ev.inviteToken!, rival.id), V.joinVersusBoard(ev.inviteToken!, third.id)]);
+  assert.equal([a, b].filter((r) => r.ok).length, 1, 'one opponent only');
+  const winner = a.ok ? rival : third;
+
+  const [started] = await db.select().from(s.events).where(eq(s.events.id, made.eventId));
+  assert.ok(started.startDate);
+  assert.equal(started.inviteToken, null);
+  const page = await goalBoardPage(made.eventId, { live: false });
+  assert.deepEqual(page?.versus.map((v) => v.name), ['Hc Oda', winner.rsn], 'the board’s character first');
+  assert.equal(page?.goals[0].sides.length, 2);
+  assert.equal(page?.waiting, false);
+
+  const { liveBoardsForCharacter } = await import('../src/lib/pluginBoards.ts');
+  assert.ok((await liveBoardsForCharacter(new Request('https://example.test/'), winner.id)).some((x) => x.eventId === made.eventId), 'the plugin tracks it for the opponent');
+  assert.deepEqual((await V.versusBoardsJoined([winner.id])).map((x) => x.id), [made.eventId]);
+  assert.equal(await V.versusInvite(ev.inviteToken!), null, 'the link is spent');
+});

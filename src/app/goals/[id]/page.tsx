@@ -6,6 +6,8 @@ import { isPlatformStaff } from '@/lib/analytics';
 import { isApexHost } from '@/lib/apexHost';
 import { goalBoardPage, type GoalStream } from '@/lib/goalBoardView';
 import { mayManageGoals } from '@/lib/goalBoardRules';
+import CopyLinkButton from '@/components/CopyLinkButton';
+import ChallengeButton from './ChallengeButton';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -38,6 +40,7 @@ export default async function GoalBoardPage({ params }: Params) {
       { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null },
     );
   const parent = (host ?? '').split(':')[0];
+  const versus = page.versus.length > 1;
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
@@ -52,9 +55,35 @@ export default async function GoalBoardPage({ params }: Params) {
           </span>
         ))}
       </div>
-      <p className="mt-2 text-[15px] text-text-muted">
-        {page.doneCount} of {page.goals.length} done. {page.deadline}.
-      </p>
+      {versus ? (
+        <div className="mt-4 flex items-center gap-4 rounded-xl border border-card-border bg-card-bg px-5 py-4">
+          {page.versus.map((v, i) => (
+            <div key={v.teamId} className={`flex-1 ${i === 1 ? 'text-right' : ''}`}>
+              <p className="font-semibold" style={{ color: v.color ?? undefined }}>
+                {v.name}
+              </p>
+              <p className="display text-3xl font-semibold tabular-nums">{v.done}</p>
+            </div>
+          ))}
+          <span className="text-sm font-semibold uppercase tracking-wider text-text-dim">vs</span>
+        </div>
+      ) : (
+        <p className="mt-2 text-[15px] text-text-muted">
+          {page.doneCount} of {page.goals.length} done. {page.deadline}.
+        </p>
+      )}
+      {versus && <p className="mt-2 text-[15px] text-text-muted">First to the most goals. {page.deadline}.</p>}
+      {page.waiting && (
+        <div className="mt-4 rounded-xl border border-gold/30 bg-gold/[0.06] p-4">
+          <p className="text-sm font-semibold">Waiting for an opponent</p>
+          <p className="mt-1 text-[13px] text-text-muted">The race starts for both of you when they accept.</p>
+          {canEdit && page.inviteToken && (
+            <div className="mt-3">
+              <CopyLinkButton path={`/goals/join/${page.inviteToken}`} label="Copy the invite link" />
+            </div>
+          )}
+        </div>
+      )}
       {canEdit && (
         <div className="mt-4 flex flex-wrap gap-2">
           <a
@@ -75,6 +104,7 @@ export default async function GoalBoardPage({ params }: Params) {
           >
             Stream overlay
           </a>
+          {!versus && !page.waiting && !page.over && page.goals.length > 0 && <ChallengeButton eventId={page.eventId} />}
         </div>
       )}
 
@@ -96,12 +126,28 @@ export default async function GoalBoardPage({ params }: Params) {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline justify-between gap-3">
                     <span className={`font-medium ${g.done ? 'text-accent-green-light' : ''}`}>{g.label}</span>
-                    {g.text && <span className={`text-[13px] tabular-nums ${g.done ? 'font-semibold text-accent-green-light' : 'text-text-muted'}`}>{g.text}</span>}
+                    {!versus && g.text && <span className={`text-[13px] tabular-nums ${g.done ? 'font-semibold text-accent-green-light' : 'text-text-muted'}`}>{g.text}</span>}
                   </div>
                   {g.description && <p className="mt-0.5 text-[13px] text-text-dim">{g.description}</p>}
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/5" role="progressbar" aria-valuenow={g.percent} aria-valuemin={0} aria-valuemax={100} aria-label={g.label}>
-                    <div className={`h-full rounded-full ${g.done ? 'bg-accent-green' : 'bg-gold'}`} style={{ width: `${g.percent}%` }} />
-                  </div>
+                  {versus ? (
+                    <div className="mt-2 space-y-1.5">
+                      {g.sides.map((side) => (
+                        <div key={side.teamId} className="flex items-center gap-2.5">
+                          <span className="w-24 truncate text-[12px] font-semibold" style={{ color: side.color ?? undefined }}>
+                            {side.name}
+                          </span>
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5" role="progressbar" aria-valuenow={side.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${side.name}: ${g.label}`}>
+                            <div className="h-full rounded-full" style={{ width: `${side.percent}%`, background: side.done ? '#4ade80' : (side.color ?? '#d4a017') }} />
+                          </div>
+                          <span className={`w-24 text-right text-[12px] tabular-nums ${side.done ? 'font-semibold text-accent-green-light' : 'text-text-muted'}`}>{side.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/5" role="progressbar" aria-valuenow={g.percent} aria-valuemin={0} aria-valuemax={100} aria-label={g.label}>
+                      <div className={`h-full rounded-full ${g.done ? 'bg-accent-green' : 'bg-gold'}`} style={{ width: `${g.percent}%` }} />
+                    </div>
+                  )}
                 </div>
               </div>
             </li>

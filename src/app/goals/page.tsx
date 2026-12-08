@@ -7,6 +7,7 @@ import { isApexHost } from '@/lib/apexHost';
 import { goalBoardsOf, verifiedCharactersOf } from '@/lib/goalBoards';
 import { goalDeadlineText } from '@/lib/goalBoardRules';
 import { WORLD_MODES } from '@/lib/worldModes';
+import { versusBoardsJoined } from '@/lib/goalVersus';
 import NewGoalBoard from './NewGoalBoard';
 
 export const metadata: Metadata = { title: 'Goals boards', robots: { index: false } };
@@ -34,7 +35,10 @@ export default async function GoalsPage() {
 
   const staff = await isPlatformStaff(session.userId);
   const characters = session.playerId ? await verifiedCharactersOf(session.playerId) : [];
-  const boards = await Promise.all(characters.map(async (c) => ({ ...c, boards: await goalBoardsOf(c.id) })));
+  const joined = await versusBoardsJoined(characters.map((c) => c.id));
+  const boards = await Promise.all(
+    characters.map(async (c) => ({ ...c, boards: [...(await goalBoardsOf(c.id)), ...joined.filter((j) => j.accountId === c.id)] })),
+  );
 
   return (
     <Shell>

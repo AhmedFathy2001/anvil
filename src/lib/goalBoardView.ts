@@ -5,7 +5,7 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, completions, eventParticipants, submissions, tiles } from '@/db/schema';
+import { accounts, completions, eventParticipants, submissions, teams, tiles } from '@/db/schema';
 import { parseEventRules } from '@/lib/eventRules';
 import { worldModeDef } from '@/lib/worldModes';
 import { statUnit } from '@/lib/tileKinds';
@@ -14,8 +14,19 @@ import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
 import { goalDeadlineText, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
 
+export interface GoalSide {
+  teamId: number;
+  name: string;
+  color: string | null;
+  percent: number;
+  text: string;
+  done: boolean;
+}
+
 export interface GoalLine {
   tileId: number;
+  /** Head to head: each side's progress on it, the board's own character first. */
+  sides: GoalSide[];
   label: string;
   description: string | null;
   icon: string | null;
@@ -54,6 +65,12 @@ export interface GoalBoardPage {
   feed: GoalFeedLine[];
   /** The owner's live channels right now (Twitch, Kick); empty when offline or unclaimed. */
   live: GoalStream[];
+  /** Head to head: both sides with how many goals each has finished. One entry on an ordinary board. */
+  versus: { teamId: number; name: string; color: string | null; done: number }[];
+  /** A head-to-head board still waiting for its opponent: not started, with an invite link. */
+  waiting: boolean;
+  /** The invite token while waiting; only ever shown to whoever may manage the board. */
+  inviteToken: string | null;
 }
 
 export async function goalBoardPage(eventId: number, opts: { live?: boolean } = {}): Promise<GoalBoardPage | null> {
@@ -64,7 +81,11 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
   const account = await db.query.accounts.findFirst({ where: eq(accounts.id, board.accountId), columns: { rsn: true, playerId: true, claimedAt: true } });
   if (!account) return null;
   // clan-scope: global -- the board's one player row.
-  const player = await db.query.eventParticipants.findFirst({ where: eq(eventParticipants.eventId, event.id), columns: { id: true, teamId: true } });
+  const players = await db.select({ id: eventParticipants.id, teamId: eventParticipants.teamId, accountId: eventParticipants.accountId }).from(eventParticipants).where(eq(eventParticipants.eventId, event.id));
+  const player = players.find((p) => p.accountId === board.accountId) ?? players[0];
+  // clan-scope: global -- this board's sides.
+  const teamRows = await db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, event.id)).orderBy(asc(teams.id));
+  const sideOrder = [...teamRows].sort((a, b) => (a.id === player?.teamId ? -1 : b.id === player?.teamId ? 1 : 0));
 
   // Board cells only: a combo's parts and a race tile's easier options ride on their tile.
   // clan-scope: global -- the event was resolved above; these are its own tiles.
@@ -81,9 +102,16 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     const current = team?.current ?? 0;
     const goal = view?.goal ?? tile.requiredAmount ?? 1;
     const done = team?.complete ?? false;
-    const line = { tileType: tile.tileType, statUnit: tile.trackedStat ? statUnit(tile.trackedStat, tile.statType) : null, current, goal, done };
+    const unit = tile.trackedStat ? statUnit(tile.trackedStat, tile.statType) : null;
+    const line = { tileType: tile.tileType, statUnit: unit, current, goal, done };
+    const sides = sideOrder.map((t) => {
+      const v = view?.teams.find((x) => x.teamId === t.id);
+      const sideLine = { tileType: tile.tileType, statUnit: unit, current: v?.current ?? 0, goal, done: v?.complete ?? false };
+      return { teamId: t.id, name: t.name, color: t.color, percent: goalPercent(sideLine), text: goalProgressText(sideLine), done: sideLine.done };
+    });
     goals.push({
       tileId: tile.id,
+      sides,
       label: tile.label,
       description: tile.description,
       icon: tile.icon,
@@ -101,17 +129,20 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
 
   // What happened lately: finished goals and credited drops, newest first.
   const labelOf = new Map(tileRows.map((t) => [t.id, t.label]));
+  // Head to head, each line says whose it is.
+  const sideName = new Map(teamRows.map((t) => [t.id, t.name]));
+  const who = (teamId: number | null) => (teamRows.length > 1 && teamId != null && sideName.has(teamId) ? `${sideName.get(teamId)}: ` : '');
   // clan-scope: global -- this board's own rows.
   const [doneRows, creditRows] = await Promise.all([
     db
-      .select({ tileId: completions.tileId, at: completions.completedAt })
+      .select({ tileId: completions.tileId, teamId: completions.teamId, at: completions.completedAt })
       .from(completions)
       .innerJoin(tiles, eq(tiles.id, completions.tileId))
       .where(eq(tiles.eventId, event.id))
       .orderBy(desc(completions.completedAt))
       .limit(10),
     db
-      .select({ tileId: submissions.tileId, note: submissions.note, amount: submissions.amount, at: submissions.createdAt })
+      .select({ tileId: submissions.tileId, teamId: submissions.teamId, note: submissions.note, amount: submissions.amount, at: submissions.createdAt })
       .from(submissions)
       .innerJoin(tiles, eq(tiles.id, submissions.tileId))
       .where(and(eq(tiles.eventId, event.id), isNull(submissions.goal)))
@@ -119,8 +150,8 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       .limit(10),
   ]);
   const feed: GoalFeedLine[] = [
-    ...doneRows.filter((r) => r.at && labelOf.has(r.tileId)).map((r) => ({ at: r.at!, text: `Finished ${labelOf.get(r.tileId)}` })),
-    ...creditRows.filter((r) => r.at && labelOf.has(r.tileId)).map((r) => ({ at: r.at!, text: r.note?.trim() || `Progress on ${labelOf.get(r.tileId)}` })),
+    ...doneRows.filter((r) => r.at && labelOf.has(r.tileId)).map((r) => ({ at: r.at!, text: who(r.teamId) + `Finished ${labelOf.get(r.tileId)}` })),
+    ...creditRows.filter((r) => r.at && labelOf.has(r.tileId)).map((r) => ({ at: r.at!, text: who(r.teamId) + (r.note?.trim() || `Progress on ${labelOf.get(r.tileId)}`) })),
   ]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 12);
@@ -151,6 +182,9 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
     doneCount: goals.filter((g) => g.done).length,
     feed,
     live,
+    versus: sideOrder.map((t) => ({ teamId: t.id, name: t.name, color: t.color, done: goals.filter((g) => g.sides.some((x) => x.teamId === t.id && x.done)).length })),
+    waiting: event.startDate == null && !!event.inviteToken,
+    inviteToken: event.startDate == null ? event.inviteToken : null,
   };
 }
 
