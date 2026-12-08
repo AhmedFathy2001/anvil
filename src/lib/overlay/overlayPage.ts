@@ -195,7 +195,7 @@ function goals(b){bodyEl.textContent='';var now={},wins=[];
  if(g.text)row.appendChild(el('div','score o',g.text));bodyEl.appendChild(row);});
  var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);prevG=now;celebrate(wins,'goals done');}
 var prevG=null;
-function render(p){last=p;nameEl.textContent=p.header.name;clock();markEl.style.display=p.mark?'flex':'none';var b=p.body;
+function render(p){last=p;nameEl.textContent=p.header.name;clock();markEl.style.display=p.mark?'flex':'none';if(p.mark)markEl.querySelector('.url').textContent=p.markUrl||'anvilosrs.com';var b=p.body;
  if(b.notice!=null)return notice(b.notice);
  if(p.view==='standings')standings(b);else if(p.view==='feed')feed(b);else if(p.view==='goals')goals(b);else board(b);}
 var pollT=null,busy=false,again=false,dead=false,ws=null,live=false,tries=0;

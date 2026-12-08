@@ -11,7 +11,7 @@ import { goalBoardPage, type GoalBoardPage, type GoalStream } from '@/lib/goalBo
 import { mayManageGoals } from '@/lib/goalBoardRules';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import BoardTools from './BoardTools';
-import GoalGrid, { GoalIcon } from './GoalGrid';
+import GoalGrid from './GoalGrid';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -134,29 +134,29 @@ export default async function GoalBoardPageView({ params }: Params) {
   );
 }
 
-/**
- * The trophy shelf: every goal's icon in a row, dim until it is done and lit when it is. The whole
- * sheet at a glance, and the one loud thing on the page.
- */
+/** One segment per goal, each filled to how far along it is: the whole sheet at a glance. */
 function Shelf({ page }: { page: GoalBoardPage }) {
   const left = page.goals.length - page.doneCount;
   return (
     <div className="mt-6">
-      {page.goals.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label={`${page.doneCount} of ${page.goals.length} goals done`}>
-          {page.goals.map((g) => (
-            <li key={g.tileId} title={`${g.label}${g.done ? ', done' : ''}`} className={g.done ? '' : 'opacity-45 grayscale'}>
-              <GoalIcon goal={g} size="sm" />
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="mt-4 text-[14px] text-text-muted">
+      <p className="text-[14px] text-text-muted">
         <span className="font-semibold text-foreground">
           {page.doneCount} of {page.goals.length}
         </span>{' '}
         done{left > 0 && page.doneCount > 0 ? `, ${left} to go` : ''}. {page.deadline}
       </p>
+      {page.goals.length > 0 && (
+        <div className="mt-2.5 flex h-2.5 gap-1" role="img" aria-label={`${page.doneCount} of ${page.goals.length} goals done`}>
+          {page.goals.map((g) => (
+            <div key={g.tileId} className="relative flex-1 overflow-hidden rounded-[3px] bg-white/[0.08]" title={g.label}>
+              <div
+                className={`absolute inset-y-0 left-0 ${g.done ? 'bg-gold shadow-[0_0_10px_rgba(212,160,23,0.7)]' : 'bg-gold/50'}`}
+                style={{ width: `${g.done ? 100 : g.percent}%` }}
+              />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

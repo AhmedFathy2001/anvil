@@ -1,3 +1,4 @@
+import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 
@@ -204,6 +205,8 @@ export async function readOverlayMark(clanId: number): Promise<boolean> {
     db.query.clans.findFirst({ where: eq(clans.id, clanId), columns: { kind: true, plan: true, streaming: true } }).then((row) => withPlanInForce(clanId, row)),
     db.query.settings.findFirst({ where: and(eq(settings.clanId, clanId), eq(settings.key, OVERLAY_HIDE_MARK_SETTING)) }),
   ]);
+  // A goals board (lib/goalBoards) is free and made to be streamed: it always says where it lives.
+  if (host?.kind === GOALS_KIND) return true;
   if (!streamsEvents(host)) return false;
   return overlayShowsMark({ clanPlan: streamPlanId(host), hideRequested: hide?.value === 'on' });
 }

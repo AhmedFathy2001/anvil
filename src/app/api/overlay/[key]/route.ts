@@ -1,3 +1,4 @@
+import { publicOrigin } from '@/lib/request-origin';
 import { overlayEventForKey, overlayMark, overlaySnapshot } from '@/lib/overlay/overlayData';
 import { etagMatches, isOverlayKey, overlayEtag, parseOverlayOptions } from '@/lib/overlay/overlayView';
 import { rateLimit, rateLimitByKey } from '@/lib/rate-limit';
@@ -33,7 +34,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ key:
 
   const opts = parseOverlayOptions(new URL(request.url).searchParams);
   const [snapshot, mark] = await Promise.all([overlaySnapshot(event, opts), overlayMark(event.clanId)]);
-  const json = JSON.stringify(mark ? { ...snapshot, mark: true } : snapshot);
+  // A goals overlay's mark names the board's own page, so a viewer can look it up.
+  const markUrl = mark && snapshot.view === 'goals' ? `${new URL(publicOrigin(request)).host.replace(/^www\./, '')}/goals/${event.id}` : undefined;
+  const json = JSON.stringify(mark ? { ...snapshot, mark: true, ...(markUrl ? { markUrl } : {}) } : snapshot);
   const etag = overlayEtag(json);
   if (etagMatches(request.headers.get('if-none-match'), etag)) {
     return new Response(null, { status: 304, headers: { ...HEADERS, ETag: etag } });
