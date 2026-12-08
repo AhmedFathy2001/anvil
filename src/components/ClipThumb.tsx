@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { clanFetch } from '@/lib/clanFetch';
 
@@ -21,11 +21,27 @@ async function saysGone(url: string): Promise<boolean> {
  * routes say the clip is gone from Discord (410), `onGone` tells the card; anything else that fails
  * shows a plain "couldn't load" box rather than a black one.
  */
-export default function ClipThumb({ src, poster, label, onGone }: { src: string; poster: string; label: string; onGone?: () => void }) {
+export default function ClipThumb({
+  src,
+  poster,
+  label,
+  onGone,
+  frame = 'rounded-lg border border-card-border',
+  overlay,
+}: {
+  src: string;
+  poster: string;
+  label: string;
+  onGone?: () => void;
+  /** The box's edge; a card that draws its own border passes ''. */
+  frame?: string;
+  /** Drawn over the still (not over the playing video): chips, a time. */
+  overlay?: ReactNode;
+}) {
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [broken, setBroken] = useState(false);
-  const box = 'relative block aspect-video w-full overflow-hidden rounded-lg border border-card-border bg-brown-dark/60';
+  const box = `relative block aspect-video w-full overflow-hidden bg-brown-dark/60 ${frame}`;
 
   const failed = async (url: string, then: () => void) => {
     if (await saysGone(url)) onGone?.();
@@ -58,6 +74,7 @@ export default function ClipThumb({ src, poster, label, onGone }: { src: string;
         // eslint-disable-next-line @next/next/no-img-element -- a redirect to Discord's proxy, not an optimisable asset
         <img src={poster} alt="" loading="lazy" onError={() => void failed(poster, () => setPosterFailed(true))} className="h-full w-full object-cover" />
       )}
+      {overlay}
       <span className="absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/35">
         <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/60 text-white ring-1 ring-white/30 transition-transform group-hover:scale-105">
           <svg viewBox="0 0 24 24" className="ml-0.5 h-5 w-5 fill-current" aria-hidden>

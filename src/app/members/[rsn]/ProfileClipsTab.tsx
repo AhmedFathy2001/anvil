@@ -73,9 +73,15 @@ export default function ProfileClipsTab({ accountId, clanId }: { accountId: numb
 
       {clips.length > 0 && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {clips.map((c) => (
-            <ClipFigure key={c.id} clip={c} onGone={(id) => setClips((cur) => cur.filter((x) => x.id !== id))} />
-          ))}
+          {clips.map((c, i) => {
+            // The newest clip leads, twice the size, while the list is unfiltered.
+            const lead = i === 0 && !filtered && clips.length >= 3;
+            return (
+              <div key={c.id} className={lead ? 'sm:col-span-2 lg:row-span-2' : ''}>
+                <ClipFigure clip={c} look="profile" featured={lead} onGone={(id) => setClips((cur) => cur.filter((x) => x.id !== id))} />
+              </div>
+            );
+          })}
         </div>
       )}
 

@@ -6,6 +6,10 @@ import ActionMenu, { type ActionItem } from '@/components/ActionMenu';
 import { useDialog } from '@/components/Confirm';
 import type { FeedClip } from '@/lib/clipFeed';
 import ClipThumb from '@/components/ClipThumb';
+import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
+
+const fmtCoins = (n: number) =>
+  n >= 1e9 ? `${(n / 1e9).toFixed(2)}b` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${n}`;
 
 /**
  * One public clip (lib/clipFeed): a still with a play button that loads the video only when pressed
@@ -15,7 +19,21 @@ import ClipThumb from '@/components/ClipThumb';
  * the clan's staff hide it from the clan's feed. A clip whose Discord message is gone says so and,
  * where the list lets it (`onGone`), leaves the list.
  */
-export function ClipFigure({ clip, compact = false, onGone }: { clip: FeedClip; compact?: boolean; onGone?: (id: number) => void }) {
+export function ClipFigure({
+  clip,
+  compact = false,
+  onGone,
+  look = 'feed',
+  featured = false,
+}: {
+  clip: FeedClip;
+  compact?: boolean;
+  onGone?: (id: number) => void;
+  /** 'profile': a card with the kind and time on the still and the thing itself as the headline. */
+  look?: 'feed' | 'profile';
+  /** The big first card of a profile's clips. */
+  featured?: boolean;
+}) {
   const { confirm, notify } = useDialog();
   const [hidden, setHidden] = useState(!!clip.hidden);
   const [clanHidden, setClanHidden] = useState(!!clip.clanHidden);
@@ -84,6 +102,65 @@ export function ClipFigure({ clip, compact = false, onGone }: { clip: FeedClip; 
   if (actions?.clanHide) items.push({ label: 'Hide from the clan feed', onClick: () => void act('clan-hide'), disabled: busy });
   if (actions?.clanShow) items.push({ label: 'Show on the clan feed again', onClick: () => void act('clan-show'), disabled: busy });
   if (actions?.remove) items.push({ label: 'Delete clip', onClick: () => void remove(), variant: 'danger', separatorBefore: items.length > 0, disabled: busy });
+
+  const hiddenChips = (
+    <>
+      {hidden && <span className="ml-2 rounded border border-card-border px-1.5 py-px text-[10.5px] uppercase tracking-wide text-text-dim">Hidden</span>}
+      {clanHidden && <span className="ml-2 rounded border border-card-border px-1.5 py-px text-[10.5px] uppercase tracking-wide text-text-dim">Hidden by the clan</span>}
+    </>
+  );
+
+  if (look === 'profile') {
+    const lead = captionParts(head ?? '', clip.rsn);
+    const more = rest.map((line) => captionParts(line, clip.rsn));
+    return (
+      <figure
+        className={`group/clip flex min-w-0 flex-col overflow-hidden rounded-xl border border-card-border bg-card-bg transition-[transform,border-color,opacity] hover:-translate-y-0.5 hover:border-gold/40 ${featured ? 'h-full' : ''} ${hidden || clanHidden ? 'opacity-60' : ''}`}
+      >
+        {gone ? (
+          <div className="flex aspect-video w-full items-center justify-center bg-brown-dark/40 text-[13px] text-text-muted">Clip no longer available</div>
+        ) : (
+          <ClipThumb
+            src={clip.src}
+            poster={clip.poster}
+            label={head ?? `Clip of ${clip.rsn}`}
+            onGone={leave}
+            frame=""
+            overlay={
+              <span className="pointer-events-none absolute inset-0 z-[1]">
+                <span className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/60 to-transparent" />
+                <span
+                  className="absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-black"
+                  style={{ background: lead.tone }}
+                >
+                  {lead.kind}
+                </span>
+                <span className="absolute top-2.5 right-3 text-[11px] font-semibold text-white/85 drop-shadow">{clipAgo(clip.at)}</span>
+              </span>
+            }
+          />
+        )}
+        <figcaption className={`flex flex-1 items-start gap-2 ${featured ? 'p-4' : 'px-3.5 py-3'}`}>
+          <span className="min-w-0 flex-1">
+            {lead.kicker && <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">{lead.kicker}</span>}
+            <span className={`flex items-baseline gap-2 font-bold leading-snug text-foreground ${featured ? 'text-xl' : 'text-[15px]'}`}>
+              <span className="min-w-0">{lead.title || clip.rsn}</span>
+              {lead.coins != null && <span className="shrink-0 font-mono text-[13px] font-bold text-gold">{fmtCoins(lead.coins)}</span>}
+              {hiddenChips}
+            </span>
+            {more.map((m, i) => (
+              <span key={i} className="mt-1 flex items-center gap-1.5 text-[12px] text-text-muted">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: m.tone }} aria-hidden />
+                {m.kicker ? `${m.kicker}: ${m.title}` : m.title}
+              </span>
+            ))}
+            {where && <span className="mt-1.5 block text-[11.5px] text-text-dim">{where}</span>}
+          </span>
+          {!gone && items.length > 0 && <ActionMenu items={items} label="Clip actions" />}
+        </figcaption>
+      </figure>
+    );
+  }
 
   return (
     <figure className={`min-w-0 transition-opacity ${hidden || clanHidden ? 'opacity-60' : ''}`}>
