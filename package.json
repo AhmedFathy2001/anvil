@@ -276,6 +276,7 @@
     "fflate": "^0.8.4",
     "gl-matrix": "^3.4.4",
     "jose": "^6.2.3",
+    "mp4-muxer": "5.2.2",
     "next": "^16.4.6",
     "nodemailer": "10.4.0",
     "osrs-json-hiscores": "^2.25.0",
