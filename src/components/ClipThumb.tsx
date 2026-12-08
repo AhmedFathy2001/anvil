@@ -28,6 +28,7 @@ export default function ClipThumb({
   onGone,
   frame = 'rounded-lg border border-card-border',
   overlay,
+  fill = false,
 }: {
   src: string;
   poster: string;
@@ -37,11 +38,13 @@ export default function ClipThumb({
   frame?: string;
   /** Drawn over the still (not over the playing video): chips, a time. */
   overlay?: ReactNode;
+  /** Fill the parent's height instead of keeping 16:9 (the parent sets the size). */
+  fill?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [broken, setBroken] = useState(false);
-  const box = `relative block aspect-video w-full overflow-hidden bg-brown-dark/60 ${frame}`;
+  const box = `relative block w-full overflow-hidden bg-brown-dark/60 ${fill ? 'h-full' : 'aspect-video'} ${frame}`;
 
   const failed = async (url: string, then: () => void) => {
     if (await saysGone(url)) onGone?.();

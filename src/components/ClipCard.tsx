@@ -120,11 +120,13 @@ export function ClipFigure({
         {gone ? (
           <div className="flex aspect-video w-full items-center justify-center bg-brown-dark/40 text-[13px] text-text-muted">Clip no longer available</div>
         ) : (
+          <div className={featured ? 'aspect-video min-h-0 lg:aspect-auto lg:flex-1' : ''}>
           <ClipThumb
             src={clip.src}
             poster={clip.poster}
             label={head ?? `Clip of ${clip.rsn}`}
             onGone={leave}
+            fill={featured}
             frame=""
             overlay={
               <span className="pointer-events-none absolute inset-0 z-[1]">
@@ -139,8 +141,9 @@ export function ClipFigure({
               </span>
             }
           />
+          </div>
         )}
-        <figcaption className={`flex flex-1 items-start gap-2 ${featured ? 'p-4' : 'px-3.5 py-3'}`}>
+        <figcaption className={`flex items-start gap-2 ${featured ? 'p-4' : 'flex-1 px-3.5 py-3'}`}>
           <span className="min-w-0 flex-1">
             {lead.kicker && <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-text-muted">{lead.kicker}</span>}
             <span className={`flex items-baseline gap-2 font-bold leading-snug text-foreground ${featured ? 'text-xl' : 'text-[15px]'}`}>
