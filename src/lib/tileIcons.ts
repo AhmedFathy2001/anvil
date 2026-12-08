@@ -341,7 +341,8 @@ export function deriveTileIcon(tile: IconableTile): string | null {
   // Stat tiles: skill icon for skill XP, the boss itself for KC. Composite trackedStat
   // (comma-separated keys, gains summed) uses the FIRST key's icon.
   if (tile.trackedStat) {
-    const firstKey = tile.trackedStat.split(',')[0].trim();
+    // A level goal (lib/statLevels, 'level:<skill>') wears its skill's icon; total level the Stats icon.
+    const firstKey = tile.trackedStat.split(',')[0].trim().replace(/^level:/, '');
     if ((tile.statType ?? 'skill') === 'skill') return skillIconUrl(firstKey);
     // Non-boss counters (clues, GOTR, BH…) have no clog activity to derive a drop from.
     const activityIcon = activityIconUrl(firstKey);
