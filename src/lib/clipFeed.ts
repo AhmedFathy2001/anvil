@@ -1,6 +1,7 @@
 // Clips in public: the clan feed's clips, a member's profile clips, and a fresh link to play one.
-// The rules are lib/clipFeedRules (pure); this is the reading. No video is stored, ever: a clip plays
-// from the Discord message it was posted as.
+// The rules are lib/clipFeedRules (pure); this is the reading. A clip plays from the site's own copy
+// in object storage when it has one (lib/clipStorage, drizzle/0334), else from the Discord message it
+// was posted as (clips from before the site kept videos).
 
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 
@@ -37,6 +38,8 @@ import { deleteWebhookMessageState, readWebhookMessage, type PostedWebhookMessag
 import { deleteArchiveCopy, readArchiveCopy } from '@/lib/clipArchive';
 import { clipCopies, copiesOutcome, FRESH_LINK_MS, type CopyKind, type CopyState } from '@/lib/clipArchiveRules';
 import { log } from '@/lib/logger';
+import { objectUrl } from '@/lib/storage';
+import { dropClipVideo } from '@/lib/clipStorage';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
@@ -67,6 +70,10 @@ export interface FeedClip {
   /** Shown to its owner only, on their own profile: they hid it, or the clan's staff did. */
   hidden?: boolean;
   clanHidden?: boolean;
+  /** Its video expired to make room in its owner's storage (lib/clipStorage): the card stays, no video. */
+  videoExpired?: boolean;
+  /** Its scene replay's page, when it has one: offered in place of an expired video. */
+  replay?: string;
 }
 
 export interface ClipViewer {
@@ -142,9 +149,12 @@ const CLIP_COLUMNS = {
   saveAt: clips.saveAt,
   pinnedAt: clips.pinnedAt,
   title: clips.title,
+  videoExpiredAt: clips.videoExpiredAt,
+  // Tables named in full: a bare column inside a correlated subquery binds to the inner table.
+  hasReplay: sql<boolean>`exists (select 1 from "clip_replays" cr where cr."clip_id" = "clips"."id" and cr."uploaded_at" is not null)`,
   rsn: accounts.rsn,
 };
-type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; title: string | null; rsn: string };
+type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; title: string | null; videoExpiredAt: Date | null; hasReplay: boolean; rsn: string };
 
 /** Rows → FeedClips, for viewers already answered per clan. */
 async function toFeedClips(
@@ -191,6 +201,7 @@ async function toFeedClips(
       ...(r.title ? { title: r.title } : {}),
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
+      ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay ? { replay: `/replay/${r.id}` } : {}) } : {}),
     });
   }
   return out;
@@ -428,6 +439,16 @@ const fresh = new Map<number, { url: string; poster: string | null; until: numbe
  * message read gives both: the attachment's `proxy_url`). Null when it is no longer on Discord.
  * Ask only after the viewer's check.
  */
+/**
+ * The site's own copy (drizzle/0334): its public URL on the media host (S3_PUBLIC_BASE_URL, an R2 custom
+ * domain behind Cloudflare: edge-cached, takes range requests for seeking). 'expired': the quota took
+ * it. Null: the site never kept this one (older clips), so Discord is asked.
+ */
+export function storedClipMedia(clip: Pick<Clip, 'videoKey' | 'posterKey' | 'videoExpiredAt'>): { url: string; poster: string | null } | 'expired' | null {
+  if (clip.videoKey) return { url: objectUrl(clip.videoKey), poster: clip.posterKey ? objectUrl(clip.posterKey) : null };
+  return clip.videoExpiredAt ? 'expired' : null;
+}
+
 export async function freshClipMedia(clip: Clip, now = Date.now()): Promise<{ url: string; poster: string | null } | null> {
   const r = await clipMedia(clip, now);
   return r.state === 'ok' ? r.media : null;
@@ -454,7 +475,10 @@ async function readCopy(clip: Clip, kind: CopyKind): Promise<CopyRead> {
 export async function clipMedia(
   clip: Clip,
   now = Date.now(),
-): Promise<{ state: 'ok'; media: { url: string; poster: string | null } } | { state: 'gone' | 'error' }> {
+): Promise<{ state: 'ok'; media: { url: string; poster: string | null } } | { state: 'gone' | 'error' | 'expired' }> {
+  const stored = storedClipMedia(clip);
+  if (stored === 'expired') return { state: 'expired' };
+  if (stored) return { state: 'ok', media: stored };
   const hit = fresh.get(clip.id);
   if (hit && hit.until > now) {
     fresh.delete(clip.id);
@@ -542,6 +566,8 @@ export async function setClipClanHidden(id: number, hidden: boolean, byUserId: n
  */
 export async function deleteClip(clip: Clip): Promise<'deleted' | 'unreachable' | 'error'> {
   const hook = clip.messageId ? await clipWebhookUrl(clip) : null;
+  // The site's own copy goes first: it is ours to delete whatever Discord says.
+  await dropClipVideo(clip, { expired: false });
   let reached = false;
   if (hook && clip.messageId) {
     if ((await deleteWebhookMessageState(hook, clip.messageId)) === 'error') return 'error';
@@ -584,6 +610,9 @@ export async function runClipSweep(nowMs: number = Date.now()): Promise<{ checke
           eq(clips.status, 'posted'),
           isNull(clips.removedAt),
           isNotNull(clips.messageId),
+          // The site keeps (or kept) its video: it plays from there, whatever happens on Discord.
+          isNull(clips.videoKey),
+          isNull(clips.videoExpiredAt),
           or(isNull(clips.checkedAt), lt(clips.checkedAt, new Date(nowMs - CLIP_RECHECK_MS))),
         ),
       )

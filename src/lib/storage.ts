@@ -81,13 +81,21 @@ function prefixedKey(cfg: S3Config, key: string): string {
 const KEY_CONTENT_TYPE: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
   webp: 'image/webp', heic: 'image/heic', heif: 'image/heif',
+  // Clip videos (lib/clipVideo): plays inline, never executes.
+  mp4: 'video/mp4',
 };
 function contentTypeFromKey(key: string): string {
   const ext = key.split('.').pop()?.toLowerCase() ?? '';
   return KEY_CONTENT_TYPE[ext] ?? 'application/octet-stream';
 }
 
-async function s3Put(key: string, body: StorageBody, contentType?: string): Promise<PutResult> {
+/** Per-put options: a longer deadline for big objects, and a Cache-Control the media host serves. */
+export interface PutOptions {
+  timeoutMs?: number;
+  cacheControl?: string;
+}
+
+async function s3Put(key: string, body: StorageBody, contentType?: string, opts: PutOptions = {}): Promise<PutResult> {
   const cfg = s3Config();
   const objectKey = prefixedKey(cfg, key);
   const target = `${cfg.endpoint}/${cfg.bucket}/${objectKey}`;
@@ -103,7 +111,7 @@ async function s3Put(key: string, body: StorageBody, contentType?: string): Prom
   const signed = await cfg.client.sign(target, {
     method: 'PUT',
     body: bytes,
-    headers: ct ? { 'content-type': ct } : {},
+    headers: { ...(ct ? { 'content-type': ct } : {}), ...(opts.cacheControl ? { 'cache-control': opts.cacheControl } : {}) },
   });
   const headers: Record<string, string> = {};
   signed.headers.forEach((v, k) => { headers[k] = v; });
@@ -114,7 +122,7 @@ async function s3Put(key: string, body: StorageBody, contentType?: string): Prom
   // 5xx, timeout or network error is tried once more; a 4xx is our fault and isn't.
   for (let attempt = 1; ; attempt++) {
     try {
-      await putOnce(u, headers, bytes, objectKey);
+      await putOnce(u, headers, bytes, objectKey, opts.timeoutMs ?? S3_PUT_TIMEOUT_MS);
       break;
     } catch (err) {
       const status = (err as { status?: number }).status ?? 0;
@@ -126,7 +134,7 @@ async function s3Put(key: string, body: StorageBody, contentType?: string): Prom
 
 const S3_PUT_TIMEOUT_MS = 15_000;
 
-function putOnce(u: URL, headers: Record<string, string>, bytes: Buffer, objectKey: string): Promise<void> {
+function putOnce(u: URL, headers: Record<string, string>, bytes: Buffer, objectKey: string, timeoutMs: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     // The endpoint's own scheme and port: R2 is https on 443, a local MinIO is http on its own port.
     const plain = u.protocol === 'http:';
@@ -142,7 +150,7 @@ function putOnce(u: URL, headers: Record<string, string>, bytes: Buffer, objectK
         });
       },
     );
-    req.setTimeout(S3_PUT_TIMEOUT_MS, () => req.destroy(new Error(`S3 put timed out after ${S3_PUT_TIMEOUT_MS / 1000}s for ${objectKey}`)));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error(`S3 put timed out after ${timeoutMs / 1000}s for ${objectKey}`)));
     req.on('error', reject);
     req.end(bytes);
   });
@@ -215,9 +223,15 @@ export async function getObject(key: string): Promise<{ bytes: Buffer; contentTy
  * Store an object and return its public URL. `key` is the object path (e.g.
  * `submissions/<uuid>.webp`); the active driver decides where the bytes land.
  */
-export async function put(key: string, body: StorageBody, contentType?: string): Promise<PutResult> {
+export async function put(key: string, body: StorageBody, contentType?: string, opts?: PutOptions): Promise<PutResult> {
   const safeContentType = contentType ?? contentTypeFromKey(key);
-  return s3Put(key, body, safeContentType);
+  return s3Put(key, body, safeContentType, opts);
+}
+
+/** The public URL an object stored under `key` (by put) is served from. */
+export function objectUrl(key: string): string {
+  const cfg = s3Config();
+  return `${cfg.publicBase}/${prefixedKey(cfg, key)}`;
 }
 
 /**
