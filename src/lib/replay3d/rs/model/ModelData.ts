@@ -395,6 +395,22 @@ export class ModelData extends Entity {
             if (!model) {
                 continue;
             }
+            // Anvil change: the current client appends every part's vertices (indices offset by the
+            // vertices before it) instead of welding vertices that share a position, so each part
+            // keeps its own skin labels, skeletal weights and normals. Welding gave e.g. torso
+            // vertices a cape's labels, so armour flapped with the cape and capes stretched.
+            const vertexBase = this.verticesCount;
+            for (let v = 0; v < model.verticesCount; v++) {
+                this.verticesX[this.verticesCount] = model.verticesX[v];
+                this.verticesY[this.verticesCount] = model.verticesY[v];
+                this.verticesZ[this.verticesCount] = model.verticesZ[v];
+                this.vertexSkins![this.verticesCount] = model.vertexSkins ? model.vertexSkins[v] : -1;
+                if (hasMayaGroups && model.animMayaGroups) {
+                    this.animMayaGroups[this.verticesCount] = model.animMayaGroups[v];
+                    this.animMayaScales[this.verticesCount] = model.animMayaScales[v];
+                }
+                this.verticesCount++;
+            }
             for (let f = 0; f < model.faceCount; f++) {
                 if (hasRenderTypes && model.faceRenderTypes && this.faceRenderTypes) {
                     this.faceRenderTypes[this.faceCount] = model.faceRenderTypes[f];
@@ -438,9 +454,9 @@ export class ModelData extends Entity {
                 }
 
                 this.faceColors[this.faceCount] = model.faceColors[f];
-                this.indices1[this.faceCount] = this.copyVertex(model, model.indices1[f]);
-                this.indices2[this.faceCount] = this.copyVertex(model, model.indices2[f]);
-                this.indices3[this.faceCount] = this.copyVertex(model, model.indices3[f]);
+                this.indices1[this.faceCount] = vertexBase + model.indices1[f];
+                this.indices2[this.faceCount] = vertexBase + model.indices2[f];
+                this.indices3[this.faceCount] = vertexBase + model.indices3[f];
                 this.faceCount++;
             }
 
@@ -448,18 +464,9 @@ export class ModelData extends Entity {
                 const type = (this.textureRenderTypes[this.textureFaceCount] =
                     model.textureRenderTypes[f]);
                 if (type === 0) {
-                    this.textureMappingP[this.textureFaceCount] = this.copyVertex(
-                        model,
-                        model.textureMappingP[f],
-                    );
-                    this.textureMappingM[this.textureFaceCount] = this.copyVertex(
-                        model,
-                        model.textureMappingM[f],
-                    );
-                    this.textureMappingN[this.textureFaceCount] = this.copyVertex(
-                        model,
-                        model.textureMappingN[f],
-                    );
+                    this.textureMappingP[this.textureFaceCount] = vertexBase + model.textureMappingP[f];
+                    this.textureMappingM[this.textureFaceCount] = vertexBase + model.textureMappingM[f];
+                    this.textureMappingN[this.textureFaceCount] = vertexBase + model.textureMappingN[f];
                 }
                 if (type >= 1 && type <= 3) {
                     this.textureMappingP[this.textureFaceCount] = model.textureMappingP[f];

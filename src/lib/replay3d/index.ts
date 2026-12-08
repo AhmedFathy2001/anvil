@@ -28,6 +28,7 @@ export { parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, type PlayerLoo
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
+export { GameCamera } from './three/gameCamera';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 
 /** A v1 scene replay as /api/replays/:id answers it (lib/clipReplay has the field order). */

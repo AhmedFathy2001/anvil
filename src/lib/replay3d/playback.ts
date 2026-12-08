@@ -32,6 +32,8 @@
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { facingVector } from './camera/track';
+import type { ActorPoint } from './camera/types';
 import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -75,6 +77,12 @@ export interface Playback {
   tickTime(i: number): number;
   tickAt(ms: number): number;
   actorPosition(key: string): THREE.Vector3 | null;
+  /**
+   * Every actor at replay time `ms` as the playback draws it (the client's walk/run steps and turn
+   * speed, not a straight line between ticks), in scene units: what camera presets follow. Pure in
+   * `ms`, so a preset seeks and exports the same way every time.
+   */
+  actorsAt(ms: number): ActorPoint[];
   follow(key: string | null): void;
   update(ms?: number): void;
   /**
@@ -162,8 +170,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
 
   const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)));
   const shots = buildShots(replay.frames as unknown[][], tl.times);
-  const hits = buildHits(replay.frames as unknown[][], tl.times);
   const art = new HitsplatArt(cache);
+  const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
 
   // --- models and poses ----------------------------------------------------------------------------
   const looksOf = new Map<string, PlayerLooks | null>();
@@ -171,9 +179,19 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!looksOf.has(key)) looksOf.set(key, parseLooks(replay.looks?.[key]));
     return looksOf.get(key) ?? null;
   };
+  /** The look an actor is drawn in at this moment (an animation can change what is in its hands). */
+  const looksNow = (s: ActorState): PlayerLooks | null => {
+    const l = looks(s.key);
+    if (!l) return null;
+    try {
+      return view.players.looksDuringSeq(l, s.seq);
+    } catch {
+      return l;
+    }
+  };
   const modelKeyOf = (s: ActorState): string => {
     if (s.npcId >= 0) return `n${s.npcId}`;
-    const l = looks(s.key);
+    const l = looksNow(s);
     return l ? `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}` : '';
   };
   const poses = new Map<string, Pose | null>();
@@ -184,7 +202,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   const actorModel = (s: ActorState, seq: number, frame: number): Model | undefined => {
     if (s.npcId >= 0) return cache.npcModels.getModel(cache.npcTypes.load(s.npcId), seq, frame);
-    const l = looks(s.key);
+    const l = looksNow(s);
     return l ? view.players.getModel(l, seq, frame) : undefined;
   };
   /** Whether this moment mixes the action with the walk/run frame (see interleave.ts). */
@@ -279,6 +297,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     actors.delete(key);
   };
 
+  const failedModels = new Set<string>();
   const showActor = (s: ActorState) => {
     const modelKey = modelKeyOf(s);
     let a = actors.get(s.key);
@@ -296,10 +315,17 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       a.modelKey = modelKey;
       a.poseKey = '';
       let base: Model | undefined;
+      let error: unknown;
       try {
         base = modelKey ? actorModel(s, -1, -1) : undefined;
-      } catch {
+      } catch (e) {
         base = undefined;
+        error = e;
+      }
+      if (!base && !failedModels.has(modelKey)) {
+        // Said once per model, so an actor that never shows has a reason in the console.
+        failedModels.add(modelKey);
+        console.warn(`replay3d: no model for ${s.key} (${modelKey || 'no look recorded'})`, error ?? '');
       }
       if (base) {
         a.mesh = new ActorMesh(base, res);
@@ -309,8 +335,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const poseKey = poseKeyOf(s);
     if (a.mesh && poseKey !== a.poseKey) {
       a.poseKey = poseKey;
-      const p = actorPose(s, modelKey, poseKey);
-      if (p) a.mesh.pose(p);
+      // Worked out only if the actor is drawn this frame (three/culling.ts).
+      a.mesh.pose(() => actorPose(s, modelKey, poseKey));
     }
     // Spot animation on the actor.
     if (s.spot !== a.spotId) {
@@ -417,29 +443,50 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (v.z > 1 || v.z < -1) return null;
     return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
   };
-  /** Health bars and hitsplats at `ms`, seen through `cam`, onto a w×h area of `c` (its current transform). */
+  /**
+   * Health bars and hitsplats at `ms`, seen through `cam`, onto a w×h area of `c` (its current
+   * transform). As the client does: actor by actor, its health bar (above its model's height) and
+   * then its hitsplats (around half its height, in their slots), farthest actor first, so a nearer
+   * actor's bar is never cut up by a farther actor's splats and vice versa.
+   */
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
     const s = splatScale(h);
     const p = new THREE.Vector3();
-    for (const [key, st] of states) {
-      if (st.hpRatio < 0 || st.hpScale <= 0) continue;
-      const a = actors.get(key);
-      if (!a?.mesh || !a.root.visible) continue;
-      p.copy(a.root.position);
-      p.y += a.mesh.height + 15 / 128;
-      const sc = toScreen(cam, p, w, h);
-      if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
-    }
+    const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
+    const byKey = new Map<string, typeof hits>();
     for (const hit of hits) {
       if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
-      const a = actors.get(hit.key);
-      if (!a?.mesh || !a.root.visible || !states.has(hit.key)) continue;
+      const list = byKey.get(hit.key);
+      if (list) list.push(hit);
+      else byKey.set(hit.key, [hit]);
+    }
+    const shown: { a: NonNullable<ReturnType<typeof actors.get>>; st: ActorState; d: number; key: string }[] = [];
+    for (const [key, st] of states) {
+      const a = actors.get(key);
+      if (!a?.mesh || !a.root.visible) continue;
+      const hasBar = st.hpRatio >= 0 && st.hpScale > 0;
+      if (!hasBar && !byKey.has(key)) continue;
+      shown.push({ a, st, d: a.root.position.distanceToSquared(camPos), key });
+    }
+    shown.sort((x, y) => y.d - x.d);
+    for (const { a, st, key } of shown) {
+      const height = a.mesh!.height;
+      if (st.hpRatio >= 0 && st.hpScale > 0) {
+        p.copy(a.root.position);
+        p.y += height + 15 / 128;
+        const sc = toScreen(cam, p, w, h);
+        if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+      }
+      const list = byKey.get(key);
+      if (!list) continue;
       p.copy(a.root.position);
-      p.y += a.mesh.height / 2;
+      p.y += height / 2;
       const sc = toScreen(cam, p, w, h);
       if (!sc) continue;
-      const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
-      drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+      for (const hit of list) {
+        const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
+        drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+      }
     }
   };
   const drawOverlay = (ms: number) => {
@@ -502,7 +549,6 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         followAt = at;
       }
     }
-    drawOverlay(ms);
     if (tick !== shownTick) {
       shownTick = tick;
       for (const cb of tickCbs) cb(tick, ms);
@@ -532,7 +578,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     apply(time);
   };
   renderer.beforeRender.add(onRender);
+  // The overlay is drawn after the camera has moved for this frame (follow, damping), with the same
+  // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
+  const onCamera = () => drawOverlay(appliedMs);
+  renderer.afterCamera.add(onCamera);
 
+  const pointsCache = new Map<number, ActorPoint[]>();
   const pb: Playback = {
     duration: tl.duration,
     ticks: tl.times.length,
@@ -565,6 +616,22 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     },
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
+    actorsAt(ms) {
+      // Presets ask for the same few moments many times a frame (smoothing samples, blends).
+      const hit = pointsCache.get(ms);
+      if (hit) return hit;
+      const tick = tickAt(tl.times, ms);
+      const out: ActorPoint[] = [];
+      for (const track of tl.tracks.values()) {
+        const st = actorStateAt(tl, track, ms, timing, spotTiming, tick);
+        if (!st || !inBounds(st.x, st.y)) continue;
+        const p = renderer.worldToScene(st.x, st.y, st.plane);
+        out.push({ key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) });
+      }
+      if (pointsCache.size >= 256) pointsCache.clear();
+      pointsCache.set(ms, out);
+      return out;
+    },
     actorPosition(key) {
       const a = actors.get(key);
       return a ? a.root.position.clone() : null;
@@ -584,6 +651,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {
       renderer.beforeRender.delete(onRender);
+      renderer.afterCamera.delete(onCamera);
       for (const key of [...actors.keys()]) dropActor(key);
       for (const e of shotEntries.values()) e.mesh?.dispose();
       shotEntries.clear();

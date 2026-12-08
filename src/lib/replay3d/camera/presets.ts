@@ -55,6 +55,32 @@ export function smoothedSubject(ctx: ShotContext, at = ctx.t): Smoothed | undefi
   return { pos: v(acc.p.x / acc.w, acc.p.y / acc.w, acc.p.z / acc.w), facing: { x: acc.f.x / fl, z: acc.f.z / fl } };
 }
 
+/** How far the heading smoothing looks (longer than positions: in a fight the subject turns every tick). */
+const HEADING_MS = 2400;
+const HEADING_SAMPLES = 9;
+
+/**
+ * The direction the subject mostly faces around clip time `at`, as a unit vector: a weighted
+ * look-back over HEADING_MS. Near the clip's start, where there is nothing to look back on, the
+ * window is the clip's first HEADING_MS instead, so a shot that opens on the subject already faces
+ * the way it settles (a recording's first tick often has it facing south, then turning at once)
+ * rather than swinging round in the first second. Continuous at `at` = HEADING_MS.
+ */
+export function smoothedHeading(ctx: ShotContext, at = ctx.t): { x: number; z: number } | undefined {
+  const end = Math.max(at, HEADING_MS);
+  let x = 0;
+  let z = 0;
+  for (let i = 0; i < HEADING_SAMPLES; i++) {
+    const s = subjectOf(ctx.actorsAt(end - (HEADING_MS * i) / (HEADING_SAMPLES - 1)), ctx.subject);
+    if (!s) continue;
+    const w = HEADING_SAMPLES - i;
+    x += s.facing.x * w;
+    z += s.facing.z * w;
+  }
+  const l = Math.hypot(x, z);
+  return l > 1e-6 ? { x: x / l, z: z / l } : undefined;
+}
+
 /** Smoothed centre of every actor and the radius (tiles) that holds them all. */
 export function smoothedGroup(ctx: ShotContext, at = ctx.t): { centre: Vec3; radius: number } | undefined {
   let cx = 0;
@@ -96,25 +122,26 @@ export const FALLBACK_POSE: CameraPose = { position: v(10, 12, 14), target: v(0,
 function follow(ctx: ShotContext): CameraPose | undefined {
   const s = smoothedSubject(ctx);
   if (!s) return undefined;
-  return offsetPose(aimAt(s.pos), -s.facing.x, -s.facing.z, 7, 4);
+  const f = smoothedHeading(ctx) ?? s.facing;
+  return offsetPose(aimAt(s.pos), -f.x, -f.z, 7, 4);
 }
 
 /** Starts close behind the subject and slowly dollies up and away (bearing fixed at the shot's start). */
 function pullOut(ctx: ShotContext): CameraPose | undefined {
   const s = smoothedSubject(ctx);
-  const at = smoothedSubject(ctx, ctx.start) ?? s;
-  if (!s || !at) return undefined;
+  if (!s) return undefined;
+  const f = smoothedHeading(ctx, ctx.start) ?? s.facing;
   const k = 1 - Math.exp(-seconds(ctx) / 6);
-  return offsetPose(aimAt(s.pos), -at.facing.x, -at.facing.z, 5 + 19 * k, 2.5 + 11 * k);
+  return offsetPose(aimAt(s.pos), -f.x, -f.z, 5 + 19 * k, 2.5 + 11 * k);
 }
 
 /** The reverse: from far out, eases in close to the subject. */
 function pushIn(ctx: ShotContext): CameraPose | undefined {
   const s = smoothedSubject(ctx);
-  const at = smoothedSubject(ctx, ctx.start) ?? s;
-  if (!s || !at) return undefined;
+  if (!s) return undefined;
+  const f = smoothedHeading(ctx, ctx.start) ?? s.facing;
   const k = Math.exp(-seconds(ctx) / 3.5);
-  return offsetPose(aimAt(s.pos), -at.facing.x, -at.facing.z, 4 + 18 * k, 2 + 12 * k);
+  return offsetPose(aimAt(s.pos), -f.x, -f.z, 4 + 18 * k, 2 + 12 * k);
 }
 
 /** Frames every actor, from the south-east and well above, fitting the output's aspect. */

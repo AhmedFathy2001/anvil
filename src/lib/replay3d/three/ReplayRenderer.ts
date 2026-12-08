@@ -18,6 +18,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
+import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
 import { sceneMaterials, type TextureArray } from './materials';
 import type { BuiltScene } from './sceneMesh';
 
@@ -34,6 +35,15 @@ export function webgl2Supported(): boolean {
 }
 
 /** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */
+/**
+ * Pixel ratio while playing in the page: capped at 1.5, which looks the same on a high-density
+ * screen at a fraction of the pixels. Exports set their own size at ratio 1 (export/clip.ts).
+ */
+export const LIVE_PIXEL_RATIO_MAX = 1.5;
+export function livePixelRatio(): number {
+  return Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, LIVE_PIXEL_RATIO_MAX);
+}
+
 export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>): THREE.Group {
   const pair = newPair();
   addModel(pair, model, textures, tex.layerOf);
@@ -74,12 +84,16 @@ export class ReplayRenderer {
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
   private resize: ResizeObserver | null = null;
+  /** The draw distance (tiles around where the camera looks; Infinity for all). */
+  readonly culling: CullingState = { distance: DRAW_DISTANCE };
   /** Called every animation frame before drawing (playback.ts advances the replay here). */
   readonly beforeRender = new Set<(now: number) => void>();
+  /** Called every frame once the camera has its final place for that frame (2D overlays project here). */
+  readonly afterCamera = new Set<(now: number) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(livePixelRatio());
     this.scene.background = new THREE.Color(0x0b0d10);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
     this.camera.position.set(10, 12, 14);
@@ -89,6 +103,13 @@ export class ReplayRenderer {
     this.controls.minDistance = 2;
     this.controls.maxDistance = 80;
     this.scene.add(this.mapGroup);
+    this.scene.onBeforeRender = createCuller({
+      state: this.culling,
+      mapGroup: this.mapGroup,
+      actorRoots: () => [...this.actors.values()].map((a) => a.root),
+      map: () => this.map,
+      mats: () => this.mats,
+    });
     this.fit();
     this.resize = new ResizeObserver(() => this.fit());
     this.resize.observe(canvas);
@@ -110,11 +131,17 @@ export class ReplayRenderer {
     this.mats = sceneMaterials(tex);
     disposeObject(this.mapGroup);
     this.mapGroup.clear();
-    if (built.opaque) this.mapGroup.add(new THREE.Mesh(built.opaque, this.mats.opaque));
-    if (built.alpha) {
-      const m = new THREE.Mesh(built.alpha, this.mats.alpha);
-      m.renderOrder = 1;
-      this.mapGroup.add(m);
+    for (const c of built.chunks) {
+      // A chunk's two meshes sit in one group the draw distance shows or hides (culling.ts).
+      const g = new THREE.Group();
+      g.userData.chunk = { x: c.centerX, z: -c.centerY };
+      if (c.opaque) g.add(new THREE.Mesh(c.opaque, this.mats.opaque));
+      if (c.alpha) {
+        const m = new THREE.Mesh(c.alpha, this.mats.alpha);
+        m.renderOrder = 1;
+        g.add(m);
+      }
+      this.mapGroup.add(g);
     }
   }
 
@@ -195,6 +222,8 @@ export class ReplayRenderer {
   renderOnce(now = performance.now()): void {
     for (const f of this.beforeRender) f(now);
     this.controls.update();
+    this.camera.updateMatrixWorld();
+    for (const f of this.afterCamera) f(now);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -214,6 +243,8 @@ export class ReplayRenderer {
     this.tex?.texture.dispose();
     this.mats?.opaque.dispose();
     this.mats?.alpha.dispose();
+    this.mats?.actorOpaque.dispose();
+    this.mats?.actorAlpha.dispose();
     this.renderer.dispose();
   }
 }

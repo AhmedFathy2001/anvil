@@ -18,7 +18,10 @@
  *    only sees ids, so an animation still there after its own length was started again (attacks
  *    repeat the same id) and restarts at that tick; a changed id restarts at once.
  *  - Spot animations work the same way as action animations.
- *  - An actor appears at the first tick it is recorded and goes at the tick it is no longer.
+ *  - An actor appears at the first tick it is recorded and goes at the tick it is no longer. The
+ *    recorder keeps at most 48 actors a tick, so in a crowd some drop out for a tick or two and come
+ *    back: a gap of up to MAX_GAP_TICKS is filled (the actor stays, sliding from where it was to where
+ *    it comes back, still in what it was doing) instead of popping out and in.
  */
 import type { ReplayActor } from './planner';
 
@@ -27,6 +30,8 @@ export const CYCLE_MS = 20;
 /** 1/128-tile units per ms: one tile a tick walking, two running. */
 export const WALK_SPEED = 128 / TICK_MS;
 export const RUN_SPEED = 256 / TICK_MS;
+/** The longest absence (ticks) bridged as if the actor had stayed; a longer one is a real exit. */
+export const MAX_GAP_TICKS = 4;
 /** A move longer than this (1/128 tile, on its longer axis) in one tick is a teleport. */
 export const TELEPORT_UNITS = 128 * 4;
 /** Orientation units a millisecond (32 a cycle). */
@@ -94,6 +99,8 @@ export interface ActorSample {
   animStart: number;
   poseStart: number;
   spotStart: number;
+  /** Not recorded: made up to bridge a short gap (see fillGaps). */
+  filled?: boolean;
 }
 
 export interface ActorTrack {
@@ -115,6 +122,47 @@ export interface Timeline {
 type Frame = [number, number, ReplayActor[], ...unknown[]];
 
 /**
+ * Bridges every gap of up to `maxGap` ticks in one actor's recorded ticks (undefined where it was
+ * not recorded): the made-up ticks move it in a straight line from the last recorded spot to the
+ * next and keep what it was doing (facing, animations, health). Edits `ticks` in place; returns the
+ * indexes it filled.
+ */
+export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TICKS): number[] {
+  const filled: number[] = [];
+  let last = -1;
+  for (let i = 0; i < ticks.length; i++) {
+    const a = ticks[i];
+    if (!a) continue;
+    const gap = i - last - 1;
+    if (last >= 0 && gap > 0 && gap <= maxGap) {
+      const from = ticks[last]!;
+      // The npc id must match (a key is reused only by the same actor), else it is a different one.
+      if (from[1] === a[1]) {
+        for (let j = last + 1; j < i; j++) {
+          const u = (j - last) / (i - last);
+          const moved = from[2] !== a[2] || from[3] !== a[3];
+          ticks[j] = [
+            from[0],
+            from[1],
+            Math.round(from[2] + (a[2] - from[2]) * u),
+            Math.round(from[3] + (a[3] - from[3]) * u),
+            from[4],
+            from[5],
+            moved ? a[6] : from[6],
+            from[7],
+            from[8],
+            from[9],
+          ];
+          filled.push(j);
+        }
+      }
+    }
+    last = i;
+  }
+  return filled;
+}
+
+/**
  * Builds every actor's track. `durationMs(seqId)` is how long a seq plays (for spot animations, the
  * spotanim's seq): used to tell a repeated animation from one still playing; undefined when unknown.
  */
@@ -132,9 +180,25 @@ export function buildTimeline(
     if (dur !== undefined && t - prevStart >= dur - CYCLE_MS) return t;
     return prevStart;
   };
+  // Each actor's recorded ticks, with short gaps bridged.
+  const raw = new Map<string, (ReplayActor | undefined)[]>();
   frames.forEach((f, i) => {
-    const t = times[i];
     for (const a of f[2]) {
+      let r = raw.get(a[0]);
+      if (!r) raw.set(a[0], (r = new Array(frames.length)));
+      r[i] = a;
+    }
+  });
+  const madeUp = new Map<string, Set<number>>();
+  for (const [key, r] of raw) {
+    const filled = fillGaps(r);
+    if (filled.length) madeUp.set(key, new Set(filled));
+  }
+  frames.forEach((_, i) => {
+    const t = times[i];
+    for (const [k, r] of raw) {
+      const a = r[i];
+      if (!a) continue;
       const [key, npcId, x, y, orientation, anim, pose, spot, hpRatio, hpScale] = a;
       let tr = tracks.get(key);
       if (!tr) {
@@ -143,6 +207,7 @@ export function buildTimeline(
       }
       tr.last = i;
       const prev = i > 0 ? tr.samples[i - 1] : undefined;
+      const filled = madeUp.get(k)?.has(i) ?? false;
       const s: ActorSample = {
         npcId,
         x,
@@ -157,6 +222,12 @@ export function buildTimeline(
         poseStart: pose < 0 ? -1 : prev && prev.pose === pose && prev.poseStart >= 0 ? prev.poseStart : t,
         spotStart: restart(prev, spot, prev?.spot, prev?.spotStart ?? -1, t, spot >= 0 ? spotDurationMs(spot) : undefined),
       };
+      if (filled && prev) {
+        // A made-up tick never starts an animation again: whatever was playing plays on (or ends).
+        s.animStart = prev.anim === anim ? prev.animStart : s.animStart;
+        s.spotStart = prev.spot === spot ? prev.spotStart : s.spotStart;
+        s.filled = true;
+      }
       tr.samples[i] = s;
     }
   });

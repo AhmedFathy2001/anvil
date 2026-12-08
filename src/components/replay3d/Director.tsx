@@ -114,7 +114,12 @@ export default function Director({ view, replay, playback: given, cache, subject
       gone = true;
     };
   }, [hasUi, cache, frames]);
-  const actorsAt = useMemo(() => actorTrack(frames, (x, y, p) => view.renderer.worldToScene(x, y, p)), [frames, view]);
+  // The positions the playback draws (client walk steps and turning), so the camera moves with the
+  // actors on screen rather than a straight line between ticks; the tick-stepped stand-in has only ticks.
+  const actorsAt = useMemo(
+    () => (given ? (ms: number) => given.actorsAt(ms) : actorTrack(frames, (x, y, p) => view.renderer.worldToScene(x, y, p))),
+    [given, frames, view],
+  );
 
   const preview = useRef<HTMLCanvasElement>(null);
   const camera = useMemo(() => new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 500), []);

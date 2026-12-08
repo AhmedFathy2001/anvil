@@ -102,10 +102,11 @@ test('timeline: appear and leave on ticks, restart repeated animations', () => {
   assert.equal(me.samples[2]!.animStart, 1200, 'past its length: started again');
   assert.equal(me.samples[1]!.poseStart, 600);
   assert.equal(me.samples[2]!.poseStart, 600);
-  // The npc leaves at tick 1 and is back at tick 3.
+  // The npc is missing from ticks 1 and 2 (the recorder's actor cap) and back at tick 3: it stays.
   const n1 = tl.tracks.get('n1')!;
   assert.ok(actorStateAt(tl, n1, 300, timing));
-  assert.equal(actorStateAt(tl, n1, 700, timing), null);
+  assert.ok(actorStateAt(tl, n1, 700, timing));
+  assert.equal(n1.samples[1]!.filled, true);
   assert.ok(actorStateAt(tl, n1, 1900, timing));
   // Mid-walk, playing the action (frame 1 after 200 ms = 10 cycles), with the walk frame alongside.
   const s = actorStateAt(tl, me, 900, timing)!;
@@ -197,4 +198,23 @@ test('whole-replay planning: every actor, seq and projectile', () => {
   );
   assert.equal(far.area.x, 3230);
   assert.equal(far.area.radius, 33);
+});
+
+test('hits: a slot frees when its splat has gone, by the type\'s own display time', () => {
+  // Two hits on one actor 1.2 s apart: with a 50-cycle (1 s) type the second reuses the centre
+  // slot; with the old fixed 70 cycles it was pushed up onto the health bar.
+  const frames = [
+    [0, 0, [], [['a', 1, 17]], []],
+    [0, 0, [], [], []],
+    [0, 0, [], [['a', 16, 17]], []],
+  ];
+  const byType = buildHits(frames, [0, 600, 1200], () => 50 * 20);
+  assert.deepEqual(
+    byType.map((h) => h.slot),
+    [0, 0],
+  );
+  assert.deepEqual(
+    buildHits(frames, [0, 600, 1200], 70 * 20).map((h) => h.slot),
+    [0, 1],
+  );
 });

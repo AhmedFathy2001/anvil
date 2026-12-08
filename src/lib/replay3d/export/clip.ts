@@ -11,7 +11,7 @@ import { poseAtTime } from '../camera/shots';
 import type { ActorsAt, PresetId, Shot } from '../camera/types';
 import { drawOverlay, type OverlayFonts } from '../overlay/draw';
 import { outputLength, phaseAt, type Branding, type MomentCard } from '../overlay/timeline';
-import type { ReplayRenderer } from '../three/ReplayRenderer';
+import { livePixelRatio, type ReplayRenderer } from '../three/ReplayRenderer';
 import { encodeFrames, type EncodedClip } from './encode';
 import { EXPORT_FPS, frameCount, outputSize, type Aspect, type Quality } from './formats';
 import type { PlaybackLike } from './playback';
@@ -46,7 +46,7 @@ export function holdLiveLoop(r: ReplayRenderer): () => void {
     const c = r.renderer.domElement;
     const w = c.clientWidth || 800;
     const h = c.clientHeight || 450;
-    r.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    r.renderer.setPixelRatio(livePixelRatio());
     r.renderer.setSize(w, h, false);
     r.camera.aspect = w / h;
     r.camera.updateProjectionMatrix();
