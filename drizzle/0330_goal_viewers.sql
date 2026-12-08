@@ -1,14 +1,5 @@
--- Goals boards, the viewers' side (lib/goalViewers): hype a goal, call the next one, follow a board,
--- cheer a finished goal. Timestamps match completions.completed_at ('YYYY-MM-DD HH24:MI:SS', UTC).
-CREATE TABLE IF NOT EXISTS "goal_hypes" (
-  "id" serial PRIMARY KEY NOT NULL,
-  "event_id" integer NOT NULL REFERENCES "events"("id") ON DELETE cascade,
-  "tile_id" integer NOT NULL REFERENCES "tiles"("id") ON DELETE cascade,
-  "user_id" integer NOT NULL REFERENCES "users"("id") ON DELETE cascade,
-  "created_at" text DEFAULT to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS') NOT NULL
-);--> statement-breakpoint
-CREATE UNIQUE INDEX IF NOT EXISTS "goal_hypes_viewer_unique" ON "goal_hypes" USING btree ("event_id","user_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "goal_hypes_tile_idx" ON "goal_hypes" USING btree ("tile_id");--> statement-breakpoint
+-- Goals boards, the viewers' side (lib/goalViewers): call the next goal, follow a board, cheer a
+-- finished goal. Timestamps match completions.completed_at ('YYYY-MM-DD HH24:MI:SS', UTC).
 CREATE TABLE IF NOT EXISTS "goal_calls" (
   "id" serial PRIMARY KEY NOT NULL,
   "event_id" integer NOT NULL REFERENCES "events"("id") ON DELETE cascade,

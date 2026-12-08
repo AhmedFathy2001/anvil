@@ -6492,18 +6492,6 @@ export const toaPartyReads = pgTable('toa_party_reads', {
 // completion that settles it compare as text.
 const utcNow = sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`;
 
-/** A viewer's pick of the goal they want next: one per viewer per board, moved by picking another. */
-export const goalHypes = pgTable('goal_hypes', {
-  id: serial('id').primaryKey(),
-  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
-  tileId: integer('tile_id').notNull().references(() => tiles.id, { onDelete: 'cascade' }),
-  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-  createdAt: text('created_at').default(utcNow).notNull(),
-}, (table) => [
-  uniqueIndex('goal_hypes_viewer_unique').on(table.eventId, table.userId),
-  index('goal_hypes_tile_idx').on(table.tileId),
-]);
-
 /**
  * A viewer's call of the goal that finishes next. Open until the board's next goal is done; then
  * settled with the goal that did (`settledTileId`): right when it is theirs and the call was made in

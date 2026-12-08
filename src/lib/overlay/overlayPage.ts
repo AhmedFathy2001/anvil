@@ -193,7 +193,7 @@ function goals(b){bodyEl.textContent='';var now={},wins=[];
  if(g.icon){var img=el('img');img.src=g.icon;img.alt='';row.appendChild(img);}
  row.appendChild(el('div','team o',g.label));var bar=el('div','bar'),fill=el('i');fill.style.width=g.percent+'%';fill.style.background=g.done?'#4ade80':'var(--accent)';bar.appendChild(fill);row.appendChild(bar);
  if(g.text)row.appendChild(el('div','score o',g.text));bodyEl.appendChild(row);});
- var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);if(b.pick)bodyEl.appendChild(el('div','notice o',"Chat's pick: "+b.pick.label+' ('+b.pick.hype+' hype)'));prevG=now;celebrate(wins,'goals done');}
+ var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);if(b.pick)bodyEl.appendChild(el('div','notice o',"Chat's calling "+b.pick.label+' ('+b.pick.calls+')'));prevG=now;celebrate(wins,'goals done');}
 var prevG=null;
 function render(p){last=p;nameEl.textContent=p.header.name;clock();markEl.style.display=p.mark?'flex':'none';if(p.mark)markEl.querySelector('.url').textContent=p.markUrl||'anvilosrs.com';var b=p.body;
  if(b.notice!=null)return notice(b.notice);

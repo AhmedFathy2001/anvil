@@ -144,7 +144,7 @@ export default async function GoalBoardPageView({ params, searchParams }: Params
             <div>
               {pickGoal && (
                 <p className="text-[13px] text-text-muted">
-                  Chat&apos;s pick: <span className="font-semibold text-gold">{pickGoal.label}</span> ({viewers.pick!.hype} hype)
+                  Chat&apos;s calling <span className="font-semibold text-gold">{pickGoal.label}</span> ({viewers.pick!.calls})
                 </p>
               )}
               {viewers.callers.length > 0 && (

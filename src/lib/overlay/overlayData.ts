@@ -99,11 +99,11 @@ async function buildSnapshot(event: EventRow, opts: Pick<OverlayOptions, 'view' 
   if (opts.view === 'goals') {
     // A goals board's own list (lib/goalBoardView), the same numbers its page shows. Has no curtain.
     const page = await import('@/lib/goalBoardView').then((m) => m.goalBoardPage(event.id, { live: false }));
-    // The viewers' side (lib/goalViewers): chat's pick, and who called each finished goal.
+    // The viewers' side (lib/goalViewers): chat's call, and who called each finished goal.
     const viewers = await import('@/lib/goalViewers').then((m) => m.viewerState(event.id, null, false));
     const goals = (page?.goals ?? []).map((g) => ({ ...g, called: viewers.calledRight[g.tileId] ?? 0 }));
     const top = viewers.pick ? goals.find((g) => g.tileId === viewers.pick!.tileId && !g.done) : undefined;
-    return { header, view: 'goals', body: goalsPayload(goals, opts.limit, top ? { label: top.label, hype: viewers.pick!.hype } : null) };
+    return { header, view: 'goals', body: goalsPayload(goals, opts.limit, top ? { label: top.label, calls: viewers.pick!.calls } : null) };
   }
   return { header, view: 'board', body: await board(event, curtain) };
 }

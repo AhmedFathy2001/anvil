@@ -1,8 +1,9 @@
 // The viewers' side of a goals board (app/goals/[id]): a stream's audience joining in.
 //
-//   hype    the goal a viewer wants next. One pick per viewer per board; picking another moves it.
-//   call    the goal a viewer thinks finishes next. Settled when the board's next goal is done
-//           (lib/goalViewerRules settleCalls); right calls make "Best callers" and the overlay pop-up.
+//   call    the goal a viewer thinks finishes next. One open call per viewer per board; the most
+//           called goal is chat's call, on the board and the overlay. Settled when the board's next
+//           goal is done (lib/goalViewerRules settleCalls); right calls make "Called it" and the
+//           overlay pop-up.
 //   follow  a Discord DM when one of the board's goals is done.
 //   cheer   a line on a finished goal, shown in "Lately"; the board's owner hides one.
 //
@@ -13,7 +14,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, eventParticipants, goalCalls, goalCheers, goalFinishSeen, goalFollows, goalHypes, tiles, users } from '@/db/schema';
+import { completions, eventParticipants, goalCalls, goalCheers, goalFinishSeen, goalFollows, tiles, users } from '@/db/schema';
 import { goalBoard } from '@/lib/goalBoards';
 import { cleanCheer, settleCalls } from '@/lib/goalViewerRules';
 import { log } from '@/lib/logger';
@@ -28,14 +29,13 @@ export interface ViewerCheer {
 }
 
 export interface ViewerState {
-  /** Per goal: how many viewers hype it, and how many have it as their open call. */
-  hype: Record<number, number>;
+  /** Per goal: how many viewers have it as their open call. */
   calls: Record<number, number>;
-  /** The goal with the most hype, when any has some. */
-  pick: { tileId: number; hype: number } | null;
+  /** Chat's call: the goal with the most open calls, when any has some. */
+  pick: { tileId: number; calls: number } | null;
   followers: number;
   /** The signed-in viewer's own picks, or nulls. */
-  mine: { hype: number | null; call: number | null; following: boolean; cheered: number[] } | null;
+  mine: { call: number | null; following: boolean; cheered: number[] } | null;
   /** Cheers on finished goals, newest first. Hidden ones only for the board's owner. */
   cheers: ViewerCheer[];
   /** Viewers with the most right calls on this board. */
@@ -60,8 +60,7 @@ const count = (rows: { tileId: number }[]) => rows.reduce<Record<number, number>
 
 export async function viewerState(eventId: number, viewerUserId: number | null, isOwner: boolean): Promise<ViewerState> {
   // clan-scope: global -- one goals board's viewer rows.
-  const [hypes, open, settled, followers, cheers] = await Promise.all([
-    db.select({ tileId: goalHypes.tileId, userId: goalHypes.userId }).from(goalHypes).where(eq(goalHypes.eventId, eventId)),
+  const [open, settled, followers, cheers] = await Promise.all([
     db.select({ tileId: goalCalls.tileId, userId: goalCalls.userId }).from(goalCalls).where(and(eq(goalCalls.eventId, eventId), isNull(goalCalls.settledAt))),
     db
       .select({ tileId: goalCalls.tileId, userId: goalCalls.userId, name: users.displayName })
@@ -77,21 +76,19 @@ export async function viewerState(eventId: number, viewerUserId: number | null, 
       .orderBy(desc(goalCheers.createdAt))
       .limit(60),
   ]);
-  const hype = count(hypes);
-  const top = Object.entries(hype).sort((a, b) => b[1] - a[1])[0];
+  const calls = count(open);
+  const top = Object.entries(calls).sort((a, b) => b[1] - a[1])[0];
   const byCaller = new Map<number, { name: string; right: number }>();
   for (const s of settled) byCaller.set(s.userId, { name: s.name, right: (byCaller.get(s.userId)?.right ?? 0) + 1 });
   const following = viewerUserId
     ? !!(await db.query.goalFollows.findFirst({ where: and(eq(goalFollows.eventId, eventId), eq(goalFollows.userId, viewerUserId)) }))
     : false;
   return {
-    hype,
-    calls: count(open),
-    pick: top ? { tileId: Number(top[0]), hype: top[1] } : null,
+    calls,
+    pick: top ? { tileId: Number(top[0]), calls: top[1] } : null,
     followers: followers[0]?.n ?? 0,
     mine: viewerUserId
       ? {
-          hype: hypes.find((h) => h.userId === viewerUserId)?.tileId ?? null,
           call: open.find((c) => c.userId === viewerUserId)?.tileId ?? null,
           following,
           cheered: cheers.filter((c) => c.userId === viewerUserId).map((c) => c.tileId),
@@ -106,7 +103,7 @@ export async function viewerState(eventId: number, viewerUserId: number | null, 
 }
 
 export type ViewerAction =
-  | { action: 'hype' | 'unhype' | 'call' | 'uncall' | 'follow' | 'unfollow'; tileId?: number }
+  | { action: 'call' | 'uncall' | 'follow' | 'unfollow'; tileId?: number }
   | { action: 'cheer'; tileId: number; body: unknown }
   | { action: 'hide-cheer' | 'show-cheer'; cheerId: number };
 
@@ -122,10 +119,6 @@ export async function viewerAct(eventId: number, userId: number, act: ViewerActi
     await db.delete(goalFollows).where(and(eq(goalFollows.eventId, eventId), eq(goalFollows.userId, userId)));
     return null;
   }
-  if (act.action === 'unhype') {
-    await db.delete(goalHypes).where(and(eq(goalHypes.eventId, eventId), eq(goalHypes.userId, userId)));
-    return null;
-  }
   if (act.action === 'uncall') {
     await db.delete(goalCalls).where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.userId, userId), isNull(goalCalls.settledAt)));
     return null;
@@ -138,7 +131,7 @@ export async function viewerAct(eventId: number, userId: number, act: ViewerActi
       .where(and(eq(goalCheers.id, Number(act.cheerId)), eq(goalCheers.eventId, eventId)));
     return null;
   }
-  // hype, call and cheer name one of this board's goals.
+  // call and cheer name one of this board's goals.
   const tileId = Number('tileId' in act ? act.tileId : NaN);
   const tile = await db.query.tiles.findFirst({ where: and(eq(tiles.id, tileId), eq(tiles.eventId, eventId), isNull(tiles.parentTileId)), columns: { id: true } });
   if (!tile) return 'That goal is gone.';
@@ -154,13 +147,6 @@ export async function viewerAct(eventId: number, userId: number, act: ViewerActi
     return null;
   }
   if (done) return 'That goal is already done.';
-  if (act.action === 'hype') {
-    await db
-      .insert(goalHypes)
-      .values({ eventId, tileId, userId })
-      .onConflictDoUpdate({ target: [goalHypes.eventId, goalHypes.userId], set: { tileId, createdAt: sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')` } });
-    return null;
-  }
   // A new call replaces the viewer's open one, and restarts its clock.
   await db.transaction(async (tx) => {
     await tx.delete(goalCalls).where(and(eq(goalCalls.eventId, eventId), eq(goalCalls.userId, userId), isNull(goalCalls.settledAt)));
@@ -171,7 +157,7 @@ export async function viewerAct(eventId: number, userId: number, act: ViewerActi
 
 /**
  * The minutely tick (cron flush-notifications): each goal a goals board's character finished since
- * the last tick settles that board's open calls, drops its hype (it's done), and DMs the followers.
+ * the last tick settles that board's open calls and DMs the followers.
  * Each finish is handled once: claiming its goal_finish_seen row first makes a rerun or a second
  * box a no-op.
  */
@@ -209,7 +195,6 @@ export async function goalViewersTick(): Promise<number> {
           .where(inArray(goalCalls.id, ids));
       }
     }
-    await db.delete(goalHypes).where(eq(goalHypes.tileId, f.tile_id));
     void tellFollowers(f.event_id, f.rsn ?? 'Your streamer', f.label, settled.filter((s) => s.correct).length).catch((err: unknown) =>
       log.warn('goal-viewers.dm-failed', { message: (err as Error).message }),
     );

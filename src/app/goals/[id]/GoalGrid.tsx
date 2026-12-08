@@ -22,7 +22,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
  * The goals as item slots. A finished goal lights up in a gold frame; an unfinished one shows its
- * progress along the slot's floor. Anyone clicks a slot to join in (hype it, call it next, cheer it
+ * progress along the slot's floor. Anyone clicks a slot to join in (call it as the next one done, cheer it
  * once done: lib/goalViewers); the owner's pencil edits it, and an empty slot at the end adds one.
  */
 export default function GoalGrid({
@@ -99,7 +99,7 @@ export default function GoalGrid({
               versus={versus}
               busy={busy === g.tileId}
               selected={editing === g.tileId || open === g.tileId}
-              hype={viewers.hype[g.tileId] ?? 0}
+              calls={viewers.calls[g.tileId] ?? 0}
               pick={viewers.pick?.tileId === g.tileId}
               onOpen={() => (setEditing(null), setAdding(false), setOpen(open === g.tileId ? null : g.tileId))}
               onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
@@ -223,7 +223,7 @@ function GoalSlot({
   versus,
   busy,
   selected,
-  hype,
+  calls,
   pick,
   onOpen,
   onToggle,
@@ -233,8 +233,9 @@ function GoalSlot({
   versus: boolean;
   busy: boolean;
   selected: boolean;
-  hype: number;
-  /** The goal chat wants next (the most hype). */
+  /** Viewers calling it as the next goal done. */
+  calls: number;
+  /** Chat's call: the most called goal. */
   pick: boolean;
   onOpen: () => void;
   onToggle?: () => void;
@@ -253,12 +254,11 @@ function GoalSlot({
         <button type="button" onClick={onOpen} aria-label={`${goal.label}: join in`} aria-expanded={selected} className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" />
         <GoalArt goal={goal} className="pointer-events-none h-[56%] w-[56%] text-4xl" />
         {pick && !goal.done && (
-          <span className="pointer-events-none absolute inset-x-0 top-0 bg-gold/90 py-0.5 text-center text-[11px] font-bold text-brown-dark">Chat&apos;s pick</span>
+          <span className="pointer-events-none absolute inset-x-0 top-0 bg-gold/90 py-0.5 text-center text-[11px] font-bold text-brown-dark">Chat&apos;s call</span>
         )}
-        {hype > 0 && !goal.done && (
-          <span className="pointer-events-none absolute bottom-5 right-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-300" title={`${hype} hype`}>
-            <Flame />
-            {hype}
+        {calls > 0 && !goal.done && (
+          <span className="pointer-events-none absolute bottom-5 right-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-gold" title={`${calls} calling it`}>
+            {calls} calling it
           </span>
         )}
         {goal.done ? (
@@ -318,17 +318,9 @@ function GoalSlot({
   );
 }
 
-function Flame() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden>
-      <path d="M8 1.5c.6 2.2 3.5 3.6 3.5 7.1A3.5 3.5 0 0 1 8 12.1a3.5 3.5 0 0 1-3.5-3.5c0-1.6.8-2.5 1.6-3.3.1 1 .6 1.8 1.4 2.1C7.2 5.6 7.4 3.4 8 1.5z" fill="currentColor" />
-    </svg>
-  );
-}
-
 /**
- * A goal, opened: what it is, and the viewers' side of it. Before it's done: hype it (the one you
- * want next) and call it (the one you think finishes next). Once done: who called it, and the cheers.
+ * A goal, opened: what it is, and the viewers' side of it. Before it's done: call it, the one you
+ * think gets finished next. Once done: who called it, and the cheers.
  */
 function GoalPanel({
   goal,
@@ -352,15 +344,13 @@ function GoalPanel({
   onClose: () => void;
 }) {
   const mine = viewers.mine;
-  const hyped = mine?.hype === goal.tileId;
   const called = mine?.call === goal.tileId;
   const cheers = viewers.cheers.filter((c) => c.tileId === goal.tileId);
   const [cheer, setCheer] = useState('');
-  const hype = viewers.hype[goal.tileId] ?? 0;
   const calls = viewers.calls[goal.tileId] ?? 0;
   const right = viewers.calledRight[goal.tileId] ?? 0;
   const choice = (on: boolean) =>
-    `rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/[0.12] text-gold' : 'border-card-border hover:border-gold/50'}`;
+    `w-full max-w-md rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/[0.12] text-gold' : 'border-card-border hover:border-gold/50'}`;
   return (
     <section className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5" aria-label={goal.label}>
       <div className="flex items-start gap-3">
@@ -378,36 +368,22 @@ function GoalPanel({
       {!goal.done ? (
         <div className="mt-4">
           {signedIn ? (
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button type="button" disabled={busy} onClick={() => onAct({ action: hyped ? 'unhype' : 'hype' })} className={choice(hyped)} aria-pressed={hyped}>
-                <span className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-1.5 text-[15px] font-bold">
-                    <span className="text-orange-300">
-                      <Flame />
-                    </span>
-                    {hyped ? 'Hyped' : 'Hype it'}
-                  </span>
-                  <span className="text-[12px] tabular-nums text-text-muted">{hype} hype</span>
-                </span>
-                <span className="mt-0.5 block text-[12px] font-normal text-text-muted">Chat&apos;s vote for what gets grinded next. Top hype goes on stream.</span>
-              </button>
-              <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={choice(called)} aria-pressed={called}>
-                <span className="flex items-center justify-between gap-3">
-                  <span className="text-[15px] font-bold">{called ? 'You’re calling it' : 'Call it'}</span>
-                  <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 calling it' : `${calls} calling it`}</span>
-                </span>
-                <span className="mt-0.5 block text-[12px] font-normal text-text-muted">
-                  Your prediction: this is the next goal done. Lock it in {CALL_LEAD_MS / 60_000}+ min early or it doesn&apos;t count.
-                </span>
-              </button>
-            </div>
+            <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={choice(called)} aria-pressed={called}>
+              <span className="flex items-center justify-between gap-4">
+                <span className="text-[16px] font-bold">{called ? 'Your call' : 'Call it'}</span>
+                <span className="text-[12px] tabular-nums text-text-muted">{calls === 1 ? '1 viewer calling it' : `${calls} viewers calling it`}</span>
+              </span>
+              <span className="mt-1 block text-[13px] font-normal text-text-muted">
+                {called ? 'You’re calling this one. Tap again to take it back.' : 'Lock in the goal you think he finishes next. Get it right and you’re on the board.'}
+              </span>
+            </button>
           ) : (
             <a href={loginHref} /* clan-prefix: platform -- the apex sign-in */ className="inline-block rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-brown-dark hover:bg-gold-light">
-              Sign in to hype and call goals
+              Sign in to call it
             </a>
           )}
           <p className="mt-2 max-w-[62ch] text-[12px] text-text-dim">
-            One hype and one call per board. Switch any time; calling a new one restarts your clock.
+            One call per board. Switching restarts your clock, and a call made less than {CALL_LEAD_MS / 60_000} minutes before the finish doesn&apos;t count.
           </p>
         </div>
       ) : (
