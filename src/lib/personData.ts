@@ -178,6 +178,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('member_personal_bests', 'account_id', 'account', 'delete', 'sql', 'personal bests their plugin synced'),
   e('member_progress', 'account_id', 'account', 'delete', 'sql', 'quest / diary progress their plugin synced'),
   e('member_progress_items', 'account_id', 'account', 'delete', 'sql', 'quest / diary progress their plugin synced'),
+  e('clans', 'goals_account_id', 'account', 'delete', 'sql', 'their goals boards: the character’s hidden goals host, its boards, goals and head-to-head races with it'),
   e('player_goals', 'account_id', 'account', 'delete', 'sql', 'their saved goals', tied({ since: 'created_at' }, ex('goals', 'account_id', 'kind', 'metric', 'target', 'due_on', 'created_at'))),
   e('player_snapshots', 'account_id', 'account', 'keep', 'none', 'start / end numbers of a clan’s weekly competition'),
 
