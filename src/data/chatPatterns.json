@@ -846,11 +846,17 @@
       ],
       "input": "tags-stripped",
       "match": "full",
-      "regex": "^You find (?:some |an? )?(?<item>[^.]{1,60})\\.$",
+      "regex": "^You (?:find|have found) (?:some |an? |the )?(?<item>[^.]{1,60})\\.$",
       "groups": [
         "item"
       ],
       "samples": [
+        {
+          "line": "You have found the Pharaoh's Sceptre.",
+          "expect": {
+            "item": "Pharaoh's Sceptre"
+          }
+        },
         {
           "line": "You find some ancestral Fayrg bones.",
           "expect": {
@@ -862,6 +868,23 @@
           "expect": {
             "item": "ancestral Raurg bones"
           }
+        }
+      ]
+    },
+    {
+      "key": "loot.plunder_floor",
+      "description": "Pyramid Plunder's sceptre found with a full inventory: it lands on the floor, with no loot event and no bag change, so the line itself is the drop (a Pharaoh's sceptre).",
+      "types": [
+        "ANY_SERVER"
+      ],
+      "input": "tags-stripped",
+      "match": "full",
+      "regex": "^You find a golden sceptre but don't have space to carry it\\..*$",
+      "groups": [],
+      "samples": [
+        {
+          "line": "You find a golden sceptre but don't have space to carry it. Clear some space in your pack and pick the sceptre up, if you want it...",
+          "expect": {}
         }
       ]
     },
