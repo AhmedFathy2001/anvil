@@ -203,3 +203,6 @@ export function replayNeeds(
     spotAnimIds: opts.animations ? ids(frame.actors.map((a) => a[7])) : [],
   };
 }
+
+/** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
+export { hudNeeds, type HudNeeds } from './hud/plan';

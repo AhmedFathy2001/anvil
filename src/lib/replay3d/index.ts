@@ -23,13 +23,15 @@ export { FlatStore, MissingGroupError } from './flatStore';
 export { animate, PlayerModelLoader } from './playerModel';
 export { parseLooks, replayNeeds, sceneBoundsFor, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
+export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 
 /** A v1 scene replay as /api/replays/:id answers it (lib/clipReplay has the field order). */
 export interface Replay3D {
   v: number;
-  frames: [number, number, ReplayActor[], unknown[], unknown[]][];
+  /** [ms, plane, actors, hits, shots, ui?] (ui: the player's interface, see hud/state). */
+  frames: [number, number, ReplayActor[], unknown[], unknown[], unknown?][];
   looks?: Record<string, number[]>;
 }
 
