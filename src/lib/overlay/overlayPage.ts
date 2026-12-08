@@ -189,11 +189,11 @@ function board(b){bodyEl.textContent='';var g=el('div','grid');g.style.gridTempl
  g.appendChild(cell);});bodyEl.appendChild(g);prevB=now;celebrate(wins,'tiles done');}
 function goals(b){bodyEl.textContent='';var now={},wins=[];
  b.goals.forEach(function(g){var row=el('div','row goal'+(g.done?' done':''));
- if(prevG&&prevG[g.label]===false&&g.done&&cfg.celebrate){row.className+=' pop';wins.push({t:g.label+' done',c:'#4ade80'});}now[g.label]=g.done;
+ if(prevG&&prevG[g.label]===false&&g.done&&cfg.celebrate){row.className+=' pop';wins.push({t:g.label+' done'+(g.called?(g.called===1?', 1 viewer called it':', '+g.called+' viewers called it'):''),c:'#4ade80'});}now[g.label]=g.done;
  if(g.icon){var img=el('img');img.src=g.icon;img.alt='';row.appendChild(img);}
  row.appendChild(el('div','team o',g.label));var bar=el('div','bar'),fill=el('i');fill.style.width=g.percent+'%';fill.style.background=g.done?'#4ade80':'var(--accent)';bar.appendChild(fill);row.appendChild(bar);
  if(g.text)row.appendChild(el('div','score o',g.text));bodyEl.appendChild(row);});
- var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);prevG=now;celebrate(wins,'goals done');}
+ var tally=el('div','notice o',b.done+' of '+b.total+' done');bodyEl.appendChild(tally);if(b.pick)bodyEl.appendChild(el('div','notice o',"Chat's pick: "+b.pick.label+' ('+b.pick.hype+' hype)'));prevG=now;celebrate(wins,'goals done');}
 var prevG=null;
 function render(p){last=p;nameEl.textContent=p.header.name;clock();markEl.style.display=p.mark?'flex':'none';if(p.mark)markEl.querySelector('.url').textContent=p.markUrl||'anvilosrs.com';var b=p.body;
  if(b.notice!=null)return notice(b.notice);

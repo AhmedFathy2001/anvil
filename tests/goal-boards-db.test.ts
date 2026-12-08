@@ -7,7 +7,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 
@@ -257,4 +257,66 @@ test('the goals page edits a goal in place', async () => {
   assert.deepEqual([after.label, after.requiredAmount], ['25m PK', 25_000_000]);
   assert.ok(await E.editGoal(ids.event, tile.id, { amount: 'lots' }), 'a nonsense amount is refused');
   assert.ok(await E.editGoal(ids.event, 999_999, { label: 'x' }), 'a goal on another board is not found');
+});
+
+test('viewers hype, call, follow and cheer; a finish settles the calls once', async () => {
+  const V = await import('../src/lib/goalViewers.ts');
+  const E = await import('../src/lib/goalEditor.ts');
+  const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
+  const [owner] = await db.select().from(s.users).where(eq(s.users.discordId, 'd-buyer'));
+  const [v1] = await db.insert(s.users).values({ displayName: 'Viewer One', discordId: 'd-v1' }).returning();
+  const [v2] = await db.insert(s.users).values({ displayName: 'Viewer Two', discordId: 'd-v2' }).returning();
+  const board = await E.editableGoalBoard(ids.event, { userId: owner.id, playerId: owner.playerId });
+  assert.ok(board);
+  for (const label of ['Cape', 'Quiver']) {
+    const t = checkGoalAdd({ kind: 'custom', label });
+    assert.ok(t.ok);
+    await E.addGoal(ids.event, t.tile);
+  }
+  const tileOf = async (label: string) => (await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, label))))[0].id;
+  const cape = await tileOf('Cape');
+  const quiver = await tileOf('Quiver');
+
+  assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'hype', tileId: cape }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: quiver }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: cape }, false), null, 'picking another moves the hype');
+  assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'call', tileId: cape }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'call', tileId: quiver }, false), null);
+  assert.equal(await V.viewerAct(ids.event, v1.id, { action: 'follow' }, false), null);
+  assert.ok(await V.viewerAct(ids.event, v1.id, { action: 'cheer', tileId: cape, body: 'gz' }, false), 'no cheering an unfinished goal');
+  let st = await V.viewerState(ids.event, v1.id, false);
+  assert.deepEqual([st.hype[cape], st.hype[quiver] ?? 0, st.pick?.tileId, st.followers, st.mine?.call], [2, 0, cape, 1, cape]);
+
+  // v1's call is old enough; the finish lands now.
+  await db.execute(sql`update goal_calls set created_at = to_char(now() at time zone 'utc' - interval '1 hour', 'YYYY-MM-DD HH24:MI:SS') where user_id = ${v1.id}`);
+  assert.equal(await E.setManualGoalDone(board!, cape, true), null);
+  assert.equal(await V.goalViewersTick(), 1);
+  assert.equal(await V.goalViewersTick(), 0, 'a finish is handled once');
+  st = await V.viewerState(ids.event, v1.id, false);
+  assert.deepEqual(st.callers, [{ name: 'Viewer One', right: 1 }]);
+  assert.equal(st.calledRight[cape], 1);
+  assert.equal(st.hype[cape] ?? 0, 0, 'a done goal sheds its hype');
+  assert.equal(st.mine?.call, null, 'the call is settled');
+
+  assert.ok(await V.viewerAct(ids.event, v2.id, { action: 'hype', tileId: cape }, false), 'no hyping a done goal');
+  assert.equal(await V.viewerAct(ids.event, v2.id, { action: 'cheer', tileId: cape, body: 'huge' }, false), null);
+  const cheer = (await V.viewerState(ids.event, null, false)).cheers[0];
+  assert.equal(cheer.body, 'huge');
+  assert.ok(await V.viewerAct(ids.event, v1.id, { action: 'hide-cheer', cheerId: cheer.id }, false), 'only the owner hides');
+  assert.equal(await V.viewerAct(ids.event, owner.id, { action: 'hide-cheer', cheerId: cheer.id }, true), null);
+  assert.equal((await V.viewerState(ids.event, null, false)).cheers.length, 0, 'a hidden cheer is gone for viewers');
+  assert.equal((await V.viewerState(ids.event, owner.id, true)).cheers[0].hidden, true, 'the owner still sees it, marked');
+});
+
+test('a goal takes a description and only a picture uploaded here', async () => {
+  const E = await import('../src/lib/goalEditor.ts');
+  const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, 'Quiver')));
+  assert.equal(await E.editGoal(ids.event, tile.id, { description: '  for the hair  ' }), null);
+  assert.ok(await E.editGoal(ids.event, tile.id, { icon: 'https://evil.example/x.png' }), 'a picture from elsewhere is refused');
+  assert.equal(await E.editGoal(ids.event, tile.id, { icon: '/img/item/995.png' }), null);
+  let [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual([after.description, after.icon], ['for the hair', '/img/item/995.png']);
+  assert.equal(await E.editGoal(ids.event, tile.id, { icon: null, description: '' }), null);
+  [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual([after.description, after.icon], [null, null]);
 });

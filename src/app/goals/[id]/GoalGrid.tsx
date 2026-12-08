@@ -4,7 +4,11 @@ import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
+import Textarea from '@/components/Textarea';
+import ImageUpload from '@/components/ImageUpload';
 import type { GoalLine } from '@/lib/goalBoardView';
+import type { ViewerState } from '@/lib/goalViewers';
+import { CALL_LEAD_MS, MAX_CHEER } from '@/lib/goalViewerRules';
 import { GOAL_ADD_KINDS, GOAL_RAIDS, shortGp, type GoalAddKind } from '@/lib/goalEditorRules';
 
 export interface GoalOptions {
@@ -17,9 +21,9 @@ export interface GoalOptions {
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**
- * The goals as item slots. A finished goal lights up in a gold frame; an unfinished one is a dim,
- * greyed icon with its progress along the slot's floor. The owner adds goals in an empty slot at the
- * end, removes one from its corner, and ticks off the ones nothing tracks.
+ * The goals as item slots. A finished goal lights up in a gold frame; an unfinished one shows its
+ * progress along the slot's floor. Anyone clicks a slot to join in (hype it, call it next, cheer it
+ * once done: lib/goalViewers); the owner's pencil edits it, and an empty slot at the end adds one.
  */
 export default function GoalGrid({
   boardId,
@@ -28,6 +32,9 @@ export default function GoalGrid({
   canEdit,
   locked,
   options,
+  viewers,
+  signedIn,
+  loginHref,
 }: {
   boardId: number;
   goals: GoalLine[];
@@ -36,10 +43,14 @@ export default function GoalGrid({
   /** A started head-to-head race: its goals are fixed. */
   locked: boolean;
   options: GoalOptions;
+  viewers: ViewerState;
+  signedIn: boolean;
+  loginHref: string;
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState<number | 'add' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +62,14 @@ export default function GoalGrid({
     });
     const data: { error?: string } = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error ?? 'That didn’t work. Try again.');
+  }
+
+  async function act(key: number, body: Record<string, unknown>) {
+    await run(key, async () => {
+      const res = await fetch(`/api/goals/boards/${boardId}/viewers`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const data: { error?: string } = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error ?? 'That didn’t work. Try again.');
+    });
   }
 
   async function run(key: number | 'add', fn: () => Promise<void>) {
@@ -68,6 +87,7 @@ export default function GoalGrid({
 
   const editable = canEdit && !locked;
   const editingGoal = goals.find((g) => g.tileId === editing) ?? null;
+  const openGoal = goals.find((g) => g.tileId === open) ?? null;
 
   return (
     <div>
@@ -78,9 +98,12 @@ export default function GoalGrid({
               goal={g}
               versus={versus}
               busy={busy === g.tileId}
-              selected={editing === g.tileId}
+              selected={editing === g.tileId || open === g.tileId}
+              hype={viewers.hype[g.tileId] ?? 0}
+              pick={viewers.pick?.tileId === g.tileId}
+              onOpen={() => (setEditing(null), setAdding(false), setOpen(open === g.tileId ? null : g.tileId))}
               onToggle={canEdit && g.manual && !versus ? () => run(g.tileId, () => call('PATCH', { tileId: g.tileId, done: !g.done })) : undefined}
-              onEdit={editable ? () => (setAdding(false), setEditing(editing === g.tileId ? null : g.tileId)) : undefined}
+              onEdit={editable ? () => (setAdding(false), setOpen(null), setEditing(editing === g.tileId ? null : g.tileId)) : undefined}
             />
           </li>
         ))}
@@ -88,7 +111,7 @@ export default function GoalGrid({
           <li>
             <button
               type="button"
-              onClick={() => (setEditing(null), setAdding(!adding))}
+              onClick={() => (setEditing(null), setOpen(null), setAdding(!adding))}
               aria-expanded={adding}
               className={`flex aspect-square w-full flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed transition-colors ${
                 adding ? 'border-gold/60 text-gold' : 'border-white/10 text-text-muted hover:border-gold/50 hover:text-gold'
@@ -102,6 +125,20 @@ export default function GoalGrid({
           </li>
         )}
       </ul>
+      {openGoal && !editingGoal && (
+        <GoalPanel
+          key={openGoal.tileId}
+          goal={openGoal}
+          viewers={viewers}
+          signedIn={signedIn}
+          loginHref={loginHref}
+          isOwner={canEdit}
+          busy={busy === openGoal.tileId}
+          onAct={(body) => act(openGoal.tileId, { tileId: openGoal.tileId, ...body })}
+          onEdit={editable ? () => (setOpen(null), setEditing(openGoal.tileId)) : undefined}
+          onClose={() => setOpen(null)}
+        />
+      )}
       {editable && editingGoal && (
         <EditGoal
           key={editingGoal.tileId}
@@ -186,6 +223,9 @@ function GoalSlot({
   versus,
   busy,
   selected,
+  hype,
+  pick,
+  onOpen,
   onToggle,
   onEdit,
 }: {
@@ -193,6 +233,10 @@ function GoalSlot({
   versus: boolean;
   busy: boolean;
   selected: boolean;
+  hype: number;
+  /** The goal chat wants next (the most hype). */
+  pick: boolean;
+  onOpen: () => void;
   onToggle?: () => void;
   onEdit?: () => void;
 }) {
@@ -206,19 +250,29 @@ function GoalSlot({
             : `bg-[radial-gradient(circle_at_50%_40%,rgba(255,255,255,0.045),rgba(0,0,0,0)_65%),#16110c] shadow-[inset_0_3px_10px_rgba(0,0,0,0.7)] ${selected ? 'border-gold/60' : 'border-white/[0.07] group-hover:border-white/15'}`
         }`}
       >
-        <GoalArt goal={goal} className="h-[56%] w-[56%] text-4xl" />
+        <button type="button" onClick={onOpen} aria-label={`${goal.label}: join in`} aria-expanded={selected} className="absolute inset-0 z-0 cursor-pointer rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" />
+        <GoalArt goal={goal} className="pointer-events-none h-[56%] w-[56%] text-4xl" />
+        {pick && !goal.done && (
+          <span className="pointer-events-none absolute inset-x-0 top-0 bg-gold/90 py-0.5 text-center text-[11px] font-bold text-brown-dark">Chat&apos;s pick</span>
+        )}
+        {hype > 0 && !goal.done && (
+          <span className="pointer-events-none absolute bottom-5 right-2 flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-orange-300" title={`${hype} hype`}>
+            <Flame />
+            {hype}
+          </span>
+        )}
         {goal.done ? (
-          <span className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-brown-dark" aria-label="Done">
+          <span className="pointer-events-none absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-gold text-brown-dark" aria-label="Done">
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
               <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </span>
         ) : (
           !versus &&
-          goal.percent > 0 && <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-gold">{goal.percent}%</span>
+          goal.percent > 0 && <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-gold">{goal.percent}%</span>
         )}
         {!goal.done && (
-          <div className="absolute inset-x-2.5 bottom-2.5 space-y-1">
+          <div className="pointer-events-none absolute inset-x-2.5 bottom-2.5 space-y-1">
             {bars.map((s) => (
               <div key={s.teamId} className="h-1.5 overflow-hidden rounded-full bg-black/60">
                 <div className="h-full rounded-full" style={{ width: `${Math.max(s.percent, 0)}%`, background: s.color ?? '#d4a017' }} />
@@ -231,7 +285,7 @@ function GoalSlot({
             type="button"
             aria-label={`Edit ${goal.label}`}
             onClick={onEdit}
-            className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-text-muted opacity-0 transition-opacity hover:text-gold focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
+            className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-md bg-black/60 text-text-muted opacity-0 transition-opacity hover:text-gold focus:opacity-100 group-hover:opacity-100 max-md:opacity-100"
           >
             <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden>
               <path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
@@ -239,7 +293,9 @@ function GoalSlot({
           </button>
         )}
       </div>
-      <p className={`mt-2 text-[14px] font-semibold leading-snug ${goal.done ? 'text-gold' : 'text-foreground'}`}>{goal.label}</p>
+      <p className={`mt-2 text-[14px] font-semibold leading-snug ${goal.done ? 'text-gold' : 'text-foreground'}`} title={goal.description ?? undefined}>
+        {goal.label}
+      </p>
       {versus ? (
         <div className="mt-0.5 space-y-0.5">
           {goal.sides.map((s) => (
@@ -262,6 +318,141 @@ function GoalSlot({
   );
 }
 
+function Flame() {
+  return (
+    <svg viewBox="0 0 16 16" className="h-3 w-3" aria-hidden>
+      <path d="M8 1.5c.6 2.2 3.5 3.6 3.5 7.1A3.5 3.5 0 0 1 8 12.1a3.5 3.5 0 0 1-3.5-3.5c0-1.6.8-2.5 1.6-3.3.1 1 .6 1.8 1.4 2.1C7.2 5.6 7.4 3.4 8 1.5z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * A goal, opened: what it is, and the viewers' side of it. Before it's done: hype it (the one you
+ * want next) and call it (the one you think finishes next). Once done: who called it, and the cheers.
+ */
+function GoalPanel({
+  goal,
+  viewers,
+  signedIn,
+  loginHref,
+  isOwner,
+  busy,
+  onAct,
+  onEdit,
+  onClose,
+}: {
+  goal: GoalLine;
+  viewers: ViewerState;
+  signedIn: boolean;
+  loginHref: string;
+  isOwner: boolean;
+  busy: boolean;
+  onAct: (body: Record<string, unknown>) => void;
+  onEdit?: () => void;
+  onClose: () => void;
+}) {
+  const mine = viewers.mine;
+  const hyped = mine?.hype === goal.tileId;
+  const called = mine?.call === goal.tileId;
+  const cheers = viewers.cheers.filter((c) => c.tileId === goal.tileId);
+  const [cheer, setCheer] = useState('');
+  const hype = viewers.hype[goal.tileId] ?? 0;
+  const calls = viewers.calls[goal.tileId] ?? 0;
+  const right = viewers.calledRight[goal.tileId] ?? 0;
+  const pill = (on: boolean) =>
+    `rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-60 ${on ? 'border-gold bg-gold/15 text-gold' : 'border-card-border hover:border-gold/50'}`;
+  return (
+    <section className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5" aria-label={goal.label}>
+      <div className="flex items-start gap-3">
+        <GoalIcon goal={goal} />
+        <div className="min-w-0 flex-1">
+          <p className={`text-[16px] font-semibold ${goal.done ? 'text-gold' : ''}`}>{goal.label}</p>
+          <p className="text-[13px] text-text-muted">{goal.done ? 'Done' : goal.text || 'Not started yet'}</p>
+          {goal.description && <p className="mt-1.5 max-w-[60ch] text-[14px] text-text-muted">{goal.description}</p>}
+        </div>
+        <button type="button" onClick={onClose} className="text-sm text-text-muted hover:text-gold">
+          Close
+        </button>
+      </div>
+
+      {!goal.done ? (
+        <div className="mt-4">
+          {signedIn ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => onAct({ action: hyped ? 'unhype' : 'hype' })} className={pill(hyped)} aria-pressed={hyped}>
+                <span className="inline-flex items-center gap-1.5 text-orange-300">
+                  <Flame />
+                </span>{' '}
+                {hyped ? 'Hyped' : 'Hype this one'} <span className="tabular-nums text-text-muted">{hype}</span>
+              </button>
+              <button type="button" disabled={busy} onClick={() => onAct({ action: called ? 'uncall' : 'call' })} className={pill(called)} aria-pressed={called}>
+                {called ? 'Your call: this one next' : 'Call it next'} <span className="tabular-nums text-text-muted">{calls}</span>
+              </button>
+            </div>
+          ) : (
+            <a href={loginHref} /* clan-prefix: platform -- the apex sign-in */ className="inline-block rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-brown-dark hover:bg-gold-light">
+              Sign in to hype and call goals
+            </a>
+          )}
+          <p className="mt-2 max-w-[62ch] text-[12px] text-text-dim">
+            Hype is the goal you want next; the most hyped one shows on stream. Your call is the goal you think gets done next. It counts if you made it at least {CALL_LEAD_MS / 60_000} minutes before.
+          </p>
+        </div>
+      ) : (
+        <div className="mt-4 space-y-3">
+          {right > 0 && (
+            <p className="text-[13px] font-semibold text-gold">
+              {right === 1 ? 'One viewer called it.' : `${right} viewers called it.`}
+            </p>
+          )}
+          {cheers.length > 0 && (
+            <ul className="space-y-2">
+              {cheers.map((c) => (
+                <li key={c.id} className={`flex items-baseline gap-2 text-[14px] ${c.hidden ? 'opacity-50' : ''}`}>
+                  <span className="font-semibold text-gold">{c.name}</span>
+                  <span className="min-w-0 flex-1 break-words">{c.body}</span>
+                  {isOwner && (
+                    <button type="button" disabled={busy} onClick={() => onAct({ action: c.hidden ? 'show-cheer' : 'hide-cheer', cheerId: c.id })} className="text-[12px] text-text-dim hover:text-accent-red">
+                      {c.hidden ? 'Show' : 'Hide'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {signedIn ? (
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (cheer.trim()) {
+                  onAct({ action: 'cheer', body: cheer });
+                  setCheer('');
+                }
+              }}
+            >
+              <Input value={cheer} maxLength={MAX_CHEER} onChange={(e) => setCheer(e.target.value)} placeholder={mine?.cheered.includes(goal.tileId) ? 'Change your cheer' : 'Cheer it'} className="flex-1" aria-label="Your cheer" />
+              <button type="submit" disabled={busy || !cheer.trim()} className="rounded-xl bg-gold px-4 py-2 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">
+                Send
+              </button>
+            </form>
+          ) : (
+            <a href={loginHref} /* clan-prefix: platform -- the apex sign-in */ className="text-sm font-semibold text-gold hover:text-gold-light">
+              Sign in to cheer it
+            </a>
+          )}
+        </div>
+      )}
+
+      {onEdit && (
+        <button type="button" onClick={onEdit} className="mt-4 text-sm font-semibold text-text-muted hover:text-gold">
+          Edit this goal
+        </button>
+      )}
+    </section>
+  );
+}
+
 /** The goal being edited, below the board: rename it, change its number, or remove it. */
 function EditGoal({
   goal,
@@ -273,18 +464,21 @@ function EditGoal({
   goal: GoalLine;
   busy: boolean;
   onCancel: () => void;
-  onSave: (body: { label: string; amount?: string }) => void;
+  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null }) => void;
   onRemove: () => void;
 }) {
   const unit = goal.amount?.unit;
   const [name, setName] = useState(goal.label);
+  const [about, setAbout] = useState(goal.description ?? '');
+  // undefined = leave the picture as it is; a URL = the owner's upload; null = back to the item's art.
+  const [picture, setPicture] = useState<string | null | undefined>(undefined);
   const [amount, setAmount] = useState(goal.amount ? (goal.amount.unit === 'gp' ? shortGp(goal.amount.amount) : String(goal.amount.amount)) : '');
   return (
     <form
       className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5"
       onSubmit={(e) => {
         e.preventDefault();
-        onSave({ label: name, ...(goal.amount ? { amount } : {}) });
+        onSave({ label: name, description: about, ...(goal.amount ? { amount } : {}), ...(picture !== undefined ? { icon: picture } : {}) });
       }}
     >
       <div className="flex items-center gap-3">
@@ -307,6 +501,23 @@ function EditGoal({
             />
           </label>
         )}
+        <label className="block sm:col-span-2">
+          <span className="text-[13px] font-medium">Description (optional)</span>
+          <Textarea className="mt-1" rows={2} maxLength={300} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Why it matters, or the rules you set yourself" />
+        </label>
+        <div className="sm:col-span-2">
+          <span className="text-[13px] font-medium">Picture</span>
+          <p className="text-[12px] text-text-dim">Upload one of your own instead of the item&apos;s art: a screenshot, a meme, anything.</p>
+          <div className="mt-2">
+            <ImageUpload currentUrl={picture ?? (goal.customIcon ? goal.icon ?? undefined : undefined)} onImageSelected={(url) => setPicture(url)} />
+          </div>
+          {(goal.customIcon || picture) && picture !== null && (
+            <button type="button" onClick={() => setPicture(null)} className="mt-2 text-[12px] font-semibold text-text-muted hover:text-gold">
+              Use the item&apos;s own art instead
+            </button>
+          )}
+          {picture === null && <p className="mt-2 text-[12px] text-text-muted">The item&apos;s own art comes back when you save.</p>}
+        </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button type="submit" disabled={busy || !name.trim()} className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50">

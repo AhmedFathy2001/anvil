@@ -39,6 +39,8 @@ export interface GoalLine {
   manual: boolean;
   /** The number its owner can change in place (lib/goalEditorRules goalAmountOf), or null. */
   amount: { amount: number; unit: 'level' | 'kills' | 'gp' | 'count' } | null;
+  /** The owner set a picture of their own (tiles.icon), not the item's art. */
+  customIcon: boolean;
 }
 
 export interface GoalFeedLine {
@@ -123,6 +125,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       icon: deriveTileIcon(tile),
       manual: isManualGoal(tile),
       amount: goalAmountOf(tile),
+      customIcon: !!tile.icon,
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,

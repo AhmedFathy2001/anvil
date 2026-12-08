@@ -12,6 +12,8 @@ import { mayManageGoals } from '@/lib/goalBoardRules';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import BoardTools from './BoardTools';
 import GoalGrid from './GoalGrid';
+import FollowButton from './FollowButton';
+import { viewerState } from '@/lib/goalViewers';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -44,6 +46,13 @@ export default async function GoalBoardPageView({ params }: Params) {
       { accountPlayerId: page.accountPlayerId, claimedAt: page.claimed ? 'yes' : null },
     );
   const versus = page.versus.length > 1;
+  const viewers = await viewerState(page.eventId, session?.userId ?? null, canEdit);
+  const loginHref = `/login?next=/goals/${page.eventId}`;
+  const pickGoal = viewers.pick ? page.goals.find((g) => g.tileId === viewers.pick!.tileId) : undefined;
+  const cheerLines = viewers.cheers
+    .filter((c) => !c.hidden)
+    .slice(0, 6)
+    .map((c) => ({ ...c, goal: page.goals.find((g) => g.tileId === c.tileId)?.label ?? 'a goal' }));
   const parent = (host ?? '').split(':')[0];
   const endDate = canEdit ? (await goalBoard(page.eventId))?.event.endDate ?? null : null;
 
@@ -67,6 +76,9 @@ export default async function GoalBoardPageView({ params }: Params) {
               )}
             </p>
             <h1 className="display mt-0.5 text-3xl font-semibold leading-tight sm:text-[2.6rem]">{page.name}</h1>
+          </div>
+          <div className="ml-auto shrink-0 pt-1">
+            <FollowButton boardId={page.eventId} following={viewers.mine ? viewers.mine.following : null} followers={viewers.followers} loginHref={loginHref} />
           </div>
         </div>
         {versus ? <Scoreboard page={page} /> : <Shelf page={page} />}
@@ -108,9 +120,50 @@ export default async function GoalBoardPageView({ params }: Params) {
               caTiers: [...CA_TIERS],
               clogPages: canEdit ? clogPageNames() : [],
             }}
+            viewers={viewers}
+            signedIn={!!session}
+            loginHref={loginHref}
           />
         </section>
-        <aside aria-labelledby="goals-feed">
+        <aside aria-labelledby="goals-feed" className="space-y-8">
+          {(pickGoal || viewers.callers.length > 0) && (
+            <div>
+              {pickGoal && (
+                <p className="text-[13px] text-text-muted">
+                  Chat wants <span className="font-semibold text-gold">{pickGoal.label}</span> next.
+                </p>
+              )}
+              {viewers.callers.length > 0 && (
+                <>
+                  <h2 className={`text-[15px] font-semibold ${pickGoal ? 'mt-5' : ''}`}>Best callers</h2>
+                  <ol className="mt-2 space-y-1.5">
+                    {viewers.callers.map((c, i) => (
+                      <li key={c.name} className="flex items-baseline justify-between gap-3 text-[13px]">
+                        <span className={i === 0 ? 'font-semibold text-gold' : ''}>{c.name}</span>
+                        <span className="tabular-nums text-text-muted">{c.right === 1 ? '1 right' : `${c.right} right`}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </>
+              )}
+            </div>
+          )}
+          {cheerLines.length > 0 && (
+            <div>
+              <h2 className="text-[15px] font-semibold">Cheers</h2>
+              <ul className="mt-3 space-y-3">
+                {cheerLines.map((c) => (
+                  <li key={c.id} className="border-l-2 border-gold/30 pl-3">
+                    <p className="text-[13px] leading-snug">
+                      <span className="font-semibold text-gold">{c.name}</span> {c.body}
+                    </p>
+                    <p className="text-[12px] text-text-dim">on {c.goal}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <div>
           <h2 id="goals-feed" className="text-[15px] font-semibold">
             Lately
           </h2>
@@ -128,6 +181,7 @@ export default async function GoalBoardPageView({ params }: Params) {
               ))}
             </ul>
           )}
+          </div>
         </aside>
       </div>
     </div>
