@@ -3,9 +3,13 @@
  * the vendored loaders (rs/cache/CacheIndex reads through `CacheStore.read`). Nothing is read over the
  * network on demand: `fetchGroups` loads a batch up front (see prefetch.ts), and reading a group that
  * was never fetched throws MissingGroupError, which names what the planner forgot.
+ *
+ * Groups are fetched in a few batch requests (cacheBatch.ts) rather than one request each; a batch
+ * the server can't answer falls back to the single-group route.
  */
 import { ApiType } from './rs/cache/ApiType';
 import type { CacheStore } from './rs/cache/store/CacheStore';
+import { BatchDecoder, batchUrl, planBatches } from './cacheBatch';
 import { groupUrl, OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
 
 export class MissingGroupError extends Error {
@@ -25,8 +29,17 @@ const key = (index: number, group: number) => index * 0x1000000 + group;
 export interface FlatStoreOptions {
   cacheId?: number;
   baseUrl?: string;
-  /** Parallel requests per batch. */
+  /** Parallel single-group requests (the fallback when batches fail). */
   concurrency?: number;
+  /** Parallel batch requests. */
+  batchConcurrency?: number;
+  /** Most groups per batch request (the route's cap is the default); 0 fetches every group alone. */
+  batchSize?: number;
+  /** Abort an attempt when no bytes have arrived for this long (ms). */
+  idleMs?: number;
+  /** Retries after a failed or stalled attempt, and the first backoff (tripled each time). */
+  retries?: number;
+  retryDelayMs?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -34,6 +47,11 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
   readonly cacheId: number;
   readonly baseUrl: string;
   private readonly concurrency: number;
+  private readonly batchConcurrency: number;
+  private readonly batchSize: number | undefined;
+  private readonly idleMs: number;
+  private readonly retries: number;
+  private readonly retryDelayMs: number;
   private readonly fetchImpl: typeof fetch;
   private readonly groups = new Map<number, Int8Array>();
   /** Groups the server answered 404 for: not in this cache. Read as empty, never asked for again. */
@@ -41,11 +59,19 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
   /** Bytes received so far (bodies only), for the page's load readout and budgets. */
   bytesFetched = 0;
   requests = 0;
+  /** Groups asked for so far and how many of those have arrived (or turned out absent): progress. */
+  groupsPlanned = 0;
+  groupsLoaded = 0;
 
   constructor(opts: FlatStoreOptions = {}) {
     this.cacheId = opts.cacheId ?? OSRS_CACHE_ID;
     this.baseUrl = opts.baseUrl ?? OSRS_CACHE_ROUTE;
     this.concurrency = opts.concurrency ?? 8;
+    this.batchConcurrency = opts.batchConcurrency ?? 4;
+    this.batchSize = opts.batchSize;
+    this.idleMs = opts.idleMs ?? 15_000;
+    this.retries = opts.retries ?? 3;
+    this.retryDelayMs = opts.retryDelayMs ?? 500;
     this.fetchImpl = opts.fetchImpl ?? ((...args) => fetch(...args));
   }
 
@@ -82,25 +108,157 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
       seen.add(k);
       todo.push([index, group]);
     }
-    await this.pool(todo, async ([index, group]) => {
-      const res = await this.fetchImpl(groupUrl(index, group, this.cacheId, this.baseUrl), { signal });
-      this.requests++;
-      if (res.status === 404) {
-        this.absent.add(key(index, group));
+    if (!todo.length) return;
+    this.groupsPlanned += todo.length;
+    if (this.batchSize === 0) {
+      await this.pool(todo, this.concurrency, (ref) => this.fetchOne(ref, signal));
+      return;
+    }
+    // Rounds of batches: what a round leaves out (a full response, or a request that failed after
+    // its retries) goes again; a round that lands nothing falls back to one request per group.
+    let left = todo;
+    while (left.length) {
+      const before = this.groupsLoaded;
+      const rest: GroupRef[] = [];
+      const batches = planBatches(left, this.cacheId, this.baseUrl, this.batchSize);
+      await this.pool(batches, this.batchConcurrency, async (b) => {
+        rest.push(...(await this.fetchBatch(b, signal)));
+      });
+      if (rest.length && this.groupsLoaded === before) {
+        await this.pool(rest, this.concurrency, (ref) => this.fetchOne(ref, signal));
         return;
       }
-      if (!res.ok) throw new Error(`OSRS cache group ${index}/${group}: HTTP ${res.status}`);
-      const buf = await res.arrayBuffer();
-      this.bytesFetched += buf.byteLength;
-      this.groups.set(key(index, group), new Int8Array(buf));
-    });
+      left = rest;
+    }
   }
 
-  private async pool<T>(items: T[], run: (item: T) => Promise<void>): Promise<void> {
+  private landed(index: number, group: number, data: Int8Array | null): void {
+    const k = key(index, group);
+    if (this.groups.has(k) || this.absent.has(k)) return;
+    if (data) this.groups.set(k, data);
+    else this.absent.add(k);
+    this.groupsLoaded++;
+  }
+
+  /**
+   * Runs one request (`read` reads its body) with retries: each attempt is aborted when no bytes have
+   * arrived for `idleMs` (a stalled connection must never stall the load), and a failed or stalled
+   * attempt is tried again after a short backoff. Only the page's own abort, a 404, or the last
+   * attempt's error get out.
+   */
+  private async attempt<T>(url: string, signal: AbortSignal | undefined, read: (res: Response, tick: () => void) => Promise<T>): Promise<T | 404> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= this.retries; attempt++) {
+      if (attempt > 0) await sleep(this.retryDelayMs * 3 ** (attempt - 1), signal);
+      signal?.throwIfAborted();
+      const ctl = new AbortController();
+      const onAbort = () => ctl.abort(signal?.reason);
+      signal?.addEventListener('abort', onAbort);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tick = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => ctl.abort(new Error(`OSRS cache: no data for ${this.idleMs} ms`)), this.idleMs);
+      };
+      tick();
+      try {
+        // Racing the abort too, so even a fetch that ignores its signal can't hang the load.
+        const run = (async () => {
+          const res = await this.fetchImpl(url, { signal: ctl.signal });
+          this.requests++;
+          tick();
+          if (res.status === 404) return 404 as const;
+          if (!res.ok) throw new Error(`OSRS cache: HTTP ${res.status}`);
+          return read(res, tick);
+        })();
+        run.catch(() => {}); // settled by the race below; a late rejection is not an error
+        return await Promise.race([run, aborted(ctl.signal)]);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        lastError = e;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+      }
+    }
+    throw lastError;
+  }
+
+  private async fetchOne([index, group]: GroupRef, signal?: AbortSignal): Promise<void> {
+    const buf = await this.attempt(groupUrl(index, group, this.cacheId, this.baseUrl), signal, (res) => res.arrayBuffer());
+    if (buf === 404) {
+      this.landed(index, group, null);
+      return;
+    }
+    this.bytesFetched += buf.byteLength;
+    this.landed(index, group, new Int8Array(buf));
+  }
+
+  /**
+   * One batch request (with retries); returns the refs that didn't land (left out of a full
+   * response, or the request failed every time), for the next round.
+   */
+  private async fetchBatch(refs: GroupRef[], signal?: AbortSignal): Promise<GroupRef[]> {
+    const got = new Set<number>();
+    try {
+      await this.attempt(batchUrl(refs, this.cacheId, this.baseUrl), signal, async (res, tick) => {
+        // A retry reads the whole body again; groups that landed the first time are skipped.
+        const decoder = new BatchDecoder(refs.length, (i, data) => {
+          if (data === undefined) return;
+          got.add(i);
+          this.landed(refs[i][0], refs[i][1], data);
+        });
+        const reader = res.body?.getReader();
+        if (reader) {
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            tick();
+            this.bytesFetched += value.byteLength;
+            decoder.push(value);
+          }
+        } else {
+          const buf = new Uint8Array(await res.arrayBuffer());
+          this.bytesFetched += buf.byteLength;
+          decoder.push(buf);
+        }
+        decoder.finish();
+      });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+    return refs.filter((_, i) => !got.has(i));
+  }
+
+  private async pool<T>(items: T[], concurrency: number, run: (item: T) => Promise<void>): Promise<void> {
     let next = 0;
     const worker = async () => {
       while (next < items.length) await run(items[next++]);
     };
-    await Promise.all(Array.from({ length: Math.min(this.concurrency, items.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
   }
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    const stop = () => {
+      clearTimeout(t);
+      reject(signal?.reason);
+    };
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
+/** A promise that rejects when `signal` aborts (and never settles otherwise). */
+function aborted(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else
+      signal.addEventListener('abort', () => reject(signal.reason), {
+        once: true,
+      });
+  });
 }

@@ -57,7 +57,6 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
   const tables: GroupRef[] = [IDX.CONFIGS, IDX.MAPS, IDX.TEXTURES].map((i) => [IDX.META, i] as const);
   if (animated) tables.push([IDX.META, IDX.ANIMS], [IDX.META, IDX.ANIM_KEYFRAMES]);
   await store.fetchGroups(tables, opts.signal);
-  phase('configs and map');
 
   const bounds = sceneBoundsFor(needs.area);
   const squares = mapSquaresFor(bounds).filter((sq) => cache.index(IDX.MAPS).archiveExists(sq.group));
@@ -69,6 +68,7 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
     ],
     opts.signal,
   );
+  phase('configs and map');
 
   // 2. Models: the locs placed in the scene, the npcs, the players' gear and kit, the spotanims.
   const modelIds: number[] = [];

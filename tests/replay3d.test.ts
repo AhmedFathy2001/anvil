@@ -128,7 +128,7 @@ test('flat store: fetches each group once, 404 reads as empty, unfetched throws'
     asked.push(url);
     return url.endsWith('/9.dat') ? new Response('nope', { status: 404 }) : new Response(new Uint8Array([1, 2, 3]));
   }) as unknown as typeof fetch;
-  const store = new FlatStore({ fetchImpl, concurrency: 2 });
+  const store = new FlatStore({ fetchImpl, concurrency: 2, batchSize: 0 });
   await store.fetchGroups([
     [7, 1],
     [7, 1],
