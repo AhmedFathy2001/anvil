@@ -214,3 +214,33 @@ test('head to head: a copy with an invite, one opponent, both start together', a
   assert.deepEqual((await V.versusBoardsJoined([winner.id])).map((x) => x.id), [made.eventId]);
   assert.equal(await V.versusInvite(ev.inviteToken!), null, 'the link is spent');
 });
+
+test('the goals page editor: add, tick, remove; a started race keeps its goals', async () => {
+  const E = await import('../src/lib/goalEditor.ts');
+  const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  const [owner] = await db.select().from(s.users).where(eq(s.users.discordId, 'd-buyer'));
+  const board = await E.editableGoalBoard(ids.event, { userId: owner.id, playerId: owner.playerId });
+  assert.ok(board, 'the character’s owner edits it');
+  assert.equal(await E.editableGoalBoard(ids.event, { userId: 999999, playerId: 999999 }), null, 'a stranger does not');
+
+  const hair = checkGoalAdd({ kind: 'custom', label: 'Hair' });
+  assert.ok(hair.ok);
+  assert.equal(await E.addGoal(ids.event, hair.tile), null);
+  const page = await goalBoardPage(ids.event, { live: false });
+  const line = page!.goals.find((g) => g.label === 'Hair')!;
+  assert.equal(line.manual, true);
+  assert.equal(await E.setManualGoalDone(board!, line.tileId, true), null);
+  assert.equal((await goalBoardPage(ids.event, { live: false }))!.goals.find((g) => g.label === 'Hair')!.done, true);
+  assert.ok(await E.setManualGoalDone(board!, page!.goals.find((g) => g.label === 'Infernal cape')!.tileId, true), 'a tracked goal is not ticked by hand');
+  assert.equal(await E.removeGoal(ids.event, line.tileId), true);
+
+  await E.updateGoalBoard(ids.event, { name: 'Renamed', endDate: '2027-01-01T23:59:59.000Z' });
+  const [ev] = await db.select().from(s.events).where(eq(s.events.id, ids.event));
+  assert.deepEqual([ev.name, ev.endDate], ['Renamed', '2027-01-01T23:59:59.000Z']);
+
+  // The head-to-head race from the earlier test has started: its goals are fixed.
+  const [race] = await db.select().from(s.events).where(and(eq(s.events.clanId, ids.host), eq(s.events.name, 'HCW goals')));
+  const raceBoard = await E.editableGoalBoard(race.id, { userId: owner.id, playerId: owner.playerId });
+  assert.ok(raceBoard && E.goalsLocked(raceBoard));
+});

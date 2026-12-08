@@ -9,7 +9,7 @@
 // throwaway clan there should not get a welcome from Ahmed. On a preview deploy only platform staff
 // and the owner are DM'd or joined, so the flow can still be tried end to end.
 
-import { and, desc, eq, isNull, ne } from 'drizzle-orm';
+import { and, desc, eq, isNull, ne, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanStaff, clans, users } from '@/db/schema';
@@ -134,7 +134,7 @@ export async function welcomeContextFor(userId: number): Promise<WelcomeFor | nu
     .select({ name: clans.name })
     .from(clanStaff)
     .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), ne(clans.kind, 'friends')))
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(clans.kind, ['friends', 'goals'])))
     .orderBy(desc(clans.id))
     .limit(1);
   if (owned) return { kind: 'clan', clanName: owned.name };

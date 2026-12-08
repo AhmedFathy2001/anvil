@@ -33,7 +33,7 @@ export default function ChallengeButton({ eventId }: { eventId: number }) {
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="rounded-xl border border-card-border px-4 py-2 text-sm font-semibold hover:border-gold/40">
+      <button type="button" onClick={() => setOpen(true)} className="text-sm font-semibold text-text-muted hover:text-gold">
         Challenge someone
       </button>
     );

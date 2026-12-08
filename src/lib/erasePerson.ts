@@ -33,7 +33,7 @@
 //
 // It never calls the payment provider, Discord, or any streaming service.
 
-import { and, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql, type SQL, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import {
@@ -115,7 +115,7 @@ export async function eraseFactsFor(userId: number, reader: Reader = db): Promis
     .select({ id: clans.id, slug: clans.slug, name: clans.name, kind: clans.kind })
     .from(clanStaff)
     .innerJoin(clans, eq(clans.id, clanStaff.clanId))
-    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), ne(clans.kind, 'friends')));
+    .where(and(eq(clanStaff.userId, userId), eq(clanStaff.role, 'owner'), notInArray(clans.kind, ['friends', 'goals'])));
   const supporterRows = await reader
     .select({ status: supporterSubscriptions.status, gumroadSubscriptionId: supporterSubscriptions.gumroadSubscriptionId })
     .from(supporterSubscriptions)
