@@ -1,14 +1,14 @@
 import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
-import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned } from '@/lib/clipFeed';
-import { CLIP_PIN_MAX } from '@/lib/clipFeedRules';
+import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned, setClipTitle } from '@/lib/clipFeed';
+import { CLIP_PIN_MAX, cleanClipTitle } from '@/lib/clipFeedRules';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 const PER_USER = { limit: 30, windowMs: 60_000 };
-const ACTIONS = ['hide', 'show', 'clan-hide', 'clan-show', 'pin', 'unpin'] as const;
+const ACTIONS = ['hide', 'show', 'clan-hide', 'clan-show', 'pin', 'unpin', 'rename'] as const;
 type Action = (typeof ACTIONS)[number];
 
 const noStore = { 'Cache-Control': 'private, no-store' };
@@ -19,6 +19,7 @@ const notFound = () => NextResponse.json({ error: 'Not found' }, { status: 404, 
  *   hide / show: its owner, off their profile and the clan feed (they still see it, marked).
  *   clan-hide / clan-show: the clan's moderators and up, off the clan's feed and public profiles.
  *   pin / unpin: its owner, to the top of their profile's clips (drizzle/0332), CLIP_PIN_MAX at most.
+ *   rename {title}: its owner; an empty title gives the caption back its headline.
  * DELETE /api/clips/:id/manage — its owner deletes it: the Discord message, then the clip.
  * Someone who may not act gets the same 404 as a clip that isn't there.
  */
@@ -30,12 +31,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return notFound();
-  const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { action?: unknown; title?: unknown } | null;
   const action = ACTIONS.find((a) => a === body?.action) as Action | undefined;
   if (!action) return NextResponse.json({ error: 'Unknown action' }, { status: 400, headers: noStore });
 
   const clip = await clipForAction(id);
   if (!clip) return notFound();
+  if (action === 'rename') {
+    if (clip.userId !== session.userId) return notFound();
+    const title = cleanClipTitle(body?.title);
+    await setClipTitle(clip.id, title);
+    return NextResponse.json({ ok: true, title }, { headers: noStore });
+  }
   if (action === 'pin' || action === 'unpin') {
     if (clip.userId !== session.userId) return notFound();
     if ((await setClipPinned(clip, action === 'pin')) === 'full') {

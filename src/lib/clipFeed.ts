@@ -59,7 +59,9 @@ export interface FeedClip {
   clan?: string | null;
   board?: string | null;
   /** For the card's menu (lib/clipFeedRules clipActions), only what this viewer may do. */
-  actions?: { hide: boolean; show: boolean; remove: boolean; clanHide: boolean; clanShow: boolean; pin?: boolean; unpin?: boolean };
+  actions?: { hide: boolean; show: boolean; remove: boolean; clanHide: boolean; clanShow: boolean; pin?: boolean; unpin?: boolean; rename?: boolean };
+  /** The owner's own title for it, when they gave one (drizzle/0332). */
+  title?: string;
   /** Pinned by its owner to the top of their profile (drizzle/0332). Profile lists only. */
   pinned?: boolean;
   /** Shown to its owner only, on their own profile: they hid it, or the clan's staff did. */
@@ -139,9 +141,10 @@ const CLIP_COLUMNS = {
   moments: clips.moments,
   saveAt: clips.saveAt,
   pinnedAt: clips.pinnedAt,
+  title: clips.title,
   rsn: accounts.rsn,
 };
-type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; rsn: string };
+type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; title: string | null; rsn: string };
 
 /** Rows → FeedClips, for viewers already answered per clan. */
 async function toFeedClips(
@@ -169,6 +172,7 @@ async function toFeedClips(
       ...clipActions({ viewerIsOwner: mine, viewerIsClanStaff: ctx.staffOf.has(r.clanId), where: ctx.where, hidden: vis.hidden, clanHidden: vis.clanHidden }),
       // Pins are the owner's, on their own profile.
       ...(mine && ctx.where === 'profile' ? { pin: !pinned, unpin: pinned } : {}),
+      ...(mine ? { rename: true } : {}),
     };
     const caption = publicClipCaption(moments, r.rsn, v.insider);
     const anchorBoard = moments[0]?.eventId != null ? (names.get(moments[0].eventId) ?? null) : null;
@@ -184,6 +188,7 @@ async function toFeedClips(
       board: anchorBoard,
       ...(Object.values(actions).some(Boolean) ? { actions } : {}),
       ...(pinned ? { pinned: true } : {}),
+      ...(r.title ? { title: r.title } : {}),
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
     });
@@ -260,6 +265,19 @@ export async function isClipStaff(clanId: number, userId: number): Promise<boole
  * the tab would not show.
  */
 export async function profileClipCount(accountId: number, viewer: ClipViewer | null, opts: { clanId?: number } = {}): Promise<number> {
+  return (await profileClipIndex(accountId, viewer, opts)).clips.length;
+}
+
+/**
+ * Every clip of one character this viewer may see (up to PROFILE_CLIPS_COUNT_CAP), each with the
+ * moments it was clipped for: the count for the tab, and what lib/clipMomentLinks matches the
+ * Lately rows against. The same gates as the list.
+ */
+export async function profileClipIndex(
+  accountId: number,
+  viewer: ClipViewer | null,
+  opts: { clanId?: number } = {},
+): Promise<{ clips: FeedClip[]; anchors: Map<number, { kind: string; text: string; at: number }[]> }> {
   const rows = await db
     .select(CLIP_COLUMNS)
     .from(clips)
@@ -268,9 +286,14 @@ export async function profileClipCount(accountId: number, viewer: ClipViewer | n
     .where(and(eq(clips.accountId, accountId), PUBLIC_CLIP, profileVisible(viewer), opts.clanId != null ? eq(clips.clanId, opts.clanId) : undefined))
     .orderBy(desc(clips.saveAt))
     .limit(PROFILE_CLIPS_COUNT_CAP);
-  if (rows.length === 0) return 0;
+  if (rows.length === 0) return { clips: [], anchors: new Map() };
   const answers = await profileAnswers(accountId, [...new Set(rows.map((r) => r.clanId).filter((c): c is number => c != null))], viewer);
-  return (await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer))).length;
+  const shown = await toFeedClips(rows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
+  const ids = new Set(shown.map((c) => c.id));
+  const anchors = new Map(
+    rows.filter((r) => ids.has(r.id)).map((r) => [r.id, parseClipMoments(r.moments).map((m) => ({ kind: m.kind, text: m.text, at: m.at }))] as const),
+  );
+  return { clips: shown, anchors };
 }
 
 /**
@@ -338,6 +361,10 @@ export async function profileClipPage(
   for (const [id, a] of await profileAnswers(accountId, unknown, viewer)) answers.set(id, a);
   const pinned = await toFeedClips(pinnedRows, (r) => (r.clanId != null ? answers.get(r.clanId) : undefined) ?? NO_ACCESS, profileCtx(viewer));
   return { clips: page, next, pinned };
+}
+
+export async function setClipTitle(id: number, title: string | null): Promise<void> {
+  await db.update(clips).set({ title }).where(eq(clips.id, id));
 }
 
 /** Pin or unpin a clip on its character's profile. 'full': CLIP_PIN_MAX are pinned already. */

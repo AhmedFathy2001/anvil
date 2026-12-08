@@ -37,7 +37,8 @@ import { bossTasksByKey, combatTasks } from '@/lib/combatTasks';
 import { BOSSES } from '@/lib/constants';
 import { dropsForAccount, momentsForMembers } from '@/lib/momentsStore';
 import { tidyProfileMoments } from '@/lib/profileMoments';
-import { profileClipCount } from '@/lib/clipFeed';
+import { profileClipIndex, type FeedClip } from '@/lib/clipFeed';
+import { linkClipsToMoments, type ClipAnchor } from '@/lib/clipMomentLinks';
 import { PROFILE_CLIPS_COUNT_CAP } from '@/lib/clipFeedRules';
 import { collapseMomentRuns } from '@/lib/feedRuns';
 import { siteReactions } from '@/lib/siteReactions';
@@ -162,11 +163,13 @@ export default async function CharacterProfile({
   const streakP = streakForAccount(accountId).catch(() => null);
   // Clips posted to a clan's clips channel (lib/clipFeed): in a clan's view that clan's only, on /p/
   // every clan this viewer may read. Never a personal webhook's. Not in the locker, which has its
-  // own card of every clip (app/profile/YourClips). Only the count here, for the Clips tab's label
-  // (0 hides it); the tab fetches its pages when opened. Decoration: a failed read is no tab.
+  // own card of every clip (app/profile/YourClips). The count, for the Clips tab's label (0 hides it),
+  // and each clip's moments, so a Lately row can open the clip of it (lib/clipMomentLinks); the tab
+  // fetches its pages when opened. Decoration: a failed read is no tab.
+  const NO_CLIPS = { clips: [] as FeedClip[], anchors: new Map<number, ClipAnchor[]>() };
   const clipsP = embedded
-    ? Promise.resolve(0)
-    : profileClipCount(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => 0);
+    ? Promise.resolve(NO_CLIPS)
+    : profileClipIndex(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => NO_CLIPS);
   const rsn = profile.rsn;
   const viewerPlayerId = viewer?.playerId ?? null;
 
@@ -258,7 +261,15 @@ export default async function CharacterProfile({
     // ever the viewer's OWN list — it says these accounts are one person.
     show.publicSwitcher && !embedded ? characterList(viewerPlayerId) : Promise.resolve([]),
   ]);
-  const [streak, clips] = await Promise.all([streakP, clipsP]);
+  const [streak, clipIndex] = await Promise.all([streakP, clipsP]);
+  const clips = clipIndex.clips.length;
+  const clipById = new Map(clipIndex.clips.map((c) => [c.id, c]));
+  const clipLinks = Object.fromEntries(
+    Object.entries(linkClipsToMoments(moments, [...clipIndex.anchors].map(([id, anchors]) => ({ id, anchors })))).flatMap(([m, c]) => {
+      const clip = clipById.get(c);
+      return clip ? [[m, clip] as const] : [];
+    }),
+  );
 
   // In a clan, its drops / pets / deaths in "Lately" take the clan feed's reactions (lib/siteReactions).
   const reactions = clanCtx ? await siteReactions(moments, { clanId: clanCtx.clanId }, viewer?.userId ?? null).catch(() => undefined) : undefined;
@@ -598,6 +609,7 @@ export default async function CharacterProfile({
         upcoming={upcoming}
         collection={collection}
         moments={moments}
+        clipLinks={clipLinks}
         reactions={reactions}
         streak={streak ? { weeks: streak.weeks, best: streak.best, history: streak.history } : null}
         accountProgress={

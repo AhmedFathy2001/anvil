@@ -6,6 +6,8 @@ import CollectionLog, { type CollectionLogProps } from '@/app/members/[rsn]/Coll
 import PersonalLuck from '@/app/members/[rsn]/PersonalLuck';
 import ProfileClipsTab from '@/app/members/[rsn]/ProfileClipsTab';
 import LatestClips from './LatestClips';
+import { ClipDialog } from '@/components/ClipCard';
+import type { FeedClip } from '@/lib/clipFeed';
 import LocalTime from '@/components/LocalTime';
 import MomentReactions from '@/components/MomentReactions';
 import { BOSSES, SKILL_LABELS } from '@/lib/constants';
@@ -73,6 +75,8 @@ interface FeedEntry {
   momentId?: number;
   /** PK loot or a loot key's contents, one row for the pile (lib/lootHauls). */
   haul?: LootHaul;
+  /** A clip of this moment, when there is one this viewer may watch. */
+  clip?: FeedClip;
 }
 
 const KIND: Record<FeedKind, { label: string; color: string }> = {
@@ -103,6 +107,8 @@ export interface ProfileArcadeProps {
   killSteps?: Record<string, number[]>;
   /** Each killed boss's combat tasks (lib/combatTasks bossTasksByKey). Absent when none synced. */
   bossTasks?: Record<string, BossTask[]>;
+  /** Moment id → the clip of it (lib/clipMomentLinks), so a Lately row can play it. */
+  clipLinks?: Record<number, FeedClip>;
   clips?: { count: number; capped: boolean; accountId: number; clanId?: number };
   streak: { weeks: number; best: number; history: string[] } | null;
 }
@@ -134,7 +140,7 @@ export default function ProfileArcade(props: ProfileArcadeProps) {
 
   const trends = useMemo(() => statTrends(series), [series]);
   const levels = useMemo(() => levelUps(series), [series]);
-  const feed = useFeed(collection, milestones, moments, levels);
+  const feed = useFeed(collection, milestones, moments, levels, props.clipLinks);
   const hasClips = (clips?.count ?? 0) > 0;
   const wins = history.eventWins + history.weeklyWins;
   const killedBosses = profile.bosses.filter((b) => b.kc > 0).length;
@@ -249,7 +255,13 @@ function MomentsTab({
 }
 
 /** One dated stream of everything they did, newest first. */
-function useFeed(collection: CollectionLogProps, milestones: MilestoneRow[], moments: MomentRow[], levels: ReturnType<typeof levelUps>): FeedEntry[] {
+function useFeed(
+  collection: CollectionLogProps,
+  milestones: MilestoneRow[],
+  moments: MomentRow[],
+  levels: ReturnType<typeof levelUps>,
+  clipLinks: Record<number, FeedClip> | undefined,
+): FeedEntry[] {
   return useMemo(() => {
     const out: FeedEntry[] = [];
     for (const b of collection.bests) {
@@ -295,12 +307,14 @@ function useFeed(collection: CollectionLogProps, milestones: MilestoneRow[], mom
         at: h.at,
         icon: h.items[0]?.itemId != null ? itemIconUrl(h.items[0].itemId) : null,
         haul: h,
+        clip: h.items.map((it) => clipLinks?.[it.momentId]).find(Boolean),
       });
     }
     for (const m of rest) {
       out.push({
         key: `moment-${m.id}`,
         momentId: m.id,
+        clip: clipLinks?.[m.id],
         kind: m.kind === 'ca' ? 'task' : m.kind === 'death' ? 'death' : 'drop',
         label: momentSentence(m),
         value: m.kc != null && m.kc > 0 ? `${m.kc.toLocaleString()} KC` : null,
@@ -309,7 +323,7 @@ function useFeed(collection: CollectionLogProps, milestones: MilestoneRow[], mom
       });
     }
     return out.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 200);
-  }, [collection.bests, collection.recent, milestones, moments, levels]);
+  }, [collection.bests, collection.recent, milestones, moments, levels, clipLinks]);
 }
 
 // ── Overview ────────────────────────────────────────────────────────────────────────────────
@@ -710,13 +724,11 @@ function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; inde
   const k = KIND.drop;
   const shown = haul.items.slice(0, 6);
   return (
-    <li className="arc-rise" style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }}>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex w-full items-center gap-3 rounded-xl border px-3 py-2 text-left transition-colors hover:border-gold/60"
-        style={{ borderColor: `${k.color}44`, background: `linear-gradient(100deg, ${k.color}14, var(--card-bg) 45%)` }}
-      >
+    <li
+      className="arc-rise flex items-center gap-2 rounded-xl border pr-3 transition-colors hover:border-gold/60"
+      style={{ animationDelay: `${Math.min(index, 12) * 40}ms`, borderColor: `${k.color}44`, background: `linear-gradient(100deg, ${k.color}14, var(--card-bg) 45%)` }}
+    >
+      <button type="button" onClick={() => setOpen(true)} className="flex min-w-0 flex-1 items-center gap-3 py-2 pl-3 text-left">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${k.color}1f` }}>
           <Sprite src={haul.lootKey ? wikiImageUrl('Loot_key.png') : SKULL_ICON} size={24} />
         </span>
@@ -739,6 +751,7 @@ function HaulRow({ e, haul, index, dated }: { e: FeedEntry; haul: LootHaul; inde
           <span className="block text-[10.5px] text-text-muted">{haul.items.length} items</span>
         </span>
       </button>
+      {e.clip && <WatchClip clip={e.clip} />}
       {open && (
         <ArcadeModal label={e.label} onClose={() => setOpen(false)}>
           <div className="p-5">
@@ -794,7 +807,30 @@ function FeedRow({ e, index, reactions, dated = true }: { e: FeedEntry; index: n
         )}
       </span>
       {e.value && <span className="shrink-0 font-mono text-sm font-bold text-gold">{e.value}</span>}
+      {e.clip && <WatchClip clip={e.clip} />}
     </li>
+  );
+}
+
+/** The play button on a Lately row whose moment was clipped; the clip opens over the page. */
+function WatchClip({ clip }: { clip: FeedClip }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="Watch the clip"
+        title="Watch the clip"
+        className="flex shrink-0 items-center gap-1.5 rounded-lg border border-gold/40 bg-gold/10 px-2.5 py-1 text-xs font-bold text-gold transition-colors hover:bg-gold hover:text-brown-dark"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 fill-current" aria-hidden>
+          <path d="M8 5v14l11-7z" />
+        </svg>
+        Clip
+      </button>
+      {open && <ClipDialog clip={clip} onClose={() => setOpen(false)} />}
+    </>
   );
 }
 
