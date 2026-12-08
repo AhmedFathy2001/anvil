@@ -14,6 +14,8 @@
 //     crossing to the desert coast.
 //   - Morytania is behind the River Salve: it borders Misthalin (Paterdomus) and the desert.
 
+import { REGION_SHAPES } from '@/lib/gameModes/territoryShapes';
+
 export type RegionKey =
   | 'kourend' | 'varlamore' | 'fremennik' | 'tirannwn' | 'kandarin' | 'asgarnia'
   | 'wilderness' | 'misthalin' | 'morytania' | 'karamja' | 'desert';
@@ -41,80 +43,77 @@ export const REGIONS: readonly TerritoryRegion[] = [
     name: 'Kourend',
     at: [210, 200],
     content: 'Sarachnis, Wintertodt, Alchemical Hydra, Chambers of Xeric',
-    path: poly([[90, 150], [130, 118], [172, 94], [232, 70], [300, 74], [338, 108], [346, 160], [330, 220], [346, 268], [330, 300], [262, 312], [200, 318], [140, 328], [96, 324], [68, 290], [58, 240], [74, 190]]),
+    path: REGION_SHAPES.kourend,
   },
   {
     key: 'varlamore',
     name: 'Varlamore',
     at: [220, 405],
     content: 'Amoxliatl, the Hueycoatl, Fortis Colosseum, Perilous Moons',
-    path: poly([[96, 324], [140, 328], [200, 318], [262, 312], [330, 300], [346, 350], [340, 410], [328, 452], [298, 482], [250, 496], [200, 490], [158, 470], [120, 448], [94, 410], [88, 368]]),
+    path: REGION_SHAPES.varlamore,
   },
   {
     key: 'fremennik',
     name: 'Fremennik',
     at: [668, 196],
     content: 'Vorkath, Dagannoth Kings, Phantom Muspah, Duke Sucellus',
-    path: poly([[565, 230], [590, 205], [620, 182], [660, 170], [680, 122], [702, 92], [745, 92], [745, 190], [735, 240], [700, 250], [660, 255], [610, 255]]),
+    path: REGION_SHAPES.fremennik,
   },
   {
     key: 'tirannwn',
     name: 'Tirannwn',
     at: [462, 340],
     content: 'Zulrah, the Gauntlet, Zalcano',
-    path: poly(
-      [[425, 270], [460, 255], [500, 245], [515, 300], [512, 360], [515, 420], [505, 458], [470, 468], [440, 458], [425, 420], [418, 370], [415, 320]],
-      [[425, 478], [468, 472], [486, 502], [470, 536], [436, 540], [420, 508]],
-    ),
+    path: REGION_SHAPES.tirannwn,
   },
   {
     key: 'kandarin',
     name: 'Kandarin',
     at: [578, 340],
     content: 'Kraken, Thermonuclear smoke devil, Barbarian Assault',
-    path: poly([[505, 195], [545, 190], [565, 230], [610, 255], [660, 255], [670, 290], [660, 330], [645, 370], [625, 410], [620, 450], [614, 500], [590, 530], [560, 520], [540, 480], [520, 470], [505, 458], [515, 420], [512, 360], [515, 300], [500, 245]]),
+    path: REGION_SHAPES.kandarin,
   },
   {
     key: 'asgarnia',
     name: 'Asgarnia',
     at: [712, 302],
     content: 'Giant Mole, God Wars Dungeon, Cerberus, Nex',
-    path: poly([[660, 255], [700, 250], [735, 240], [745, 245], [775, 262], [780, 300], [775, 340], [760, 380], [730, 386], [700, 370], [680, 340], [670, 290]]),
+    path: REGION_SHAPES.asgarnia,
   },
   {
     key: 'wilderness',
     name: 'Wilderness',
     at: [828, 172],
     content: 'Callisto, Venenatis, Vet’ion, Scorpia, Revenants',
-    path: poly([[745, 92], [910, 92], [916, 180], [906, 255], [860, 262], [820, 258], [775, 262], [745, 245], [735, 240], [745, 190]]),
+    path: REGION_SHAPES.wilderness,
   },
   {
     key: 'misthalin',
     name: 'Misthalin',
     at: [830, 336],
     content: 'Scurrius, Obor, Bryophyta, Lumbridge Swamp',
-    path: poly([[775, 262], [820, 258], [860, 262], [880, 270], [875, 320], [862, 345], [855, 380], [845, 405], [810, 410], [785, 395], [775, 340], [780, 300]]),
+    path: REGION_SHAPES.misthalin,
   },
   {
     key: 'morytania',
     name: 'Morytania',
     at: [978, 318],
     content: 'Barrows, Theatre of Blood, the Nightmare, Grotesque Guardians',
-    path: poly([[880, 270], [906, 255], [916, 240], [960, 235], [1010, 245], [1050, 280], [1055, 330], [1030, 380], [990, 396], [950, 396], [930, 360], [905, 330], [875, 320]]),
+    path: REGION_SHAPES.morytania,
   },
   {
     key: 'karamja',
     name: 'Karamja',
     at: [718, 460],
     content: 'Fight Caves, the Inferno, TzHaar-Ket-Rak',
-    path: poly([[690, 411], [730, 401], [755, 416], [760, 456], [750, 496], [720, 516], [690, 506], [675, 466], [680, 431]]),
+    path: REGION_SHAPES.karamja,
   },
   {
     key: 'desert',
     name: 'Desert',
     at: [893, 476],
     content: 'Kalphite Queen, Tombs of Amascut, Tempoross, the Leviathan',
-    path: poly([[862, 345], [875, 320], [905, 330], [930, 360], [955, 420], [965, 500], [950, 560], [915, 590], [870, 590], [835, 560], [820, 500], [825, 440], [845, 405], [855, 380]]),
+    path: REGION_SHAPES.desert,
   },
 ];
 

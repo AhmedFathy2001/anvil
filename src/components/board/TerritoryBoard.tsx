@@ -5,11 +5,12 @@
 // (GET /api/events/:id/territory) and polls while the tab is visible. Spectators see the map and
 // the standings the curtain allows; staff get holder and home controls in the region panel.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import type { TerritoryRegionView, TerritoryView } from '@/lib/gameModes/territoryView';
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
+import { REGION_BOXES } from '@/lib/gameModes/territoryShapes';
 
 const UNCLAIMED = '#8f8170';
 const POLL_MS = 30_000;
@@ -46,6 +47,15 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const [view, setView] = useState<TerritoryView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sel, setSel] = useState<RegionKey | null>(null);
+  const [hover, setHover] = useState<RegionKey | null>(null);
+  // The map's camera: zoom (1 = the event's regions fill the frame) and the centre, in map units.
+  const [cam, setCam] = useState<{ z: number; cx: number | null; cy: number | null }>({ z: 1, cx: null, cy: null });
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const vbRef = useRef({ x: 0, y: 0, w: 1, h: 1, z: 1, minZ: 1 });
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const dragFrom = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
+  const pinchFrom = useRef<number | null>(null);
+  const moved = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
   const [staffTeam, setStaffTeam] = useState('');
@@ -98,6 +108,42 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
     const key = sel ?? view.focus?.region ?? myTeam?.home ?? null;
     return (key && regionOf.get(key)) || null;
   }, [view, sel, myTeam, regionOf]);
+
+  const playingKey = view ? view.regions.filter((r) => r.tileId != null).map((r) => r.key).join(',') : '';
+  useEffect(() => {
+    setCam({ z: 1, cx: null, cy: null });
+  }, [playingKey]);
+
+  const zoomAt = useCallback((factor: number, at?: { x: number; y: number }) => {
+    const v = vbRef.current;
+    const nz = Math.min(4, Math.max(v.minZ, v.z * factor));
+    const cx = v.x + v.w / 2;
+    const cy = v.y + v.h / 2;
+    const k = v.z / nz;
+    setCam({ z: nz, cx: at ? at.x - (at.x - cx) * k : cx, cy: at ? at.y - (at.y - cy) * k : cy });
+  }, []);
+  const toMap = (clientX: number, clientY: number) => {
+    const el = svgRef.current;
+    const v = vbRef.current;
+    if (!el) return { x: v.x + v.w / 2, y: v.y + v.h / 2 };
+    const r = el.getBoundingClientRect();
+    return { x: v.x + ((clientX - r.left) / r.width) * v.w, y: v.y + ((clientY - r.top) / r.height) * v.h };
+  };
+  const hasMap = !!view;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      // Plain wheel scrolls the page; ctrl/cmd + wheel (and a trackpad pinch) zooms the map.
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const v = vbRef.current;
+      zoomAt(Math.exp(-e.deltaY * 0.0025), { x: v.x + ((e.clientX - r.left) / r.width) * v.w, y: v.y + ((e.clientY - r.top) / r.height) * v.h });
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [hasMap, zoomAt]);
 
   async function act(body: Record<string, unknown>, ok?: string) {
     setBusy(true);
@@ -157,6 +203,51 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
 
   const sortedTeams = [...view.teams].sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || (b.regions ?? -1) - (a.regions ?? -1) || a.name.localeCompare(b.name));
   const W = MAP_VIEWBOX;
+  // The regions this event plays: those with a tile. A smaller board crops the map to them and
+  // greys out the rest of the world.
+  const playing = new Set(view.regions.filter((r) => r.tileId != null).map((r) => r.key));
+  const inPlay = (k: RegionKey) => playing.size === 0 || playing.has(k);
+  const base = (() => {
+    if (playing.size === 0 || playing.size === REGIONS.length) return W;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const k of playing) {
+      const b = REGION_BOXES[k];
+      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+    }
+    const pad = 40;
+    x0 = Math.max(W.x, x0 - pad); y0 = Math.max(W.y, y0 - pad);
+    x1 = Math.min(W.x + W.w, x1 + pad); y1 = Math.min(W.y + W.h, y1 + pad);
+    // Never narrower than 16:9-ish, so a two-region board isn't a tall sliver.
+    const minW = (y1 - y0) * 1.5;
+    if (x1 - x0 < minW) {
+      const c = (x0 + x1) / 2;
+      x0 = Math.max(W.x, c - minW / 2); x1 = Math.min(W.x + W.w, c + minW / 2);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  })();
+  const minZ = Math.min(1, base.w / W.w);
+  const z = Math.min(4, Math.max(minZ, cam.z));
+  const VB = (() => {
+    const w = base.w / z;
+    const h = base.h / z;
+    const cx = cam.cx ?? base.x + base.w / 2;
+    const cy = cam.cy ?? base.y + base.h / 2;
+    const fit = (c: number, size: number, lo: number, span: number) => (size >= span ? lo + (span - size) / 2 : Math.min(lo + span - size, Math.max(lo, c - size / 2)));
+    return { x: fit(cx, w, W.x, W.w), y: fit(cy, h, W.y, W.h), w, h };
+  })();
+  vbRef.current = { ...VB, z, minZ };
+  const zoomed = z !== 1 || cam.cx != null;
+  // Hovering (or picking) a region draws arrows to where its holder can move next.
+  const active = hover ?? sel;
+  const activeView = active ? regionOf.get(active) ?? null : null;
+  const arrows = active && inPlay(active) && view.rules.attack !== 'any'
+    ? neighbours(active).filter((n) => inPlay(n)).map((n) => {
+        const holder = activeView?.hidden ? null : activeView?.holderTeamId ?? null;
+        const target = regionOf.get(n);
+        const own = holder != null && !target?.hidden && target?.holderTeamId === holder;
+        return { to: n, own, color: holder != null ? colorOf(holder) : '#f0e7d6' };
+      })
+    : [];
   const left = timeLeft(nowMs, setup ? view.startAt : view.endAt);
   const linkKey = (a: string, b: string) => [a, b].sort().join('|');
   const attackKey = attackFrom && focusRegion ? linkKey(attackFrom, focusRegion.key) : null;
@@ -170,7 +261,9 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
         .terr-waves { animation: terr-drift 22s linear infinite; }
         .terr-march { animation: terr-march 1s linear infinite; }
         .terr-pulse { animation: terr-pulse 1.4s ease-in-out infinite; }
-        @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse { animation: none; } }
+        @keyframes terr-arrow-in { from { opacity: 0; } to { opacity: 1; } }
+        .terr-arrow { animation: terr-arrow-in .18s ease-out; }
+        @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse, .terr-arrow { animation: none; } }
       `}</style>
 
       {/* Heading */}
@@ -210,7 +303,60 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
         <div className="min-w-0 space-y-2">
           {/* The map */}
           <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
-            <svg viewBox={`${W.x} ${W.y} ${W.w} ${W.h}`} className="block h-auto w-full" role="group" aria-label="Map of Gielinor">
+            <svg
+              ref={svgRef}
+              viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`}
+              className={`block h-auto w-full select-none ${z > minZ + 0.001 || zoomed ? 'cursor-grab active:cursor-grabbing' : ''}`}
+              style={{ touchAction: z > 1.001 ? 'none' : 'pan-y' }}
+              role="group"
+              aria-label="Map of Gielinor"
+              onMouseLeave={() => setHover(null)}
+              onPointerDown={(e) => {
+                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                moved.current = false;
+                const v = vbRef.current;
+                dragFrom.current = { x: e.clientX, y: e.clientY, cx: v.x + v.w / 2, cy: v.y + v.h / 2 };
+                if (pointers.current.size === 2) {
+                  const [a, b] = [...pointers.current.values()];
+                  pinchFrom.current = Math.hypot(a.x - b.x, a.y - b.y);
+                }
+              }}
+              onPointerMove={(e) => {
+                if (!pointers.current.has(e.pointerId)) return;
+                pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+                if (pointers.current.size === 2 && pinchFrom.current) {
+                  const [a, b] = [...pointers.current.values()];
+                  const d = Math.hypot(a.x - b.x, a.y - b.y);
+                  moved.current = true;
+                  zoomAt(d / pinchFrom.current, toMap((a.x + b.x) / 2, (a.y + b.y) / 2));
+                  pinchFrom.current = d;
+                  return;
+                }
+                const f = dragFrom.current;
+                const el = svgRef.current;
+                if (!f || !el) return;
+                const dx = e.clientX - f.x;
+                const dy = e.clientY - f.y;
+                if (!moved.current && Math.hypot(dx, dy) < 5) return;
+                if (!moved.current) {
+                  moved.current = true;
+                  el.setPointerCapture(e.pointerId);
+                }
+                const v = vbRef.current;
+                const k = v.w / el.getBoundingClientRect().width;
+                setCam({ z: v.z, cx: f.cx - dx * k, cy: f.cy - dy * k });
+              }}
+              onPointerUp={(e) => {
+                pointers.current.delete(e.pointerId);
+                pinchFrom.current = null;
+                dragFrom.current = null;
+              }}
+              onPointerCancel={(e) => {
+                pointers.current.delete(e.pointerId);
+                pinchFrom.current = null;
+                dragFrom.current = null;
+              }}
+            >
               <defs>
                 <filter id="terr-soft" x="-10%" y="-10%" width="120%" height="120%">
                   <feGaussianBlur stdDeviation="7" />
@@ -222,6 +368,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
               {REGIONS.map((r) => {
                 const v = regionOf.get(r.key);
                 const holder = v?.hidden ? null : v?.holderTeamId ?? null;
+                if (!inPlay(r.key)) return <path key={r.key} d={r.path} fill="rgba(12,10,10,.62)" />;
                 return (
                   <g key={r.key}>
                     {holder != null && (
@@ -235,12 +382,18 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                       />
                     )}
                     {holder != null && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
-                    {selected?.key === r.key && <path d={r.path} fill="rgba(255,211,92,.08)" stroke="#ffd35c" strokeWidth={3} strokeDasharray="10 6" strokeLinejoin="round" />}
+                    {selected?.key === r.key && (
+                      <>
+                        <path d={r.path} fill="rgba(255,211,92,.10)" stroke="#ffd35c" strokeWidth={7} strokeOpacity={0.55} strokeLinejoin="round" filter="url(#terr-soft)" />
+                        <path d={r.path} fill="none" stroke="#ffe08a" strokeWidth={1.6} strokeLinejoin="round" />
+                      </>
+                    )}
                   </g>
                 );
               })}
               {/* Borders */}
               {BORDERS.map(({ a, b, sea }) => {
+                if (!inPlay(a) || !inPlay(b)) return null;
                 const A = REGIONS.find((r) => r.key === a)!.at;
                 const B = REGIONS.find((r) => r.key === b)!.at;
                 const k = linkKey(a, b);
@@ -254,11 +407,64 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                     strokeDasharray={attack ? '12 12' : sea ? '3 9' : '8 8'}
                     strokeLinecap="round"
                     className={attack ? 'terr-march' : undefined}
+                    opacity={active && !attack ? 0.35 : 1}
                   />
+                );
+              })}
+              {/* Arrows from the hovered or picked region to where it can move */}
+              {active && arrows.map(({ to, own, color }) => {
+                const A = REGIONS.find((r) => r.key === active)!.at;
+                const B = REGIONS.find((r) => r.key === to)!.at;
+                const dx = B[0] - A[0];
+                const dy = B[1] - A[1];
+                const len = Math.hypot(dx, dy) || 1;
+                // Leave each badge (116 by 50) before the line starts, and stop short of the next.
+                const edge = (pad: number) => Math.min((58 + pad) / Math.abs(dx || 1e-6), (25 + pad) / Math.abs(dy || 1e-6)) * len;
+                const s0 = edge(4);
+                const s1 = edge(8);
+                let path: string;
+                let head: string;
+                if (len - s0 - s1 >= 24) {
+                  const ux = dx / len;
+                  const uy = dy / len;
+                  const x1 = A[0] + ux * s0;
+                  const y1 = A[1] + uy * s0;
+                  const x2 = B[0] - ux * s1;
+                  const y2 = B[1] - uy * s1;
+                  const hx = x2 - ux * 16;
+                  const hy = y2 - uy * 16;
+                  path = `M${x1} ${y1}L${hx} ${hy}`;
+                  head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
+                } else {
+                  // Badges side by side: hop over them, top edge to top edge.
+                  const x1 = A[0] + Math.sign(dx) * 20;
+                  const y1 = A[1] - 27;
+                  const x2 = B[0] - Math.sign(dx) * 20;
+                  const y2 = B[1] - 29;
+                  const cx = (x1 + x2) / 2;
+                  const cy = Math.min(y1, y2) - 46;
+                  const tx = x2 - cx;
+                  const ty = y2 - cy;
+                  const tl = Math.hypot(tx, ty) || 1;
+                  const ux = tx / tl;
+                  const uy = ty / tl;
+                  const hx = x2 - ux * 16;
+                  const hy = y2 - uy * 16;
+                  path = `M${x1} ${y1}Q${cx} ${cy} ${hx} ${hy}`;
+                  head = `${x2},${y2} ${hx - uy * 9},${hy + ux * 9} ${hx + uy * 9},${hy - ux * 9}`;
+                }
+                const stroke = own ? 'rgba(240,231,214,.55)' : color;
+                return (
+                  <g key={`arrow-${active}-${to}`} className="terr-arrow" pointerEvents="none">
+                    <path d={path} fill="none" stroke="rgba(10,8,8,.75)" strokeWidth={9} strokeLinecap="round" />
+                    <path d={path} fill="none" stroke={stroke} strokeWidth={5} strokeDasharray="12 10" strokeLinecap="round" className="terr-march" />
+                    <polygon points={head} fill={stroke} stroke="rgba(10,8,8,.75)" strokeWidth={2} strokeLinejoin="round" />
+                  </g>
                 );
               })}
               {/* Badges */}
               {REGIONS.map((r) => {
+                if (!inPlay(r.key)) return null;
                 const v = regionOf.get(r.key);
                 const holder = v?.holderTeamId ?? null;
                 const c = v?.hidden ? '#5c5347' : colorOf(holder);
@@ -275,7 +481,12 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                     tabIndex={0}
                     aria-label={`${r.name}, ${sub}`}
                     aria-pressed={isSel}
-                    onClick={() => setSel(r.key)}
+                    onClick={() => {
+                      if (!moved.current) setSel(r.key);
+                    }}
+                    onMouseEnter={() => setHover(r.key)}
+                    onFocus={() => setHover(r.key)}
+                    onBlur={() => setHover(null)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
@@ -294,6 +505,33 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 );
               })}
             </svg>
+            <div className="absolute left-2 top-2 flex flex-col gap-1.5">
+              {[
+                { label: 'Zoom in', text: '+', on: () => zoomAt(1.4), off: z >= 4 },
+                { label: 'Zoom out', text: '−', on: () => zoomAt(1 / 1.4), off: z <= minZ + 0.001 },
+              ].map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  aria-label={b.label}
+                  title={b.label}
+                  disabled={b.off}
+                  onClick={b.on}
+                  className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#5a4526] bg-[#141010]/85 text-xl font-bold text-foreground hover:border-gold/70 disabled:opacity-40"
+                >
+                  {b.text}
+                </button>
+              ))}
+              {zoomed && (
+                <button
+                  type="button"
+                  onClick={() => setCam({ z: 1, cx: null, cy: null })}
+                  className="h-11 rounded-lg border border-[#5a4526] bg-[#141010]/85 px-2 text-xs font-semibold text-foreground hover:border-gold/70"
+                >
+                  Fit
+                </button>
+              )}
+            </div>
             <div className="pointer-events-none absolute bottom-2 right-2 hidden flex-wrap gap-2 rounded-lg bg-[#141010]/85 px-3 py-1.5 text-[11px] sm:flex">
               {view.teams.map((t) => (
                 <span key={t.id} className="flex items-center gap-1">
@@ -308,13 +546,13 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
             </div>
           </div>
           <p className="text-xs text-text-muted">
-            Tap a region for its challenge. Dashed lines are borders you can attack across{view.rules.attack === 'any' ? ', though on this board any region can be attacked' : ''}.
+            Tap a region for its challenge, hover to see where it can move. Drag to look around, pinch or ctrl and scroll to zoom. Dashed lines are borders you can attack across{view.rules.attack === 'any' ? ', though on this board any region can be attacked' : ''}.
             {attackFrom ? ' The marching gold line is your team’s focus.' : ''}
             {view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}
           </p>
           {/* Region buttons: big tap targets on small screens */}
           <div className="flex gap-2 overflow-x-auto pb-1 sm:hidden">
-            {view.regions.map((r) => (
+            {view.regions.filter((r) => inPlay(r.key)).map((r) => (
               <button
                 key={r.key}
                 type="button"
