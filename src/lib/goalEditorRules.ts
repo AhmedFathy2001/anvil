@@ -191,7 +191,7 @@ export type GoalEditCheck = { ok: true; patch: { label?: string; statGoal?: numb
 
 /** A rename and/or a new amount for one goal, checked against what it tracks. */
 export function checkGoalEdit(
-  t: { tileType: string | null; statGoal: number | null; requiredAmount: number | null; trackedStat: string | null },
+  t: { tileType: string | null; statGoal: number | null; requiredAmount: number | null; trackedStat: string | null; label?: string },
   input: { label?: unknown; amount?: unknown },
 ): GoalEditCheck {
   const patch: { label?: string; statGoal?: number; requiredAmount?: number } = {};
@@ -213,6 +213,20 @@ export function checkGoalEdit(
     } else if (!(n >= 1 && n <= 100_000)) return { ok: false, error: 'A number between 1 and 100,000.' };
     if (t.tileType === 'standard') patch.statGoal = n;
     else patch.requiredAmount = n;
+    // The name carries the old number ("500 Vorkath kills", "10m PK"): it follows the new one,
+    // unless the owner wrote a name of their own in the same edit.
+    const name = patch.label ?? ('label' in t && typeof t.label === 'string' ? t.label : null);
+    if (name && (patch.label === undefined || patch.label === (t as { label?: string }).label)) {
+      const old = cur.amount;
+      const forms = cur.unit === 'gp' ? [[shortGp(old), shortGp(n)], [shortGp(old).toUpperCase(), shortGp(n).toUpperCase()]] : [[old.toLocaleString('en-US'), n.toLocaleString('en-US')], [String(old), String(n)]];
+      for (const [from, to] of forms) {
+        const re = new RegExp(`(^|[^\\d.,])${from.replace(/[.]/g, '\\.')}(?![\\d.,]|[kmbKMB])`);
+        if (re.test(name)) {
+          patch.label = name.replace(re, `$1${to}`);
+          break;
+        }
+      }
+    }
   }
   return { ok: true, patch };
 }
