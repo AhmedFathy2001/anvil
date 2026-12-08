@@ -25,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
   const parsed = parseReplay(replay.data);
   if (!parsed) return notFound();
-  return NextResponse.json(parsed, { headers: { 'Cache-Control': 'private, max-age=3600' } });
+  return NextResponse.json(parsed, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 function notFound() {
