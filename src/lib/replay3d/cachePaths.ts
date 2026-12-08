@@ -1,0 +1,58 @@
+/**
+ * Where the split OSRS cache lives and how it is addressed. Shared by the fetch script
+ * (scripts/osrs-cache/fetch.ts), the file route (app/api/osrs-cache/[...path]) and the browser
+ * loader (lib/replay3d/flatStore), so the three agree on one layout:
+ *
+ *   <OSRS_CACHE_DIR>/<cacheId>/<index>/<group>.dat   one cache container (as stored: compressed)
+ *   <OSRS_CACHE_DIR>/<cacheId>/255/<index>.dat       an index's reference table
+ *   <OSRS_CACHE_DIR>/<cacheId>/manifest.json         what was fetched (not served)
+ *
+ * Every container is gzip or uncompressed (the fetch script re-encodes bzip2 ones) and none is
+ * encrypted (it decrypts map groups with their XTEA keys, when the cache has any), so the browser
+ * needs neither a bzip2 decoder nor any keys.
+ *
+ * Pure: no fs, no fetch, so tests import it freely.
+ */
+
+/** The OpenRS2 cache the viewer is built against: oldschool live, build 243, 2026-12-01. */
+export const OSRS_CACHE_ID = 2778;
+export const OSRS_CACHE_REVISION = 243;
+
+/** The URL prefix the browser loads groups from. */
+export const OSRS_CACHE_ROUTE = '/api/osrs-cache';
+
+/**
+ * The cache indexes the viewer reads (and the fetch script keeps): 0 frames, 1 skeletons (bases),
+ * 2 configs, 5 maps, 7 models, 8 sprites, 9 textures, 22 skeletal keyframes, 255 reference tables.
+ */
+export const SERVED_INDEXES: readonly number[] = [0, 1, 2, 5, 7, 8, 9, 22, 255];
+/** Group ids are non-negative and well under 2^31; anything longer is refused before parsing. */
+const INT_RE = /^(0|[1-9][0-9]{0,8})$/;
+
+export type CacheFileRequest = { cacheId: number; index: number; group: number };
+
+/**
+ * A request path, as its segments after /api/osrs-cache/, read strictly: `<cacheId>/<index>/<group>.dat`,
+ * every number a plain decimal. Anything else (dots, slashes, encodings, other names, out-of-range
+ * numbers) is null, so the route never touches a path a caller made up.
+ */
+export function parseCacheFilePath(segments: readonly string[]): CacheFileRequest | null {
+  if (segments.length !== 3) return null;
+  const [c, a, b] = segments;
+  if (!INT_RE.test(c) || !INT_RE.test(a)) return null;
+  const cacheId = Number(c);
+  const index = Number(a);
+  if (!SERVED_INDEXES.includes(index)) return null;
+  const m = /^(0|[1-9][0-9]{0,8})\.dat$/.exec(b);
+  if (!m) return null;
+  return { cacheId, index, group: Number(m[1]) };
+}
+
+/** The file a parsed request maps to, relative to the cache root (always forward slashes). */
+export function cacheFileRelPath(req: CacheFileRequest): string {
+  return `${req.cacheId}/${req.index}/${req.group}.dat`;
+}
+
+export function groupUrl(index: number, group: number, cacheId = OSRS_CACHE_ID, base = OSRS_CACHE_ROUTE): string {
+  return `${base}/${cacheId}/${index}/${group}.dat`;
+}

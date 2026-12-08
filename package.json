@@ -300,6 +300,7 @@
     "drizzle-kit": "^0.31.8",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
+    "seek-bzip": "^2.0.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.13",
     "typescript": "^5"
