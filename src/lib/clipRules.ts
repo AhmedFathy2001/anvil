@@ -59,9 +59,24 @@ export interface ClipPrefs {
   share: boolean;
   /** Plays on more than one client: each client clips its own window (OBS Source Record), never another's. */
   perWindow: boolean;
+  /** A scene replay's window: seconds before the moment and after it (an OBS clip keeps its own buffer). */
+  before: number;
+  after: number;
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
+/** The replay window's bounds, in seconds: the plugin keeps a minute and caps what it sends at 55 s. */
+export const REPLAY_BEFORE = { min: 5, max: 45 } as const;
+export const REPLAY_AFTER = { min: 0, max: 10 } as const;
+const secs = (v: unknown, b: { min: number; max: number }, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(b.max, Math.max(b.min, Math.round(v))) : d);
+
+/** Where a clip's scene replay ends and how far back it reaches, from the moment it shows. OBS clips save at
+ * the moment + CLIP_WAIT_MS (the buffer's own timing), so their replay ends there too. */
+export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentAt: number, obs: boolean): { saveAt: number; back: number } {
+  const saveAt = obs ? momentAt + CLIP_WAIT_MS : momentAt + prefs.after * 1000;
+  return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
+}
+
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5 };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -105,6 +120,8 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     kinds,
     share: typeof o.share === 'boolean' ? o.share : CLIP_DEFAULTS.share,
     perWindow: typeof o.perWindow === 'boolean' ? o.perWindow : CLIP_DEFAULTS.perWindow,
+    before: secs(o.before, REPLAY_BEFORE, CLIP_DEFAULTS.before),
+    after: secs(o.after, REPLAY_AFTER, CLIP_DEFAULTS.after),
   };
 }
 
