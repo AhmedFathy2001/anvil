@@ -29,9 +29,11 @@ export interface GoalAddInput {
   target?: unknown;
   /** raid: the delve or wave a run reaches, or the ToA invocation level. */
   depth?: unknown;
-  /** item: the item ids (any of them counts) and their names, for the label. */
+  /** item: the item ids and their names, in the same order. */
   itemIds?: unknown;
   itemNames?: unknown;
+  /** item: 'any' (the default) = one of them counts; 'all' = every one of them, `target` of each. */
+  match?: unknown;
   /** Optional wording; custom goals need it. */
   label?: unknown;
 }
@@ -49,6 +51,8 @@ export interface GoalTileFields {
   countMode?: string | null;
   sourceNpcs?: string | null;
   conditions?: string | null;
+  /** An all-of-these item goal: one requirement per item (lib/collectionSets), ungrouped = all needed. */
+  itemRequirements?: string | null;
   points: number;
 }
 
@@ -116,7 +120,14 @@ export function checkGoalAdd(input: GoalAddInput, clogPages?: readonly string[])
     const ids = goalItemIds(input.itemIds);
     if (ids.length === 0) return { ok: false, error: 'Pick an item.' };
     const count = Number.isFinite(target) && target > 0 ? Math.min(target, 100_000) : 1;
-    const names = Array.isArray(input.itemNames) ? input.itemNames.filter((n): n is string => typeof n === 'string' && n.trim() !== '').map((n) => n.trim()).slice(0, 3) : [];
+    const allNames = Array.isArray(input.itemIds) && Array.isArray(input.itemNames) ? nameByIdOf(input.itemIds, input.itemNames) : new Map<number, string>();
+    const names = ids.map((id) => allNames.get(id)).filter((n): n is string => !!n).slice(0, 3);
+    if (input.match === 'all' && ids.length > 1) {
+      // Every one of them: a collection tile with each item required, nothing grouped.
+      const reqs = ids.map((id) => ({ itemId: id, name: allNames.get(id) ?? `Item ${id}`, requiredAmount: count }));
+      const what = names.length ? names.join(' + ') : 'Items';
+      return { ok: true, tile: { label: named(count > 1 ? `${count.toLocaleString('en-US')} each of ${what}` : what), tileType: 'drop', trackedItemIds: null, itemRequirements: JSON.stringify(reqs), requiredAmount: null, points: 1 } };
+    }
     const what = names.length ? names.join(' / ') : 'Item';
     return { ok: true, tile: { label: named(count > 1 ? `${count.toLocaleString('en-US')} ${what}` : what), tileType: 'drop', trackedItemIds: JSON.stringify(ids), requiredAmount: count, points: 1 } };
   }
@@ -166,6 +177,17 @@ export function checkGoalAdd(input: GoalAddInput, clogPages?: readonly string[])
     return { ok: true, tile: { label: custom, tileType: 'standard', points: 1 } };
   }
   return { ok: false, error: 'Pick what kind of goal it is.' };
+}
+
+/** Item id to the name sent alongside it (same order), for labels and requirements. */
+function nameByIdOf(ids: unknown[], names: unknown[]): Map<number, string> {
+  const out = new Map<number, string>();
+  ids.forEach((raw, i) => {
+    const id = Number(raw);
+    const name = names[i];
+    if (Number.isInteger(id) && id > 0 && typeof name === 'string' && name.trim()) out.set(id, name.trim().slice(0, 80));
+  });
+  return out;
 }
 
 /** An item goal's picked items: whole positive ids, no repeats, at most 20. */

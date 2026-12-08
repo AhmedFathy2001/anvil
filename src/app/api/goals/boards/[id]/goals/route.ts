@@ -10,7 +10,7 @@ import { addGoal, editGoal, editableGoalBoard, goalsLocked, removeGoal, setManua
 //   POST   { kind, metric?, target?, itemIds?, itemNames?, label? }  adds one (lib/goalEditorRules)
 //   PATCH  { tileId, done }                                         ticks a manual goal, or undoes it
 //   PATCH  { tileId, label?, amount?, description?, icon?, due?, itemIds? } edits a goal (icon: our upload,
-//          or null; due: 'YYYY-MM-DD' or null; itemIds: an item goal's items)
+//          or null; due: 'YYYY-MM-DD' or null; retrack: what it counts, as POST takes it)
 //   DELETE ?tileId=                                                  removes one
 // Its owner, a helper they let in (lib/goalHelpers), or platform staff. A started head-to-head race's goals are fixed.
 
@@ -46,10 +46,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if ('error' in got) return got.error;
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const tileId = Number(body?.tileId);
-  if (body && ['label', 'amount', 'description', 'icon', 'due', 'itemIds'].some((k) => k in body)) {
+  if (body && ['label', 'amount', 'description', 'icon', 'due', 'retrack'].some((k) => k in body)) {
     const locked = goalsLocked(got.board);
     if (locked) return NextResponse.json({ error: locked }, { status: 400 });
-    const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount, description: body.description, icon: body.icon, due: body.due, itemIds: body.itemIds });
+    const refused = await editGoal(got.board.event.id, tileId, { label: body.label, amount: body.amount, description: body.description, icon: body.icon, due: body.due, retrack: body.retrack });
     if (refused) return NextResponse.json({ error: refused }, { status: 400 });
     return NextResponse.json({ ok: true });
   }

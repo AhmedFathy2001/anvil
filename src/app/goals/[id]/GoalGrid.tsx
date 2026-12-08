@@ -151,6 +151,7 @@ export default function GoalGrid({
         <EditGoal
           key={editingGoal.tileId}
           goal={editingGoal}
+          options={options}
           busy={busy === editingGoal.tileId}
           onCancel={() => setEditing(null)}
           onSave={(body) =>
@@ -511,16 +512,26 @@ function EditGoal({
   onCancel,
   onSave,
   onRemove,
+  options,
 }: {
   goal: GoalLine;
   busy: boolean;
   onCancel: () => void;
-  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null; due: string | null; itemIds?: number[] }) => void;
+  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null; due: string | null; retrack?: object }) => void;
   onRemove: () => void;
+  options: GoalOptions;
 }) {
-  const unit = goal.amount?.unit;
+  // An item goal's number is edited with its items (below), not as a plain amount.
+  const unit = goal.items ? undefined : goal.amount?.unit;
   const [due, setDue] = useState(goal.due ?? '');
   const [items, setItems] = useState(goal.items ?? []);
+  const [match, setMatch] = useState<'any' | 'all'>(goal.itemMatch ?? 'any');
+  const [count, setCount] = useState(String(goal.itemCount ?? 1));
+  // "Change what it counts": the add form, its answer replacing what this goal tracks.
+  const [retracking, setRetracking] = useState(false);
+  const itemsChanged =
+    !!goal.items &&
+    (match !== goal.itemMatch || String(goal.itemCount ?? 1) !== count || items.map((i) => i.id).join() !== goal.items.map((i) => i.id).join());
   const today = new Date().toISOString().slice(0, 10);
   const [name, setName] = useState(goal.label);
   const [about, setAbout] = useState(goal.description ?? '');
@@ -536,9 +547,11 @@ function EditGoal({
           label: name,
           description: about,
           due: due || null,
-          ...(goal.amount ? { amount } : {}),
+          ...(unit ? { amount } : {}),
           ...(picture !== undefined ? { icon: picture } : {}),
-          ...(goal.items ? { itemIds: items.map((i) => i.id) } : {}),
+          ...(itemsChanged
+            ? { retrack: { kind: 'item', itemIds: items.map((i) => i.id), itemNames: items.map((i) => i.name), target: count || '1', match, label: name } }
+            : {}),
         });
       }}
     >
@@ -546,9 +559,25 @@ function EditGoal({
         <GoalIcon goal={goal} />
         <div className="min-w-0">
           <p className="text-[15px] font-semibold">Edit goal</p>
-          <p className={`text-[12.5px] ${goal.manual ? 'text-text-muted' : 'text-accent-green-light'}`}>{goal.tracks}</p>
+          <p className={`text-[12.5px] ${goal.manual ? 'text-text-muted' : 'text-accent-green-light'}`}>
+            {goal.tracks}{' '}
+            <button type="button" onClick={() => setRetracking((r) => !r)} aria-expanded={retracking} className="font-semibold text-gold underline-offset-2 hover:underline">
+              {retracking ? 'Keep it as it is' : 'Change what it counts'}
+            </button>
+          </p>
         </div>
       </div>
+      {retracking && (
+        <AddGoal
+          options={options}
+          busy={busy}
+          initialLabel={name}
+          submitLabel="Count this instead"
+          note="The goal keeps its date, description and picture, and starts counting again from now."
+          onCancel={() => setRetracking(false)}
+          onAdd={(body) => onSave({ label: name, description: about, due: due || null, retrack: body })}
+        />
+      )}
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="block">
           <span className="text-[13px] font-medium">Name</span>
@@ -565,11 +594,18 @@ function EditGoal({
             />
           </label>
         )}
-        {goal.items && (
-          <div className="sm:col-span-2">
-            <span className="text-[13px] font-medium">Items (any of them counts)</span>
-            <ItemPicker items={items} onChange={setItems} />
-          </div>
+        {goal.items && !retracking && (
+          <>
+            <div className="sm:col-span-2">
+              <span className="text-[13px] font-medium">Items</span>
+              <ItemPicker items={items} onChange={setItems} />
+              {items.length > 1 && <MatchToggle match={match} onChange={setMatch} />}
+            </div>
+            <label className="block">
+              <span className="text-[13px] font-medium">{match === 'all' && items.length > 1 ? 'How many of each' : 'How many'}</span>
+              <Input className="mt-1" inputMode="numeric" value={count} onChange={(e) => setCount(e.target.value.replace(/[^\d]/g, ''))} placeholder="1" />
+            </label>
+          </>
         )}
         <label className="block">
           <span className="text-[13px] font-medium">Finish by (optional)</span>
@@ -620,17 +656,25 @@ function AddGoal({
   busy,
   onCancel,
   onAdd,
+  initialLabel = '',
+  submitLabel = 'Add goal',
+  note,
 }: {
   options: GoalOptions;
   busy: boolean;
   onCancel: () => void;
   onAdd: (body: object) => void;
+  /** Changing an existing goal: it keeps its name unless this is cleared. */
+  initialLabel?: string;
+  submitLabel?: string;
+  note?: string;
 }) {
+  const [match, setMatch] = useState<'any' | 'all'>('any');
   const [kind, setKind] = useState<GoalAddKind>('level');
   const [metric, setMetric] = useState('overall');
   const [target, setTarget] = useState('');
   const [depth, setDepth] = useState('');
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(initialLabel);
   const [items, setItems] = useState<{ id: number; name: string }[]>([]);
 
   const metricOptions = useMemo(() => {
@@ -732,8 +776,9 @@ function AddGoal({
         {kind === 'item' && (
           <>
             <div className="sm:col-span-2">
-              <span className="text-[13px] font-medium">Items (any of them counts)</span>
+              <span className="text-[13px] font-medium">Items</span>
               <ItemPicker items={items} onChange={setItems} />
+              {items.length > 1 && <MatchToggle match={match} onChange={setMatch} />}
             </div>
             <label className="block">
               <span className="text-[13px] font-medium">How many</span>
@@ -747,6 +792,7 @@ function AddGoal({
         </label>
       </div>
 
+      {note && <p className="mt-4 text-[12.5px] text-text-muted">{note}</p>}
       <div className="mt-5 flex items-center gap-3">
         <button
           type="button"
@@ -759,12 +805,13 @@ function AddGoal({
               depth,
               itemIds: items.map((i) => i.id),
               itemNames: items.map((i) => i.name),
+              match,
               label,
             })
           }
           className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50"
         >
-          {busy ? 'Adding…' : 'Add goal'}
+          {busy ? 'Saving…' : submitLabel}
         </button>
         <button type="button" onClick={onCancel} className="text-sm text-text-muted hover:text-gold">
           Cancel
@@ -829,5 +876,26 @@ function ItemPicker({ items, onChange }: { items: { id: number; name: string }[]
         </ul>
       )}
     </>
+  );
+}
+
+/** For two or more items: whether one of them does it, or it takes every one. */
+function MatchToggle({ match, onChange }: { match: 'any' | 'all'; onChange: (m: 'any' | 'all') => void }) {
+  const opt = (m: 'any' | 'all', text: string) => (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={match === m}
+      onClick={() => onChange(m)}
+      className={`rounded-full border px-3 py-1 text-[13px] font-semibold transition-colors ${match === m ? 'border-gold bg-gold/15 text-gold' : 'border-card-border text-text-muted hover:border-gold/40'}`}
+    >
+      {text}
+    </button>
+  );
+  return (
+    <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Which items it needs">
+      {opt('any', 'Any one of them')}
+      {opt('all', 'All of them')}
+    </div>
   );
 }
