@@ -160,7 +160,7 @@ function Slot({ goal, versus }: { goal: GoalLine; versus: boolean }) {
           src={goal.icon}
           alt=""
           loading="lazy"
-          className={`h-[58%] w-[58%] object-contain [image-rendering:pixelated] drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] ${
+          className={`h-[58%] w-[58%] object-contain drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] ${goal.icon.startsWith('/img/') ? '[image-rendering:pixelated]' : 'rounded-md'} ${
             goal.done ? '' : started ? 'opacity-75' : 'opacity-40 grayscale'
           }`}
         />

@@ -294,6 +294,7 @@ export interface IconableTile {
   itemRequirements?: string | null;
   timedActivity?: string | null;
   targetNpcs?: string | null;
+  sourceNpcs?: string | null;
   conditions?: string | null;
 }
 
@@ -317,11 +318,14 @@ export function deriveTileIcon(tile: IconableTile): string | null {
   // A raid tile (lib/tileConditions): its first raid's signature reward.
   if (type === 'raid') {
     const first = parseConditions(tile.conditions)?.raids?.[0]?.raid;
+    // Doom of Mokhaiotl has no signature drop worth the slot: the boss itself says it.
+    if (first === 'doom') return bossIconUrl('Doom of Mokhaiotl');
     const name = RAID_OPTIONS.find((r) => r.id === first)?.modes.find((m) => m.id === 'normal')?.name;
     const notable = notableItemFor(name);
     return notable != null ? itemIconUrl(notable) : null;
   }
-  if (type === 'value') return itemIconUrl(COINS_ITEM_ID);
+  // Loot from player kills is a PK tile: the wilderness skull, like PvP kills. Other loot is coins.
+  if (type === 'value' || type === 'valuetotal') return /"pvp"/i.test(tile.sourceNpcs ?? '') ? wikiImageUrl('Skull_(status)_icon.png') : itemIconUrl(COINS_ITEM_ID);
   if (type === 'kill') {
     // The boss itself — its hiscores sprite, as RuneLite shows it (picture/drop when it has none).
     try {
