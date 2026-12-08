@@ -144,6 +144,10 @@ export default async function SiteFooter() {
             v{APP_VERSION}
           </span>
         </p>
+        <p className="mt-2 text-[11px] leading-relaxed text-white/35">
+          Created using intellectual property belonging to Jagex Limited under the terms of Jagex&rsquo;s Fan Content Policy. This content is not
+          endorsed by or affiliated with Jagex. Anvil is not made or endorsed by RuneLite. Old School RuneScape is a trademark of Jagex Limited.
+        </p>
       </div>
     </footer>
   );
