@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import Input from '@/components/Input';
 import Switch from '@/components/Switch';
 import { PillGroup } from '@/components/tile-editor/parts';
-import { showFrame, type Replay3D, type Replay3DView } from '@/lib/replay3d';
+import { showFrame, tickPosition, type Playback, type Replay3D, type Replay3DView, type ReplayCache } from '@/lib/replay3d';
 import {
   actorTrack,
   applyPose,
@@ -30,16 +30,18 @@ import {
   ASPECTS,
   clipOutputMs,
   exportClip,
+  fromPlayback,
   holdLiveLoop,
   outputSize,
   QUALITIES,
   renderScene,
   stubPlayback,
   type Aspect,
+  type ClipLayer,
   type EncodedClip,
-  type PlaybackLike,
   type Quality,
 } from '@/lib/replay3d/export';
+import type { HudAssets, HudState } from '@/lib/replay3d/hud';
 import { drawOverlay, END_CARD_MS, pageFonts, type Branding, type MomentCard } from '@/lib/replay3d/overlay';
 
 import Timeline, { formatClock } from './Timeline';
@@ -47,8 +49,10 @@ import Timeline, { formatClock } from './Timeline';
 export interface DirectorProps {
   view: Replay3DView;
   replay: Replay3D;
-  /** Real playback (animated); without it, a tick-stepped stand-in. */
-  playback?: PlaybackLike;
+  /** The viewer's playback (animated, with hitsplats); without it, a tick-stepped stand-in. */
+  playback?: Playback;
+  /** The prefetched cache, for drawing the player's interface (when the replay has one). */
+  cache?: ReplayCache;
   /** The actor the camera follows. */
   subject?: string;
   /** Event / clan names for the end card, default title. */
@@ -94,10 +98,22 @@ const CROSS = 'M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12 19 17.6 17.6 19 12 13.4 6.4 
  * It takes over the viewer's WebGL canvas while open (the viewer's own loop is held) and draws into
  * its own preview, so the preview is the export at a smaller size.
  */
-export default function Director({ view, replay, playback: given, subject = 'me', branding = {}, moments = [], onClose }: DirectorProps) {
+export default function Director({ view, replay, playback: given, cache, subject = 'me', branding = {}, moments = [], onClose }: DirectorProps) {
   const frames = replay.frames;
   const duration = given?.duration ?? clipDuration(frames);
-  const playback = useMemo(() => given ?? stubPlayback(frames, duration, (i) => showFrame(view, replay, i)), [given, frames, duration, view, replay]);
+  const playback = useMemo(() => (given ? fromPlayback(given) : stubPlayback(frames, duration, (i) => showFrame(view, replay, i))), [given, frames, duration, view, replay]);
+  const hasUi = !!cache && !!given && frames.some((f) => f[5] != null);
+  const [hud, setHud] = useState<{ lib: typeof import('@/lib/replay3d/hud'); assets: HudAssets; timeline: HudState[] } | null>(null);
+  useEffect(() => {
+    if (!hasUi || !cache) return;
+    let gone = false;
+    void import('@/lib/replay3d/hud').then((lib) => {
+      if (!gone) setHud({ lib, assets: new lib.HudAssets(cache), timeline: lib.hudTimeline(frames) });
+    });
+    return () => {
+      gone = true;
+    };
+  }, [hasUi, cache, frames]);
   const actorsAt = useMemo(() => actorTrack(frames, (x, y, p) => view.renderer.worldToScene(x, y, p)), [frames, view]);
 
   const preview = useRef<HTMLCanvasElement>(null);
@@ -116,19 +132,35 @@ export default function Director({ view, replay, playback: given, subject = 'me'
   const [titleOn, setTitleOn] = useState(!!branding.title);
   const [title, setTitle] = useState(branding.title ?? '');
   const [endOn, setEndOn] = useState(branding.endCard !== false);
+  const [uiOn, setUiOn] = useState(true);
   const [showEnd, setShowEnd] = useState(false);
   const [exp, setExp] = useState<ExportState>({ kind: 'idle' });
 
   const fonts = useMemo(() => pageFonts(), []);
+  // Drawn between the scene and the branding, in the preview and the export alike: the playback's
+  // health bars and hitsplats through the Director's camera, then the interface at the same moment.
+  const layers = useMemo(() => {
+    const out: ClipLayer[] = [];
+    if (given) out.push((ctx, cam, w, h) => given.paintOverlay(ctx, cam, w, h));
+    if (given && hud && uiOn) {
+      out.push((ctx, _cam, w, h, ms) => {
+        const t = tickPosition(given, ms);
+        // Scaled to the frame's shorter reach so a tall clip keeps the side panel to about a third of its width.
+        const layout = { width: w, height: h, scale: hud.lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets: hud.assets };
+        hud.lib.drawHud(ctx, hud.lib.hudFrame(hud.timeline, t), layout, t);
+      });
+    }
+    return out;
+  }, [given, hud, uiOn]);
   const brand: Branding = useMemo(
     () => ({ ...branding, title: title.trim() || undefined, titleCard: titleOn, endCard: endOn }),
     [branding, title, titleOn, endOn],
   );
 
   // Everything the draw loop reads, without re-subscribing it on each change.
-  const live = useRef({ time: 0, preset, shots, aspect, inMs, outMs, brand, showEnd, endAt: 0, exporting: false, blend: null as null | { from: CameraPose; wall: number }, last: null as CameraPose | null });
+  const live = useRef({ time: 0, preset, shots, aspect, inMs, outMs, brand, showEnd, layers, endAt: 0, exporting: false, blend: null as null | { from: CameraPose; wall: number }, last: null as CameraPose | null });
   useEffect(() => {
-    Object.assign(live.current, { preset, shots, aspect, inMs, outMs, brand, showEnd });
+    Object.assign(live.current, { preset, shots, aspect, inMs, outMs, brand, showEnd, layers });
   });
 
   // Hold the viewer's loop; give it back on close.
@@ -207,6 +239,7 @@ export default function Director({ view, replay, playback: given, subject = 'me'
       L.last = pose;
       const gl = renderScene(view.renderer, camera, w, h);
       ctx.drawImage(gl, 0, 0, w, h);
+      for (const layer of L.layers) layer(ctx, camera, w, h, t);
       const clipMs = Math.max(0, L.outMs - L.inMs);
       let outT = t - L.inMs;
       if (L.endAt) {
@@ -278,7 +311,7 @@ export default function Director({ view, replay, playback: given, subject = 'me'
     setExp({ kind: 'running', done: 0, total: 1 });
     try {
       const clip = await exportClip(
-        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts },
+        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers },
         { signal: ac.signal, onProgress: (done, total) => setExp({ kind: 'running', done, total }) },
       );
       const url = URL.createObjectURL(clip.blob);
@@ -429,6 +462,11 @@ export default function Director({ view, replay, playback: given, subject = 'me'
             <Switch checked={endOn} onChange={setEndOn} disabled={busy}>
               End card
             </Switch>
+            {hasUi && (
+              <Switch checked={uiOn} onChange={setUiOn} disabled={busy}>
+                Interface
+              </Switch>
+            )}
           </div>
           {titleOn && <Input aria-label="Clip title" placeholder="Title for the opening card" value={title} maxLength={60} onChange={(e) => setTitle(e.target.value)} disabled={busy} className="max-w-md" />}
         </div>

@@ -1,6 +1,7 @@
 /**
  * Exporting a directed clip: for each output frame, seek playback to its clip time, put the camera
- * where the shots say, draw the scene at the export size, then the branding on top, and hand the
+ * where the shots say, draw the scene at the export size, then the layers (hitsplats, interface),
+ * then the branding on top, and hand the
  * frame to the encoder. Deterministic: same shots, same trim, same video.
  */
 import * as THREE from 'three';
@@ -31,12 +32,15 @@ export function renderScene(r: ReplayRenderer, camera: THREE.PerspectiveCamera, 
 }
 
 /**
- * Pauses the viewer's own render loop (and its orbit camera) while the Director draws into the same
- * WebGL canvas. Returns the undo, which also puts the canvas back to its on-page size.
+ * Pauses the viewer's own drawing (and its orbit camera) while the Director draws into the same
+ * WebGL canvas. The before-render hooks still run each frame, so the playback clock keeps going.
+ * Returns the undo, which also puts the canvas back to its on-page size.
  */
 export function holdLiveLoop(r: ReplayRenderer): () => void {
-  const target = r as unknown as { renderOnce: () => void };
-  target.renderOnce = () => {};
+  const target = r as unknown as { renderOnce: (now?: number) => void };
+  target.renderOnce = (now = performance.now()) => {
+    for (const f of r.beforeRender) f(now);
+  };
   return () => {
     delete (target as Partial<typeof target>).renderOnce; // back to the prototype's
     const c = r.renderer.domElement;
@@ -48,6 +52,12 @@ export function holdLiveLoop(r: ReplayRenderer): () => void {
     r.camera.updateProjectionMatrix();
   };
 }
+
+/**
+ * A layer drawn over the scene and under the branding (hitsplats, the interface): w×h at scene
+ * time `sceneMs`, through `camera`.
+ */
+export type ClipLayer = (ctx: CanvasRenderingContext2D, camera: THREE.PerspectiveCamera, w: number, h: number, sceneMs: number) => void;
 
 export interface ClipSpec {
   renderer: ReplayRenderer;
@@ -65,6 +75,8 @@ export interface ClipSpec {
   branding: Branding;
   moments?: readonly MomentCard[];
   fonts?: OverlayFonts;
+  /** Drawn in order between the scene and the branding. */
+  layers?: readonly ClipLayer[];
 }
 
 /** Output length (trim plus end card), ms. */
@@ -82,6 +94,7 @@ export async function drawClipFrame(spec: ClipSpec, ctx: CanvasRenderingContext2
   applyPose(camera, pose);
   const gl = renderScene(spec.renderer, camera, w, h);
   ctx.drawImage(gl, 0, 0, w, h);
+  for (const layer of spec.layers ?? []) layer(ctx, camera, w, h, at);
   drawOverlay(ctx, w, h, { t, clipMs, inMs: spec.inMs, branding: spec.branding, moments: spec.moments, fonts: spec.fonts });
 }
 

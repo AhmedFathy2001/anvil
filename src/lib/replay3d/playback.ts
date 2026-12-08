@@ -21,6 +21,7 @@
  *   pb.follow(key | null)       keep the orbit camera's target on an actor (keeps the user's angle)
  *   pb.overlay                  the 2D canvas (hitsplats, health bars) to composite when exporting
  *   pb.update(ms?)              apply a moment now, without waiting for a frame (export stepping)
+ *   pb.paintOverlay(ctx, cam, w, h)  the same health bars and hitsplats through another camera and size
  *   pb.stats()                  frame time and fps, posed models cached
  *   pb.dispose()
  *
@@ -31,7 +32,7 @@
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, tickAt, type ActorState, type SeqTiming } from './actors';
-import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { buildHits, buildShots, drawHealthBar, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, splatScale, type ShotEvent } from './effects';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -76,8 +77,21 @@ export interface Playback {
   actorPosition(key: string): THREE.Vector3 | null;
   follow(key: string | null): void;
   update(ms?: number): void;
+  /**
+   * Draws the health bars and hitsplats of the moment last applied, seen through `camera`, onto a
+   * w×h 2D canvas (for exports and previews that use their own camera and size).
+   */
+  paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number): void;
   stats(): PlaybackStats;
   dispose(): void;
+}
+
+/** Replay time `ms` as a fractional tick index (e.g. 3.5 halfway through tick 3), for tick-based layers like the HUD. */
+export function tickPosition(pb: Pick<Playback, 'ticks' | 'tickAt' | 'tickTime' | 'duration'>, ms: number): number {
+  const i = pb.tickAt(ms);
+  const t0 = pb.tickTime(i);
+  const t1 = i + 1 < pb.ticks ? pb.tickTime(i + 1) : pb.duration;
+  return i + (t1 > t0 ? Math.min(1, Math.max(0, (ms - t0) / (t1 - t0))) : 0);
 }
 
 /** Hit types a replay uses (for prefetchHitsplats). */
@@ -398,10 +412,35 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   }
   const ctx = overlay.getContext('2d');
   const v = new THREE.Vector3();
-  const toScreen = (p: THREE.Vector3, w: number, h: number): [number, number] | null => {
-    v.copy(p).project(renderer.camera);
+  const toScreen = (cam: THREE.Camera, p: THREE.Vector3, w: number, h: number): [number, number] | null => {
+    v.copy(p).project(cam);
     if (v.z > 1 || v.z < -1) return null;
     return [(v.x * 0.5 + 0.5) * w, (-v.y * 0.5 + 0.5) * h];
+  };
+  /** Health bars and hitsplats at `ms`, seen through `cam`, onto a w×h area of `c` (its current transform). */
+  const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
+    const s = splatScale(h);
+    const p = new THREE.Vector3();
+    for (const [key, st] of states) {
+      if (st.hpRatio < 0 || st.hpScale <= 0) continue;
+      const a = actors.get(key);
+      if (!a?.mesh || !a.root.visible) continue;
+      p.copy(a.root.position);
+      p.y += a.mesh.height + 15 / 128;
+      const sc = toScreen(cam, p, w, h);
+      if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
+    }
+    for (const hit of hits) {
+      if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
+      const a = actors.get(hit.key);
+      if (!a?.mesh || !a.root.visible || !states.has(hit.key)) continue;
+      p.copy(a.root.position);
+      p.y += a.mesh.height / 2;
+      const sc = toScreen(cam, p, w, h);
+      if (!sc) continue;
+      const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
+      drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
+    }
   };
   const drawOverlay = (ms: number) => {
     if (!ctx) return;
@@ -418,28 +457,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     overlay.style.height = `${h}px`;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const s = Math.min(3, Math.max(1, h / 380));
-    const p = new THREE.Vector3();
-    for (const [key, st] of states) {
-      if (st.hpRatio < 0 || st.hpScale <= 0) continue;
-      const a = actors.get(key);
-      if (!a?.mesh || !a.root.visible) continue;
-      p.copy(a.root.position);
-      p.y += a.mesh.height + 15 / 128;
-      const sc = toScreen(p, w, h);
-      if (sc) drawHealthBar(ctx, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
-    }
-    for (const hit of hits) {
-      if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
-      const a = actors.get(hit.key);
-      if (!a?.mesh || !a.root.visible || !states.has(hit.key)) continue;
-      p.copy(a.root.position);
-      p.y += a.mesh.height / 2;
-      const sc = toScreen(p, w, h);
-      if (!sc) continue;
-      const [ox, oy] = HITSPLAT_SLOTS[hit.slot] ?? [0, 0];
-      drawHitsplat(ctx, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
-    }
+    if (w && h) paint(ctx, renderer.camera, w, h, ms);
   };
 
   // --- the clock -----------------------------------------------------------------------------------
@@ -457,8 +475,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let fps = 0;
   let fpsWindow = performance.now();
 
+  let appliedMs = 0;
   const apply = (ms: number) => {
     const t0 = performance.now();
+    appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const plane = tl.planes[tick] ?? view.plane;
     states.clear();
@@ -556,6 +576,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     update(ms) {
       if (ms !== undefined) pb.seek(ms);
       apply(time);
+    },
+    paintOverlay(c, camera, w, h) {
+      camera.updateMatrixWorld();
+      paint(c, camera, w, h, appliedMs);
     },
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {

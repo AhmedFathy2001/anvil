@@ -12,19 +12,22 @@ type HudLib = typeof import('@/lib/replay3d/hud');
  * (inventory, worn equipment, prayers: click the tab stones to switch), xp drops floating up by the
  * orbs. Sits on top of its positioned parent; the 3D canvas underneath keeps its mouse input.
  *
- * `tick` is replay time in ticks (fractional between ticks). Left out, the overlay plays the replay's
- * ticks on its own clock, looping, until a player drives it.
+ * `clock` returns replay time in ticks (fractional between ticks) and is read on every drawn frame,
+ * so the overlay follows the 3D playback without re-rendering React; `tick` is the same as a prop.
+ * With neither, the overlay plays the replay's ticks on its own clock, looping.
  */
-export default function HudOverlay({ cache, replay, tick }: { cache: ReplayCache; replay: Replay3D; tick?: number }) {
+export default function HudOverlay({ cache, replay, tick, clock }: { cache: ReplayCache; replay: Replay3D; tick?: number; clock?: () => number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
   const [on, setOn] = useState(true);
   const [tab, setTab] = useState<HudTab>('inventory');
   const [tabs, setTabs] = useState<{ tab: HudTab; x: number; y: number; w: number; h: number }[]>([]);
   const tickRef = useRef(tick);
+  const clockRef = useRef(clock);
   useEffect(() => {
     tickRef.current = tick;
-  }, [tick]);
+    clockRef.current = clock;
+  }, [tick, clock]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -65,7 +68,7 @@ export default function HudOverlay({ cache, replay, tick }: { cache: ReplayCache
         lastKey = key;
         setTabs(lib.hud.hudTabRects(layout).map((r) => ({ ...r, x: r.x / dpr, y: r.y / dpr, w: r.w / dpr, h: r.h / dpr })));
       }
-      const t = tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
+      const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       ctx.clearRect(0, 0, w, h);
       lib.hud.drawHud(ctx, lib.hud.hudFrame(timeline, t), layout, t);
     };

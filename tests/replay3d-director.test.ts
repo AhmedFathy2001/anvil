@@ -138,3 +138,37 @@ test('export sizes, codec levels and frame counts', () => {
   assert.equal(codecCandidates(1080, 1920)[0].codec, 'avc1.640028');
   assert.equal(frameCount(8700), 261);
 });
+
+test('integration: the real playback drives the Director (seek applies at once, the last moment reads as the end)', async () => {
+  const { fromPlayback } = await import('../src/lib/replay3d/export/playback.ts');
+  const { tickPosition } = await import('../src/lib/replay3d/playback.ts');
+  const log: string[] = [];
+  let frameCb: ((ms: number) => void) | null = null;
+  const real = {
+    duration: 3000,
+    ticks: 5,
+    seek: (ms: number) => log.push(`seek ${ms}`),
+    update: () => log.push('update'),
+    play: () => log.push('play'),
+    pause: () => log.push('pause'),
+    setSpeed: (s: number) => log.push(`speed ${s}`),
+    onFrame: (cb: (ms: number) => void) => {
+      frameCb = cb;
+      return () => (frameCb = null);
+    },
+    tickAt: (ms: number) => Math.min(4, Math.floor(ms / 600)),
+    tickTime: (i: number) => i * 600,
+  };
+  const pb = fromPlayback(real as unknown as Parameters<typeof fromPlayback>[0]);
+  assert.equal(pb.duration, 3000);
+  await pb.seek(1234);
+  assert.deepEqual(log, ['seek 1234', 'update']);
+  const seen: number[] = [];
+  pb.onTick((ms) => seen.push(ms));
+  (frameCb as unknown as (ms: number) => void)(900);
+  (frameCb as unknown as (ms: number) => void)(2999);
+  assert.deepEqual(seen, [900, 3000]);
+  near(tickPosition(real, 900), 1.5);
+  near(tickPosition(real, 2700), 4.5);
+  near(tickPosition(real, 0), 0);
+});
