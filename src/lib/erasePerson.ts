@@ -58,6 +58,7 @@ import {
   supporterSubscriptions,
   unmatchedPurchases,
   users,
+  clips,
 } from '@/db/schema';
 import { storedDiscordLink } from '@/lib/discordRoleSafety';
 import { log } from '@/lib/logger';
@@ -72,6 +73,8 @@ import {
   type EraseFacts,
   type PersonKey,
 } from '@/lib/personData';
+import { clipVideoDeps } from '@/lib/clipStorage';
+import { clipVideoKeys } from '@/lib/clipVideo';
 import { del } from '@/lib/storage';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -149,7 +152,17 @@ export async function personIdsFor(userId: number, playerId: number | null, read
  */
 export async function erasePerson(input: { userId: number }): Promise<EraseResult> {
   const storedImages: string[] = [];
-  const result = await db.transaction((tx) => erasePersonWith(tx, input.userId, storedImages));
+  const clipKeys: string[] = [];
+  const result = await db.transaction((tx) => erasePersonWith(tx, input.userId, storedImages, clipKeys));
+
+  if (result.ok && !result.alreadyGone && clipKeys.length > 0) {
+    // Their clip videos live in the private clips bucket: deleted the same way, after the commit.
+    try {
+      await clipVideoDeps()?.del(clipKeys);
+    } catch (err) {
+      log.warn('account.erase.clip-storage-fail', { objects: clipKeys.length }, err);
+    }
+  }
 
   if (result.ok && !result.alreadyGone && storedImages.length > 0) {
     // After the commit, and not fatal: the rows that pointed at these are gone either way.
@@ -162,7 +175,7 @@ export async function erasePerson(input: { userId: number }): Promise<EraseResul
   return result;
 }
 
-async function erasePersonWith(tx: Tx, userId: number, storedImages: string[]): Promise<EraseResult> {
+async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], clipKeys: string[] = []): Promise<EraseResult> {
   // The lock is what makes two clicks one deletion: the second waits here, then finds no row.
   const [user] = await tx.select().from(users).where(eq(users.id, userId)).for('update');
   if (!user) return { ok: true, alreadyGone: true };
@@ -177,7 +190,8 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[]): 
   const discordId = user.discordId?.trim() || null;
   const email = user.email?.trim() || null;
 
-  // ── Stored images to delete once this commits ─────────────────────────────────────────────────
+  // ── Stored images and clip videos to delete once this commits ─────────────────────────────────
+  for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(or(eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined))) clipKeys.push(...clipVideoKeys(c));
   const media = [
     ...(await tx.select().from(profileMedia).where(eq(profileMedia.userId, userId))),
     ...(ids.account.length || playerId != null

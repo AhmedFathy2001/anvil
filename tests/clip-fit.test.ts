@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CLIP_TAIL_S, containerOf, encodeArgs, fitClip, shrinkVideoKbps, trimArgs } from '../src/lib/clipFit';
+import { CLIP_TAIL_S, containerOf, encodeArgs, fitClip, posterArgs, remuxArgs, shrinkVideoKbps, storableClip, trimArgs } from '../src/lib/clipFit';
 
 const MB = 1024 * 1024;
 
@@ -62,4 +62,31 @@ test('a small MP4 is posted as sent', async () => {
   const file = new File([new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, ...new Array(992).fill(0)])], 'clip.mp4', { type: 'video/mp4' });
   const fitted = await fitClip(await file.arrayBuffer(), file.name, 10 * MB);
   assert.equal(fitted!.bytes.byteLength, 1000);
+});
+
+test('the stored copy is a whole-clip stream copy with faststart; the poster one frame', () => {
+  const r = remuxArgs('in', 'out.mp4', 'matroska');
+  assert.ok(r.includes('copy') && r.includes('+faststart'));
+  assert.ok(!r.includes('-sseof'), 'the whole clip, not the tail');
+  assert.deepEqual(r.slice(r.indexOf('-protocol_whitelist'), r.indexOf('-i') + 1), ['-protocol_whitelist', 'file', '-f', 'matroska', '-i']);
+  const p = posterArgs('in.mp4', 'p.jpg');
+  assert.ok(p.includes('-frames:v') && p.includes('1'));
+});
+
+test('storableClip remuxes an MKV to MP4 and cuts a poster; refuses over the cap', { skip: !hasFfmpeg && 'no ffmpeg' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clipstore-test-'));
+  try {
+    const src = join(dir, 'replay.mkv');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=s=640x360:r=30', '-f', 'lavfi', '-i', 'sine=f=440',
+      '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', src]);
+    const bytes = readFileSync(src);
+    const ab = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const stored = await storableClip(ab, 100 * MB);
+    assert.ok(stored, 'stored');
+    assert.equal(containerOf(stored!.video.subarray(0, 16)), 'mov', 'an MP4 now');
+    assert.ok(stored!.poster && stored!.poster[0] === 0xff && stored!.poster[1] === 0xd8, 'a JPEG poster');
+    assert.equal(await storableClip(ab, 1000), null, 'bigger than the cap');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

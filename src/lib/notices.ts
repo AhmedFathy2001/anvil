@@ -34,6 +34,10 @@ import { apexOrigin } from '@/lib/seo';
 import { supporterForUser, supporterForUsers } from '@/lib/supporter';
 import { SIGNED_OUT, WHATS_NEW, bellGroups, entriesSince, isRelevantTo, needsViewer, type WhatsNewEntry } from '@/lib/whatsNew';
 import { viewerFor } from '@/lib/whatsNewViewer';
+import { CLIP_STORAGE_HREF } from '@/lib/clipStorageRules';
+
+/** user_notices kind of clip storage notices (lib/clipStorage), which link to the Clips settings. */
+const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 import { mayReach } from '@/lib/welcomeDm';
 import { stopRow } from '@/lib/welcomeDmText';
 
@@ -77,7 +81,7 @@ async function personalNoticesFor(userId: number): Promise<NoticeView[]> {
     id: PERSONAL_BASE - r.id,
     title: r.title,
     body: r.body,
-    linkUrl: '/settings/characters#claims',
+    linkUrl: r.kind === CLIP_STORAGE_NOTICE_KIND ? CLIP_STORAGE_HREF : '/settings/characters#claims',
     linkLabel: 'Open',
     level: 'info' as const,
     createdAt: r.createdAt,

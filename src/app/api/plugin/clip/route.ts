@@ -22,6 +22,7 @@ import { archiveClipSoon } from '@/lib/clipArchive';
 import { CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES, nextSmallerTarget } from '@/lib/clipArchiveRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, claimClipFile, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
 import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
 import { events, practiceBoards, type Clip } from '@/db/schema';
@@ -48,8 +49,10 @@ import { events, practiceBoards, type Clip } from '@/db/schema';
  * reply handed out for a clip the SITE picked. The clip's caption comes from the moments stored on
  * it, and its destination is resolved now (the member's settings may have changed): the clan's clips
  * channel when they share, else their own webhooks that take clips. It posts with `?wait=true` and
- * only the message reference is kept; the video is dropped as soon as the post returns.
- * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file).
+ * keeps the message reference. The site also keeps the video itself (lib/clipStorage, R2), and its own
+ * clip pages play that copy.
+ * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file),
+ * 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
  */
 
 // Discord's own webhook upload ceiling for a non-boosted guild is 10MB (boosts raise it, but a
@@ -307,6 +310,15 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     return new NextResponse(null, { status: 204 });
   }
 
+  // The site keeps every clip's video (lib/clipStorage). Refused when it can't fit and nothing may be
+  // expired to make room (pinned clips fill it, or the grace is over): they're told why (a notice, and
+  // this answer for the plugin's chat line), and the plugin keeps its file.
+  const gate = await clipStorageGate(userId, file.size);
+  if (!gate.ok) {
+    await settleClip(clip.id, { status: 'failed' });
+    return NextResponse.json({ error: gate.error }, { status: 507 });
+  }
+
   // The same file again (two clients on one PC, one OBS save): folded into the clip that posted it.
   // Read once: the same bytes are hashed, fitted and posted.
   const bytes = await file.arrayBuffer();
@@ -373,6 +385,10 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     messageId: posted.message?.id ?? null,
     filename: posted.message?.attachments?.[0]?.filename ?? filename,
   });
+  // The site's own copy (lib/clipStorage): the whole upload remuxed to MP4 with a poster, in object
+  // storage, which the site's clip pages then play. Before answering, so the upload's memory budget
+  // still covers these bytes. Never fails the post: a clip that can't be kept stays Discord-only.
+  await saveClipVideo(clip, bytes);
   // The second copy, in Anvil's own archive server (lib/clipArchive): in the background, after the
   // clan post, never failing it. The biggest file that fit, not one shrunk for this clan's server.
   archiveClipSoon(clip.id, fitted, embed);

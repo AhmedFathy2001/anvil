@@ -9,6 +9,8 @@ import { NO_CLAN_KINDS, type ClanKinds } from '@/lib/notifyKinds';
 import { isLevelPostsChoice, parseMilestoneRules, type LevelPostsChoice, type MilestoneRules } from '@/lib/levelRules';
 import { supporterForUser } from '@/lib/supporter';
 import type { SupporterTierId } from '@/lib/supporterTiers';
+import { clipStorageUsage } from '@/lib/clipStorage';
+import { clipStorageQuota } from '@/lib/clipStorageRules';
 
 /**
  * The read + write side of a PERSON's emission settings — the /profile surface behind
@@ -87,6 +89,8 @@ export interface EmissionSettingsView {
   clanKinds: ClanKinds;
   /** The person's own Supporter tier, for their clip allowance (lib/clipRules clipLimitsFor); null = free. */
   clipTier: SupporterTierId | null;
+  /** Their stored clip videos against their budget (lib/clipStorage), for the Clips panel's bar. */
+  clipStorage: { used: number; quota: number };
 }
 
 export async function emissionSettingsView(userId: number, playerId: number): Promise<EmissionSettingsView> {
@@ -209,6 +213,9 @@ export async function emissionSettingsView(userId: number, playerId: number): Pr
     clipTier: await supporterForUser(userId)
       .then((s) => s?.tier.id ?? null)
       .catch(() => null),
+    clipStorage: await clipStorageUsage(userId)
+      .then((u) => ({ used: u.used, quota: u.quota }))
+      .catch(() => ({ used: 0, quota: clipStorageQuota(null) })),
     dropDefaults: await Promise.all(
       accountRows
         .slice()

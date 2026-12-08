@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 const PER_IP = { limit: 60, windowMs: 60_000 };
 
 /**
- * GET /api/clips/:id — a clip posted to a clan's clips channel, as a redirect to its video.
+ * GET /api/clips/:id — a clip posted to a clan's clips channel, as a redirect to its video: a
+ * 10-minute signed link to the site's own copy when it kept one (lib/clipFeed storedClipMedia; ranges
+ * work for seeking, nothing public outlives a hide or delete), else a fresh Discord link.
  *
  * Who may play it is who may see it (lib/clipFeed publicClipFor, rules in lib/clipFeedRules): the
  * clan feed and the member's profile list it under the same answer. A clip that went to a personal
@@ -31,6 +33,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Gone from Discord: marked removed (lib/clipFeed clipMedia), so the list drops it. A Discord error
   // is only a "try again".
   const media = await clipMedia(clip);
+  // Its video expired to make room in its owner's storage: the card stays (and offers its replay), so
+  // not a 410, which would drop the card from the list.
+  if (media.state === 'expired') {
+    return NextResponse.json({ error: 'This clip’s video has expired.', expired: true }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+  }
   if (media.state !== 'ok') {
     return media.state === 'gone'
       ? NextResponse.json({ error: 'That clip is no longer on Discord.' }, { status: 410, headers: { 'Cache-Control': 'private, no-store' } })

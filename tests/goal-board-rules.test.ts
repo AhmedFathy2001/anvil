@@ -173,3 +173,14 @@ test('checkGoalDue takes a day or nothing', async () => {
   assert.deepEqual(checkGoalDue(''), { ok: true, value: null });
   assert.equal(checkGoalDue('tomorrow').ok, false);
 });
+
+test('an item goal can need every item: one requirement each', async () => {
+  const { checkGoalAdd } = await import('../src/lib/goalEditorRules');
+  const out = checkGoalAdd({ kind: 'item', itemIds: [1, 2], itemNames: ['A', 'B'], match: 'all', target: '2' });
+  assert.ok(out.ok);
+  assert.equal(out.tile.label, '2 each of A + B');
+  assert.equal(out.tile.trackedItemIds, null);
+  assert.deepEqual(JSON.parse(out.tile.itemRequirements!), [{ itemId: 1, name: 'A', requiredAmount: 2 }, { itemId: 2, name: 'B', requiredAmount: 2 }]);
+  const one = checkGoalAdd({ kind: 'item', itemIds: [1], itemNames: ['A'], match: 'all' });
+  assert.ok(one.ok && one.tile.trackedItemIds === '[1]', 'one item is just that item');
+});

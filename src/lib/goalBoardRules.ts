@@ -144,6 +144,7 @@ export function goalDueText(due: string | null | undefined, nowMs = Date.now()):
 export function goalTracksText(
   t: { tileType: string | null; trackedStat: string | null; statType?: string | null },
   items: { name: string }[] | null,
+  match: 'any' | 'all' = 'any',
 ): string {
   const kind = t.tileType ?? 'standard';
   if (kind === 'standard') {
@@ -157,8 +158,9 @@ export function goalTracksText(
   if (kind === 'drop') {
     const names = (items ?? []).map((i) => i.name);
     if (names.length === 0) return 'Tracked from the game: counts the items you picked.';
-    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
-    return `Tracked from the game: counts when you get ${list}.`;
+    const joiner = match === 'all' ? 'and' : 'or';
+    const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} ${joiner} ${names[names.length - 1]}`;
+    return match === 'all' && names.length > 1 ? `Tracked from the game: done once you have every one of ${list}.` : `Tracked from the game: counts when you get ${list}.`;
   }
   const words: Record<string, string> = {
     ca: 'your combat achievements',

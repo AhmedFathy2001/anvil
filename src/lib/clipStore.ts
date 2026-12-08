@@ -11,6 +11,8 @@ import {
   CLIP_TOKEN_TTL_MS,
   CLIP_WINDOW_MS,
   planClips,
+  replayWindow,
+  CLIP_WAIT_MS,
   type ClipDestination,
   type ClipMoment,
   type ClipPrefs,
@@ -86,6 +88,8 @@ export interface ClipOrder {
   label: string;
   /** The scene replay's upload token (lib/clipReplay): the plugin sends its tick record up to saveAt. */
   replay: string;
+  /** How far back the scene replay reaches from saveAt, in ms (the member's before + after). */
+  back: number;
 }
 
 /** A replay-only clip (OBS off): no `token` at all, so the plugin knows there is no video to save. */
@@ -180,8 +184,10 @@ export async function clipsForPush(opts: {
       // Every clip also gets a scene replay (lib/clipReplay): kept here, so it needs no destination.
       const replay = await issueReplayToken(tx, row.id);
       const order = { key: c.key, saveAt: c.saveAt, label: clipLabel(c.moments), replay };
-      if (status === 'replay') replays.push(order);
-      else orders.push({ ...order, token });
+      // The replay's window from the member's before/after; an OBS clip keeps its buffer's save time.
+      const win = replayWindow(prefs, c.saveAt - CLIP_WAIT_MS, status !== 'replay');
+      if (status === 'replay') replays.push({ ...order, saveAt: win.saveAt, back: win.back });
+      else orders.push({ ...order, token, back: win.back });
     }
     return { clips: orders, replays, clipSkips: plan.skips };
   });

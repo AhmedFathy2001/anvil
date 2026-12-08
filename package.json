@@ -28,6 +28,7 @@
     "test:clips": "npx tsx --test tests/clips.test.ts",
     "test:clipfit": "npx tsx --test tests/clip-fit.test.ts",
     "test:clipfeed": "npx tsx --test tests/clip-feed.test.ts",
+    "test:clipstorage": "npx tsx --test tests/clip-storage.test.ts tests/clip-video.test.ts",
     "seo:indexnow": "node scripts/indexnow.mjs",
     "test:rolesafety": "npx tsx --test tests/discord-role-safety.test.ts",
     "test:rosteractivity": "npx tsx --test tests/roster-activity.test.ts",

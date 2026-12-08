@@ -1,7 +1,7 @@
 'use client';
 
 import ChipsInput from '@/components/ChipsInput';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
 import CollapsibleSection from '@/components/CollapsibleSection';
@@ -25,8 +25,12 @@ import {
   clipLimitsFor,
   clipsPerWindow,
   perWindowNeedsConfirm,
+  REPLAY_AFTER,
+  REPLAY_BEFORE,
   type ClipPrefs,
 } from '@/lib/clipRules';
+import Slider from '@/components/Slider';
+import { CLIP_EXPIRY_GRACE_MS, clipStorageSummary } from '@/lib/clipStorageRules';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
@@ -853,6 +857,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             </>
           )}
         </p>
+        {(p.clips.obs || view.clipStorage.used > 0) && <ClipStorageBar used={view.clipStorage.used} quota={view.clipStorage.quota} topTier={view.clipTier === CLIP_TOP_TIER} />}
         <div className="grid gap-2 sm:grid-cols-2">
           {CLIP_KINDS.map((k) => (
             <Checkbox
@@ -865,6 +870,12 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             />
           ))}
         </div>
+        <PrefRow
+          title="Replay length"
+          hint="How much of the moment your scene replays keep: seconds before it, and after it for the aftermath. A clip that also records OBS keeps OBS's own length."
+        >
+          <ReplayWindow before={p.clips.before} after={p.clips.after} disabled={busy || !p.clips.on} onSave={(v) => saveClips(v)} />
+        </PrefRow>
         <PrefRow
           title="Share my clips with my clan"
           hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips, and with neither they stay on your computer."
@@ -897,6 +908,73 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         {hide('channel', 'Chat channel', 'Hide friends chat (the chat channel) lines.')}
         {hide('group', 'Group chat', 'Hide your group ironman channel.')}
       </PrefGroup>
+    </div>
+  );
+}
+
+/**
+ * Clip video storage (lib/clipStorage): the person's kept OBS videos against their budget, as a bar.
+ * Past it, the oldest unpinned videos expire after a grace; the words say so before it happens.
+ */
+function ClipStorageBar({ used, quota, topTier }: { used: number; quota: number; topTier: boolean }) {
+  const s = clipStorageSummary(used, quota);
+  const graceDays = Math.round(CLIP_EXPIRY_GRACE_MS / 86_400_000);
+  const tone = s.level === 100 ? 'bg-red-400' : s.level === 80 ? 'bg-amber-400' : 'bg-gold';
+  return (
+    <div className="rounded-lg border border-card-border bg-brown-dark/40 p-3">
+      <div className="flex items-baseline gap-2">
+        <span className="text-[13px] font-semibold text-foreground">Clip storage</span>
+        <span className="ml-auto font-mono text-[12.5px] text-text-muted">{s.text}</span>
+      </div>
+      <div
+        className="mt-2 h-2 overflow-hidden rounded-full bg-card-border/60"
+        role="progressbar"
+        aria-label="Clip storage used"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(s.fill * 100)}
+      >
+        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(s.fill > 0 ? 2 : 0, s.fill * 100)}%` }} />
+      </div>
+      <p className="mt-2 text-[12px] text-text-muted">
+        {s.level === 100
+          ? `Full. Your oldest unpinned clip videos expire ${graceDays} days after you went over; their cards and replays stay. Pinned clips are never expired.`
+          : 'The site keeps your OBS videos so they play here. Pinned clips are never expired.'}
+        {!topTier && (
+          <>
+            {' '}
+            <ClanLink href={SUPPORTER_HREF} className="text-gold hover:text-gold-light">
+              Supporters get more room.
+            </ClanLink>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+/** Two sliders for the replay window; saved a moment after the last change, not on every step. */
+function ReplayWindow({ before, after, disabled, onSave }: { before: number; after: number; disabled: boolean; onSave: (v: { before: number; after: number }) => void }) {
+  const [v, setV] = useState({ before, after });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const change = (next: { before: number; after: number }) => {
+    setV(next);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => onSave(next), 500);
+  };
+  return (
+    <div className="flex w-56 flex-col gap-2 text-[12.5px] text-text-muted">
+      <label className="flex flex-col gap-1">
+        <span>{v.before} seconds before</span>
+        <Slider value={v.before} min={REPLAY_BEFORE.min} max={REPLAY_BEFORE.max} step={1} disabled={disabled} ariaLabel="Seconds before the moment" onChange={(n) => change({ ...v, before: n })} />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span>{v.after} seconds after</span>
+        <Slider value={v.after} min={REPLAY_AFTER.min} max={REPLAY_AFTER.max} step={1} disabled={disabled} ariaLabel="Seconds after the moment" onChange={(n) => change({ ...v, after: n })} />
+      </label>
     </div>
   );
 }

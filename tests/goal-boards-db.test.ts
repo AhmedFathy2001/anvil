@@ -335,19 +335,42 @@ test('a goal takes its own finish-by date', async () => {
   assert.equal(after.goalDue, null);
 });
 
-test('an item goal changes its items in place; other goals have none to change', async () => {
+test('a goal changes what it counts: any item, all items, or another kind; it starts over', async () => {
   const E = await import('../src/lib/goalEditor.ts');
   const { checkGoalAdd } = await import('../src/lib/goalEditorRules.ts');
-  const add = checkGoalAdd({ kind: 'item', itemIds: [21079], itemNames: ['Arcane prayer scroll'] });
+  const { goalBoardPage } = await import('../src/lib/goalBoardView.ts');
+  const add = checkGoalAdd({ kind: 'item', itemIds: [21079], itemNames: ['Arcane prayer scroll'], label: 'Augury / Dex' });
   assert.ok(add.ok);
   assert.equal(await E.addGoal(ids.event, add.tile), null);
-  const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, 'Arcane prayer scroll')));
-  assert.equal(await E.editGoal(ids.event, tile.id, { itemIds: [21079, 21034] }), null);
-  const [after] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
-  assert.deepEqual(JSON.parse(after.trackedItemIds!), [21079, 21034]);
-  assert.ok(await E.editGoal(ids.event, tile.id, { itemIds: [] }), 'an item goal keeps at least one item');
-  const [pk] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, '25m PK')));
-  assert.ok(await E.editGoal(ids.event, pk.id, { itemIds: [1] }), 'a PK goal has no items');
+  const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, 'Augury / Dex')));
+  const line = async () => (await goalBoardPage(ids.event, { live: false }))!.goals.find((g) => g.tileId === tile.id)!;
+
+  // Both scrolls, each needed.
+  const both = { kind: 'item', itemIds: [21079, 21034], itemNames: ['Arcane prayer scroll', 'Dexterous prayer scroll'], match: 'all', label: 'Augury / Dex' };
+  assert.equal(await E.editGoal(ids.event, tile.id, { retrack: both, due: '2099-01-01' }), null);
+  let [row] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.equal(row.trackedItemIds, null);
+  assert.deepEqual(JSON.parse(row.itemRequirements!).map((r: { itemId: number; requiredAmount: number }) => [r.itemId, r.requiredAmount]), [[21079, 1], [21034, 1]]);
+  assert.equal(row.label, 'Augury / Dex', 'the name it was given stays');
+  const l = await line();
+  assert.equal(l.itemMatch, 'all');
+  assert.deepEqual(l.items!.map((i) => i.name), ['Arcane prayer scroll', 'Dexterous prayer scroll']);
+  assert.match(l.tracks, /every one of Arcane prayer scroll and Dexterous prayer scroll/);
+
+  // Back to either one.
+  assert.equal(await E.editGoal(ids.event, tile.id, { retrack: { ...both, match: 'any' } }), null);
+  [row] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual([JSON.parse(row.trackedItemIds!), row.itemRequirements, row.requiredAmount], [[21079, 21034], null, 1]);
+
+  // Another kind altogether: a level. A hand-ticked finish of the old goal doesn't carry over.
+  await db.update(s.tiles).set({ tileType: 'standard', trackedItemIds: null, requiredAmount: null }).where(eq(s.tiles.id, tile.id));
+  const [team] = await db.select().from(s.teams).where(eq(s.teams.eventId, ids.event)).limit(1);
+  await db.insert(s.completions).values({ tileId: tile.id, teamId: team.id }).onConflictDoNothing();
+  assert.equal(await E.editGoal(ids.event, tile.id, { retrack: { kind: 'level', metric: 'prayer', target: '77', label: '' } }), null);
+  [row] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
+  assert.deepEqual([row.tileType, row.trackedStat, row.statGoal, row.label, row.goalDue], ['standard', 'level:prayer', 77, '77 Prayer', '2099-01-01']);
+  assert.equal((await db.select().from(s.completions).where(eq(s.completions.tileId, tile.id))).length, 0, 'it starts over');
+  assert.ok(await E.editGoal(ids.event, tile.id, { retrack: { kind: 'item', itemIds: [] } }), 'a goal with no items is refused');
 });
 
 test('helpers: one link from the owner; a helper edits but never owns', async () => {

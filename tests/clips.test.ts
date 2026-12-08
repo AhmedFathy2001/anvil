@@ -27,6 +27,7 @@ import {
   countsTowardLimit,
   newClipStatus,
   normalizeClipPrefs,
+  replayWindow,
   observedClipCandidates,
   parseClipMoments,
   pkCandidates,
@@ -45,7 +46,7 @@ const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
 test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clog/ca ticked, sharing on', () => {
-  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false };
+  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5 };
   assert.deepEqual(normalizeClipPrefs(null), fresh);
   assert.deepEqual(normalizeClipPrefs({}), fresh);
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
@@ -60,6 +61,8 @@ test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clo
     kinds: ['pet', 'death'],
     share: false,
     perWindow: false,
+    before: 25,
+    after: 5,
   });
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
 });
@@ -436,4 +439,13 @@ test('ally deaths: no name, a wipe is one clip (60 s), and one ally clip per 2 m
   assert.ok(later.skips[0].retryIn! > 0 && later.skips[0].retryIn! <= ALLY_COOLDOWN_MS / 1000);
   // Unticked: nothing.
   assert.equal(planClips(got, [], { ...prefs, kinds: [] }, now).fresh.length, 0);
+});
+
+test('replay window: member before/after for replay-only clips; OBS clips end at their own save time', () => {
+  assert.deepEqual(replayWindow({ before: 20, after: 5 }, 100_000, false), { saveAt: 105_000, back: 25_000 });
+  assert.deepEqual(replayWindow({ before: 20, after: 5 }, 100_000, true), { saveAt: 103_000, back: 23_000 });
+  assert.equal(normalizeClipPrefs({ before: 999, after: -4 }).before, 45);
+  assert.equal(normalizeClipPrefs({ before: 999, after: -4 }).after, 0);
+  assert.equal(normalizeClipPrefs({}).before, 25);
+  assert.equal(normalizeClipPrefs({ after: 'x' }).after, 5);
 });

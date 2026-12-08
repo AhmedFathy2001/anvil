@@ -51,8 +51,12 @@ export interface GoalLine {
   dueText: string | null;
   /** In words, what counts toward it: what the edit form shows, so nobody mistakes it for manual. */
   tracks: string;
-  /** An item goal's items (any of them counts); null for other kinds. */
+  /** An item goal's items; null for other kinds (and for a hand-built collection it can't edit). */
   items: { id: number; name: string }[] | null;
+  /** 'any': one of the items counts; 'all': every one of them is needed. Null when not an item goal. */
+  itemMatch: 'any' | 'all' | null;
+  /** An item goal's number: how many in all ('any'), or of each item ('all'). Null for other kinds. */
+  itemCount: number | null;
 }
 
 export interface GoalFeedLine {
@@ -137,7 +141,9 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
   const names = anyItems ? await Promise.race([itemNames().catch(() => none), new Promise<Map<number, string>>((r) => setTimeout(() => r(none), 2000))]) : none;
   const goals: GoalLine[] = [];
   for (const tile of tileRows) {
-    const items = tile.tileType === 'drop' && tile.trackedItemIds ? parseItemIds(tile.trackedItemIds).map((id) => ({ id, name: names.get(id) ?? `Item ${id}` })) : null;
+    const allOf = tile.tileType === 'drop' && !tile.trackedItemIds ? allOfItems(tile.itemRequirements, tile.groupMode) : null;
+    const items = allOf ?? (tile.tileType === 'drop' && tile.trackedItemIds ? parseItemIds(tile.trackedItemIds).map((id) => ({ id, name: names.get(id) ?? `Item ${id}` })) : null);
+    const itemMatch: GoalLine['itemMatch'] = allOf ? 'all' : items ? 'any' : null;
     const view = mine ? await tileProgressView(event, tile, mine, { hidden: false }) : null;
     const team = view?.teams.find((t) => t.teamId === mine?.teamId);
     const current = team?.current ?? 0;
@@ -162,7 +168,9 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
       doneOn: done ? goalDoneOn(doneAt.get(tile.id)) : null,
       due: tile.goalDue ?? null,
       dueText: done ? null : goalDueText(tile.goalDue),
-      tracks: goalTracksText(tile, items),
+      tracks: goalTracksText(tile, items, itemMatch ?? 'any'),
+      itemMatch,
+      itemCount: allOf ? allOfCount(tile.itemRequirements) : items ? tile.requiredAmount ?? 1 : null,
       items,
       percent: goalPercent(line),
       text: goalProgressText(line),
@@ -256,6 +264,35 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
     media,
     invite: !rules.noBoardInvite,
   };
+}
+
+/**
+ * An all-of-these item goal's items: ungrouped requirements only, the shape the goals editor writes.
+ * A collection built elsewhere (sets, groups) isn't one the goal editor can rewrite, so it gives null.
+ */
+function allOfItems(raw: string | null, groupMode: string | null): { id: number; name: string }[] | null {
+  if (!raw || groupMode) return null;
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (!Array.isArray(v) || v.length === 0) return null;
+    const out: { id: number; name: string }[] = [];
+    for (const r of v as { itemId?: unknown; name?: unknown; group?: unknown }[]) {
+      if (r.group || !Number.isInteger(r.itemId)) return null;
+      out.push({ id: r.itemId as number, name: typeof r.name === 'string' ? r.name : `Item ${r.itemId}` });
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function allOfCount(raw: string | null): number {
+  try {
+    const n = Number((JSON.parse(raw ?? '[]') as { requiredAmount?: unknown }[])[0]?.requiredAmount);
+    return Number.isInteger(n) && n > 0 ? n : 1;
+  } catch {
+    return 1;
+  }
 }
 
 function parseItemIds(raw: string): number[] {
