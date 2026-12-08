@@ -33,9 +33,11 @@ test('only the verified owner or platform staff manage a character’s boards', 
   assert.equal(mayManageGoals(null, claimed), false);
 });
 
-test('a goals host opens a board’s tiles and settings only', () => {
+test('a goals host opens a board’s tile editor and overlay only', () => {
   assert.equal(goalsAllowsAdminPath('/admin/events/53/tiles'), true);
   assert.equal(goalsAllowsAdminPath('/admin/events/53/settings/stream'), true);
+  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings'), false, 'settings are on the goals page');
+  assert.equal(goalsAllowsAdminPath('/admin/events/53/settings/access'), false);
   assert.equal(goalsAllowsAdminPath('/admin/events/53'), false);
   assert.equal(goalsAllowsAdminPath('/admin/dashboard'), false);
   assert.equal(goalsAllowsAdminPath('/admin/events/53/teams'), false);
@@ -72,4 +74,24 @@ test('the goals overlay lists unfinished goals first and caps the list', async (
   assert.equal(out.done, 1);
   assert.equal(out.total, 3);
   assert.deepEqual(goalsPayload([], 5), { notice: 'No goals yet' });
+});
+
+test('the goals page editor turns plain choices into tiles', async () => {
+  const { checkGoalAdd, isManualGoal } = await import('../src/lib/goalEditorRules.ts');
+  const total = checkGoalAdd({ kind: 'level', metric: 'overall', target: '1,500' });
+  assert.ok(total.ok);
+  assert.deepEqual([total.tile.label, total.tile.trackedStat, total.tile.statGoal, total.tile.statBasis], ['1,500 total level', 'level:overall', 1500, 'milestone']);
+  assert.equal(checkGoalAdd({ kind: 'level', metric: 'slayer', target: 120 }).ok, false);
+  const kc = checkGoalAdd({ kind: 'kc', metric: 'vorkath', target: 500 });
+  assert.ok(kc.ok && kc.tile.label === '500 Vorkath kills' && kc.tile.statType === 'boss');
+  const item = checkGoalAdd({ kind: 'item', itemIds: [21079, 21034], itemNames: ['Arcane prayer scroll', 'Dexterous prayer scroll'], label: 'Augury / Dex' });
+  assert.ok(item.ok && item.tile.label === 'Augury / Dex' && item.tile.trackedItemIds === '[21079,21034]' && item.tile.requiredAmount === 1);
+  const shards = checkGoalAdd({ kind: 'item', itemIds: [11931], itemNames: ['Malediction shard 1'], target: '30' });
+  assert.ok(shards.ok && shards.tile.label === '30 Malediction shard 1' && shards.tile.requiredAmount === 30);
+  const ca = checkGoalAdd({ kind: 'ca', metric: 'elite' });
+  assert.ok(ca.ok && ca.tile.targetNpcs === '["Tier: Elite"]' && ca.tile.label === 'Elite combat achievements');
+  assert.equal(checkGoalAdd({ kind: 'clog', metric: 'Nowhere' }, ['Barrows Chests']).ok, false);
+  assert.equal(checkGoalAdd({ kind: 'custom', label: '  ' }).ok, false);
+  const hair = checkGoalAdd({ kind: 'custom', label: 'Hair' });
+  assert.ok(hair.ok && isManualGoal({ tileType: hair.tile.tileType, trackedStat: hair.tile.trackedStat ?? null }));
 });

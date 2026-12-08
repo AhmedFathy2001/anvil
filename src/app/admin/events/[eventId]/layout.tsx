@@ -76,6 +76,10 @@ export default async function EventLayout({
     if (!(await isEventTreasurer(session!.userId, id))) redirect(await clanHref('/admin/events'));
   }
 
+  // A GOALS board (lib/goalBoards) has none of the event admin: no rail, hero, checklist or tabs.
+  // Only its advanced tile editor and stream overlay open here, under the admin layout's back link.
+  if (isGoalsHost(await resolveClanById(event.clanId))) return <div className="min-w-0">{children}</div>;
+
   // A friends event's invite link, minted on first look for a board made before links existed.
   const friendsToken = (await friendsHostOfEventKind(event.clanId)) ? await ensureInviteToken(id) : null;
   const friendsApiBase = friendsToken ? await clanPrefix() : '';

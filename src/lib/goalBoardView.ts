@@ -12,6 +12,8 @@ import { statUnit } from '@/lib/tileKinds';
 import { tileProgressView } from '@/lib/tileTrackerView';
 import { connectedAccountsForPlayer, withLive } from '@/lib/connectedAccounts';
 import { goalBoard } from '@/lib/goalBoards';
+import { deriveTileIcon } from '@/lib/tileIcons';
+import { isManualGoal } from '@/lib/goalEditorRules';
 import { goalDeadlineText, goalPercent, goalProgressText } from '@/lib/goalBoardRules';
 
 export interface GoalSide {
@@ -33,6 +35,8 @@ export interface GoalLine {
   percent: number;
   text: string;
   done: boolean;
+  /** Ticked off by hand: nothing tracks it (lib/goalEditorRules isManualGoal). */
+  manual: boolean;
 }
 
 export interface GoalFeedLine {
@@ -114,7 +118,8 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean } = 
       sides,
       label: tile.label,
       description: tile.description,
-      icon: tile.icon,
+      icon: deriveTileIcon(tile),
+      manual: isManualGoal(tile),
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,

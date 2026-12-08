@@ -1,0 +1,123 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Input from '@/components/Input';
+import DateTimePicker from '@/components/DateTimePicker';
+import { useDialog } from '@/components/Confirm';
+import ChallengeButton from './ChallengeButton';
+
+/**
+ * The owner's tools, kept small so the page stays the goals: rename the board or move its end date,
+ * the stream overlay, a head-to-head challenge, and the full tile editor for anything unusual.
+ */
+export default function BoardTools({
+  boardId,
+  name,
+  endDay,
+  overlayHref,
+  advancedHref,
+  canChallenge,
+}: {
+  boardId: number;
+  name: string;
+  /** The end date as 'YYYY-MM-DD', or '' for none. */
+  endDay: string;
+  overlayHref: string;
+  advancedHref: string;
+  canChallenge: boolean;
+}) {
+  const router = useRouter();
+  const { confirm } = useDialog();
+  const [open, setOpen] = useState(false);
+  const [draftName, setDraftName] = useState(name);
+  const [deadline, setDeadline] = useState(endDay);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const today = new Date().toISOString().slice(0, 10);
+
+  async function send(method: 'PATCH' | 'DELETE', body?: object) {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/goals/boards/${boardId}`, {
+        method,
+        headers: body ? { 'content-type': 'application/json' } : undefined,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const data: { error?: string } = await res.json().catch(() => ({}));
+      if (!res.ok) return setError(data.error ?? 'That didn’t work. Try again.');
+      if (method === 'DELETE') return window.location.assign('/goals');
+      setOpen(false);
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    const ok = await confirm({
+      title: 'Delete this board?',
+      body: 'Its goals and their progress go with it. This can’t be undone.',
+      confirmLabel: 'Delete board',
+      tone: 'danger',
+    });
+    if (ok) await send('DELETE');
+  }
+
+  const link = 'text-sm font-semibold text-text-muted hover:text-gold';
+  return (
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <button type="button" onClick={() => setOpen(!open)} className={link} aria-expanded={open}>
+          Edit board
+        </button>
+        <a href={overlayHref} /* clan-prefix: platform -- the board's own host, named */ className={link}>
+          Stream overlay
+        </a>
+        <a href={advancedHref} /* clan-prefix: platform -- the board's own host, named */ className={link}>
+          Advanced editor
+        </a>
+        {canChallenge && <ChallengeButton eventId={boardId} />}
+      </div>
+      {open && (
+        <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-[13px] font-medium">Board name</span>
+              <Input className="mt-1" value={draftName} maxLength={60} onChange={(e) => setDraftName(e.target.value)} />
+            </label>
+            <label className="block">
+              <span className="text-[13px] font-medium">Finish by</span>
+              <div className="mt-1">
+                <DateTimePicker dateOnly value={deadline} onChange={setDeadline} min={today} placeholder="No end date" ariaLabel="Finish by" />
+              </div>
+              {deadline && (
+                <button type="button" onClick={() => setDeadline('')} className="mt-1 text-[12px] text-text-dim hover:text-gold">
+                  No end date
+                </button>
+              )}
+            </label>
+          </div>
+          <div className="mt-5 flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={busy || !draftName.trim()}
+              onClick={() => send('PATCH', { name: draftName, deadline: deadline || null })}
+              className="rounded-xl bg-gold px-5 py-2.5 text-sm font-semibold text-brown-dark hover:bg-gold-light disabled:opacity-50"
+            >
+              {busy ? 'Saving…' : 'Save'}
+            </button>
+            <button type="button" onClick={() => setOpen(false)} className="text-sm text-text-muted hover:text-gold">
+              Cancel
+            </button>
+            <button type="button" onClick={remove} disabled={busy} className="ml-auto text-sm font-semibold text-accent-red/80 hover:text-accent-red">
+              Delete board
+            </button>
+          </div>
+          {error && <p className="mt-3 text-sm text-accent-red">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}

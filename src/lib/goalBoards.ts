@@ -205,9 +205,13 @@ export async function createGoalBoard(opts: {
     .returning({ id: events.id });
   const [team] = await db.insert(teams).values({ eventId: event.id, name: account.rsn, color: '#d4a017' }).returning({ id: teams.id });
   const seatId = await seatEventPlayer({ clanId: host.id, eventId: event.id, accountId: opts.accountId });
-  await db.insert(eventParticipants).values({ eventId: event.id, clanMemberId: seatId, accountId: opts.accountId, name: account.rsn, teamId: team.id });
-  // The starting line for level and kill-count goals (lib/startingStats), after the response.
-  void import('@/lib/startingStats').then((m) => m.captureStartingStats(event.id)).catch(() => {});
+  const [player] = await db
+    .insert(eventParticipants)
+    .values({ eventId: event.id, clanMemberId: seatId, accountId: opts.accountId, name: account.rsn, teamId: team.id })
+    .returning({ id: eventParticipants.id });
+  // The starting line for level and kill-count goals (lib/startingStats), after the response. Named
+  // by id: without ids it only takes players seated AFTER the start, and this one is seated with it.
+  void import('@/lib/startingStats').then((m) => m.captureStartingStats(event.id, [player.id])).catch(() => {});
   return { ok: true, eventId: event.id, host };
 }
 
