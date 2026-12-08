@@ -32,7 +32,7 @@ export default function ReplayPlayer({ id }: { id: number }) {
 
   useEffect(() => {
     fetch(`/api/replays/${id}`)
-      .then(async (r) => (r.ok ? setReplay((await r.json()) as Replay) : setError(r.status === 404 ? 'This replay isn’t there, or isn’t yours to see.' : 'Couldn’t load the replay.')))
+      .then(async (r) => (r.ok ? setReplay((await r.json()) as Replay) : setError(r.status === 404 ? 'This replay isn’t there, or isn’t yours to see.' : `Couldn’t load the replay (${r.status}).`)))
       .catch(() => setError('Couldn’t load the replay.'));
   }, [id]);
 

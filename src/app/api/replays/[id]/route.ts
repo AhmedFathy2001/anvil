@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
 import { publicClipFor } from '@/lib/clipFeed';
-import { replayOf } from '@/lib/clipReplay';
+import { parseReplay, replayOf } from '@/lib/clipReplay';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -22,9 +22,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!replay) return notFound();
   const mine = session?.userId === replay.userId;
   if (!mine && !(await publicClipFor(id, session ? { playerId: session.playerId, userId: session.userId } : null))) return notFound();
-  return new NextResponse(new Uint8Array(replay.data), {
-    headers: { 'Content-Type': 'application/json', 'Content-Encoding': 'gzip', 'Cache-Control': 'private, max-age=3600' },
-  });
+  // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
+  const parsed = parseReplay(replay.data);
+  if (!parsed) return notFound();
+  return NextResponse.json(parsed, { headers: { 'Cache-Control': 'private, max-age=3600' } });
 }
 
 function notFound() {
