@@ -263,7 +263,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
           const w = p && toWorld(p);
           if (w) dots.push({ ...w, kind: key.startsWith('n') ? 1 : 2 });
         }
-        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw: playback.gameView().yaw, dots };
+        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw: playback.gameView().yaw, dots, pointer: playback.pointer() };
       };
       setScene({ view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world });
       setFollowing(me?.[0] ?? null);

@@ -346,6 +346,61 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
 /** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
+  return [...interfaceRegions(frame, layout, t), ...pointerRegions(layout)];
+}
+
+/**
+ * The cursor and click crosses, over everything: the cross the client draws for 400 ms where a click
+ * landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
+ */
+function pointerRegions(layout: HudLayout): HudRegion[] {
+  const p = layout.world?.pointer;
+  if (!p) return [];
+  const out: HudRegion[] = [];
+  const crosses = layout.assets.frames(SPRITE_CROSS);
+  for (const c of p.crosses) {
+    const f = crosses?.[(c.red ? 4 : 0) + Math.min(3, Math.floor(c.age / 100))];
+    if (!f) continue;
+    const sf = new Surface(f.canvasWidth, f.canvasHeight);
+    sf.sprite(f, 0, 0);
+    out.push({ x: Math.round((c.x - 8) * layout.scale), y: Math.round((c.y - 8) * layout.scale), surface: sf });
+  }
+  if (p.x >= 0) out.push({ x: Math.round(p.x * layout.scale), y: Math.round(p.y * layout.scale), surface: cursorSurface() });
+  return out;
+}
+
+/** The click crosses. */
+const SPRITE_CROSS = 299;
+
+/** A plain arrow pointer (white, black edge), as a screen recording shows the system cursor. */
+const ARROW = [
+  'X',
+  'XX',
+  'X.X',
+  'X..X',
+  'X...X',
+  'X....X',
+  'X.....X',
+  'X......X',
+  'X.......X',
+  'X........X',
+  'X.....XXXXX',
+  'X..X..X',
+  'X.X X..X',
+  'XX  X..X',
+  'X    X..X',
+  '     X..X',
+  '      XX',
+];
+let arrow: Surface | null = null;
+function cursorSurface(): Surface {
+  if (arrow) return arrow;
+  arrow = new Surface(11, ARROW.length);
+  ARROW.forEach((row, y) => [...row].forEach((ch, x) => ch !== ' ' && arrow!.plot(x, y, ch === 'X' ? 0x000000 : 0xffffff)));
+  return arrow;
+}
+
+function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (layout.modern && layout.world) return renderModern(frame, layout, layout.modern, layout.world, t);
   const { panel, orbs } = hudRects(layout);
   const a = layout.assets;
