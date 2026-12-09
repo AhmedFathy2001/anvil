@@ -15,6 +15,8 @@ export interface DropProgress {
   note?: string;
   /** A combo's full view — the detail modal lists its parts from it. */
   combo?: ComboView;
+  /** Any credit counted, even when `current` (sets done, say) is still 0: the board's "In progress". */
+  started?: boolean;
 }
 
 /** A completion as the board holds it — enough to tell which team finished which part. */
@@ -99,7 +101,13 @@ export function dropProgressFor(tiles: Tile[], submissions: Submission[], comple
             currentAmount: tileSubs.filter((s) => s.itemId === r.itemId).reduce((sum, s) => sum + s.amount, 0),
           }));
           const p = collectionCellProgress(evaluateCollection(items, tile.groupMode, tile.setsRequired));
-          dropProgress.set(tile.id, { current: p.current, required: p.required, text: p.text });
+          dropProgress.set(tile.id, {
+            current: p.current,
+            required: p.required,
+            text: p.text,
+            // Seven of the eight Barrows pieces is no set done yet, but the tile is well under way.
+            started: items.some((it) => it.currentAmount > 0),
+          });
           perItemProgressMap.set(tile.id, items);
         }
       }

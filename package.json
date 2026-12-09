@@ -25,6 +25,7 @@
     "db:studio": "drizzle-kit studio",
     "test": "node scripts/test-all.mjs",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
+    "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",
     "test:clips": "npx tsx --test tests/clips.test.ts",
     "test:clipfit": "npx tsx --test tests/clip-fit.test.ts",
     "test:clipfeed": "npx tsx --test tests/clip-feed.test.ts",
