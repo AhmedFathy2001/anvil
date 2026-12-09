@@ -23,6 +23,12 @@ export const SESSION_USER_MAX_BYTES = 256 * 1024 * 1024;
 export const SESSIONS_PER_DAY = 60;
 /** The longest stretch loaded or cut at once: the studio draws it whole. */
 export const SESSION_WINDOW_MAX_MS = 5 * 60_000;
+/** The longest stretch one chunk may hold (the plugin cuts every 45 s from a 60 s tape). */
+export const SESSION_CHUNK_MAX_SPAN_MS = 90_000;
+/** Chunks read for one window: enough to cover it at the plugin's 45 s cadence, with slack. */
+export const SESSION_WINDOW_MAX_CHUNKS = Math.ceil(SESSION_WINDOW_MAX_MS / 45_000) + 3;
+/** And at most this many stored (compressed) bytes read for one window. */
+export const SESSION_WINDOW_MAX_BYTES = 6 << 20;
 /** A cut's gzipped replay may be at most this. */
 export const SESSION_CUT_MAX_BYTES = 3 * 1024 * 1024;
 /** Clips cut from sessions one person may keep. */
@@ -106,6 +112,8 @@ export function chunkSummary(r: LooseReplay, startMs: number): ChunkSummary | st
   const toMs = prev;
   // A minute of slack before: the tape may hold a tick from just before the switch.
   if (fromMs < startMs - 60_000 || toMs > startMs + SESSION_MAX_MS) return 'Outside the session';
+  // A chunk is cut every 45 s from a 60 s tape: one claiming a longer stretch isn't one.
+  if (toMs - fromMs > SESSION_CHUNK_MAX_SPAN_MS) return 'Chunk too long';
   const moments: SessionMoment[] = [];
   for (const e of replayEvents(r.frames)) {
     const keep = e.kind === 'kill' || e.kind === 'death' || e.kind === 'drop' || e.kind === 'level' || (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);

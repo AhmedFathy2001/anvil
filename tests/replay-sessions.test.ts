@@ -169,3 +169,8 @@ test('overview: chunk moments joined as offsets, odd entries skipped; names, len
   assert.equal(sessionLive(4, NOW - 60_000, NOW), false);
   assert.equal(sessionLive(null, NOW - 11 * 60_000, NOW), false);
 });
+
+test('a chunk claiming more than 90 s is refused', () => {
+  const frames = [[1_000_000, 0, [], [], [], null, 0], [1_000_000 + 120_000, 0, [], [], [], null, 0]];
+  assert.equal(chunkSummary({ frames } as never, 1_000_000), 'Chunk too long');
+});

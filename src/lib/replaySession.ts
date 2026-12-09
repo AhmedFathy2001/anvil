@@ -11,6 +11,8 @@ import {
   SESSION_CUTS_MAX,
   SESSION_RETENTION_MS,
   SESSIONS_PER_DAY,
+  SESSION_WINDOW_MAX_BYTES,
+  SESSION_WINDOW_MAX_CHUNKS,
   assembleWindow,
   chunkAllowed,
   chunkSummary,
@@ -178,12 +180,15 @@ export async function sessionWindow(userId: number, id: number, from: number, to
   const toAbs = start + w.to;
   // Chunks that reach the window (the first one's earlier ticks build its interface).
   const rows = await db
-    .select({ data: replaySessionChunks.data })
+    .select({ data: replaySessionChunks.data, bytes: replaySessionChunks.bytes })
     .from(replaySessionChunks)
     .where(and(eq(replaySessionChunks.sessionId, id), gte(replaySessionChunks.toMs, fromAbs), lte(replaySessionChunks.fromMs, toAbs)))
     .orderBy(asc(replaySessionChunks.seq))
-    .limit(40);
-  const chunks = rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
+    .limit(SESSION_WINDOW_MAX_CHUNKS);
+  // Held to SESSION_WINDOW_MAX_BYTES stored in all (each chunk was already capped when it came).
+  let held = 0;
+  const kept = rows.filter((r) => (held += r.bytes) <= SESSION_WINDOW_MAX_BYTES);
+  const chunks = kept.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
   const replay = assembleWindow(chunks, fromAbs, toAbs);
   return replay ? { replay, from: w.from, to: w.to, row } : null;
 }
