@@ -592,7 +592,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
-    const s = viewPixelScale(viewAt(ms), h);
+    const s = viewPixelScale(viewAt(ms), h, w);
     const p = new THREE.Vector3();
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();

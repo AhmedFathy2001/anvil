@@ -147,7 +147,8 @@ export default function HudOverlay({
       // Recordings with the whole interface: drawn as the client drew it, at the recorded size scaled
       // to this canvas and centred the way the game view is (so the two line up as a screen capture would).
       const rec = frame.state.ui;
-      const recScale = rec ? h / rec.canvas[1] : 0;
+      // Fit whole: by height, or by width when the player's window was wider than this canvas (the 3D view does the same, fitFov).
+      const recScale = rec ? Math.min(h / rec.canvas[1], w / rec.canvas[0]) : 0;
       const place = rec ? { x: (w - rec.canvas[0] * recScale) / 2, y: (h - rec.canvas[1] * recScale) / 2 } : undefined;
       const layout = rec
         ? {

@@ -87,10 +87,23 @@ export function viewFov(v: GameView): number {
   return (2 * Math.atan(v.height / 2 / v.scale) * 180) / Math.PI;
 }
 
+/**
+ * The field of view that shows the whole recorded window on a canvas of `aspect`: the recorded one,
+ * widened when the canvas is narrower than the player's window (it fits by width then, with more
+ * scene above and below instead of losing the sides).
+ */
+export function fitFov(v: GameView, aspect: number): number {
+  const fov = viewFov(v);
+  const rec = v.height > 0 ? v.width / v.height : aspect;
+  if (!(aspect > 0) || aspect >= rec) return fov;
+  return (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (rec / aspect)) * 180) / Math.PI;
+}
+
 /** How many canvas pixels one viewport pixel is on a canvas `h` tall showing view `v`. */
-export function viewPixelScale(v: GameView, h: number): number {
+export function viewPixelScale(v: GameView, h: number, w?: number): number {
   // Just under the recorded size, 1x, as the interface does (hud hudScaleFor): sprites stay whole pixels.
-  const s = h / v.height;
+  // A canvas narrower than the player's window fits it by width (fitFov), else by height.
+  const s = w && v.width > 0 ? Math.min(h / v.height, w / v.width) : h / v.height;
   return s >= 0.85 && s < 1 ? 1 : s;
 }
 
