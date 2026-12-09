@@ -37,6 +37,7 @@ const MAP_MASK_SPRITE = 1178;
 const COMPASS_MASK_SPRITE = 1179;
 const MASK_SPRITES = new Set([MAP_MASK_SPRITE, COMPASS_MASK_SPRITE]);
 /** The client's content types for the minimap and compass widgets. */
+const ORB_DRAIN_SPRITE = 1059;
 const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
@@ -51,10 +52,14 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
     if (it.k === 'sprite') {
       // The minimap's and compass's masks: the client cuts them out with these, never draws them.
       if (MASK_SPRITES.has(it.sprite)) continue;
+      // An orb's drained part, from a clip that didn't say how much: whole, it blacks the orb out.
+      if (it.sprite === ORB_DRAIN_SPRITE && !it.rows) continue;
       const s = a.sprite(it.sprite);
       if (!s) continue;
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
-      if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
+      // The clip is in the sprite canvas's own rows.
+      if (it.rows) sf.sprite(s, x, y, alpha, [it.rows[0] - it.y, it.rows[1] - it.y]);
+      else if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
       else sf.spriteScaled(s, x, y, it.w, it.h);
     } else if (it.k === 'item') drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
     else if (it.k === 'engine') continue;
