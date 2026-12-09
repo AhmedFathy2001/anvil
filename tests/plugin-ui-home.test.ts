@@ -621,21 +621,10 @@ test('a Boss Rush page spells out its rules and scores in points', async () => {
   assert.match(shut, /"Show"/);
 });
 
-test('a goals board is the character’s own list: its own card, never counted as a live board', () => {
-  const goals = (eventId: number, done: number, total: number, openGoals: string[]) => ({ eventId, name: 'My goals', clan: 'g-x', clanName: 'dead person', teamId: 1, teamName: 'dead person', tilesComplete: done, tilesTotal: total, pointsScored: false, goals: true as const, openGoals });
-  const ui = homeUi(base({ clanName: 'AFK' } as HomeConfig, { live: false, myBoards: [goals(54, 0, 1, ['Augury / Dex'])] }));
-  const all = texts(ui);
-  assert.ok(all.includes('Your goals'));
-  assert.ok(all.includes('Augury / Dex') && all.includes('0 of 1 done'));
-  assert.ok(!all.some((t) => /live board/.test(t)), 'not a live board');
-  assert.ok(!all.some((t) => /pts|tiles/.test(t)), 'goals, not points or tiles');
-  const site = walk(ui).find((n) => (n.on as { a?: string } | undefined)?.a === 'site');
-  assert.deepEqual(site?.on, { a: 'site', path: '/goals/54' });
-  // Many goals: a bar, the first few by name, and how many more.
-  const many = texts(homeUi(base({ clanName: 'AFK' } as HomeConfig, { live: false, myBoards: [goals(55, 2, 8, ['A', 'B', 'C'])] })));
-  assert.ok(many.includes('and 3 more') && many.includes('2 of 8 done'));
-  const done = texts(homeUi(base({ clanName: 'AFK' } as HomeConfig, { live: false, myBoards: [goals(56, 4, 4, [])] })));
-  assert.ok(done.includes('All 4 done'));
+test('a goals board is not a clan event: the Clan tab leaves it out (it lives on the You tab)', () => {
+  const goals = { eventId: 54, name: 'My goals', clan: 'g-x', clanName: 'dead person', teamId: 1, teamName: 'dead person', tilesComplete: 0, tilesTotal: 1, pointsScored: false, goals: true as const, openGoals: ['Augury / Dex'] };
+  const all = texts(homeUi(base({ clanName: 'AFK' } as HomeConfig, { live: false, myBoards: [goals] })));
+  assert.ok(!all.some((t) => /live board|My goals|Augury/.test(t)), all.join(' | '));
 });
 
 test('a goals board opened as a board page is its goals: no feed, chat, teams or points', () => {

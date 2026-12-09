@@ -6,7 +6,8 @@ import type { LuckLine, PageBestRow } from '@/lib/logPageFacts';
 
 import { type Action, type Color, type Node, backRow, button, card, col, count, fmt, gap, header, icon, muted, percent, row, seg, text } from './nodes';
 import { SKILL_GRID, backHeader, profilePath } from './playerCardUi';
-import { CORAL, FAINT, chip, progressRow, section, small, title } from './sections';
+import { CORAL, FAINT, GOLD, SOFT, chip, clip, progressRow, section, small, title } from './sections';
+import { goalBoardPath } from '@/lib/goalBoardRules';
 
 // The rest of the player side of the panel: a log page's items, combat achievements, two players
 // side by side, and goals (was PlayerCardView/PlayerCardCas/CompareView/GoalsView.java). Pure.
@@ -309,13 +310,46 @@ export function compareUi(me: PlayerCard, them: PlayerCard): Node {
 
 // ---- Goals --------------------------------------------------------------------------------------
 
-/** The You tab's goals: "99 Slayer", "500 Vorkath", "Barrows log complete". Lives in slot `goals`. */
-export function goalsUi(goals: GoalView[], error: string | null): Node {
+/** One of the character's goals boards, as the You tab lists it (lib/goalBoardView goalBoardPage). */
+export interface GoalBoardBrief {
+  eventId: number;
+  name: string;
+  done: number;
+  goals: { label: string; text: string; percent: number; done: boolean; dueText: string | null }[];
+}
+
+/** Open goals a board shows on the You tab before "N more on the website". */
+const BOARD_GOALS_SHOWN = 5;
+
+/** A goals board under the You tab's goals: its open goals as rows, the rest one tap away on the site. */
+function goalBoardBlock(b: GoalBoardBrief, named: boolean): Node[] {
+  const open = b.goals.filter((g) => !g.done);
+  const site: Action = { a: 'site', path: goalBoardPath(b.eventId) };
+  const out: Node[] = [];
+  if (named) out.push(gap(4), row(text(clip(b.name, 24), GOLD, { font: 'bold' }), undefined, small(`${count(b.done)} of ${count(b.goals.length)} done`, SOFT)));
+  if (!b.goals.length) out.push(muted('No goals on this board yet.'));
+  else if (!open.length) out.push(chip(`All ${count(b.goals.length)} done`, 'green'));
+  for (const g of open.slice(0, BOARD_GOALS_SHOWN)) {
+    out.push(
+      col([
+        text(g.label, 'white', { wrap: true }),
+        text([g.text, g.dueText].filter(Boolean).join(', '), g.dueText?.startsWith('Was') ? CORAL : FAINT, { font: 'small', wrap: true }),
+        { t: 'bar', pct: g.percent, color: 'brand', h: 6, bg: 'panel' },
+      ], { gap: 3 }),
+    );
+  }
+  const rest = open.length - BOARD_GOALS_SHOWN;
+  out.push(row(undefined, undefined, text(rest > 0 ? `${count(rest)} more on the website` : 'Open on the website', 'muted', { font: 'small', on: site, tip: `Open ${b.name} on the Anvil website` })));
+  return out;
+}
+
+/** The You tab's goals: "99 Slayer", "500 Vorkath", "Barrows log complete", then the character's goals boards. Lives in slot `goals`. */
+export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoardBrief[] = []): Node {
   // Each goal a progress row: the target, how far (coral when behind or overdue), a bar; a goal
   // reached is a green "Done" chip. Remove is on the row's right-click menu.
   const parts: Node[] = [title('Goals')];
   if (error) parts.push(text(error, 'error', { wrap: true }));
-  if (!goals.length) parts.push(muted('Nothing set yet — 99 a skill, a KC to hit, a log page to finish.', { wrap: true }));
+  if (!goals.length && !boards.length) parts.push(muted('Nothing set yet — 99 a skill, a KC to hit, a log page to finish.', { wrap: true }));
   for (const g of goals) {
     const remove = { label: 'Remove this goal', on: { a: 'post' as const, act: 'goal-remove', args: { id: String(g.id) }, into: 'goals' } };
     // The name on its own wrapped line; under it "2 / 11" and "due 12 Nov 2027" muted, the days left
@@ -347,6 +381,10 @@ export function goalsUi(goals: GoalView[], error: string | null): Node {
       lit: sure,
     });
   }
+  // The goals boards' goals sit with the rest: a board of one goal is a goal, not a board of its own.
+  // A board's name heads its goals only where telling them apart matters.
+  const named = boards.length > 1 || goals.length > 0;
+  for (const b of boards) parts.push(...goalBoardBlock(b, named));
   parts.push(button('+ New goal', { a: 'load', v: 'goal-new', into: 'goals' }, 'A skill level, a boss kill count, or a whole log page'));
   return { t: 'slot', id: 'goals', c: section(parts) };
 }
