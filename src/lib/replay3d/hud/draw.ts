@@ -17,7 +17,7 @@ import { renderItemIcon, iconSpec, showsStack, stackText, type PixelSprite } fro
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
-import { drawChatbox, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
+import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
 import type { SideItem } from './state';
 
@@ -33,7 +33,12 @@ export const TAB_BY_INDEX: Record<number, HudTab> = { 0: 'combat', 1: 'stats', 3
  * A side tab as the client showed it (recorded, state.side), at ox, oy: sprites at their widget's size
  * and opacity, text in its font, colour and alignment, items with their quantities, boxes.
  */
-const MASK_SPRITES = new Set([1178, 1179]);
+const MAP_MASK_SPRITE = 1178;
+const COMPASS_MASK_SPRITE = 1179;
+const MASK_SPRITES = new Set([MAP_MASK_SPRITE, COMPASS_MASK_SPRITE]);
+/** The client's content types for the minimap and compass widgets. */
+const MINIMAP_CONTENT = 1338;
+const COMPASS_CONTENT = 1339;
 
 export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }): void {
   for (const it of items) {
@@ -52,6 +57,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
       else sf.spriteScaled(s, x, y, it.w, it.h);
     } else if (it.k === 'item') drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
+    else if (it.k === 'engine') continue;
     else if (it.k === 'box') {
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
       if (it.filled) sf.fillRect(x, y, it.w, it.h, it.colour, alpha);
@@ -511,9 +517,24 @@ function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
   const st = frame.state;
   const ui = st.ui!;
   const out: HudRegion[] = [];
-  if (layout.recordedModern && layout.world) {
-    const map = drawMinimapEngine(a, layout.recordedModern, layout.world);
-    if (map) out.push(map);
+  if (layout.world) {
+    // Where the client drew its minimap and compass: recorded (newer clips: their own items; earlier
+    // ones: the mask sprites), else the game's layout for the recorded canvas.
+    let map: SideItem | null = null;
+    let compass: SideItem | null = null;
+    for (const items of st.side.values())
+      for (const it of items) {
+        if (it.k !== 'engine' && it.k !== 'sprite') continue;
+        const content = it.k === 'engine' ? it.content : 0;
+        if (it.sprite === MAP_MASK_SPRITE || content === MINIMAP_CONTENT) map = it;
+        else if (it.sprite === COMPASS_MASK_SPRITE || content === COMPASS_CONTENT) compass = it;
+      }
+    const rect = (it: SideItem | null) => (it && 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null);
+    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), layout.world));
+    else if (layout.recordedModern) {
+      const r = drawMinimapEngine(a, layout.recordedModern, layout.world);
+      if (r) out.push(r);
+    }
   }
   const key = [st.side, ui];
   if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
