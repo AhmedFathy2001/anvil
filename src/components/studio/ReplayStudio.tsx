@@ -7,8 +7,11 @@ import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type P
 import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
 import type * as ComposeMod from '@/lib/studio/compose';
 import type { StudioSource } from '@/lib/studio/compose';
-import { drawCaptions, drawLook, drawOutgoing, drawVeil } from '@/lib/studio/draw2d';
-import { buildTimeMap, captionsAt, DEFAULT_LOOK, MAX_EFFECTS, freezeCrossed, GRADE_PRESETS, newEffectId, outAt, rateAt, sceneAt, sortEffects, zoomAt, zoomRect, type Effect, type EffectKind } from '@/lib/studio/effects';
+import { deleteKey, mergeRecording, moveKey, pathPose, type CamKey } from '@/lib/studio/campath';
+import { drawCaptions, drawFlash, drawFx, drawLook, drawOutgoing, drawVeil, FOCUS_FEATHER, slidingBar } from '@/lib/studio/draw2d';
+import { buildTimeMap, captionsAt, DEFAULT_LOOK, EFFECT_LABELS, MAX_EFFECTS, focusAt, frameAt, frameMatrix, freezeCrossed, GRADE_PRESETS, newEffect, newEffectId, outAt, rateAt, sceneAt, sortEffects, type Effect, type EffectKind } from '@/lib/studio/effects';
+import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type EffectPreset } from '@/lib/studio/presets';
+import { thumbKey, thumbMoment, thumbShot, THUMB_H, THUMB_W } from '@/lib/studio/thumbs';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
 import { VOICE_CLIP_MAX_MS, voicesAt } from '@/lib/studio/voice';
@@ -49,6 +52,7 @@ import Transport from './Transport';
 import { useEditHistory } from './useEditHistory';
 import { useSequenceDraft, type DraftState } from './useSequenceDraft';
 import { useVoiceClips } from './useVoiceClips';
+import { useCinematicCamera } from './useCinematicCamera';
 
 const TICK = 600;
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
@@ -58,12 +62,6 @@ const CAMERA_BLEND_MS = 500;
 const NO_EVENTS: readonly ReplayEvent[] = [];
 /** Quick picks for a transition's length in its menu, ms. */
 const TRANSITION_PICKS = [300, 500, 700, 1000, 1500];
-/** Clip thumbnails, px (16:9 whatever the video's shape: they show the scene). */
-const THUMB_W = 128;
-const THUMB_H = 72;
-
-/** What a clip's thumbnail shows: its replay, in-point, camera and look. */
-const thumbKey = (s: Segment) => JSON.stringify([s.replayId, Math.round(s.inMs), s.camera, s.hud, s.look]);
 /** What a clip's held last frame (a blend out of it) depends on. */
 const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.look, s.effects, aspect]);
 const typingIn = (t: EventTarget | null) => {
@@ -127,11 +125,36 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const voice = useVoiceClips();
   const [selectedVoice, setSelectedVoice] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  // The cinematic free camera, and a camera path being recorded with it.
+  const [cineOn, setCineOn] = useState(false);
+  const [smoothing, setSmoothing] = useState(0.55);
+  const [recPath, setRecPath] = useState(false);
+  const pathSamples = useRef<CamKey[]>([]);
+  const [selectedKey, setSelectedKey] = useState<{ i: number; k: number } | null>(null);
+  // Effect presets, kept in this browser.
+  const [presets, setPresets] = useState<EffectPreset[]>(() => {
+    // Read once on the client (the inspector only shows them once a replay has loaded).
+    if (typeof window === 'undefined') return [];
+    try {
+      return parsePresets(JSON.parse(localStorage.getItem(PRESETS_KEY) ?? '[]'));
+    } catch {
+      return [];
+    }
+  });
+  const storePresets = (list: EffectPreset[]) => {
+    setPresets(list);
+    try {
+      localStorage.setItem(PRESETS_KEY, JSON.stringify(list));
+    } catch {
+      // Storage full or off: kept for this visit only.
+    }
+  };
 
   const viewport = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const crop = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
+  const focusEl = useRef<HTMLDivElement>(null);
 
   const segs = draft.segments;
   const ai = Math.min(active, Math.max(0, segs.length - 1));
@@ -149,7 +172,8 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const sourceIds = useMemo(() => [...new Set([id, ...sourcesOf(segs)])], [id, segs]);
   const hasUi = !!scene?.replay.frames.some((f) => f[5] != null);
   const hasRecorded = !!scene?.cam.recorded;
-  const choices = useMemo(() => cameraChoices(hasRecorded), [hasRecorded]);
+  const hasPath = !!seg?.path;
+  const choices = useMemo(() => cameraChoices(hasRecorded, hasPath), [hasRecorded, hasPath]);
   const durationOf = useCallback((rid: number) => scenes.get(rid)?.playback.duration, [scenes]);
   const replayTitle = share?.title ?? `Replay ${id}`;
 
@@ -260,15 +284,17 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       live.current.stilling = true;
       try {
         segs.forEach((s, i) => {
-          const tk = thumbKey(s);
+          const at = thumbMoment(s, eventsOf(s.replayId));
+          const tk = thumbKey(s, at);
           const have = thumbs.get(tk);
           if (have) nextThumbs.set(tk, have);
           const src = srcs.current.get(s.replayId);
           if (!have && src && budget > 0) {
-            const still = c.stillOf(src, s, s.inMs, THUMB_W, THUMB_H, fonts);
+            // Shot close on you without the interface, at the clip's first moment of action (see thumbs.ts).
+            const still = c.stillOf(src, thumbShot(s), at, THUMB_W, THUMB_H, fonts);
             budget--;
             if (still) {
-              nextThumbs.set(tk, still.toDataURL('image/jpeg', 0.72));
+              nextThumbs.set(tk, still.toDataURL('image/jpeg', 0.82));
               made = true;
             }
           }
@@ -293,8 +319,8 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     return () => window.clearTimeout(timer);
     // makeHeld reads segs, maps, lengths and aspect, all listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, job, segs, maps, lengths, aspect, srcTick, stillTick]);
-  const thumbOf = useCallback((s: Segment) => thumbs.get(thumbKey(s)), [thumbs]);
+  }, [playing, job, segs, maps, lengths, aspect, srcTick, stillTick, eventsOf]);
+  const thumbOf = useCallback((s: Segment) => thumbs.get(thumbKey(s, thumbMoment(s, eventsOf(s.replayId)))), [thumbs, eventsOf]);
 
   // ── Editing the selected clip ────────────────────────────────────────────────────────────────
   const patchSeg = useCallback((patch: Partial<Segment> | ((s: Segment) => Partial<Segment>), index?: number) => {
@@ -437,7 +463,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           const r = rateAt(sg.effects, ms);
           const want = L.speed * r;
           if (Math.abs(pb.speed() - want) > 1e-6) pb.setSpeed(want);
-          if (r < 1) nextBadge = `Slow motion ${r}x`;
+          if (r < 0.999) nextBadge = `Slow motion ${Math.round(r * 100) / 100}x`;
         }
       }
       if (!L.frozenUntil) L.prev = ms;
@@ -446,21 +472,36 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         setBadge(nextBadge);
       }
 
-      // The punch-in: a CSS transform on the stage, the same rectangle the export crops.
+      // The frame move (punch-in, push, pan, tilt, shake): a CSS transform on the stage, the very
+      // matrix the export lays the frame through, in the crop's own pixels.
       const st = stage.current;
       const vp = viewport.current;
       const cr = crop.current;
       if (st && vp && cr) {
-        const z = zoomAt(sg.effects, ms);
-        if (z.scale > 1.001) {
-          const v = vp.getBoundingClientRect();
-          const c = cr.getBoundingClientRect();
-          const rect = zoomRect(z);
-          const S = 1 / rect.w;
-          const cx = c.left - v.left;
-          const cy = c.top - v.top;
-          st.style.transform = `translate(${cx - S * (cx + rect.x * c.width)}px, ${cy - S * (cy + rect.y * c.height)}px) scale(${S})`;
+        const v = vp.getBoundingClientRect();
+        const c = cr.getBoundingClientRect();
+        const move = frameAt(sg.effects, ms, c.width / Math.max(1, c.height));
+        if (move.scale > 1.0005 || move.rot || move.dx || move.dy) {
+          const [a, b, cc, d, e, f] = frameMatrix(move, c.width, c.height);
+          const ox = c.left - v.left;
+          const oy = c.top - v.top;
+          st.style.transform = `matrix(${a},${b},${cc},${d},${e + ox - (a * ox + cc * oy)},${f + oy - (b * ox + d * oy)})`;
         } else if (st.style.transform) st.style.transform = '';
+        // Focus blur: a backdrop blur over the frame with the sharp spot cut out (the export blurs a copy the same way).
+        const fb = focusEl.current;
+        if (fb) {
+          const fo = focusAt(sg.effects, ms);
+          if (fo) {
+            const r = fo.radius * Math.min(c.width, c.height);
+            const mask = `radial-gradient(circle at ${fo.x * 100}% ${fo.y * 100}%, transparent ${r}px, black ${r * FOCUS_FEATHER}px)`;
+            fb.style.display = '';
+            fb.style.opacity = String(Math.min(1, fo.alpha));
+            fb.style.backdropFilter = `blur(${Math.max(1, fo.blur * c.width).toFixed(1)}px)`;
+            fb.style.setProperty('-webkit-backdrop-filter', fb.style.backdropFilter);
+            fb.style.maskImage = mask;
+            fb.style.setProperty('-webkit-mask-image', mask);
+          } else if (fb.style.display !== 'none') fb.style.display = 'none';
+        }
       }
       // Captions, letterbox and vignette: drawn by the export's own code onto a canvas over the frame.
       const oc = overlay.current;
@@ -475,8 +516,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         const ctx = oc.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
-          drawCaptions(ctx, w, h, captionsAt(sg.effects, ms), fonts, sg.look.letterbox);
+          drawFlash(ctx, w, h, sg.effects, ms);
+          drawCaptions(ctx, w, h, captionsAt(sg.effects, ms), fonts, sg.look.letterbox, slidingBar(w, h, sg.effects, ms));
           drawLook(ctx, w, h, sg.look);
+          drawFx(ctx, w, h, sg.effects, ms);
           // The transition, as the export draws it: a dip's veil, or the clip before's held last frame giving way.
           const m = sequenceAt(L.lengths, L.segs, L.start + Math.min(L.len, outAt(L.map, Math.max(sg.inMs, ms))));
           if (m.blend && m.index === L.ai) {
@@ -499,7 +542,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   useEffect(() => {
     const moved = lastAi.current !== ai;
     lastAi.current = ai;
-    if (!scene || segCamera === 'game') return;
+    if (!scene || segCamera === 'game' || cineOn) return;
     const { renderer } = scene.view;
     const preset = segCamera as PresetId;
     const from: CameraPose | null = moved ? null : poseOf(renderer.camera, renderer.controls.target);
@@ -510,7 +553,14 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       if (L.busy || !L.seg) return;
       const el = renderer.canvas;
       const ms = scene.playback.time();
-      let pose = poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: ASPECT_RATIO[L.aspect] || el.clientWidth / Math.max(1, el.clientHeight) }, ms, preset);
+      // A recorded camera path plays through its keys; a preset is worked out from the actors.
+      let pose: CameraPose | null =
+        segCamera === 'path'
+          ? L.seg.path
+            ? pathPose(L.seg.path, ms)
+            : null
+          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: ASPECT_RATIO[L.aspect] || el.clientWidth / Math.max(1, el.clientHeight) }, ms, preset);
+      if (!pose) return;
       if (from) {
         const f = (performance.now() - t0) / CAMERA_BLEND_MS;
         if (f < 1) pose = blendPose(from, pose, ease(f));
@@ -524,7 +574,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       scene.follow(scene.me);
       if (scene.cam.recorded) scene.cam.useRecorded();
     };
-  }, [scene, segCamera, ai]);
+  }, [scene, segCamera, ai, cineOn]);
 
   // Fullscreen follows the browser's own state (Escape leaves it too).
   useEffect(() => {
@@ -929,20 +979,89 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
 
   const addEffect = (k: EffectKind) => {
     if (!pb || !seg) return;
-    const t = Math.round(Math.min(seg.outMs - 200, Math.max(seg.inMs, pb.time())));
-    const to = Math.min(seg.outMs, t + 2400);
-    const fxId = newEffectId();
-    const fx: Effect =
-      k === 'slow'
-        ? { id: fxId, kind: 'slow', from: t, to, rate: 0.5 }
-        : k === 'freeze'
-          ? { id: fxId, kind: 'freeze', at: t, holdMs: 1500 }
-          : k === 'zoom'
-            ? { id: fxId, kind: 'zoom', from: t, to, scale: 1.6, x: 0.5, y: 0.5 }
-            : { id: fxId, kind: 'caption', from: t, to: Math.min(seg.outMs, t + 3000), text: 'Your words here', style: 'lower' };
+    const fx = newEffect(k, Math.max(seg.inMs, pb.time()), seg.outMs);
     patchSeg((s) => ({ effects: sortEffects([...s.effects, fx]) }));
-    setSelectedFx(fxId);
+    setSelectedFx(fx.id);
     setMode('edit');
+  };
+  const savePreset = (fx: Effect) => {
+    const n = presets.filter((x) => x.fx.kind === fx.kind).length + 1;
+    const p = presetOf(`${EFFECT_LABELS[fx.kind]} ${n}`, fx);
+    storePresets(withPreset(presets, p));
+    flash(`Saved preset “${p.name}”`);
+  };
+  const addPreset = (name: string) => {
+    const p = presets.find((x) => x.name === name);
+    if (!p || !pb || !seg) return;
+    const fx = applyPreset(p, Math.max(seg.inMs, pb.time()), seg.outMs);
+    if (!fx) return flash('No room for it here');
+    patchSeg((s) => ({ effects: sortEffects([...s.effects, fx]) }));
+    setSelectedFx(fx.id);
+  };
+  const deletePreset = (name: string) => storePresets(presets.filter((x) => x.name !== name));
+
+  // ── Cinematic camera and recorded camera paths ──────────────────────────────────────────────
+  const recAi = useRef(0);
+  const finishPathRef = useRef<() => void>(() => {});
+  useCinematicCamera(scene, cineOn && !job, smoothing, viewport, recPath, (k) => {
+    // A recording belongs to the clip it started on: playing on into the next one ends it.
+    if (live.current.ai !== recAi.current) {
+      window.setTimeout(() => finishPathRef.current(), 0);
+      return;
+    }
+    pathSamples.current.push(k);
+  });
+  const finishPath = useCallback(() => {
+    const samples = pathSamples.current;
+    pathSamples.current = [];
+    setRecPath(false);
+    if (samples.length < 2) return flash('Nothing recorded: play the clip while you fly');
+    patchSeg((s) => ({ path: mergeRecording(s.path, samples), camera: 'path' }), recAi.current);
+    // Off with the hands: the recorded move plays straight back.
+    setCineOn(false);
+    flash('Camera path recorded: it plays back as you flew it');
+  }, [patchSeg, flash]);
+  useEffect(() => {
+    finishPathRef.current = () => {
+      if (recPath) finishPath();
+    };
+  });
+  const toggleRecordPath = () => {
+    if (!pb || !seg) return;
+    if (recPath) {
+      pb.pause();
+      return finishPath();
+    }
+    pathSamples.current = [];
+    recAi.current = ai;
+    setCineOn(true);
+    setRecPath(true);
+    if (!pb.playing()) togglePlay();
+  };
+  // The clip stopping (its end, a pause, another clip) ends the recording.
+  const recRolling = useRef(false);
+  useEffect(() => {
+    if (!recPath) recRolling.current = false;
+    else if (playing) recRolling.current = true;
+    else if (recRolling.current) finishPath();
+  }, [recPath, playing, finishPath]);
+  const moveCamKey = (i: number, k: number, t: number) => {
+    const s = segs[i];
+    if (!s?.path) return;
+    patchSeg({ path: moveKey(s.path, k, t) }, i);
+  };
+  const deleteCamKey = () => {
+    if (!selectedKey) return;
+    const s = segs[selectedKey.i];
+    if (!s?.path) return;
+    const next = deleteKey(s.path, selectedKey.k);
+    if (!next) return flash('A path keeps at least two keys: clear it instead');
+    patchSeg({ path: next }, selectedKey.i);
+    setSelectedKey(null);
+  };
+  const clearPath = () => {
+    patchSeg((s) => ({ path: undefined, camera: s.camera === 'path' ? 'game' : s.camera }));
+    setSelectedKey(null);
   };
   const changeEffect = (e: Effect, index = ai) => patchSeg((s) => ({ effects: sortEffects(s.effects.map((x) => (x.id === e.id ? e : x))) }), index);
   const removeEffect = (fxId: string) => removeEffectAt(ai, fxId);
@@ -984,7 +1103,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const L = live.current;
     const s = L.seg;
     if (!s || s.replayId !== rid || !L.scene) return false;
-    return pointerShown({ mouse: L.mouse, camera: s.camera, recorded: !!L.scene.cam.recorded, free: L.scene.cam.free, zoom: zoomAt(s.effects, L.scene.playback.time()).scale });
+    return pointerShown({ mouse: L.mouse, camera: s.camera, recorded: !!L.scene.cam.recorded, free: L.scene.cam.free, zoom: frameAt(s.effects, L.scene.playback.time(), ASPECT_RATIO[L.aspect]).scale });
   }, []);
   const mouseHiddenBy = !seg ? null : seg.camera !== 'game' ? 'another camera is on' : freeCam ? 'the camera has been turned by hand' : null;
 
@@ -1054,6 +1173,9 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     } else if (k === 'f' || k === 'F') {
       handled();
       toggleFullscreen();
+    } else if ((k === 'Delete' || k === 'Backspace') && selectedKey && !selectedFx) {
+      handled();
+      deleteCamKey();
     } else if ((k === 'Delete' || k === 'Backspace') && selectedFx) {
       handled();
       removeEffect(selectedFx);
@@ -1066,7 +1188,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       const next = choices[(i + 1) % choices.length];
       patchSeg({ camera: next.value });
       flash(next.label);
-    } else if (/^[1-6]$/.test(k)) {
+    } else if (/^[1-7]$/.test(k)) {
       const c = choices[Number(k) - 1];
       if (c) {
         handled();
@@ -1230,6 +1352,31 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       onRemoveFx={removeEffect}
       playhead={playhead}
       onCentreOnYou={scene?.me ? youOnScreen : null}
+      presets={presets.map((x) => ({ name: x.name, kind: x.fx.kind }))}
+      onApplyPreset={addPreset}
+      onSavePreset={savePreset}
+      onDeletePreset={deletePreset}
+      cine={
+        ready
+          ? {
+              on: cineOn,
+              onToggle: (v) => {
+                setCineOn(v);
+                if (v) flash('Fly with W A S D, Q and E; drag to look');
+              },
+              smoothing,
+              onSmoothing: setSmoothing,
+              recording: recPath,
+              onRecord: toggleRecordPath,
+              keys: seg?.path?.length ?? 0,
+              usingPath: seg?.camera === 'path',
+              onUsePath: () => patchSeg({ camera: 'path' }),
+              onClearPath: clearPath,
+              selectedKey: selectedKey && selectedKey.i === ai ? selectedKey.k : null,
+              onDeleteKey: deleteCamKey,
+            }
+          : null
+      }
       look={seg.look}
       onLook={(l) => patchSeg({ look: l })}
       hasUi={hasUi}
@@ -1326,6 +1473,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
               </div>
               {grade.wash && <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]" style={{ background: grade.wash.colour, opacity: grade.wash.alpha, mixBlendMode: grade.wash.mode as React.CSSProperties['mixBlendMode'] }} />}
               <div ref={crop} aria-hidden className="pointer-events-none absolute z-10" style={cropStyle}>
+                <div ref={focusEl} className="absolute inset-0" style={{ display: 'none' }} />
                 <canvas ref={overlay} className="absolute inset-0 h-full w-full" />
                 {aspect !== '16:9' && <div className="absolute inset-0 shadow-[0_0_0_9999px_rgba(0,0,0,0.72)] outline outline-1 outline-gold/50" />}
               </div>
@@ -1380,7 +1528,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                 return n;
               })
             }
-            cameraLabel={(s) => (s.replayId === seg?.replayId ? choices : cameraChoices(!!scenes.get(s.replayId)?.cam.recorded)).find((c) => c.value === s.camera)?.label ?? s.camera}
+            cameraLabel={(s) => (s.replayId === seg?.replayId ? choices : cameraChoices(!!scenes.get(s.replayId)?.cam.recorded, !!s.path)).find((c) => c.value === s.camera)?.label ?? s.camera}
             selectedFx={selectedFx}
             clock={clock}
             onSeek={seek}
@@ -1427,6 +1575,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
               if (fxId) pickMode('edit');
             }}
             onEffectChange={(i, fx) => changeEffect(fx, i)}
+            selectedKey={selectedKey}
+            onSelectKey={(k) => {
+              setSelectedKey(k);
+              if (k) setSelectedFx(null);
+            }}
+            onKeyMove={moveCamKey}
             onDropReplay={(rid, index) => {
               const r = rid === id ? { id, title: replayTitle, ticks: null } : dragged.get(rid);
               if (r) addReplay(r, index);

@@ -10,7 +10,8 @@
  *
  * Pure timing and validation; the drawing is compose.ts and draw2d.ts.
  */
-import { buildTimeMap, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
+import { parsePath, type CamKey } from './campath';
+import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
 
 /** Saved sequences hold these strings: add new ones at the end, never rename ('fade' is the dip to black). */
 export const TRANSITIONS = ['cut', 'fade', 'flash', 'crossfade', 'wipeLeft', 'wipeRight', 'slide', 'zoom'] as const;
@@ -38,8 +39,11 @@ export const clampTransitionMs = (ms: number) => Math.round(Math.min(TRANSITION_
 /** A segment's transition length (sequences saved before it was a setting have none: the default). */
 export const transitionMsOf = (s: { transitionMs?: number }) => (typeof s.transitionMs === 'number' && Number.isFinite(s.transitionMs) ? clampTransitionMs(s.transitionMs) : TRANSITION_MS_DEFAULT);
 
-/** Camera presets a segment may name (lib/replay3d/camera/types PRESETS, plus the player's own camera). */
-export const SEGMENT_CAMERAS = ['game', 'follow', 'pullOut', 'wide', 'pushIn', 'orbit'] as const;
+/**
+ * Camera presets a segment may name (lib/replay3d/camera/types PRESETS, plus the player's own camera,
+ * and 'path': the segment's own recorded camera path).
+ */
+export const SEGMENT_CAMERAS = ['game', 'follow', 'pullOut', 'wide', 'pushIn', 'orbit', 'path'] as const;
 export type SegmentCamera = (typeof SEGMENT_CAMERAS)[number];
 
 export interface Segment extends ClipEdit {
@@ -50,6 +54,8 @@ export interface Segment extends ClipEdit {
   /** How long that transition takes, ms (absent: TRANSITION_MS_DEFAULT). */
   transitionMs?: number;
   camera: SegmentCamera;
+  /** A camera path recorded with the cinematic camera (scene ms keys); used when camera is 'path'. */
+  path?: CamKey[];
   /** The interface drawn over it. */
   hud: boolean;
   /** Your own words for it in the list. */
@@ -161,7 +167,9 @@ export function parseSegment(v: unknown): Segment | null {
   const transition = (TRANSITIONS as readonly string[]).includes(o.transition as string) ? (o.transition as Transition) : 'cut';
   const camera = (SEGMENT_CAMERAS as readonly string[]).includes(o.camera as string) ? (o.camera as SegmentCamera) : 'game';
   const label = typeof o.label === 'string' ? o.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '';
-  const out: Segment = { ...edit, replayId, transition, camera, hud: o.hud !== false, label };
+  const path = parsePath(o.path, MAX_SCENE_MS);
+  const out: Segment = { ...edit, replayId, transition, camera: camera === 'path' && !path ? 'game' : camera, hud: o.hud !== false, label };
+  if (path) out.path = path;
   if (typeof o.transitionMs === 'number' && Number.isFinite(o.transitionMs)) out.transitionMs = clampTransitionMs(o.transitionMs);
   return out;
 }

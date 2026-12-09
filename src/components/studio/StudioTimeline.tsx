@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import Slider from '@/components/Slider';
-import { effectSpan, outAt, sceneAt, type Effect, type TimeMap } from '@/lib/studio/effects';
+import { effectSpan, outAt, sceneAt, shapeOf, type Effect, type TimeMap } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_KINDS, EVENT_LABELS, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { VOICE_MIN_MS, type VoiceClip } from '@/lib/studio/voice';
 import { isBlend, TRANSITION_GLYPHS, TRANSITION_LABELS, transitionMsOf, type Segment } from '@/lib/studio/sequence';
@@ -24,10 +24,50 @@ export const REPLAY_DRAG_TYPE = 'application/x-anvil-replay';
 
 const EFFECT_TONE: Record<Effect['kind'], string> = {
   slow: 'bg-sky-400/20 border-sky-300/60 text-sky-100',
+  ramp: 'bg-sky-400/20 border-sky-300/60 text-sky-100',
   zoom: 'bg-gold/15 border-gold/60 text-gold-light',
+  dolly: 'bg-gold/15 border-gold/60 text-gold-light',
+  pan: 'bg-gold/15 border-gold/60 text-gold-light',
+  tilt: 'bg-orange-400/15 border-orange-300/60 text-orange-100',
+  shake: 'bg-orange-400/15 border-orange-300/60 text-orange-100',
+  flash: 'bg-rose-400/15 border-rose-300/60 text-rose-100',
+  focus: 'bg-violet-400/15 border-violet-300/60 text-violet-100',
+  bars: 'bg-white/10 border-white/40 text-white',
   caption: 'bg-white/10 border-white/40 text-white',
   freeze: 'bg-cyan-300 border-cyan-100',
 };
+
+/** A block's words on the timeline. */
+function blockText(fx: Effect): string {
+  switch (fx.kind) {
+    case 'caption':
+      return fx.text;
+    case 'slow':
+      return `Slow ${fx.rate}x`;
+    case 'ramp':
+      return `Ramp ${fx.rate}x`;
+    case 'zoom':
+      return `Zoom ${fx.scale.toFixed(1)}x`;
+    case 'dolly':
+      return fx.dir === 'in' ? 'Push in' : 'Pull out';
+    case 'pan':
+      return `Pan ${fx.dir}`;
+    case 'tilt':
+      return `Tilt ${Math.round(fx.angle)}°`;
+    case 'shake':
+      return 'Shake';
+    case 'flash':
+      return 'Flash';
+    case 'focus':
+      return 'Focus';
+    case 'bars':
+      return 'Bars';
+    default:
+      return '';
+  }
+}
+
+type FxEdge = 'from' | 'to' | 'at' | 'move' | 'rampIn' | 'rampOut';
 
 /** About eight to fifteen labels across the visible width. */
 function rulerStep(visibleMs: number): number {
@@ -45,7 +85,8 @@ type Drag =
   | { kind: 'seek' }
   | { kind: 'trim'; i: number; edge: 'in' | 'out'; x0: number; in0: number; out0: number; msPerPx: number }
   | { kind: 'move'; i: number; x0: number; moving: boolean; to: number }
-  | { kind: 'fx'; i: number; id: string; edge: 'from' | 'to' | 'at'; start: number; len: number; map: TimeMap }
+  | { kind: 'fx'; i: number; id: string; edge: FxEdge; start: number; len: number; map: TimeMap; s0: number; from0: number; moved: boolean }
+  | { kind: 'key'; i: number; k: number; start: number; len: number; map: TimeMap }
   | { kind: 'voice'; id: string; edge: 'move' | 'in' | 'out'; x0: number; at0: number; offset0: number; length0: number; duration: number }
   | null;
 
@@ -54,6 +95,9 @@ interface Placed {
   i: number;
   from: number;
   to: number;
+  /** Output ms where its ramp in ends and its ramp out starts. */
+  rin: number;
+  rout: number;
   row: number;
 }
 
@@ -87,8 +131,8 @@ function FollowPlayhead({ clock, follow }: { clock: Clock; follow: (t: number) =
   return null;
 }
 
-/** One effect on its lane: a block over its span (a diamond for a freeze), grips when selected. */
-function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab, onMenu }: { pl: Placed; selected: boolean; pct: (ms: number) => string; onToggle: () => void; onGrab: (edge: 'from' | 'to' | 'at', e: PointerEvent) => void; onMenu: (e: MouseEvent) => void }) {
+/** One effect on its lane: a block over its span (a diamond for a freeze); selected, it shows grips for its ends and its ramps. */
+function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab, onMenu }: { pl: Placed; selected: boolean; pct: (ms: number) => string; onToggle: () => void; onGrab: (edge: FxEdge, e: PointerEvent) => void; onMenu: (e: MouseEvent) => void }) {
   const { fx, i } = pl;
   if (fx.kind === 'freeze')
     return (
@@ -105,15 +149,18 @@ function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab, onMenu }: { pl:
         style={{ left: pct(pl.from), top: pl.row * ROW_H + ROW_H / 2 + 2 }}
       />
     );
+  const width = `calc(${pct(pl.to)} - ${pct(pl.from)})`;
+  const share = (a: number, b: number) => (pl.to > pl.from ? `${(Math.max(0, b - a) / (pl.to - pl.from)) * 100}%` : '0%');
   return (
     <div
       role="button"
       tabIndex={0}
       aria-pressed={sel}
       aria-label={`${fx.kind} in clip ${i + 1}`}
+      title={sel ? 'Drag to move. Drag its ends to change its length, the round grips to change how it eases in and out.' : undefined}
       onPointerDown={(e) => {
         e.stopPropagation();
-        if (e.button === 0) onToggle();
+        if (e.button === 0) onGrab('move', e);
       }}
       onContextMenu={onMenu}
       onKeyDown={(e) => {
@@ -122,14 +169,42 @@ function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab, onMenu }: { pl:
           onToggle();
         }
       }}
-      className={`absolute flex items-center overflow-hidden rounded-sm border px-1.5 text-[10px] font-medium ${EFFECT_TONE[fx.kind]} ${sel ? 'z-10 ring-1 ring-white' : ''}`}
-      style={{ left: pct(pl.from), width: `calc(${pct(pl.to)} - ${pct(pl.from)})`, top: pl.row * ROW_H + 3, height: ROW_H - 4 }}
+      className={`absolute flex cursor-grab items-center rounded-sm border px-1.5 text-[10px] font-medium active:cursor-grabbing ${EFFECT_TONE[fx.kind]} ${sel ? 'z-10 ring-1 ring-white' : 'overflow-hidden'}`}
+      style={{ left: pct(pl.from), width, top: pl.row * ROW_H + 3, height: ROW_H - 4 }}
     >
-      <span className="truncate">{fx.kind === 'caption' ? fx.text : fx.kind === 'slow' ? `Slow ${fx.rate}x` : `Zoom ${fx.scale.toFixed(1)}x`}</span>
-      {sel &&
-        (['from', 'to'] as const).map((edge) => (
-          <span key={edge} onPointerDown={(e) => e.button === 0 && onGrab(edge, e)} className={`absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/80 ${edge === 'from' ? 'left-0' : 'right-0'}`} />
-        ))}
+      {/* Ramps: the part of the span where it eases in and out, shaded. */}
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-black/45 to-transparent" style={{ width: share(pl.from, pl.rin) }} />
+      <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 bg-gradient-to-l from-black/45 to-transparent" style={{ width: share(pl.rout, pl.to) }} />
+      <span className="relative truncate">{blockText(fx)}</span>
+      {sel && (
+        <>
+          {(['from', 'to'] as const).map((edge) => (
+            <span
+              key={edge}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) onGrab(edge, e);
+              }}
+              className={`absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/80 ${edge === 'from' ? 'left-0' : 'right-0'}`}
+            />
+          ))}
+          {(['rampIn', 'rampOut'] as const).map((edge) => (
+            <span
+              key={edge}
+              role="slider"
+              aria-label={edge === 'rampIn' ? 'Ease in length' : 'Ease out length'}
+              aria-valuenow={Math.round(edge === 'rampIn' ? pl.rin - pl.from : pl.to - pl.rout)}
+              tabIndex={-1}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) onGrab(edge, e);
+              }}
+              className="absolute -top-1.5 z-20 h-2.5 w-2.5 -translate-x-1/2 cursor-ew-resize rounded-full border border-brown-dark bg-white shadow"
+              style={{ left: edge === 'rampIn' ? share(pl.from, pl.rin) : `calc(100% - ${share(pl.rout, pl.to)})` }}
+            />
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -247,6 +322,9 @@ export default function StudioTimeline(p: {
   onSelectEffect: (i: number, id: string | null) => void;
   onEffectChange: (i: number, fx: Effect) => void;
   onDropReplay: (replayId: number, index: number) => void;
+  selectedKey: { i: number; k: number } | null;
+  onSelectKey: (key: { i: number; k: number } | null) => void;
+  onKeyMove: (i: number, k: number, sceneMs: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -303,7 +381,12 @@ export default function StudioTimeline(p: {
         if (s.to < seg.inMs || s.from > seg.outMs) continue;
         const from = e.kind === 'freeze' ? seqAt(i, Math.max(seg.inMs, e.at - 1)) : seqAt(i, Math.max(seg.inMs, s.from));
         const to = e.kind === 'freeze' ? from : seqAt(i, Math.min(seg.outMs, s.to));
-        (e.kind === 'caption' ? caps : fx).push({ fx: e, i, from, to });
+        const sh = shapeOf(e);
+        const len = s.to - s.from;
+        const k = sh.rampIn + sh.rampOut > len && len > 0 ? len / (sh.rampIn + sh.rampOut) : 1;
+        const rin = e.kind === 'freeze' ? from : seqAt(i, Math.min(seg.outMs, Math.max(seg.inMs, s.from + sh.rampIn * k)));
+        const rout = e.kind === 'freeze' ? to : seqAt(i, Math.min(seg.outMs, Math.max(seg.inMs, s.to - sh.rampOut * k)));
+        (e.kind === 'caption' ? caps : fx).push({ fx: e, i, from, to, rin, rout });
       }
     });
     const pad = total * 0.005;
@@ -343,14 +426,29 @@ export default function StudioTimeline(p: {
         const k = Math.round(Math.min(d.length0 - VOICE_MIN_MS, Math.max(-d.offset0, -d.at0, delta)));
         p.onVoiceChange(d.id, { at: d.at0 + k, offset: d.offset0 + k, length: d.length0 - k });
       }
+    } else if (d.kind === 'key') {
+      const local = Math.min(d.len, Math.max(0, ms - d.start));
+      p.onKeyMove(d.i, d.k, Math.round(sceneAt(d.map, local).sceneMs));
     } else {
       const local = Math.min(d.len, Math.max(0, ms - d.start));
       const s = Math.round(sceneAt(d.map, local).sceneMs);
-      const fx = p.segments[d.i]?.effects.find((x) => x.id === d.id);
+      const seg = p.segments[d.i];
+      const fx = seg?.effects.find((x) => x.id === d.id);
       if (!fx) return;
-      if (fx.kind === 'freeze') p.onEffectChange(d.i, { ...fx, at: s });
-      else if (d.edge === 'from') p.onEffectChange(d.i, { ...fx, from: Math.min(s, fx.to - 200) });
-      else p.onEffectChange(d.i, { ...fx, to: Math.max(s, fx.from + 200) });
+      if (fx.kind === 'freeze') return p.onEffectChange(d.i, { ...fx, at: s });
+      const sh = shapeOf(fx);
+      if (d.edge === 'from') p.onEffectChange(d.i, { ...fx, from: Math.min(s, fx.to - 200) });
+      else if (d.edge === 'to') p.onEffectChange(d.i, { ...fx, to: Math.max(s, fx.from + 200) });
+      else if (d.edge === 'rampIn') p.onEffectChange(d.i, { ...fx, rampIn: Math.round(Math.min(fx.to - fx.from - sh.rampOut, Math.max(0, s - fx.from))) });
+      else if (d.edge === 'rampOut') p.onEffectChange(d.i, { ...fx, rampOut: Math.round(Math.min(fx.to - fx.from - sh.rampIn, Math.max(0, fx.to - s))) });
+      else {
+        // Move the whole block, kept inside its clip.
+        if (!d.moved && Math.abs(s - d.s0) < 30) return;
+        d.moved = true;
+        const len = fx.to - fx.from;
+        const from = Math.round(Math.min(seg.outMs - len, Math.max(seg.inMs, d.from0 + (s - d.s0))));
+        if (from !== fx.from) p.onEffectChange(d.i, { ...fx, from, to: from + len });
+      }
     }
   };
   const begin = (d: Drag, e: PointerEvent) => {
@@ -412,9 +510,10 @@ export default function StudioTimeline(p: {
   const capHeight = placedFx.caps.rows * ROW_H + 4;
   const shownKinds = EVENT_KINDS.filter((k) => p.kindCounts[k] > 0);
 
-  const grabEffect = (pl: Placed, edge: 'from' | 'to' | 'at', e: PointerEvent) => {
+  const grabEffect = (pl: Placed, edge: FxEdge, e: PointerEvent) => {
     p.onSelectEffect(pl.i, pl.fx.id);
-    begin({ kind: 'fx', i: pl.i, id: pl.fx.id, edge, start: starts[pl.i], len: p.lengths[pl.i], map: p.maps[pl.i] }, e);
+    const local = Math.min(p.lengths[pl.i], Math.max(0, msAt(e.clientX) - starts[pl.i]));
+    begin({ kind: 'fx', i: pl.i, id: pl.fx.id, edge, start: starts[pl.i], len: p.lengths[pl.i], map: p.maps[pl.i], s0: Math.round(sceneAt(p.maps[pl.i], local).sceneMs), from0: effectSpan(pl.fx).from, moved: false }, e);
   };
   const block = (pl: Placed) => (
     <EffectBlock
@@ -641,6 +740,31 @@ export default function StudioTimeline(p: {
                   {p.cameraLabel(seg)}
                 </span>
               ))}
+              {/* A recorded camera path's keys: drag to move one in time, click to select it (Delete removes it). */}
+              {p.segments.map((seg, i) =>
+                seg.camera === 'path' && seg.path
+                  ? seg.path.map((key, k) =>
+                      key.t < seg.inMs || key.t > seg.outMs ? null : (
+                        <button
+                          key={`k${i}-${k}`}
+                          type="button"
+                          aria-label={`Camera key ${k + 1} of clip ${i + 1}, ${formatClock(key.t)}`}
+                          aria-pressed={p.selectedKey?.i === i && p.selectedKey.k === k}
+                          title="Camera key: drag to move it, Delete removes it"
+                          data-testid="camera-key"
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            if (e.button !== 0) return;
+                            p.onSelectKey({ i, k });
+                            begin({ kind: 'key', i, k, start: starts[i], len: p.lengths[i], map: p.maps[i] }, e);
+                          }}
+                          className={`absolute top-1/2 z-10 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 border ${p.selectedKey?.i === i && p.selectedKey.k === k ? 'border-white bg-gold' : 'border-gold/80 bg-brown-dark'}`}
+                          style={{ left: pct(starts[i] + Math.min(p.lengths[i], outAt(p.maps[i], key.t))) }}
+                        />
+                      ),
+                    )
+                  : null,
+              )}
             </div>
 
             {/* Moments */}

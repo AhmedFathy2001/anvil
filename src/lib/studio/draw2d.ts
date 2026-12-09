@@ -5,7 +5,7 @@
  */
 import { PALETTE, type OverlayFonts } from '@/lib/replay3d/overlay';
 
-import { GRADE_PRESETS, type CaptionShown, type Look } from './effects';
+import { barsAt, flashAt, frameMatrix, GRADE_PRESETS, type CaptionShown, type Effect, type FrameMove, type Look } from './effects';
 import type { BlendKind } from './sequence';
 
 type Ctx2D = CanvasRenderingContext2D;
@@ -21,12 +21,14 @@ export function canvasFilterSupported(): boolean {
   return (filterOk = c.filter === 'grayscale(1)');
 }
 
-/** Lays `src` (w×h) onto the frame through the punch-in and the grade. */
-export function drawGraded(ctx: Ctx2D, src: CanvasImageSource, w: number, h: number, zoom: { x: number; y: number; w: number; h: number }, look: Look): void {
+/** Lays `src` (w×h) onto the frame through the frame move (punch-in, pans, tilt, shake) and the grade. */
+export function drawGraded(ctx: Ctx2D, src: CanvasImageSource, w: number, h: number, move: FrameMove, look: Look): void {
   const grade = GRADE_PRESETS[look.grade];
   ctx.save();
   if (grade.filter !== 'none' && canvasFilterSupported()) ctx.filter = grade.filter;
-  ctx.drawImage(src, zoom.x * w, zoom.y * h, zoom.w * w, zoom.h * h, 0, 0, w, h);
+  const [a, b, c, d, e, f] = frameMatrix(move, w, h);
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(src, 0, 0, w, h);
   ctx.restore();
   const wash = grade.wash ?? (grade.filter !== 'none' && !canvasFilterSupported() ? { colour: look.grade === 'noir' ? '#808080' : '#e0aa1e', mode: (look.grade === 'noir' ? 'saturation' : 'soft-light') as GlobalCompositeOperation, alpha: look.grade === 'noir' ? 1 : 0.15 } : null);
   if (wash) {
@@ -78,22 +80,36 @@ function wrapLines(ctx: Ctx2D, text: string, max: number): string[] {
 }
 
 /** Captions, styled as the studio's preview shows them. */
-export function drawCaptions(ctx: Ctx2D, w: number, h: number, caps: readonly CaptionShown[], fonts: OverlayFonts, letterbox: number): void {
+export function drawCaptions(ctx: Ctx2D, w: number, h: number, caps: readonly CaptionShown[], fonts: OverlayFonts, letterbox: number, slidingBar = 0): void {
   const u = Math.min(w, h) / 720;
-  const bar = letterboxBar(w, h, letterbox);
+  // Captions sit clear of the bars, the look's or a letterbox slide's.
+  const bar = Math.max(letterboxBar(w, h, letterbox), slidingBar);
   for (const c of caps) {
     ctx.save();
     ctx.globalAlpha = c.alpha;
     ctx.textAlign = 'center';
+    // Slides up into place (a top line slides down).
+    if (c.slide) ctx.translate(0, (c.style === 'top' ? -1 : 1) * 46 * u * c.slide);
+    // Typed: laid out for the whole text (so it doesn't jump), drawn up to the characters typed.
+    const typed = (lines: string[]) => {
+      if (c.chars == null) return lines;
+      let left = c.chars;
+      return lines.map((l) => {
+        const part = l.slice(0, Math.max(0, left));
+        left -= l.length + 1;
+        return part;
+      });
+    };
     const max = w * (c.style === 'impact' ? 0.86 : 0.8);
     if (c.style === 'impact') {
       ctx.font = `800 ${74 * u}px ${fonts.display}`;
       const lines = wrapLines(ctx, c.text.toUpperCase(), max);
+      const shown = typed(lines);
       let y = h / 2 - ((lines.length - 1) * 80 * u) / 2 + 26 * u;
       ctx.lineJoin = 'round';
       ctx.lineWidth = 10 * u;
       ctx.strokeStyle = 'rgba(16,13,12,0.92)';
-      for (const l of lines) {
+      for (const l of shown) {
         ctx.strokeText(l, w / 2, y);
         const g = ctx.createLinearGradient(0, y - 64 * u, 0, y);
         g.addColorStop(0, PALETTE.goldLight);
@@ -118,10 +134,76 @@ export function drawCaptions(ctx: Ctx2D, w: number, h: number, caps: readonly Ca
       ctx.fillRect(w / 2 - boxW / 2, y0 + boxH - 3 * u, boxW, 3 * u);
       ctx.fillStyle = '#fff';
       ctx.textBaseline = 'middle';
-      lines.forEach((l, i) => ctx.fillText(l, w / 2, y0 + 9 * u + lh * (i + 0.5)));
+      typed(lines).forEach((l, i) => ctx.fillText(l, w / 2, y0 + 9 * u + lh * (i + 0.5)));
     }
     ctx.restore();
   }
+}
+
+/** An impact flash at scene ms `s` over the picture (under the captions). */
+export function drawFlash(ctx: Ctx2D, w: number, h: number, effects: readonly Effect[], s: number): void {
+  const fl = flashAt(effects, s);
+  if (!fl) return;
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, fl.alpha);
+  ctx.fillStyle = fl.colour;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+/** Sliding letterbox bars at scene ms `s`, over everything. */
+export function drawFx(ctx: Ctx2D, w: number, h: number, effects: readonly Effect[], s: number): void {
+  const bar = slidingBar(w, h, effects, s);
+  if (bar > 0) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, bar);
+    ctx.fillRect(0, h - bar, w, bar);
+  }
+}
+
+/** Height of a letterbox slide's bars at `s` (0: none). */
+export function slidingBar(w: number, h: number, effects: readonly Effect[], s: number): number {
+  const b = barsAt(effects, s);
+  const px = b.amount > 0 ? letterboxBar(w, h, b.ratio) * b.amount : 0;
+  return px > 0.5 ? px : 0;
+}
+
+/** Focus blur's soft edge: sharp inside `radius`, fully blurred by this many radii out. */
+export const FOCUS_FEATHER = 1.7;
+
+/**
+ * Focus blur on what's already on ctx (w×h): everything but a round spot blurred, the spot sharp,
+ * a soft edge between. `scratch` is a canvas to work in. Browsers without canvas filters skip it.
+ */
+export function drawFocusBlur(ctx: Ctx2D, w: number, h: number, f: { x: number; y: number; radius: number; blur: number; alpha: number }, scratch: HTMLCanvasElement): void {
+  if (!canvasFilterSupported()) return;
+  if (scratch.width !== w || scratch.height !== h) {
+    scratch.width = w;
+    scratch.height = h;
+  }
+  const sc = scratch.getContext('2d');
+  if (!sc) return;
+  sc.save();
+  sc.clearRect(0, 0, w, h);
+  const px = Math.max(1, f.blur * w);
+  sc.filter = `blur(${px.toFixed(1)}px)`;
+  // Drawn a little past the edges, so the blur doesn't fade to see-through at them.
+  const m = px * 2;
+  sc.drawImage(ctx.canvas, -m, -m, w + 2 * m, h + 2 * m);
+  sc.filter = 'none';
+  // Cut the sharp spot out of the blurred copy.
+  const r = f.radius * Math.min(w, h);
+  const g = sc.createRadialGradient(f.x * w, f.y * h, r, f.x * w, f.y * h, r * FOCUS_FEATHER);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  sc.globalCompositeOperation = 'destination-out';
+  sc.fillStyle = g;
+  sc.fillRect(0, 0, w, h);
+  sc.restore();
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, f.alpha);
+  ctx.drawImage(scratch, 0, 0);
+  ctx.restore();
 }
 
 export function drawVeil(ctx: Ctx2D, w: number, h: number, black: number, white: number): void {

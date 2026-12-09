@@ -17,12 +17,13 @@ import { drawOverlay, outputLength, type Branding, type OverlayFonts } from '@/l
 import type { Playback } from '@/lib/replay3d';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
-import { drawCaptions, drawGraded, drawLook, drawOutgoing, drawVeil } from './draw2d';
-import { buildTimeMap, captionsAt, sceneAt, zoomAt, zoomRect, type TimeMap } from './effects';
+import { pathPose } from './campath';
+import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
+import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
 import { mixPlan, type VoiceClip } from './voice';
 
-type Stage = { canvas: HTMLCanvasElement | null };
+type Stage = { canvas: HTMLCanvasElement | null; blur?: HTMLCanvasElement };
 
 /** A scratch canvas of w×h (made once, resized when asked for another size). */
 function scratch(st: Stage, w: number, h: number): CanvasRenderingContext2D | null {
@@ -55,9 +56,23 @@ export function paintSegment(ctx: Ctx2D, w: number, h: number, seg: Segment, src
   const gl = renderScene(src.renderer, camera, w, h);
   sctx.drawImage(gl, 0, 0, w, h);
   for (const layer of src.layers(seg.hud)) layer(sctx, camera, w, h, sceneMs);
-  drawGraded(ctx, stage.canvas, w, h, zoomRect(zoomAt(seg.effects, sceneMs)), seg.look);
-  drawCaptions(ctx, w, h, captionsAt(seg.effects, sceneMs), fonts, seg.look.letterbox);
+  paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
+}
+
+/**
+ * The 2D half of a segment's picture: the rendered scene (`frame`, w×h) laid on through the frame
+ * move and grade, then focus blur, captions, the look, flashes and sliding bars. The live viewport
+ * draws the same pieces (the move as a CSS transform, the blur as a backdrop filter, the rest on its
+ * overlay canvas through these very functions).
+ */
+export function paintOver(ctx: Ctx2D, w: number, h: number, seg: Segment, sceneMs: number, fonts: OverlayFonts, frame: CanvasImageSource, stage: Stage): void {
+  drawGraded(ctx, frame, w, h, frameAt(seg.effects, sceneMs, w / h), seg.look);
+  const focus = focusAt(seg.effects, sceneMs);
+  if (focus) drawFocusBlur(ctx, w, h, focus, (stage.blur ??= document.createElement('canvas')));
+  drawFlash(ctx, w, h, seg.effects, sceneMs);
+  drawCaptions(ctx, w, h, captionsAt(seg.effects, sceneMs), fonts, seg.look.letterbox, slidingBar(w, h, seg.effects, sceneMs));
   drawLook(ctx, w, h, seg.look);
+  drawFx(ctx, w, h, seg.effects, sceneMs);
 }
 
 type Ctx2D = CanvasRenderingContext2D;
@@ -77,8 +92,9 @@ export interface StudioSource {
 }
 
 /** The camera pose for a segment at scene ms `s`, or null for the viewport camera. */
-function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs'>, s: number, aspect: number): CameraPose | null {
+function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path'>, s: number, aspect: number): CameraPose | null {
   if (cam === 'game') return null;
+  if (cam === 'path') return seg.path ? pathPose(seg.path, s) : null;
   return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], { actorsAt: (ms) => src.playback.actorsAt(ms), subject: 'me', aspect }, s, cam as PresetId);
 }
 
