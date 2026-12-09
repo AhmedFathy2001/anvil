@@ -4,7 +4,7 @@
  * RuneLite's gameval SpriteID (BSD-2-Clause), and the prayer bits were read from the cache's own
  * varbit configs (varp 83).
  */
-import { framePatch, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
+import { framePatch, npcIndexOf, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
 
 /** Fonts: one sprite group of 256 glyph frames each (the client's p11_full, p12_full, b12_full). */
 export const FONT = { P11: 494, P12: 495, B12: 496 } as const;
@@ -159,12 +159,50 @@ export function hudSideSpriteIds(frames: readonly (readonly unknown[])[]): numbe
   return [...out];
 }
 
-/** What the overlay needs for a replay: the items to draw and the sprites. */
+/** What the recorded interface models (chatheads) need: their npcs, models, items, animations. */
+export interface HudModelNeeds {
+  /** Npcs whose chatheads show (model type 2). */
+  npcIds: number[];
+  /** Plain models (type 1). */
+  modelIds: number[];
+  /** Items shown as models (type 4). */
+  objIds: number[];
+  seqIds: number[];
+  /** Whether the player's own chathead shows (type 3). */
+  playerHead: boolean;
+}
+
+/** Every interface model a replay shows (kind 5 items). */
+export function hudModelNeeds(frames: readonly (readonly unknown[])[]): HudModelNeeds {
+  const npc = new Set<number>();
+  const model = new Set<number>();
+  const obj = new Set<number>();
+  const seq = new Set<number>();
+  let playerHead = false;
+  for (const f of frames)
+    for (const items of uiItemLists(framePatch(f)))
+      for (const it of items) {
+        if (it.k !== 'model') continue;
+        if (it.type === 1) model.add(it.id);
+        else if (it.type === 2) npc.add(it.id);
+        else if (it.type === 3) playerHead = true;
+        else if (it.type === 4) obj.add(it.id);
+        else if (it.type === 6) {
+          const id = npcIndexOf(f)(it.id);
+          if (id >= 0) npc.add(id);
+        }
+        if (it.anim >= 0) seq.add(it.anim);
+      }
+  return { npcIds: [...npc], modelIds: [...model], objIds: [...obj], seqIds: [...seq], playerHead };
+}
+
+/** What the overlay needs for a replay: the items to draw, the sprites, and the interface models. */
 export interface HudNeeds {
   objIds: number[];
   spriteIds: number[];
+  models: HudModelNeeds;
 }
 
 export function hudNeeds(frames: readonly (readonly unknown[])[]): HudNeeds {
-  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])] };
+  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])], models: hudModelNeeds(frames) };
 }

@@ -108,12 +108,12 @@ export default function Director({ view, replay, playback: given, cache, subject
     if (!hasUi || !cache) return;
     let gone = false;
     void import('@/lib/replay3d/hud').then((lib) => {
-      if (!gone) setHud({ lib, assets: new lib.HudAssets(cache), timeline: lib.hudTimeline(frames) });
+      if (!gone) setHud({ lib, assets: new lib.HudAssets(cache, replay.looks), timeline: lib.hudTimeline(frames) });
     });
     return () => {
       gone = true;
     };
-  }, [hasUi, cache, frames]);
+  }, [hasUi, cache, frames, replay.looks]);
   // The positions the playback draws (client walk steps and turning), so the camera moves with the
   // actors on screen rather than a straight line between ticks; the tick-stepped stand-in has only ticks.
   const actorsAt = useMemo(

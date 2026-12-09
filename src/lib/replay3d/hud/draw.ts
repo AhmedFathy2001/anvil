@@ -19,7 +19,9 @@ import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
-import type { SideItem } from './state';
+import type { ModelItem, SideItem } from './state';
+import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { parseLooks } from '../planner';
 
 export type HudTab = 'combat' | 'stats' | 'inventory' | 'equipment' | 'prayer' | 'spellbook';
 
@@ -41,8 +43,13 @@ const ORB_DRAIN_SPRITE = 1059;
 const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }): void {
+/**
+ * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
+ * are drawn as they first showed.
+ */
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later'): void {
   for (const it of items) {
+    if (it.k === 'model' && models === 'later') continue;
     if (budget) {
       budget.left -= Math.max(64, it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height));
       if (budget.left < 0) return;
@@ -63,6 +70,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       else sf.spriteScaled(s, x, y, it.w, it.h);
     } else if (it.k === 'item') drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
     else if (it.k === 'engine') continue;
+    else if (it.k === 'model') sf.pixels(a.widgetModels.sprite(it, undefined), x - MODEL_PAD, y - MODEL_PAD);
     else if (it.k === 'box') {
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
       if (it.filled) sf.fillRect(x, y, it.w, it.h, it.colour, alpha);
@@ -100,7 +108,16 @@ export class HudAssets {
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
   uiMemo: { key: unknown[]; surface: Surface } | null = null;
 
-  constructor(readonly cache: ReplayCache) {}
+  /** Interface models (chatheads), drawn and kept per frame. */
+  readonly widgetModels: WidgetModels;
+
+  /** `looks`: the replay's looks table, for the player's own chathead. */
+  constructor(
+    readonly cache: ReplayCache,
+    looks?: Record<string, unknown>,
+  ) {
+    this.widgetModels = new WidgetModels(cache, (key) => parseLooks(looks?.[key]));
+  }
 
   frames(id: number): SpriteFrame[] | null {
     if (!this.sprites.has(id)) {
@@ -500,7 +517,7 @@ function cursorSurface(): Surface {
 }
 
 function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
-  if (frame.state.ui && layout.place) return renderRecorded(frame, layout);
+  if (frame.state.ui && layout.place) return renderRecorded(frame, layout, t);
   if (layout.modern && layout.world) return renderModern(frame, layout, layout.modern, layout.world, t);
   const { panel, orbs } = hudRects(layout);
   const a = layout.assets;
@@ -517,7 +534,7 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
  * The interface exactly as the client drew it (newest recordings): every open interface in the client's
  * order, at the recorded canvas size, over the minimap the client draws itself.
  */
-function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
+function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
   const st = frame.state;
   const ui = st.ui!;
@@ -552,14 +569,36 @@ function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
       const items = st.side.get(g);
       if (!items || drawn.has(g)) continue;
       drawn.add(g);
-      drawSide(sf, a, items, 0, 0, budget);
+      drawSide(sf, a, items, 0, 0, budget, 'later');
       if (budget.left <= 0) break;
     }
     a.uiMemo = { key, surface: sf };
   }
   out.push({ x: 0, y: 0, surface: a.uiMemo.surface });
+  // Interface models (dialogue chatheads) over it, moving with their animations.
+  for (const g of new Set([...ui.order, ...st.side.keys()]))
+    for (const it of st.side.get(g) ?? []) if (it.k === 'model') {
+      const r = modelRegion(a, it, t, st.meLook);
+      if (r) out.push(r);
+    }
   const { x: ox, y: oy } = layout.place!;
   return out.map((r) => ({ ...r, x: Math.round(ox + r.x * layout.scale), y: Math.round(oy + r.y * layout.scale) }));
+}
+
+/** Surfaces of drawn interface model frames (one per sprite, kept while the sprite is). */
+const modelSurfaces = new WeakMap<PixelSprite, Surface>();
+
+/** An interface model at replay time `t`, as a region at its recorded place (interface pixels). */
+function modelRegion(a: HudAssets, it: ModelItem, t: number, look: string | undefined): HudRegion | null {
+  const p = a.widgetModels.sprite(it, t, look);
+  if (!p) return null;
+  let sf = modelSurfaces.get(p);
+  if (!sf) {
+    sf = new Surface(p.width, p.height);
+    sf.pixels(p, 0, 0);
+    modelSurfaces.set(p, sf);
+  }
+  return { x: it.x - MODEL_PAD, y: it.y - MODEL_PAD, surface: sf };
 }
 
 /** The resizable-modern regions, in interface pixels of the game window (drawHud scales them). */

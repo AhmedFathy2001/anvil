@@ -117,6 +117,22 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
   const textureDefs = cache.textures.definitions;
   const spriteIds = ids(textureIds).flatMap((t) => textureDefs.get(t)?.spriteIds ?? []);
   const groups: GroupRef[] = ids(spriteIds).map((s) => [IDX.SPRITES, s] as const);
+  const { frameArchives, keyframeArchives } = seqArchives(cache, seqIds);
+  groups.push(...frameArchives.map((a) => [IDX.ANIMS, a] as const), ...keyframeArchives.map((a) => [IDX.ANIM_KEYFRAMES, a] as const));
+  await store.fetchGroups(groups, opts.signal);
+  phase('textures and animations');
+
+  // 4. Skeletons the frames and keyframes are built on.
+  if (frameArchives.length || keyframeArchives.length) {
+    await prefetchSkeletons(cache, frameArchives, keyframeArchives, opts.signal);
+    phase('skeletons');
+  }
+
+  return { bytes: store.bytesFetched - startBytes, requests: store.requests - startRequests, ms: performance.now() - t0, bounds };
+}
+
+/** The frame and keyframe archives seqs play from (needs the seq configs). */
+function seqArchives(cache: ReplayCache, seqIds: number[]): { frameArchives: number[]; keyframeArchives: number[] } {
   const frameIds: number[] = [];
   const skeletalIds: number[] = [];
   for (const id of ids(seqIds)) {
@@ -124,29 +140,40 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
     if (seq.isSkeletalSeq()) skeletalIds.push(seq.skeletalId);
     else if (seq.frameIds) frameIds.push(...seq.frameIds);
   }
-  const frameArchives = frameArchiveIds(frameIds);
-  const keyframeArchives = frameArchiveIds(skeletalIds);
-  groups.push(...frameArchives.map((a) => [IDX.ANIMS, a] as const), ...keyframeArchives.map((a) => [IDX.ANIM_KEYFRAMES, a] as const));
-  await store.fetchGroups(groups, opts.signal);
-  phase('textures and animations');
+  return { frameArchives: frameArchiveIds(frameIds), keyframeArchives: frameArchiveIds(skeletalIds) };
+}
 
-  // 4. Skeletons the frames and keyframes are built on.
-  if (frameArchives.length || keyframeArchives.length) {
-    const baseIds: number[] = [];
-    for (const a of frameArchives) {
-      if (!cache.index(IDX.ANIMS).archiveExists(a)) continue;
-      for (const f of cache.index(IDX.ANIMS).getArchive(a).files.values()) baseIds.push(frameBaseId(f.data));
-    }
-    for (const a of keyframeArchives) {
-      if (!cache.index(IDX.ANIM_KEYFRAMES).archiveExists(a)) continue;
-      for (const f of cache.index(IDX.ANIM_KEYFRAMES).getArchive(a).files.values()) baseIds.push(skeletalBaseId(f.data));
-    }
-    await store.fetchGroups(
-      ids(baseIds).map((b) => [IDX.SKELETONS, b] as const),
-      opts.signal,
-    );
-    phase('skeletons');
+/**
+ * Fetches what seqs need to pose models: their frames or keyframes and the skeletons those are built
+ * on (needs the seq configs held). Groups already held are not fetched twice.
+ */
+export async function prefetchSeqs(cache: ReplayCache, seqIds: number[], signal?: AbortSignal): Promise<void> {
+  if (!seqIds.length) return;
+  await cache.store.fetchGroups(
+    [
+      [IDX.META, IDX.ANIMS],
+      [IDX.META, IDX.ANIM_KEYFRAMES],
+    ],
+    signal,
+  );
+  const { frameArchives, keyframeArchives } = seqArchives(cache, seqIds);
+  await cache.store.fetchGroups([...frameArchives.map((a) => [IDX.ANIMS, a] as const), ...keyframeArchives.map((a) => [IDX.ANIM_KEYFRAMES, a] as const)], signal);
+  await prefetchSkeletons(cache, frameArchives, keyframeArchives, signal);
+}
+
+async function prefetchSkeletons(cache: ReplayCache, frameArchives: number[], keyframeArchives: number[], signal?: AbortSignal): Promise<void> {
+  const baseIds: number[] = [];
+  for (const a of frameArchives) {
+    if (!cache.index(IDX.ANIMS).archiveExists(a)) continue;
+    for (const f of cache.index(IDX.ANIMS).getArchive(a).files.values()) baseIds.push(frameBaseId(f.data));
   }
-
-  return { bytes: store.bytesFetched - startBytes, requests: store.requests - startRequests, ms: performance.now() - t0, bounds };
+  for (const a of keyframeArchives) {
+    if (!cache.index(IDX.ANIM_KEYFRAMES).archiveExists(a)) continue;
+    for (const f of cache.index(IDX.ANIM_KEYFRAMES).getArchive(a).files.values()) baseIds.push(skeletalBaseId(f.data));
+  }
+  if (baseIds.length)
+    await cache.store.fetchGroups(
+      ids(baseIds).map((b) => [IDX.SKELETONS, b] as const),
+      signal,
+    );
 }
