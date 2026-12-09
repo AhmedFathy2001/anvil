@@ -61,22 +61,28 @@ export type SideItem =
   | { k: 'item'; x: number; y: number; id: number; qty: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean };
 
+/** The furthest a side item may sit or reach (interface pixels): a tab is 190 x 261. */
+const SIDE_BOUND = 512;
+
 /** Parses the plugin's `side` list: [[group, [[kind, x, y, ...], ...]], ...]. */
 export function parseSide(v: unknown): Map<number, SideItem[]> | null {
   if (!Array.isArray(v)) return null;
   const out = new Map<number, SideItem[]>();
   const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
-  for (const g of v) {
+  // Positions and sizes stay within a tab's bounds (replays are untrusted: no huge loops when drawn).
+  const pos = (x: unknown) => Math.max(-SIDE_BOUND, Math.min(SIDE_BOUND, n(x)));
+  const size = (x: unknown) => Math.max(0, Math.min(SIDE_BOUND, n(x)));
+  for (const g of v.slice(0, 16)) {
     if (!Array.isArray(g) || !Array.isArray(g[1])) continue;
     const items: SideItem[] = [];
     for (const e of (g[1] as unknown[]).slice(0, 2000)) {
       if (!Array.isArray(e)) continue;
-      const [k, x, y] = [n(e[0]), n(e[1]), n(e[2])];
-      if (k === 0) items.push({ k: 'sprite', x, y, w: n(e[3]), h: n(e[4]), sprite: n(e[5]), opacity: n(e[6]) });
+      const [k, x, y] = [n(e[0]), pos(e[1]), pos(e[2])];
+      if (k === 0) items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]) });
       else if (k === 1 && typeof e[10] === 'string')
-        items.push({ k: 'text', x, y, w: n(e[3]), h: n(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
+        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
-      else if (k === 3) items.push({ k: 'box', x, y, w: n(e[3]), h: n(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
+      else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
     }
     out.set(n(g[0]), items);
   }
