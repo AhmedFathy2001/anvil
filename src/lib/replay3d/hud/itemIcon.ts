@@ -4,7 +4,8 @@
  * xan2d/yan2d/zan2d, pushed back by zoom2d and offset by xof2d/yof2d, projected into a 36x32 sprite
  * centred at (16, 16) at the client's 512 zoom, then given a 1px black outline and a 0x302020 drop
  * shadow. Faces are painted in render-priority order, textured faces with their texture (lit by the
- * face's light level), all in the brightest palette (0.6), which is how the game's item icons look.
+ * face's light level), all in the same colour table as the scene (the client draws item sprites with
+ * its one current palette, not a brighter one of their own).
  * Stack variants (coins piles) and banknotes are resolved as the client does. The stack number is not
  * baked in: drawn per frame by the renderer (see stackText).
  *
@@ -23,11 +24,13 @@ export const ICON_H = 32;
 const OUTLINE = 0x000001;
 const SHADOW = 0x302020;
 /**
- * Icons' palette brightness. The scene's table (rs/util/ColorUtil) is built at 0.8; the game's item
- * icons are the brighter 0.6 (checked against icons of ~70 items: 0.8 drew them all a shade dark).
- * Texture texels are brightened to match.
+ * Icons' palette brightness: the scene's (rs/util/ColorUtil builds its table at 0.8). The client has
+ * one HSL table, set by the brightness option, and paints item sprites with it like everything else.
+ * Checked against a real client's inventory (28 items): 0.8 matched its mean colour within ~2/255 per
+ * channel; the 0.6 used before drew every icon ~22/255 too bright and washed out (pale, low contrast).
+ * Texture texels use the same brightness.
  */
-const PALETTE_BRIGHTNESS = 0.6;
+const PALETTE_BRIGHTNESS = 0.8;
 const HSL_RGB_MAP = buildPalette(PALETTE_BRIGHTNESS, 0, 512);
 
 /** An opaque-or-empty RGB sprite: 0 is transparent, anything else a colour (the client's convention). */
