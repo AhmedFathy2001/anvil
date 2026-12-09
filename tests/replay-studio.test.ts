@@ -140,7 +140,7 @@ test('sequence: timing, transitions and validation', () => {
   const lengths = [2000, 1000, 3000];
   assert.equal(sequenceLength(lengths), 6000);
   const tr = ['cut', 'fade', 'flash'] as const;
-  assert.deepEqual(sequenceAt(lengths, tr, 500), { index: 0, local: 500, black: 0, white: 0 });
+  assert.deepEqual(sequenceAt(lengths, tr, 500), { index: 0, local: 500, black: 0, white: 0, blend: null });
   // Fading out of the first into the second.
   const out = sequenceAt(lengths, tr, 1900);
   assert.equal(out.index, 0);

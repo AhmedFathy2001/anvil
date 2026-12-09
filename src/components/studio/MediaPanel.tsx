@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
@@ -26,12 +26,40 @@ interface SavedSeq {
   updatedAt: string;
 }
 
-/** A stand-in thumbnail: the clip's place in its replay as a bar, and its number. */
-function Swatch({ n, from, to, of, current }: { n: ReactNode; from: number; to: number; of: number | null; current?: boolean }) {
+/** When a replay was recorded, local: "9 Dec, 14:32" (the year too when it isn't this one). */
+export function recordedAt(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const day = `${d.getDate()} ${d.toLocaleString('en-GB', { month: 'short' })}${d.getFullYear() === new Date().getFullYear() ? '' : ` ${d.getFullYear()}`}`;
+  return `${day}, ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** A replay's still from the server when it has one (a video clip's poster), else the film icon. */
+function ReplayThumb({ id, still }: { id: number; still?: string }) {
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const src = still ?? (failed ? null : `/api/clips/${id}/poster`);
+  return (
+    <span className="relative flex h-8 w-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-card-border bg-black/40 text-text-dim">
+      <Icon name="film" size={12} />
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" draggable={false} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} className={`absolute inset-0 h-full w-full object-cover ${still || loaded ? '' : 'opacity-0'}`} />
+      )}
+    </span>
+  );
+}
+
+/** A clip's thumbnail: its first frame once drawn, its place in its replay as a bar, and its number. */
+function Swatch({ n, from, to, of, current, thumb }: { n: ReactNode; from: number; to: number; of: number | null; current?: boolean; thumb?: string }) {
   const span = of && of > 0 ? of : null;
   return (
-    <span className={`relative flex h-9 w-14 shrink-0 items-center justify-center overflow-hidden rounded-sm border ${current ? 'border-gold/60 bg-gold/[0.08]' : 'border-card-border bg-black/40'}`}>
-      <span className={`text-xs font-semibold tabular-nums ${current ? 'text-gold' : 'text-foreground/70'}`}>{n}</span>
+    <span className={`relative flex h-9 w-16 shrink-0 items-center justify-center overflow-hidden rounded-sm border ${current ? 'border-gold/60 bg-gold/[0.08]' : 'border-card-border bg-black/40'}`}>
+      {thumb && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={thumb} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
+      )}
+      <span className={`relative text-xs font-semibold tabular-nums ${thumb ? 'rounded-sm bg-black/60 px-1 text-[10px]' : ''} ${current ? 'text-gold' : thumb ? 'text-white' : 'text-foreground/70'}`}>{n}</span>
       <span aria-hidden className="absolute inset-x-1 bottom-1 h-0.5 bg-white/10">
         {span && <span className="absolute inset-y-0 bg-gold/80" style={{ left: `${(from / span) * 100}%`, width: `${Math.max(2, ((to - from) / span) * 100)}%` }} />}
       </span>
@@ -65,6 +93,10 @@ export default function MediaPanel(p: {
   onSaved: (state: SaveState) => void;
   /** Starts a new video from this replay alone. */
   onNew: () => void;
+  /** A clip's first frame, once the studio has drawn it. */
+  thumbOf?: (s: Segment) => string | undefined;
+  onClipMenu?: (i: number, e: MouseEvent) => void;
+  onReplayMenu?: (r: { id: number; title: string; ticks: number | null }, e: MouseEvent) => void;
 }) {
   const { draft, setDraft, onSaved } = p;
   const [mine, setMine] = useState<MyReplay[] | null>(null);
@@ -94,6 +126,7 @@ export default function MediaPanel(p: {
   const sources = sourcesOf(segs);
   const full = segs.length >= MAX_SEGMENTS;
   const others = useMemo(() => (mine ?? []).filter((r) => r.id !== p.replayId), [mine, p.replayId]);
+  const whenOf = useMemo(() => new Map((mine ?? []).map((r) => [r.id, recordedAt(r.createdAt)])), [mine]);
   const key = JSON.stringify({ t: draft.title, a: draft.aspect, s: draft.segments });
   const state: SaveState = !segs.length ? 'empty' : draft.savedId && savedKey === key ? 'saved' : 'unsaved';
   useEffect(() => onSaved(state), [state, onSaved]);
@@ -168,13 +201,15 @@ export default function MediaPanel(p: {
                   <button
                     type="button"
                     onClick={() => p.onSelect(i)}
+                    onContextMenu={p.onClipMenu ? (e) => p.onClipMenu?.(i, e) : undefined}
                     aria-current={on ? 'true' : undefined}
                     className={`flex w-full items-center gap-2.5 rounded border p-1.5 text-left transition-colors ${on ? 'border-gold/60 bg-gold/[0.07]' : 'border-card-border bg-white/[0.02] hover:bg-white/[0.04]'}`}
                   >
-                    <Swatch n={i + 1} from={s.inMs} to={s.outMs} of={p.durationOf(s.replayId) ?? null} current={on} />
+                    <Swatch n={i + 1} from={s.inMs} to={s.outMs} of={p.durationOf(s.replayId) ?? null} current={on} thumb={p.thumbOf?.(s)} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-medium">{s.label || `Replay ${s.replayId}`}</span>
                       <span className="block truncate text-[11px] tabular-nums text-text-muted">
+                        {whenOf.get(s.replayId) ? `${whenOf.get(s.replayId)}, ` : ''}
                         {formatClock(s.inMs)} to {formatClock(s.outMs)}
                       </span>
                     </span>
@@ -219,14 +254,23 @@ export default function MediaPanel(p: {
                   e.dataTransfer.effectAllowed = 'copy';
                   dragged.set(r.id, { id: r.id, title: r.title, ticks: r.ticks });
                 }}
+                onContextMenu={p.onReplayMenu ? (e) => p.onReplayMenu?.({ id: r.id, title: r.title, ticks: r.ticks }, e) : undefined}
                 className={`flex items-center gap-2 rounded px-1 py-1 hover:bg-white/[0.03] ${blocked ? '' : 'cursor-grab'}`}
               >
-                <span className="flex h-7 w-9 shrink-0 items-center justify-center rounded-sm border border-card-border bg-black/40 text-text-dim">
-                  <Icon name="film" size={12} />
-                </span>
+                <ReplayThumb id={r.id} still={(() => {
+                  const first = segs.find((g) => g.replayId === r.id);
+                  return first ? p.thumbOf?.(first) : undefined;
+                })()} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-xs text-foreground/90">{r.title}</p>
-                  <p className="text-[10px] tabular-nums text-text-dim">{r.here ? 'This replay' : r.createdAt.slice(0, 10)}</p>
+                  <p className="truncate text-[10px] tabular-nums text-text-dim">
+                    {[r.here ? 'This replay' : null, whenOf.get(r.id) || (r.createdAt ? recordedAt(r.createdAt) : null), (() => {
+                      const ms = p.durationOf(r.id) ?? (r.ticks ? r.ticks * 600 : null);
+                      return ms ? formatClock(ms) : null;
+                    })()]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
                 </div>
                 <button
                   type="button"
