@@ -13,7 +13,7 @@
 //     and a main plus an alt is genuinely two seats.
 //   - `leftAt IS NULL` everywhere: a clan's size is who is there now, not who ever was.
 
-import { and, asc, count, countDistinct, desc, eq, ne, inArray, isNull, like, not, or, sql } from 'drizzle-orm';
+import { and, asc, count, countDistinct, desc, eq, ne, inArray, isNull, like, not, notInArray, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanAuditLog, clanMemberships, clanStaff, clans, errorEvents, events as eventsTable, players, supporterSubscriptions, users, weeklyCompetitions } from '@/db/schema';
@@ -28,7 +28,10 @@ import { slugIn } from '@/lib/clanSlugLookup';
 // either here put "Anvil Tile Lab" under "No owner" and "Unverified" and inflated every total.
 const notLab = (clanIdCol: unknown) => sql`${clanIdCol} is distinct from (select id from clans where slug = ${LAB_CLAN_SLUG} and kind <> 'creator')`;
 // The lab is a clan; a creator space may legitimately hold the same slug.
-const notLabRow = not(slugIn(LAB_CLAN_SLUG, 'clan'));
+// Not a clan at all: the tile lab, and the hidden hosts behind friends events and goals boards
+// (lib/friendEvents, lib/goalBoards). Every staff count and list here is about real clans, so a
+// character's goals host turned up as an "unverified clan" with nobody to verify it.
+const notLabRow = and(not(slugIn(LAB_CLAN_SLUG, 'clan')), notInArray(clans.kind, ['friends', 'goals']))!;
 const labDummyPlayers = sql`(select u.player_id from users u where u.discord_id like ${LAB_DUMMY_LOGIN + '%'} and u.player_id is not null)`;
 
 export interface PlatformTotals {
