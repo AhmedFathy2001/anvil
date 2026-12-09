@@ -186,3 +186,13 @@ test('the board view: road, jumps, teams, feed', async () => {
   assert.ok(v.feed.some((f) => f.kind === 'finish'));
   assert.equal(v.viewer, null);
 });
+
+test('after the end nothing moves: no roll, no swap, no hand move', async () => {
+  const { rollNow, swapNow, staffPlace } = await import('../src/lib/gameModes/snakesDb.ts');
+  // The previous test's finisher ended the event; team A's tile is done, so only the end stops it.
+  await complete(ids.teamA, (await row(ids.teamA)).step);
+  const later = Date.now() + 1000;
+  assert.deepEqual(await rollNow(await event(), await rulesOf(), ids.teamA, 1, later), { ok: false, error: 'The event is over.' });
+  assert.equal((await swapNow(await event(), await rulesOf(), ids.teamA, 1, later + 9 * HOUR)).ok, false);
+  assert.deepEqual(await staffPlace(await event(), await rulesOf(), ids.teamA, 3, later, 'Staff'), { ok: false, error: 'The event is over.' });
+});

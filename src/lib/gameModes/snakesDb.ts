@@ -25,6 +25,7 @@ import { captureRaceOpenStats } from '@/lib/revealStatsCapture';
 import { viewerTeamIds } from '@/lib/standingsAccess';
 import { canSeeTeamProgress, type StandingsScope } from '@/lib/standingsVisibility';
 import { deriveTileIcon } from '@/lib/tileIcons';
+import { tilesForViewer } from '@/lib/tilesForViewer';
 import type { SnakesRules } from '@/lib/gameModes/rules';
 import { type GameModeLogEntry, logGameMode, postGameMode, recentGameModeLog, teamVoice } from '@/lib/gameModes/common';
 import {
@@ -117,6 +118,19 @@ function readiness(row: TeamRow, stepTiles: { id: number }[], done: Map<number, 
   return { ready: true, readyMs: Math.max(at, ms(row.arrivedAt) ?? 0), tileId: tile.id };
 }
 
+/** Has the road closed: the event ended (planned or forced) or its end step ran? */
+function roadClosed(e: Pick<EventRow, 'endDate' | 'forceEndedAt' | 'endNotified'>, nowMs: number): boolean {
+  const endMs = ms(e.forceEndedAt) ?? ms(e.endDate);
+  return !!e.endNotified || (endMs != null && nowMs >= endMs);
+}
+
+/** Inside a move's locked transaction: is the event, read fresh, still running? */
+async function stillOpen(tx: Pick<typeof db, 'select'>, eventId: number, nowMs: number): Promise<boolean> {
+  // clan-scope: this clan -- the event id came from a route or the cron that already scoped it.
+  const [e] = await tx.select({ endDate: events.endDate, forceEndedAt: events.forceEndedAt, endNotified: events.endNotified }).from(events).where(eq(events.id, eventId)).limit(1);
+  return !!e && !roadClosed(e, nowMs);
+}
+
 /** End the event now: the first team is over the line. Same guard as battleship's early end. */
 async function endNow(event: EventRow, nowMs: number, winner: string): Promise<void> {
   const ended = await db
@@ -148,6 +162,8 @@ async function rollTeam(event: EventRow, rules: SnakesRules, teamId: number, byU
   const at = iso(nowMs);
   const res = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7341, ${event.id})`);
+    // Read fresh under the lock, so a roll racing the first finisher's end can't slip through.
+    if (!(await stillOpen(tx, event.id, nowMs))) return { ok: false as const, error: 'The event is over.' };
     const [row] = await tx.select().from(snakesTeams).where(and(eq(snakesTeams.eventId, event.id), eq(snakesTeams.teamId, teamId))).limit(1);
     if (!row) return { ok: false as const, error: 'Your team is not on the road yet.' };
     const done = (await tx.select({ tileId: completions.tileId, completedAt: completions.completedAt }).from(completions).where(eq(completions.teamId, teamId)))
@@ -208,6 +224,8 @@ async function swapTeam(event: EventRow, rules: SnakesRules, teamId: number, byU
   const at = iso(nowMs);
   const res = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(7341, ${event.id})`);
+    // Read fresh under the lock, so a roll racing the first finisher's end can't slip through.
+    if (!(await stillOpen(tx, event.id, nowMs))) return { ok: false as const, error: 'The event is over.' };
     const [row] = await tx.select().from(snakesTeams).where(and(eq(snakesTeams.eventId, event.id), eq(snakesTeams.teamId, teamId))).limit(1);
     if (!row || row.finishedAt || row.step <= 0) return { ok: false as const, error: 'There is no tile to swap.' };
     const tile = steps[row.step - 1];
@@ -282,6 +300,7 @@ export async function swapNow(event: EventRow, rules: SnakesRules, teamId: numbe
 export async function staffPlace(event: EventRow, rules: SnakesRules, teamId: number, step: number, nowMs: number, staffName: string): Promise<ActionResult> {
   const startMs = ms(event.startDate);
   if (startMs == null || nowMs < startMs) return { ok: false, error: 'Teams can be moved once the event starts.' };
+  if (roadClosed(event, nowMs)) return { ok: false, error: 'The event is over.' };
   const [{ road, steps }, teamRows] = await Promise.all([loadRoad(event, rules), eventTeams(event.id)]);
   const team = teamRows.find((t) => t.id === teamId);
   if (!team) return { ok: false, error: 'That team is not in this event.' };
@@ -353,6 +372,8 @@ export async function snakesView(event: EventRow, rules: SnakesRules, person: { 
   const started = startMs != null && nowMs >= startMs;
   const ended = !!event.forceEndedAt || (endMs != null && nowMs >= endMs);
   const name = new Map(teamRows.map((t) => [t.id, t.name]));
+  // What a tile SAYS only for tiles this viewer may see: nothing before the board is revealed.
+  const shownIds = new Set((await tilesForViewer(event, await db.select().from(tiles).where(eventBoardTiles(event.id)))).map((t) => t.id));
 
   const myTeamIds = person.userId != null || person.playerId != null ? await viewerTeamIds(event.id, person) : [];
   const myTeam = myTeamIds.find((t) => teamRows.some((x) => x.id === t)) ?? null;
@@ -370,9 +391,13 @@ export async function snakesView(event: EventRow, rules: SnakesRules, person: { 
       const k = JUMP_KINDS[j.kind];
       const gone = jumpGone(j, uses, rules);
       const state = gone ? 'gone' : myTeam != null && !jumpStateFor(j, myTeam, uses, rules).live ? 'closed' : 'live';
-      jump = { to: j.to, kind: j.kind, name: k.name, short: k.short, up: k.up, how: k.how, art: k.art, pixel: k.pixel, scene: k.scene, state, usedBy: gone ? name.get(firstUse.get(step) ?? -1) ?? null : null };
+      // Who used it up, only when the viewer may see that team (the standings curtain).
+      const user = firstUse.get(step);
+      const usedBy = gone && user != null && canSeeTeamProgress(scope, user) ? name.get(user) ?? null : null;
+      jump = { to: j.to, kind: j.kind, name: k.name, short: k.short, up: k.up, how: k.how, art: k.art, pixel: k.pixel, scene: k.scene, state, usedBy };
     }
-    return { step, tileId: t.id, label: t.label, icon: t.icon, ring: road.ringSteps.includes(step), jump };
+    const shown = shownIds.has(t.id);
+    return { step, tileId: t.id, label: shown ? t.label : 'Hidden until the board is revealed', icon: shown ? t.icon : null, ring: road.ringSteps.includes(step), jump };
   });
 
   // Before the start, every team waits at the start.
