@@ -23,8 +23,8 @@
  *  - Newer recordings carry more, all optional: the client's game cycle per tick (ticks then sit at
  *    their real cycle, and a gap of over one and a half ticks is a skip), each actor's true tile
  *    (the head of the server's path: the actor is then moved by the client's own path stepping,
- *    rs/movement.ts, one cycle at a time, and snapped back if it drifts more than two tiles from
- *    where it was recorded), the action's frame (which places the animation exactly and tells a
+ *    motion.ts, one cycle at a time from each recorded spot, and shows the walk, run or standing pose
+ *    recorded for what it is drawn doing), the action's frame (which places the animation exactly and tells a
  *    restart from one still playing), its spot animations with their height and start delay, its
  *    overhead icons and its overhead text.
  *  - Animations: the action animation (`animation`) plays from the tick it appears, frame-timed by the
@@ -42,7 +42,7 @@
  *    it comes back, still in what it was doing) instead of popping out and in.
  */
 import { lookKeyOf, type ReplayActor } from './planner';
-import { MoveType, Mover } from './rs/movement';
+import { stepTrack, type MotionSample, type TickPath } from './motion';
 
 export const TICK_MS = 600;
 export const CYCLE_MS = 20;
@@ -165,8 +165,9 @@ export interface SpotSample {
 
 export interface ActorTrack {
   key: string;
-  /** The client's path stepping replayed from true tiles (recordings that have them). */
-  sim?: SimPath;
+  /** By tick index: the client's path stepping from that tick to the next, with the poses it shows
+   * (recordings with true tiles; see motion.ts). Undefined where the tick isn't stepped that way. */
+  motion?: (MotionTick | undefined)[];
   /** By tick index; undefined where the actor isn't in that tick. */
   samples: (ActorSample | undefined)[];
   first: number;
@@ -183,15 +184,20 @@ export interface Timeline {
   tracks: Map<string, ActorTrack>;
 }
 
-/** Where an actor moved by the client's path stepping is at every cycle of its track. */
-export interface SimPath {
-  /** The first cycle (ms / CYCLE_MS from replay start) the arrays hold. */
-  from: number;
-  x: Float64Array;
-  y: Float64Array;
-  rotation: Int16Array;
-  /** 1 when that cycle moved it. */
-  moved: Uint8Array;
+/** One tick of an actor stepped by the client's rules, and the poses it shows over it. */
+export interface MotionTick {
+  path: TickPath;
+  /** Pose changes over the tick in cycle order: the first holds from cycle 0 (carried over). */
+  poses: PoseSpan[];
+}
+
+export interface PoseSpan {
+  /** The cycle (from the tick's start) it shows from. */
+  c: number;
+  pose: number;
+  /** When its animation started (ms from replay start): it runs on across ticks and pose swaps of the same gait. */
+  start: number;
+  moving: boolean;
 }
 
 type Frame = [number, number, ReplayActor[], ...unknown[]];
@@ -359,12 +365,136 @@ export function buildTimeline(
   });
   const duration = times.length ? times[times.length - 1] + TICK_MS : 0;
   const tl: Timeline = { times, skips, duration, planes: frames.map((f) => f[1]), tracks };
-  for (const track of tracks.values()) {
-    // Positions come straight from the recorded ones (the client's own, each tick): a re-stepped path
-    // drifted from them and snapped back every tick. simulate() stays for a later, measured return.
-    void simulate;
-  }
+  for (const track of tracks.values()) attachMotion(tl, track, opts);
   return tl;
+}
+
+/** A gait: what the client shows for a cycle's step (run at 8 units a cycle or more, as it does). */
+type Gait = 'idle' | 'walk' | 'run';
+
+/** Per cycle of a stepped tick: the gait of what is drawn (after the spread-in correction). */
+function gaitsOf(p: TickPath, x0: number, y0: number, carried?: Gait): Gait[] {
+  const out: Gait[] = new Array(p.x.length);
+  let px = x0;
+  let py = y0;
+  for (let c = 0; c < p.x.length; c++) {
+    const d = Math.max(Math.abs(p.x[c] - px), Math.abs(p.y[c] - py));
+    out[c] = d < 0.5 || d > 256 ? 'idle' : d >= 7 ? 'run' : 'walk';
+    px = p.x[c];
+    py = p.y[c];
+  }
+  // Steady over a cycle or two: a gait shows only after holding two cycles (the client's pose for a
+  // cycle that pauses mid-step, or one at a turn's half pace, is not worth a flicker of legs).
+  const steady: Gait[] = new Array(out.length);
+  let cur: Gait = carried ?? out[0] ?? 'idle';
+  for (let c = 0; c < out.length; c++) {
+    if (out[c] !== cur && (c + 1 >= out.length || out[c + 1] === out[c])) cur = out[c];
+    steady[c] = cur;
+  }
+  return steady;
+}
+
+/**
+ * Steps an actor that carries true tiles by the client's rules (motion.ts), tick by tick, and picks
+ * its poses from what it is drawn doing: the walk or run (by pace) while it moves and its standing pose
+ * while it stands, each the one recorded for that gait nearest in time, so it never runs on the spot
+ * or glides along standing.
+ */
+function attachMotion(tl: Timeline, track: ActorTrack, opts: TimelineOptions): void {
+  const idx: number[] = [];
+  const samples: MotionSample[] = [];
+  for (let i = track.first; i <= track.last; i++) {
+    const s = track.samples[i];
+    if (!s || s.filled || s.tileX == null || s.tileY == null) continue;
+    idx.push(i);
+    samples.push({ cycle: Math.round(tl.times[i] / CYCLE_MS), x: s.x, y: s.y, orientation: s.orientation, tileX: s.tileX, tileY: s.tileY, acting: s.anim >= 0 });
+  }
+  if (samples.length < 2) return;
+  const follows = idx.map((i, j) => idx[j + 1] === i + 1 && !(tl.skips[i + 1] > 0));
+  if (!follows.some(Boolean)) return;
+  const npc = samples.length ? track.samples[idx[0]]!.npcId : -1;
+  const body = npc >= 0 ? { size: Math.max(1, opts.size?.(npc) ?? 1), turnSpeed: opts.turnSpeed?.(npc) ?? 32 } : { size: 1, turnSpeed: 32 };
+  const paths = stepTrack(samples, body, undefined, follows, idx[idx.length - 1] === track.last);
+
+  // Which gait each recorded pose is: what the actor was drawn doing around the cycle it was recorded
+  const gaits: (Gait[] | undefined)[] = [];
+  paths.forEach((p, j) => {
+    const before = j > 0 && follows[j - 1] ? gaits[j - 1] : undefined;
+    gaits.push(p ? gaitsOf(p, samples[j].x, samples[j].y, before?.[before.length - 1]) : undefined);
+  });
+  const votes = new Map<number, Record<Gait, number>>();
+  // (the cycle before the sample and the one after it: either moving is moving, the faster counts).
+  const rank: Record<Gait, number> = { idle: 0, walk: 1, run: 2 };
+  for (let j = 0; j < idx.length; j++) {
+    const before = j > 0 ? gaits[j - 1] : undefined;
+    const after = gaits[j];
+    const pose = track.samples[idx[j]]!.pose;
+    if ((!before && !after) || pose < 0) continue;
+    const a: Gait = before ? before[before.length - 1] : 'idle';
+    const b: Gait = after ? after[0] : 'idle';
+    const v = votes.get(pose) ?? { idle: 0, walk: 0, run: 0 };
+    v[rank[a] >= rank[b] ? a : b]++;
+    votes.set(pose, v);
+  }
+  const gaitOf = (pose: number): Gait | null => {
+    const v = votes.get(pose);
+    if (!v) return null;
+    return v.run > v.walk && v.run > v.idle ? 'run' : v.walk >= v.idle ? 'walk' : 'idle';
+  };
+  /** The pose for a gait around tick i: the recorded one if it is that gait, else the nearest that is. */
+  const poseFor = (i: number, g: Gait, fallback = true): number => {
+    const own = track.samples[i]!.pose;
+    if (own >= 0 && gaitOf(own) === g) return own;
+    for (let d = 1; d <= track.last - track.first; d++) {
+      for (const k of [i + d, i - d]) {
+        const o = k >= track.first && k <= track.last ? track.samples[k] : undefined;
+        if (o && !o.filled && o.pose >= 0 && gaitOf(o.pose) === g) return o.pose;
+      }
+    }
+    // None recorded: a walk and a run stand in for each other; standing keeps what was recorded.
+    if (g !== 'idle' && fallback) {
+      const other = poseFor(i, g === 'run' ? 'walk' : 'run', false);
+      if (other >= 0) return other;
+    }
+    if (!fallback) return -1;
+    return g === 'idle' && own >= 0 && gaitOf(own) !== 'idle' ? -1 : own;
+  };
+
+  track.motion = new Array(tl.times.length);
+  let cur: PoseSpan | null = null;
+  for (let j = 0; j < idx.length; j++) {
+    const p = paths[j];
+    const g = gaits[j];
+    if (!p || !g) {
+      cur = null;
+      continue;
+    }
+    const i = idx[j];
+    const t = tl.times[i];
+    const poses: PoseSpan[] = [];
+    const memo = new Map<Gait, number>();
+    const pick = (k: Gait) => {
+      if (!memo.has(k)) memo.set(k, poseFor(i, k));
+      return memo.get(k)!;
+    };
+    for (let c = 0; c < g.length; c++) {
+      const want = pick(g[c]);
+      const moving = g[c] !== 'idle';
+      if (c === 0 || !cur || cur.pose !== want || cur.moving !== moving) {
+        // Keeps its stride across a tick boundary or a swap between poses of the same gait.
+        const prev: PoseSpan | null = cur;
+        const same: boolean = !!prev && prev.moving === moving && (prev.pose === want || (moving && gaitOf(prev.pose) === g[c]));
+        const start: number = same && prev ? prev.start : t + c * CYCLE_MS;
+        if (want < 0) {
+          // No pose known for the gait: the recorded one at the tick (as before).
+          const own = track.samples[i]!;
+          cur = { c, pose: own.pose, start: own.poseStart, moving };
+        } else cur = { c, pose: want, start, moving };
+        poses.push(cur);
+      }
+    }
+    track.motion[i] = { path: p, poses };
+  }
 }
 
 /**
@@ -409,93 +539,6 @@ function spotsOf(
       if (was && was.start <= t && (dur === undefined || t - was.start < dur)) start = was.start;
     }
     out.push({ id, height, start });
-  }
-  return out;
-}
-
-/**
- * Replays the client's path stepping for one actor across its whole track: at each tick the true
- * tile it was recorded at goes into the path queue (a two-tile move as two run steps, a longer one
- * as a jump), then the mover steps one cycle at a time. Standing, it turns to the recorded facing.
- */
-/** How much of a correction is still left to ease out after each cycle (about 8 cycles). */
-const EASE = 0.7;
-
-function simulate(tl: Timeline, track: ActorTrack, opts: TimelineOptions): SimPath | undefined {
-  const first = track.samples[track.first]!;
-  const npc = first.npcId;
-  const size = npc >= 0 ? Math.max(1, opts.size?.(npc) ?? 1) : 1;
-  const turn = npc >= 0 ? (opts.turnSpeed?.(npc) ?? 32) : 32;
-  const from = Math.round(tl.times[track.first] / CYCLE_MS);
-  const endMs = track.last + 1 < tl.times.length ? tl.times[track.last + 1] : tl.times[track.last] + TICK_MS;
-  const n = Math.max(1, Math.round(endMs / CYCLE_MS) - from + 1);
-  // Bounded by the ticks it spans (buildTimeline already bounds the gaps; this is the backstop).
-  if (n > (track.last - track.first + 2) * MAX_CYCLE_GAP) return undefined;
-  const out: SimPath = { from, x: new Float64Array(n), y: new Float64Array(n), rotation: new Int16Array(n), moved: new Uint8Array(n) };
-  const m = new Mover(first.x, first.y, first.orientation, turn, size);
-  let lastX = -1;
-  let lastY = -1;
-  let offX = 0;
-  let offY = 0;
-  let next = track.first;
-  for (let c = 0; c < n; c++) {
-    const cycle = from + c;
-    // Ticks that land on this cycle: queue their step (and correct a drift) before it steps.
-    while (next <= track.last && Math.round(tl.times[next] / CYCLE_MS) <= cycle) {
-      const s = track.samples[next];
-      if (s && !s.filled) {
-        const errX = s.x - m.x;
-        const errY = s.y - m.y;
-        if (tl.skips[next] > 0 || Math.max(Math.abs(errX), Math.abs(errY)) > 256) {
-          m.place(s.x, s.y);
-          lastX = lastY = -1;
-          offX = offY = 0;
-        } else if (errX || errY) {
-          // The recorded spot is where the client really had it: move there, and ease the drawn
-          // position over a few cycles so the correction doesn't show as a hop.
-          m.x = s.x;
-          m.y = s.y;
-          offX -= errX;
-          offY -= errY;
-          // Steps it has already passed come off the queue (it would walk back to them).
-          while (m.pathLength > 1) {
-            const ox = m.pathX[m.pathLength - 1] * 128 + size * 64;
-            const oy = m.pathY[m.pathLength - 1] * 128 + size * 64;
-            const nx = m.pathX[m.pathLength - 2] * 128 + size * 64;
-            const ny = m.pathY[m.pathLength - 2] * 128 + size * 64;
-            if (Math.max(Math.abs(nx - m.x), Math.abs(ny - m.y)) > Math.max(Math.abs(nx - ox), Math.abs(ny - oy))) break;
-            m.pathLength--;
-          }
-        }
-        if (s.tileX != null && s.tileY != null) {
-          const tx = s.tileX;
-          const ty = s.tileY;
-          if (lastX < 0) {
-            if (m.x !== tx * 128 + size * 64 || m.y !== ty * 128 + size * 64) m.queue(tx, ty, MoveType.WALK);
-          } else {
-            const dx = tx - lastX;
-            const dy = ty - lastY;
-            const d = Math.max(Math.abs(dx), Math.abs(dy));
-            if (d === 1) m.queue(tx, ty, MoveType.WALK);
-            else if (d === 2) {
-              m.queue(lastX + Math.sign(dx), lastY + Math.sign(dy), MoveType.RUN);
-              m.queue(tx, ty, MoveType.RUN);
-            } else if (d > 2) m.place(tx * 128 + size * 64, ty * 128 + size * 64);
-          }
-          lastX = tx;
-          lastY = ty;
-        }
-        if (m.pathLength === 0) m.orientation = s.orientation;
-      }
-      next++;
-    }
-    m.cycle();
-    offX = Math.abs(offX) < 1 ? 0 : offX * EASE;
-    offY = Math.abs(offY) < 1 ? 0 : offY * EASE;
-    out.x[c] = m.x + offX;
-    out.y[c] = m.y + offY;
-    out.rotation[c] = m.rotation;
-    out.moved[c] = m.moved || m.pathLength > 0 ? 1 : 0;
   }
   return out;
 }
@@ -617,22 +660,30 @@ export function actorStateAt(
   let arrived = false;
   // Moving at a run's pace through this whole tick (tick-to-tick moves only).
   let running = false;
-  const sim = track.sim;
-  if (sim) {
-    const c = ms / CYCLE_MS - sim.from;
-    const i = Math.max(0, Math.min(sim.x.length - 1, Math.floor(c)));
-    // Cycle i's position is where it stands after that cycle; draw it between i-1 and i.
-    const f = Math.max(0, Math.min(1, c - i));
-    const px = i > 0 ? sim.x[i - 1] : sim.x[0];
-    const py = i > 0 ? sim.y[i - 1] : sim.y[0];
-    const pr = i > 0 ? sim.rotation[i - 1] : sim.rotation[0];
-    const jump = Math.max(Math.abs(sim.x[i] - px), Math.abs(sim.y[i] - py)) > 256;
-    x = jump ? sim.x[i] : px + (sim.x[i] - px) * f;
-    y = jump ? sim.y[i] : py + (sim.y[i] - py) * f;
-    let dr = (sim.rotation[i] - pr) & 2047;
+  const mt = track.motion?.[tick];
+  let span: PoseSpan | undefined;
+  if (mt) {
+    // Cycle i's position is where it stands after i cycles of the tick; drawn between i and i+1.
+    const p = mt.path;
+    const n = p.x.length;
+    const c = Math.max(0, (ms - t) / CYCLE_MS);
+    const i = Math.min(n, Math.floor(c));
+    const f = i >= n ? 0 : c - i;
+    const ax = i > 0 ? p.x[i - 1] : s.x;
+    const ay = i > 0 ? p.y[i - 1] : s.y;
+    const ar = i > 0 ? p.rotation[i - 1] : s.orientation;
+    const bx = i < n ? p.x[i] : ax;
+    const by = i < n ? p.y[i] : ay;
+    const br = i < n ? p.rotation[i] : ar;
+    const jump = Math.max(Math.abs(bx - ax), Math.abs(by - ay)) > 256;
+    x = jump ? ax : ax + (bx - ax) * f;
+    y = jump ? ay : ay + (by - ay) * f;
+    let dr = (br - ar) % 2048;
     if (dr > 1024) dr -= 2048;
-    orientation = (pr + dr * f + 2048) % 2048;
-    moving = sim.moved[i] === 1;
+    else if (dr < -1024) dr += 2048;
+    orientation = (((ar + dr * f) % 2048) + 2048) % 2048;
+    for (const sp of mt.poses) if (sp.c <= c) span = sp;
+    moving = span?.moving ?? false;
   } else if (next) {
     // Paced to this tick's real length (ticks run 570 to 630 ms), so a steady walk never waits.
     const span = tick + 1 < tl.times.length ? tl.times[tick + 1] - t : TICK_MS;
@@ -654,26 +705,9 @@ export function actorStateAt(
   // The pose: moving in the moving pose recorded around this move; standing again in the next tick's.
   let pose = s.pose;
   let poseStart = s.poseStart;
-  if (sim) {
-    const movedAt = (k: number) => {
-      const j = Math.round(tl.times[k] / CYCLE_MS) - sim.from;
-      return j >= 0 && j < sim.moved.length ? sim.moved[j] === 1 : false;
-    };
-    if (moving !== movedAt(tick)) {
-      const nx = track.samples[tick + 1];
-      if (nx && tick + 1 < tl.times.length && moving === movedAt(tick + 1)) pose = nx.pose;
-      else {
-        // The pose it was last recorded in while doing the same (moving or standing), if any.
-        for (let k = tick - 1; k >= track.first; k--) {
-          const o = track.samples[k];
-          if (o && !o.filled && movedAt(k) === moving) {
-            pose = o.pose;
-            break;
-          }
-        }
-      }
-      poseStart = t;
-    }
+  if (span) {
+    pose = span.pose;
+    poseStart = span.start;
   } else if (next && running && next.pose >= 0 && next.pose !== s.pose) {
     // Caught still in the walk it set off in, though it runs this tick: run, as the next tick shows,
     // so it never glides along at a run's pace with walking legs.

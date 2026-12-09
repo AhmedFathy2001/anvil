@@ -22,6 +22,7 @@
  *   pb.overlay                  the 2D canvas (hitsplats, health bars) to composite when exporting
  *   pb.update(ms?)              apply a moment now, without waiting for a frame (export stepping)
  *   pb.paintOverlay(ctx, cam, w, h)  the same health bars and hitsplats through another camera and size
+ *   pb.setPluginOverlays(on)    draw the player's RuneLite plugin overlays (ground markers, NPC and tile indicators)
  *   pb.stats()                  frame time and fps, posed models cached
  *   pb.dispose()
  *
@@ -45,6 +46,7 @@ import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
+import { overlayTypes, pluginOverlays, type OverlayActor } from './overlays';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -92,7 +94,11 @@ export interface Playback {
    * Draws the health bars and hitsplats of the moment last applied, seen through `camera`, onto a
    * w×h 2D canvas (for exports and previews that use their own camera and size).
    */
-  paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number): void;
+  paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number, opts?: { plugins?: boolean }): void;
+  /** Whether the replay recorded the player's RuneLite plugin settings (overlays to draw). */
+  readonly hasPluginOverlays: boolean;
+  /** Draw those overlays in the live view (default on; an export says per call, paintOverlay). */
+  setPluginOverlays(on: boolean): void;
   /** The player's recorded game view at `ms` (default: now), or fixed mode's when not recorded (gameView.ts). */
   gameView(ms?: number): GameView;
   /** The player's mouse and click crosses at `ms` (default: now), in the game window's pixels; null when not recorded. */
@@ -205,6 +211,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   );
   const art = new HitsplatArt(cache);
   const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
+  // RuneLite's core plugin overlays as the player had them (newer recordings).
+  const plugins = pluginOverlays(replay.frames as unknown[][]);
+  const pluginTypes = plugins ? overlayTypes(cache) : null;
+  let pluginsOn = true;
 
   // --- models and poses ----------------------------------------------------------------------------
   const looksOf = new Map<string, PlayerLooks | null>();
@@ -597,9 +607,33 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     return { ...moved, pose: o.pose, poseFrame: o.poseFrame, ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame } : {}) };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
-  const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
+  const paintPlugins = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, s: number) => {
+    if (!plugins || !pluginTypes) return;
+    const tick = tickAt(tl.times, ms);
+    const trueTiles = plugins.trueTiles(tick);
+    const list: OverlayActor[] = [];
+    for (const [key, st] of states) {
+      const a = actors.get(key);
+      const drawn = a?.mesh && a.root.visible ? a : null;
+      list.push({
+        key,
+        npcId: st.npcId,
+        x: st.x,
+        y: st.y,
+        plane: st.plane,
+        trueTile: trueTiles.get(key) ?? null,
+        hpRatio: st.hpRatio,
+        hpScale: st.hpScale,
+        model: () => (drawn ? { height: drawn.mesh!.height, object: drawn.mesh!.object, feet: drawn.root.position } : null),
+      });
+    }
+    plugins.paint(c, cam, w, h, s, plugins.at(tick), tl.planes[tick] ?? view.plane, list, { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes });
+  };
+  const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, withPlugins = pluginsOn) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
     const s = viewPixelScale(viewAt(ms), h, w);
+    // Under the health bars and hitsplats, as the plugins' overlays sit under the client's own.
+    if (withPlugins) paintPlugins(c, cam, w, h, ms, s);
     const p = new THREE.Vector3();
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();
@@ -839,9 +873,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (ms !== undefined) pb.seek(ms);
       apply(time);
     },
-    paintOverlay(c, camera, w, h) {
+    paintOverlay(c, camera, w, h, o) {
       camera.updateMatrixWorld();
-      paint(c, camera, w, h, appliedMs);
+      paint(c, camera, w, h, appliedMs, o?.plugins ?? pluginsOn);
+    },
+    hasPluginOverlays: !!plugins,
+    setPluginOverlays(on) {
+      pluginsOn = on;
     },
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {

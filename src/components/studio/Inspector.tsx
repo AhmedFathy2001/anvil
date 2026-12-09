@@ -76,6 +76,10 @@ export interface InspectorProps {
   hasUi: boolean;
   hud: boolean;
   onHud: (v: boolean) => void;
+  /** The replay recorded the player's RuneLite plugin settings (ground markers, NPC and tile indicators). */
+  hasPlugins: boolean;
+  plugins: boolean;
+  onPlugins: (v: boolean) => void;
   mouse: boolean;
   onMouse: (v: boolean) => void;
   hasPointer: boolean;
@@ -409,6 +413,7 @@ function InterfaceSection(p: InspectorProps) {
   return (
     <Section title="Interface" icon="hud">
       <Row label="Game interface">{p.hasUi ? <Switch checked={p.hud} onChange={p.onHud} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
+      <Row label="Plugin overlays">{p.hasPlugins ? <Switch checked={p.plugins} onChange={p.onPlugins} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       <Row label="Mouse and clicks">{p.hasPointer ? <Switch checked={p.mouse} onChange={p.onMouse} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">Hidden now: {p.mouseHiddenBy}. They only line up with your own view.</p>}
     </Section>

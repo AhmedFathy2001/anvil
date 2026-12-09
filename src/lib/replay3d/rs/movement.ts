@@ -9,6 +9,10 @@
  * than two steps are queued and 8 past three (it catches up instead of waiting), doubled running and
  * halved crawling; a step of more than two tiles is a jump. Its facing turns toward the way it goes
  * (or a set facing while standing) by its turn speed a cycle, the short way round.
+ *
+ * Added here: a facing kept while moving (facing what it interacts with: no slowing to turn), and
+ * holds (an animation that stops movement): held cycles with steps queued are made up afterwards at
+ * the catch-up pace of 8 a cycle.
  */
 
 export const MoveType = { CRAWL: 0, WALK: 1, RUN: 2 } as const;
@@ -28,6 +32,16 @@ export class Mover {
   pathLength = 0;
   /** Whether the last cycle moved it. */
   moved = false;
+  /** Whether it walks at half pace while it is still turning to face the way it goes. */
+  slowTurn = true;
+  /** A facing it keeps while it moves (facing what it interacts with; -1 none): it then never slows to turn. */
+  facing = -1;
+  /** Held in place by an animation this cycle (the client lets some actions stop movement). */
+  hold = false;
+  /** Cycles it was held with steps queued: it then makes up for them at the catch-up pace. */
+  stalled = 0;
+  /** Whether held cycles are made up for (see `stalled`). */
+  catchUp = true;
 
   constructor(
     x: number,
@@ -67,7 +81,10 @@ export class Mover {
   /** One client cycle. */
   cycle(): void {
     this.moved = false;
-    if (this.pathLength > 0) {
+    if (this.pathLength === 0) this.stalled = 0;
+    if (this.hold && this.pathLength > 0) {
+      this.stalled++;
+    } else if (this.pathLength > 0) {
       const currX = this.x;
       const currY = this.y;
       const nextX = this.pathX[this.pathLength - 1] * 128 + this.size * 64;
@@ -80,9 +97,13 @@ export class Mover {
       const type = this.pathType[this.pathLength - 1];
       if (Math.abs(nextX - currX) <= 256 && Math.abs(nextY - currY) <= 256) {
         let speed = 4;
-        if (this.rotation !== this.orientation && this.turnSpeed !== 0) speed = 2;
+        if (this.slowTurn && this.facing < 0 && this.rotation !== this.orientation && this.turnSpeed !== 0) speed = 2;
         if (this.pathLength > 2) speed = 6;
         if (this.pathLength > 3) speed = 8;
+        if (this.catchUp && this.stalled > 0 && this.pathLength > 1) {
+          speed = 8;
+          this.stalled--;
+        }
         if (type === MoveType.RUN) speed <<= 1;
         else if (type === MoveType.CRAWL) speed >>= 1;
         if (currX < nextX) this.x = Math.min(nextX, this.x + speed);
@@ -90,13 +111,17 @@ export class Mover {
         if (currY < nextY) this.y = Math.min(nextY, this.y + speed);
         else if (currY > nextY) this.y = Math.max(nextY, this.y - speed);
         this.moved = this.x !== currX || this.y !== currY;
-        if (this.x === nextX && this.y === nextY) this.pathLength--;
+        if (this.x === nextX && this.y === nextY) {
+          this.pathLength--;
+          if (this.stalled > 0) this.stalled--;
+        }
       } else {
         this.x = nextX;
         this.y = nextY;
         this.pathLength--;
       }
     }
+    if (this.facing >= 0) this.orientation = this.facing & 2047;
 
     const delta = (this.orientation - this.rotation) & 2047;
     if (delta !== 0) {

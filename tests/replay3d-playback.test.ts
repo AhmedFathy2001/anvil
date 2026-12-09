@@ -194,7 +194,7 @@ test('new fields: game cycles time the ticks; the walk follows the recorded spot
   const tl = buildTimeline(frames, () => undefined, () => undefined, { timing });
   assert.deepEqual(tl.times, [0, 600, 1220, 1800, 2400], 'ticks at their recorded game cycle');
   const p = tl.tracks.get('p')!;
-  assert.equal(p.sim, undefined, 'drawn from the recorded spots, not a re-stepped path');
+  assert.ok(p.motion?.[1], 'stepped by the client rules from the true tiles');
   // Never stands still between ticks while the path has steps queued: an even walk.
   let stalls = 0;
   let last = actorStateAt(tl, p, 640, timing)!.x;
@@ -205,9 +205,9 @@ test('new fields: game cycles time the ticks; the walk follows the recorded spot
     last = x;
   }
   assert.equal(stalls, 0);
-  // Standing at the last recorded spot after it.
+  // In its last tick it walks on to its true tile (the rest of what it was sent) and stands there.
   const end = actorStateAt(tl, p, 2590, timing)!;
-  assert.equal(end.x, c(12) + 104, 'stands where it was last recorded');
+  assert.equal(end.x, c(13), 'stands on its true tile');
   assert.equal(end.moving, false);
 });
 
@@ -226,7 +226,6 @@ test('hostile game cycles fall back to tick time and allocate nothing big', () =
   ]) {
     const tl = buildTimeline(mk(bad), () => undefined);
     assert.deepEqual(tl.times, [0, 600, 1200], `fell back for ${JSON.stringify(bad)}`);
-    assert.equal(tl.tracks.get('p')!.sim, undefined);
   }
 });
 

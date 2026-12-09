@@ -39,7 +39,18 @@ function scratch(st: Stage, w: number, h: number): CanvasRenderingContext2D | nu
  * One segment's finished picture at scene ms `sceneMs` onto ctx (w×h): the scene through its camera,
  * its layers, then the punch-in, grade, captions and look. No veil, no branding.
  */
-export function paintSegment(ctx: Ctx2D, w: number, h: number, seg: Segment, src: StudioSource, sceneMs: number, fonts: OverlayFonts, camera: THREE.PerspectiveCamera, stage: Stage): void {
+export function paintSegment(
+  ctx: Ctx2D,
+  w: number,
+  h: number,
+  seg: Segment,
+  src: StudioSource,
+  sceneMs: number,
+  fonts: OverlayFonts,
+  camera: THREE.PerspectiveCamera,
+  stage: Stage,
+  opts?: { mouse?: boolean },
+): void {
   const sctx = scratch(stage, w, h);
   if (!sctx || !stage.canvas) return;
   src.playback.seek(sceneMs);
@@ -55,7 +66,9 @@ export function paintSegment(ctx: Ctx2D, w: number, h: number, seg: Segment, src
   }
   const gl = renderScene(src.renderer, camera, w, h);
   sctx.drawImage(gl, 0, 0, w, h);
-  for (const layer of src.layers(seg.hud)) layer(sctx, camera, w, h, sceneMs);
+  // The recorded mouse only lines up with the player's own, un-zoomed view (studio/pointer.ts).
+  const mouse = !!opts?.mouse && seg.camera === 'game' && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
+  for (const layer of src.layers(seg.hud, { plugins: seg.plugins !== false, mouse })) layer(sctx, camera, w, h, sceneMs);
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
 }
 
@@ -82,8 +95,11 @@ type Ctx2D = CanvasRenderingContext2D;
 export interface StudioSource {
   renderer: ReplayRenderer;
   playback: Playback;
-  /** Hitsplats and health bars, then the interface when `hud` (built by the studio). */
-  layers: (hud: boolean) => readonly ClipLayer[];
+  /**
+   * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
+   * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).
+   */
+  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean }) => readonly ClipLayer[];
   /**
    * Runs the viewer's own camera for the moment last applied (its before-render hooks) and returns
    * that camera: the "viewport camera" choice.
@@ -103,6 +119,8 @@ export interface ComposeJob {
   sources: ReadonlyMap<number, StudioSource>;
   branding: Branding;
   fonts: OverlayFonts;
+  /** Draw the recorded mouse and clicks (where they line up: the player's own camera, no punch-in). */
+  mouse?: boolean;
 }
 
 export interface Composer {
@@ -158,11 +176,11 @@ export function makeComposer(job: ComposeJob): Composer {
         if (hctx) {
           hctx.fillStyle = '#000';
           hctx.fillRect(0, 0, w, h);
-          paintSegment(hctx, w, h, fromSeg, fromSrc, lastScene(blend.from), job.fonts, camera, stage);
+          paintSegment(hctx, w, h, fromSeg, fromSrc, lastScene(blend.from), job.fonts, camera, stage, { mouse: job.mouse });
           fromFrame = held.canvas;
         }
       }
-      paintSegment(ctx, w, h, seg, src, sceneMs, job.fonts, camera, stage);
+      paintSegment(ctx, w, h, seg, src, sceneMs, job.fonts, camera, stage, { mouse: job.mouse });
       if (blend && fromFrame) drawOutgoing(ctx, w, h, blend.kind, blend.p, fromFrame);
       if (t < body) drawVeil(ctx, w, h, veil.black, veil.white);
       // The branding runs on the whole output: title over the opening, the end card after the body.

@@ -57,6 +57,7 @@ export default function Replay3DViewer({
   fixture,
   bare = false,
   hud = true,
+  plugins,
   autoplay = true,
   onScene,
   pointer,
@@ -69,6 +70,8 @@ export default function Replay3DViewer({
   bare?: boolean;
   /** Draw the player's interface over the scene. */
   hud?: boolean;
+  /** Draw the player's RuneLite plugin overlays (bare: the page's switch; else the viewer's own, on by default). */
+  plugins?: boolean;
   /** Start playing once loaded. */
   autoplay?: boolean;
   /** Called once the scene is ready (and with null when it goes away). */
@@ -105,6 +108,12 @@ export default function Replay3DViewer({
   const [attempt, setAttempt] = useState(0);
   /** The actor the camera follows (null: free). */
   const [following, setFollowing] = useState<string | null>(null);
+  /** The viewer's own "Plugin overlays" switch (a bare view follows its page's `plugins`). */
+  const [pluginsOn, setPluginsOn] = useState(true);
+  const showPlugins = bare ? plugins !== false : pluginsOn;
+  useEffect(() => {
+    scene?.playback.setPluginOverlays(showPlugins);
+  }, [scene, showPlugins]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -528,6 +537,11 @@ export default function Replay3DViewer({
               Follow me
             </Switch>
             {following && following !== scene.me && <span className="text-white/60">Following the actor you picked</span>}
+            {scene.playback.hasPluginOverlays && (
+              <Switch checked={pluginsOn} onChange={setPluginsOn}>
+                Plugin overlays
+              </Switch>
+            )}
             <button
               type="button"
               onClick={() => {
