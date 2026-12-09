@@ -91,3 +91,101 @@ export function viewFov(v: GameView): number {
 export function viewPixelScale(v: GameView, h: number): number {
   return h / v.height;
 }
+
+/** The camera at a moment on the replay's timeline (ms). */
+export interface ViewSample {
+  t: number;
+  v: GameView;
+}
+
+/** Where the mouse was on the game canvas (interface pixels). */
+export interface PointerSample {
+  t: number;
+  x: number;
+  y: number;
+}
+
+/** A click: where, when, and whether it was an action (red cross) or a walk (yellow). */
+export interface ClickMark {
+  t: number;
+  x: number;
+  y: number;
+  red: boolean;
+}
+
+/** The client draws a click's cross for 400 ms, four frames of 100 ms each. */
+export const CROSS_MS = 400;
+
+/**
+ * The camera, mouse and clicks between ticks, on the timeline `times` (one per frame). Newer recordings
+ * carry each client frame's camera and mouse (`mv`, ms after the previous tick) and each click's time,
+ * so the replay turns and points as smoothly as the game did; older ones have the tick's camera only.
+ * Wall-clock offsets are fitted into the tick's span on the timeline.
+ */
+export function motionTracks(frames: readonly (readonly unknown[])[], times: readonly number[]): { views: ViewSample[]; pointer: PointerSample[]; clicks: ClickMark[] } {
+  const ticks = gameViews(frames);
+  const rawMv: { i: number; s: number[] }[] = [];
+  const clicks: ClickMark[] = [];
+  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  frames.forEach((f, i) => {
+    const ui = f[5] as { mv?: unknown; click?: unknown } | null;
+    if (!ui || typeof ui !== 'object') return;
+    if (Array.isArray(ui.mv)) for (const s of ui.mv) if (Array.isArray(s) && s.length >= 9 && s.every(num)) rawMv.push({ i, s: s as number[] });
+    if (Array.isArray(ui.click))
+      for (const c of ui.click) if (Array.isArray(c) && c.length >= 3 && c.every(num)) clicks.push({ t: at(i, c.length >= 4 ? c[3] : null), x: c[1], y: c[2], red: c[0] === 1 });
+  });
+  // The time on the timeline of `dt` ms after the tick before frame i (or frame i itself, without dt).
+  function at(i: number, dt: number | null): number {
+    if (dt == null || i === 0) return times[i] ?? 0;
+    const wall = Number(frames[i][0]) - Number(frames[i - 1][0]);
+    const span = times[i] - times[i - 1];
+    return times[i - 1] + (wall > 0 ? Math.min(1, Math.max(0, dt / wall)) : 1) * span;
+  }
+  const fine = ticks.some((v) => v.yaw > 2047) || rawMv.some(({ s }) => s[0] > 2047 || s[1] > 511) || frames.some((f) => {
+    const c = frameCam(f);
+    return !!c && (c.yaw > 2047 || c.pitch > 511);
+  });
+  const views: ViewSample[] = ticks.map((v, i) => ({ t: times[i] ?? 0, v }));
+  const pointer: PointerSample[] = [];
+  for (const { i, s } of rawMv) {
+    const t = at(i, s[8]);
+    const base = ticks[i - 1] ?? ticks[i];
+    const k = fine ? 8 : 1;
+    views.push({ t, v: { ...base, yaw: s[0] / k, pitch: s[1] / k, scale: s[2], camX: s[3], camY: s[4], camZ: s[5] } });
+    if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
+  }
+  views.sort((a, b) => a.t - b.t);
+  pointer.sort((a, b) => a.t - b.t);
+  clicks.sort((a, b) => a.t - b.t);
+  return { views, pointer, clicks };
+}
+
+/** The last index whose `t` is at or before `ms` (0 when none is). */
+export function sampleAt<T extends { t: number }>(s: readonly T[], ms: number): number {
+  let lo = 0;
+  let hi = s.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (s[mid].t <= ms) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** The camera at `ms`, between the samples either side. */
+export function viewOnTrack(s: readonly ViewSample[], ms: number): GameView {
+  if (!s.length) return FIXED_VIEW;
+  const i = sampleAt(s, ms);
+  const a = s[i];
+  const b = s[i + 1];
+  if (!b || ms <= a.t) return a.v;
+  return viewBetween(a.v, b.v, b.t > a.t ? Math.min(1, (ms - a.t) / (b.t - a.t)) : 1);
+}
+
+/** The mouse at `ms` (held between samples, as the cursor is) and the click crosses showing then. */
+export function pointerAt(p: readonly PointerSample[], clicks: readonly ClickMark[], ms: number): { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null {
+  const crosses = clicks.filter((c) => ms >= c.t && ms - c.t < CROSS_MS).map((c) => ({ x: c.x, y: c.y, red: c.red, age: ms - c.t }));
+  if (!p.length || ms < p[0].t) return crosses.length ? { x: -1, y: -1, crosses } : null;
+  const s = p[sampleAt(p, ms)];
+  return { x: s.x, y: s.y, crosses };
+}

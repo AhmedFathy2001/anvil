@@ -35,7 +35,7 @@ import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
-import { gameViews, viewBetween, viewPixelScale, type GameView } from './gameView';
+import { motionTracks, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -93,6 +93,8 @@ export interface Playback {
   paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number): void;
   /** The player's recorded game view at `ms` (default: now), or fixed mode's when not recorded (gameView.ts). */
   gameView(ms?: number): GameView;
+  /** The player's mouse and click crosses at `ms` (default: now), in the game window's pixels; null when not recorded. */
+  pointer(ms?: number): ReturnType<typeof pointerAt>;
   stats(): PlaybackStats;
   dispose(): void;
 }
@@ -473,17 +475,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * then its hitsplats (around half its height, in their slots), farthest actor first, so a nearer
    * actor's bar is never cut up by a farther actor's splats and vice versa.
    */
-  const views = gameViews(replay.frames as unknown[][]);
-  // The camera turns smoothly in the client: between two ticks' views, not a jump at each.
-  const viewAt = (ms: number) => {
-    const i = tickAt(tl.times, ms);
-    const a = views[i] ?? views[0];
-    const b = views[i + 1];
-    if (!b || i + 1 >= tl.times.length) return a;
-    const t0 = tl.times[i];
-    const span = tl.times[i + 1] - t0;
-    return viewBetween(a, b, span > 0 ? Math.min(1, Math.max(0, (ms - t0) / span)) : 0);
-  };
+  // The camera turns smoothly in the client: through every recorded client frame's view (gameView.ts
+  // motionTracks), else between two ticks' views, never a jump at each.
+  const motion = motionTracks(replay.frames as unknown[][], tl.times);
+  const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
     const s = viewPixelScale(viewAt(ms), h);
@@ -661,6 +656,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return () => frameCbs.delete(cb);
     },
     gameView: (ms) => viewAt(ms ?? appliedMs),
+    pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
     actorsAt(ms) {

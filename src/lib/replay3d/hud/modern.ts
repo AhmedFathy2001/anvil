@@ -79,6 +79,8 @@ export interface HudWorld {
   yaw: number;
   /** Dots: world position (1/128 tile) and the mapdot frame (0 item, 1 npc, 2 player, 3 friend, 4 team, 5 clan). */
   dots: { x: number; y: number; kind: number }[];
+  /** The player's mouse and click crosses now, in the game window's pixels (newer recordings). */
+  pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null;
 }
 
 /** The laid-out frame for a recorded game window. */

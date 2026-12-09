@@ -6,6 +6,8 @@ import type { Replay3D, ReplayCache } from '@/lib/replay3d';
 import type { HudTab } from '@/lib/replay3d/hud';
 
 type HudLib = typeof import('@/lib/replay3d/hud');
+/** The recorded open tab (varc 171) for the tabs the viewer draws. */
+const RECORDED_TABS: Record<number, HudTab> = { 3: 'inventory', 4: 'equipment', 5: 'prayer' };
 type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
 import { frameCam, gameViews } from '@/lib/replay3d/gameView';
@@ -36,7 +38,9 @@ export default function HudOverlay({
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
   const [on, setOn] = useState(true);
-  const [tab, setTab] = useState<HudTab>('inventory');
+  // null: the tab the player had open, as recorded (inventory when it isn't one the viewer draws).
+  const [tab, setTab] = useState<HudTab | null>(null);
+  const [shownTab, setShownTab] = useState<HudTab>('inventory');
   const [tabs, setTabs] = useState<{ tab: HudTab; x: number; y: number; w: number; h: number }[]>([]);
   const tickRef = useRef(tick);
   const clockRef = useRef(clock);
@@ -74,6 +78,7 @@ export default function HudOverlay({
     let lastKey = '';
     let modern: ModernLayout | undefined;
     let lastSize = '';
+    let shown: HudTab | null = null;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const dpr = window.devicePixelRatio || 1;
@@ -96,16 +101,19 @@ export default function HudOverlay({
         }
       }
       const wv = worldRef.current?.() ?? undefined;
-      const layout = { width: w, height: h, scale, tab, assets: lib.assets, modern: wv ? modern : undefined, world: wv };
+      const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
+      const frame = lib.hud.hudFrame(timeline, t);
+      const open = tab ?? RECORDED_TABS[frame.state.openTab] ?? 'inventory';
+      if (open !== shown) setShownTab((shown = open));
+      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
       if (tabsKey !== lastKey) {
         lastKey = tabsKey;
         setTabs(lib.hud.hudTabRects(layout).map((r) => ({ ...r, x: r.x / dpr, y: r.y / dpr, w: r.w / dpr, h: r.h / dpr })));
       }
-      const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       ctx.clearRect(0, 0, w, h);
-      lib.hud.drawHud(ctx, lib.hud.hudFrame(timeline, t), layout, t);
+      lib.hud.drawHud(ctx, frame, layout, t);
     };
     draw();
     return () => cancelAnimationFrame(raf);
@@ -122,7 +130,7 @@ export default function HudOverlay({
             key={r.tab}
             type="button"
             title={r.tab === 'inventory' ? 'Inventory' : r.tab === 'equipment' ? 'Worn equipment' : 'Prayer'}
-            aria-pressed={tab === r.tab}
+            aria-pressed={shownTab === r.tab}
             onClick={() => setTab(r.tab)}
             className="absolute cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"
             style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
