@@ -368,3 +368,24 @@ test('hits: a slot frees when its splat has gone, by the type\'s own display tim
     [0, 1],
   );
 });
+
+test('moving through a tick: paced to land on the next recorded spot, never early then standing; run pace runs', () => {
+  // Caught at the tick still walking (819) a tile and a half short, running (824) the rest.
+  const frames = [
+    [1000, 0, [A('me', 10, 10, { pose: 819 })], [], []],
+    [1600, 0, [A('me', 10, 11.5, { pose: 824 })], [], []],
+    [2200, 0, [A('me', 10, 13.5, { pose: 824 })], [], []],
+    [2800, 0, [A('me', 10, 13.5)], [], []],
+  ] as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const timings: Record<number, SeqTiming> = { 808: seq([5, 5]), 819: seq([4, 4, 4]), 824: seq([3, 3, 3]) };
+  const timing = (id: number) => timings[id];
+  const tl = buildTimeline(frames, () => undefined);
+  const me = tl.tracks.get('me')!;
+  const at = (ms: number) => actorStateAt(tl, me, ms, timing)!;
+  // 192 units over a 600 ms tick: still on the way at 500 ms, at 5/6 of it.
+  assert.equal(at(500).y, 10 * 128 + 64 + 160);
+  assert.equal(at(500).moving, true);
+  assert.equal(at(300).seq, 824, 'a run pace runs, though the tick caught it walking');
+  // The last move ends the walk: it keeps the client's pace and stands once there.
+  assert.equal(at(1200 + 590).y, 13.5 * 128 + 64);
+});
