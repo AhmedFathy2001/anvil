@@ -86,6 +86,27 @@ export function parseSide(v: unknown): Map<number, SideItem[]> | null {
 }
 
 /** One interface's items as the plugin records them: [[kind, x, y, ...], ...] (see SideItem). */
+/**
+ * The client sometimes hasn't laid a widget out yet when the tick reads it (it reports -1, -1): such a
+ * piece stays where it last drew (the same piece in the last list), else it is left out.
+ */
+function notLaidOut(items: SideItem[], prev: readonly SideItem[] | undefined): SideItem[] {
+  if (!items.some((it) => it.x === -1 && it.y === -1)) return items;
+  // The same piece: same kind, sprite and size (the lists' lengths vary, so not by place).
+  const id = (it: SideItem) => `${it.k}:${'sprite' in it ? it.sprite : ''}:${'w' in it ? it.w : ''}:${'h' in it ? it.h : ''}`;
+  const last = new Map<string, SideItem[]>();
+  for (const p of prev ?? []) if (p.x !== -1 || p.y !== -1) last.set(id(p), [...(last.get(id(p)) ?? []), p]);
+  const out: SideItem[] = [];
+  for (const it of items) {
+    if (it.x !== -1 || it.y !== -1) out.push(it);
+    else {
+      const p = last.get(id(it))?.shift();
+      if (p) out.push({ ...it, x: p.x, y: p.y } as SideItem);
+    }
+  }
+  return out;
+}
+
 export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
   const items: SideItem[] = [];
   if (!Array.isArray(v)) return items;
@@ -227,7 +248,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = parseUiItems(v);
+      const items = notLaidOut(parseUiItems(v), side.get(g));
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);

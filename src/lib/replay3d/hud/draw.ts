@@ -33,15 +33,19 @@ export const TAB_BY_INDEX: Record<number, HudTab> = { 0: 'combat', 1: 'stats', 3
  * A side tab as the client showed it (recorded, state.side), at ox, oy: sprites at their widget's size
  * and opacity, text in its font, colour and alignment, items with their quantities, boxes.
  */
+const MASK_SPRITES = new Set([1178, 1179]);
+
 export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }): void {
   for (const it of items) {
     if (budget) {
-      budget.left -= it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height);
+      budget.left -= Math.max(64, it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height));
       if (budget.left < 0) return;
     }
     const x = ox + it.x;
     const y = oy + it.y;
     if (it.k === 'sprite') {
+      // The minimap's and compass's masks: the client cuts them out with these, never draws them.
+      if (MASK_SPRITES.has(it.sprite)) continue;
       const s = a.sprite(it.sprite);
       if (!s) continue;
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
