@@ -328,6 +328,11 @@ export async function foldOtherBoards(
     if ((built.body as { toaInvos?: boolean }).toaInvos) body.toaInvos = true;
     // clan-scope: global -- multi-board tracking spans a character's clans by design; b.eventId came from that character's own live seats.
     const ev = await db.query.events.findFirst({ where: eq(events.id, b.eventId) });
+    // A goals board's row counts goals and names the open ones (the panel's "Your goals" card).
+    if (b.goals) {
+      summaries.push(await goalsSummary(b, ev?.endDate ?? null));
+      continue;
+    }
     const place = ev?.tilesRevealed ? await boardPlace(ev, b.teamId, args.userId).catch(() => null) : null;
     summaries.push(summaryOf({ ...b, endDate: b.endDate ?? ev?.endDate ?? null, practice: b.practice ?? ev?.practice ?? false }, (built.body as { board?: { tilesComplete: number; tilesTotal: number; pointsScored: boolean } }).board, place));
   }
