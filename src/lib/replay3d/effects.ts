@@ -13,7 +13,7 @@
  * client's spots (centre, above, left, right). Health bars are the client's default 30×5 green over
  * red, shown while the recorder saw one (hpRatio ≥ 0).
  */
-import { CYCLE_MS, tickAt, type Timeline } from './actors';
+import { CYCLE_MS, TICK_MS, tickAt, type Timeline } from './actors';
 import { IDX, type ReplayCache } from './cache';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { Container } from './rs/cache/Container';
@@ -46,6 +46,11 @@ export interface ShotEvent {
   cycles: number;
   /** A graphic played on a tile (not a projectile): stays put and plays its animation once. */
   still?: boolean;
+  /** When the recorder saw it spawn (ms); timeShots moves `start` on to its launch. */
+  spawn?: number;
+  /** Where the source stood when it was fired (world, 1/128 tile): the client never moves a projectile's start. */
+  launchX?: number;
+  launchY?: number;
 }
 
 /**
@@ -126,6 +131,42 @@ export function attachShots(shots: ShotEvent[], tl: Timeline): void {
   }
 }
 
+/**
+ * How long after the attack a projectile leaves (cycles). The client holds every projectile until a
+ * start cycle the server picks, so an arrow leaves as the bow is released (about 31 to 46 cycles into
+ * the bow's attack), not as the draw starts; the recorder keeps only its flight. 41 is the delay a
+ * player's arrows and bolts are usually given.
+ */
+export const SHOT_DELAY_CYCLES = 41;
+/** How long before a shot spawned its source's animation may have started and still be the attack that fired it. */
+const ATTACK_WINDOW_MS = 2 * TICK_MS;
+
+/**
+ * Times each projectile's flight. The recorder sees one when it spawns, which is the tick its
+ * attack starts (or the next), and the client launches it SHOT_DELAY_CYCLES after the attack:
+ * after the source's animation started when that was within ATTACK_WINDOW_MS, else after the
+ * spawn. Also fixes where it leaves from: where its source stood when it spawned (the client never
+ * moves a projectile's start with its source). Edits in place; running it twice changes nothing.
+ */
+export function timeShots(shots: ShotEvent[], tl: Timeline): void {
+  for (const sh of shots) {
+    if (sh.still || sh.spawn !== undefined) continue;
+    const spawn = sh.start;
+    const flight = sh.end - sh.start;
+    const tr = sh.fromKey ? tl.tracks.get(sh.fromKey) : undefined;
+    const s = tr?.samples[tickAt(tl.times, spawn)];
+    const attack = s && s.anim >= 0 && s.animStart <= spawn && s.animStart > spawn - ATTACK_WINDOW_MS ? s.animStart : spawn;
+    const launch = Math.max(spawn, attack + SHOT_DELAY_CYCLES * CYCLE_MS);
+    sh.spawn = spawn;
+    sh.start = launch;
+    sh.end = launch + flight;
+    if (s) {
+      sh.launchX = s.x;
+      sh.launchY = s.y;
+    }
+  }
+}
+
 export const PROJECTILE = { startHeight: 43 * 4, endHeight: 31 * 4, slope: 16, startDistance: 64 } as const;
 
 /** Client angle units (2048 a turn) per radian. */
@@ -137,7 +178,7 @@ export interface ProjectilePoint {
   y: number;
   /** Height above the source's ground, units (up is positive). */
   h: number;
-  /** Client angle units: yaw 0 south, 512 west; pitch up is positive. */
+  /** Client angle units: yaw 0 south, 512 west; pitch up is positive (the client's own pitch, y down, is its negative). */
   yaw: number;
   pitch: number;
 }
@@ -179,6 +220,16 @@ export function projectileAt(
     yaw: (Math.atan2(vx, vy) * ANGLE + 1024 + 2048) % 2048,
     pitch: Math.atan2(vzNow, speed) * ANGLE,
   };
+}
+
+/**
+ * The turn (radians, three.js Euler order YXZ, scene axes x east, y up, z south) that lays a
+ * projectile's model along its flight, as the client does: the model is pitched first, nose up
+ * while it climbs (the client's pitch, y down, is the negative of `pitch` here), then turned to its
+ * heading like an actor (0 south, 512 west).
+ */
+export function shotEuler(pt: Pick<ProjectilePoint, 'yaw' | 'pitch'>): { x: number; y: number } {
+  return { x: (-pt.pitch / 2048) * Math.PI * 2, y: (-pt.yaw / 2048) * Math.PI * 2 };
 }
 
 // ---------------------------------------------------------------------------------------------------

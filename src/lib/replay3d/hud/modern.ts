@@ -70,6 +70,13 @@ export interface MinimapImage {
   baseY: number;
 }
 
+/** A map function icon (bank, altar, shop): the tile's centre (world, 1/128 tile) and its sprite. */
+export interface MinimapIcon {
+  x: number;
+  y: number;
+  sprite: SpriteFrame;
+}
+
 /** What the minimap shows at a moment: where the player stands, the camera yaw, and the dots. */
 export interface HudWorld {
   map: MinimapImage | null;
@@ -83,6 +90,27 @@ export interface HudWorld {
   pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null;
   /** The minimap's zoom, screen pixels a tile (the client's default 4). */
   zoom?: number;
+  /** The scene's map function icons (banks, altars, shops). */
+  icons?: readonly MinimapIcon[];
+  /** Where the player is walking to (world, 1/128 tile): the red flag. */
+  flag?: { x: number; y: number } | null;
+}
+
+/** The flag on the tile the player walks to (sprite group 422). */
+const MAP_MARKER = 422;
+/** Farthest from the centre (minimap pixels) the client draws a dot or icon. */
+const MINIMAP_REACH = 80;
+/** Mapdot frames in the order the client draws them: ground items, npcs, then players (friends, team and clan last). */
+const DOT_ORDER = [0, 1, 2, 4, 3, 5];
+
+/**
+ * Where something `e` east and `n` north of the player (minimap pixels) shows, turned with the
+ * camera (`yaw`, 2048 a turn): offsets from the minimap's centre, y down. The client's own sums.
+ */
+export function minimapOffset(e: number, n: number, yaw: number): [number, number] {
+  const sin = SINE[yaw & 2047] / 65536;
+  const cos = COSINE[yaw & 2047] / 65536;
+  return [e * cos + n * sin, -(n * cos - e * sin)];
 }
 
 /** The laid-out frame for a recorded game window. */
@@ -193,19 +221,29 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
       sf.plot(r.x - ox + x, r.y - oy + y, c || 0, 255);
     }
   }
-  const dots = a.frames(300);
-  const toScreen = (wx: number, wy: number): [number, number] => {
+  // Icons, items, npcs, players and the flag, as the client draws them: centred on their spot, only
+  // within reach of the centre, each pixel clipped to the round mask.
+  const put = (s: SpriteFrame | undefined, wx: number, wy: number) => {
+    if (!s) return;
     const e = ((wx - world.me!.x) / 128) * zoom;
     const n = ((wy - world.me!.y) / 128) * zoom;
-    return [Math.round(cx + e * cos + n * sin), Math.round(cy - (n * cos - e * sin))];
+    if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
+    const [ox2, oy2] = minimapOffset(e, n, yaw);
+    const x0 = Math.round(cx + ox2) - (s.canvasWidth >> 1) + s.offsetX;
+    const y0 = Math.round(cy + oy2) - (s.canvasHeight >> 1) + s.offsetY;
+    for (let sy = 0; sy < s.height; sy++) {
+      for (let sx = 0; sx < s.width; sx++) {
+        const k = (sy * s.width + sx) * 4;
+        const al = s.rgba[k + 3];
+        if (!al || !open(x0 + sx, y0 + sy) || x0 + sx < 0 || y0 + sy < 0 || x0 + sx >= r.w || y0 + sy >= r.h) continue;
+        sf.plot(r.x - ox + x0 + sx, r.y - oy + y0 + sy, (s.rgba[k] << 16) | (s.rgba[k + 1] << 8) | s.rgba[k + 2], al);
+      }
+    }
   };
-  for (const d of world.dots) {
-    const s = dots?.[d.kind];
-    if (!s) continue;
-    const [x, y] = toScreen(d.x, d.y);
-    if (!open(x, y)) continue;
-    sf.sprite(s, r.x - ox + x - 2, r.y - oy + y - 2);
-  }
+  for (const ic of world.icons ?? []) put(ic.sprite, ic.x, ic.y);
+  const dots = a.frames(300);
+  for (const kind of DOT_ORDER) for (const d of world.dots) if (d.kind === kind) put(dots?.[d.kind], d.x, d.y);
+  if (world.flag) put(a.sprite(MAP_MARKER), world.flag.x, world.flag.y);
   // The player: a white 3x3 square at the centre.
   sf.fillRect(r.x - ox + Math.round(cx) - 1, r.y - oy + Math.round(cy) - 1, 3, 3, 0xffffff);
 }

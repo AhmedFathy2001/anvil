@@ -1,15 +1,36 @@
 /**
- * The minimap image of the scene a replay loaded, for the resizable-modern HUD (modern.ts): drawn once
- * per scene with the client's own rules (rs/map/MinimapRenderer), on the player's plane.
+ * The minimap of a replay, for the resizable-modern HUD (modern.ts): the scene's image drawn once per
+ * scene with the client's own rules (rs/map/MinimapRenderer), on the player's plane; the map function
+ * icons (banks, altars, shops) the scene's locs carry; and, each tick, the ground items, the dot
+ * colour of each player and where the player is walking to.
+ *
+ * Map function icons work as in the client: an icon is a floor decoration whose loc config names a
+ * map element (loc opcode 82), and the element (config group 35) names the icon's sprite. The element
+ * decoder follows the opcode layout of RuneLite's cache library (AreaLoader, BSD-2-Clause, see
+ * THIRD_PARTY_NOTICES.md); only the sprite is kept.
  */
 import { IDX, type ReplayCache } from '../cache';
+import { Container } from '../rs/cache/Container';
+import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { MinimapRenderer } from '../rs/map/MinimapRenderer';
+import { getIdFromTag } from '../rs/scene/entity/EntityTag';
 import { SpriteLoader } from '../rs/sprite/SpriteLoader';
+import { EQUIPMENT_SLOTS, ITEM_OFFSET, parseGroundItems, parseLooks } from '../planner';
 import type { BuiltScene } from '../three/sceneMesh';
-import type { MinimapImage } from './modern';
+import type { MinimapIcon, MinimapImage } from './modern';
+import { decodeSprites } from './sprites';
 
 /** The map scene icons (trees, rocks, ladders): sprite group 317. */
 const MAP_SCENES = 317;
+
+/** Config group of map elements (the client's world map and minimap icons). */
+export const MAP_ELEMENT_GROUP = 35;
+
+/** The mapdot frames (sprite group 300). */
+export const DOT = { ITEM: 0, NPC: 1, PLAYER: 2, FRIEND: 3, TEAM: 4, CLAN: 5 } as const;
+
+/** Equipment slot of the cape, whose item names the player's team (the client's blue dots). */
+const CAPE_SLOT = 1;
 
 export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: number): MinimapImage | null {
   try {
@@ -21,4 +42,157 @@ export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: numbe
     console.warn('[replay3d hud] minimap', e);
     return null;
   }
+}
+
+/** A map element's icon sprite (opcode 1), or -1 (none, or a layout this decoder doesn't know). */
+export function decodeMapElementSprite(data: Int8Array): number {
+  const b = new ByteBuffer(data);
+  let sprite = -1;
+  try {
+    for (;;) {
+      const op = b.readUnsignedByte();
+      if (op === 0) return sprite;
+      if (op === 1) sprite = b.readBigSmart();
+      else if (op === 2 || op === 18 || op === 25) b.readBigSmart();
+      else if (op === 3 || op === 17 || (op >= 10 && op <= 14)) b.readString();
+      else if (op === 4 || op === 5) b.readMedium();
+      else if (op === 6 || op === 7 || op === 8 || op === 28 || op === 29 || op === 30) b.readUnsignedByte();
+      else if (op === 15) {
+        const n = b.readUnsignedByte();
+        for (let i = 0; i < n * 2; i++) b.readShort();
+        b.readInt();
+        const m = b.readUnsignedByte();
+        for (let i = 0; i < m; i++) b.readInt();
+        for (let i = 0; i < n; i++) b.readByte();
+      } else if (op === 16) continue;
+      else if (op === 19) b.readUnsignedShort();
+      else if (op === 21 || op === 22) b.readInt();
+      else if (op === 23) for (let i = 0; i < 3; i++) b.readUnsignedByte();
+      else if (op === 24) {
+        b.readShort();
+        b.readShort();
+      } else return sprite;
+    }
+  } catch {
+    return sprite;
+  }
+}
+
+/** What mapIconSpots reads of a scene. */
+export interface IconScene {
+  sizeX: number;
+  sizeY: number;
+  getFloorDecorationTag(level: number, tileX: number, tileY: number): bigint;
+}
+
+/**
+ * The map function icons of a scene's `plane`, as the client finds them: every tile's floor
+ * decoration whose loc names a map element (`elementOf`, -1 none). Scene tiles, west to east.
+ */
+export function mapIconSpots(scene: IconScene, plane: number, elementOf: (locId: number) => number): { tileX: number; tileY: number; element: number }[] {
+  const out: { tileX: number; tileY: number; element: number }[] = [];
+  for (let x = 0; x < scene.sizeX; x++) {
+    for (let y = 0; y < scene.sizeY; y++) {
+      const tag = scene.getFloorDecorationTag(plane, x, y);
+      if (!tag) continue;
+      const element = elementOf(getIdFromTag(tag));
+      if (element >= 0) out.push({ tileX: x, tileY: y, element });
+    }
+  }
+  return out;
+}
+
+/**
+ * The map function icons of the loaded scene, with their sprites: fetches the map elements' config
+ * and the icons' sprites first. Empty when the scene has none or they can't be read.
+ */
+export async function loadMinimapIcons(cache: ReplayCache, built: BuiltScene, plane: number, signal?: AbortSignal): Promise<MinimapIcon[]> {
+  const elementOf = (id: number) => {
+    try {
+      return cache.locTypes.load(id)?.mapFunctionId ?? -1;
+    } catch {
+      return -1;
+    }
+  };
+  const spots = mapIconSpots(built.scene, plane, elementOf);
+  if (!spots.length) return [];
+  await cache.store.fetchGroups([[IDX.CONFIGS, MAP_ELEMENT_GROUP]], signal);
+  const archive = cache.configArchive(MAP_ELEMENT_GROUP);
+  const spriteOf = new Map<number, number>();
+  for (const s of spots) {
+    if (spriteOf.has(s.element)) continue;
+    const f = archive.getFile(s.element);
+    spriteOf.set(s.element, f ? decodeMapElementSprite(f.data as Int8Array) : -1);
+  }
+  const ids = [...new Set([...spriteOf.values()].filter((s) => s >= 0))];
+  await cache.store.fetchGroups(
+    ids.map((s) => [IDX.SPRITES, s] as const),
+    signal,
+  );
+  const frames = new Map<number, MinimapIcon['sprite'] | null>();
+  for (const id of ids) {
+    try {
+      frames.set(id, cache.store.holds(IDX.SPRITES, id) ? (decodeSprites(Container.decode(new ByteBuffer(cache.store.read(IDX.SPRITES, id))).data)[0] ?? null) : null);
+    } catch {
+      frames.set(id, null);
+    }
+  }
+  const out: MinimapIcon[] = [];
+  for (const s of spots) {
+    const sprite = frames.get(spriteOf.get(s.element) ?? -1);
+    if (sprite) out.push({ x: (built.bounds.baseX + s.tileX) * 128 + 64, y: (built.bounds.baseY + s.tileY) * 128 + 64, sprite });
+  }
+  return out;
+}
+
+/** The tiles with something lying on them at each tick (`gi`, newer recordings), one dot a tile as the client draws them. */
+export function groundItemTilesByTick(frames: readonly (readonly unknown[])[]): { x: number; y: number; plane: number }[][] {
+  const out: { x: number; y: number; plane: number }[][] = [];
+  let cur: { x: number; y: number; plane: number }[] = [];
+  frames.forEach((f, i) => {
+    const ui = f[5] as { gi?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && 'gi' in ui) {
+      const seen = new Set<string>();
+      cur = [];
+      for (const g of parseGroundItems(ui.gi)) {
+        const k = `${g.x},${g.y},${g.plane}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        cur.push({ x: g.x, y: g.y, plane: g.plane });
+      }
+    }
+    out[i] = cur;
+  });
+  return out;
+}
+
+/**
+ * Where the player is walking to at each tick (the minimap's flag), from `tl` (newer recordings:
+ * [world x << 16 | y, or -1 for none, ...]). Null while there is none or it wasn't recorded.
+ */
+export function destinationsByTick(frames: readonly (readonly unknown[])[]): ({ x: number; y: number } | null)[] {
+  const out: ({ x: number; y: number } | null)[] = [];
+  let cur: { x: number; y: number } | null = null;
+  frames.forEach((f, i) => {
+    const ui = f[5] as { tl?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && Array.isArray(ui.tl)) {
+      const v = ui.tl[0];
+      cur = typeof v === 'number' && Number.isInteger(v) && v >= 0 ? { x: v >>> 16, y: v & 0xffff } : null;
+    }
+    out[i] = cur;
+  });
+  return out;
+}
+
+/** A player's team (the team of the cape it wears; 0 none), as the client works it out. */
+export function lookTeam(look: unknown, teamOf: (objId: number) => number): number {
+  const l = parseLooks(look);
+  if (!l || l.equipment.length < EQUIPMENT_SLOTS) return 0;
+  const cape = l.equipment[CAPE_SLOT];
+  return cape >= ITEM_OFFSET ? teamOf(cape - ITEM_OFFSET) : 0;
+}
+
+/** A player's mapdot: blue when it wears our team's cape, else white (friends and clan aren't recorded). */
+export function playerDot(team: number, ourTeam: number): number {
+  return ourTeam !== 0 && team === ourTeam ? DOT.TEAM : DOT.PLAYER;
 }

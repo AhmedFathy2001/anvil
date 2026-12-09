@@ -6,7 +6,7 @@ import HudOverlay from '@/components/replay3d/HudOverlay';
 import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
-import type { HudWorld, MinimapImage } from '@/lib/replay3d/hud';
+import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -286,13 +286,37 @@ export default function Replay3DViewer({
       playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
       if (autoplay) playback.play();
-      // The HUD's minimap: the scene drawn the client's way once (when its sprites have arrived), then
-      // the player's spot, the camera yaw and everyone's dots each frame, in world units.
+      // The HUD's minimap: the scene drawn the client's way once (when its sprites have arrived) with its
+      // map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items and
+      // the walk-to flag each frame, in world units.
       const built = renderer.builtScene;
       let mapImage: MinimapImage | null | undefined;
+      let mapIcons: MinimapIcon[] = [];
       let hud: typeof import('@/lib/replay3d/hud') | null = null;
-      void import('@/lib/replay3d/hud').then((m) => (hud = m));
+      let itemTiles: { x: number; y: number; plane: number }[][] = [];
+      let flags: ({ x: number; y: number } | null)[] = [];
+      void import('@/lib/replay3d/hud').then((m) => {
+        hud = m;
+        itemTiles = m.groundItemTilesByTick(replay.frames);
+        flags = m.destinationsByTick(replay.frames);
+        if (built) void m.loadMinimapIcons(cache, built, first[1], abort.signal).then((icons) => (mapIcons = icons), () => undefined);
+      });
       const toWorld = (p: { x: number; z: number }) => (built ? { x: p.x * 128 + built.bounds.baseX * 128, y: -p.z * 128 + built.bounds.baseY * 128 } : null);
+      // Who gets a dot: npcs the client marks (not pets and other unclickable ones), players by team cape.
+      const npcDot = new Map<number, boolean>();
+      const teams = new Map<string, number>();
+      const teamOf = (look: string) => {
+        if (!teams.has(look)) {
+          let t = 0;
+          try {
+            t = hud?.lookTeam(replay.looks?.[look], (id) => cache.objTypes.load(id)?.team ?? 0) ?? 0;
+          } catch {
+            t = 0;
+          }
+          teams.set(look, t);
+        }
+        return teams.get(look)!;
+      };
       const world = (): HudWorld | null => {
         if (!built || !hud) return null;
         if (mapImage === undefined) {
@@ -300,19 +324,50 @@ export default function Replay3DViewer({
           mapImage = hud.minimapImage(cache, built, first[1]);
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
+        const tick = playback.tickAt(playback.time());
+        const rows = new Map<string, unknown[]>();
+        for (const a of replay.frames[tick]?.[2] ?? []) rows.set(a[0], a as unknown[]);
+        const meRow = me ? rows.get(me[0]) : undefined;
+        const ourTeam = meRow ? teamOf(lib.lookKeyOf(meRow)) : 0;
         const dots: HudWorld['dots'] = [];
         for (const key of renderer.actors.keys()) {
           if (key === me?.[0]) continue;
           const p = playback.actorPosition(key);
           const w = p && toWorld(p);
-          if (w) dots.push({ ...w, kind: key.startsWith('n') ? 1 : 2 });
+          if (!w) continue;
+          const row = rows.get(key);
+          if (key.startsWith('n')) {
+            const id = typeof row?.[1] === 'number' ? (row[1] as number) : -1;
+            if (!npcDot.has(id)) {
+              let shown = true;
+              try {
+                const t = id >= 0 ? cache.npcTypes.load(id) : null;
+                shown = !t || (t.drawMapDot && t.isInteractable);
+              } catch {
+                shown = true;
+              }
+              npcDot.set(id, shown);
+            }
+            if (npcDot.get(id)) dots.push({ ...w, kind: hud.DOT.NPC });
+          } else dots.push({ ...w, kind: hud.playerDot(row ? teamOf(lib.lookKeyOf(row)) : 0, ourTeam) });
         }
+        const plane = replay.frames[tick]?.[1] ?? first[1];
+        for (const t of itemTiles[tick] ?? []) if (t.plane === plane) dots.push({ x: t.x * 128 + 64, y: t.y * 128 + 64, kind: hud.DOT.ITEM });
+        const flag = flags[tick];
         // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
         // Scene x east, z south; the client's yaw faces (-sin, cos) in (east, north), 2048 a turn.
         // The camera looks down its -z axis: forward = -(third column of its world matrix).
         const m = renderer.camera.matrixWorld.elements;
         const yaw = ((Math.atan2(m[8], m[10]) * 1024) / Math.PI + 2048) % 2048;
-        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw, dots, pointer: pointerGate.current?.() === false ? null : playback.pointer() };
+        return {
+          map: mapImage ?? null,
+          me: feet ? toWorld(feet) : null,
+          yaw,
+          dots,
+          icons: mapIcons,
+          flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
+          pointer: pointerGate.current?.() === false ? null : playback.pointer(),
+        };
       };
       const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world };
       setScene(ready);
