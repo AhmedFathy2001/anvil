@@ -11,6 +11,9 @@ export class Surface {
   /** Rows drawing may touch, [clipTop, clipBottom): a scroll layer's visible rows while its contents are drawn. */
   clipTop = 0;
   clipBottom = Infinity;
+  /** Columns drawing may touch, [clipLeft, clipRight): a layer's visible columns. */
+  clipLeft = 0;
+  clipRight = Infinity;
 
   constructor(
     readonly width: number,
@@ -25,7 +28,7 @@ export class Surface {
 
   /** Source-over blend of one pixel. `a` 0-255. */
   plot(x: number, y: number, rgb: number, a = 255): void {
-    if (x < 0 || y < this.clipTop || x >= this.width || y >= this.height || y >= this.clipBottom || a <= 0) return;
+    if (x < this.clipLeft || y < this.clipTop || x >= this.width || y >= this.height || y >= this.clipBottom || x >= this.clipRight || a <= 0) return;
     const i = (y * this.width + x) * 4;
     const d = this.data;
     if (a >= 255) {
