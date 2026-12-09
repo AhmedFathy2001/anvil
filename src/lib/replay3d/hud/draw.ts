@@ -33,8 +33,12 @@ export const TAB_BY_INDEX: Record<number, HudTab> = { 0: 'combat', 1: 'stats', 3
  * A side tab as the client showed it (recorded, state.side), at ox, oy: sprites at their widget's size
  * and opacity, text in its font, colour and alignment, items with their quantities, boxes.
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number): void {
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }): void {
   for (const it of items) {
+    if (budget) {
+      budget.left -= it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height);
+      if (budget.left < 0) return;
+    }
     const x = ox + it.x;
     const y = oy + it.y;
     if (it.k === 'sprite') {
@@ -511,11 +515,14 @@ function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
   if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
     const sf = new Surface(ui.canvas[0], ui.canvas[1]);
     const drawn = new Set<number>();
+    // At most eight canvases' worth of pixels a redraw (a forged recording could ask for far more).
+    const budget = { left: 8 * ui.canvas[0] * ui.canvas[1] };
     for (const g of [...ui.order, ...st.side.keys()]) {
       const items = st.side.get(g);
       if (!items || drawn.has(g)) continue;
       drawn.add(g);
-      drawSide(sf, a, items, 0, 0);
+      drawSide(sf, a, items, 0, 0, budget);
+      if (budget.left <= 0) break;
     }
     a.uiMemo = { key, surface: sf };
   }

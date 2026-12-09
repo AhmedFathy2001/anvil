@@ -72,6 +72,8 @@ export type SideItem =
 const UI_BOUND = 4096;
 /** The largest recorded canvas drawn (replays are untrusted: no huge surfaces). */
 export const MAX_CANVAS = [3840, 2160] as const;
+/** The most interfaces kept open at once. */
+const MAX_UI_GROUPS = 64;
 
 const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
 
@@ -79,17 +81,17 @@ const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.tr
 export function parseSide(v: unknown): Map<number, SideItem[]> | null {
   if (!Array.isArray(v)) return null;
   const out = new Map<number, SideItem[]>();
-  for (const g of v.slice(0, 16)) if (Array.isArray(g) && Array.isArray(g[1])) out.set(n(g[0]), parseUiItems(g[1]));
+  for (const g of v.slice(0, 16)) if (Array.isArray(g) && Array.isArray(g[1])) out.set(n(g[0]), parseUiItems(g[1], 512));
   return out;
 }
 
 /** One interface's items as the plugin records them: [[kind, x, y, ...], ...] (see SideItem). */
-export function parseUiItems(v: unknown): SideItem[] {
+export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
   const items: SideItem[] = [];
   if (!Array.isArray(v)) return items;
   // Positions and sizes stay within a canvas's bounds (replays are untrusted: no huge loops when drawn).
-  const pos = (x: unknown) => Math.max(-UI_BOUND, Math.min(UI_BOUND, n(x)));
-  const size = (x: unknown) => Math.max(0, Math.min(UI_BOUND, n(x)));
+  const pos = (x: unknown) => Math.max(-bound, Math.min(bound, n(x)));
+  const size = (x: unknown) => Math.max(0, Math.min(bound, n(x)));
   {
     for (const e of v.slice(0, 3000)) {
       if (!Array.isArray(e)) continue;
@@ -226,8 +228,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
     const side = new Map(next.side);
     for (const [g, v] of groups) {
       const items = parseUiItems(v);
-      if (items.length) side.set(g, items);
-      else side.delete(g);
+      if (!items.length) side.delete(g);
+      // The client has a few dozen open at most; more is a broken or forged recording.
+      else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);
     }
     next.side = side;
     next.sideSeen = true;
