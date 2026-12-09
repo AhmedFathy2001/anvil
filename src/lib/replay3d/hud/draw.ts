@@ -781,6 +781,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       if (r) out.push({ ...r, anchor: 6 });
     }
   }
+  const MAX_UI_LAYERS = 12;
   const key = [st.side, ui, st.openTab];
   if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
     // Layers in the client's drawing order: a run of items joins the last layer on its anchor unless a
@@ -795,7 +796,13 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
           l.box = [Math.min(l.box[0], box[0]), Math.min(l.box[1], box[1]), Math.max(l.box[2], box[2]), Math.max(l.box[3], box[3])];
           return l;
         }
-        if (overlaps(l.box, box) || layers.length >= 12) break;
+        if (overlaps(l.box, box)) break;
+      }
+      // At most MAX_UI_LAYERS layers: past that, runs join the topmost one (a forged recording could ask for thousands).
+      if (layers.length >= MAX_UI_LAYERS) {
+        const l = layers[layers.length - 1];
+        l.box = [Math.min(l.box[0], box[0]), Math.min(l.box[1], box[1]), Math.max(l.box[2], box[2]), Math.max(l.box[3], box[3])];
+        return l;
       }
       const l = { anchor, box, runs: [] };
       layers.push(l);
@@ -815,8 +822,8 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       }
     }
     // Each layer only as big as what it holds (within the canvas).
-    // At most eight canvases' worth of pixels a redraw (a forged recording could ask for far more).
-    const budget = { left: 8 * ui.canvas[0] * ui.canvas[1] };
+    // At most sixteen canvases' worth of pixels a redraw (a forged recording could ask for far more).
+    const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] };
     const drawnLayers: { anchor: number; x: number; y: number; surface: Surface }[] = [];
     for (const l of layers) {
       const x0 = Math.max(0, Math.floor(l.box[0]));
@@ -824,6 +831,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       const x1 = Math.min(ui.canvas[0], Math.ceil(l.box[2]));
       const y1 = Math.min(ui.canvas[1], Math.ceil(l.box[3]));
       if (x1 <= x0 || y1 <= y0) continue;
+      // Layer surfaces count against the same pixel budget as what's drawn on them.
+      const area = (x1 - x0) * (y1 - y0);
+      if (budget.left < area) break;
+      budget.left -= area;
       const sf = new Surface(x1 - x0, y1 - y0);
       for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat);
       drawnLayers.push({ anchor: l.anchor, x: x0, y: y0, surface: sf });
