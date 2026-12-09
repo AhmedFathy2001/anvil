@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 
+import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { db } from '@/db';
 import { accounts, clanMemberships, clans, eventParticipants, events, teams, users } from '@/db/schema';
 import { completionAt } from '@/lib/panelRows';
@@ -97,6 +98,7 @@ async function addEverythingElse(request: Request, out: Scope[], userId: number)
       forceEndedAt: events.forceEndedAt,
       clanSlug: clans.slug,
       clanStatus: clans.status,
+      clanKind: clans.kind,
       seatKind: clanMemberships.kind,
       seatEventId: clanMemberships.eventId,
     })
@@ -108,6 +110,8 @@ async function addEverythingElse(request: Request, out: Scope[], userId: number)
   const now = Date.now();
   const at = (s: string | null) => (s ? Date.parse(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`) : NaN);
   for (const b of boards) {
+    // A goals board is one character's own list: no feed of its own, no chat.
+    if (b.clanKind === GOALS_KIND) continue;
     const live = !b.forceEndedAt && !(at(b.startDate) > now) && !(at(b.endDate) <= now);
     // Entered on an event player's seat for THIS board: theirs to read even where the clan is hidden.
     const ownEventSeat = b.seatKind === 'event' && b.seatEventId === b.id && b.clanStatus !== 'suspended';

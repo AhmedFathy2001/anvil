@@ -9,10 +9,11 @@
 // THE CHARACTER, NOT THE PERSON, for the same reason verifyPluginToken keys on it: an alt's drop is
 // not the main's, so a board only the main is on never shows up while the alt is logged in.
 
-import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, completions, eventParticipants, events, teams } from '@/db/schema';
+import { clanRoster, clans, completions, eventParticipants, events, teams, tiles } from '@/db/schema';
+import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { buildEnrolledConfig } from '@/lib/pluginConfigEnrolled';
 import { isEventSeat } from '@/lib/seatKinds';
 import { resolveClanById } from '@/lib/clanContext';
@@ -53,6 +54,8 @@ export interface LiveBoard {
   endDate?: string | null;
   /** A practice board (lib/practice): the plugin marks its popups "[Practice]". */
   practice?: boolean;
+  /** A goals board (one character's own list, lib/goalBoards): not a clan event, no feed or chat. */
+  goals?: boolean;
 }
 
 /** The `boards` summary row /config sends and Home draws. */
@@ -74,6 +77,10 @@ export interface BoardSummary {
   of?: number;
   /** Present (true) only on a practice board (lib/practice), which counts for nothing. */
   practice?: true;
+  /** Present (true) only on a goals board: the tally counts goals, not tiles or points. */
+  goals?: true;
+  /** A goals board's unfinished goals, in board order (the first few). */
+  openGoals?: string[];
 }
 
 /**
@@ -139,7 +146,7 @@ export async function liveBoardsForCharacter(
   const running = await clansRunningEvents([...byEvent.keys()]);
   const clanIds = [...new Set([...running.values()].flatMap((s) => [...s]).concat(opts.preferClanId != null ? [opts.preferClanId] : []))];
   // clan-scope: global -- naming the clans that run these boards is the question.
-  const clanRows = await db.select({ id: clans.id, slug: clans.slug, name: clans.name, status: clans.status }).from(clans).where(inArray(clans.id, clanIds));
+  const clanRows = await db.select({ id: clans.id, slug: clans.slug, name: clans.name, status: clans.status, kind: clans.kind }).from(clans).where(inArray(clans.id, clanIds));
   const clanById = new Map(clanRows.map((c) => [c.id, c]));
   // The clans this character holds a member or guest seat in: each opens every board the clan runs.
   const clanSeatClans = new Set(seats.filter((s) => !isEventSeat(s)).map((s) => s.clanId));
@@ -191,6 +198,7 @@ export async function liveBoardsForCharacter(
       startDate: r.startDate,
       endDate: r.endDate,
       ...(r.practice ? { practice: true } : {}),
+      ...(host.kind === GOALS_KIND ? { goals: true } : {}),
     });
   }
   out.sort((a, b) => (b.startDate ?? '').localeCompare(a.startDate ?? '') || b.eventId - a.eventId);
@@ -209,6 +217,7 @@ export async function summarizeBoards(boards: LiveBoard[], viewer: { userId: num
   return Promise.all(
     boards.map(async (b) => {
       const m = byId.get(b.eventId);
+      if (b.goals) return goalsSummary(b, m?.endDate ?? null);
       const score = m?.tilesRevealed ? await teamBoardScore({ eventId: b.eventId, scoringMode: m.scoringMode, rules: m.rules }, b.teamId) : null;
       const place = m?.tilesRevealed ? await boardPlace(m, b.teamId, viewer.userId).catch(() => null) : null;
       return summaryOf({ ...b, endDate: b.endDate ?? m?.endDate ?? null, practice: b.practice ?? m?.practice ?? false }, score ? { tilesComplete: score.boardScore, tilesTotal: score.total, pointsScored: score.unit === 'pts' } : null, place);
@@ -264,6 +273,29 @@ export function summaryOf(
     rank: place?.rank ?? null,
     of: place?.of ?? 0,
     ...(b.practice ? { practice: true as const } : {}),
+  };
+}
+
+/** Open goals named on a goals board's row: past this many the panel says "and N more". */
+const OPEN_GOALS_NAMED = 3;
+
+/** A goals board's row: goals done of goals set, and the first few still open, by name. */
+async function goalsSummary(b: LiveBoard, endDate: string | null): Promise<BoardSummary> {
+  // clan-scope: global -- this board came from liveBoardsForCharacter; these are its own goals.
+  const [goalRows, doneRows] = await Promise.all([
+    db
+      .select({ id: tiles.id, label: tiles.label })
+      .from(tiles)
+      .where(and(eq(tiles.eventId, b.eventId), isNull(tiles.parentTileId), isNull(tiles.easeLevel)))
+      .orderBy(asc(tiles.position)),
+    db.select({ tileId: completions.tileId }).from(completions).where(eq(completions.teamId, b.teamId)),
+  ]);
+  const done = new Set(doneRows.map((r) => r.tileId));
+  const open = goalRows.filter((g) => !done.has(g.id));
+  return {
+    ...summaryOf({ ...b, endDate: b.endDate ?? endDate }, { tilesComplete: goalRows.length - open.length, tilesTotal: goalRows.length, pointsScored: false }, null),
+    goals: true,
+    openGoals: open.slice(0, OPEN_GOALS_NAMED).map((g) => g.label),
   };
 }
 
