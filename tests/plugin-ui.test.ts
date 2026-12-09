@@ -748,3 +748,16 @@ test('display case: a pin with a luck read says its name, then how it went', () 
   assert.ok(t.indexOf("Tumeken's shadow") < t.indexOf('2 in 200 kc, expected 0.5, mega spooned'));
   assert.ok(walk(ui).some((n) => n.t === 'icon' && n.item === 27277 && n.qty === 2), 'copies held on the icon');
 });
+
+test('You tab goals: a goals board’s goals sit with the rest, open ones as rows, the rest on the website', () => {
+  const goal = (label: string, done = false) => ({ label, text: done ? 'Done' : '0 / 1', percent: done ? 100 : 0, done, dueText: null });
+  // One board, no other goals: its goals are just goals, no board heading.
+  const one = texts(goalsUi([], null, [{ eventId: 54, name: 'My goals', done: 0, goals: [goal('Augury / Dex')] }]));
+  assert.ok(one.includes('Augury / Dex') && !one.includes('My goals') && !one.some((t) => t.startsWith('Nothing set yet')));
+  assert.ok(one.includes('Open on the website'));
+  // Two boards: each named, with its count; past five open goals the rest are on the site.
+  const many = Array.from({ length: 7 }, (_, i) => goal(`Goal ${i}`));
+  const two = texts(goalsUi([], null, [{ eventId: 54, name: 'My goals', done: 0, goals: many }, { eventId: 55, name: 'Pets', done: 1, goals: [goal('Pet', true)] }]));
+  assert.ok(two.includes('My goals') && two.includes('Pets') && two.includes('0 of 7 done') && two.includes('2 more on the website'));
+  assert.ok(!two.includes('Goal 5') && two.includes('Goal 4'));
+});

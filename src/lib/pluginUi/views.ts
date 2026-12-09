@@ -85,7 +85,9 @@ import { section } from './sections';
 import { type Action, type Node, type View, applyFlair, backRow, button, card, col, gap, message, muted, namesIn, text } from './nodes';
 import { notFoundUi, playerCardUi } from './playerCardUi';
 import { bingoSignupAct, bingoSignupForm, bingoSignupState, bingoWithdrawAct, clanEventForm, clanEventSignupAct, weeklyEntryState, weeklyOptAct } from './signupPanel';
-import { casUi, clogPageUi, compareUi, dueOnFrom, goalFormUi, goalsUi } from './playerMoreUi';
+import { type GoalBoardBrief, casUi, clogPageUi, compareUi, dueOnFrom, goalFormUi, goalsUi } from './playerMoreUi';
+import { goalBoardsOf } from '@/lib/goalBoards';
+import { goalBoardPage } from '@/lib/goalBoardView';
 import { missingStartShots, rosterUi, teamsUi } from './teamsUi';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
 import { curtainInfo, standingsHiddenNotice } from '@/lib/standingsVisibility';
@@ -111,7 +113,17 @@ const NOT_YOURS = 'Log in to a character that is yours on Anvil to keep goals.';
 async function goalsView(request: Request, error: string | null = null): Promise<View> {
   const owner = await ownedAccount(request);
   if (!owner) return { ui: goalsUi([], NOT_YOURS) };
-  return { ui: goalsUi(await goalsWithProgress(owner.accountId, owner.rsn), error) };
+  const [mine, boards] = await Promise.all([goalsWithProgress(owner.accountId, owner.rsn), goalBoardBriefs(owner.accountId).catch(() => [])]);
+  return { ui: goalsUi(mine, error, boards) };
+}
+
+/** The character's running goals boards for the You tab (lib/goalBoards): each one's goals and how far along. */
+async function goalBoardBriefs(accountId: number): Promise<GoalBoardBrief[]> {
+  const now = Date.now();
+  const at = (s: string | null) => (s ? Date.parse(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`) : NaN);
+  const rows = (await goalBoardsOf(accountId)).filter((b) => !b.forceEndedAt && !(at(b.endDate) <= now));
+  const pages = await Promise.all(rows.map((b) => goalBoardPage(b.id).catch(() => null)));
+  return pages.flatMap((p) => (p && !p.waiting ? [{ eventId: p.eventId, name: p.name, done: p.doneCount, goals: p.goals.map((g) => ({ label: g.label, text: g.text, percent: g.percent, done: g.done, dueText: g.dueText })) }] : []));
 }
 
 async function playerView(request: Request, rsn: string): Promise<View> {

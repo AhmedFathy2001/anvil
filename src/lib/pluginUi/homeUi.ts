@@ -464,8 +464,7 @@ export function homeUi(d: HomeData): Node {
   const inAlsoLive = new Set(others.flatMap((c) => (c.live && (!c.live.kind || c.live.kind === 'bingo') ? [c.live.eventId] : [])));
   const shownBoard = d.cfg.event?.id ?? d.cfg.homeBoard?.eventId ?? null;
   const onList = new Set(scheduled.map((x) => x.id));
-  // A goals board is the character's own list, not a clan event: its own card below, never a "live board".
-  const goalBoards = (d.myBoards ?? []).filter((m) => m.goals && m.eventId !== shownBoard);
+  // A goals board is the character's own list, not a clan event: it lives on the You tab's goals.
   const mine = (d.myBoards ?? []).filter((m) => !m.goals && m.eventId !== shownBoard && !inAlsoLive.has(m.eventId) && !onList.has(m.eventId));
 
   const upcoming = [
@@ -543,7 +542,6 @@ export function homeUi(d: HomeData): Node {
       lit: section([head(false)], { edge: GOLD }),
     });
   } else if (liveRows.length) parts.push(goldCard('Your live board', liveRows));
-  if (goalBoards.length) parts.push(goalsCard(goalBoards));
 
   const heading = (s: string) => title(s);
   if (running.length) parts.push(col([heading('Running'), ...running], { gap: 5 }));
@@ -835,28 +833,6 @@ function boardPage(d: HomeData, b: Board, raceRest = false): Node[] {
   parts.push(...standingsPart(d, b));
   parts.push(...boardTail(d, b, tiles, event, false));
   return parts;
-}
-
-/**
- * The character's goals boards: goals done of goals set, and the open ones by name (a board of one or
- * two goals is just those goals). Opens the board's page on the site: it has no feed, chat or standings.
- */
-export function goalsCard(boards: BoardSummary[]): Node {
-  const rows = boards.map((m) => {
-    const open = m.openGoals ?? [];
-    const left = m.tilesTotal - m.tilesComplete;
-    const lines: Node[] = [];
-    if (m.tilesTotal <= 0) lines.push(muted('No goals set yet'));
-    else if (left <= 0) lines.push(small(`All ${count(m.tilesTotal)} done`, GREEN));
-    else {
-      if (m.tilesTotal > 2) lines.push(cells(m.tilesComplete, m.tilesTotal));
-      lines.push(...open.map((g) => muted(clip(g, 34))));
-      if (left > open.length) lines.push(muted(`and ${count(left - open.length)} more`));
-    }
-    const right = m.tilesTotal > 0 && left > 0 ? text(`${count(m.tilesComplete)} of ${count(m.tilesTotal)} done`, SOFT) : undefined;
-    return openRow(text(clip(m.name, 22), '#e6e6e6'), right, lines, { a: 'site', path: goalBoardPath(m.eventId) }, `Open ${m.name} on the Anvil website`);
-  });
-  return goldCard(boards.length === 1 ? 'Your goals' : `Your goals (${boards.length})`, rows);
 }
 
 /** A goals board's page: done of set, each goal with how far along it is, and the site link. No feed, chat, teams or points. */
