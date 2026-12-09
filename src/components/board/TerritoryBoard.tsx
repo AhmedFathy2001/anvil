@@ -12,6 +12,10 @@ import { openBoardTile } from '@/hooks/useUrlTile';
 import type { TerritoryRegionView, TerritoryView } from '@/lib/gameModes/territoryView';
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 import { REGION_BOXES } from '@/lib/gameModes/territoryShapes';
+import { WORLD_MAP_URL } from '@/lib/assetUrls';
+
+/** The map frame the regions are drawn in: the whole world map at an eighth of its size. */
+const MAP_FRAME = { w: 1152, h: 816 };
 
 const UNCLAIMED = '#8f8170';
 const POLL_MS = 30_000;
@@ -403,7 +407,8 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 </filter>
               </defs>
               {/* The world map itself; regions are tinted over it in their holder's colour. */}
-              <image href="/game-modes/gielinor.webp" x={W.x} y={W.y} width={W.w} height={W.h} preserveAspectRatio="none" />
+              {/* eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link */}
+              <image href={WORLD_MAP_URL} x={0} y={0} width={MAP_FRAME.w} height={MAP_FRAME.h} preserveAspectRatio="none" />
               <rect x={W.x} y={W.y} width={W.w} height={W.h} fill="rgba(10,8,8,.18)" />
               {REGIONS.map((r) => {
                 const v = regionOf.get(r.key);

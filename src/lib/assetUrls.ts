@@ -56,6 +56,26 @@ const MAX_ITEM_ID = 999_999;
  *  refused, so a client cannot fan one file out into arbitrarily many cached sizes. */
 export const WIKI_THUMB_WIDTHS: readonly number[] = [320];
 
+/**
+ * The few big pictures the app shows at a larger thumbnail size, each with the one width it uses:
+ * territory war's map is the wiki's world map at 1920px. Named files only, so the larger size cannot
+ * be asked for any other image. The cache stores these as webp (see lib/assetCache), since the
+ * wiki's PNG at this size is a few MB.
+ */
+export const WIKI_LARGE_THUMBS: Readonly<Record<string, number>> = {
+  'Old_School_RuneScape_world_map.png': 1920,
+};
+
+/** Whether a normalised wiki path is one of WIKI_LARGE_THUMBS at its width. */
+export function isLargeWikiThumb(file: string): boolean {
+  const parts = file.split('/');
+  const w = parts.length === 3 && parts[0] === 'thumb' ? WIKI_LARGE_THUMBS[parts[1]] : undefined;
+  return w != null && parts[2] === `${w}px-${parts[1]}`;
+}
+
+/** The world map behind territory war, through our cache: 1920px wide, the whole world (9216 x 6528 at full size). */
+export const WORLD_MAP_URL = `${WIKI_ASSET_PREFIX}thumb/Old_School_RuneScape_world_map.png/1920px-Old_School_RuneScape_world_map.png`;
+
 function decodeSegment(seg: string): string | null {
   try {
     return decodeURIComponent(seg);
@@ -88,7 +108,7 @@ export function normalizeWikiFile(raw: string | null | undefined): string | null
   const shapeOk =
     parts.length === 1 ||
     (parts.length === 3 && parts[0] === 'thumb' &&
-      WIKI_THUMB_WIDTHS.some((w) => parts[2] === `${w}px-${parts[1]}`));
+      (WIKI_THUMB_WIDTHS.some((w) => parts[2] === `${w}px-${parts[1]}`) || isLargeWikiThumb(parts.join('/'))));
   if (!shapeOk) return null;
   const last = parts[parts.length - 1];
   const ext = last.includes('.') ? last.split('.').pop()!.toLowerCase() : '';
