@@ -117,7 +117,9 @@ const vertexShader = /* glsl */ `
     }
     float d = length(mv.xyz);
     if (actorMode > 0.5 && actorAnchor.x > 0.0 && d > 0.001) {
-      float target = actorAnchor.y + (d - actorAnchor.x) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)} - pull * 0.25;
+      // The priority nudge squeezed like the model's own depth: unsqueezed it outweighed the gap
+      // between an arm and the torso in front of it, and the arm showed through.
+      float target = actorAnchor.y + (d - actorAnchor.x - pull) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)};
       vec4 squeezed = projectionMatrix * vec4(mv.xyz * max(0.01, target / d), 1.0);
       gl_Position.z = squeezed.z / squeezed.w * gl_Position.w;
     } else if (pull > 0.0 && d > 0.001) {
