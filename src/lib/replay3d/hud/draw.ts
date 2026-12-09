@@ -530,9 +530,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
         else if (it.sprite === COMPASS_MASK_SPRITE || content === COMPASS_CONTENT) compass = it;
       }
     const rect = (it: SideItem | null) => (it && 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null);
-    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), layout.world));
+    const world = ui.mapZoom ? { ...layout.world, zoom: ui.mapZoom } : layout.world;
+    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), world));
     else if (layout.recordedModern) {
-      const r = drawMinimapEngine(a, layout.recordedModern, layout.world);
+      const r = drawMinimapEngine(a, layout.recordedModern, world);
       if (r) out.push(r);
     }
   }

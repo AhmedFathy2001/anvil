@@ -220,7 +220,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       }
       // The player's field of view (gameView.ts): the recorded one, else fixed mode's.
       const placeCamera = (now: number) => {
-        const fov = lib.viewFov(playback.gameView());
+        const fov = lib.fitFov(playback.gameView(), renderer.camera.aspect);
         if (Math.abs(renderer.camera.fov - fov) > 0.01) {
           renderer.camera.fov = fov;
           renderer.camera.updateProjectionMatrix();

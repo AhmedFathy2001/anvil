@@ -81,6 +81,8 @@ export interface HudWorld {
   dots: { x: number; y: number; kind: number }[];
   /** The player's mouse and click crosses now, in the game window's pixels (newer recordings). */
   pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null;
+  /** The minimap's zoom, screen pixels a tile (the client's default 4). */
+  zoom?: number;
 }
 
 /** The laid-out frame for a recorded game window. */
@@ -162,6 +164,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   const map = world.map;
   if (!mask || !map || !world.me) return;
   const yaw = world.yaw & 2047;
+  const zoom = world.zoom && world.zoom > 0 ? world.zoom : 4;
   const sin = SINE[yaw] / 65536;
   const cos = COSINE[yaw] / 65536;
   const cx = r.w / 2;
@@ -181,8 +184,9 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
       // Screen to map: undo the camera's turn (screen up is the way the camera faces).
       const dx = x - cx;
       const up = cy - y;
-      const east = dx * cos - up * sin;
-      const north = dx * sin + up * cos;
+      // Screen pixels to map pixels (the map image is 4 a tile; the client's zoom is `zoom` a tile).
+      const east = ((dx * cos - up * sin) * 4) / zoom;
+      const north = ((dx * sin + up * cos) * 4) / zoom;
       const px = Math.floor(mx + east);
       const py = Math.floor(my - north);
       const c = px >= 0 && py >= 0 && px < map.width && py < map.height ? map.pixels[py * map.width + px] : 0;
@@ -191,8 +195,8 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   }
   const dots = a.frames(300);
   const toScreen = (wx: number, wy: number): [number, number] => {
-    const e = ((wx - world.me!.x) / 128) * 4;
-    const n = ((wy - world.me!.y) / 128) * 4;
+    const e = ((wx - world.me!.x) / 128) * zoom;
+    const n = ((wy - world.me!.y) / 128) * zoom;
     return [Math.round(cx + e * cos + n * sin), Math.round(cy - (n * cos - e * sin))];
   };
   for (const d of world.dots) {

@@ -50,7 +50,7 @@ export interface HudState {
    * The whole interface as the client drew it (newest recordings), else null: the canvas size, and the
    * open interfaces (in `side`, by group) in the order the client draws them.
    */
-  ui: { canvas: readonly [number, number]; order: readonly number[] } | null;
+  ui: { canvas: readonly [number, number]; order: readonly number[]; mapZoom?: number } | null;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
@@ -271,7 +271,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
     const w = Math.max(1, Math.min(MAX_CANVAS[0], n(cv?.[0])));
     const h = Math.max(1, Math.min(MAX_CANVAS[1], n(cv?.[1])));
     const order = Array.isArray(raw.wo) ? raw.wo.slice(0, 300).map(n) : (prev.ui?.order ?? []);
-    next.ui = { canvas: [w, h], order };
+    // The minimap zoom (pixels a tile, x100; newer clips), kept sane.
+    const z = Array.isArray(raw.cv) && typeof raw.cv[2] === 'number' ? Math.max(2, Math.min(8, raw.cv[2] / 100)) : prev.ui?.mapZoom;
+    next.ui = { canvas: [w, h], order, ...(z ? { mapZoom: z } : {}) };
     next.sideSeen = true;
   }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
