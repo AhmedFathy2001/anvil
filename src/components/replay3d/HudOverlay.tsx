@@ -129,12 +129,30 @@ export default function HudOverlay({
       const frame = lib.hud.hudFrame(timeline, t);
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
-      const layout = { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
+      // Recordings with the whole interface: drawn as the client drew it, at the recorded size scaled
+      // to this canvas and centred the way the game view is (so the two line up as a screen capture would).
+      const rec = frame.state.ui;
+      const recScale = rec ? h / rec.canvas[1] : 0;
+      const place = rec ? { x: (w - rec.canvas[0] * recScale) / 2, y: (h - rec.canvas[1] * recScale) / 2 } : undefined;
+      const layout = rec
+        ? {
+            width: w,
+            height: h,
+            scale: recScale,
+            tab: open,
+            assets: lib.assets,
+            world: wv,
+            place,
+            recordedModern: recorded ?? undefined,
+            mapPoint: (x: number, y: number): [number, number] => [x + place!.x / recScale, y + place!.y / recScale],
+          }
+        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
       // The tab buttons follow whichever layout is drawn.
-      const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
+      const tabsKey = `${key}${layout.modern ? 'm' : ''}${rec ? 'r' : ''}`;
       if (tabsKey !== lastKey) {
         lastKey = tabsKey;
-        setTabs(lib.hud.hudTabRects(layout).map((r) => ({ ...r, x: r.x / dpr, y: r.y / dpr, w: r.w / dpr, h: r.h / dpr })));
+        // A recorded interface shows what the player had open: no tabs to switch.
+        setTabs(rec ? [] : lib.hud.hudTabRects(layout).map((r) => ({ ...r, x: r.x / dpr, y: r.y / dpr, w: r.w / dpr, h: r.h / dpr })));
       }
       ctx.clearRect(0, 0, w, h);
       lib.hud.drawHud(ctx, frame, layout, t);

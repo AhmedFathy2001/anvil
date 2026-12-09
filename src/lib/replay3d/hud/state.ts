@@ -46,6 +46,11 @@ export interface HudState {
   side: ReadonlyMap<number, readonly SideItem[]>;
   /** Whether the recording carries side tabs at all (then a missing open tab means a closed panel). */
   sideSeen: boolean;
+  /**
+   * The whole interface as the client drew it (newest recordings), else null: the canvas size, and the
+   * open interfaces (in `side`, by group) in the order the client draws them.
+   */
+  ui: { canvas: readonly [number, number]; order: readonly number[] } | null;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
@@ -63,21 +68,30 @@ export type SideItem =
   | { k: 'item'; x: number; y: number; id: number; qty: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean };
 
-/** The furthest a side item may sit or reach (interface pixels): a tab is 190 x 261. */
-const SIDE_BOUND = 512;
+/** The furthest an interface item may sit or reach (interface pixels): the largest game canvas, 4K. */
+const UI_BOUND = 4096;
+/** The largest recorded canvas drawn (replays are untrusted: no huge surfaces). */
+export const MAX_CANVAS = [3840, 2160] as const;
 
-/** Parses the plugin's `side` list: [[group, [[kind, x, y, ...], ...]], ...]. */
+const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
+
+/** Parses the plugin's `side` list (one build of the plugin): [[group, [[kind, x, y, ...], ...]], ...]. */
 export function parseSide(v: unknown): Map<number, SideItem[]> | null {
   if (!Array.isArray(v)) return null;
   const out = new Map<number, SideItem[]>();
-  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
-  // Positions and sizes stay within a tab's bounds (replays are untrusted: no huge loops when drawn).
-  const pos = (x: unknown) => Math.max(-SIDE_BOUND, Math.min(SIDE_BOUND, n(x)));
-  const size = (x: unknown) => Math.max(0, Math.min(SIDE_BOUND, n(x)));
-  for (const g of v.slice(0, 16)) {
-    if (!Array.isArray(g) || !Array.isArray(g[1])) continue;
-    const items: SideItem[] = [];
-    for (const e of (g[1] as unknown[]).slice(0, 2000)) {
+  for (const g of v.slice(0, 16)) if (Array.isArray(g) && Array.isArray(g[1])) out.set(n(g[0]), parseUiItems(g[1]));
+  return out;
+}
+
+/** One interface's items as the plugin records them: [[kind, x, y, ...], ...] (see SideItem). */
+export function parseUiItems(v: unknown): SideItem[] {
+  const items: SideItem[] = [];
+  if (!Array.isArray(v)) return items;
+  // Positions and sizes stay within a canvas's bounds (replays are untrusted: no huge loops when drawn).
+  const pos = (x: unknown) => Math.max(-UI_BOUND, Math.min(UI_BOUND, n(x)));
+  const size = (x: unknown) => Math.max(0, Math.min(UI_BOUND, n(x)));
+  {
+    for (const e of v.slice(0, 3000)) {
       if (!Array.isArray(e)) continue;
       const [k, x, y] = [n(e[0]), pos(e[1]), pos(e[2])];
       if (k === 0) items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]) });
@@ -86,9 +100,16 @@ export function parseSide(v: unknown): Map<number, SideItem[]> | null {
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
     }
-    out.set(n(g[0]), items);
   }
-  return out;
+  return items;
+}
+
+/** The interface groups a patch carries (`w` + group: its items; an empty list when it closed). */
+export function patchGroups(patch: unknown): [number, unknown][] {
+  if (!patch || typeof patch !== 'object') return [];
+  const out: [number, unknown][] = [];
+  for (const [k, v] of Object.entries(patch)) if (/^w\d{1,5}$/.test(k)) out.push([Number(k.slice(1)), v]);
+  return out.slice(0, 300);
 }
 
 export interface HudChatLine {
@@ -131,6 +152,7 @@ export const EMPTY_HUD: HudState = Object.freeze({
   openTab: -1,
   side: new Map(),
   sideSeen: false,
+  ui: null,
   known: false,
 });
 
@@ -197,6 +219,26 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   }
   if ('side' in patch) {
     next.side = parseSide(patch.side) ?? prev.side;
+    next.sideSeen = true;
+  }
+  const groups = patchGroups(patch);
+  if (groups.length) {
+    const side = new Map(next.side);
+    for (const [g, v] of groups) {
+      const items = parseUiItems(v);
+      if (items.length) side.set(g, items);
+      else side.delete(g);
+    }
+    next.side = side;
+    next.sideSeen = true;
+  }
+  const raw = patch as { cv?: unknown; wo?: unknown };
+  if (Array.isArray(raw.cv) || Array.isArray(raw.wo)) {
+    const cv = Array.isArray(raw.cv) ? raw.cv : prev.ui?.canvas;
+    const w = Math.max(1, Math.min(MAX_CANVAS[0], n(cv?.[0])));
+    const h = Math.max(1, Math.min(MAX_CANVAS[1], n(cv?.[1])));
+    const order = Array.isArray(raw.wo) ? raw.wo.slice(0, 300).map(n) : (prev.ui?.order ?? []);
+    next.ui = { canvas: [w, h], order };
     next.sideSeen = true;
   }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);

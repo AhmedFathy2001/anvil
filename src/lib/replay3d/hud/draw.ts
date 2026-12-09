@@ -17,7 +17,7 @@ import { renderItemIcon, iconSpec, showsStack, stackText, type PixelSprite } fro
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
-import { drawChatbox, drawMinimapBox, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
+import { drawChatbox, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
 import type { SideItem } from './state';
 
@@ -78,6 +78,8 @@ export class HudAssets {
   private readonly fonts = new Map<number, GlyphFont | null>();
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
+  /** The last recorded interface drawn (renderRecorded), and what it showed. */
+  uiMemo: { key: unknown[]; surface: Surface } | null = null;
 
   constructor(readonly cache: ReplayCache) {}
 
@@ -154,6 +156,12 @@ export interface HudLayout {
   onInterface?: (x: number, y: number) => boolean;
   /** The viewer picked `tab` (else it follows the recording). */
   tabPicked?: boolean;
+  /**
+   * Recordings that carry the whole interface: where its top-left sits on this canvas (device pixels),
+   * and the game's layout at the recorded size (for the minimap the client draws itself).
+   */
+  place?: { x: number; y: number };
+  recordedModern?: ModernLayout;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -473,6 +481,7 @@ function cursorSurface(): Surface {
 }
 
 function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
+  if (frame.state.ui && layout.place) return renderRecorded(frame, layout);
   if (layout.modern && layout.world) return renderModern(frame, layout, layout.modern, layout.world, t);
   const { panel, orbs } = hudRects(layout);
   const a = layout.assets;
@@ -483,6 +492,36 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
     { x: orbs.x, y: orbs.y, surface: drawOrbs(a, frame, t) },
     { x: panel.x, y: panel.y, surface: a.panelMemo.surface },
   ];
+}
+
+/**
+ * The interface exactly as the client drew it (newest recordings): every open interface in the client's
+ * order, at the recorded canvas size, over the minimap the client draws itself.
+ */
+function renderRecorded(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const a = layout.assets;
+  const st = frame.state;
+  const ui = st.ui!;
+  const out: HudRegion[] = [];
+  if (layout.recordedModern && layout.world) {
+    const map = drawMinimapEngine(a, layout.recordedModern, layout.world);
+    if (map) out.push(map);
+  }
+  const key = [st.side, ui];
+  if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
+    const sf = new Surface(ui.canvas[0], ui.canvas[1]);
+    const drawn = new Set<number>();
+    for (const g of [...ui.order, ...st.side.keys()]) {
+      const items = st.side.get(g);
+      if (!items || drawn.has(g)) continue;
+      drawn.add(g);
+      drawSide(sf, a, items, 0, 0);
+    }
+    a.uiMemo = { key, surface: sf };
+  }
+  out.push({ x: 0, y: 0, surface: a.uiMemo.surface });
+  const { x: ox, y: oy } = layout.place!;
+  return out.map((r) => ({ ...r, x: Math.round(ox + r.x * layout.scale), y: Math.round(oy + r.y * layout.scale) }));
 }
 
 /** The resizable-modern regions, in interface pixels of the game window (drawHud scales them). */
