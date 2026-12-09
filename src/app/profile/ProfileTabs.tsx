@@ -23,7 +23,7 @@ export function profileClans(clans: MyClan[]): MyClan[] {
 
 /**
  * One profile, a tab per clan. The locker is assembled per clan (boards, teams, this week), so each
- * tab is that clan's /c/<slug>/profile (/s/ for a space); "Everywhere" is the apex view of the person. Opening the
+ * tab is that clan's /c/<slug>/profile (/s/ for a space); "Public page" is their main character's /p/ page, across every clan. Opening the
  * profile from inside a clan lands on that clan's tab, and opening it on the apex lands on the home
  * clan (app/profile/page.tsx) — so it is always one page, whichever door you came in by.
  */
@@ -57,7 +57,7 @@ export default function ProfileTabs({ clans, current }: { clans: MyClan[]; curre
           the person view is the point of this tab. */}
       {/* eslint-disable-next-line clan-scope/clan-prefix -- intentional apex link out of the clan locker */}
       <a href="/profile?everywhere=1" className={tab(current === null)} aria-current={current === null ? 'page' : undefined}>
-        Everywhere
+        Public page
       </a>
     </nav>
   );

@@ -89,28 +89,27 @@ export default function ProfileHero(p: ProfileHeroProps) {
       className="relative mt-3 mb-6 overflow-hidden rounded-2xl border bg-[#0f0c0a]"
       style={{ borderColor: `${look.color}55`, boxShadow: `0 0 0 1px #00000080, 0 24px 60px -30px ${look.color}66` }}
     >
-      {/* Their banner across the top at full strength, melting into the card; without one, the
-          account's metal glows there instead. */}
-      <div className="absolute inset-0" aria-hidden>
+      {/* A band across the top: their banner shown clearly, or without one a warm forge glow tinted
+          by the account's metal. The name row overlaps its lower edge, where it melts into the card. */}
+      <div className="absolute inset-x-0 top-0 h-36 sm:h-40" aria-hidden>
         {p.banner ? (
+          <MotionImage media={p.banner} eager className="h-full w-full object-cover" style={{ objectPosition: `50% ${p.banner.position}%` }} />
+        ) : (
           <div
-            className="absolute inset-x-0 top-0 h-[300px] sm:h-[280px]"
-            style={{ WebkitMaskImage: 'linear-gradient(180deg, #000 45%, transparent 100%)', maskImage: 'linear-gradient(180deg, #000 45%, transparent 100%)' }}
-          >
-            <MotionImage media={p.banner} eager className="h-full w-full object-cover" style={{ objectPosition: `50% ${p.banner.position}%` }} />
-            {/* Enough shade behind the name to read it, the rest of the picture left alone. */}
-            <div className="absolute inset-0" style={{ background: 'linear-gradient(90deg, #0f0c0ae6 0%, #0f0c0a99 38%, #0f0c0a1a 70%, #0f0c0a66 100%)' }} />
-          </div>
-        ) : null}
-        <div
-          className="absolute inset-0"
-          style={{
-            background: p.banner
-              ? `radial-gradient(60% 80% at 100% 100%, ${look.color}22, transparent 60%)`
-              : `radial-gradient(70% 120% at 100% 0%, ${look.color}38, transparent 60%), radial-gradient(60% 100% at 0% 0%, #e8b33a1f, transparent 55%), linear-gradient(180deg, #0f0c0a33 0%, #0f0c0acc 55%, #0f0c0a 100%)`,
-          }}
-        />
+            className="h-full w-full"
+            style={{
+              background: `radial-gradient(60% 140% at 85% 0%, ${look.color}66, transparent 65%), radial-gradient(50% 120% at 10% 0%, #ff8a3d40, transparent 60%), linear-gradient(120deg, #3b1d0c, #6e3412 45%, #241510)`,
+            }}
+          />
+        )}
+        <div className="absolute inset-0" style={{ background: 'linear-gradient(180deg, #0f0c0a00 35%, #0f0c0acc 78%, #0f0c0a 100%)' }} />
       </div>
+      {/* The account's metal, glowing up from the bottom of the card. */}
+      <div
+        className="absolute inset-0"
+        aria-hidden
+        style={{ background: `radial-gradient(70% 60% at 50% 115%, ${look.color}2e, transparent 70%), radial-gradient(40% 50% at 100% 60%, ${look.color}1a, transparent 70%)` }}
+      />
 
       {/* A Supporter's colours run along the top edge of their card. */}
       {sup && (
@@ -121,7 +120,7 @@ export default function ProfileHero(p: ProfileHeroProps) {
         />
       )}
 
-      <div className="relative px-5 pt-6 pb-5 sm:px-7 sm:pt-8">
+      <div className="relative px-5 pt-20 pb-5 sm:px-7 sm:pt-24">
         <div className="flex flex-wrap items-center gap-5 sm:gap-7">
           {/* Avatar with the combat level pinned to it, where a player looks for it in game. */}
           <div className="relative shrink-0">
@@ -148,6 +147,12 @@ export default function ProfileHero(p: ProfileHeroProps) {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               {p.name}
+              <span
+                className="rounded-md px-2 py-0.5 text-[11px] font-black uppercase tracking-[0.12em] shadow-[0_0_16px_-4px_currentColor]"
+                style={{ background: look.color, color: look.dark }}
+              >
+                {look.label} account
+              </span>
               {p.tags}
             </div>
             {sup && (
@@ -214,11 +219,15 @@ export default function ProfileHero(p: ProfileHeroProps) {
             return (
               <div
                 key={pl.key}
-                className="arc-rise relative overflow-hidden rounded-xl border bg-black/40 p-3 backdrop-blur-sm"
-                style={{ borderColor: `${m.color}40`, animationDelay: `${80 * i}ms` }}
+                className="arc-rise relative overflow-hidden rounded-xl border p-3 backdrop-blur-sm"
+                style={{
+                  borderColor: `${m.color}66`,
+                  background: `linear-gradient(160deg, ${m.color}2b 0%, ${m.dark}55 55%, #0b0907cc 100%)`,
+                  animationDelay: `${80 * i}ms`,
+                }}
                 title={`${PILLARS[pl.key].label}: ${m.label}, measured by ${PILLARS[pl.key].unit}`}
               >
-                <div className="pointer-events-none absolute -top-8 -right-8 h-20 w-20 rounded-full blur-2xl" style={{ background: `${m.color}30` }} aria-hidden />
+                <div className="pointer-events-none absolute -top-8 -right-8 h-24 w-24 rounded-full blur-2xl" style={{ background: `${m.color}55` }} aria-hidden />
                 <div className="flex items-center gap-2.5">
                   <MetalShield metal={pl.metal} size={30} />
                   <div className="min-w-0">
@@ -228,7 +237,7 @@ export default function ProfileHero(p: ProfileHeroProps) {
                     </div>
                   </div>
                 </div>
-                <div className="mt-2 text-2xl font-black leading-none text-foreground">
+                <div className="mt-2 text-2xl font-black leading-none" style={{ color: m.light }}>
                   <CountUp value={v.big} format={v.format} />
                 </div>
                 {v.sub && <div className="mt-0.5 text-[11px] text-text-muted">{v.sub}</div>}

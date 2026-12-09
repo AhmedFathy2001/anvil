@@ -3,7 +3,7 @@ import { formatJoinDate } from '@/lib/clanJoinDate';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import RecordsCard from '@/components/records/RecordsCard';
 import { getAccountRecords } from '@/lib/records';
-import Persona from '@/app/members/[rsn]/Persona';
+import CharacterBand from '@/components/character/arcade/CharacterBand';
 import ProfileArcade from '@/components/character/arcade/ProfileArcade';
 import ProfileHero from '@/components/character/arcade/ProfileHero';
 import { accountMetal, caTierIndex, killStepsFor, readPillars, sidesToNextMetal } from '@/lib/accountTiers';
@@ -143,14 +143,11 @@ export default async function CharacterProfile({
   // Started now, read after the big batch below: decoration, so a failed read is no chip.
   const streakP = streakForAccount(accountId).catch(() => null);
   // Clips posted to a clan's clips channel (lib/clipFeed): in a clan's view that clan's only, on /p/
-  // every clan this viewer may read. Never a personal webhook's. Not in the locker, which has its
-  // own card of every clip (app/profile/YourClips). The count, for the Clips tab's label (0 hides it),
+  // every clan this viewer may read. Never a personal webhook's. The count, for the Clips tab's label (0 hides it),
   // and each clip's moments, so a Lately row can open the clip of it (lib/clipMomentLinks); the tab
   // fetches its pages when opened. Decoration: a failed read is no tab.
   const NO_CLIPS = { clips: [] as FeedClip[], anchors: new Map<number, ClipAnchor[]>() };
-  const clipsP = embedded
-    ? Promise.resolve(NO_CLIPS)
-    : profileClipIndex(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => NO_CLIPS);
+  const clipsP = profileClipIndex(accountId, viewer ? { playerId: viewer.playerId, userId: viewer.userId } : null, { clanId: clanCtx?.clanId }).catch(() => NO_CLIPS);
   const rsn = profile.rsn;
   const viewerPlayerId = viewer?.playerId ?? null;
 
@@ -414,29 +411,45 @@ export default async function CharacterProfile({
       {eff && `. ${eff.ehp.toFixed(0)} efficient hours played, ${fmtXp(totalXp)} XP${eff.ttm >= 1 ? `, ${Math.round(eff.ttm).toLocaleString()}h to max` : ', maxed'}.`}
     </>
   );
+  // The person behind this character and their other characters (components/character/arcade/
+  // CharacterBand): the owner's own list on /p/, the clan's view of them (getPersona) on a member page.
+  const ownerAvatar = (url: string | null) =>
+    url ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={url} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-full border border-gold/45" />
+    ) : null;
   const switcher =
     myCharacters.length > 1 ? (
-      <nav aria-label="Your characters" className="mt-4 flex flex-wrap items-center gap-1.5">
-        <span className="mr-1 text-[11px] uppercase tracking-[0.12em] text-text-dim">Your characters</span>
-        {myCharacters
+      <CharacterBand
+        owner={{ label: 'Your characters', name: 'You', avatar: null, href: '/profile' }}
+        manage={{ href: '/settings/characters', label: 'Manage characters' }}
+        characters={myCharacters
           .slice()
-          .sort((a, b) => a.rsn.localeCompare(b.rsn))
-          .map((c) =>
-            c.id === accountId ? (
-              <span key={c.id} aria-current="page" className="rounded-full border border-gold/50 bg-gold/10 px-2.5 py-0.5 text-xs text-gold">
-                {c.rsn}
-              </span>
-            ) : (
-              <ClanLink
-                key={c.id}
-                href={`/p/${encodeURIComponent(c.rsn)}`}
-                className="rounded-full border border-card-border bg-black/30 px-2.5 py-0.5 text-xs text-text-muted transition-colors hover:border-gold/40 hover:text-foreground"
-              >
-                {c.rsn}
-              </ClanLink>
-            ),
-          )}
-      </nav>
+          .sort((x, y) => x.rsn.localeCompare(y.rsn))
+          .map((c) => ({
+            key: c.id,
+            rsn: c.rsn,
+            href: `/p/${encodeURIComponent(c.rsn)}`,
+            isPrimary: false,
+            selected: c.id === accountId,
+            facts: c.xpThisWeek > 0 ? [`+${fmtXp(c.xpThisWeek)} XP this week`] : [],
+            note: c.clanName ?? 'no clan',
+          }))}
+      />
+    ) : persona && persona.accounts.length > 1 ? (
+      <CharacterBand
+        owner={{ label: 'Played by', name: persona.discordUsername ?? 'The same player', avatar: ownerAvatar(persona.avatarUrl), href: null }}
+        characters={persona.accounts.map((c) => ({
+          key: c.accountId,
+          rsn: c.rsn,
+          href: c.id != null ? `/members/${encodeURIComponent(c.rsn)}` : `/p/${encodeURIComponent(c.rsn)}`,
+          isPrimary: c.isPrimary,
+          selected: c.accountId === accountId,
+          tag: c.status === 'guest' ? 'guest' : accountTypeLabel(c.accountType) && c.accountType !== 'normal' ? accountTypeLabel(c.accountType) : null,
+          facts: [c.overallXp ? `${fmtXp(c.overallXp)} XP` : null, c.ehp ? `${Math.round(c.ehp)}h played` : null].filter((x): x is string => !!x),
+          note: c.status === 'out' ? 'not in this clan' : null,
+        }))}
+      />
     ) : null;
 
   return (
@@ -467,9 +480,6 @@ export default async function CharacterProfile({
       <ConnectedAccounts links={connected} className="-mt-3 mb-6" />
       <DisplayCase entries={showcase} showRsn={false} className="mb-6" />
 
-      {/* One human, several accounts. Null for a single linked account, and for a signed-out visitor. */}
-      {/* Not on the owner's own /profile: the characters above already list them all, with switching. */}
-      {persona && seat && !embedded && <Persona persona={persona} currentMemberId={seat.id} />}
 
       {/* The tabs render with or without a hiscores snapshot: gating them hid everything the plugin
           pushes on its own (collection log, quests, combat achievements, records). */}
