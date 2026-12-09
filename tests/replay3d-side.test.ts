@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyHudPatch, EMPTY_HUD, parseSide } from '../src/lib/replay3d/hud/state.ts';
+import { HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
 
 test('side tabs: sprites, text, items and boxes per interface, as the plugin records them', () => {
   const side = parseSide([
@@ -28,4 +29,29 @@ test('side tabs: once recorded, an empty list means the panel was closed', () =>
   assert.equal(closed.sideSeen, true);
   assert.equal(closed.side.size, 0);
   assert.equal(applyHudPatch(closed, { pray: 0 }).sideSeen, true);
+});
+
+test('whole interface: groups by "w" + group, closed ones dropped, canvas and draw order kept', () => {
+  const a = applyHudPatch(EMPTY_HUD, { w164: [[3, 0, 0, 10, 10, 0xff0000, 0, 1]], w149: [[2, 600, 300, 995, 7]], wo: [164, 149], cv: [914, 539] } as never);
+  assert.deepEqual(a.ui, { canvas: [914, 539], order: [164, 149] });
+  assert.deepEqual([...a.side.keys()].sort(), [149, 164]);
+  const b = applyHudPatch(a, { w149: [], wo: [164] } as never);
+  assert.equal(b.side.has(149), false, 'the inventory closed');
+  assert.deepEqual(b.ui!.canvas, [914, 539], 'canvas carries over');
+  const huge = applyHudPatch(EMPTY_HUD, { cv: [1e9, 1e9], w1: [[3, 1e9, -1e9, 1e9, 1e9, 0, 0, 1]] } as never);
+  assert.deepEqual(huge.ui!.canvas, [3840, 2160], 'untrusted sizes are capped');
+  const box = huge.side.get(1)![0] as { x: number; w: number };
+  assert.equal(box.x, 4096);
+  assert.equal(box.w, 4096);
+});
+
+test('whole interface: drawn as recorded, placed and scaled onto the canvas', () => {
+  const st = applyHudPatch(EMPTY_HUD, { w164: [[3, 2, 3, 4, 5, 0x00ff00, 0, 1]], wo: [164], cv: [20, 10] } as never);
+  const assets = new HudAssets({ store: { holds: () => false } } as never);
+  const regions = renderHudRegions({ state: st, xp: [] }, { width: 40, height: 20, scale: 2, tab: 'inventory', assets, place: { x: 0, y: 0 } }, 0);
+  const ui = regions.find((r) => r.surface.width === 20)!;
+  assert.ok(ui, 'the recorded canvas');
+  const px = (x: number, y: number) => ui.surface.data[(y * 20 + x) * 4 + 1];
+  assert.equal(px(3, 4), 255, 'inside the box');
+  assert.equal(px(0, 0), 0, 'outside it');
 });

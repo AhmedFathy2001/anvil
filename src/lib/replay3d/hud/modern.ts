@@ -281,6 +281,21 @@ export function drawMinimapBox(a: HudAssets, l: ModernLayout, frame: HudFrame, w
   return { x: box.x, y: box.y, surface: sf };
 }
 
+/**
+ * Only what the client draws itself in the minimap box (the map, and the compass turned to the camera),
+ * at the box's place: for recordings that carry the interface around it.
+ */
+export function drawMinimapEngine(a: HudAssets, l: ModernLayout, world: HudWorld): HudRegion | null {
+  const box = l.rects.get(MINIMAP_BOX);
+  if (!box) return null;
+  const sf = new Surface(box.w, box.h);
+  const mr = l.rects.get(MAP_MASK);
+  if (mr) drawMinimap(sf, a, mr, box.x, box.y, world);
+  const cr = l.rects.get(COMPASS);
+  if (cr) drawCompass(sf, a, cr, l.rects.get(COMPASS_MASK), box.x, box.y, world.yaw);
+  return { x: box.x, y: box.y, surface: sf };
+}
+
 /** The side panel: both tab rows (the open tab's stone lit) and the tab area's background. */
 export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab | null, contents: (sf: Surface, x: number, y: number) => void): HudRegion | null {
   const parts = [TOP_ROW, PANEL, BOTTOM_ROW].map((id) => l.rects.get(id)).filter((r): r is Rect => !!r);
