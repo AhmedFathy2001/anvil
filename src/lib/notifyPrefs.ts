@@ -413,6 +413,9 @@ export interface PluginMe {
   replays: boolean;
   /** Each client clips its own window through OBS Source Record (multi-client players). */
   clipsPerWindow: boolean;
+  /** Record session and Record raids (clips.session / clips.raids): the plugin's session recording follows them. */
+  recordSession: boolean;
+  recordRaids: boolean;
 }
 
 export function pluginMe(
@@ -458,5 +461,7 @@ export function pluginMe(
     clips: prefs.clips.on && prefs.clips.obs,
     replays: prefs.clips.on,
     clipsPerWindow: prefs.clips.on && prefs.clips.obs && prefs.clips.perWindow,
+    recordSession: prefs.clips.on && prefs.clips.session,
+    recordRaids: prefs.clips.on && prefs.clips.raids,
   };
 }

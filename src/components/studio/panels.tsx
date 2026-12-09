@@ -59,7 +59,7 @@ export function SharePanel({ replayId, info, playhead }: { replayId: number; inf
       : info.clanName
         ? `Only people who can see this clip in ${info.clanName} can open the link. Others are told it isn’t there.`
         : info.mine
-          ? 'Only you can open this replay: the clip hasn’t been posted to a clan. Export a video to share it anywhere.'
+          ? 'Only you can open this replay: the clip hasn’t been posted to a clan. It shows what your screen showed, other players’ chat and names included, so check it before you share. Export a video to share it anywhere.'
           : 'You can watch this because you can see the clip. The link works the same for others who can.';
 
   const copy = async () => {
