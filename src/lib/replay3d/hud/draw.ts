@@ -13,7 +13,7 @@ import { IDX, type ReplayCache } from '../cache';
 import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
-import { renderItemIcon, iconSpec, showsStack, stackText, type PixelSprite } from './itemIcon';
+import { ICON_H, ICON_W, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
@@ -60,10 +60,73 @@ const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
 /**
- * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
- * are drawn as they first showed.
+ * Rows between lines of a text component. Lines the component was sized for (its height a whole
+ * number of lines, as the chatbox sizes a wrapped message) are that far apart; otherwise the font's
+ * ascent plus 3.
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later'): void {
+export function lineHeight(ascent: number, h: number, lines: number): number {
+  if (lines > 1 && h % lines === 0 && h / lines >= ascent && h / lines <= ascent + 4) return h / lines;
+  return ascent + 3;
+}
+
+/** A scroll layer's visible rows [top, bottom) and its right edge (where its scrollbar starts), in canvas pixels. */
+export interface ScrollArea {
+  top: number;
+  bottom: number;
+  right: number;
+}
+
+const SCROLL_UP_SPRITE = 773;
+const SCROLL_DOWN_SPRITE = 788;
+/** The chatbox (its messages scroll; recordings before text carried its clip don't say which rows show). */
+export const CHATBOX_GROUP = 162;
+
+/**
+ * The scroll layer beside a scrollbar in `items` (the arrows' column: from the top of the up arrow to
+ * the bottom of the down arrow), or null without one.
+ */
+export function scrollArea(items: readonly SideItem[]): ScrollArea | null {
+  let up: SideItem | null = null;
+  let down: SideItem | null = null;
+  for (const it of items)
+    if (it.k === 'sprite' && it.sprite === SCROLL_UP_SPRITE) up = it;
+    else if (it.k === 'sprite' && it.sprite === SCROLL_DOWN_SPRITE) down = it;
+  if (!up || !down || up.k !== 'sprite' || down.k !== 'sprite' || up.x !== down.x || down.y + down.h <= up.y) return null;
+  return { top: up.y, bottom: down.y + down.h, right: up.x };
+}
+
+/**
+ * Whether a text component is one of the scroll layer's lines: left of the scrollbar and starting above
+ * the layer's bottom (what sits below it, the input line and the filter buttons, is not scrolled).
+ * Wider components (the input line runs under the scrollbar) aren't either.
+ */
+export function inScrollArea(it: { x: number; y: number; w: number }, s: ScrollArea): boolean {
+  return it.x + it.w <= s.right && it.y < s.bottom;
+}
+
+/**
+ * Whether an item is in the scroll layer beside a scrollbar: left of it and not wholly above its rows
+ * (what sits above, the bank's tab row, is not scrolled; what is below it is scrolled out of view).
+ */
+export function itemInScrollArea(it: { x: number; y: number }, s: ScrollArea): boolean {
+  return it.x + ICON_W <= s.right && it.y + ICON_H > s.top;
+}
+
+/**
+ * Whether the client tiles a sprite over a bigger component rather than stretching it. Recordings don't
+ * say (the component's tiling flag); a component at least twice the sprite's size either way is a
+ * background or an edge, which the game's interfaces tile.
+ */
+export function tiles(s: { canvasWidth: number; canvasHeight: number }, w: number, h: number): boolean {
+  return w >= s.canvasWidth && h >= s.canvasHeight && (w >= 2 * s.canvasWidth || h >= 2 * s.canvasHeight);
+}
+
+/**
+ * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
+ * are drawn as they first showed. `scroll`: the scroll layer beside a scrollbar (scrollArea), which its
+ * items are cut to, and its text lines too when `chat` (the chatbox's messages).
+ */
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean): void {
   for (const it of items) {
     if (it.k === 'model' && models === 'later') continue;
     if (budget) {
@@ -80,11 +143,19 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       const s = a.sprite(it.sprite);
       if (!s) continue;
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
-      // The clip is in the sprite canvas's own rows.
-      if (it.rows) sf.sprite(s, x, y, alpha, [it.rows[0] - it.y, it.rows[1] - it.y]);
-      else if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
-      else sf.spriteScaled(s, x, y, it.w, it.h);
-    } else if (it.k === 'item') drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
+      // The clip, in the component's own rows (its sprite canvas's when the two are the same size).
+      const clip = it.rows ? ([it.rows[0] - it.y, it.rows[1] - it.y] as [number, number]) : undefined;
+      if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha, clip);
+      else if (tiles(s, it.w, it.h)) sf.spriteTiled(s, x, y, it.w, it.h, alpha, clip);
+      else sf.spriteScaled(s, x, y, it.w, it.h, alpha, clip);
+    } else if (it.k === 'item') {
+      // Items in a scroll layer (the bank's) show only in its rows: recorded, or the rows beside a scrollbar.
+      const rows = it.rows ?? (scroll && itemInScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
+      if (rows && (rows[0] >= it.y + ICON_H || rows[1] <= it.y)) continue;
+      if (rows) [sf.clipTop, sf.clipBottom] = [oy + rows[0], oy + rows[1]];
+      drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
+      [sf.clipTop, sf.clipBottom] = [0, Infinity];
+    }
     else if (it.k === 'engine') continue;
     else if (it.k === 'model') sf.pixels(a.widgetModels.sprite(it, undefined), x - MODEL_PAD, y - MODEL_PAD);
     else if (it.k === 'box') {
@@ -99,17 +170,23 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
     } else {
       const f = a.font(it.font);
       if (!f) continue;
-      const lines = it.text.split(/<br>/i);
-      const lh = f.ascent + 3;
+      // The rows a scroll layer shows of it: recorded, or the chatbox's message area (scrollArea).
+      const rows = it.rows ?? (scroll && chat && inScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
+      if (rows && (rows[0] >= it.y + it.h || rows[1] <= it.y)) continue;
+      // Wrapped to the component's width, as the client lays text out.
+      const lines = f.wrapTagged(it.text, it.w).slice(0, 64);
+      const lh = lineHeight(f.ascent, it.h, lines.length);
       const total = lh * lines.length;
       // The client's text boxes: left/centre/right, top/centre/bottom (baseline from the box's top).
       let base = it.yAlign === 0 ? y + f.ascent : it.yAlign === 1 ? y + Math.floor((it.h - total) / 2) + f.ascent : y + it.h - total + f.ascent;
+      if (rows) [sf.clipTop, sf.clipBottom] = [oy + rows[0], oy + rows[1]];
       for (const line of lines) {
         const w = f.taggedWidth(line);
         const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + ((it.w - w) >> 1) : x + it.w - w;
         f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
         base += lh;
       }
+      [sf.clipTop, sf.clipBottom] = [0, Infinity];
     }
   }
 }
@@ -122,7 +199,7 @@ export class HudAssets {
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
-  uiMemo: { key: unknown[]; surface: Surface } | null = null;
+  uiMemo: { key: unknown[]; layers: { anchor: number; x: number; y: number; surface: Surface }[] } | null = null;
 
   /** Interface models (chatheads), drawn and kept per frame. */
   readonly widgetModels: WidgetModels;
@@ -160,6 +237,15 @@ export class HudAssets {
       this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null);
     }
     return this.fonts.get(id) ?? null;
+  }
+
+  /** Whether an item id is a bank placeholder (drawn as its item, faded). */
+  placeholder(id: number): boolean {
+    try {
+      return placeholderOf(this.cache, id) !== null;
+    } catch {
+      return false;
+    }
   }
 
   /** The icon of an item at a quantity (keyed by the stack variant the quantity picks). */
@@ -314,8 +400,21 @@ export function orbColor(value: number, max: number): number {
   return (red << 16) | (green << 8);
 }
 
+/**
+ * A quantity that marks a slot the player doesn't hold: RuneLite's bank tag layouts fill the slots of
+ * items missing from the bank with it (Integer.MAX_VALUE). Drawn like a placeholder.
+ */
+export const MISSING_QTY = 2147483647;
+/** How opaque the client draws a placeholder's item. */
+const PLACEHOLDER_ALPHA = 128;
+
 function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number): void {
   if (it.id < 0) return;
+  // Bank placeholders and slots for items not held: the item faded, no number.
+  if (it.qty >= MISSING_QTY || it.qty <= 0 || a.placeholder(it.id)) {
+    sf.pixels(a.icon(it.id, 1), x, y, PLACEHOLDER_ALPHA);
+    return;
+  }
   sf.pixels(a.icon(it.id, it.qty), x, y);
   if (a.showsStack(it.id, it.qty)) {
     const f = a.font(FONT.P11);
@@ -485,7 +584,11 @@ export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] 
   if (!p) return [];
   const out: HudRegion[] = [];
   const crosses = layout.assets.frames(SPRITE_CROSS);
-  const map = layout.mapPoint ?? ((x: number, y: number): [number, number] => [x, y]);
+  // A recorded interface: points move with the piece of interface under them (recordedPoint).
+  const map =
+    frame.state.ui && layout.place
+      ? (x: number, y: number) => recordedPoint(frame.state, layout, x, y)
+      : (layout.mapPoint ?? ((x: number, y: number): [number, number] => [x, y]));
   for (const c0 of p.crosses) {
     if (layout.onInterface?.(c0.x, c0.y)) continue;
     const [cx, cy] = map(c0.x, c0.y);
@@ -523,60 +626,225 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
 }
 
 /**
+ * Which edge of the recorded canvas a piece of interface hangs from, per axis: 0 the left (top), 2 the
+ * right (bottom), 1 neither (it moves with the middle, as a window over the game view does). The client
+ * lays resizable interfaces out from the edges (the chatbox bottom-left, the side panel and minimap on
+ * the right), so on a canvas of another shape each piece keeps to its own edge.
+ */
+export function anchorOf(pos: number, size: number, canvas: number): 0 | 1 | 2 {
+  const near = canvas * 0.05;
+  return pos <= near ? 0 : pos + size >= canvas - near ? 2 : 1;
+}
+
+/** Content type of the game view (spans the whole canvas: hangs from nothing). */
+const VIEWPORT_CONTENT = 1337;
+
+/** Items clustered one by one past this many fall back to each item's own anchor. */
+const CLUSTER_MAX = 400;
+
+/**
+ * The anchor of each of a group's items (ax * 3 + ay). A group that is one piece of the screen (its box
+ * under three quarters of the canvas each way, as the chatbox, a window or a side tab is) hangs as a
+ * whole. The frame interfaces hold pieces on every side: their items are joined into pieces by touching
+ * boxes (the side panel's stones and edges, the minimap and its frame and compass), each piece hanging
+ * from its own edge. The game view itself hangs from nothing.
+ */
+export function groupAnchors(items: readonly SideItem[], canvas: readonly [number, number]): number[] {
+  const [W, H] = canvas;
+  const boxOf = (it: SideItem) => ({ x: it.x, y: it.y, w: 'w' in it ? it.w : ICON_W, h: 'h' in it ? it.h : ICON_H });
+  const anchorBox = (b: { x: number; y: number; w: number; h: number }) => anchorOf(b.x, b.w, W) * 3 + anchorOf(b.y, b.h, H);
+  const view = (it: SideItem) => it.k === 'engine' && it.content === VIEWPORT_CONTENT;
+  const boxes = items.map(boxOf);
+  const idx = items.map((_, i) => i).filter((i) => !view(items[i]));
+  if (!idx.length) return items.map((_, i) => anchorBox(boxes[i]));
+  const span = (ids: number[]) => {
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const i of ids) [x0, y0, x1, y1] = [Math.min(x0, boxes[i].x), Math.min(y0, boxes[i].y), Math.max(x1, boxes[i].x + boxes[i].w), Math.max(y1, boxes[i].y + boxes[i].h)];
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  };
+  const all = span(idx);
+  if (all.w <= W * 0.75 && all.h <= H * 0.75) {
+    const whole = anchorBox(all);
+    return items.map(() => whole);
+  }
+  const out = items.map((_, i) => anchorBox(boxes[i]));
+  // Pieces: items whose boxes touch (within 2 px), leaving out any as big as most of the canvas.
+  const small = idx.filter((i) => boxes[i].w <= W * 0.75 && boxes[i].h <= H * 0.75);
+  if (small.length > CLUSTER_MAX) return out;
+  const parent = new Map(small.map((i) => [i, i]));
+  const find = (i: number): number => {
+    while (parent.get(i)! !== i) i = parent.get(i)!;
+    return i;
+  };
+  const near = (p: { x: number; y: number; w: number; h: number }, q: typeof p) => p.x <= q.x + q.w + 2 && q.x <= p.x + p.w + 2 && p.y <= q.y + q.h + 2 && q.y <= p.y + p.h + 2;
+  for (let m = 0; m < small.length; m++)
+    for (let n = m + 1; n < small.length; n++) if (near(boxes[small[m]], boxes[small[n]])) parent.set(find(small[m]), find(small[n]));
+  const pieces = new Map<number, number[]>();
+  for (const i of small) {
+    const r = find(i);
+    pieces.set(r, [...(pieces.get(r) ?? []), i]);
+  }
+  for (const ids of pieces.values()) {
+    const anchor = anchorBox(span(ids));
+    for (const i of ids) out[i] = anchor;
+  }
+  return out;
+}
+
+/** The box items cover (recorded canvas pixels): [x0, y0, x1, y1]. */
+function itemsBox(items: readonly SideItem[]): [number, number, number, number] {
+  let b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const it of items) {
+    const w = 'w' in it ? it.w : 36;
+    const h = 'h' in it ? it.h : 32;
+    b = [Math.min(b[0], it.x), Math.min(b[1], it.y), Math.max(b[2], it.x + w), Math.max(b[3], it.y + h)];
+  }
+  return b;
+}
+
+/** Device pixels an anchored piece moves by from the centred place, on this canvas. */
+function anchorShift(anchor: number, layout: HudLayout, canvas: readonly [number, number]): [number, number] {
+  const { x: px, y: py } = layout.place!;
+  const spareX = layout.width - canvas[0] * layout.scale;
+  const spareY = layout.height - canvas[1] * layout.scale;
+  const ax = Math.floor(anchor / 3);
+  const ay = anchor % 3;
+  return [ax === 0 ? -px : ax === 2 ? spareX - px : 0, ay === 0 ? -py : ay === 2 ? spareY - py : 0];
+}
+
+/** The groups drawn, in the client's order (closed side tabs left out). */
+function shownGroups(st: HudState): number[] {
+  const ui = st.ui!;
+  return [...new Set([...ui.order, ...st.side.keys()])].filter((g) => st.side.has(g) && !closedTab(g, st.openTab));
+}
+
+/**
+ * Where a recorded canvas point lands on this canvas (interface pixels of this canvas): moved with the
+ * piece of interface under it, else (the game view) with the centred place.
+ */
+export function recordedPoint(st: HudState, layout: HudLayout, x: number, y: number): [number, number] {
+  const ui = st.ui!;
+  const { x: px, y: py } = layout.place!;
+  let dx = px;
+  let dy = py;
+  for (const g of shownGroups(st)) {
+    const items = st.side.get(g)!;
+    const anchors = groupAnchors(items, ui.canvas);
+    items.forEach((it, i) => {
+      if (!('w' in it) || (it.k === 'engine' && it.content === VIEWPORT_CONTENT)) return;
+      if (x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h) {
+        const [sx, sy] = anchorShift(anchors[i], layout, ui.canvas);
+        dx = px + sx;
+        dy = py + sy;
+      }
+    });
+  }
+  return [x + dx / layout.scale, y + dy / layout.scale];
+}
+
+/**
  * The interface exactly as the client drew it (newest recordings): every open interface in the client's
- * order, at the recorded canvas size, over the minimap the client draws itself.
+ * order, at the recorded canvas size, over the minimap the client draws itself. Each piece keeps to the
+ * canvas edge it hangs from (groupAnchors), as the client's resizable layout does.
  */
 function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
   const st = frame.state;
   const ui = st.ui!;
-  const out: HudRegion[] = [];
+  const out: (HudRegion & { anchor: number })[] = [];
+  const groups = shownGroups(st);
+  const anchorsOf = new Map(groups.map((g) => [g, groupAnchors(st.side.get(g)!, ui.canvas)]));
   if (layout.world) {
     // Where the client drew its minimap and compass: recorded (newer clips: their own items; earlier
     // ones: the mask sprites), else the game's layout for the recorded canvas.
     let map: SideItem | null = null;
     let compass: SideItem | null = null;
-    for (const items of st.side.values())
-      for (const it of items) {
-        if (it.k !== 'engine' && it.k !== 'sprite') continue;
+    let mapAnchor = 8;
+    let compassAnchor = 8;
+    for (const [g, items] of st.side)
+      items.forEach((it, i) => {
+        if (it.k !== 'engine' && it.k !== 'sprite') return;
         const content = it.k === 'engine' ? it.content : 0;
-        if (it.sprite === MAP_MASK_SPRITE || content === MINIMAP_CONTENT) map = it;
-        else if (it.sprite === COMPASS_MASK_SPRITE || content === COMPASS_CONTENT) compass = it;
-      }
+        const anchor = anchorsOf.get(g)?.[i] ?? anchorOf(it.x, it.w, ui.canvas[0]) * 3 + anchorOf(it.y, it.h, ui.canvas[1]);
+        if (it.sprite === MAP_MASK_SPRITE || content === MINIMAP_CONTENT) [map, mapAnchor] = [it, anchor];
+        else if (it.sprite === COMPASS_MASK_SPRITE || content === COMPASS_CONTENT) [compass, compassAnchor] = [it, anchor];
+      });
     const rect = (it: SideItem | null) => (it && 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null);
     const world = ui.mapZoom ? { ...layout.world, zoom: ui.mapZoom } : layout.world;
-    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), world));
-    else if (layout.recordedModern) {
+    if (map || compass) {
+      const parts = drawEngineParts(a, rect(map), rect(compass), world);
+      // drawEngineParts gives the minimap's region first when there is one.
+      parts.forEach((r, i) => out.push({ ...r, anchor: i === 0 && map ? mapAnchor : compassAnchor }));
+    } else if (layout.recordedModern) {
       const r = drawMinimapEngine(a, layout.recordedModern, world);
-      if (r) out.push(r);
+      // The game's own minimap sits top-right.
+      if (r) out.push({ ...r, anchor: 6 });
     }
   }
   const key = [st.side, ui, st.openTab];
   if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
-    const sf = new Surface(ui.canvas[0], ui.canvas[1]);
-    const drawn = new Set<number>();
+    // Layers in the client's drawing order: a run of items joins the last layer on its anchor unless a
+    // later layer (another anchor) overlaps it, so what the client drew on top stays on top.
+    type Box = [number, number, number, number];
+    const layers: { anchor: number; box: Box; runs: { items: SideItem[]; scroll: ScrollArea | null; chat: boolean }[] }[] = [];
+    const overlaps = (b: Box, c: Box) => b[0] < c[2] && c[0] < b[2] && b[1] < c[3] && c[1] < b[3];
+    const layerFor = (anchor: number, box: Box) => {
+      for (let i = layers.length - 1; i >= 0; i--) {
+        const l = layers[i];
+        if (l.anchor === anchor) {
+          l.box = [Math.min(l.box[0], box[0]), Math.min(l.box[1], box[1]), Math.max(l.box[2], box[2]), Math.max(l.box[3], box[3])];
+          return l;
+        }
+        if (overlaps(l.box, box) || layers.length >= 12) break;
+      }
+      const l = { anchor, box, runs: [] };
+      layers.push(l);
+      return l;
+    };
+    for (const g of groups) {
+      const items = st.side.get(g)!;
+      const anchors = anchorsOf.get(g)!;
+      const scroll = scrollArea(items);
+      // Runs of items on one anchor, in order.
+      for (let i = 0; i < items.length; ) {
+        let j = i;
+        while (j < items.length && anchors[j] === anchors[i]) j++;
+        const run = items.slice(i, j);
+        layerFor(anchors[i], itemsBox(run)).runs.push({ items: run, scroll, chat: g === CHATBOX_GROUP });
+        i = j;
+      }
+    }
+    // Each layer only as big as what it holds (within the canvas).
     // At most eight canvases' worth of pixels a redraw (a forged recording could ask for far more).
     const budget = { left: 8 * ui.canvas[0] * ui.canvas[1] };
-    for (const g of [...ui.order, ...st.side.keys()]) {
-      const items = st.side.get(g);
-      if (!items || drawn.has(g) || closedTab(g, st.openTab)) continue;
-      drawn.add(g);
-      drawSide(sf, a, items, 0, 0, budget, 'later');
-      if (budget.left <= 0) break;
+    const drawnLayers: { anchor: number; x: number; y: number; surface: Surface }[] = [];
+    for (const l of layers) {
+      const x0 = Math.max(0, Math.floor(l.box[0]));
+      const y0 = Math.max(0, Math.floor(l.box[1]));
+      const x1 = Math.min(ui.canvas[0], Math.ceil(l.box[2]));
+      const y1 = Math.min(ui.canvas[1], Math.ceil(l.box[3]));
+      if (x1 <= x0 || y1 <= y0) continue;
+      const sf = new Surface(x1 - x0, y1 - y0);
+      for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat);
+      drawnLayers.push({ anchor: l.anchor, x: x0, y: y0, surface: sf });
     }
-    a.uiMemo = { key, surface: sf };
+    a.uiMemo = { key, layers: drawnLayers };
   }
-  out.push({ x: 0, y: 0, surface: a.uiMemo.surface });
+  for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface, anchor: l.anchor });
   // Interface models (dialogue chatheads) over it, moving with their animations.
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
   let budget = MODELS_PER_FRAME;
-  for (const g of new Set([...ui.order, ...st.side.keys()]))
-    if (!closedTab(g, st.openTab)) for (const it of st.side.get(g) ?? []) if (it.k === 'model' && budget-- > 0) {
+  for (const g of groups)
+    st.side.get(g)!.forEach((it, i) => {
+      if (it.k !== 'model' || budget-- <= 0) return;
       const r = modelRegion(a, it, t, st.meLook);
-      if (r) out.push(r);
-    }
+      if (r) out.push({ ...r, anchor: anchorsOf.get(g)![i] });
+    });
   const { x: ox, y: oy } = layout.place!;
-  return out.map((r) => ({ ...r, x: Math.round(ox + r.x * layout.scale), y: Math.round(oy + r.y * layout.scale) }));
+  return out.map(({ anchor, ...r }) => {
+    const [sx, sy] = anchorShift(anchor, layout, ui.canvas);
+    return { ...r, x: Math.round(ox + sx + r.x * layout.scale), y: Math.round(oy + sy + r.y * layout.scale) };
+  });
 }
 
 /** Surfaces of drawn interface model frames (one per sprite, kept while the sprite is). */
@@ -658,17 +926,76 @@ export function drawPointer(ctx: Canvas2D, frame: HudFrame, layout: HudLayout): 
   drawRegions(ctx, pointerRegions(layout, frame), layout.scale);
 }
 
+/** Surfaces drawn more than once (the memoised interface layers), kept enlarged, per whole-number factor. */
+const enlarged = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
+/** Enlarged canvases are kept up to this many pixels each (bigger ones are drawn directly). */
+const ENLARGED_MAX = 1 << 23;
+
+let enlargeShared: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
+
+function enlargeScratch(w: number, h: number) {
+  enlargeShared ??= newCanvas(w, h);
+  if (enlargeShared.canvas.width < w) enlargeShared.canvas.width = w;
+  if (enlargeShared.canvas.height < h) enlargeShared.canvas.height = h;
+  return enlargeShared;
+}
+
+function newCanvas(w: number, h: number) {
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
+  const ctx = canvas.getContext('2d') as Canvas2D | null;
+  if (!ctx) throw new Error('2D canvas unavailable');
+  return { canvas, ctx };
+}
+
+/**
+ * The whole-number factor a surface is enlarged by (nearest-neighbour, every pixel the same size) before
+ * the last step to `scale` is smoothed: the interface stays crisp at any size and no row or column of
+ * pixels comes out thicker than the next, as plain nearest-neighbour at 2.2x would draw them. 1 at and
+ * below 1x and at whole-number scales (drawn nearest-neighbour straight).
+ */
+export function enlargeFactor(scale: number): number {
+  if (scale <= 1 || Number.isInteger(scale)) return 1;
+  return Math.ceil(scale);
+}
+
 function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number): void {
   if (!regions.length) return;
   const smoothing = ctx.imageSmoothingEnabled;
-  // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
-  ctx.imageSmoothingEnabled = scale < 1;
+  const quality = 'imageSmoothingQuality' in ctx ? ctx.imageSmoothingQuality : undefined;
+  const k = enlargeFactor(scale);
   for (const r of regions) {
     const { width: w, height: h, data } = r.surface;
+    const dw = Math.round(w * scale);
+    const dh = Math.round(h * scale);
+    const fits = k > 1 && w * h * k * k <= ENLARGED_MAX;
+    let big = fits ? enlarged.get(r.surface) : null;
+    if (fits && (!big || big.k !== k)) {
+      const s = scratchCanvas(w, h);
+      s.ctx.clearRect(0, 0, w, h);
+      s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+      // Kept only for a surface drawn again (seen before); one drawn once uses a shared canvas.
+      const keep = enlarged.has(r.surface);
+      const e = keep ? newCanvas(w * k, h * k) : enlargeScratch(w * k, h * k);
+      e.ctx.clearRect(0, 0, w * k, h * k);
+      e.ctx.imageSmoothingEnabled = false;
+      e.ctx.drawImage(s.canvas, 0, 0, w, h, 0, 0, w * k, h * k);
+      big = { k, canvas: e.canvas };
+      enlarged.set(r.surface, keep ? big : null);
+    }
+    if (big) {
+      // Down from the whole-number enlargement to the size wanted, smoothed.
+      ctx.imageSmoothingEnabled = true;
+      if (quality !== undefined) ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(big.canvas, 0, 0, w * k, h * k, r.x, r.y, dw, dh);
+      continue;
+    }
+    // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
+    ctx.imageSmoothingEnabled = scale < 1;
     const s = scratchCanvas(w, h);
     s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
     s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, Math.round(w * scale), Math.round(h * scale));
+    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, dw, dh);
   }
   ctx.imageSmoothingEnabled = smoothing;
+  if (quality !== undefined) ctx.imageSmoothingQuality = quality;
 }

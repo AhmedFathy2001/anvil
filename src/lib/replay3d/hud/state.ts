@@ -67,8 +67,10 @@ export interface HudState {
 export type SideItem =
   /** `rows`: the canvas rows [top, bottom) a layer above cuts it to (an orb's drained part), when it does. */
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number] }
-  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string }
-  | { k: 'item'; x: number; y: number; id: number; qty: number }
+  /** Text `rows`: the canvas rows [top, bottom) a scroll layer above shows of it, when it cuts it (newer recordings). */
+  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number] }
+  /** Item `rows`: as text's (newer recordings). */
+  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number] }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
   | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number }
@@ -161,8 +163,8 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
       const [k, x, y] = [n(e[0]), pos(e[1]), pos(e[2])];
       if (k === 0) items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(e.length >= 9 ? { rows: [n(e[7]), n(e[8])] as [number, number] } : {}) });
       else if (k === 1 && typeof e[10] === 'string')
-        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
-      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
+        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...(e.length >= 13 ? { rows: [n(e[11]), n(e[12])] as [number, number] } : {}) });
+      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 7 ? { rows: [n(e[5]), n(e[6])] as [number, number] } : {}) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))

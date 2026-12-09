@@ -57,6 +57,8 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
         tab: 'inventory',
         assets,
         world: { map: null, me: null, yaw: 0, dots: [], pointer },
+        // With a recorded interface, points over it move with it as the live view's do.
+        ...(frame.state.ui ? { place } : {}),
         mapPoint: (x, y) => [x + place.x / k, y + place.y / k],
         cursor,
       });
