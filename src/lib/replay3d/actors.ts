@@ -611,6 +611,8 @@ export function actorStateAt(
   let orientation = s.orientation;
   let moving = false;
   let arrived = false;
+  // Moving at a run's pace through this whole tick (tick-to-tick moves only).
+  let running = false;
   const sim = track.sim;
   if (sim) {
     const c = ms / CYCLE_MS - sim.from;
@@ -630,10 +632,19 @@ export function actorStateAt(
   } else if (next) {
     // Paced to this tick's real length (ticks run 570 to 630 ms), so a steady walk never waits.
     const span = tick + 1 < tl.times.length ? tl.times[tick + 1] - t : TICK_MS;
-    [x, y] = moveAt(s.x, s.y, next.x, next.y, dt, span);
     const took = moveMs(next.x - s.x, next.y - s.y, span);
-    moving = took > 0 && dt < took;
+    // Still moving at the next tick too: the client was paced to be exactly where it was recorded
+    // then, so spread the move over the whole tick (never there early, standing, then off again).
+    const after = tl.skips?.[tick + 2] ? undefined : track.samples[tick + 2];
+    const keepsMoving = took > 0 && !!after && (after.x !== next.x || after.y !== next.y);
+    [x, y] = moveAt(s.x, s.y, next.x, next.y, keepsMoving ? (dt * took) / span : dt, span);
+    moving = took > 0 && (keepsMoving ? dt < span : dt < took);
     arrived = took > 0 && !moving;
+    if (keepsMoving) {
+      // Its pace this tick: faster than halfway from a walk to a run is a run.
+      const d = Math.max(Math.abs(next.x - s.x), Math.abs(next.y - s.y));
+      running = (d / span) * CYCLE_MS > (WALK_STEP + RUN_STEP) / 2 - 0.5;
+    }
     orientation = turnAt(s.orientation, next.orientation, dt);
   }
   // The pose: moving in the moving pose recorded around this move; standing again in the next tick's.
@@ -659,6 +670,11 @@ export function actorStateAt(
       }
       poseStart = t;
     }
+  } else if (next && running && next.pose >= 0 && next.pose !== s.pose) {
+    // Caught still in the walk it set off in, though it runs this tick: run, as the next tick shows,
+    // so it never glides along at a run's pace with walking legs.
+    pose = next.pose;
+    poseStart = t;
   } else if (next && moving && s.x === track.samples[tick - 1]?.x && s.y === track.samples[tick - 1]?.y && next.pose !== s.pose) {
     // Set off after this sample: the pose it was caught in at the next one is the moving one.
     pose = next.pose;
