@@ -40,6 +40,8 @@ export interface HudState {
   orbs: HudOrbs | null;
   /** Experience gained this tick (empty on most ticks). */
   xp: readonly HudXpDrop[];
+  /** The side tab the player had open (varc 171: 0 combat ... 3 inventory, 4 equipment, 5 prayer, 6 spellbook), -1 unknown. */
+  openTab: number;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
@@ -63,6 +65,7 @@ export interface HudPatch {
   orbs?: number[];
   xp?: number[];
   chat?: unknown[];
+  tabs?: unknown[];
 }
 
 export const INV_SLOTS = 28;
@@ -81,6 +84,7 @@ export const EMPTY_HUD: HudState = Object.freeze({
   orbs: null,
   xp: NO_XP,
   chat: Object.freeze([]) as readonly HudChatLine[],
+  openTab: -1,
   known: false,
 });
 
@@ -145,6 +149,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
     const xp = parseXp(patch.xp);
     if (xp.length) next.xp = xp;
   }
+  if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
   if (Array.isArray(patch.chat)) {
     const lines: HudChatLine[] = [];
     for (const l of patch.chat) {
