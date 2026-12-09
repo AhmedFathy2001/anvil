@@ -78,6 +78,15 @@ library (`HitSplatLoader`).
 - **Licence:** BSD-2-Clause, Copyright (c) 2020, Hexagon <hexagon@fking.work> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: map element decoder
+
+`decodeMapElementSprite` in `src/lib/replay3d/hud/minimap.ts` reads map element configs (config group
+35) with the opcode layout of RuneLite's cache library (`AreaLoader`); only the icon sprite is kept.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `cache/src/main/java/net/runelite/cache/definitions/loaders/AreaLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
 The player body-colour tables in `src/lib/replay3d/playerColours.ts` are numbers the game client
 recolours player models with; they were read out of the client (see the file header), not copied from
 any project.
