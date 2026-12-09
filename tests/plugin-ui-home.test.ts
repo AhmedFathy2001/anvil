@@ -637,3 +637,13 @@ test('a goals board is the character’s own list: its own card, never counted a
   const done = texts(homeUi(base({ clanName: 'AFK' } as HomeConfig, { live: false, myBoards: [goals(56, 4, 4, [])] })));
   assert.ok(done.includes('All 4 done'));
 });
+
+test('a goals board opened as a board page is its goals: no feed, chat, teams or points', () => {
+  const goalRow = { eventId: 5, name: 'My goals', clan: 'g-x', clanName: 'x', teamId: 1, teamName: 'x', tilesComplete: 0, tilesTotal: 2, pointsScored: false, goals: true as const, openGoals: [] };
+  const d = base(liveCfg({ boards: [goalRow], panel: { ...liveCfg().panel, tiles: [tile(1, 0, 1, { label: 'Alchemical Hydra log' }), tile(2, 40, 100, { label: '100 Zulrah kills' })] } } as never));
+  const page = eventUi(d, 'board')!;
+  const all = texts(page);
+  assert.ok(all.includes('0 of 2 done') && all.includes('Alchemical Hydra log') && all.includes('40 / 100'));
+  assert.ok(!all.some((t) => /pts|Feed|Chat|Teams|Nearest/.test(t)), all.join(' | '));
+  assert.ok(walk(page).some((n) => (n.on as { a?: string; path?: string } | undefined)?.path === '/goals/5'));
+});

@@ -688,6 +688,8 @@ export function eventUi(d: HomeData, open: string): Node | null {
     const b = boardOf(d);
     if (!b) return null;
     const titled = { ...b, title: eventName(all, { id: b.id, name: b.title }) };
+    // A goals board (lib/goalBoards) is one character's own list: its goals, never a bingo page.
+    if ((d.cfg.boards ?? []).some((x) => x.eventId === b.id && x.goals)) return col(goalsPage(d, titled), { gap: 10 });
     const race = d.live && d.raceBoard && !b.spectating
       ? racePageUi(d.raceBoard.board, { title: titled.title, back: home(), rest: boardPage(d, titled, true), ctx: d.raceBoard.ctx, teams: teams(titled.title), reload: home('board'), pick: { event: '0', home: 'board' }, tracked: trackedOf(d, titled) })
       : null;
@@ -855,6 +857,30 @@ export function goalsCard(boards: BoardSummary[]): Node {
     return openRow(text(clip(m.name, 22), '#e6e6e6'), right, lines, { a: 'site', path: goalBoardPath(m.eventId) }, `Open ${m.name} on the Anvil website`);
   });
   return goldCard(boards.length === 1 ? 'Your goals' : `Your goals (${boards.length})`, rows);
+}
+
+/** A goals board's page: done of set, each goal with how far along it is, and the site link. No feed, chat, teams or points. */
+function goalsPage(d: HomeData, b: Board): Node[] {
+  const goals = [...(d.cfg.panel?.tiles ?? [])].sort((x, y) => x.position - y.position);
+  const done = goals.filter((t) => t.complete).length;
+  const head = pageHead(home(), 'All events', 'Goals', b.title);
+  const site = button('Open on the Anvil website', { a: 'site', path: goalBoardPath(b.id) });
+  if (!goals.length) return [head, section([muted('No goals set yet. Add them on the website.', { wrap: CARD_W }), site])];
+  const line = (t: PanelTile) =>
+    row(
+      text(clip(t.label, 26), t.complete ? FAINT : '#e6e6e6'),
+      undefined,
+      t.complete ? small('Done', GREEN) : t.goal > 1 ? small(`${count(Math.min(t.current, t.goal))} / ${count(t.goal)}`, SOFT) : small('Not yet', FAINT),
+    );
+  return [
+    head,
+    section([
+      big(done >= goals.length ? `All ${count(goals.length)} done` : `${count(done)} of ${count(goals.length)} done`),
+      ...(goals.length > 2 ? [cells(done, goals.length)] : []),
+    ]),
+    section([...more(goals.filter((t) => !t.complete).concat(goals.filter((t) => t.complete)).map(line), 8, `goals:${b.id}`)]),
+    site,
+  ];
 }
 
 /** On one board's page, the character's other live boards, one tap away (the board switcher). */
