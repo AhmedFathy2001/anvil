@@ -397,7 +397,20 @@ export class HitsplatArt {
         x += midW;
       }
       put(right);
-      if (font && text) font.draw(sf, text, textX, Math.floor((height + font.ascent) / 2) + t.textOffsetY, t.textColour);
+      if (font && text) {
+        // The number centred on the splat's visible pixels (its sprites' canvases carry empty rows and
+        // columns), then nudged by the type's own text offset.
+        const at = (mid ? [x - fw(right) - midW, midW] : [0, width]) as [number, number];
+        const box = opaqueBox(sf, at[0], at[0] + at[1]);
+        const probe = new Surface(tw + 2, font.ascent + 6);
+        font.draw(probe, text, 0, font.ascent, t.textColour);
+        const tb = opaqueBox(probe, 0, probe.width);
+        if (box && tb) {
+          const tx = Math.round((box.x0 + box.x1) / 2 - (tb.x0 + tb.x1) / 2);
+          const ty = Math.round((box.y0 + box.y1) / 2 - (tb.y0 + tb.y1) / 2) + t.textOffsetY;
+          font.draw(sf, text, tx, ty + font.ascent, t.textColour);
+        } else font.draw(sf, text, textX, Math.floor((height + font.ascent) / 2) + t.textOffsetY, t.textColour);
+      }
       const c = document.createElement('canvas');
       c.width = width;
       c.height = height;
@@ -430,13 +443,31 @@ export class HitsplatArt {
     const font = this.font(fontId);
     let out: HTMLCanvasElement | null = null;
     if (font && text) {
-      const sf = new Surface(font.width(text) + 1, font.ascent + 4);
-      font.draw(sf, text, 0, font.ascent, colour, 0x000000);
+      // Plugins and the game put markup in overhead text (<col=...>): drawn as the client draws it.
+      const sf = new Surface(Math.max(1, font.taggedWidth(text) + 1), font.ascent + 4);
+      font.drawTagged(sf, text, 0, font.ascent, colour, 0x000000);
       out = toCanvas(sf);
     }
     this.splats.set(key, out);
     return out;
   }
+}
+
+/** The bounding box of a surface's drawn pixels between columns x0 and x1 (inclusive bounds), or null. */
+function opaqueBox(sf: Surface, x0: number, x1: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  let b: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  for (let y = 0; y < sf.height; y++)
+    for (let x = Math.max(0, x0); x < Math.min(sf.width, x1); x++) {
+      if (!sf.data[(y * sf.width + x) * 4 + 3]) continue;
+      if (!b) b = { x0: x, y0: y, x1: x, y1: y };
+      else {
+        b.x0 = Math.min(b.x0, x);
+        b.y0 = Math.min(b.y0, y);
+        b.x1 = Math.max(b.x1, x);
+        b.y1 = Math.max(b.y1, y);
+      }
+    }
+  return b;
 }
 
 function toCanvas(sf: Surface): HTMLCanvasElement {

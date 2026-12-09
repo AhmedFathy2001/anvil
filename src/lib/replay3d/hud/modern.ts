@@ -368,7 +368,7 @@ export function drawChatbox(a: HudAssets, l: ModernLayout, frame: HudFrame): Hud
       font.draw(sf, name, x, y, CHAT_NAME);
       x += font.width(name);
     }
-    font.draw(sf, c.text, x, y, c.name ? CHAT_SAID : CHAT_GAME);
+    font.drawTagged(sf, c.text, x, y, c.name ? CHAT_SAID : CHAT_GAME);
   }
   return { x: box.x, y: box.y, surface: sf };
 }
@@ -387,4 +387,14 @@ export function mapRecordedPoint(rec: ModernLayout | null, cur: ModernLayout | n
       if (r && c && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return [x - r.x + c.x, y - r.y + c.y];
     }
   return [to.w / 2 + (x - from.w / 2) * k, to.h / 2 + (y - from.h / 2) * k];
+}
+
+/** Whether a point of the recorded window was on the interface (where the client draws no click cross). */
+export function onRecordedInterface(rec: ModernLayout | null, x: number, y: number): boolean {
+  if (!rec) return false;
+  for (const id of [MINIMAP_BOX, TOP_ROW, PANEL, BOTTOM_ROW, CHAT_MOUNT]) {
+    const r = rec.rects.get(id);
+    if (r && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return true;
+  }
+  return false;
 }

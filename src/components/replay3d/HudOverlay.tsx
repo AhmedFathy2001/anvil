@@ -79,6 +79,7 @@ export default function HudOverlay({
     let modern: ModernLayout | undefined;
     let recorded: ModernLayout | null = null;
     let mapPoint: ((x: number, y: number) => [number, number]) | undefined;
+    let onInterface: ((x: number, y: number) => boolean) | undefined;
     const vp = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0] : null;
     let lastSize = '';
     let shown: HudTab | null = null;
@@ -112,6 +113,8 @@ export default function HudOverlay({
           }
         })();
         const k = h / vpH / scale;
+        const rec = recorded;
+        onInterface = (x, y) => lib.hud.onRecordedInterface(rec, x, y);
         mapPoint = vp ? (x, y) => lib.hud.mapRecordedPoint(recorded, now, { w: vp.width, h: vp.height }, { w: iw, h: ih }, k, x, y) : undefined;
         // The game's own layout over this canvas, in interface pixels (anchored to its edges, as the client does).
         try {
@@ -125,7 +128,7 @@ export default function HudOverlay({
       const frame = lib.hud.hudFrame(timeline, t);
       const open = tab ?? RECORDED_TABS[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
-      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint };
+      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
       if (tabsKey !== lastKey) {
