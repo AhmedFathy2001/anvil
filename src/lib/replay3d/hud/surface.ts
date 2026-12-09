@@ -8,6 +8,9 @@ import type { SpriteFrame } from './sprites';
 
 export class Surface {
   readonly data: Uint8ClampedArray;
+  /** Rows drawing may touch, [clipTop, clipBottom): a scroll layer's visible rows while its contents are drawn. */
+  clipTop = 0;
+  clipBottom = Infinity;
 
   constructor(
     readonly width: number,
@@ -22,7 +25,7 @@ export class Surface {
 
   /** Source-over blend of one pixel. `a` 0-255. */
   plot(x: number, y: number, rgb: number, a = 255): void {
-    if (x < 0 || y < 0 || x >= this.width || y >= this.height || a <= 0) return;
+    if (x < 0 || y < this.clipTop || x >= this.width || y >= this.height || y >= this.clipBottom || a <= 0) return;
     const i = (y * this.width + x) * 4;
     const d = this.data;
     if (a >= 255) {
@@ -67,13 +70,16 @@ export class Surface {
     }
   }
 
-  /** A sprite stretched (nearest) so its canvas fills w x h at x, y: how the client draws an untiled graphic in a bigger component. */
-  spriteScaled(s: SpriteFrame | undefined, x: number, y: number, w: number, h: number): void {
+  /**
+   * A sprite stretched (nearest) so its canvas fills w x h at x, y: how the client draws an untiled graphic
+   * in a bigger component. `alpha` scales its own alpha; `clip` limits the rows drawn, [y0, y1) from y.
+   */
+  spriteScaled(s: SpriteFrame | undefined, x: number, y: number, w: number, h: number, alpha = 255, clip?: [number, number]): void {
     if (!s || !s.width) return;
     const cw = s.canvasWidth || s.width;
     const ch = s.canvasHeight || s.height;
     // Only the rows and columns that land on this surface.
-    for (let dy = Math.max(0, -y); dy < Math.min(h, this.height - y); dy++) {
+    for (let dy = Math.max(0, -y, clip ? clip[0] : 0); dy < Math.min(h, this.height - y, clip ? clip[1] : h); dy++) {
       const sy = Math.floor((dy * ch) / h) - s.offsetY;
       if (sy < 0 || sy >= s.height) continue;
       for (let dx = Math.max(0, -x); dx < Math.min(w, this.width - x); dx++) {
@@ -81,7 +87,25 @@ export class Surface {
         if (sx < 0 || sx >= s.width) continue;
         const k = (sy * s.width + sx) * 4;
         const a = s.rgba[k + 3];
-        if (a) this.plot(x + dx, y + dy, (s.rgba[k] << 16) | (s.rgba[k + 1] << 8) | s.rgba[k + 2], a);
+        if (a) this.plot(x + dx, y + dy, (s.rgba[k] << 16) | (s.rgba[k + 1] << 8) | s.rgba[k + 2], (a * alpha) / 255);
+      }
+    }
+  }
+
+  /** A sprite repeated from x, y to fill w x h (a tiled component). `clip` as spriteScaled's. */
+  spriteTiled(s: SpriteFrame | undefined, x: number, y: number, w: number, h: number, alpha = 255, clip?: [number, number]): void {
+    if (!s || !s.width) return;
+    const cw = s.canvasWidth || s.width;
+    const ch = s.canvasHeight || s.height;
+    for (let dy = Math.max(0, -y, clip ? clip[0] : 0); dy < Math.min(h, this.height - y, clip ? clip[1] : h); dy++) {
+      const sy = (dy % ch) - s.offsetY;
+      if (sy < 0 || sy >= s.height) continue;
+      for (let dx = Math.max(0, -x); dx < Math.min(w, this.width - x); dx++) {
+        const sx = (dx % cw) - s.offsetX;
+        if (sx < 0 || sx >= s.width) continue;
+        const k = (sy * s.width + sx) * 4;
+        const a = s.rgba[k + 3];
+        if (a) this.plot(x + dx, y + dy, (s.rgba[k] << 16) | (s.rgba[k + 1] << 8) | s.rgba[k + 2], (a * alpha) / 255);
       }
     }
   }

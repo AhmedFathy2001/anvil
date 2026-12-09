@@ -49,11 +49,12 @@ test('whole interface: drawn as recorded, placed and scaled onto the canvas', ()
   const st = applyHudPatch(EMPTY_HUD, { w164: [[3, 2, 3, 4, 5, 0x00ff00, 0, 1]], wo: [164], cv: [20, 10] } as never);
   const assets = new HudAssets({ store: { holds: () => false } } as never);
   const regions = renderHudRegions({ state: st, xp: [] }, { width: 40, height: 20, scale: 2, tab: 'inventory', assets, place: { x: 0, y: 0 } }, 0);
-  const ui = regions.find((r) => r.surface.width === 20)!;
-  assert.ok(ui, 'the recorded canvas');
-  const px = (x: number, y: number) => ui.surface.data[(y * 20 + x) * 4 + 1];
-  assert.equal(px(3, 4), 255, 'inside the box');
-  assert.equal(px(0, 0), 0, 'outside it');
+  // A layer as big as what it holds, placed at its recorded spot scaled (the canvas fits exactly: nothing moves).
+  const ui = regions.find((r) => r.surface.width === 4)!;
+  assert.ok(ui, 'the box layer');
+  assert.deepEqual([ui.x, ui.y], [4, 6]);
+  const px = (x: number, y: number) => ui.surface.data[(y * 4 + x) * 4 + 1];
+  assert.equal(px(1, 1), 255, 'inside the box');
 });
 
 test('a piece the client had not laid out yet (-1, -1) stays where it last drew', () => {

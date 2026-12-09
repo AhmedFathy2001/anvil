@@ -52,7 +52,15 @@ export function countVariant(cache: ReplayCache, obj: ObjType, qty: number): Obj
   return obj.getCountObj(cache.objTypes, qty);
 }
 
+/** A bank placeholder's item (the client draws the item it stands for, faded), else null. */
+export function placeholderOf(cache: ReplayCache, id: number): number | null {
+  const o = cache.objTypes.load(id);
+  return o.placeholderTemplate >= 0 && o.placeholder >= 0 && o.placeholder !== id ? o.placeholder : null;
+}
+
 export function iconSpec(cache: ReplayCache, id: number, qty: number): IconSpec {
+  const link = placeholderOf(cache, id);
+  if (link !== null) return iconSpec(cache, link, 1);
   const base = cache.objTypes.load(id);
   const obj = countVariant(cache, base, qty);
   if (obj.noteTemplate >= 0 && obj.note >= 0) {
@@ -67,6 +75,8 @@ function iconObjs(cache: ReplayCache, id: number): ObjType[] {
   const visit = (objId: number, depth: number) => {
     if (depth > 2 || objId < 0 || out.has(objId)) return;
     const o = cache.objTypes.load(objId);
+    // A placeholder draws the item it stands for.
+    if (o.placeholderTemplate >= 0 && o.placeholder >= 0 && o.placeholder !== objId) return visit(o.placeholder, depth + 1);
     out.set(objId, o);
     if (o.noteTemplate >= 0 && o.note >= 0) {
       const t = cache.objTypes.load(o.noteTemplate);

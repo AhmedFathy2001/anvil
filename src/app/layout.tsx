@@ -4,7 +4,8 @@ import { supporterForUser } from '@/lib/supporter';
 import { provenClan, provenPath } from '@/lib/requestHeaderProof';
 import { profileMediaForUser } from '@/lib/profileMedia';
 import { headers } from 'next/headers';
-import { permanentRedirect } from 'next/navigation';
+import { permanentRedirect, redirect } from 'next/navigation';
+import { GOALS_KIND, goalBoardPath } from '@/lib/goalBoardRules';
 import { clanPathOf } from '@/lib/clanScopedPaths';
 import { clanPrefix, currentClan } from '@/lib/clanContext';
 import { isCreatorSpace, spaceDescription } from '@/lib/creatorSpaces';
@@ -179,6 +180,14 @@ export default async function RootLayout({
       const path = await provenPath(h);
       permanentRedirect(`${clanPathOf(clan, path?.pathname ?? '/')}${path?.search ?? ''}`);
     }
+  }
+  // A GOALS HOST (lib/goalBoards) is a character's hidden host, not a clan: it has no home, roster or
+  // events list, so `/c/<its slug>` showed "this clan keeps its events to its own members". Its boards
+  // live at /goals/<id>; an event link goes to that board, anything else to the goals page.
+  if (clan?.kind === GOALS_KIND) {
+    const path = await provenPath(await headers());
+    const board = path?.pathname.match(/\/events\/(\d+)/);
+    redirect(board ? goalBoardPath(Number(board[1])) : '/goals'); // clan-prefix: platform -- goals boards live on the apex
   }
   const session = await verifyUser();
   let userRow: { displayName: string; discordId: string | null; discordAvatar: string | null; role: string; platformGuideEditor: boolean } | null = null;

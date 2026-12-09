@@ -1,0 +1,138 @@
+// Run: npx tsx --test tests/replay3d-hud-layout.test.ts (pure: no database, no cache on disk).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
+import { anchorOf, enlargeFactor, groupAnchors, inScrollArea, itemInScrollArea, lineHeight, MISSING_QTY, recordedPoint, scrollArea, tiles } from '../src/lib/replay3d/hud/draw.ts';
+import { applyHudPatch, EMPTY_HUD, parseUiItems, type SideItem } from '../src/lib/replay3d/hud/state.ts';
+import { Surface } from '../src/lib/replay3d/hud/surface.ts';
+import type { SpriteFrame } from '../src/lib/replay3d/hud/sprites.ts';
+
+/** A font whose every glyph advances 6 pixels (ascent 12). */
+function font(): GlyphFont {
+  const blank = { width: 0, height: 0, offsetX: 0, offsetY: 0, canvasWidth: 6, canvasHeight: 14, rgba: new Uint8ClampedArray(0) } as unknown as SpriteFrame;
+  const metrics = new Uint8Array(257).fill(6);
+  metrics[256] = 12;
+  return new GlyphFont(Array.from({ length: 256 }, () => blank), metrics);
+}
+
+test('text wraps to its component width at spaces, carrying an open colour onto the next line', () => {
+  const f = font();
+  // 6 px a character: 10 characters to a 60 px line.
+  assert.deepEqual(f.wrapTagged('aaaa bbbb cccc', 60), ['aaaa bbbb', 'cccc']);
+  assert.deepEqual(f.wrapTagged('<col=ff0000>aaaa bbbb cccc</col> dd', 60), ['<col=ff0000>aaaa bbbb', '<col=ff0000>cccc</col> dd']);
+  assert.deepEqual(f.wrapTagged('Game<br> ', 56), ['Game', ' '], '<br> still breaks');
+  assert.deepEqual(f.wrapTagged('averyveryverylongword x', 60), ['averyveryverylongword', 'x'], 'a long word stays whole');
+  assert.deepEqual(f.wrapTagged('short', 0), ['short'], 'no width: no wrapping');
+});
+
+test('lines of a component sized for them sit that far apart; others the ascent plus 3', () => {
+  assert.equal(lineHeight(12, 42, 3), 14, 'a wrapped chat message');
+  assert.equal(lineHeight(12, 14, 1), 15);
+  assert.equal(lineHeight(10, 22, 2), 11);
+  assert.equal(lineHeight(12, 123, 8), 15, 'not a whole number of lines');
+});
+
+test('characters past Latin-1 draw as the font holds them (Windows-1252)', () => {
+  assert.equal(glyphCode(0x2014), 0x97, 'em dash');
+  assert.equal(glyphCode(0x2019), 0x92);
+  assert.equal(glyphCode(65), 65);
+  assert.equal(glyphCode(0x4e00), 0x3f, 'anything else: a question mark');
+});
+
+const chatbox = parseUiItems([
+  [0, 0, 374, 519, 142, 1017, 0],
+  [1, 10, 494, 502, 16, 495, 0, 0, 2, 0, 'dead person: Press Enter to Chat...'],
+  [1, 10, 478, 486, 14, 495, 0, 0, 0, 0, 'last line'],
+  [1, 10, 240, 486, 14, 495, 0, 0, 0, 0, 'scrolled out'],
+  [0, 496, 380, 16, 16, 773, 0],
+  [0, 496, 478, 16, 16, 788, 0],
+  [1, 5, 516, 56, 22, 494, 0, 1, 1, 1, 'All'],
+]);
+
+test('the chatbox scroll layer: beside its scrollbar, from the up arrow to the bottom of the down arrow', () => {
+  const s = scrollArea(chatbox)!;
+  assert.deepEqual(s, { top: 380, bottom: 494, right: 496 });
+  const text = chatbox.filter((it) => it.k === 'text') as (SideItem & { w: number })[];
+  assert.deepEqual(
+    text.map((it) => inScrollArea(it, s)),
+    [false, true, true, false],
+    'messages are cut to it; the input line (under the scrollbar) and the filter buttons (below) are not',
+  );
+  assert.equal(scrollArea(chatbox.filter((it) => !(it.k === 'sprite' && it.sprite === 788))), null, 'no scrollbar, no layer');
+});
+
+test('bank items: cut to the layer beside the scrollbar; the tab row above it is not', () => {
+  const s = { top: 79, bottom: 329, right: 554 };
+  assert.equal(itemInScrollArea({ x: 175, y: 41 }, s), false, 'tab row');
+  assert.equal(itemInScrollArea({ x: 145, y: 79 }, s), true);
+  assert.equal(itemInScrollArea({ x: 481, y: 511 }, s), true, 'scrolled below the bottom: hidden by the clip');
+  assert.equal(itemInScrollArea({ x: 560, y: 100 }, s), false, 'right of the scrollbar');
+  assert.ok(MISSING_QTY === 2147483647);
+});
+
+test('text and items carry a recorded clip when the recording has one', () => {
+  const [t, i, plain] = parseUiItems([
+    [1, 10, 240, 486, 14, 495, 0, 0, 0, 0, 'x', 380, 494],
+    [2, 145, 511, 4151, 1, 79, 329],
+    [2, 145, 79, 4151, 1],
+  ]);
+  assert.deepEqual((t as { rows?: unknown }).rows, [380, 494]);
+  assert.deepEqual((i as { rows?: unknown }).rows, [79, 329]);
+  assert.equal((plain as { rows?: unknown }).rows, undefined);
+});
+
+test('a row clip stops drawing outside it', () => {
+  const sf = new Surface(4, 4);
+  sf.clipTop = 1;
+  sf.clipBottom = 3;
+  sf.fillRect(0, 0, 4, 4, 0xffffff);
+  const alpha = (y: number) => sf.data[(y * 4) * 4 + 3];
+  assert.deepEqual([0, 1, 2, 3].map(alpha), [0, 255, 255, 0]);
+});
+
+test('pieces keep to the canvas edge they hang from', () => {
+  assert.equal(anchorOf(0, 519, 914), 0, 'chatbox: left');
+  assert.equal(anchorOf(673, 241, 914), 2, 'side panel: right');
+  assert.equal(anchorOf(75, 514, 914), 1, 'a window: the middle');
+  const canvas = [914, 539] as const;
+  // The chatbox as a whole: left and bottom.
+  assert.deepEqual(new Set(groupAnchors(chatbox, canvas)), new Set([0 * 3 + 2]));
+  // A frame interface across the canvas: the game view, the minimap's pieces and the side panel's.
+  const frame = parseUiItems([
+    [4, 0, 0, 914, 539, 1337, -1],
+    [4, 737, 5, 35, 35, 1339, 1179],
+    [4, 756, 8, 152, 152, 1338, 1178],
+    [0, 732, 0, 182, 166, 1177, 0],
+    [0, 693, 231, 200, 281, 1040, 150],
+    [0, 675, 241, 26, 261, 1175, 0],
+    [0, 885, 241, 26, 261, 1176, 0],
+    [0, 673, 502, 241, 37, 1174, 0],
+  ]);
+  const a = groupAnchors(frame, canvas);
+  assert.equal(a[1], a[3], 'the compass moves with the minimap frame');
+  assert.equal(Math.floor(a[3] / 3), 2, 'minimap: right');
+  assert.equal(a[3] % 3, 0, 'minimap: top');
+  assert.deepEqual(new Set(a.slice(4)), new Set([2 * 3 + 2]), 'side panel: bottom right, all of it');
+});
+
+test('a recorded point moves with the piece under it, else with the centred game view', () => {
+  const st = applyHudPatch(EMPTY_HUD, { cv: [100, 50], wo: [162], w162: [[0, 0, 30, 40, 20, 1017, 0]] } as never);
+  // A canvas twice as wide as the recording at 1x: centred, 50 px spare each side.
+  const layout = { width: 200, height: 50, scale: 1, tab: 'inventory' as const, assets: {} as never, place: { x: 50, y: 0 } };
+  assert.deepEqual(recordedPoint(st, layout, 10, 40), [10, 40], 'on the chatbox: at the left edge');
+  assert.deepEqual(recordedPoint(st, layout, 70, 10), [120, 10], 'the game view: centred');
+});
+
+test('tiled or stretched: a component at least twice the sprite tiles it', () => {
+  assert.equal(tiles({ canvasWidth: 88, canvasHeight: 60 }, 482, 366), true, 'a window background');
+  assert.equal(tiles({ canvasWidth: 88, canvasHeight: 60 }, 114, 30), false);
+  assert.equal(tiles({ canvasWidth: 26, canvasHeight: 26 }, 26, 26), false);
+});
+
+test('interface pixels are enlarged by a whole number before the smoothed last step', () => {
+  assert.equal(enlargeFactor(2.17), 3);
+  assert.equal(enlargeFactor(2), 1, 'whole numbers: straight');
+  assert.equal(enlargeFactor(0.8), 1);
+  assert.equal(enlargeFactor(1.5), 2);
+});
