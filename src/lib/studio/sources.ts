@@ -25,7 +25,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
   let hudLayer: ClipLayer | null = null;
   if (hasUi) {
     const lib = await import('@/lib/replay3d/hud');
-    const assets = new lib.HudAssets(cache);
+    const assets = new lib.HudAssets(cache, replay.looks);
     const timeline = lib.hudTimeline(replay.frames);
     hudLayer = (ctx, _cam, w, h, ms) => {
       const t = tickPosition(playback, ms);

@@ -57,6 +57,7 @@ export default function Replay3DViewer({
   hud = true,
   autoplay = true,
   onScene,
+  pointer,
 }: {
   id: number;
   fixture: boolean;
@@ -68,6 +69,11 @@ export default function Replay3DViewer({
   autoplay?: boolean;
   /** Called once the scene is ready (and with null when it goes away). */
   onScene?: (scene: ViewerScene | null) => void;
+  /**
+   * Read each frame: whether to draw the recorded mouse and click crosses (default: always). They sit
+   * in the game window's pixels, so a page that moves the camera off the player's own view hides them.
+   */
+  pointer?: () => boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlayHost = useRef<HTMLDivElement>(null);
@@ -76,8 +82,10 @@ export default function Replay3DViewer({
   const clock = useRef<HTMLSpanElement>(null);
   const [scene, setScene] = useState<ViewerScene | null>(null);
   const sceneSink = useRef(onScene);
+  const pointerGate = useRef(pointer);
   useEffect(() => {
     sceneSink.current = onScene;
+    pointerGate.current = pointer;
   });
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -291,7 +299,7 @@ export default function Replay3DViewer({
         // The camera looks down its -z axis: forward = -(third column of its world matrix).
         const m = renderer.camera.matrixWorld.elements;
         const yaw = ((Math.atan2(m[8], m[10]) * 1024) / Math.PI + 2048) % 2048;
-        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw, dots, pointer: playback.pointer() };
+        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw, dots, pointer: pointerGate.current?.() === false ? null : playback.pointer() };
       };
       const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world };
       setScene(ready);
@@ -370,7 +378,7 @@ export default function Replay3DViewer({
         <canvas ref={canvas} className="block h-full w-full bg-black/40" />
         {loadingVeil}
         <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
+        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} />}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>

@@ -81,7 +81,39 @@ export function smoothedHeading(ctx: ShotContext, at = ctx.t): { x: number; z: n
   return l > 1e-6 ? { x: x / l, z: z / l } : undefined;
 }
 
-/** Smoothed centre of every actor and the radius (tiles) that holds them all. */
+/**
+ * Who a wide shot holds: the subject and the actors near it, each counted fully within NEAR_FULL
+ * tiles of the subject and fading out by NEAR_MAX. Taking every actor in the scene let one NPC at the
+ * far edge of the loaded map pull the camera out over the void (blurry, the map's edge in shot), and
+ * an actor stepping in or out of the scene made the framing jump; the fade lets them in and out smoothly.
+ */
+const NEAR_FULL = 9;
+const NEAR_MAX = 14;
+
+/** Weighted centre and holding radius of the actors around the subject at one moment. */
+function nearGroup(actors: ActorPoint[], subject: string): { centre: Vec3; radius: number } | undefined {
+  const me = subjectOf(actors, subject);
+  if (!me) return undefined;
+  const weighted = actors
+    .map((a) => {
+      const d = Math.hypot(a.pos.x - me.pos.x, a.pos.z - me.pos.z);
+      const w = a === me ? 1 : Math.min(1, Math.max(0, (NEAR_MAX - d) / (NEAR_MAX - NEAR_FULL)));
+      return { a, w };
+    })
+    .filter((x) => x.w > 0);
+  let wsum = 0;
+  let c = v(0, 0, 0);
+  for (const { a, w } of weighted) {
+    c = add(c, v(a.pos.x * w, a.pos.y * w, a.pos.z * w));
+    wsum += w;
+  }
+  const centre = v(c.x / wsum, c.y / wsum, c.z / wsum);
+  // A fading actor only stretches the frame by as much as it counts.
+  const radius = Math.max(0, ...weighted.map(({ a, w }) => Math.hypot(a.pos.x - centre.x, a.pos.z - centre.z) * w));
+  return { centre, radius };
+}
+
+/** Smoothed centre of the subject's group (the actors near it) and the radius (tiles) that holds them. */
 export function smoothedGroup(ctx: ShotContext, at = ctx.t): { centre: Vec3; radius: number } | undefined {
   let cx = 0;
   let cy = 0;
@@ -89,17 +121,13 @@ export function smoothedGroup(ctx: ShotContext, at = ctx.t): { centre: Vec3; rad
   let r = 0;
   let w = 0;
   for (let i = 0; i < SMOOTH_SAMPLES; i++) {
-    const actors = ctx.actorsAt(Math.max(0, at - (SMOOTH_MS * i) / (SMOOTH_SAMPLES - 1)));
-    if (!actors.length) continue;
-    const c = actors.reduce((s, a) => add(s, a.pos), v(0, 0, 0));
-    const n = actors.length;
-    const centre = v(c.x / n, c.y / n, c.z / n);
-    const rad = Math.max(...actors.map((a) => Math.hypot(a.pos.x - centre.x, a.pos.z - centre.z)));
+    const g = nearGroup(ctx.actorsAt(Math.max(0, at - (SMOOTH_MS * i) / (SMOOTH_SAMPLES - 1))), ctx.subject);
+    if (!g) continue;
     const wt = SMOOTH_SAMPLES - i;
-    cx += centre.x * wt;
-    cy += centre.y * wt;
-    cz += centre.z * wt;
-    r += rad * wt;
+    cx += g.centre.x * wt;
+    cy += g.centre.y * wt;
+    cz += g.centre.z * wt;
+    r += g.radius * wt;
     w += wt;
   }
   if (!w) return undefined;
@@ -144,14 +172,18 @@ function pushIn(ctx: ShotContext): CameraPose | undefined {
   return offsetPose(aimAt(s.pos), -f.x, -f.z, 4 + 18 * k, 2 + 12 * k);
 }
 
-/** Frames every actor, from the south-east and well above, fitting the output's aspect. */
+/** How far out a wide shot may go, tiles. */
+const WIDE_MAX_DIST = 30;
+
+/** Frames the subject and the actors around it, from the south-east and well above, fitting the output's aspect. */
 export function wide(ctx: ShotContext): CameraPose | undefined {
   const g = smoothedGroup(ctx);
   if (!g) return undefined;
   const halfV = (DEFAULT_FOV / 2) * (Math.PI / 180);
   const halfH = Math.atan(Math.tan(halfV) * ctx.aspect);
   const half = Math.min(halfV, halfH);
-  const dist = Math.max(10, ((g.radius + 2.5) / Math.sin(half)) * 0.85);
+  // Never further than WIDE_MAX_DIST: beyond it the loaded map's edge comes into shot.
+  const dist = Math.min(WIDE_MAX_DIST, Math.max(10, ((g.radius + 2.5) / Math.sin(half)) * 0.85));
   // 50° down: split the distance into ground run and height.
   const pitch = (50 * Math.PI) / 180;
   return offsetPose(aimAt(g.centre), 1, 1, dist * Math.cos(pitch), dist * Math.sin(pitch));

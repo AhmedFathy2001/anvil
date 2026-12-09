@@ -6,7 +6,7 @@ import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type { EncodedClip } from '@/lib/replay3d/export';
 import type { Branding } from '@/lib/replay3d/overlay';
-import { sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
+import { fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
 import { Icon } from './icons';
@@ -41,16 +41,18 @@ function saveFile(url: string, name: string): void {
 
 /**
  * Renders a job (one clip, or a stitched sequence) through the studio's compositor: plays it in a
- * preview, or encodes it to a video file made in this browser. Replays other than the one open are
+ * preview, or encodes it to a video file made in this browser. Replays the studio hasn't loaded are
  * loaded here in hidden viewers, one 3D scene each, and let go when the dialog closes. While open,
  * every renderer's live loop is held so the compositor can drive it frame by frame.
  */
-export default function RenderDialog({ job, mainId, mainScene, fixture, onClose }: { job: RenderJob; mainId: number; mainScene: ViewerScene; fixture: boolean; onClose: () => void }) {
+export default function RenderDialog({ job, loaded, fixture, onClose }: { job: RenderJob; loaded: ReadonlyMap<number, ViewerScene>; fixture: boolean; onClose: () => void }) {
   const onCloseRef = useRef(onClose);
   const ref = useModalA11y<HTMLDivElement>({ onClose: () => onCloseRef.current() });
-  const others = useMemo(() => sourcesOf(job.segments).filter((id) => id !== mainId), [job.segments, mainId]);
-  const [scenes, setScenes] = useState<Map<number, ViewerScene>>(() => new Map([[mainId, mainScene]]));
-  const total = others.length + 1;
+  // The studio's own scenes are used as they are; any replay it hasn't loaded is loaded here.
+  const [initial] = useState(() => new Map([...loaded].filter(([id]) => job.segments.some((s) => s.replayId === id))));
+  const others = useMemo(() => sourcesOf(job.segments).filter((id) => !initial.has(id)), [job.segments, initial]);
+  const [scenes, setScenes] = useState<Map<number, ViewerScene>>(initial);
+  const total = others.length + initial.size;
   const [ran, setPhase] = useState<Phase | null>(null);
   const preview = useRef<HTMLCanvasElement>(null);
   const abort = useRef<AbortController | null>(null);
@@ -83,7 +85,10 @@ export default function RenderDialog({ job, mainId, mainScene, fixture, onClose 
       const sources = new Map(await Promise.all([...scenes.entries()].map(async ([id, s]) => [id, await sourceOf(s)] as const)));
       if (gone) return;
       release = holdAll(list);
-      const composeJob = { segments: job.segments, sources, branding: job.branding, fonts: pageFonts() };
+      // Each segment kept inside its replay: past the real end it would sit on a held last frame.
+      const segments = fitSegments(job.segments, (id) => scenes.get(id)?.playback.duration);
+      // One run of branding over the whole job: the title over its opening, one end card after its last segment.
+      const composeJob = { segments, sources, branding: job.branding, fonts: pageFonts() };
       if (job.mode === 'preview') {
         setPhase({ kind: 'preview' });
         const composer = makeComposer(composeJob);
