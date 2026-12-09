@@ -164,6 +164,12 @@ export class ReplayRenderer {
     return this.map;
   }
 
+  /** A model as a standalone object with the map's own materials (locs that come and go). */
+  modelGroup(model: Model): THREE.Group | null {
+    if (!this.tex || !this.mats || !this.textures) return null;
+    return modelObject(model, this.textures, this.tex, this.mats);
+  }
+
   /** The decoded scene and where it lies, once set (for the HUD's minimap). */
   get builtScene(): BuiltScene | null {
     return this.map;

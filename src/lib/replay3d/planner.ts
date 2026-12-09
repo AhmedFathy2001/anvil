@@ -130,13 +130,62 @@ export interface SceneNeeds {
   /** Animation (sequence) ids: actors' anim and pose ids, spotanims' own seqs. */
   seqIds: number[];
   spotAnimIds: number[];
+  /** Locs that came after the map loaded (fires, opened doors): their own ids (newer recordings). */
+  locIds?: number[];
+  /** Items lying on the ground (newer recordings). */
+  objIds?: number[];
+}
+
+/** An item on the ground, as recorded (`gi`). */
+export interface GroundItem {
+  id: number;
+  qty: number;
+  x: number;
+  y: number;
+  plane: number;
+}
+
+/** Parses a frame's `gi` list ([id, qty, x, y, plane] flattened), at most 500. */
+export function parseGroundItems(v: unknown): GroundItem[] {
+  if (!Array.isArray(v)) return [];
+  const out: GroundItem[] = [];
+  for (let i = 0; i + 4 < v.length && out.length < 500; i += 5) {
+    const [id, qty, x, y, plane] = v.slice(i, i + 5);
+    if (![id, qty, x, y, plane].every((n) => typeof n === 'number' && Number.isInteger(n))) continue;
+    if (id < 0 || plane < 0 || plane > 3) continue;
+    out.push({ id, qty, x, y, plane });
+  }
+  return out;
+}
+
+/** A loc that came after the map loaded, as recorded (`dl`): id, world tile, plane, the client's config (type, rotation). */
+export interface DynamicLoc {
+  id: number;
+  x: number;
+  y: number;
+  plane: number;
+  type: number;
+  rotation: number;
+}
+
+/** Parses a frame's `dl` list ([id, x, y, plane, config] flattened), at most 500. */
+export function parseDynamicLocs(v: unknown): DynamicLoc[] {
+  if (!Array.isArray(v)) return [];
+  const out: DynamicLoc[] = [];
+  for (let i = 0; i + 4 < v.length && out.length < 500; i += 5) {
+    const [id, x, y, plane, config] = v.slice(i, i + 5);
+    if (![id, x, y, plane, config].every((n) => typeof n === 'number' && Number.isInteger(n))) continue;
+    if (id < 0 || plane < 0 || plane > 3) continue;
+    out.push({ id, x, y, plane, type: config & 0x1f, rotation: (config >> 6) & 3 });
+  }
+  return out;
 }
 
 /**
  * The config groups (index 2) a scene needs. Floors, locs, varbits (multiloc/multinpc transforms)
  * and seqs (the loc and npc model loaders are built on them) always; the rest as asked.
  */
-export function configGroupsFor(n: Pick<SceneNeeds, 'npcIds' | 'looks' | 'seqIds' | 'spotAnimIds'>, c: {
+export function configGroupsFor(n: Pick<SceneNeeds, 'npcIds' | 'looks' | 'seqIds' | 'spotAnimIds' | 'objIds'>, c: {
   UNDERLAY: number;
   OVERLAY: number;
   LOC: number;
@@ -150,6 +199,7 @@ export function configGroupsFor(n: Pick<SceneNeeds, 'npcIds' | 'looks' | 'seqIds
   const g = [c.UNDERLAY, c.OVERLAY, c.LOC, c.VARBIT, c.SEQ];
   if (n.npcIds.length) g.push(c.NPC);
   if (n.looks.length) g.push(c.OBJ, c.IDK);
+  else if (n.objIds?.length) g.push(c.OBJ);
   if (n.spotAnimIds.length) g.push(c.SPOTANIM);
   return g;
 }
@@ -245,7 +295,15 @@ export function replayNeedsAll(
   const seqIds: number[] = [];
   const spotIds: number[] = [];
   const players = new Set<string>();
+  const locIds: number[] = [];
+  const objIds: number[] = [];
   for (const f of frames) {
+    const ui = f[5] as { dl?: unknown; gi?: unknown; gfx?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object') {
+      for (const l of parseDynamicLocs(ui.dl)) locIds.push(l.id);
+      for (const g of parseGroundItems(ui.gi)) objIds.push(g.id);
+      if (Array.isArray(ui.gfx)) for (const g of ui.gfx.slice(0, 100)) if (Array.isArray(g) && typeof g[0] === 'number') spotIds.push(g[0]);
+    }
     for (const a of f[2]) {
       grow(a[2] >> 7, a[3] >> 7);
       if (a[1] >= 0) npcIds.push(a[1]);
@@ -278,7 +336,7 @@ export function replayNeedsAll(
     seen.add(sig);
     parsed.push(l);
   }
-  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds) };
+  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds) };
 }
 
 /** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
