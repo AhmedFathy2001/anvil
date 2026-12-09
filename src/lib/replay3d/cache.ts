@@ -44,6 +44,8 @@ export const IDX = {
   SKELETONS: 1,
   CONFIGS: 2,
   INTERFACES: 3,
+  /** Font metrics: each glyph's advance and the ascent (257 bytes a font). */
+  FONT_METRICS: 13,
   MAPS: 5,
   MODELS: 7,
   SPRITES: 8,
@@ -118,6 +120,19 @@ export class ReplayCache {
   }
 
   /** An interface's components (index 3), by component id ((group << 16) | file). */
+  /** A font's metrics (index 13, the group id of its glyph sprites), or null when not fetched. */
+  fontMetrics(id: number): Uint8Array | null {
+    return this.once(`fm${id}`, () => {
+      try {
+        if (!this.store.holds(IDX.META, IDX.FONT_METRICS) || !this.store.holds(IDX.FONT_METRICS, id)) return null;
+        const f = this.index(IDX.FONT_METRICS).getArchive(id).getFile(0);
+        return f ? new Uint8Array(f.data.buffer, f.data.byteOffset, f.data.byteLength) : null;
+      } catch {
+        return null;
+      }
+    });
+  }
+
   interfaceWidgets(group: number): Map<number, Widget> {
     return this.once(`if${group}`, () => {
       const a = this.index(IDX.INTERFACES).getArchive(group);

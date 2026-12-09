@@ -18,6 +18,7 @@ import { IDX, type ReplayCache } from './cache';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { Container } from './rs/cache/Container';
 import { GlyphFont } from './hud/font';
+import { prefetchFontMetrics } from './hud/prefetch';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
 
@@ -356,7 +357,7 @@ export class HitsplatArt {
     const fid = id >= 0 ? id : HITSPLAT_FONT;
     if (!this.fonts.has(fid)) {
       const f = this.frames(fid);
-      this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f) : null);
+      this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(fid)) : null);
     }
     return this.fonts.get(fid) ?? null;
   }
@@ -458,6 +459,7 @@ export function hasOverheads(frames: readonly (readonly unknown[])[]): boolean {
 export async function prefetchOverheads(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
   if (!hasOverheads(frames)) return;
   await cache.store.fetchGroups([OVERHEAD.SKULLS, OVERHEAD.PRAYERS, OVERHEAD.FONT].map((s) => [IDX.SPRITES, s] as const), signal);
+  await prefetchFontMetrics(cache, [OVERHEAD.FONT], signal);
 }
 
 /**
@@ -507,6 +509,15 @@ export async function prefetchHitsplats(cache: ReplayCache, hitTypes: number[], 
     if (t) spriteIds.add(t.font >= 0 ? t.font : HITSPLAT_FONT);
   }
   if (spriteIds.size) await cache.store.fetchGroups([...spriteIds].map((s) => [IDX.SPRITES, s] as const), signal);
+  await prefetchFontMetrics(cache, [t0Font(art, hitTypes)], signal);
+}
+
+function t0Font(art: HitsplatArt, hitTypes: number[]): number {
+  for (const id of hitTypes) {
+    const t = art.type(id);
+    if (t && t.font >= 0) return t.font;
+  }
+  return HITSPLAT_FONT;
 }
 
 const FALLBACK_COLOURS: Record<number, string> = { 12: '#2b5fbf', 13: '#2b5fbf', 65: '#2f8f2f', 5: '#1d6b63', 4: '#c8a000', 6: '#b04ab4' };

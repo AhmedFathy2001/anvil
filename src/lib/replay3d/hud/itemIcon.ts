@@ -211,14 +211,14 @@ function fillTriangle(
       const l = Math.max(0, Math.min(127, Math.round(w0 * l0 + w1 * l1 + w2 * l2)));
       let rgb = HSL_RGB_MAP[hue | l] || 1;
       if (alpha < 255) {
+        // Over what's drawn, or over the icon's black (0) background where nothing is: the client blends
+        // with the buffer either way, so glass over nothing comes out dark, not in its full colour.
         const under = px[y * dst.width + x];
-        if (under) {
-          const k = alpha / 255;
-          const r = ((rgb >> 16) & 0xff) * k + ((under >> 16) & 0xff) * (1 - k);
-          const g = ((rgb >> 8) & 0xff) * k + ((under >> 8) & 0xff) * (1 - k);
-          const bl = (rgb & 0xff) * k + (under & 0xff) * (1 - k);
-          rgb = ((r << 16) | (g << 8) | bl) || 1;
-        }
+        const k = alpha / 255;
+        const r = ((rgb >> 16) & 0xff) * k + ((under >> 16) & 0xff) * (1 - k);
+        const g = ((rgb >> 8) & 0xff) * k + ((under >> 8) & 0xff) * (1 - k);
+        const bl = (rgb & 0xff) * k + (under & 0xff) * (1 - k);
+        rgb = ((r << 16) | (g << 8) | bl) || 1;
       }
       px[y * dst.width + x] = rgb;
     }

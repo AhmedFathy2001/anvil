@@ -1,9 +1,8 @@
 /**
  * The client's bitmap fonts, from their glyph sprites (one sprite group of 256 frames per font,
- * indexed by Latin-1 code). The client also reads per-glyph advances from a font metrics index
- * that this viewer's cache copy doesn't carry, so advances are taken from the glyphs: the left
- * bearing plus the glyph's width, which matches the client's spacing for these fonts to within a
- * pixel. Spaces use the font's narrow-glyph width.
+ * indexed by Latin-1 code) and the font's metrics (index 13: each glyph's advance, then the ascent),
+ * as the client spaces them. Without metrics, advances are estimated from the glyphs (left bearing
+ * plus width), which runs narrow glyphs such as "1" into the next.
  */
 import type { SpriteFrame } from './sprites';
 import type { Surface } from './surface';
@@ -13,8 +12,16 @@ export class GlyphFont {
   /** Rows from the top of the glyph canvas to the baseline. */
   readonly ascent: number;
 
-  constructor(readonly glyphs: SpriteFrame[]) {
+  constructor(
+    readonly glyphs: SpriteFrame[],
+    metrics?: Uint8Array | null,
+  ) {
     this.advances = new Int32Array(256);
+    if (metrics && metrics.length >= 257) {
+      for (let c = 0; c < 256; c++) this.advances[c] = metrics[c];
+      this.ascent = metrics[256];
+      return;
+    }
     for (let c = 0; c < 256; c++) {
       const g = glyphs[c];
       this.advances[c] = g && g.width ? g.offsetX + g.width : 0;

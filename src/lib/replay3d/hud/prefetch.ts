@@ -4,7 +4,7 @@
  * texture's average colour), and the interface sprites and fonts (plan.ts). Groups the scene already
  * fetched are not fetched twice.
  */
-import { HUD_INTERFACES } from '../cachePaths';
+import { HUD_FONT_METRICS, HUD_INTERFACES } from '../cachePaths';
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
 import { iconModelIds } from './itemIcon';
@@ -33,6 +33,7 @@ export async function prefetchHud(
     ],
     opts.signal,
   );
+  await prefetchFontMetrics(cache, HUD_FONT_METRICS, opts.signal);
   // The game's own layouts (widgets.ts), then the sprites they draw.
   await store.fetchGroups(
     HUD_INTERFACES.map((g) => [IDX.INTERFACES, g] as const),
@@ -51,4 +52,14 @@ export async function prefetchHud(
     );
   }
   return { bytes: store.bytesFetched - b0, requests: store.requests - r0, needs };
+}
+
+/** Fetches fonts' metrics (index 13) when the cache serves them; text falls back to estimated spacing otherwise. */
+export async function prefetchFontMetrics(cache: ReplayCache, ids: readonly number[], signal?: AbortSignal): Promise<void> {
+  try {
+    await cache.store.fetchGroups([[IDX.META, IDX.FONT_METRICS]], signal);
+    await cache.store.fetchGroups(ids.map((id) => [IDX.FONT_METRICS, id] as const), signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+  }
 }

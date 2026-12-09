@@ -54,7 +54,7 @@ export class HudAssets {
   font(id: number): GlyphFont | null {
     if (!this.fonts.has(id)) {
       const f = this.frames(id);
-      this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f) : null);
+      this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null);
     }
     return this.fonts.get(id) ?? null;
   }
@@ -99,6 +99,8 @@ export interface HudLayout {
   /** The game's resizable-modern layout for the recorded window (modern.ts), and what its minimap shows. */
   modern?: ModernLayout;
   world?: HudWorld;
+  /** Recorded window point to this window's interface pixels (mapRecordedPoint); identity without it. */
+  mapPoint?: (x: number, y: number) => [number, number];
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -366,14 +368,20 @@ function pointerRegions(layout: HudLayout): HudRegion[] {
   if (!p) return [];
   const out: HudRegion[] = [];
   const crosses = layout.assets.frames(SPRITE_CROSS);
-  for (const c of p.crosses) {
+  const map = layout.mapPoint ?? ((x: number, y: number): [number, number] => [x, y]);
+  for (const c0 of p.crosses) {
+    const [cx, cy] = map(c0.x, c0.y);
+    const c = { ...c0, x: cx, y: cy };
     const f = crosses?.[(c.red ? 4 : 0) + Math.min(3, Math.floor(c.age / 100))];
     if (!f) continue;
     const sf = new Surface(f.canvasWidth, f.canvasHeight);
     sf.sprite(f, 0, 0);
     out.push({ x: Math.round((c.x - 8) * layout.scale), y: Math.round((c.y - 8) * layout.scale), surface: sf });
   }
-  if (p.x >= 0) out.push({ x: Math.round(p.x * layout.scale), y: Math.round(p.y * layout.scale), surface: cursorSurface() });
+  if (p.x >= 0) {
+    const [x, y] = map(p.x, p.y);
+    out.push({ x: Math.round(x * layout.scale), y: Math.round(y * layout.scale), surface: cursorSurface() });
+  }
   return out;
 }
 
