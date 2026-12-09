@@ -29,3 +29,16 @@ test('a jump between frames (teleport) is not slid across', () => {
   const own = [{ t: 0, x: 0, y: 0, orientation: 0 }, { t: 20, x: 5000, y: 0, orientation: 0 }];
   assert.equal(ownAt(own, 10)!.x, 0);
 });
+
+test('own samples carry the pose drawn, and tick anchors keep the one before', () => {
+  const frames = [
+    [0, 0, [['me', -1, 1000, 1000, 0]], [], [], { mv: [[0, 0, 512, 0, 0, 0, -1, -1, 10, 1000, 1000, 0, 808, 3], [0, 0, 512, 0, 0, 0, -1, -1, 30, 1000, 1010, 0, 824, 5]] }, 0],
+    [600, 0, [['me', -1, 1000, 1100, 0]], [], [], { mv: [[0, 0, 512, 0, 0, 0, -1, -1, 20, 1000, 1110, 0, 824, 9]] }, 30],
+  ];
+  const { own } = motionTracks(frames, [0, 600]);
+  assert.ok(own.every((o) => o.pose !== undefined));
+  // Frame 0's samples sit at its own time; frame 1's at 20 ms past tick 0.
+  assert.equal(ownAt(own, 25)?.pose, 824);
+  assert.equal(ownAt(own, 25)?.poseFrame, 9);
+  assert.equal(own[own.length - 1].pose, 824);
+});
