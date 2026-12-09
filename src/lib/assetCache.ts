@@ -17,7 +17,7 @@ import { mkdir, mkdtemp, readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { assetCacheKey, MAX_SCALE_SOURCE_PX, parseAssetPath, parseAssetScale, upstreamUrl, UPSTREAM_HOSTS, ASSET_SCALES, type AssetRef } from '@/lib/assetUrls';
+import { assetCacheKey, isLargeWikiThumb, MAX_SCALE_SOURCE_PX, parseAssetPath, parseAssetScale, upstreamUrl, UPSTREAM_HOSTS, ASSET_SCALES, type AssetRef } from '@/lib/assetUrls';
 import { isKnownAsset } from '@/lib/assetKnown';
 import { getClientIp } from '@/lib/clientIp';
 import { log } from '@/lib/logger';
@@ -212,6 +212,12 @@ async function fetchUpstream(ref: AssetRef, key: string): Promise<CachedAsset | 
       if (!contentType) {
         reason = 'not-a-raster-image';
         break;
+      }
+      // A big picture (the world map) is kept as webp: a tenth of the wiki's PNG, converted once here.
+      if (ref.kind === 'wiki' && isLargeWikiThumb(ref.file)) {
+        const { default: sharp } = await import('sharp');
+        const webp = await sharp(bytes).webp({ quality: 82 }).toBuffer();
+        return { bytes: webp, contentType: 'image/webp' };
       }
       return { bytes, contentType };
     }

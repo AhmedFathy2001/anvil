@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   assetCacheKey,
+  isLargeWikiThumb,
   itemAssetUrl,
   normalizeWikiFile,
   parseAssetPath,
@@ -11,6 +12,7 @@ import {
   upstreamUrl,
   wikiBusterFor,
   wikiImageUrl,
+  WORLD_MAP_URL,
 } from '../src/lib/assetUrls.ts';
 import { absoluteAssetUrl } from '../src/lib/seo.ts';
 
@@ -135,4 +137,16 @@ test('thumbnails: only thumb/<file>/<allowlisted N>px-<same file>', () => {
     assert.equal(normalizeWikiFile(bad), null, bad);
     assert.equal(parseAssetPath(`/img/wiki/${bad}`), null, bad);
   }
+});
+
+test('the large thumbnail size is for the named big pictures only', () => {
+  assert.equal(
+    normalizeWikiFile('thumb/Old_School_RuneScape_world_map.png/1920px-Old_School_RuneScape_world_map.png'),
+    'thumb/Old_School_RuneScape_world_map.png/1920px-Old_School_RuneScape_world_map.png',
+  );
+  assert.equal(normalizeWikiFile('thumb/Abyssal_whip.png/1920px-Abyssal_whip.png'), null);
+  assert.equal(normalizeWikiFile('thumb/Old_School_RuneScape_world_map.png/2560px-Old_School_RuneScape_world_map.png'), null);
+  assert.ok(isLargeWikiThumb('thumb/Old_School_RuneScape_world_map.png/1920px-Old_School_RuneScape_world_map.png'));
+  assert.ok(!isLargeWikiThumb('Old_School_RuneScape_world_map.png'));
+  assert.ok(WORLD_MAP_URL.startsWith('/img/wiki/thumb/'));
 });
