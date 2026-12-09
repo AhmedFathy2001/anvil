@@ -19,7 +19,7 @@ import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
 import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
-import { sceneMaterials, type TextureArray } from './materials';
+import { RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, type TextureArray } from './materials';
 import type { BuiltScene } from './sceneMesh';
 
 /** One full turn in the client's angle units. */
@@ -102,7 +102,7 @@ export class ReplayRenderer {
   readonly beforeDraw = new Set<(camera: THREE.Camera) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true });
     this.renderer.setPixelRatio(livePixelRatio());
     this.scene.background = new THREE.Color(0x0b0d10);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
@@ -142,12 +142,25 @@ export class ReplayRenderer {
     disposeObject(this.mapGroup);
     this.mapGroup.clear();
     for (const c of built.chunks) {
-      // A chunk's two meshes sit in one group the draw distance shows or hides (culling.ts).
+      // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
       g.userData.chunk = { x: c.centerX, z: -c.centerY };
-      if (c.opaque) g.add(new THREE.Mesh(c.opaque, this.mats.opaque));
-      if (c.alpha) {
-        const m = new THREE.Mesh(c.alpha, this.mats.alpha);
+      if (c.opaque) {
+        const m = new THREE.Mesh(c.opaque, this.mats.opaque);
+        m.renderOrder = RENDER_ORDER_MAP;
+        g.add(m);
+      }
+      if (c.decal) {
+        const m = new THREE.Mesh(c.decal, this.mats.decal);
+        m.renderOrder = RENDER_ORDER_DECAL;
+        g.add(m);
+      }
+      for (const [geo, mat] of [
+        [c.alpha, this.mats.alpha],
+        [c.decalAlpha, this.mats.decalAlpha],
+      ] as const) {
+        if (!geo) continue;
+        const m = new THREE.Mesh(geo, mat);
         m.renderOrder = 1;
         g.add(m);
       }
@@ -306,10 +319,7 @@ export class ReplayRenderer {
     this.controls.dispose();
     disposeObject(this.scene);
     this.tex?.texture.dispose();
-    this.mats?.opaque.dispose();
-    this.mats?.alpha.dispose();
-    this.mats?.actorOpaque.dispose();
-    this.mats?.actorAlpha.dispose();
+    for (const m of Object.values(this.mats ?? {})) m.dispose();
     this.renderer.dispose();
   }
 }

@@ -163,6 +163,14 @@ export interface SceneMaterials {
   opaque: THREE.ShaderMaterial;
   alpha: THREE.ShaderMaterial;
   /**
+   * Floor decorations: like `opaque` and `alpha`, but never over an actor. The client paints a tile's
+   * floor decoration before the actors standing there, so rubble and splashes stay under feet and
+   * legs; here every actor marks its solid pixels in the stencil buffer and floor decorations, drawn
+   * after the actors, skip the marked pixels (walls and scenery still cover actors by depth as before).
+   */
+  decal: THREE.ShaderMaterial;
+  decalAlpha: THREE.ShaderMaterial;
+  /**
    * Actors (players, NPCs, spot animations): the client draws only the faces that face the camera,
    * so the insides of armour and the backs of capes don't show through each other.
    */
@@ -180,8 +188,8 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     fog: { value: new THREE.Vector4(0, 0, 1e6, 2e6) },
     fogColor: { value: new THREE.Color(0, 0, 0) },
   };
-  const make = (transparent: boolean, actor: boolean) =>
-    new THREE.ShaderMaterial({
+  const make = (transparent: boolean, actor: boolean, decal = false) => {
+    const m = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader,
       fragmentShader,
@@ -192,13 +200,42 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
       transparent,
       depthWrite: !transparent,
     });
+    if (actor && !transparent) {
+      // Every solid actor pixel that lands (passes the depth test) is marked. See-through faces are
+      // drawn after floor decorations and depth-tested as before, so what lies behind them still shows.
+      m.stencilWrite = true;
+      m.stencilFunc = THREE.AlwaysStencilFunc;
+      m.stencilRef = ACTOR_STENCIL;
+      m.stencilZPass = THREE.ReplaceStencilOp;
+    } else if (decal) {
+      // Floor decorations skip marked pixels and leave the marks as they are.
+      m.stencilWrite = true;
+      m.stencilFunc = THREE.NotEqualStencilFunc;
+      m.stencilRef = ACTOR_STENCIL;
+      m.stencilFuncMask = ACTOR_STENCIL;
+      m.stencilWriteMask = 0;
+    }
+    return m;
+  };
   return {
     opaque: make(false, false),
     alpha: make(true, false),
+    decal: make(false, false, true),
+    decalAlpha: make(true, false, true),
     actorOpaque: make(false, true),
     actorAlpha: make(true, true),
   };
 }
+
+/** The stencil bit actors set where they are drawn (floor decorations skip those pixels). */
+const ACTOR_STENCIL = 1;
+
+/**
+ * Draw order: the map's terrain and locs first, then actors (and the models placed like them), then
+ * floor decorations (after the actors, so they can skip actor pixels), then everything see-through.
+ */
+export const RENDER_ORDER_MAP = -1;
+export const RENDER_ORDER_DECAL = 0.5;
 
 /** Which winding the client's front faces have once in three.js axes (geometry.ts). */
 const ACTOR_SIDE: THREE.Side = THREE.FrontSide;
