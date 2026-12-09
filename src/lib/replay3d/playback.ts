@@ -500,23 +500,25 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (!hasBar && !hasHead && !byKey.has(key)) continue;
       shown.push({ a, st, d: a.root.position.distanceToSquared(camPos), key });
     }
-    shown.sort((x, y) => y.d - x.d);
+    // The client's order: actor by actor in its lists (the player first, then other players, then NPCs,
+    // each by index), never by depth; for each, its overhead icons, health bar, then hitsplats, so a
+    // later actor's splats lie over an earlier one's bar. Overhead text goes last, over everyone.
+    const rank = (k: string) => (k === 'me' ? -1 : (k[0] === 'p' ? 0 : 1 << 20) + (Number(k.slice(1)) || 0));
+    shown.sort((x, y) => rank(x.key) - rank(y.key));
+    const texts: (() => void)[] = [];
     for (const { a, st, key } of shown) {
       const height = a.mesh!.height;
-      if (st.hpRatio >= 0 && st.hpScale > 0) {
-        p.copy(a.root.position);
-        p.y += height + 15 / 128;
-        const sc = toScreen(cam, p, w, h);
-        if (sc) drawHealthBar(c, st.hpRatio, st.hpScale, sc[0], sc[1] - 5 * s, s);
-      }
-      if (st.skull >= 0 || st.prayer >= 0 || st.text) {
-        p.copy(a.root.position);
-        p.y += height + 15 / 128;
-        const sc = toScreen(cam, p, w, h);
+      p.copy(a.root.position);
+      p.y += height + 15 / 128;
+      const head = toScreen(cam, p, w, h);
+      if (head && (st.skull >= 0 || st.prayer >= 0)) drawOverheads(c, art, { skull: st.skull, prayer: st.prayer, text: null }, head[0], head[1], head[1], s);
+      if (head && st.hpRatio >= 0 && st.hpScale > 0) drawHealthBar(c, st.hpRatio, st.hpScale, head[0], head[1] - 5 * s, s);
+      if (st.text && head) {
         p.copy(a.root.position);
         p.y += height;
         const tc = toScreen(cam, p, w, h);
-        if (sc && tc) drawOverheads(c, art, st, sc[0], sc[1], tc[1], s);
+        const text = st.text;
+        if (tc) texts.push(() => drawOverheads(c, art, { skull: -1, prayer: -1, text }, head[0], head[1], tc[1], s));
       }
       const list = byKey.get(key);
       if (!list) continue;
@@ -529,6 +531,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         drawHitsplat(c, art, hit, sc[0] + ox * s, sc[1] + oy * s, (ms - hit.start) / CYCLE_MS, s);
       }
     }
+    for (const t of texts) t();
   };
   const drawOverlay = (ms: number) => {
     if (!ctx) return;

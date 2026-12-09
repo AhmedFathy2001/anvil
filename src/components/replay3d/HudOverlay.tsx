@@ -77,6 +77,9 @@ export default function HudOverlay({
     let raf = 0;
     let lastKey = '';
     let modern: ModernLayout | undefined;
+    let recorded: ModernLayout | null = null;
+    let mapPoint: ((x: number, y: number) => [number, number]) | undefined;
+    const vp = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0] : null;
     let lastSize = '';
     let shown: HudTab | null = null;
     const draw = () => {
@@ -93,6 +96,23 @@ export default function HudOverlay({
       const key = `${w}x${h}`;
       if (key !== lastSize && vpH) {
         lastSize = key;
+        // Recorded clicks and the cursor, placed by what they were on (mapRecordedPoint).
+        const iw = w / scale;
+        const ih = h / scale;
+        try {
+          recorded ??= vp ? lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), vp.width, vp.height, cache.interfaceWidgets(lib.hud.IF_CHAT)) : null;
+        } catch {
+          recorded = null;
+        }
+        const now = (() => {
+          try {
+            return lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), Math.round(iw), Math.round(ih), cache.interfaceWidgets(lib.hud.IF_CHAT));
+          } catch {
+            return null;
+          }
+        })();
+        const k = h / vpH / scale;
+        mapPoint = vp ? (x, y) => lib.hud.mapRecordedPoint(recorded, now, { w: vp.width, h: vp.height }, { w: iw, h: ih }, k, x, y) : undefined;
         // The game's own layout over this canvas, in interface pixels (anchored to its edges, as the client does).
         try {
           modern = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), Math.round(w / scale), Math.round(h / scale), cache.interfaceWidgets(lib.hud.IF_CHAT));
@@ -105,7 +125,7 @@ export default function HudOverlay({
       const frame = lib.hud.hudFrame(timeline, t);
       const open = tab ?? RECORDED_TABS[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
-      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv };
+      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
       if (tabsKey !== lastKey) {
