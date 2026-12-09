@@ -6482,6 +6482,25 @@ export const clipReplays = pgTable('clip_replays', {
 });
 
 /**
+ * A replay studio sequence (lib/studio/sequence, drizzle/0336): someone's stitched run of segments
+ * from their own scene replays, each with its trim, effects, camera and transition, kept so it can be
+ * opened and exported again. Private to its owner; `segments` is checked by parseSequence on write.
+ */
+export const replaySequences = pgTable(
+  'replay_sequences',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    title: text('title').notNull().default(''),
+    aspect: text('aspect').notNull().default('16:9'),
+    segments: jsonb('segments').notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt)],
+);
+
+/**
  * A person's clip storage standing (lib/clipStorage, drizzle/0335): when they first went over their
  * quota (the 7-day grace before the oldest unpinned videos expire counts from it) and the highest
  * warning already sent (0, 80 or 100), so each crossing is told once.

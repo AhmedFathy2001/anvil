@@ -1,0 +1,135 @@
+/**
+ * The studio's 2D post-process pieces, drawn over a rendered scene frame: the colour grade and
+ * punch-in, captions, vignette and letterbox, and the transition veil. No three.js here, so the live
+ * view's overlay canvas uses the very same drawing as the export (compose.ts).
+ */
+import { PALETTE, type OverlayFonts } from '@/lib/replay3d/overlay';
+
+import { GRADE_PRESETS, type CaptionShown, type Look } from './effects';
+
+type Ctx2D = CanvasRenderingContext2D;
+
+let filterOk: boolean | null = null;
+/** Whether this browser's 2D canvas applies `ctx.filter` (Safari doesn't). */
+export function canvasFilterSupported(): boolean {
+  if (filterOk !== null) return filterOk;
+  if (typeof document === 'undefined') return (filterOk = false);
+  const c = document.createElement('canvas').getContext('2d');
+  if (!c || !('filter' in c)) return (filterOk = false);
+  c.filter = 'grayscale(1)';
+  return (filterOk = c.filter === 'grayscale(1)');
+}
+
+/** Lays `src` (w×h) onto the frame through the punch-in and the grade. */
+export function drawGraded(ctx: Ctx2D, src: CanvasImageSource, w: number, h: number, zoom: { x: number; y: number; w: number; h: number }, look: Look): void {
+  const grade = GRADE_PRESETS[look.grade];
+  ctx.save();
+  if (grade.filter !== 'none' && canvasFilterSupported()) ctx.filter = grade.filter;
+  ctx.drawImage(src, zoom.x * w, zoom.y * h, zoom.w * w, zoom.h * h, 0, 0, w, h);
+  ctx.restore();
+  const wash = grade.wash ?? (grade.filter !== 'none' && !canvasFilterSupported() ? { colour: look.grade === 'noir' ? '#808080' : '#e0aa1e', mode: (look.grade === 'noir' ? 'saturation' : 'soft-light') as GlobalCompositeOperation, alpha: look.grade === 'noir' ? 1 : 0.15 } : null);
+  if (wash) {
+    ctx.save();
+    ctx.globalCompositeOperation = wash.mode;
+    ctx.globalAlpha = wash.alpha;
+    ctx.fillStyle = wash.colour;
+    ctx.fillRect(0, 0, w, h);
+    ctx.restore();
+  }
+}
+
+/** Vignette and letterbox bars. */
+export function drawLook(ctx: Ctx2D, w: number, h: number, look: Look): void {
+  if (look.vignette) {
+    const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.55);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.55)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }
+  const bar = letterboxBar(w, h, look.letterbox);
+  if (bar > 0) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, bar);
+    ctx.fillRect(0, h - bar, w, bar);
+  }
+}
+
+/** Height of each letterbox bar for a frame (0 when the frame is already that wide or wider). */
+export function letterboxBar(w: number, h: number, ratio: number): number {
+  if (!ratio) return 0;
+  const inner = w / ratio;
+  return inner < h ? Math.round((h - inner) / 2) : 0;
+}
+
+function wrapLines(ctx: Ctx2D, text: string, max: number): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/)) {
+    const next = line ? `${line} ${word}` : word;
+    if (line && ctx.measureText(next).width > max) {
+      out.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) out.push(line);
+  return out.slice(0, 3);
+}
+
+/** Captions, styled as the studio's preview shows them. */
+export function drawCaptions(ctx: Ctx2D, w: number, h: number, caps: readonly CaptionShown[], fonts: OverlayFonts, letterbox: number): void {
+  const u = Math.min(w, h) / 720;
+  const bar = letterboxBar(w, h, letterbox);
+  for (const c of caps) {
+    ctx.save();
+    ctx.globalAlpha = c.alpha;
+    ctx.textAlign = 'center';
+    const max = w * (c.style === 'impact' ? 0.86 : 0.8);
+    if (c.style === 'impact') {
+      ctx.font = `800 ${74 * u}px ${fonts.display}`;
+      const lines = wrapLines(ctx, c.text.toUpperCase(), max);
+      let y = h / 2 - ((lines.length - 1) * 80 * u) / 2 + 26 * u;
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 10 * u;
+      ctx.strokeStyle = 'rgba(16,13,12,0.92)';
+      for (const l of lines) {
+        ctx.strokeText(l, w / 2, y);
+        const g = ctx.createLinearGradient(0, y - 64 * u, 0, y);
+        g.addColorStop(0, PALETTE.goldLight);
+        g.addColorStop(1, PALETTE.gold);
+        ctx.fillStyle = g;
+        ctx.fillText(l, w / 2, y);
+        y += 80 * u;
+      }
+    } else {
+      ctx.font = `600 ${(c.style === 'center' ? 40 : 30) * u}px ${fonts.body}`;
+      const lines = wrapLines(ctx, c.text, max);
+      const lh = (c.style === 'center' ? 50 : 40) * u;
+      const padX = 22 * u;
+      const boxW = Math.min(w - 32 * u, Math.max(...lines.map((l) => ctx.measureText(l).width)) + padX * 2);
+      const boxH = lines.length * lh + 18 * u;
+      const y0 = c.style === 'top' ? bar + 36 * u : c.style === 'center' ? (h - boxH) / 2 : h - bar - boxH - 70 * u;
+      ctx.fillStyle = 'rgba(16,13,12,0.78)';
+      ctx.beginPath();
+      ctx.roundRect(w / 2 - boxW / 2, y0, boxW, boxH, 10 * u);
+      ctx.fill();
+      ctx.fillStyle = PALETTE.gold;
+      ctx.fillRect(w / 2 - boxW / 2, y0 + boxH - 3 * u, boxW, 3 * u);
+      ctx.fillStyle = '#fff';
+      ctx.textBaseline = 'middle';
+      lines.forEach((l, i) => ctx.fillText(l, w / 2, y0 + 9 * u + lh * (i + 0.5)));
+    }
+    ctx.restore();
+  }
+}
+
+export function drawVeil(ctx: Ctx2D, w: number, h: number, black: number, white: number): void {
+  if (black > 0) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(1, black)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (white > 0) {
+    ctx.fillStyle = `rgba(255,248,232,${Math.min(1, white)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+}

@@ -27,7 +27,8 @@ const LOAD_STEPS = [
 
 const SPEEDS = [0.5, 1, 2];
 
-interface Scene {
+/** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
+export interface ViewerScene {
   view: Replay3DView;
   replay: Replay3D;
   cache: ReplayCache;
@@ -49,13 +50,35 @@ interface Scene {
  * "Make a clip" opens the Director on the same playback. three.js and the cache decoders load only
  * here, on the client.
  */
-export default function Replay3DViewer({ id, fixture }: { id: number; fixture: boolean }) {
+export default function Replay3DViewer({
+  id,
+  fixture,
+  bare = false,
+  hud = true,
+  autoplay = true,
+  onScene,
+}: {
+  id: number;
+  fixture: boolean;
+  /** Just the 3D view filling its parent (no card, controls or clip maker): a page around it drives it through `onScene`. */
+  bare?: boolean;
+  /** Draw the player's interface over the scene. */
+  hud?: boolean;
+  /** Start playing once loaded. */
+  autoplay?: boolean;
+  /** Called once the scene is ready (and with null when it goes away). */
+  onScene?: (scene: ViewerScene | null) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlayHost = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
-  const [scene, setScene] = useState<Scene | null>(null);
+  const [scene, setScene] = useState<ViewerScene | null>(null);
+  const sceneSink = useRef(onScene);
+  useEffect(() => {
+    sceneSink.current = onScene;
+  });
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [tickMs, setTickMs] = useState(0);
@@ -241,7 +264,7 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
       });
       playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
-      playback.play();
+      if (autoplay) playback.play();
       // The HUD's minimap: the scene drawn the client's way once (when its sprites have arrived), then
       // the player's spot, the camera yaw and everyone's dots each frame, in world units.
       const built = renderer.builtScene;
@@ -265,14 +288,16 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
         }
         return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw: playback.gameView().yaw, dots, pointer: playback.pointer() };
       };
-      setScene({ view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world });
+      const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world };
+      setScene(ready);
+      sceneSink.current?.(ready);
       setFollowing(me?.[0] ?? null);
       const kb = Math.round(cache.store.bytesFetched / 1024);
       setStatus({
         kind: 'ready',
         text: `${replay.frames.length} ticks. ${kb} KB of game data in ${cache.store.requests} requests.`,
       });
-      (window as unknown as { __replay3d?: unknown }).__replay3d = {
+      if (!bare) (window as unknown as { __replay3d?: unknown }).__replay3d = {
         bytes: cache.store.bytesFetched,
         requests: cache.store.requests,
         playback,
@@ -292,8 +317,11 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
     return () => {
       abort.abort();
       clearInterval(poll);
+      if (dispose) sceneSink.current?.(null);
       dispose?.();
     };
+    // `bare` and `autoplay` are read once per load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, fixture, attempt]);
 
   const pb = scene?.playback ?? null;
@@ -314,29 +342,59 @@ export default function Replay3DViewer({ id, fixture }: { id: number; fixture: b
     pb.seek(((clientX - r.left) / r.width) * pb.duration);
   };
 
+  const loadingVeil = status.kind === 'loading' && (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8">
+      <p className="text-sm font-semibold text-white/80">Building the scene</p>
+      <div
+        role="progressbar"
+        aria-label="Loading the game data"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round((status.progress ?? 0) * 100)}
+        className="h-2 w-full max-w-sm overflow-hidden rounded-full bg-white/10"
+      >
+        <div className="h-full rounded-full bg-gold transition-[width] duration-200" style={{ width: `${(status.progress ?? 0) * 100}%` }} />
+      </div>
+      <p className="text-xs tabular-nums text-white/60">{Math.round((status.progress ?? 0) * 100)}%</p>
+    </div>
+  );
+
+  if (bare) {
+    return (
+      <div className="relative h-full w-full">
+        <canvas ref={canvas} className="block h-full w-full bg-black/40" />
+        {loadingVeil}
+        <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
+        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
+        {status.kind === 'error' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
+            <p className="max-w-md text-sm text-white/80">{status.text}</p>
+            {status.retry && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus({ kind: 'loading', text: 'Loading the replay…' });
+                  setAttempt((a) => a + 1);
+                }}
+                className="rounded-md border border-card-border px-3 py-1 text-sm hover:border-gold"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <>
       <div className={`rounded-xl border border-card-border bg-card-bg p-4 ${directing ? 'hidden' : ''}`}>
         <div className={`relative ${status.kind === 'error' ? 'hidden' : ''}`}>
           <canvas ref={canvas} className="block aspect-video w-full rounded-lg bg-black/40" />
-          {status.kind === 'loading' && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8">
-              <p className="text-sm font-semibold text-white/80">Building the scene</p>
-              <div
-                role="progressbar"
-                aria-label="Loading the game data"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round((status.progress ?? 0) * 100)}
-                className="h-2 w-full max-w-sm overflow-hidden rounded-full bg-white/10"
-              >
-                <div className="h-full rounded-full bg-gold transition-[width] duration-200" style={{ width: `${(status.progress ?? 0) * 100}%` }} />
-              </div>
-              <p className="text-xs tabular-nums text-white/60">{Math.round((status.progress ?? 0) * 100)}%</p>
-            </div>
-          )}
+          {loadingVeil}
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && !directing && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
+          {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">
