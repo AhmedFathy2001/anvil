@@ -235,8 +235,8 @@ export default function StudioTimeline({
       >
         {/* Ruler */}
         <div aria-hidden className="relative h-5 text-[10px] tabular-nums text-text-muted">
-          {labels.map((t) => (
-            <span key={t} className="absolute top-0 -translate-x-1/2 whitespace-nowrap" style={{ left: pct(t) }}>
+          {labels.map((t, i) => (
+            <span key={t} className={`absolute top-0 -translate-x-1/2 whitespace-nowrap ${i % 2 ? 'max-sm:hidden' : ''}`} style={{ left: pct(t) }}>
               <span className="absolute left-1/2 top-3.5 h-1.5 w-px bg-white/25" />
               {t % 60000 === 0 ? `${t / 60000}:00` : `${Math.floor(t / 60000) ? `${Math.floor(t / 60000)}:` : ''}${String(Math.round((t % 60000) / 1000)).padStart(Math.floor(t / 60000) ? 2 : 1, '0')}s`}
             </span>

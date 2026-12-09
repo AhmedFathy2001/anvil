@@ -545,13 +545,13 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           <div ref={stage} className="absolute inset-0 origin-top-left" style={{ filter: grade.filter === 'none' ? undefined : grade.filter }}>
             <Replay3DViewer id={id} fixture={fixture} bare hud={hud} onScene={onScene} />
           </div>
-          {grade.wash && <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: grade.wash.colour, opacity: grade.wash.alpha, mixBlendMode: grade.wash.mode as React.CSSProperties['mixBlendMode'] }} />}
-          <div ref={crop} aria-hidden className="pointer-events-none absolute" style={cropStyle}>
+          {grade.wash && <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]" style={{ background: grade.wash.colour, opacity: grade.wash.alpha, mixBlendMode: grade.wash.mode as React.CSSProperties['mixBlendMode'] }} />}
+          <div ref={crop} aria-hidden className="pointer-events-none absolute z-10" style={cropStyle}>
             <canvas ref={overlay} className="absolute inset-0 h-full w-full" />
             {aspect !== '16:9' && <div className="absolute inset-0 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] outline outline-1 outline-gold/50" />}
           </div>
           {scene && (
-            <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5 text-[11px] font-medium">
+            <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap gap-1.5 text-[11px] font-medium">
               <span className="rounded-full bg-black/60 px-2 py-0.5 text-white/85 backdrop-blur-sm">
                 <Icon name="camera" size={11} className="mr-1 inline -mt-0.5" />
                 {camLabel}
@@ -562,12 +562,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
             </div>
           )}
           {toast && (
-            <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/70 px-4 py-2 text-sm text-white backdrop-blur-sm">
+            <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/70 px-4 py-2 text-sm text-white backdrop-blur-sm">
               {toast}
             </div>
           )}
           {help && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setHelp(false)}>
+            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setHelp(false)}>
               <div className="w-full max-w-md rounded-xl border border-card-border bg-card-bg p-4" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Keyboard shortcuts">
                 <div className="mb-3 flex items-center gap-3">
                   <span aria-hidden className="h-5 w-1 bg-gold" />
@@ -590,7 +590,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
               </div>
             </div>
           )}
-          {fullscreen && <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-4 pb-3 pt-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">{transport}</div>}
+          {fullscreen && <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 to-transparent px-4 pb-3 pt-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">{transport}</div>}
         </div>
 
         {!fullscreen && <div className="rounded-xl border border-card-border bg-card-bg px-3 py-2">{transport}</div>}
