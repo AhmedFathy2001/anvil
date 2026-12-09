@@ -27,6 +27,13 @@ export interface MapChunk {
   centerY: number;
   opaque: THREE.BufferGeometry | null;
   alpha: THREE.BufferGeometry | null;
+  /**
+   * Its floor decorations (the rubble, splashes, flowers and other ground details of each tile), kept
+   * apart from the rest: the client paints a tile's floor decoration before the actors on it, so they
+   * are drawn under every actor (materials.ts, ReplayRenderer.setMap).
+   */
+  decal: THREE.BufferGeometry | null;
+  decalAlpha: THREE.BufferGeometry | null;
 }
 
 export interface BuiltScene {
@@ -51,23 +58,23 @@ export interface BuiltScene {
 export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
   const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
   const textures = cache.textures;
-  const pairs = new Map<number, GeometryPair>();
-  const chunkOf = (tx: number, ty: number): GeometryPair => {
+  const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
+  const chunkOf = (tx: number, ty: number): { world: GeometryPair; decal: GeometryPair } => {
     const k = Math.floor(tx / CHUNK_TILES) * 4096 + Math.floor(ty / CHUNK_TILES);
     let p = pairs.get(k);
-    if (!p) pairs.set(k, (p = newPair()));
+    if (!p) pairs.set(k, (p = { world: newPair(), decal: newPair() }));
     return p;
   };
 
   for (let level = 0; level < scene.levels; level++) {
     for (let tx = 0; tx < scene.sizeX; tx++) {
       for (let ty = 0; ty < scene.sizeY; ty++) {
-        const out = chunkOf(tx, ty);
+        const { world: out, decal } = chunkOf(tx, ty);
         const tile = scene.tiles[level][tx][ty];
         if (!tile || (tile.minLevel > plane && !scene.isPlayerLevel(level, tx, ty, plane))) continue;
         if (tile.tileModel && tile.minLevel <= plane) addTile(out, tile.tileModel, textures, layerOf);
         const fd = tile.floorDecoration;
-        if (fd) addEntity(out, cache, layerOf, scene, fd.entity, fd, 0, 0);
+        if (fd) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
         const wall = tile.wall;
         if (wall) {
           addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0);
@@ -87,14 +94,18 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
   }
   const chunks: MapChunk[] = [];
   for (const [k, p] of pairs) {
-    const opaque = p.opaque.build();
-    const alpha = p.alpha.build();
-    if (!opaque && !alpha) continue;
+    const opaque = p.world.opaque.build();
+    const alpha = p.world.alpha.build();
+    const decal = p.decal.opaque.build();
+    const decalAlpha = p.decal.alpha.build();
+    if (!opaque && !alpha && !decal && !decalAlpha) continue;
     chunks.push({
       centerX: Math.floor(k / 4096) * CHUNK_TILES + CHUNK_TILES / 2,
       centerY: (k % 4096) * CHUNK_TILES + CHUNK_TILES / 2,
       opaque,
       alpha,
+      decal,
+      decalAlpha,
     });
   }
   let sum = 0;
