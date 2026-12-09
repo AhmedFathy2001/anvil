@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyHudPatch, EMPTY_HUD, parseSide, parseUiItems } from '../src/lib/replay3d/hud/state.ts';
-import { HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
+import { closedTab, HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
 
 test('side tabs: sprites, text, items and boxes per interface, as the plugin records them', () => {
   const side = parseSide([
@@ -69,4 +69,12 @@ test('a sprite a layer above cuts to some rows keeps them', () => {
   const items = parseUiItems([[0, 10, 20, 26, 26, 1059, 0, 30, 33], [0, 10, 20, 26, 26, 1070, 0]]);
   assert.deepEqual((items[0] as { rows?: unknown }).rows, [30, 33]);
   assert.equal((items[1] as { rows?: unknown }).rows, undefined);
+});
+
+test('only the open side tab is drawn', () => {
+  assert.equal(closedTab(218, 3), true);
+  assert.equal(closedTab(149, 3), false);
+  assert.equal(closedTab(218, 6), false);
+  assert.equal(closedTab(162, 3), false);
+  assert.equal(closedTab(116, -1), true);
 });
