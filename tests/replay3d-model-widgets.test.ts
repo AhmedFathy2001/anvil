@@ -25,7 +25,7 @@ test("leaves out other players' models and unknown types, keeps the player's own
 
 test('keeps forged sizes, turns and zooms sane', () => {
   const [it] = parseUiItems([[5, 0, 0, 100000, 9, 1, 7, -1, 5000, -1, 2048, 1e9]]) as ModelItem[];
-  assert.equal(it.w, 512);
+  assert.equal(it.w, 192);
   assert.equal(it.rotX, 5000 & 2047);
   assert.equal(it.rotY, 2047);
   assert.equal(it.rotZ, 0);
@@ -80,4 +80,9 @@ test('interface animations loop from their first frame', () => {
   assert.equal(widgetFrame(t, 2, 2 + 5 / 30), 1);
   assert.equal(widgetFrame(t, 2, 2 + 8 / 30), 0);
   assert.equal(widgetFrame(undefined, 0, 1), -1);
+});
+
+test('keeps at most 8 interface models an interface', () => {
+  const many = Array.from({ length: 40 }, (_, i) => [5, i, 0, 32, 32, 1, 100 + i, -1, 0, 0, 0, 796]);
+  assert.equal(parseUiItems(many).filter((it) => it.k === 'model').length, 8);
 });

@@ -40,6 +40,7 @@ const COMPASS_MASK_SPRITE = 1179;
 const MASK_SPRITES = new Set([MAP_MASK_SPRITE, COMPASS_MASK_SPRITE]);
 /** The client's content types for the minimap and compass widgets. */
 const ORB_DRAIN_SPRITE = 1059;
+const MODELS_PER_FRAME = 16;
 const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
@@ -576,8 +577,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   }
   out.push({ x: 0, y: 0, surface: a.uiMemo.surface });
   // Interface models (dialogue chatheads) over it, moving with their animations.
+  // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
+  let budget = MODELS_PER_FRAME;
   for (const g of new Set([...ui.order, ...st.side.keys()]))
-    for (const it of st.side.get(g) ?? []) if (it.k === 'model') {
+    for (const it of st.side.get(g) ?? []) if (it.k === 'model' && budget-- > 0) {
       const r = modelRegion(a, it, t, st.meLook);
       if (r) out.push(r);
     }

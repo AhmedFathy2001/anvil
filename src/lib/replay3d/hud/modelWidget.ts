@@ -138,6 +138,8 @@ export function rasterWidget(cache: ReplayCache, model: Model, it: Pick<ModelIte
 
 /** Most posed frames kept drawn (a dialogue's head talks through a few dozen). */
 const MAX_FRAMES = 256;
+/** And at most this many cached pixels in all (~32 MB). */
+const MAX_PIXELS = 8 << 20;
 
 /**
  * Interface models drawn and kept: lit models by what they are, sprites by model, frame, view and size,
@@ -147,6 +149,7 @@ export class WidgetModels {
   private readonly models = new Map<string, Model | null>();
   private readonly timings = new Map<number, SeqTiming | undefined>();
   private readonly sprites = new Map<string, PixelSprite | null>();
+  private pixelsHeld = 0;
 
   constructor(
     readonly cache: ReplayCache,
@@ -197,7 +200,13 @@ export class WidgetModels {
       } catch (e) {
         console.warn('[replay3d hud] interface model frame', it.type, it.id, it.anim, e);
       }
-      if (this.sprites.size >= MAX_FRAMES) this.sprites.delete(this.sprites.keys().next().value as string);
+      const px = (s: PixelSprite | null | undefined) => (s ? s.width * s.height : 0);
+      this.pixelsHeld += px(out);
+      while (this.sprites.size && (this.sprites.size >= MAX_FRAMES || this.pixelsHeld > MAX_PIXELS)) {
+        const old = this.sprites.keys().next().value as string;
+        this.pixelsHeld -= px(this.sprites.get(old));
+        this.sprites.delete(old);
+      }
       this.sprites.set(key, out);
     }
     return this.sprites.get(key) ?? undefined;
