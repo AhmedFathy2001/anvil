@@ -20,3 +20,12 @@ test('side tabs carry over ticks without a change', () => {
   const b = applyHudPatch(a, { pray: 0 });
   assert.equal(b.side, a.side);
 });
+
+test('side tabs: once recorded, an empty list means the panel was closed', () => {
+  assert.equal(EMPTY_HUD.sideSeen, false, 'older recordings: no say, the panel shows');
+  const open = applyHudPatch(EMPTY_HUD, { side: [[149, [[2, 16, 8, 6685, 1]]]] } as never);
+  const closed = applyHudPatch(open, { side: [] } as never);
+  assert.equal(closed.sideSeen, true);
+  assert.equal(closed.side.size, 0);
+  assert.equal(applyHudPatch(closed, { pray: 0 }).sideSeen, true);
+});
