@@ -28,6 +28,7 @@ export default function HudOverlay({
   tick,
   clock,
   world,
+  toggle = true,
 }: {
   cache: ReplayCache;
   replay: Replay3D;
@@ -35,6 +36,8 @@ export default function HudOverlay({
   clock?: () => number;
   /** What the minimap shows now (the player's spot, camera yaw, dots); with it, the game's own layout is drawn. */
   world?: () => HudWorld | null;
+  /** Its own "Hide interface" button (off where the page around it has the switch, as the studio does). */
+  toggle?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
@@ -194,14 +197,16 @@ export default function HudOverlay({
             style={{ left: r.x, top: r.y, width: r.w, height: r.h }}
           />
         ))}
-      <button
-        type="button"
-        onClick={() => setOn((v) => !v)}
-        aria-pressed={on}
-        className="absolute left-2 top-2 rounded-md border border-card-border bg-black/60 px-2.5 py-1 text-xs text-white/80 hover:border-gold hover:text-gold"
-      >
-        {on ? 'Hide interface' : 'Show interface'}
-      </button>
+      {toggle && (
+        <button
+          type="button"
+          onClick={() => setOn((v) => !v)}
+          aria-pressed={on}
+          className="absolute left-2 top-2 rounded-md border border-card-border bg-black/60 px-2.5 py-1 text-xs text-white/80 hover:border-gold hover:text-gold"
+        >
+          {on ? 'Hide interface' : 'Show interface'}
+        </button>
+      )}
     </>
   );
 }

@@ -176,12 +176,15 @@ export function freezeCrossed(effects: readonly Effect[], prev: number, now: num
 }
 
 /** Ramps 0→1 over EASE_MS after `from` and back to 0 before `to`. */
-function envelope(s: number, from: number, to: number): number {
+function envelope(s: number, from: number, to: number, ease = EASE_MS): number {
   if (s < from || s > to) return 0;
-  const ramp = Math.min(EASE_MS, (to - from) / 2);
+  const ramp = Math.min(ease, (to - from) / 2);
   if (ramp <= 0) return 1;
   return Math.min(smooth((s - from) / ramp), smooth((to - s) / ramp));
 }
+
+/** A punch-in eases in and out over this long (scene ms), so the frame glides rather than jumps. */
+export const ZOOM_EASE_MS = 520;
 
 export interface ZoomState {
   /** 1 = no zoom. */
@@ -193,14 +196,25 @@ export interface ZoomState {
 
 /** The punch-in at scene ms `s` (the strongest one when several overlap). */
 export function zoomAt(effects: readonly Effect[], s: number): ZoomState {
-  let best: ZoomState = { scale: 1, x: 0.5, y: 0.5 };
+  // Overlapping punch-ins: the strongest sets the scale, and the focus moves between them weighted
+  // by how far in each one is, so handing over from one to the next glides instead of jumping.
+  let scale = 1;
+  let wx = 0;
+  let wy = 0;
+  let w = 0;
   for (const e of effects) {
     if (e.kind !== 'zoom') continue;
-    const k = envelope(s, e.from, e.to);
-    const scale = 1 + (clamp(e.scale, 1, 4) - 1) * k;
-    if (scale > best.scale) best = { scale, x: clamp(e.x, 0, 1), y: clamp(e.y, 0, 1) };
+    const k = envelope(s, e.from, e.to, ZOOM_EASE_MS);
+    if (k <= 0) continue;
+    const sc = 1 + (clamp(e.scale, 1, 4) - 1) * k;
+    if (sc > scale) scale = sc;
+    const weight = (sc - 1) * k;
+    wx += clamp(e.x, 0, 1) * weight;
+    wy += clamp(e.y, 0, 1) * weight;
+    w += weight;
   }
-  return best;
+  if (w <= 0) return { scale: 1, x: 0.5, y: 0.5 };
+  return { scale, x: wx / w, y: wy / w };
 }
 
 /**

@@ -138,3 +138,20 @@ export function parseSequence(v: unknown): SequenceParse {
   if (sourcesOf(segments).length > MAX_SOURCES) return { ok: false, error: `At most ${MAX_SOURCES} different replays in one sequence` };
   return { ok: true, draft: { title, aspect, segments } };
 }
+
+/**
+ * Segments trimmed to the replays they come from. A segment added from another replay guesses its
+ * length from the tick count; when that runs past the replay's real end, the scene would sit on its
+ * last frame for the rest of the segment (a held, dimming frame that reads as an ending before the
+ * next segment starts). `durationOf` gives a loaded replay's length in ms (undefined: unknown, left as is).
+ */
+export function fitSegments<S extends Pick<Segment, 'replayId' | 'inMs' | 'outMs'>>(segments: readonly S[], durationOf: (replayId: number) => number | undefined): S[] {
+  return segments.map((s) => {
+    const d = durationOf(s.replayId);
+    if (d == null || !(d > 0) || s.outMs <= d) return s;
+    const outMs = Math.max(1, Math.floor(d));
+    const inMs = Math.min(s.inMs, Math.max(0, outMs - 600));
+    return { ...s, inMs, outMs };
+  });
+}
+

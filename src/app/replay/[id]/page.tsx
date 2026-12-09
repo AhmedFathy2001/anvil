@@ -57,14 +57,6 @@ export default async function ReplayPage({ params, searchParams }: Params) {
       console.error('[replay] share info', e);
     }
   }
-  return (
-    <main className="mx-auto max-w-[96rem] px-3 py-5 sm:px-5 sm:py-6">
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <span className="h-5 w-1 bg-gold" />
-        <h1 className="text-xl font-semibold">Replay studio</h1>
-        {share?.title && <span className="min-w-0 truncate text-sm text-text-muted">{share.title}{share.rsn ? `, by ${share.rsn}` : ''}</span>}
-      </div>
-      <ReplayStudio id={id} fixture={fixture} share={share} signedIn={signedIn} />
-    </main>
-  );
+  // The studio is a full-window editor of its own (fixed over the site's chrome, with its own way back).
+  return <ReplayStudio id={id} fixture={fixture} share={share} signedIn={signedIn} />;
 }

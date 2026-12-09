@@ -3,183 +3,273 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
-import { applyPose, poseAtTime, type PresetId } from '@/lib/replay3d/camera';
+import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
 import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
 import { drawCaptions, drawLook } from '@/lib/studio/draw2d';
-import {
-  buildTimeMap,
-  captionsAt,
-  DEFAULT_LOOK,
-  freezeCrossed,
-  GRADE_PRESETS,
-  newEffectId,
-  rateAt,
-  sortEffects,
-  zoomAt,
-  zoomRect,
-  type Effect,
-  type EffectKind,
-  type Look,
-} from '@/lib/studio/effects';
-import { EVENT_COLOURS, EVENT_KINDS, EVENT_LABELS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEventKind } from '@/lib/studio/events';
-import { MAX_SEGMENTS, segmentLengths, type AspectId, type Segment, type SegmentCamera } from '@/lib/studio/sequence';
+import { buildTimeMap, captionsAt, DEFAULT_LOOK, freezeCrossed, GRADE_PRESETS, newEffectId, outAt, rateAt, sceneAt, sortEffects, zoomAt, zoomRect, type Effect, type EffectKind } from '@/lib/studio/effects';
+import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
+import { pointerShown } from '@/lib/studio/pointer';
+import { fitSegments, MAX_SEGMENTS, MAX_SOURCES, segmentLengths, sequenceAt, sourcesOf, type AspectId, type Segment, type SegmentCamera } from '@/lib/studio/sequence';
 
-import { formatClock, makeClock, useClock, type Clock } from './clock';
-import { Icon, type IconName } from './icons';
-import { cameraChoices, ClipPanel, EffectsPanel, LookPanel, SharePanel, StitchPanel, type ShareInfo } from './panels';
+import { formatClock, makeClock } from './clock';
+import Inspector from './Inspector';
+import MediaPanel, { dragged, type SaveState } from './MediaPanel';
+import { cameraChoices, type ShareInfo } from './panels';
 import RenderDialog, { type RenderJob } from './RenderDialog';
+import Shortcuts from './Shortcuts';
 import StudioTimeline from './StudioTimeline';
-import { useSequenceDraft } from './useSequenceDraft';
+import TopBar, { type Mode } from './TopBar';
+import Transport from './Transport';
+import { useEditHistory } from './useEditHistory';
+import { useSequenceDraft, type DraftState } from './useSequenceDraft';
 
 const TICK = 600;
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
 const ASPECT_RATIO: Record<AspectId, number> = { '16:9': 16 / 9, '9:16': 9 / 16, '1:1': 1 };
+/** A camera picked by hand glides to its new shot over this long (the video itself cuts per clip). */
+const CAMERA_BLEND_MS = 500;
+const NO_EVENTS: readonly ReplayEvent[] = [];
 
-type Tab = 'clip' | 'effects' | 'look' | 'stitch' | 'share';
-const TABS: { id: Tab; label: string; icon: IconName }[] = [
-  { id: 'clip', label: 'Clip', icon: 'scissors' },
-  { id: 'effects', label: 'Effects', icon: 'sparkle' },
-  { id: 'look', label: 'Look', icon: 'palette' },
-  { id: 'stitch', label: 'Stitch', icon: 'stack' },
-  { id: 'share', label: 'Share', icon: 'share' },
-];
+type NarrowTab = 'media' | Mode;
+type Snapshot = Pick<DraftState, 'title' | 'aspect' | 'segments'>;
 
-const SHORTCUTS: [string, string][] = [
-  ['Space or K', 'Play or pause'],
-  ['← →', 'One tick back or on (shift: a second)'],
-  ['[ ]', 'Previous or next moment'],
-  ['I  O', 'Set the clip’s in or out at the playhead'],
-  ['Home  End', 'Go to the in or out point'],
-  ['L', 'Loop the clip'],
-  ['1 to 6', 'Pick a camera'],
-  ['C', 'Next camera'],
-  ['- =', 'Slower or faster'],
-  ['H', 'Interface on or off'],
-  ['F', 'Fullscreen'],
-  ['?', 'This list'],
-];
-
-function TimeReadout({ clock, duration }: { clock: Clock; duration: number }) {
-  const t = useClock(clock);
-  return (
-    <span className="text-sm tabular-nums" data-testid="studio-time">
-      <span className="text-foreground">{formatClock(t)}</span>
-      <span className="text-text-muted"> / {formatClock(duration)}</span>
-      <span className="ml-2 hidden text-[11px] text-text-muted sm:inline">tick {Math.floor(t / TICK) + 1}</span>
-    </span>
-  );
-}
-
-function IconButton({ icon, label, onClick, active, disabled, big, kbd }: { icon: IconName; label: string; onClick: () => void; active?: boolean; disabled?: boolean; big?: boolean; kbd?: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      aria-pressed={active}
-      title={kbd ? `${label} (${kbd})` : label}
-      className={
-        big
-          ? 'inline-flex h-11 w-11 items-center justify-center rounded-full bg-gold text-brown-dark shadow-[0_0_0_4px_rgba(224,170,30,0.12)] hover:bg-gold-light disabled:opacity-40'
-          : `inline-flex h-9 w-9 items-center justify-center rounded-md transition-colors disabled:opacity-40 ${active ? 'bg-gold/15 text-gold' : 'text-foreground/80 hover:bg-white/[0.06] hover:text-foreground'}`
-      }
-    >
-      <Icon name={icon} size={big ? 20 : 18} />
-    </button>
-  );
-}
+const newSegment = (replayId: number, outMs: number, label: string, transition: Segment['transition']): Segment => ({
+  replayId,
+  inMs: 0,
+  outMs,
+  effects: [],
+  look: DEFAULT_LOOK,
+  camera: 'game',
+  hud: true,
+  transition,
+  label,
+});
 
 /**
- * The replay studio: a scene replay in a big viewport with a real timeline (the replay's moments
- * marked on it), transport and camera controls, and the tools to make something of it: trim a clip,
- * lay effects on it, grade it, stitch it with clips from your other replays, and export a video made
- * in the browser. The 3D view is the viewer (components/Replay3DViewer, bare); everything here works
- * through its playback and camera, and the effects are a 2D post-process over what it draws.
+ * The replay studio: a video editor over scene replays. The video is a sequence of clips (each a
+ * trimmed, edited stretch of one of your replays) laid end to end on the timeline; opening a replay
+ * starts a video with it as the first clip, and your other replays join from the media panel. Every
+ * replay in the video is loaded as its own 3D scene (components/Replay3DViewer, bare); the selected
+ * clip's scene fills the viewport and plays through into the next. Effects are a 2D post-process
+ * over what the viewer draws, the same code the export uses (lib/studio/compose via RenderDialog).
  */
 export default function ReplayStudio({ id, fixture, share, signedIn }: { id: number; fixture: boolean; share: ShareInfo | null; signedIn: boolean }) {
-  const [scene, setScene] = useState<ViewerScene | null>(null);
+  const [draft, setDraft] = useSequenceDraft();
+  const [active, setActive] = useState(0);
+  const [scenes, setScenes] = useState<ReadonlyMap<number, ViewerScene>>(() => new Map());
   const [clock] = useState(makeClock);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
-  const [hud, setHud] = useState(true);
-  const [camera, setCamera] = useState<SegmentCamera>('game');
-  const [inMs, setIn] = useState(0);
-  const [outMs, setOut] = useState(0);
-  const [effects, setEffects] = useState<Effect[]>([]);
-  const [look, setLook] = useState<Look>(DEFAULT_LOOK);
+  const [loop, setLoop] = useState(false);
+  const [mouse, setMouse] = useState(true);
+  const [freeCam, setFreeCam] = useState(false);
   const [selectedFx, setSelectedFx] = useState<string | null>(null);
   const [hiddenKinds, setHiddenKinds] = useState<Set<ReplayEventKind>>(() => new Set(['xp']));
-  const [loop, setLoop] = useState(false);
-  const [aspect, setAspect] = useState<AspectId>('16:9');
   const [quality, setQuality] = useState<'720p' | '1080p'>('720p');
   const [titleOn, setTitleOn] = useState(false);
-  const [title, setTitle] = useState(share?.title ?? '');
   const [endOn, setEndOn] = useState(true);
-  const [tab, setTab] = useState<Tab>('clip');
+  const [mode, setMode] = useState<Mode>('edit');
+  const [narrow, setNarrow] = useState<NarrowTab>('edit');
   const [job, setJob] = useState<RenderJob | null>(null);
   const [help, setHelp] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [badge, setBadge] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [draft, setDraft] = useSequenceDraft();
+  const [saveState, setSaveState] = useState<SaveState>('empty');
+  const [setAside, setSetAside] = useState<DraftState | null>(null);
 
   const viewport = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const crop = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
 
+  const segs = draft.segments;
+  const ai = Math.min(active, Math.max(0, segs.length - 1));
+  const seg: Segment | undefined = segs[ai];
+  const scene = seg ? (scenes.get(seg.replayId) ?? null) : null;
   const pb = scene?.playback ?? null;
-  const duration = pb?.duration ?? 0;
+  const ready = !!(seg && scene);
+  const aspect = draft.aspect;
+  const lengths = useMemo(() => segmentLengths(segs), [segs]);
+  const maps = useMemo(() => segs.map((s) => buildTimeMap(s)), [segs]);
+  const starts = useMemo(() => lengths.map((_, i) => lengths.slice(0, i).reduce((a, b) => a + b, 0)), [lengths]);
+  const total = lengths.reduce((a, b) => a + b, 0);
+  const transitions = useMemo(() => segs.map((s) => s.transition), [segs]);
+  // Every replay the video uses, and this page's own, each loaded as a scene.
+  const sourceIds = useMemo(() => [...new Set([id, ...sourcesOf(segs)])], [id, segs]);
   const hasUi = !!scene?.replay.frames.some((f) => f[5] != null);
   const hasRecorded = !!scene?.cam.recorded;
   const choices = useMemo(() => cameraChoices(hasRecorded), [hasRecorded]);
+  const durationOf = useCallback((rid: number) => scenes.get(rid)?.playback.duration, [scenes]);
+  const replayTitle = share?.title ?? `Replay ${id}`;
 
-  const events = useMemo(() => {
-    if (!scene) return [];
-    const times = scene.replay.frames.map((_, i) => scene.playback.tickTime(i));
-    return replayEvents(scene.replay.frames, { times });
-  }, [scene]);
-  const counts = useMemo(() => eventCounts(events), [events]);
+  const eventsBy = useMemo(() => {
+    const m = new Map<number, ReplayEvent[]>();
+    for (const [rid, s] of scenes) {
+      const times = s.replay.frames.map((_, i) => s.playback.tickTime(i));
+      m.set(rid, replayEvents(s.replay.frames, { times }));
+    }
+    return m;
+  }, [scenes]);
+  const eventsOf = useCallback((rid: number) => eventsBy.get(rid) ?? NO_EVENTS, [eventsBy]);
+  const events = seg ? eventsOf(seg.replayId) : NO_EVENTS;
+  const counts = useMemo(() => eventCounts(segs.flatMap((s) => (eventsBy.get(s.replayId) ?? []).filter((e) => e.at >= s.inMs && e.at <= s.outMs))), [segs, eventsBy]);
 
   const flash = useCallback((text: string) => {
     setToast(text);
     window.setTimeout(() => setToast((t) => (t === text ? null : t)), 1800);
   }, []);
 
+  // ── Undo ─────────────────────────────────────────────────────────────────────────────────────
+  const snapshot = useMemo<Snapshot>(() => ({ title: draft.title, aspect: draft.aspect, segments: draft.segments }), [draft]);
+  const history = useEditHistory(snapshot, (v) => setDraft((d) => ({ ...d, ...v })));
+
   // Everything the per-frame code reads, without re-subscribing it on each change.
-  const live = useRef({ effects, look, inMs, outMs, loop, speed, aspect, camera, busy: false, prev: 0, frozenUntil: 0, badge: null as string | null });
+  const live = useRef({
+    seg: seg as Segment | undefined,
+    ai,
+    n: segs.length,
+    start: 0,
+    len: 0,
+    map: buildTimeMap({ inMs: 0, outMs: 0, effects: [] }),
+    loop,
+    speed,
+    aspect,
+    mouse,
+    busy: false,
+    prev: 0,
+    frozenUntil: 0,
+    badge: null as string | null,
+    free: false,
+    wasPlaying: false,
+    scene: scene as ViewerScene | null,
+  });
   useEffect(() => {
-    Object.assign(live.current, { effects, look, inMs, outMs, loop, speed, aspect, camera, busy: !!job });
+    Object.assign(live.current, { seg, ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene });
   });
 
-  // A new scene: trim to the whole replay, start where the link says (?t=12.4).
-  const onScene = useCallback(
-    (s: ViewerScene | null) => {
-      setScene(s);
-      if (!s) return;
-      setIn(0);
-      setOut(s.playback.duration);
+  // ── Editing the selected clip ────────────────────────────────────────────────────────────────
+  const patchSeg = useCallback((patch: Partial<Segment> | ((s: Segment) => Partial<Segment>), index?: number) => {
+    setDraft((d) => {
+      const i = index ?? Math.min(live.current.ai, d.segments.length - 1);
+      if (i < 0 || !d.segments[i]) return d;
+      return { ...d, segments: d.segments.map((s, j) => (j === i ? { ...s, ...(typeof patch === 'function' ? patch(s) : patch) } : s)) };
+    });
+  }, [setDraft]);
+
+  // ── Scenes ───────────────────────────────────────────────────────────────────────────────────
+  const booted = useRef(false);
+  const pendingSeek = useRef<number | null>(null);
+  const pendingPlay = useRef(false);
+
+  // Opening a replay: carry on with the video that has it, else start a new one from it (the one
+  // there before is set aside, and can be brought back).
+  const boot = useCallback(
+    (s: ViewerScene) => {
+      let index = 0;
+      let aside: DraftState | null = null;
+      let next: DraftState | null = null;
+      setDraft((d) => {
+        const i = d.segments.findIndex((x) => x.replayId === id);
+        if (i >= 0) {
+          index = i;
+          next = d;
+          return d;
+        }
+        if (d.segments.length) aside = d;
+        next = { title: share?.title ?? '', aspect: d.aspect, segments: [newSegment(id, s.playback.duration, replayTitle, 'cut')], savedId: null };
+        return next;
+      });
+      setActive(index);
+      setSetAside(aside);
+      if (next) history.reset({ title: (next as DraftState).title, aspect: (next as DraftState).aspect, segments: (next as DraftState).segments });
       const t = Number(new URLSearchParams(window.location.search).get('t'));
-      if (Number.isFinite(t) && t > 0) s.playback.seek(Math.min(s.playback.duration, t * 1000));
+      if (Number.isFinite(t) && t > 0) pendingSeek.current = Math.min(s.playback.duration, t * 1000);
     },
-    [],
+    [id, setDraft, share, replayTitle, history],
   );
 
-  // Per frame: the clock, slow motion, freezes, the clip loop, the punch-in and the overlay canvas.
+  const bootRef = useRef(boot);
+  useEffect(() => {
+    bootRef.current = boot;
+  });
+  const onSceneFor = useCallback(
+    (rid: number, s: ViewerScene | null) => {
+      setScenes((m) => {
+        const n = new Map(m);
+        if (s) n.set(rid, s);
+        else n.delete(rid);
+        return n;
+      });
+      if (!s) return;
+      // A clip added before its replay loaded guessed its length: keep it inside the replay.
+      setDraft((d) => {
+        const fitted = fitSegments(d.segments, (x) => (x === rid ? s.playback.duration : undefined));
+        return fitted.some((x, i) => x !== d.segments[i]) ? { ...d, segments: fitted } : d;
+      });
+      if (rid === id && !booted.current) {
+        booted.current = true;
+        bootRef.current(s);
+      }
+    },
+    [id, setDraft],
+  );
+
+  // The selected clip's scene takes over: the others pause; it goes where it was asked to.
+  const scenesRef = useRef(scenes);
+  useEffect(() => {
+    scenesRef.current = scenes;
+  });
+  const segIn = seg?.inMs ?? 0;
+  useEffect(() => {
+    if (!pb) return;
+    for (const s of scenesRef.current.values()) if (s.playback !== pb) s.playback.pause();
+    const want = pendingSeek.current;
+    pendingSeek.current = null;
+    if (want != null) pb.seek(want);
+    else {
+      const t = pb.time();
+      const s = live.current.seg;
+      if (s && (t < s.inMs || t >= s.outMs)) pb.seek(s.inMs);
+    }
+    live.current.prev = pb.time();
+    if (pendingPlay.current) {
+      pendingPlay.current = false;
+      pb.play();
+    }
+    // segIn: a new clip on the same replay is a new place to start.
+  }, [pb, ai, segIn]);
+
+  // ── Per frame: the clock, slow motion, freezes, playing through clips, the punch-in, the overlay ─
+  const advance = useRef<() => void>(() => {});
   useEffect(() => {
     if (!pb) return;
     const fonts = pageFonts();
     const off = pb.onFrame((ms) => {
       const L = live.current;
-      clock.set(ms);
+      const sg = L.seg;
+      if (!sg || L.scene?.playback !== pb) return;
+      clock.set(L.start + Math.min(L.len, outAt(L.map, Math.max(sg.inMs, ms))));
       const isPlaying = pb.playing();
-      setPlaying((p) => (p === isPlaying ? p : isPlaying));
+      setPlaying((p) => (p === isPlaying ? p : isPlaying || !!L.frozenUntil));
+      if (L.scene && L.scene.cam.free !== L.free) {
+        L.free = L.scene.cam.free;
+        setFreeCam(L.free);
+      }
       if (L.busy) return;
+      // The replay itself stops at its last frame: a clip running to the replay's end plays on from there.
+      const ranOut = !isPlaying && L.wasPlaying && !L.frozenUntil && ms >= sg.outMs - 2;
+      L.wasPlaying = isPlaying;
+      if (ranOut) {
+        if (L.loop) {
+          pb.seek(sg.inMs);
+          pb.play();
+        } else advance.current();
+      }
       let nextBadge: string | null = null;
       if (L.frozenUntil) nextBadge = 'Freeze frame';
       else if (isPlaying) {
-        const fx = freezeCrossed(L.effects, L.prev, ms);
+        const fx = freezeCrossed(sg.effects, L.prev, ms);
         if (fx) {
           pb.pause();
           pb.seek(fx.at);
@@ -191,9 +281,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
             live.current.frozenUntil = 0;
             pb.play();
           }, fx.holdMs);
+        } else if (ms >= sg.outMs - 1) {
+          if (L.loop) pb.seek(sg.inMs);
+          else advance.current();
         } else {
-          if (L.loop && (ms >= L.outMs - 1 || ms < L.inMs - 1)) pb.seek(L.inMs);
-          const r = rateAt(L.effects, ms);
+          if (ms < sg.inMs - 1) pb.seek(sg.inMs);
+          const r = rateAt(sg.effects, ms);
           const want = L.speed * r;
           if (Math.abs(pb.speed() - want) > 1e-6) pb.setSpeed(want);
           if (r < 1) nextBadge = `Slow motion ${r}x`;
@@ -210,7 +303,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       const vp = viewport.current;
       const cr = crop.current;
       if (st && vp && cr) {
-        const z = zoomAt(L.effects, ms);
+        const z = zoomAt(sg.effects, ms);
         if (z.scale > 1.001) {
           const v = vp.getBoundingClientRect();
           const c = cr.getBoundingClientRect();
@@ -234,26 +327,37 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         const ctx = oc.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
-          drawCaptions(ctx, w, h, captionsAt(L.effects, ms), fonts, L.look.letterbox);
-          drawLook(ctx, w, h, L.look);
+          drawCaptions(ctx, w, h, captionsAt(sg.effects, ms), fonts, sg.look.letterbox);
+          drawLook(ctx, w, h, sg.look);
         }
       }
     });
     return off;
   }, [pb, clock]);
 
-  // Camera presets drive the viewport's camera after the viewer's own (the viewer's comes back on "game").
+  // Camera presets drive the scene's camera after the viewer's own (the viewer's comes back on "game").
+  // Picking a shot by hand glides into it; moving to another clip cuts, as the video does.
+  const segCamera = seg?.camera ?? 'game';
+  const lastAi = useRef(ai);
   useEffect(() => {
-    if (!scene || camera === 'game') return;
+    const moved = lastAi.current !== ai;
+    lastAi.current = ai;
+    if (!scene || segCamera === 'game') return;
     const { renderer } = scene.view;
-    const preset = camera as PresetId;
+    const preset = segCamera as PresetId;
+    const from: CameraPose | null = moved ? null : poseOf(renderer.camera, renderer.controls.target);
+    const t0 = performance.now();
     scene.playback.follow(null);
     const hook = () => {
       const L = live.current;
-      if (L.busy) return;
+      if (L.busy || !L.seg) return;
       const el = renderer.canvas;
       const ms = scene.playback.time();
-      const pose = poseAtTime([{ id: 'live', at: L.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: ASPECT_RATIO[L.aspect] || el.clientWidth / Math.max(1, el.clientHeight) }, ms, preset);
+      let pose = poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: ASPECT_RATIO[L.aspect] || el.clientWidth / Math.max(1, el.clientHeight) }, ms, preset);
+      if (from) {
+        const f = (performance.now() - t0) / CAMERA_BLEND_MS;
+        if (f < 1) pose = blendPose(from, pose, ease(f));
+      }
       applyPose(renderer.camera, pose);
       renderer.controls.target.set(pose.target.x, pose.target.y, pose.target.z);
     };
@@ -263,7 +367,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       scene.follow(scene.me);
       if (scene.cam.recorded) scene.cam.useRecorded();
     };
-  }, [scene, camera]);
+  }, [scene, segCamera, ai]);
 
   // Fullscreen follows the browser's own state (Escape leaves it too).
   useEffect(() => {
@@ -276,93 +380,192 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     else void viewport.current?.requestFullscreen?.().catch(() => {});
   }, []);
 
-  // ── Actions ─────────────────────────────────────────────────────────────────────────────────
+  // ── Moving about the video ───────────────────────────────────────────────────────────────────
 
-  const seek = useCallback(
-    (ms: number) => {
-      if (!pb) return;
+  /** Selects clip `i`, its scene at scene ms `at` (its start by default), playing on if asked. */
+  const goTo = useCallback(
+    (i: number, at?: number, play = false) => {
+      const s = segs[i];
+      if (!s) return;
       live.current.frozenUntil = 0;
-      pb.seek(Math.min(pb.duration, Math.max(0, ms)));
-      live.current.prev = pb.time();
-      clock.set(pb.time());
+      if (i === ai && pb) {
+        pb.seek(at ?? s.inMs);
+        live.current.prev = pb.time();
+        if (play) pb.play();
+        return;
+      }
+      pb?.pause();
+      pendingSeek.current = at ?? s.inMs;
+      pendingPlay.current = play;
+      setActive(i);
+      setSelectedFx(null);
+      clock.set((starts[i] ?? 0) + (at != null ? Math.min(lengths[i], outAt(maps[i], at)) : 0));
     },
-    [pb, clock],
+    [segs, ai, pb, starts, lengths, maps, clock],
+  );
+  useEffect(() => {
+    advance.current = () => {
+      if (!pb) return;
+      if (ai + 1 < segs.length) goTo(ai + 1, undefined, true);
+      else {
+        pb.pause();
+        pb.seek(Math.max(segs[ai].inMs, segs[ai].outMs - 1));
+      }
+    };
+  });
+
+  /** Seeks to output ms `t` of the whole video. */
+  const seek = useCallback(
+    (t: number) => {
+      if (!segs.length) return;
+      const at = sequenceAt(lengths, transitions, Math.min(Math.max(0, t), Math.max(0, total - 1)));
+      const s = sceneAt(maps[at.index], at.local).sceneMs;
+      goTo(at.index, s, at.index !== ai && !!pb?.playing());
+      clock.set(t);
+    },
+    [segs.length, lengths, transitions, total, maps, goTo, ai, pb, clock],
+  );
+  const seekScene = useCallback(
+    (ms: number) => {
+      if (!pb || !seg) return;
+      live.current.frozenUntil = 0;
+      pb.seek(Math.min(seg.outMs, Math.max(seg.inMs, ms)));
+      live.current.prev = pb.time();
+    },
+    [pb, seg],
   );
   const togglePlay = useCallback(() => {
-    if (!pb) return;
-    if (live.current.frozenUntil) {
-      live.current.frozenUntil = 0;
+    if (!pb || !seg) return;
+    const L = live.current;
+    if (L.frozenUntil) {
+      L.frozenUntil = 0;
       pb.pause();
     } else if (pb.playing()) pb.pause();
     else {
-      const L = live.current;
-      if (L.loop && (pb.time() < L.inMs || pb.time() >= L.outMs - 1)) pb.seek(L.inMs);
-      else if (pb.time() >= pb.duration - 1) pb.seek(L.inMs);
+      const t = pb.time();
+      if (t >= seg.outMs - 1) {
+        if (ai + 1 < segs.length && !L.loop) return goTo(ai + 1, undefined, true);
+        if (!L.loop && segs.length > 1) return goTo(0, undefined, true);
+        pb.seek(seg.inMs);
+      } else if (t < seg.inMs) pb.seek(seg.inMs);
       L.prev = pb.time();
       pb.play();
     }
     setPlaying(pb.playing());
-  }, [pb]);
+  }, [pb, seg, ai, segs.length, goTo]);
   const step = useCallback(
     (dir: 1 | -1, big = false) => {
       if (!pb) return;
       pb.pause();
-      if (big) seek(pb.time() + dir * 1000);
-      else seek(pb.tickTime(pb.tickAt(pb.time() + 1) + dir));
+      if (big) seekScene(pb.time() + dir * 1000);
+      else seekScene(pb.tickTime(pb.tickAt(pb.time() + 1) + dir));
     },
-    [pb, seek],
+    [pb, seekScene],
   );
   const jumpEvent = useCallback(
     (dir: 1 | -1) => {
-      if (!pb) return;
+      if (!pb || !seg) return;
       const shown = new Set(EVENT_KINDS.filter((k) => !hiddenKinds.has(k)));
-      const e = nearestEvent(events, pb.time(), dir, shown);
+      const e = nearestEvent(
+        events.filter((x) => x.at >= seg.inMs && x.at <= seg.outMs),
+        pb.time(),
+        dir,
+        shown,
+      );
       if (e) {
         // A moment is easier to read from a beat before it.
-        seek(Math.max(0, e.at - 300));
+        seekScene(Math.max(seg.inMs, e.at - 300));
         flash(e.label);
       }
     },
-    [pb, events, hiddenKinds, seek, flash],
+    [pb, seg, events, hiddenKinds, seekScene, flash],
   );
   const setInHere = useCallback(() => {
-    if (!pb) return;
-    const t = Math.round(pb.time());
-    setIn(Math.min(t, outMs - TICK));
-  }, [pb, outMs]);
+    if (!pb || !seg) return;
+    patchSeg({ inMs: Math.min(Math.round(pb.time()), seg.outMs - TICK) });
+  }, [pb, seg, patchSeg]);
   const setOutHere = useCallback(() => {
-    if (!pb) return;
-    const t = Math.round(pb.time());
-    setOut(Math.max(t, inMs + TICK));
-  }, [pb, inMs]);
+    if (!pb || !seg) return;
+    patchSeg({ outMs: Math.max(Math.round(pb.time()), seg.inMs + TICK) });
+  }, [pb, seg, patchSeg]);
   const changeSpeed = useCallback(
     (s: number) => {
       setSpeed(s);
-      pb?.setSpeed(s * rateAt(live.current.effects, pb.time()));
+      if (pb && seg) pb.setSpeed(s * rateAt(seg.effects, pb.time()));
     },
-    [pb],
+    [pb, seg],
   );
 
+  // ── Clips in the video ───────────────────────────────────────────────────────────────────────
+
+  const addReplay = (r: { id: number; title: string; ticks: number | null }, index = segs.length) => {
+    if (segs.length >= MAX_SEGMENTS) return flash(`A video holds ${MAX_SEGMENTS} clips`);
+    const srcs = sourcesOf(segs);
+    if (!srcs.includes(r.id) && srcs.length >= MAX_SOURCES) return flash(`Up to ${MAX_SOURCES} replays in one video`);
+    // Its real length once loaded; until then a guess from its ticks (trimmed to fit when it loads).
+    const len = durationOf(r.id) ?? Math.max(1200, Math.min(60_000, (r.ticks ?? 20) * 600));
+    const at = Math.min(Math.max(0, index), segs.length);
+    setDraft((d) => {
+      const list = [...d.segments];
+      list.splice(at, 0, newSegment(r.id, len, r.title, at ? 'fade' : 'cut'));
+      if (at === 0 && list[1]) list[1] = { ...list[1], transition: list[1].transition === 'cut' ? 'fade' : list[1].transition };
+      return { ...d, segments: list };
+    });
+    pb?.pause();
+    pendingSeek.current = 0;
+    setActive(at);
+    setSelectedFx(null);
+    flash(`Added ${r.title}`);
+  };
+  const moveClip = (from: number, to: number) => {
+    setDraft((d) => {
+      const list = [...d.segments];
+      const [m] = list.splice(from, 1);
+      list.splice(to, 0, m);
+      return { ...d, segments: list };
+    });
+    if (from === ai) setActive(to);
+    else if (from < ai && to >= ai) setActive(ai - 1);
+    else if (from > ai && to <= ai) setActive(ai + 1);
+  };
+  const removeClip = (i: number) => {
+    if (segs.length <= 1) return flash('A video needs at least one clip');
+    setDraft((d) => ({ ...d, segments: d.segments.filter((_, j) => j !== i) }));
+    if (i < ai || (i === ai && ai === segs.length - 1)) setActive(Math.max(0, ai - 1));
+    setSelectedFx(null);
+  };
+  const newProject = () => {
+    const s = scenes.get(id);
+    if (!s) return;
+    if (segs.length) setSetAside(draft);
+    const next: DraftState = { title: replayTitle, aspect: draft.aspect, segments: [newSegment(id, s.playback.duration, replayTitle, 'cut')], savedId: null };
+    setDraft(next);
+    setActive(0);
+    flash('New video');
+  };
+
+  // ── Effects ──────────────────────────────────────────────────────────────────────────────────
+
   const addEffect = (k: EffectKind) => {
-    if (!pb) return;
-    const t = Math.round(pb.time());
-    const to = Math.min(duration, Math.max(t + 2400, t + 600));
-    const id = newEffectId();
+    if (!pb || !seg) return;
+    const t = Math.round(Math.min(seg.outMs - 200, Math.max(seg.inMs, pb.time())));
+    const to = Math.min(seg.outMs, t + 2400);
+    const fxId = newEffectId();
     const fx: Effect =
       k === 'slow'
-        ? { id, kind: 'slow', from: t, to, rate: 0.5 }
+        ? { id: fxId, kind: 'slow', from: t, to, rate: 0.5 }
         : k === 'freeze'
-          ? { id, kind: 'freeze', at: t, holdMs: 1500 }
+          ? { id: fxId, kind: 'freeze', at: t, holdMs: 1500 }
           : k === 'zoom'
-            ? { id, kind: 'zoom', from: t, to, scale: 1.6, x: 0.5, y: 0.5 }
-            : { id, kind: 'caption', from: t, to: Math.min(duration, t + 3000), text: 'Your words here', style: 'lower' };
-    setEffects((list) => sortEffects([...list, fx]));
-    setSelectedFx(id);
-    setTab('effects');
+            ? { id: fxId, kind: 'zoom', from: t, to, scale: 1.6, x: 0.5, y: 0.5 }
+            : { id: fxId, kind: 'caption', from: t, to: Math.min(seg.outMs, t + 3000), text: 'Your words here', style: 'lower' };
+    patchSeg((s) => ({ effects: sortEffects([...s.effects, fx]) }));
+    setSelectedFx(fxId);
+    setMode('edit');
   };
-  const changeEffect = (e: Effect) => setEffects((list) => sortEffects(list.map((x) => (x.id === e.id ? e : x))));
+  const changeEffect = (e: Effect, index = ai) => patchSeg((s) => ({ effects: sortEffects(s.effects.map((x) => (x.id === e.id ? e : x))) }), index);
   const removeEffect = (fxId: string) => {
-    setEffects((list) => list.filter((x) => x.id !== fxId));
+    patchSeg((s) => ({ effects: s.effects.filter((x) => x.id !== fxId) }));
     if (selectedFx === fxId) setSelectedFx(null);
   };
   const youOnScreen = () => {
@@ -378,69 +581,44 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     return { x: Math.min(1, Math.max(0, (px - c.left) / c.width)), y: Math.min(1, Math.max(0, (py - c.top) / c.height)) };
   };
 
-  const branding: Branding = useMemo(() => ({ title: title.trim() || undefined, titleCard: titleOn, endCard: endOn, clanName: share?.clanName ?? undefined }), [title, titleOn, endOn, share]);
-  const currentSegment = (): Segment => ({
-    replayId: id,
-    inMs,
-    outMs,
-    effects,
-    look,
-    camera,
-    hud: hud && hasUi,
-    transition: 'cut',
-    label: `${share?.title ?? `Replay ${id}`}, ${formatClock(inMs)}`,
-  });
-  const outLen = outputLength(buildTimeMap({ inMs, outMs, effects }).length, branding);
-  const openJob = (mode: 'preview' | 'export') => {
-    if (!scene) return;
+  // The recorded mouse only lines up with the player's own, unsteered, un-zoomed view.
+  const pointerGate = useCallback((rid: number) => {
+    const L = live.current;
+    const s = L.seg;
+    if (!s || s.replayId !== rid || !L.scene) return false;
+    return pointerShown({ mouse: L.mouse, camera: s.camera, recorded: !!L.scene.cam.recorded, free: L.scene.cam.free, zoom: zoomAt(s.effects, L.scene.playback.time()).scale });
+  }, []);
+  const mouseHiddenBy = !seg ? null : seg.camera !== 'game' ? 'another camera is on' : freeCam ? 'the camera has been turned by hand' : null;
+
+  // ── Output ───────────────────────────────────────────────────────────────────────────────────
+
+  const projectTitle = draft.title.trim();
+  const branding: Branding = useMemo(() => ({ title: projectTitle || undefined, titleCard: titleOn, endCard: endOn, clanName: share?.clanName ?? undefined }), [projectTitle, titleOn, endOn, share]);
+  const outLen = outputLength(total, branding);
+  const clipOutLen = outputLength(lengths[ai] ?? 0, branding);
+  const fileName = (stem: string) => `anvil-${(stem || 'video').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'video'}`;
+  const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
+    if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: [currentSegment()], aspect, quality, branding, name: `anvil-replay-${id}` });
+    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle) });
   };
-  const openSequenceJob = (mode: 'preview' | 'export') => {
-    if (!scene || !draft.segments.length) return;
-    pb?.pause();
-    const seqTitle = draft.title.trim();
-    setJob({
-      mode,
-      segments: draft.segments,
-      aspect: draft.aspect,
-      quality,
-      branding: { title: seqTitle || undefined, titleCard: !!seqTitle, endCard: endOn },
-      name: `anvil-${(seqTitle || 'sequence').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'sequence'}`,
-    });
-  };
-  const addToSequence = () => {
-    if (draft.segments.length >= MAX_SEGMENTS) {
-      flash(`A sequence holds ${MAX_SEGMENTS} segments`);
-      return;
-    }
-    setDraft((d) => ({ ...d, aspect: d.segments.length ? d.aspect : aspect, segments: [...d.segments, { ...currentSegment(), transition: d.segments.length ? 'fade' : 'cut' }] }));
-    flash('Added to the sequence');
-  };
-  const loadSegment = (i: number) => {
-    const s = draft.segments[i];
-    if (!s || s.replayId !== id) return;
-    setIn(s.inMs);
-    setOut(Math.min(duration || s.outMs, s.outMs));
-    setEffects(s.effects);
-    setLook(s.look);
-    setCamera(s.camera);
-    setHud(s.hud);
-    seek(s.inMs);
-    setTab('clip');
-  };
-  const updateSegment = (i: number) => setDraft((d) => ({ ...d, segments: d.segments.map((s, j) => (j === i ? { ...currentSegment(), transition: s.transition, label: s.label } : s)) }));
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
 
   const keyActions = useRef<(e: KeyboardEvent) => void>(() => {});
   const onKey = (e: KeyboardEvent) => {
-    if (!pb || job) return;
+    if (job) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const onCanvas = t?.tagName === 'CANVAS';
     const k = e.key;
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'Z' || k === 'y')) {
+      e.preventDefault();
+      if (k === 'y' || e.shiftKey) history.redo();
+      else history.undo();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || !pb || !seg) return;
+    const onCanvas = t?.tagName === 'CANVAS';
     const handled = () => e.preventDefault();
     if (k === ' ' || k === 'k' || k === 'K') {
       if (t?.tagName === 'BUTTON' && k === ' ') return;
@@ -463,30 +641,36 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       setOutHere();
     } else if (k === 'Home') {
       handled();
-      seek(inMs);
+      seekScene(seg.inMs);
     } else if (k === 'End') {
       handled();
-      seek(outMs);
+      seekScene(seg.outMs);
     } else if (k === 'l' || k === 'L') {
       handled();
       setLoop((v) => !v);
     } else if (k === 'h' || k === 'H') {
       handled();
-      setHud((v) => !v);
+      patchSeg((s) => ({ hud: !s.hud }));
+    } else if (k === 'm' || k === 'M') {
+      handled();
+      setMouse((v) => !v);
     } else if (k === 'f' || k === 'F') {
       handled();
       toggleFullscreen();
+    } else if ((k === 'Delete' || k === 'Backspace') && selectedFx) {
+      handled();
+      removeEffect(selectedFx);
     } else if (k === 'c' || k === 'C') {
       handled();
-      const i = choices.findIndex((c) => c.value === camera);
+      const i = choices.findIndex((c) => c.value === seg.camera);
       const next = choices[(i + 1) % choices.length];
-      setCamera(next.value);
+      patchSeg({ camera: next.value });
       flash(next.label);
     } else if (/^[1-6]$/.test(k)) {
       const c = choices[Number(k) - 1];
       if (c) {
         handled();
-        setCamera(c.value);
+        patchSeg({ camera: c.value });
         flash(c.label);
       }
     } else if (k === '-' || k === '=' || k === '+') {
@@ -509,255 +693,296 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     return () => window.removeEventListener('keydown', on);
   }, []);
 
-  // ── Layout ──────────────────────────────────────────────────────────────────────────────────
+  // ── Layout ───────────────────────────────────────────────────────────────────────────────────
 
+  const look = seg?.look ?? DEFAULT_LOOK;
   const grade = GRADE_PRESETS[look.grade];
   const cropStyle = aspect === '16:9' ? { inset: 0 } : { top: 0, bottom: 0, left: '50%', transform: 'translateX(-50%)', aspectRatio: aspect.replace(':', ' / '), maxWidth: '100%' };
-  const camLabel = choices.find((c) => c.value === camera)?.label ?? '';
+  const camLabel = choices.find((c) => c.value === seg?.camera)?.label ?? '';
+  const playhead = () => pb?.time() ?? 0;
+  const modeNow: Mode = narrow === 'media' ? mode : narrow;
+  const pickMode = (m: Mode) => {
+    setMode(m);
+    setNarrow(m);
+  };
+  const exportMenu = {
+    aspect,
+    onAspect: (a: AspectId) => setDraft((d) => ({ ...d, aspect: a })),
+    quality,
+    onQuality: setQuality,
+    outLength: clipOutLen,
+    sequenceCount: segs.length,
+    sequenceLength: outLen,
+    disabled: !ready,
+    onExport: () => openJob('video', 'export'),
+    onPreview: () => openJob('clip', 'preview'),
+    onExportClip: () => openJob('clip', 'export'),
+    onPreviewSequence: () => openJob('video', 'preview'),
+  };
 
-  const transport = (
-    <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-      <IconButton icon="prevEvent" label="Previous moment" kbd="[" onClick={() => jumpEvent(-1)} disabled={!pb} />
-      <IconButton icon="stepBack" label="One tick back" kbd="←" onClick={() => step(-1)} disabled={!pb} />
-      <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} kbd="Space" onClick={togglePlay} disabled={!pb} big />
-      <IconButton icon="stepFwd" label="One tick on" kbd="→" onClick={() => step(1)} disabled={!pb} />
-      <IconButton icon="nextEvent" label="Next moment" kbd="]" onClick={() => jumpEvent(1)} disabled={!pb} />
-      <div className="ml-2 mr-auto">{pb && <TimeReadout clock={clock} duration={duration} />}</div>
-      <div role="group" aria-label="Speed" className="flex overflow-hidden rounded-md border border-card-border text-xs">
-        {SPEEDS.map((s) => (
-          <button key={s} type="button" aria-pressed={speed === s} onClick={() => changeSpeed(s)} className={`px-2 py-1.5 tabular-nums ${speed === s ? 'bg-gold/20 text-gold' : 'text-text-muted hover:text-foreground'}`}>
-            {s}x
-          </button>
-        ))}
-      </div>
-      <IconButton icon="loop" label="Loop the clip" kbd="L" active={loop} onClick={() => setLoop((v) => !v)} disabled={!pb} />
-      {hasUi && <IconButton icon="hud" label="Interface" kbd="H" active={hud} onClick={() => setHud((v) => !v)} />}
-      <IconButton icon={fullscreen ? 'exitFullscreen' : 'fullscreen'} label={fullscreen ? 'Leave fullscreen' : 'Fullscreen'} kbd="F" onClick={toggleFullscreen} />
-      <IconButton icon="keyboard" label="Keyboard shortcuts" kbd="?" active={help} onClick={() => setHelp((v) => !v)} />
-    </div>
+  const transport = (overlayed: boolean) => (
+    <Transport
+      clock={clock}
+      total={total}
+      ready={ready}
+      playing={playing}
+      onPlay={togglePlay}
+      onStep={(d) => step(d)}
+      onJump={jumpEvent}
+      clipIndex={ai}
+      clipCount={segs.length}
+      cameraLabel={camLabel}
+      badge={badge}
+      speed={speed}
+      onSpeed={changeSpeed}
+      loop={loop}
+      onLoop={() => setLoop((v) => !v)}
+      fullscreen={fullscreen}
+      onFullscreen={toggleFullscreen}
+      aspect={aspect}
+      overlay={overlayed}
+    />
   );
 
+  const media = (
+    <MediaPanel
+      replayId={id}
+      replayTitle={replayTitle}
+      active={ai}
+      onSelect={(i) => goTo(i)}
+      onAddReplay={(r) => addReplay(r)}
+      durationOf={durationOf}
+      draft={draft}
+      setDraft={setDraft}
+      lengths={lengths}
+      signedIn={signedIn}
+      ready={!!scenes.get(id)}
+      onSaved={setSaveState}
+      onNew={newProject}
+    />
+  );
+
+  const inspector = seg ? (
+    <Inspector
+      mode={modeNow}
+      ready={ready}
+      inMs={seg.inMs}
+      outMs={seg.outMs}
+      duration={pb?.duration ?? seg.outMs}
+      clipLength={lengths[ai] ?? 0}
+      onSetIn={setInHere}
+      onSetOut={setOutHere}
+      onGo={seekScene}
+      onWhole={() => patchSeg({ inMs: 0, outMs: pb?.duration ?? seg.outMs })}
+      onSuggest={
+        events.length && pb
+          ? () => {
+              const h = suggestHighlight(events, pb.duration);
+              if (!h) return;
+              patchSeg({ inMs: h.inMs, outMs: h.outMs });
+              pendingSeek.current = h.inMs;
+              seekScene(h.inMs);
+              flash('Trimmed to the busiest stretch');
+            }
+          : null
+      }
+      loop={loop}
+      onLoop={setLoop}
+      camera={seg.camera}
+      onCamera={(c: SegmentCamera) => patchSeg({ camera: c })}
+      cameraChoices={choices}
+      freeCamera={freeCam}
+      onOwnView={
+        scene?.cam.recorded
+          ? () => {
+              scene.cam.useRecorded();
+              scene.follow(scene.me);
+            }
+          : null
+      }
+      effects={seg.effects}
+      selectedFx={selectedFx}
+      onSelectFx={setSelectedFx}
+      onAddFx={addEffect}
+      onChangeFx={(e) => changeEffect(e)}
+      onRemoveFx={removeEffect}
+      playhead={playhead}
+      onCentreOnYou={scene?.me ? youOnScreen : null}
+      look={seg.look}
+      onLook={(l) => patchSeg({ look: l })}
+      hasUi={hasUi}
+      hud={seg.hud}
+      onHud={(v) => patchSeg({ hud: v })}
+      mouse={mouse}
+      onMouse={setMouse}
+      hasPointer={hasRecorded}
+      mouseHiddenBy={mouseHiddenBy}
+      aspect={aspect}
+      onAspect={exportMenu.onAspect}
+      quality={quality}
+      onQuality={setQuality}
+      outLength={outLen}
+      titleOn={titleOn}
+      onTitleOn={setTitleOn}
+      title={draft.title}
+      onTitle={(v) => setDraft((d) => ({ ...d, title: v }))}
+      endOn={endOn}
+      onEndOn={setEndOn}
+      replayId={seg.replayId}
+      share={fixture || seg.replayId !== id ? null : share}
+    />
+  ) : (
+    <p className="p-3 text-xs text-text-muted">The settings open once the replay has loaded.</p>
+  );
+
+  const panelBox = 'min-h-0 overflow-hidden bg-card-bg';
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_23rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
-      <div className="min-w-0 space-y-3">
-        {/* Viewport */}
-        <div ref={viewport} className={`group relative overflow-hidden bg-black ${fullscreen ? 'h-screen w-screen' : 'aspect-video rounded-xl border border-card-border'}`} data-testid="studio-viewport">
-          <div ref={stage} className="absolute inset-0 origin-top-left" style={{ filter: grade.filter === 'none' ? undefined : grade.filter }}>
-            <Replay3DViewer id={id} fixture={fixture} bare hud={hud} onScene={onScene} />
-          </div>
-          {grade.wash && <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]" style={{ background: grade.wash.colour, opacity: grade.wash.alpha, mixBlendMode: grade.wash.mode as React.CSSProperties['mixBlendMode'] }} />}
-          <div ref={crop} aria-hidden className="pointer-events-none absolute z-10" style={cropStyle}>
-            <canvas ref={overlay} className="absolute inset-0 h-full w-full" />
-            {aspect !== '16:9' && <div className="absolute inset-0 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] outline outline-1 outline-gold/50" />}
-          </div>
-          {scene && (
-            <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap gap-1.5 text-[11px] font-medium">
-              <span className="rounded-full bg-black/60 px-2 py-0.5 text-white/85 backdrop-blur-sm">
-                <Icon name="camera" size={11} className="mr-1 inline -mt-0.5" />
-                {camLabel}
-              </span>
-              {badge && <span className="rounded-full bg-sky-500/80 px-2 py-0.5 text-white">{badge}</span>}
-              {speed !== 1 && <span className="rounded-full bg-gold/85 px-2 py-0.5 text-brown-dark">{speed}x</span>}
-              {loop && <span className="rounded-full bg-black/60 px-2 py-0.5 text-gold">Looping the clip</span>}
-            </div>
-          )}
-          {toast && (
-            <div role="status" className="pointer-events-none absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2 rounded-lg bg-black/70 px-4 py-2 text-sm text-white backdrop-blur-sm">
-              {toast}
-            </div>
-          )}
-          {help && (
-            <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setHelp(false)}>
-              <div className="w-full max-w-md rounded-xl border border-card-border bg-card-bg p-4" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Keyboard shortcuts">
-                <div className="mb-3 flex items-center gap-3">
-                  <span aria-hidden className="h-5 w-1 bg-gold" />
-                  <h2 className="text-sm font-semibold">Keyboard</h2>
-                  <button type="button" aria-label="Close" className="ml-auto text-text-muted hover:text-foreground" onClick={() => setHelp(false)}>
-                    <Icon name="cross" size={16} />
-                  </button>
-                </div>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
-                  {SHORTCUTS.map(([k, v]) => (
-                    <div key={k} className="contents">
-                      <dt>
-                        <kbd className="rounded border border-card-border bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-gold">{k}</kbd>
-                      </dt>
-                      <dd className="text-foreground/85">{v}</dd>
-                    </div>
-                  ))}
-                </dl>
-                <p className="mt-3 text-[11px] text-text-muted">In the viewport: drag to turn, scroll to zoom, right-drag to pan, double-click someone to follow them.</p>
-              </div>
-            </div>
-          )}
-          {fullscreen && <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 to-transparent px-4 pb-3 pt-10 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">{transport}</div>}
-        </div>
+    <div className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="studio">
+      <TopBar
+        title={draft.title}
+        titlePlaceholder={replayTitle}
+        onTitle={(v) => setDraft((d) => ({ ...d, title: v }))}
+        mode={mode}
+        onMode={pickMode}
+        canUndo={history.canUndo}
+        canRedo={history.canRedo}
+        onUndo={history.undo}
+        onRedo={history.redo}
+        onHelp={() => setHelp((v) => !v)}
+        helpOn={help}
+        exportMenu={exportMenu}
+      />
 
-        {!fullscreen && <div className="rounded-xl border border-card-border bg-card-bg px-3 py-2">{transport}</div>}
+      <div className="flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto lg:grid lg:grid-cols-[17rem_minmax(0,1fr)_19rem] lg:grid-rows-[minmax(0,1fr)_minmax(12rem,15rem)]">
+        {/* Media (left) */}
+        <aside className={`${panelBox} order-4 border-card-border lg:order-none lg:col-start-1 lg:row-start-1 lg:border-r ${narrow === 'media' ? 'max-lg:min-h-[28rem]' : 'max-lg:hidden'}`}>{media}</aside>
 
-        {/* Timeline */}
-        <div className="rounded-xl border border-card-border bg-card-bg p-3 pt-9 sm:p-4 sm:pt-10">
-          {pb ? (
-            <>
-              <StudioTimeline
-                duration={duration}
-                clock={clock}
-                inMs={inMs}
-                outMs={outMs}
-                events={events}
-                hiddenKinds={hiddenKinds}
-                effects={effects}
-                selectedEffect={selectedFx}
-                onSeek={seek}
-                onTrim={(a, b) => {
-                  setIn(a);
-                  setOut(b);
-                }}
-                onSelectEffect={(fxId) => {
-                  setSelectedFx(fxId);
-                  if (fxId) setTab('effects');
-                }}
-                onEffectChange={changeEffect}
-              />
-              <div className="mt-3 flex flex-wrap items-center gap-1.5" role="group" aria-label="Moments shown">
-                {EVENT_KINDS.filter((k) => counts[k] > 0).map((k) => {
-                  const on = !hiddenKinds.has(k);
+        {/* Viewport and transport (centre) */}
+        <section className="order-1 flex min-h-0 flex-col bg-[#0b0a0a] lg:order-none lg:col-start-2 lg:row-start-1">
+          <div className="relative flex w-full items-center justify-center p-2 [container-type:size] max-lg:aspect-video lg:min-h-0 lg:flex-1 lg:p-4">
+            <div
+              ref={viewport}
+              className={`group relative overflow-hidden bg-black ${fullscreen ? 'h-screen w-screen' : 'outline outline-1 outline-white/10'}`}
+              style={fullscreen ? undefined : { width: 'min(100cqw, calc(100cqh * 16 / 9))', aspectRatio: '16 / 9' }}
+              data-testid="studio-viewport"
+            >
+              <div ref={stage} className="absolute inset-0 origin-top-left" style={{ filter: grade.filter === 'none' ? undefined : grade.filter }}>
+                {sourceIds.map((rid) => {
+                  const on = seg ? seg.replayId === rid : rid === id;
                   return (
-                    <button
-                      key={k}
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() =>
-                        setHiddenKinds((s) => {
-                          const n = new Set(s);
-                          if (on) n.add(k);
-                          else n.delete(k);
-                          return n;
-                        })
-                      }
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] ${on ? 'border-card-border text-foreground/90' : 'border-transparent text-text-muted line-through opacity-60'}`}
-                    >
-                      <span className="h-2 w-2 rounded-sm" style={{ background: EVENT_COLOURS[k] }} />
-                      {EVENT_LABELS[k]}
-                      <span className="tabular-nums text-text-muted">{counts[k]}</span>
-                    </button>
+                    <div key={rid} aria-hidden={!on} className={on ? 'absolute inset-0' : 'pointer-events-none absolute left-[-10000px] top-0 h-[180px] w-[320px]'}>
+                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} />
+                    </div>
                   );
                 })}
-                {!events.length && <span className="text-[11px] text-text-muted">No hits, kills, drops or chat in this replay to mark.</span>}
               </div>
-            </>
-          ) : (
-            <div className="h-28 animate-pulse rounded-md bg-white/[0.03]" />
-          )}
-        </div>
-      </div>
+              {grade.wash && <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]" style={{ background: grade.wash.colour, opacity: grade.wash.alpha, mixBlendMode: grade.wash.mode as React.CSSProperties['mixBlendMode'] }} />}
+              <div ref={crop} aria-hidden className="pointer-events-none absolute z-10" style={cropStyle}>
+                <canvas ref={overlay} className="absolute inset-0 h-full w-full" />
+                {aspect !== '16:9' && <div className="absolute inset-0 shadow-[0_0_0_9999px_rgba(0,0,0,0.72)] outline outline-1 outline-gold/50" />}
+              </div>
+              {seg && !scene && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black text-xs text-text-muted">Loading {seg.label || `replay ${seg.replayId}`}…</div>}
+              {toast && (
+                <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-sm bg-black/75 px-3 py-1.5 text-xs text-white">
+                  {toast}
+                </div>
+              )}
+              {fullscreen && <div className="absolute inset-x-0 bottom-0 z-20 bg-black/80 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">{transport(true)}</div>}
+            </div>
+          </div>
+          {!fullscreen && transport(false)}
+        </section>
 
-      {/* Tools */}
-      <aside className="min-w-0 rounded-xl border border-card-border bg-card-bg lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:self-start lg:overflow-y-auto">
-        <div role="tablist" aria-label="Studio tools" className="sticky top-0 z-10 flex overflow-x-auto border-b border-card-border bg-card-bg px-1">
-          {TABS.map((t) => (
+        {/* Inspector (right) */}
+        <aside className={`${panelBox} order-4 border-card-border lg:order-none lg:col-start-3 lg:row-start-1 lg:border-l ${narrow === 'media' ? 'max-lg:hidden' : 'max-lg:min-h-[28rem]'}`}>{inspector}</aside>
+
+        {/* Narrow screens: one panel at a time under the timeline */}
+        <div role="tablist" aria-label="Panels" className="order-3 flex h-9 shrink-0 border-y border-card-border bg-brown-dark lg:hidden">
+          {(['media', 'edit', 'camera', 'export'] as const).map((t) => (
             <button
-              key={t.id}
+              key={t}
               type="button"
               role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className={`relative flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap px-3 py-3 text-xs font-medium transition-colors ${tab === t.id ? 'text-gold' : 'text-text-muted hover:text-foreground'}`}
+              aria-selected={narrow === t}
+              onClick={() => (t === 'media' ? setNarrow('media') : pickMode(t))}
+              className={`relative flex-1 text-xs capitalize ${narrow === t ? 'text-foreground' : 'text-text-muted'}`}
             >
-              <Icon name={t.icon} size={14} />
-              {t.label}
-              {t.id === 'effects' && effects.length > 0 && <span className="rounded-full bg-gold/20 px-1.5 text-[10px] text-gold">{effects.length}</span>}
-              {t.id === 'stitch' && draft.segments.length > 0 && <span className="rounded-full bg-gold/20 px-1.5 text-[10px] text-gold">{draft.segments.length}</span>}
-              {tab === t.id && <span aria-hidden className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-gold" />}
+              {t}
+              {narrow === t && <span aria-hidden className="absolute inset-x-3 bottom-0 h-0.5 bg-gold" />}
             </button>
           ))}
         </div>
-        <div className="p-4" role="tabpanel">
-          {!scene ? (
-            <p className="text-sm text-text-muted">The tools open once the replay has loaded.</p>
-          ) : tab === 'clip' ? (
-            <ClipPanel
-              inMs={inMs}
-              outMs={outMs}
-              duration={duration}
-              onSetIn={setInHere}
-              onSetOut={setOutHere}
-              onGo={seek}
-              onWhole={() => {
-                setIn(0);
-                setOut(duration);
-              }}
-              onSuggest={
-                events.length
-                  ? () => {
-                      const h = suggestHighlight(events, duration);
-                      if (!h) return;
-                      setIn(h.inMs);
-                      setOut(h.outMs);
-                      seek(h.inMs);
-                      flash('Trimmed to the busiest stretch');
-                    }
-                  : null
-              }
-              loop={loop}
-              onLoop={setLoop}
-              camera={camera}
-              onCamera={setCamera}
-              cameraChoices={choices}
-              hud={hud}
-              onHud={setHud}
-              hasUi={hasUi}
-              aspect={aspect}
-              onAspect={setAspect}
-              quality={quality}
-              onQuality={setQuality}
-              titleOn={titleOn}
-              onTitleOn={setTitleOn}
-              title={title}
-              onTitle={setTitle}
-              endOn={endOn}
-              onEndOn={setEndOn}
-              outLength={outLen}
-              onPreview={() => openJob('preview')}
-              onExport={() => openJob('export')}
-              onAddToSequence={addToSequence}
-              sequenceCount={draft.segments.length}
-            />
-          ) : tab === 'effects' ? (
-            <EffectsPanel
-              effects={effects}
-              selected={selectedFx}
-              onSelect={setSelectedFx}
-              onAdd={addEffect}
-              onChange={changeEffect}
-              onRemove={removeEffect}
-              onGo={seek}
-              playhead={() => pb?.time() ?? 0}
-              onCentreOnYou={scene.me ? youOnScreen : null}
-              aspect={aspect}
-            />
-          ) : tab === 'look' ? (
-            <LookPanel look={look} onLook={setLook} />
-          ) : tab === 'stitch' ? (
-            <StitchPanel
-              replayId={id}
-              draft={draft}
-              setDraft={setDraft}
-              lengths={segmentLengths(draft.segments)}
-              signedIn={signedIn}
-              onAddCurrent={addToSequence}
-              onLoadSegment={loadSegment}
-              onUpdateSegment={updateSegment}
-              onPreview={() => openSequenceJob('preview')}
-              onExport={() => openSequenceJob('export')}
-            />
-          ) : (
-            <SharePanel replayId={id} info={fixture ? null : share} playhead={() => pb?.time() ?? 0} />
-          )}
-        </div>
-      </aside>
 
-      {job && scene && <RenderDialog job={job} mainId={id} mainScene={scene} fixture={fixture} onClose={() => setJob(null)} />}
+        {/* Timeline (bottom, full width) */}
+        <section className="order-2 min-h-0 border-t border-card-border bg-card-bg max-lg:h-72 lg:order-none lg:col-span-3 lg:row-start-2">
+          <StudioTimeline
+            segments={segs}
+            lengths={lengths}
+            maps={maps}
+            active={ai}
+            durationOf={durationOf}
+            eventsOf={eventsOf}
+            hiddenKinds={hiddenKinds}
+            kindCounts={counts}
+            onToggleKind={(k) =>
+              setHiddenKinds((s) => {
+                const n = new Set(s);
+                if (n.has(k)) n.delete(k);
+                else n.add(k);
+                return n;
+              })
+            }
+            cameraLabel={(s) => (s.replayId === seg?.replayId ? choices : cameraChoices(!!scenes.get(s.replayId)?.cam.recorded)).find((c) => c.value === s.camera)?.label ?? s.camera}
+            selectedFx={selectedFx}
+            clock={clock}
+            onSeek={seek}
+            onSelect={(i) => i !== ai && goTo(i)}
+            onTrim={(i, a, b) => {
+              patchSeg({ inMs: a, outMs: b }, i);
+              if (i === ai) seekScene(a !== segs[i].inMs ? a : b - 1);
+            }}
+            onMove={moveClip}
+            onRemove={removeClip}
+            onTransition={(i, tr) => patchSeg({ transition: tr }, i)}
+            onSelectEffect={(i, fxId) => {
+              if (i !== ai) goTo(i);
+              setSelectedFx(fxId);
+              if (fxId) pickMode('edit');
+            }}
+            onEffectChange={(i, fx) => changeEffect(fx, i)}
+            onDropReplay={(rid, index) => {
+              const r = rid === id ? { id, title: replayTitle, ticks: null } : dragged.get(rid);
+              if (r) addReplay(r, index);
+            }}
+          />
+        </section>
+      </div>
+
+      {/* Status bar */}
+      <footer className="flex h-6 shrink-0 items-center gap-3 border-t border-card-border bg-brown-dark px-3 text-[11px] text-text-dim">
+        <span className={saveState === 'saved' ? 'text-accent-green-light' : ''}>{saveState === 'saved' ? 'Saved' : signedIn ? 'Not saved, kept in this browser' : 'Kept in this browser'}</span>
+        {setAside && (
+          <span className="flex items-center gap-1.5 text-text-muted">
+            Your earlier video ({setAside.segments.length} clip{setAside.segments.length === 1 ? '' : 's'}) was set aside.
+            <button
+              type="button"
+              className="text-gold hover:text-gold-light"
+              onClick={() => {
+                setDraft(setAside);
+                setSetAside(null);
+                setActive(0);
+              }}
+            >
+              Bring it back
+            </button>
+          </span>
+        )}
+        <span className="ml-auto hidden tabular-nums md:inline">{seg ? `${seg.label || `Replay ${seg.replayId}`}, ${formatClock(seg.inMs)} to ${formatClock(seg.outMs)}` : ''}</span>
+        <span className="hidden lg:inline">Space plays, I and O trim, ? for every key</span>
+      </footer>
+
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
+      {job && scenes.size > 0 && <RenderDialog job={job} loaded={scenes} fixture={fixture} onClose={() => setJob(null)} />}
     </div>
   );
 }
