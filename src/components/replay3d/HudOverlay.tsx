@@ -129,7 +129,7 @@ export default function HudOverlay({
       const frame = lib.hud.hudFrame(timeline, t);
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
-      const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
+      const layout = { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}`;
       if (tabsKey !== lastKey) {
