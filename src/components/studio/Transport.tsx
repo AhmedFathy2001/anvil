@@ -66,17 +66,26 @@ export default function Transport(p: {
         <IconButton icon="stepFwd" label="One tick on" kbd="→" onClick={() => p.onStep(1)} disabled={!p.ready} size="sm" />
         <IconButton icon="nextEvent" label="Next moment" kbd="]" onClick={() => p.onJump(1)} disabled={!p.ready} size="sm" />
       </div>
-      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
+      <div className="flex min-w-0 flex-1 items-center justify-end gap-1.5 overflow-hidden">
         <TimeReadout clock={p.clock} total={p.total} />
         {p.clipCount > 1 && (
           <span className="hidden whitespace-nowrap text-[11px] tabular-nums text-text-dim 2xl:inline">
             clip {p.clipIndex + 1} of {p.clipCount}
           </span>
         )}
-        <span aria-hidden className="mx-1 hidden h-4 w-px bg-card-border xl:block" />
-        <span className="hidden xl:inline-flex">
+        <span aria-hidden className="mx-1 hidden h-4 w-px bg-card-border 2xl:block" />
+        <span className="hidden 2xl:inline-flex">
           <Segmented label="Speed" value={String(p.speed)} onChange={(v) => p.onSpeed(Number(v))} options={SPEEDS.map((s) => ({ value: String(s), label: `${s}x` }))} />
         </span>
+        <button
+          type="button"
+          onClick={() => p.onSpeed(SPEEDS[(SPEEDS.indexOf(p.speed as (typeof SPEEDS)[number]) + 1) % SPEEDS.length])}
+          title="Speed (click to change)"
+          aria-label={`Speed ${p.speed}x, click to change`}
+          className="h-7 rounded-sm border border-card-border px-1.5 font-mono text-[11px] tabular-nums text-text-muted hover:text-foreground 2xl:hidden"
+        >
+          {p.speed}x
+        </button>
         <IconButton icon="loop" label="Loop the clip" kbd="L" active={p.loop} onClick={p.onLoop} disabled={!p.ready} size="sm" />
         <span className="hidden rounded-sm border border-card-border px-1 text-[10px] tabular-nums text-text-dim md:inline" title="Video shape">
           {p.aspect}
