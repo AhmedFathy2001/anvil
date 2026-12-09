@@ -7,17 +7,17 @@
  *   - No WebCodecs: MediaRecorder → WebM. That one records in real time, so frames are paced to the
  *     wall clock and the export takes as long as the clip.
  *
- * No audio yet. `audio` is the hook for a voice track later (mp4-muxer takes an AAC/Opus track).
+ * Audio: `audio` (a finished mixdown, planar PCM) goes in as an AAC track, or Opus when the browser
+ * has no AAC encoder, on the WebCodecs path only. The MediaRecorder fallback stays silent.
  */
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 
 import { bitrateFor, codecCandidates, EXPORT_FPS, frameTime, type CodecChoice } from './formats';
 
-export interface EncodeAudioHook {
-  /** Not used yet: a later step mixes a voice track in here. */
-  codec: 'aac' | 'opus';
+/** A finished mixdown to put under the video: one Float32Array per channel, all the same length. */
+export interface EncodeAudio {
   sampleRate: number;
-  numberOfChannels: number;
+  channels: Float32Array[];
 }
 
 export interface EncodeOptions {
@@ -31,7 +31,7 @@ export interface EncodeOptions {
   onProgress?: (done: number, total: number) => void;
   /** Skip WebCodecs and use MediaRecorder (tests the fallback). */
   forceFallback?: boolean;
-  audio?: EncodeAudioHook;
+  audio?: EncodeAudio;
 }
 
 export interface EncodedClip {
@@ -42,6 +42,8 @@ export interface EncodedClip {
   codec: string;
   frames: number;
   ms: number;
+  /** The audio track's codec, or null for a silent file. */
+  audioCodec?: string | null;
 }
 
 const abortError = () => new DOMException('Export cancelled', 'AbortError');
@@ -85,11 +87,65 @@ export async function encodeFrames(o: EncodeOptions): Promise<EncodedClip> {
   throw new Error('This browser can’t make videos (no WebCodecs or MediaRecorder).');
 }
 
+type AudioChoice = { config: AudioEncoderConfig; mux: 'aac' | 'opus' };
+
+/** The first audio encoder the browser has for this mixdown: AAC, else Opus. */
+async function pickAudio(a: EncodeAudio | undefined): Promise<AudioChoice | null> {
+  if (!a || !a.channels.length || !a.channels[0].length || typeof AudioEncoder === 'undefined' || typeof AudioData === 'undefined') return null;
+  const base = { sampleRate: a.sampleRate, numberOfChannels: a.channels.length, bitrate: 128_000 };
+  for (const [codec, mux] of [
+    ['mp4a.40.2', 'aac'],
+    ['opus', 'opus'],
+  ] as const) {
+    try {
+      const config = { ...base, codec };
+      if ((await AudioEncoder.isConfigSupported(config)).supported) return { config, mux };
+    } catch {
+      // Unknown codec string: try the next.
+    }
+  }
+  return null;
+}
+
+/** Encodes the whole mixdown into the muxer's audio track. */
+async function encodeAudio(muxer: Muxer<ArrayBufferTarget>, a: EncodeAudio, choice: AudioChoice, signal?: AbortSignal): Promise<void> {
+  let failed: Error | null = null;
+  const enc = new AudioEncoder({
+    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    error: (e) => {
+      failed = e instanceof Error ? e : new Error(String(e));
+    },
+  });
+  enc.configure(choice.config);
+  const n = a.channels[0].length;
+  const ch = a.channels.length;
+  const step = 4096;
+  try {
+    for (let i = 0; i < n; i += step) {
+      if (signal?.aborted) throw abortError();
+      if (failed) throw failed;
+      const frames = Math.min(step, n - i);
+      const data = new Float32Array(frames * ch);
+      for (let c = 0; c < ch; c++) data.set(a.channels[c].subarray(i, i + frames), c * frames);
+      const ad = new AudioData({ format: 'f32-planar', sampleRate: a.sampleRate, numberOfFrames: frames, numberOfChannels: ch, timestamp: Math.round((i / a.sampleRate) * 1e6), data });
+      enc.encode(ad);
+      ad.close();
+      while (enc.encodeQueueSize > 8) await new Promise((r) => setTimeout(r, 1));
+    }
+    await enc.flush();
+    if (failed) throw failed;
+  } finally {
+    if (enc.state !== 'closed') enc.close();
+  }
+}
+
 async function encodeWebCodecs(o: EncodeOptions, choice: CodecChoice, fps: number): Promise<EncodedClip> {
   const { width, height } = o.canvas;
+  const audio = await pickAudio(o.audio);
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
     video: { codec: choice.mux, width, height, frameRate: fps },
+    ...(audio && o.audio ? { audio: { codec: audio.mux, numberOfChannels: o.audio.channels.length, sampleRate: o.audio.sampleRate } } : {}),
     fastStart: 'in-memory',
     firstTimestampBehavior: 'offset',
   });
@@ -120,9 +176,10 @@ async function encodeWebCodecs(o: EncodeOptions, choice: CodecChoice, fps: numbe
   } finally {
     if (encoder.state !== 'closed') encoder.close();
   }
+  if (audio && o.audio) await encodeAudio(muxer, o.audio, audio, o.signal);
   muxer.finalize();
   const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
-  return { blob, mime: 'video/mp4', container: 'mp4', codec: choice.codec, frames: o.frames, ms: (o.frames * 1000) / fps };
+  return { blob, mime: 'video/mp4', container: 'mp4', codec: choice.codec, frames: o.frames, ms: (o.frames * 1000) / fps, audioCodec: audio ? audio.config.codec : null };
 }
 
 function recorderMime(): string {

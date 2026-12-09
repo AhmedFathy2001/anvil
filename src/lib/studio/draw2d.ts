@@ -6,6 +6,7 @@
 import { PALETTE, type OverlayFonts } from '@/lib/replay3d/overlay';
 
 import { GRADE_PRESETS, type CaptionShown, type Look } from './effects';
+import type { BlendKind } from './sequence';
 
 type Ctx2D = CanvasRenderingContext2D;
 
@@ -132,4 +133,71 @@ export function drawVeil(ctx: Ctx2D, w: number, h: number, black: number, white:
     ctx.fillStyle = `rgba(255,248,232,${Math.min(1, white)})`;
     ctx.fillRect(0, 0, w, h);
   }
+}
+
+/** Ease in and out (smoothstep), for wipes and slides. */
+export const easeInOut = (p: number) => {
+  const x = Math.min(1, Math.max(0, p));
+  return x * x * (3 - 2 * x);
+};
+
+/** How much of the outgoing frame a blend still shows, 0..1, at progress `p` (pure: the tests read it). */
+export function outgoingShare(kind: BlendKind, p: number): number {
+  const e = easeInOut(p);
+  switch (kind) {
+    case 'crossfade':
+      return 1 - Math.min(1, Math.max(0, p));
+    case 'zoom':
+      return 1 - e;
+    case 'wipeLeft':
+    case 'wipeRight':
+    case 'slide':
+      return 1 - e;
+  }
+}
+
+/**
+ * A blend: the outgoing segment's held last frame (`from`, any size, drawn to w×h) laid over the
+ * incoming picture already on ctx, at progress p (0: all `from`, 1: all the new one).
+ *   crossfade: dissolves. wipeLeft / wipeRight: a soft edge sweeps across. slide: the old frame slides
+ *   away to the left, a shadow on its edge. zoom: the old frame rushes at you, blurring, as it fades.
+ */
+export function drawOutgoing(ctx: Ctx2D, w: number, h: number, kind: BlendKind, p: number, from: CanvasImageSource): void {
+  const share = outgoingShare(kind, p);
+  if (share <= 0) return;
+  ctx.save();
+  if (kind === 'crossfade') {
+    ctx.globalAlpha = share;
+    ctx.drawImage(from, 0, 0, w, h);
+  } else if (kind === 'wipeLeft' || kind === 'wipeRight') {
+    // The old picture keeps the part the edge hasn't crossed yet.
+    const keep = w * share;
+    const x0 = kind === 'wipeLeft' ? 0 : w - keep;
+    ctx.beginPath();
+    ctx.rect(x0, 0, keep, h);
+    ctx.clip();
+    ctx.drawImage(from, 0, 0, w, h);
+    ctx.restore();
+    ctx.save();
+    // A soft light line on the edge.
+    const edge = kind === 'wipeLeft' ? keep : w - keep;
+    const g = ctx.createLinearGradient(edge - w * 0.02, 0, edge + w * 0.02, 0);
+    g.addColorStop(0, 'rgba(255,240,200,0)');
+    g.addColorStop(0.5, `rgba(255,240,200,${0.55 * Math.sin(Math.PI * Math.min(1, p))})`);
+    g.addColorStop(1, 'rgba(255,240,200,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(edge - w * 0.02, 0, w * 0.04, h);
+  } else if (kind === 'slide') {
+    const x = -w * (1 - share);
+    ctx.shadowColor = 'rgba(0,0,0,0.7)';
+    ctx.shadowBlur = w * 0.03;
+    ctx.shadowOffsetX = w * 0.008;
+    ctx.drawImage(from, x, 0, w, h);
+  } else {
+    const s = 1 + 0.6 * (1 - share);
+    if (canvasFilterSupported()) ctx.filter = `blur(${Math.round((1 - share) * Math.max(4, w / 90))}px)`;
+    ctx.globalAlpha = share;
+    ctx.drawImage(from, (w - w * s) / 2, (h - h * s) / 2, w * s, h * s);
+  }
+  ctx.restore();
 }

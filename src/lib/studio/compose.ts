@@ -12,14 +12,53 @@
 import * as THREE from 'three';
 
 import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
-import { encodeFrames, EXPORT_FPS, frameCount, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
+import { encodeFrames, EXPORT_FPS, type EncodeAudio, frameCount, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
 import { drawOverlay, outputLength, type Branding, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
-import { drawCaptions, drawGraded, drawLook, drawVeil } from './draw2d';
+import { drawCaptions, drawGraded, drawLook, drawOutgoing, drawVeil } from './draw2d';
 import { buildTimeMap, captionsAt, sceneAt, zoomAt, zoomRect, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
+import { mixPlan, type VoiceClip } from './voice';
+
+type Stage = { canvas: HTMLCanvasElement | null };
+
+/** A scratch canvas of w×h (made once, resized when asked for another size). */
+function scratch(st: Stage, w: number, h: number): CanvasRenderingContext2D | null {
+  st.canvas ??= document.createElement('canvas');
+  if (st.canvas.width !== w || st.canvas.height !== h) {
+    st.canvas.width = w;
+    st.canvas.height = h;
+  }
+  return st.canvas.getContext('2d');
+}
+
+/**
+ * One segment's finished picture at scene ms `sceneMs` onto ctx (w×h): the scene through its camera,
+ * its layers, then the punch-in, grade, captions and look. No veil, no branding.
+ */
+export function paintSegment(ctx: Ctx2D, w: number, h: number, seg: Segment, src: StudioSource, sceneMs: number, fonts: OverlayFonts, camera: THREE.PerspectiveCamera, stage: Stage): void {
+  const sctx = scratch(stage, w, h);
+  if (!sctx || !stage.canvas) return;
+  src.playback.seek(sceneMs);
+  src.playback.update();
+  const pose = presetPose(src, seg.camera, seg, sceneMs, w / h);
+  if (pose) applyPose(camera, pose);
+  else {
+    const vc = src.viewportCamera();
+    camera.position.copy(vc.position);
+    camera.quaternion.copy(vc.quaternion);
+    camera.fov = vc.fov;
+    camera.updateProjectionMatrix();
+  }
+  const gl = renderScene(src.renderer, camera, w, h);
+  sctx.drawImage(gl, 0, 0, w, h);
+  for (const layer of src.layers(seg.hud)) layer(sctx, camera, w, h, sceneMs);
+  drawGraded(ctx, stage.canvas, w, h, zoomRect(zoomAt(seg.effects, sceneMs)), seg.look);
+  drawCaptions(ctx, w, h, captionsAt(seg.effects, sceneMs), fonts, seg.look.letterbox);
+  drawLook(ctx, w, h, seg.look);
+}
 
 type Ctx2D = CanvasRenderingContext2D;
 
@@ -65,17 +104,19 @@ export interface Composer {
 export function makeComposer(job: ComposeJob): Composer {
   const maps: TimeMap[] = job.segments.map((s) => buildTimeMap(s));
   const lengths = segmentLengths(job.segments);
-  const transitions = job.segments.map((s) => s.transition);
   const body = sequenceLength(lengths);
   const length = outputLength(body, job.branding);
   const camera = new THREE.PerspectiveCamera(45, 16 / 9, 0.1, 500);
-  let stage: HTMLCanvasElement | null = null;
+  const stage: Stage = { canvas: null };
+  const held: Stage = { canvas: null };
 
   const where = (t: number) => {
-    const at = sequenceAt(lengths, transitions, Math.min(t, Math.max(0, body - 1)));
+    const at = sequenceAt(lengths, job.segments, Math.min(t, Math.max(0, body - 1)));
     const map = maps[at.index];
     return { index: at.index, sceneMs: map ? sceneAt(map, at.local).sceneMs : 0, veil: at };
   };
+  /** The scene ms of segment i's last frame (a blend holds it). */
+  const lastScene = (i: number) => (maps[i] ? sceneAt(maps[i], Math.max(0, lengths[i] - 1)).sceneMs : 0);
 
   return {
     length,
@@ -91,32 +132,22 @@ export function makeComposer(job: ComposeJob): Composer {
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, w, h);
       if (!seg || !src) return;
-      stage ??= document.createElement('canvas');
-      if (stage.width !== w || stage.height !== h) {
-        stage.width = w;
-        stage.height = h;
+      // A blend: the outgoing segment's last frame first (it may share this replay's playback), then the live one under it.
+      const blend = t < body ? veil.blend : null;
+      const fromSeg = blend ? job.segments[blend.from] : null;
+      const fromSrc = fromSeg ? job.sources.get(fromSeg.replayId) : null;
+      let fromFrame: HTMLCanvasElement | null = null;
+      if (blend && fromSeg && fromSrc) {
+        const hctx = scratch(held, w, h);
+        if (hctx) {
+          hctx.fillStyle = '#000';
+          hctx.fillRect(0, 0, w, h);
+          paintSegment(hctx, w, h, fromSeg, fromSrc, lastScene(blend.from), job.fonts, camera, stage);
+          fromFrame = held.canvas;
+        }
       }
-      const sctx = stage.getContext('2d');
-      if (!sctx) return;
-
-      src.playback.seek(sceneMs);
-      src.playback.update();
-      const pose = presetPose(src, seg.camera, seg, sceneMs, w / h);
-      if (pose) applyPose(camera, pose);
-      else {
-        const vc = src.viewportCamera();
-        camera.position.copy(vc.position);
-        camera.quaternion.copy(vc.quaternion);
-        camera.fov = vc.fov;
-        camera.updateProjectionMatrix();
-      }
-      const gl = renderScene(src.renderer, camera, w, h);
-      sctx.drawImage(gl, 0, 0, w, h);
-      for (const layer of src.layers(seg.hud)) layer(sctx, camera, w, h, sceneMs);
-
-      drawGraded(ctx, stage, w, h, zoomRect(zoomAt(seg.effects, sceneMs)), seg.look);
-      drawCaptions(ctx, w, h, captionsAt(seg.effects, sceneMs), job.fonts, seg.look.letterbox);
-      drawLook(ctx, w, h, seg.look);
+      paintSegment(ctx, w, h, seg, src, sceneMs, job.fonts, camera, stage);
+      if (blend && fromFrame) drawOutgoing(ctx, w, h, blend.kind, blend.p, fromFrame);
       if (t < body) drawVeil(ctx, w, h, veil.black, veil.white);
       // The branding runs on the whole output: title over the opening, the end card after the body.
       drawOverlay(ctx, w, h, { t, clipMs: body, inMs: 0, branding: job.branding, fonts: job.fonts, interfaceShown: seg.hud });
@@ -124,8 +155,78 @@ export function makeComposer(job: ComposeJob): Composer {
   };
 }
 
+/**
+ * A still of segment `seg` at scene ms `sceneMs`, w×h, drawn the way the export draws it (no
+ * branding). Drives the scene's renderer for a moment: holds its live loop, renders, puts its time and
+ * size back and redraws it, all before the browser paints, so an on-page view never shows it. Only
+ * while its playback is paused (null otherwise).
+ */
+export function stillOf(src: StudioSource, seg: Segment, sceneMs: number, w: number, h: number, fonts: OverlayFonts): HTMLCanvasElement | null {
+  const pb = src.playback;
+  if (pb.playing()) return null;
+  const out = document.createElement('canvas');
+  out.width = w;
+  out.height = h;
+  const ctx = out.getContext('2d');
+  if (!ctx) return null;
+  const keep = pb.time();
+  const undo = holdLiveLoop(src.renderer);
+  try {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, h);
+    paintSegment(ctx, w, h, seg, src, sceneMs, fonts, new THREE.PerspectiveCamera(45, w / h, 0.1, 500), { canvas: null });
+  } finally {
+    pb.seek(keep);
+    pb.update();
+    undo();
+    src.renderer.renderOnce(performance.now());
+  }
+  return out;
+}
+
+/** Voice clips for an export: their placing and their recordings. */
+export interface VoiceTrack {
+  clips: readonly VoiceClip[];
+  blobs: ReadonlyMap<string, Blob>;
+}
+
+const MIX_RATE = 48_000;
+
+/** The voice clips mixed down to stereo PCM over `outputMs` (null when there's nothing to hear). */
+export async function mixVoice(v: VoiceTrack, outputMs: number): Promise<EncodeAudio | null> {
+  const plan = mixPlan(v.clips, outputMs);
+  if (!plan.length || typeof OfflineAudioContext === 'undefined') return null;
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((outputMs / 1000) * MIX_RATE)), MIX_RATE);
+  const decoded = new Map<string, AudioBuffer>();
+  for (const p of plan) {
+    const blob = v.blobs.get(p.id);
+    if (!blob || decoded.has(p.id)) continue;
+    try {
+      decoded.set(p.id, await ctx.decodeAudioData(await blob.arrayBuffer()));
+    } catch {
+      // Unreadable: left out of the mix.
+    }
+  }
+  let any = false;
+  for (const p of plan) {
+    const buf = decoded.get(p.id);
+    if (!buf) continue;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const gain = ctx.createGain();
+    gain.gain.value = p.gain;
+    src.connect(gain).connect(ctx.destination);
+    src.start(p.when, p.offset, p.duration);
+    any = true;
+  }
+  if (!any) return null;
+  const out = await ctx.startRendering();
+  return { sampleRate: out.sampleRate, channels: [out.getChannelData(0), out.getChannelData(1)] };
+}
+
 export interface StudioExport {
   job: ComposeJob;
+  voice?: VoiceTrack;
   aspect: Aspect;
   quality: Quality;
   signal?: AbortSignal;
@@ -143,7 +244,9 @@ export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
   const composer = makeComposer(o.job);
   const fps = EXPORT_FPS;
   const frames = frameCount(composer.length, fps);
+  const audio = o.voice ? await mixVoice(o.voice, (frames * 1000) / fps) : null;
   return encodeFrames({
+    audio: audio ?? undefined,
     canvas,
     frames,
     fps,

@@ -5,13 +5,39 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
 import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
-import { drawCaptions, drawLook } from '@/lib/studio/draw2d';
-import { buildTimeMap, captionsAt, DEFAULT_LOOK, freezeCrossed, GRADE_PRESETS, newEffectId, outAt, rateAt, sceneAt, sortEffects, zoomAt, zoomRect, type Effect, type EffectKind } from '@/lib/studio/effects';
+import type * as ComposeMod from '@/lib/studio/compose';
+import type { StudioSource } from '@/lib/studio/compose';
+import { drawCaptions, drawLook, drawOutgoing, drawVeil } from '@/lib/studio/draw2d';
+import { buildTimeMap, captionsAt, DEFAULT_LOOK, MAX_EFFECTS, freezeCrossed, GRADE_PRESETS, newEffectId, outAt, rateAt, sceneAt, sortEffects, zoomAt, zoomRect, type Effect, type EffectKind } from '@/lib/studio/effects';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
-import { fitSegments, MAX_SEGMENTS, MAX_SOURCES, segmentLengths, sequenceAt, sourcesOf, type AspectId, type Segment, type SegmentCamera } from '@/lib/studio/sequence';
+import { VOICE_CLIP_MAX_MS, voicesAt } from '@/lib/studio/voice';
+import { parseSubtitles, placeCues, sequenceCues, SUBTITLE_FILE_MAX, toSrt } from '@/lib/studio/subtitles';
+import {
+  activeAfterMove,
+  canSplit,
+  clampTransitionMs,
+  duplicateSegment,
+  fitSegments,
+  isBlend,
+  MAX_SEGMENTS,
+  MAX_SOURCES,
+  moveSegment,
+  segmentLengths,
+  sequenceAt,
+  sourcesOf,
+  splitSegment,
+  TRANSITION_LABELS,
+  TRANSITIONS,
+  transitionMsOf,
+  type AspectId,
+  type Segment,
+  type SegmentCamera,
+  type Transition,
+} from '@/lib/studio/sequence';
 
 import { formatClock, makeClock } from './clock';
+import ContextMenu, { menuPoint, type MenuItem, type MenuState } from './ContextMenu';
 import Inspector from './Inspector';
 import MediaPanel, { dragged, type SaveState } from './MediaPanel';
 import { cameraChoices, type ShareInfo } from './panels';
@@ -22,6 +48,7 @@ import TopBar, { type Mode } from './TopBar';
 import Transport from './Transport';
 import { useEditHistory } from './useEditHistory';
 import { useSequenceDraft, type DraftState } from './useSequenceDraft';
+import { useVoiceClips } from './useVoiceClips';
 
 const TICK = 600;
 const SPEEDS = [0.25, 0.5, 1, 2] as const;
@@ -29,6 +56,20 @@ const ASPECT_RATIO: Record<AspectId, number> = { '16:9': 16 / 9, '9:16': 9 / 16,
 /** A camera picked by hand glides to its new shot over this long (the video itself cuts per clip). */
 const CAMERA_BLEND_MS = 500;
 const NO_EVENTS: readonly ReplayEvent[] = [];
+/** Quick picks for a transition's length in its menu, ms. */
+const TRANSITION_PICKS = [300, 500, 700, 1000, 1500];
+/** Clip thumbnails, px (16:9 whatever the video's shape: they show the scene). */
+const THUMB_W = 128;
+const THUMB_H = 72;
+
+/** What a clip's thumbnail shows: its replay, in-point, camera and look. */
+const thumbKey = (s: Segment) => JSON.stringify([s.replayId, Math.round(s.inMs), s.camera, s.hud, s.look]);
+/** What a clip's held last frame (a blend out of it) depends on. */
+const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.look, s.effects, aspect]);
+const typingIn = (t: EventTarget | null) => {
+  const el = t as HTMLElement | null;
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+};
 
 type NarrowTab = 'media' | Mode;
 type Snapshot = Pick<DraftState, 'title' | 'aspect' | 'segments'>;
@@ -77,6 +118,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const [toast, setToast] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>('empty');
   const [setAside, setSetAside] = useState<DraftState | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [selectedTr, setSelectedTr] = useState<number | null>(null);
+  const [thumbs, setThumbs] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [stillTick, setStillTick] = useState(0);
+  const [srcTick, setSrcTick] = useState(0);
+  const voice = useVoiceClips();
+  const [selectedVoice, setSelectedVoice] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
 
   const viewport = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -143,10 +193,108 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     free: false,
     wasPlaying: false,
     scene: scene as ViewerScene | null,
+    segs: segs as readonly Segment[],
+    lengths: lengths as readonly number[],
+    stilling: false,
   });
   useEffect(() => {
-    Object.assign(live.current, { seg, ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene });
+    Object.assign(live.current, { seg, ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
   });
+
+  // ── Stills: clip thumbnails, and each clip's last frame for a blend out of it ─────────────────
+  // Drawn by the export's own code (compose.stillOf) from the loaded scenes, while they're paused.
+  const held = useRef(new Map<string, HTMLCanvasElement>());
+  const srcs = useRef(new Map<number, StudioSource>());
+  const composeMod = useRef<typeof ComposeMod | null>(null);
+  useEffect(() => {
+    let gone = false;
+    void Promise.all([import('@/lib/studio/compose'), import('@/lib/studio/sources')]).then(async ([c, so]) => {
+      composeMod.current = c;
+      for (const [rid, sc] of scenes) {
+        if (srcs.current.get(rid)?.playback === sc.playback) continue;
+        const src = await so.sourceOf(sc);
+        if (gone) return;
+        srcs.current.set(rid, src);
+      }
+      for (const rid of [...srcs.current.keys()]) if (!scenes.has(rid)) srcs.current.delete(rid);
+      if (!gone) setSrcTick((n) => n + 1);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [scenes]);
+  const heldSize = () => {
+    const r = ASPECT_RATIO[aspect];
+    return r >= 1 ? { w: 960, h: Math.round(960 / r) } : { w: Math.round(720 * r), h: 720 };
+  };
+  /** Clip i's held last frame, made now if missing (its playback must be paused). */
+  const makeHeld = (i: number): boolean => {
+    const s = segs[i];
+    const c = composeMod.current;
+    const src = s && srcs.current.get(s.replayId);
+    if (!s || !c || !src || !maps[i]) return false;
+    const k = heldKey(s, aspect);
+    if (held.current.has(k)) return true;
+    const { w, h } = heldSize();
+    live.current.stilling = true;
+    try {
+      const still = c.stillOf(src, s, sceneAt(maps[i], Math.max(0, lengths[i] - 1)).sceneMs, w, h, pageFonts());
+      if (!still) return false;
+      held.current.set(k, still);
+      return true;
+    } finally {
+      live.current.stilling = false;
+    }
+  };
+  // While paused, a few stills at a time until every clip has its thumbnail and every blend its held frame.
+  useEffect(() => {
+    if (playing || job) return;
+    const timer = window.setTimeout(() => {
+      const c = composeMod.current;
+      if (!c) return;
+      const fonts = pageFonts();
+      let budget = 3;
+      let made = false;
+      const nextThumbs = new Map<string, string>();
+      const wantHeld = new Set<string>();
+      live.current.stilling = true;
+      try {
+        segs.forEach((s, i) => {
+          const tk = thumbKey(s);
+          const have = thumbs.get(tk);
+          if (have) nextThumbs.set(tk, have);
+          const src = srcs.current.get(s.replayId);
+          if (!have && src && budget > 0) {
+            const still = c.stillOf(src, s, s.inMs, THUMB_W, THUMB_H, fonts);
+            budget--;
+            if (still) {
+              nextThumbs.set(tk, still.toDataURL('image/jpeg', 0.72));
+              made = true;
+            }
+          }
+          if (i + 1 < segs.length && isBlend(segs[i + 1].transition)) {
+            const hk = heldKey(s, aspect);
+            wantHeld.add(hk);
+            if (!held.current.has(hk) && src && budget > 0) {
+              budget--;
+              if (makeHeld(i)) made = true;
+            }
+          }
+        });
+      } finally {
+        live.current.stilling = false;
+      }
+      for (const k of [...held.current.keys()]) if (!wantHeld.has(k)) held.current.delete(k);
+      if (made || nextThumbs.size !== thumbs.size) {
+        setThumbs(nextThumbs);
+        setStillTick((n) => n + 1);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // makeHeld reads segs, maps, lengths and aspect, all listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, job, segs, maps, lengths, aspect, srcTick, stillTick]);
+  const thumbOf = useCallback((s: Segment) => thumbs.get(thumbKey(s)), [thumbs]);
 
   // ── Editing the selected clip ────────────────────────────────────────────────────────────────
   const patchSeg = useCallback((patch: Partial<Segment> | ((s: Segment) => Partial<Segment>), index?: number) => {
@@ -248,7 +396,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const off = pb.onFrame((ms) => {
       const L = live.current;
       const sg = L.seg;
-      if (!sg || L.scene?.playback !== pb) return;
+      if (!sg || L.scene?.playback !== pb || L.stilling) return;
       clock.set(L.start + Math.min(L.len, outAt(L.map, Math.max(sg.inMs, ms))));
       const isPlaying = pb.playing();
       setPlaying((p) => (p === isPlaying ? p : isPlaying || !!L.frozenUntil));
@@ -329,6 +477,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           ctx.clearRect(0, 0, w, h);
           drawCaptions(ctx, w, h, captionsAt(sg.effects, ms), fonts, sg.look.letterbox);
           drawLook(ctx, w, h, sg.look);
+          // The transition, as the export draws it: a dip's veil, or the clip before's held last frame giving way.
+          const m = sequenceAt(L.lengths, L.segs, L.start + Math.min(L.len, outAt(L.map, Math.max(sg.inMs, ms))));
+          if (m.blend && m.index === L.ai) {
+            const from = L.segs[m.blend.from];
+            const still = from ? held.current.get(heldKey(from, L.aspect)) : undefined;
+            if (still) drawOutgoing(ctx, w, h, m.blend.kind, m.blend.p, still);
+            else drawVeil(ctx, w, h, 1 - m.blend.p, 0);
+          }
+          drawVeil(ctx, w, h, m.black, m.white);
         }
       }
     });
@@ -406,8 +563,14 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   useEffect(() => {
     advance.current = () => {
       if (!pb) return;
-      if (ai + 1 < segs.length) goTo(ai + 1, undefined, true);
-      else {
+      if (ai + 1 < segs.length) {
+        // Into a blend: hold this clip's last frame for it (made now if the idle pass hasn't yet).
+        if (isBlend(segs[ai + 1].transition)) {
+          pb.pause();
+          makeHeld(ai);
+        }
+        goTo(ai + 1, undefined, true);
+      } else {
         pb.pause();
         pb.seek(Math.max(segs[ai].inMs, segs[ai].outMs - 1));
       }
@@ -518,22 +681,240 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     flash(`Added ${r.title}`);
   };
   const moveClip = (from: number, to: number) => {
-    setDraft((d) => {
-      const list = [...d.segments];
-      const [m] = list.splice(from, 1);
-      list.splice(to, 0, m);
-      return { ...d, segments: list };
-    });
-    if (from === ai) setActive(to);
-    else if (from < ai && to >= ai) setActive(ai - 1);
-    else if (from > ai && to <= ai) setActive(ai + 1);
+    setDraft((d) => ({ ...d, segments: moveSegment(d.segments, from, to) }));
+    setActive(activeAfterMove(ai, from, to));
   };
   const removeClip = (i: number) => {
     if (segs.length <= 1) return flash('A video needs at least one clip');
     setDraft((d) => ({ ...d, segments: d.segments.filter((_, j) => j !== i) }));
     if (i < ai || (i === ai && ai === segs.length - 1)) setActive(Math.max(0, ai - 1));
     setSelectedFx(null);
+    setSelectedTr(null);
   };
+  const duplicateClip = (i: number) => {
+    const next = duplicateSegment(segs, i);
+    if (!next) return flash(`A video holds ${MAX_SEGMENTS} clips`);
+    setDraft((d) => ({ ...d, segments: duplicateSegment(d.segments, i) ?? d.segments }));
+    if (i < ai) setActive(ai + 1);
+    flash('Duplicated');
+  };
+  /** Scene ms of the playhead inside clip i, or null when the playhead isn't in it or a split there is too close to an end. */
+  const splitPoint = (i: number): number | null => {
+    const s = segs[i];
+    if (!s) return null;
+    let at: number;
+    if (i === ai && pb) at = pb.time();
+    else {
+      const m = sequenceAt(lengths, segs, clock.get());
+      if (m.index !== i || !maps[i]) return null;
+      at = sceneAt(maps[i], m.local).sceneMs;
+    }
+    return canSplit(s, at, segs.length) ? Math.round(at) : null;
+  };
+  const splitClip = (i: number) => {
+    const at = splitPoint(i);
+    if (at == null) return flash('Put the playhead inside the clip to split it');
+    setDraft((d) => ({ ...d, segments: splitSegment(d.segments, i, at) ?? d.segments }));
+    if (i < ai) setActive(ai + 1);
+    flash('Split');
+  };
+  const setTransition = (i: number, patch: { transition?: Transition; transitionMs?: number }) => patchSeg(patch, i);
+  const openReplay = (rid: number) => window.open(`/replay/${rid}`, '_blank', 'noopener');
+
+  // ── Voice clips: recorded or added at the playhead, played with the video, mixed into the export ──
+  const voiceFile = useRef<HTMLInputElement>(null);
+  const rec = useRef<MediaRecorder | null>(null);
+  const addVoice = async (blob: Blob, name: string, at: number) => {
+    const err = await voice.add(blob, name, at);
+    flash(err ?? `Added ${name}`);
+  };
+  const toggleRecord = async () => {
+    if (rec.current) {
+      if (rec.current.state === 'recording') rec.current.stop();
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined' || !navigator.mediaDevices?.getUserMedia) return flash('This browser can’t record sound');
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return flash('No microphone, or it wasn’t allowed');
+    }
+    const r = new MediaRecorder(stream);
+    const chunks: Blob[] = [];
+    const at = Math.round(clock.get());
+    const n = voice.clips.length + 1;
+    const limit = window.setTimeout(() => r.state === 'recording' && r.stop(), VOICE_CLIP_MAX_MS);
+    r.ondataavailable = (e) => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    r.onstop = () => {
+      window.clearTimeout(limit);
+      stream.getTracks().forEach((t) => t.stop());
+      rec.current = null;
+      setRecording(false);
+      if (chunks.length) void addVoice(new Blob(chunks, { type: r.mimeType || 'audio/webm' }), `Voice ${n}`, at);
+    };
+    rec.current = r;
+    r.start();
+    setRecording(true);
+    // Talk over the video as it plays.
+    if (pb && !pb.playing()) togglePlay();
+  };
+  useEffect(() => () => rec.current?.stop(), []);
+  // Played in step with the video's clock; each one re-seeks when it drifts.
+  const audioEls = useRef(new Map<string, HTMLAudioElement>());
+  useEffect(() => {
+    const m = audioEls.current;
+    for (const [vid, blob] of voice.blobs) {
+      if (m.has(vid)) continue;
+      const el = new Audio(URL.createObjectURL(blob));
+      el.preload = 'auto';
+      m.set(vid, el);
+    }
+    for (const [vid, el] of [...m]) {
+      if (voice.blobs.has(vid)) continue;
+      el.pause();
+      URL.revokeObjectURL(el.src);
+      m.delete(vid);
+    }
+  }, [voice.blobs]);
+  useEffect(
+    () => () => {
+      for (const el of audioEls.current.values()) {
+        el.pause();
+        URL.revokeObjectURL(el.src);
+      }
+      audioEls.current.clear();
+    },
+    [],
+  );
+  useEffect(() => {
+    const on = playing && !job;
+    const sync = () => {
+      const sounding = new Map(voicesAt(voice.clips, clock.get()).map((v) => [v.clip.id, v]));
+      for (const [vid, el] of audioEls.current) {
+        const v = sounding.get(vid);
+        if (!on || !v) {
+          if (!el.paused) el.pause();
+          continue;
+        }
+        el.volume = Math.min(1, v.clip.volume);
+        if (el.playbackRate !== speed) el.playbackRate = speed;
+        const want = v.pos / 1000;
+        if (el.paused || Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+        if (el.paused) void el.play().catch(() => {});
+      }
+    };
+    sync();
+    return clock.subscribe(sync);
+  }, [clock, playing, job, speed, voice.clips]);
+  const voiceMenu = (vid: string, e: Pt) => {
+    const c = voice.clips.find((x) => x.id === vid);
+    if (!c) return;
+    openMenu(e, c.name, [
+      { label: 'Edit', onSelect: () => setSelectedVoice(vid) },
+      { label: 'Move to playhead', onSelect: () => voice.update(vid, { at: Math.round(clock.get()) }) },
+      { label: 'Remove', danger: true, onSelect: () => removeVoice(vid) },
+    ]);
+  };
+  const removeVoice = (vid: string) => {
+    voice.remove(vid);
+    if (selectedVoice === vid) setSelectedVoice(null);
+  };
+  const selVoice = voice.clips.find((c) => c.id === selectedVoice) ?? null;
+
+  // ── Caption files ────────────────────────────────────────────────────────────────────────────
+  const captionFile = useRef<HTMLInputElement>(null);
+  const importCaptions = async (f: File) => {
+    if (f.size > SUBTITLE_FILE_MAX) return flash(`Caption files up to ${Math.round(SUBTITLE_FILE_MAX / 1024)} KB`);
+    const r = parseSubtitles(await f.text());
+    if (!r.ok) return flash(r.error);
+    const placed = placeCues(r.cues, segs);
+    let added = 0;
+    let left = 0;
+    const next = segs.map((s, i) => {
+      const room = Math.max(0, MAX_EFFECTS - s.effects.length);
+      const take = (placed[i] ?? []).slice(0, room);
+      added += take.length;
+      left += (placed[i]?.length ?? 0) - take.length;
+      return take.length ? { ...s, effects: sortEffects([...s.effects, ...take]) } : s;
+    });
+    if (!added) return flash('None of those captions fall inside the video');
+    setDraft((d) => ({ ...d, segments: next }));
+    setMode('edit');
+    flash(`Added ${added} caption${added === 1 ? '' : 's'}${left + r.dropped ? `, ${left + r.dropped} left out` : ''}`);
+  };
+  const hasCaptions = segs.some((s) => s.effects.some((e) => e.kind === 'caption'));
+  const exportCaptions = () => {
+    const cues = sequenceCues(segs);
+    if (!cues.length) return flash('No captions to save');
+    const url = URL.createObjectURL(new Blob([toSrt(cues)], { type: 'application/x-subrip' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${fileName(projectTitle || replayTitle)}.srt`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+
+  // ── Right-click menus ────────────────────────────────────────────────────────────────────────
+  type Pt = { clientX: number; clientY: number; currentTarget: EventTarget; preventDefault: () => void };
+  const openMenu = (e: Pt, label: string, items: MenuItem[]) => {
+    e.preventDefault();
+    setMenu({ ...menuPoint(e), label, items });
+  };
+  const transitionItems = (i: number): MenuItem[] => {
+    const s = segs[i];
+    if (!s) return [];
+    const ms = transitionMsOf(s);
+    return [
+      ...TRANSITIONS.map((t): MenuItem => ({ label: TRANSITION_LABELS[t], checked: s.transition === t, onSelect: () => setTransition(i, { transition: t }) })),
+      'separator',
+      { heading: 'Length' },
+      ...TRANSITION_PICKS.map((v): MenuItem => ({ label: `${(v / 1000).toFixed(1)} s`, checked: s.transition !== 'cut' && ms === v, disabled: s.transition === 'cut', onSelect: () => setTransition(i, { transitionMs: v }) })),
+    ];
+  };
+  const clipMenu = (i: number, e: Pt) => {
+    const s = segs[i];
+    if (!s) return;
+    const at = splitPoint(i);
+    openMenu(e, `Clip ${i + 1}`, [
+      { label: 'Jump to start', onSelect: () => goTo(i) },
+      { label: 'Split at playhead', hint: at != null ? formatClock(at) : undefined, disabled: at == null, onSelect: () => splitClip(i) },
+      { label: 'Duplicate', disabled: segs.length >= MAX_SEGMENTS, onSelect: () => duplicateClip(i) },
+      { label: 'Move left', disabled: i === 0, onSelect: () => moveClip(i, i - 1) },
+      { label: 'Move right', disabled: i === segs.length - 1, onSelect: () => moveClip(i, i + 1) },
+      ...(i > 0 ? (['separator', { heading: 'Transition before' }, ...transitionItems(i)] as MenuItem[]) : []),
+      'separator',
+      { label: 'Open source replay', onSelect: () => openReplay(s.replayId) },
+      { label: 'Remove', danger: true, disabled: segs.length <= 1, onSelect: () => removeClip(i) },
+    ]);
+  };
+  const transitionMenu = (i: number, e: Pt) =>
+    openMenu(e, `Transition into clip ${i + 1}`, [{ heading: `Into clip ${i + 1}` }, ...transitionItems(i), 'separator', { label: 'Edit in the inspector', onSelect: () => setSelectedTr(i) }]);
+  const effectMenu = (i: number, fxId: string, e: Pt) => {
+    const fx = segs[i]?.effects.find((x) => x.id === fxId);
+    if (!fx) return;
+    openMenu(e, 'Effect', [
+      {
+        label: 'Edit',
+        onSelect: () => {
+          if (i !== ai) goTo(i);
+          setSelectedFx(fxId);
+          pickMode('edit');
+        },
+      },
+      { label: 'Duplicate', onSelect: () => duplicateEffect(i, fxId) },
+      { label: 'Remove', danger: true, onSelect: () => removeEffectAt(i, fxId) },
+    ]);
+  };
+  const replayMenu = (r: { id: number; title: string; ticks: number | null }, e: Pt) =>
+    openMenu(e, r.title, [
+      { label: 'Add to end', disabled: segs.length >= MAX_SEGMENTS, onSelect: () => addReplay(r) },
+      { label: 'Add after selected', disabled: segs.length >= MAX_SEGMENTS, onSelect: () => addReplay(r, ai + 1) },
+      { label: 'Open', onSelect: () => openReplay(r.id) },
+    ]);
+
   const newProject = () => {
     const s = scenes.get(id);
     if (!s) return;
@@ -564,9 +945,26 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     setMode('edit');
   };
   const changeEffect = (e: Effect, index = ai) => patchSeg((s) => ({ effects: sortEffects(s.effects.map((x) => (x.id === e.id ? e : x))) }), index);
-  const removeEffect = (fxId: string) => {
-    patchSeg((s) => ({ effects: s.effects.filter((x) => x.id !== fxId) }));
+  const removeEffect = (fxId: string) => removeEffectAt(ai, fxId);
+  const removeEffectAt = (i: number, fxId: string) => {
+    patchSeg((s) => ({ effects: s.effects.filter((x) => x.id !== fxId) }), i);
     if (selectedFx === fxId) setSelectedFx(null);
+  };
+  /** A copy of an effect right after the original when it fits in the clip, else on top of it. */
+  const duplicateEffect = (i: number, fxId: string) => {
+    const s = segs[i];
+    const fx = s?.effects.find((x) => x.id === fxId);
+    if (!s || !fx) return;
+    const id = newEffectId();
+    let copy: Effect;
+    if (fx.kind === 'freeze') copy = { ...fx, id, at: fx.at + 600 <= s.outMs ? fx.at + 600 : fx.at };
+    else {
+      const len = fx.to - fx.from;
+      copy = fx.to + len <= s.outMs ? { ...fx, id, from: fx.to, to: fx.to + len } : { ...fx, id };
+    }
+    patchSeg((x) => ({ effects: sortEffects([...x.effects, copy]) }), i);
+    if (i !== ai) goTo(i);
+    setSelectedFx(id);
   };
   const youOnScreen = () => {
     if (!scene || !crop.current || !viewport.current) return null;
@@ -593,14 +991,14 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   // ── Output ───────────────────────────────────────────────────────────────────────────────────
 
   const projectTitle = draft.title.trim();
-  const branding: Branding = useMemo(() => ({ title: projectTitle || undefined, titleCard: titleOn, endCard: endOn, clanName: share?.clanName ?? undefined }), [projectTitle, titleOn, endOn, share]);
+  const branding: Branding = { title: projectTitle || undefined, titleCard: titleOn, endCard: endOn, clanName: share?.clanName ?? undefined };
   const outLen = outputLength(total, branding);
   const clipOutLen = outputLength(lengths[ai] ?? 0, branding);
   const fileName = (stem: string) => `anvil-${(stem || 'video').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'video'}`;
   const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
     if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle) });
+    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined });
   };
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
@@ -609,7 +1007,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const onKey = (e: KeyboardEvent) => {
     if (job) return;
     const t = e.target as HTMLElement | null;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (typingIn(t) || menu) return;
     const k = e.key;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'Z' || k === 'y')) {
       e.preventDefault();
@@ -621,7 +1019,6 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const onCanvas = t?.tagName === 'CANVAS';
     const handled = () => e.preventDefault();
     if (k === ' ' || k === 'k' || k === 'K') {
-      if (t?.tagName === 'BUTTON' && k === ' ') return;
       handled();
       togglePlay();
     } else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !onCanvas && !t?.closest('[role="slider"],[role="radiogroup"],[role="tablist"]')) {
@@ -660,6 +1057,9 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     } else if ((k === 'Delete' || k === 'Backspace') && selectedFx) {
       handled();
       removeEffect(selectedFx);
+    } else if ((k === 'Delete' || k === 'Backspace') && selectedVoice) {
+      handled();
+      removeVoice(selectedVoice);
     } else if (k === 'c' || k === 'C') {
       handled();
       const i = choices.findIndex((c) => c.value === seg.camera);
@@ -689,8 +1089,27 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   });
   useEffect(() => {
     const on = (e: KeyboardEvent) => keyActions.current(e);
+    // Space is play and pause wherever focus is. Caught before anything else sees it: a button left
+    // focused by a click (Add, a clip in the list) would otherwise take Space as another click, adding
+    // the replay again or jumping to that clip instead of playing on from the playhead.
+    const spaceGuard = (e: KeyboardEvent) => e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e.target) && !live.current.busy && !(e.target as HTMLElement | null)?.closest?.('[data-studio-menu],[role="dialog"]');
+    const onSpaceDown = (e: KeyboardEvent) => {
+      if (!spaceGuard(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) keyActions.current(e);
+    };
+    const onSpaceUp = (e: KeyboardEvent) => {
+      if (spaceGuard(e)) e.preventDefault();
+    };
+    window.addEventListener('keydown', onSpaceDown, true);
+    window.addEventListener('keyup', onSpaceUp, true);
     window.addEventListener('keydown', on);
-    return () => window.removeEventListener('keydown', on);
+    return () => {
+      window.removeEventListener('keydown', onSpaceDown, true);
+      window.removeEventListener('keyup', onSpaceUp, true);
+      window.removeEventListener('keydown', on);
+    };
   }, []);
 
   // ── Layout ───────────────────────────────────────────────────────────────────────────────────
@@ -759,6 +1178,9 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       ready={!!scenes.get(id)}
       onSaved={setSaveState}
       onNew={newProject}
+      thumbOf={thumbOf}
+      onClipMenu={clipMenu}
+      onReplayMenu={replayMenu}
     />
   );
 
@@ -830,6 +1252,32 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       onEndOn={setEndOn}
       replayId={seg.replayId}
       share={fixture || seg.replayId !== id ? null : share}
+      voice={
+        selVoice
+          ? {
+              name: selVoice.name,
+              at: selVoice.at,
+              length: selVoice.length,
+              volume: selVoice.volume,
+              onVolume: (v) => voice.update(selVoice.id, { volume: v }),
+              onToPlayhead: () => voice.update(selVoice.id, { at: Math.round(clock.get()) }),
+              onRemove: () => removeVoice(selVoice.id),
+              onClose: () => setSelectedVoice(null),
+            }
+          : null
+      }
+      transition={
+        selectedTr != null && segs[selectedTr] && selectedTr > 0
+          ? {
+              index: selectedTr,
+              kind: segs[selectedTr].transition,
+              ms: transitionMsOf(segs[selectedTr]),
+              onKind: (t) => setTransition(selectedTr, { transition: t }),
+              onMs: (v) => setTransition(selectedTr, { transitionMs: clampTransitionMs(v) }),
+              onClose: () => setSelectedTr(null),
+            }
+          : null
+      }
     />
   ) : (
     <p className="p-3 text-xs text-text-muted">The settings open once the replay has loaded.</p>
@@ -936,15 +1384,44 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
             selectedFx={selectedFx}
             clock={clock}
             onSeek={seek}
-            onSelect={(i) => i !== ai && goTo(i)}
+            onSelect={(i) => {
+              setSelectedTr(null);
+              if (i !== ai) goTo(i);
+            }}
             onTrim={(i, a, b) => {
               patchSeg({ inMs: a, outMs: b }, i);
               if (i === ai) seekScene(a !== segs[i].inMs ? a : b - 1);
             }}
             onMove={moveClip}
             onRemove={removeClip}
-            onTransition={(i, tr) => patchSeg({ transition: tr }, i)}
+            selectedTransition={selectedTr}
+            onSelectTransition={(i) => {
+              setSelectedTr(i);
+              if (i != null) setSelectedFx(null);
+            }}
+            onClipMenu={clipMenu}
+            onTransitionMenu={transitionMenu}
+            onEffectMenu={effectMenu}
+            thumbOf={thumbOf}
+            onImportCaptions={() => captionFile.current?.click()}
+            onExportCaptions={exportCaptions}
+            hasCaptions={hasCaptions}
+            voice={voice.clips}
+            selectedVoice={selectedVoice}
+            onSelectVoice={(vid) => {
+              setSelectedVoice(vid);
+              if (vid) {
+                setSelectedTr(null);
+                setSelectedFx(null);
+              }
+            }}
+            onVoiceChange={voice.update}
+            onVoiceMenu={voiceMenu}
+            recording={recording}
+            onRecord={() => void toggleRecord()}
+            onUploadVoice={() => voiceFile.current?.click()}
             onSelectEffect={(i, fxId) => {
+              setSelectedTr(null);
               if (i !== ai) goTo(i);
               setSelectedFx(fxId);
               if (fxId) pickMode('edit');
@@ -982,6 +1459,33 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       </footer>
 
       {help && <Shortcuts onClose={() => setHelp(false)} />}
+      {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
+      <input
+        ref={voiceFile}
+        type="file"
+        accept="audio/*"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void addVoice(f, f.name.replace(/\.[^.]+$/, ''), Math.round(clock.get()));
+        }}
+      />
+      <input
+        ref={captionFile}
+        type="file"
+        accept=".srt,.vtt,text/vtt,application/x-subrip"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void importCaptions(f);
+        }}
+      />
       {job && scenes.size > 0 && <RenderDialog job={job} loaded={scenes} fixture={fixture} onClose={() => setJob(null)} />}
     </div>
   );

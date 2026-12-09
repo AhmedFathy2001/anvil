@@ -1,17 +1,18 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 import Slider from '@/components/Slider';
 import { effectSpan, outAt, sceneAt, type Effect, type TimeMap } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_KINDS, EVENT_LABELS, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
-import { TRANSITION_HALF_MS, TRANSITION_LABELS, TRANSITIONS, type Segment, type Transition } from '@/lib/studio/sequence';
+import { VOICE_MIN_MS, type VoiceClip } from '@/lib/studio/voice';
+import { isBlend, TRANSITION_GLYPHS, TRANSITION_LABELS, transitionMsOf, type Segment } from '@/lib/studio/sequence';
 
 import { formatClock, useClock, type Clock } from './clock';
 import { Icon, type IconName } from './icons';
 
 const TICK = 600;
-const HEAD_W = 104;
+const HEAD_W = 124;
 const RULER_H = 22;
 const CLIP_H = 44;
 const CAM_H = 20;
@@ -45,6 +46,7 @@ type Drag =
   | { kind: 'trim'; i: number; edge: 'in' | 'out'; x0: number; in0: number; out0: number; msPerPx: number }
   | { kind: 'move'; i: number; x0: number; moving: boolean; to: number }
   | { kind: 'fx'; i: number; id: string; edge: 'from' | 'to' | 'at'; start: number; len: number; map: TimeMap }
+  | { kind: 'voice'; id: string; edge: 'move' | 'in' | 'out'; x0: number; at0: number; offset0: number; length0: number; duration: number }
   | null;
 
 interface Placed {
@@ -86,7 +88,7 @@ function FollowPlayhead({ clock, follow }: { clock: Clock; follow: (t: number) =
 }
 
 /** One effect on its lane: a block over its span (a diamond for a freeze), grips when selected. */
-function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab }: { pl: Placed; selected: boolean; pct: (ms: number) => string; onToggle: () => void; onGrab: (edge: 'from' | 'to' | 'at', e: PointerEvent) => void }) {
+function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab, onMenu }: { pl: Placed; selected: boolean; pct: (ms: number) => string; onToggle: () => void; onGrab: (edge: 'from' | 'to' | 'at', e: PointerEvent) => void; onMenu: (e: MouseEvent) => void }) {
   const { fx, i } = pl;
   if (fx.kind === 'freeze')
     return (
@@ -94,7 +96,11 @@ function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab }: { pl: Placed;
         type="button"
         aria-label={`Freeze frame, clip ${i + 1}`}
         aria-pressed={sel}
-        onPointerDown={(e) => onGrab('at', e)}
+        onPointerDown={(e) => {
+          e.stopPropagation();
+          if (e.button === 0) onGrab('at', e);
+        }}
+        onContextMenu={onMenu}
         className={`absolute z-10 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 border ${EFFECT_TONE.freeze} ${sel ? 'ring-2 ring-white' : ''}`}
         style={{ left: pct(pl.from), top: pl.row * ROW_H + ROW_H / 2 + 2 }}
       />
@@ -107,8 +113,9 @@ function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab }: { pl: Placed;
       aria-label={`${fx.kind} in clip ${i + 1}`}
       onPointerDown={(e) => {
         e.stopPropagation();
-        onToggle();
+        if (e.button === 0) onToggle();
       }}
+      onContextMenu={onMenu}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -121,66 +128,77 @@ function EffectBlock({ pl, selected: sel, pct, onToggle, onGrab }: { pl: Placed;
       <span className="truncate">{fx.kind === 'caption' ? fx.text : fx.kind === 'slow' ? `Slow ${fx.rate}x` : `Zoom ${fx.scale.toFixed(1)}x`}</span>
       {sel &&
         (['from', 'to'] as const).map((edge) => (
-          <span key={edge} onPointerDown={(e) => onGrab(edge, e)} className={`absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/80 ${edge === 'from' ? 'left-0' : 'right-0'}`} />
+          <span key={edge} onPointerDown={(e) => e.button === 0 && onGrab(edge, e)} className={`absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/80 ${edge === 'from' ? 'left-0' : 'right-0'}`} />
         ))}
     </div>
   );
 }
 
-function LaneHead({ icon, name, height }: { icon: IconName; name: string; height: number }) {
+/** A voice clip on its lane: drag to move it, its ends (when selected) to trim it. */
+function VoiceBlock({ c, row, selected: sel, pct, onGrab, onMenu, onToggle }: { c: VoiceClip; row: number; selected: boolean; pct: (ms: number) => string; onGrab: (edge: 'move' | 'in' | 'out', e: PointerEvent) => void; onMenu: (e: MouseEvent) => void; onToggle: () => void }) {
   return (
-    <div className="flex items-center gap-1.5 border-b border-card-border px-2 text-[11px] text-text-muted" style={{ height }}>
-      <Icon name={icon} size={12} className="shrink-0 text-text-dim" />
-      <span className="truncate">{name}</span>
+    <div
+      role="button"
+      tabIndex={0}
+      aria-pressed={sel}
+      aria-label={`Voice clip ${c.name}, ${formatClock(c.length)} at ${formatClock(c.at)}`}
+      onPointerDown={(e) => onGrab('move', e)}
+      onContextMenu={onMenu}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      className={`absolute flex cursor-grab items-center gap-1 overflow-hidden rounded-sm border px-1.5 text-[10px] font-medium active:cursor-grabbing ${
+        sel ? 'z-10 border-emerald-200 bg-emerald-400/25 text-emerald-50 ring-1 ring-white' : 'border-emerald-300/60 bg-emerald-400/15 text-emerald-100'
+      }`}
+      style={{ left: pct(c.at), width: `max(6px, calc(${pct(c.at + c.length)} - ${pct(c.at)}))`, top: row * (ROW_H + 4) + 4, height: ROW_H }}
+    >
+      <Icon name="mic" size={10} className="shrink-0 opacity-80" />
+      <span className="truncate">{c.name}</span>
+      {c.volume !== 1 && <span className="shrink-0 tabular-nums opacity-70">{Math.round(c.volume * 100)}%</span>}
+      {sel &&
+        (['in', 'out'] as const).map((edge) => (
+          <span key={edge} onPointerDown={(e) => onGrab(edge, e)} className={`absolute inset-y-0 w-1.5 cursor-ew-resize bg-white/80 ${edge === 'in' ? 'left-0' : 'right-0'}`} />
+        ))}
     </div>
   );
 }
 
-/** The transition into clip `i`: a small handle on the cut that opens a picker. */
-function TransitionHandle({ value, onChange, left, index }: { value: Transition; onChange: (t: Transition) => void; left: string; index: number }) {
-  const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: globalThis.PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    window.addEventListener('pointerdown', away);
-    return () => window.removeEventListener('pointerdown', away);
-  }, [open]);
+function LaneHead({ icon, name, height, children }: { icon: IconName; name: string; height: number; children?: React.ReactNode }) {
   return (
-    <div ref={box} className="absolute top-1/2 z-20 -translate-x-1/2 -translate-y-1/2" style={{ left }} onPointerDown={(e) => e.stopPropagation()}>
+    <div className="flex items-start gap-1.5 border-b border-card-border px-2 pt-[3px] text-[11px] text-text-muted" style={{ height }}>
+      <span className="flex h-[16px] min-w-0 items-center gap-1.5">
+        <Icon name={icon} size={12} className="shrink-0 text-text-dim" />
+        <span className="truncate">{name}</span>
+      </span>
+      {children && <span className="ml-auto flex shrink-0 items-center gap-0.5">{children}</span>}
+    </div>
+  );
+}
+
+const laneBtn = 'flex h-[16px] w-[16px] items-center justify-center rounded-sm text-text-dim hover:bg-white/[0.08] hover:text-gold disabled:opacity-30';
+
+/** The transition into clip `i`: a marker on the cut. Click selects it (the inspector edits it), right-click for the choices. */
+function TransitionHandle({ seg, selected, onSelect, onMenu, left, index }: { seg: Segment; selected: boolean; onSelect: () => void; onMenu: (e: MouseEvent) => void; left: string; index: number }) {
+  const value = seg.transition;
+  const secs = `${(transitionMsOf(seg) / 1000).toFixed(1)} s`;
+  return (
+    <div className="absolute top-1/2 z-20 -translate-x-1/2 -translate-y-1/2" style={{ left }} onPointerDown={(e) => e.stopPropagation()}>
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-label={`Transition into clip ${index + 1}: ${TRANSITION_LABELS[value]}`}
-        aria-expanded={open}
-        title={`${TRANSITION_LABELS[value]}${value === 'cut' ? '' : `, ${((TRANSITION_HALF_MS * 2) / 1000).toFixed(1)} s`}`}
+        onClick={onSelect}
+        onContextMenu={onMenu}
+        aria-label={`Transition into clip ${index + 1}: ${TRANSITION_LABELS[value]}${value === 'cut' ? '' : `, ${secs}`}`}
+        aria-pressed={selected}
+        title={`${TRANSITION_LABELS[value]}${value === 'cut' ? '' : `, ${secs}`} (right-click for more)`}
         className={`flex h-5 min-w-5 items-center justify-center rounded-sm border px-1 text-[9px] font-semibold uppercase ${
-          value === 'cut' ? 'border-card-border bg-brown-dark text-text-dim hover:text-foreground' : value === 'fade' ? 'border-gold/70 bg-brown-dark text-gold' : 'border-white/70 bg-brown-dark text-white'
-        }`}
+          value === 'cut' ? 'border-card-border bg-brown-dark text-text-dim hover:text-foreground' : value === 'flash' ? 'border-white/70 bg-brown-dark text-white' : isBlend(value) ? 'border-sky-300/70 bg-brown-dark text-sky-100' : 'border-gold/70 bg-brown-dark text-gold'
+        } ${selected ? 'ring-2 ring-gold ring-offset-1 ring-offset-brown-dark' : ''}`}
       >
-        {value === 'cut' ? '|' : value === 'fade' ? 'F' : 'W'}
+        {TRANSITION_GLYPHS[value]}
       </button>
-      {open && (
-        <div role="menu" className="absolute left-1/2 top-full z-50 mt-1 w-40 -translate-x-1/2 rounded-md border border-card-border bg-card-bg p-1 shadow-2xl shadow-black/60">
-          {TRANSITIONS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="menuitemradio"
-              aria-checked={t === value}
-              onClick={() => {
-                onChange(t);
-                setOpen(false);
-              }}
-              className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs ${t === value ? 'text-gold' : 'text-foreground/85 hover:bg-white/[0.06]'}`}
-            >
-              <span className="w-3">{t === value && <Icon name="check" size={11} />}</span>
-              {t === 'flash' ? 'White flash' : TRANSITION_LABELS[t]}
-              <span className="ml-auto text-[10px] text-text-dim">{t === 'cut' ? 'hard' : `${((TRANSITION_HALF_MS * 2) / 1000).toFixed(1)} s`}</span>
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -209,7 +227,23 @@ export default function StudioTimeline(p: {
   onTrim: (i: number, inMs: number, outMs: number) => void;
   onMove: (from: number, to: number) => void;
   onRemove: (i: number) => void;
-  onTransition: (i: number, t: Transition) => void;
+  selectedTransition: number | null;
+  onSelectTransition: (i: number | null) => void;
+  onClipMenu: (i: number, e: MouseEvent) => void;
+  onTransitionMenu: (i: number, e: MouseEvent) => void;
+  onEffectMenu: (i: number, fxId: string, e: MouseEvent) => void;
+  thumbOf: (s: Segment) => string | undefined;
+  voice: readonly VoiceClip[];
+  selectedVoice: string | null;
+  onSelectVoice: (id: string | null) => void;
+  onVoiceChange: (id: string, patch: Partial<VoiceClip>) => void;
+  onVoiceMenu: (id: string, e: MouseEvent) => void;
+  recording: boolean;
+  onRecord: () => void;
+  onUploadVoice: () => void;
+  onImportCaptions: () => void;
+  onExportCaptions: () => void;
+  hasCaptions: boolean;
   onSelectEffect: (i: number, id: string | null) => void;
   onEffectChange: (i: number, fx: Effect) => void;
   onDropReplay: (replayId: number, index: number) => void;
@@ -301,6 +335,14 @@ export default function StudioTimeline(p: {
       d.moving = true;
       d.to = targetIndex(ms, d.i);
       setMoveTo({ i: d.i, to: d.to });
+    } else if (d.kind === 'voice') {
+      const delta = (e.clientX - d.x0) * (total / (content.current?.getBoundingClientRect().width || 1));
+      if (d.edge === 'move') p.onVoiceChange(d.id, { at: Math.max(0, Math.round(d.at0 + delta)) });
+      else if (d.edge === 'out') p.onVoiceChange(d.id, { length: Math.round(Math.min(d.duration - d.offset0, Math.max(VOICE_MIN_MS, d.length0 + delta))) });
+      else {
+        const k = Math.round(Math.min(d.length0 - VOICE_MIN_MS, Math.max(-d.offset0, -d.at0, delta)));
+        p.onVoiceChange(d.id, { at: d.at0 + k, offset: d.offset0 + k, length: d.length0 - k });
+      }
     } else {
       const local = Math.min(d.len, Math.max(0, ms - d.start));
       const s = Math.round(sceneAt(d.map, local).sceneMs);
@@ -349,6 +391,23 @@ export default function StudioTimeline(p: {
     },
     [zoom, total],
   );
+  const voiceRows = useMemo(() => {
+    const ends: number[] = [];
+    return [...p.voice]
+      .sort((a, b) => a.at - b.at)
+      .map((c) => {
+        let r = ends.findIndex((end) => end <= c.at);
+        if (r < 0) r = ends.length;
+        ends[r] = c.at + c.length;
+        return { c, row: r };
+      });
+  }, [p.voice]);
+  const voiceHeight = Math.max(1, ...voiceRows.map((v) => v.row + 1)) * (ROW_H + 4) + 4;
+  const grabVoice = (c: VoiceClip, edge: 'move' | 'in' | 'out', e: PointerEvent) => {
+    if (e.button !== 0) return e.stopPropagation();
+    p.onSelectVoice(c.id);
+    begin({ kind: 'voice', id: c.id, edge, x0: e.clientX, at0: c.at, offset0: c.offset, length0: c.length, duration: c.duration }, e);
+  };
   const fxHeight = placedFx.fx.rows * ROW_H + 4;
   const capHeight = placedFx.caps.rows * ROW_H + 4;
   const shownKinds = EVENT_KINDS.filter((k) => p.kindCounts[k] > 0);
@@ -358,7 +417,15 @@ export default function StudioTimeline(p: {
     begin({ kind: 'fx', i: pl.i, id: pl.fx.id, edge, start: starts[pl.i], len: p.lengths[pl.i], map: p.maps[pl.i] }, e);
   };
   const block = (pl: Placed) => (
-    <EffectBlock key={pl.fx.id} pl={pl} selected={pl.fx.id === p.selectedFx} pct={pct} onToggle={() => p.onSelectEffect(pl.i, pl.fx.id === p.selectedFx ? null : pl.fx.id)} onGrab={(edge, e) => grabEffect(pl, edge, e)} />
+    <EffectBlock
+      key={pl.fx.id}
+      pl={pl}
+      selected={pl.fx.id === p.selectedFx}
+      pct={pct}
+      onToggle={() => p.onSelectEffect(pl.i, pl.fx.id === p.selectedFx ? null : pl.fx.id)}
+      onGrab={(edge, e) => grabEffect(pl, edge, e)}
+      onMenu={(e) => p.onEffectMenu(pl.i, pl.fx.id, e)}
+    />
   );
 
   return (
@@ -404,7 +471,22 @@ export default function StudioTimeline(p: {
           <LaneHead icon="camera" name="Camera" height={CAM_H} />
           <LaneHead icon="moments" name="Moments" height={MOMENT_H} />
           <LaneHead icon="sparkle" name="Effects" height={fxHeight} />
-          <LaneHead icon="caption" name="Captions" height={capHeight} />
+          <LaneHead icon="caption" name="Captions" height={capHeight}>
+            <button type="button" className={laneBtn} onClick={p.onImportCaptions} aria-label="Import captions from an .srt or .vtt file" title="Import captions (.srt or .vtt)">
+              <Icon name="up" size={11} />
+            </button>
+            <button type="button" className={laneBtn} onClick={p.onExportCaptions} disabled={!p.hasCaptions} aria-label="Save the captions as an .srt file" title="Save captions as .srt">
+              <Icon name="download" size={11} />
+            </button>
+          </LaneHead>
+          <LaneHead icon="mic" name="Voice" height={voiceHeight}>
+            <button type="button" className={`${laneBtn} ${p.recording ? 'animate-pulse text-accent-red hover:text-accent-red' : ''}`} onClick={p.onRecord} aria-label={p.recording ? 'Stop recording' : 'Record a voice clip at the playhead'} title={p.recording ? 'Stop recording' : 'Record your voice at the playhead (up to 2 minutes)'}>
+              <Icon name={p.recording ? 'stop' : 'mic'} size={11} />
+            </button>
+            <button type="button" className={laneBtn} onClick={p.onUploadVoice} aria-label="Add an audio file at the playhead" title="Add an audio file at the playhead">
+              <Icon name="up" size={11} />
+            </button>
+          </LaneHead>
         </div>
 
         {/* Lanes */}
@@ -413,7 +495,7 @@ export default function StudioTimeline(p: {
             ref={content}
             className="relative min-h-full touch-none"
             style={{ width: `${zoom * 100}%` }}
-            onPointerDown={(e) => begin({ kind: 'seek' }, e)}
+            onPointerDown={(e) => e.button === 0 && begin({ kind: 'seek' }, e)}
             onPointerMove={(e) => {
               const r = content.current?.getBoundingClientRect();
               if (r) setHover({ x: e.clientX - r.left, ms: msAt(e.clientX) });
@@ -462,7 +544,11 @@ export default function StudioTimeline(p: {
                     tabIndex={0}
                     aria-pressed={on}
                     aria-label={`Clip ${i + 1}: ${seg.label || `Replay ${seg.replayId}`}, ${formatClock(p.lengths[i])}`}
-                    onPointerDown={(e) => begin({ kind: 'move', i, x0: e.clientX, moving: false, to: i }, e)}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0) return e.stopPropagation();
+                      begin({ kind: 'move', i, x0: e.clientX, moving: false, to: i }, e);
+                    }}
+                    onContextMenu={(e) => p.onClipMenu(i, e)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
@@ -473,16 +559,22 @@ export default function StudioTimeline(p: {
                         p.onRemove(i);
                       }
                     }}
-                    className={`group absolute inset-y-1 flex cursor-grab flex-col justify-center overflow-hidden rounded-sm border px-2 active:cursor-grabbing ${
+                    className={`group absolute inset-y-1 flex cursor-grab items-center gap-2 overflow-hidden rounded-sm border px-2 active:cursor-grabbing ${
                       on ? 'z-10 border-gold bg-gold/[0.16]' : 'border-white/15 bg-white/[0.06] hover:border-white/30'
                     } ${moving ? 'opacity-50' : ''}`}
                     style={{ left: `calc(${pct(starts[i])} + 1px)`, width: `calc(${pct(starts[i] + p.lengths[i])} - ${pct(starts[i])} - 2px)` }}
                   >
-                    <span className={`truncate text-[11px] font-medium ${on ? 'text-gold-light' : 'text-foreground/90'}`}>
-                      {i + 1}. {seg.label || `Replay ${seg.replayId}`}
-                    </span>
-                    <span className="truncate text-[10px] tabular-nums text-text-muted">
-                      {formatClock(seg.inMs)} to {formatClock(seg.outMs)}
+                    {p.thumbOf(seg) && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={p.thumbOf(seg)} alt="" draggable={false} className="pointer-events-none hidden h-[30px] w-[53px] shrink-0 rounded-[2px] object-cover opacity-90 sm:block" />
+                    )}
+                    <span className="flex min-w-0 flex-col">
+                      <span className={`truncate text-[11px] font-medium ${on ? 'text-gold-light' : 'text-foreground/90'}`}>
+                        {i + 1}. {seg.label || `Replay ${seg.replayId}`}
+                      </span>
+                      <span className="truncate text-[10px] tabular-nums text-text-muted">
+                        {formatClock(seg.inMs)} to {formatClock(seg.outMs)}
+                      </span>
                     </span>
                     {(['in', 'out'] as const).map((edge) => (
                       <span
@@ -493,6 +585,7 @@ export default function StudioTimeline(p: {
                         aria-valuenow={Math.round(edge === 'in' ? seg.inMs : seg.outMs)}
                         aria-valuetext={formatClock(edge === 'in' ? seg.inMs : seg.outMs)}
                         onPointerDown={(e) => {
+                          if (e.button !== 0) return;
                           p.onSelect(i);
                           const w = content.current?.getBoundingClientRect().width || 1;
                           begin({ kind: 'trim', i, edge, x0: e.clientX, in0: seg.inMs, out0: seg.outMs, msPerPx: total / w }, e);
@@ -505,7 +598,19 @@ export default function StudioTimeline(p: {
                   </div>
                 );
               })}
-              {p.segments.map((seg, i) => (i > 0 ? <TransitionHandle key={`t${i}`} index={i} value={seg.transition} left={pct(starts[i])} onChange={(tr) => p.onTransition(i, tr)} /> : null))}
+              {p.segments.map((seg, i) =>
+                i > 0 ? (
+                  <TransitionHandle
+                    key={`t${i}`}
+                    index={i}
+                    seg={seg}
+                    selected={p.selectedTransition === i}
+                    onSelect={() => p.onSelectTransition(p.selectedTransition === i ? null : i)}
+                    onMenu={(e) => p.onTransitionMenu(i, e)}
+                    left={pct(starts[i])}
+                  />
+                ) : null,
+              )}
               {(moveTo || dropAt != null) && (
                 <span
                   aria-hidden
@@ -558,6 +663,23 @@ export default function StudioTimeline(p: {
             {/* Captions */}
             <div className="relative border-b border-card-border" style={{ height: capHeight }}>
               {placedFx.caps.placed.map(block)}
+            </div>
+
+            {/* Voice */}
+            <div className="relative border-b border-card-border" style={{ height: voiceHeight }}>
+              {voiceRows.map(({ c, row }) => (
+                <VoiceBlock
+                  key={c.id}
+                  c={c}
+                  row={row}
+                  selected={c.id === p.selectedVoice}
+                  pct={pct}
+                  onGrab={(edge, e) => grabVoice(c, edge, e)}
+                  onMenu={(e) => p.onVoiceMenu(c.id, e)}
+                  onToggle={() => p.onSelectVoice(c.id === p.selectedVoice ? null : c.id)}
+                />
+              ))}
+              {!p.voice.length && <p className="pointer-events-none absolute inset-0 flex items-center px-3 text-[10px] text-text-dim">Record your voice or add an audio file: it plays over the video.</p>}
             </div>
 
             {/* Clip boundaries through every lane */}

@@ -39,6 +39,8 @@ const PATHS = {
   film: 'M3 4h18v16H3zm2 2v2h2V6zm12 0v2h2V6zM9 6v2h6V6zm-4 4v4h14v-4zm0 6v2h2v-2zm4 0v2h6v-2zm8 0v2h2v-2z',
   moments: 'M4 4h2v16H4zm5 6h2v10H9zm5-4h2v14h-2zm5 8h2v6h-2z',
   check: 'M9.5 16.2 4.8 11.5 3.4 12.9l6.1 6.1L21 7.5l-1.4-1.4z',
+  mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zm-7 9h2a5 5 0 0 0 10 0h2a7 7 0 0 1-6 6.9V21h-2v-2.1A7 7 0 0 1 5 12z',
+  stop: 'M6 6h12v12H6z',
 } as const;
 
 export type IconName = keyof typeof PATHS;
