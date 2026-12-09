@@ -61,7 +61,7 @@ function ReplayThumb({ id, still }: { id: number; still?: string }) {
   );
 }
 
-/** A clip's thumbnail: its first frame once drawn, its place in its replay as a bar, and its number. */
+/** A clip's thumbnail: its first moment of action, shot close on you, once drawn, its place in its replay as a bar, and its number. */
 function Swatch({ n, from, to, of, current, thumb }: { n: ReactNode; from: number; to: number; of: number | null; current?: boolean; thumb?: string }) {
   const span = of && of > 0 ? of : null;
   return (
@@ -70,7 +70,12 @@ function Swatch({ n, from, to, of, current, thumb }: { n: ReactNode; from: numbe
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumb} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
       )}
-      <span className={`relative text-xs font-semibold tabular-nums ${thumb ? 'rounded-sm bg-black/60 px-1 text-[10px]' : ''} ${current ? 'text-gold' : thumb ? 'text-white' : 'text-foreground/70'}`}>{n}</span>
+      {thumb ? (
+        // The number as a small chip in the corner, so the picture stays clear.
+        <span className={`absolute left-0.5 top-0.5 rounded-[2px] bg-black/70 px-1 text-[9px] font-semibold leading-[13px] tabular-nums ${current ? 'text-gold' : 'text-white'}`}>{n}</span>
+      ) : (
+        <span className={`relative text-xs font-semibold tabular-nums ${current ? 'text-gold' : 'text-foreground/70'}`}>{n}</span>
+      )}
       <span aria-hidden className="absolute inset-x-1 bottom-1 h-0.5 bg-white/10">
         {span && <span className="absolute inset-y-0 bg-gold/80" style={{ left: `${(from / span) * 100}%`, width: `${Math.max(2, ((to - from) / span) * 100)}%` }} />}
       </span>

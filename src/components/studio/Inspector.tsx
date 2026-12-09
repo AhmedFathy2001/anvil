@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import Slider from '@/components/Slider';
@@ -8,11 +10,28 @@ import { EFFECT_LABELS, effectSpan, GRADE_PRESETS, GRADES, LETTERBOX_LABELS, LET
 import { ASPECT_IDS, isBlend, TRANSITION_LABELS, TRANSITION_MS_MAX, TRANSITION_MS_MIN, TRANSITIONS, type AspectId, type SegmentCamera, type Transition } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
-import EffectEditor, { EFFECT_HINTS, EFFECT_ICONS } from './EffectEditor';
+import EffectEditor, { ADD_ORDER, EFFECT_HINTS, EFFECT_ICONS, EFFECT_SHORT } from './EffectEditor';
 import { Icon } from './icons';
 import { ASPECT_NAMES, SharePanel, type CameraChoice, type ShareInfo } from './panels';
 import type { Mode } from './TopBar';
 import { PanelHeader, Row, Section, Segmented, selectSm, toolBtn } from './ui';
+
+/** The cinematic free camera and recorded camera paths (Camera mode). */
+export interface CineControls {
+  on: boolean;
+  onToggle: (v: boolean) => void;
+  smoothing: number;
+  onSmoothing: (v: number) => void;
+  recording: boolean;
+  onRecord: () => void;
+  /** Keys in this clip's recorded path (0: none). */
+  keys: number;
+  usingPath: boolean;
+  onUsePath: () => void;
+  onClearPath: () => void;
+  selectedKey: number | null;
+  onDeleteKey: () => void;
+}
 
 export interface InspectorProps {
   mode: Mode;
@@ -44,6 +63,12 @@ export interface InspectorProps {
   onRemoveFx: (id: string) => void;
   playhead: () => number;
   onCentreOnYou: (() => { x: number; y: number } | null) | null;
+  presets: readonly { name: string; kind: EffectKind }[];
+  onApplyPreset: (name: string) => void;
+  onSavePreset: (fx: Effect) => void;
+  onDeletePreset: (name: string) => void;
+  // Cinematic camera
+  cine: CineControls | null;
   // Look
   look: Look;
   onLook: (l: Look) => void;
@@ -244,7 +269,65 @@ function CameraSection(p: InspectorProps) {
           </button>
         </div>
       )}
-      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 6 pick a shot, C cycles. In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
+      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 7 pick a shot, C cycles. In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
+    </Section>
+  );
+}
+
+function PresetRow({ presets, onApply, onDelete }: { presets: InspectorProps['presets']; onApply: (name: string) => void; onDelete: (name: string) => void }) {
+  const [picked, setPicked] = useState(presets[0]?.name ?? '');
+  const has = presets.some((x) => x.name === picked);
+  const name = has ? picked : (presets[0]?.name ?? '');
+  return (
+    <Row label="Presets">
+      <Select ariaLabel="Saved effect presets" value={name} onChange={setPicked} options={presets.map((x) => ({ value: x.name, label: `${x.name} (${EFFECT_LABELS[x.kind]})` }))} className={selectSm} />
+      <button type="button" className={`${toolBtn} h-7 shrink-0`} title="Add this preset at the playhead" onClick={() => name && onApply(name)}>
+        Add
+      </button>
+      <button type="button" className={`${toolBtn} h-7 w-7 shrink-0 px-0 hover:text-accent-red`} aria-label={`Delete the preset ${name}`} title="Delete this preset" onClick={() => name && onDelete(name)}>
+        <Icon name="cross" size={11} />
+      </button>
+    </Row>
+  );
+}
+
+function CineSection({ c }: { c: CineControls }) {
+  return (
+    <Section title="Cinematic camera" icon="film">
+      <Row label="Fly the camera">
+        <Switch checked={c.on} onChange={c.onToggle} />
+      </Row>
+      <Row label="Smoothing" hint={`${Math.round(c.smoothing * 100)}%`}>
+        <Slider ariaLabel="Camera smoothing" min={0} max={1} step={0.05} value={c.smoothing} onChange={c.onSmoothing} className="w-full" />
+      </Row>
+      {c.on && <p className="text-[11px] leading-snug text-text-dim">In the viewport: W A S D to fly, Q and E down and up, drag to look, scroll to push in, Shift for faster. The camera eases after your hands like an operator’s.</p>}
+      <div className="flex gap-1.5 pt-1">
+        <button type="button" onClick={c.onRecord} className={`${toolBtn} flex-1 ${c.recording ? 'border-accent-red/70 text-accent-red' : ''}`} data-testid="record-path" title="Plays the clip and records the camera you fly as keys on the Camera lane">
+          <Icon name={c.recording ? 'stop' : 'record'} size={11} className={c.recording ? '' : 'text-accent-red'} />
+          {c.recording ? 'Stop recording' : 'Record camera path'}
+        </button>
+      </div>
+      {c.keys > 0 && (
+        <>
+          <Row label="Recorded path">
+            <span className="text-xs tabular-nums text-foreground/85">{c.keys} keys</span>
+            {!c.usingPath && (
+              <button type="button" className={`${toolBtn} h-6 px-1.5`} onClick={c.onUsePath}>
+                Use it
+              </button>
+            )}
+          </Row>
+          <div className="flex gap-1.5">
+            <button type="button" className={`${toolBtn} flex-1`} disabled={c.selectedKey == null} onClick={c.onDeleteKey} title="Delete the key selected on the Camera lane (Delete)">
+              Delete key
+            </button>
+            <button type="button" className={`${toolBtn} flex-1 hover:border-accent-red/60 hover:text-accent-red`} onClick={c.onClearPath}>
+              Clear path
+            </button>
+          </div>
+          <p className="text-[11px] leading-snug text-text-dim">Keys sit on the Camera lane: drag one to move it in time. The camera glides through them on a smooth curve, here and in the video.</p>
+        </>
+      )}
     </Section>
   );
 }
@@ -254,20 +337,21 @@ function EffectsSection(p: InspectorProps) {
   return (
     <Section title="Effects" icon="sparkle" aside={p.effects.length ? <span className="text-[11px] tabular-nums text-text-dim">{p.effects.length}</span> : null}>
       <div className="grid grid-cols-4 gap-1" role="group" aria-label="Add an effect at the playhead">
-        {(['slow', 'freeze', 'zoom', 'caption'] as const).map((k) => (
+        {ADD_ORDER.map((k) => (
           <button
             key={k}
             type="button"
             onClick={() => p.onAddFx(k)}
-            title={`${EFFECT_HINTS[k]}, added at the playhead`}
+            title={`${EFFECT_LABELS[k]}: ${EFFECT_HINTS[k].toLowerCase()}. Added at the playhead.`}
             data-testid={`add-${k}`}
-            className="flex flex-col items-center gap-1 rounded border border-card-border py-1.5 text-[10px] text-text-muted transition-colors hover:border-gold/50 hover:text-foreground"
+            className="flex h-12 flex-col items-center justify-center gap-1 rounded border border-card-border bg-white/[0.02] text-[10px] leading-none text-text-muted transition-colors hover:border-gold/50 hover:text-foreground"
           >
             <Icon name={EFFECT_ICONS[k]} size={14} className="text-gold/90" />
-            {EFFECT_LABELS[k]}
+            <span className="max-w-full truncate px-0.5">{EFFECT_SHORT[k]}</span>
           </button>
         ))}
       </div>
+      {p.presets.length > 0 && <PresetRow presets={p.presets} onApply={p.onApplyPreset} onDelete={p.onDeletePreset} />}
       {p.effects.length > 0 && (
         <ul className="divide-y divide-card-border overflow-hidden rounded border border-card-border">
           {p.effects.map((e) => {
@@ -292,7 +376,7 @@ function EffectsSection(p: InspectorProps) {
           })}
         </ul>
       )}
-      {sel && <EffectEditor fx={sel} onChange={p.onChangeFx} onRemove={p.onRemoveFx} playhead={p.playhead} onCentreOnYou={p.onCentreOnYou} aspect={p.aspect} />}
+      {sel && <EffectEditor key={sel.id} fx={sel} onChange={p.onChangeFx} onRemove={p.onRemoveFx} playhead={p.playhead} onCentreOnYou={p.onCentreOnYou} aspect={p.aspect} onSavePreset={p.onSavePreset} />}
       {!p.effects.length && <p className="text-[11px] leading-snug text-text-dim">Effects play in the viewport as you place them and go into the video as you see them. Drag a selected effect’s ends on the timeline.</p>}
     </Section>
   );
@@ -387,6 +471,7 @@ export default function Inspector(p: InspectorProps) {
         ) : p.mode === 'camera' ? (
           <>
             <CameraSection {...p} />
+            {p.cine && <CineSection c={p.cine} />}
             <InterfaceSection {...p} />
           </>
         ) : (

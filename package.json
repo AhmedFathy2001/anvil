@@ -269,7 +269,8 @@
     "test:feedbacksurveys": "npx tsx --test tests/feedback-surveys.test.ts",
     "test:clanboosts": "npx tsx --test --test-concurrency=1 tests/clan-boost-rules.test.ts tests/clan-boosts-db.test.ts",
     "test:handovers": "npx tsx --test --test-concurrency=1 tests/space-handover-rules.test.ts tests/space-handovers-db.test.ts",
-    "test:replay3d": "npx tsx --test --test-concurrency=4 tests/replay3d*.test.ts"
+    "test:replay3d": "npx tsx --test --test-concurrency=4 tests/replay3d*.test.ts",
+    "test:studio": "npx tsx --test --test-concurrency=4 tests/replay-studio*.test.ts"
   },
   "dependencies": {
     "archiver": "^5.3.2",

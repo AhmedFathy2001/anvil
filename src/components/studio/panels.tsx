@@ -19,8 +19,8 @@ export interface CameraChoice {
   hint: string;
 }
 
-export function cameraChoices(hasRecorded: boolean): CameraChoice[] {
-  return [
+export function cameraChoices(hasRecorded: boolean, hasPath = false): CameraChoice[] {
+  const list: CameraChoice[] = [
     { value: 'game', label: hasRecorded ? 'Your view' : 'Game camera', hint: hasRecorded ? 'The camera as you had it in game' : 'Turn it yourself in the viewport' },
     { value: 'follow', label: PRESET_LABELS.follow, hint: 'Close behind you' },
     { value: 'pullOut', label: PRESET_LABELS.pullOut, hint: 'Starts close, rises away' },
@@ -28,6 +28,8 @@ export function cameraChoices(hasRecorded: boolean): CameraChoice[] {
     { value: 'pushIn', label: PRESET_LABELS.pushIn, hint: 'Creeps in on you' },
     { value: 'orbit', label: PRESET_LABELS.orbit, hint: 'Circles round you' },
   ];
+  if (hasPath) list.push({ value: 'path', label: 'Your camera path', hint: 'The move you recorded with the cinematic camera' });
+  return list;
 }
 
 // ── Share ───────────────────────────────────────────────────────────────────────────────────────
