@@ -72,10 +72,11 @@ export class Surface {
     if (!s || !s.width) return;
     const cw = s.canvasWidth || s.width;
     const ch = s.canvasHeight || s.height;
-    for (let dy = 0; dy < h; dy++) {
+    // Only the rows and columns that land on this surface.
+    for (let dy = Math.max(0, -y); dy < Math.min(h, this.height - y); dy++) {
       const sy = Math.floor((dy * ch) / h) - s.offsetY;
       if (sy < 0 || sy >= s.height) continue;
-      for (let dx = 0; dx < w; dx++) {
+      for (let dx = Math.max(0, -x); dx < Math.min(w, this.width - x); dx++) {
         const sx = Math.floor((dx * cw) / w) - s.offsetX;
         if (sx < 0 || sx >= s.width) continue;
         const k = (sy * s.width + sx) * 4;

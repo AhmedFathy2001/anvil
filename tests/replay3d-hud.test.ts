@@ -173,10 +173,10 @@ test('layout: tab stones hit-test, the panel and orbs sit at the right edge', ()
   const rects = hudTabRects(layout);
   assert.deepEqual(
     rects.map((r) => r.tab),
-    ['inventory', 'equipment', 'prayer'],
+    ['combat', 'stats', 'inventory', 'equipment', 'prayer', 'spellbook'],
   );
   for (const r of rects) assert.equal(hudTabAt(layout, r.x + r.w / 2, r.y + r.h / 2), r.tab);
-  assert.equal(hudTabAt(layout, 1920 - PANEL_W + 2, 1080 - PANEL_H + 5), null, 'combat tab is not switchable');
+  assert.equal(hudTabAt(layout, 1920 - PANEL_W + 2, 1080 - PANEL_H + 5), 'combat');
   assert.equal(hudTabAt(layout, 10, 10), null);
   const big = hudTabRects({ width: 3840, height: 2160, scale: 2 });
   assert.equal(big[0].w, rects[0].w * 2);

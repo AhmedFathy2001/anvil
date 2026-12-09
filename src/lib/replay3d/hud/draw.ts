@@ -19,8 +19,57 @@ import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawMinimapBox, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
+import type { SideItem } from './state';
 
-export type HudTab = 'inventory' | 'equipment' | 'prayer';
+export type HudTab = 'combat' | 'stats' | 'inventory' | 'equipment' | 'prayer' | 'spellbook';
+
+/** The interface each side tab shows (the plugin records them by these). */
+export const TAB_GROUP: Record<HudTab, number> = { combat: 593, stats: 320, inventory: 149, equipment: 387, prayer: 541, spellbook: 218 };
+
+/** The recorded open tab (varc 171) to the viewer's tabs. */
+export const TAB_BY_INDEX: Record<number, HudTab> = { 0: 'combat', 1: 'stats', 3: 'inventory', 4: 'equipment', 5: 'prayer', 6: 'spellbook' };
+
+/**
+ * A side tab as the client showed it (recorded, state.side), at ox, oy: sprites at their widget's size
+ * and opacity, text in its font, colour and alignment, items with their quantities, boxes.
+ */
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number): void {
+  for (const it of items) {
+    const x = ox + it.x;
+    const y = oy + it.y;
+    if (it.k === 'sprite') {
+      const s = a.sprite(it.sprite);
+      if (!s) continue;
+      const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
+      if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
+      else sf.spriteScaled(s, x, y, it.w, it.h);
+    } else if (it.k === 'item') drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
+    else if (it.k === 'box') {
+      const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
+      if (it.filled) sf.fillRect(x, y, it.w, it.h, it.colour, alpha);
+      else {
+        sf.fillRect(x, y, it.w, 1, it.colour, alpha);
+        sf.fillRect(x, y + it.h - 1, it.w, 1, it.colour, alpha);
+        sf.fillRect(x, y, 1, it.h, it.colour, alpha);
+        sf.fillRect(x + it.w - 1, y, 1, it.h, it.colour, alpha);
+      }
+    } else {
+      const f = a.font(it.font);
+      if (!f) continue;
+      const lines = it.text.split(/<br>/i);
+      const lh = f.ascent + 3;
+      const total = lh * lines.length;
+      // The client's text boxes: left/centre/right, top/centre/bottom (baseline from the box's top).
+      let base = it.yAlign === 0 ? y + f.ascent : it.yAlign === 1 ? y + Math.floor((it.h - total) / 2) + f.ascent : y + it.h - total + f.ascent;
+      for (const line of lines) {
+        const w = f.taggedWidth(line);
+        const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + ((it.w - w) >> 1) : x + it.w - w;
+        f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
+        base += lh;
+      }
+    }
+  }
+}
 
 /** Decoded sprites, fonts and item icons, built on first use from prefetched groups. */
 export class HudAssets {
@@ -145,7 +194,7 @@ export const PANEL_H = 37 + 261 + 37;
 const PANEL_INNER_X = 26;
 const PANEL_INNER_Y = 37;
 const STONE_X = [0, 38, 71, 104, 137, 170, 203, 241];
-const TOP_TABS: (HudTab | null)[] = [null, null, null, 'inventory', 'equipment', 'prayer', null];
+const TOP_TABS: (HudTab | null)[] = ['combat', 'stats', null, 'inventory', 'equipment', 'prayer', 'spellbook'];
 const TOP_ICONS = [SPRITE.ICON_COMBAT, SPRITE.ICON_STATS, SPRITE.ICON_QUEST, SPRITE.ICON_INVENTORY, SPRITE.ICON_EQUIPMENT, SPRITE.ICON_PRAYER, SPRITE.ICON_MAGIC];
 
 // Orb region (interface pixels), anchored to the top-right corner; xp drops float in its left part.
@@ -286,9 +335,11 @@ function drawPanel(a: HudAssets, st: HudState, tab: HudTab): Surface {
     sf.sprite(a.sprite(TOP_ICONS[i]), ix, 0);
     if (BOTTOM_ICONS[i] >= 0) sf.sprite(a.sprite(BOTTOM_ICONS[i]), ix, PANEL_H - 37);
   }
-  if (tab === 'inventory') drawInventory(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  const recorded = st.side.get(TAB_GROUP[tab]);
+  if (recorded) drawSide(sf, a, recorded, PANEL_INNER_X, PANEL_INNER_Y);
+  else if (tab === 'inventory') drawInventory(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
   else if (tab === 'equipment') drawEquipment(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
-  else drawPrayers(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  else if (tab === 'prayer') drawPrayers(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
   return sf;
 }
 
@@ -436,12 +487,14 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
 function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world: HudWorld, t: number): HudRegion[] {
   const a = layout.assets;
   const st = frame.state;
-  const key = [st.inv, st.eq, st.pray, layout.tab, l];
+  const key = [st.inv, st.eq, st.pray, st.side, layout.tab, l];
   if (!a.panelMemo || a.panelMemo.key.length !== key.length || a.panelMemo.key.some((k, i) => k !== key[i])) {
     const panel = drawModernPanel(a, l, layout.tab, (sf, x, y) => {
-      if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y);
+      const recorded = st.side.get(TAB_GROUP[layout.tab]);
+      if (recorded) drawSide(sf, a, recorded, x, y);
+      else if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y);
       else if (layout.tab === 'equipment') drawEquipment(sf, a, st, x, y);
-      else drawPrayers(sf, a, st, x, y);
+      else if (layout.tab === 'prayer') drawPrayers(sf, a, st, x, y);
     });
     a.panelMemo = { key, surface: panel?.surface ?? new Surface(1, 1), at: panel ? [panel.x, panel.y] : [0, 0] };
   }

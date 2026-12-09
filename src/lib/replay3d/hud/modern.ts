@@ -41,7 +41,7 @@ const TOP_ICONS = [59, 60, 61, 62, 63, 64, 65].map(C);
 const BOTTOM_STONES = [38, 39, 40, 41, 42, 43].map(C);
 const BOTTOM_ICON_COMPS = [44, 45, 46, 47, 48, 49].map(C);
 /** The top row's tabs, left to right; null ones aren't switchable in the viewer yet. */
-export const MODERN_TOP_TABS: (HudTab | null)[] = [null, null, null, 'inventory', 'equipment', 'prayer', null];
+export const MODERN_TOP_TABS: (HudTab | null)[] = ['combat', 'stats', null, 'inventory', 'equipment', 'prayer', 'spellbook'];
 /**
  * The bottom row as the player's client shows it, right to left from the row's right edge (the game's
  * scripts rearrange the cache default): music, emotes, settings, logout, account, friends, then the
