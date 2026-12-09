@@ -26,6 +26,7 @@ export type GameModeEvent = typeof events.$inferSelect;
  * that runs twice, or a box that was down, catches up rather than doubling.
  */
 export async function processGameModes(nowMs: number): Promise<void> {
+  // clan-scope: global -- the lifecycle tick runs every clan's game modes; each event is then handled within its own clan
   const rows = await db
     .select()
     .from(events)

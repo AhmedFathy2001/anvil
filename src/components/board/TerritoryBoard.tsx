@@ -44,6 +44,42 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * The camera over the map: the regions in play (those with a tile), the crop that frames them, and
+ * the view box after the player's zoom and pan. A smaller board crops to its regions and greys out
+ * the rest of the world.
+ */
+function cameraFor(regions: TerritoryRegionView[], cam: { z: number; cx: number | null; cy: number | null }) {
+  const W = MAP_VIEWBOX;
+  const playing = new Set(regions.filter((r) => r.tileId != null).map((r) => r.key));
+  const base = (() => {
+    if (playing.size === 0 || playing.size === REGIONS.length) return W;
+    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const k of playing) {
+      const b = REGION_BOXES[k];
+      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
+    }
+    const pad = 40;
+    x0 = Math.max(W.x, x0 - pad); y0 = Math.max(W.y, y0 - pad);
+    x1 = Math.min(W.x + W.w, x1 + pad); y1 = Math.min(W.y + W.h, y1 + pad);
+    // Never narrower than 16:9-ish, so a two-region board isn't a tall sliver.
+    const minW = (y1 - y0) * 1.5;
+    if (x1 - x0 < minW) {
+      const c = (x0 + x1) / 2;
+      x0 = Math.max(W.x, c - minW / 2); x1 = Math.min(W.x + W.w, c + minW / 2);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  })();
+  const minZ = Math.min(1, base.w / W.w);
+  const z = Math.min(4, Math.max(minZ, cam.z));
+  const w = base.w / z;
+  const h = base.h / z;
+  const cx = cam.cx ?? base.x + base.w / 2;
+  const cy = cam.cy ?? base.y + base.h / 2;
+  const fit = (c: number, size: number, lo: number, span: number) => (size >= span ? lo + (span - size) / 2 : Math.min(lo + span - size, Math.max(lo, c - size / 2)));
+  return { playing, VB: { x: fit(cx, w, W.x, W.w), y: fit(cy, h, W.y, W.h), w, h }, z, minZ };
+}
+
 export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const [view, setView] = useState<TerritoryView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +202,13 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
     }
   }
 
+  // The handlers (zoom buttons, wheel, pinch) read the current view through vbRef; it is written
+  // after render so render itself stays pure.
+  const camNow = view ? cameraFor(view.regions, cam) : null;
+  useEffect(() => {
+    if (camNow) vbRef.current = { ...camNow.VB, z: camNow.z, minZ: camNow.minZ };
+  });
+
   if (!view) {
     return error ? <div className="rounded-xl border border-card-border bg-card-bg p-4 text-sm text-text-muted">{error}</div> : null;
   }
@@ -204,39 +247,8 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
 
   const sortedTeams = [...view.teams].sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || (b.regions ?? -1) - (a.regions ?? -1) || a.name.localeCompare(b.name));
   const W = MAP_VIEWBOX;
-  // The regions this event plays: those with a tile. A smaller board crops the map to them and
-  // greys out the rest of the world.
-  const playing = new Set(view.regions.filter((r) => r.tileId != null).map((r) => r.key));
+  const { playing, VB, z, minZ } = camNow!;
   const inPlay = (k: RegionKey) => playing.size === 0 || playing.has(k);
-  const base = (() => {
-    if (playing.size === 0 || playing.size === REGIONS.length) return W;
-    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const k of playing) {
-      const b = REGION_BOXES[k];
-      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]);
-    }
-    const pad = 40;
-    x0 = Math.max(W.x, x0 - pad); y0 = Math.max(W.y, y0 - pad);
-    x1 = Math.min(W.x + W.w, x1 + pad); y1 = Math.min(W.y + W.h, y1 + pad);
-    // Never narrower than 16:9-ish, so a two-region board isn't a tall sliver.
-    const minW = (y1 - y0) * 1.5;
-    if (x1 - x0 < minW) {
-      const c = (x0 + x1) / 2;
-      x0 = Math.max(W.x, c - minW / 2); x1 = Math.min(W.x + W.w, c + minW / 2);
-    }
-    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
-  })();
-  const minZ = Math.min(1, base.w / W.w);
-  const z = Math.min(4, Math.max(minZ, cam.z));
-  const VB = (() => {
-    const w = base.w / z;
-    const h = base.h / z;
-    const cx = cam.cx ?? base.x + base.w / 2;
-    const cy = cam.cy ?? base.y + base.h / 2;
-    const fit = (c: number, size: number, lo: number, span: number) => (size >= span ? lo + (span - size) / 2 : Math.min(lo + span - size, Math.max(lo, c - size / 2)));
-    return { x: fit(cx, w, W.x, W.w), y: fit(cy, h, W.y, W.h), w, h };
-  })();
-  vbRef.current = { ...VB, z, minZ };
   const zoomed = z !== 1 || cam.cx != null;
   // Hovering (or picking) a region draws arrows to where its holder can move next.
   const active = hover ?? sel;
@@ -535,8 +547,8 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
             </svg>
             <div className="absolute left-2 top-2 flex flex-col gap-1.5">
               {[
-                { label: 'Zoom in', text: '+', on: () => zoomAt(1.4), off: z >= 4 },
-                { label: 'Zoom out', text: '−', on: () => zoomAt(1 / 1.4), off: z <= minZ + 0.001 },
+                { label: 'Zoom in', text: '+', factor: 1.4, off: z >= 4 },
+                { label: 'Zoom out', text: '−', factor: 1 / 1.4, off: z <= minZ + 0.001 },
               ].map((b) => (
                 <button
                   key={b.label}
@@ -544,7 +556,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                   aria-label={b.label}
                   title={b.label}
                   disabled={b.off}
-                  onClick={b.on}
+                  onClick={() => zoomAt(b.factor)}
                   className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#5a4526] bg-[#141010]/85 text-xl font-bold text-foreground hover:border-gold/70 disabled:opacity-40"
                 >
                   {b.text}
