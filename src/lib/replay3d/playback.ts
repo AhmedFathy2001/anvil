@@ -134,6 +134,9 @@ interface ShotEntry {
 
 /** How much nearer (tiles) our own player is drawn than others on its tile, and pets farther. */
 const DRAW_BIAS_ME = 0.15;
+/** How far apart (tiles, toward the camera) actors' depth slabs are kept, and the most one is pushed back. */
+const ACTOR_LAYER = 0.12;
+const ACTOR_LAYER_MAX = 0.6;
 
 export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
   const { cache, renderer } = view;
@@ -734,7 +737,33 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   renderer.beforeRender.add(onRender);
   // The overlay is drawn after the camera has moved for this frame (follow, damping), with the same
   // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
-  const onCamera = () => drawOverlay(appliedMs);
+  // The client draws each actor whole, one after another: where several stand together (a crowd on a
+  // tile, a pet under its owner) one is entirely over the next, never parts of each through the other.
+  // Each actor's depth is a thin slab (materials.ts); nearer-first, each next one is pushed back far
+  // enough not to share a slab with the one before (at most ACTOR_LAYER_MAX, so a crowd can't sink
+  // behind the scenery).
+  const camAt = new THREE.Vector3();
+  const rootAt = new THREE.Vector3();
+  const layerActors = () => {
+    camAt.setFromMatrixPosition(renderer.camera.matrixWorld);
+    const list: { root: THREE.Object3D; key: number }[] = [];
+    for (const a of actors.values()) {
+      if (!a.root.visible) continue;
+      rootAt.setFromMatrixPosition(a.root.matrixWorld);
+      list.push({ root: a.root, key: rootAt.distanceTo(camAt) - ((a.root.userData.drawBias as number) ?? 0) });
+    }
+    list.sort((p, q) => p.key - q.key);
+    let prev = -Infinity;
+    for (const e of list) {
+      const at = Math.min(e.key + ACTOR_LAYER_MAX, Math.max(e.key, prev + ACTOR_LAYER));
+      e.root.userData.drawLayer = at - e.key;
+      prev = at;
+    }
+  };
+  const onCamera = () => {
+    layerActors();
+    drawOverlay(appliedMs);
+  };
   renderer.afterCamera.add(onCamera);
 
   const pointsCache = new Map<number, ActorPoint[]>();
