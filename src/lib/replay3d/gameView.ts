@@ -89,7 +89,9 @@ export function viewFov(v: GameView): number {
 
 /** How many canvas pixels one viewport pixel is on a canvas `h` tall showing view `v`. */
 export function viewPixelScale(v: GameView, h: number): number {
-  return h / v.height;
+  // Just under the recorded size, 1x, as the interface does (hud hudScaleFor): sprites stay whole pixels.
+  const s = h / v.height;
+  return s >= 0.85 && s < 1 ? 1 : s;
 }
 
 /** The camera at a moment on the replay's timeline (ms). */
