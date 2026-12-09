@@ -22,6 +22,20 @@ export interface Pose {
   vz: Int32Array;
   /** Face transparency (0 opaque … 255 clear) when the frame changes it. */
   faceAlphas?: Int8Array;
+  /** Highest point of this frame above the feet, in tiles (see modelTop). */
+  height?: number;
+}
+
+/**
+ * Highest point of a model above its origin, in tiles: the client's model height (the most any
+ * vertex sits above the feet, never below 0). The client takes it from the model as posed in this
+ * frame (an actor's overhead icons, health bar and hitsplats hang off it), so they sink with a
+ * player who kneels or dies and rise with one who jumps.
+ */
+export function modelTop(vy: ArrayLike<number>, count = vy.length): number {
+  let top = 0;
+  for (let v = 0; v < count; v++) if (vy[v] < top) top = vy[v];
+  return top < 0 ? -top * S : 0;
 }
 
 export function poseOf(model: Model, withAlpha = false): Pose {
@@ -30,6 +44,7 @@ export function poseOf(model: Model, withAlpha = false): Pose {
     vy: model.verticesY,
     vz: model.verticesZ,
     faceAlphas: withAlpha && model.faceAlphas ? model.faceAlphas : undefined,
+    height: modelTop(model.verticesY, model.verticesCount),
   };
 }
 
@@ -77,8 +92,10 @@ const ACTOR_GROUND_LIFT = 0.25;
 export class ActorMesh {
   readonly object = new THREE.Group();
   private readonly passes: Pass[] = [];
-  /** Highest point of the base model above its origin, in tiles (for health bars and hitsplats). */
-  readonly height: number;
+  /** Highest point of the base (unposed) model above its origin, in tiles. */
+  readonly baseHeight: number;
+  /** Highest point of the frame last posed (the base model's until one is). */
+  private posedHeight: number;
   private readonly seeThrough: boolean;
 
   /**
@@ -94,9 +111,7 @@ export class ActorMesh {
     const vy = model.verticesY;
     const vz = model.verticesZ;
     const uvs = model.uvs;
-    let top = 0;
-    for (let v = 0; v < model.verticesCount; v++) top = Math.min(top, vy[v]);
-    this.height = -top * S;
+    this.baseHeight = this.posedHeight = modelTop(vy, model.verticesCount);
     const faces = allSeeThrough ? allDrawnFaces(model) : getModelFaces(model);
     for (const face of faces) {
       const i = face.index;
@@ -142,6 +157,15 @@ export class ActorMesh {
   private pending: Pose | (() => Pose | null) | null = null;
 
   /**
+   * Highest point of the model as posed now, in tiles (for overhead icons, health bars and
+   * hitsplats, as the client hangs them off the posed model). Poses a pending frame first.
+   */
+  get height(): number {
+    this.flushPose();
+    return this.posedHeight;
+  }
+
+  /**
    * Moves every corner to a posed frame's vertices (the same model, posed: same vertex order). The
    * write happens when the mesh is about to be drawn (culling.ts calls flushPose), so actors out of
    * view cost nothing; `flushPose()` forces it. Given a function, the pose itself is only worked
@@ -157,6 +181,7 @@ export class ActorMesh {
     this.pending = null;
     const p = typeof next === 'function' ? next() : next;
     if (!p) return;
+    this.posedHeight = p.height ?? this.baseHeight;
     for (const pass of this.passes) {
       const pos = pass.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       const arr = pos.array as Float32Array;

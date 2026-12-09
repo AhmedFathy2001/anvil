@@ -211,6 +211,7 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
     const gap = i - last - 1;
     if (last >= 0 && gap > 0 && gap <= maxGap) {
       const from = ticks[last]!;
+      const ex = from as unknown as unknown[];
       // The npc id must match (a key is reused only by the same actor), else it is a different one.
       // Farther than running could take it in the gap is a teleport or another life: no slide.
       const far = Math.max(Math.abs(a[2] - from[2]), Math.abs(a[3] - from[3])) > (gap + 1) * RUN_GAP_UNITS;
@@ -230,6 +231,9 @@ export function fillGaps(ticks: (ReplayActor | undefined)[], maxGap = MAX_GAP_TI
             from[8],
             from[9],
             ...(from.length > 10 ? [from[10]] : []),
+            // Not its true tile or action frame (it moved on; the action plays on regardless), but
+            // the overhead icons and text it had: they stay up through the gap as everything else does.
+            ...(ex.length > 14 ? [null, null, null, ex[14], ex[15] ?? null] : []),
           ] as ReplayActor;
           filled.push(j);
         }
