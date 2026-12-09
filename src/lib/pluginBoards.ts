@@ -20,7 +20,6 @@ import { isEventSeat } from '@/lib/seatKinds';
 import { resolveClanById } from '@/lib/clanContext';
 import { clansRunningEvents } from '@/lib/coHost';
 import { pickActivePluginEvent } from '@/lib/pluginEventPick';
-import { teamBoardScore } from '@/lib/pluginHomeBoard';
 import { boardPointsPool, scoreTeams } from '@/lib/boardScoring';
 import { eventScoringTiles } from '@/lib/comboSql';
 import { tierBandsForScoring } from '@/lib/scoringBands';
@@ -206,26 +205,6 @@ export async function liveBoardsForCharacter(
   return out;
 }
 
-/** Each board's team standing for Home — the same fraction its own card shows; 0/0 until the tiles are revealed. */
-export async function summarizeBoards(boards: LiveBoard[], viewer: { userId: number | null } = { userId: null }): Promise<BoardSummary[]> {
-  if (boards.length === 0) return [];
-  // clan-scope: global -- these boards came from liveBoardsForCharacter, which settled each clan.
-  const meta = await db
-    .select()
-    .from(events)
-    .where(inArray(events.id, boards.map((b) => b.eventId)));
-  const byId = new Map(meta.map((m) => [m.id, m]));
-  return Promise.all(
-    boards.map(async (b) => {
-      const m = byId.get(b.eventId);
-      if (b.goals) return goalsSummary(b, m?.endDate ?? null);
-      const score = m?.tilesRevealed ? await teamBoardScore({ eventId: b.eventId, scoringMode: m.scoringMode, rules: m.rules }, b.teamId) : null;
-      const place = m?.tilesRevealed ? await boardPlace(m, b.teamId, viewer.userId).catch(() => null) : null;
-      return summaryOf({ ...b, endDate: b.endDate ?? m?.endDate ?? null, practice: b.practice ?? m?.practice ?? false }, score ? { tilesComplete: score.boardScore, tilesTotal: score.total, pointsScored: score.unit === 'pts' } : null, place);
-    }),
-  );
-}
-
 /** Every team's rank on a board, by score (ties share a place); a few seconds stale at most, the same for every viewer. */
 async function boardRanks(m: { id: number; clanId: number; scoringMode: string | null; rules: string | null }): Promise<Map<number, number>> {
   return ttlMemo(`board-ranks:${m.id}`, async () => {
@@ -282,7 +261,7 @@ export function summaryOf(
 const OPEN_GOALS_NAMED = 3;
 
 /** A goals board's row: goals done of goals set, and the first few still open, by name. */
-async function goalsSummary(b: LiveBoard, endDate: string | null): Promise<BoardSummary> {
+async function goalsSummary(b: LiveBoard, endDate: string | null): Promise<BoardSummary & { tileIds: number[] }> {
   // clan-scope: global -- this board came from liveBoardsForCharacter; these are its own goals.
   const [goalRows, doneRows] = await Promise.all([
     db
@@ -298,8 +277,12 @@ async function goalsSummary(b: LiveBoard, endDate: string | null): Promise<Board
     ...summaryOf({ ...b, endDate: b.endDate ?? endDate }, { tilesComplete: goalRows.length - open.length, tilesTotal: goalRows.length, pointsScored: false }, null),
     goals: true,
     openGoals: open.slice(0, OPEN_GOALS_NAMED).map((g) => g.label),
+    tileIds: goalRows.map((g) => g.id),
   };
 }
+
+/** A goals board's banner words in the plugin (config tileWords): top, done, progress. */
+export const GOAL_BANNER_WORDS = ['Anvil Goals', 'Goal reached!', 'Goal progress:'] as const;
 
 /**
  * Fold every OTHER live board this character is on into a /config body (X-Anvil-Boards only): their
@@ -332,7 +315,10 @@ export async function foldOtherBoards(
     const ev = await db.query.events.findFirst({ where: eq(events.id, b.eventId) });
     // A goals board's row counts goals and names the open ones (the panel's "Your goals" card).
     if (b.goals) {
-      summaries.push(await goalsSummary(b, ev?.endDate ?? null));
+      const { tileIds, ...row } = await goalsSummary(b, ev?.endDate ?? null);
+      summaries.push(row);
+      // Its tiles pop in a goal's words, not a bingo's (the plugin's banner; older plugins ignore it).
+      if (tileIds.length) ((body.tileWords ??= []) as { w: readonly string[]; t: number[] }[]).push({ w: GOAL_BANNER_WORDS, t: tileIds });
       continue;
     }
     const place = ev?.tilesRevealed ? await boardPlace(ev, b.teamId, args.userId).catch(() => null) : null;

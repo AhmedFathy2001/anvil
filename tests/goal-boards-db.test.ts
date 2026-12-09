@@ -398,3 +398,26 @@ test('helpers: one link from the owner; a helper edits but never owns', async ()
   await H.removeGoalHelper(ids.event, mod.id);
   assert.equal(await E.editableGoalBoard(ids.event, { userId: mod.id, playerId: null }), null, 'removed: no more editing');
 });
+
+test('the plugin config marks a goals board and names its banner words (foldOtherBoards)', async () => {
+  const goals = await import('../src/lib/goalBoards.ts');
+  const editor = await import('../src/lib/goalEditor.ts');
+  const boards = await import('../src/lib/pluginBoards.ts');
+  const [person] = await db.insert(s.players).values({ displayName: 'Fold Me' }).returning();
+  const [acct] = await db.insert(s.accounts).values({ playerId: person.id, rsn: 'Fold Me', rsnNormalized: 'fold me' }).returning();
+  const made = await goals.createGoalBoard({ accountId: acct.id, name: 'My goals', endDate: null, byUserId: ids.staff, byPlatformStaff: true });
+  assert.ok(made.ok);
+  assert.equal(await editor.addGoal(made.eventId, { label: 'Augury / Dex', tileType: 'drop', trackedItemIds: '[21079,21034]', requiredAmount: 1, points: 1 } as never), null);
+  const [tile] = await db.select({ id: s.tiles.id }).from(s.tiles).where(eq(s.tiles.eventId, made.eventId));
+  const body: Record<string, unknown> = {};
+  await boards.foldOtherBoards(new Request('http://localhost/api/plugin/config'), body, { accountId: acct.id, userId: null, addressedClanId: made.host.id, active: null });
+  const rows = body.boards as { eventId: number; goals?: true; openGoals?: string[]; tilesTotal: number; pointsScored: boolean }[];
+  const row = rows.find((r) => r.eventId === made.eventId);
+  assert.ok(row, JSON.stringify(rows));
+  assert.equal(row.goals, true);
+  assert.deepEqual(row.openGoals, ['Augury / Dex']);
+  assert.equal(row.tilesTotal, 1);
+  assert.equal(row.pointsScored, false, 'goals, not points');
+  assert.deepEqual(body.tileWords, [{ w: ['Anvil Goals', 'Goal reached!', 'Goal progress:'], t: [tile.id] }]);
+  assert.ok(!('tileIds' in row), 'the ids ride tileWords, not the row');
+});
