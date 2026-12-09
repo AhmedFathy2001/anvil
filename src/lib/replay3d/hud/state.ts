@@ -94,13 +94,19 @@ function notLaidOut(items: SideItem[], prev: readonly SideItem[] | undefined): S
   if (!items.some((it) => it.x === -1 && it.y === -1)) return items;
   // The same piece: same kind, sprite and size (the lists' lengths vary, so not by place).
   const id = (it: SideItem) => `${it.k}:${'sprite' in it ? it.sprite : ''}:${'w' in it ? it.w : ''}:${'h' in it ? it.h : ''}`;
-  const last = new Map<string, SideItem[]>();
-  for (const p of prev ?? []) if (p.x !== -1 || p.y !== -1) last.set(id(p), [...(last.get(id(p)) ?? []), p]);
+  const last = new Map<string, { list: SideItem[]; next: number }>();
+  for (const p of prev ?? []) {
+    if (p.x === -1 && p.y === -1) continue;
+    const e = last.get(id(p));
+    if (e) e.list.push(p);
+    else last.set(id(p), { list: [p], next: 0 });
+  }
   const out: SideItem[] = [];
   for (const it of items) {
     if (it.x !== -1 || it.y !== -1) out.push(it);
     else {
-      const p = last.get(id(it))?.shift();
+      const e = last.get(id(it));
+      const p = e?.list[e.next++];
       if (p) out.push({ ...it, x: p.x, y: p.y } as SideItem);
     }
   }
