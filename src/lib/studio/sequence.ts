@@ -58,6 +58,8 @@ export interface Segment extends ClipEdit {
   path?: CamKey[];
   /** The interface drawn over it. */
   hud: boolean;
+  /** RuneLite's plugin overlays (ground markers, NPC and tile indicators) drawn over it; absent: on. */
+  plugins?: boolean;
   /** Your own words for it in the list. */
   label: string;
 }
@@ -170,6 +172,7 @@ export function parseSegment(v: unknown): Segment | null {
   const path = parsePath(o.path, MAX_SCENE_MS);
   const out: Segment = { ...edit, replayId, transition, camera: camera === 'path' && !path ? 'game' : camera, hud: o.hud !== false, label };
   if (path) out.path = path;
+  if (o.plugins === false) out.plugins = false;
   if (typeof o.transitionMs === 'number' && Number.isFinite(o.transitionMs)) out.transitionMs = clampTransitionMs(o.transitionMs);
   return out;
 }

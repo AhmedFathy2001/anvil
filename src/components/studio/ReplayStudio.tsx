@@ -63,7 +63,7 @@ const NO_EVENTS: readonly ReplayEvent[] = [];
 /** Quick picks for a transition's length in its menu, ms. */
 const TRANSITION_PICKS = [300, 500, 700, 1000, 1500];
 /** What a clip's held last frame (a blend out of it) depends on. */
-const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.look, s.effects, aspect]);
+const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.plugins, s.look, s.effects, aspect]);
 const typingIn = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -1117,7 +1117,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
     if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined });
+    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam });
   };
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
@@ -1382,6 +1382,9 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       hasUi={hasUi}
       hud={seg.hud}
       onHud={(v) => patchSeg({ hud: v })}
+      hasPlugins={!!scene?.playback.hasPluginOverlays}
+      plugins={seg.plugins !== false}
+      onPlugins={(v) => patchSeg({ plugins: v })}
       mouse={mouse}
       onMouse={setMouse}
       hasPointer={hasRecorded}
@@ -1466,7 +1469,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                   const on = seg ? seg.replayId === rid : rid === id;
                   return (
                     <div key={rid} aria-hidden={!on} className={on ? 'absolute inset-0' : 'pointer-events-none absolute left-[-10000px] top-0 h-[180px] w-[320px]'}>
-                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} />
+                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} />
                     </div>
                   );
                 })}

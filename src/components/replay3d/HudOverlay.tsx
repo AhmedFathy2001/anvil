@@ -10,6 +10,7 @@ type HudLib = typeof import('@/lib/replay3d/hud');
 type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
 import { frameCam, gameViews } from '@/lib/replay3d/gameView';
+import { pluginTimeline } from '@/lib/replay3d/overlays/parse';
 
 /**
  * The player's own interface drawn over the 3D replay: orbs top-right, the side panel bottom-right
@@ -75,6 +76,8 @@ export default function HudOverlay({
     const ctx = el.getContext('2d');
     if (!ctx) return;
     const timeline = lib.hud.hudTimeline(replay.frames);
+    // The cursor the player had picked in RuneLite, when recorded (else the gold arrow).
+    const plugins = pluginTimeline(replay.frames);
     // The recorded game window's height: the interface is drawn at its size against the game view.
     const vpH = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0].height : undefined;
     const start = performance.now();
@@ -145,6 +148,7 @@ export default function HudOverlay({
       const wv = worldRef.current?.() ?? undefined;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
+      const cursor = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings.cursor ?? null;
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
       // Recordings with the whole interface: drawn as the client drew it, at the recorded size scaled
@@ -164,8 +168,9 @@ export default function HudOverlay({
             place,
             recordedModern: canvasLayout(rec.canvas) ?? undefined,
             mapPoint: (x: number, y: number): [number, number] => [x + place!.x / recScale, y + place!.y / recScale],
+            cursor,
           }
-        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
+        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface, cursor };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}${rec ? 'r' : ''}`;
       if (tabsKey !== lastKey) {

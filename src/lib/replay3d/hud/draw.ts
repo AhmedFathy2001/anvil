@@ -19,6 +19,8 @@ import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { Surface } from './surface';
+import { cursorSurface } from './cursor';
+import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { parseLooks } from '../planner';
@@ -212,6 +214,8 @@ export interface HudLayout {
    */
   place?: { x: number; y: number };
   recordedModern?: ModernLayout;
+  /** The cursor the player had (RuneLite's Custom Cursor plugin), when recorded. */
+  cursor?: CursorStyle | null;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -469,14 +473,14 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
 /** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
-  return [...interfaceRegions(frame, layout, t), ...pointerRegions(layout)];
+  return [...interfaceRegions(frame, layout, t), ...pointerRegions(layout, frame)];
 }
 
 /**
  * The cursor and click crosses, over everything: the cross the client draws for 400 ms where a click
  * landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
  */
-function pointerRegions(layout: HudLayout): HudRegion[] {
+export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] {
   const p = layout.world?.pointer;
   if (!p) return [];
   const out: HudRegion[] = [];
@@ -494,41 +498,15 @@ function pointerRegions(layout: HudLayout): HudRegion[] {
   }
   if (p.x >= 0) {
     const [x, y] = map(p.x, p.y);
-    out.push({ x: Math.round(x * layout.scale), y: Math.round(y * layout.scale), surface: cursorSurface() });
+    const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
+    const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
+    out.push({ x: Math.round(x * layout.scale), y: Math.round(y * layout.scale), surface: cursorSurface(layout.cursor, icon) });
   }
   return out;
 }
 
 /** The click crosses. */
 const SPRITE_CROSS = 299;
-
-/** A plain arrow pointer (white, black edge), as a screen recording shows the system cursor. */
-const ARROW = [
-  'X',
-  'XX',
-  'X.X',
-  'X..X',
-  'X...X',
-  'X....X',
-  'X.....X',
-  'X......X',
-  'X.......X',
-  'X........X',
-  'X.....XXXXX',
-  'X..X..X',
-  'X.X X..X',
-  'XX  X..X',
-  'X    X..X',
-  '     X..X',
-  '      XX',
-];
-let arrow: Surface | null = null;
-function cursorSurface(): Surface {
-  if (arrow) return arrow;
-  arrow = new Surface(11, ARROW.length);
-  ARROW.forEach((row, y) => [...row].forEach((ch, x) => ch !== ' ' && arrow!.plot(x, y, ch === 'X' ? 0x000000 : 0xffffff)));
-  return arrow;
-}
 
 function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (frame.state.ui && layout.place) return renderRecorded(frame, layout, t);
@@ -672,17 +650,25 @@ function scratchCanvas(w: number, h: number) {
  * is there. `t` is replay time in ticks; it moves the xp drops between ticks.
  */
 export function drawHud(ctx: Canvas2D, frame: HudFrame, layout: HudLayout, t: number): void {
-  const regions = renderHudRegions(frame, layout, t);
+  drawRegions(ctx, renderHudRegions(frame, layout, t), layout.scale);
+}
+
+/** Only the mouse and click crosses (an export's pointer layer), placed as drawHud places them. */
+export function drawPointer(ctx: Canvas2D, frame: HudFrame, layout: HudLayout): void {
+  drawRegions(ctx, pointerRegions(layout, frame), layout.scale);
+}
+
+function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number): void {
   if (!regions.length) return;
   const smoothing = ctx.imageSmoothingEnabled;
   // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
-  ctx.imageSmoothingEnabled = layout.scale < 1;
+  ctx.imageSmoothingEnabled = scale < 1;
   for (const r of regions) {
     const { width: w, height: h, data } = r.surface;
     const s = scratchCanvas(w, h);
     s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
     s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, Math.round(w * layout.scale), Math.round(h * layout.scale));
+    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, Math.round(w * scale), Math.round(h * scale));
   }
   ctx.imageSmoothingEnabled = smoothing;
 }

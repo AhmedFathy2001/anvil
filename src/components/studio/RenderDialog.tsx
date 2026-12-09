@@ -22,6 +22,8 @@ export interface RenderJob {
   name: string;
   /** Voice clips to mix under it (the export only). */
   voice?: VoiceTrack;
+  /** Draw the recorded mouse and clicks (the studio's "Mouse and clicks" switch). */
+  mouse?: boolean;
 }
 
 type Phase =
@@ -91,7 +93,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
       // Each segment kept inside its replay: past the real end it would sit on a held last frame.
       const segments = fitSegments(job.segments, (id) => scenes.get(id)?.playback.duration);
       // One run of branding over the whole job: the title over its opening, one end card after its last segment.
-      const composeJob = { segments, sources, branding: job.branding, fonts: pageFonts() };
+      const composeJob = { segments, sources, branding: job.branding, fonts: pageFonts(), mouse: job.mouse };
       if (job.mode === 'preview') {
         setPhase({ kind: 'preview' });
         const composer = makeComposer(composeJob);

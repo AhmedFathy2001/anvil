@@ -7,7 +7,7 @@
  *   const timeline = hudTimeline(replay.frames);          // the state at every tick
  *   drawHud(ctx, hudFrame(timeline, t), { width, height, scale, tab: 'inventory', assets }, t);
  */
-export { drawHud, drawSide, TAB_BY_INDEX, TAB_GROUP, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
+export { drawHud, drawPointer, drawSide, TAB_BY_INDEX, TAB_GROUP, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
 export type { HudFrame, HudLayout, HudRegion, HudTab } from './draw';
 export { GlyphFont } from './font';
 export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
