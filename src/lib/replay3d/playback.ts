@@ -29,12 +29,14 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
+import { dynamicLocKey, dynamicLocObject, dynamicLocSeq, groundItemObjects } from './three/dynamicLocs';
+import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqFrameAt, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { attachShots, buildHits, buildShots, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
 import { motionTracks, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -190,6 +192,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   });
   const shots = buildShots(replay.frames as unknown[][], tl.times);
   attachShots(shots, tl);
+  shots.push(
+    ...buildTileGfx(replay.frames as unknown[][], tl.times, (id) => {
+      const sa = spotType(id);
+      const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
+      return tm ? seqDurationCycles(tm) : 1;
+    }),
+  );
   const art = new HitsplatArt(cache);
   const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
 
@@ -300,6 +309,77 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const shotEntries = new Map<ShotEvent, ShotEntry>();
   const shotGroup = new THREE.Group();
   renderer.scene.add(shotGroup);
+
+  // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings).
+  const locsByTick: DynamicLoc[][] = [];
+  {
+    let cur: DynamicLoc[] = [];
+    replay.frames.forEach((f, i) => {
+      const ui = f[5] as { dl?: unknown } | null | undefined;
+      if (ui && typeof ui === 'object' && 'dl' in ui) cur = parseDynamicLocs(ui.dl);
+      locsByTick[i] = cur;
+    });
+  }
+  // Items on the ground, likewise; rebuilt only when the list changes.
+  const itemsByTick: GroundItem[][] = [];
+  {
+    let cur: GroundItem[] = [];
+    replay.frames.forEach((f, i) => {
+      const ui = f[5] as { gi?: unknown } | null | undefined;
+      if (ui && typeof ui === 'object' && 'gi' in ui) cur = parseGroundItems(ui.gi);
+      itemsByTick[i] = cur;
+    });
+  }
+  let shownItems: GroundItem[] | null = null;
+  const itemGroup = new THREE.Group();
+  renderer.scene.add(itemGroup);
+  const showItems = (tick: number) => {
+    const want = itemsByTick[tick] ?? [];
+    if (want === shownItems) return;
+    shownItems = want;
+    for (const g of [...itemGroup.children]) {
+      itemGroup.remove(g);
+      disposeGroup(g);
+    }
+    for (const g of groundItemObjects(cache, renderer, want).values()) itemGroup.add(g);
+  };
+  const locGroup = new THREE.Group();
+  renderer.scene.add(locGroup);
+  const shownLocs = new Map<string, THREE.Group | null>();
+  // The animation frame each animated one was last built in.
+  const locFrames = new Map<string, number>();
+  const disposeGroup = (g: THREE.Object3D) =>
+    g.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+  const showLocs = (tick: number, ms: number) => {
+    const want = new Map((locsByTick[tick] ?? []).map((l) => [dynamicLocKey(l), l]));
+    for (const [k, g] of shownLocs)
+      if (!want.has(k)) {
+        if (g) {
+          locGroup.remove(g);
+          disposeGroup(g);
+        }
+        shownLocs.delete(k);
+        locFrames.delete(k);
+      }
+    for (const [k, l] of want) {
+      // Animated ones loop their own animation (all in step, as the client's are by game cycle).
+      const seq = dynamicLocSeq(cache, l.id);
+      const tm = seq >= 0 ? timing(seq) : undefined;
+      const frame = tm ? seqFrameAt(tm, ms / CYCLE_MS, true) : -1;
+      if (shownLocs.has(k) && locFrames.get(k) === frame) continue;
+      const old = shownLocs.get(k);
+      if (old) {
+        locGroup.remove(old);
+        disposeGroup(old);
+      }
+      const g = dynamicLocObject(cache, renderer, l, frame);
+      if (g) locGroup.add(g);
+      shownLocs.set(k, g);
+      locFrames.set(k, frame);
+    }
+  };
   const states = new Map<string, ActorState>();
 
   const inBounds = (x: number, y: number) => {
@@ -423,6 +503,22 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         continue;
       }
       const c = (ms - sh.start) / CYCLE_MS;
+      if (sh.still) {
+        const o = e.mesh.object;
+        o.visible = true;
+        o.position.copy(renderer.worldToScene(sh.fromX, sh.fromY, plane));
+        const sa = spotType(sh.id);
+        const sw = sa ? sa.widthScale / 128 : 1;
+        o.scale.set(sw, sa ? sa.heightScale / 128 : 1, sw);
+        const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
+        const frame = tm ? tickFrame(tm, Math.min(c, seqDurationCycles(tm) - 1)) : -1;
+        if (String(frame) !== e.poseKey) {
+          e.poseKey = String(frame);
+          const p = spotPose(sh.id, frame);
+          if (p) e.mesh.pose(p);
+        }
+        continue;
+      }
       const pt = projectileAt(fx, fy, tx, ty, groundAt(fx, fy, plane), groundAt(tx, ty, plane), sh.cycles, c);
       const pos = renderer.worldToScene(pt.x, pt.y, plane);
       pos.y = pt.h / 128;
@@ -587,6 +683,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
     for (const s of states.values()) showActor(s);
     showShots(ms, plane);
+    showLocs(tick, ms);
+    showItems(tick);
     if (followKey) {
       const a = actors.get(followKey);
       if (a) {
@@ -708,6 +806,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       for (const e of shotEntries.values()) e.mesh?.dispose();
       shotEntries.clear();
       renderer.scene.remove(shotGroup);
+      for (const g of shownLocs.values()) if (g) disposeGroup(g);
+      shownLocs.clear();
+      renderer.scene.remove(locGroup);
+      itemGroup.traverse((o) => {
+        if (o instanceof THREE.Mesh) o.geometry.dispose();
+      });
+      renderer.scene.remove(itemGroup);
       overlay.remove();
       tickCbs.clear();
       frameCbs.clear();

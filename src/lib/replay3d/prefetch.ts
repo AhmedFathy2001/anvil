@@ -3,6 +3,7 @@
  * the loaders in cache.ts (and the scene/actor builders) run synchronously without touching the
  * network. Returns what it cost.
  */
+import { iconModelIds } from './hud/itemIcon';
 import { CONFIG, IDX, type ReplayCache } from './cache';
 import type { GroupRef } from './flatStore';
 import { PlayerModelLoader } from './playerModel';
@@ -80,13 +81,19 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
       if (loc?.models) for (const group of loc.models) modelIds.push(...group);
     }
   }
+  const seqIds = [...needs.seqIds];
+  for (const id of needs.locIds ?? []) {
+    const loc = effectiveLoc(cache, cache.locTypes.load(id));
+    if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+    if (loc && loc.seqId >= 0) seqIds.push(loc.seqId);
+  }
+  for (const id of needs.objIds ?? []) modelIds.push(...iconModelIds(cache, id));
   for (const id of needs.npcIds) {
     const npc = effectiveNpc(cache, cache.npcTypes.load(id));
     if (npc?.modelIds) modelIds.push(...npc.modelIds);
   }
   const players = new PlayerModelLoader(cache);
   for (const l of needs.looks) modelIds.push(...players.modelIds(l, needs.seqIds));
-  const seqIds = [...needs.seqIds];
   for (const id of needs.spotAnimIds) {
     const sa = cache.spotAnimTypes.load(id);
     modelIds.push(sa.modelId);
