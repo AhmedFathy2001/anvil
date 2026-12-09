@@ -9,6 +9,7 @@
 // THE CHARACTER, NOT THE PERSON, for the same reason verifyPluginToken keys on it: an alt's drop is
 // not the main's, so a board only the main is on never shows up while the alt is logged in.
 
+import { modeBonusFor } from '@/lib/gameModes/engine';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -236,7 +237,8 @@ async function boardRanks(m: { id: number; clanId: number; scoringMode: string |
       db.select({ teamId: completions.teamId, tileId: completions.tileId, awardedPoints: completions.awardedPoints }).from(completions).innerJoin(teams, eq(teams.id, completions.teamId)).where(eq(teams.eventId, m.id)),
       tierBandsForScoring(m.clanId, rules),
     ]);
-    const scores = scoreTeams({ scoringMode: m.scoringMode, rules, tiles: tileRows, completions: doneRows, teams: teamRows, boardPointsTotal: boardPointsPool(m.scoringMode, tileRows), tierBands });
+    const modeBonus = await modeBonusFor(m.id, rules);
+    const scores = scoreTeams({ scoringMode: m.scoringMode, rules, tiles: tileRows, completions: doneRows, teams: teamRows, boardPointsTotal: boardPointsPool(m.scoringMode, tileRows), tierBands, modeBonus });
     const sorted = [...scores].sort((x, y) => y.score - x.score);
     const out = new Map<number, number>();
     sorted.forEach((sc, i) => out.set(sc.teamId, i > 0 && sorted[i - 1].score === sc.score ? out.get(sorted[i - 1].teamId)! : i + 1));

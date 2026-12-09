@@ -22,7 +22,7 @@ import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_B
 import { boardTiles, missionTiles, parseEventRules, parseTileMissionRules } from '@/lib/eventRules';
 import { missionTileState } from '@/lib/tileState';
 import { TileStateChip } from '@/components/board/TileState';
-import { scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
+import { type ModeBonus, scoreTeams, tierBonusStatus, tierBonusText, tierPointsOf, tileFullPoints } from '@/lib/boardScoring';
 import { statKeys, tileKindFilterKey, tileKindOptions } from '@/lib/tileKinds';
 import { eventAxes, taskNoun } from '@/lib/eventAxes';
 import LiveDropBoard from '@/components/LiveDropBoard';
@@ -174,6 +174,12 @@ interface Props {
   /** The viewer's own team in this event (any board shape), for the tile dialog's "Submit proof" hand-off. */
   proofTeamId?: number | null;
   signedIn?: boolean;
+  /** A game mode's points per team (lib/gameModes modeBonusFor): battleship hits, territory hours. */
+  modeBonus?: ModeBonus | null;
+  /** A game mode draws the board itself above (battleship's sea): no tile list here, standings only. */
+  hideTileList?: boolean;
+  /** The game mode's board shows its own standings (territory): the generic card would only confuse. */
+  hideStandings?: boolean;
   /**
    * A board of many teams of any size (lib/standingsWindow isManyTeams): the same cut list as `solo`,
    * worded as teams. `teamMembers` carries each team's member names for the row count and the search.
@@ -218,7 +224,7 @@ interface TeamGains {
   tileMembers: Record<number, { name: string; gained: number }[]>;
 }
 
-export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers }: Props) {
+export default function ScoreboardClient({ event, tiles, teams: allTeams, completions, tierBands = DEFAULT_TIER_BANDS, mvp = null, mvpToday = null, teamMvps = {}, hiddenTileCount = 0, nextRevealAt = null, staffOnlyTileIds = [], hiddenSchedule = [], boardPointsTotal = null, curtain = null, lockedMissions = [], raceStandings = null, raceStepProgress = {}, creator = false, tileHighlights, solo = false, myTeamIds = [], proofTeamId = null, signedIn = false, manyTeams = false, teamMembers, modeBonus = null, hideTileList = false, hideStandings = false }: Props) {
   // Solo-like and many-teams boards both draw the cut list and the compact lens.
   const windowed = solo || manyTeams;
   // Behind the curtain the teams whose progress this page deals in are the viewer's own; the rest
@@ -434,9 +440,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           teams,
           boardPointsTotal,
           tierBands,
+          modeBonus,
         }).map((s) => [s.teamId, s]),
       ),
-    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal, tierBands],
+    [event.scoringMode, eventRules, tiles, completions, teams, boardPointsTotal, tierBands, modeBonus],
   );
 
   // Tier bonuses (rules.tierBonus): per tier, how far the viewer's team (the lens, or their only
@@ -1004,7 +1011,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
             Draft in Progress — Watch Live
           </ClanLink>
         )}
-        <button
+        {!hideTileList && <button
           onClick={() => setFullscreen(!fullscreen)}
           className={`text-xs px-3 py-1.5 max-sm:hidden rounded-lg border transition-colors ${
             fullscreen
@@ -1013,12 +1020,12 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           }`}
         >
           {fullscreen ? 'Show Standings' : 'Fullscreen Board'}
-        </button>
+        </button>}
       </div>
 
       {/* The board keeps the room; the standings sit in a rail beside it (under it on a phone). */}
-      <div className={`grid gap-8 items-start ${fullscreen ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
-        <div className="min-w-0">
+      <div className={`grid gap-8 items-start ${fullscreen || hideTileList ? '' : 'lg:grid-cols-[minmax(0,1fr)_360px]'}`}>
+        <div className={hideTileList ? 'hidden' : 'min-w-0'}>
           <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
             <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
               <span className="w-1 h-5 bg-gold rounded-full" />
@@ -1300,7 +1307,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           </>
           )}
         </div>
-        {!fullscreen && (
+        {(!fullscreen || hideTileList) && !hideStandings && (
           <div className="min-w-0">
             <h2 className="text-lg font-bold mb-4 text-foreground flex items-center gap-2">
               <span className="w-1 h-5 bg-gold rounded-full" />

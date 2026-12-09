@@ -1278,6 +1278,154 @@ export const raceRoadPicks = pgTable('race_road_picks', {
   uniqueIndex('race_road_picks_team_step_unique').on(table.teamId, table.step),
 ]);
 
+// ── GAME MODES (lib/gameModes): battleship, territory war, elimination. Each is a rules key on the
+// event (rules.battleship / rules.territory / rules.elimination); these tables hold what happens while
+// one runs. Every row belongs to one event, and cascades away with it.
+
+// A team member backing an idea for the team: a battleship square to fire at ('target'), a fleet
+// layout ('layout'), a territory region to attack ('focus') or a knocked-out player to draft ('pick').
+// One row per backer, so the count of rows is the support. The captain decides (game_mode_choices).
+export const gameModeSuggestions = pgTable('game_mode_suggestions', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  // What is suggested, as text: a tile id, a region key, a participant id, a layout JSON.
+  subject: text('subject').notNull(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('game_mode_suggestions_unique').on(table.teamId, table.kind, table.subject, table.userId),
+  index('game_mode_suggestions_event_idx').on(table.eventId),
+]);
+
+// A team's decision: a battleship call ('call', subject = tile id), the territory focus ('focus',
+// subject = region key), a draft pick ('pick', subject = participant id). `auto` = the site made it
+// because nobody did (the most-backed suggestion after the wait). `resolvedAt` = used up: a call that
+// fired, a pick that joined. A dropped call is deleted, not resolved.
+export const gameModeChoices = pgTable('game_mode_choices', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  subject: text('subject').notNull(),
+  chosenByUserId: integer('chosen_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  auto: boolean('auto').notNull().default(false),
+  chosenAt: text('chosen_at').notNull(),
+  resolvedAt: text('resolved_at'),
+}, (table) => [
+  uniqueIndex('game_mode_choices_unique').on(table.teamId, table.kind, table.subject),
+  index('game_mode_choices_event_idx').on(table.eventId),
+]);
+
+// BATTLESHIP: a team's hidden fleet. `ships` = [{ len, cell, vertical }], `cell` the top-left square's
+// index on the N×N board (row * N + col). Locked once the event starts (lockedAt).
+export const battleshipFleets = pgTable('battleship_fleets', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  ships: jsonb('ships').$type<{ len: number; cell: number; vertical: boolean }[]>().notNull(),
+  placedByUserId: integer('placed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // True when the site laid it out (one-tap random, or nobody placed it by the start).
+  random: boolean('random').notNull().default(false),
+  placedAt: text('placed_at').notNull(),
+  lockedAt: text('locked_at'),
+}, (table) => [
+  uniqueIndex('battleship_fleets_team_unique').on(table.teamId),
+  index('battleship_fleets_event_idx').on(table.eventId),
+]);
+
+// BATTLESHIP: one shot's result against one rival fleet. A finished (fired) square shoots at every
+// rival, so one completion writes a row per rival team. result: 'hit' | 'miss' | 'sunk' (the hit that
+// sank a ship). `repairedAt`: the target team finished that square itself afterwards and patched it.
+export const battleshipShots = pgTable('battleship_shots', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  shooterTeamId: integer('shooter_team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  targetTeamId: integer('target_team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  tileId: integer('tile_id').notNull().references(() => tiles.id, { onDelete: 'cascade' }),
+  cell: integer('cell').notNull(),
+  result: text('result').notNull(),
+  // 'shot' = a finished square; 'strike' = a power-up's splash; 'sonar' = a ping (result hit/miss = ship near).
+  via: text('via').notNull().default('shot'),
+  firedAt: text('fired_at').notNull(),
+  repairedAt: text('repaired_at'),
+}, (table) => [
+  uniqueIndex('battleship_shots_unique').on(table.shooterTeamId, table.targetTeamId, table.cell, table.via),
+  index('battleship_shots_event_idx').on(table.eventId),
+]);
+
+// TERRITORY WAR: each team's home region, dealt at random (or picked) before the start.
+export const territoryHomes = pgTable('territory_homes', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  regionKey: text('region_key').notNull(),
+  pickedByUserId: integer('picked_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  pickedAt: text('picked_at').notNull(),
+}, (table) => [
+  uniqueIndex('territory_homes_team_unique').on(table.teamId),
+  uniqueIndex('territory_homes_region_unique').on(table.eventId, table.regionKey),
+]);
+
+// TERRITORY WAR: who held which region, when. The open row (toAt null) is the holder now; the
+// closed ones are the history the hourly points are worked out from.
+export const territoryHolds = pgTable('territory_holds', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  regionKey: text('region_key').notNull(),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  fromAt: text('from_at').notNull(),
+  toAt: text('to_at'),
+}, (table) => [
+  index('territory_holds_event_idx').on(table.eventId, table.regionKey),
+]);
+
+// ELIMINATION: a team knocked out at the end of a round. `undoneAt`: staff took the cut back.
+export const eliminationCuts = pgTable('elimination_cuts', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  round: integer('round').notNull(),
+  // Where the team finished the round it went out in (1 = top of that round).
+  place: integer('place').notNull(),
+  cutAt: text('cut_at').notNull(),
+  undoneAt: text('undone_at'),
+}, (table) => [
+  index('elimination_cuts_event_idx').on(table.eventId),
+]);
+
+// ELIMINATION: a knocked-out player moving to a surviving team. Kept so a cut can be undone and the
+// recap can say who played for the most squads.
+export const eliminationMoves = pgTable('elimination_moves', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  participantId: integer('participant_id').notNull().references(() => eventParticipants.id, { onDelete: 'cascade' }),
+  fromTeamId: integer('from_team_id').references(() => teams.id, { onDelete: 'set null' }),
+  toTeamId: integer('to_team_id').references(() => teams.id, { onDelete: 'set null' }),
+  round: integer('round').notNull(),
+  movedAt: text('moved_at').notNull(),
+  undoneAt: text('undone_at'),
+}, (table) => [
+  index('elimination_moves_event_idx').on(table.eventId),
+]);
+
+// What happened in a game mode, for the board's feed, Discord and the recap: a shot, a sink, a
+// capture, a cut. `kind` names it; the ids say who and where; `text` is the sentence as posted.
+export const gameModeLog = pgTable('game_mode_log', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull(),
+  teamId: integer('team_id').references(() => teams.id, { onDelete: 'set null' }),
+  otherTeamId: integer('other_team_id').references(() => teams.id, { onDelete: 'set null' }),
+  tileId: integer('tile_id').references(() => tiles.id, { onDelete: 'set null' }),
+  subject: text('subject'),
+  text: text('text').notNull(),
+  at: text('at').notNull(),
+}, (table) => [
+  index('game_mode_log_event_idx').on(table.eventId, table.at),
+]);
+
 export const eventParticipants = pgTable('event_participants', {
   id: serial('id').primaryKey(),
   eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),

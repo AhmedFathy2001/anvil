@@ -46,3 +46,14 @@ export function useUrlTile(isKnownTile: (id: number) => boolean): [number | null
   }, []);
   return [selected, setSelected];
 }
+
+/**
+ * Open a tile's dialog from outside the board that owns it (a game mode's own board drawn above the
+ * scoreboard): the address takes ?tile=<id> and the scoreboard's useUrlTile reads it, as on Back/Forward.
+ */
+export function openBoardTile(id: number): void {
+  const url = new URL(window.location.href);
+  url.searchParams.set('tile', String(id));
+  window.history.pushState(null, '', url.toString());
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
