@@ -1,0 +1,171 @@
+// Run: npx tsx --test tests/replay-sessions.test.ts (pure: no database, no browser).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  SESSION_MAX_CHUNKS,
+  SESSION_MAX_MS,
+  SESSION_RETENTION_MS,
+  SESSION_WINDOW_MAX_MS,
+  assembleWindow,
+  chunkAllowed,
+  chunkSummary,
+  clampWindow,
+  isSessionToken,
+  parseSessionToken,
+  sessionLength,
+  sessionLive,
+  sessionMoments,
+  sessionName,
+  sessionsToEvict,
+  type LooseReplay,
+} from '../src/lib/replaySessionRules.ts';
+
+const NOW = 1_800_000_000_000;
+const actor = (key: string, npc: number, hp = 30, look: string | null = null) => {
+  const a: unknown[] = [key, npc, 0, 0, 0, -1, -1, -1, hp, 30];
+  if (look) a.push(look);
+  return a;
+};
+
+test('token: the plugin’s session token parses; a clip token never reads as one', () => {
+  const start = NOW - 60_000;
+  assert.deepEqual(parseSessionToken(`s${start}.0.0.`, NOW), { startMs: start, seq: 0, end: false, raid: null });
+  assert.deepEqual(parseSessionToken(`s${start}.12.1.toa-entry`, NOW), { startMs: start, seq: 12, end: true, raid: 'toa-entry' });
+  assert.equal(parseSessionToken(`s${start}.0.0.barrows`, NOW), null, 'only the raids the plugin names');
+  assert.equal(parseSessionToken(`s${start}.${SESSION_MAX_CHUNKS}.0.`, NOW), null, 'past the chunk count');
+  assert.equal(parseSessionToken(`s${NOW + 2 * 86_400_000}.0.0.`, NOW), null, 'from the future');
+  assert.equal(parseSessionToken(`s${NOW - SESSION_RETENTION_MS - 1}.0.0.`, NOW), null, 'older than retention');
+  assert.equal(parseSessionToken(`s${start}.0.0.cox; drop`, NOW), null);
+  // A clip's token is 24 random bytes as base64url: no dot, ever.
+  assert.equal(isSessionToken('sAbC_-xyz0123456789abcdefABCDEF01'), false);
+  assert.equal(isSessionToken(`s${start}.0.0.`), true);
+});
+
+test('chunk: its span and big moments are read; out-of-order or out-of-session ticks are refused', () => {
+  const start = NOW;
+  const r: LooseReplay = {
+    v: 1,
+    frames: [
+      [start + 600, 0, [actor('me', -1), actor('n1', 50)], [], []],
+      [start + 1200, 0, [actor('me', -1), actor('n1', 50, 10)], [['n1', 55, 1]], []],
+      [start + 1800, 0, [actor('me', -1), actor('n1', 50, 0)], [['n1', 3, 1]], []],
+    ],
+  };
+  const s = chunkSummary(r, start);
+  assert.ok(typeof s !== 'string');
+  assert.equal(s.fromMs, start + 600);
+  assert.equal(s.toMs, start + 1800);
+  assert.equal(s.ticks, 3);
+  // The 55 hit and the kill; the 3 hit is too small for the overview.
+  assert.deepEqual(
+    s.moments.map((m) => [m[0], m[1]]),
+    [
+      [start + 1200, 'hit'],
+      [start + 1800, 'kill'],
+    ],
+  );
+  assert.equal(chunkSummary({ v: 1, frames: [[start + 5], [start + 1]] }, start), 'Ticks out of order');
+  assert.equal(chunkSummary({ v: 1, frames: [[start + SESSION_MAX_MS + 1]] }, start), 'Outside the session');
+  assert.equal(chunkSummary({ v: 1, frames: [['x']] }, start), 'Ticks out of order');
+  assert.equal(chunkSummary({ v: 1, frames: [] }, start), 'No ticks');
+});
+
+test('chunks: none after the plugin’s last; late ones before it still land', () => {
+  assert.equal(chunkAllowed(5, null), true);
+  assert.equal(chunkAllowed(5, 7), true);
+  assert.equal(chunkAllowed(7, 7), true);
+  assert.equal(chunkAllowed(8, 7), false);
+  assert.equal(chunkAllowed(-1, null), false);
+  assert.equal(chunkAllowed(SESSION_MAX_CHUNKS, null), false);
+});
+
+test('window: kept inside the session and at most 5 minutes', () => {
+  assert.deepEqual(clampWindow(-50, 1000, 60_000), { from: 0, to: 1000 });
+  assert.deepEqual(clampWindow(0, 3_600_000, 3_600_000), { from: 0, to: SESSION_WINDOW_MAX_MS });
+  assert.deepEqual(clampWindow(50_000, 90_000, 60_000), { from: 50_000, to: 60_000 });
+  assert.equal(clampWindow(60_000, 70_000, 60_000), null);
+  assert.equal(clampWindow(NaN, 10, 60_000), null);
+});
+
+test('assemble: the window’s first tick carries the interface built up before it, minus one-tick entries', () => {
+  const a: LooseReplay = {
+    v: 1,
+    frames: [
+      [1000, 0, [actor('me', -1)], [], [], { inv: [1, 1], orbs: [99], chat: [[0, '', 'hi']], wo: [548] }],
+      [1600, 0, [actor('me', -1)], [], [], { orbs: [98], xp: [0, 40] }],
+      [2200, 0, [actor('me', -1)], [], []],
+    ],
+    looks: { me: [0, 1, 2] },
+  };
+  const b: LooseReplay = {
+    v: 1,
+    // A keyframe of its own, and a repeat of a's last tick (kept once).
+    frames: [
+      [2200, 0, [actor('me', -1)], [], [], { inv: [1, 1], orbs: [98], wo: [548] }],
+      [2800, 0, [actor('me', -1)], [], [], { orbs: [97] }],
+    ],
+    looks: { me: [0, 1, 2] },
+  };
+  const r = assembleWindow([a, b], 2000, 3000);
+  assert.ok(r);
+  assert.deepEqual(
+    r.frames.map((f) => f[0]),
+    [2200, 2800],
+  );
+  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548] });
+  assert.deepEqual(r.frames[1][5], { orbs: [97] });
+  assert.deepEqual(r.looks, { me: [0, 1, 2] });
+  assert.equal(assembleWindow([a], 5000, 6000), null);
+});
+
+test('assemble: a look key reused for someone else after a tape restart is renamed, its actors pointing at the new name', () => {
+  const a: LooseReplay = { v: 1, frames: [[1000, 0, [actor('p7', -1)], [], []]], looks: { p7: [1, 10] } };
+  const b: LooseReplay = { v: 1, frames: [[1600, 0, [actor('p7', -1), actor('p9', -1, 30, 'p9~3')], [], []]], looks: { p7: [0, 20], 'p9~3': [1, 5] } };
+  const r = assembleWindow([a, b], 0, 5000);
+  assert.ok(r);
+  assert.deepEqual(r.looks, { p7: [1, 10], 'p7~s1': [0, 20], 'p9~3': [1, 5] });
+  const second = r.frames[1][2] as unknown[][];
+  assert.equal(second[0][0], 'p7', 'the actor keeps its key');
+  assert.equal(second[0][10], 'p7~s1', 'and wears the renamed look');
+  assert.equal(second[1][10], 'p9~3');
+  // The first chunk's actors are untouched.
+  assert.equal((r.frames[0][2] as unknown[][])[0].length, 10);
+});
+
+test('storage: the oldest sessions go first, never the one being written', () => {
+  const s = [
+    { id: 3, startedAt: 300, bytes: 50 },
+    { id: 1, startedAt: 100, bytes: 50 },
+    { id: 2, startedAt: 200, bytes: 50 },
+  ];
+  assert.deepEqual(sessionsToEvict(s, 3, 200), []);
+  assert.deepEqual(sessionsToEvict(s, 3, 100), [1]);
+  assert.deepEqual(sessionsToEvict(s, 1, 60), [2, 3]);
+  assert.deepEqual(sessionsToEvict(s, 1, 0), [2, 3]);
+});
+
+test('overview: chunk moments joined as offsets, odd entries skipped; names, lengths and liveness', () => {
+  const m = sessionMoments(
+    [
+      [[1_500, 'kill', 'An NPC went down', null]],
+      [[1_200, 'level', 'Attack level 70', 70], ['bad'], [5, 3, 'x', null]],
+      'nope',
+    ],
+    1_000,
+  );
+  assert.deepEqual(m, [
+    { at: 200, kind: 'level', label: 'Attack level 70', amount: 70 },
+    { at: 500, kind: 'kill', label: 'An NPC went down', amount: null },
+  ]);
+  assert.equal(sessionName('toa'), 'Tombs of Amascut');
+  assert.equal(sessionName(null), 'Session');
+  assert.equal(sessionName('constructor'), 'Session');
+  assert.equal(sessionLength(40_000), '40 s');
+  assert.equal(sessionLength(14 * 60_000), '14 min');
+  assert.equal(sessionLength(72 * 60_000), '1 h 12 min');
+  assert.equal(sessionLength(120 * 60_000), '2 h');
+  assert.equal(sessionLive(null, NOW - 60_000, NOW), true);
+  assert.equal(sessionLive(4, NOW - 60_000, NOW), false);
+  assert.equal(sessionLive(null, NOW - 11 * 60_000, NOW), false);
+});

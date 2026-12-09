@@ -1,0 +1,275 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+
+import { db } from '@/db';
+import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/schema';
+import { parseReplay } from '@/lib/clipReplay';
+import {
+  SESSION_CHUNK_MAX_BYTES,
+  SESSION_CUT_MAX_BYTES,
+  SESSION_CUTS_MAX,
+  SESSION_RETENTION_MS,
+  SESSIONS_PER_DAY,
+  assembleWindow,
+  chunkAllowed,
+  chunkSummary,
+  clampWindow,
+  sessionDuration,
+  sessionLive,
+  sessionMoments,
+  sessionName,
+  sessionsToEvict,
+  type LooseReplay,
+  type SessionToken,
+} from '@/lib/replaySessionRules';
+
+/**
+ * Recorded sessions, the database half (lib/replaySessionRules has the rules and the joining).
+ * Chunks come from the plugin (POST /api/plugin/replay with a session token); the owner lists,
+ * loads a window of, cuts and deletes their sessions (/api/replays/sessions). Everything is scoped
+ * by the owner's user id: nobody else ever reads a session.
+ */
+
+export type ChunkStore = { ok: true; sessionId: number; dup: boolean } | { ok: false; status: number; error: string };
+
+/**
+ * Adds one chunk. The first chunk to land (any seq: they travel on several threads) opens the
+ * session; a chunk already held answers ok again (a retry); the plugin's last one closes it.
+ */
+export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now()): Promise<ChunkStore> {
+  if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
+  const parsed = parseReplay(gz) as LooseReplay | null;
+  if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
+  const sum = chunkSummary(parsed, t.startMs);
+  if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
+    let [s] = await tx
+      .select({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq })
+      .from(replaySessions)
+      .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
+      .limit(1);
+    if (!s) {
+      const [{ n }] = await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(replaySessions)
+        .where(and(eq(replaySessions.userId, userId), gte(replaySessions.createdAt, new Date(now - 86_400_000))));
+      if (n >= SESSIONS_PER_DAY) return { ok: false as const, status: 429, error: 'Too many sessions today' };
+      [s] = await tx
+        .insert(replaySessions)
+        .values({ userId, accountId, clientKey: t.startMs, raid: t.raid, startedAt: new Date(t.startMs), lastMs: sum.toMs })
+        .returning({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq });
+    }
+    if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s session' };
+    if (!chunkAllowed(t.seq, s.endSeq)) return { ok: false as const, status: 409, error: 'Session closed' };
+    const put = await tx
+      .insert(replaySessionChunks)
+      .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: gz.length, data: gz, moments: sum.moments })
+      .onConflictDoNothing()
+      .returning({ seq: replaySessionChunks.seq });
+    if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };
+    await tx
+      .update(replaySessions)
+      .set({
+        chunks: sql`${replaySessions.chunks} + 1`,
+        ticks: sql`${replaySessions.ticks} + ${sum.ticks}`,
+        bytes: sql`${replaySessions.bytes} + ${gz.length}`,
+        lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
+        endSeq: t.end ? t.seq : s.endSeq,
+        updatedAt: new Date(now),
+      })
+      .where(eq(replaySessions.id, s.id));
+    // Over the person's storage: their oldest sessions make room (never this one).
+    const all = await tx
+      .select({ id: replaySessions.id, startedAt: replaySessions.startedAt, bytes: replaySessions.bytes })
+      .from(replaySessions)
+      .where(eq(replaySessions.userId, userId));
+    const evict = sessionsToEvict(all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })), s.id);
+    if (evict.length) await tx.delete(replaySessions).where(and(eq(replaySessions.userId, userId), inArray(replaySessions.id, evict)));
+    return { ok: true as const, sessionId: s.id, dup: false };
+  });
+}
+
+export interface MySession {
+  id: number;
+  name: string;
+  raid: string | null;
+  startedAt: string;
+  durationMs: number;
+  ticks: number;
+  bytes: number;
+  live: boolean;
+  /** When it is deleted (clips cut from it stay). */
+  expiresAt: string;
+}
+
+function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
+  const start = r.startedAt.getTime();
+  return {
+    id: r.id,
+    name: sessionName(r.raid),
+    raid: r.raid,
+    startedAt: r.startedAt.toISOString(),
+    durationMs: sessionDuration(start, r.lastMs),
+    ticks: r.ticks,
+    bytes: r.bytes,
+    live: sessionLive(r.endSeq, r.updatedAt.getTime(), now),
+    expiresAt: new Date(start + SESSION_RETENTION_MS).toISOString(),
+  };
+}
+
+/** Your sessions, newest first. */
+export async function mySessions(userId: number, limit = 100): Promise<MySession[]> {
+  const now = Date.now();
+  const rows = await db.select().from(replaySessions).where(eq(replaySessions.userId, userId)).orderBy(desc(replaySessions.startedAt)).limit(limit);
+  return rows.map((r) => toMine(r, now));
+}
+
+async function ownSession(userId: number, id: number) {
+  const [row] = await db
+    .select()
+    .from(replaySessions)
+    .where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)))
+    .limit(1);
+  return row ?? null;
+}
+
+export interface SessionOverview extends MySession {
+  /** The stretches held, as offsets from the start (a gap is a chunk that never came). */
+  spans: [number, number][];
+  moments: ReturnType<typeof sessionMoments>;
+}
+
+/** One of your sessions for its page: its list row, the stretches held and its marked moments. Null when not yours. */
+export async function sessionOverview(userId: number, id: number): Promise<SessionOverview | null> {
+  const row = await ownSession(userId, id);
+  if (!row) return null;
+  const start = row.startedAt.getTime();
+  const chunks = await db
+    .select({ fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, moments: replaySessionChunks.moments })
+    .from(replaySessionChunks)
+    .where(eq(replaySessionChunks.sessionId, id))
+    .orderBy(asc(replaySessionChunks.seq));
+  // Neighbouring chunks (one tick apart) join into one stretch.
+  const spans: [number, number][] = [];
+  for (const c of chunks) {
+    const f = Math.max(0, c.fromMs - start);
+    const t = Math.max(f, c.toMs - start);
+    const prev = spans[spans.length - 1];
+    if (prev && f - prev[1] <= 2_000) prev[1] = Math.max(prev[1], t);
+    else spans.push([f, t]);
+  }
+  return { ...toMine(row, Date.now()), spans, moments: sessionMoments(chunks.map((c) => c.moments), start) };
+}
+
+/**
+ * A stretch of one of your sessions (offsets from its start, at most SESSION_WINDOW_MAX_MS) as one
+ * replay, only the chunks that reach it read. Null when not yours or nothing is held there.
+ */
+export async function sessionWindow(userId: number, id: number, from: number, to: number): Promise<{ replay: LooseReplay; from: number; to: number; row: typeof replaySessions.$inferSelect } | null> {
+  const row = await ownSession(userId, id);
+  if (!row) return null;
+  const start = row.startedAt.getTime();
+  const w = clampWindow(from, to, sessionDuration(start, row.lastMs));
+  if (!w) return null;
+  const fromAbs = start + w.from;
+  const toAbs = start + w.to;
+  // Chunks that reach the window (the first one's earlier ticks build its interface).
+  const rows = await db
+    .select({ data: replaySessionChunks.data })
+    .from(replaySessionChunks)
+    .where(and(eq(replaySessionChunks.sessionId, id), gte(replaySessionChunks.toMs, fromAbs), lte(replaySessionChunks.fromMs, toAbs)))
+    .orderBy(asc(replaySessionChunks.seq))
+    .limit(40);
+  const chunks = rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
+  const replay = assembleWindow(chunks, fromAbs, toAbs);
+  return replay ? { replay, from: w.from, to: w.to, row } : null;
+}
+
+export type SessionCut = { ok: true; clipId: number } | { ok: false; status: number; error: string };
+
+const fmtClock = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+};
+
+/**
+ * Cuts a stretch of one of your sessions into a replay of its own: a private clip row with its scene
+ * replay, so the studio opens it, sequences use it and it outlives the session. Never posted anywhere.
+ */
+export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null): Promise<SessionCut> {
+  const w = await sessionWindow(userId, id, from, to);
+  if (!w) return { ok: false, status: 404, error: 'Nothing recorded there' };
+  const gz = gzipSync(Buffer.from(JSON.stringify(w.replay)));
+  if (gz.length > SESSION_CUT_MAX_BYTES) return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
+  const fromAbs = w.row.startedAt.getTime() + w.from;
+  const text = `${sessionName(w.row.raid)}, ${fmtClock(w.from)} to ${fmtClock(w.to)}`;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session-cut'), ${userId})`);
+    const [{ n }] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(clips)
+      .where(and(eq(clips.userId, userId), eq(clips.status, 'session')));
+    if (n >= SESSION_CUTS_MAX) return { ok: false as const, status: 409, error: `You can keep ${SESSION_CUTS_MAX} cuts from sessions. Delete one first.` };
+    const [clip] = await tx
+      .insert(clips)
+      .values({
+        userId,
+        accountId: w.row.accountId,
+        clanId: null,
+        moments: [{ key: `session:${id}:${fromAbs}`, kind: 'manual', text, at: fromAbs, eventId: null }],
+        saveAt: new Date(w.row.startedAt.getTime() + w.to),
+        status: 'session',
+        title: title?.trim().slice(0, 80) || null,
+      })
+      .returning({ id: clips.id });
+    await tx.insert(clipReplays).values({
+      clipId: clip.id,
+      tokenHash: createHash('sha256').update(randomBytes(24)).digest('hex'),
+      data: gz,
+      bytes: gz.length,
+      ticks: w.replay.frames.length,
+      uploadedAt: new Date(),
+    });
+    return { ok: true as const, clipId: clip.id };
+  });
+}
+
+export async function deleteSession(userId: number, id: number): Promise<boolean> {
+  const gone = await db
+    .delete(replaySessions)
+    .where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)))
+    .returning({ id: replaySessions.id });
+  return gone.length > 0;
+}
+
+/**
+ * The daily cleanup (cron/media-retention): sessions started more than 90 days ago go, chunks with
+ * them. Clips cut from a session are rows of their own and stay. In batches, so one run stays short.
+ */
+export async function purgeOldSessions(now: Date, opts: { dryRun?: boolean; batch?: number } = {}): Promise<{ sessions: number; bytes: number }> {
+  const cutoff = new Date(now.getTime() - SESSION_RETENTION_MS);
+  const due = await db
+    .select({ id: replaySessions.id, bytes: replaySessions.bytes })
+    .from(replaySessions)
+    .where(lt(replaySessions.startedAt, cutoff))
+    .limit(opts.batch ?? 500);
+  const bytes = due.reduce((t, r) => t + r.bytes, 0);
+  if (!opts.dryRun && due.length) {
+    await db.delete(replaySessions).where(
+      and(
+        inArray(
+          replaySessions.id,
+          due.map((r) => r.id),
+        ),
+        lt(replaySessions.startedAt, cutoff),
+      ),
+    );
+  }
+  return { sessions: due.length, bytes };
+}

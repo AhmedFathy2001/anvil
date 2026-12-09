@@ -1,9 +1,11 @@
 'use client';
 
+import ClanLink from '@/components/ClanLink';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
+import { sessionLength } from '@/lib/replaySessionRules';
 import { MAX_SEGMENTS, MAX_SOURCES, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
@@ -17,6 +19,15 @@ interface MyReplay {
   title: string;
   createdAt: string;
   ticks: number | null;
+}
+/** A recorded session (lib/replaySession MySession): opened on its own page to pick a stretch. */
+interface MySessionRow {
+  id: number;
+  name: string;
+  raid: string | null;
+  startedAt: string;
+  durationMs: number;
+  live: boolean;
 }
 interface SavedSeq {
   id: number;
@@ -69,6 +80,7 @@ export default function MediaPanel(p: {
   const { draft, setDraft, onSaved } = p;
   const [mine, setMine] = useState<MyReplay[] | null>(null);
   const [saved, setSaved] = useState<SavedSeq[]>([]);
+  const [sessions, setSessions] = useState<MySessionRow[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [savedKey, setSavedKey] = useState<string | null>(null);
@@ -83,6 +95,10 @@ export default function MediaPanel(p: {
     void fetch('/api/replays/sequences')
       .then((r) => (r.ok ? r.json() : { sequences: [] }))
       .then((j: { sequences: SavedSeq[] }) => !gone && setSaved(j.sequences))
+      .catch(() => {});
+    void fetch('/api/replays/sessions')
+      .then((r) => (r.ok ? r.json() : { sessions: [] }))
+      .then((j: { sessions: MySessionRow[] }) => !gone && setSessions(j.sessions))
       .catch(() => {});
     return () => {
       gone = true;
@@ -243,6 +259,34 @@ export default function MediaPanel(p: {
           })}
         </ul>
         {p.signedIn && mine === null && <p className="px-3 pt-1 text-[11px] text-text-dim">Loading your replays…</p>}
+
+        {/* Recorded sessions: each opens on its own page, where a stretch of it becomes a replay here */}
+        {p.signedIn && sessions.length > 0 && (
+          <>
+            <p className={`${sub} flex items-center`}>
+              <span>Sessions</span>
+              <span className="ml-auto font-normal normal-case tracking-normal text-text-dim">kept 90 days</span>
+            </p>
+            <ul className="px-2">
+              {sessions.map((s) => (
+                <li key={s.id}>
+                  <ClanLink href={`/replay/session/${s.id}`} className="flex items-center gap-2 rounded px-1 py-1 hover:bg-white/[0.03]">
+                    <span className="flex h-7 w-9 shrink-0 items-center justify-center rounded-sm border border-card-border bg-black/40 text-text-dim">
+                      <Icon name="stack" size={12} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs text-foreground/90">{s.name}</span>
+                      <span className="block text-[10px] tabular-nums text-text-dim">
+                        {s.startedAt.slice(0, 10)}, {sessionLength(s.durationMs)}
+                      </span>
+                    </span>
+                    {s.live && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-accent-red">Recording</span>}
+                  </ClanLink>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
 
         {/* Kept sequences */}
         {p.signedIn && saved.length > 0 && (

@@ -6555,7 +6555,7 @@ export const clips = pgTable('clips', {
   /** The moments the clip shows, anchor first: [{ key, kind, text, at, eventId }]. */
   moments: jsonb('moments').notNull().default([]),
   saveAt: timestamp('save_at', { withTimezone: true }).notNull(),
-  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed' | 'duplicate' (same file as another clip). */
+  /** 'pending' | 'posting' (upload in flight) | 'posted' | 'local' | 'failed' | 'duplicate' (same file as another clip) | 'replay' (no video) | 'session' (cut from a recorded session, lib/replaySession). */
   status: text('status').notNull().default('pending'),
   /** 'clan' | 'personal', set when posted. */
   destKind: text('dest_kind'),
@@ -6646,6 +6646,53 @@ export const replaySequences = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt)],
+);
+
+/**
+ * A recorded play session (lib/replaySession, drizzle/0339): the plugin's "Record session" switch, or
+ * a raid it recorded on its own, sent up as chunks of scene replay every 45 s. Private to its owner;
+ * cut into ordinary clip replays in the studio. Deleted 90 days after it started (clips cut from it stay).
+ */
+export const replaySessions = pgTable(
+  'replay_sessions',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    /** The plugin's own name for it: when it started recording (epoch ms). Unique per person. */
+    clientKey: bigint('client_key', { mode: 'number' }).notNull(),
+    /** The raid it recorded on its own ('toa', 'toa-entry', 'cox', 'tob', 'tob-entry'); null: the switch. */
+    raid: text('raid'),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    /** The last tick held so far (epoch ms). */
+    lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
+    chunks: integer('chunks').notNull().default(0),
+    ticks: integer('ticks').notNull().default(0),
+    bytes: integer('bytes').notNull().default(0),
+    /** The plugin said it stopped: its last chunk's number (chunks after it are refused). */
+    endSeq: integer('end_seq'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey), index('replay_sessions_started_idx').on(t.startedAt)],
+);
+
+/** One chunk of a session: gzipped replay JSON whose first tick carries the whole interface (it plays on its own). */
+export const replaySessionChunks = pgTable(
+  'replay_session_chunks',
+  {
+    sessionId: integer('session_id').notNull().references(() => replaySessions.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    fromMs: bigint('from_ms', { mode: 'number' }).notNull(),
+    toMs: bigint('to_ms', { mode: 'number' }).notNull(),
+    ticks: integer('ticks').notNull(),
+    bytes: integer('bytes').notNull(),
+    data: bytea('data').notNull(),
+    /** Its marked moments (lib/replaySessionRules chunkMoments): [[epoch ms, kind, label, amount]]. */
+    moments: jsonb('moments').notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.seq] }), index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs)],
 );
 
 /**

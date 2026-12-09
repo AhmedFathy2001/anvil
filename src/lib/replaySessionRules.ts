@@ -1,0 +1,256 @@
+/**
+ * Recorded sessions, the pure half (lib/replaySession holds the database side). The plugin's
+ * "Record session" switch (or "Record raids", inside ToA, ToB or CoX) sends its scene tape up every
+ * 45 s as a chunk: gzipped replay JSON like a clip's (lib/clipReplay), whose first tick carries the
+ * whole interface as it stood, so each chunk plays on its own. The site keeps the chunks in order and
+ * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
+ */
+import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
+
+/** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
+export const SESSION_CHUNK_MAX_BYTES = 512 * 1024;
+/** The longest one session runs; chunks past it are refused. */
+export const SESSION_MAX_MS = 4 * 3_600_000;
+/** 4 hours at one chunk per 45 s is 320; room for shorter chunks (a restart, a raid's edge). */
+export const SESSION_MAX_CHUNKS = 480;
+/** No chunk for this long and the session counts as stopped (the plugin's last word can be lost). */
+export const SESSION_IDLE_MS = 10 * 60_000;
+/** Sessions are deleted this long after they started; clips cut from them are their own and stay. */
+export const SESSION_RETENTION_MS = 90 * 86_400_000;
+/** What one person's sessions may hold together; past it their oldest stopped sessions make room. */
+export const SESSION_USER_MAX_BYTES = 256 * 1024 * 1024;
+/** New sessions one person may start a day (two clients and a raid every few minutes stay far under). */
+export const SESSIONS_PER_DAY = 60;
+/** The longest stretch loaded or cut at once: the studio draws it whole. */
+export const SESSION_WINDOW_MAX_MS = 5 * 60_000;
+/** A cut's gzipped replay may be at most this. */
+export const SESSION_CUT_MAX_BYTES = 3 * 1024 * 1024;
+/** Clips cut from sessions one person may keep. */
+export const SESSION_CUTS_MAX = 300;
+/** Marked moments kept per chunk. */
+const CHUNK_MOMENTS_MAX = 60;
+/** A hit worth a mark on the session's overview (smaller ones show inside a loaded window). */
+const BIG_HIT = 40;
+
+export const SESSION_RAIDS = {
+  toa: 'Tombs of Amascut',
+  'toa-entry': 'Tombs of Amascut (Entry)',
+  cox: 'Chambers of Xeric',
+  tob: 'Theatre of Blood',
+  'tob-entry': 'Theatre of Blood (Entry)',
+} as const;
+export type SessionRaid = keyof typeof SESSION_RAIDS;
+const isRaid = (v: string): v is SessionRaid => Object.prototype.hasOwnProperty.call(SESSION_RAIDS, v);
+
+/** What a session is called in a list: its raid, else "Session". */
+export const sessionName = (raid: string | null | undefined): string => (raid && isRaid(raid) ? SESSION_RAIDS[raid] : 'Session');
+
+export interface SessionToken {
+  /** When the plugin started recording (epoch ms): the session's key. */
+  startMs: number;
+  seq: number;
+  /** The plugin's last chunk of it. */
+  end: boolean;
+  raid: SessionRaid | null;
+}
+
+/**
+ * A session chunk's X-Replay-Token, "s<start ms>.<seq>.<end 0|1>.<raid>". A clip's token is
+ * base64url, which never holds a dot, so the two never mix. Null when it isn't a session token or
+ * names a time that can't be (more than a day ahead of now, or older than retention).
+ */
+export function parseSessionToken(token: string, now: number): SessionToken | null {
+  const m = /^s(\d{12,14})\.(\d{1,4})\.([01])\.([a-z-]{0,12})$/.exec(token);
+  if (!m) return null;
+  const startMs = Number(m[1]);
+  const seq = Number(m[2]);
+  if (startMs > now + 86_400_000 || startMs < now - SESSION_RETENTION_MS) return null;
+  if (seq >= SESSION_MAX_CHUNKS) return null;
+  if (m[4] && !isRaid(m[4])) return null;
+  return { startMs, seq, end: m[3] === '1', raid: m[4] ? (m[4] as SessionRaid) : null };
+}
+
+export const isSessionToken = (token: string): boolean => token.startsWith('s') && token.includes('.');
+
+/** A replay as the plugin writes it (lib/clipReplay Replay, loosely typed: chunks are untrusted). */
+export interface LooseReplay {
+  v: number;
+  frames: unknown[][];
+  looks?: Record<string, unknown>;
+}
+
+/** [epoch ms, kind, label, amount]: a moment of a chunk, kept for the session's overview. */
+export type SessionMoment = [number, ReplayEventKind, string, number | null];
+
+export interface ChunkSummary {
+  fromMs: number;
+  toMs: number;
+  ticks: number;
+  moments: SessionMoment[];
+}
+
+/**
+ * Checks a chunk against its session and reads what the overview needs: the span of its ticks
+ * (each tick's ms a number, in order) inside the session's 4 hours, and its notable moments
+ * (kills, deaths, drops, level-ups, big hits). A string says why it is refused.
+ */
+export function chunkSummary(r: LooseReplay, startMs: number): ChunkSummary | string {
+  if (!Array.isArray(r.frames) || !r.frames.length) return 'No ticks';
+  let prev = -Infinity;
+  for (const f of r.frames) {
+    const ms = Array.isArray(f) ? f[0] : null;
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < prev) return 'Ticks out of order';
+    prev = ms;
+  }
+  const fromMs = r.frames[0][0] as number;
+  const toMs = prev;
+  // A minute of slack before: the tape may hold a tick from just before the switch.
+  if (fromMs < startMs - 60_000 || toMs > startMs + SESSION_MAX_MS) return 'Outside the session';
+  const moments: SessionMoment[] = [];
+  for (const e of replayEvents(r.frames)) {
+    const keep = e.kind === 'kill' || e.kind === 'death' || e.kind === 'drop' || e.kind === 'level' || (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
+    if (!keep) continue;
+    moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
+    if (moments.length >= CHUNK_MOMENTS_MAX) break;
+  }
+  return { fromMs, toMs, ticks: r.frames.length, moments };
+}
+
+/**
+ * Whether chunk `seq` may still be added: inside the chunk count, and not after the plugin's last
+ * (chunks travel on several threads, so one sent before the last may land after it).
+ */
+export function chunkAllowed(seq: number, endSeq: number | null): boolean {
+  return seq >= 0 && seq < SESSION_MAX_CHUNKS && (endSeq == null || seq <= endSeq);
+}
+
+/** The window asked for, as offsets from the session's start, made whole: inside it and at most SESSION_WINDOW_MAX_MS. */
+export function clampWindow(from: number, to: number, durationMs: number): { from: number; to: number } | null {
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const f = Math.max(0, Math.min(Math.floor(from), durationMs));
+  let t = Math.max(f, Math.min(Math.floor(to), durationMs));
+  if (t - f > SESSION_WINDOW_MAX_MS) t = f + SESSION_WINDOW_MAX_MS;
+  return t > f ? { from: f, to: t } : null;
+}
+
+/** HUD entries that belong to their own tick only, never carried into a keyframe. */
+const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx'];
+
+const plainObj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+
+const sameLook = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The ticks from `fromMs` to `toMs` (epoch ms) of a session's chunks (in seq order, only those
+ * that reach the window needed) as one replay. The first tick kept carries the whole interface as it
+ * stood then, built from the ticks before it, so the window plays from its first frame like a clip.
+ * A tick repeated across two chunks is kept once. Two chunks may name different looks by one key
+ * (the plugin's tape restarted between them): the later one's is renamed and its actors point at it.
+ */
+export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, toMs: number): LooseReplay | null {
+  const frames: unknown[][] = [];
+  const looks: Record<string, unknown> = {};
+  let hud: Record<string, unknown> = {};
+  let last = -Infinity;
+  for (const c of chunks) {
+    if (!Array.isArray(c.frames)) continue;
+    const rename = new Map<string, string>();
+    for (const f of c.frames) {
+      if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
+      const ms = f[0];
+      const ui = plainObj(f[5]);
+      if (ms < fromMs || ms <= last) {
+        if (ui) hud = { ...hud, ...ui };
+        continue;
+      }
+      if (ms > toMs) break;
+      const actors = Array.isArray(f[2]) ? (f[2] as unknown[]) : [];
+      const out: unknown[] = [];
+      for (const a of actors) {
+        if (!Array.isArray(a) || typeof a[0] !== 'string') {
+          out.push(a);
+          continue;
+        }
+        const ref = typeof a[10] === 'string' && a[10] ? a[10] : a[0];
+        const look = c.looks?.[ref];
+        if (look === undefined) {
+          out.push(a);
+          continue;
+        }
+        let key = rename.get(ref) ?? ref;
+        if (!rename.has(ref)) {
+          if (key in looks && !sameLook(looks[key], look)) {
+            let n = 1;
+            while (`${ref}~s${n}` in looks) n++;
+            key = `${ref}~s${n}`;
+          }
+          rename.set(ref, key);
+          looks[key] = look;
+        }
+        if (key === ref) out.push(a);
+        else {
+          const b = [...a];
+          while (b.length < 11) b.push(null);
+          b[10] = key;
+          out.push(b);
+        }
+      }
+      const g = [...f];
+      g[2] = out;
+      if (!frames.length) {
+        const state = { ...hud };
+        for (const k of TRANSIENT) delete state[k];
+        while (g.length < 6) g.push(null);
+        g[5] = { ...state, ...(ui ?? {}) };
+      }
+      frames.push(g);
+      last = ms;
+    }
+  }
+  return frames.length ? { v: 1, frames, looks } : null;
+}
+
+/** A session's span for its list row and overview: from its start to its last tick, at least 0. */
+export const sessionDuration = (startMs: number, lastMs: number): number => Math.max(0, lastMs - startMs);
+
+/** Whether a session is still taking chunks: not ended by the plugin, and heard from recently. */
+export const sessionLive = (endSeq: number | null, updatedAt: number, now: number): boolean => endSeq == null && now - updatedAt < SESSION_IDLE_MS;
+
+/**
+ * Which of a person's sessions go to bring them under SESSION_USER_MAX_BYTES: oldest first, never
+ * the one being written. Input newest or oldest first, either: it sorts.
+ */
+export function sessionsToEvict(sessions: readonly { id: number; startedAt: number; bytes: number }[], keepId: number, max = SESSION_USER_MAX_BYTES): number[] {
+  let total = sessions.reduce((t, s) => t + s.bytes, 0);
+  const out: number[] = [];
+  for (const s of [...sessions].sort((a, b) => a.startedAt - b.startedAt)) {
+    if (total <= max) break;
+    if (s.id === keepId) continue;
+    out.push(s.id);
+    total -= s.bytes;
+  }
+  return out;
+}
+
+/** The overview's moments: every chunk's, oldest first, as offsets from the start, capped. */
+export function sessionMoments(chunkMoments: readonly unknown[], startMs: number, cap = 3000): { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] {
+  const out: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] = [];
+  for (const list of chunkMoments) {
+    if (!Array.isArray(list)) continue;
+    for (const m of list) {
+      if (!Array.isArray(m) || typeof m[0] !== 'number' || typeof m[1] !== 'string' || typeof m[2] !== 'string') continue;
+      out.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null });
+    }
+  }
+  out.sort((a, b) => a.at - b.at);
+  return out.slice(0, cap);
+}
+
+/** "1 h 12 min", "14 min", "40 s": a session's length in a list. */
+export function sessionLength(ms: number): string {
+  const s = Math.round(ms / 1000);
+  if (s < 60) return `${s} s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
