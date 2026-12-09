@@ -5,7 +5,7 @@
  * whole interface as it stood, so each chunk plays on its own. The site keeps the chunks in order and
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
-import { isAnvilLine, replayEvents, type ReplayEventKind } from '@/lib/studio/events';
+import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 
 /** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
 export const SESSION_CHUNK_MAX_BYTES = 512 * 1024;
@@ -247,8 +247,6 @@ export function sessionMoments(chunkMoments: readonly unknown[], startMs: number
     if (!Array.isArray(list)) continue;
     for (const m of list) {
       if (!Array.isArray(m) || typeof m[0] !== 'number' || typeof m[1] !== 'string' || typeof m[2] !== 'string') continue;
-      // Parts stored before Anvil's own lines were left out (lib/studio/events isAnvilLine).
-      if (m[1] === 'chat' && isAnvilLine('', m[2])) continue;
       out.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null });
     }
   }
