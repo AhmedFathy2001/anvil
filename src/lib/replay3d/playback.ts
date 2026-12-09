@@ -623,6 +623,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     shown.sort((x, y) => rank(x.key) - rank(y.key));
     const texts: (() => void)[] = [];
     for (const { a, st, key } of shown) {
+      // Well out of view: nothing of it shows (and its frame need not be posed for its height).
+      const feet = toScreen(cam, a.root.position, w, h);
+      if (!feet || feet[0] < -w / 2 || feet[0] > w * 1.5 || feet[1] < -h / 2 || feet[1] > h * 1.5) continue;
+      // The model as posed now: icons and bar sink with a player who kneels or falls dead.
       const height = a.mesh!.height;
       p.copy(a.root.position);
       p.y += height + 15 / 128;

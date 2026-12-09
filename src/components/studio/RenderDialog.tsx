@@ -6,6 +6,7 @@ import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import type { EncodedClip } from '@/lib/replay3d/export';
 import type { Branding } from '@/lib/replay3d/overlay';
+import type { VoiceTrack } from '@/lib/studio/compose';
 import { fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
@@ -19,6 +20,8 @@ export interface RenderJob {
   branding: Branding;
   /** File name stem and share title. */
   name: string;
+  /** Voice clips to mix under it (the export only). */
+  voice?: VoiceTrack;
 }
 
 type Phase =
@@ -115,12 +118,12 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
       }
       setPhase({ kind: 'encoding', done: 0, total: 1 });
       try {
-        const clip = await exportStudio({ job: composeJob, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
+        const clip = await exportStudio({ job: composeJob, voice: job.voice, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
         if (gone) return;
         const url = URL.createObjectURL(clip.blob);
         const file = `${job.name}.${clip.container}`;
         setPhase({ kind: 'done', url, clip, file });
-        (window as unknown as { __studioExport?: unknown }).__studioExport = { bytes: clip.blob.size, mime: clip.mime, codec: clip.codec, frames: clip.frames, ms: clip.ms };
+        (window as unknown as { __studioExport?: unknown }).__studioExport = { bytes: clip.blob.size, mime: clip.mime, codec: clip.codec, frames: clip.frames, ms: clip.ms, audio: clip.audioCodec ?? null };
       } catch (e) {
         if (gone || ac.signal.aborted) return;
         console.error('[studio] export', e);
@@ -226,6 +229,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
               )}
               <span className="text-xs text-text-muted">
                 {formatClock(phase.clip.ms)} long, {(phase.clip.blob.size / 1048576).toFixed(1)} MB. Made in your browser, nothing was uploaded.
+                {job.voice?.clips.length ? (phase.clip.audioCodec ? ' Your voice clips are in it.' : ' This browser couldn’t add sound, so the voice clips aren’t in it.') : ''}
               </span>
             </>
           ) : phase.kind === 'encoding' ? (

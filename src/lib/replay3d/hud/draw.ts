@@ -28,6 +28,19 @@ export type HudTab = 'combat' | 'stats' | 'inventory' | 'equipment' | 'prayer' |
 /** The interface each side tab shows (the plugin records them by these). */
 export const TAB_GROUP: Record<HudTab, number> = { combat: 593, stats: 320, inventory: 149, equipment: 387, prayer: 541, spellbook: 218 };
 
+/**
+ * Each side tab's interfaces by its index (varc 171): combat, stats, quests (journal, quest list,
+ * diaries), inventory, equipment, prayer, spellbook, clan, account, friends, logout, settings,
+ * emotes, music. Only the open tab's are drawn: one that's closed isn't on screen.
+ */
+const SIDE_TAB_GROUPS: readonly (readonly number[])[] = [[593], [320], [629, 399, 259], [149], [387], [541], [218], [707], [109], [429], [182], [116], [216], [239]];
+const SIDE_TAB_OF = new Map<number, number>(SIDE_TAB_GROUPS.flatMap((gs, i) => gs.map((g) => [g, i] as [number, number])));
+/** Whether interface `g` belongs to a side tab other than the open one (`open` -1: none known open). */
+export const closedTab = (g: number, open: number) => {
+  const i = SIDE_TAB_OF.get(g);
+  return i !== undefined && i !== open;
+};
+
 /** The recorded open tab (varc 171) to the viewer's tabs. */
 export const TAB_BY_INDEX: Record<number, HudTab> = { 0: 'combat', 1: 'stats', 3: 'inventory', 4: 'equipment', 5: 'prayer', 6: 'spellbook' };
 
@@ -560,7 +573,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       if (r) out.push(r);
     }
   }
-  const key = [st.side, ui];
+  const key = [st.side, ui, st.openTab];
   if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
     const sf = new Surface(ui.canvas[0], ui.canvas[1]);
     const drawn = new Set<number>();
@@ -568,7 +581,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     const budget = { left: 8 * ui.canvas[0] * ui.canvas[1] };
     for (const g of [...ui.order, ...st.side.keys()]) {
       const items = st.side.get(g);
-      if (!items || drawn.has(g)) continue;
+      if (!items || drawn.has(g) || closedTab(g, st.openTab)) continue;
       drawn.add(g);
       drawSide(sf, a, items, 0, 0, budget, 'later');
       if (budget.left <= 0) break;
@@ -580,7 +593,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
   let budget = MODELS_PER_FRAME;
   for (const g of new Set([...ui.order, ...st.side.keys()]))
-    for (const it of st.side.get(g) ?? []) if (it.k === 'model' && budget-- > 0) {
+    if (!closedTab(g, st.openTab)) for (const it of st.side.get(g) ?? []) if (it.k === 'model' && budget-- > 0) {
       const r = modelRegion(a, it, t, st.meLook);
       if (r) out.push(r);
     }

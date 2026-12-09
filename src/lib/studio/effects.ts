@@ -68,7 +68,7 @@ export interface ClipEdit {
 /** Longest replay a clip may come from (scene time), and the longest freeze. */
 export const MAX_SCENE_MS = 10 * 60_000;
 export const MAX_FREEZE_MS = 5000;
-export const MAX_EFFECTS = 40;
+export const MAX_EFFECTS = 200;
 export const CAPTION_MAX = 80;
 /** How long zooms and captions take to come and go (scene ms). */
 export const EASE_MS = 320;

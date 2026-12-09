@@ -1,13 +1,13 @@
 /**
  * Fetches what the interface overlay draws: the item configs and inventory models of every item the
- * replay's inventory and equipment hold, the texture definitions (textured item faces take their
- * texture's average colour), and the interface sprites and fonts (plan.ts). Groups the scene already
+ * replay's inventory and equipment hold, the texture definitions and the sprites of the textures item
+ * models paint, and the interface sprites and fonts (plan.ts). Groups the scene already
  * fetched are not fetched twice.
  */
 import { HUD_FONT_METRICS, HUD_INTERFACES } from '../cachePaths';
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
-import { iconModelIds } from './itemIcon';
+import { iconModelIds, iconTextureIds } from './itemIcon';
 import { hudNeeds, type HudModelNeeds, type HudNeeds } from './plan';
 import { npcHeadModelIds, playerHeadModelIds } from './modelWidget';
 import { prefetchSeqs } from '../prefetch';
@@ -51,6 +51,14 @@ export async function prefetchHud(
     for (const id of needs.objIds) for (const m of iconModelIds(cache, id)) models.add(m);
     await store.fetchGroups(
       [...models].map((m) => [IDX.MODELS, m] as const),
+      opts.signal,
+    );
+    // The sprites of the textures those models paint (icons draw textured faces with the texture).
+    const defs = cache.textures.definitions;
+    const sprites = new Set<number>();
+    for (const id of needs.objIds) for (const t of iconTextureIds(cache, id)) for (const s of defs.get(t)?.spriteIds ?? []) sprites.add(s);
+    await store.fetchGroups(
+      [...sprites].map((s) => [IDX.SPRITES, s] as const),
       opts.signal,
     );
   }

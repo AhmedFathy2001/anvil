@@ -2,9 +2,10 @@
 
 import Input from '@/components/Input';
 import Select from '@/components/Select';
+import Slider from '@/components/Slider';
 import Switch from '@/components/Switch';
 import { EFFECT_LABELS, effectSpan, GRADE_PRESETS, GRADES, LETTERBOX_LABELS, LETTERBOXES, type Effect, type EffectKind, type GradeId, type Letterbox, type Look } from '@/lib/studio/effects';
-import { ASPECT_IDS, type AspectId, type SegmentCamera } from '@/lib/studio/sequence';
+import { ASPECT_IDS, isBlend, TRANSITION_LABELS, TRANSITION_MS_MAX, TRANSITION_MS_MIN, TRANSITIONS, type AspectId, type SegmentCamera, type Transition } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
 import EffectEditor, { EFFECT_HINTS, EFFECT_ICONS } from './EffectEditor';
@@ -70,6 +71,110 @@ export interface InspectorProps {
   // Share
   replayId: number;
   share: ShareInfo | null;
+  /** The voice clip selected on the timeline (null: none). */
+  voice: {
+    name: string;
+    at: number;
+    length: number;
+    volume: number;
+    onVolume: (v: number) => void;
+    onToPlayhead: () => void;
+    onRemove: () => void;
+    onClose: () => void;
+  } | null;
+  /** The transition marker selected on the timeline (null: none). */
+  transition: {
+    index: number;
+    kind: Transition;
+    ms: number;
+    onKind: (t: Transition) => void;
+    onMs: (ms: number) => void;
+    onClose: () => void;
+  } | null;
+}
+
+const TRANSITION_HINTS: Record<Transition, string> = {
+  cut: 'Straight from one clip to the next.',
+  fade: 'Out to black over the end of the clip before, in over the start of this one.',
+  flash: 'A burst of white across the cut.',
+  crossfade: 'The clip before’s last frame dissolves into this one.',
+  wipeLeft: 'A soft edge sweeps right to left, uncovering this clip.',
+  wipeRight: 'A soft edge sweeps left to right, uncovering this clip.',
+  slide: 'The clip before’s last frame slides away to the left.',
+  zoom: 'The clip before rushes at you, blurring, as this one appears.',
+};
+
+function VoiceSection({ v }: { v: NonNullable<InspectorProps['voice']> }) {
+  return (
+    <Section
+      title="Voice clip"
+      icon="mic"
+      aside={
+        <button type="button" aria-label="Done with the voice clip" onClick={v.onClose} className="rounded p-1 text-text-muted hover:text-foreground">
+          <Icon name="cross" size={11} />
+        </button>
+      }
+    >
+      <Row label="Name">
+        <span className="truncate text-xs text-foreground/90">{v.name}</span>
+      </Row>
+      <Row label="Starts at">
+        <span className="text-xs tabular-nums text-foreground/90">{formatClock(v.at)}</span>
+        <button type="button" onClick={v.onToPlayhead} className={`${toolBtn} h-6 px-1.5`}>
+          To playhead
+        </button>
+      </Row>
+      <Row label="Length">
+        <span className="text-xs tabular-nums text-foreground/90">{formatClock(v.length)}</span>
+      </Row>
+      <Row label="Volume" hint={`${Math.round(v.volume * 100)}%`}>
+        <Slider ariaLabel="Voice clip volume" min={0} max={1.5} step={0.05} value={v.volume} onChange={v.onVolume} className="w-full" />
+      </Row>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={v.onRemove} className={`${toolBtn} hover:border-accent-red/60 hover:text-accent-red`}>
+          <Icon name="cross" size={11} />
+          Remove
+        </button>
+        <p className="text-[11px] leading-snug text-text-dim">Drag it on the timeline; drag its ends to trim. Kept in this browser only.</p>
+      </div>
+    </Section>
+  );
+}
+
+function TransitionSection({ t }: { t: NonNullable<InspectorProps['transition']> }) {
+  return (
+    <Section
+      title={`Transition into clip ${t.index + 1}`}
+      icon="sparkle"
+      aside={
+        <button type="button" aria-label="Done with the transition" onClick={t.onClose} className="rounded p-1 text-text-muted hover:text-foreground">
+          <Icon name="cross" size={11} />
+        </button>
+      }
+    >
+      <div role="radiogroup" aria-label="Transition" className="grid grid-cols-2 gap-1">
+        {TRANSITIONS.map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={t.kind === k}
+            onClick={() => t.onKind(k)}
+            className={`h-7 rounded border px-2 text-left text-[11px] transition-colors ${t.kind === k ? 'border-gold/60 bg-gold/15 text-gold' : 'border-card-border text-foreground/80 hover:border-gold/40 hover:text-foreground'}`}
+          >
+            {TRANSITION_LABELS[k]}
+          </button>
+        ))}
+      </div>
+      <Row label="Length" hint={t.kind === 'cut' ? undefined : `${(t.ms / 1000).toFixed(1)} s`}>
+        <Slider ariaLabel="Transition length" min={TRANSITION_MS_MIN} max={TRANSITION_MS_MAX} step={100} value={t.ms} onChange={t.onMs} disabled={t.kind === 'cut'} className="w-full" />
+      </Row>
+      <p className="text-[11px] leading-snug text-text-dim">
+        {TRANSITION_HINTS[t.kind]}
+        {isBlend(t.kind) ? ' It plays over the start of this clip.' : ''}
+      </p>
+    </Section>
+  );
 }
 
 function ClipSection(p: InspectorProps) {
@@ -268,6 +373,8 @@ export default function Inspector(p: InspectorProps) {
     <div className="flex h-full min-h-0 flex-col">
       <PanelHeader title={heading} />
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {p.ready && p.voice && <VoiceSection v={p.voice} />}
+        {p.ready && p.transition && <TransitionSection t={p.transition} />}
         {!p.ready ? (
           <p className="p-3 text-xs text-text-muted">The settings open once the replay has loaded.</p>
         ) : p.mode === 'edit' ? (
