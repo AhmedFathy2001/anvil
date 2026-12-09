@@ -55,6 +55,8 @@ export interface HudState {
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
   known: boolean;
+  /** The `looks` entry the player wore (for the player's own chathead), when known. */
+  meLook?: string;
 }
 
 /**
@@ -69,7 +71,33 @@ export type SideItem =
   | { k: 'item'; x: number; y: number; id: number; qty: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
-  | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number };
+  | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number }
+  /**
+   * A model the client draws in the interface (a dialogue's chathead): its model type (1 a model id,
+   * 2 an npc's chathead, 3 the player's own, 4 an item, 6 an npc's chathead by its index in the scene),
+   * the id, the animation playing on it (-1 none), its turn (x, y, z), zoom, and `since`: the tick it
+   * appeared with that animation (the animation's clock).
+   */
+  | ModelItem;
+
+export interface ModelItem {
+  k: 'model';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  type: number;
+  id: number;
+  anim: number;
+  rotX: number;
+  rotY: number;
+  rotZ: number;
+  zoom: number;
+  since: number;
+}
+
+/** The model types drawn (RuneLite WidgetModelType); 5, another player's model, is never recorded. */
+export const MODEL_TYPES = new Set([1, 2, 3, 4, 6]);
 
 /** The furthest an interface item may sit or reach (interface pixels): the largest game canvas, 4K. */
 const UI_BOUND = 4096;
@@ -116,7 +144,12 @@ function notLaidOut(items: SideItem[], prev: readonly SideItem[] | undefined): S
   return out;
 }
 
+/** Interface models kept per interface, and their biggest side (a chathead is 32): a clip can't make the viewer rasterize without bound. */
+const MODELS_PER_GROUP = 8;
+const MODEL_MAX_SIZE = 192;
+
 export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
+  let models = 0;
   const items: SideItem[] = [];
   if (!Array.isArray(v)) return items;
   // Positions and sizes stay within a canvas's bounds (replays are untrusted: no huge loops when drawn).
@@ -132,9 +165,45 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
+      else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
+        items.push({ k: 'model', x, y, w: Math.min(size(e[3]), MODEL_MAX_SIZE), h: Math.min(size(e[4]), MODEL_MAX_SIZE), type: n(e[5]), id: n(e[6]), anim: n(e[7]), rotX: n(e[8]) & 2047, rotY: n(e[9]) & 2047, rotZ: n(e[10]) & 2047, zoom: Math.max(1, Math.min(1 << 16, n(e[11]))), since: 0 });
     }
   }
   return items;
+}
+
+/**
+ * Gives each model the tick its animation started: the tick it first showed, or, when the same model
+ * with the same animation was already up in that interface, when that one started.
+ */
+export function stampModels(items: SideItem[], prev: readonly SideItem[] | undefined, tick: number, npcOf?: (index: number) => number): SideItem[] {
+  if (!items.some((it) => it.k === 'model')) return items;
+  const was = new Map<string, number>();
+  for (const p of prev ?? []) if (p.k === 'model') was.set(`${p.type}:${p.id}:${p.anim}`, p.since);
+  const out: SideItem[] = [];
+  for (let it of items) {
+    if (it.k === 'model') {
+      // An npc's chathead by its index in the scene: the npc that index was that tick (else left out).
+      if (it.type === 6) {
+        const npc = npcOf?.(it.id) ?? -1;
+        if (npc < 0) continue;
+        it = { ...it, type: 2, id: npc };
+      }
+      it = { ...it, since: was.get(`${it.type}:${it.id}:${it.anim}`) ?? tick };
+    }
+    out.push(it);
+  }
+  return out;
+}
+
+/** A frame's npcs by their index in the scene (actor key `n<index>`): their npc ids, -1 when not there. */
+export function npcIndexOf(frame: readonly unknown[] | undefined): (index: number) => number {
+  const actors = frame?.[2];
+  return (index) => {
+    if (!Array.isArray(actors)) return -1;
+    const a = actors.find((x) => Array.isArray(x) && x[0] === `n${index}`) as unknown[] | undefined;
+    return a && typeof a[1] === 'number' ? a[1] : -1;
+  };
 }
 
 /** The interface groups a patch carries (`w` + group: its items; an empty list when it closed). */
@@ -233,7 +302,7 @@ function sameItems(a: readonly HudItem[], b: readonly HudItem[]): boolean {
 }
 
 /** The state after one tick: `prev` patched by the tick's `ui` (xp replaced, never accumulated). */
-export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudState {
+export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick = 0, npcOf?: (index: number) => number): HudState {
   if (!patch) return prev.xp.length ? { ...prev, xp: NO_XP } : prev;
   const next: HudState = { ...prev, xp: NO_XP, known: true };
   if ('inv' in patch) {
@@ -258,7 +327,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = notLaidOut(parseUiItems(v), side.get(g));
+      const items = stampModels(notLaidOut(parseUiItems(v), side.get(g)), side.get(g), tick, npcOf);
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);
@@ -289,11 +358,21 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   return next;
 }
 
+/** The player's look at a frame (its `me` actor's look ref, else its key), kept on the state. */
+function withMe(s: HudState, frame: readonly unknown[] | undefined): HudState {
+  const actors = frame?.[2];
+  if (!Array.isArray(actors)) return s;
+  const me = actors.find((a) => Array.isArray(a) && a[0] === 'me') as unknown[] | undefined;
+  if (!me) return s;
+  const look = typeof me[10] === 'string' && me[10] ? me[10] : 'me';
+  return look === s.meLook ? s : { ...s, meLook: look };
+}
+
 /** The interface at tick `index` (clamped), folding every frame's patch up to it. */
 export function hudStateAt(frames: readonly (readonly unknown[])[], index: number): HudState {
   let s = EMPTY_HUD;
   const end = Math.min(Math.floor(index), frames.length - 1);
-  for (let i = 0; i <= end; i++) s = applyHudPatch(s, framePatch(frames[i]));
+  for (let i = 0; i <= end; i++) s = withMe(applyHudPatch(s, framePatch(frames[i]), i, npcIndexOf(frames[i])), frames[i]);
   return s;
 }
 
@@ -301,7 +380,7 @@ export function hudStateAt(frames: readonly (readonly unknown[])[], index: numbe
 export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[] {
   const out: HudState[] = [];
   let s = EMPTY_HUD;
-  for (const f of frames) out.push((s = applyHudPatch(s, framePatch(f))));
+  frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f)), f))));
   return out;
 }
 
