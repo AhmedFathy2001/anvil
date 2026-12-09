@@ -179,7 +179,7 @@ export default function Replay3DViewer({
       if (replay.frames.some((f) => f[5] != null)) {
         next();
         show();
-        await lib.prefetchHud(cache, replay.frames, { signal: abort.signal });
+        await lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks });
       }
       clearInterval(poll);
       loaded = true;

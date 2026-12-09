@@ -98,6 +98,8 @@ export class ReplayRenderer {
   readonly beforeRender = new Set<(now: number) => void>();
   /** Called every frame once the camera has its final place for that frame (2D overlays project here). */
   readonly afterCamera = new Set<(now: number) => void>();
+  /** Run before any draw of the scene with `camera` (the live view's, or a studio/export camera). */
+  readonly beforeDraw = new Set<(camera: THREE.Camera) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -250,6 +252,7 @@ export class ReplayRenderer {
     this.controls.update();
     this.camera.updateMatrixWorld();
     for (const f of this.afterCamera) f(now);
+    for (const f of this.beforeDraw) f(this.camera);
     this.renderer.render(this.scene, this.camera);
   }
 

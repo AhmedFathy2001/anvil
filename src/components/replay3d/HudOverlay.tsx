@@ -61,8 +61,8 @@ export default function HudOverlay({
     const abort = new AbortController();
     (async () => {
       const hud = await import('@/lib/replay3d/hud');
-      await hud.prefetchHud(cache, replay.frames, { signal: abort.signal });
-      if (!abort.signal.aborted) setLib({ hud, assets: new hud.HudAssets(cache) });
+      await hud.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks });
+      if (!abort.signal.aborted) setLib({ hud, assets: new hud.HudAssets(cache, replay.looks) });
     })().catch((e: unknown) => {
       if (!abort.signal.aborted) console.error('[replay3d hud]', e);
     });

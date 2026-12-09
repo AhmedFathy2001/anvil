@@ -27,6 +27,8 @@ export function renderScene(r: ReplayRenderer, camera: THREE.PerspectiveCamera, 
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
+  camera.updateMatrixWorld();
+  for (const f of r.beforeDraw) f(camera);
   r.renderer.render(r.scene, camera);
   return r.renderer.domElement;
 }

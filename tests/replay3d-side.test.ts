@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { applyHudPatch, EMPTY_HUD, parseSide } from '../src/lib/replay3d/hud/state.ts';
+import { applyHudPatch, EMPTY_HUD, parseSide, parseUiItems } from '../src/lib/replay3d/hud/state.ts';
 import { HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
 
 test('side tabs: sprites, text, items and boxes per interface, as the plugin records them', () => {
@@ -63,4 +63,10 @@ test('a piece the client had not laid out yet (-1, -1) stays where it last drew'
   const l = st.side.get(162)!;
   assert.deepEqual(l.find((it) => 'sprite' in it && it.sprite === 1017)!.y, 374);
   assert.equal(l.some((it) => 'sprite' in it && it.sprite === 77), false);
+});
+
+test('a sprite a layer above cuts to some rows keeps them', () => {
+  const items = parseUiItems([[0, 10, 20, 26, 26, 1059, 0, 30, 33], [0, 10, 20, 26, 26, 1070, 0]]);
+  assert.deepEqual((items[0] as { rows?: unknown }).rows, [30, 33]);
+  assert.equal((items[1] as { rows?: unknown }).rows, undefined);
 });

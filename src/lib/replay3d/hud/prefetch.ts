@@ -8,7 +8,10 @@ import { HUD_FONT_METRICS, HUD_INTERFACES } from '../cachePaths';
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
 import { iconModelIds } from './itemIcon';
-import { hudNeeds, type HudNeeds } from './plan';
+import { hudNeeds, type HudModelNeeds, type HudNeeds } from './plan';
+import { npcHeadModelIds, playerHeadModelIds } from './modelWidget';
+import { prefetchSeqs } from '../prefetch';
+import { lookKeyOf, parseLooks, type PlayerLooks } from '../planner';
 
 export interface HudPrefetchStats {
   bytes: number;
@@ -19,7 +22,7 @@ export interface HudPrefetchStats {
 export async function prefetchHud(
   cache: ReplayCache,
   frames: readonly (readonly unknown[])[],
-  opts: { signal?: AbortSignal } = {},
+  opts: { signal?: AbortSignal; looks?: Record<string, unknown> } = {},
 ): Promise<HudPrefetchStats> {
   const { store } = cache;
   const b0 = store.bytesFetched;
@@ -51,7 +54,52 @@ export async function prefetchHud(
       opts.signal,
     );
   }
+  await prefetchWidgetModels(cache, frames, needs.models, opts.looks, opts.signal);
   return { bytes: store.bytesFetched - b0, requests: store.requests - r0, needs };
+}
+
+/**
+ * The interface models' configs (npcs, items, kits, seqs), their models (npc and player chatheads,
+ * plain models, items' inventory models) and their animations' frames and skeletons.
+ */
+async function prefetchWidgetModels(
+  cache: ReplayCache,
+  frames: readonly (readonly unknown[])[],
+  m: HudModelNeeds,
+  looks: Record<string, unknown> | undefined,
+  signal?: AbortSignal,
+): Promise<void> {
+  const { store } = cache;
+  // The player's looks its chathead can wear (every look the `me` actor had).
+  const mine: PlayerLooks[] = [];
+  if (m.playerHead) {
+    const keys = new Set<string>();
+    for (const f of frames) {
+      const me = Array.isArray(f[2]) ? (f[2] as unknown[][]).find((a) => Array.isArray(a) && a[0] === 'me') : undefined;
+      if (me) keys.add(lookKeyOf(me));
+    }
+    for (const k of keys) {
+      const l = parseLooks(looks?.[k]);
+      if (l) mine.push(l);
+    }
+  }
+  const configs: number[] = [];
+  if (m.npcIds.length) configs.push(CONFIG.NPC, CONFIG.VARBIT);
+  if (m.objIds.length || mine.length) configs.push(CONFIG.OBJ);
+  if (mine.length) configs.push(CONFIG.IDK);
+  if (m.seqIds.length) configs.push(CONFIG.SEQ);
+  if (!configs.length && !m.modelIds.length) return;
+  await store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.META, IDX.TEXTURES], [IDX.TEXTURES, 0], ...configs.map((g) => [IDX.CONFIGS, g] as const)], signal);
+  const models = new Set<number>(m.modelIds);
+  const add = (ids: number[]) => ids.forEach((id) => models.add(id));
+  for (const id of m.npcIds) add(npcHeadModelIds(cache, id));
+  for (const id of m.objIds) add(iconModelIds(cache, id));
+  for (const l of mine) add(playerHeadModelIds(cache, l));
+  await store.fetchGroups(
+    [...models].map((id) => [IDX.MODELS, id] as const),
+    signal,
+  );
+  await prefetchSeqs(cache, m.seqIds, signal);
 }
 
 /** Fetches fonts' metrics (index 13) when the cache serves them; text falls back to estimated spacing otherwise. */
