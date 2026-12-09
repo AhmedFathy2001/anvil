@@ -27,6 +27,9 @@ import { and, eq, isNull, inArray, count } from 'drizzle-orm';
 import { notFound, redirect } from 'next/navigation';
 import ScoreboardClient from './ScoreboardClient';
 import ChallengeBoard from '@/components/board/ChallengeBoard';
+import GameModeBoard from '@/components/board/GameModeBoard';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { modeBonusFor } from '@/lib/gameModes/engine';
 import { parsePlacePrize, prizeLine, settledPlaces } from '@/lib/challengePrizes';
 import { parsePlaces } from '@/lib/competeRules';
 import { verifyUser } from '@/lib/auth';
@@ -556,6 +559,13 @@ export default async function EventScoreboardPage({
 
   // Hero props: shape/points badge and the advertised prize-per-placement structure (public).
   const pointsMode = isPointsMode(event.scoringMode);
+  // A game mode (lib/gameModes) and its points per team: battleship hits and sinks, territory hours.
+  const gameModeKey = gameModeOf(rules);
+  // Behind the standings curtain, only the teams this viewer may see progress for.
+  const modeBonusAll = gameModeKey ? await modeBonusFor(event.id, rules) : null;
+  const modeBonus = modeBonusAll
+    ? { ...modeBonusAll, byTeam: Object.fromEntries(Object.entries(modeBonusAll.byTeam).filter(([teamId]) => canSeeTeamProgress(standingsScope, Number(teamId)))) }
+    : null;
   // The tab bar and the Latest strip point at the same pages, so the tabs are worked out once.
   const eventTabs = await eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active: 'board', access: viewerChat, curtained: !!curtain });
   const mvpScore = (m: { points: number; tasks: number }) => (pointsMode ? `${m.points.toLocaleString()} pts` : `${m.tasks} ${m.tasks === 1 ? 'task' : 'tasks'}`);
@@ -977,8 +987,13 @@ export default async function EventScoreboardPage({
         {rules.challenge && (
           <ChallengeBoard eventId={event.id} ended={isEventEnded(event)} challenges={boardTiles.filter((t) => !!t.compete).map((t) => ({ id: t.id, label: t.label, compete: t.compete ?? null, prizes: prizeLine(settledPlaces(parsePlaces(t.places), { pointsBoard: pointsMode, challenge: true }), event.practice ? null : parsePlacePrize(t.places)) }))} />
         )}
+        {/* A game mode leads with its own board: the fleets, the map, the rounds (lib/gameModes). */}
+        {gameModeKey && <GameModeBoard eventId={event.id} mode={gameModeKey} />}
         {/* Every board opens on the viewer's own team and the board; what already happened follows it. */}
         <ScoreboardClient
+          hideTileList={gameModeKey === 'battleship' || gameModeKey === 'elimination' || gameModeKey === 'territory'}
+          hideStandings={gameModeKey === 'territory'}
+            modeBonus={modeBonus}
           creator={isCreatorSpace(hostClan)}
           curtain={curtain}
           event={clientEvent(event)}

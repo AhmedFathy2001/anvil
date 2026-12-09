@@ -1,5 +1,6 @@
 import { parseStamp } from '@/lib/dbTime';
 import { isGoalsHost } from '@/lib/goalBoardRules';
+import { modeBonusFor } from '@/lib/gameModes/engine';
 import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
@@ -200,8 +201,10 @@ export async function PATCH(
     const weightById = new Map(scoredTiles.map(t => [t.id, pointsMode ? (t.points ?? 0) : 1]));
     const totalScore = scoredTiles.reduce((sum, t) => sum + (pointsMode ? (t.points ?? 0) : 1), 0);
 
+    // A game mode's own points (lib/gameModes): battleship hits and sinks, territory regions held.
+    const forceEndBonus = await modeBonusFor(event.id, forceEndRules);
     const standings = eventTeams.map(team => {
-      const teamScore = eventCompletions
+      const teamScore = (forceEndBonus?.byTeam[team.id] ?? 0) + eventCompletions
         .filter(c => c.teamId === team.id && weightById.has(c.tileId))
         .reduce(
           (sum, c) => sum + (pointsMode && c.awardedPoints != null ? c.awardedPoints : weightById.get(c.tileId) || 0),

@@ -96,6 +96,19 @@ export default function BoardShape({
     );
   }
 
+  if (mode === 'battleship') {
+    // The grid with a ship under it: a row of hits along one line, the way a fleet reads on the board.
+    const n = 5;
+    const ship = new Set([6, 7, 8, 18]);
+    return (
+      <div className={`grid ${gap}`} style={{ gridTemplateColumns: `repeat(${n}, min-content)` }}>
+        {Array.from({ length: n * n }, (_, i) => (
+          <Cell key={i} variant={variant} kind={ship.has(i) ? DONE : IDLE} />
+        ))}
+      </div>
+    );
+  }
+
   if (mode === 'race') {
     // A track: finished, finished, current, then locked — order is the whole point.
     const kinds = [DONE, DONE, OPEN, IDLE, IDLE];

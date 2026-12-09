@@ -328,7 +328,9 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['team_invites', 'created_by_user_id'], ['teams', 'captain_user_id'], ['team_staff', 'granted_by_user_id'], ['tile_audit_log', 'actor_user_id'],
     ['tile_library', 'created_by_user_id'], ['tile_suggestions', 'decided_by_user_id'], ['unmatched_purchases', 'resolved_by_user_id'],
     ['weekly_competition_clans', 'decided_by_user_id'], ['weekly_competition_clans', 'invited_by_user_id'], ['weekly_competitions', 'created_by_id'],
+    ['battleship_fleets', 'placed_by_user_id'], ['game_mode_choices', 'chosen_by_user_id'], ['territory_homes', 'picked_by_user_id'],
   ].map(([t, c]) => actor(t, c)),
+  own('game_mode_suggestions', 'user_id', 'their suggestions to their team in a game mode event (a shot, a home, a pick)'),
   e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
 ];
 

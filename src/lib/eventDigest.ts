@@ -1,4 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
+import { modeBonusFor } from '@/lib/gameModes/engine';
 import { competeStandings } from '@/lib/competeSettle';
 import { tileAwards } from '@/lib/coffer';
 import { resultWords } from '@/lib/competeRules';
@@ -149,6 +150,8 @@ export async function loadBoard(event: typeof events.$inferSelect, asOfMs?: numb
     completions: eventCompletions,
     teams: eventTeams,
     tierBands,
+    // A game mode's own points (lib/gameModes), as they stood at the digest's moment.
+    modeBonus: await modeBonusFor(event.id, rules, asOfMs ?? Date.now()),
   });
   const ranks = rankTeams(scored.map((s) => ({ teamId: s.teamId, score: s.score })));
   const unit = scored[0]?.unit ?? (event.scoringMode === 'points' ? 'pts' : 'tiles');

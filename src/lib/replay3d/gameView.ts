@@ -124,7 +124,33 @@ export const CROSS_MS = 400;
  * so the replay turns and points as smoothly as the game did; older ones have the tick's camera only.
  * Wall-clock offsets are fitted into the tick's span on the timeline.
  */
-export function motionTracks(frames: readonly (readonly unknown[])[], times: readonly number[]): { views: ViewSample[]; pointer: PointerSample[]; clicks: ClickMark[] } {
+/** Where the player was drawn on one client frame (newer recordings): world 1/128 tile, facing. */
+export interface OwnSample {
+  t: number;
+  x: number;
+  y: number;
+  orientation: number;
+}
+
+/**
+ * The player's own position between `ms`'s two nearest client frames, or null where none were
+ * recorded close by (older clips; gaps of more than a few frames, a teleport).
+ */
+export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
+  if (own.length < 2 || ms < own[0].t || ms > own[own.length - 1].t) return null;
+  const i = sampleAt(own, ms);
+  const a = own[i];
+  const b = own[Math.min(i + 1, own.length - 1)];
+  if (b.t - a.t > 120 || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
+  const k = b.t > a.t ? (ms - a.t) / (b.t - a.t) : 0;
+  const turn = ((((b.orientation - a.orientation) % 2048) + 3072) % 2048) - 1024;
+  return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048 };
+}
+
+export function motionTracks(
+  frames: readonly (readonly unknown[])[],
+  times: readonly number[],
+): { views: ViewSample[]; pointer: PointerSample[]; clicks: ClickMark[]; own: OwnSample[] } {
   const ticks = gameViews(frames);
   const rawMv: { i: number; s: number[] }[] = [];
   const clicks: ClickMark[] = [];
@@ -149,17 +175,26 @@ export function motionTracks(frames: readonly (readonly unknown[])[], times: rea
   });
   const views: ViewSample[] = ticks.map((v, i) => ({ t: times[i] ?? 0, v }));
   const pointer: PointerSample[] = [];
+  const own: OwnSample[] = [];
   for (const { i, s } of rawMv) {
     const t = at(i, s[8]);
     const base = ticks[i - 1] ?? ticks[i];
     const k = fine ? 8 : 1;
     views.push({ t, v: { ...base, yaw: s[0] / k, pitch: s[1] / k, scale: s[2], camX: s[3], camY: s[4], camZ: s[5] } });
     if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
+    if (s.length >= 12 && s[9] >= 0 && s[10] >= 0) own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047 });
   }
+  // The ticks' own recorded spots anchor it too.
+  if (own.length)
+    frames.forEach((f, i) => {
+      const me = (f[2] as unknown[][] | undefined)?.find((a) => a[0] === 'me');
+      if (me && num(me[2]) && num(me[3])) own.push({ t: times[i] ?? 0, x: (me[2] as number) & 0x7fffffff, y: me[3] as number, orientation: ((me[4] as number) ?? 0) & 2047 });
+    });
+  own.sort((a, b) => a.t - b.t);
   views.sort((a, b) => a.t - b.t);
   pointer.sort((a, b) => a.t - b.t);
   clicks.sort((a, b) => a.t - b.t);
-  return { views, pointer, clicks };
+  return { views, pointer, clicks, own };
 }
 
 /** The last index whose `t` is at or before `ms` (0 when none is). */

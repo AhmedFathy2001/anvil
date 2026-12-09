@@ -12,7 +12,11 @@ import { parseEventRules, type EventRules, type RevealPolicy } from '@/lib/event
 //   • bounty    — points list, ONE open tile at a time; first team to finish claims it
 // 'ladder' = points-scored task list rendered as an INDIVIDUAL leaderboard (teams optional); tasks
 // rotate via a reveal policy sub-choice (progressive/one-at-a-time/rotating). DMM All-Stars feel.
-export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder' | 'challenge';
+// 'battleship' / 'territory' / 'elimination' are GAME MODES (lib/gameModes): a preset plus one rules key.
+export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder' | 'challenge' | 'battleship' | 'territory' | 'elimination';
+
+/** The game modes, grouped on their own in the create form. */
+export const GAME_MODES: EventMode[] = ['battleship', 'territory', 'elimination'];
 
 export interface EventModeMeta {
   key: EventMode;
@@ -172,6 +176,64 @@ export const EVENT_MODES: EventModeMeta[] = [
     ],
   },
   {
+    key: 'battleship',
+    label: 'Battleship',
+    blurb: 'A bingo grid with every team\'s fleet hidden under it. Your team calls squares, and finishing a called square fires at every rival.',
+    format: 'bingo',
+    scoringMode: 'points',
+    sizeLabel: 'Grid size (N)',
+    sizeHelp: (n) => `${n}×${n} = ${n * n} squares`,
+    min: 5,
+    max: 10,
+    default: 7,
+    square: true,
+    chips: ['2 to 4 teams', 'points', 'hidden fleets'],
+    how: [
+      'Each team hides a fleet under the board. The captain places it, or one tap places it at random.',
+      'Anyone suggests a square, the captain calls it, and finishing a called tile fires at every rival.',
+      'Tiles score as usual; hits and sinks add bonus points. Last fleet afloat ends it early.',
+    ],
+  },
+  {
+    key: 'territory',
+    label: 'Territory war',
+    blurb: 'Gielinor split into regions, each decided by one challenge. Beat the best result to take a region; every region held earns points each hour.',
+    format: 'bingo',
+    scoringMode: 'points',
+    sizeLabel: 'Regions',
+    sizeHelp: (n) => `${n} region${n !== 1 ? 's' : ''}`,
+    min: 11,
+    max: 11,
+    default: 11,
+    square: false,
+    chips: ['clan v clan', 'points an hour', 'hold the map'],
+    how: [
+      'Every region of the map is a challenge: fastest, most, or cheapest. The best result holds it.',
+      'Teams start from a home region and take the regions next to what they hold.',
+      'Each region held earns points every hour, and a whole area earns a bonus.',
+    ],
+  },
+  {
+    key: 'elimination',
+    label: 'Elimination',
+    blurb: 'Short rounds of a few tiles each. At the end of every round the bottom teams go out, and their players join the teams still in.',
+    format: 'bingo',
+    scoringMode: 'points',
+    revealPolicy: 'scheduled',
+    sizeLabel: 'Tiles in the pool',
+    sizeHelp: (n) => `${n} tile${n !== 1 ? 's' : ''}, a few opening each round`,
+    min: 5,
+    max: 200,
+    default: 30,
+    square: false,
+    chips: ['4+ teams', 'rounds', 'knockouts'],
+    how: [
+      'Each round opens a few tiles. Score the most in the round to stay above the cut line.',
+      'The bottom teams go out when the round ends; the plan is worked out from your team count.',
+      'Knocked-out players join the lowest teams still in, so nobody stops playing.',
+    ],
+  },
+  {
     key: 'ladder',
     label: 'Ladder',
     blurb: 'A points-scored task list ranked as an individual leaderboard (teams optional). Tasks rotate — progressive, one-at-a-time or a rotating window — and can decay in value. Monthly-ladder style.',
@@ -208,6 +270,9 @@ export function modeKeyFor(
   // resolution below (which maps bingo+policy to showdown/luckydraw/bounty).
   if (format === 'ladder') return 'ladder';
   if (parsed.challenge) return 'challenge';
+  if (parsed.battleship) return 'battleship';
+  if (parsed.territory) return 'territory';
+  if (parsed.elimination) return 'elimination';
   if (parsed.revealPolicy === 'scheduled') return 'showdown';
   if (parsed.revealPolicy === 'interval') return 'luckydraw';
   if (parsed.revealPolicy === 'bounty') return 'bounty';

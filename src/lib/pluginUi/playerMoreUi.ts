@@ -344,7 +344,7 @@ function goalBoardBlock(b: GoalBoardBrief, named: boolean): Node[] {
 }
 
 /** The You tab's goals: "99 Slayer", "500 Vorkath", "Barrows log complete", then the character's goals boards. Lives in slot `goals`. */
-export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoardBrief[] = []): Node {
+export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoardBrief[] = [], homeBoard: number | null = null): Node {
   // Each goal a progress row: the target, how far (coral when behind or overdue), a bar; a goal
   // reached is a green "Done" chip. Remove is on the row's right-click menu.
   const parts: Node[] = [title('Goals')];
@@ -385,6 +385,15 @@ export function goalsUi(goals: GoalView[], error: string | null, boards: GoalBoa
   // A board's name heads its goals only where telling them apart matters.
   const named = boards.length > 1 || goals.length > 0;
   for (const b of boards) parts.push(...goalBoardBlock(b, named));
+  // Quick goals already sit on the character's goals board (lib/goals): once there are a couple, or one
+  // is done, say what the board adds and open it. The board is the motivating half; this is the way in.
+  if (homeBoard != null && (goals.length >= 2 || goals.some((g) => g.done))) {
+    parts.push(
+      gap(2),
+      text('These are on your goals board: a page to share, a stream overlay, and friends can cheer you on.', FAINT, { font: 'small', wrap: true }),
+      row(undefined, undefined, text('Open your board', 'brand', { font: 'small', on: { a: 'site', path: goalBoardPath(homeBoard) }, tip: 'Your goals board on the Anvil website' })),
+    );
+  }
   parts.push(button('+ New goal', { a: 'load', v: 'goal-new', into: 'goals' }, 'A skill level, a boss kill count, or a whole log page'));
   return { t: 'slot', id: 'goals', c: section(parts) };
 }

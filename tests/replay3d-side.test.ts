@@ -55,3 +55,12 @@ test('whole interface: drawn as recorded, placed and scaled onto the canvas', ()
   assert.equal(px(3, 4), 255, 'inside the box');
   assert.equal(px(0, 0), 0, 'outside it');
 });
+
+test('a piece the client had not laid out yet (-1, -1) stays where it last drew', () => {
+  const bg = [0, 0, 374, 519, 142, 1017, 0];
+  let st = applyHudPatch(EMPTY_HUD, { w162: [[3, 5, 5, 0, 0, 0, 0, 0], bg] } as never);
+  st = applyHudPatch(st, { w162: [[3, 5, 5, 0, 0, 0, 0, 0], [3, 6, 6, 2, 2, 0, 0, 1], [0, -1, -1, 519, 142, 1017, 0], [0, -1, -1, 9, 9, 77, 0]] } as never);
+  const l = st.side.get(162)!;
+  assert.deepEqual(l.find((it) => 'sprite' in it && it.sprite === 1017)!.y, 374);
+  assert.equal(l.some((it) => 'sprite' in it && it.sprite === 77), false);
+});

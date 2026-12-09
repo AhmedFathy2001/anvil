@@ -286,7 +286,12 @@ export default function Replay3DViewer({
           const w = p && toWorld(p);
           if (w) dots.push({ ...w, kind: key.startsWith('n') ? 1 : 2 });
         }
-        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw: playback.gameView().yaw, dots, pointer: playback.pointer() };
+        // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
+        // Scene x east, z south; the client's yaw faces (-sin, cos) in (east, north), 2048 a turn.
+        // The camera looks down its -z axis: forward = -(third column of its world matrix).
+        const m = renderer.camera.matrixWorld.elements;
+        const yaw = ((Math.atan2(m[8], m[10]) * 1024) / Math.PI + 2048) % 2048;
+        return { map: mapImage ?? null, me: feet ? toWorld(feet) : null, yaw, dots, pointer: playback.pointer() };
       };
       const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world };
       setScene(ready);

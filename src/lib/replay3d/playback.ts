@@ -37,7 +37,7 @@ import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqFrameAt, s
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
-import { motionTracks, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
+import { motionTracks, ownAt, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -580,6 +580,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // The camera turns smoothly in the client: through every recorded client frame's view (gameView.ts
   // motionTracks), else between two ticks' views, never a jump at each.
   const motion = motionTracks(replay.frames as unknown[][], tl.times);
+  // The player as the client drew them on each frame (newer recordings): their movement exactly.
+  const withOwnMotion = (s: ActorState | null, ms: number): ActorState | null => {
+    if (!s || s.key !== 'me') return s;
+    const o = ownAt(motion.own, ms);
+    return o ? { ...s, x: o.x, y: o.y, orientation: o.orientation } : s;
+  };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
@@ -676,7 +682,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const plane = tl.planes[tick] ?? view.plane;
     states.clear();
     for (const track of tl.tracks.values()) {
-      const s = actorStateAt(tl, track, ms, timing, spotTiming, tick);
+      const s = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
       if (!s || !inBounds(s.x, s.y)) continue;
       states.set(track.key, s);
     }
@@ -773,7 +779,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const tick = tickAt(tl.times, ms);
       const out: ActorPoint[] = [];
       for (const track of tl.tracks.values()) {
-        const st = actorStateAt(tl, track, ms, timing, spotTiming, tick);
+        const st = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
         if (!st || !inBounds(st.x, st.y)) continue;
         const p = renderer.worldToScene(st.x, st.y, st.plane);
         out.push({ key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) });

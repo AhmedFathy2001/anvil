@@ -66,7 +66,9 @@ export type SideItem =
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number }
   | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string }
   | { k: 'item'; x: number; y: number; id: number; qty: number }
-  | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean };
+  | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
+  /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
+  | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number };
 
 /** The furthest an interface item may sit or reach (interface pixels): the largest game canvas, 4K. */
 const UI_BOUND = 4096;
@@ -86,6 +88,33 @@ export function parseSide(v: unknown): Map<number, SideItem[]> | null {
 }
 
 /** One interface's items as the plugin records them: [[kind, x, y, ...], ...] (see SideItem). */
+/**
+ * The client sometimes hasn't laid a widget out yet when the tick reads it (it reports -1, -1): such a
+ * piece stays where it last drew (the same piece in the last list), else it is left out.
+ */
+function notLaidOut(items: SideItem[], prev: readonly SideItem[] | undefined): SideItem[] {
+  if (!items.some((it) => it.x === -1 && it.y === -1)) return items;
+  // The same piece: same kind, sprite and size (the lists' lengths vary, so not by place).
+  const id = (it: SideItem) => `${it.k}:${'sprite' in it ? it.sprite : ''}:${'w' in it ? it.w : ''}:${'h' in it ? it.h : ''}`;
+  const last = new Map<string, { list: SideItem[]; next: number }>();
+  for (const p of prev ?? []) {
+    if (p.x === -1 && p.y === -1) continue;
+    const e = last.get(id(p));
+    if (e) e.list.push(p);
+    else last.set(id(p), { list: [p], next: 0 });
+  }
+  const out: SideItem[] = [];
+  for (const it of items) {
+    if (it.x !== -1 || it.y !== -1) out.push(it);
+    else {
+      const e = last.get(id(it));
+      const p = e?.list[e.next++];
+      if (p) out.push({ ...it, x: p.x, y: p.y } as SideItem);
+    }
+  }
+  return out;
+}
+
 export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
   const items: SideItem[] = [];
   if (!Array.isArray(v)) return items;
@@ -101,6 +130,7 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
         items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
+      else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
     }
   }
   return items;
@@ -227,7 +257,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = parseUiItems(v);
+      const items = notLaidOut(parseUiItems(v), side.get(g));
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);

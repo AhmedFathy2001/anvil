@@ -761,3 +761,14 @@ test('You tab goals: a goals board’s goals sit with the rest, open ones as row
   assert.ok(two.includes('My goals') && two.includes('Pets') && two.includes('0 of 7 done') && two.includes('2 more on the website'));
   assert.ok(!two.includes('Goal 5') && two.includes('Goal 4'));
 });
+
+test('You tab goals: a couple of quick goals, or one done, point at the goals board they sit on', () => {
+  const g = (id: number, label: string, done = false) => ({ id, kind: 'skill', metric: 'slayer', target: 99, dueOn: null, label, current: 1, of: 2, text: '1 / 2', done, due: null }) as unknown as GoalView;
+  const nudge = (n: Node) => texts(n).some((t) => t.startsWith('These are on your goals board'));
+  assert.ok(!nudge(goalsUi([g(1, '99 Slayer')], null, [], 54)), 'one goal under way: quiet');
+  assert.ok(nudge(goalsUi([g(1, '99 Slayer'), g(2, '99 Agility')], null, [], 54)));
+  assert.ok(nudge(goalsUi([g(1, '99 Slayer', true)], null, [], 54)));
+  assert.ok(!nudge(goalsUi([g(1, 'a'), g(2, 'b')], null, [], null)), 'no board yet: nothing to open');
+  const link = walk(goalsUi([g(1, 'a'), g(2, 'b')], null, [], 54)).find((x) => x.t === 'text' && (x as { s?: string }).s === 'Open your board') as { on?: unknown } | undefined;
+  assert.deepEqual(link?.on, { a: 'site', path: '/goals/54' });
+});

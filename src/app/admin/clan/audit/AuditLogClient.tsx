@@ -132,6 +132,8 @@ const EVENT_LABELS: Record<string, { label: string; color: string }> = {
   event_chat_feed_switched: { label: 'In-game drops feed turned on or off', color: 'text-gold' },
   event_chat_tag_changed: { label: 'Chatbox tag changed', color: 'text-text-muted' },
   event_chat_paused: { label: 'Event chat paused', color: 'text-yellow-400' },
+  battleship_fleets_revealed: { label: 'Battleship fleets shown to staff', color: 'text-yellow-400' },
+  battleship_shot_undone: { label: 'Battleship shot taken back', color: 'text-yellow-400' },
   event_chat_resumed: { label: 'Event chat reopened', color: 'text-accent-green-light' },
   fees_closed_out: { label: 'Fees closed out', color: 'text-gold' },
   // Anvil platform staff correcting an event board (lib/staffBoardEdit): the note says what and why.

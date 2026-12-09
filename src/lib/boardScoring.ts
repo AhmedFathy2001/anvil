@@ -81,6 +81,17 @@ export interface TeamScore {
   pct: number;
   /** The tier bonuses this team has earned (rules.tierBonus), already inside `bonusScore`. */
   tierBonuses?: { key: string; label: string; bonus: number }[];
+  /** A game mode's points (lib/gameModes: hits and sinks, regions held), already inside `bonusScore`. */
+  modeBonus?: { label: string; points: number };
+}
+
+/**
+ * A game mode's points per team, from lib/gameModes modeBonusFor: on top of the board like a mission,
+ * so board progress never reads past 100%. `label` names them where the bonus is broken down.
+ */
+export interface ModeBonus {
+  label: string;
+  byTeam: Record<number, number>;
 }
 
 /** One tier's bonus as a team stands on it: "3 of 5 Elite done, +100 when finished". */
@@ -267,7 +278,14 @@ export function scoreTeams(args: {
   boardPointsTotal?: number | null;
   /** The host clan's tier bands (lib/pluginConfig getTierBands), for `rules.tierBonus`. Defaults if absent. */
   tierBands?: TierBand[];
+  /** A game mode's points per team (lib/gameModes modeBonusFor). Absent = none. */
+  modeBonus?: ModeBonus | null;
 }): TeamScore[] {
+  const modeBonus = args.modeBonus ?? null;
+  const modeOf = (teamId: number) => {
+    const points = modeBonus?.byTeam[teamId] ?? 0;
+    return points > 0 && modeBonus ? { modeBonus: { label: modeBonus.label, points } } : {};
+  };
   const { scoringMode, rules = DEFAULT_EVENT_RULES, tiles, completions, teams, boardPointsTotal = null } = args;
   const tierBands = args.tierBands ?? DEFAULT_TIER_BANDS;
 
@@ -312,9 +330,10 @@ export function scoreTeams(args: {
     for (const c of completions) doneByTeam.set(c.teamId, [...(doneByTeam.get(c.teamId) ?? []), c.tileId]);
     return teams.map((team) => {
       const boardScore = teamRoute(graph, doneByTeam.get(team.id) ?? []).stepsDone;
-      const bonusScore = bonusByTeam.get(team.id) ?? 0;
+      const bonusScore = (bonusByTeam.get(team.id) ?? 0) + (modeBonus?.byTeam[team.id] ?? 0);
       return {
         teamId: team.id,
+        ...modeOf(team.id),
         boardScore,
         bonusScore,
         score: boardScore + bonusScore,
@@ -334,9 +353,10 @@ export function scoreTeams(args: {
     const tierBonuses = tierLines(scope, rules, tierBands, doneByTeam.get(team.id) ?? new Set())
       .filter((l) => l.earned)
       .map((l) => ({ key: l.key, label: l.label, bonus: l.bonus }));
-    const bonusScore = (bonusByTeam.get(team.id) ?? 0) + tierBonuses.reduce((sum, b) => sum + b.bonus, 0);
+    const bonusScore = (bonusByTeam.get(team.id) ?? 0) + tierBonuses.reduce((sum, b) => sum + b.bonus, 0) + (modeBonus?.byTeam[team.id] ?? 0);
     return {
       teamId: team.id,
+      ...modeOf(team.id),
       ...(tierBonuses.length ? { tierBonuses } : {}),
       boardScore,
       bonusScore,
@@ -379,6 +399,7 @@ export function scoreTeam(args: {
   teamId: number;
   boardPointsTotal?: number | null;
   tierBands?: TierBand[];
+  modeBonus?: ModeBonus | null;
 }): TeamScore {
   const [score] = scoreTeams({ ...args, teams: [{ id: args.teamId }] });
   return score;
@@ -388,10 +409,12 @@ export function scoreTeam(args: {
  * Where a team's bonus came from, named: "Elite tier bonus +100, missions +40". Everything in
  * `bonusScore` that isn't a tier bonus is mission points. Empty when there is no bonus.
  */
-export function bonusSources(score: Pick<TeamScore, 'bonusScore' | 'tierBonuses'>): string {
+export function bonusSources(score: Pick<TeamScore, 'bonusScore' | 'tierBonuses' | 'modeBonus'>): string {
   const tiers = score.tierBonuses ?? [];
-  const missions = score.bonusScore - tiers.reduce((sum, t) => sum + t.bonus, 0);
+  const mode = score.modeBonus?.points ?? 0;
+  const missions = score.bonusScore - tiers.reduce((sum, t) => sum + t.bonus, 0) - mode;
   const parts = tiers.map((t) => `${t.label} tier bonus +${t.bonus}`);
+  if (mode > 0 && score.modeBonus) parts.push(`${score.modeBonus.label} +${mode}`);
   if (missions > 0) parts.push(`missions +${missions}`);
   return parts.join(', ');
 }

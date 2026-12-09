@@ -86,7 +86,7 @@ import { type Action, type Node, type View, applyFlair, backRow, button, card, c
 import { notFoundUi, playerCardUi } from './playerCardUi';
 import { bingoSignupAct, bingoSignupForm, bingoSignupState, bingoWithdrawAct, clanEventForm, clanEventSignupAct, weeklyEntryState, weeklyOptAct } from './signupPanel';
 import { type GoalBoardBrief, casUi, clogPageUi, compareUi, dueOnFrom, goalFormUi, goalsUi } from './playerMoreUi';
-import { goalBoardsOf } from '@/lib/goalBoards';
+import { defaultGoalBoard, goalBoardsOf } from '@/lib/goalBoards';
 import { goalBoardPage } from '@/lib/goalBoardView';
 import { missingStartShots, rosterUi, teamsUi } from './teamsUi';
 import { standingsScopeForPlugin } from '@/lib/standingsAccess';
@@ -113,17 +113,25 @@ const NOT_YOURS = 'Log in to a character that is yours on Anvil to keep goals.';
 async function goalsView(request: Request, error: string | null = null): Promise<View> {
   const owner = await ownedAccount(request);
   if (!owner) return { ui: goalsUi([], NOT_YOURS) };
-  const [mine, boards] = await Promise.all([goalsWithProgress(owner.accountId, owner.rsn), goalBoardBriefs(owner.accountId).catch(() => [])]);
-  return { ui: goalsUi(mine, error, boards) };
+  const mine = await goalsWithProgress(owner.accountId, owner.rsn);
+  // The quick goals ARE tiles on the "My goals" board (lib/goals): listed once, above, not again under the board.
+  const [boards, home] = await Promise.all([goalBoardBriefs(owner.accountId, new Set(mine.map((g) => g.id))).catch(() => []), defaultGoalBoard(owner.accountId, false).catch(() => null)]);
+  return { ui: goalsUi(mine, error, boards, home) };
 }
 
 /** The character's running goals boards for the You tab (lib/goalBoards): each one's goals and how far along. */
-async function goalBoardBriefs(accountId: number): Promise<GoalBoardBrief[]> {
+async function goalBoardBriefs(accountId: number, quick: Set<number>): Promise<GoalBoardBrief[]> {
   const now = Date.now();
   const at = (s: string | null) => (s ? Date.parse(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`) : NaN);
   const rows = (await goalBoardsOf(accountId)).filter((b) => !b.forceEndedAt && !(at(b.endDate) <= now));
   const pages = await Promise.all(rows.map((b) => goalBoardPage(b.id).catch(() => null)));
-  return pages.flatMap((p) => (p && !p.waiting ? [{ eventId: p.eventId, name: p.name, done: p.doneCount, goals: p.goals.map((g) => ({ label: g.label, text: g.text, percent: g.percent, done: g.done, dueText: g.dueText })) }] : []));
+  return pages.flatMap((p) => {
+    if (!p || p.waiting) return [];
+    const rest = p.goals.filter((g) => !quick.has(g.tileId));
+    // A board that holds only quick goals is already listed in full above.
+    if (!rest.length && p.goals.length) return [];
+    return [{ eventId: p.eventId, name: p.name, done: rest.filter((g) => g.done).length, goals: rest.map((g) => ({ label: g.label, text: g.text, percent: g.percent, done: g.done, dueText: g.dueText })) }];
+  });
 }
 
 async function playerView(request: Request, rsn: string): Promise<View> {
