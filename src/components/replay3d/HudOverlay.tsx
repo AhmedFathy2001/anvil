@@ -6,8 +6,7 @@ import type { Replay3D, ReplayCache } from '@/lib/replay3d';
 import type { HudTab } from '@/lib/replay3d/hud';
 
 type HudLib = typeof import('@/lib/replay3d/hud');
-/** The recorded open tab (varc 171) for the tabs the viewer draws. */
-const RECORDED_TABS: Record<number, HudTab> = { 3: 'inventory', 4: 'equipment', 5: 'prayer' };
+
 type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
 import { frameCam, gameViews } from '@/lib/replay3d/gameView';
@@ -21,6 +20,8 @@ import { frameCam, gameViews } from '@/lib/replay3d/gameView';
  * so the overlay follows the 3D playback without re-rendering React; `tick` is the same as a prop.
  * With neither, the overlay plays the replay's ticks on its own clock, looping.
  */
+const TAB_TITLES: Record<HudTab, string> = { combat: 'Combat options', stats: 'Skills', inventory: 'Inventory', equipment: 'Worn equipment', prayer: 'Prayer', spellbook: 'Magic' };
+
 export default function HudOverlay({
   cache,
   replay,
@@ -126,7 +127,7 @@ export default function HudOverlay({
       const wv = worldRef.current?.() ?? undefined;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
-      const open = tab ?? RECORDED_TABS[frame.state.openTab] ?? 'inventory';
+      const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
       const layout = { width: w, height: h, scale, tab: open, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };
       // The tab buttons follow whichever layout is drawn.
@@ -152,7 +153,7 @@ export default function HudOverlay({
           <button
             key={r.tab}
             type="button"
-            title={r.tab === 'inventory' ? 'Inventory' : r.tab === 'equipment' ? 'Worn equipment' : 'Prayer'}
+            title={TAB_TITLES[r.tab]}
             aria-pressed={shownTab === r.tab}
             onClick={() => setTab(r.tab)}
             className="absolute cursor-pointer rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold"

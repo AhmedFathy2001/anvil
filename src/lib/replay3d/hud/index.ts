@@ -7,15 +7,15 @@
  *   const timeline = hudTimeline(replay.frames);          // the state at every tick
  *   drawHud(ctx, hudFrame(timeline, t), { width, height, scale, tab: 'inventory', assets }, t);
  */
-export { drawHud, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
+export { drawHud, drawSide, TAB_BY_INDEX, TAB_GROUP, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
 export type { HudFrame, HudLayout, HudRegion, HudTab } from './draw';
 export { GlyphFont } from './font';
 export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
 export { FONT, hudNeeds, hudObjIds, hudSpriteIds, PRAYERS, SKILL_ICONS, SPRITE, type HudNeeds } from './plan';
 export { prefetchHud, type HudPrefetchStats } from './prefetch';
 export { decodeSprites, type SpriteFrame } from './sprites';
-export { applyHudPatch, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
-export type { HudItem, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent } from './state';
+export { applyHudPatch, parseSide, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
+export type { SideItem, HudItem, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent } from './state';
 export { Surface } from './surface';
 export { IF_CHAT, IF_MODERN, IF_ORBS, mapRecordedPoint, onRecordedInterface, modernLayout, type HudWorld, type MinimapImage, type ModernLayout } from './modern';
 export { minimapImage } from './minimap';

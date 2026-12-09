@@ -4,7 +4,7 @@
  * RuneLite's gameval SpriteID (BSD-2-Clause), and the prayer bits were read from the cache's own
  * varbit configs (varp 83).
  */
-import { framePatch, parseItems, EQ_SLOTS, INV_SLOTS } from './state';
+import { framePatch, parseItems, parseSide, EQ_SLOTS, INV_SLOTS } from './state';
 
 /** Fonts: one sprite group of 256 glyph frames each (the client's p11_full, p12_full, b12_full). */
 export const FONT = { P11: 494, P12: 495, B12: 496 } as const;
@@ -137,6 +137,18 @@ export function hudObjIds(frames: readonly (readonly unknown[])[]): number[] {
     if (!ui) continue;
     if (ui.inv) for (const it of parseItems(ui.inv, INV_SLOTS)) if (it.id >= 0) out.add(it.id);
     if (ui.eq) for (const it of parseItems(ui.eq, EQ_SLOTS)) if (it.id >= 0) out.add(it.id);
+    for (const items of parseSide(ui.side)?.values() ?? []) for (const it of items) if (it.k === 'item' && it.id >= 0) out.add(it.id);
+  }
+  return [...out];
+}
+
+/** Sprites and fonts the recorded side tabs draw. */
+export function hudSideSpriteIds(frames: readonly (readonly unknown[])[]): number[] {
+  const out = new Set<number>();
+  for (const f of frames) {
+    const ui = framePatch(f);
+    for (const items of parseSide(ui?.side)?.values() ?? []) for (const it of items) if (it.k === 'sprite' && it.sprite >= 0) out.add(it.sprite);
+      else if (it.k === 'text' && it.font >= 0) out.add(it.font);
   }
   return [...out];
 }
@@ -148,5 +160,5 @@ export interface HudNeeds {
 }
 
 export function hudNeeds(frames: readonly (readonly unknown[])[]): HudNeeds {
-  return { objIds: hudObjIds(frames), spriteIds: hudSpriteIds() };
+  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])] };
 }

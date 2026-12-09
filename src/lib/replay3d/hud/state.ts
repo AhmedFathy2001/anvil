@@ -42,10 +42,45 @@ export interface HudState {
   xp: readonly HudXpDrop[];
   /** The side tab the player had open (varc 171: 0 combat ... 3 inventory, 4 equipment, 5 prayer, 6 spellbook), -1 unknown. */
   openTab: number;
+  /** The side tabs as the client showed them (newer recordings), by interface group: what each drew, where. */
+  side: ReadonlyMap<number, readonly SideItem[]>;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
   known: boolean;
+}
+
+/**
+ * One thing a side tab drew, relative to the tab's top-left: a sprite (with the widget's size and
+ * opacity, 0 opaque to 255 clear), a line of text (font, colour, alignment in its box, shadow), an
+ * item (icon and quantity), or a box (colour, opacity, filled).
+ */
+export type SideItem =
+  | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number }
+  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string }
+  | { k: 'item'; x: number; y: number; id: number; qty: number }
+  | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean };
+
+/** Parses the plugin's `side` list: [[group, [[kind, x, y, ...], ...]], ...]. */
+export function parseSide(v: unknown): Map<number, SideItem[]> | null {
+  if (!Array.isArray(v)) return null;
+  const out = new Map<number, SideItem[]>();
+  const n = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? Math.trunc(x) : 0);
+  for (const g of v) {
+    if (!Array.isArray(g) || !Array.isArray(g[1])) continue;
+    const items: SideItem[] = [];
+    for (const e of (g[1] as unknown[]).slice(0, 2000)) {
+      if (!Array.isArray(e)) continue;
+      const [k, x, y] = [n(e[0]), n(e[1]), n(e[2])];
+      if (k === 0) items.push({ k: 'sprite', x, y, w: n(e[3]), h: n(e[4]), sprite: n(e[5]), opacity: n(e[6]) });
+      else if (k === 1 && typeof e[10] === 'string')
+        items.push({ k: 'text', x, y, w: n(e[3]), h: n(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
+      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
+      else if (k === 3) items.push({ k: 'box', x, y, w: n(e[3]), h: n(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
+    }
+    out.set(n(g[0]), items);
+  }
+  return out;
 }
 
 export interface HudChatLine {
@@ -65,6 +100,7 @@ export interface HudPatch {
   orbs?: number[];
   xp?: number[];
   chat?: unknown[];
+  side?: unknown;
   tabs?: unknown[];
 }
 
@@ -85,6 +121,7 @@ export const EMPTY_HUD: HudState = Object.freeze({
   xp: NO_XP,
   chat: Object.freeze([]) as readonly HudChatLine[],
   openTab: -1,
+  side: new Map(),
   known: false,
 });
 
@@ -149,6 +186,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
     const xp = parseXp(patch.xp);
     if (xp.length) next.xp = xp;
   }
+  if ('side' in patch) next.side = parseSide(patch.side) ?? prev.side;
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
   if (Array.isArray(patch.chat)) {
     const lines: HudChatLine[] = [];
