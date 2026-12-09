@@ -49,6 +49,29 @@ export interface ActorMeshResources {
   mats: ReturnType<typeof sceneMaterials>;
 }
 
+const anchorAt = new THREE.Vector3();
+const camPos = new THREE.Vector3();
+
+/**
+ * Before an actor's mesh is drawn: where it stands (the nearest ancestor marked `drawAnchor`, else the
+ * mesh itself) and its bias toward the camera (`drawBias`, tiles), for the depth squeeze (materials.ts).
+ */
+function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Scene, camera: THREE.Camera, _g: unknown, material: THREE.Material): void {
+  let p = this.parent;
+  while (p && !p.userData.drawAnchor) p = p.parent;
+  const o: THREE.Object3D = p ?? this;
+  anchorAt.setFromMatrixPosition(o.matrixWorld);
+  const d = anchorAt.distanceTo(camPos.setFromMatrixPosition(camera.matrixWorld));
+  const u = (material as THREE.ShaderMaterial).uniforms?.actorAnchor;
+  if (!u) return;
+  // Actors sit a little in front of the ground they stand on (the client draws a tile's floor first).
+  u.value.set(d, Math.max(0.05, d - ACTOR_GROUND_LIFT - ((o.userData.drawBias as number) ?? 0)));
+  (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
+}
+
+/** How far (tiles) in front of its own floor an actor is drawn. */
+const ACTOR_GROUND_LIFT = 0.25;
+
 export class ActorMesh {
   readonly object = new THREE.Group();
   private readonly passes: Pass[] = [];
@@ -108,6 +131,7 @@ export class ActorMesh {
       const mesh = new THREE.Mesh(g, mat);
       mesh.renderOrder = order;
       mesh.frustumCulled = false;
+      mesh.onBeforeRender = setActorAnchor;
       this.object.add(mesh);
       this.passes.push({ mesh, verts: Uint32Array.from(p.verts), faces: Uint32Array.from(p.faces), textured: Uint8Array.from(p.textured) });
     }

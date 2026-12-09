@@ -130,6 +130,9 @@ interface ShotEntry {
   poseKey: string;
 }
 
+/** How much nearer (tiles) our own player is drawn than others on its tile, and pets farther. */
+const DRAW_BIAS_ME = 0.15;
+
 export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
   const { cache, renderer } = view;
   const res = renderer.modelResources();
@@ -321,6 +324,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!a) {
       const handle = renderer.setActor(s.key, undefined);
       a = { modelKey: '', mesh: null, poseKey: '', spots: [], root: handle.root };
+      // Drawn whole at where it stands; on a shared tile we go over everyone, pets under everyone.
+      a.root.userData.drawAnchor = true;
+      a.root.userData.drawBias = s.key === 'me' ? DRAW_BIAS_ME : s.npcId >= 0 && npcType(s.npcId)?.isFollower ? -DRAW_BIAS_ME : 0;
       actors.set(s.key, a);
     }
     if (a.modelKey !== modelKey) {

@@ -70,6 +70,15 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
  * Locs (merged into map chunks, no model origin) get a hair of pull, enough to settle coplanar faces.
  */
 const PRIORITY_DEPTH_STEP = 2 / 128;
+
+/**
+ * The client draws each actor whole, back to front (players and NPCs are painted by tile, not depth
+ * tested against each other), so two models never cut into each other: the nearer one covers the
+ * other. Here an actor's depth is squeezed into a thin slab at its anchor (where it stands): its own
+ * faces still sort among themselves, but against other actors and the world it sits at one depth.
+ * ACTOR_DEPTH_SQUEEZE is the slab's share of the model's real depth.
+ */
+export const ACTOR_DEPTH_SQUEEZE = 0.05;
 const LOC_PRIORITY_DEPTH_STEP = 0.0015;
 
 const vertexShader = /* glsl */ `
@@ -78,6 +87,8 @@ const vertexShader = /* glsl */ `
   in float prio;
   in float cull;
   uniform float actorMode;
+  // Actors: the anchor's distance from the camera, and the distance it is drawn at (with its bias).
+  uniform vec2 actorAnchor;
   out vec3 vColor;
   out vec2 vUv;
   flat out float vLayer;
@@ -105,7 +116,11 @@ const vertexShader = /* glsl */ `
       pull = prio * ${LOC_PRIORITY_DEPTH_STEP.toFixed(6)};
     }
     float d = length(mv.xyz);
-    if (pull > 0.0 && d > 0.001) {
+    if (actorMode > 0.5 && actorAnchor.x > 0.0 && d > 0.001) {
+      float target = actorAnchor.y + (d - actorAnchor.x) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)} - pull * 0.25;
+      vec4 squeezed = projectionMatrix * vec4(mv.xyz * max(0.01, target / d), 1.0);
+      gl_Position.z = squeezed.z / squeezed.w * gl_Position.w;
+    } else if (pull > 0.0 && d > 0.001) {
       vec4 pulled = projectionMatrix * vec4(mv.xyz * max(0.05, 1.0 - pull / d), 1.0);
       gl_Position.z = pulled.z / pulled.w * gl_Position.w;
     }
@@ -169,7 +184,7 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
       vertexShader,
       fragmentShader,
       // Its own actorMode; the rest are the same uniform objects (so fog is still set once).
-      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 } },
+      uniforms: { ...uniforms, actorMode: { value: actor ? 1 : 0 }, actorAnchor: { value: new THREE.Vector2(0, 0) } },
       vertexColors: true,
       side: actor ? ACTOR_SIDE : THREE.DoubleSide,
       transparent,
