@@ -15,8 +15,11 @@ import {
   SESSION_WINDOW_MAX_CHUNKS,
   assembleWindow,
   chunkAllowed,
+  chunkAreas,
   chunkSummary,
   clampWindow,
+  hasAreas,
+  sessionAreas,
   sessionDuration,
   sessionLive,
   sessionMoments,
@@ -138,10 +141,39 @@ async function ownSession(userId: number, id: number) {
   return row ?? null;
 }
 
+export interface SessionCutRow {
+  id: number;
+  title: string | null;
+  /** Offsets from the session's start. */
+  fromMs: number;
+  toMs: number;
+}
+
 export interface SessionOverview extends MySession {
   /** The stretches held, as offsets from the start (a gap is a chunk that never came). */
   spans: [number, number][];
   moments: ReturnType<typeof sessionMoments>;
+  /** Where the player stood: each change of map region (lib/studio/sessionPlayer names them). */
+  areas: ReturnType<typeof sessionAreas>;
+  /** Stretches already cut from it (newest first). */
+  cuts: SessionCutRow[];
+}
+
+/** Chunks stored before area marks get theirs read once, this many per overview. */
+const AREA_BACKFILL = 120;
+
+/** The clips cut from one of your sessions (lib/replaySession cutSession keys them "session:<id>:<from>"). */
+async function sessionCuts(userId: number, id: number, start: number): Promise<SessionCutRow[]> {
+  const rows = await db
+    .select({ id: clips.id, title: clips.title, key: sql<string>`${clips.moments}->0->>'key'`, saveAt: clips.saveAt })
+    .from(clips)
+    .where(and(eq(clips.userId, userId), eq(clips.status, 'session'), sql`${clips.moments}->0->>'key' like ${`session:${id}:%`}`))
+    .orderBy(desc(clips.id))
+    .limit(100);
+  return rows.map((r) => {
+    const fromAbs = Number(r.key.split(':')[2]);
+    return { id: r.id, title: r.title, fromMs: Math.max(0, fromAbs - start), toMs: Math.max(0, (r.saveAt?.getTime() ?? fromAbs) - start) };
+  });
 }
 
 /** One of your sessions for its page: its list row, the stretches held and its marked moments. Null when not yours. */
@@ -150,10 +182,27 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
   if (!row) return null;
   const start = row.startedAt.getTime();
   const chunks = await db
-    .select({ fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, moments: replaySessionChunks.moments })
+    .select({ seq: replaySessionChunks.seq, fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, moments: replaySessionChunks.moments })
     .from(replaySessionChunks)
     .where(eq(replaySessionChunks.sessionId, id))
     .orderBy(asc(replaySessionChunks.seq));
+  // Chunks from before area marks: read their ticks once and keep the marks with their moments.
+  const missing = chunks.filter((c) => !hasAreas(c.moments)).slice(0, AREA_BACKFILL);
+  if (missing.length) {
+    const data = await db
+      .select({ seq: replaySessionChunks.seq, data: replaySessionChunks.data })
+      .from(replaySessionChunks)
+      .where(and(eq(replaySessionChunks.sessionId, id), inArray(replaySessionChunks.seq, missing.map((c) => c.seq))));
+    for (const d of data) {
+      const r = parseReplay(d.data) as LooseReplay | null;
+      const c = chunks.find((x) => x.seq === d.seq);
+      if (!r || !c || !Array.isArray(r.frames)) continue;
+      const areas = chunkAreas(r.frames);
+      if (!areas.length) continue;
+      c.moments = [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), ...areas];
+      await db.update(replaySessionChunks).set({ moments: c.moments }).where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, d.seq)));
+    }
+  }
   // Neighbouring chunks (one tick apart) join into one stretch.
   const spans: [number, number][] = [];
   for (const c of chunks) {
@@ -163,7 +212,13 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     if (prev && f - prev[1] <= 2_000) prev[1] = Math.max(prev[1], t);
     else spans.push([f, t]);
   }
-  return { ...toMine(row, Date.now()), spans, moments: sessionMoments(chunks.map((c) => c.moments), start) };
+  return {
+    ...toMine(row, Date.now()),
+    spans,
+    moments: sessionMoments(chunks.map((c) => c.moments), start),
+    areas: sessionAreas(chunks.map((c) => c.moments), start),
+    cuts: await sessionCuts(userId, id, start).catch(() => []),
+  };
 }
 
 /**

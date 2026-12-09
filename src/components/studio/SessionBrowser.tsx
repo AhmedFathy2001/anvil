@@ -1,15 +1,20 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import Input from '@/components/Input';
-import Replay3DViewer from '@/components/Replay3DViewer';
+import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import { clanFetch } from '@/lib/clanFetch';
+import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
+import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
+import { CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, toPlaybackMs, toSessionMs, wallClock, wantsNext, windowIndexAt, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
+import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
-import { primaryBtn, toolBtn } from './ui';
+import { IconButton, primaryBtn, toolBtn } from './ui';
+import { useSequenceDraft } from './useSequenceDraft';
 
 export interface SessionView {
   id: number;
@@ -21,6 +26,10 @@ export interface SessionView {
   expiresAt: string;
   spans: [number, number][];
   moments: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[];
+  /** Where the player stood (lib/replaySession sessionAreas); older pages may not send it. */
+  areas?: { at: number; region: number }[];
+  /** Stretches already cut from it. */
+  cuts?: { id: number; title: string | null; fromMs: number; toMs: number }[];
 }
 
 /** h:mm:ss (or m:ss): a place in a session that may run for hours. */
@@ -32,68 +41,358 @@ export function sessionClock(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
-const LENGTHS = [
+const KINDS: ReplayEventKind[] = ['kill', 'death', 'drop', 'level', 'hit'];
+const SPEEDS = [0.5, 1, 2, 4] as const;
+/** A live session's overview is asked for again this often (new parts, moments, length). */
+const LIVE_POLL_MS = 20_000;
+/** Live mode sits this far behind the newest tick held (parts arrive every 45 s). */
+const LIVE_LAG_MS = 5_000;
+/** Seeking to within this of the end of a live session is "back to live". */
+const LIVE_NEAR_MS = 15_000;
+/** One-click clips: this much up to the playhead. */
+const QUICK_CLIPS = [
   { ms: 30_000, label: '30 s' },
   { ms: 60_000, label: '1 min' },
   { ms: 120_000, label: '2 min' },
-  { ms: 300_000, label: '5 min' },
 ];
 
-const KINDS: ReplayEventKind[] = ['kill', 'death', 'drop', 'level', 'hit'];
+type Mark = { inMs: number; outMs: number };
 
+type Slot = PlayWindow | null;
+const same = (a: Slot, b: Slot) => !!a && !!b && a.from === b.from && a.to === b.to;
+
+/** A window's two clocks, read once per loaded scene (lib/studio/sessionPlayer). */
+const clocks = new WeakMap<ViewerScene, { times: number[]; frameMs: number[] }>();
+function clocksOf(s: ViewerScene) {
+  let c = clocks.get(s);
+  if (!c) {
+    const pb = s.playback;
+    c = { times: Array.from({ length: pb.ticks }, (_, i) => pb.tickTime(i)), frameMs: s.replay.frames.map((f) => f[0] as number) };
+    clocks.set(s, c);
+  }
+  return c;
+}
 /**
- * A recorded session (lib/replaySession): its whole length as one bar with the stretches held and its
- * marked moments, a stretch of up to 5 minutes picked on it, that stretch drawn in 3D on request, and
- * "Open in studio" keeping it as a replay of its own (the studio then trims, stitches and exports it).
- * Only a stretch is ever loaded, so a 4-hour session opens as fast as a clip.
+ * A recorded session (lib/replaySession) as one player. It opens playing: a session still recording
+ * at its newest moment in Live mode (following new parts as they come, the LIVE pill brings you back
+ * after scrubbing), a finished one from the start. The whole session is one timeline with chapters
+ * (where the player was) and moments; click or drag anywhere, hover for the time and the chapter,
+ * Space and the arrows work. The server hands out a few minutes at a time, so it plays a window at a
+ * time (lib/studio/sessionPlayer): the one under the playhead on screen, the next one built behind it
+ * and swapped in at its end. Clip the last 30 s, 1 or 2 min in one click, or queue in/out marks and
+ * open them all in the studio as one video.
  */
-export default function SessionBrowser({ session }: { session: SessionView }) {
+export default function SessionBrowser({ session: initial }: { session: SessionView }) {
   const router = useRouter();
+  const [, setDraft] = useSequenceDraft();
+  const [session, setSession] = useState(initial);
   const dur = Math.max(1, session.durationMs);
-  const [len, setLen] = useState(() => Math.min(60_000, dur));
-  const [from, setFrom] = useState(0);
+  const startMs = useMemo(() => Date.parse(session.startedAt), [session.startedAt]);
+  const firstAt = initial.live ? Math.max(0, initial.durationMs - LIVE_LAG_MS) : 0;
+  const [clock] = useState<Clock>(() => {
+    const c = makeClock();
+    c.set(firstAt);
+    return c;
+  });
+  const [playing, setPlaying] = useState(true);
+  const [following, setFollowing] = useState(initial.live);
+  const [speed, setSpeed] = useState(1);
+  const [slots, setSlots] = useState<[Slot, Slot]>(() => [playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs), null]);
+  const [active, setActive] = useState(0);
+  const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
+  /** The slot being built to show next (its picture not there yet), for the loading note. */
+  const [waiting, setWaiting] = useState<number | null>(0);
+  const [pendingIn, setPendingIn] = useState<number | null>(null);
+  const [marks, setMarks] = useState<Mark[]>([]);
+  const [cuts, setCuts] = useState(initial.cuts ?? []);
   const [kinds, setKinds] = useState<Set<ReplayEventKind>>(() => new Set(['kill', 'death', 'drop', 'level']));
-  const [shown, setShown] = useState<{ from: number; to: number } | null>(null);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
-  const bar = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
 
-  const span = Math.min(len, dur);
-  const to = Math.min(dur, from + span);
-  const place = (start: number) => setFrom(Math.max(0, Math.min(Math.round(start), dur - span)));
-  const moments = useMemo(() => session.moments.filter((m) => kinds.has(m.kind)), [session.moments, kinds]);
-  const inWindow = moments.filter((m) => m.at >= from && m.at <= to).length;
+  const scenes = useRef<[ViewerScene | null, ViewerScene | null]>([null, null]);
+  /** A slot still loading: where it should start (session ms). The picture on screen stays until it is ready. */
+  const want = useRef<{ slot: number; ms: number } | null>(want0(firstAt));
+  const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following });
+  useEffect(() => {
+    live.current = { slots, active, playing, speed, dur, startMs, sessionLive: session.live, following };
+  });
 
-  const fromPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const r = bar.current?.getBoundingClientRect();
-    if (!r || r.width <= 0) return;
-    const at = ((e.clientX - r.left) / r.width) * dur;
-    place(at - span / 2);
+  const sessionMsOf = useCallback((s: ViewerScene) => {
+    const c = clocksOf(s);
+    return toSessionMs(c.times, c.frameMs, live.current.startMs, s.playback.time());
+  }, []);
+  const placeIn = useCallback((s: ViewerScene, ms: number) => {
+    const c = clocksOf(s);
+    s.playback.seek(toPlaybackMs(c.times, c.frameMs, live.current.startMs, ms));
+  }, []);
+
+  /** Moves the playhead to `ms`: within the window on screen, onto the one built behind it, or loads the one that holds it. */
+  const seek = useCallback(
+    (raw: number) => {
+      const { slots: sl, active: act, playing: on, dur: d } = live.current;
+      const ms = Math.max(0, Math.min(d, raw));
+      clock.set(ms);
+      const w = playWindow(windowIndexAt(ms, d), d);
+      if (!w) return;
+      const here = scenes.current[act];
+      if (same(sl[act], w) && (here || want.current?.slot === act)) {
+        if (here) {
+          placeIn(here, ms);
+          if (on) here.playback.play();
+        } else {
+          want.current = { slot: act, ms };
+          setWaiting(act);
+        }
+        return;
+      }
+      const other = 1 - act;
+      const there = scenes.current[other];
+      if (same(sl[other], w) && there) {
+        here?.playback.pause();
+        placeIn(there, ms);
+        there.playback.setSpeed(live.current.speed);
+        if (on) there.playback.play();
+        want.current = null;
+        setWaiting(null);
+        live.current.active = other;
+        setActive(other);
+        return;
+      }
+      // Not loaded: built in the other slot; the picture on screen holds (paused) until it is ready.
+      here?.playback.pause();
+      if (!same(sl[other], w)) {
+        scenes.current[other] = null;
+        setReady((r) => (other === 0 ? [false, r[1]] : [r[0], false]));
+        const next: [Slot, Slot] = other === 0 ? [w, sl[1]] : [sl[0], w];
+        live.current.slots = next;
+        setSlots(next);
+      }
+      want.current = { slot: other, ms };
+      setWaiting(other);
+      if (!here) {
+        live.current.active = other;
+        setActive(other);
+      }
+    },
+    [clock, placeIn],
+  );
+
+  /** A seek the viewer asked for: leaves Live mode unless it lands near the live end. */
+  const userSeek = useCallback(
+    (ms: number) => {
+      if (live.current.sessionLive) setFollowing(ms >= live.current.dur - LIVE_NEAR_MS);
+      seek(ms);
+    },
+    [seek],
+  );
+
+  const sceneReady = useCallback(
+    (slot: number, s: ViewerScene | null) => {
+      scenes.current[slot] = s;
+      setReady((r) => (slot === 0 ? [!!s, r[1]] : [r[0], !!s]));
+      if (!s) return;
+      s.playback.setSpeed(live.current.speed);
+      const w = want.current;
+      if (w && w.slot === slot) {
+        want.current = null;
+        setWaiting(null);
+        placeIn(s, w.ms);
+        scenes.current[1 - slot]?.playback.pause();
+        live.current.active = slot;
+        setActive(slot);
+        if (live.current.playing) s.playback.play();
+        else s.playback.pause();
+      } else {
+        // Built ahead: waits at its first moment for the hand-off.
+        const sl = live.current.slots[slot];
+        if (sl) placeIn(s, sl.from);
+        s.playback.pause();
+      }
+    },
+    [placeIn],
+  );
+  const onScene0 = useCallback((s: ViewerScene | null) => sceneReady(0, s), [sceneReady]);
+  const onScene1 = useCallback((s: ViewerScene | null) => sceneReady(1, s), [sceneReady]);
+
+  // The frame loop: the playhead follows the picture; the next window is built at half-way and swapped in at the end.
+  useEffect(() => {
+    let raf = 0;
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const { slots: sl, active: act, playing: on, dur: d, sessionLive } = live.current;
+      const s = scenes.current[act];
+      const w = sl[act];
+      if (!s || !w || want.current) return;
+      const t = Math.min(d, sessionMsOf(s));
+      clock.set(t);
+      if (!on) return;
+      const nextW = playWindow(w.k + 1, d);
+      const other = 1 - act;
+      if (nextW && wantsNext(w, t) && !same(sl[other], nextW)) {
+        scenes.current[other] = null;
+        const next: [Slot, Slot] = other === 0 ? [nextW, sl[1]] : [sl[0], nextW];
+        live.current.slots = next;
+        setSlots(next);
+      }
+      const pb = s.playback;
+      if (!pb.playing() && pb.time() >= pb.duration - 2) {
+        // The end of this window: on to whatever holds the next moment, or wait for a live session to grow.
+        const after = playWindow(windowIndexAt(t + 1, d), d);
+        if (after && (after.k !== w.k || after.to > w.to + 1_000)) seek(Math.max(t, after.from));
+        else if (!sessionLive) {
+          live.current.playing = false;
+          setPlaying(false);
+        }
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [clock, seek, sessionMsOf]);
+
+  // A session still recording: its overview again every so often (longer, new stretches, moments and areas).
+  useEffect(() => {
+    if (!session.live) return;
+    const timer = setInterval(async () => {
+      if (document.hidden) return;
+      const r = await clanFetch(`/api/replays/sessions/${session.id}`).catch(() => null);
+      const j = (await r?.json().catch(() => null)) as { session?: SessionView } | null;
+      if (!j?.session) return;
+      live.current.dur = Math.max(1, j.session.durationMs);
+      live.current.sessionLive = j.session.live;
+      setSession(j.session);
+      // Live mode keeps up: fallen well behind the newest part (a slow load, a long gap), it jumps to it.
+      if (live.current.following && j.session.live && clock.get() < live.current.dur - 60_000) seek(live.current.dur - LIVE_LAG_MS);
+    }, LIVE_POLL_MS);
+    return () => clearInterval(timer);
+  }, [session.id, session.live, clock, seek]);
+
+  const play = useCallback(() => {
+    live.current.playing = true;
+    setPlaying(true);
+    const s = scenes.current[live.current.active];
+    const t = clock.get();
+    // From the very end of a finished session: again from the start.
+    if (t >= live.current.dur - 500 && !live.current.sessionLive) seek(0);
+    else if (s && !want.current) {
+      if (s.playback.time() >= s.playback.duration - 2) seek(t);
+      else s.playback.play();
+    }
+  }, [clock, seek]);
+
+  const togglePlay = useCallback(() => {
+    if (!live.current.playing) return play();
+    scenes.current[live.current.active]?.playback.pause();
+    live.current.playing = false;
+    setPlaying(false);
+    setFollowing(false);
+  }, [play]);
+
+  const goLive = () => {
+    setFollowing(true);
+    seek(live.current.dur - LIVE_LAG_MS);
+    play();
   };
+
+  const changeSpeed = (x: number) => {
+    setSpeed(x);
+    for (const s of scenes.current) s?.playback.setSpeed(x);
+  };
+
+  const markIn = useCallback(() => setPendingIn(clock.get()), [clock]);
+  const markOut = useCallback(() => {
+    const t = clock.get();
+    // Out with no in: the 30 s before it.
+    const c = clampInOut(pendingIn ?? t - 30_000, t, live.current.dur, 'out');
+    setPendingIn(null);
+    if (c.outMs > c.inMs) setMarks((m) => [...m, c].slice(-MAX_SOURCES));
+  }, [clock, pendingIn]);
+
+  // Keys: Space plays and pauses, the arrows move 5 s, I and O mark. Not while typing, nor while the 3D view has focus (its arrows turn the camera).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      const onCanvas = el?.tagName === 'CANVAS';
+      if (e.key === ' ' && (!el || el.tagName !== 'BUTTON')) togglePlay();
+      else if (e.key === 'ArrowLeft' && !onCanvas) userSeek(clock.get() - STEP_MS);
+      else if (e.key === 'ArrowRight' && !onCanvas) userSeek(clock.get() + STEP_MS);
+      else if (e.key === 'i' || e.key === 'I') markIn();
+      else if (e.key === 'o' || e.key === 'O') markOut();
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [clock, userSeek, togglePlay, markIn, markOut]);
+
+  const moments = useMemo(() => session.moments.filter((m) => kinds.has(m.kind)), [session.moments, kinds]);
+  const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? session.name : null), [session.areas, dur, session.raid, session.name]);
 
   const back = () => {
     if (window.history.length > 1) router.back();
     else router.push('/');
   };
 
-  const open = async () => {
-    setMsg(null);
-    setBusy(true);
+  /** Cuts a stretch into a replay of its own (the session's cut route); its id, or null with the reason shown. */
+  const cut = async (m: Mark, name: string | null): Promise<number | null> => {
     const r = await clanFetch(`/api/replays/sessions/${session.id}/cut`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to, title: title.trim() || undefined }),
+      body: JSON.stringify({ from: Math.round(m.inMs), to: Math.round(m.outMs), title: name || undefined }),
     }).catch(() => null);
     const j = (await r?.json().catch(() => null)) as { id?: number; error?: string } | null;
-    setBusy(false);
     if (!r?.ok || !j?.id) {
       setMsg(j?.error ?? 'Couldn’t keep that stretch. Try again.');
-      return;
+      return null;
     }
-    router.push(`/replay/${j.id}`);
+    setCuts((c) => [{ id: j.id!, title: name, fromMs: m.inMs, toMs: m.outMs }, ...c]);
+    return j.id;
+  };
+
+  const quickClip = async (len: number) => {
+    const t = clock.get();
+    const m = clampInOut(t - len, t, dur, 'out');
+    if (m.outMs <= m.inMs) return;
+    setMsg(null);
+    setBusy(true);
+    const id = await cut(m, title.trim() || null);
+    setBusy(false);
+    if (id) {
+      setMsg(`Clipped ${sessionClock(m.inMs)} to ${sessionClock(m.outMs)}. It is in Clips from this session.`);
+      setTitle('');
+    }
+  };
+
+  /** Every queued mark cut, then one video of them in the studio (the sequence draft it opens with). */
+  const openAll = async () => {
+    if (!marks.length) return;
+    setMsg(null);
+    setBusy(true);
+    const name = title.trim() || null;
+    const ids: number[] = [];
+    for (const [i, m] of marks.entries()) {
+      const id = await cut(m, name ? (marks.length > 1 ? `${name} ${i + 1}` : name) : null);
+      if (!id) break;
+      ids.push(id);
+    }
+    setBusy(false);
+    if (ids.length !== marks.length) return;
+    const segments: Segment[] = ids.map((id, i) => ({
+      replayId: id,
+      inMs: 0,
+      outMs: Math.max(600, marks[i].outMs - marks[i].inMs),
+      effects: [],
+      look: DEFAULT_LOOK,
+      camera: 'game',
+      hud: true,
+      transition: i ? 'fade' : 'cut',
+      label: `${session.name}, ${sessionClock(marks[i].inMs)}`,
+    }));
+    setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null });
+    router.push(`/replay/${ids[0]}`);
   };
 
   const del = async () => {
@@ -106,8 +405,8 @@ export default function SessionBrowser({ session }: { session: SessionView }) {
     else setMsg('Couldn’t delete it. Try again.');
   };
 
-  const pct = (ms: number) => `${(ms / dur) * 100}%`;
   const started = new Date(session.startedAt);
+  const loading = waiting != null;
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="session-browser">
@@ -122,7 +421,12 @@ export default function SessionBrowser({ session }: { session: SessionView }) {
         <span className="hidden text-xs tabular-nums text-text-muted sm:inline">
           {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, {sessionClock(session.durationMs)}
         </span>
-        {session.live && <span className="rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red">Recording</span>}
+        {session.live && (
+          <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red" data-testid="session-recording">
+            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+            Recording
+          </span>
+        )}
         <button type="button" onClick={del} onBlur={() => setSure(false)} className={`${toolBtn} ml-auto ${sure ? 'border-accent-red/60 text-accent-red' : ''}`}>
           <Icon name="cross" size={11} />
           {sure ? 'Delete the whole session?' : 'Delete'}
@@ -130,28 +434,22 @@ export default function SessionBrowser({ session }: { session: SessionView }) {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        <main className="relative min-h-[240px] flex-1 bg-black">
-          {shown ? (
-            <Replay3DViewer
-              key={`${shown.from}-${shown.to}`}
-              id={0}
-              src={`/api/replays/sessions/${session.id}/replay?from=${shown.from}&to=${shown.to}`}
-              fixture={false}
-              bare
-              autoplay
-            />
-          ) : (
-            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
-              <p className="max-w-sm text-sm text-text-muted">Pick a stretch on the bar below, or a moment from the list, then preview it here or open it in the studio to cut and export.</p>
-              <button type="button" className={primaryBtn} onClick={() => setShown({ from, to })}>
-                <Icon name="play" size={13} />
-                Preview {sessionClock(from)} to {sessionClock(to)}
-              </button>
+        <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="session-stage">
+          {slots.map((w, i) =>
+            w ? (
+              <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
+                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} onScene={i === 0 ? onScene0 : onScene1} />
+              </div>
+            ) : null,
+          )}
+          {loading && ready[active] && (
+            <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="session-loading">
+              Loading this part…
             </div>
           )}
         </main>
 
-        <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments">
+        <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
           <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
             {KINDS.map((k) => {
               const on = kinds.has(k);
@@ -175,14 +473,20 @@ export default function SessionBrowser({ session }: { session: SessionView }) {
             })}
           </div>
           <ol className="min-h-0 flex-1 overflow-y-auto p-1">
-            {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The bar still holds the whole session.</li>}
+            {chapters.length > 1 &&
+              chapters.map((c, i) => (
+                <li key={`c${i}`}>
+                  <button type="button" onClick={() => userSeek(c.from)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-text-muted hover:bg-white/[0.04]">
+                    <Icon name="bookmark" size={10} className="shrink-0 text-gold/70" />
+                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                    <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.from)}</span>
+                  </button>
+                </li>
+              ))}
+            {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The timeline still holds the whole session.</li>}
             {moments.slice(0, 500).map((m, i) => (
               <li key={i}>
-                <button
-                  type="button"
-                  onClick={() => place(m.at - span * 0.3)}
-                  className={`flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04] ${m.at >= from && m.at <= to ? 'bg-gold/[0.06]' : ''}`}
-                >
+                <button type="button" onClick={() => userSeek(m.at - 2_000)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04]">
                   <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: EVENT_COLOURS[m.kind] }} />
                   <span className="min-w-0 flex-1 truncate">{m.label}</span>
                   <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(m.at)}</span>
@@ -190,89 +494,230 @@ export default function SessionBrowser({ session }: { session: SessionView }) {
               </li>
             ))}
           </ol>
+          <section className="max-h-[40%] shrink-0 overflow-y-auto border-t border-card-border p-1" aria-label="Clips from this session" data-testid="session-cuts">
+            <h2 className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">Clips from this session</h2>
+            {cuts.length === 0 && <p className="px-2 pb-2 text-[11px] text-text-dim">None yet. Clip the last 30 s, 1 or 2 min from the playhead, or mark in and out.</p>}
+            <ul>
+              {cuts.map((c) => (
+                <li key={c.id} className="flex items-center gap-1 rounded px-1 hover:bg-white/[0.04]">
+                  <button type="button" onClick={() => userSeek(c.fromMs)} className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left text-xs" title="Go to it in the session">
+                    <Icon name="film" size={11} className="shrink-0 text-gold/70" />
+                    <span className="min-w-0 flex-1 truncate">{c.title || `${sessionClock(c.fromMs)} to ${sessionClock(c.toMs)}`}</span>
+                    <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.toMs - c.fromMs)}</span>
+                  </button>
+                  <button type="button" onClick={() => router.push(`/replay/${c.id}`)} className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-gold hover:bg-gold/10">
+                    Studio
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         </aside>
       </div>
 
       <footer className="shrink-0 border-t border-card-border bg-brown-dark px-3 pb-3 pt-2">
-        <div
-          ref={bar}
-          role="slider"
-          tabIndex={0}
-          aria-label="Stretch of the session"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(dur / 1000)}
-          aria-valuenow={Math.round(from / 1000)}
-          aria-valuetext={`${sessionClock(from)} to ${sessionClock(to)}`}
-          onPointerDown={(e) => {
-            dragging.current = true;
-            e.currentTarget.setPointerCapture(e.pointerId);
-            fromPointer(e);
-          }}
-          onPointerMove={(e) => dragging.current && fromPointer(e)}
-          onPointerUp={() => (dragging.current = false)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft') place(from - span / 2);
-            else if (e.key === 'ArrowRight') place(from + span / 2);
-            else return;
-            e.preventDefault();
-          }}
-          className="relative h-14 cursor-pointer touch-none select-none rounded border border-card-border bg-black/40 outline-none focus-visible:border-gold/60"
-        >
-          {session.spans.map(([f, t], i) => (
-            <span key={i} aria-hidden className="absolute inset-y-4 bg-white/[0.08]" style={{ left: pct(f), width: pct(Math.max(t - f, dur / 1000)) }} />
-          ))}
-          {moments.map((m, i) => (
-            <span key={i} aria-hidden title={`${sessionClock(m.at)} ${m.label}`} className="absolute top-1 h-2.5 w-[2px] -translate-x-1/2 rounded-sm" style={{ left: pct(m.at), background: EVENT_COLOURS[m.kind] }} />
-          ))}
-          <span aria-hidden className="absolute inset-y-0 rounded-sm border-2 border-gold bg-gold/15" style={{ left: pct(from), width: pct(Math.max(to - from, dur / 400)) }} />
-          <span aria-hidden className="absolute bottom-0.5 left-1.5 text-[10px] tabular-nums text-text-dim">0:00</span>
-          <span aria-hidden className="absolute bottom-0.5 right-1.5 text-[10px] tabular-nums text-text-dim">{sessionClock(dur)}</span>
-        </div>
+        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Stretch length" className="inline-flex overflow-hidden rounded border border-card-border">
-            {LENGTHS.filter((l, i) => i === 0 || l.ms <= dur * 1.5).map((l) => (
-              <button
-                key={l.ms}
-                type="button"
-                aria-pressed={len === l.ms}
-                onClick={() => {
-                  setLen(l.ms);
-                  setFrom((f) => Math.max(0, Math.min(f, dur - Math.min(l.ms, dur))));
-                }}
-                className={`h-7 px-2 text-[11px] ${len === l.ms ? 'bg-gold/15 text-gold' : 'text-text-muted hover:text-foreground'}`}
-              >
-                {l.label}
+          <button
+            type="button"
+            onClick={togglePlay}
+            aria-label={playing ? 'Pause' : 'Play'}
+            title={`${playing ? 'Pause' : 'Play'} (Space)`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-gold text-brown-dark hover:bg-gold-light"
+            data-testid="session-play"
+          >
+            <Icon name={playing ? 'pause' : 'play'} size={16} />
+          </button>
+          <IconButton icon="stepBack" label="5 seconds back" kbd="←" onClick={() => userSeek(clock.get() - STEP_MS)} size="sm" />
+          <IconButton icon="stepFwd" label="5 seconds on" kbd="→" onClick={() => userSeek(clock.get() + STEP_MS)} size="sm" />
+          <TimeReadout clock={clock} dur={dur} startMs={startMs} />
+          {session.live && (
+            <button
+              type="button"
+              onClick={goLive}
+              aria-pressed={following}
+              title={following ? 'Following the recording as it comes in' : 'Back to live'}
+              className={`inline-flex h-6 items-center gap-1.5 rounded px-1.5 text-[10px] font-semibold uppercase tracking-wider ${following ? 'bg-accent-red text-white' : 'border border-accent-red/60 text-accent-red hover:bg-accent-red/10'}`}
+              data-testid="session-live"
+            >
+              <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${following ? 'animate-pulse bg-white' : 'bg-accent-red'}`} />
+              Live
+            </button>
+          )}
+          <div role="group" aria-label="Speed" className="inline-flex overflow-hidden rounded border border-card-border">
+            {SPEEDS.map((x) => (
+              <button key={x} type="button" aria-pressed={speed === x} onClick={() => changeSpeed(x)} className={`h-7 px-2 font-mono text-[11px] tabular-nums ${speed === x ? 'bg-gold/15 text-gold' : 'text-text-muted hover:text-foreground'}`}>
+                {x}x
               </button>
             ))}
           </div>
-          <button type="button" className={toolBtn} onClick={() => place(from - span)} disabled={from <= 0} aria-label="The stretch before">
-            <Icon name="stepBack" size={12} />
-          </button>
-          <span className="text-xs tabular-nums text-foreground/85">
-            {sessionClock(from)} to {sessionClock(to)}
-          </span>
-          <button type="button" className={toolBtn} onClick={() => place(from + span)} disabled={to >= dur} aria-label="The stretch after">
-            <Icon name="stepFwd" size={12} />
-          </button>
-          <span className="text-[11px] text-text-dim">{inWindow === 1 ? '1 moment' : `${inWindow} moments`} in it</span>
+          <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
+            <span className="px-2 text-[11px] text-text-dim">
+              <Icon name="scissors" size={11} className="mr-1 inline" />
+              Clip last
+            </span>
+            {QUICK_CLIPS.map((q) => (
+              <button key={q.ms} type="button" disabled={busy} onClick={() => quickClip(q.ms)} className="h-7 border-l border-card-border px-2 text-[11px] text-foreground/85 hover:bg-gold/10 hover:text-gold disabled:opacity-40">
+                {q.label}
+              </button>
+            ))}
+          </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button type="button" className={toolBtn} onClick={() => setShown({ from, to })}>
-              <Icon name="play" size={12} />
-              Preview
+            <button type="button" className={toolBtn} onClick={markIn} title="Mark in at the playhead (I)">
+              <Icon name="inPoint" size={12} />
+              {pendingIn == null ? 'Mark in' : `In ${sessionClock(pendingIn)}`}
             </button>
-            <Input aria-label="Name for the clip" placeholder="Name it (optional)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="h-8 w-44 px-2 py-0 text-xs" />
-            <button type="button" className={primaryBtn} onClick={open} disabled={busy}>
+            <button type="button" className={toolBtn} onClick={markOut} title="Mark out at the playhead (O)">
+              <Icon name="outPoint" size={12} />
+              Mark out
+            </button>
+            {marks.map((m, i) => (
+              <span key={i} className="inline-flex h-7 items-center gap-1 rounded border border-gold/40 bg-gold/10 pl-2 text-[11px] tabular-nums text-gold">
+                <button type="button" onClick={() => userSeek(m.inMs)} title="Go to it">
+                  {sessionClock(m.inMs)} to {sessionClock(m.outMs)}
+                </button>
+                <button type="button" onClick={() => setMarks((x) => x.filter((_, j) => j !== i))} aria-label="Remove this stretch" className="px-1.5 text-gold/70 hover:text-gold">
+                  <Icon name="cross" size={9} />
+                </button>
+              </span>
+            ))}
+            <Input aria-label="Name for the clip" placeholder="Name it (optional)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="h-8 w-40 px-2 py-0 text-xs" />
+            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy || !marks.length} title={marks.length ? undefined : 'Mark in and out first'} data-testid="session-open">
               <Icon name="scissors" size={13} />
-              {busy ? 'Keeping it…' : 'Open in studio'}
+              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : 'Open in studio'}
             </button>
           </div>
         </div>
         <p className="mt-1.5 text-[11px] text-text-dim" role="status">
-          {msg ?? `Kept until ${new Date(session.expiresAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}. Stretches you open in the studio are kept as your own replays and stay after that.`}
+          {msg ??
+            (marks.length
+              ? `${marks.length} of ${MAX_SOURCES} stretches marked. They open in the studio as one video, each kept as your own replay.`
+              : `Mark in and out (each up to ${CUT_MAX_MS / 60_000} min, ${MAX_SOURCES} at most) to cut stretches. Kept until ${new Date(session.expiresAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}; what you cut stays after that.`)}
         </p>
       </footer>
+    </div>
+  );
+}
+
+/** The first window's slot starts where the player opens (its picture is not there yet). */
+function want0(ms: number) {
+  return { slot: 0, ms };
+}
+
+function TimeReadout({ clock, dur, startMs }: { clock: Clock; dur: number; startMs: number }) {
+  const t = useClock(clock);
+  return (
+    <span className="whitespace-nowrap font-mono text-xs tabular-nums" data-testid="session-time" title={`Played at ${wallClock(startMs, t)}`}>
+      <span className="text-foreground">{sessionClock(t)}</span>
+      <span className="text-text-dim"> / {sessionClock(dur)}</span>
+    </span>
+  );
+}
+
+/** The whole session as one bar: chapters, held stretches, moments, marks, what is loaded, the playhead; click or drag to seek, hover for the time and the chapter. */
+function Timeline({
+  clock,
+  dur,
+  startMs,
+  session,
+  chapters,
+  moments,
+  marks,
+  pendingIn,
+  loaded,
+  onSeek,
+}: {
+  clock: Clock;
+  dur: number;
+  startMs: number;
+  session: SessionView;
+  chapters: Chapter[];
+  moments: SessionView['moments'];
+  marks: Mark[];
+  pendingIn: number | null;
+  loaded: Slot[];
+  onSeek: (ms: number) => void;
+}) {
+  const t = useClock(clock);
+  const bar = useRef<HTMLDivElement>(null);
+  const drag = useRef(false);
+  const [hover, setHover] = useState<{ x: number; ms: number } | null>(null);
+  const pct = (ms: number) => `${(Math.max(0, Math.min(dur, ms)) / dur) * 100}%`;
+  const at = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const r = bar.current?.getBoundingClientRect();
+    if (!r || r.width <= 0) return null;
+    const x = Math.max(0, Math.min(r.width, e.clientX - r.left));
+    return { x, ms: (x / r.width) * dur };
+  };
+  const near = hover ? moments.find((m) => Math.abs(m.at - hover.ms) < dur / 150) : null;
+  const chapter = hover ? chapterAt(chapters, hover.ms) : null;
+  return (
+    <div
+      ref={bar}
+      role="slider"
+      tabIndex={0}
+      aria-label="Playhead"
+      aria-valuemin={0}
+      aria-valuemax={Math.round(dur / 1000)}
+      aria-valuenow={Math.round(t / 1000)}
+      aria-valuetext={sessionClock(t)}
+      data-testid="session-timeline"
+      onPointerDown={(e) => {
+        const p = at(e);
+        if (!p) return;
+        drag.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        onSeek(p.ms);
+      }}
+      onPointerMove={(e) => {
+        const p = at(e);
+        setHover(p);
+        if (drag.current && p) onSeek(p.ms);
+      }}
+      onPointerUp={() => (drag.current = false)}
+      onPointerLeave={() => setHover(null)}
+      className="relative h-14 cursor-pointer touch-none select-none rounded border border-card-border bg-black/40 outline-none focus-visible:border-gold/60"
+    >
+      {chapters.map((c, i) => (
+        <span
+          key={i}
+          aria-hidden
+          className={`absolute top-0 flex h-4 items-center overflow-hidden border-r border-black/60 px-1 text-[9px] leading-none ${i % 2 ? 'bg-white/[0.07]' : 'bg-white/[0.12]'} text-foreground/70`}
+          style={{ left: pct(c.from), width: pct(c.to - c.from) }}
+        >
+          <span className="truncate">{c.label}</span>
+        </span>
+      ))}
+      {session.spans.map(([f, to], i) => (
+        <span key={i} aria-hidden className="absolute bottom-4 top-6 bg-white/[0.08]" style={{ left: pct(f), width: pct(Math.max(to - f, dur / 1000)) }} />
+      ))}
+      {loaded.map((w, i) => (w ? <span key={i} aria-hidden className="absolute bottom-0 h-[3px] bg-white/20" style={{ left: pct(w.from), width: pct(w.to - w.from) }} /> : null))}
+      <span aria-hidden className="absolute bottom-4 left-0 top-6 bg-gold/25" style={{ width: pct(t) }} />
+      {marks.map((m, i) => (
+        <span key={i} aria-hidden className="absolute bottom-0 top-4 border-x-2 border-gold bg-gold/15" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} />
+      ))}
+      {pendingIn != null && <span aria-hidden className="absolute bottom-0 top-4 w-0.5 bg-gold" style={{ left: pct(pendingIn) }} />}
+      {moments.map((m, i) => (
+        <span key={i} aria-hidden className="absolute top-[18px] h-2.5 w-[2px] -translate-x-1/2 rounded-sm" style={{ left: pct(m.at), background: EVENT_COLOURS[m.kind] }} />
+      ))}
+      <span aria-hidden className="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white" style={{ left: pct(t) }} data-testid="session-playhead" />
+      {hover && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -top-12 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-card-border bg-black/90 px-2 py-1 text-[10px] leading-tight text-white"
+          style={{ left: Math.max(60, hover.x) }}
+          data-testid="session-hover"
+        >
+          <span className="block font-mono tabular-nums">
+            {sessionClock(hover.ms)}, {wallClock(startMs, hover.ms)}
+          </span>
+          <span className="block text-white/70">{near ? near.label : (chapter?.label ?? '')}</span>
+        </span>
+      )}
+      <span aria-hidden className="absolute bottom-0.5 left-1.5 text-[10px] tabular-nums text-text-dim">0:00</span>
+      <span aria-hidden className="absolute bottom-0.5 right-1.5 text-[10px] tabular-nums text-text-dim">{sessionClock(dur)}</span>
     </div>
   );
 }

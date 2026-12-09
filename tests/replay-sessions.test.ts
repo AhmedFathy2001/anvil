@@ -9,7 +9,10 @@ import {
   SESSION_WINDOW_MAX_MS,
   assembleWindow,
   chunkAllowed,
+  chunkAreas,
   chunkSummary,
+  hasAreas,
+  sessionAreas,
   clampWindow,
   isSessionToken,
   parseSessionToken,
@@ -63,6 +66,8 @@ test('chunk: its span and big moments are read; out-of-order or out-of-session t
     [
       [start + 1200, 'hit'],
       [start + 1800, 'kill'],
+      // Where the player stood at the first tick (the test actor's tile).
+      [start + 600, 'area'],
     ],
   );
   assert.equal(chunkSummary({ v: 1, frames: [[start + 5], [start + 1]] }, start), 'Ticks out of order');
@@ -173,4 +178,31 @@ test('overview: chunk moments joined as offsets, odd entries skipped; names, len
 test('a chunk claiming more than 90 s is refused', () => {
   const frames = [[1_000_000, 0, [], [], [], null, 0], [1_000_000 + 120_000, 0, [], [], [], null, 0]];
   assert.equal(chunkSummary({ frames } as never, 1_000_000), 'Chunk too long');
+});
+
+test("areas: the region at a chunk's first tick and at each change; a session's joined without repeats", () => {
+  // The ToA lobby (3357, 9119) is region 13454; Ver Sinhaza (3650, 3206) is 14642. Units are 1/128 tile.
+  const at = (x: number, y: number) => ['me', -1, x * 128, y * 128, 0, -1];
+  const frames = [
+    [1_000, 0, [at(3357, 9119)]],
+    [1_600, 0, [at(3358, 9119)]],
+    [2_200, 0, [at(3650, 3206)]],
+    [2_800, 0, []],
+  ];
+  assert.deepEqual(chunkAreas(frames), [
+    [1_000, 'area', '', 13454],
+    [2_200, 'area', '', 14642],
+    [2_800, 'area', '', -1],
+  ]);
+  assert.equal(hasAreas(chunkAreas(frames)), true);
+  assert.equal(hasAreas([[1, 'kill', 'x', null]]), false);
+  assert.deepEqual(
+    sessionAreas([[[1_000, 'area', '', 13454], [1_500, 'kill', 'x', null]], [[3_000, 'area', '', 13454], [4_000, 'area', '', 14642]], 'odd'], 500),
+    [
+      { at: 500, region: 13454 },
+      { at: 3_500, region: 14642 },
+    ],
+  );
+  // Area marks never show up as moments.
+  assert.deepEqual(sessionMoments([[[1_000, 'area', '', 13454]]], 0), []);
 });
