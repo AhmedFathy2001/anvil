@@ -12,6 +12,7 @@ import type { BoardSummary } from '@/lib/pluginBoards';
 
 import { type Action, type Color, type Node, button, col, count, eventName, exact, gap, icon, muted, nameText, percent, row, text } from './nodes';
 import { missionTileState } from '@/lib/tileState';
+import { goalBoardPath } from '@/lib/goalBoardRules';
 import { FELL_TITLE, HCW_ENTRANT_TITLE, HCW_PRIZE_TITLE } from '@/lib/competitionGame';
 import { boardFeedLinks } from './feedUi';
 import type { Board as RaceBoard, BoardContext } from './boardUi';
@@ -463,7 +464,9 @@ export function homeUi(d: HomeData): Node {
   const inAlsoLive = new Set(others.flatMap((c) => (c.live && (!c.live.kind || c.live.kind === 'bingo') ? [c.live.eventId] : [])));
   const shownBoard = d.cfg.event?.id ?? d.cfg.homeBoard?.eventId ?? null;
   const onList = new Set(scheduled.map((x) => x.id));
-  const mine = (d.myBoards ?? []).filter((m) => m.eventId !== shownBoard && !inAlsoLive.has(m.eventId) && !onList.has(m.eventId));
+  // A goals board is the character's own list, not a clan event: its own card below, never a "live board".
+  const goalBoards = (d.myBoards ?? []).filter((m) => m.goals && m.eventId !== shownBoard);
+  const mine = (d.myBoards ?? []).filter((m) => !m.goals && m.eventId !== shownBoard && !inAlsoLive.has(m.eventId) && !onList.has(m.eventId));
 
   const upcoming = [
     ...scheduled.filter((s) => s.status !== 'active').map((s) => ({ at: ms(s.startDate), node: scheduledRow(d, s, seated.get(s.id), titled), yours: !!s.yourEntry || seated.has(s.id) })),
@@ -540,6 +543,7 @@ export function homeUi(d: HomeData): Node {
       lit: section([head(false)], { edge: GOLD }),
     });
   } else if (liveRows.length) parts.push(goldCard('Your live board', liveRows));
+  if (goalBoards.length) parts.push(goalsCard(goalBoards));
 
   const heading = (s: string) => title(s);
   if (running.length) parts.push(col([heading('Running'), ...running], { gap: 5 }));
@@ -831,9 +835,31 @@ function boardPage(d: HomeData, b: Board, raceRest = false): Node[] {
   return parts;
 }
 
+/**
+ * The character's goals boards: goals done of goals set, and the open ones by name (a board of one or
+ * two goals is just those goals). Opens the board's page on the site: it has no feed, chat or standings.
+ */
+export function goalsCard(boards: BoardSummary[]): Node {
+  const rows = boards.map((m) => {
+    const open = m.openGoals ?? [];
+    const left = m.tilesTotal - m.tilesComplete;
+    const lines: Node[] = [];
+    if (m.tilesTotal <= 0) lines.push(muted('No goals set yet'));
+    else if (left <= 0) lines.push(small(`All ${count(m.tilesTotal)} done`, GREEN));
+    else {
+      if (m.tilesTotal > 2) lines.push(cells(m.tilesComplete, m.tilesTotal));
+      lines.push(...open.map((g) => muted(clip(g, 34))));
+      if (left > open.length) lines.push(muted(`and ${count(left - open.length)} more`));
+    }
+    const right = m.tilesTotal > 0 && left > 0 ? text(`${count(m.tilesComplete)} of ${count(m.tilesTotal)} done`, SOFT) : undefined;
+    return openRow(text(clip(m.name, 22), '#e6e6e6'), right, lines, { a: 'site', path: goalBoardPath(m.eventId) }, `Open ${m.name} on the Anvil website`);
+  });
+  return goldCard(boards.length === 1 ? 'Your goals' : `Your goals (${boards.length})`, rows);
+}
+
 /** On one board's page, the character's other live boards, one tap away (the board switcher). */
 function switcher(d: HomeData, current: number): Node | null {
-  const others = (d.cfg.boards ?? []).filter((m) => m.eventId !== current);
+  const others = (d.cfg.boards ?? []).filter((m) => m.eventId !== current && !m.goals);
   if (!others.length) return null;
   return section([
     muted('Your other live boards'),
