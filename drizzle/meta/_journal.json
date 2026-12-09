@@ -1905,6 +1905,13 @@
       "when": 1797001200000,
       "tag": "0338_replay_sequences",
       "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1797004800000,
+      "tag": "0339_replay_sessions",
+      "breakpoints": true
     }
   ]
 }

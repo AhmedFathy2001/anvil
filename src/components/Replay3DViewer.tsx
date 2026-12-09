@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
 import Switch from '@/components/Switch';
+import { clanFetch } from '@/lib/clanFetch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { HudWorld, MinimapImage } from '@/lib/replay3d/hud';
 
@@ -52,6 +53,7 @@ export interface ViewerScene {
  */
 export default function Replay3DViewer({
   id,
+  src,
   fixture,
   bare = false,
   hud = true,
@@ -60,6 +62,8 @@ export default function Replay3DViewer({
   pointer,
 }: {
   id: number;
+  /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
+  src?: string;
   fixture: boolean;
   /** Just the 3D view filling its parent (no card, controls or clip maker): a page around it drives it through `onScene`. */
   bare?: boolean;
@@ -120,7 +124,7 @@ export default function Replay3DViewer({
       if (fixture) {
         replay = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
       } else {
-        const r = await fetch(`/api/replays/${id}`, { signal: abort.signal });
+        const r = await clanFetch(src ?? `/api/replays/${id}`, { signal: abort.signal });
         if (!r.ok) {
           setStatus({
             kind: 'error',
@@ -335,7 +339,7 @@ export default function Replay3DViewer({
     };
     // `bare` and `autoplay` are read once per load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, fixture, attempt]);
+  }, [id, src, fixture, attempt]);
 
   const pb = scene?.playback ?? null;
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
