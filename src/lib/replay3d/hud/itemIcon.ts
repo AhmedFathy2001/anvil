@@ -3,8 +3,10 @@
  * ItemComposition sprite): the obj's inventory model, lit with the obj's ambient/contrast, turned by
  * xan2d/yan2d/zan2d, pushed back by zoom2d and offset by xof2d/yof2d, projected into a 36x32 sprite
  * centred at (16, 16) at the client's 512 zoom, then given a 1px black outline and a 0x302020 drop
- * shadow. Stack variants (coins piles) and banknotes are resolved as the client does. The stack
- * number is not baked in: drawn per frame by the renderer (see stackText).
+ * shadow. Faces are painted in render-priority order, textured faces with their texture (lit by the
+ * face's light level), all in the brightest palette (0.6), which is how the game's item icons look.
+ * Stack variants (coins piles) and banknotes are resolved as the client does. The stack number is not
+ * baked in: drawn per frame by the renderer (see stackText).
  *
  * Written for this viewer against the vendored decoders; no client code is copied.
  */
@@ -14,12 +16,19 @@ import type { ObjType } from '../rs/config/objtype/ObjType';
 import { ObjStackability } from '../rs/config/objtype/ObjStackability';
 import type { Model } from '../rs/model/Model';
 import type { ModelData } from '../rs/model/ModelData';
-import { HSL_RGB_MAP } from '../rs/util/ColorUtil';
+import { buildPalette } from '../rs/util/ColorUtil';
 
 export const ICON_W = 36;
 export const ICON_H = 32;
 const OUTLINE = 0x000001;
 const SHADOW = 0x302020;
+/**
+ * Icons' palette brightness. The scene's table (rs/util/ColorUtil) is built at 0.8; the game's item
+ * icons are the brighter 0.6 (checked against icons of ~70 items: 0.8 drew them all a shade dark).
+ * Texture texels are brightened to match.
+ */
+const PALETTE_BRIGHTNESS = 0.6;
+const HSL_RGB_MAP = buildPalette(PALETTE_BRIGHTNESS, 0, 512);
 
 /** An opaque-or-empty RGB sprite: 0 is transparent, anything else a colour (the client's convention). */
 export interface PixelSprite {
@@ -52,24 +61,43 @@ export function iconSpec(cache: ReplayCache, id: number, qty: number): IconSpec 
   return { obj, view: obj, stackable: obj.stackability === ObjStackability.ALWAYS };
 }
 
-/** Every model an obj's icons can use, for any quantity (for the planner). */
-export function iconModelIds(cache: ReplayCache, id: number): number[] {
-  const out = new Set<number>();
-  const add = (m: number | undefined) => {
-    if (m !== undefined && m >= 0) out.add(m);
-  };
+/** Every obj an item's icons can draw from, for any quantity: stack variants, and note templates with what they note. */
+function iconObjs(cache: ReplayCache, id: number): ObjType[] {
+  const out = new Map<number, ObjType>();
   const visit = (objId: number, depth: number) => {
-    if (depth > 2 || objId < 0) return;
+    if (depth > 2 || objId < 0 || out.has(objId)) return;
     const o = cache.objTypes.load(objId);
+    out.set(objId, o);
     if (o.noteTemplate >= 0 && o.note >= 0) {
-      add(cache.objTypes.load(o.noteTemplate).model);
+      const t = cache.objTypes.load(o.noteTemplate);
+      out.set(t.id, t);
       visit(o.note, depth + 1);
-    } else {
-      add(o.model);
     }
     if (o.countObj) for (const c of o.countObj) if (c > 0) visit(c, depth + 1);
   };
   visit(id, 0);
+  return [...out.values()];
+}
+
+/** Every model an obj's icons can use, for any quantity (for the planner). */
+export function iconModelIds(cache: ReplayCache, id: number): number[] {
+  const out = new Set<number>();
+  for (const o of iconObjs(cache, id)) if (!(o.noteTemplate >= 0 && o.note >= 0) && o.model !== undefined && o.model >= 0) out.add(o.model);
+  return [...out];
+}
+
+/**
+ * Every texture an obj's icons can paint (their models' faces and the objs' retextures), for the
+ * planner to fetch the textures' sprites. Needs the models held (iconModelIds first).
+ */
+export function iconTextureIds(cache: ReplayCache, id: number): number[] {
+  const out = new Set<number>();
+  for (const o of iconObjs(cache, id)) {
+    if (o.retextureTo) for (const t of o.retextureTo) out.add(t);
+    if (o.noteTemplate >= 0 && o.note >= 0) continue;
+    const md = o.model !== undefined && o.model >= 0 ? cache.models.getModel(o.model) : undefined;
+    if (md?.faceTextures) for (const t of md.faceTextures) if (t >= 0) out.add(t);
+  }
   return [...out];
 }
 
@@ -143,7 +171,7 @@ export function rasterModel(
     sy[i] = centerY + (y * 512) / z;
   }
 
-  // Painter's order: far faces first (by mean depth), then the face's render priority.
+  // Painter's order.
   const faces: number[] = [];
   const depth = new Float64Array(model.faceCount);
   for (let f = 0; f < model.faceCount; f++) {
@@ -157,27 +185,68 @@ export function rasterModel(
     depth[f] = sz[a] + sz[b] + sz[c];
     faces.push(f);
   }
-  faces.sort((p, q) => depth[q] - depth[p] || (model.faceRenderPriorities?.[p] ?? 0) - (model.faceRenderPriorities?.[q] ?? 0));
+  // Faces with a render priority are painted in priority order (a decal's higher priority puts it over
+  // the face it sits on, however their depths compare), far to near within one priority.
+  const pri = model.faceRenderPriorities;
+  faces.sort((p, q) => (pri ? pri[p] - pri[q] : 0) || depth[q] - depth[p]);
 
   const textures = cache.textures;
+  const uvs = model.uvs;
   for (const f of faces) {
     const ca = model.faceColors1[f];
     let cb = model.faceColors2[f];
     let cc = model.faceColors3[f];
     if (cc === -1) cb = cc = ca;
-    const tex = model.faceTextures?.[f] ?? -1;
-    let hue = ca & 0xff80;
-    if (tex !== -1) hue = textures.getAverageHsl(tex) & 0xff80;
     const alpha = model.faceAlphas ? 255 - (model.faceAlphas[f] & 0xff) : 255;
     if (alpha <= 0) continue;
     const a = model.indices1[f];
     const b = model.indices2[f];
     const c = model.indices3[f];
-    fillTriangle(dst, sx[a], sy[a], ca & 0x7f, sx[b], sy[b], cb & 0x7f, sx[c], sy[c], cc & 0x7f, hue, alpha);
+    const tex = model.faceTextures?.[f] ?? -1;
+    let shade: Shade;
+    // Textured faces carry only a light level (2..126); the texture gives the colour, scaled by light / 128
+    // as a plain colour's lightness is. Without its sprite, the texture's average colour stands in.
+    const texels = tex !== -1 && uvs ? texturePixels(cache, tex) : undefined;
+    if (texels) {
+      const t = f * 6;
+      shade = { kind: 'tex', texels, u: [uvs![t], uvs![t + 2], uvs![t + 4]], v: [uvs![t + 1], uvs![t + 3], uvs![t + 5]], z: [sz[a], sz[b], sz[c]] };
+    } else {
+      const hue = tex !== -1 ? textures.getAverageHsl(tex) & 0xff80 : ca & 0xff80;
+      shade = { kind: 'hsl', hue };
+    }
+    fillTriangle(dst, sx[a], sy[a], ca & 0x7f, sx[b], sy[b], cb & 0x7f, sx[c], sy[c], cc & 0x7f, shade, alpha);
   }
 }
 
-/** A Gouraud triangle in lightness (hue/saturation fixed per face), sampled at pixel centres. */
+type Shade =
+  | { kind: 'hsl'; hue: number }
+  | { kind: 'tex'; texels: Int32Array; u: number[]; v: number[]; z: number[] };
+
+const TEX_SIZE = 128;
+const texelCache = new WeakMap<ReplayCache, Map<number, Int32Array | null>>();
+
+/** A texture's 128x128 texels (0 where see-through), in the HSL table's brightness; null when its sprite wasn't fetched. */
+function texturePixels(cache: ReplayCache, id: number): Int32Array | undefined {
+  let m = texelCache.get(cache);
+  if (!m) texelCache.set(cache, (m = new Map()));
+  if (!m.has(id)) {
+    let px: Int32Array | null = null;
+    try {
+      const argb = cache.textures.getPixelsRgb(id, TEX_SIZE, false, PALETTE_BRIGHTNESS);
+      px = new Int32Array(argb.length);
+      for (let i = 0; i < argb.length; i++) px[i] = argb[i] >>> 24 ? argb[i] & 0xffffff || 1 : 0;
+    } catch {
+      px = null;
+    }
+    m.set(id, px);
+  }
+  return m.get(id) ?? undefined;
+}
+
+/**
+ * A Gouraud triangle in lightness (hue/saturation fixed per face), or a perspective-correct textured
+ * one lit by the same lightness, sampled at pixel centres.
+ */
 function fillTriangle(
   dst: PixelSprite,
   x0: number,
@@ -189,7 +258,7 @@ function fillTriangle(
   x2: number,
   y2: number,
   l2: number,
-  hue: number,
+  shade: Shade,
   alpha: number,
 ): void {
   const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
@@ -201,15 +270,32 @@ function fillTriangle(
   if (area === 0) return;
   const px = dst.pixels;
   for (let y = minY; y <= maxY; y++) {
-    const cy = y + 0.5;
+    const cy = y;
     for (let x = minX; x <= maxX; x++) {
-      const cx = x + 0.5;
+      const cx = x;
       const w0 = ((x1 - cx) * (y2 - cy) - (y1 - cy) * (x2 - cx)) / area;
       const w1 = ((x2 - cx) * (y0 - cy) - (y2 - cy) * (x0 - cx)) / area;
       const w2 = 1 - w0 - w1;
       if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
       const l = Math.max(0, Math.min(127, Math.round(w0 * l0 + w1 * l1 + w2 * l2)));
-      let rgb = HSL_RGB_MAP[hue | l] || 1;
+      let rgb: number;
+      if (shade.kind === 'tex') {
+        // Perspective-correct: interpolate u/z, v/z and 1/z.
+        const iz0 = 1 / shade.z[0];
+        const iz1 = 1 / shade.z[1];
+        const iz2 = 1 / shade.z[2];
+        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
+        const u = (w0 * shade.u[0] * iz0 + w1 * shade.u[1] * iz1 + w2 * shade.u[2] * iz2) / iz;
+        const v = (w0 * shade.v[0] * iz0 + w1 * shade.v[1] * iz1 + w2 * shade.v[2] * iz2) / iz;
+        const tu = Math.floor(u * TEX_SIZE) & (TEX_SIZE - 1);
+        const tv = Math.floor(v * TEX_SIZE) & (TEX_SIZE - 1);
+        const t = shade.texels[tv * TEX_SIZE + tu];
+        if (t === 0) continue;
+        const r = Math.min(255, (((t >> 16) & 0xff) * l) >> 7);
+        const g = Math.min(255, (((t >> 8) & 0xff) * l) >> 7);
+        const bl = Math.min(255, ((t & 0xff) * l) >> 7);
+        rgb = (r << 16) | (g << 8) | bl || 1;
+      } else rgb = HSL_RGB_MAP[shade.hue | l] || 1;
       if (alpha < 255) {
         // Over what's drawn, or over the icon's black (0) background where nothing is: the client blends
         // with the buffer either way, so glass over nothing comes out dark, not in its full colour.
