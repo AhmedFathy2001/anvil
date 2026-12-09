@@ -268,8 +268,9 @@ function drawCompass(sf: Surface, a: HudAssets, r: Rect, maskRect: Rect | undefi
       }
       const dx = x - m.w / 2;
       const dy = y - m.h / 2;
-      const u = Math.floor(scx + dx * cos - dy * sin) - comp.offsetX;
-      const v = Math.floor(scy + dx * sin + dy * cos) - comp.offsetY;
+      // The needle turns as the minimap does: north on the right at yaw 512 (the camera facing west).
+      const u = Math.floor(scx + dx * cos + dy * sin) - comp.offsetX;
+      const v = Math.floor(scy - dx * sin + dy * cos) - comp.offsetY;
       if (u < 0 || v < 0 || u >= comp.width || v >= comp.height) continue;
       const k = (v * comp.width + u) * 4;
       if (!comp.rgba[k + 3]) continue;

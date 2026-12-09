@@ -32,6 +32,9 @@ export class GlyphFont {
   readonly advances: Int32Array;
   /** Rows from the top of the glyph canvas to the baseline. */
   readonly ascent: number;
+  /** The most any glyph reaches above the baseline, and below it (the client's maxAscent and maxDescent). */
+  readonly maxAscent: number;
+  readonly maxDescent: number;
 
   constructor(
     readonly glyphs: SpriteFrame[],
@@ -41,8 +44,21 @@ export class GlyphFont {
     if (metrics && metrics.length >= 257) {
       for (let c = 0; c < 256; c++) this.advances[c] = metrics[c];
       this.ascent = metrics[256];
-      return;
+    } else this.ascent = this.estimate(glyphs);
+    // As the client measures them: from the highest glyph top and the lowest glyph bottom.
+    let top = Infinity;
+    let bottom = -Infinity;
+    for (const g of glyphs) {
+      if (!g) continue;
+      if (g.height && g.offsetY < top) top = g.offsetY;
+      if (g.offsetY + g.height > bottom) bottom = g.offsetY + g.height;
     }
+    this.maxAscent = Number.isFinite(top) ? this.ascent - top : this.ascent;
+    this.maxDescent = Number.isFinite(bottom) ? Math.max(0, bottom - this.ascent) : 0;
+  }
+
+  /** Advances from the glyphs (no metrics), and the ascent. */
+  private estimate(glyphs: SpriteFrame[]): number {
     for (let c = 0; c < 256; c++) {
       const g = glyphs[c];
       this.advances[c] = g && g.width ? g.offsetX + g.width : 0;
@@ -51,7 +67,25 @@ export class GlyphFont {
     this.advances[32] = space;
     this.advances[160] = space;
     const cap = glyphs[0x41]; // 'A'
-    this.ascent = cap && cap.height ? cap.offsetY + cap.height : (glyphs[0]?.canvasHeight ?? 12) - 2;
+    return cap && cap.height ? cap.offsetY + cap.height : (glyphs[0]?.canvasHeight ?? 12) - 2;
+  }
+
+  /**
+   * The lines of a text component `width` x `height` as the client breaks them: at <br>, and, unless
+   * the component is too short for two lines, wrapped to its width.
+   */
+  componentLines(text: string, width: number, height: number, lineHeight = this.ascent): string[] {
+    const one = height < lineHeight + this.maxAscent + this.maxDescent && height < 2 * lineHeight;
+    return this.wrapTagged(text, one ? 0 : width);
+  }
+
+  /** The baseline of a component's first line (the client's top, centre and bottom alignments; 3 spreads the lines). */
+  firstBaseline(y: number, height: number, yAlign: number, lines: number, lineHeight: number): number {
+    const rest = lineHeight * (lines - 1);
+    if (yAlign === 0) return y + this.maxAscent;
+    if (yAlign === 2) return y + height - this.maxDescent - rest;
+    if (yAlign === 1 || lines === 1) return y + Math.trunc((height - this.maxAscent - this.maxDescent - rest) / 2) + this.maxAscent;
+    return y + Math.max(0, Math.trunc((height - this.maxAscent - this.maxDescent - rest) / (lines + 1))) + this.maxAscent;
   }
 
   /**

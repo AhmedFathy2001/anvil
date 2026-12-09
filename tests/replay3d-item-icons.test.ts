@@ -9,7 +9,8 @@ import { buildPalette, HSL_RGB_MAP } from '../src/lib/replay3d/rs/util/ColorUtil
 
 const VIEW = { xan2d: 0, yan2d: 0, zan2d: 0, offsetX2d: 0, offsetY2d: 0 };
 const ZOOM = 512;
-const ICON_PALETTE = buildPalette(0.6, 0, 512);
+// The client paints item sprites with its one palette, the scene's.
+const ICON_PALETTE = HSL_RGB_MAP;
 
 interface Face {
   /** Depth of all three corners (0 = the zoom distance, larger is farther). */
@@ -72,14 +73,14 @@ function textureCache(textures: Record<number, Int32Array | null>, averageHsl = 
 const sprite = (): PixelSprite => ({ width: 36, height: 32, pixels: new Int32Array(36 * 32) });
 const centre = (s: PixelSprite) => s.pixels[16 * 36 + 16];
 
-test('item icons: the brighter icon palette, not the scene table', () => {
+test('item icons: the scene palette (0.8), not a brighter one', () => {
   const hsl = (8 << 10) | (4 << 7) | 50;
   const s = sprite();
   rasterModel(textureCache({}), model([{ z: 0, hsl }]), VIEW, ZOOM, s);
-  assert.equal(centre(s), ICON_PALETTE[hsl]);
-  assert.notEqual(centre(s), HSL_RGB_MAP[hsl]);
-  // Brighter: each channel at least the scene table's.
-  for (const shift of [16, 8, 0]) assert.ok(((centre(s) >> shift) & 0xff) >= ((HSL_RGB_MAP[hsl] >> shift) & 0xff));
+  assert.equal(centre(s), HSL_RGB_MAP[hsl]);
+  // The 0.6 table washed icons out: every channel brighter than the game's.
+  const bright = buildPalette(0.6, 0, 512)[hsl];
+  for (const shift of [16, 8, 0]) assert.ok(((centre(s) >> shift) & 0xff) < ((bright >> shift) & 0xff));
 });
 
 test('item icons: a higher render priority paints over a nearer face', () => {
