@@ -296,6 +296,25 @@ export function drawMinimapEngine(a: HudAssets, l: ModernLayout, world: HudWorld
   return { x: box.x, y: box.y, surface: sf };
 }
 
+/**
+ * The minimap and compass the client draws itself, at the rects the recording says (each its own
+ * region, in interface pixels).
+ */
+export function drawEngineParts(a: HudAssets, map: Rect | null, compass: Rect | null, world: HudWorld): HudRegion[] {
+  const out: HudRegion[] = [];
+  if (map && map.w > 0 && map.h > 0 && map.w <= 512 && map.h <= 512) {
+    const sf = new Surface(map.w, map.h);
+    drawMinimap(sf, a, map, map.x, map.y, world);
+    out.push({ x: map.x, y: map.y, surface: sf });
+  }
+  if (compass && compass.w > 0 && compass.h > 0 && compass.w <= 256 && compass.h <= 256) {
+    const sf = new Surface(compass.w, compass.h);
+    drawCompass(sf, a, compass, compass, compass.x, compass.y, world.yaw);
+    out.push({ x: compass.x, y: compass.y, surface: sf });
+  }
+  return out;
+}
+
 /** The side panel: both tab rows (the open tab's stone lit) and the tab area's background. */
 export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab | null, contents: (sf: Surface, x: number, y: number) => void): HudRegion | null {
   const parts = [TOP_ROW, PANEL, BOTTOM_ROW].map((id) => l.rects.get(id)).filter((r): r is Rect => !!r);

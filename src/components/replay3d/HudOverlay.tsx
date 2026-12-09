@@ -79,6 +79,21 @@ export default function HudOverlay({
     let lastKey = '';
     let modern: ModernLayout | undefined;
     let recorded: ModernLayout | null = null;
+    // The game's own layout at the recorded canvas size (where the minimap sat, for clips that didn't record it).
+    let canvasLayoutFor = '';
+    let canvasLayoutMemo: ModernLayout | null = null;
+    const canvasLayout = (c: readonly [number, number]): ModernLayout | null => {
+      const k = `${c[0]}x${c[1]}`;
+      if (k !== canvasLayoutFor) {
+        canvasLayoutFor = k;
+        try {
+          canvasLayoutMemo = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), c[0], c[1], cache.interfaceWidgets(lib.hud.IF_CHAT));
+        } catch {
+          canvasLayoutMemo = null;
+        }
+      }
+      return canvasLayoutMemo;
+    };
     let mapPoint: ((x: number, y: number) => [number, number]) | undefined;
     let onInterface: ((x: number, y: number) => boolean) | undefined;
     const vp = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0] : null;
@@ -143,7 +158,7 @@ export default function HudOverlay({
             assets: lib.assets,
             world: wv,
             place,
-            recordedModern: recorded ?? undefined,
+            recordedModern: canvasLayout(rec.canvas) ?? undefined,
             mapPoint: (x: number, y: number): [number, number] => [x + place!.x / recScale, y + place!.y / recScale],
           }
         : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface };

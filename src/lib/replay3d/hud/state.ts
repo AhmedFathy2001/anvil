@@ -66,7 +66,9 @@ export type SideItem =
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number }
   | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string }
   | { k: 'item'; x: number; y: number; id: number; qty: number }
-  | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean };
+  | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
+  /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
+  | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number };
 
 /** The furthest an interface item may sit or reach (interface pixels): the largest game canvas, 4K. */
 const UI_BOUND = 4096;
@@ -128,6 +130,7 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
         items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 200) });
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
+      else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
     }
   }
   return items;
