@@ -120,9 +120,17 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
  * A scale for a canvas `heightPx` tall: the game's 1x interface on an 800-pixel-tall view, in half
  * steps above that (so pixels stay even), and smoothly smaller below it, never under half.
  */
+/** Scales from here up to 1 draw at 1x. */
+const SNAP_TO_1X = 0.85;
+
 export function hudScaleFor(heightPx: number, viewportH?: number): number {
   // The player's own window, when recorded: the interface at the size it was against the game view.
-  if (viewportH && viewportH > 0) return heightPx / viewportH;
+  // Just under the recorded size, drawn at 1x: sprites stay sharp pixel for pixel (the browser would
+  // otherwise smooth every icon to fit a few percent smaller); the interface is a little bigger for it.
+  if (viewportH && viewportH > 0) {
+    const s = heightPx / viewportH;
+    return s >= SNAP_TO_1X && s < 1 ? 1 : s;
+  }
   const s = heightPx / 800;
   return s >= 1 ? Math.round(s * 2) / 2 : Math.max(0.5, Math.round(s * 20) / 20);
 }
