@@ -65,7 +65,9 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   const u = (material as THREE.ShaderMaterial).uniforms?.actorAnchor;
   if (!u) return;
   // Actors sit a little in front of the ground they stand on (the client draws a tile's floor first).
-  u.value.set(d, Math.max(0.05, d - ACTOR_GROUND_LIFT - ((o.userData.drawBias as number) ?? 0)));
+  // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
+  const layer = o.userData.drawLayer as number | undefined;
+  u.value.set(d, Math.max(0.05, d - ACTOR_GROUND_LIFT - ((o.userData.drawBias as number) ?? 0) + (layer ?? 0)));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
 }
 
