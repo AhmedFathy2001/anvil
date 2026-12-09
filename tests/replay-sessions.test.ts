@@ -149,7 +149,7 @@ test('overview: chunk moments joined as offsets, odd entries skipped; names, len
   const m = sessionMoments(
     [
       [[1_500, 'kill', 'An NPC went down', null]],
-      [[1_200, 'level', 'Attack level 70', 70], ['bad'], [5, 3, 'x', null]],
+      [[1_200, 'level', 'Attack level 70', 70], ['bad'], [5, 3, 'x', null], [1_300, 'chat', '[Anvil \u00b7 Feed] Your trial ends in 2 days', null]],
       'nope',
     ],
     1_000,

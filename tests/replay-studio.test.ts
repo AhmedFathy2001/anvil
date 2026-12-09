@@ -3,10 +3,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildTimeMap, captionsAt, freezeCrossed, outAt, parseEdit, rateAt, sceneAt, zoomAt, zoomRect, type Effect } from '../src/lib/studio/effects.ts';
-import { eventCounts, nearestEvent, replayEvents, suggestHighlight } from '../src/lib/studio/events.ts';
+import { eventCounts, isAnvilLine, nearestEvent, replayEvents, suggestHighlight } from '../src/lib/studio/events.ts';
 import { parseSequence, segmentLengths, sequenceAt, sequenceLength, sourcesOf } from '../src/lib/studio/sequence.ts';
 
 const actor = (key: string, npc: number, hp: number | null = null) => [key, npc, 0, 0, 0, -1, -1, -1, hp, hp == null ? -1 : 30];
+
+test("events: Anvil's own chat lines stay in the chatbox but are never moments", () => {
+  // As the tape keeps them: the plugin's tell/feed lines (colour tags stripped by the plugin; tagged too, as a guard).
+  const lines = [
+    [0, '', '[Anvil] Clip posted'],
+    [0, '', '[Anvil] Clip skipped, this client isn\'t showing in OBS'],
+    [0, '', '[Anvil \u00b7 Billing] Your free trial of Clan Pro ends in 3 days. Upgrade to keep your boards.'],
+    [0, '', '<col=ffd700>[Anvil \u00b7 Feed]</col> <col=ffffff>Supporter: name colours, banners and boosts</col>'],
+    [0, '', '[Anvil Ladder] You moved up to 4th'],
+    [0, '', 'Your Abyssal whip (6) is now ready.'],
+    [2, 'Zezima', '[Anvil] is great'],
+    [0, '', '[Anvilborn] not ours'],
+  ];
+  const frames = [
+    [1000, 0, [actor('me', -1, 30)], [], [], null],
+    [1600, 0, [actor('me', -1, 30)], [], [], { chat: lines }],
+  ];
+  const chat = replayEvents(frames).filter((e) => e.kind === 'chat').map((e) => e.label);
+  assert.deepEqual(chat, ['Your Abyssal whip (6) is now ready.', 'Zezima: [Anvil] is great', '[Anvilborn] not ours']);
+  assert.equal(isAnvilLine('', '[Anvil] Replay saved.'), true);
+  assert.equal(isAnvilLine('Zezima', '[Anvil] Replay saved.'), false);
+  // The tape itself is untouched: the replay's chatbox still draws every line.
+  assert.equal((frames[1][5] as { chat: unknown[] }).chat.length, lines.length);
+});
 
 test('events: hits, kills, deaths, drops, xp, levels and chat come off the tape', () => {
   const lv = (att: number) => [att, 1, 1, 10, ...Array(20).fill(1), att, 1, 1, 10, ...Array(20).fill(1)];
