@@ -27,6 +27,13 @@ export const clampPitch = (p: number) => Math.min(MAX_PITCH, Math.max(MIN_PITCH,
 export const clampDistance = (d: number) => Math.min(MAX_DISTANCE, Math.max(MIN_DISTANCE, d));
 
 /**
+ * A wheel event's zoom in pixels: at least WHEEL_MIN_PX each way, so a mouse or browser that sends
+ * tiny deltas (a few px a notch) still zooms all the way in and out in a few turns of the wheel.
+ */
+export const WHEEL_MIN_PX = 24;
+export const wheelStep = (px: number) => (px === 0 ? 0 : Math.sign(px) * Math.max(WHEEL_MIN_PX, Math.abs(px)));
+
+/**
  * Camera position relative to its target. Yaw 0 puts the camera south of the target (scene +z,
  * looking north); yaw grows anticlockwise seen from above (towards east, +x). Pitch is above the horizon.
  */
@@ -224,7 +231,7 @@ export class GameCamera {
     e.preventDefault();
     this.takeOver();
     const lines = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-    this.distance = clampDistance(this.distance * Math.exp(lines * 0.0015));
+    this.distance = clampDistance(this.distance * Math.exp(wheelStep(lines) * 0.0015));
   }
 
   private key(e: KeyboardEvent, down: boolean): void {

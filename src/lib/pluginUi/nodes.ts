@@ -29,6 +29,7 @@ export type Color = 'white' | 'text' | 'muted' | 'brand' | 'done' | 'error' | 'c
  * - post: send `act` with `args` and the view's inputs; the answer is a view, shown like `load`
  * - pin: pin (or unpin) a tile's in-game tracker on this client, then do `then`
  * - switch: point the plugin at another of the member's clans (the panel's clan picker does the same)
+ * - rec: start or stop session recording on this client, then do `then`
  */
 export type Action =
   | { a: 'site'; path: string }
@@ -48,6 +49,8 @@ export type Action =
     }
   | { a: 'pin'; event: number; /** 0 with `on: false` = every pin on the event. */ tile: number; on: boolean; then?: Action }
   | { a: 'switch'; slug: string }
+  /** Start or stop session recording (flips Record session), then do `then`. Only to a plugin with hasRecAction. */
+  | { a: 'rec'; on: boolean; then?: Action }
   /** Open one of the panel's own tabs. Only sent to a plugin that says it knows it (X-Anvil-Tab-Links). */
   /** `args`: the list to open it on (a board's feed or chat); only to a plugin with hasTabArgs. */
   | { a: 'tab'; tab: 'feed'; args?: Record<string, string> }

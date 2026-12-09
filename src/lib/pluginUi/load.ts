@@ -211,6 +211,11 @@ export function hasTabArgs(request: Request): boolean {
   return Number(request.headers.get('X-Anvil-Tab-Links')) >= 2;
 }
 
+/** ...and start or stop session recording from a panel button (`{ a: 'rec' }`). */
+export function hasRecAction(request: Request): boolean {
+  return Number(request.headers.get('X-Anvil-Tab-Links')) >= 3;
+}
+
 /** The first plugin build whose filter fills templates (`at`, `x`): the log search's matched item and item rows. */
 export const LOG_SEARCH_MIN_PLUGIN = '1.17.3';
 

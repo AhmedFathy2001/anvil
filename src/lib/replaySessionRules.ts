@@ -88,12 +88,57 @@ export interface LooseReplay {
 /** [epoch ms, kind, label, amount]: a moment of a chunk, kept for the session's overview. */
 export type SessionMoment = [number, ReplayEventKind, string, number | null];
 
+/** [epoch ms, 'area', '', map region id or -1]: where the player stood at a chunk's first tick, and at each change. */
+export type AreaMark = [number, 'area', string, number];
+
 export interface ChunkSummary {
   fromMs: number;
   toMs: number;
   ticks: number;
-  moments: SessionMoment[];
+  /** The overview's moments, then the chunk's area marks (kept in the same column). */
+  moments: (SessionMoment | AreaMark)[];
 }
+
+/** The map region the recording player stands in on a tick (x >> 6 << 8 | y >> 6 of their tile), or -1. */
+function regionOf(f: unknown[]): number {
+  const actors = Array.isArray(f[2]) ? (f[2] as unknown[]) : [];
+  const me = actors.find((a) => Array.isArray(a) && a[0] === 'me') as unknown[] | undefined;
+  if (!me || typeof me[2] !== 'number' || typeof me[3] !== 'number' || me[2] < 0 || me[3] < 0) return -1;
+  const x = Math.floor(me[2] / 128);
+  const y = Math.floor(me[3] / 128);
+  return ((x >> 6) << 8) | (y >> 6);
+}
+
+/** A chunk's area marks: its first tick's region, then every tick the region changes. */
+export function chunkAreas(frames: readonly unknown[]): AreaMark[] {
+  const out: AreaMark[] = [];
+  let last: number | null = null;
+  for (const f of frames) {
+    if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
+    const r = regionOf(f);
+    if (r === last) continue;
+    last = r;
+    out.push([f[0], 'area', '', r]);
+    if (out.length >= 40) break;
+  }
+  return out;
+}
+
+/** A session's area changes, oldest first, as offsets from its start (repeats across chunks joined). */
+export function sessionAreas(chunkMoments: readonly unknown[], startMs: number): { at: number; region: number }[] {
+  const all: { at: number; region: number }[] = [];
+  for (const list of chunkMoments) {
+    if (!Array.isArray(list)) continue;
+    for (const m of list) if (Array.isArray(m) && m[1] === 'area' && typeof m[0] === 'number' && typeof m[3] === 'number') all.push({ at: Math.max(0, m[0] - startMs), region: m[3] });
+  }
+  all.sort((a, b) => a.at - b.at);
+  const out: typeof all = [];
+  for (const a of all) if (!out.length || out[out.length - 1].region !== a.region) out.push(a);
+  return out.slice(0, 2000);
+}
+
+/** Whether a stored chunk's moments already carry its area marks (chunks stored before them don't). */
+export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) && moments.some((m) => Array.isArray(m) && m[1] === 'area');
 
 /**
  * Checks a chunk against its session and reads what the overview needs: the span of its ticks
@@ -121,7 +166,7 @@ export function chunkSummary(r: LooseReplay, startMs: number): ChunkSummary | st
     moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
   }
-  return { fromMs, toMs, ticks: r.frames.length, moments };
+  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames)] };
 }
 
 /**
@@ -240,6 +285,8 @@ export function sessionsToEvict(sessions: readonly { id: number; startedAt: numb
   return out;
 }
 
+const MOMENT_KINDS = new Set<string>(['hit', 'kill', 'death', 'drop', 'chat', 'level', 'xp']);
+
 /** The overview's moments: every chunk's, oldest first, as offsets from the start, capped. */
 export function sessionMoments(chunkMoments: readonly unknown[], startMs: number, cap = 3000): { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] {
   const out: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] = [];
@@ -247,6 +294,7 @@ export function sessionMoments(chunkMoments: readonly unknown[], startMs: number
     if (!Array.isArray(list)) continue;
     for (const m of list) {
       if (!Array.isArray(m) || typeof m[0] !== 'number' || typeof m[1] !== 'string' || typeof m[2] !== 'string') continue;
+      if (!MOMENT_KINDS.has(m[1])) continue;
       out.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null });
     }
   }

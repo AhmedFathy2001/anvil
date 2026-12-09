@@ -52,6 +52,16 @@ const MAX_EVENTS = 2000;
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
+/**
+ * Anvil's own chatbox lines: the plugin prints them as nameless game messages led by its tag,
+ * "[Anvil] Clip posted", "[Anvil · Feed] Your trial ends in 2 days", "[Anvil Ladder] …" (the tape
+ * keeps them with their colour tags stripped). They stay in the replay's chatbox, as they were on
+ * screen, but are never moments.
+ */
+export function isAnvilLine(name: unknown, text: string): boolean {
+  return (name == null || name === '') && /^\s*\[Anvil(?:[ \u00b7][^\]]*)?\]/.test(text.replace(/<[^>]*>/g, ''));
+}
+
 /** Who a key names, in a few words: you, a player, or an NPC. */
 function who(key: string): string {
   if (key === 'me') return 'You';
@@ -178,6 +188,7 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
     if (Array.isArray(ui.chat) && i > 0) {
       for (const l of (ui.chat as unknown[]).slice(0, 20)) {
         if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
+        if (isAnvilLine(l[1], l[2])) continue;
         const name = typeof l[1] === 'string' && l[1] ? `${l[1].replace(/<[^>]*>/g, '').slice(0, 20)}: ` : '';
         const text = l[2].replace(/<[^>]*>|@[a-z_]+@/g, '').trim().slice(0, 80);
         if (text) push({ at, tick: i, kind: 'chat', label: `${name}${text}` });

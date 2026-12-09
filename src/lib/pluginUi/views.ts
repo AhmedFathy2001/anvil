@@ -74,8 +74,11 @@ import { boardChatOn } from '@/lib/eventChat';
 import { guideAct, guideNextView, guidePanelView, guidesSearchView, guideYouCard } from './guidesView';
 import { tripAct, tripView } from './tripView';
 import { tripEntryUi } from './tripUi';
+import { type RecState, recCard, recSlot } from './recUi';
+import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
+import { mySessions } from '@/lib/replaySession';
 import { targetLabel } from '@/lib/tripTargetStore';
-import { hasGuidesPanel, hasFeedTab, hasLogSearch, hasPanelImages, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
+import { hasGuidesPanel, hasFeedTab, hasLogSearch, hasPanelImages, hasRecAction, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
 import { LAB_CLAN_SLUG } from '@/lib/lab';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
@@ -242,6 +245,7 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
         // The pre-trip check's way in: the next-trip target, else "Pre-trip check ›".
         below: [
           goalsNode,
+          ...(owner && hasRecAction(request) ? [await recState(owner.userId, null).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : []),
           ...(owner && hasGuidesPanel(request)
             ? [tripEnabled() ? tripEntryUi(await targetLabel(owner.userId, owner.accountId).catch(() => null)) : null, await guideYouCard(request).catch(() => null)].filter((n): n is Node => !!n)
             : []),
@@ -249,6 +253,20 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
       })
     : notFoundUi(me.rsn);
   return { ui: character ? cardUi : col([...(ownership ? [ownership] : []), cardUi, goalsNode], { gap: 8 }) };
+}
+
+/** The session recording card (pluginUi/recUi): Clips on, and the newest session still taking parts. */
+async function recState(userId: number, asked: RecState['asked']): Promise<RecState> {
+  const [prefs, [last]] = await Promise.all([getNotifyPrefs(userId), mySessions(userId, 1)]);
+  const live = last?.live ? { id: last.id, startedAtMs: Date.parse(last.startedAt) } : null;
+  return { clipsOn: prefs.clips.on, live, asked, now: Date.now() };
+}
+
+/** The card again after Start or Stop (`rec`: what was just asked). */
+async function recView(request: Request, a: Args): Promise<View> {
+  const owner = await ownedAccount(request);
+  if (!owner || !hasRecAction(request)) return { ui: gap(0) };
+  return { ui: recCard(await recState(owner.userId, a.rec === '1' ? 'on' : a.rec === '0' ? 'off' : null)) };
 }
 
 /** The played character's head-to-head challenges (lib/h2h), when it is yours. */
@@ -1178,6 +1196,8 @@ async function viewFor(request: Request, v: string, a: Args): Promise<View | nul
     // The pre-trip check (pluginUi/tripView): loaded when the bank closes in a trip region.
     case 'trip':
       return tripView(request, a);
+    case 'rec':
+      return recView(request, a);
     default:
       return null;
   }
