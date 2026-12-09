@@ -27,8 +27,11 @@ import { Suspense, type ReactNode } from 'react';
 import { getAccountProfile, getMemberProfile } from '@/lib/memberProfile';
 import { apexCharacter } from '@/lib/apexProfiles';
 import { profileLinkState } from '@/lib/profileLink';
-import { pickViewedCharacter, sortFold, type FoldCharacter } from '@/lib/characterFold';
-import CharacterSwitch from './CharacterSwitch';
+import { compactXp, pickViewedCharacter, seatLabel, sortFold, type FoldCharacter } from '@/lib/characterFold';
+import CharacterBand from '@/components/character/arcade/CharacterBand';
+import OwnerStrip from './OwnerStrip';
+import SupporterName from '@/components/SupporterName';
+import { ProfileAvatar } from '@/components/ProfileMedia';
 import { foldStats } from '@/lib/characterFoldRead';
 import CharacterProfile from '@/components/character/CharacterProfile';
 import PlayerCard from './PlayerCard';
@@ -133,6 +136,10 @@ export default async function ProfilePage({
     // once nothing is left to set up.
     const apexNext = onboardingNext(params.next);
     if (apexNext && params.welcome === '1' && !onboarding.offer) redirect(apexNext); // clan-prefix: platform -- literal path they signed in from
+    // ONE PAGE PER CHARACTER. "Everywhere" is their main character's platform profile (/p/), which
+    // already spans every clan; the person view below stays only for someone with no character yet.
+    const apexMain = characters.slice().sort((x, y) => y.isPrimary - x.isPrimary || x.rsn.localeCompare(y.rsn))[0];
+    if (apexMain && params.welcome !== '1') redirect(`/p/${encodeURIComponent(apexMain.rsn)}`); // clan-prefix: platform -- the apex character page
     const ownedRsns = new Set(characters.map((a) => a.rsnNormalized));
     const ownedHashes = new Set(characters.map((a) => a.accountHash).filter(Boolean) as string[]);
     const detectedCount = detectedRows.filter(
@@ -237,7 +244,13 @@ export default async function ProfilePage({
   //
   // A character this clan holds no seat for has no clan view to show, so it gets its own public one
   // (/p/), owner controls included — the same as every character in a creator space.
-  const picked = pickViewedCharacter(params.account, locker.accounts, unseated);
+  // ONE PAGE PER CHARACTER: with no ?account= (or one that isn't theirs) it opens their main — the
+  // seated main, else the first seated, else the first character at all. The old person overview
+  // below is left only for someone with no character yet, where it is the setup page.
+  const mainRsn =
+    (foldCharacters.find((c) => c.isPrimary && c.seat) ?? foldCharacters.find((c) => c.seat) ?? foldCharacters[0])?.rsn ?? null;
+  const picked =
+    pickViewedCharacter(params.account, locker.accounts, unseated) ?? pickViewedCharacter(mainRsn, locker.accounts, unseated);
   const recordsAccount = picked
     ? { accountId: picked.row.accountId, rsn: picked.row.rsn, clanView: picked.seated && !space }
     : null;
@@ -299,8 +312,21 @@ export default async function ProfilePage({
       {startGuide && <GuidedFlow view={startGuide} className="mt-4" />}
 
       {viewed && recordsAccount ? (
-        // THE CHARACTER VIEW: no owner band — this page is about the character now.
+        // THE CHARACTER VIEW: the character's profile, their characters and their own strip in its hero.
         <>
+          {locker.setupNeeded && (
+            <div id="connect-plugin" className="mt-4 scroll-mt-24 rounded-xl">
+              <ConnectCard
+                welcomeTo={welcome ? clanName : null}
+                discordUsername={user.discordUsername}
+                linkedCount={locker.accounts.length}
+                verifiedCount={locker.accounts.filter((a) => a.verified).length}
+                detectedCount={detected.length}
+                connected={locker.connection.connected}
+                continueTo={continueTo}
+              />
+            </div>
+          )}
           <section id="records" className="mt-4 scroll-mt-20" aria-label={`${recordsAccount.rsn}'s profile`}>
             <Suspense key={recordsAccount.accountId} fallback={<RecordsSkeleton />}>
               <LockerCharacterProfile
@@ -311,23 +337,86 @@ export default async function ProfilePage({
                 link={link}
                 progressTab={progressTab}
                 switcher={
-                  <CharacterSwitch
-                    displayName={user.displayName}
-                    supporterTier={supporterState?.tier.id ?? null}
-                    supporterStyle={supporterState?.style ?? null}
-                    avatar={avatar}
-                    customAvatar={ownMedia.avatar}
-                    characters={foldCharacters}
-                    selectedId={viewed.accountId}
-                    space={space}
-                  />
+                  <CharacterBand
+                    keepTab
+                    owner={{
+                      label: 'Your characters',
+                      name: (
+                        <SupporterName
+                          name={user.displayName}
+                          tier={supporterState?.tier.id ?? null}
+                          style={supporterState?.style ?? null}
+                          plain
+                          className="truncate"
+                        />
+                      ),
+                      avatar: ownMedia.avatar ? (
+                        <ProfileAvatar avatar={ownMedia.avatar} size={28} className="border border-gold/45" />
+                      ) : avatar ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={avatar} alt="" width={28} height={28} className="h-7 w-7 shrink-0 rounded-full border border-gold/45" />
+                      ) : null,
+                      href: null,
+                    }}
+                    manage={{ href: '/settings/characters', label: 'Manage characters' }}
+                    characters={foldCharacters.map((c) => ({
+                      key: c.accountId,
+                      rsn: c.rsn,
+                      href: `/profile?account=${encodeURIComponent(c.rsn)}`,
+                      isPrimary: c.isPrimary,
+                      selected: c.accountId === viewed.accountId,
+                      playingIn: c.playingIn,
+                      tag: c.seat === 'guest' ? 'guest' : null,
+                      facts: [
+                        c.totalLevel != null ? `${c.totalLevel.toLocaleString()} total` : null,
+                        c.totalXp ? `${compactXp(c.totalXp)} XP` : null,
+                      ].filter((x): x is string => !!x),
+                      note: seatLabel(c.seat, space),
+                    }))}
+                  >
+                    <OwnerStrip
+                      connection={locker.connection}
+                      events={locker.liveEvents}
+                      weeklies={locker.liveWeeklies}
+                      signups={locker.openSignups}
+                      nowMs={nowMs}
+                      notices={[
+                        ...homeConflicts.map((c) => ({
+                          key: `home-${c.accountId}`,
+                          href: `/settings/characters/${c.accountId}#clans`,
+                          text: (
+                            <>
+                              Two clans list <b>{c.rsn}</b> ({c.member.name} and {c.listedBy.name}). Which is home?
+                            </>
+                          ),
+                          action: 'Choose →',
+                        })),
+                        ...(detected.length > 0
+                          ? [
+                              {
+                                key: 'detected',
+                                href: '/settings/characters#add',
+                                text: `We noticed you playing ${detected.length} character${detected.length === 1 ? '' : 's'} that aren’t linked yet.`,
+                                action: 'Review →',
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  </CharacterBand>
                 }
               />
             </Suspense>
           </section>
+          {/* Their characters this clan holds no seat for, offered here as guests. */}
+          {!space && locker.otherAccounts.length > 0 && (
+            <section className="mt-8 border border-card-border rounded-xl bg-card-bg px-5 pb-5 pt-1">
+              <OtherAccountsClient accounts={locker.otherAccounts} clanName={clan.name} clanSlug={clan.slug} />
+            </section>
+          )}
         </>
       ) : (
-        // THE OVERVIEW: the person, their characters folded, and what only they see.
+        // NO CHARACTER YET: the person card and the setup.
         <>
           <PlayerCard
             displayName={user.displayName}
