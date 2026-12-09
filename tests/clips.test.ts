@@ -46,7 +46,7 @@ const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
 test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clog/ca ticked, sharing on', () => {
-  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5 };
+  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false };
   assert.deepEqual(normalizeClipPrefs(null), fresh);
   assert.deepEqual(normalizeClipPrefs({}), fresh);
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
@@ -63,6 +63,8 @@ test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clo
     perWindow: false,
     before: 25,
     after: 5,
+    session: false,
+    raids: false,
   });
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
 });
@@ -98,6 +100,18 @@ test('pluginMe: clips means OBS video (what old plugins read), replays means the
   // Someone who had Clips on before keeps OBS clips.
   const old = normalizeNotifyPrefs({ clips: { on: true, kinds: ['pet'], share: true, perWindow: false } });
   assert.deepEqual(pick(pluginMe(old, null, NO_CLAN_DROPS, null)), { clips: true, replays: true, clipsPerWindow: false });
+});
+
+test('Record session and Record raids: off by default, sent to the plugin only with Clips on', () => {
+  assert.equal(normalizeClipPrefs({}).session, false);
+  assert.equal(normalizeClipPrefs({ obs: false, raids: 'yes' }).raids, false);
+  const me = (clips: Partial<ClipPrefs>) => pluginMe({ ...NOTIFY_DEFAULTS, clips: { ...CLIP_DEFAULTS, ...clips } }, null, NO_CLAN_DROPS, null);
+  const rec = (m: { recordSession: boolean; recordRaids: boolean }) => [m.recordSession, m.recordRaids];
+  assert.deepEqual(rec(pluginMe(NOTIFY_DEFAULTS, null, NO_CLAN_DROPS, null)), [false, false]);
+  assert.deepEqual(rec(me({ session: true, raids: true })), [true, true]);
+  assert.deepEqual(rec(me({ on: false, session: true, raids: true })), [false, false]);
+  const kept = normalizeClipPrefs({ obs: false, session: true, raids: true });
+  assert.deepEqual([kept.session, kept.raids], [true, true]);
 });
 
 const pick = (m: { clips: boolean; replays: boolean; clipsPerWindow: boolean }) => ({ clips: m.clips, replays: m.replays, clipsPerWindow: m.clipsPerWindow });

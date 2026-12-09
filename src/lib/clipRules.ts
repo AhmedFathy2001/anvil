@@ -62,6 +62,10 @@ export interface ClipPrefs {
   /** A scene replay's window: seconds before the moment and after it (an OBS clip keeps its own buffer). */
   before: number;
   after: number;
+  /** Record session: the plugin records all play as one long replay (Start and Stop in the plugin panel flip it). Off by default. */
+  session: boolean;
+  /** Record raids: each ToA, ToB and CoX run records as a session on its own. Off by default. */
+  raids: boolean;
 }
 
 /** The replay window's bounds, in seconds: the plugin keeps a minute and caps what it sends at 55 s. */
@@ -76,7 +80,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5 };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -122,6 +126,8 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     perWindow: typeof o.perWindow === 'boolean' ? o.perWindow : CLIP_DEFAULTS.perWindow,
     before: secs(o.before, REPLAY_BEFORE, CLIP_DEFAULTS.before),
     after: secs(o.after, REPLAY_AFTER, CLIP_DEFAULTS.after),
+    session: o.session === true,
+    raids: o.raids === true,
   };
 }
 

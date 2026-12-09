@@ -877,6 +877,18 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           <ReplayWindow before={p.clips.before} after={p.clips.after} disabled={busy || !p.clips.on} onSave={(v) => saveClips(v)} />
         </PrefRow>
         <PrefRow
+          title="Record session"
+          hint="Everything you play goes up as one long replay to cut clips from (kept 90 days). Start and Stop it from the You tab in the plugin panel too; a red dot in game shows while it runs."
+        >
+          <Switch checked={p.clips.session} onChange={(v) => saveClips({ session: v })} disabled={busy || !p.clips.on} label="Record session" />
+        </PrefRow>
+        <PrefRow title="Record raids" hint="Each ToA, ToB and CoX run records as a session of its own, start to finish.">
+          <Switch checked={p.clips.raids} onChange={(v) => saveClips({ raids: v })} disabled={busy || !p.clips.on} label="Record raids" />
+        </PrefRow>
+        <p className="max-w-[70ch] text-[12.5px] text-text-muted">
+          Replays capture what your screen showed, including other players&rsquo; chat, private messages and names. They stay private to you until you share them. Turn them off in the plugin with its Scene replays switch.
+        </p>
+        <PrefRow
           title="Share my clips with my clan"
           hint="Posts your OBS videos to your clan's clips channel when it has one. Otherwise they go to your own webhooks that take clips, and with neither they stay on your computer."
         >
