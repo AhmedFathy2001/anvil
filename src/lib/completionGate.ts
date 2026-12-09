@@ -159,6 +159,27 @@ export async function evaluateCompletionGate(args: {
     if (out.length) return { allowed: false, reason: 'Your team is out of the elimination.', awardedPoints: null, bounty, rules };
   }
 
+  // SHORTCUTS AND SKULLS (lib/gameModes/snakes): only the tile on the team's step counts. A team at the
+  // start, over the line, or standing elsewhere can't finish it, from any path (sweep, push, proof).
+  if (eventRules.snakes && !isMission) {
+    const { snakesOpenTile } = await import('@/lib/gameModes/snakesDb');
+    const open = await snakesOpenTile(event, eventRules.snakes, teamId);
+    if (open.tileId !== tile.id) {
+      const reason = open.finished ? 'Your team is already over the line.' : 'Only the tile on your team’s step counts. Roll to move on.';
+      return { allowed: false, reason, awardedPoints: null, bounty, rules };
+    }
+    // A stat tile counts from when the team reached the step (lib/revealStatsCapture, as on a race).
+    if (tile.trackedStat && tile.statType) {
+      const stats = parseRevealStats(tile.revealStats);
+      const mine = await db.select({ id: eventParticipants.id }).from(eventParticipants).where(and(eq(eventParticipants.eventId, event.id), eq(eventParticipants.teamId, teamId)));
+      if (mine.length && !mine.some((p) => stats?.[p.id] != null)) {
+        const { captureRaceOpenStats } = await import('@/lib/revealStatsCapture');
+        await captureRaceOpenStats(event.id, teamId, [tile.id]);
+        return { allowed: false, reason: 'This tile counts from when your team reached it — counting starts now.', awardedPoints: null, bounty, rules };
+      }
+    }
+  }
+
   if (tileRevealGated && tile.revealedAt == null) {
     const reason = isMission ? 'This mission has not been announced yet.' : 'This tile has not been revealed yet.';
     return { allowed: false, reason, awardedPoints: null, bounty, rules };

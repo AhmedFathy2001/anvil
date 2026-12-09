@@ -1912,6 +1912,13 @@
       "when": 1797004800000,
       "tag": "0339_replay_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1797008400000,
+      "tag": "0340_snakes",
+      "breakpoints": true
     }
   ]
 }

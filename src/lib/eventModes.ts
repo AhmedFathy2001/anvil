@@ -13,10 +13,10 @@ import { parseEventRules, type EventRules, type RevealPolicy } from '@/lib/event
 // 'ladder' = points-scored task list rendered as an INDIVIDUAL leaderboard (teams optional); tasks
 // rotate via a reveal policy sub-choice (progressive/one-at-a-time/rotating). DMM All-Stars feel.
 // 'battleship' / 'territory' / 'elimination' are GAME MODES (lib/gameModes): a preset plus one rules key.
-export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder' | 'challenge' | 'battleship' | 'territory' | 'elimination';
+export type EventMode = 'classic' | 'leagues' | 'race' | 'showdown' | 'luckydraw' | 'bounty' | 'ladder' | 'challenge' | 'battleship' | 'territory' | 'elimination' | 'snakes';
 
 /** The game modes, grouped on their own in the create form. */
-export const GAME_MODES: EventMode[] = ['battleship', 'territory', 'elimination'];
+export const GAME_MODES: EventMode[] = ['battleship', 'territory', 'elimination', 'snakes'];
 
 export interface EventModeMeta {
   key: EventMode;
@@ -234,6 +234,25 @@ export const EVENT_MODES: EventModeMeta[] = [
     ],
   },
   {
+    key: 'snakes',
+    label: 'Shortcuts and skulls',
+    blurb: 'Your tiles laid out as a road. Finish the tile you stand on, roll the die, walk on. Roll onto a shortcut to jump ahead, onto a skull and you are knocked back.',
+    format: 'bingo',
+    scoringMode: 'points',
+    sizeLabel: 'Steps on the road',
+    sizeHelp: (n) => `${n} steps, one tile each`,
+    min: 20,
+    max: 200,
+    default: 60,
+    square: false,
+    chips: ['teams', 'dice', 'first to the end'],
+    how: [
+      'Every step of the road is a tile. Finish yours and the die rolls you on.',
+      'Shortcuts (fairy rings, spirit trees, gliders) jump you ahead; skulls (PKers, Jad, Zuk) knock you back.',
+      'First team over the line wins. Placed for you from the length; shuffle it if you like.',
+    ],
+  },
+  {
     key: 'ladder',
     label: 'Ladder',
     blurb: 'A points-scored task list ranked as an individual leaderboard (teams optional). Tasks rotate — progressive, one-at-a-time or a rotating window — and can decay in value. Monthly-ladder style.',
@@ -273,6 +292,7 @@ export function modeKeyFor(
   if (parsed.battleship) return 'battleship';
   if (parsed.territory) return 'territory';
   if (parsed.elimination) return 'elimination';
+  if (parsed.snakes) return 'snakes';
   if (parsed.revealPolicy === 'scheduled') return 'showdown';
   if (parsed.revealPolicy === 'interval') return 'luckydraw';
   if (parsed.revealPolicy === 'bounty') return 'bounty';

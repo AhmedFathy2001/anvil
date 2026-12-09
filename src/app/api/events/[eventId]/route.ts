@@ -1,6 +1,7 @@
 import { parseStamp } from '@/lib/dbTime';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { modeBonusFor } from '@/lib/gameModes/engine';
+import { eventHasStarted } from '@/lib/completionGate';
 import { settleCompeteTiles, unsettleCompeteTiles } from '@/lib/competeSettle';
 import { notifyBoardPeople } from '@/lib/pushNotify';
 import { MAX_ACCOUNTS_CAP, validAccountLimit } from '@/lib/accountCap';
@@ -610,7 +611,7 @@ export async function PATCH(
     // its own keys must never wipe another panel's. Read fresh, not from a client copy.
     const stored = await db.query.events.findFirst({
       where: eq(events.id, id),
-      columns: { rules: true, endDate: true, forceEndedAt: true },
+      columns: { rules: true, endDate: true, forceEndedAt: true, startDate: true },
     });
     const rulesResult = validateEventRules(mergeEventRulesPatch(stored?.rules, body.rules));
     if ('error' in rulesResult) {
@@ -622,6 +623,14 @@ export async function PATCH(
     const hideAfter = parseEventRules(rulesResult.rules).raceHideAhead;
     if (hideBefore !== hideAfter && (hideBefore === 'staff' || hideAfter === 'staff') && !(await mayChangeStaffHide(await verifyUser()))) {
       return NextResponse.json({ error: 'Only the clan owner can change whether event staff see hidden tiles.' }, { status: 403 });
+    }
+    // Shortcuts and skulls (lib/gameModes/snakes): the road is fixed once the event starts. Moving a
+    // jump under teams already on it would change what their rolls did.
+    const roadBefore = parseEventRules(stored?.rules ?? null).snakes;
+    const roadAfter = parseEventRules(rulesResult.rules).snakes;
+    if (roadBefore && roadAfter && eventHasStarted({ startDate: stored?.startDate ?? null }) &&
+      (JSON.stringify(roadBefore.jumps) !== JSON.stringify(roadAfter.jumps) || JSON.stringify(roadBefore.ringSteps) !== JSON.stringify(roadAfter.ringSteps))) {
+      return NextResponse.json({ error: 'The road is fixed once the event starts.' }, { status: 409 });
     }
     updates.rules = rulesResult.rules;
     // Hidden standings switched on: drop cached link cards now, or one drawn a minute ago keeps
