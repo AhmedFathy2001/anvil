@@ -44,6 +44,8 @@ export interface HudState {
   openTab: number;
   /** The side tabs as the client showed them (newer recordings), by interface group: what each drew, where. */
   side: ReadonlyMap<number, readonly SideItem[]>;
+  /** Whether the recording carries side tabs at all (then a missing open tab means a closed panel). */
+  sideSeen: boolean;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
@@ -128,6 +130,7 @@ export const EMPTY_HUD: HudState = Object.freeze({
   chat: Object.freeze([]) as readonly HudChatLine[],
   openTab: -1,
   side: new Map(),
+  sideSeen: false,
   known: false,
 });
 
@@ -192,7 +195,10 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined): HudS
     const xp = parseXp(patch.xp);
     if (xp.length) next.xp = xp;
   }
-  if ('side' in patch) next.side = parseSide(patch.side) ?? prev.side;
+  if ('side' in patch) {
+    next.side = parseSide(patch.side) ?? prev.side;
+    next.sideSeen = true;
+  }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
   if (Array.isArray(patch.chat)) {
     const lines: HudChatLine[] = [];

@@ -282,7 +282,7 @@ export function drawMinimapBox(a: HudAssets, l: ModernLayout, frame: HudFrame, w
 }
 
 /** The side panel: both tab rows (the open tab's stone lit) and the tab area's background. */
-export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab, contents: (sf: Surface, x: number, y: number) => void): HudRegion | null {
+export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab | null, contents: (sf: Surface, x: number, y: number) => void): HudRegion | null {
   const parts = [TOP_ROW, PANEL, BOTTOM_ROW].map((id) => l.rects.get(id)).filter((r): r is Rect => !!r);
   if (!parts.length) return null;
   const x0 = Math.min(...parts.map((r) => r.x));
@@ -290,7 +290,8 @@ export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab, cont
   const x1 = Math.max(...parts.map((r) => r.x + r.w));
   const y1 = Math.max(...parts.map((r) => r.y + r.h));
   const sf = new Surface(x1 - x0, y1 - y0);
-  const sel = MODERN_TOP_TABS.indexOf(tab);
+  // No tab: the side panel is closed (only the stones show).
+  const sel = tab ? MODERN_TOP_TABS.indexOf(tab) : -1;
   const rowSkip = (id: number) => TOP_STONES.includes(id) || BOTTOM_STONES.includes(id) || BOTTOM_ICON_COMPS.includes(id);
   // The side panel's own background stays off: players' clients show it see-through (the common setting).
   for (const root of [TOP_ROW, BOTTOM_ROW]) drawStatic(sf, a, l, root, x0, y0, (id) => rowSkip(id) || TOP_ICONS.includes(id));
@@ -313,7 +314,7 @@ export function drawModernPanel(a: HudAssets, l: ModernLayout, tab: HudTab, cont
     });
   }
   const area = l.rects.get(TAB_AREA);
-  if (area) contents(sf, area.x - x0, area.y - y0);
+  if (area && tab) contents(sf, area.x - x0, area.y - y0);
   return { x: x0, y: y0, surface: sf };
 }
 

@@ -152,6 +152,8 @@ export interface HudLayout {
   mapPoint?: (x: number, y: number) => [number, number];
   /** Whether a recorded point was on the interface: clicks there draw no cross, as in the client. */
   onInterface?: (x: number, y: number) => boolean;
+  /** The viewer picked `tab` (else it follows the recording). */
+  tabPicked?: boolean;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -487,9 +489,12 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
 function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world: HudWorld, t: number): HudRegion[] {
   const a = layout.assets;
   const st = frame.state;
-  const key = [st.inv, st.eq, st.pray, st.side, layout.tab, l];
+  // Newer recordings carry every open side tab: none recorded means the player had the panel closed
+  // (unless the viewer picked a tab themselves).
+  const closed = st.sideSeen && !layout.tabPicked && !st.side.has(TAB_GROUP[layout.tab]);
+  const key = [st.inv, st.eq, st.pray, st.side, layout.tab, l, closed];
   if (!a.panelMemo || a.panelMemo.key.length !== key.length || a.panelMemo.key.some((k, i) => k !== key[i])) {
-    const panel = drawModernPanel(a, l, layout.tab, (sf, x, y) => {
+    const panel = drawModernPanel(a, l, closed ? null : layout.tab, (sf, x, y) => {
       const recorded = st.side.get(TAB_GROUP[layout.tab]);
       if (recorded) drawSide(sf, a, recorded, x, y);
       else if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y);
