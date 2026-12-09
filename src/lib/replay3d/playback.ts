@@ -587,7 +587,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const withOwnMotion = (s: ActorState | null, ms: number): ActorState | null => {
     if (!s || s.key !== 'me') return s;
     const o = ownAt(motion.own, ms);
-    return o ? { ...s, x: o.x, y: o.y, orientation: o.orientation } : s;
+    if (!o) return s;
+    const moved = { ...s, x: o.x, y: o.y, orientation: o.orientation };
+    // The pose exactly as drawn (newer clips): no running on the spot before setting off or after stopping.
+    if (o.pose === undefined || o.poseFrame === undefined || o.pose < 0) return moved;
+    const noAction = s.seq === s.pose && s.frame === s.poseFrame;
+    return { ...moved, pose: o.pose, poseFrame: o.poseFrame, ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame } : {}) };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number) => {
@@ -739,32 +744,31 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
   // The client draws each actor whole, one after another: where several stand together (a crowd on a
   // tile, a pet under its owner) one is entirely over the next, never parts of each through the other.
-  // Each actor's depth is a thin slab (materials.ts); nearer-first, each next one is pushed back far
-  // enough not to share a slab with the one before (at most ACTOR_LAYER_MAX, so a crowd can't sink
-  // behind the scenery).
+  // Each actor's depth is a thin slab (materials.ts); farthest first, each nearer one is brought
+  // forward far enough not to share a slab with the one behind it (at most ACTOR_LAYER_MAX). Never
+  // pushed back: that sank feet into the ground. Worked out for whichever camera draws (live view,
+  // studio, export).
   const camAt = new THREE.Vector3();
   const rootAt = new THREE.Vector3();
-  const layerActors = () => {
-    camAt.setFromMatrixPosition(renderer.camera.matrixWorld);
+  const layerActors = (camera: THREE.Camera) => {
+    camAt.setFromMatrixPosition(camera.matrixWorld);
     const list: { root: THREE.Object3D; key: number }[] = [];
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
       list.push({ root: a.root, key: rootAt.distanceTo(camAt) - ((a.root.userData.drawBias as number) ?? 0) });
     }
-    list.sort((p, q) => p.key - q.key);
-    let prev = -Infinity;
+    list.sort((p, q) => q.key - p.key);
+    let prev = Infinity;
     for (const e of list) {
-      const at = Math.min(e.key + ACTOR_LAYER_MAX, Math.max(e.key, prev + ACTOR_LAYER));
+      const at = Math.max(e.key - ACTOR_LAYER_MAX, Math.min(e.key, prev - ACTOR_LAYER));
       e.root.userData.drawLayer = at - e.key;
       prev = at;
     }
   };
-  const onCamera = () => {
-    layerActors();
-    drawOverlay(appliedMs);
-  };
+  const onCamera = () => drawOverlay(appliedMs);
   renderer.afterCamera.add(onCamera);
+  renderer.beforeDraw.add(layerActors);
 
   const pointsCache = new Map<number, ActorPoint[]>();
   const pb: Playback = {
@@ -837,6 +841,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     dispose() {
       renderer.beforeRender.delete(onRender);
       renderer.afterCamera.delete(onCamera);
+      renderer.beforeDraw.delete(layerActors);
       for (const key of [...actors.keys()]) dropActor(key);
       for (const e of shotEntries.values()) e.mesh?.dispose();
       shotEntries.clear();

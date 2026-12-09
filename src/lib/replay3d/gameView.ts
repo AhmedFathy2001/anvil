@@ -143,6 +143,9 @@ export interface OwnSample {
   x: number;
   y: number;
   orientation: number;
+  /** The pose (idle/walk/run) seq and frame the client drew them in (newer clips). */
+  pose?: number;
+  poseFrame?: number;
 }
 
 /**
@@ -157,7 +160,7 @@ export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   if (b.t - a.t > 120 || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
   const k = b.t > a.t ? (ms - a.t) / (b.t - a.t) : 0;
   const turn = ((((b.orientation - a.orientation) % 2048) + 3072) % 2048) - 1024;
-  return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048 };
+  return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame };
 }
 
 export function motionTracks(
@@ -195,7 +198,8 @@ export function motionTracks(
     const k = fine ? 8 : 1;
     views.push({ t, v: { ...base, yaw: s[0] / k, pitch: s[1] / k, scale: s[2], camX: s[3], camY: s[4], camZ: s[5] } });
     if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
-    if (s.length >= 12 && s[9] >= 0 && s[10] >= 0) own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047 });
+    if (s.length >= 12 && s[9] >= 0 && s[10] >= 0)
+      own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
   }
   // The ticks' own recorded spots anchor it too.
   if (own.length)
@@ -204,6 +208,9 @@ export function motionTracks(
       if (me && num(me[2]) && num(me[3])) own.push({ t: times[i] ?? 0, x: (me[2] as number) & 0x7fffffff, y: me[3] as number, orientation: ((me[4] as number) ?? 0) & 2047 });
     });
   own.sort((a, b) => a.t - b.t);
+  // The tick anchors carry no pose: they keep the one drawn just before (or, before any, just after).
+  for (let i = 1; i < own.length; i++) if (own[i].pose === undefined && own[i - 1].pose !== undefined) own[i] = { ...own[i], pose: own[i - 1].pose, poseFrame: own[i - 1].poseFrame };
+  for (let i = own.length - 2; i >= 0; i--) if (own[i].pose === undefined && own[i + 1].pose !== undefined) own[i] = { ...own[i], pose: own[i + 1].pose, poseFrame: own[i + 1].poseFrame };
   views.sort((a, b) => a.t - b.t);
   pointer.sort((a, b) => a.t - b.t);
   clicks.sort((a, b) => a.t - b.t);
