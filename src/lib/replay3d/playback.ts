@@ -36,7 +36,7 @@ import * as THREE from 'three';
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqFrameAt, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, type ShotEvent } from './effects';
+import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
 import { motionTracks, ownAt, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -195,6 +195,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   });
   const shots = buildShots(replay.frames as unknown[][], tl.times);
   attachShots(shots, tl);
+  timeShots(shots, tl);
   shots.push(
     ...buildTileGfx(replay.frames as unknown[][], tl.times, (id) => {
       const sa = spotType(id);
@@ -497,8 +498,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (!e.mesh) continue;
       const from = sh.fromKey ? states.get(sh.fromKey) : undefined;
       const to = sh.toKey ? states.get(sh.toKey) : undefined;
-      const fx = from?.x ?? sh.fromX;
-      const fy = from?.y ?? sh.fromY;
+      const fx = sh.launchX ?? from?.x ?? sh.fromX;
+      const fy = sh.launchY ?? from?.y ?? sh.fromY;
       const tx = to?.x ?? sh.toX;
       const ty = to?.y ?? sh.toY;
       if (!inBounds(fx, fy) || !inBounds(tx, ty)) {
@@ -532,8 +533,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const sw = sa ? sa.widthScale / 128 : 1;
       const shh = sa ? sa.heightScale / 128 : 1;
       o.scale.set(sw, shh, sw);
-      o.rotation.y = (-pt.yaw / 2048) * Math.PI * 2;
-      o.rotation.x = (pt.pitch / 2048) * Math.PI * 2;
+      const turn = shotEuler(pt);
+      o.rotation.y = turn.y;
+      o.rotation.x = turn.x;
       const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
       let frame = -1;
       if (tm) {

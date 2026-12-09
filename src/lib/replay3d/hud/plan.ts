@@ -120,8 +120,8 @@ export const PRAYERS: readonly (readonly [bit: number, on: number, off: number])
 /** The bottom tab row's icons, left to right: chat channel, friends, account (none in this cache yet), logout, settings, emotes, music. */
 export const BOTTOM_ICONS = [904, -1, 905, 907, 908, 909, 910];
 
-/** Sprites the resizable-modern layout draws beyond its interfaces' own: compass, minimap dots and map scenes, the bottom row as players see it. */
-export const MODERN_SPRITES = [169, 299, 300, 317, 907, 1709];
+/** Sprites the resizable-modern layout draws beyond its interfaces' own: compass, minimap dots, map scenes and the walk-to flag, the bottom row as players see it. */
+export const MODERN_SPRITES = [169, 299, 300, 317, 422, 907, 1709];
 
 export function hudSpriteIds(): number[] {
   const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES]);

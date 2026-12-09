@@ -17,5 +17,5 @@ export { decodeSprites, type SpriteFrame } from './sprites';
 export { applyHudPatch, parseSide, EMPTY_HUD, hudStateAt, hudTimeline, prayerOn, recentXp } from './state';
 export type { SideItem, HudItem, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent } from './state';
 export { Surface } from './surface';
-export { IF_CHAT, IF_MODERN, IF_ORBS, mapRecordedPoint, onRecordedInterface, modernLayout, type HudWorld, type MinimapImage, type ModernLayout } from './modern';
-export { minimapImage } from './minimap';
+export { IF_CHAT, IF_MODERN, IF_ORBS, mapRecordedPoint, minimapOffset, onRecordedInterface, modernLayout, type HudWorld, type MinimapIcon, type MinimapImage, type ModernLayout } from './modern';
+export { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapImage, playerDot } from './minimap';
