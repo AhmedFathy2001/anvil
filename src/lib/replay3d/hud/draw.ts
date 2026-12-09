@@ -74,6 +74,39 @@ export interface ScrollArea {
   top: number;
   bottom: number;
   right: number;
+  /** The list's columns (scrollColumns): pieces in one of them below the rows are rows scrolled out of view. */
+  columns?: ReadonlySet<string>;
+}
+
+/** A piece's column in a list: its kind, left edge and width. */
+const columnOf = (it: SideItem) => `${it.k}:${it.x}:${'w' in it ? it.w : ICON_W}`;
+
+/**
+ * The scroll area with its list's columns: the kind, left edge and width of each piece wholly inside its
+ * rows and left of its scrollbar (a member list's names, ranks and worlds). A row scrolled below the
+ * list sits in the same columns; a button under the list does not.
+ */
+export function scrollColumns(s: ScrollArea | null, items: readonly SideItem[]): ScrollArea | null {
+  if (!s) return null;
+  // A column of a list holds at least two pieces in its rows.
+  const seen = new Set<string>();
+  const columns = new Set<string>();
+  for (const it of items) {
+    if (it.k !== 'text' && it.k !== 'sprite' && it.k !== 'box') continue;
+    if (it.x + it.w > s.right || it.y < s.top || it.y + it.h > s.bottom) continue;
+    const c = columnOf(it);
+    if (seen.has(c)) columns.add(c);
+    seen.add(c);
+  }
+  return { ...s, columns };
+}
+
+/**
+ * Whether a piece is a row of the list beside a scrollbar scrolled below it: in one of its columns, left
+ * of the scrollbar, and starting below its rows (what sits above may be another list beside it).
+ */
+export function inScrollColumns(it: SideItem, s: ScrollArea): boolean {
+  return 'w' in it && it.y >= s.bottom && it.x + it.w <= s.right && !!s.columns?.has(columnOf(it));
 }
 
 const SCROLL_UP_SPRITE = 773;
@@ -122,11 +155,31 @@ export function tiles(s: { canvasWidth: number; canvasHeight: number }, w: numbe
 }
 
 /**
- * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
- * are drawn as they first showed. `scroll`: the scroll layer beside a scrollbar (scrollArea), which its
- * items are cut to, and its text lines too when `chat` (the chatbox's messages).
+ * Whether a group's items carry the client's own clips (newer recordings: every sprite carries its tiling
+ * flag, and whatever a layer cuts carries the rows and columns it shows). Then nothing is guessed from
+ * scrollbars.
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean): void {
+export function exactClips(items: readonly SideItem[]): boolean {
+  return items.some((it) => it.k === 'sprite' && it.tiled !== undefined);
+}
+
+/** Sets the surface's clip to an item's recorded rows and columns (canvas pixels, moved by ox, oy); false when it shows nothing. */
+function clipTo(sf: Surface, ox: number, oy: number, rows: readonly [number, number] | null | undefined, cols?: readonly [number, number]): boolean {
+  [sf.clipTop, sf.clipBottom, sf.clipLeft, sf.clipRight] = [rows ? oy + rows[0] : 0, rows ? oy + rows[1] : Infinity, cols ? ox + cols[0] : 0, cols ? ox + cols[1] : Infinity];
+  return sf.clipTop < sf.clipBottom && sf.clipLeft < sf.clipRight;
+}
+
+function unclip(sf: Surface): void {
+  [sf.clipTop, sf.clipBottom, sf.clipLeft, sf.clipRight] = [0, Infinity, 0, Infinity];
+}
+
+/**
+ * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
+ * are drawn as they first showed. What a layer cuts is drawn inside its recorded clip. Older recordings
+ * don't carry clips for text and items: `scroll`, the scroll layer beside a scrollbar (scrollArea), cuts
+ * its items, and its text lines too when `chat` (the chatbox's messages).
+ */
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>): void {
   for (const it of items) {
     if (it.k === 'model' && models === 'later') continue;
     if (budget) {
@@ -138,28 +191,35 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
     if (it.k === 'sprite') {
       // The minimap's and compass's masks: the client cuts them out with these, never draws them.
       if (MASK_SPRITES.has(it.sprite)) continue;
-      // An orb's drained part, from a clip that didn't say how much: whole, it blacks the orb out.
-      if (it.sprite === ORB_DRAIN_SPRITE && !it.rows) continue;
-      const s = a.sprite(it.sprite);
+      // An orb's drained part, from a clip that didn't say how much: whole, it blacks the orb out. (Newer
+      // recordings always say: one not cut is wholly drained.)
+      if (it.sprite === ORB_DRAIN_SPRITE && !it.rows && it.tiled === undefined) continue;
+      const s = a.sprite(it.sprite, it.flip ?? (mirrored?.has(it) ? 1 : 0));
       if (!s) continue;
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
-      // The clip, in the component's own rows (its sprite canvas's when the two are the same size).
-      const clip = it.rows ? ([it.rows[0] - it.y, it.rows[1] - it.y] as [number, number]) : undefined;
-      if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha, clip);
-      else if (tiles(s, it.w, it.h)) sf.spriteTiled(s, x, y, it.w, it.h, alpha, clip);
-      else sf.spriteScaled(s, x, y, it.w, it.h, alpha, clip);
+      const rows = it.rows ?? (scroll && inScrollColumns(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
+      if (clipTo(sf, ox, oy, rows, it.cols)) {
+        if (s.canvasWidth === it.w && s.canvasHeight === it.h) sf.sprite(s, x, y, alpha);
+        else if (it.tiled ?? tiles(s, it.w, it.h)) sf.spriteTiled(s, x, y, it.w, it.h, alpha);
+        else sf.spriteScaled(s, x, y, it.w, it.h, alpha);
+      }
+      unclip(sf);
     } else if (it.k === 'item') {
       // Items in a scroll layer (the bank's) show only in its rows: recorded, or the rows beside a scrollbar.
       const rows = it.rows ?? (scroll && itemInScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
       if (rows && (rows[0] >= it.y + ICON_H || rows[1] <= it.y)) continue;
-      if (rows) [sf.clipTop, sf.clipBottom] = [oy + rows[0], oy + rows[1]];
-      drawItem(sf, a, { id: it.id, qty: it.qty }, x, y);
-      [sf.clipTop, sf.clipBottom] = [0, Infinity];
+      if (clipTo(sf, ox, oy, rows, it.cols)) drawItem(sf, a, { id: it.id, qty: it.qty }, x, y, it.qmode);
+      unclip(sf);
     }
     else if (it.k === 'engine') continue;
     else if (it.k === 'model') sf.pixels(a.widgetModels.sprite(it, undefined), x - MODEL_PAD, y - MODEL_PAD);
     else if (it.k === 'box') {
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
+      const rows = scroll && inScrollColumns(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null;
+      if (!clipTo(sf, ox, oy, rows)) {
+        unclip(sf);
+        continue;
+      }
       if (it.filled) sf.fillRect(x, y, it.w, it.h, it.colour, alpha);
       else {
         sf.fillRect(x, y, it.w, 1, it.colour, alpha);
@@ -167,28 +227,65 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
         sf.fillRect(x, y, 1, it.h, it.colour, alpha);
         sf.fillRect(x + it.w - 1, y, 1, it.h, it.colour, alpha);
       }
+      unclip(sf);
     } else {
       const f = a.font(it.font);
       if (!f) continue;
       // The rows a scroll layer shows of it: recorded, or the chatbox's message area (scrollArea).
-      const rows = it.rows ?? (scroll && chat && inScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
+      const rows = it.rows ?? (scroll && ((chat && inScrollArea(it, scroll)) || inScrollColumns(it, scroll)) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
       if (rows && (rows[0] >= it.y + it.h || rows[1] <= it.y)) continue;
-      // Wrapped to the component's width, as the client lays text out.
-      const lines = f.wrapTagged(it.text, it.w).slice(0, 64);
+      // Broken as the client breaks it: wrapped to the component's width unless it is one line high.
+      const lines = f.componentLines(it.text, it.w, it.h).slice(0, 64);
       const lh = lineHeight(f.ascent, it.h, lines.length);
-      const total = lh * lines.length;
-      // The client's text boxes: left/centre/right, top/centre/bottom (baseline from the box's top).
-      let base = it.yAlign === 0 ? y + f.ascent : it.yAlign === 1 ? y + Math.floor((it.h - total) / 2) + f.ascent : y + it.h - total + f.ascent;
-      if (rows) [sf.clipTop, sf.clipBottom] = [oy + rows[0], oy + rows[1]];
-      for (const line of lines) {
-        const w = f.taggedWidth(line);
-        const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + ((it.w - w) >> 1) : x + it.w - w;
-        f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
-        base += lh;
-      }
-      [sf.clipTop, sf.clipBottom] = [0, Infinity];
+      // The client's text boxes: left/centre/right, top/centre/bottom.
+      let base = f.firstBaseline(y, it.h, it.yAlign, lines.length, lh);
+      if (clipTo(sf, ox, oy, rows, it.cols))
+        for (const line of lines) {
+          const w = f.taggedWidth(line);
+          const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + (it.w >> 1) - (w >> 1) : x + it.w - w;
+          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
+          base += lh;
+        }
+      unclip(sf);
     }
   }
+}
+
+/** A sprite frame mirrored on its canvas: left to right (`h`), upside down (`v`). */
+export function flipFrame(s: SpriteFrame, h: boolean, v: boolean): SpriteFrame {
+  const rgba = new Uint8ClampedArray(s.rgba.length);
+  for (let y = 0; y < s.height; y++)
+    for (let x = 0; x < s.width; x++) {
+      const from = (y * s.width + x) * 4;
+      const to = ((v ? s.height - 1 - y : y) * s.width + (h ? s.width - 1 - x : x)) * 4;
+      rgba.set(s.rgba.subarray(from, from + 4), to);
+    }
+  return {
+    ...s,
+    offsetX: h ? s.canvasWidth - s.offsetX - s.width : s.offsetX,
+    offsetY: v ? s.canvasHeight - s.offsetY - s.height : s.offsetY,
+    rgba,
+  };
+}
+
+/**
+ * Older recordings don't say which sprites the client mirrors. A tab or button drawn from three pieces in
+ * a row (the same size, at one height), its two ends the same sprite, has its right end mirrored: the
+ * game draws them so.
+ */
+export function guessMirrored(items: readonly SideItem[]): Set<SideItem> {
+  const out = new Set<SideItem>();
+  const at = new Map<string, SideItem>();
+  for (const it of items) if (it.k === 'sprite') at.set(`${it.x}:${it.y}:${it.w}:${it.h}:${it.sprite}`, it);
+  for (const it of items) {
+    if (it.k !== 'sprite' || it.w < 2) continue;
+    const end = at.get(`${it.x + 2 * it.w}:${it.y}:${it.w}:${it.h}:${it.sprite}`);
+    if (!end) continue;
+    // A different sprite between them (a run of one sprite is a tiled edge, not a capped piece).
+    const middle = items.some((m) => m.k === 'sprite' && m.x === it.x + it.w && m.y === it.y && m.w === it.w && m.h === it.h && m.sprite !== it.sprite && m.opacity === it.opacity);
+    if (middle) out.add(end);
+  }
+  return out;
 }
 
 /** Decoded sprites, fonts and item icons, built on first use from prefetched groups. */
@@ -227,8 +324,16 @@ export class HudAssets {
     return this.sprites.get(id) ?? null;
   }
 
-  sprite(id: number): SpriteFrame | undefined {
-    return this.frames(id)?.[0];
+  private readonly flipped = new Map<string, SpriteFrame>();
+
+  /** A sprite's first frame; `flip` 1 mirrors it left to right, 2 upside down (3 both). */
+  sprite(id: number, flip = 0): SpriteFrame | undefined {
+    const s = this.frames(id)?.[0];
+    if (!s || !(flip & 3)) return s;
+    const key = `${id}:${flip & 3}`;
+    let f = this.flipped.get(key);
+    if (!f) this.flipped.set(key, (f = flipFrame(s, (flip & 1) !== 0, (flip & 2) !== 0)));
+    return f;
   }
 
   font(id: number): GlyphFont | null {
@@ -266,6 +371,15 @@ export class HudAssets {
       this.icons.set(key, out);
     }
     return this.icons.get(key) ?? undefined;
+  }
+
+  /** Whether an item stacks (its definition's flag). */
+  stackable(id: number): boolean {
+    try {
+      return iconSpec(this.cache, id, 1).stackable;
+    } catch {
+      return false;
+    }
   }
 
   showsStack(id: number, qty: number): boolean {
@@ -408,7 +522,8 @@ export const MISSING_QTY = 2147483647;
 /** How opaque the client draws a placeholder's item. */
 const PLACEHOLDER_ALPHA = 128;
 
-function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number): void {
+/** `qmode`: when the component writes the quantity (0 never, 1 always, 2 for stackable items), when recorded. */
+function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number, qmode?: number): void {
   if (it.id < 0) return;
   // Bank placeholders and slots for items not held: the item faded, no number.
   if (it.qty >= MISSING_QTY || it.qty <= 0 || a.placeholder(it.id)) {
@@ -416,7 +531,7 @@ function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number):
     return;
   }
   sf.pixels(a.icon(it.id, it.qty), x, y);
-  if (a.showsStack(it.id, it.qty)) {
+  if (qmode === undefined ? a.showsStack(it.id, it.qty) : qmode === 1 || (qmode === 2 && a.stackable(it.id))) {
     const f = a.font(FONT.P11);
     const { text, color } = stackText(it.qty);
     f?.draw(sf, text, x, y + 9, color);
@@ -603,7 +718,10 @@ export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] 
     const [x, y] = map(p.x, p.y);
     const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
     const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
-    out.push({ x: Math.round(x * layout.scale), y: Math.round(y * layout.scale), surface: cursorSurface(layout.cursor, icon) });
+    // Stretched mode: the game's canvas showed bigger than it is, the system's cursor did not.
+    const ui = frame.state.ui;
+    const size = ui?.shownWidth ? Math.max(0.2, Math.min(1, ui.canvas[0] / ui.shownWidth)) : 1;
+    out.push({ x: Math.round(x * layout.scale), y: Math.round(y * layout.scale), surface: cursorSurface(layout.cursor, icon, size) });
   }
   return out;
 }
@@ -787,7 +905,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     // Layers in the client's drawing order: a run of items joins the last layer on its anchor unless a
     // later layer (another anchor) overlaps it, so what the client drew on top stays on top.
     type Box = [number, number, number, number];
-    const layers: { anchor: number; box: Box; runs: { items: SideItem[]; scroll: ScrollArea | null; chat: boolean }[] }[] = [];
+    const layers: { anchor: number; box: Box; runs: { items: SideItem[]; scroll: ScrollArea | null; chat: boolean; mirrored: ReadonlySet<SideItem> | undefined }[] }[] = [];
     const overlaps = (b: Box, c: Box) => b[0] < c[2] && c[0] < b[2] && b[1] < c[3] && c[1] < b[3];
     const layerFor = (anchor: number, box: Box) => {
       for (let i = layers.length - 1; i >= 0; i--) {
@@ -811,13 +929,15 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     for (const g of groups) {
       const items = st.side.get(g)!;
       const anchors = anchorsOf.get(g)!;
-      const scroll = scrollArea(items);
+      const exact = exactClips(items);
+      const scroll = exact ? null : scrollColumns(scrollArea(items), items);
+      const mirrored = exact ? undefined : guessMirrored(items);
       // Runs of items on one anchor, in order.
       for (let i = 0; i < items.length; ) {
         let j = i;
         while (j < items.length && anchors[j] === anchors[i]) j++;
         const run = items.slice(i, j);
-        layerFor(anchors[i], itemsBox(run)).runs.push({ items: run, scroll, chat: g === CHATBOX_GROUP });
+        layerFor(anchors[i], itemsBox(run)).runs.push({ items: run, scroll, chat: g === CHATBOX_GROUP, mirrored });
         i = j;
       }
     }
@@ -836,7 +956,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       if (budget.left < area) break;
       budget.left -= area;
       const sf = new Surface(x1 - x0, y1 - y0);
-      for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat);
+      for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat, r.mirrored);
       drawnLayers.push({ anchor: l.anchor, x: x0, y: y0, surface: sf });
     }
     a.uiMemo = { key, layers: drawnLayers };

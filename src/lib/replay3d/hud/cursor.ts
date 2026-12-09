@@ -31,12 +31,51 @@ function artSurface(name: string): Surface | null {
   return sf;
 }
 
-/** The cursor for a recorded style (null/unknown/custom image: the gold arrow); `weapon` is the wielded item's icon. */
-export function cursorSurface(style: CursorStyle | null | undefined, weapon?: PixelSprite): Surface {
+/**
+ * The cursor for a recorded style (null/unknown/custom image: the gold arrow); `weapon` is the wielded
+ * item's icon. `size` (0-1): the cursor against the interface, under 1 when the game was stretched (the
+ * system draws the cursor at its own size, not stretched with the game).
+ */
+export function cursorSurface(style: CursorStyle | null | undefined, weapon?: PixelSprite, size = 1): Surface {
+  let sf: Surface;
   if (style === 'EQUIPPED_WEAPON' && weapon) {
-    const sf = new Surface(weapon.width, weapon.height);
+    sf = new Surface(weapon.width, weapon.height);
     sf.pixels(weapon, 0, 0);
-    return sf;
-  }
-  return (style && style !== 'EQUIPPED_WEAPON' && style !== 'CUSTOM_IMAGE' ? artSurface(style) : null) ?? artSurface('RS3_GOLD')!;
+  } else sf = (style && style !== 'EQUIPPED_WEAPON' && style !== 'CUSTOM_IMAGE' ? artSurface(style) : null) ?? artSurface('RS3_GOLD')!;
+  return size < 0.99 ? shrunk(sf, size) : sf;
+}
+
+const shrunkOf = new WeakMap<Surface, Map<number, Surface>>();
+
+/** A surface made smaller by `f` (0-1), each pixel the average of what it covers; kept per size. Its top-left (the cursor's point) stays put. */
+export function shrunk(sf: Surface, f: number): Surface {
+  const w = Math.max(1, Math.round(sf.width * f));
+  const h = Math.max(1, Math.round(sf.height * f));
+  let sizes = shrunkOf.get(sf);
+  if (!sizes) shrunkOf.set(sf, (sizes = new Map()));
+  const hit = sizes.get(w * 4096 + h);
+  if (hit) return hit;
+  const out = new Surface(w, h);
+  const d = sf.data;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const [x0, x1] = [Math.floor((x * sf.width) / w), Math.max(Math.floor((x * sf.width) / w) + 1, Math.floor(((x + 1) * sf.width) / w))];
+      const [y0, y1] = [Math.floor((y * sf.height) / h), Math.max(Math.floor((y * sf.height) / h) + 1, Math.floor(((y + 1) * sf.height) / h))];
+      // Alpha-weighted, so the clear pixels around the art don't darken its edge.
+      let [r, g, b, a, n] = [0, 0, 0, 0, 0];
+      for (let yy = y0; yy < y1; yy++)
+        for (let xx = x0; xx < x1; xx++) {
+          const i = (yy * sf.width + xx) * 4;
+          const al = d[i + 3];
+          r += d[i] * al;
+          g += d[i + 1] * al;
+          b += d[i + 2] * al;
+          a += al;
+          n++;
+        }
+      const o = (y * w + x) * 4;
+      if (a) [out.data[o], out.data[o + 1], out.data[o + 2], out.data[o + 3]] = [r / a, g / a, b / a, a / n];
+    }
+  sizes.set(w * 4096 + h, out);
+  return out;
 }

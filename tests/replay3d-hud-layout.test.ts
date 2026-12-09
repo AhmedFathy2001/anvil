@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
-import { anchorOf, enlargeFactor, groupAnchors, inScrollArea, itemInScrollArea, lineHeight, MISSING_QTY, recordedPoint, scrollArea, tiles } from '../src/lib/replay3d/hud/draw.ts';
-import { applyHudPatch, EMPTY_HUD, parseUiItems, type SideItem } from '../src/lib/replay3d/hud/state.ts';
+import { anchorOf, enlargeFactor, exactClips, flipFrame, groupAnchors, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, recordedPoint, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
+import { applyHudPatch, EMPTY_HUD, parseUiItems, steadyRebuilds, type SideItem } from '../src/lib/replay3d/hud/state.ts';
+import { shrunk } from '../src/lib/replay3d/hud/cursor.ts';
 import { Surface } from '../src/lib/replay3d/hud/surface.ts';
 import type { SpriteFrame } from '../src/lib/replay3d/hud/sprites.ts';
 
@@ -72,14 +73,87 @@ test('bank items: cut to the layer beside the scrollbar; the tab row above it is
 });
 
 test('text and items carry a recorded clip when the recording has one', () => {
-  const [t, i, plain] = parseUiItems([
-    [1, 10, 240, 486, 14, 495, 0, 0, 0, 0, 'x', 380, 494],
-    [2, 145, 511, 4151, 1, 79, 329],
+  const [t, i, plain, old] = parseUiItems([
+    [1, 10, 240, 486, 14, 495, 0, 0, 0, 0, 'x', 380, 494, 5, 496],
+    [2, 145, 511, 4151, 1, 2, 79, 329, 10, 540],
     [2, 145, 79, 4151, 1],
+    [1, 10, 240, 486, 14, 495, 0, 0, 0, 0, 'x', 380, 494],
   ]);
-  assert.deepEqual((t as { rows?: unknown }).rows, [380, 494]);
-  assert.deepEqual((i as { rows?: unknown }).rows, [79, 329]);
+  assert.deepEqual(t, { ...t, rows: [380, 494], cols: [5, 496] });
+  assert.deepEqual(i, { ...i, rows: [79, 329], cols: [10, 540], qmode: 2 });
   assert.equal((plain as { rows?: unknown }).rows, undefined);
+  assert.equal((plain as { qmode?: unknown }).qmode, undefined, 'older recordings: no quantity mode');
+  assert.deepEqual((old as { rows?: unknown }).rows, [380, 494], 'rows alone');
+});
+
+test('sprites: older rows-only clips, newer flags (tiled, mirrored) and full clips', () => {
+  const [old, plain, flagged, clipped] = parseUiItems([
+    [0, 1, 2, 30, 40, 1059, 0, 10, 20],
+    [0, 1, 2, 30, 40, 828, 0],
+    [0, 1, 2, 30, 40, 828, 0, 1 | 2],
+    [0, 1, 2, 30, 40, 828, 0, 0, 5, 25, 3, 9],
+  ]);
+  assert.deepEqual(old, { ...old, rows: [10, 20] });
+  assert.equal((old as { tiled?: unknown }).tiled, undefined);
+  assert.equal((plain as { tiled?: unknown }).tiled, undefined);
+  assert.deepEqual(flagged, { ...flagged, tiled: true, flip: 1 });
+  assert.deepEqual(clipped, { ...clipped, tiled: false, rows: [5, 25], cols: [3, 9] });
+  assert.equal(exactClips([plain]), false);
+  assert.equal(exactClips([clipped]), true);
+});
+
+test('text too short for two lines is never wrapped (the client draws a long title on one line)', () => {
+  const f = font();
+  assert.deepEqual(f.componentLines('The AFK Spot (13)', 84, 20), ['The AFK Spot (13)']);
+  assert.deepEqual(f.componentLines('The AFK Spot (13)', 84, 28), ['The AFK Spot', '(13)']);
+  assert.deepEqual(f.componentLines('a<br>b', 84, 14), ['a', 'b'], 'line breaks still break');
+  // Centred in a 20-high box: (20 - 12 - 0) / 2 + 12.
+  assert.equal(f.firstBaseline(100, 20, 1, 1, 12), 116);
+  assert.equal(f.firstBaseline(100, 20, 0, 1, 12), 112);
+  assert.equal(f.firstBaseline(100, 20, 2, 1, 12), 120);
+});
+
+test('a list scrolled below its scrollbar: rows in its columns are cut, buttons under it are not', () => {
+  const row = (y: number, text: string): SideItem => ({ k: 'text', x: 725, y, w: 133, h: 15, font: 494, colour: 0, xAlign: 0, yAlign: 1, shadow: false, text });
+  const bar = (y: number, sprite: number): SideItem => ({ k: 'sprite', x: 859, y, w: 16, h: 16, sprite, opacity: 0 });
+  const button: SideItem = { k: 'text', x: 711, y: 468, w: 80, h: 32, font: 495, colour: 0, xAlign: 1, yAlign: 1, shadow: true, text: 'Leave' };
+  const items = [row(307, 'a'), row(322, 'b'), row(472, 'Tartaros'), bar(307, 773), bar(442, 788), button];
+  const s = scrollColumns(scrollArea(items), items)!;
+  assert.equal(inScrollColumns(items[2], s), true, 'scrolled out of view');
+  assert.equal(inScrollColumns(button, s), false);
+  assert.equal(inScrollColumns(items[0], s), false, 'in view');
+});
+
+test('a tab of three pieces has its right end mirrored; a tiled edge does not', () => {
+  const p = (x: number, sprite: number): SideItem => ({ k: 'sprite', x, y: 244, w: 20, h: 26, sprite, opacity: 0 });
+  const tab = [p(700, 6325), p(720, 6326), p(740, 6325)];
+  assert.deepEqual([...guessMirrored(tab)], [tab[2]]);
+  assert.equal(guessMirrored([p(700, 5), p(720, 5), p(740, 5)]).size, 0);
+  const s = { canvasWidth: 4, canvasHeight: 1, offsetX: 0, offsetY: 0, width: 3, height: 1, rgba: new Uint8ClampedArray([1, 0, 0, 255, 2, 0, 0, 255, 3, 0, 0, 255]) };
+  const f = flipFrame(s, true, false);
+  assert.equal(f.offsetX, 1);
+  assert.deepEqual([...f.rgba].filter((_, i) => i % 4 === 0), [3, 2, 1]);
+});
+
+test('an interface half rebuilt for one tick keeps the tick before; pieces gone for one tick come back', () => {
+  const box = (y: number): SideItem => ({ k: 'box', x: 0, y, w: 10, h: 10, colour: 0, opacity: 0, filled: true });
+  const full = Array.from({ length: 10 }, (_, i) => box(i * 10));
+  const at = (items: SideItem[]) => ({ ...EMPTY_HUD, side: new Map([[701, items]]) });
+  const [, half] = steadyRebuilds([at(full), at(full.slice(0, 3)), at(full)]);
+  assert.equal(half.side.get(701), full);
+  const [, gap] = steadyRebuilds([at(full), at([...full.slice(0, 4), ...full.slice(5)]), at(full)]);
+  assert.deepEqual(gap.side.get(701), full, 'put back in its place');
+  const [, closed] = steadyRebuilds([at(full), at(full.slice(0, 3)), at(full.slice(0, 3))]);
+  assert.equal(closed.side.get(701)!.length, 3, 'a change that stays is kept');
+});
+
+test('the cursor shrinks by the stretch the game was shown at', () => {
+  const sf = new Surface(32, 32);
+  sf.fillRect(0, 0, 32, 32, 0xffffff);
+  const small = shrunk(sf, 0.5);
+  assert.equal(small.width, 16);
+  assert.equal(small.data[3], 255);
+  assert.equal(applyHudPatch(EMPTY_HUD, { cv: [914, 539, 400, 2285] } as never).ui?.shownWidth, 2285);
 });
 
 test('a row clip stops drawing outside it', () => {

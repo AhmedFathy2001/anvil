@@ -50,7 +50,7 @@ export interface HudState {
    * The whole interface as the client drew it (newest recordings), else null: the canvas size, and the
    * open interfaces (in `side`, by group) in the order the client draws them.
    */
-  ui: { canvas: readonly [number, number]; order: readonly number[]; mapZoom?: number } | null;
+  ui: { canvas: readonly [number, number]; order: readonly number[]; mapZoom?: number; shownWidth?: number } | null;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
@@ -65,12 +65,17 @@ export interface HudState {
  * item (icon and quantity), or a box (colour, opacity, filled).
  */
 export type SideItem =
-  /** `rows`: the canvas rows [top, bottom) a layer above cuts it to (an orb's drained part), when it does. */
-  | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number] }
-  /** Text `rows`: the canvas rows [top, bottom) a scroll layer above shows of it, when it cuts it (newer recordings). */
-  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number] }
-  /** Item `rows`: as text's (newer recordings). */
-  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number] }
+  /**
+   * `rows`: the canvas rows [top, bottom) a layer above cuts it to (an orb's drained part), when it does;
+   * `cols` the columns [left, right) (newer recordings). `tiled`: whether the client tiles the sprite over
+   * the component rather than stretching it (newer recordings; else guessed, see draw.ts tiles). `flip`:
+   * 1 mirrored left to right, 2 upside down (newer recordings; a tab's right end is its left end mirrored).
+   */
+  | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number]; cols?: [number, number]; tiled?: boolean; flip?: number }
+  /** Text `rows` and `cols`: as a sprite's, what a scroll layer above shows of it when it cuts it (newer recordings). */
+  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
+  /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when stackable), when recorded. */
+  | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
   | { k: 'engine'; x: number; y: number; w: number; h: number; content: number; sprite: number }
@@ -161,10 +166,18 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
     for (const e of v.slice(0, 3000)) {
       if (!Array.isArray(e)) continue;
       const [k, x, y] = [n(e[0]), pos(e[1]), pos(e[2])];
-      if (k === 0) items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(e.length >= 9 ? { rows: [n(e[7]), n(e[8])] as [number, number] } : {}) });
-      else if (k === 1 && typeof e[10] === 'string')
-        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...(e.length >= 13 ? { rows: [n(e[11]), n(e[12])] as [number, number] } : {}) });
-      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 7 ? { rows: [n(e[5]), n(e[6])] as [number, number] } : {}) });
+      // Newer recordings: a sprite's tiling flag, an item's quantity mode, and, when a layer cuts it, its
+      // clip as rows [top, bottom) and columns [left, right). Older ones sent rows alone (no flag).
+      const clip = (at: number) => (e.length >= at + 4 ? { rows: [n(e[at]), n(e[at + 1])] as [number, number], cols: [n(e[at + 2]), n(e[at + 3])] as [number, number] } : e.length >= at + 2 ? { rows: [n(e[at]), n(e[at + 1])] as [number, number] } : {});
+      if (k === 0) {
+        // Old: 7 entries, or 9 with rows. New: 8 (with flags: 1 tiled, 2 and 4 mirrored across and down), or 12 with the clip.
+        const flagged = e.length % 2 === 0;
+        const f = n(e[7]);
+        items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(flagged ? { tiled: (f & 1) === 1, ...((f & 6) !== 0 ? { flip: (f >> 1) & 3 } : {}), ...clip(8) } : clip(7)) });
+      } else if (k === 1 && typeof e[10] === 'string')
+        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
+      // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip.
+      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
@@ -345,7 +358,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     const order = Array.isArray(raw.wo) ? raw.wo.slice(0, 300).map(n) : (prev.ui?.order ?? []);
     // The minimap zoom (pixels a tile, x100; newer clips), kept sane.
     const z = Array.isArray(raw.cv) && typeof raw.cv[2] === 'number' ? Math.max(2, Math.min(8, raw.cv[2] / 100)) : prev.ui?.mapZoom;
-    next.ui = { canvas: [w, h], order, ...(z ? { mapZoom: z } : {}) };
+    // The width the canvas showed at (newer clips; bigger in stretched mode, where the mouse cursor is not stretched).
+    const sw = Array.isArray(raw.cv) && typeof raw.cv[3] === 'number' ? Math.max(1, Math.min(4 * MAX_CANVAS[0], n(raw.cv[3]))) : Array.isArray(raw.cv) ? undefined : prev.ui?.shownWidth;
+    next.ui = { canvas: [w, h], order, ...(z ? { mapZoom: z } : {}), ...(sw ? { shownWidth: sw } : {}) };
     next.sideSeen = true;
   }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
@@ -383,6 +398,63 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
   const out: HudState[] = [];
   let s = EMPTY_HUD;
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f)), f))));
+  return steadyRebuilds(out);
+}
+
+/** At most this share of an interface's pieces left for one tick reads as the client rebuilding it. */
+const REBUILD_SHARE = 0.5;
+/** Pieces of one interface put back at most, a tick (more is a different interface). */
+const GAP_MAX = 400;
+
+const pieceKey = (it: SideItem) => JSON.stringify(it);
+
+/**
+ * `now` with the pieces that `before` and `after` both hold but `now` lacks put back, each after the
+ * piece it followed in `before`; `now` itself when none are missing.
+ */
+function fillGap(before: readonly SideItem[], now: readonly SideItem[], after: readonly SideItem[]): readonly SideItem[] {
+  const has = new Set(now.map(pieceKey));
+  const later = new Set(after.map(pieceKey));
+  const missing = new Set(before.map(pieceKey).filter((k) => !has.has(k) && later.has(k)));
+  if (!missing.size || missing.size > GAP_MAX) return now;
+  // Walk `before` in order: a missing piece goes in after the last piece of `now` seen so far.
+  const at = new Map(now.map((it, i) => [pieceKey(it), i]));
+  const inserts = new Map<number, SideItem[]>();
+  let last = -1;
+  for (const it of before) {
+    const k = pieceKey(it);
+    if (at.has(k)) last = Math.max(last, at.get(k)!);
+    else if (missing.has(k)) inserts.set(last, [...(inserts.get(last) ?? []), it]);
+  }
+  const out: SideItem[] = [...(inserts.get(-1) ?? [])];
+  now.forEach((it, i) => out.push(it, ...(inserts.get(i) ?? [])));
+  return out;
+}
+
+/**
+ * The client rebuilds some interfaces in steps (the clan tab clears its member list and fills it a
+ * frame later; switching side tabs redraws the chatbox without its background for a frame): a tick read
+ * between them holds the interface part gone, and the replay would hold that for a whole tick. An
+ * interface down to at most half of its pieces for one tick, between ticks that hold twice as many,
+ * keeps the tick before's; pieces missing for one tick only, the same before and after, are put back.
+ */
+export function steadyRebuilds(out: HudState[]): HudState[] {
+  for (let i = 1; i + 1 < out.length; i++) {
+    const [before, now, after] = [out[i - 1].side, out[i].side, out[i + 1].side];
+    if (now === before) continue;
+    let side: Map<number, readonly SideItem[]> | null = null;
+    for (const [g, items] of now) {
+      const b = before.get(g);
+      const a = after.get(g);
+      if (!b || !a || items === b || a === items) continue;
+      if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
+      else {
+        const filled = fillGap(b, items, a);
+        if (filled !== items) (side ??= new Map(now)).set(g, filled);
+      }
+    }
+    if (side) out[i] = { ...out[i], side };
+  }
   return out;
 }
 
