@@ -3,7 +3,7 @@
 import { nextSlotAfter } from '@/lib/missionSchedule';
 import { isModeKey } from '@/lib/worldModes';
 import { cleanChatTag } from '@/lib/eventChatRules';
-import { type BattleshipRules, type EliminationRules, type TerritoryRules, gameModeRulesError, parseBattleship, parseElimination, parseTerritory } from '@/lib/gameModes/rules';
+import { type BattleshipRules, type EliminationRules, type SnakesRules, type TerritoryRules, gameModeRulesError, parseBattleship, parseElimination, parseSnakes, parseTerritory } from '@/lib/gameModes/rules';
 
 // Per-event game rules — the third axis on top of (format, scoringMode). Stored as JSON in
 // `events.rules` (NULL = classic behaviour). Rules decide HOW tiles become playable (the reveal
@@ -235,6 +235,8 @@ export interface EventRules {
   territory?: TerritoryRules;
   /** An ELIMINATION (lib/gameModes): short rounds, the bottom teams go out. Absent = not one. */
   elimination?: EliminationRules;
+  /** SHORTCUTS AND SKULLS (lib/gameModes/snakes): a road of tiles, a die, shortcuts up and skulls back. Absent = not one. */
+  snakes?: SnakesRules;
   /**
    * Game modes (lib/worldModes keys: 'leagues', 'deadman', …) whose worlds COUNT on this board.
    * Empty, the default: a kill or drop on any game-mode world is another save's, and the board
@@ -803,6 +805,7 @@ export function parseEventRules(raw: string | null | undefined): EventRules {
     ...(parseBattleship(obj.battleship) ? { battleship: parseBattleship(obj.battleship)! } : {}),
     ...(parseTerritory(obj.territory) ? { territory: parseTerritory(obj.territory)! } : {}),
     ...(parseElimination(obj.elimination) ? { elimination: parseElimination(obj.elimination)! } : {}),
+    ...(parseSnakes(obj.snakes) ? { snakes: parseSnakes(obj.snakes)! } : {}),
     ...(Object.keys(parseTierBonus(obj.tierBonus)).length ? { tierBonus: parseTierBonus(obj.tierBonus) } : {}),
   };
 }
@@ -1061,6 +1064,7 @@ export function validateEventRules(input: unknown): { rules: string | null } | {
     !canonical.battleship &&
     !canonical.territory &&
     !canonical.elimination &&
+    !canonical.snakes &&
     canonical.tierBonus == null &&
     // WITHOUT THIS the toggles are wiped by any other rules edit. "Default" here means "storing
     // nothing loses nothing", and a board that has switched a sign-up section on or off has said

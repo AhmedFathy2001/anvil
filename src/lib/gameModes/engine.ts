@@ -1,5 +1,5 @@
 // The game mode engine (lib/gameModes): what the lifecycle tick, the scoreboard and the end step ask of
-// battleship, territory war and elimination. Each mode keeps its own state in its own tables and its
+// battleship, territory war, elimination and shortcuts and skulls. Each mode keeps its own state in its own tables and its
 // own module (battleshipDb / territoryDb / eliminationDb); this file only dispatches.
 //
 // clan-scope: global -- the tick is cron-driven and spans clans by design, like the lifecycle.
@@ -16,6 +16,7 @@ import { gameModeOf } from '@/lib/gameModes/rules';
 import { battleshipBonus, battleshipTick } from '@/lib/gameModes/battleshipDb';
 import { territoryBonus, territoryTick } from '@/lib/gameModes/territoryDb';
 import { eliminationEndOrder, eliminationTick } from '@/lib/gameModes/eliminationDb';
+import { snakesEndOrder, snakesTick } from '@/lib/gameModes/snakesDb';
 
 export type GameModeEvent = typeof events.$inferSelect;
 
@@ -34,7 +35,7 @@ export async function processGameModes(nowMs: number): Promise<void> {
       notPractice(),
       eq(events.endNotified, 0),
       sql`${events.forceEndedAt} is null`,
-      sql`${events.rules} ~ '"(battleship|territory|elimination)"'`,
+      sql`${events.rules} ~ '"(battleship|territory|elimination|snakes)"'`,
     ));
   for (const event of rows) {
     const rules = parseEventRules(event.rules);
@@ -42,6 +43,7 @@ export async function processGameModes(nowMs: number): Promise<void> {
       if (rules.battleship) await battleshipTick(event, rules.battleship, nowMs);
       else if (rules.territory) await territoryTick(event, rules.territory, nowMs);
       else if (rules.elimination) await eliminationTick(event, rules.elimination, nowMs);
+      else if (rules.snakes) await snakesTick(event, rules.snakes, nowMs);
     } catch (err) {
       log.warn('game-modes.tick-failed', { eventId: event.id, mode: gameModeOf(rules) }, err);
     }
@@ -64,6 +66,7 @@ export async function modeBonusFor(eventId: number, rules: EventRules, nowMs = D
  * by the round they went out). Null = rank by score as usual.
  */
 export async function gameModeEndOrder(eventId: number, rules: EventRules): Promise<number[] | null> {
+  if (rules.snakes) return snakesEndOrder(eventId).catch(() => null);
   if (!rules.elimination) return null;
   return eliminationEndOrder(eventId).catch(() => null);
 }

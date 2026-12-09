@@ -185,6 +185,7 @@ function activeRunPreset(startIso: string, endIso: string): 'weekend' | 'week' |
 const GAME_MODE_DEFAULTS: Partial<Record<Mode, string[]>> = {
   battleship: ['Fleets of 5, 4, 3 and 2', 'Captains place them, or one tap for random', 'Team suggests targets, captain calls 3 at a time', '2 points a hit, 5 more for a sink', 'Ends when one fleet is left'],
   territory: ['11 regions with a challenge each', 'Homes dealt at random, spread apart', 'Regions change hands the moment they are beaten', '1 point an hour per region, area bonuses on'],
+  snakes: ['Shortcuts and skulls placed along the road for you', 'The die rolls by itself when a tile is done', 'Each shortcut and skull works once, 3 per team at most', 'Some steps hand out a Ring of life', 'First team over the line ends it'],
   elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Leave the end blank: it runs exactly its rounds', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
 };
 
@@ -694,6 +695,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
           ...(mode === 'territory' ? { rules: { territory: {} } } : {}),
           ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
+          ...(mode === 'snakes' ? { rules: { snakes: {} } } : {}),
           ...(effectivePolicy && !gameMode
             ? {
                 rules: {

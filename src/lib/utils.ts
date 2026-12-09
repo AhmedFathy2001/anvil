@@ -120,6 +120,7 @@ export function eventModeLabel(
     case 'battleship': return 'Battleship';
     case 'territory': return 'Territory war';
     case 'elimination': return 'Elimination';
+    case 'snakes': return 'Shortcuts and skulls';
     default: return 'Bingo';
   }
 }

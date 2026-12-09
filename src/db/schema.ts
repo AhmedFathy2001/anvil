@@ -1410,6 +1410,32 @@ export const eliminationMoves = pgTable('elimination_moves', {
   index('elimination_moves_event_idx').on(table.eventId),
 ]);
 
+// SHORTCUTS AND SKULLS (lib/gameModes/snakes): where each team stands on the road. `step` 0 is the
+// start, before the first roll; `arrivedAt` is when the team reached the step it is on (the stuck
+// timer and the captain's roll window count from it). The last roll is kept so the board can play
+// the move. Which shortcuts and skulls a team used lives in game_mode_log (kinds 'shortcut',
+// 'knocked', 'saved', subject = the jump's step), so the log is the one record of a jump's uses.
+export const snakesTeams = pgTable('snakes_teams', {
+  id: serial('id').primaryKey(),
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  teamId: integer('team_id').notNull().references(() => teams.id, { onDelete: 'cascade' }),
+  step: integer('step').notNull().default(0),
+  rings: integer('rings').notNull().default(0),
+  arrivedAt: text('arrived_at').notNull(),
+  finishedAt: text('finished_at'),
+  // 1 = first over the line.
+  place: integer('place'),
+  lastRoll: integer('last_roll'),
+  lastFrom: integer('last_from'),
+  // Where the die put the team, before a shortcut or skull moved it.
+  lastLanded: integer('last_landed'),
+  lastJumpFrom: integer('last_jump_from'),
+  lastAt: text('last_at'),
+}, (table) => [
+  uniqueIndex('snakes_teams_team_unique').on(table.teamId),
+  index('snakes_teams_event_idx').on(table.eventId),
+]);
+
 // What happened in a game mode, for the board's feed, Discord and the recap: a shot, a sink, a
 // capture, a cut. `kind` names it; the ids say who and where; `text` is the sentence as posted.
 export const gameModeLog = pgTable('game_mode_log', {

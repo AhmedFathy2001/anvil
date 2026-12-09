@@ -144,7 +144,8 @@ export async function resolveChoices(ids: number[]): Promise<void> {
 export type GameModeLogKind =
   | 'shot' | 'hit' | 'sunk' | 'repair' | 'sonar' | 'fleet' | 'fleet-out' | 'call'
   | 'capture' | 'home' | 'area'
-  | 'cut' | 'cut-undone' | 'move' | 'round';
+  | 'cut' | 'cut-undone' | 'move' | 'round'
+  | 'roll' | 'shortcut' | 'knocked' | 'saved' | 'ring' | 'finish' | 'swap' | 'staff';
 
 export interface GameModeLogEntry {
   kind: GameModeLogKind;
@@ -184,7 +185,7 @@ export async function gameModeLogCounts(eventId: number): Promise<{ kind: string
     .groupBy(gameModeLog.kind, gameModeLog.teamId);
 }
 
-const MODE_COLOR = { battleship: 0x3f8fc4, territory: 0xc94f3d, elimination: 0xe0aa1e } as const;
+const MODE_COLOR = { battleship: 0x3f8fc4, territory: 0xc94f3d, elimination: 0xe0aa1e, snakes: 0x7be08a } as const;
 
 /**
  * A game mode post in the event's Discord channel (post type 'gameMode', so a clan can switch it off

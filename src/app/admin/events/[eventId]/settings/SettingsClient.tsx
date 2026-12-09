@@ -12,6 +12,7 @@ import TierBonusPanel from '../TierBonusPanel';
 import BattleshipSettingsPanel from '../BattleshipSettingsPanel';
 import TerritorySettingsPanel from '../TerritorySettingsPanel';
 import EliminationSettingsPanel from '../EliminationSettingsPanel';
+import SnakesSettingsPanel from '../SnakesSettingsPanel';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
@@ -602,6 +603,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
             {mode === 'battleship' && <BattleshipSettingsPanel event={currentEvent} tiles={boardTileRows} />}
             {mode === 'territory' && <TerritorySettingsPanel event={currentEvent} tiles={boardTileRows} />}
             {mode === 'elimination' && <EliminationSettingsPanel event={currentEvent} tiles={boardTileRows} />}
+            {mode === 'snakes' && <SnakesSettingsPanel event={currentEvent} tiles={boardTileRows} />}
           </div>
         );
       })()}

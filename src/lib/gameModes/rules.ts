@@ -1,4 +1,4 @@
-// Game mode rules: battleship, territory war and elimination. Each is ONE key on events.rules
+// Game mode rules: battleship, territory war, elimination and shortcuts and skulls. Each is ONE key on events.rules
 // (lib/eventRules parses and validates through here), so a mode is a preset plus its key, and lives
 // in the tabs hosts already use. Pure: no db, so the create form, the settings panels and the tests
 // read the same defaults.
@@ -88,6 +88,49 @@ export interface EliminationRules {
   undoMinutes: number;
 }
 
+/** How often one shortcut or skull works: for everyone every time, once for each team, or once in all. */
+export type SnakesUse = 'any' | 'team' | 'once';
+/** Where Rings of life come from: none, some steps hand one out, or one for every team at the start. */
+export type SnakesRing = 'off' | 'tiles' | 'start';
+/** The art and name a jump square shows (lib/gameModes/snakes JUMP_KINDS). */
+export type SnakesJumpKind = 'fairy_ring' | 'spirit_tree' | 'glider' | 'agility' | 'draynor' | 'pker' | 'dragons' | 'jad' | 'zuk';
+
+/** One jump square: land on `from` and you go to `to` (up: a shortcut, down: a skull). */
+export interface SnakesJump {
+  from: number;
+  to: number;
+  kind: SnakesJumpKind;
+}
+
+export interface SnakesRules {
+  /**
+   * The jump squares, by step (1 = the first tile in board order). Empty (the default) = placed for
+   * you from the tile count (lib/gameModes/snakes placeJumps). Every jump square still has a tile
+   * under it, played once the jump is used up or no longer works for the team.
+   */
+  jumps: SnakesJump[];
+  /** 'tiles': steps whose tile hands out a Ring of life. Empty = placed for you. */
+  ringSteps: number[];
+  /** Each shortcut can be taken: 'any' number of times, once per 'team', or 'once' then it closes. */
+  shortUse: SnakesUse;
+  /** Most shortcuts one team takes. 0 = no limit. Past it, a team walks over them. */
+  shortCap: number;
+  /** Each skull knocks back: every team every time ('any'), each team once ('team'), or 'once' then it is gone. */
+  skullUse: SnakesUse;
+  /** Most knock-backs one team takes. 0 = no limit. Past it, skulls leave that team alone. */
+  skullCap: number;
+  /** Rings of life: each one saves a team from one skull. */
+  ring: SnakesRing;
+  /** 'over' (default): walking past the last step finishes. 'exact': you must land exactly on the finish. */
+  finish: 'over' | 'exact';
+  /** 'auto' (default): a team rolls the moment its tile is done. 'captain': the captain presses Roll; it rolls itself after an hour. */
+  roll: 'auto' | 'captain';
+  /** Hours on one tile before the captain may swap it for the step behind (it swaps itself an hour later). 0 = never. */
+  stuckHours: number;
+  /** The event ends when the first team finishes (default). Off: the rest keep racing for places. */
+  endOnFinish: boolean;
+}
+
 export const DEFAULT_BATTLESHIP: BattleshipRules = {
   fleet: [5, 4, 3, 2],
   placement: 'captain',
@@ -118,6 +161,24 @@ export const DEFAULT_ELIMINATION: EliminationRules = {
   draftMinutes: 30,
   undoMinutes: 15,
 };
+
+export const DEFAULT_SNAKES: SnakesRules = {
+  jumps: [],
+  ringSteps: [],
+  shortUse: 'once',
+  shortCap: 3,
+  skullUse: 'once',
+  skullCap: 3,
+  ring: 'tiles',
+  finish: 'over',
+  roll: 'auto',
+  stuckHours: 6,
+  endOnFinish: true,
+};
+
+export const SNAKES_JUMP_KINDS: readonly SnakesJumpKind[] = ['fairy_ring', 'spirit_tree', 'glider', 'agility', 'draynor', 'pker', 'dragons', 'jad', 'zuk'];
+/** The most steps a road can have (one tile each). */
+export const SNAKES_MAX_STEPS = 200;
 
 export const BATTLESHIP_SHIP_MIN = 2;
 export const BATTLESHIP_SHIP_MAX = 6;
@@ -198,9 +259,45 @@ export function parseElimination(raw: unknown): EliminationRules | null {
   };
 }
 
+/** Parse a stored rules.snakes. Null when absent. Jumps are only shape-checked here; the road's length checks the rest (lib/gameModes/snakes). */
+export function parseSnakes(raw: unknown): SnakesRules | null {
+  const o = obj(raw);
+  if (!o) return raw === true ? DEFAULT_SNAKES : null;
+  const jumps: SnakesJump[] = [];
+  const seen = new Set<number>();
+  if (Array.isArray(o.jumps)) {
+    for (const j of o.jumps.slice(0, 60)) {
+      const jo = obj(j);
+      if (!jo) continue;
+      const from = jo.from, to = jo.to;
+      if (typeof from !== 'number' || typeof to !== 'number' || !Number.isInteger(from) || !Number.isInteger(to)) continue;
+      if (from < 1 || to < 1 || from > SNAKES_MAX_STEPS || to > SNAKES_MAX_STEPS || from === to || seen.has(from)) continue;
+      const kind = SNAKES_JUMP_KINDS.includes(jo.kind as SnakesJumpKind) ? (jo.kind as SnakesJumpKind) : to > from ? 'fairy_ring' : 'pker';
+      seen.add(from);
+      jumps.push({ from, to, kind });
+    }
+  }
+  const ringSteps = Array.isArray(o.ringSteps)
+    ? [...new Set(o.ringSteps.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= SNAKES_MAX_STEPS))].slice(0, 40)
+    : [];
+  return {
+    jumps: jumps.sort((a, b) => a.from - b.from),
+    ringSteps: ringSteps.sort((a, b) => a - b),
+    shortUse: oneOf(o.shortUse, ['any', 'team', 'once'] as const, DEFAULT_SNAKES.shortUse),
+    shortCap: int(o.shortCap, 0, 50, DEFAULT_SNAKES.shortCap),
+    skullUse: oneOf(o.skullUse, ['any', 'team', 'once'] as const, DEFAULT_SNAKES.skullUse),
+    skullCap: int(o.skullCap, 0, 50, DEFAULT_SNAKES.skullCap),
+    ring: oneOf(o.ring, ['off', 'tiles', 'start'] as const, DEFAULT_SNAKES.ring),
+    finish: oneOf(o.finish, ['over', 'exact'] as const, DEFAULT_SNAKES.finish),
+    roll: oneOf(o.roll, ['auto', 'captain'] as const, DEFAULT_SNAKES.roll),
+    stuckHours: int(o.stuckHours, 0, 168, DEFAULT_SNAKES.stuckHours),
+    endOnFinish: o.endOnFinish !== false,
+  };
+}
+
 /** Validate an API-supplied game mode key: an error string, or null when it is fine. */
 export function gameModeRulesError(o: Record<string, unknown>): string | null {
-  const modes = ['battleship', 'territory', 'elimination'].filter((k) => o[k] != null);
+  const modes = ['battleship', 'territory', 'elimination', 'snakes'].filter((k) => o[k] != null);
   if (modes.length > 1) return 'An event can be only one game mode';
   if (modes.length === 1 && (o.challenge === true || (o.revealPolicy != null && o.revealPolicy !== 'all' && modes[0] !== 'elimination'))) {
     return 'A game mode cannot be combined with another board type';
@@ -234,15 +331,23 @@ export function gameModeRulesError(o: Record<string, unknown>): string | null {
   if (e?.roundHours !== undefined && (typeof e.roundHours !== 'number' || e.roundHours < 1 || e.roundHours > 72)) {
     return 'rules.elimination.roundHours must be between 1 and 72';
   }
+  const sn = obj(o.snakes);
+  for (const [key, options] of [['shortUse', ['any', 'team', 'once']], ['skullUse', ['any', 'team', 'once']], ['ring', ['off', 'tiles', 'start']], ['finish', ['over', 'exact']], ['roll', ['auto', 'captain']]] as const) {
+    if (sn?.[key] !== undefined && !(options as readonly string[]).includes(sn[key] as string)) {
+      return `rules.snakes.${key} must be one of ${options.join(', ')}`;
+    }
+  }
+  if (sn?.jumps !== undefined && !Array.isArray(sn.jumps)) return 'rules.snakes.jumps must be a list';
   return null;
 }
 
-export type GameModeKey = 'battleship' | 'territory' | 'elimination';
+export type GameModeKey = 'battleship' | 'territory' | 'elimination' | 'snakes';
 
 /** Which game mode an event's rules make it, if any. */
-export function gameModeOf(rules: { battleship?: BattleshipRules | null; territory?: TerritoryRules | null; elimination?: EliminationRules | null }): GameModeKey | null {
+export function gameModeOf(rules: { battleship?: BattleshipRules | null; territory?: TerritoryRules | null; elimination?: EliminationRules | null; snakes?: SnakesRules | null }): GameModeKey | null {
   if (rules.battleship) return 'battleship';
   if (rules.territory) return 'territory';
   if (rules.elimination) return 'elimination';
+  if (rules.snakes) return 'snakes';
   return null;
 }
