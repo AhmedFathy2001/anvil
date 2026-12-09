@@ -101,6 +101,8 @@ export interface HudLayout {
   world?: HudWorld;
   /** Recorded window point to this window's interface pixels (mapRecordedPoint); identity without it. */
   mapPoint?: (x: number, y: number) => [number, number];
+  /** Whether a recorded point was on the interface: clicks there draw no cross, as in the client. */
+  onInterface?: (x: number, y: number) => boolean;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -370,6 +372,7 @@ function pointerRegions(layout: HudLayout): HudRegion[] {
   const crosses = layout.assets.frames(SPRITE_CROSS);
   const map = layout.mapPoint ?? ((x: number, y: number): [number, number] => [x, y]);
   for (const c0 of p.crosses) {
+    if (layout.onInterface?.(c0.x, c0.y)) continue;
     const [cx, cy] = map(c0.x, c0.y);
     const c = { ...c0, x: cx, y: cy };
     const f = crosses?.[(c.red ? 4 : 0) + Math.min(3, Math.floor(c.age / 100))];
