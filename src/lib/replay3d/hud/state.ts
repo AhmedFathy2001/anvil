@@ -263,6 +263,22 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
   return items;
 }
 
+/** The boss health bar at the top (interface 303): it fades in and out as a whole. */
+export const BOSS_BAR = 303;
+
+/**
+ * The boss bar fades as one layer: its scripts set the boxes' and sprite's opacity, and the client draws its
+ * name and health text faded as much (the real client's frames show them dim mid-fade; the recording gives
+ * the text no opacity). Its text takes its first box's opacity.
+ */
+export function layerFaded(group: number, items: SideItem[]): SideItem[] {
+  if (group !== BOSS_BAR) return items;
+  const box = items.find((it) => it.k === 'box');
+  const o = box && box.k === 'box' ? box.opacity : 0;
+  if (!(o > 0)) return items;
+  return items.map((it) => (it.k === 'text' && !it.opacity ? { ...it, opacity: o } : it));
+}
+
 /**
  * Gives each model the tick its animation started: the tick it first showed, or, when the same model
  * with the same animation was already up in that interface, when that one started.
@@ -465,7 +481,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = stampModels(notLaidOut(parseUiItems(v), side.get(g)), side.get(g), tick, npcOf);
+      const items = layerFaded(g, stampModels(notLaidOut(parseUiItems(v), side.get(g)), side.get(g), tick, npcOf));
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);

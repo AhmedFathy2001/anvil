@@ -179,3 +179,11 @@ test('item numbers: mode 2 writes a non-stacking item held more than once (a sto
   assert.equal(writesQuantity(1, -1, no), false);
   assert.equal(writesQuantity(0, 50, () => true), false);
 });
+
+test('the boss bar fades as one: its text takes its box opacity mid-fade', async () => {
+  const { layerFaded } = await import('../src/lib/replay3d/hud/state.ts');
+  const items = parseUiItems([[3, 219, 26, 226, 40, 1643793, 96, 0], [1, 226, 27, 212, 19, 494, 16750623, 1, 1, 1, 'Kephri']]);
+  const t = layerFaded(303, items).find((it) => it.k === 'text')!;
+  assert.equal(t.k === 'text' && t.opacity, 96);
+  assert.equal(layerFaded(149, items), items);
+});
