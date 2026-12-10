@@ -190,6 +190,28 @@ test('instance: terrain tiles are copied from their template tile, overlays turn
   assert.equal(out[end - 1] & 0xff, generateHeight(4 + 932731, 9 + 556238));
 });
 
+test('instance: each template square is read once, however many tiles copy from it', () => {
+  const terrain = fakeTerrain();
+  let reads = 0;
+  const squares = new Set<string>();
+  const t = parseInstance(rawInstance(6400, 6400, 80 + 2, 160 + 3, () => 1, 1))!;
+  const files = new InstanceFiles(t, {
+    terrain: (mx, my) => {
+      reads++;
+      squares.add(`${mx},${my}`);
+      return mx === 10 && my === 20 ? terrain : undefined;
+    },
+    locs: () => undefined,
+    locSize: () => [1, 1],
+    newFormat: true,
+  });
+  files.terrain(100, 100);
+  files.terrain(101, 101);
+  // Unpacking a map file is the slow part of building an instance (a raid room took seconds when every tile did it).
+  assert.ok(squares.size > 0);
+  assert.equal(reads, squares.size);
+});
+
 test('instance: the instance in force per tick, and the one the scene shows', () => {
   const A = (x: number, y: number): ReplayActor => ['me', -1, x << 7, y << 7, 0, -1, 808, -1, -1, -1];
   const a = rawInstance(10304, 6784, 392, 432, () => 0);

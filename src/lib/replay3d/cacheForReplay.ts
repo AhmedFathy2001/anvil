@@ -42,21 +42,36 @@ export async function chainForReplay(replay: FramesOf, opts: { baseUrl?: string;
   return pickCacheChain(set, replayStamp(replay.frames));
 }
 
-/** A ReplayCache over the replay's own build (and newer ones to fall back on), with its music table. */
-export async function cacheForReplay(replay: FramesOf, signal?: AbortSignal, opts: FlatStoreOptions & { store?: FlatStore } = {}): Promise<ReplayCache> {
+/**
+ * A ReplayCache over the replay's own build (and newer ones to fall back on), with its music table.
+ * `musicLater`: the table is not waited for; `cache.musicLoaded` settles when it is in (the page loads
+ * the game data meanwhile).
+ */
+export async function cacheForReplay(
+  replay: FramesOf,
+  signal?: AbortSignal,
+  opts: FlatStoreOptions & { store?: FlatStore; musicLater?: boolean } = {},
+): Promise<ReplayCache & { musicLoaded: Promise<void> }> {
   const base = opts.baseUrl ?? OSRS_CACHE_ROUTE;
   const chain = await chainForReplay(replay, { baseUrl: base, fetchImpl: opts.fetchImpl });
   // A store already filled is reused only for the same build (a session spanning a game update gets a new one).
-  const { store: given, ...rest } = opts;
+  const { store: given, musicLater, ...rest } = opts;
   const store = given && given.cacheId === chain.ids[0] ? given : undefined;
-  const cache = new ReplayCache({ ...rest, store, cacheId: chain.ids[0], fallbackIds: chain.ids.slice(1), revision: chain.revision });
+  const cache = Object.assign(new ReplayCache({ ...rest, store, cacheId: chain.ids[0], fallbackIds: chain.ids.slice(1), revision: chain.revision }), {
+    musicLoaded: Promise.resolve(),
+  });
   if (playsMusic(replay.frames)) {
     const f = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-    cache.musicRows = await f(`${base}/${chain.ids[0]}/${MUSIC_FILE}`, { signal })
+    cache.musicLoaded = f(`${base}/${chain.ids[0]}/${MUSIC_FILE}`, { signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => parseMusicRows(j))
-      .catch(() => null);
-    signal?.throwIfAborted();
+      .then((j) => {
+        cache.musicRows = parseMusicRows(j);
+      })
+      .catch(() => undefined);
+    if (!musicLater) {
+      await cache.musicLoaded;
+      signal?.throwIfAborted();
+    }
   }
   return cache;
 }
