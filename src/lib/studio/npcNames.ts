@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import type { NpcInfo } from '@/lib/replaySessionRules';
 import { OSRS_CACHE_ID, OSRS_CACHE_REVISION } from '@/lib/replay3d/cachePaths';
 import type { CacheInfo } from '@/lib/replay3d/rs/cache/CacheInfo';
 import { Archive } from '@/lib/replay3d/rs/cache/Archive';
@@ -10,19 +11,20 @@ import { NpcType } from '@/lib/replay3d/rs/config/npctype/NpcType';
 import { ByteBuffer } from '@/lib/replay3d/rs/io/ByteBuffer';
 
 /**
- * NPC names on the server, for the moments a session chunk is read for ("Zebak went down"). Read
+ * NPC names, combat levels and hitpoints on the server, for the moments a session chunk is read for
+ * ("Zebak went down", and only for NPCs that strong: replaySessionRules notableNpc). Read
  * from the pinned cache the 3D viewer is served from (OSRS_CACHE_DIR: configs index 2, group 9),
  * once per process. Without the cache (a dev box that never fetched it) names are simply unknown.
  */
 
-type Namer = (id: number) => string | null;
+type Info = (id: number) => NpcInfo | null;
 
 const CONFIGS = 2;
 const NPC_GROUP = 9;
-const NONE: Namer = () => null;
-let loading: Promise<Namer> | null = null;
+const NONE: Info = () => null;
+let loading: Promise<Info> | null = null;
 
-async function load(root: string): Promise<Namer> {
+async function load(root: string): Promise<Info> {
   const dir = path.join(root, String(OSRS_CACHE_ID));
   const unpack = (b: Buffer) => Container.decode(new ByteBuffer(new Int8Array(b.buffer, b.byteOffset, b.byteLength))).data;
   const table = ReferenceTable.decode(new ByteBuffer(unpack(await readFile(path.join(dir, '255', `${CONFIGS}.dat`)))));
@@ -30,28 +32,28 @@ async function load(root: string): Promise<Namer> {
   if (!ref) return NONE;
   const archive = Archive.decode(NPC_GROUP, ref.lastFileId, ref.fileCount, ref.fileIds, ref.fileNameHashes, new ByteBuffer(unpack(await readFile(path.join(dir, String(CONFIGS), `${NPC_GROUP}.dat`)))));
   const info: CacheInfo = { name: `openrs2-${OSRS_CACHE_ID}`, game: 'oldschool', environment: 'live', revision: OSRS_CACHE_REVISION, timestamp: '', size: 0 };
-  const names = new Map<number, string | null>();
+  const known = new Map<number, NpcInfo | null>();
   return (id) => {
     if (!Number.isInteger(id) || id < 0) return null;
-    if (names.has(id)) return names.get(id)!;
-    let name: string | null = null;
+    if (known.has(id)) return known.get(id)!;
+    let out: NpcInfo | null = null;
     try {
       const file = archive.getFile(id);
       if (file) {
         const t = new NpcType(id, info);
         t.decode(new ByteBuffer(file.data));
-        name = t.name && t.name !== 'null' ? t.name : null;
+        out = { name: t.name && t.name !== 'null' ? t.name : null, combatLevel: t.combatLevel, hitpoints: t.stats[3] ?? 1 };
       }
     } catch {
-      name = null;
+      out = null;
     }
-    if (names.size < 20_000) names.set(id, name);
-    return name;
+    if (known.size < 20_000) known.set(id, out);
+    return out;
   };
 }
 
-/** The server's NPC namer (null names when the cache can't be read). */
-export function serverNpcNames(): Promise<Namer> {
+/** The server's NPC facts: name, combat level and hitpoints (null when the cache can't be read). */
+export function serverNpcInfo(): Promise<Info> {
   loading ??= load(process.env.OSRS_CACHE_DIR ?? '.osrs-cache').catch(() => NONE);
   return loading;
 }

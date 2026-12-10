@@ -6,7 +6,8 @@ import { CHARGE_TYPES, FIXED_CHARGES, STORED_CHARGES } from '../src/lib/replay3d
 import { barAnchor, parsePluginSettings, type StatusBars } from '../src/lib/replay3d/overlays/parse.ts';
 import { hudObjIds, RUNE_ITEMS } from '../src/lib/replay3d/hud/plan.ts';
 import { barColour, barFill, barRects, barsShown, barValue, chargeText, drawItemExtras, drawStatusBars, hudExtrasTimeline, outlinePixels, pouchAmount, pouchLayout, pouchRunes, shrinkIcon, type ExtrasAssets } from '../src/lib/replay3d/hud/runelite.ts';
-import { applyHudPatch, EMPTY_HUD, parseOrbs, parseRunePouch } from '../src/lib/replay3d/hud/state.ts';
+import { applyHudPatch, EMPTY_HUD, parseOrbs, parseRunePouch, type HudState } from '../src/lib/replay3d/hud/state.ts';
+import { anchorAt } from '../src/lib/replay3d/hud/draw.ts';
 import { Surface } from '../src/lib/replay3d/hud/surface.ts';
 
 const TELEPORT = CHARGE_TYPES.findIndex(([k]) => k === 'showTeleportCharges');
@@ -297,4 +298,15 @@ test('drawing: status bars around the anchor, with the counter', () => {
   const alpha = (x: number, y: number) => r.surface.data[(y * r.surface.width + x) * 4 + 3];
   assert.ok(alpha(10, 20) < alpha(10, 200));
   assert.equal(drawStatusBars(a, { ...ex, settings: parsePluginSettings({ statusbars: 'on' }) }, st, (w, h) => new Surface(w, h)), null);
+});
+
+test('status bars hang from the side panel, not from a full-canvas layer drawn over it', () => {
+  // A raid's overlay group (ToA's timers) holds text boxes the size of the canvas; the side panel's
+  // pieces sit at the bottom right. The point the bars hang from is the side panel's (bottom right: 8).
+  const side = new Map<number, unknown[]>([
+    [161, [{ k: 'sprite', x: 693, y: 231, w: 200, h: 281, sprite: 1040, opacity: 150, tiled: true }, { k: 'sprite', x: 673, y: 502, w: 241, h: 37, sprite: 1174, opacity: 0, tiled: false }]],
+    [651, [{ k: 'text', x: 0, y: 0, w: 914, h: 539, font: -1, colour: 80, xAlign: 0, yAlign: 0, shadow: false, text: '44s' }]],
+  ]);
+  const st = { ...EMPTY_HUD, side, sideSeen: true, ui: { canvas: [914, 539], order: [161, 651] } } as unknown as HudState;
+  assert.equal(anchorAt(st, 793, 249), 8);
 });

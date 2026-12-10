@@ -37,6 +37,9 @@ export class NpcType extends Type {
 
     combatLevel: number;
 
+    /** Attack, defence, strength, hitpoints, ranged, magic (opcodes 74 to 79; 1 when unset). */
+    stats: number[];
+
     widthScale: number;
     heightScale: number;
 
@@ -92,6 +95,7 @@ export class NpcType extends Type {
         this.actions = new Array<string>(5);
         this.drawMapDot = true;
         this.combatLevel = -1;
+        this.stats = [1, 1, 1, 1, 1, 1];
         this.widthScale = 128;
         this.heightScale = 128;
         this.isVisible = false;
@@ -215,7 +219,7 @@ export class NpcType extends Type {
             }
         } else if (opcode >= 74 && opcode <= 79) {
             // stats
-            buffer.readUnsignedShort();
+            this.stats[opcode - 74] = buffer.readUnsignedShort();
         } else if (opcode === 93) {
             this.drawMapDot = false;
         } else if (opcode === 95) {
