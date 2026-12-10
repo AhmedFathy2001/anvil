@@ -41,15 +41,22 @@ async function seatsIn(clanId: number, ids: number[]) {
     .where(and(eq(clanRoster.clanId, clanId), isNull(clanRoster.leftAt), ne(clanRoster.kind, 'event'), inArray(clanRoster.id, ids)));
 }
 
-export type SplitRefusal = 'gone' | 'nobody' | 'too_many' | 'self' | 'not_here';
+export type SplitRefusal = 'gone' | 'nobody' | 'too_many' | 'self' | 'not_here' | 'too_small' | 'too_big';
+
+/** The biggest drop /split takes: above the dearest item in the game. */
+export const MAX_MANUAL_SPLIT = 5_000_000_000;
 
 /** Shares for a split: everyone named, minus the dropper's own characters. */
-async function sharesFor(clanId: number, dropper: { id: number; playerId: number | null }, withSeatIds: number[]): Promise<{ ids: number[] } | { why: SplitRefusal }> {
-  const want = [...new Set(withSeatIds)].filter((id) => id !== dropper.id);
+async function sharesFor(clanId: number, dropper: { id: number; playerId: number | null }, withSeatIds: number[], ownSeatIds: number[]): Promise<{ ids: number[] } | { why: SplitRefusal }> {
+  const own = new Set([dropper.id, ...ownSeatIds]);
+  const named = [...new Set(withSeatIds)];
+  if (named.some((id) => own.has(id) && id !== dropper.id)) return { why: 'self' };
+  const want = named.filter((id) => !own.has(id));
   if (want.length === 0) return { why: 'nobody' };
   if (want.length > MAX_SPLIT_PEOPLE) return { why: 'too_many' };
   const found = await seatsIn(clanId, want);
   if (found.length !== want.length) return { why: 'not_here' };
+  // Their other characters, whether or not this login holds them: same person, same player.
   if (found.some((s) => dropper.playerId != null && s.playerId === dropper.playerId)) return { why: 'self' };
   return { ids: found.map((s) => s.id) };
 }
@@ -63,18 +70,20 @@ export async function splitOpenDrop(clanId: number, splitId: number, mySeatIds: 
     .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.id, splitId), eq(clanSplits.status, 'open'), inArray(clanSplits.seatId, mySeatIds.length ? mySeatIds : [-1])))
     .limit(1);
   if (!s) return { ok: false, why: 'gone' };
-  const shares = await sharesFor(clanId, { id: s.seatId, playerId: s.playerId }, withSeatIds);
+  const shares = await sharesFor(clanId, { id: s.seatId, playerId: s.playerId }, withSeatIds, mySeatIds);
   if ('why' in shares) return { ok: false, why: shares.why };
   const share = shareOf(s.value, shares.ids.length);
-  await db.transaction(async (tx) => {
+  const done = await db.transaction(async (tx) => {
     const moved = await tx
       .update(clanSplits)
       .set({ status: 'split', splitAt: new Date() })
       .where(and(eq(clanSplits.id, s.id), eq(clanSplits.status, 'open')))
       .returning({ id: clanSplits.id });
-    if (moved.length === 0) return;
+    if (moved.length === 0) return false;
     await tx.insert(clanSplitShares).values(shares.ids.map((seatId) => ({ splitId: s.id, seatId, share }))).onConflictDoNothing();
+    return true;
   });
+  if (!done) return { ok: false, why: 'gone' };
   return { ok: true, share, people: shares.ids.length };
 }
 
@@ -89,10 +98,14 @@ export async function skipOpenDrop(clanId: number, splitId: number, mySeatIds: n
 }
 
 /** A split the plugin didn't see (/split, or the site). */
-export async function recordManualSplit(clanId: number, dropperSeatId: number, item: string, value: number, withSeatIds: number[]): Promise<{ ok: true; id: number; share: number; people: number } | { ok: false; why: SplitRefusal }> {
+export async function recordManualSplit(clanId: number, dropperSeatId: number, item: string, value: number, withSeatIds: number[], ownSeatIds: number[]): Promise<{ ok: true; id: number; share: number; people: number } | { ok: false; why: SplitRefusal }> {
   const [dropper] = await seatsIn(clanId, [dropperSeatId]);
   if (!dropper) return { ok: false, why: 'not_here' };
-  const shares = await sharesFor(clanId, dropper, withSeatIds);
+  // The clan's own floor, and nothing bigger than a real drop: the value is the dropper's word.
+  const cfg = await loadPointsConfig(clanId);
+  if (value < cfg.splits.minValue) return { ok: false, why: 'too_small' };
+  if (value > MAX_MANUAL_SPLIT) return { ok: false, why: 'too_big' };
+  const shares = await sharesFor(clanId, dropper, withSeatIds, ownSeatIds);
   if ('why' in shares) return { ok: false, why: shares.why };
   const share = shareOf(value, shares.ids.length);
   const id = await db.transaction(async (tx) => {
@@ -180,7 +193,7 @@ export async function sharesToConfirm(clanId: number, seatIds: number[], now = D
 export interface SplitTotals {
   /** Splits given with at least one confirmed share. */
   given: number;
-  /** gp given in confirmed shares. */
+  /** gp given in confirmed shares of drops the plugin saw (a /split value is the dropper's own word). */
   givenGp: number;
   /** Confirmed shares received. */
   got: number;
@@ -195,7 +208,8 @@ export async function splitTotals(clanId: number, seatIds: number[], days: numbe
     .select({
       seatId: clanSplits.seatId,
       given: sql<number>`count(distinct ${clanSplits.id})`,
-      gp: sql<number>`coalesce(sum(${clanSplitShares.share}), 0)`,
+      // gp only from drops the plugin saw: a /split value is typed by the dropper.
+      gp: sql<number>`coalesce(sum(${clanSplitShares.share}) filter (where ${clanSplits.source} = 'plugin'), 0)`,
     })
     .from(clanSplits)
     .innerJoin(clanSplitShares, eq(clanSplitShares.splitId, clanSplits.id))

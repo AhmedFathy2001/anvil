@@ -505,7 +505,7 @@ export function reqWords(r: Req, labels: { skill?: (k: string) => string; boss?:
       return `${r.n} clan points`;
     case 'splits': {
       const when = r.days ? ` in the last ${r.days} days` : '';
-      if (r.key === 'gp') return `${gpWords(r.n)} given in splits${when}`;
+      if (r.key === 'gp') return `${gpWords(r.n)} given in splits the plugin saw${when}`;
       if (r.key === 'got') return `${r.n} split${r.n === 1 ? '' : 's'} received${when}`;
       return `${r.n} drop${r.n === 1 ? '' : 's'} split${when}`;
     }

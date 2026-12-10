@@ -286,17 +286,28 @@ export async function giveThanks(clanId: number, giverSeatIds: number[], targetS
   const target = t && t.kind !== 'event' ? t : null;
   const week = weekOf(now);
   const weekStart = new Date(`${week}T00:00:00Z`);
-  const sent = giverSeats.length
-    ? await db
-        .select({ seatId: clanPoints.seatId, playerId: clanRoster.playerId })
-        .from(clanPoints)
-        .innerJoin(clanRoster, eq(clanRoster.id, clanPoints.seatId))
-        .where(and(eq(clanPoints.clanId, clanId), eq(clanPoints.source, 'thanks'), inArray(clanPoints.giverSeatId, giverSeats.map((s) => s.id)), gte(clanPoints.createdAt, weekStart)))
-    : [];
-  const why = thanksRefusal({ giverSeats, target, sentThisWeek: sent, perWeek: cfg.thanks.perWeek });
-  if (why) return { ok: false, why };
-  const giver = giverSeats.find((s) => s.kind === 'member' && s.isPrimary) ?? giverSeats.find((s) => s.kind === 'member')!;
-  const ok = await award({ clanId, seatId: target!.id, source: 'thanks', ref: `${giver.id}:${week}`, points: cfg.thanks.points, giverSeatId: giver.id, giverUserId, reason });
-  if (!ok) return { ok: false, why: 'same_person' };
-  return { ok: true, points: cfg.thanks.points, left: cfg.thanks.perWeek - sent.length - 1, targetRsn: target!.rsn };
+  const giverIds = giverSeats.map((s) => s.id);
+  // The count and the insert happen under one lock per giver, so two thanks sent at the same moment
+  // can't both slip under the weekly limit.
+  const lockKey = `clan-thanks:${clanId}:${Math.min(...(giverIds.length ? giverIds : [0]))}`;
+  return db.transaction(async (tx): Promise<ThanksResult> => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${lockKey}))`);
+    const sent = giverIds.length
+      ? await tx
+          .select({ seatId: clanPoints.seatId, playerId: clanRoster.playerId })
+          .from(clanPoints)
+          .innerJoin(clanRoster, eq(clanRoster.id, clanPoints.seatId))
+          .where(and(eq(clanPoints.clanId, clanId), eq(clanPoints.source, 'thanks'), inArray(clanPoints.giverSeatId, giverIds), gte(clanPoints.createdAt, weekStart)))
+      : [];
+    const why = thanksRefusal({ giverSeats, target, sentThisWeek: sent, perWeek: cfg.thanks.perWeek });
+    if (why) return { ok: false, why };
+    const giver = giverSeats.find((s) => s.kind === 'member' && s.isPrimary) ?? giverSeats.find((s) => s.kind === 'member')!;
+    const rows = await tx
+      .insert(clanPoints)
+      .values({ clanId, seatId: target!.id, source: 'thanks', ref: `${giver.id}:${week}`, points: cfg.thanks.points, giverSeatId: giver.id, giverUserId, reason: reason ? reason.slice(0, 300) : null })
+      .onConflictDoNothing()
+      .returning({ id: clanPoints.id });
+    if (rows.length === 0) return { ok: false, why: 'same_person' };
+    return { ok: true, points: cfg.thanks.points, left: cfg.thanks.perWeek - sent.length - 1, targetRsn: target!.rsn };
+  });
 }

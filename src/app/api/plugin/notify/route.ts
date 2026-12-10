@@ -253,8 +253,9 @@ export async function POST(request: Request) {
   }
   if (kind === 'drop') facts = await withHeldBefore(await withNotableFacts(facts, member?.accountId ?? null), member?.accountId ?? null);
   // Splits (lib/clanSplitsDb): a drop worth the clan's split value waits on the dropper's "who shared
-  // it?". Only for a seat in THIS clan; nothing is posted, and it never holds up the post.
-  if (kind === 'drop' && member && member.clanId === clan.id && facts && typeof facts === 'object' && Array.isArray((facts as { items?: unknown }).items)) {
+  // it?". Only for a seat in THIS clan, on the main game (a Leagues or Deadman drop earns nothing
+  // here, as elsewhere); nothing is posted, and it never holds up the post.
+  if (kind === 'drop' && !mode && member && member.clanId === clan.id && facts && typeof facts === 'object' && Array.isArray((facts as { items?: unknown }).items)) {
     const items = ((facts as { items: unknown[] }).items)
       .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
       .filter((i) => typeof i.name === 'string' && typeof i.value === 'number' && Number.isFinite(i.value))

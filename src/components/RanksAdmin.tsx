@@ -56,7 +56,7 @@ const TYPE_LABEL: Record<ReqType, string> = {
 const TYPE_OPTIONS: SelectOption[] = (Object.keys(TYPE_LABEL) as ReqType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }));
 const SPLIT_KEY_OPTIONS: SelectOption[] = [
   { value: 'given', label: 'drops split' },
-  { value: 'gp', label: 'gp given in splits' },
+  { value: 'gp', label: 'gp given (drops the plugin saw)' },
   { value: 'got', label: 'splits received' },
 ];
 const WINDOW_OPTIONS: SelectOption[] = [7, 14, 30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `last ${d} days` }));

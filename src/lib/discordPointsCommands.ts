@@ -14,6 +14,7 @@ import { giveThanks, loadPointsConfig } from '@/lib/clanPointsDb';
 import { confirmShare, recordManualSplit, type SplitRefusal } from '@/lib/clanSplitsDb';
 import { getClanContext, resolveInvoker, type ClanContext } from '@/lib/discordContext';
 import { BUTTON_STYLE, COMPONENT_TYPE, CALLBACK_TYPE, invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
+import { rateLimitByKey } from '@/lib/rate-limit';
 import { rosterClanSeat } from '@/lib/seatScope';
 
 export const THANKS_COMMAND = 'thanks';
@@ -72,6 +73,8 @@ const SPLIT_WHY: Record<SplitRefusal, string> = {
   too_many: 'That’s more people than a split can have.',
   self: 'You can’t split with your own other characters.',
   not_here: 'Everyone in a split has to be in the clan.',
+  too_small: 'That’s under the smallest drop this clan counts as a split.',
+  too_big: 'That’s more than any drop in the game is worth.',
 };
 
 /** /thanks who:<rsn> [reason] */
@@ -102,6 +105,9 @@ async function split(interaction: Interaction, clan: ClanContext, options: Recor
   const me = invokerId(interaction);
   const identity = me ? await resolveInvoker(me, clan.clanId) : null;
   if (!identity?.memberIds.length) return textReply('Link your Discord to your character on the Anvil site first, so Anvil knows whose drop it was.');
+  // A few a minute is plenty for real drops; more is someone farming.
+  const limit = await rateLimitByKey('discord-split', me ?? 'x', { limit: 10, windowMs: 60 * 60_000 });
+  if (!limit.ok) return textReply('That’s a lot of splits. Try again in a while.');
   const value = parseGp(options.value);
   if (value == null || value <= 0) return textReply('Give the value like 350m, 1.2b or 75k.');
   const item = plain(str(options.item), 80);
@@ -120,7 +126,7 @@ async function split(interaction: Interaction, clan: ClanContext, options: Recor
     .where(and(eq(clanRoster.clanId, clan.clanId), isNull(clanRoster.leftAt), rosterClanSeat(), eq(clanRoster.accountId, identity.primaryAccountId ?? -1)))
     .limit(1);
   const dropperSeat = dropper ?? { id: identity.memberIds[0], rsn: identity.rsn ?? 'Someone' };
-  const r = await recordManualSplit(clan.clanId, dropperSeat.id, item, value, seats.map((s) => s.id));
+  const r = await recordManualSplit(clan.clanId, dropperSeat.id, item, value, seats.map((s) => s.id), identity.memberIds);
   if (!r.ok) return textReply(SPLIT_WHY[r.why]);
   const each = shareOf(value, r.people);
   return {

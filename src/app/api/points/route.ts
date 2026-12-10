@@ -82,7 +82,7 @@ export async function POST(request: Request) {
     const withIds = Array.isArray(b.with) ? b.with.filter((n: unknown): n is number => Number.isInteger(n)) : [];
     const r = await splitOpenDrop(clan.id, b.splitId, ids, withIds);
     if (!r.ok) {
-      const why = { gone: 'That drop is gone.', nobody: 'Pick who you split with.', too_many: `At most ${MAX_SPLIT_PEOPLE} people.`, self: 'Not your own other characters.', not_here: 'Everyone has to be in the clan.' }[r.why];
+      const why = { gone: 'That drop is gone.', nobody: 'Pick who you split with.', too_many: `At most ${MAX_SPLIT_PEOPLE} people.`, self: 'Not your own other characters.', not_here: 'Everyone has to be in the clan.', too_small: 'Under the clan’s split value.', too_big: 'Too big for one drop.' }[r.why];
       return NextResponse.json({ error: why }, { status: 400 });
     }
     return NextResponse.json({ ok: true, share: r.share });

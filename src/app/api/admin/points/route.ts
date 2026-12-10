@@ -58,11 +58,13 @@ export async function POST(request: Request) {
   if (points === 0 || Math.abs(points) > config.staffMax) return NextResponse.json({ error: `Give between 1 and ${config.staffMax} points, or take that many back.` }, { status: 400 });
   if (!reason) return NextResponse.json({ error: 'Say why. It shows in the list.' }, { status: 400 });
   const [seat] = await db
-    .select({ id: clanRoster.id })
+    .select({ id: clanRoster.id, playerId: clanRoster.playerId })
     .from(clanRoster)
     .where(and(eq(clanRoster.clanId, clan.id), eq(clanRoster.id, b.seatId), isNull(clanRoster.leftAt), ne(clanRoster.kind, 'event')))
     .limit(1);
   if (!seat) return NextResponse.json({ error: 'They aren’t in the clan.' }, { status: 404 });
+  // Not to yourself (any of your characters): another staff member gives you yours.
+  if (seat.playerId != null && seat.playerId === session.playerId) return NextResponse.json({ error: 'Another staff member has to give you points.' }, { status: 403 });
   await award({ clanId: clan.id, seatId: seat.id, source: 'staff', ref: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, points, giverUserId: session.userId, reason });
   return NextResponse.json({ ok: true });
 }

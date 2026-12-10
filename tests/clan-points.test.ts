@@ -87,6 +87,6 @@ test('rank needs: clan points and splits', () => {
   assert.equal(checkReq(spl, f).met, false);
   assert.equal(checkReq(def, f).met, true);
   assert.equal(reqWords(pts), '100 clan points');
-  assert.equal(reqWords(spl), '500m gp given in splits in the last 90 days');
+  assert.equal(reqWords(spl), '500m gp given in splits the plugin saw in the last 90 days');
   assert.equal(reqWords(def), '3 drops split');
 });
