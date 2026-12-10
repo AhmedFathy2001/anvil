@@ -99,12 +99,12 @@ export function fitFov(v: GameView, aspect: number): number {
   return (2 * Math.atan(Math.tan((fov * Math.PI) / 360) * (rec / aspect)) * 180) / Math.PI;
 }
 
-/** How many canvas pixels one viewport pixel is on a canvas `h` tall showing view `v`. */
+/**
+ * How many canvas pixels one viewport pixel is on a canvas w x h showing view `v` (the client fitted
+ * whole, clientFrame.ts): the scene, its hitsplats and the interface all scale alike.
+ */
 export function viewPixelScale(v: GameView, h: number, w?: number): number {
-  // Just under the recorded size, 1x, as the interface does (hud hudScaleFor): sprites stay whole pixels.
-  // A canvas narrower than the player's window fits it by width (fitFov), else by height.
-  const s = w && v.width > 0 ? Math.min(h / v.height, w / v.width) : h / v.height;
-  return s >= 0.85 && s < 1 ? 1 : s;
+  return w && v.width > 0 ? Math.min(h / v.height, w / v.width) : h / v.height;
 }
 
 /** The camera at a moment on the replay's timeline (ms). */

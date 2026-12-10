@@ -7,7 +7,7 @@
  *   const timeline = hudTimeline(replay.frames);          // the state at every tick
  *   drawHud(ctx, hudFrame(timeline, t), { width, height, scale, tab: 'inventory', assets }, t);
  */
-export { drawHud, drawPointer, drawSide, TAB_BY_INDEX, TAB_GROUP, hudFrame, hudRects, hudScaleFor, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
+export { drawHud, drawPointer, drawSide, TAB_BY_INDEX, TAB_GROUP, fitHud, hudFrame, hudRects, hudTabAt, hudTabRects, HudAssets, renderHudRegions, XP_DROP_TICKS } from './draw';
 export type { HudFrame, HudLayout, HudRegion, HudTab } from './draw';
 export { GlyphFont } from './font';
 export { renderItemIcon, stackText, type PixelSprite } from './itemIcon';
@@ -20,5 +20,5 @@ export { parseMusic, parseSounds } from './state';
 export type { SideItem, HudItem, HudMusic, HudOrbs, HudPatch, HudState, HudXpDrop, HudXpEvent, ReplaySound } from './state';
 export { parseScrollLayers, parseScrollSamples, scrollSide, type ScrollLayer, type ScrollSample } from './scroll';
 export { Surface } from './surface';
-export { IF_CHAT, IF_MODERN, IF_ORBS, mapRecordedPoint, minimapOffset, onRecordedInterface, modernLayout, type HudWorld, type MinimapIcon, type MinimapImage, type ModernLayout } from './modern';
+export { IF_CHAT, IF_MODERN, IF_ORBS, minimapOffset, onRecordedInterface, modernLayout, type HudWorld, type MinimapIcon, type MinimapImage, type ModernLayout } from './modern';
 export { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapImage, playerDot } from './minimap';
