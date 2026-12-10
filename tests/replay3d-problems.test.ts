@@ -70,8 +70,8 @@ test('collector: repeats fold into a count, per area; take sends only what chang
   out = c.take();
   assert.deepEqual(out.map((i) => i.n), [1], 'only the new occurrence');
   // Capped: past maxDistinct new keys are dropped, old keys still count.
-  c.add('file_missing', 'a');
-  c.add('file_missing', 'b');
+  c.add('file_missing', 'a', undefined);
+  c.add('file_missing', 'b', undefined);
   assert.equal(c.size, 3);
   assert.equal(c.dropped, 1);
   assert.equal(c.pending(), true);
