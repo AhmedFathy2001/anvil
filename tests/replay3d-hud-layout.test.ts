@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
-import { anchorOf, enlargeFactor, exactClips, flipFrame, groupAnchors, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, recordedPoint, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
+import { enlargeFactor, exactClips, flipFrame, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
 import { applyHudPatch, EMPTY_HUD, parseUiItems, steadyRebuilds, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 import { shrunk } from '../src/lib/replay3d/hud/cursor.ts';
 import { Surface } from '../src/lib/replay3d/hud/surface.ts';
@@ -163,39 +163,6 @@ test('a row clip stops drawing outside it', () => {
   sf.fillRect(0, 0, 4, 4, 0xffffff);
   const alpha = (y: number) => sf.data[(y * 4) * 4 + 3];
   assert.deepEqual([0, 1, 2, 3].map(alpha), [0, 255, 255, 0]);
-});
-
-test('pieces keep to the canvas edge they hang from', () => {
-  assert.equal(anchorOf(0, 519, 914), 0, 'chatbox: left');
-  assert.equal(anchorOf(673, 241, 914), 2, 'side panel: right');
-  assert.equal(anchorOf(75, 514, 914), 1, 'a window: the middle');
-  const canvas = [914, 539] as const;
-  // The chatbox as a whole: left and bottom.
-  assert.deepEqual(new Set(groupAnchors(chatbox, canvas)), new Set([0 * 3 + 2]));
-  // A frame interface across the canvas: the game view, the minimap's pieces and the side panel's.
-  const frame = parseUiItems([
-    [4, 0, 0, 914, 539, 1337, -1],
-    [4, 737, 5, 35, 35, 1339, 1179],
-    [4, 756, 8, 152, 152, 1338, 1178],
-    [0, 732, 0, 182, 166, 1177, 0],
-    [0, 693, 231, 200, 281, 1040, 150],
-    [0, 675, 241, 26, 261, 1175, 0],
-    [0, 885, 241, 26, 261, 1176, 0],
-    [0, 673, 502, 241, 37, 1174, 0],
-  ]);
-  const a = groupAnchors(frame, canvas);
-  assert.equal(a[1], a[3], 'the compass moves with the minimap frame');
-  assert.equal(Math.floor(a[3] / 3), 2, 'minimap: right');
-  assert.equal(a[3] % 3, 0, 'minimap: top');
-  assert.deepEqual(new Set(a.slice(4)), new Set([2 * 3 + 2]), 'side panel: bottom right, all of it');
-});
-
-test('a recorded point moves with the piece under it, else with the centred game view', () => {
-  const st = applyHudPatch(EMPTY_HUD, { cv: [100, 50], wo: [162], w162: [[0, 0, 30, 40, 20, 1017, 0]] } as never);
-  // A canvas twice as wide as the recording at 1x: centred, 50 px spare each side.
-  const layout = { width: 200, height: 50, scale: 1, tab: 'inventory' as const, assets: {} as never, place: { x: 50, y: 0 } };
-  assert.deepEqual(recordedPoint(st, layout, 10, 40), [10, 40], 'on the chatbox: at the left edge');
-  assert.deepEqual(recordedPoint(st, layout, 70, 10), [120, 10], 'the game view: centred');
 });
 
 test('tiled or stretched: a component at least twice the sprite tiles it', () => {

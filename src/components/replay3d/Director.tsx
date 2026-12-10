@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import Input from '@/components/Input';
 import Switch from '@/components/Switch';
 import { PillGroup } from '@/components/tile-editor/parts';
-import { showFrame, tickPosition, type Playback, type Replay3D, type Replay3DView, type ReplayCache } from '@/lib/replay3d';
+import { clientFrame, clientSize, gameViews, showFrame, tickPosition, viewportIn, type Playback, type Replay3D, type Replay3DView, type ReplayCache } from '@/lib/replay3d';
 import {
   actorTrack,
   applyPose,
@@ -34,7 +34,8 @@ import {
   holdLiveLoop,
   outputSize,
   QUALITIES,
-  renderScene,
+  drawSceneIn,
+  inView,
   stubPlayback,
   type Aspect,
   type ClipLayer,
@@ -144,21 +145,28 @@ export default function Director({ view, replay, playback: given, cache, subject
   const fonts = useMemo(() => pageFonts(), []);
   // Drawn between the scene and the branding, in the preview and the export alike: the playback's
   // health bars and hitsplats through the Director's camera, then the interface at the same moment.
+  // The client at its recorded size, fitted whole into the clip's frame (clientFrame.ts): the scene in its game view.
+  const frameOf = useMemo(() => {
+    const client = clientSize(frames);
+    const viewport = viewportIn(client, gameViews(frames)[0]);
+    return (w: number, h: number) => clientFrame(w, h, client, viewport);
+  }, [frames]);
   const layers = useMemo(() => {
     const out: ClipLayer[] = [];
-    if (given) out.push((ctx, cam, w, h) => given.paintOverlay(ctx, cam, w, h));
+    if (given) out.push((ctx, cam, w, h) => inView(ctx, frameOf(w, h).view, (vw, vh) => given.paintOverlay(ctx, cam, vw, vh)));
     if (given && hud && uiOn) {
       out.push((ctx, _cam, w, h, ms) => {
         const t = tickPosition(given, ms);
         // Scaled to the frame's shorter reach so a tall clip keeps the side panel to about a third of its width.
         // RuneLite's plugin extras on the interface, as the playback's own plugin overlays are drawn (its switch).
         const extras = given.pluginOverlaysOn ? (hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null) : null;
-        const layout = { width: w, height: h, scale: hud.lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets: hud.assets, extras };
-        hud.lib.drawHud(ctx, hud.lib.hudFrame(hud.timeline, t), layout, t);
+        const frame = hud.lib.hudFrame(hud.timeline, t);
+        const layout = { ...hud.lib.fitHud(w, h, frame.state.ui?.canvas ?? clientSize(frames)), tab: 'inventory' as const, assets: hud.assets, extras };
+        hud.lib.drawHud(ctx, frame, layout, t);
       });
     }
     return out;
-  }, [given, hud, uiOn]);
+  }, [given, hud, uiOn, frameOf, frames]);
   const brand: Branding = useMemo(
     () => ({ ...branding, title: title.trim() || undefined, titleCard: titleOn, endCard: endOn }),
     [branding, title, titleOn, endOn],
@@ -227,7 +235,8 @@ export default function Director({ view, replay, playback: given, cache, subject
         el.height = h;
       }
       const t = L.time;
-      const base = { actorsAt, subject, aspect: ar };
+      const sceneView = frameOf(w, h).view;
+      const base = { actorsAt, subject, aspect: sceneView.w / sceneView.h };
       let pose: CameraPose;
       if (L.preset === 'free') {
         controls.current?.update();
@@ -244,8 +253,7 @@ export default function Director({ view, replay, playback: given, cache, subject
         controls.current?.target.set(pose.target.x, pose.target.y, pose.target.z);
       }
       L.last = pose;
-      const gl = renderScene(view.renderer, camera, w, h);
-      ctx.drawImage(gl, 0, 0, w, h);
+      drawSceneIn(ctx, view.renderer, camera, w, h, sceneView);
       for (const layer of L.layers) layer(ctx, camera, w, h, t);
       const clipMs = Math.max(0, L.outMs - L.inMs);
       let outT = t - L.inMs;
@@ -262,7 +270,7 @@ export default function Director({ view, replay, playback: given, cache, subject
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [actorsAt, camera, fonts, moments, playback, subject, view]);
+  }, [actorsAt, camera, fonts, moments, playback, subject, view, frameOf]);
 
   const seek = useCallback(
     (ms: number) => {
@@ -318,7 +326,7 @@ export default function Director({ view, replay, playback: given, cache, subject
     setExp({ kind: 'running', done: 0, total: 1 });
     try {
       const clip = await exportClip(
-        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers, interfaceShown: !!hud && uiOn },
+        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers, interfaceShown: !!hud && uiOn, frame: frameOf },
         { signal: ac.signal, onProgress: (done, total) => setExp({ kind: 'running', done, total }) },
       );
       const url = URL.createObjectURL(clip.blob);

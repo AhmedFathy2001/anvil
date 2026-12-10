@@ -479,22 +479,6 @@ export function drawChatbox(a: HudAssets, l: ModernLayout, frame: HudFrame): Hud
   return { x: box.x, y: box.y, surface: sf };
 }
 
-/**
- * Where a point of the recorded game window (interface pixels) lands in this one: on a part of the
- * interface (minimap, tab rows, side panel, chatbox) at the same spot of that part, wherever the
- * layout put it; on the game view, at the same spot relative to the view's centre, `k` interface
- * pixels per game pixel (the 3D view keeps the recorded height, so its width differs).
- */
-export function mapRecordedPoint(rec: ModernLayout | null, cur: ModernLayout | null, from: { w: number; h: number }, to: { w: number; h: number }, k: number, x: number, y: number): [number, number] {
-  if (rec && cur)
-    for (const id of [MINIMAP_BOX, TOP_ROW, PANEL, BOTTOM_ROW, CHAT_MOUNT]) {
-      const r = rec.rects.get(id);
-      const c = cur.rects.get(id);
-      if (r && c && x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h) return [x - r.x + c.x, y - r.y + c.y];
-    }
-  return [to.w / 2 + (x - from.w / 2) * k, to.h / 2 + (y - from.h / 2) * k];
-}
-
 /** Whether a point of the recorded window was on the interface (where the client draws no click cross). */
 export function onRecordedInterface(rec: ModernLayout | null, x: number, y: number): boolean {
   if (!rec) return false;
