@@ -666,7 +666,7 @@ export default async function EventScoreboardPage({
             closedAt: t.closedAt,
           }))}
         view={ladderView}
-        shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race · ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules)}
+        shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race of ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules)}
         hiddenTileCount={hiddenTileCount}
         nextRevealAt={upcomingRevealAt}
         prizePool={prizePool}
@@ -776,7 +776,7 @@ export default async function EventScoreboardPage({
         // A creator space's event names its host in words, not with a clan crest's say-so.
         // A friends event (lib/friendEventRules) too: "Ahmed’s friends".
         hostedBy={isCreatorSpace(hostClan) || isFriendsHost(hostClan) ? hostClan?.name ?? null : null}
-        shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race · ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules)}
+        shapeBadge={raceRouteGraph && event.tilesRevealed ? `Race of ${raceRouteGraph.lastStep + 1} steps` : eventShapeBadge(event.format, event.scoringMode, event.tilesRevealed ? event.boardSize : null, event.rules)}
         pointsOnBoard={pointsOnBoard}
         teamsCount={safeTeams.length}
         prizePool={prizePool}
