@@ -228,9 +228,11 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
     const startAt = poll.startAt ? Date.parse(poll.startAt) : NaN;
     const base = Number.isFinite(startAt) && startAt > now ? startAt : nextHour(now + poll.startDelayHours * 3_600_000);
     const windows = scheduleWindows(base, poll.lengthDays, picks.length);
-    const money = poll.copyMoney;
     for (const [i, opt] of picks.entries()) {
       const t = await templateFor(poll, opt.type);
+      // Money only from the competition the poll named when it was approved, never the fallback
+      // "latest of that kind", which may be a later one with a bigger pot.
+      const money = poll.copyMoney && !!poll.templateCompetitionId && t?.id === poll.templateCompetitionId;
       const [comp] = await db
         .insert(weeklyCompetitions)
         .values({

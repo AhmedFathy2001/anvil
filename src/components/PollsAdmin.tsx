@@ -353,7 +353,7 @@ function NewPoll({ view, channelOptions, onMade }: { view: View; channelOptions:
           <DateTimePicker value={startAt} onChange={setStartAt} ariaLabel="Start time" />
         </div>
         <label className="block">
-          <span className="mb-1 block text-xs text-text-muted">Copy prizes and settings from</span>
+          <span className="mb-1 block text-xs text-text-muted">Copy settings from (prizes and fees only from one you pick)</span>
           <Select value={template} onChange={setTemplate} options={templates} />
         </label>
         <div className="sm:col-span-2 space-y-2">
