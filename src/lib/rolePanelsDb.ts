@@ -145,11 +145,14 @@ export async function handleRolePanelComponent(interaction: Interaction, clanId:
     .filter((i) => askedIds.includes(i.id) && !allowed.has(i.id) && !memberRoles.includes(i.roleId))
     .map((i) => i.label);
 
-  // The role's powers may have changed since the panel was saved: check again before giving it.
   if (plan.add.length) {
-    const roles = await fetchGuildRoles(clanId);
+    // Checked again on every click: the role may have gained powers, or role sync (ranks, earned
+    // roles, teams) may have started managing it since the panel was saved. If that can't be read,
+    // nothing is added; removing a role is always fine.
+    const roles = await fetchGuildRoles(clanId).catch(() => []);
+    const managed = roles.length ? await anvilManagedRoleIds(clanId, roles).catch(() => undefined) : undefined;
     const safe = new Set(roles.filter((r) => r.name !== '@everyone' && isSafeAutomatedRole(r, '')).map((r) => r.id));
-    plan.add = plan.add.filter((id) => safe.has(id));
+    plan.add = managed === undefined ? [] : plan.add.filter((id) => safe.has(id) && !managed?.has(id));
   }
 
   const failed: string[] = [];

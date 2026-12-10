@@ -31,6 +31,7 @@ import RoleSetting from '@/components/RoleSetting';
 import DiscordCommandToggles from '@/components/DiscordCommandToggles';
 import RankRulesPanel from '@/components/RankRulesPanel';
 import RolePanelsPanel from '@/components/RolePanelsPanel';
+import EarnedRolesPanel from '@/components/EarnedRolesPanel';
 import { creatorHidesDiscordSection } from '@/lib/creatorSpaces';
 
 function Field({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
@@ -361,6 +362,10 @@ export default function DiscordSettings({
 
       <FoldSection id="discord-role-panels" sprite="emblem" title="Role panels" summary="Posts with buttons that let members pick their own roles: pings, region, account type.">
         <RolePanelsPanel />
+      </FoldSection>
+
+      <FoldSection id="discord-earned-roles" sprite="emblem" title="Earned roles" summary="Roles Anvil gives by itself: account type, verified, supporter, streak, event winner.">
+        <EarnedRolesPanel />
       </FoldSection>
 
       <FoldSection id="discord-team-channels" sprite="emblem" title="Team channels" summary="A private channel for each team during an event.">

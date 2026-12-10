@@ -28,6 +28,7 @@ import { findRosterSeat, updateAccountOfSeat } from '@/lib/roster';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { log } from '@/lib/logger';
+import { earnedRoleIds, EARNED_ROLES_KEY, parseEarnedRoles } from '@/lib/earnedRoles';
 import { normalizeRsn } from '@/lib/auth';
 import {
   countSeatsNotLinked,
@@ -1175,6 +1176,7 @@ export async function anvilManagedRoleIds(
   for (const r of cfg.rankRules) if (r.roleId) ids.add(r.roleId);
   const playerRole = (await getSetting(clanId, 'discord_bingo_role_id'))?.trim();
   if (playerRole) ids.add(playerRole);
+  for (const id of earnedRoleIds(parseEarnedRoles(await getSetting(clanId, EARNED_ROLES_KEY)))) ids.add(id);
   // clan-scope: this clan -- team roles of events this clan hosts (events.clanId = clanId).
   const teamRoles = await db
     .select({ roleId: teams.discordRoleId })
@@ -1448,6 +1450,12 @@ export async function syncRolesForClanMember(
     }
   }
 
+  // Earned roles (lib/earnedRoles): account type, verified, supporter, streak, recent win. Loaded
+  // lazily: earnedRolesDb reads streaks and supporter state, which this module needs nowhere else.
+  const { earnedRolePlan } = await import('@/lib/earnedRolesDb');
+  const earned = await earnedRolePlan(member.clanId, member.id, discordUserId, safeRoleIds);
+  earned.give.forEach((id) => target.add(id));
+
   // The set of roles we're allowed to touch on this user. Anything outside this
   // set (moderator role assigned manually, server-booster role, @everyone, …) is
   // left untouched.
@@ -1456,6 +1464,7 @@ export async function syncRolesForClanMember(
     ...resolvedGuests,
     ...managedRankRoleIds,
     ...ruleManaged,
+    ...earned.managed,
   ]);
   // A kept rule role is never taken back, even when another source manages the same role.
   for (const r of cfg.rankRules) if (r.keep && r.roleId && target.has(r.roleId)) managed.delete(r.roleId);
