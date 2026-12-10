@@ -115,11 +115,17 @@ export function osrsCacheInfo(id = OSRS_CACHE_ID, revision = OSRS_CACHE_REVISION
 export class ReplayCache {
   readonly store: FlatStore;
   readonly info: CacheInfo;
+  /**
+   * The music table of this build as [row, track] pairs (audio/musicRows), when the page fetched it
+   * (cacheForReplay); null: the table bundled with the site (audio/musicTracks).
+   */
+  musicRows: readonly number[] | null = null;
   private readonly memo = new Map<string, unknown>();
 
-  constructor(opts: FlatStoreOptions & { store?: FlatStore } = {}) {
+  /** `revision`: the game build `cacheId` is (cacheVersions), which some config decoders depend on. */
+  constructor(opts: FlatStoreOptions & { store?: FlatStore; revision?: number } = {}) {
     this.store = opts.store ?? new FlatStore(opts);
-    this.info = osrsCacheInfo(this.store.cacheId);
+    this.info = osrsCacheInfo(this.store.cacheId, opts.revision ?? OSRS_CACHE_REVISION);
   }
 
   private once<T>(key: string, make: () => T): T {

@@ -192,7 +192,8 @@ export default function Replay3DViewer({
       // step's groups are only known once the step before has landed, so the bar gives every step a
       // fixed share (roughly its share of the bytes) and fills that share as its groups arrive.
       const needs = lib.replayNeedsAll(replay.frames, replay.looks);
-      const cache = new lib.ReplayCache();
+      // The game build it was recorded on (and newer ones for anything that build lacks).
+      const cache = await lib.cacheForReplay(replay, abort.signal);
       const store = cache.store;
       const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || replay.frames.some((f) => f[5] != null));
       const total = steps.reduce((n, st) => n + st.share, 0);

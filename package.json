@@ -22,6 +22,7 @@
     "data:clogminor": "node scripts/build-clog-minor.mjs",
     "data:rates": "node scripts/build-rates-dataset.mjs",
     "data:gear": "npx tsx scripts/build-gear-dataset.ts",
+    "osrs-cache:update": "npx tsx scripts/osrs-cache/update.ts",
     "discord:commands": "tsx scripts/register-discord-commands.mts",
     "db:studio": "drizzle-kit studio",
     "test": "node scripts/test-all.mjs",
