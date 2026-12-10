@@ -347,6 +347,12 @@ test('whole-replay planning: every actor, seq and projectile', () => {
   );
   assert.equal(far.area.x, 3230);
   assert.equal(far.area.radius, 33);
+  // The player moves on to a new instance (a raid's next room, hundreds of tiles off): the area is
+  // where they spent the most ticks, and what was near the other place is left out.
+  const room = (x: number) => [0, 0, [A('me', x, 6820), A('n1', x + 5, 6820)], [], []];
+  const moved = replayNeedsAll([room(10336), room(10337), room(11089), room(11090), room(11091)] as never, {}, { maxRadius: 40 });
+  assert.ok(Math.abs(moved.area.x - 11092) <= 3, `area x ${moved.area.x}`);
+  assert.equal(moved.area.radius, 16);
 });
 
 test('hits: a slot frees when its splat has gone, by the type\'s own display time', () => {

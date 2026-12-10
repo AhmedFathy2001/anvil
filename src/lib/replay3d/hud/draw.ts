@@ -948,15 +948,21 @@ export function recordedPoint(st: HudState, layout: HudLayout, x: number, y: num
   return [x + (px + sx) / layout.scale, y + (py + sy) / layout.scale];
 }
 
-/** The anchor of the topmost piece of recorded interface under a canvas point, or null (the game view). */
+/**
+ * The anchor of the topmost piece of recorded interface under a canvas point, or null (the game view).
+ * Items as big as most of the canvas (the game view, an overlay's full-screen layer or text) say
+ * nothing about which edge the point hangs from, so they are passed over.
+ */
 export function anchorAt(st: HudState, x: number, y: number): number | null {
   const ui = st.ui!;
+  const [W, H] = ui.canvas;
   let out: number | null = null;
   for (const g of shownGroups(st)) {
     const items = st.side.get(g)!;
     const anchors = groupAnchors(items, ui.canvas);
     items.forEach((it, i) => {
       if (!('w' in it) || (it.k === 'engine' && it.content === VIEWPORT_CONTENT)) return;
+      if (it.w > W * 0.75 && it.h > H * 0.75) return;
       if (x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h) out = anchors[i];
     });
   }

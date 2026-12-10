@@ -14,6 +14,7 @@ import {
   chunkSummary,
   hasAreas,
   momentsCurrent,
+  notableNpc,
   sessionAreas,
   clampWindow,
   isSessionToken,
@@ -242,4 +243,26 @@ test("deaths: one on a chunk's edge is one moment, the named reading winning; a 
   const fresh = chunkSummary({ v: 1, frames: [dead(start + 600, 20), dead(start + 1200, 0)] }, start);
   assert.ok(typeof fresh !== 'string');
   assert.deepEqual(fresh.moments.filter((x) => x[1] === 'death').map((x) => x[2]), ['A player died']);
+});
+
+test('kills: only notable NPCs (boss-strong) are session moments; deaths always are; unknown NPCs count', () => {
+  assert.equal(notableNpc({ name: 'Baboon Brawler', combatLevel: 56, hitpoints: 25 }), false);
+  assert.equal(notableNpc({ name: 'Abyssal demon', combatLevel: 124, hitpoints: 150 }), false);
+  assert.equal(notableNpc({ name: 'Kephri', combatLevel: 341, hitpoints: 150 }), true);
+  assert.equal(notableNpc({ name: 'Scurrius', combatLevel: 60, hitpoints: 500 }), true);
+  assert.equal(notableNpc(null), true);
+  const start = NOW;
+  // A baboon (11709) and a boss (11778) both empty their bars; the player too.
+  const tick = (ms: number, hp: number) => [ms, 0, [actor('me', -1, hp), actor('n1', 11709, hp), actor('n2', 11778, hp)], [], []];
+  const frames = [tick(start + 600, 20), tick(start + 1200, 0)];
+  const info = (id: number) => (id === 11709 ? { name: 'Baboon Brawler', combatLevel: 56, hitpoints: 25 } : id === 11778 ? { name: 'Ba-Ba', combatLevel: 359, hitpoints: 380 } : null);
+  const name = (id: number) => info(id)?.name ?? null;
+  const s = chunkSummary({ v: 1, frames }, start, { npcName: name, npcInfo: info });
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]), ['Ba-Ba went down']);
+  assert.equal(s.moments.filter((x) => x[1] === 'death').length, 1);
+  // Without NPC facts (no cache), every kill stays.
+  const all = chunkSummary({ v: 1, frames }, start, { npcName: name });
+  assert.ok(typeof all !== 'string');
+  assert.equal(all.moments.filter((x) => x[1] === 'kill').length, 2);
 });
