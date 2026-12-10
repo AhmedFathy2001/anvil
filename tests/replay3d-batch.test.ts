@@ -194,6 +194,36 @@ test('flat store: the page abort stops the load at once', async () => {
   await assert.rejects(p, /left the page/);
 });
 
+test('flat store: loads side by side ask for a file once, and a load that was stopped does not starve the other', async () => {
+  const files = new Map<string, Uint8Array>();
+  for (let g = 0; g < 20; g++) files.set(`7/${g}`, new Uint8Array([g]));
+  const { asked, fetchImpl } = fakeServer(files);
+  const store = new FlatStore({ fetchImpl });
+  const a = Array.from({ length: 12 }, (_, g) => [7, g] as const);
+  const b = Array.from({ length: 12 }, (_, g) => [7, g + 8] as const);
+  await Promise.all([store.fetchGroups(a), store.fetchGroups(b)]);
+  // The second asks only for the eight the first wasn't fetching (8..11 are waited for).
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /7:12-19\.bin$/);
+  assert.equal(store.groupsPlanned, 20);
+  assert.deepEqual([...store.read(7, 19)], [19]);
+
+  // The first load is stopped (a stretch the viewer left) while the second waits on its file: the second asks again.
+  const slow = fakeServer(files, (_url, n) => (n === 1 ? new Promise<Response>(() => {}) : undefined));
+  const s2 = new FlatStore({ fetchImpl: slow.fetchImpl });
+  const ctl = new AbortController();
+  const first = s2.fetchGroups([[7, 0]], ctl.signal);
+  const second = s2.fetchGroups([
+    [7, 0],
+    [7, 1],
+  ]);
+  ctl.abort(new Error('left'));
+  await assert.rejects(first, /left/);
+  await second;
+  assert.deepEqual([...s2.read(7, 0)], [0]);
+  assert.deepEqual([...s2.read(7, 1)], [1]);
+});
+
 // --- the route's answers (lib/replay3d/cacheServe) -------------------------------------------------
 
 /** A fake cache on "disk": `files` by path under /c, and errors to throw for some paths. */

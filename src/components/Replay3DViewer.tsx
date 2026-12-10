@@ -33,6 +33,9 @@ const LOAD_STEPS = [
 
 const SPEEDS = [0.5, 1, 2];
 
+/** Lets the page draw a frame before the next long step of a load. */
+const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 /**
  * What the viewers of one recorded session share (their `shareKey`): the game data already fetched
  * (each stretch the session player loads needs much the same files, and they come in batches whose
@@ -203,6 +206,8 @@ export default function Replay3DViewer({
       }
       let replay: Replay3D;
       const sh = shareKey && !fixture ? sharedFor(shareKey) : null;
+      // The game builds list, asked for while the replay comes (it is kept for the page).
+      if (!fixture) void lib.fetchCacheVersions();
       if (fixture) {
         const sample = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
         // With made-up sound effects and music, until real recordings carry them.
@@ -249,14 +254,16 @@ export default function Replay3DViewer({
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
       // The game build it was recorded on (and newer ones for anything that build lacks); a session's
       // viewers share what was already fetched from that build.
-      const cache = await lib.cacheForReplay(replay, abort.signal, sh?.store ? { store: sh.store } : {});
+      const cache = await lib.cacheForReplay(replay, abort.signal, { musicLater: true, ...(sh?.store ? { store: sh.store } : {}) });
       if (sh) sh.store = cache.store;
       const store = cache.store;
-      const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || replay.frames.some((f) => f[5] != null));
+      const hasHud = replay.frames.some((f) => f[5] != null);
+      const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || hasHud);
       const total = steps.reduce((n, st) => n + st.share, 0);
       let step = 0;
       let before = 0;
       let base = { planned: 0, loaded: 0 };
+      let shown = 0;
       const next = () => {
         before += steps[step]?.share ?? 0;
         step = Math.min(step + 1, steps.length - 1);
@@ -265,7 +272,8 @@ export default function Replay3DViewer({
       const show = () => {
         const planned = store.groupsPlanned - base.planned;
         const within = planned > 0 ? (store.groupsLoaded - base.loaded) / planned : 0;
-        const done = (before + (steps[step]?.share ?? 0) * within) / total;
+        // Never backwards: the other loads add files to the count as they go.
+        const done = (shown = Math.max(shown, (before + (steps[step]?.share ?? 0) * Math.min(1, within)) / total));
         const kb = Math.round(store.bytesFetched / 1024);
         setStatus({
           kind: 'loading',
@@ -275,30 +283,36 @@ export default function Replay3DViewer({
       };
       show();
       poll = setInterval(show, 200);
-      const stats = await lib.prefetchScene(cache, needs, {
-        signal: abort.signal,
-        onPhase: () => {
-          next();
-          show();
-        },
-      });
-      // The other places' maps (most of the models and animations are already here).
-      for (const a of places.areas.slice(1)) await lib.prefetchScene(cache, a.needs, { signal: abort.signal });
-      while (steps[step].label !== 'hitsplats') next();
-      show();
-      await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
-      await lib.prefetchOverheads(cache, replay.frames, abort.signal);
-      if (replay.frames.some((f) => f[5] != null)) {
-        next();
-        show();
-        await lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks });
-      }
+      // Everything is asked for at once: the first place's map (its steps drive the readout), the other
+      // places' maps (most of their models and animations are the first's), the hitsplats, overheads and
+      // the interface. Each is a few round trips that wait on the one before; side by side they overlap
+      // (the store asks for a file once however many want it).
+      const [stats] = await Promise.all([
+        lib.prefetchScene(cache, needs, {
+          signal: abort.signal,
+          onPhase: () => {
+            next();
+            show();
+          },
+        }),
+        ...places.areas.slice(1).map((a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal })),
+        lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal),
+        lib.prefetchOverheads(cache, replay.frames, abort.signal),
+        hasHud ? lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks }) : null,
+        cache.musicLoaded,
+      ]);
       clearInterval(poll);
       loaded = true;
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
       const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[0] ?? null);
+      // A stretch built behind the one playing: the page draws a frame between the big steps.
+      await breathe();
+      if (abort.signal.aborted) {
+        view.renderer.dispose();
+        return;
+      }
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
       const playback = lib.createPlayback(view, replay, {

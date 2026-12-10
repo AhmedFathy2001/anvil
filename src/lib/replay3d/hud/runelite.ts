@@ -11,6 +11,7 @@ import type { PixelSprite } from './itemIcon';
 import { FONT, RUN_ICON, RUNE_ITEMS, SKILL_ICONS, SPRITE } from './plan';
 
 export { RUNE_ITEMS } from './plan';
+import { RUNE_POUCH_ICONS } from './runeIcons';
 import type { HudOrbs, HudState } from './state';
 import type { Surface } from './surface';
 
@@ -148,6 +149,30 @@ export function outlinePixels(p: PixelSprite): number[] {
 const shrunk = new WeakMap<PixelSprite, ReturnType<typeof shrinkIcon>>();
 const outlines = new WeakMap<PixelSprite, number[]>();
 
+const runeIcons = new Map<number, Uint8Array | null>();
+
+/** RuneLite's own 11x11 icon of a rune (by its item id), RGBA, or null when it has none. */
+export function runePouchIcon(item: number): Uint8Array | null {
+  let px = runeIcons.get(item);
+  if (px === undefined) {
+    const b64 = RUNE_POUCH_ICONS[RUNE_ITEMS.indexOf(item) - 1];
+    px = b64 ? Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) : null;
+    runeIcons.set(item, px);
+  }
+  return px;
+}
+
+/** A rune as the rune pouch overlay draws it: its own 11x11 icon unscaled, pixel for pixel (else the item's icon shrunk). */
+function drawRune(sf: Surface, a: ExtrasAssets, item: number, x: number, y: number): void {
+  const px = runePouchIcon(item);
+  if (!px) return drawShrunk(sf, a.icon(item, 1), x, y);
+  for (let j = 0; j < 11; j++)
+    for (let i = 0; i < 11; i++) {
+      const o = (j * 11 + i) * 4;
+      if (px[o + 3]) sf.plot(x + i, y + j, (px[o] << 16) | (px[o + 1] << 8) | px[o + 2], px[o + 3]);
+    }
+}
+
 function drawShrunk(sf: Surface, p: PixelSprite | undefined, x: number, y: number): void {
   if (!p) return;
   let s = shrunk.get(p);
@@ -196,9 +221,9 @@ export function drawItemExtras(sf: Surface, a: ExtrasAssets, ex: HudExtras, st: 
     for (const piece of pouchLayout(x, y, pouchRunes(st.rp))) {
       if (piece.kind === 'list') {
         f?.draw(sf, piece.text, piece.at[0], piece.at[1], rgbOf(pouch.colour), 0x000000, alphaOf(pouch.colour));
-        drawShrunk(sf, a.icon(piece.item, 1), piece.icon[0], piece.icon[1]);
+        drawRune(sf, a, piece.item, piece.icon[0], piece.icon[1]);
       } else {
-        drawShrunk(sf, a.icon(piece.item, 1), piece.icon[0], piece.icon[1]);
+        drawRune(sf, a, piece.item, piece.icon[0], piece.icon[1]);
         sf.fillRect(piece.bar.x, piece.bar.y, 2, piece.bar.h, piece.bar.colour);
       }
     }

@@ -16,7 +16,9 @@ import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
-import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
+import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
+import { interactRegions } from './interact';
+import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
@@ -195,7 +197,7 @@ function unclip(sf: Surface): void {
  */
 export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
   for (const it of items) {
-    if (it.k === 'model' && models === 'later') continue;
+    if (it.k === 'nest' || (it.k === 'model' && models === 'later')) continue;
     if (budget) {
       budget.left -= Math.max(64, it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height));
       if (budget.left < 0) return;
@@ -313,7 +315,7 @@ export class HudAssets {
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
-  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[] } | null = null;
+  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[]; under?: { x: number; y: number; surface: Surface }[] } | null = null;
   /** The last status bars drawn (runelite.ts), and what they showed. */
   barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
@@ -329,6 +331,7 @@ export class HudAssets {
     this.brightness = v;
     this.icons.clear();
     this.bareIcons.clear();
+    this.selectedIcons.clear();
     this.panelMemo = this.uiMemo = null;
   }
 
@@ -343,7 +346,12 @@ export class HudAssets {
   frames(id: number): SpriteFrame[] | null {
     if (!this.sprites.has(id)) {
       let out: SpriteFrame[] | null = null;
-      if (this.cache.store.holds(IDX.SPRITES, id)) {
+      const own = BANK_TAG_SPRITES[id];
+      // RuneLite's own sprites (negative ids: the Bank Tags tabs), not in the game cache.
+      if (own) {
+        const rgba = Uint8ClampedArray.from(atob(own.rgba), (c) => c.charCodeAt(0));
+        out = [{ canvasWidth: own.w, canvasHeight: own.h, offsetX: 0, offsetY: 0, width: own.w, height: own.h, rgba }];
+      } else if (id >= 0 && this.cache.store.holds(IDX.SPRITES, id)) {
         try {
           out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
         } catch {
@@ -382,6 +390,28 @@ export class HudAssets {
     } catch {
       return false;
     }
+  }
+
+  private readonly selectedIcons = new Map<number, PixelSprite | null>();
+
+  /** An item's icon as the client draws the one selected to use: a white outline round the black, no shadow. */
+  selectedIcon(id: number, qty: number): PixelSprite | undefined {
+    let key: number;
+    try {
+      key = iconSpec(this.cache, id, qty).obj.id;
+    } catch {
+      return undefined;
+    }
+    if (!this.selectedIcons.has(key)) {
+      let out: PixelSprite | null = null;
+      try {
+        out = renderItemIcon(this.cache, id, qty, { brightness: this.brightness, selected: true }) ?? null;
+      } catch {
+        out = null;
+      }
+      this.selectedIcons.set(key, out);
+    }
+    return this.selectedIcons.get(key) ?? undefined;
   }
 
   /** The icon of an item at a quantity (keyed by the stack variant the quantity picks). */
@@ -479,6 +509,8 @@ export interface HudLayout {
 export interface HudFrame {
   state: HudState;
   xp: HudXpEvent[];
+  /** The menu, mouseover text and the item selected or dragged (newer recordings), when any shows. */
+  interact?: HudInteract | null;
 }
 
 /** XP drops stay up this many ticks. */
@@ -487,7 +519,77 @@ export const XP_DROP_TICKS = 4;
 /** The frame for replay time `t` (in ticks) from a whole-replay timeline (state.ts hudTimeline). */
 export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const i = Math.max(0, Math.min(timeline.length - 1, Math.floor(t)));
-  return { state: scrolledAt(timeline[i], t - i), xp: recentXp(timeline, i, XP_DROP_TICKS) };
+  const f = t - i;
+  const tick = timeline[i];
+  // The interface as it stood on the client frame (newer recordings), else as at the tick.
+  const st = sampleAt(subStates(tick), f)?.state ?? fadeBetween(tick, timeline[i + 1], f);
+  const interact = sampleAt(tick.interact, f)?.v ?? null;
+  return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact };
+}
+
+/** The last sample at or before `f` (0-1 of the tick), or undefined. */
+function sampleAt<T extends { at: number }>(list: readonly T[] | undefined, f: number): T | undefined {
+  let out: T | undefined;
+  if (list) for (const s of list) if (s.at <= f) out = s;
+    else break;
+  return out;
+}
+
+/** A veil's single box, when the interface is one: a filled box over the whole canvas (the client's fade, 174). */
+function veilBox(items: readonly SideItem[] | undefined, canvas: readonly [number, number]): Extract<SideItem, { k: 'box' }> | null {
+  if (!items || items.length !== 1) return null;
+  const b = items[0];
+  return b.k === 'box' && b.filled && b.x <= 0 && b.y <= 0 && b.x + b.w >= canvas[0] && b.y + b.h >= canvas[1] ? b : null;
+}
+
+/** Steps a fade is drawn in between two ticks (the client's script moves it a little each frame). */
+const FADE_STEPS = 30;
+const faded = new WeakMap<HudState, HudState[]>();
+
+/**
+ * Recordings without the interface between ticks: a fade over the game view (a whole-canvas box whose
+ * see-through the client's script moves each frame) goes from the tick's see-through to the next tick's,
+ * a closed one counting as clear, rather than holding one shade a whole tick.
+ */
+function fadeBetween(tick: HudState, next: HudState | undefined, f: number): HudState {
+  const canvas = tick.ui?.canvas;
+  if (!canvas || !next || tick.between) return tick;
+  let side: Map<number, readonly SideItem[]> | null = null;
+  const step = Math.max(0, Math.min(FADE_STEPS, Math.round(f * FADE_STEPS)));
+  const memo = faded.get(tick);
+  if (memo?.[step]) return memo[step];
+  for (const [g, items] of tick.side) {
+    const b = veilBox(items, canvas);
+    if (!b) continue;
+    const to = next.side.has(g) ? veilBox(next.side.get(g), canvas)?.opacity : 255;
+    if (to === undefined || to === b.opacity) continue;
+    (side ??= new Map(tick.side)).set(g, [{ ...b, opacity: Math.round(b.opacity + ((to - b.opacity) * step) / FADE_STEPS) }]);
+  }
+  if (!side) return tick;
+  const out = { ...tick, side };
+  if (memo) memo[step] = out;
+  else {
+    const m: HudState[] = [];
+    m[step] = out;
+    faded.set(tick, m);
+  }
+  return out;
+}
+
+const dragMemo = new WeakMap<HudState, { key: string; state: HudState }>();
+
+/** While an item is dragged the client leaves its slot empty (it draws the item under the mouse instead). */
+function withoutDragged(st: HudState, ix: HudInteract | null): HudState {
+  const d = ix?.dragged;
+  if (!d) return st;
+  const key = `${d.x}:${d.y}:${d.id}`;
+  const m = dragMemo.get(st);
+  if (m?.key === key) return m.state;
+  const side = new Map(st.side);
+  for (const [g, items] of side) if (items.some((it) => it.k === 'item' && it.x === d.x && it.y === d.y)) side.set(g, items.filter((it) => !(it.k === 'item' && it.x === d.x && it.y === d.y)));
+  const state = { ...st, side };
+  dragMemo.set(st, { key, state });
+  return state;
 }
 
 /** States with their layers scrolled, per tick state and sample (so a frame between ticks reuses the drawn interface). */
@@ -791,7 +893,7 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, interactRegions(frame, layout)) : []), ...pointerRegions(layout, frame)];
 }
 
 /** Regions in the client's interface pixels to this canvas's device pixels. */
@@ -852,11 +954,51 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
 function itemsBox(items: readonly SideItem[]): [number, number, number, number] {
   let b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const it of items) {
+    if (it.k === 'nest') continue;
     const w = 'w' in it ? it.w : 36;
     const h = 'h' in it ? it.h : 32;
     b = [Math.min(b[0], it.x), Math.min(b[1], it.y), Math.max(b[2], it.x + w), Math.max(b[3], it.y + h)];
   }
   return b;
+}
+
+/**
+ * The interfaces' parts in the order the client draws them: each interface from its first part, another
+ * drawn where it nests in it (newer recordings mark the place), every one once. Recordings without the
+ * marks draw an interface that is only a box over the whole canvas (the fade over the game view when a
+ * region loads, a cutscene's) first: the client draws it inside the game view, under the rest.
+ */
+export function drawSegments(side: ReadonlyMap<number, readonly SideItem[]>, groups: readonly number[], canvas: readonly [number, number]): { g: number; items: SideItem[] }[] {
+  const shown = new Set(groups);
+  const nested = new Set<number>();
+  for (const g of groups) for (const it of side.get(g) ?? []) if (it.k === 'nest' && it.group !== g && shown.has(it.group)) nested.add(it.group);
+  let order = groups;
+  if (!nested.size) {
+    const veil = (g: number) => {
+      const items = side.get(g) ?? [];
+      return items.length > 0 && items.every((it) => it.k === 'box' && it.filled && it.x <= 0 && it.y <= 0 && it.x + it.w >= canvas[0] && it.y + it.h >= canvas[1]);
+    };
+    order = [...groups.filter(veil), ...groups.filter((g) => !veil(g))];
+  }
+  const out: { g: number; items: SideItem[] }[] = [];
+  const done = new Set<number>();
+  const visit = (g: number, depth: number) => {
+    if (done.has(g) || depth > 32) return;
+    done.add(g);
+    let seg: SideItem[] = [];
+    for (const it of side.get(g) ?? []) {
+      if (it.k !== 'nest') seg.push(it);
+      else if (shown.has(it.group) && !done.has(it.group)) {
+        if (seg.length) out.push({ g, items: seg });
+        seg = [];
+        visit(it.group, depth + 1);
+      }
+    }
+    if (seg.length) out.push({ g, items: seg });
+  };
+  for (const g of order) if (!nested.has(g)) visit(g, 0);
+  for (const g of order) visit(g, 0);
+  return out;
 }
 
 /** The groups drawn, in the client's order (closed side tabs left out). */
@@ -875,6 +1017,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   const st = frame.state;
   const ui = st.ui!;
   const out: HudRegion[] = [];
+  const engine: HudRegion[] = [];
   const groups = shownGroups(st);
   if (layout.world) {
     // Where the client drew its minimap and compass: recorded (newer clips: their own items; earlier
@@ -890,10 +1033,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       }
     const rect = (it: SideItem | null) => (it && 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null);
     const world = ui.mapZoom ? { ...layout.world, zoom: ui.mapZoom } : layout.world;
-    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), world));
+    if (map || compass) engine.push(...drawEngineParts(a, rect(map), rect(compass), world));
     else if (layout.recordedModern) {
       const r = drawMinimapEngine(a, layout.recordedModern, world);
-      if (r) out.push(r);
+      if (r) engine.push(r);
     }
   }
   const ex = layout.extras ?? null;
@@ -910,22 +1053,36 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     const x1 = Math.min(ui.canvas[0], Math.ceil(box[2]));
     const y1 = Math.min(ui.canvas[1], Math.ceil(box[3]));
     const layers: { x: number; y: number; surface: Surface }[] = [];
+    const under: { x: number; y: number; surface: Surface }[] = [];
     if (x1 > x0 && y1 > y0) {
       // At most sixteen canvases' worth of pixels a redraw (a forged recording could ask for far more).
       const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] - (x1 - x0) * (y1 - y0) };
       const sf = new Surface(x1 - x0, y1 - y0);
-      for (const g of groups) {
+      // What the client draws before its minimap (the fade over the game view) goes under it: its own layer.
+      const segs = drawSegments(st.side, groups, ui.canvas);
+      const cut = Math.max(0, segs.findIndex((x) => x.items.some((it) => it.k === 'engine')));
+      let lower: Surface | null = null;
+      if (cut > 0) {
+        budget.left -= (x1 - x0) * (y1 - y0);
+        under.push({ x: x0, y: y0, surface: (lower = new Surface(x1 - x0, y1 - y0)) });
+      }
+      const how = new Map<number, { scroll: ReturnType<typeof scrollColumns>; mirrored?: Set<SideItem>; hook?: ItemHook }>();
+      for (const [n, { g, items }] of segs.entries()) {
         if (budget.left <= 0) break;
-        const items = st.side.get(g)!;
-        const exact = exactClips(items);
-        const scroll = exact ? null : scrollColumns(scrollArea(items), items);
-        const mirrored = exact ? undefined : guessMirrored(items);
-        drawSide(sf, a, items, -x0, -y0, budget, 'later', scroll, g === CHATBOX_GROUP, mirrored, itemHook(a, ex, st, g));
+        let h = how.get(g);
+        if (!h) {
+          const all = st.side.get(g)!;
+          const exact = exactClips(all);
+          how.set(g, (h = { scroll: exact ? null : scrollColumns(scrollArea(all), all), mirrored: exact ? undefined : guessMirrored(all), hook: itemHook(a, ex, st, g) }));
+        }
+        drawSide(n < cut && lower ? lower : sf, a, items, -x0, -y0, budget, 'later', h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
       }
       layers.push({ x: x0, y: y0, surface: sf });
     }
-    a.uiMemo = { key, layers };
+    a.uiMemo = { key, layers, under };
   }
+  for (const l of a.uiMemo.under ?? []) out.push({ x: l.x, y: l.y, surface: l.surface });
+  out.push(...engine);
   for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface });
   // The status bars beside the side panel.
   if (ex?.settings.bars?.anchor) {

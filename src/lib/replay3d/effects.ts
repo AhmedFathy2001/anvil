@@ -10,8 +10,7 @@
  * Hitsplats are drawn from the cache: the hitsplat type's config (config group 32; decoder ported
  * from RuneLite's cache library HitSplatLoader, BSD-2-Clause, see THIRD_PARTY_NOTICES.md) names its
  * sprites, text colour, how long it shows and how it fades; up to four stack on an actor in the
- * client's spots (centre, above, left, right). Health bars are the client's default 30×5 green over
- * red, shown while the recorder saw one (hpRatio ≥ 0).
+ * client's spots (centre, above, left, right). Health bars: overlays/health.ts.
  */
 import { CYCLE_MS, TICK_MS, tickAt, type Timeline } from './actors';
 import { IDX, type ReplayCache } from './cache';
@@ -19,6 +18,7 @@ import { ByteBuffer } from './rs/io/ByteBuffer';
 import { Container } from './rs/cache/Container';
 import { GlyphFont } from './hud/font';
 import { prefetchFontMetrics } from './hud/prefetch';
+import { prefetchHealthBars } from './overlays/health';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
 
@@ -610,8 +610,9 @@ export function hasOverheads(frames: readonly (readonly unknown[])[]): boolean {
   return frames.some((f) => Array.isArray(f[2]) && (f[2] as unknown[][]).some((a) => Array.isArray(a) && (a[14] != null || a[15] != null)));
 }
 
-/** Fetches the overhead icon groups and font when the replay has overheads. */
+/** Fetches the health bars' types and sprites and RuneLite's overlay fonts, and the overhead icon groups and font when the replay has overheads. */
 export async function prefetchOverheads(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
+  await prefetchHealthBars(cache, frames, signal);
   if (!hasOverheads(frames)) return;
   await cache.store.fetchGroups([OVERHEAD.SKULLS, OVERHEAD.PRAYERS, OVERHEAD.FONT].map((s) => [IDX.SPRITES, s] as const), signal);
   await prefetchFontMetrics(cache, [OVERHEAD.FONT], signal);
@@ -722,21 +723,6 @@ function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
   ctx.fillText(text, x + s, y + s);
   ctx.fillStyle = `#${colour.toString(16).padStart(6, '0')}`;
   ctx.fillText(text, x, y);
-}
-
-/** The client's default health bar: 30×5, green over red, centred on x with its top at y. */
-export function drawHealthBar(ctx: CanvasRenderingContext2D, ratio: number, scale: number, x: number, y: number, s: number): void {
-  if (ratio < 0 || scale <= 0) return;
-  const w = 30 * s;
-  const h = 5 * s;
-  let green = Math.round((Math.min(ratio, scale) * w) / scale);
-  if (ratio > 0 && green < s) green = s;
-  const x0 = Math.round(x - w / 2);
-  const y0 = Math.round(y);
-  ctx.fillStyle = '#ff0000';
-  ctx.fillRect(x0, y0, w, h);
-  ctx.fillStyle = '#00ff00';
-  ctx.fillRect(x0, y0, green, h);
 }
 
 /** Hits showing at `ms`. */

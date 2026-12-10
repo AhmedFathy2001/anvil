@@ -107,18 +107,48 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     throw new MissingGroupError(index, group);
   }
 
-  /** Fetches every group in `refs` not already held. Resolves when all have answered. */
+  /** Groups a fetchGroups call is fetching now (its fallbacks included): another caller waits for those, not asks again. */
+  private readonly inflight = new Map<number, Promise<void>>();
+
+  /**
+   * Fetches every group in `refs` not already held. Resolves when all have answered. Callers may run
+   * at once (a scene's map, its interface, another place): a group one of them is fetching is waited
+   * for, not asked for twice.
+   */
   async fetchGroups(refs: Iterable<GroupRef>, signal?: AbortSignal): Promise<void> {
     const todo: GroupRef[] = [];
     const seen = new Set<number>();
+    const waits = new Set<Promise<void>>();
     for (const [index, group] of refs) {
       const k = key(index, group);
-      if (seen.has(k) || this.has(index, group)) continue;
+      if (seen.has(k)) continue;
       seen.add(k);
-      todo.push([index, group]);
+      const pending = this.inflight.get(k);
+      if (pending) waits.add(pending);
+      else if (!this.has(index, group)) todo.push([index, group]);
     }
-    if (!todo.length) return;
-    this.groupsPlanned += todo.length;
+    if (todo.length) {
+      this.groupsPlanned += todo.length;
+      const run = this.fetchAll(todo, signal);
+      const settled = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      for (const [i, g] of todo) this.inflight.set(key(i, g), settled);
+      void settled.then(() => {
+        for (const [i, g] of todo) if (this.inflight.get(key(i, g)) === settled) this.inflight.delete(key(i, g));
+      });
+      waits.add(run);
+    }
+    if (!waits.size) return;
+    await Promise.all(waits);
+    signal?.throwIfAborted();
+    // A group another call was fetching that never came (that call failed or was stopped): asked for here.
+    const left = [...seen].filter((k) => !this.groups.has(k) && !this.absent.has(k));
+    if (left.length) await this.fetchGroups(left.map((k) => [Math.floor(k / 0x1000000), k % 0x1000000] as const), signal);
+  }
+
+  private async fetchAll(todo: GroupRef[], signal?: AbortSignal): Promise<void> {
     await this.fetchFrom(this.cacheId, todo, false, signal);
     // Groups this build doesn't have: the newer builds, nearest first.
     for (const id of this.fallbackIds) {

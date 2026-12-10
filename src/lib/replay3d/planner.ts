@@ -7,7 +7,7 @@
  *   3. texture sprites, animation frames/keyframes (from the models' textures and the seqs)
  *   4. skeletons (frame bases)                    (from the frames)
  */
-import { instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
+import { INSTANCE_CHUNKS, instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -391,6 +391,26 @@ export function sceneInstanceByTick(frames: readonly (readonly unknown[])[], bou
   return inForce.map((t) => (cur = t ?? cur));
 }
 
+/**
+ * The area covering `area` and every chunk the instance has (on any plane), as the client loads the
+ * instance whole. Pure.
+ */
+export function instanceArea(t: InstanceTemplate, area: WorldArea): WorldArea {
+  let x0 = area.x - area.radius;
+  let y0 = area.y - area.radius;
+  let x1 = area.x + area.radius;
+  let y1 = area.y + area.radius;
+  for (let cx = 0; cx < INSTANCE_CHUNKS; cx++)
+    for (let cy = 0; cy < INSTANCE_CHUNKS; cy++) {
+      if (!t.chunks.some((p) => p[cx * INSTANCE_CHUNKS + cy] !== -1)) continue;
+      x0 = Math.min(x0, t.baseX + cx * 8);
+      y0 = Math.min(y0, t.baseY + cy * 8);
+      x1 = Math.max(x1, t.baseX + cx * 8 + 7);
+      y1 = Math.max(y1, t.baseY + cy * 8 + 7);
+    }
+  return { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2), plane: area.plane, radius: Math.ceil(Math.max(x1 - x0, y1 - y0) / 2) };
+}
+
 /** Most places one replay builds a map for (the rest of its ticks show the main one). */
 export const SCENE_AREAS_MAX = 6;
 
@@ -436,6 +456,10 @@ export function sceneAreas(
   for (const r of runs) {
     const part = frames.slice(r.from, r.to);
     const needs = replayNeedsAll(part, looks, opts);
+    // In an instance the client loads the whole instance, not just where the player walks: the map
+    // reaches every chunk it has, so the room's far side isn't left black.
+    const own = standing.slice(r.from, r.to).find((t) => t && instanceOverlaps(t, sceneBoundsFor(needs.area)));
+    if (own) needs.area = instanceArea(own, needs.area);
     const bounds = sceneBoundsFor(needs.area);
     const [cx, cy] = centre(bounds);
     // A place met before (back to a room): its map again.

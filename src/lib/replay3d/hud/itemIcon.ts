@@ -561,7 +561,9 @@ function litIconModel(cache: ReplayCache, view: ObjType, obj: ObjType, colours: 
  * 0x302020 drop shadow. Undefined when the item has no model. `qty` picks the stack variant. Throws
  * MissingGroupError when its configs or models weren't prefetched.
  */
-export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { noShadow?: boolean; brightness?: number } = {}): PixelSprite | undefined {
+export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { noShadow?: boolean; brightness?: number; selected?: boolean } = {}): PixelSprite | undefined {
+  // The one selected to use: the client's outline 2 (white round the black), no shadow.
+  if (opts.selected) return itemSprite(cache, id, qty, 2, 0, false, snapBrightness(opts.brightness ?? PALETTE_BRIGHTNESS));
   return itemSprite(cache, id, qty, 1, opts.noShadow ? 0 : SHADOW, false, snapBrightness(opts.brightness ?? PALETTE_BRIGHTNESS));
 }
 

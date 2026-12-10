@@ -38,7 +38,7 @@ import * as THREE from 'three';
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
-import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
+import { attachShots, buildHits, buildShots, buildTileGfx, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
 import { motionTracks, othersTracks, ownAt, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
@@ -47,9 +47,11 @@ import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
-import { overlayTypes, pluginOverlays, type OverlayActor } from './overlays';
+import { FONT_SMALL } from './overlays/health';
+import { HealthBars, opponentAt, overlayTypes, pluginOverlays, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
+import { tileHiddenActors } from './tileRule';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -207,6 +209,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return null;
     }
   };
+  const npcTileInfo = (id: number) => {
+    const t = npcType(id);
+    return t ? { priority: !!t.isVisible, size: t.size } : null;
+  };
   // Everything worked out from the ticks is built by a function, so a live stream's growing replay
   // can build it again (pb.extend) while the scene, its models and posed frames stay.
   const timelineOf = () =>
@@ -232,6 +238,14 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   let shots = shotsOf();
   const art = new HitsplatArt(cache);
+  // Health bars by their type's sprites (overlays/health.ts).
+  const bars = new HealthBars(cache, (id) => art.frame(id, 0));
+  // Text in the game's fonts for RuneLite's overlays (RuneScape Small and plain).
+  const overlayText: OverlayWorld['text'] = (font, text, rgb) => {
+    const f = art.font(font >= 0 ? font : FONT_SMALL);
+    const img = f ? art.text(font, text, rgb) : null;
+    return f && img ? { img, ascent: f.ascent, width: f.width(text) } : null;
+  };
   const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
@@ -696,10 +710,39 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         trueTile: trueTiles.get(key) ?? null,
         hpRatio: st.hpRatio,
         hpScale: st.hpScale,
-        model: () => (drawn ? { height: drawn.mesh!.height, object: drawn.mesh!.object, feet: drawn.root.position } : null),
+        // The whole actor (its spot animations too, as the client's NPC model carries them) for hulls and outlines.
+        model: () => (drawn ? { height: drawn.mesh!.height, object: drawn.root, feet: drawn.root.position } : null),
       });
     }
-    plugins.paint(c, cam, w, h, s, plugins.at(tick), tl.planes[tick] ?? view.plane, list, { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes });
+    plugins.paint(
+      c,
+      cam,
+      w,
+      h,
+      s,
+      plugins.at(tick),
+      tl.planes[tick] ?? view.plane,
+      list,
+      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText },
+      plugins.frame(tick),
+    );
+  };
+  /** Opponent Information's panel, over the health bars (RuneLite draws its panels above the scene's 2D). */
+  const paintOpponent = (c: CanvasRenderingContext2D, ms: number, s: number) => {
+    if (!plugins || !pluginTypes) return;
+    const tick = tickAt(tl.times, ms);
+    const cfg = plugins.at(tick).settings.opponent;
+    if (!cfg) return;
+    const key = opponentAt(hits, ms);
+    const st = key ? states.get(key) : undefined;
+    const info = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
+    if (!key || !info) return;
+    const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
+    // Hidden while the game's boss hud shows this NPC.
+    const hud = plugins.frame(tick).hud;
+    if (hud && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, ''))) return;
+    const bar = plugins.lastBar(key, tick);
+    plugins.paintOpponent(c, s, cfg, { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints }, { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText });
   };
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, withPlugins = pluginsOn) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
@@ -740,7 +783,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       p.y += height + 15 / 128;
       const head = toScreen(cam, p, w, h);
       if (head && (st.skull >= 0 || st.prayer >= 0)) drawOverheads(c, art, { skull: st.skull, prayer: st.prayer, text: null }, head[0], head[1], head[1], s);
-      if (head && st.hpRatio >= 0 && st.hpScale > 0) drawHealthBar(c, st.hpRatio, st.hpScale, head[0], head[1] - 5 * s, s);
+      if (head && st.hpRatio >= 0 && st.hpScale > 0) {
+        // Cycles since the bar's update: its latest hit (the bar fades out at the end of its type's time).
+        let last = -Infinity;
+        for (const hit of byKey.get(key) ?? []) if (hit.start <= ms && hit.start > last) last = hit.start;
+        bars.draw(c, st.hpRatio, st.hpScale, head[0], head[1], s, 0, Number.isFinite(last) ? (ms - last) / CYCLE_MS : null);
+      }
       if (st.text && head) {
         p.copy(a.root.position);
         p.y += height;
@@ -760,6 +808,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       }
     }
     for (const t of texts) t();
+    if (withPlugins) paintOpponent(c, ms, s);
   };
   const drawOverlay = (ms: number) => {
     if (!ctx) return;
@@ -824,6 +873,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     }
     for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
     for (const s of states.values()) showActor(s);
+    // One model a tile where several stand still on it, as the client adds them (tileRule.ts); their
+    // bars, splats and overheads still draw (the overlay goes by the actor, not its model).
+    const tileHidden = tileHiddenActors(states.values(), npcTileInfo);
+    for (const [key, a] of actors) {
+      const show = !tileHidden.has(key);
+      for (const c of a.root.children) c.visible = show;
+    }
     showShots(ms, plane);
     showLocs(tick, ms);
     showMapLocs(ms);

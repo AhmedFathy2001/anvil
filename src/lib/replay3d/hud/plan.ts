@@ -4,7 +4,7 @@
  * RuneLite's gameval SpriteID (BSD-2-Clause), and the prayer bits were read from the cache's own
  * varbit configs (varp 83).
  */
-import { framePatch, npcIndexOf, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
+import { framePatch, MAX_CHANGE_PARTS, npcIndexOf, parseItems, parseSide, parseUiItems, patchGroups, EQ_SLOTS, INV_SLOTS, type SideItem } from './state';
 
 /** Fonts: one sprite group of 256 glyph frames each (the client's p11_full, p12_full, b12_full). */
 export const FONT = { P11: 494, P12: 495, B12: 496 } as const;
@@ -157,7 +157,22 @@ export function hudObjIds(frames: readonly (readonly unknown[])[]): number[] {
 /** Every recorded interface's items in a patch (the side tabs build, and the whole-interface one). */
 function uiItemLists(ui: unknown): SideItem[][] {
   if (!ui || typeof ui !== 'object') return [];
-  return [...(parseSide((ui as { side?: unknown }).side)?.values() ?? []), ...patchGroups(ui).map(([, v]) => parseUiItems(v))];
+  // And the parts the interface gained between ticks (newer recordings: `wf` changes, [kept, kept, parts]).
+  const wf = (ui as { wf?: unknown }).wf;
+  // As much as the viewer would ever parse of them (state.ts: MAX_CHANGE_PARTS a change).
+  let left = 30 * MAX_CHANGE_PARTS;
+  const between = Array.isArray(wf)
+    ? wf.slice(0, 30).flatMap((e) =>
+        Array.isArray(e) && e[1] && typeof e[1] === 'object'
+          ? patchGroups(e[1]).map(([, v]) => {
+              const parts = Array.isArray(v) && Array.isArray(v[2]) ? v[2].slice(0, Math.max(0, left)) : [];
+              left -= parts.length;
+              return parseUiItems(parts);
+            })
+          : [],
+      )
+    : [];
+  return [...(parseSide((ui as { side?: unknown }).side)?.values() ?? []), ...patchGroups(ui).map(([, v]) => parseUiItems(v)), ...between];
 }
 
 /** Sprites and fonts the recorded interfaces draw. */
