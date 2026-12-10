@@ -12,6 +12,7 @@ import {
   chunkAllowed,
   chunkAreas,
   chunkSummary,
+  chunkToaLevel,
   hasAreas,
   momentsCurrent,
   notableNpc,
@@ -23,7 +24,9 @@ import {
   sessionLive,
   sessionMoments,
   sessionName,
+  sessionRaidOf,
   sessionsToEvict,
+  toaRaidOf,
   type LooseReplay,
 } from '../src/lib/replaySessionRules.ts';
 
@@ -265,4 +268,32 @@ test('kills: only notable NPCs (boss-strong) are session moments; deaths always 
   const all = chunkSummary({ v: 1, frames }, start, { npcName: name });
   assert.ok(typeof all !== 'string');
   assert.equal(all.moments.filter((x) => x[1] === 'kill').length, 2);
+});
+
+test('raid mode: the ToA level its own interface shows names the session (Entry, Normal, Expert)', () => {
+  const level = (n: number) => [1, 50, 31, 68, 16, 495, 16777215, 0, 1, 1, `Level: ${n}`];
+  const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [actor('me', -1)], [], [], ui];
+  // Shown in the raid's corner panel (group 481); a prayer's "Level 62" tooltip elsewhere is not it.
+  const frames = [frame(NOW, { w541: [[1, 0, 0, 100, 20, 495, 0, 0, 0, 0, 'Level 62<br>Deadeye']] }), frame(NOW + 600, { w481: [level(300)] }), frame(NOW + 1200, null)];
+  assert.equal(chunkToaLevel(frames), 300);
+  assert.equal(chunkToaLevel([frame(NOW, { w481: [[1, 0, 0, 10, 10, 495, 0, 0, 0, 0, 'Level: 9999']] })]), null);
+  assert.equal(chunkToaLevel([frame(NOW, null)]), null);
+  assert.equal(toaRaidOf(0), 'toa-entry');
+  assert.equal(toaRaidOf(149), 'toa-entry');
+  assert.equal(toaRaidOf(150), 'toa');
+  assert.equal(toaRaidOf(299), 'toa');
+  assert.equal(toaRaidOf(300), 'toa-expert');
+  assert.equal(sessionName('toa-expert'), 'Tombs of Amascut (Expert)');
+  // The chunk's summary carries the mark; the session follows it over the plugin's first guess.
+  const r: LooseReplay = { v: 1, frames };
+  const s = chunkSummary(r, NOW);
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(s.moments.find((m) => m[1] === 'raid'), [NOW, 'raid', 'toa-expert', 300]);
+  assert.equal(sessionRaidOf('toa-entry', [s.moments]), 'toa-expert');
+  assert.equal(sessionRaidOf('toa-entry', [[[NOW, 'kill', 'x', null]], 'junk']), 'toa-entry', 'no level read: kept');
+  assert.equal(sessionRaidOf(null, []), null);
+  assert.equal(sessionRaidOf('nonsense', []), null);
+  // Moments and areas leave the raid mark out.
+  assert.equal(sessionMoments([s.moments], NOW).length, 0);
+  assert.equal(momentsCurrent(s.moments), true);
 });

@@ -109,16 +109,16 @@ export const WEEKLY_FAQ: Faq[] = [
  */
 export const CLANS_FAQ: Faq[] = [
   {
-    q: 'Where is the Clan Hall in OSRS, and how do you get there?',
-    a: 'The in-game Clan Hall is reached through the blue portal in the Clan Hub, the building in the south-east corner of the Grand Exchange. You need to be in a clan to use the portal, and guests can enter if the clan allows it. Anvil’s Clan Hall is a different thing: the directory of clans on this site.',
-  },
-  {
     q: 'How do I find an OSRS clan to join?',
     a: 'Browse Anvil’s clan directory: you can see which clans are recruiting and which are active this week. Open a clan to see its events and how to join. In the game itself, you join when a member of that clan with the right rank invites you.',
   },
   {
     q: 'Can you be in more than one clan in OSRS?',
     a: 'You can be a member of one clan at a time in Old School RuneScape. You can still visit another clan’s chat as a guest if that clan allows guests. On Anvil, a player can take part in another clan’s event as a guest without leaving their own clan.',
+  },
+  {
+    q: 'Where is the Clan Hall in OSRS, and how do you get there?',
+    a: 'The in-game Clan Hall is reached through the blue portal in the Clan Hub, the building in the south-east corner of the Grand Exchange. You need to be in a clan to use the portal, and guests can enter if the clan allows it. Anvil’s Clan Hall is a different thing: the directory of clans on this site.',
   },
 ];
 

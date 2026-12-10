@@ -1836,7 +1836,7 @@ function TileTrackingEditor({
                 running board. The change is recorded as a{' '}
                 <span className="font-semibold">live override</span> in the tile history. If you lower a
                 required amount, press <span className="font-semibold">Recheck all tiles</span> on the
-                event&rsquo;s home page afterwards — teams already at the new target complete retroactively.
+                event&rsquo;s Overview afterwards — teams already at the new target complete retroactively.
               </span>
             }
           />

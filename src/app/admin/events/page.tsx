@@ -23,6 +23,7 @@ import { atLeast } from '@/lib/clanRoles';
 import { requireClan } from '@/lib/clanContext';
 import { activePracticeBoard } from '@/lib/practice';
 import { practiceAllowedForPlan } from '@/lib/practiceRules';
+import EventsTabs from './EventsTabs';
 
 export const dynamic = 'force-dynamic';
 
@@ -231,6 +232,8 @@ export default async function AdminEventsPage() {
   }
 
   return (
+    <>
+      <EventsTabs />
     <EventsClient
       running={running}
       upcoming={upcoming}
@@ -245,5 +248,6 @@ export default async function AdminEventsPage() {
       practice={practice}
       canPractice={canPractice}
     />
+    </>
   );
 }

@@ -170,7 +170,7 @@ export default function ScheduleClient() {
     <div>
       <div className="flex items-start justify-between gap-4 mb-5 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-gold">Schedule</h1>
+          <h1 className="text-2xl font-bold text-gold">Calendar</h1>
           <p className="text-text-muted text-sm mt-1">
             Boards and weekly competitions on one runway.
           </p>

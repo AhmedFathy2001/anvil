@@ -35,6 +35,13 @@ interface Note {
   bend: number;
 }
 
+/**
+ * Longest a note let go under the sustain pedal keeps ringing (seconds). Some tracks press the pedal
+ * once and never lift it: held to the song's end, thousands of notes would each sound for minutes
+ * (and take minutes to render).
+ */
+export const PEDAL_HOLD_MAX_S = 6;
+
 /** The notes of a song with their channel state applied, offs matched to ons (sustain pedal honoured). */
 export function songNotes(song: MidiSong): Note[] {
   const prog = new Array(16).fill(0);
@@ -49,6 +56,15 @@ export function songNotes(song: MidiSong): Note[] {
   const close = (n: Note, t: number) => {
     n.end = Math.max(n.start + 0.02, t);
   };
+  /** Lets go of a channel's held notes at `t` (each at most PEDAL_HOLD_MAX_S past its own off). */
+  const release = (ch: number, t: number, keep?: (n: Note) => boolean) => {
+    const still: Note[] = [];
+    for (const n of held[ch]) {
+      if (keep?.(n)) still.push(n);
+      else close(n, Math.min(t, n.end));
+    }
+    held[ch] = still;
+  };
   for (const e of song.events) {
     if (notes.length >= MUSIC_MAX_NOTES) break;
     if (e.kind === 'program') prog[e.ch] = e.program;
@@ -59,15 +75,14 @@ export function songNotes(song: MidiSong): Note[] {
       else if (e.cc === 10) pan[e.ch] = e.value;
       else if (e.cc === 64) {
         pedal[e.ch] = e.value >= 64;
-        if (!pedal[e.ch]) {
-          for (const n of held[e.ch]) close(n, e.t);
-          held[e.ch] = [];
-        }
+        if (!pedal[e.ch]) release(e.ch, e.t);
       } else if (e.cc === 120 || e.cc === 123) {
         for (const [k, list] of open) if (k >> 7 === e.ch) for (const n of list) close(n, e.t);
         for (const k of [...open.keys()]) if (k >> 7 === e.ch) open.delete(k);
       }
     } else if (e.kind === 'on') {
+      // The same key struck again stops the one the pedal still holds.
+      if (held[e.ch].length) release(e.ch, e.t, (h) => h.note !== e.note);
       const n: Note = {
         ch: e.ch,
         note: e.note,
@@ -90,8 +105,11 @@ export function songNotes(song: MidiSong): Note[] {
       const n = list?.shift();
       if (!n) continue;
       if (!list!.length) open.delete(k);
-      if (pedal[e.ch]) held[e.ch].push(n);
-      else close(n, e.t);
+      if (pedal[e.ch]) {
+        // Rings on until the pedal lifts, the key is struck again, or PEDAL_HOLD_MAX_S, whichever is first.
+        n.end = e.t + PEDAL_HOLD_MAX_S;
+        held[e.ch].push(n);
+      } else close(n, e.t);
     }
   }
   // Still sounding at the end: let go there (drums ring out on their own anyway).
@@ -285,14 +303,15 @@ export function startRender(song: MidiSong, rate = MUSIC_RATE): { step(budgetMs:
   return {
     step(budgetMs) {
       if (out) return true;
-      const t0 = Date.now();
+      const t0 = performance.now();
       while (next < notes.length) {
         const n = notes[next++];
         if (n.gain > 0) {
           if (n.ch === 9) drum(n, L, R, rate);
           else tone(n, L, R, rate);
         }
-        if ((next & 31) === 0 && Date.now() - t0 >= budgetMs) return false;
+        // Checked after every note: one note can be seconds of samples.
+        if (performance.now() - t0 >= budgetMs) return false;
       }
       out = finish();
       return true;

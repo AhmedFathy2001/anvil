@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireClan } from '@/lib/clanContext';
 import { refuseCreatorSpace } from '@/lib/creatorGuard';
 import { getSetting, setSetting } from '@/lib/settings';
-import { verifyAdmin } from '@/lib/auth';
+import { verifyAdmin, verifyAdminOrModerator } from '@/lib/auth';
 import { fetchGuildRoles } from '@/lib/discord-roles';
 import { isSafeAutomatedRole } from '@/lib/discordRoleSafety';
 
@@ -25,10 +25,12 @@ function cleanIds(v: unknown): string[] {
 }
 
 // GET — the guild's roles (for the picker) + which are currently assigned as default / guest roles.
+// Moderators get the role list too: they may pick a competition's ping role (api/admin/weekly
+// saves pingRoleId for them). The default / guest role config stays admin-only.
 export async function GET() {
   const clan = await requireClan();
   const isAdmin = await verifyAdmin();
-  if (!isAdmin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!isAdmin && !(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const roles = await fetchGuildRoles(clan.id);
   // Top-of-server first (matches Discord); drop @everyone and bot-managed roles (can't be assigned).
@@ -36,6 +38,7 @@ export async function GET() {
     .filter((r) => r.name !== '@everyone' && isSafeAutomatedRole(r, ''))
     .sort((a, b) => b.position - a.position);
 
+  if (!isAdmin) return NextResponse.json({ roles: sorted });
   return NextResponse.json({
     roles: sorted,
     defaultRoleIds: parseIds(await getSetting(clan.id, 'discord_default_role_ids')),

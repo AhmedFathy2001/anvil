@@ -1,49 +1,21 @@
-import { db } from '@/db';
-import { requireEventForPage } from '@/lib/eventScope';
-import { events, surveyQuestions, surveyResponses } from '@/db/schema';
-import { and, count, eq } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
-import SurveyClient from './SurveyClient';
-import { isEventEnded, toQuestionView } from '@/lib/survey';
-import { SURVEY_TEMPLATES } from '@/lib/surveyTemplates';
+import { eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { events } from '@/db/schema';
+import { requireAdminPath } from '@/lib/adminGuard';
+import { requireEventForPage } from '@/lib/eventScope';
+import { getClanFeatures } from '@/lib/clanFeatures';
 import { idParam } from '@/lib/routeIds';
+import SurveySection from './SurveySection';
 
 export const dynamic = 'force-dynamic';
 
-export default async function EventSurveyPage({
-  params,
-}: {
-  params: Promise<{ eventId: string }>;
-}) {
-  const { eventId } = await params;
-  const id = idParam(eventId);
-
-  // Whose event is this? Ids are global and this one came from the URL.
+/** The event's survey, a page of its own again (it was stacked under Overview's board). */
+export default async function EventSurveyPage({ params }: { params: Promise<{ eventId: string }> }) {
+  const id = idParam((await params).eventId);
+  await requireAdminPath(`/admin/events/${id}`);
   await requireEventForPage(id);
   const event = await db.query.events.findFirst({ where: eq(events.id, id) });
-  if (!event) notFound();
-
-  const [qRows, [{ c: responseCount }]] = await Promise.all([
-    // This builder is the post-event survey's; the sign-up set has its own on the Sign-ups tab.
-    db.select().from(surveyQuestions).where(and(eq(surveyQuestions.eventId, id), eq(surveyQuestions.stage, 'post'))),
-    db.select({ c: count() }).from(surveyResponses).where(eq(surveyResponses.eventId, id)),
-  ]);
-
-  const questions = qRows.sort((a, b) => a.position - b.position).map(toQuestionView);
-  const templates = SURVEY_TEMPLATES.map((t) => ({
-    id: t.id,
-    name: t.name,
-    description: t.description,
-    questionCount: t.questions.length,
-  }));
-
-  return (
-    <SurveyClient
-      eventId={id}
-      ended={isEventEnded(event)}
-      initialQuestions={questions}
-      responseCount={responseCount}
-      templates={templates}
-    />
-  );
+  if (!event || !(await getClanFeatures(event.clanId)).on('survey')) notFound();
+  return <SurveySection event={event} />;
 }

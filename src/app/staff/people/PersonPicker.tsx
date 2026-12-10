@@ -30,7 +30,7 @@ function PersonSummary({ person, selected }: { person: PersonHit; selected?: boo
         {person.accounts.length > 0
           ? person.accounts.map((account) => account.rsn).join(', ')
           : 'No characters'}
-        {' · '}
+        {', '}
         {person.clans.length === 0
           ? 'No clans'
           : person.clans.map((clan) => clan.clanName).join(', ')}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 
@@ -47,10 +47,18 @@ export default function ActionMenu({
   items,
   label = 'Actions',
   align = 'right',
+  triggerClassName,
+  ariaLabel,
+  wrapperClassName,
 }: {
   items: ActionItem[];
-  label?: string;
+  /** The trigger's content: a word like "Actions", or a whole row (a player chip) when triggerClassName styles it. */
+  label?: ReactNode;
   align?: 'left' | 'right';
+  /** Replaces the small bordered "Actions" look, and drops its chevron, for a trigger that is the item itself. */
+  triggerClassName?: string;
+  ariaLabel?: string;
+  wrapperClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [coords, setCoords] = useState<Coords | null>(null);
@@ -103,17 +111,18 @@ export default function ActionMenu({
   if (items.length === 0) return null;
 
   return (
-    <div className="inline-block text-left">
+    <div className={wrapperClassName ?? 'inline-block text-left'}>
       <button
         ref={btnRef}
         type="button"
         onClick={toggle}
         aria-haspopup="menu"
         aria-expanded={open}
-        className="px-2 py-1 max-sm:min-h-11 max-sm:px-3 text-xs border border-card-border rounded hover:border-gold/40 transition-colors inline-flex items-center gap-1"
+        aria-label={ariaLabel}
+        className={triggerClassName ?? 'px-2 py-1 max-sm:min-h-11 max-sm:px-3 text-xs border border-card-border rounded hover:border-gold/40 transition-colors inline-flex items-center gap-1'}
       >
         {label}
-        <svg
+        {!triggerClassName && <svg
           width="12"
           height="12"
           viewBox="0 0 24 24"
@@ -124,7 +133,7 @@ export default function ActionMenu({
           aria-hidden
         >
           <polyline points="6 9 12 15 18 9" />
-        </svg>
+        </svg>}
       </button>
 
       {open &&

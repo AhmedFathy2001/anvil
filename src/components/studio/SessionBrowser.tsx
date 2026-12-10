@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 
 import Input from '@/components/Input';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
+import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
@@ -441,7 +442,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
           {slots.map((w, i) =>
             w ? (
               <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} onScene={i === 0 ? onScene0 : onScene1} />
+                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} idle={i !== active} shareKey={`session:${session.id}`} onScene={i === 0 ? onScene0 : onScene1} />
               </div>
             ) : null,
           )}
@@ -556,6 +557,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             ))}
           </div>
           <SoundControls heardDefault={ownerHeard} />
+          <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
             <span className="px-2 text-[11px] text-text-dim">
               <Icon name="scissors" size={11} className="mr-1 inline" />

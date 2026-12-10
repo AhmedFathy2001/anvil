@@ -77,7 +77,7 @@ export default async function StaffClanPage({ params }: { params: Promise<{ id: 
             <a href={`https://${clan.host}`} target="_blank" rel="noreferrer" className="hover:text-gold">
               {clan.host}
             </a>
-            {' · '}
+            {', '}
             {clan.verified ? (
               <span className="text-emerald-400">✓ {clan.inGameName}</span>
             ) : (

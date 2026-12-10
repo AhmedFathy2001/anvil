@@ -59,6 +59,7 @@ import {
   unmatchedPurchases,
   users,
   clips,
+  replayProblemReports,
 } from '@/db/schema';
 import { storedDiscordLink } from '@/lib/discordRoleSafety';
 import { log } from '@/lib/logger';
@@ -150,7 +151,11 @@ export async function personIdsFor(userId: number, playerId: number | null, read
  * Delete this login and the person behind it. Only ever called for the signed-in person themselves
  * (POST /api/profile/delete-account); there is no staff path.
  */
-export async function erasePerson(input: { userId: number }): Promise<EraseResult> {
+export async function erasePerson(input: {
+  userId: number;
+  /** Deletes keys from the private clips bucket (tests pass their own); default lib/clipStorage. */
+  delClipKeys?: (keys: string[]) => Promise<void>;
+}): Promise<EraseResult> {
   const storedImages: string[] = [];
   const clipKeys: string[] = [];
   const result = await db.transaction((tx) => erasePersonWith(tx, input.userId, storedImages, clipKeys));
@@ -158,7 +163,7 @@ export async function erasePerson(input: { userId: number }): Promise<EraseResul
   if (result.ok && !result.alreadyGone && clipKeys.length > 0) {
     // Their clip videos live in the private clips bucket: deleted the same way, after the commit.
     try {
-      await clipVideoDeps()?.del(clipKeys);
+      await (input.delClipKeys ?? clipVideoDeps()?.del)?.(clipKeys);
     } catch (err) {
       log.warn('account.erase.clip-storage-fail', { objects: clipKeys.length }, err);
     }
@@ -192,6 +197,8 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
 
   // ── Stored images and clip videos to delete once this commits ─────────────────────────────────
   for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(or(eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined))) clipKeys.push(...clipVideoKeys(c));
+  // Screenshots sent with their "Something looks wrong" replay reports (lib/replayProblems): same private bucket.
+  for (const r of await tx.select({ k: replayProblemReports.shotKey }).from(replayProblemReports).where(eq(replayProblemReports.userId, userId))) if (r.k) clipKeys.push(r.k);
   const media = [
     ...(await tx.select().from(profileMedia).where(eq(profileMedia.userId, userId))),
     ...(ids.account.length || playerId != null

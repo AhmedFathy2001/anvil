@@ -18,6 +18,8 @@ import StandingsHiddenNotice from '@/components/StandingsHiddenNotice';
 import { standingsScopeForSession } from '@/lib/standingsAccess';
 import { curtainInfo } from '@/lib/standingsVisibility';
 import { verifyUser } from '@/lib/auth';
+import { eventStaffTabs } from '@/lib/eventStaffTabs';
+import StatsSection from '@/app/admin/events/[eventId]/stats/StatsSection';
 import { db } from '@/db';
 import { clanRoster, eventParticipants } from '@/db/schema';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
@@ -76,6 +78,18 @@ export default async function EventStatsPage({
   // HIDDEN STANDINGS: this page is every player's numbers side by side — the race itself. While the
   // host keeps the standings back it waits for the reveal (staff see it as ever).
   const curtain = started ? curtainInfo(await standingsScopeForSession(event)) : null;
+  // ONE STATS. Staff used to have their own Stats page beside this one; their tools (the stats pull,
+  // starting stats, baselines, who earned what) now sit at the bottom of this page, for them only.
+  // "Staff" is whoever can open the event's Overview, at the host's own address.
+  const session = await verifyUser();
+  const staff = apiPrefix ? null : await eventStaffTabs(event, session).catch(() => null);
+  const staffTools = staff?.tabs.some((t) => t.href === `/admin/events/${id}`) ? (
+    <section id="staff-tools" className="mt-12 scroll-mt-24 border-t border-card-border pt-8">
+      <h2 className="mb-1 text-xl font-bold">Staff tools</h2>
+      <p className="mb-6 text-sm text-text-muted">Only the people running this event see this part.</p>
+      <StatsSection event={event} clanId={event.clanId} />
+    </section>
+  ) : null;
   const header = () => (
     <>
       <EventApiHost eventId={id} prefix={apiPrefix} />
@@ -87,6 +101,7 @@ export default async function EventStatsPage({
       <div>
         {header()}
         <Notice title="Stats start when the event does">Every number here counts from the start — check back once it’s under way.</Notice>
+        {staffTools}
       </div>
     );
   }
@@ -96,6 +111,7 @@ export default async function EventStatsPage({
       <div>
         {header()}
         <StandingsHiddenNotice curtain={curtain} className="mx-auto mt-10 max-w-xl" />
+        {staffTools}
       </div>
     );
   }
@@ -109,6 +125,7 @@ export default async function EventStatsPage({
       <div>
         {header()}
         <Notice title="No stats for this event" />
+        {staffTools}
       </div>
     );
   }
@@ -134,7 +151,7 @@ export default async function EventStatsPage({
       <nav className="flex flex-wrap gap-2 mb-6" aria-label="Pick a day">
         {chip(`/events/${id}/stats`, 'Whole event', data.window.kind === 'all')}
         {days.map((d) =>
-          chip(`/events/${id}/stats?day=${d}`, data.event.currentDay === d ? `Day ${d} · live` : `Day ${d}`, data.window.day === d),
+          chip(`/events/${id}/stats?day=${d}`, data.event.currentDay === d ? `Day ${d} (live)` : `Day ${d}`, data.window.day === d),
         )}
       </nav>
       <StatsDashboard data={data} viewerIds={mine} />
@@ -145,6 +162,7 @@ export default async function EventStatsPage({
         </div>
       )}
       {luck && <EventLuck luck={luck} />}
+      {staffTools}
     </div>
   );
 }

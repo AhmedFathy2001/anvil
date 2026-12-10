@@ -17,6 +17,7 @@ import type { Model } from '../rs/model/Model';
 import { ModelData } from '../rs/model/ModelData';
 import { iconModel, iconSpec, rasterModel, relightExact, type PixelSprite } from './itemIcon';
 import type { ModelItem } from './state';
+import { noteProblem } from '../problems';
 
 /** Client cycles a tick. */
 const CYCLES_PER_TICK = TICK_MS / CYCLE_MS;
@@ -168,6 +169,7 @@ export class WidgetModels {
         m = widgetModel(this.cache, it, it.type === 3 && look ? this.looksOf?.(look) : null) ?? null;
       } catch (e) {
         console.warn('[replay3d hud] interface model', it.type, it.id, e);
+        noteProblem('interface_model_failed', `type ${it.type} id ${it.type === 3 ? 'player' : it.id}`, e);
       }
       this.models.set(key, m);
     }
@@ -202,6 +204,7 @@ export class WidgetModels {
         out = rasterWidget(this.cache, posed, it);
       } catch (e) {
         console.warn('[replay3d hud] interface model frame', it.type, it.id, it.anim, e);
+        noteProblem('interface_model_failed', `type ${it.type} id ${it.type === 3 ? 'player' : it.id} anim ${it.anim}`, e);
       }
       const px = (s: PixelSprite | null | undefined) => (s ? s.width * s.height : 0);
       this.pixelsHeld += px(out);

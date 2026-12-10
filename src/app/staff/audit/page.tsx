@@ -218,7 +218,7 @@ function describe(a: PlatformAction): string | null {
       const parts = [`${tier} to login #${String(after?.userId ?? '?')}`, `${String(after?.days ?? '?')} days`];
       if (after?.boostSlots) parts.push('with boost slots');
       if (after?.note) parts.push(`“${String(after.note)}”`);
-      return parts.join(' · ');
+      return parts.join(', ');
     }
     case 'supporter_gift_ended':
       return `${String(after?.tier ?? '?')} gift #${String(after?.giftId ?? '?')} of login #${String(after?.userId ?? '?')}`;
@@ -233,7 +233,7 @@ function describe(a: PlatformAction): string | null {
       if (after?.userId) parts.push(`to login #${String(after.userId)}`);
       if (after?.replaced) parts.push('replaced the previous membership');
       if (after?.note) parts.push(`“${String(after.note)}”`);
-      return parts.join(' · ');
+      return parts.join(', ');
     }
     default:
       return a.notes;

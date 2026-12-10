@@ -347,8 +347,8 @@ export default function DiscordQuickSetup({
               <ul className="space-y-1 text-sm text-text-muted">
                 {groupByChannel(current).map((g) => (
                   <li key={g.key}>
-                    {current.length === 1 && g.settingKeys[0] === BASE_KEY ? 'Everything' : g.settingKeys.map((k) => labelFor(null, k)).join(', ')} →{' '}
-                    <span className="text-foreground">{g.channelName ? `#${g.channelName}` : 'a pasted link'}</span>
+                    {current.length === 1 && g.settingKeys[0] === BASE_KEY ? 'Every post goes to' : `${g.settingKeys.map((k) => labelFor(null, k)).join(', ')} go to`}{' '}
+                    <span className="text-foreground">{g.channelName ? `#${g.channelName}` : 'a pasted channel link'}</span>
                   </li>
                 ))}
               </ul>
@@ -439,7 +439,7 @@ export default function DiscordQuickSetup({
                       : g.settingKeys.map((k) => labelFor(null, k)).join(', ')}{' '}
                     →{' '}
                     <span className="text-foreground">
-                      {g.channelName ? `#${g.channelName}` : 'a pasted link'}
+                      {g.channelName ? `#${g.channelName}` : 'a pasted channel link'}
                     </span>
                   </span>
                   <button type="button" onClick={openByHand} className={cn(LINK, 'ml-auto shrink-0')}>

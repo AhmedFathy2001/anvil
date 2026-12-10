@@ -6,11 +6,15 @@
  *
  * Groups are fetched in a few batch requests (cacheBatch.ts) rather than one request each; a batch
  * the server can't answer falls back to the single-group route.
+ *
+ * The cache is versioned by game build (cacheVersions.ts): `cacheId` is the build a recording was made
+ * on, `fallbackIds` newer builds to look in for a group that build doesn't have (in order).
  */
 import { ApiType } from './rs/cache/ApiType';
 import type { CacheStore } from './rs/cache/store/CacheStore';
 import { BatchDecoder, batchUrl, planBatches } from './cacheBatch';
 import { groupUrl, OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
+import { noteProblem } from './problems';
 
 export class MissingGroupError extends Error {
   constructor(
@@ -28,6 +32,8 @@ const key = (index: number, group: number) => index * 0x1000000 + group;
 
 export interface FlatStoreOptions {
   cacheId?: number;
+  /** Newer builds to ask, in order, for groups `cacheId` doesn't have (cacheVersions pickCacheChain). */
+  fallbackIds?: readonly number[];
   baseUrl?: string;
   /** Parallel single-group requests (the fallback when batches fail). */
   concurrency?: number;
@@ -45,6 +51,7 @@ export interface FlatStoreOptions {
 
 export class FlatStore implements CacheStore<ApiType.SYNC> {
   readonly cacheId: number;
+  readonly fallbackIds: readonly number[];
   readonly baseUrl: string;
   private readonly concurrency: number;
   private readonly batchConcurrency: number;
@@ -65,6 +72,7 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
 
   constructor(opts: FlatStoreOptions = {}) {
     this.cacheId = opts.cacheId ?? OSRS_CACHE_ID;
+    this.fallbackIds = (opts.fallbackIds ?? []).filter((id) => id !== this.cacheId);
     this.baseUrl = opts.baseUrl ?? OSRS_CACHE_ROUTE;
     this.concurrency = opts.concurrency ?? 8;
     this.batchConcurrency = opts.batchConcurrency ?? 4;
@@ -95,6 +103,7 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     const data = this.groups.get(k);
     if (data) return data;
     if (this.absent.has(k)) return new Int8Array(0);
+    noteProblem('file_not_prefetched', `${index}/${group}`);
     throw new MissingGroupError(index, group);
   }
 
@@ -110,33 +119,57 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     }
     if (!todo.length) return;
     this.groupsPlanned += todo.length;
+    await this.fetchFrom(this.cacheId, todo, false, signal);
+    // Groups this build doesn't have: the newer builds, nearest first.
+    for (const id of this.fallbackIds) {
+      const missing = todo.filter(([i, g]) => this.absent.has(key(i, g)));
+      if (!missing.length) break;
+      await this.fetchFrom(id, missing, true, signal);
+    }
+  }
+
+  /** Fetches `refs` from one build. `again`: they already landed absent; only a find counts. */
+  private async fetchFrom(cacheId: number, refs: GroupRef[], again: boolean, signal?: AbortSignal): Promise<void> {
     if (this.batchSize === 0) {
-      await this.pool(todo, this.concurrency, (ref) => this.fetchOne(ref, signal));
+      await this.pool(refs, this.concurrency, (ref) => this.fetchOne(ref, cacheId, again, signal));
       return;
     }
     // Rounds of batches: what a round leaves out (a full response, or a request that failed after
     // its retries) goes again; a round that lands nothing falls back to one request per group.
-    let left = todo;
+    let left = refs;
     while (left.length) {
-      const before = this.groupsLoaded;
+      const before = this.answered;
       const rest: GroupRef[] = [];
-      const batches = planBatches(left, this.cacheId, this.baseUrl, this.batchSize);
+      const batches = planBatches(left, cacheId, this.baseUrl, this.batchSize);
       await this.pool(batches, this.batchConcurrency, async (b) => {
-        rest.push(...(await this.fetchBatch(b, signal)));
+        rest.push(...(await this.fetchBatch(b, cacheId, again, signal)));
       });
-      if (rest.length && this.groupsLoaded === before) {
-        await this.pool(rest, this.concurrency, (ref) => this.fetchOne(ref, signal));
+      if (rest.length && this.answered === before) {
+        await this.pool(rest, this.concurrency, (ref) => this.fetchOne(ref, cacheId, again, signal));
         return;
       }
       left = rest;
     }
   }
 
-  private landed(index: number, group: number, data: Int8Array | null): void {
+  /** Answers received (found or absent), fallbacks included: whether a round got anywhere. */
+  private answered = 0;
+
+  private landed(index: number, group: number, data: Int8Array | null, again = false): void {
     const k = key(index, group);
+    this.answered++;
+    if (again) {
+      // Found in a newer build: no longer absent (it was counted as loaded when it first landed).
+      if (data && this.absent.delete(k)) this.groups.set(k, data);
+      return;
+    }
     if (this.groups.has(k) || this.absent.has(k)) return;
     if (data) this.groups.set(k, data);
-    else this.absent.add(k);
+    else {
+      this.absent.add(k);
+      // Map squares (open sea) and font metrics are often simply not there; anything else should be.
+      if (index !== 5 && index !== 13) noteProblem('file_missing', `${index}/${group}`);
+    }
     this.groupsLoaded++;
   }
 
@@ -183,29 +216,29 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     throw lastError;
   }
 
-  private async fetchOne([index, group]: GroupRef, signal?: AbortSignal): Promise<void> {
-    const buf = await this.attempt(groupUrl(index, group, this.cacheId, this.baseUrl), signal, (res) => res.arrayBuffer());
+  private async fetchOne([index, group]: GroupRef, cacheId: number, again: boolean, signal?: AbortSignal): Promise<void> {
+    const buf = await this.attempt(groupUrl(index, group, cacheId, this.baseUrl), signal, (res) => res.arrayBuffer());
     if (buf === 404) {
-      this.landed(index, group, null);
+      this.landed(index, group, null, again);
       return;
     }
     this.bytesFetched += buf.byteLength;
-    this.landed(index, group, new Int8Array(buf));
+    this.landed(index, group, new Int8Array(buf), again);
   }
 
   /**
    * One batch request (with retries); returns the refs that didn't land (left out of a full
    * response, or the request failed every time), for the next round.
    */
-  private async fetchBatch(refs: GroupRef[], signal?: AbortSignal): Promise<GroupRef[]> {
+  private async fetchBatch(refs: GroupRef[], cacheId: number, again: boolean, signal?: AbortSignal): Promise<GroupRef[]> {
     const got = new Set<number>();
     try {
-      await this.attempt(batchUrl(refs, this.cacheId, this.baseUrl), signal, async (res, tick) => {
+      await this.attempt(batchUrl(refs, cacheId, this.baseUrl), signal, async (res, tick) => {
         // A retry reads the whole body again; groups that landed the first time are skipped.
         const decoder = new BatchDecoder(refs.length, (i, data) => {
           if (data === undefined) return;
           got.add(i);
-          this.landed(refs[i][0], refs[i][1], data);
+          this.landed(refs[i][0], refs[i][1], data, again);
         });
         const reader = res.body?.getReader();
         if (reader) {

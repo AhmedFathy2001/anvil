@@ -226,7 +226,7 @@ export function attentionQueue(facts: AttentionFacts): AttentionItem[] {
           ? `${e.name} starts ${inDays(startsIn)} with no teams`
           : `${e.name} has no teams yet`,
         detail: `Nobody is drafted. Players can't be scored without a team.`,
-        href: `${e.href}/teams`,
+        href: `${e.href}/players`,
         action: 'Build teams',
         at: startsIn,
       });
