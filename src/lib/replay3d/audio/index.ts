@@ -29,6 +29,11 @@ export interface ReplayAudioHandle {
   ownerHeard: boolean;
   /** Settles when the replay's effects and tracks have been fetched (and the first track rendered). */
   ready: Promise<void>;
+  /**
+   * A live stream's replay grew (lib/replay3d playback extend): reads its cues again at the new tick
+   * times and fetches any new sounds; `shiftMs` of time went from the front.
+   */
+  extend(frames: readonly (readonly unknown[])[], shiftMs?: number): void;
   dispose(): void;
 }
 
@@ -46,7 +51,7 @@ export function startReplayAudio(
   ownerHeard = false,
 ): ReplayAudioHandle | null {
   const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
-  const sound = readReplaySound(frames, times, cache.musicRows);
+  let sound = readReplaySound(frames, times, cache.musicRows);
   if (!hasSound(sound)) return null;
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
@@ -64,16 +69,24 @@ export function startReplayAudio(
       if (ids.tracks.length) await bank.musicLater(ids.tracks[0]);
     })
     .catch(() => undefined);
-  return {
+  const handle: ReplayAudioHandle = {
     sound,
     bank,
     engine,
     ownerHeard,
     ready,
+    extend(next, shiftMs = 0) {
+      const t = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
+      sound = readReplaySound(next, t, cache.musicRows);
+      engine.replaceSound(sound, shiftMs);
+      handle.sound = sound;
+      void bank.prefetch(soundIds(sound), abort.signal).catch(() => undefined);
+    },
     dispose() {
       abort.abort();
       unsub();
       engine.dispose();
     },
   };
+  return handle;
 }

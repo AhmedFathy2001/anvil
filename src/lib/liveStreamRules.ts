@@ -160,6 +160,52 @@ export function ringPruneBelow(batches: readonly RingBatch[], now: number, delay
 }
 
 /**
+ * What goes from the ring after any new batch, key or not (seqs to delete): what ringPruneBelow
+ * drops; when no key batch is held at or before the join window's start, every batch wholly before
+ * it (no viewer can start there); and past `maxBytes`, the oldest batches one by one, never the
+ * newest key batch, so a streamer that never sends a key batch still can't grow the ring.
+ */
+export function ringDrop(batches: readonly RingBatch[], now: number, delayMs: number, maxBytes = LIVE_RING_MAX_BYTES): number[] {
+  if (!batches.length) return [];
+  const sorted = [...batches].sort((a, b) => a.seq - b.seq);
+  const windowStart = liveGate(now, delayMs) - LIVE_JOIN_WINDOW_MS;
+  const below = ringPruneBelow(sorted, now, delayMs, maxBytes);
+  const keyBefore = sorted.some((b) => b.key && b.fromMs <= windowStart);
+  const drop = new Set<number>();
+  for (const b of sorted) if (b.seq < below || (!keyBefore && b.toMs < windowStart)) drop.add(b.seq);
+  let total = sorted.reduce((n, b) => n + (drop.has(b.seq) ? 0 : b.bytes), 0);
+  const newestKey = [...sorted].reverse().find((b) => b.key)?.seq;
+  const newest = sorted[sorted.length - 1].seq;
+  for (const b of sorted) {
+    if (total <= maxBytes) break;
+    if (drop.has(b.seq) || b.seq === newestKey || b.seq === newest) continue;
+    drop.add(b.seq);
+    total -= b.bytes;
+  }
+  return [...drop];
+}
+
+/** The plugin sends a key batch every 30 s; a stream with none for this long is refused and ended. */
+export const LIVE_KEY_EVERY_MS = 30_000;
+export const LIVE_KEY_MISSING_MS = 2 * LIVE_KEY_EVERY_MS + 15_000;
+
+/**
+ * Whether a stream has gone too long without a key batch: from its newest key batch held (or, with
+ * none, from its first tick) to its newest tick. Without key batches no viewer can join, and the
+ * ring would only be held by its byte cap.
+ */
+export function keyMissing(batches: readonly Pick<RingBatch, 'fromMs' | 'toMs' | 'key'>[], firstMs: number): boolean {
+  if (!batches.length) return false;
+  let lastKey = -Infinity;
+  let newest = -Infinity;
+  for (const b of batches) {
+    if (b.key) lastKey = Math.max(lastKey, b.fromMs);
+    newest = Math.max(newest, b.toMs);
+  }
+  return newest - (Number.isFinite(lastKey) ? lastKey : firstMs) > LIVE_KEY_MISSING_MS;
+}
+
+/**
  * The batches to read for a viewer's stretch [from, to] (epoch ms): from the newest key batch at or
  * before `from` (or the first key batch held, when `from` is older than the ring), through the last
  * one that starts by `to`. Null when no key batch is held yet. The stretch is clamped to the gate.
@@ -215,20 +261,71 @@ export function listable(s: Pick<StreamAccess, 'visibility' | 'clanId' | 'ownerH
 export const isStreamKey = (v: string): boolean => /^[A-Za-z0-9_-]{22}$/.test(v);
 
 /**
- * Where a live viewer sits: the delayed edge less a buffer, so the next stretch is always held
- * before the one on screen runs out. Each stretch it loads runs from where the last ended to the edge.
+ * The live feed (GET /api/live/<key>/feed): a viewer polls about every 1.2 s, the plugin's own
+ * pace, and is handed only the ticks it hasn't had (from its cursor, the batch and tick it reached),
+ * never past the delay. Batches travel on several threads, so one may land after the next: the feed
+ * stops at a missing batch for a moment, then counts it as dropped (the viewer then waits for the next
+ * key batch, which carries the whole interface again).
  */
-export const LIVE_BUFFER_MS = 30_000;
-/** Load the next stretch when this little of the one on screen is left. */
-export const LIVE_PREFETCH_MS = 10_000;
-/** Fallen this far behind the edge (a hidden tab), a viewer jumps back to it. */
-export const LIVE_FAR_BEHIND_MS = 90_000;
+/** A missing batch is waited for this long (from when the batch after it landed) before it counts as dropped. */
+export const LIVE_HOLE_WAIT_MS = 2_500;
+/** Batches handed in one answer, at most (a viewer that fell behind catches up over a few). */
+export const LIVE_FEED_MAX_BATCHES = 40;
+/** How far behind the delayed edge a viewer joins: a little more than its buffer, from the key batch before. */
+export const LIVE_JOIN_BACK_MS = 8_000;
 
-/** The next stretch after one ending at `endMs`: up to the edge, or null while the edge isn't far enough past it. */
-export function nextStretch(endMs: number, edgeMs: number, minMs = 2_000): { from: number; to: number } | null {
-  if (edgeMs - endMs < minMs) return null;
-  return { from: endMs + 1, to: Math.min(edgeMs, endMs + LIVE_WINDOW_MAX_MS) };
+export interface FeedRow {
+  seq: number;
+  fromMs: number;
+  toMs: number;
+  key: boolean;
+  /** When the batch landed (epoch ms). */
+  landedMs: number;
 }
 
-/** Where a viewer joining (or jumping back) starts: the buffer behind the edge, not before the stream's first tick. */
-export const joinAt = (edgeMs: number, firstMs: number): number => Math.max(firstMs, edgeMs - LIVE_BUFFER_MS);
+export interface FeedCursor {
+  /** The batch the viewer's newest tick came from. */
+  seq: number;
+  /** That tick (epoch ms): only newer ones are handed. */
+  after: number;
+}
+
+export interface FeedPick {
+  seq: number;
+  key: boolean;
+  /** A batch (or more) before this one never came: the ticks don't follow on. */
+  gap: boolean;
+}
+
+/**
+ * Which batches to hand a viewer at `cursor`: in order from its batch on, each holding a tick newer
+ * than `after` and none starting past the gate; stopping at a missing batch until the one after it
+ * has waited LIVE_HOLE_WAIT_MS (then it counts as dropped and the next is marked `gap`). Rows are the
+ * ring's (any order).
+ */
+export function feedPicks(rows: readonly FeedRow[], cursor: FeedCursor, gate: number, now: number, max = LIVE_FEED_MAX_BATCHES): FeedPick[] {
+  const sorted = rows.filter((r) => r.seq >= cursor.seq && r.toMs > cursor.after && r.fromMs <= gate).sort((a, b) => a.seq - b.seq);
+  const out: FeedPick[] = [];
+  for (const r of sorted) {
+    if (out.length >= max) break;
+    // The batch that should come next: the cursor's own (when it has more), else the one after.
+    const want = out.length ? out[out.length - 1].seq + 1 : r.seq === cursor.seq ? cursor.seq : cursor.seq + 1;
+    let gap = false;
+    if (r.seq > want) {
+      if (now - r.landedMs < LIVE_HOLE_WAIT_MS) break;
+      gap = true;
+    }
+    out.push({ seq: r.seq, key: r.key, gap });
+    // Cut by the gate: the rest of it, and what follows, comes next time.
+    if (r.toMs > gate) break;
+  }
+  return out;
+}
+
+/** A feed cursor read from a query (null when it isn't one). */
+export function readCursor(seq: string | null, after: string | null): FeedCursor | null {
+  const s = Number(seq);
+  const a = Number(after);
+  if (!Number.isInteger(s) || s < 0 || s > LIVE_MAX_SEQ || !Number.isFinite(a) || a <= 0) return null;
+  return { seq: s, after: a };
+}

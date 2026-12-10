@@ -55,6 +55,8 @@ interface Props {
   profileHref: string | null;
   /** Their friends events (lib/friendEvents), or null to leave the group out. */
   friends: { live: { id: number; name: string; href: string }[]; total: number } | null;
+  /** Streams running now that this person may see listed (lib/replayHome liveNowCount): a count on Live now. */
+  liveCount?: number;
 }
 
 /**
@@ -73,7 +75,7 @@ interface Props {
  * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view. It is
  * one element rather than two so a page's section (RailSlot) has one place to render into.
  */
-export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends }: Props) {
+export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0 }: Props) {
   const here = useClanRelativePath();
   const pathname = usePathname() ?? '/';
   const prefix = useClanPrefixValue();
@@ -96,7 +98,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const groups = groupClansAndSpaces(others, (c) => c.kind);
   const loginHref = loginHrefFor(prefix, pathname);
 
-  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string } = {}) => {
+  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string; after?: React.ReactNode } = {}) => {
     const at = opts.match ?? href;
     const active = opts.exact ? here === at : under(here, at);
     return (
@@ -104,6 +106,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
         <span className="truncate">{label}</span>
         {opts.badge && opts.badge.count > 0 && <span className="ml-auto"><PendingBadge count={opts.badge.count} title={opts.badge.title} /></span>}
+        {opts.after}
       </ClanLink>
     );
   };
@@ -147,6 +150,20 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         {link('/clans', 'Clan Hall', <SearchIcon />, { exact: true })}
         {link('/leaderboard', 'Hall of Records', <ChartIcon />)}
         {signedIn && link('/challenges', 'Challenges', <SwordsIcon />)}
+        {/* Scene replays (app/replays): your recordings, replay clips and streams, one click away
+            instead of typed addresses. Live now (app/live) shows a count while someone you may watch streams. */}
+        {signedIn && link('/replays', 'Your replays', <ReplayIcon />)}
+        {link('/live', 'Live now', <LiveIcon />, {
+          exact: true,
+          hint: liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
+          after:
+            liveCount > 0 ? (
+              <span className="ml-auto inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
+                <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+                {liveCount}
+              </span>
+            ) : null,
+        })}
         {!clan && link('/guides', 'Guides', <BookIcon />)}
         {!clan && link('/host', 'Host an event', <PlusIcon />)}
         {link('/guide', 'Help', <HelpIcon />, { hint: 'Using Anvil: the plugin, events, proofs' })}
@@ -392,6 +409,18 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           <span className={`truncate font-semibold ${clan ? 'text-[15px] text-foreground' : 'display text-[18px] text-gold'}`}>{clan ? clan.name : 'Anvil'}</span>
         </ClanLink>
         <span className="flex-1" />
+        {/* Phones: the drawer hides the rail, so a stream going on still shows in the bar. */}
+        {liveCount > 0 && (
+          <ClanLink
+            href="/live"
+            className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-semibold text-accent-red"
+            title={`${liveCount} streaming now`}
+            data-testid="bar-live-chip"
+          >
+            <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+            Live
+          </ClanLink>
+        )}
         {searchButton}
         {user && <NoticeBell />}
         {user ? (
@@ -562,6 +591,8 @@ const CoinIcon = () => <svg {...s}><circle cx="8" cy="8" r="5.5" /><path d="M8 5
 const PersonIcon = () => <svg {...s}><circle cx="8" cy="5.5" r="2.4" /><path d="M2.8 13.2c.5-2.5 2.6-3.8 5.2-3.8s4.7 1.3 5.2 3.8" /></svg>;
 const SearchIcon = () => <svg {...s}><circle cx="7" cy="7" r="4.4" /><path d="M10.4 10.4L14 14" /></svg>;
 const ChartIcon = () => <svg {...s}><path d="M3 13V8.5M8 13V3.5M13 13V6" /></svg>;
+const ReplayIcon = () => <svg {...s}><rect x="2" y="3.5" width="12" height="9" rx="1.4" /><path d="M6.8 6.3v3.4L9.8 8z" /></svg>;
+const LiveIcon = () => <svg {...s}><circle cx="8" cy="8" r="1.6" /><path d="M5 5a4.2 4.2 0 000 6M11 5a4.2 4.2 0 010 6M3 3a7 7 0 000 10M13 3a7 7 0 010 10" /></svg>;
 const SwordsIcon = () => <svg {...s}><path d="M2.5 2.5l7.5 7.5M13.5 2.5L6 10M4 12l-1.5 1.5M12 12l1.5 1.5M8.8 11.2l2 -2M7.2 11.2l-2 -2" /></svg>;
 const PlusIcon = () => <svg {...s}><path d="M8 3.5v9M3.5 8h9" /></svg>;
 const HelpIcon = () => <svg {...s}><circle cx="8" cy="8" r="5.8" /><path d="M6.4 6.3c.2-.9.9-1.5 1.7-1.5 1 0 1.7.6 1.7 1.5 0 1.3-1.7 1.3-1.7 2.6M8.1 11.2v.1" /></svg>;

@@ -1,11 +1,11 @@
 import { LIVE_VISIBILITY_LABELS, delayLabel, type LiveVisibility } from '@/lib/liveStreamRules';
 
 import type { Action, Node } from './nodes';
-import { button, col, muted, row } from './nodes';
-import { chip, section, title } from './sections';
+import { button, muted, row, text } from './nodes';
+import { chip, section } from './sections';
 
 /**
- * The You tab's session recording card, at the top of the tab: Start and Stop recording. Both are the
+ * The You tab's recording and streaming card, under the profile card and the activity streak. Both are the
  * plugin's own `rec` action: the plugin starts or stops at once (its red REC box shows) and then saves
  * Record session on Anvil, and this card reloads with what was asked. A plugin that reports its own
  * recording (`recAt`, when it started) is the truth; else the newest session still taking parts. Pure.
@@ -31,7 +31,7 @@ export interface StreamCardState {
   /** The plugin's own stream: when it went live (ms), 0 when not; null from a plugin that doesn't say. */
   localAt: number | null;
   /** The newest stream of this person still running, for its watch link. */
-  live: { key: string; startedAtMs: number } | null;
+  live: { key: string; startedAtMs: number; viewers?: number } | null;
   /** Just pressed: Go live or End stream. */
   asked: 'on' | 'off' | null;
   /** Also go live when I record. */
@@ -50,76 +50,75 @@ export function recRunning(ms: number): string {
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
-/** Recording and, for a plugin that streams, the live stream under it. */
-export function recCard(s: RecState): Node {
-  const rec = recordingCard(s);
-  return s.stream && s.clipsOn ? col([rec, streamCard(s.stream, s.now)], { gap: 8 }) : rec;
-}
+const SETTINGS = '/settings/posts#posts-clips';
 
 /**
- * The live stream half: Go live, or LIVE with how long, its delay and who may watch, End stream and
- * Watch. Go live and End stream are the plugin's own `rec` action with `live`: it starts or stops at
- * once (its purple LIVE box shows) and this card reloads. Pure.
+ * The one slim card for recording and streaming. Idle: one row, Record and Go live, and a small
+ * settings button (right-click it for your replays). Running: one line each, a chip with how long
+ * (and who is watching a stream), the time opening it on Anvil, and Stop. Clips off: one muted line
+ * and the settings button. What each does is in its tooltip, not in paragraphs. Pure.
  */
-export function streamCard(st: StreamCardState, now: number): Node {
-  const local = st.localAt;
-  const on = st.asked === 'on' || (st.asked == null && (local != null ? local > 0 : !!st.live));
-  const how = `${delayLabel(st.delay)}, ${LIVE_VISIBILITY_LABELS[st.visibility].toLowerCase()}.`;
-  if (!on) {
-    return section([
-      title('Live stream'),
-      muted(`Let others watch your game on Anvil as it happens, no streaming software needed. ${how}${st.withRec ? ' Starts with every recording too.' : ''}`, { wrap: true }),
-      row(
-        button('Go live', { a: 'rec', on: true, live: true, then: reload('on', true) }, 'Starts streaming now'),
-        undefined,
-        button('Stream settings', { a: 'site', path: '/settings/posts#posts-clips' }, 'Who may watch, and the delay', 'outline'),
-        { gap: 6 },
-      ),
-    ]);
+export function recCard(s: RecState): Node {
+  const settings = settingsButton(s.stream);
+  if (!s.clipsOn) return section([row(muted('Clips are off: nothing records.', { tip: 'Turn on Clips in your Anvil settings to record sessions and go live' }), undefined, settings, { gap: 6 })]);
+  const rec = recordingNow(s);
+  const st = s.stream ? streamNow(s.stream, s.now) : null;
+  const lines: Node[] = [];
+  if (rec.on) lines.push(runningRow(chip('Recording', 'coral'), recRunning(s.now - rec.since), rec.open, 'This recording on Anvil', stopRec()));
+  if (st?.on) {
+    const watching = st.viewers != null ? `, ${st.viewers} watching` : '';
+    lines.push(runningRow(chip('Live', 'purple'), `${recRunning(s.now - st.since)}${watching}`, st.watch, 'Your stream on Anvil, as viewers see it', endLive()));
   }
-  const live = st.asked === 'off' ? null : st.live;
-  const since = local ? local : (live?.startedAtMs ?? now);
-  return section([
-    row(title('Live stream'), undefined, chip('Live', 'purple'), { gap: 6 }),
-    muted(`Live for ${recRunning(now - since)}. ${how}`, { wrap: true }),
-    row(
-      button('End stream', { a: 'rec', on: false, live: true, then: reload('off', true) }, 'Ends the stream now'),
-      undefined,
-      live ? button('Watch', { a: 'site', path: `/live/${live.key}` }, 'Your stream on Anvil, as viewers see it', 'outline') : undefined,
-      { gap: 6 },
-    ),
-  ]);
+  const idle = [rec.on ? null : recordButton(), st && !st.on ? goLiveButton(s.stream!) : null].filter((n): n is Node => !!n);
+  if (idle.length) lines.push(row(idle.length > 1 ? row(idle[0], undefined, idle[1], { gap: 6 }) : idle[0], undefined, settings, { gap: 6 }));
+  return section(lines, { gap: 6 });
 }
 
-function recordingCard(s: RecState): Node {
-  if (!s.clipsOn) {
-    return section([
-      title('Session recording'),
-      muted('Turn on Clips in your Anvil settings to record sessions.', { wrap: true }),
-      button('Open Clips settings', { a: 'site', path: '/settings/posts#posts-clips' }, undefined, 'outline'),
-    ]);
-  }
+/** The stream half alone (what it shows inside recCard), for the stream's own tests. */
+export function streamCard(st: StreamCardState, now: number): Node {
+  return recCard({ clipsOn: true, live: null, asked: 'off', localAt: 0, now, stream: st });
+}
+
+function recordingNow(s: RecState): { on: boolean; since: number; open: Action | null } {
   const local = s.localAt ?? null;
-  const recording = s.asked === 'on' || (s.asked == null && (local != null ? local > 0 : !!s.live));
-  if (!recording) {
-    return section([
-      title('Session recording'),
-      muted('Record what you play as one replay to cut clips from on Anvil. A red dot in game shows while it runs.', { wrap: true }),
-      button('Start recording', { a: 'rec', on: true, then: reload('on') }, 'Starts recording now'),
-    ]);
-  }
+  const on = s.asked === 'on' || (s.asked == null && (local != null ? local > 0 : !!s.live));
   const live = s.asked === 'off' ? null : s.live;
-  const since = local ? local : (live?.startedAtMs ?? s.now);
-  return section([
-    row(title('Session recording'), undefined, chip('Recording', 'coral'), { gap: 6 }),
-    muted(`Running for ${recRunning(s.now - since)}.${live ? '' : ' The first part reaches Anvil within a minute.'}`, { wrap: true }),
-    row(
-      button('Stop', { a: 'rec', on: false, then: reload('off') }, 'Stops the recording now'),
-      undefined,
-      live ? button('Open', { a: 'site', path: `/replay/session/${live.id}` }, 'This session on Anvil', 'outline') : undefined,
-      { gap: 6 },
-    ),
-  ]);
+  return { on, since: local ? local : (live?.startedAtMs ?? s.now), open: live ? { a: 'site', path: `/replay/session/${live.id}` } : null };
+}
+
+function streamNow(st: StreamCardState, now: number): { on: boolean; since: number; viewers: number | null; watch: Action | null } {
+  const local = st.localAt;
+  const on = st.asked === 'on' || (st.asked == null && (local != null ? local > 0 : !!st.live));
+  const live = st.asked === 'off' ? null : st.live;
+  return { on, since: local ? local : (live?.startedAtMs ?? now), viewers: live?.viewers ?? null, watch: live ? { a: 'site', path: `/live/${live.key}` } : null };
+}
+
+/** A running thing on one line: its chip, how long (opening it on Anvil when it is there yet), Stop. */
+function runningRow(chipNode: Node, how: string, open: Action | null, openTip: string, stop: Node): Node {
+  const time = text(how, 'muted', { font: 'small', ...(open ? { on: open, tip: openTip } : { tip: 'Reaches Anvil within a minute' }) });
+  return row(row(chipNode, undefined, time, { gap: 6 }), undefined, stop, { gap: 6 });
+}
+
+const recordButton = (): Node =>
+  button('Record', { a: 'rec', on: true, then: reload('on') }, 'Record what you play as one replay to cut clips from on Anvil. A red dot in game shows while it runs.');
+const stopRec = (): Node => button('Stop', { a: 'rec', on: false, then: reload('off') }, 'Stops the recording now', 'outline');
+
+function goLiveButton(st: StreamCardState): Node {
+  const how = `${delayLabel(st.delay)}, ${LIVE_VISIBILITY_LABELS[st.visibility].toLowerCase()}.`;
+  const withRec = st.withRec ? ' Starts with every recording too.' : '';
+  return button('Go live', { a: 'rec', on: true, live: true, then: reload('on', true) }, `Let others watch your game on Anvil as it happens, no streaming software needed. ${how}${withRec}`, 'outline');
+}
+const endLive = (): Node => button('Stop', { a: 'rec', on: false, live: true, then: reload('off', true) }, 'Ends the stream now', 'outline');
+
+/** The small settings button: stream and recording settings; right-click for your replays. */
+function settingsButton(stream: StreamCardState | undefined): Node {
+  return {
+    ...button('…', { a: 'site', path: SETTINGS }, `${stream ? 'Stream and recording' : 'Recording'} settings. Right-click for your replays.`, 'plain'),
+    menu: [
+      { label: 'My replays', on: { a: 'site', path: '/replays' } },
+      { label: stream ? 'Stream settings' : 'Recording settings', on: { a: 'site', path: SETTINGS } },
+    ],
+  };
 }
 
 /** The card in its slot, so Start and Stop redraw only it. */
