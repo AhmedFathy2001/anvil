@@ -106,13 +106,16 @@ export interface ActivityHome {
 export async function activityHome(guildId: string | null, insider: (clanId: number) => Promise<boolean>): Promise<ActivityHome> {
   const ctx = await getClanContext(guildId);
   if (!ctx) return { clan: null, boards: [], weeklies: [], streams: [] };
-  const [row] = await db.select({ slug: clans.slug, kind: clans.kind, name: clans.name }).from(clans).where(eq(clans.id, ctx.clanId)).limit(1);
+  const [row] = await db.select({ slug: clans.slug, kind: clans.kind, name: clans.name, visibility: clans.visibility }).from(clans).where(eq(clans.id, ctx.clanId)).limit(1);
   if (!row) return { clan: null, boards: [], weeklies: [], streams: [] };
   const base = { slug: row.slug, kind: row.kind };
   const inside = await insider(ctx.clanId).catch(() => false);
+  // A private clan's boards and weeklies are for its own people, as on the site; anyone in the call
+  // still sees the streams they may watch (liveNow applies each stream's own visibility).
+  const open = inside || row.visibility === 'public';
   const [boards, weeklies, streams] = await Promise.all([
-    listLiveEvents(ctx.clanId).catch(() => []),
-    activeWeeklies(ctx.clanId).catch(() => []),
+    open ? listLiveEvents(ctx.clanId).catch(() => []) : [],
+    open ? activeWeeklies(ctx.clanId).catch(() => []) : [],
     liveNow({ clanId: ctx.clanId }, { clanId: ctx.clanId, insider: inside }).catch(() => []),
   ]);
   return {

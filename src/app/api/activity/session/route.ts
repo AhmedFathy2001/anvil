@@ -13,6 +13,8 @@ import { rateLimit } from '@/lib/rate-limit';
  * access token goes back too: the SDK needs it to finish (`authenticate`).
  */
 export async function POST(request: Request) {
+  // Inside Discord this is same-origin (its proxy); a post from another site is someone else's login.
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Not allowed from another site.' }, { status: 403 });
   const limit = await rateLimit(request, 'activity-session', { limit: 20, windowMs: 60_000 });
   if (!limit.ok) return NextResponse.json({ error: 'Too many tries.' }, { status: 429 });
   const b = await request.json().catch(() => null);
