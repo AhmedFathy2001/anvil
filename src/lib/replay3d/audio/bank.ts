@@ -16,6 +16,20 @@ export const AUDIO_IDX = { EFFECTS: 4, MUSIC: 6 } as const;
 export const BANK_EFFECTS_MAX = 600;
 export const BANK_TRACKS_MAX = 24;
 
+/**
+ * Rendered tracks shared by every bank on the page: the session player builds a new cache (and bank)
+ * for each stretch it loads, and two at once, while the track is the same bytes. The few most recent,
+ * since a long track is tens of MB of PCM.
+ */
+const SHARED_TRACKS_MAX = 3;
+const sharedMusic = new Map<number, MusicPcm | null>();
+const sharedPending = new Map<number, Promise<MusicPcm | null>>();
+const keepShared = (id: number, pcm: MusicPcm | null) => {
+  sharedMusic.delete(id);
+  sharedMusic.set(id, pcm);
+  while (sharedMusic.size > SHARED_TRACKS_MAX) sharedMusic.delete(sharedMusic.keys().next().value!);
+};
+
 const bytesOf = (f: { data: Int8Array }) => new Uint8Array(f.data.buffer, f.data.byteOffset, f.data.byteLength);
 
 export class SoundBank {
@@ -89,9 +103,15 @@ export class SoundBank {
   /** Track `id` rendered now (memoised; takes a few hundred ms for a long song), or null. */
   musicNow(id: number): MusicPcm | null {
     if (this.music.has(id)) return this.music.get(id)!;
+    const shared = sharedMusic.get(id);
+    if (shared) {
+      this.music.set(id, shared);
+      return shared;
+    }
     const song = this.song(id);
     const pcm = song && song.events.length ? renderSong(song) : null;
     this.music.set(id, pcm);
+    if (pcm) keepShared(id, pcm);
     return pcm;
   }
 
@@ -100,7 +120,35 @@ export class SoundBank {
     if (this.music.has(id)) return Promise.resolve(this.music.get(id)!);
     let p = this.pending.get(id);
     if (p) return p;
-    p = new Promise<MusicPcm | null>((resolve) => {
+    const shared = sharedMusic.get(id);
+    if (shared) {
+      this.music.set(id, shared);
+      return Promise.resolve(shared);
+    }
+    // Another bank on the page is rendering it: wait for that one.
+    const other = sharedPending.get(id);
+    if (other) {
+      p = other.then((pcm) => (pcm ? pcm : this.renderLater(id)));
+      this.pending.set(id, p);
+      void p.then((pcm) => {
+        this.music.set(id, pcm);
+        this.pending.delete(id);
+      });
+      return p;
+    }
+    p = this.renderLater(id);
+    this.pending.set(id, p);
+    sharedPending.set(id, p);
+    void p.then((pcm) => {
+      if (sharedPending.get(id) === p) sharedPending.delete(id);
+      if (pcm) keepShared(id, pcm);
+    });
+    return p;
+  }
+
+  /** Renders track `id` a slice at a time between frames, into this bank. */
+  private renderLater(id: number): Promise<MusicPcm | null> {
+    return new Promise<MusicPcm | null>((resolve) => {
       const song = this.song(id);
       if (!song || !song.events.length) {
         this.music.set(id, null);
@@ -118,12 +166,12 @@ export class SoundBank {
       };
       tick();
     });
-    this.pending.set(id, p);
-    return p;
   }
 
   /** Whether track `id` is rendered and ready. */
   musicReady(id: number): MusicPcm | null {
-    return this.music.get(id) ?? null;
+    const pcm = this.music.get(id) ?? sharedMusic.get(id) ?? null;
+    if (pcm) this.music.set(id, pcm);
+    return pcm;
   }
 }
