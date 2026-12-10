@@ -76,6 +76,8 @@ export interface HomeConfig {
       open: { tileId: number; label: string; road: string }[]; pickFrom: { tileId: number; label: string; road: string }[];
       rank: number | null; entrants: number; leaderSteps: number; atYourStep: number; ahead: number;
     } | null;
+    /** Shortcuts and skulls (lib/gameModes/snakes): the "Your road" card. */
+    snakes?: { steps: number; step: number; finished: boolean; place: number | null; roll: 'auto' | 'captain'; tileId: number | null } | null;
   } | null;
   board?: { tilesComplete: number; tilesTotal: number; pointsScored: boolean } | null;
   homeBoard?: { eventId: number; eventName: string; tilesComplete: number; tilesTotal: number; pointsScored: boolean } | null;
@@ -330,8 +332,12 @@ function boardOf(d: HomeData): Board | null {
     // A branching race is counted in STEPS, and the race card already holds them: the same two numbers
     // its own page shows ("Step 3 of 8"), so the home card can never disagree with it.
     const race = c.event.race;
+    // A road is counted in steps too: the steps behind the team (all of them once over the line).
+    const road = c.event.snakes;
     const scored = race && race.steps > 0
       ? { tilesComplete: race.stepsDone, tilesTotal: race.steps, pointsScored: false }
+      : road && road.steps > 0
+        ? { tilesComplete: road.finished ? road.steps : Math.max(0, road.step - 1), tilesTotal: road.steps, pointsScored: false }
       : c.board && c.board.tilesTotal > 0 ? c.board : { tilesComplete: tiles.filter((t) => t.complete).length, tilesTotal: tiles.length, pointsScored: false };
     return { id: c.event.id, title: c.event.name, done: scored.tilesComplete, total: scored.tilesTotal, points: scored.pointsScored, note: null, ladder: isLadder(c.event.format), spectating: false };
   }
@@ -500,12 +506,12 @@ export function homeUi(d: HomeData): Node {
   // Your live board: the gold card.
   let playingHere: Node | null = null;
   if (b) {
-    const kind = b.ladder ? 'Ladder' : d.cfg.event?.race ? 'Tile race' : d.cfg.event?.revealPolicy === 'bounty' ? 'Bounty hunt' : d.cfg.event?.revealPolicy ? 'Showdown' : b.points ? 'Point Hunt' : 'Bingo';
+    const kind = b.ladder ? 'Ladder' : d.cfg.event?.race ? 'Tile race' : d.cfg.event?.snakes ? 'Shortcuts and skulls' : d.cfg.event?.revealPolicy === 'bounty' ? 'Bounty hunt' : d.cfg.event?.revealPolicy ? 'Showdown' : b.points ? 'Point Hunt' : 'Bingo';
     const lines: Node[] = [];
     if (b.total > 0 && !b.ladder && !b.spectating) {
       lines.push(row(muted(clip([kind, p.team].filter(Boolean).join(', '), 24)), undefined, placeNode(p)));
       lines.push(tally(b.done, b.total, b.points));
-      lines.push(row(muted(`${count(b.done)} / ${count(b.total)} ${b.points ? 'pts' : d.cfg.event?.race ? 'steps' : 'tiles'}`), undefined, d.live && endOf(d) ? clock(endOf(d), 'Live, ends in ', 'Ended', d.now) : d.live ? small('Live', BLUE) : undefined));
+      lines.push(row(muted(`${count(b.done)} / ${count(b.total)} ${b.points ? 'pts' : d.cfg.event?.race || d.cfg.event?.snakes ? 'steps' : 'tiles'}`), undefined, d.live && endOf(d) ? clock(endOf(d), 'Live, ends in ', 'Ended', d.now) : d.live ? small('Live', BLUE) : undefined));
     } else lines.push(muted(clip(statusLine(b, d), 34), { wrap: CARD_W }));
     const open = openRow(text(clip(titled(b.id, b.title), 24), 'white'), undefined, lines, home('board'), `Open ${b.title}`);
     if (d.live && !b.spectating) playingHere = open;
@@ -787,15 +793,16 @@ function clanEventPage(d: HomeData, ce: ClanEventView): Node[] {
 
 // ---- A live board ----------------------------------------------------------------------------------
 
-type Kind = 'tiles' | 'points' | 'reveal' | 'bounty' | 'ladder';
+type Kind = 'tiles' | 'points' | 'reveal' | 'bounty' | 'ladder' | 'road';
 function kindOf(d: HomeData, b: Board): Kind {
   if (b.ladder) return 'ladder';
   const e = d.cfg.event;
+  if (e?.snakes) return 'road';
   if (e?.revealPolicy === 'bounty') return 'bounty';
   if (e?.revealPolicy && (e.hiddenTileCount ?? 0) > 0) return 'reveal';
   return b.points ? 'points' : 'tiles';
 }
-const KIND_WORDS: Record<Kind, string> = { tiles: 'Bingo', points: 'Bingo, points', reveal: 'Showdown', bounty: 'Bounty hunt', ladder: 'Ladder' };
+const KIND_WORDS: Record<Kind, string> = { tiles: 'Bingo', points: 'Bingo, points', reveal: 'Showdown', bounty: 'Bounty hunt', ladder: 'Ladder', road: 'Shortcuts and skulls' };
 function kindWords(d: HomeData, b: Board, k: Kind): string {
   if (k === 'tiles' && d.soloStandings) return 'Bingo, solo';
   if (k === 'tiles' && b.total > 0) {
@@ -885,6 +892,11 @@ function topCard(d: HomeData, b: Board, k: Kind, tiles: Map<number, PanelTile>):
       ...(d.boardPath ? [siteLink('View standings', 'Open the full standings on the Anvil site', d.boardPath)] : []),
     ]);
   }
+  if (k === 'road' && e?.snakes) {
+    const r = e.snakes;
+    const head = r.finished ? (r.place === 1 ? 'First over the line' : r.place ? `${ordinal(r.place)} over the line` : 'Over the line') : r.step > 0 ? `Step ${count(r.step)} of ${count(r.steps)}` : 'At the start';
+    return section([row(undefined, big(head), placeNode(p)), tally(b.done, b.total, false), row(whoLine([]), undefined, ends)]);
+  }
   const open = [...tiles.values()];
   const hidden = e?.hiddenTileCount ?? 0;
   if (k === 'reveal' && e) {
@@ -947,6 +959,15 @@ function hasStandings(d: HomeData): boolean {
 function nextCard(d: HomeData, b: Board, k: Kind, tiles: Map<number, PanelTile>): Node | null {
   if (d.cfg.startProof) return goldCard('Up next: starting shot', [{ t: 'native', name: 'start-proof' }]);
   const e = d.cfg.event;
+  // A road: the one tile that counts, the one on the team's step.
+  if (k === 'road' && e?.snakes) {
+    const r = e.snakes;
+    if (r.finished) return null;
+    const t = r.tileId != null ? tiles.get(r.tileId) : undefined;
+    if (!t) return goldCard('Your step', [muted(r.step > 0 ? 'Your tile is done. The die rolls you on.' : 'The road opens when the event starts.', { wrap: CARD_W })]);
+    const how = t.complete ? 'Done. The die rolls you on.' : r.roll === 'captain' ? 'Only this tile counts. Finish it, then your captain rolls.' : 'Only this tile counts. Finish it and the die rolls you on.';
+    return goldCard('Your step', [muted(how, { wrap: CARD_W }), tileLine(t, b.title)]);
+  }
   if (k === 'ladder' && e) {
     const live = (e.missions ?? []).filter((m) => !tiles.get(m.tileId)?.complete).sort((x, y) => (ms(x.expiresAt) < 0 ? Infinity : ms(x.expiresAt)) - (ms(y.expiresAt) < 0 ? Infinity : ms(y.expiresAt)));
     const m = live[0];
@@ -1110,7 +1131,10 @@ function boardTail(d: HomeData, b: Board, tiles: Map<number, PanelTile>, event: 
   // Every tile on the board, not the steps on the route (b.total counts steps on a race).
   const raceTiles = d.raceBoard?.board.tiles.length ?? b.total;
   if (d.live && b.total > 0 && race) parts.push(...spacer(), button(`View all ${raceTiles} tiles`, allTiles(b.title), 'Every tile on the route, with search'));
-  else if (d.live && b.total > 0) {
+  // A road holds one tile at a time here; the whole road, jumps and all, is on the site.
+  else if (d.live && event?.snakes) {
+    if (d.boardPath) parts.push(...spacer(), siteLink('View the road', 'The whole road, its shortcuts and skulls, on the Anvil site', d.boardPath));
+  } else if (d.live && b.total > 0) {
     parts.push(...spacer(), button(b.points ? 'View all tiles' : `View all ${b.total} tiles`, allTiles(b.title), 'Search the full board, including manual tiles'), { t: 'warm', on: allTiles(b.title) });
   }
   return parts;

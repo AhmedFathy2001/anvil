@@ -311,3 +311,112 @@ export function snakesRuleLines(r: Pick<SnakesRules, 'shortUse' | 'shortCap' | '
     { key: 'done', text: 'Rolled onto a tile your team already finished? You roll again straight away.' },
   ];
 }
+
+/** One move from the log, for the recap: who moved, how, and the tile whose finish sent the roll. */
+export interface SnakesMoveRow {
+  kind: string;
+  teamId: number | null;
+  tileId: number | null;
+}
+
+/** What one player's finishes sent their team into: the recap's Shortcut Finder, Skull Magnet and Over the Line. */
+export interface SnakesCredit {
+  shortcuts: number;
+  skulls: number;
+  /** The team's place over the line, when this player finished the tile that rolled it there. */
+  finishPlace: number | null;
+}
+
+/**
+ * Credit each move to whoever finished the tile that sent the roll (`finisherOf` keyed
+ * `team:tile`). A move off the start, or one whose tile nobody is credited with, credits no one.
+ * A skull a Ring of life saved still counts as rolling onto a skull.
+ */
+export function snakesCredits(
+  moves: SnakesMoveRow[],
+  finisherOf: Map<string, number | null>,
+  placeOf: Map<number, number>,
+): Map<number, SnakesCredit> {
+  const out = new Map<number, SnakesCredit>();
+  for (const m of moves) {
+    if (m.teamId == null || m.tileId == null) continue;
+    const who = finisherOf.get(`${m.teamId}:${m.tileId}`);
+    if (who == null) continue;
+    const c = out.get(who) ?? { shortcuts: 0, skulls: 0, finishPlace: null };
+    if (m.kind === 'shortcut') c.shortcuts += 1;
+    else if (m.kind === 'knocked' || m.kind === 'saved') c.skulls += 1;
+    else if (m.kind === 'finish') {
+      const place = placeOf.get(m.teamId);
+      if (place != null && (c.finishPlace == null || place < c.finishPlace)) c.finishPlace = place;
+    } else continue;
+    out.set(who, c);
+  }
+  return out;
+}
+
+// ── The host's road editor ───────────────────────────────────────────────────────────────────
+
+/** The road's jumps and ring steps as the host's own: the one placed for you copied in, so an edit starts from what they see. */
+export function ownRoad(rules: SnakesRules, n: number, seed: number): { jumps: SnakesJump[]; ringSteps: number[] } {
+  const road = roadOf(rules, n, seed);
+  return { jumps: road.jumps, ringSteps: rules.ring === 'tiles' ? road.ringSteps : rules.ringSteps };
+}
+
+export type RoadEdit = { ok: true; jumps: SnakesJump[]; ringSteps: number[] } | { ok: false; error: string };
+
+/** Why `jump` can't go on this road (the others being `others`), or null when it can. */
+function jumpProblem(jump: SnakesJump, n: number, others: SnakesJump[]): string | null {
+  const up = JUMP_KINDS[jump.kind].up;
+  if (jump.from < 2 || jump.from > n) return `A shortcut or skull sits on a step from 2 to ${n}.`;
+  if (jump.to < 1 || jump.to > n) return `It has to land on a step from 1 to ${n}.`;
+  if (up && jump.to <= jump.from) return 'A shortcut has to land further along.';
+  if (!up && jump.to >= jump.from) return 'A skull has to knock back to an earlier step.';
+  if (others.some((o) => o.to === jump.from)) return `Step ${jump.from} is where another jump lands.`;
+  if (others.some((o) => o.from === jump.to)) return `Step ${jump.to} has a jump of its own: land somewhere else.`;
+  return null;
+}
+
+/** Put a shortcut or skull on `jump.from` (replacing what was there). A ring on that step goes. */
+export function placeJumpOn(rules: SnakesRules, n: number, seed: number, jump: SnakesJump): RoadEdit {
+  const own = ownRoad(rules, n, seed);
+  const others = own.jumps.filter((j) => j.from !== jump.from);
+  const problem = jumpProblem(jump, n, others);
+  if (problem) return { ok: false, error: problem };
+  return { ok: true, jumps: [...others, jump].sort((a, b) => a.from - b.from), ringSteps: own.ringSteps.filter((s) => s !== jump.from) };
+}
+
+/** Make `step` a plain tile again. The road keeps at least one jump: with none, it would be placed for you again. */
+export function clearJumpOn(rules: SnakesRules, n: number, seed: number, step: number): RoadEdit {
+  const own = ownRoad(rules, n, seed);
+  const jumps = own.jumps.filter((j) => j.from !== step);
+  if (!jumps.length) return { ok: false, error: 'Keep at least one shortcut or skull.' };
+  return { ok: true, jumps, ringSteps: own.ringSteps };
+}
+
+/** A Ring of life on `step`, or not. Not on a jump square; at least one stays (or turn rings off). */
+export function toggleRingOn(rules: SnakesRules, n: number, seed: number, step: number): RoadEdit {
+  const own = ownRoad(rules, n, seed);
+  if (own.jumps.some((j) => j.from === step)) return { ok: false, error: 'A ring can’t sit on a shortcut or skull.' };
+  const has = own.ringSteps.includes(step);
+  const ringSteps = has ? own.ringSteps.filter((s) => s !== step) : [...own.ringSteps, step].sort((a, b) => a - b);
+  if (!ringSteps.length) return { ok: false, error: 'Keep at least one ring step, or set Ring of life to Off.' };
+  return { ok: true, jumps: own.jumps, ringSteps };
+}
+
+/**
+ * Where a jump from `from` could land, nearest to `want` first and only steps that are allowed.
+ * `dir` +1/−1 asks for the next one past `want` that way (the editor's arrows); 0 for the nearest.
+ */
+export function landingFor(rules: SnakesRules, n: number, seed: number, from: number, kind: SnakesJumpKind, want: number, dir: -1 | 0 | 1 = 0): number | null {
+  const others = ownRoad(rules, n, seed).jumps.filter((j) => j.from !== from);
+  const ok = (to: number) => jumpProblem({ from, to, kind }, n, others) == null;
+  if (dir !== 0) {
+    for (let to = want + dir; to >= 1 && to <= n; to += dir) if (ok(to)) return to;
+    return null;
+  }
+  for (let d = 0; d <= n; d++) {
+    if (ok(want + d)) return want + d;
+    if (d && ok(want - d)) return want - d;
+  }
+  return null;
+}

@@ -6,6 +6,8 @@ import { raceGraph, teamRoute, rankRaceTeams, roadOf } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicks } from '@/lib/raceRoutePicks';
 import { pluginGameCounters } from '@/lib/gameCounters';
 import { pluginLevelRules } from '@/lib/levelRulesStore';
+import { snakesPanel, type SnakesPanel } from '@/lib/gameModes/snakesDb';
+import { gameModeOf } from '@/lib/gameModes/rules';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { resolvePluginClan } from '@/lib/auth';
 import { howItCounts, parseCountMode, parseSetsRequired } from '@/lib/collectionSets';
@@ -306,6 +308,13 @@ export async function buildEnrolledConfig(args: {
     const doneRows = await db.select({ tileId: completions.tileId }).from(completions).where(eq(completions.teamId, teamId));
     const route = teamRoute(raceGraphRows, doneRows.map((r) => r.tileId), await loadRacePicks(event, teamId), eventRaceOpts(event));
     raceVisible = new Set([...route.open, ...[...route.state].filter(([, st]) => st === 'done').map(([id]) => id)]);
+  }
+  // Shortcuts and skulls (lib/gameModes/snakes): only the tile on the team's step counts, so that is
+  // the only one the rule table watches. Before the start, or once over the line, nothing does.
+  let snakesSummary: SnakesPanel | null = null;
+  if (raceVisible == null && rules.snakes && gameModeOf(rules) === 'snakes') {
+    snakesSummary = await snakesPanel(event, rules.snakes, teamId);
+    raceVisible = new Set(snakesSummary.tileId != null ? [snakesSummary.tileId] : []);
   }
   const onRoute = (t: (typeof fullEventTiles)[number]) =>
     raceVisible == null || isMissionTile(t) || raceVisible.has(t.parentTileId ?? t.id);
@@ -1119,6 +1128,8 @@ export async function buildEnrolledConfig(args: {
       scoringMode: event.scoringMode,
       // A branching tile race: the "Your race" card. Absent everywhere else.
       ...(raceSummary ? { race: raceSummary } : {}),
+      // Shortcuts and skulls: the "Your road" card (step of steps, the tile on it). Absent everywhere else.
+      ...(snakesSummary ? { snakes: snakesSummary } : {}),
       // Reveal-policy board extras (absent on classic events). Old plugins ignore unknown fields.
       ...(revealMode
         ? {

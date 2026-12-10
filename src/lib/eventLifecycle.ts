@@ -61,7 +61,7 @@ import { queueWinnerHighlight } from '@/lib/highlights/store';
 
 // The awards worth celebrating in the Discord end post, most-fun-first — we take the first few of
 // these that actually have a winner so the embed stays punchy.
-const RECAP_HIGHLIGHT_ORDER = ['mvp', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
+const RECAP_HIGHLIGHT_ORDER = ['mvp', 'over-the-line', 'skull-magnet', 'shortcut-finder', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
 const RECAP_HIGHLIGHT_COUNT = 7;
 
 // While an event's scheduled start is HELD (start time reached but the event isn't startable —

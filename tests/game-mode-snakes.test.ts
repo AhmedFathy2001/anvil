@@ -181,3 +181,66 @@ test('road layout: every slot on the board, evenly spaced, rows fit', () => {
   assert.deepEqual(arc.points[0], [0, 0]);
   assert.deepEqual(arc.points[12], [100, 0]);
 });
+
+test('road editor: place, move, clear and ring steps, with the reasons it refuses', async () => {
+  const { DEFAULT_SNAKES } = await import('../src/lib/gameModes/rules.ts');
+  const { ownRoad, placeJumpOn, clearJumpOn, toggleRingOn, landingFor } = await import('../src/lib/gameModes/snakes.ts');
+  const n = 60, seed = 7;
+  const base = { ...DEFAULT_SNAKES, jumps: [{ from: 10, to: 25, kind: 'fairy_ring' as const }, { from: 40, to: 30, kind: 'jad' as const }], ringSteps: [5] };
+  // The placed-for-you road is copied in on the first edit.
+  const auto = ownRoad(DEFAULT_SNAKES, n, seed);
+  assert.ok(auto.jumps.length > 0 && auto.ringSteps.length > 0);
+  const first = placeJumpOn(DEFAULT_SNAKES, n, seed, { from: 59, to: 60, kind: 'agility' });
+  assert.ok(first.ok && first.jumps.length >= auto.jumps.filter((j) => j.from !== 59).length);
+
+  const moved = placeJumpOn(base, n, seed, { from: 10, to: 28, kind: 'glider' });
+  assert.ok(moved.ok);
+  assert.deepEqual(moved.jumps.find((j) => j.from === 10), { from: 10, to: 28, kind: 'glider' });
+  assert.deepEqual(placeJumpOn(base, n, seed, { from: 50, to: 45, kind: 'fairy_ring' }), { ok: false, error: 'A shortcut has to land further along.' });
+  assert.deepEqual(placeJumpOn(base, n, seed, { from: 20, to: 25, kind: 'zuk' }), { ok: false, error: 'A skull has to knock back to an earlier step.' });
+  assert.deepEqual(placeJumpOn(base, n, seed, { from: 25, to: 35, kind: 'glider' }), { ok: false, error: 'Step 25 is where another jump lands.' });
+  assert.deepEqual(placeJumpOn(base, n, seed, { from: 50, to: 40, kind: 'pker' }), { ok: false, error: 'Step 40 has a jump of its own: land somewhere else.' });
+  assert.equal(placeJumpOn(base, n, seed, { from: 1, to: 9, kind: 'glider' }).ok, false);
+  // A jump on a ring step takes the ring away.
+  const onRing = placeJumpOn(base, n, seed, { from: 5, to: 12, kind: 'agility' });
+  assert.ok(onRing.ok && !onRing.ringSteps.includes(5));
+
+  const cleared = clearJumpOn(base, n, seed, 40);
+  assert.ok(cleared.ok && cleared.jumps.length === 1);
+  assert.deepEqual(clearJumpOn({ ...base, jumps: [base.jumps[0]] }, n, seed, 10), { ok: false, error: 'Keep at least one shortcut or skull.' });
+
+  const ring = toggleRingOn(base, n, seed, 7);
+  assert.ok(ring.ok && ring.ringSteps.includes(7));
+  assert.equal(toggleRingOn(base, n, seed, 10).ok, false);
+  assert.deepEqual(toggleRingOn(base, n, seed, 5), { ok: false, error: 'Keep at least one ring step, or set Ring of life to Off.' });
+
+  // Landings skip steps that aren't allowed: 40 has a skull, so from 33 the arrow goes 39 → 41.
+  assert.equal(landingFor(base, n, seed, 33, 'glider', 39, 1), 41);
+  assert.equal(landingFor(base, n, seed, 33, 'glider', 40), 41); // a tie goes further along
+  assert.equal(landingFor(base, n, seed, 33, 'glider', 30), 34);
+  assert.equal(landingFor(base, n, seed, 33, 'pker', 1, -1), null);
+});
+
+test('recap credit: each move goes to whoever finished the tile that sent the roll', async () => {
+  const { snakesCredits } = await import('../src/lib/gameModes/snakes.ts');
+  const finisherOf = new Map<string, number | null>([['1:100', 7], ['1:101', 8], ['2:100', 9], ['2:102', null]]);
+  const credits = snakesCredits(
+    [
+      { kind: 'shortcut', teamId: 1, tileId: 100 },
+      { kind: 'shortcut', teamId: 1, tileId: 100 },
+      { kind: 'knocked', teamId: 1, tileId: 101 },
+      { kind: 'saved', teamId: 2, tileId: 100 },
+      { kind: 'finish', teamId: 2, tileId: 100 },
+      { kind: 'knocked', teamId: 2, tileId: 102 }, // nobody credited with that tile
+      { kind: 'shortcut', teamId: 1, tileId: null }, // off the start
+      { kind: 'roll', teamId: 1, tileId: 101 },
+    ],
+    finisherOf,
+    new Map([[2, 1]]),
+  );
+  assert.deepEqual(Object.fromEntries(credits), {
+    7: { shortcuts: 2, skulls: 0, finishPlace: null },
+    8: { shortcuts: 0, skulls: 1, finishPlace: null },
+    9: { shortcuts: 0, skulls: 1, finishPlace: 1 },
+  });
+});

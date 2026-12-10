@@ -177,6 +177,8 @@ export const DEFAULT_SNAKES: SnakesRules = {
 };
 
 export const SNAKES_JUMP_KINDS: readonly SnakesJumpKind[] = ['fairy_ring', 'spirit_tree', 'glider', 'agility', 'draynor', 'pker', 'dragons', 'jad', 'zuk'];
+/** The kinds that carry a team ahead; the rest knock it back. */
+export const SNAKES_UP_KINDS: readonly SnakesJumpKind[] = ['fairy_ring', 'spirit_tree', 'glider', 'agility'];
 /** The most steps a road can have (one tile each). */
 export const SNAKES_MAX_STEPS = 200;
 
@@ -272,7 +274,9 @@ export function parseSnakes(raw: unknown): SnakesRules | null {
       const from = jo.from, to = jo.to;
       if (typeof from !== 'number' || typeof to !== 'number' || !Number.isInteger(from) || !Number.isInteger(to)) continue;
       if (from < 1 || to < 1 || from > SNAKES_MAX_STEPS || to > SNAKES_MAX_STEPS || from === to || seen.has(from)) continue;
-      const kind = SNAKES_JUMP_KINDS.includes(jo.kind as SnakesJumpKind) ? (jo.kind as SnakesJumpKind) : to > from ? 'fairy_ring' : 'pker';
+      // A kind that points the other way (a fairy ring knocking back) falls back to one that fits.
+      const named = SNAKES_JUMP_KINDS.includes(jo.kind as SnakesJumpKind) ? (jo.kind as SnakesJumpKind) : null;
+      const kind = named && SNAKES_UP_KINDS.includes(named) === to > from ? named : to > from ? 'fairy_ring' : 'pker';
       seen.add(from);
       jumps.push({ from, to, kind });
     }

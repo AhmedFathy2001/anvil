@@ -46,6 +46,8 @@ import {
 const DAILY_AWARD_ORDER = [
   'big-baller',
   'lottery-winner',
+  'skull-magnet',
+  'shortcut-finder',
   'grinder',
   'boss-slayer',
   'tunnel-vision',
@@ -65,6 +67,8 @@ const DAILY_AWARD_COUNT = 6;
 const HALFWAY_AWARD_ORDER = [
   'mvp',
   'first-blood',
+  'skull-magnet',
+  'shortcut-finder',
   'big-baller',
   'lottery-winner',
   'warmonger',
