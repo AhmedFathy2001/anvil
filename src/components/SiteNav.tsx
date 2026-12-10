@@ -375,6 +375,13 @@ export default function SiteNav({ signedIn, myTeams, hasCoffer = false, hasFund 
               <ClanLink prefetch={false} href="/challenges" role="menuitem" className={MENU_ITEM}>
                 Challenges
               </ClanLink>
+              {/* Your recordings, replay clips and streams (app/replays), and who is streaming (app/live). */}
+              <ClanLink prefetch={false} href="/replays" role="menuitem" className={MENU_ITEM}>
+                Your replays
+              </ClanLink>
+              <ClanLink prefetch={false} href="/live" role="menuitem" className={MENU_ITEM}>
+                Live now
+              </ClanLink>
               <ClanLink prefetch={false} href="/settings" role="menuitem" className={MENU_ITEM}>
                 Settings
               </ClanLink>
@@ -545,6 +552,22 @@ export default function SiteNav({ signedIn, myTeams, hasCoffer = false, hasFund 
                       plain
                       className="text-sm text-foreground/80 truncate"
                     />
+                  </ClanLink>
+                  <ClanLink
+                    prefetch={false}
+                    href="/replays"
+                    onClick={closeMenu}
+                    className="flex min-h-11 items-center px-3 py-2.5 rounded-md text-sm text-text-muted hover:text-foreground hover:bg-brown-light transition-all"
+                  >
+                    Your replays
+                  </ClanLink>
+                  <ClanLink
+                    prefetch={false}
+                    href="/live"
+                    onClick={closeMenu}
+                    className="flex min-h-11 items-center px-3 py-2.5 rounded-md text-sm text-text-muted hover:text-foreground hover:bg-brown-light transition-all"
+                  >
+                    Live now
                   </ClanLink>
                   <ClanLink
                     prefetch={false}

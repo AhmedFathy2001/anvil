@@ -59,6 +59,7 @@ export default function PlatformRail({
   platformBadge,
   guideLibrary,
   friends = null,
+  liveCount = 0,
 }: {
   clans: RailClan[];
   signedIn: boolean;
@@ -78,6 +79,8 @@ export default function PlatformRail({
   guideLibrary?: boolean;
   /** Their friends events (lib/friendEvents friendsRailEntry), or null to leave the group out. */
   friends?: { live: { id: number; name: string; href: string }[]; total: number } | null;
+  /** Streams running now that this person may see listed (lib/replayHome liveNowCount): a red dot on Live now. */
+  liveCount?: number;
 }) {
   const pathname = usePathname() ?? '/';
   const clanPrefix = useClanPrefixValue();
@@ -87,7 +90,7 @@ export default function PlatformRail({
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
 
-  const item = (href: string, label: string, icon: React.ReactNode, exact = href === '/', badge?: { count: number; title: string } | null, hint?: string) => {
+  const item = (href: string, label: string, icon: React.ReactNode, exact = href === '/', badge?: { count: number; title: string } | null, hint?: string, after?: React.ReactNode) => {
     // Prefix match, so /guide/<page> keeps Guides lit. Exact for the root, and for the Clan Hall:
     // /clans/new is the create form, not the hall, and lighting the hall there says you are browsing.
     // A segment prefix, not a string one: /guides must not light Help (/guide).
@@ -107,6 +110,7 @@ export default function PlatformRail({
         <span className={`shrink-0 ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
         {label}
         {badge && badge.count > 0 && <PendingBadge count={badge.count} title={badge.title} />}
+        {after}
       </ClanLink>
     );
   };
@@ -153,6 +157,23 @@ export default function PlatformRail({
         {/* Head-to-head (lib/h2h): yours across every clan, and free (one open at a time). Only a
             profile card and a DM linked it, so most people never learned it existed. */}
         {signedIn && item('/challenges', 'Challenges', <SwordsIcon />)}
+        {/* Scene replays (app/replays): your recordings, replay clips and streams, one click away
+            instead of typed addresses. Live now (app/live) lights up while someone you may watch streams. */}
+        {signedIn && item('/replays', 'Your replays', <ReplayIcon />)}
+        {item(
+          '/live',
+          'Live now',
+          <LiveIcon />,
+          true,
+          null,
+          liveCount > 0 ? `${liveCount} streaming now` : 'Players streaming their game on Anvil',
+          liveCount > 0 ? (
+            <span className="ml-auto inline-flex items-center gap-1 rounded bg-accent-red/15 px-1.5 text-[10.5px] font-semibold tabular-nums text-accent-red" data-testid="rail-live-dot">
+              <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+              {liveCount}
+            </span>
+          ) : null,
+        )}
         {item('/clans', 'Clan Hall', <SearchIcon />, true)}
         {/* The public events directory: every event a host advertised on Anvil. The rail is apex-only,
             so this resolves to the apex /events, never a clan's hub. */}
@@ -320,6 +341,18 @@ export default function PlatformRail({
         )}
       </div>
 
+      {/* Phones: the menu hides the rail's links, so a stream going on still shows in the bar. */}
+      {liveCount > 0 && (
+        <ClanLink
+          href="/live"
+          className="order-3 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md border border-accent-red/40 px-2.5 text-[12px] font-semibold text-accent-red lg:hidden"
+          title={`${liveCount} streaming now`}
+          data-testid="bar-live-chip"
+        >
+          <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
+          Live
+        </ClanLink>
+      )}
       <button
         type="button"
         className="order-3 grid h-8 w-8 max-lg:h-11 max-lg:w-11 shrink-0 place-items-center rounded-md border border-card-border text-text-muted hover:border-gold/40 hover:text-gold lg:hidden"
@@ -355,6 +388,8 @@ const BookIcon = () => <svg {...s}><path d="M3 2.8h7a2 2 0 012 2v8.4H5a2 2 0 01-
 const PersonIcon = () => <svg {...s}><circle cx="8" cy="5.5" r="2.4" /><path d="M2.8 13.2c.5-2.5 2.6-3.8 5.2-3.8s4.7 1.3 5.2 3.8" /></svg>;
 const PlusIcon = () => <svg {...s}><path d="M8 3.5v9M3.5 8h9" /></svg>;
 const ShieldIcon = () => <svg {...s}><path d="M8 1.9l5 1.9v4.3c0 3.2-2.1 5.4-5 6.1-2.9-.7-5-2.9-5-6.1V3.8l5-1.9z" /></svg>;
+const ReplayIcon = () => <svg {...s}><rect x="2" y="3.5" width="12" height="9" rx="1.4" /><path d="M6.8 6.3v3.4L9.8 8z" /></svg>;
+const LiveIcon = () => <svg {...s}><circle cx="8" cy="8" r="1.6" /><path d="M5 5a4.2 4.2 0 000 6M11 5a4.2 4.2 0 010 6M3 3a7 7 0 000 10M13 3a7 7 0 010 10" /></svg>;
 const SignOutIcon = () => (
   <svg {...s}><path d="M6 14H3.5A1.5 1.5 0 012 12.5v-9A1.5 1.5 0 013.5 2H6M10.5 11L14 8l-3.5-3M14 8H6.5" /></svg>
 );

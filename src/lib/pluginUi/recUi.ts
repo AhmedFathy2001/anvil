@@ -105,7 +105,7 @@ function recordingCard(s: RecState): Node {
     return section([
       title('Session recording'),
       muted('Record what you play as one replay to cut clips from on Anvil. A red dot in game shows while it runs.', { wrap: true }),
-      button('Start recording', { a: 'rec', on: true, then: reload('on') }, 'Starts recording now'),
+      row(button('Start recording', { a: 'rec', on: true, then: reload('on') }, 'Starts recording now'), undefined, myReplays(), { gap: 6 }),
     ]);
   }
   const live = s.asked === 'off' ? null : s.live;
@@ -121,6 +121,9 @@ function recordingCard(s: RecState): Node {
     ),
   ]);
 }
+
+/** "My replays": the player's recordings, replay clips and streams on Anvil (app/replays). */
+const myReplays = (): Node => button('My replays', { a: 'site', path: '/replays' }, 'Your recordings, replay clips and streams on Anvil', 'outline');
 
 /** The card in its slot, so Start and Stop redraw only it. */
 export const recSlot = (s: RecState): Node => ({ t: 'slot', id: REC_SLOT, c: recCard(s) });

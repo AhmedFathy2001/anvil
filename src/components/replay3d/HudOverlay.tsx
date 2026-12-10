@@ -31,9 +31,12 @@ export default function HudOverlay({
   world,
   toggle = true,
   plugins = true,
+  grown = 0,
 }: {
   cache: ReplayCache;
   replay: Replay3D;
+  /** Bumped when a live stream's replay grew (its frames replaced in place): the interface is read again. */
+  grown?: number;
   tick?: number;
   clock?: () => number;
   /** What the minimap shows now (the player's spot, camera yaw, dots); with it, the game's own layout is drawn. */
@@ -192,7 +195,8 @@ export default function HudOverlay({
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [lib, on, tab, replay, cache]);
+    // `grown`: a live stream's replay has new ticks (the same replay, its frames replaced).
+  }, [lib, on, tab, replay, cache, grown]);
 
   if (!hasUi) return null;
   return (

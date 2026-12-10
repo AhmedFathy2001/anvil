@@ -20,6 +20,9 @@ export default async function LiveStreams({ where, place, title = 'Watch live', 
       <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
         <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-accent-red" />
         {title}
+        <ClanLink href="/live" className="ml-auto text-xs font-normal text-gold hover:underline">
+          Everyone live
+        </ClanLink>
       </h2>
       <ul className="flex flex-wrap gap-2">
         {rows.map((r) => (

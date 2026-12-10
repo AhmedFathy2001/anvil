@@ -117,6 +117,9 @@ export const PLATFORM_ROOTS = [
   // Anvil's own surveys (lib/platformSurvey): a person answers as themselves, never as a clan's.
   '/survey',
   '/api/surveys',
+  // A person's own replays (recordings, replay clips, streams) and who is streaming: never a clan's.
+  '/replays',
+  '/live',
   // Release notes (lib/releases): Anvil's, not a clan's.
   '/changelog',
   // Its plain-words companion, personal to the reader (lib/whatsNew), still the platform's.

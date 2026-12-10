@@ -38,6 +38,7 @@ import { clanHasCoffer } from "@/lib/coffer";
 import { getClanFeatures } from "@/lib/clanFeatures";
 import { characterCount, clansOfPerson, myProfileHref } from "@/lib/myClans";
 import { clansWithSomethingLive } from "@/lib/apexHome";
+import { liveNowCount } from "@/lib/replayHome";
 import PlatformRail, { type RailClan } from "@/components/PlatformRail";
 import { friendsPageReadable, friendsRailEntry } from "@/lib/friendEvents";
 import { isFriendsHost } from "@/lib/friendEventRules";
@@ -316,6 +317,8 @@ export default async function RootLayout({
           friendsRailEntry(session.userId).catch(() => null),
         ])
       : [0, new Set<number>(), null, null];
+  // The rail's Live now dot (lib/replayHome): public streams and this person's clans' own. Apex only.
+  const railLive = !clan ? await liveNowCount(myClans.map((c) => c.id)).catch(() => 0) : 0;
   // The switcher wants the whole set (including the current clan) with each one's relationship, so it
   // can show a role chip and mark where you are.
   const navClans = myClans.map((c) => ({
@@ -365,6 +368,7 @@ export default async function RootLayout({
               characterCount={session ? myCharacters : undefined}
               myProfileHref={profileHref}
               friends={friendsRail}
+              liveCount={railLive}
               platformStaff={isPlatformStaff}
               platformBadge={platformBadge}
               // A library guide editor holds no platform role, so the Platform link would 404 for

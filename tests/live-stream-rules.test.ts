@@ -1,5 +1,5 @@
 // Live streams, the pure rules (lib/liveStreamRules) and the plugin's You card (pluginUi/recUi):
-// the token, a batch's checks, the delay gate, the ring, the join plan, who may watch and what is listed.
+// the token, a batch's checks, the delay gate, the ring, the join plan, the live feed, who may watch and what is listed.
 //
 // Run: npx tsx --test tests/live-stream-rules.test.ts
 
@@ -16,14 +16,18 @@ import {
   delayLabel,
   isLiveToken,
   isStreamKey,
-  joinAt,
   listable,
   liveGate,
-  nextStretch,
+  feedPicks,
+  readCursor,
+  LIVE_HOLE_WAIT_MS,
   parseLiveToken,
   readLiveDelay,
   readLiveVisibility,
   ringPruneBelow,
+  ringDrop,
+  keyMissing,
+  LIVE_KEY_MISSING_MS,
   streamLive,
   streamOver,
   windowPlan,
@@ -103,6 +107,41 @@ test('ring: keeps the delay plus the join window, from the key batch before it; 
   assert.equal(ringPruneBelow([], NOW, delay), 0);
 });
 
+test('ring on every batch: a stream without key batches still drops what is old and keeps under the byte cap', () => {
+  const delay = 60_000;
+  const windowStart = NOW - delay - LIVE_JOIN_WINDOW_MS;
+  // Ten minutes of batches, no key batch at all.
+  const noKeys = ring(NOW - 10 * 60_000, 500).map((b) => ({ ...b, key: false }));
+  const drop = new Set(ringDrop(noKeys, NOW, delay));
+  const kept = noKeys.filter((b) => !drop.has(b.seq));
+  assert.ok(kept.length > 0 && kept.every((b) => b.toMs >= windowStart), 'only the join window is kept');
+  // With key batches: the same as before (from the key batch at or before the window).
+  const r = ring(NOW - 10 * 60_000, 500);
+  const below = ringPruneBelow(r, NOW, delay);
+  assert.deepEqual(new Set(ringDrop(r, NOW, delay)), new Set(r.filter((b) => b.seq < below).map((b) => b.seq)));
+  // Over the byte cap with no key batch after the window start: the oldest go one by one, never the newest.
+  const fat = ring(NOW - 60_000, 50, 1 << 20).map((b) => ({ ...b, key: false }));
+  const d2 = new Set(ringDrop(fat, NOW, 0, 10 << 20));
+  const kept2 = fat.filter((b) => !d2.has(b.seq));
+  assert.ok(kept2.reduce((n, b) => n + b.bytes, 0) <= 10 << 20);
+  assert.equal(kept2[kept2.length - 1].seq, fat[fat.length - 1].seq, 'the newest stays');
+  assert.ok(kept2.every((b, i) => i === 0 || b.seq === kept2[i - 1].seq + 1), 'the oldest went first');
+  // Over the cap, the newest key batch is never dropped.
+  const keyed = fat.map((b) => ({ ...b, key: b.seq === fat[5].seq }));
+  assert.ok(!ringDrop(keyed, NOW, 0, 10 << 20).includes(fat[5].seq));
+  assert.deepEqual(ringDrop([], NOW, delay), []);
+});
+
+test('key batches: a stream with none for two key intervals and a bit is refused', () => {
+  const b = (fromMs: number, key = false) => ({ fromMs, toMs: fromMs + 600, key });
+  const start = NOW - 120_000;
+  assert.equal(keyMissing([b(start, true), b(start + 30_000, true), b(start + 60_000)], start), false);
+  assert.equal(keyMissing([b(start, true), b(start + LIVE_KEY_MISSING_MS)], start), true, 'the last key batch too long ago');
+  assert.equal(keyMissing([b(start + 1200), b(start + 50_000)], start), false, 'a young stream has time to send one');
+  assert.equal(keyMissing([b(start + 1200), b(start + LIVE_KEY_MISSING_MS)], start), true, 'never any');
+  assert.equal(keyMissing([], start), false);
+});
+
 test('window plan: from the key batch at or before the start, never past the gate, at most 90 s', () => {
   const start = NOW - 5 * 60_000;
   const r = ring(start, 250);
@@ -171,12 +210,40 @@ test('stream address: 22 base64url characters only', () => {
   assert.equal(isStreamKey('AbCdEfGhIjKlMnOpQrSt/v'), false);
 });
 
-test('viewer: joins the buffer behind the edge; the next stretch runs to the edge once it has moved on', () => {
-  assert.equal(joinAt(NOW, NOW - 600_000), NOW - 30_000);
-  assert.equal(joinAt(NOW, NOW - 5_000), NOW - 5_000, 'not before the first tick');
-  assert.equal(nextStretch(NOW - 10_000, NOW - 9_000), null);
-  assert.deepEqual(nextStretch(NOW - 20_000, NOW), { from: NOW - 19_999, to: NOW });
-  assert.deepEqual(nextStretch(NOW - 200_000, NOW), { from: NOW - 199_999, to: NOW - 200_000 + LIVE_WINDOW_MAX_MS });
+test('feed: only the batches after the cursor, in order, never past the gate', () => {
+  const row = (seq: number, landedAgo = 10_000, key = false) => ({ seq, fromMs: NOW - 60_000 + seq * 1200, toMs: NOW - 60_000 + seq * 1200 + 600, key, landedMs: NOW - landedAgo });
+  const rows = [row(3), row(1), row(2), row(4), row(5)];
+  const at = (seq: number) => ({ seq, after: NOW - 60_000 + seq * 1200 + 600 });
+  // Cursor at the end of batch 2: 3, 4, 5 follow on.
+  assert.deepEqual(feedPicks(rows, at(2), NOW, NOW).map((p) => [p.seq, p.gap]), [[3, false], [4, false], [5, false]]);
+  // Mid-batch: the rest of the cursor's own batch first.
+  assert.deepEqual(feedPicks(rows, { seq: 2, after: NOW - 60_000 + 2400 }, NOW, NOW).map((p) => p.seq), [2, 3, 4, 5]);
+  // The gate: nothing starting past it; a batch it cuts is the last handed.
+  const gate = NOW - 60_000 + 4 * 1200 + 300;
+  assert.deepEqual(feedPicks(rows, at(2), gate, NOW).map((p) => p.seq), [3, 4]);
+  // Nothing new.
+  assert.deepEqual(feedPicks(rows, at(5), NOW, NOW), []);
+  assert.deepEqual(feedPicks(rows, at(2), NOW, NOW, 2).map((p) => p.seq), [3, 4], 'capped');
+});
+
+test('feed: a missing batch is waited for, then counted as dropped', () => {
+  const row = (seq: number, landedAgo: number, key = false) => ({ seq, fromMs: NOW - 60_000 + seq * 1200, toMs: NOW - 60_000 + seq * 1200 + 600, key, landedMs: NOW - landedAgo });
+  const at = { seq: 2, after: NOW - 60_000 + 2 * 1200 + 600 };
+  // 3 hasn't come yet but 4 just landed: wait (it may be on its way on another thread).
+  assert.deepEqual(feedPicks([row(2, 9000), row(4, 500)], at, NOW, NOW), []);
+  // 4 has waited long enough: 3 is lost, 4 comes marked.
+  const late = feedPicks([row(2, 9000), row(4, LIVE_HOLE_WAIT_MS + 1, true), row(5, 100)], at, NOW, NOW);
+  assert.deepEqual(late, [{ seq: 4, key: true, gap: true }, { seq: 5, key: false, gap: false }]);
+  // A hole further on stops there.
+  assert.deepEqual(feedPicks([row(3, 9000), row(5, 100)], at, NOW, NOW).map((p) => p.seq), [3]);
+});
+
+test('feed cursor: read from the query, or none', () => {
+  assert.deepEqual(readCursor('12', String(NOW)), { seq: 12, after: NOW });
+  assert.equal(readCursor(null, null), null);
+  assert.equal(readCursor('-1', String(NOW)), null);
+  assert.equal(readCursor('1.5', String(NOW)), null);
+  assert.equal(readCursor('3', 'x'), null);
 });
 
 const flat = (n: unknown): string => JSON.stringify(n);

@@ -10,19 +10,23 @@ import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
   LIVE_IDLE_MS,
+  LIVE_JOIN_BACK_MS,
   LIVE_JOIN_WINDOW_MS,
   LIVE_STREAMS_PER_DAY,
   LIVE_VIEWER_TTL_MS,
   LIVE_WINDOW_MAX_BATCHES,
   batchSummary,
   canWatch,
+  feedPicks,
   liveGate,
   listable,
   readLiveVisibility,
-  ringPruneBelow,
+  keyMissing,
+  ringDrop,
   streamLive,
   streamOver,
   windowPlan,
+  type FeedCursor,
   type LiveToken,
   type LiveVisibility,
 } from '@/lib/liveStreamRules';
@@ -54,7 +58,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -87,7 +91,7 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
@@ -107,14 +111,19 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
         ...(t.end ? { endedAt: new Date(now) } : {}),
       })
       .where(eq(replayStreams.id, s.id));
-    // The ring: on each key batch (every 30 s), what no viewer can need any more goes.
-    if (t.key) {
-      const ring = await tx
-        .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, bytes: replayStreamBatches.bytes })
-        .from(replayStreamBatches)
-        .where(eq(replayStreamBatches.streamId, s.id));
-      const below = ringPruneBelow(ring, now, s.delayMs);
-      if (below > 0) await tx.delete(replayStreamBatches).where(and(eq(replayStreamBatches.streamId, s.id), lt(replayStreamBatches.seq, below)));
+    // The ring, after every batch (key or not): what no viewer can need any more goes, and it never
+    // passes its byte cap. A stream sending no key batches is ended: nobody could join it.
+    const ring = await tx
+      .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, bytes: replayStreamBatches.bytes })
+      .from(replayStreamBatches)
+      .where(eq(replayStreamBatches.streamId, s.id));
+    const drop = ringDrop(ring, now, s.delayMs);
+    if (drop.length) await tx.delete(replayStreamBatches).where(and(eq(replayStreamBatches.streamId, s.id), inArray(replayStreamBatches.seq, drop)));
+    if (keyMissing(ring, Math.min(s.firstMs, sum.fromMs))) {
+      await tx.update(replayStreams).set({ endedAt: new Date(now) }).where(eq(replayStreams.id, s.id));
+      // Nobody can join it: none of it is kept (batches still in flight land and go the same way).
+      await tx.delete(replayStreamBatches).where(eq(replayStreamBatches.streamId, s.id));
+      return { ok: false as const, status: 409, error: 'No key batch' };
     }
     return { ok: true as const, key: s.key, dup: false };
   });
@@ -240,6 +249,108 @@ export async function streamWindow(s: StreamRow, from: number, to: number, now =
     .limit(LIVE_WINDOW_MAX_BATCHES);
   const batches = rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null);
   return assembleWindow(batches, plan.from, plan.to);
+}
+
+/** One batch of the live feed: only the ticks the viewer hasn't had, never past the delay. */
+export interface FeedBatch {
+  seq: number;
+  key: boolean;
+  /** A batch before this one never came (lib/liveStreamRules feedPicks). */
+  gap: boolean;
+  frames: unknown[][];
+  looks?: Record<string, unknown>;
+}
+
+/** What a viewer polling the live feed gets: the stream's state, and the ticks that came since its cursor. */
+export interface StreamFeed {
+  edgeMs: number;
+  firstMs: number;
+  live: boolean;
+  over: boolean;
+  delayMs: number;
+  /** Null unless the viewer asked to be counted this time. */
+  viewers: number | null;
+  now: number;
+  /** Where the viewer stands after this answer (null: nothing held yet). */
+  cursor: FeedCursor | null;
+  /** On joining: the stretch just behind the delayed edge as one replay, from the key batch before it. */
+  join?: LooseReplay | null;
+  batches?: FeedBatch[];
+}
+
+const framesOf = (r: LooseReplay | null): unknown[][] => (r && Array.isArray(r.frames) ? r.frames.filter((f) => Array.isArray(f) && typeof f[0] === 'number') : []);
+
+/**
+ * The live feed (GET /api/live/<key>/feed), asked about every 1.2 s by each viewer, so kept small:
+ * joining (no cursor) hands the last few seconds before the delayed edge as one replay; after that,
+ * only the ticks since the viewer's cursor, read from the few batches after it. The delay is applied
+ * here on every read.
+ */
+export async function streamFeed(s: StreamRow, q: { cursor: FeedCursor | null; viewer: string | null }, now = Date.now()): Promise<StreamFeed> {
+  const gate = Math.min(s.lastMs, liveGate(now, s.delayMs));
+  const ended = s.endedAt?.getTime() ?? null;
+  const lastSeen = s.lastSeenAt.getTime();
+  const base = {
+    edgeMs: gate,
+    firstMs: s.firstMs,
+    live: streamLive(ended, lastSeen, now),
+    over: streamOver({ endedAt: ended, lastSeenAt: lastSeen, lastMs: s.lastMs, delayMs: s.delayMs }, now),
+    delayMs: s.delayMs,
+    viewers: q.viewer ? await touchViewer(s.id, q.viewer, now) : null,
+    now,
+  };
+  if (!q.cursor) {
+    const ring = await db
+      .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, bytes: replayStreamBatches.bytes })
+      .from(replayStreamBatches)
+      .where(eq(replayStreamBatches.streamId, s.id));
+    const plan = windowPlan(ring, gate - LIVE_JOIN_BACK_MS, gate, gate);
+    if (!plan) return { ...base, cursor: null, join: null };
+    const rows = await db
+      .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, data: replayStreamBatches.data })
+      .from(replayStreamBatches)
+      .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, plan.fromSeq), lte(replayStreamBatches.fromMs, plan.to)))
+      .orderBy(asc(replayStreamBatches.seq))
+      .limit(LIVE_WINDOW_MAX_BATCHES);
+    const join = assembleWindow(
+      rows.map((r) => parseReplay(r.data) as LooseReplay | null).filter((r): r is LooseReplay => r !== null),
+      plan.from,
+      plan.to,
+    );
+    const lastMs = join ? (join.frames[join.frames.length - 1][0] as number) : null;
+    // The batch the last tick handed came from: the newest that starts by it.
+    let seq = plan.fromSeq;
+    for (const r of rows) if (lastMs != null && r.fromMs <= lastMs) seq = Math.max(seq, r.seq);
+    return { ...base, cursor: lastMs != null ? { seq, after: lastMs } : null, join };
+  }
+  const cursor = q.cursor;
+  const ring = await db
+    .select({ seq: replayStreamBatches.seq, fromMs: replayStreamBatches.fromMs, toMs: replayStreamBatches.toMs, key: replayStreamBatches.key, createdAt: replayStreamBatches.createdAt })
+    .from(replayStreamBatches)
+    .where(and(eq(replayStreamBatches.streamId, s.id), gte(replayStreamBatches.seq, cursor.seq), lte(replayStreamBatches.fromMs, gate)));
+  const picks = feedPicks(
+    ring.map((r) => ({ seq: r.seq, fromMs: r.fromMs, toMs: r.toMs, key: r.key, landedMs: r.createdAt.getTime() })),
+    cursor,
+    gate,
+    now,
+  );
+  if (!picks.length) return { ...base, cursor, batches: [] };
+  const rows = await db
+    .select({ seq: replayStreamBatches.seq, data: replayStreamBatches.data })
+    .from(replayStreamBatches)
+    .where(and(eq(replayStreamBatches.streamId, s.id), inArray(replayStreamBatches.seq, picks.map((p) => p.seq))));
+  const data = new Map(rows.map((r) => [r.seq, r.data]));
+  const batches: FeedBatch[] = [];
+  let at = cursor;
+  for (const p of picks) {
+    const buf = data.get(p.seq);
+    const r = buf ? (parseReplay(buf) as LooseReplay | null) : null;
+    const frames = framesOf(r).filter((f) => (f[0] as number) > at.after && (f[0] as number) <= gate);
+    if (!frames.length) continue;
+    batches.push({ seq: p.seq, key: p.key, gap: p.gap, frames, ...(r?.looks ? { looks: r.looks } : {}) });
+    at = { seq: p.seq, after: frames[frames.length - 1][0] as number };
+  }
+  return { ...base, cursor: at, batches };
 }
 
 export interface LiveNow {

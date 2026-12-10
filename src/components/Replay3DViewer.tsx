@@ -9,6 +9,7 @@ import { clanFetch } from '@/lib/clanFetch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
 import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
+import { liveLeavesScene } from '@/lib/liveBuffer';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -45,6 +46,13 @@ export interface ViewerScene {
   world: () => HudWorld | null;
   /** The replay's game sound, playing along with the playback (null: it recorded none). */
   audio: ReplayAudioHandle | null;
+  /**
+   * A live stream's replay grew (components/live/LivePlayer): `next` is the whole replay now, its
+   * oldest `dropped` ticks gone and `added` new ones at the end. What the new ticks draw is fetched,
+   * then the scene plays on from the same moment. False (nothing changed) when the new ticks leave the
+   * map that was built (a teleport, the next room of a raid): the page builds the scene again there.
+   */
+  extend: (next: Replay3D, dropped: number, added: number) => Promise<boolean>;
 }
 
 /**
@@ -58,6 +66,7 @@ export interface ViewerScene {
 export default function Replay3DViewer({
   id,
   src,
+  data,
   fixture,
   bare = false,
   hud = true,
@@ -69,6 +78,8 @@ export default function Replay3DViewer({
   id: number;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
   src?: string;
+  /** A replay already in hand, played instead of loading one (a live stream's, components/live/LivePlayer). */
+  data?: Replay3D;
   fixture: boolean;
   /** Just the 3D view filling its parent (no card, controls or clip maker): a page around it drives it through `onScene`. */
   bare?: boolean;
@@ -92,6 +103,8 @@ export default function Replay3DViewer({
   const fill = useRef<HTMLDivElement>(null);
   const clock = useRef<HTMLSpanElement>(null);
   const [scene, setScene] = useState<ViewerScene | null>(null);
+  /** Bumped each time a live stream's replay grows, so the interface reads its new ticks. */
+  const [grown, setGrown] = useState(0);
   const sceneSink = useRef(onScene);
   const pointerGate = useRef(pointer);
   useEffect(() => {
@@ -138,6 +151,8 @@ export default function Replay3DViewer({
         const sample = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
         // With made-up sound effects and music, until real recordings carry them.
         replay = { ...sample, frames: (await import('@/lib/replay3d/audio/fixtureSound')).withFixtureSound(sample.frames) };
+      } else if (data) {
+        replay = data;
       } else {
         const r = await clanFetch(src ?? `/api/replays/${id}`, { signal: abort.signal });
         if (!r.ok) {
@@ -281,10 +296,12 @@ export default function Replay3DViewer({
       renderer.beforeRender.add(placeCamera);
       // The game's sound effects and music, fetched behind the picture and played along with it.
       const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+      // The sound a live stream started later (extend) is the one to stop.
+      const audioRef = { audio };
       let unfollow: (() => void) | null = null;
       dispose = () => {
         unfollow?.();
-        audio?.dispose();
+        audioRef.audio?.dispose();
         renderer.beforeRender.delete(placeCamera);
         cam.dispose();
         playback.dispose();
@@ -394,7 +411,87 @@ export default function Replay3DViewer({
           pointer: pointerGate.current?.() === false ? null : playback.pointer(),
         };
       };
-      const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world, audio };
+      // A live stream: new ticks are added to the playing replay (lib/liveBuffer has the rules).
+      const heldInstances = new Set((needs.instances ?? []).map((t) => t.key));
+      // Every id the scene has fetched for (what a live stream's new ticks may need anew).
+      const seen = new Set<string>([
+        ...needs.npcIds.map((id) => `n${id}`),
+        ...needs.seqIds.map((id) => `q${id}`),
+        ...needs.spotAnimIds.map((id) => `s${id}`),
+        ...(needs.locIds ?? []).map((id) => `c${id}`),
+        ...(needs.objIds ?? []).map((id) => `o${id}`),
+        ...needs.looks.map((l) => `l${JSON.stringify(l)}`),
+        ...lib.hitTypesOf(replay).map((id) => `h${id}`),
+        ...(lib.hasOverheads(replay.frames) ? ['overheads'] : []),
+      ]);
+      const bounds = view.map.bounds;
+      let extending = Promise.resolve(true);
+      const extend = (next: Replay3D, dropped: number, added: number): Promise<boolean> =>
+        (extending = extending.then(async () => {
+          if (abort.signal.aborted) return false;
+          const fresh = next.frames.slice(Math.max(0, next.frames.length - added));
+          if (fresh.length) {
+            if (liveLeavesScene(fresh, bounds)) return false;
+            const more = lib.replayNeedsAll(fresh, next.looks);
+            if ((more.instances ?? []).some((t) => !heldInstances.has(t.key))) return false;
+            // What the new ticks draw that nothing before did (models, animations, hitsplats, the
+            // interface's items): usually nothing, then nothing is fetched or worked out again.
+            const newIds = (kind: string, list: number[] | undefined) => (list ?? []).filter((id) => !seen.has(`${kind}${id}`) && (seen.add(`${kind}${id}`), true));
+            const looks = more.looks.filter((l) => {
+              const k = `l${JSON.stringify(l)}`;
+              return !seen.has(k) && (seen.add(k), true);
+            });
+            const fetch = {
+              area: needs.area,
+              instances: [],
+              npcIds: newIds('n', more.npcIds),
+              seqIds: newIds('q', more.seqIds),
+              spotAnimIds: newIds('s', more.spotAnimIds),
+              locIds: newIds('c', more.locIds),
+              objIds: newIds('o', more.objIds),
+              looks,
+            };
+            if (fetch.npcIds.length || fetch.seqIds.length || fetch.spotAnimIds.length || fetch.locIds.length || fetch.objIds.length || looks.length) {
+              // A new player's gear plays the animations already seen too: theirs are asked for with them.
+              await lib.prefetchScene(cache, looks.length ? { ...fetch, seqIds: [...new Set([...fetch.seqIds, ...more.seqIds])] } : fetch, { signal: abort.signal, mapHeld: true });
+            }
+            const hits = newIds('h', lib.hitTypesOf({ ...next, frames: fresh }));
+            if (hits.length) await lib.prefetchHitsplats(cache, hits, abort.signal);
+            if (!seen.has('overheads') && lib.hasOverheads(fresh)) {
+              seen.add('overheads');
+              await lib.prefetchOverheads(cache, fresh, abort.signal);
+            }
+            if (fresh.some((f) => f[5] != null)) {
+              // The interface's items, sprites and models: fetched again only when something new shows.
+              const hn = hud?.hudNeeds(fresh);
+              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
+              if (!fresh2 || fresh2.length) await lib.prefetchHud(cache, fresh, { signal: abort.signal, looks: next.looks });
+            }
+          }
+          if (abort.signal.aborted) return false;
+          const shift = dropped > 0 ? playback.tickTime(dropped) : 0;
+          replay.frames = next.frames;
+          replay.looks = next.looks;
+          playback.extend(dropped);
+          if (ready.audio) ready.audio.extend(replay.frames, shift);
+          else {
+            ready.audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+            audioRef.audio = ready.audio;
+          }
+          if (hud) {
+            itemTiles = hud.groundItemTilesByTick(replay.frames);
+            flags = hud.destinationsByTick(replay.frames);
+          }
+          unfollow?.();
+          unfollow = lib.followInstances(view, replay.frames, playback, () => {
+            built = renderer.builtScene;
+            mapImages.clear();
+            mapIcons.clear();
+          });
+          setGrown((g) => g + 1);
+          return true;
+        }));
+      const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world, audio, extend };
       setScene(ready);
       sceneSink.current?.(ready);
       setFollowing(me?.[0] ?? null);
@@ -428,7 +525,7 @@ export default function Replay3DViewer({
     };
     // `bare` and `autoplay` are read once per load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, src, fixture, attempt]);
+  }, [id, src, data, fixture, attempt]);
 
   const pb = scene?.playback ?? null;
   // The interface reads the playback's clock on every frame it draws (as lib/replay3d tickPosition,
@@ -471,7 +568,7 @@ export default function Replay3DViewer({
         <canvas ref={canvas} className="block h-full w-full bg-black/40" />
         {loadingVeil}
         <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
+        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>
