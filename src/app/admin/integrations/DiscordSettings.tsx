@@ -32,6 +32,7 @@ import DiscordCommandToggles from '@/components/DiscordCommandToggles';
 import RankRulesPanel from '@/components/RankRulesPanel';
 import RolePanelsPanel from '@/components/RolePanelsPanel';
 import EarnedRolesPanel from '@/components/EarnedRolesPanel';
+import NickKeepAdmin from '@/components/NickKeepAdmin';
 import { creatorHidesDiscordSection } from '@/lib/creatorSpaces';
 
 function Field({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
@@ -344,6 +345,7 @@ export default function DiscordSettings({
                 Give linked members their rank and default roles, and optionally set nicknames to their in-game name.
               </Field>
               <DiscordRoleSyncSettings notLinked={notLinkedForRoles} unconfirmedLinks={unconfirmedLinks} />
+              <NickKeepAdmin />
               <div>
                 <p className="font-medium mb-1">Roles the sync gives out</p>
                 <DiscordAssignedRoles />

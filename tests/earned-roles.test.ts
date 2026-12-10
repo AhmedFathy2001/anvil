@@ -14,7 +14,7 @@ const cfg = parseEarnedRoles({
   streak: { roleId: '500005', weeks: 4 },
   eventWinner: { roleId: '500006', days: 7 },
 });
-const nobody: EarnedFacts = { accountTypes: [null], verified: false, supporter: false, streakWeeks: 0, daysSinceWin: null };
+const nobody: EarnedFacts = { accountTypes: [null], verified: false, supporter: false, streakWeeks: 0, wins: [] };
 
 test('nothing earned, nothing given', () => {
   assert.deepEqual([...earnedTargets(cfg, nobody)], []);
@@ -28,8 +28,23 @@ test('one role per account type they play', () => {
 test('streak and win thresholds', () => {
   assert.ok(!earnedTargets(cfg, { ...nobody, streakWeeks: 3 }).has('500005'));
   assert.ok(earnedTargets(cfg, { ...nobody, streakWeeks: 4 }).has('500005'));
-  assert.ok(earnedTargets(cfg, { ...nobody, daysSinceWin: 7 }).has('500006'));
-  assert.ok(!earnedTargets(cfg, { ...nobody, daysSinceWin: 8 }).has('500006'));
+  assert.ok(earnedTargets(cfg, { ...nobody, wins: [{ eventId: 1, daysAgo: 7 }] }).has('500006'));
+  assert.ok(!earnedTargets(cfg, { ...nobody, wins: [{ eventId: 1, daysAgo: 8 }] }).has('500006'));
+});
+
+test("an event's own winner role lasts its own timer, and only for that event", () => {
+  const c = parseEarnedRoles({
+    eventRoles: [
+      { eventId: 41, roleId: '600001', days: 3 },
+      { eventId: 41, roleId: '600009', days: 30 },
+      { eventId: 42, roleId: '600002', days: 30 },
+    ],
+  });
+  assert.equal(c.eventRoles.length, 2);
+  assert.deepEqual([...earnedTargets(c, { ...nobody, wins: [{ eventId: 41, daysAgo: 2 }] })], ['600001']);
+  assert.deepEqual([...earnedTargets(c, { ...nobody, wins: [{ eventId: 41, daysAgo: 4 }] })], []);
+  assert.deepEqual([...earnedTargets(c, { ...nobody, wins: [{ eventId: 42, daysAgo: 29 }] })], ['600002']);
+  assert.ok(earnedRoleIds(c).has('600002'));
 });
 
 test('verified and supporter', () => {

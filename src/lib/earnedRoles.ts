@@ -27,7 +27,19 @@ export interface EarnedRolesConfig {
   streak: { roleId: string | null; weeks: number };
   /** On the winning team of one of the clan's events that ended in the last `days` days. */
   eventWinner: { roleId: string | null; days: number };
+  /** One event's own winner role: its winning team holds it for `days` days after it ends. */
+  eventRoles: EventWinnerRole[];
 }
+
+export interface EventWinnerRole {
+  eventId: number;
+  roleId: string;
+  days: number;
+}
+
+export const MAX_EVENT_ROLES = 25;
+/** The longest any winner role is held: also how far back a person's wins are read. */
+export const MAX_WIN_DAYS = 90;
 
 export const DEFAULT_EARNED: EarnedRolesConfig = {
   accountType: {},
@@ -35,6 +47,7 @@ export const DEFAULT_EARNED: EarnedRolesConfig = {
   supporter: null,
   streak: { roleId: null, weeks: 4 },
   eventWinner: { roleId: null, days: 7 },
+  eventRoles: [],
 };
 
 const SNOWFLAKE = /^\d{5,25}$/;
@@ -61,12 +74,24 @@ export function parseEarnedRoles(raw: unknown): EarnedRolesConfig {
   }
   const streak = (o.streak && typeof o.streak === 'object' ? o.streak : {}) as Record<string, unknown>;
   const win = (o.eventWinner && typeof o.eventWinner === 'object' ? o.eventWinner : {}) as Record<string, unknown>;
+  const eventRoles: EventWinnerRole[] = [];
+  for (const e of Array.isArray(o.eventRoles) ? o.eventRoles : []) {
+    if (!e || typeof e !== 'object') continue;
+    const r = e as Record<string, unknown>;
+    const eventId = typeof r.eventId === 'number' && Number.isInteger(r.eventId) && r.eventId > 0 ? r.eventId : null;
+    const roleId = role(r.roleId);
+    // One role per event: the first one wins.
+    if (eventId == null || !roleId || eventRoles.some((x) => x.eventId === eventId)) continue;
+    eventRoles.push({ eventId, roleId, days: int(r.days, 1, MAX_WIN_DAYS, 7) });
+    if (eventRoles.length >= MAX_EVENT_ROLES) break;
+  }
   return {
     accountType,
+    eventRoles,
     verified: role(o.verified),
     supporter: role(o.supporter),
     streak: { roleId: role(streak.roleId), weeks: int(streak.weeks, 1, 52, 4) },
-    eventWinner: { roleId: role(win.roleId), days: int(win.days, 1, 60, 7) },
+    eventWinner: { roleId: role(win.roleId), days: int(win.days, 1, MAX_WIN_DAYS, 7) },
   };
 }
 
@@ -74,6 +99,7 @@ export function parseEarnedRoles(raw: unknown): EarnedRolesConfig {
 export function earnedRoleIds(cfg: EarnedRolesConfig): Set<string> {
   const ids = new Set<string>(Object.values(cfg.accountType).filter((r): r is string => !!r));
   for (const r of [cfg.verified, cfg.supporter, cfg.streak.roleId, cfg.eventWinner.roleId]) if (r) ids.add(r);
+  for (const e of cfg.eventRoles) ids.add(e.roleId);
   return ids;
 }
 
@@ -89,8 +115,8 @@ export interface EarnedFacts {
   supporter: boolean;
   /** Their longest current weekly streak across characters. */
   streakWeeks: number;
-  /** Days since they last won one of the clan's events; null if never. */
-  daysSinceWin: number | null;
+  /** The clan's events they were on the winning team of, ended in the last MAX_WIN_DAYS days. */
+  wins: { eventId: number; daysAgo: number }[];
 }
 
 /**
@@ -107,6 +133,10 @@ export function earnedTargets(cfg: EarnedRolesConfig, facts: EarnedFacts): Set<s
   if (cfg.verified && facts.verified) give.add(cfg.verified);
   if (cfg.supporter && facts.supporter) give.add(cfg.supporter);
   if (cfg.streak.roleId && facts.streakWeeks >= cfg.streak.weeks) give.add(cfg.streak.roleId);
-  if (cfg.eventWinner.roleId && facts.daysSinceWin != null && facts.daysSinceWin <= cfg.eventWinner.days) give.add(cfg.eventWinner.roleId);
+  if (cfg.eventWinner.roleId && facts.wins.some((w) => w.daysAgo <= cfg.eventWinner.days)) give.add(cfg.eventWinner.roleId);
+  // An event's own winner role, until its timer runs out. Two events may share a role.
+  for (const e of cfg.eventRoles) {
+    if (facts.wins.some((w) => w.eventId === e.eventId && w.daysAgo <= e.days)) give.add(e.roleId);
+  }
   return give;
 }

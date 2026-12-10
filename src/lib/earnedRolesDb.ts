@@ -6,7 +6,7 @@ import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, clanRoster, events, playerEventFacts, users } from '@/db/schema';
 import { streakWeeksFor } from '@/lib/activityStreaks';
-import { EARNED_ROLES_KEY, earnedRoleIds, earnedTargets, parseEarnedRoles, type EarnedFacts, type EarnedRolesConfig } from '@/lib/earnedRoles';
+import { EARNED_ROLES_KEY, MAX_WIN_DAYS, earnedRoleIds, earnedTargets, parseEarnedRoles, type EarnedFacts, type EarnedRolesConfig } from '@/lib/earnedRoles';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { getSetting, setSetting } from '@/lib/settings';
 import { supporterForPlayer } from '@/lib/supporter';
@@ -58,18 +58,22 @@ export async function earnedFactsFor(clanId: number, seatId: number, discordUser
 
   const weeks = accountIds.length ? await streakWeeksFor(accountIds) : new Map<number, number>();
 
-  let daysSinceWin: number | null = null;
+  const wins: EarnedFacts['wins'] = [];
   if (seatIds.length) {
     // clan-scope: this clan -- events.clanId = clanId below.
-    const [win] = await db
-      .select({ endDate: events.endDate })
+    const rows = await db
+      .select({ eventId: events.id, endDate: events.endDate })
       .from(playerEventFacts)
       .innerJoin(events, eq(events.id, playerEventFacts.eventId))
       .where(and(eq(events.clanId, clanId), inArray(playerEventFacts.clanMemberId, seatIds), eq(playerEventFacts.teamRank, 1)))
       .orderBy(desc(events.endDate))
-      .limit(1);
-    const ms = win?.endDate ? utcMs(win.endDate) : NaN;
-    if (Number.isFinite(ms)) daysSinceWin = Math.max(0, Math.floor((now - ms) / 86_400_000));
+      .limit(50);
+    for (const r of rows) {
+      const ms = r.endDate ? utcMs(r.endDate) : NaN;
+      if (!Number.isFinite(ms)) continue;
+      const daysAgo = Math.max(0, Math.floor((now - ms) / 86_400_000));
+      if (daysAgo <= MAX_WIN_DAYS && !wins.some((w) => w.eventId === r.eventId)) wins.push({ eventId: r.eventId, daysAgo });
+    }
   }
 
   return {
@@ -77,7 +81,7 @@ export async function earnedFactsFor(clanId: number, seatId: number, discordUser
     verified: unique.some((s) => !!s.verifiedAt),
     supporter,
     streakWeeks: Math.max(0, ...weeks.values()),
-    daysSinceWin,
+    wins,
   };
 }
 
@@ -98,4 +102,19 @@ export async function earnedRolePlan(
   const facts = await earnedFactsFor(clanId, seatId, discordUserId);
   const give = new Set([...earnedTargets(cfg, facts)].filter((id) => safe.has(id)));
   return { give, managed: new Set(all) };
+}
+
+/**
+ * Right after an event ends: hand its winner roles out now instead of on the next daily run. Only
+ * when the clan set a winner role (its own or the clan-wide one). Best-effort.
+ */
+export async function giveWinnerRolesNow(clanId: number, eventId: number): Promise<void> {
+  const cfg = await loadEarnedRoles(clanId);
+  if (!cfg.eventWinner.roleId && !cfg.eventRoles.some((e) => e.eventId === eventId)) return;
+  const winners = await db
+    .selectDistinct({ seatId: playerEventFacts.clanMemberId })
+    .from(playerEventFacts)
+    .where(and(eq(playerEventFacts.eventId, eventId), eq(playerEventFacts.teamRank, 1)));
+  const { syncRolesForClanMember } = await import('@/lib/discord-roles');
+  for (const w of winners) if (w.seatId != null) await syncRolesForClanMember(w.seatId, undefined, true).catch(() => null);
 }

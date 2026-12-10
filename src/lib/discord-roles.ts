@@ -29,6 +29,7 @@ import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { log } from '@/lib/logger';
 import { earnedRoleIds, EARNED_ROLES_KEY, parseEarnedRoles } from '@/lib/earnedRoles';
+import { NICK_KEEP_ALLOWED_KEY, NICK_KEEP_KEY, nickKeepAllowed, parseNickKeep, shouldWriteNick } from '@/lib/nickKeep';
 import { normalizeRsn } from '@/lib/auth';
 import {
   countSeatsNotLinked,
@@ -1508,7 +1509,7 @@ export async function syncRolesForClanMember(
   // Discord error (e.g. guild owner / outranked bot).
   let nickSet: string | undefined;
   const currentNick = currentMember.nick?.trim() || '';
-  if (!skipNickname && cfg.setNicknameOnLink && (cfg.overwriteNickname || !currentNick)) {
+  if (!skipNickname && cfg.setNicknameOnLink) {
     // clan-scope: this clan -- the member's own clan (the seat this sync is for).
     const accounts = await db
       .select({ rsn: clanRoster.rsn, isPrimary: clanRoster.isPrimary, kind: clanRoster.kind, clanId: clanRoster.clanId })
@@ -1532,7 +1533,21 @@ export async function syncRolesForClanMember(
     const rsns = orderNicknameAccounts(accounts, member.clanId).map((a) => a.rsn);
     if (rsns.length === 0 && member.rsn) rsns.push(member.rsn);
     const desired = buildLinkedNickname(rsns);
-    if (desired && desired !== currentNick && (await setGuildMemberNick(cfg, discordUserId, desired))) {
+    // A member keeping their own nickname is left alone (lib/nickKeep); a nickname that is only
+    // their names is rewritten even in fill-blanks mode, so a new primary reaches it.
+    const [keepRaw, allowedRaw] = await Promise.all([
+      getSetting(member.clanId, NICK_KEEP_KEY),
+      getSetting(member.clanId, NICK_KEEP_ALLOWED_KEY),
+    ]);
+    const write = shouldWriteNick({
+      current: currentNick,
+      desired,
+      rsns,
+      overwrite: cfg.overwriteNickname,
+      keeping: parseNickKeep(keepRaw).includes(discordUserId),
+      keepAllowed: nickKeepAllowed(allowedRaw),
+    });
+    if (write && desired && (await setGuildMemberNick(cfg, discordUserId, desired))) {
       nickSet = desired;
     }
   }

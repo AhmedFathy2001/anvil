@@ -4,18 +4,19 @@ import { useEffect, useMemo, useState } from 'react';
 
 import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
-import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABEL, type EarnedRolesConfig } from '@/lib/earnedRoles';
+import { ACCOUNT_TYPES, ACCOUNT_TYPE_LABEL, MAX_EVENT_ROLES, type EarnedRolesConfig, type EventWinnerRole } from '@/lib/earnedRoles';
 
 interface View {
   config: EarnedRolesConfig;
   syncOn: boolean;
   roles: { id: string; name: string; color: number }[];
+  events: { id: number; name: string; endDate: string | null }[];
 }
 
 const API = '/api/admin/discord/earned-roles';
 const hex = (n: number) => (n ? `#${n.toString(16).padStart(6, '0')}` : undefined);
 const WEEKS: SelectOption[] = [2, 4, 8, 12, 26, 52].map((n) => ({ value: String(n), label: `${n} weeks` }));
-const DAYS: SelectOption[] = [3, 7, 14, 30, 60].map((n) => ({ value: String(n), label: `${n} days` }));
+const DAYS: SelectOption[] = [1, 3, 7, 14, 30, 60, 90].map((n) => ({ value: String(n), label: `${n} days` }));
 
 /**
  * Earned roles: Discord roles Anvil gives by itself, for things members can't pick (account type, a
@@ -67,6 +68,14 @@ export default function EarnedRolesPanel() {
   if (!view || !cfg) return <p className="text-sm text-text-muted">Loading…</p>;
 
   const dirty = JSON.stringify(cfg) !== JSON.stringify(view.config);
+  const eventName = (id: number) => view.events.find((e) => e.id === id)?.name ?? `Event #${id}`;
+  const eventOptions: SelectOption[] = [
+    { value: '', label: '+ Add an event…' },
+    ...view.events.filter((e) => !cfg.eventRoles.some((r) => r.eventId === e.id)).map((e) => ({ value: String(e.id), label: e.name })),
+  ];
+  const setEventRole = (eventId: number, p: Partial<EventWinnerRole>) =>
+    setCfg({ ...cfg, eventRoles: cfg.eventRoles.map((r) => (r.eventId === eventId ? { ...r, ...p } : r)) });
+  const removeEventRole = (eventId: number) => setCfg({ ...cfg, eventRoles: cfg.eventRoles.filter((r) => r.eventId !== eventId) });
   const pick = (value: string | null | undefined, onChange: (v: string | null) => void, label: string) => (
     <Select className="w-56" value={value ?? ''} options={roleOptions} onChange={(v) => onChange(v || null)} ariaLabel={label} searchable disabled={busy} />
   );
@@ -120,6 +129,36 @@ export default function EarnedRolesPanel() {
             </div>,
           )}
         </ul>
+      </div>
+      <div>
+        <p className="mb-1 text-sm font-semibold">One event’s winners</p>
+        <p className="mb-2 text-[12px] text-text-muted">Give a single event its own winner role. Its winning team gets it as soon as the event ends, and it comes off by itself when the time runs out.</p>
+        {cfg.eventRoles.length > 0 && (
+          <ul className="mb-2 flex flex-col gap-2">
+            {cfg.eventRoles.map((e) => (
+              <li key={e.eventId} className="flex flex-wrap items-center gap-2 rounded-lg border border-card-border bg-brown-dark p-2.5">
+                <span className="min-w-[160px] flex-1 text-sm">{eventName(e.eventId)}</span>
+                {pick(e.roleId, (v) => (v ? setEventRole(e.eventId, { roleId: v }) : removeEventRole(e.eventId)), 'Winner role')}
+                <span className="text-[12px] text-text-muted">for</span>
+                <Select className="w-32" value={String(e.days)} options={DAYS} onChange={(v) => setEventRole(e.eventId, { days: Number(v) })} ariaLabel="How long the winners keep it" disabled={busy} />
+                <button type="button" aria-label="Remove" disabled={busy} onClick={() => removeEventRole(e.eventId)} className="h-9 w-9 rounded-md border border-card-border text-text-muted hover:text-accent-red">
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {cfg.eventRoles.length < MAX_EVENT_ROLES && eventOptions.length > 1 && (
+          <Select
+            className="w-72"
+            value=""
+            options={eventOptions}
+            onChange={(v) => v && setCfg({ ...cfg, eventRoles: [...cfg.eventRoles, { eventId: Number(v), roleId: '', days: 7 }] })}
+            ariaLabel="Add an event"
+            searchable
+            disabled={busy}
+          />
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <button type="button" disabled={busy || !dirty} onClick={() => void save()} className="rounded-lg bg-gold px-4 py-2 text-sm font-semibold text-brown-dark disabled:opacity-50">

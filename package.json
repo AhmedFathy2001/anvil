@@ -28,6 +28,7 @@
     "db:studio": "drizzle-kit studio",
     "test": "node scripts/test-all.mjs",
     "test:earnedroles": "npx tsx --test tests/earned-roles.test.ts",
+    "test:nickkeep": "npx tsx --test tests/nick-keep.test.ts",
     "test:rolepanels": "npx tsx --test tests/role-panels.test.ts",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
     "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",

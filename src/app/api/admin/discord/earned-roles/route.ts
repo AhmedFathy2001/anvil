@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server';
+import { and, desc, eq } from 'drizzle-orm';
+
+import { db } from '@/db';
+import { events } from '@/db/schema';
+import { notPractice } from '@/lib/practiceScope';
 
 import { verifyAdmin } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
@@ -17,15 +22,23 @@ import { loadPanels } from '@/lib/rolePanelsDb';
  */
 
 async function view(clanId: number) {
-  const [config, guildRoles, sync] = await Promise.all([
+  const [config, guildRoles, sync, recent] = await Promise.all([
     loadEarnedRoles(clanId),
     fetchGuildRoles(clanId).catch(() => []),
     loadRoleSyncConfig(clanId).catch(() => null),
+    // The clan's latest events, to give one its own winner role.
+    db
+      .select({ id: events.id, name: events.name, endDate: events.endDate })
+      .from(events)
+      .where(and(eq(events.clanId, clanId), notPractice()))
+      .orderBy(desc(events.id))
+      .limit(40),
   ]);
   const taken = await takenRoles(clanId, guildRoles, earnedRoleIds(config));
   return {
     config,
     syncOn: !!sync,
+    events: recent,
     roles: guildRoles
       .filter((r) => r.name !== '@everyone' && isSafeAutomatedRole(r, '') && !taken.has(r.id))
       .sort((a, b) => b.position - a.position)
@@ -69,6 +82,13 @@ export async function PUT(request: Request) {
         return NextResponse.json({ error: `${role.name} is already given out another way (ranks, teams or a role panel). Pick a role just for this.` }, { status: 400 });
       }
     }
+  }
+  // An event's own winner role only for this clan's events.
+  if (config.eventRoles.length) {
+    const own = new Set(
+      (await db.select({ id: events.id }).from(events).where(eq(events.clanId, clan.id))).map((e) => e.id),
+    );
+    config.eventRoles = config.eventRoles.filter((e) => own.has(e.eventId));
   }
   await saveEarnedRoles(clan.id, config);
   return NextResponse.json(await view(clan.id));
