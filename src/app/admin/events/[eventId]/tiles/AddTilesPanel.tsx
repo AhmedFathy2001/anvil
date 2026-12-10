@@ -79,7 +79,7 @@ export default function AddTilesPanel({
       )}
 
       {canAdd && (
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]">
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -136,22 +136,26 @@ export default function AddTilesPanel({
               <p className="text-xs text-text-muted">One {noun} per line. Each line is matched to an item, boss, time or skill.</p>
             )}
           </div>
+          <div className="grid grid-cols-2 gap-3 content-start">
           {SOURCES.map((g) => (
             <button
               key={g.key}
               type="button"
               onClick={() => onGenerator(g.key)}
-              className="flex flex-col items-start gap-1.5 rounded-xl border border-card-border bg-brown-dark p-3 text-left transition-colors hover:border-gold/50"
+              className="flex min-h-11 items-start gap-3 rounded-xl border border-card-border bg-brown-dark p-3 text-left transition-colors hover:border-gold/50"
             >
-              <span className={`grid h-9 w-9 place-items-center rounded-lg ${g.tint}`} aria-hidden>
+              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${g.tint}`} aria-hidden>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d={g.path} />
                 </svg>
               </span>
-              <span className="text-sm font-semibold">{g.name}</span>
-              <span className="text-xs text-text-muted">{g.what}</span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold">{g.name}</span>
+                <span className="block text-xs text-text-muted">{g.what}</span>
+              </span>
             </button>
           ))}
+          </div>
         </div>
       )}
 

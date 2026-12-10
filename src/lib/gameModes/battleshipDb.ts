@@ -250,9 +250,13 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
     };
     const lines = new Map<number, string[]>();
     for (const v of plan.fired) {
-      const hit = hitPost(v, words);
-      if (hit) postGameMode(event, 'battleship', { ...hit, teamId: v.shooterTeamId, tileId: v.tileId });
-      for (const p of sunkPosts(v, words)) postGameMode(event, 'battleship', { title: p.title, description: p.description, teamId: v.shooterTeamId, tileId: v.tileId });
+      // While standings are hidden (lib/standingsVisibility) the public hit and sunk posts would give
+      // away who is hitting whom and the rank, so only the teams' own in-game lines go out.
+      if (!words.curtain) {
+        const hit = hitPost(v, words);
+        if (hit) postGameMode(event, 'battleship', { ...hit, teamId: v.shooterTeamId, tileId: v.tileId });
+        for (const p of sunkPosts(v, words)) postGameMode(event, 'battleship', { title: p.title, description: p.description, teamId: v.shooterTeamId, tileId: v.tileId });
+      }
       for (const l of teamLines(v, words)) lines.set(l.teamId, [...(lines.get(l.teamId) ?? []), l.text]);
     }
     for (const [teamId, texts] of lines) void emitTeamLines(event.id, teamId, texts.slice(0, 8));
