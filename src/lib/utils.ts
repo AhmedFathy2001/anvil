@@ -135,7 +135,7 @@ export function eventNoun(format: string | null | undefined): 'bingo' | 'race' |
   return 'bingo';
 }
 
-/** Compact shape badge, e.g. "5×5", "Race · 12", "Leagues · 30", "Showdown · 12". */
+/** Compact shape badge, e.g. "5×5", "Race of 12", "Leagues of 30", "Showdown of 12". */
 export function eventShapeBadge(
   format: string | null | undefined,
   scoringMode: string | null | undefined,
@@ -150,6 +150,6 @@ export function eventShapeBadge(
     return eventModeLabel(format, scoringMode, rules);
   }
   if (key === 'classic') return `${boardSize}×${boardSize}`;
-  if (key === 'race') return `Race · ${boardSize}`;
-  return `${eventModeLabel(format, scoringMode, rules)} · ${boardSize}`;
+  if (key === 'race') return `Race of ${boardSize}`;
+  return `${eventModeLabel(format, scoringMode, rules)} of ${boardSize}`;
 }

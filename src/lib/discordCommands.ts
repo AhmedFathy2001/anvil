@@ -191,8 +191,8 @@ function crossClanNote(t: DiscordDict, cross: CrossClanContext): string | null {
 }
 
 /**
- * The board's shape, in the same words the site and the admin list use: "5×5", "Leagues · 261",
- * "Race · 40". Hand-rolling this said "261×261" for a Leagues board, because `boardSize` is a SIDE
+ * The board's shape, in the same words the site and the admin list use: "5×5", "Leagues of 261",
+ * "Race of 40". Hand-rolling this said "261×261" for a Leagues board, because `boardSize` is a SIDE
  * on a square grid and a tile COUNT everywhere else — the exact distinction eventShapeBadge exists
  * to encode. Reuse it rather than re-derive it.
  */
