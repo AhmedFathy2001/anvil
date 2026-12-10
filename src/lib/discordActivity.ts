@@ -115,15 +115,11 @@ export async function activityHome(guildId: string | null, insider: (clanId: num
   if (!row) return { clan: null, boards: [], weeklies: [], streams: [] };
   const base = { slug: row.slug, kind: row.kind };
   const inside = await insider(ctx.clanId).catch(() => false);
-  // A private clan's boards and weeklies are for its own people, as on the site; anyone in the call
-  // still sees the streams they may watch (liveNow applies each stream's own visibility).
   // The guild id comes from the caller, so it proves nothing: a clan that isn't public (or a hidden
   // host, friends or goals) shows nothing of its own, not even its name, to someone outside it.
   const open = inside || (row.visibility === 'public' && (row.kind === 'clan' || row.kind === 'creator'));
-  if (!open) {
-    const streams = await liveNow({ clanId: ctx.clanId }, { clanId: ctx.clanId, insider: false }).catch(() => []);
-    return { clan: null, boards: [], weeklies: [], streams: streams.map(streamItem) };
-  }
+  // Not its streams either: even public ones, listed under it, would say who is in it.
+  if (!open) return { clan: null, boards: [], weeklies: [], streams: [] };
   const [boards, weeklies, streams] = await Promise.all([
     listLiveEvents(ctx.clanId).catch(() => []),
     activeWeeklies(ctx.clanId).catch(() => []),
