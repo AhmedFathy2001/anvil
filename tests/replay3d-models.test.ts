@@ -6,6 +6,8 @@ import { fillGaps, MAX_GAP_TICKS } from '../src/lib/replay3d/actors.ts';
 import { ITEM_OFFSET, KIT_OFFSET, type PlayerLooks, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { looksDuringSeq, seqHandValue, withHiddenKits } from '../src/lib/replay3d/playerModel.ts';
 import { ModelData } from '../src/lib/replay3d/rs/model/ModelData.ts';
+import { NpcModelLoader } from '../src/lib/replay3d/rs/config/npctype/NpcModelLoader.ts';
+import type { NpcType } from '../src/lib/replay3d/rs/config/npctype/NpcType.ts';
 
 const item = (id: number) => ITEM_OFFSET + id;
 const kit = (id: number) => KIT_OFFSET + id;
@@ -115,4 +117,15 @@ test('gaps: a move farther than running could cover is never slid across', () =>
   assert.deepEqual(fillGaps(tele), [], '6 tiles in 2 ticks is a teleport');
   const run: (ReplayActor | undefined)[] = [at(0), undefined, at(128 * 4)];
   assert.deepEqual(fillGaps(run), [1], '4 tiles in 2 ticks is a run');
+});
+
+test('npc models: a type with no models (a varbit-switched npc at its default state) draws nothing, no throw', () => {
+  // As npc 11859: its varbit at 0 picks npc 11858, which has neither models nor transforms.
+  const empty = { id: 11858, modelIds: undefined, transforms: undefined } as unknown as NpcType;
+  const switched = { id: 11859, transforms: [11858, 11860, -1], transform: () => empty } as unknown as NpcType;
+  const stub = {} as never;
+  const loader = new NpcModelLoader(stub, { getModel: () => assert.fail('no model is read') } as never, stub, stub, stub, undefined, stub);
+  assert.equal(loader.getModel(empty, -1, -1), undefined);
+  assert.equal(loader.getModel(switched, -1, -1), undefined);
+  assert.equal(loader.getModel({ ...empty, modelIds: [] } as unknown as NpcType, -1, -1), undefined);
 });

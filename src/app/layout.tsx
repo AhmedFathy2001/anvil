@@ -40,6 +40,7 @@ import { clansWithSomethingLive } from "@/lib/apexHome";
 import { clanBasePath } from '@/lib/clanScopedPaths';
 import GlobalSearch from '@/components/shell/GlobalSearch';
 import AppRail from "@/components/shell/AppRail";
+import { liveNowCount } from "@/lib/replayHome";
 import { RailSlotProvider } from "@/components/shell/RailSlot";
 import { staffNavFor } from "@/lib/staffNav";
 import { friendsPageReadable, friendsRailEntry } from "@/lib/friendEvents";
@@ -291,6 +292,8 @@ export default async function RootLayout({
         staffNavFor(session, clan),
       ])
     : [new Set<number>(), null, null, null];
+  // The rail's Live now count (lib/replayHome): public streams and this person's clans' own.
+  const railLive = await liveNowCount(myClans.map((c) => c.id)).catch(() => 0);
   // The switcher wants the whole set (including the current clan) with each one's relationship, so it
   // can show a role chip and mark where you are.
   const navClans = placeOrder(myClans).map((c) => ({
@@ -345,6 +348,7 @@ export default async function RootLayout({
               guideLibrary={!isPlatformStaff && userRow?.platformGuideEditor === true}
               profileHref={profileHref}
               friends={friendsRail}
+              liveCount={railLive}
             />
             {/* The CONTENT COLUMN: page and footer together, beside the rail. A page that marks itself
                 data-wide-page (the tile editor) gets a wider column on big screens. */}

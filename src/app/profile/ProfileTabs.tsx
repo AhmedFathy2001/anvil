@@ -88,6 +88,18 @@ export function MySetupsButton() {
   );
 }
 
+/** "Replays": your recordings, replay clips and streams (app/replays), beside Settings on every tab. */
+export function MyReplaysButton() {
+  return (
+    <ClanLink
+      href="/replays"
+      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-card-border bg-card-bg px-3 py-1.5 text-[13px] text-foreground transition-colors hover:border-gold/40 hover:text-gold-light"
+    >
+      Replays
+    </ClanLink>
+  );
+}
+
 /** "Host for friends" (lib/friendEventRules): a Supporter's private events, beside Settings on every tab. */
 export function HostForFriendsButton() {
   return (

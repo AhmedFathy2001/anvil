@@ -126,6 +126,16 @@ The synthesis itself (oscillators, envelopes, gating, echo and the pole/zero fil
 22050 Hz) is written from the game client's documented algorithm, not copied from a project. The
 music's instruments are a stand-in written for Anvil (`src/lib/replay3d/audio/music.ts`).
 
+Sound effects stored as Vorbis (`src/lib/replay3d/audio/vorbis.ts`) are decoded the way the game
+client decodes them: the cut-down setup layout, codebook tree, floor 1, residue, mapping and the
+client's inverse MDCT and overlap follow the deobfuscated client's `VorbisSample`, `VorbisCodebook`,
+`VorbisFloor`, `VorbisResidue` and `VorbisMapping` classes as published in OpenOSRS, rewritten in
+TypeScript. The format and the `floor1_inverse_dB_table` values are Xiph's Vorbis I specification.
+
+- **Source:** OpenOSRS — <https://github.com/open-osrs/runelite>, `runescape-client/src/main/java/Vorbis*.java`
+- **Licence:** BSD-2-Clause (the OpenOSRS repository's licence; same text as above); Vorbis I
+  specification, Copyright (c) Xiph.Org Foundation, BSD-style
+
 The player body-colour tables in `src/lib/replay3d/playerColours.ts` are numbers the game client
 recolours player models with; they were read out of the client (see the file header), not copied from
 any project.

@@ -241,8 +241,9 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
         ...(slots ? { slots } : {}),
         afterTop: challenges.length ? [h2hUi(challenges)] : [],
         tint: (await supporterInksForRsns([me.rsn]).catch(() => null))?.get(me.rsn)?.color ?? null,
-        // Session recording first: Start and Stop without digging.
-        above: [...(ownership ? [ownership] : []), ...(owner && hasRecAction(request) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [])],
+        above: ownership ? [ownership] : [],
+        // Record and Go live: one slim card under who you are and your streak, not at the top.
+        afterStreak: owner && hasRecAction(request) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [],
         // The guides card (pluginUi/guidesView): the route followed, else recent guides; none when empty.
         // The pre-trip check's way in: the next-trip target, else "Pre-trip check ›".
         below: [

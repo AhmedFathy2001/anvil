@@ -268,6 +268,8 @@ export interface InstanceSource {
  */
 export class InstanceFiles {
   private terrains = new Map<number, Int8Array | undefined>();
+  /** The template squares' own terrain files, read once (each read unpacks the file again). */
+  private srcTerrains = new Map<number, Int8Array | undefined>();
   private offsets = new Map<number, Int32Array | null>();
   private locFiles: Map<number, Int8Array> | null = null;
   private srcLocs = new Map<number, Map<number, MapLoc[]> | null>();
@@ -281,10 +283,16 @@ export class InstanceFiles {
     return coversSquare(this.t, mx, my);
   }
 
+  private srcTerrain(mx: number, my: number): Int8Array | undefined {
+    const k = (mx << 8) | my;
+    if (!this.srcTerrains.has(k)) this.srcTerrains.set(k, this.src.terrain(mx, my));
+    return this.srcTerrains.get(k);
+  }
+
   private tileOffsets(mx: number, my: number): Int32Array | null {
     const k = (mx << 8) | my;
     if (!this.offsets.has(k)) {
-      const d = this.src.terrain(mx, my);
+      const d = this.srcTerrain(mx, my);
       this.offsets.set(k, d ? terrainTileOffsets(d, this.src.newFormat) : null);
     }
     return this.offsets.get(k)!;
@@ -325,7 +333,7 @@ export class InstanceFiles {
     const wx = c.chunkX * 8 + tx;
     const wy = c.chunkY * 8 + ty;
     const offs = this.tileOffsets(wx >> 6, wy >> 6);
-    const data = this.src.terrain(wx >> 6, wy >> 6);
+    const data = this.srcTerrain(wx >> 6, wy >> 6);
     if (!offs || !data) return false;
     const i = ((c.plane * SQUARE + (wx & 63)) * SQUARE + (wy & 63)) * 2;
     const b = new ByteBuffer(data);

@@ -118,8 +118,11 @@ export class ReplayAudio {
   private mix: AudioMix = { ...DEFAULT_MIX };
   private disposed = false;
 
+  /** How far effects have been scheduled (replay ms). */
+  private horizon = 0;
+
   constructor(
-    readonly sound: ReplaySound,
+    public sound: ReplaySound,
     readonly bank: SoundBank,
     private readonly clock: AudioClock,
   ) {}
@@ -296,6 +299,7 @@ export class ReplayAudio {
     if (!ctx) return;
     const cues = this.sound.cues;
     const horizon = ms + LOOKAHEAD_MS * Math.max(1, speed);
+    this.horizon = horizon;
     const allowed = this.effectsAllowed(speed);
     while (this.next < cues.length && cues[this.next].at < horizon) {
       const index = this.next++;
@@ -400,6 +404,18 @@ export class ReplayAudio {
   private stopAll(): void {
     this.stopEffects();
     if (this.musicVoice) this.fadeOutMusic(this.musicVoice, 0.05);
+  }
+
+  /**
+   * A live stream's replay grew (and lost `shiftMs` of its oldest time from the front): the cues are
+   * read again, sounds already playing carry on and scheduling goes on from where it had reached.
+   */
+  replaceSound(sound: ReplaySound, shiftMs = 0): void {
+    sound.heard = this.sound.heard;
+    this.sound = sound;
+    this.lastMs -= shiftMs;
+    this.horizon -= shiftMs;
+    this.next = firstCueFrom(sound.cues, this.horizon);
   }
 
   dispose(): void {
