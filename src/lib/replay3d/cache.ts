@@ -37,6 +37,20 @@ import { IndexSkeletalSeqLoader, type SkeletalSeqLoader } from './rs/model/skele
 import { SceneBuilder } from './rs/scene/SceneBuilder';
 import { SpriteTextureLoader } from './rs/texture/SpriteTextureLoader';
 import { decodeWidget, type Widget } from './hud/widgets';
+import { InstanceFiles, type InstanceTemplate } from './instance';
+
+/** The map files, with an instance's (instance.ts) answered at its own coordinates while one is set. */
+class InstancedMapFileLoader extends ModernMapFileLoader {
+  files: InstanceFiles | null = null;
+
+  override getTerrainData(mapX: number, mapY: number): Int8Array | undefined {
+    return this.files?.covers(mapX, mapY) ? this.files.terrain(mapX, mapY) : super.getTerrainData(mapX, mapY);
+  }
+
+  override getLocData(mapX: number, mapY: number, xteasMap: Map<number, number[]>): Int8Array | undefined {
+    return this.files?.covers(mapX, mapY) ? this.files.locs(mapX, mapY) : super.getLocData(mapX, mapY, xteasMap);
+  }
+}
 
 /** Cache index ids (RuneTek 5 / OSRS). */
 export const IDX = {
@@ -221,8 +235,41 @@ export class ReplayCache {
   get mapFiles() {
     return this.once('mapFiles', () => {
       const maps = this.index(IDX.MAPS);
+      return new InstancedMapFileLoader(maps, new ModernMapFileIndex(maps));
+    });
+  }
+  /** The map squares as stored, without the instance (what an instance copies from). */
+  private get worldMapFiles() {
+    return this.once('worldMapFiles', () => {
+      const maps = this.index(IDX.MAPS);
       return new ModernMapFileLoader(maps, new ModernMapFileIndex(maps));
     });
+  }
+  private readonly instances = new Map<string, InstanceFiles>();
+  /** The instance the map is read as (null: the open world). Its template squares must have been fetched. */
+  get instance(): InstanceTemplate | null {
+    return this.mapFiles.files?.t ?? null;
+  }
+  setInstance(t: InstanceTemplate | null): void {
+    if (!t) {
+      this.mapFiles.files = null;
+      return;
+    }
+    let f = this.instances.get(t.key);
+    if (!f) {
+      const world = this.worldMapFiles;
+      f = new InstanceFiles(t, {
+        terrain: (x, y) => world.getTerrainData(x, y),
+        locs: (x, y) => world.getLocData(x, y, new Map()),
+        locSize: (id) => {
+          const l = this.locTypes.load(id);
+          return [l.sizeX, l.sizeY];
+        },
+        newFormat: this.sceneBuilder.newTerrainFormat,
+      });
+      this.instances.set(t.key, f);
+    }
+    this.mapFiles.files = f;
   }
   get sceneBuilder() {
     return this.once(

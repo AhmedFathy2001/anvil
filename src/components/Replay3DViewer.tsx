@@ -204,7 +204,8 @@ export default function Replay3DViewer({
       loaded = true;
       if (abort.signal.aborted || !canvas.current) return;
 
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds);
+      // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, lib.sceneInstanceByTick(replay.frames, stats.bounds)[0] ?? null);
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
       const playback = lib.createPlayback(view, replay, {
@@ -280,7 +281,9 @@ export default function Replay3DViewer({
       renderer.beforeRender.add(placeCamera);
       // The game's sound effects and music, fetched behind the picture and played along with it.
       const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
+      let unfollow: (() => void) | null = null;
       dispose = () => {
+        unfollow?.();
         audio?.dispose();
         renderer.beforeRender.delete(placeCamera);
         cam.dispose();
@@ -299,9 +302,15 @@ export default function Replay3DViewer({
       // sprites have arrived; the client redraws it only when the plane changes or the map reloads) with
       // its map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items
       // and the walk-to flag each frame, in world units.
-      const built = renderer.builtScene;
+      let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
+      // The instance changed under the scene: the minimap is drawn again from the new map.
+      unfollow = lib.followInstances(view, replay.frames, playback, () => {
+        built = renderer.builtScene;
+        mapImages.clear();
+        mapIcons.clear();
+      });
       const iconsOf = (plane: number): MinimapIcon[] => {
         if (!mapIcons.has(plane)) {
           mapIcons.set(plane, []);
