@@ -59,6 +59,12 @@ export interface TerritoryRules {
   attack: 'adjacent' | 'any';
   /** Points a team earns per region per hour held. */
   pointsPerHour: number;
+  /**
+   * Region key → what that region earns an hour instead of `pointsPerHour` (the starter board makes
+   * the raid regions worth 2). Missing = `pointsPerHour`. Empty on boards made before it existed, so
+   * their scores never move.
+   */
+  regionWorth: Record<string, number>;
   /** Holding every region of an area (lib/gameModes/territoryMap AREAS) adds this per hour. 0 = off. */
   areaBonus: number;
 }
@@ -150,6 +156,7 @@ export const DEFAULT_TERRITORY: TerritoryRules = {
   homes: 'random',
   attack: 'adjacent',
   pointsPerHour: 1,
+  regionWorth: {},
   areaBonus: 1,
 };
 
@@ -234,8 +241,12 @@ export function parseTerritory(raw: unknown): TerritoryRules | null {
   const regions: Record<string, number> = {};
   const r = obj(o.regions);
   if (r) for (const [k, v] of Object.entries(r)) if (/^[a-z_]{2,24}$/.test(k) && typeof v === 'number' && Number.isInteger(v) && v > 0) regions[k] = v;
+  const regionWorth: Record<string, number> = {};
+  const w = obj(o.regionWorth);
+  if (w) for (const [k, v] of Object.entries(w)) if (/^[a-z_]{2,24}$/.test(k) && typeof v === 'number' && Number.isFinite(v)) regionWorth[k] = int(v, 0, 1000, 1);
   return {
     regions,
+    regionWorth,
     flip: oneOf(o.flip, ['instant', 'hourly'] as const, DEFAULT_TERRITORY.flip),
     homes: oneOf(o.homes, ['random', 'captains', 'host'] as const, DEFAULT_TERRITORY.homes),
     attack: oneOf(o.attack, ['adjacent', 'any'] as const, DEFAULT_TERRITORY.attack),

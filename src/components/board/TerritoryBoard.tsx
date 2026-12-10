@@ -1,23 +1,30 @@
 'use client';
 
 // Territory war's board (rules.territory, lib/gameModes/territory): the map, the team's gold bar,
-// the region panel, standings, area bonuses and the war feed. Fetches its own state for the viewer
-// (GET /api/events/:id/territory) and polls while the tab is visible. Spectators see the map and
-// the standings the curtain allows; staff get holder and home controls in the region panel.
+// the region panel, standings, area bonuses and the war feed, laid out like the approved mockup
+// (map on the left with the area bonuses under it; the picked region, standings and feed beside it).
+// Fetches its own state for the viewer (GET /api/events/:id/territory) and polls while the tab is
+// visible. Spectators see the map and the standings the curtain allows; staff get a setup checklist
+// and holder and home controls in the region panel.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ClanLink from '@/components/ClanLink';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import { openBoardTile } from '@/hooks/useUrlTile';
-import type { TerritoryRegionView, TerritoryView } from '@/lib/gameModes/territoryView';
+import type { TerritoryRegionView, TerritoryTeamView, TerritoryView } from '@/lib/gameModes/territoryView';
 import { BORDERS, MAP_VIEWBOX, REGIONS, type RegionKey, neighbours, regionName } from '@/lib/gameModes/territoryMap';
 import { REGION_BOXES } from '@/lib/gameModes/territoryShapes';
 import { WORLD_MAP_URL } from '@/lib/assetUrls';
 
 /** The map frame the regions are drawn in: the whole world map at an eighth of its size. */
 const MAP_FRAME = { w: 1152, h: 816 };
+/** A region's badge on the map, in map units: centred on the region's `at`. */
+const BADGE = { w: 116, h: 80 };
 
 const UNCLAIMED = '#8f8170';
+const HIDDEN = '#5c5347';
+const ATTACKED = '#ff9a85';
 const POLL_MS = 30_000;
 
 function timeLeft(fromMs: number, toIso: string | null): string | null {
@@ -39,11 +46,34 @@ function ago(iso: string, nowMs: number): string {
   return `${Math.floor(m / 1440)}d`;
 }
 
+function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${s}`;
+}
+
+function perHour(n: number): string {
+  return `+${n} ${n === 1 ? 'point' : 'points'} an hour`;
+}
+
+function listWords(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? '';
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/** A feed line split into its headline (bold, in the team's colour) and the detail after it. */
+function feedParts(text: string): [string, string] {
+  const i = text.indexOf(': ');
+  if (i > 0) return [`${text.slice(0, i)}.`, text.slice(i + 2)];
+  const j = text.indexOf('. ');
+  if (j > 0) return [text.slice(0, j + 1), text.slice(j + 2)];
+  return [text, ''];
+}
+
 function SectionTitle({ children }: { children: React.ReactNode }) {
   return (
     <div className="mb-3 flex items-center gap-2">
       <span className="h-5 w-1 rounded bg-gold" aria-hidden />
-      <h3 className="text-xs font-semibold uppercase tracking-[0.1em] text-text-muted">{children}</h3>
+      <h3 className="text-sm font-bold text-foreground">{children}</h3>
     </div>
   );
 }
@@ -84,6 +114,15 @@ function cameraFor(regions: TerritoryRegionView[], cam: { z: number; cx: number 
   return { playing, VB: { x: fit(cx, w, W.x, W.w), y: fit(cy, h, W.y, W.h), w, h }, z, minZ };
 }
 
+/** The region's challenge icon in a dark round frame; the region's first letter when it has none. */
+function RegionIcon({ r, size }: { r: TerritoryRegionView; size: number }) {
+  if (r.icon) {
+    // eslint-disable-next-line @next/next/no-img-element -- a small sprite from our image cache
+    return <img src={r.icon} alt="" width={size} height={size} className="object-contain [image-rendering:pixelated]" style={{ width: size, height: size }} />;
+  }
+  return <span className="font-serif font-bold text-text-muted" style={{ fontSize: size * 0.6 }} aria-hidden>{r.name[0]}</span>;
+}
+
 export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const [view, setView] = useState<TerritoryView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,6 +131,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   // The map's camera: zoom (1 = the event's regions fill the frame) and the centre, in map units.
   const [cam, setCam] = useState<{ z: number; cx: number | null; cy: number | null }>({ z: 1, cx: null, cy: null });
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const vbRef = useRef({ x: 0, y: 0, w: 1, h: 1, z: 1, minZ: 1 });
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const dragFrom = useRef<{ x: number; y: number; cx: number; cy: number } | null>(null);
@@ -143,10 +183,10 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const myTeam = view?.viewer.teamId != null ? teamOf.get(view.viewer.teamId) ?? null : null;
   const regionOf = useMemo(() => new Map((view?.regions ?? []).map((r) => [r.key, r])), [view]);
 
-  // The region panel opens on the team's focus, else its home, else the first region.
+  // The region panel opens on the team's focus, else its home, else the first region in play.
   const selected: TerritoryRegionView | null = useMemo(() => {
     if (!view) return null;
-    const key = sel ?? view.focus?.region ?? myTeam?.home ?? null;
+    const key = sel ?? view.focus?.region ?? myTeam?.home ?? view.regions.find((r) => r.tileId != null)?.key ?? null;
     return (key && regionOf.get(key)) || null;
   }, [view, sel, myTeam, regionOf]);
 
@@ -222,37 +262,39 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const nameOf = (id: number | null) => (id != null ? teamOf.get(id)?.name ?? 'A team' : 'Unclaimed');
   const live = view.phase === 'live';
   const setup = view.phase === 'setup';
-  const mineHeld = view.regions.filter((r) => myTeam && r.holderTeamId === myTeam.id);
+  const ended = view.phase === 'ended';
   const focusRegion = view.focus?.region ? regionOf.get(view.focus.region) ?? null : null;
   const voice = view.viewer;
 
+  /** Pick a region and, on a phone, bring its panel into view. */
+  const pick = (key: RegionKey) => {
+    setSel(key);
+    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 1023px)').matches) {
+      requestAnimationFrame(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    }
+  };
+
   // The marching attack line: from the focus's nearest held neighbour to the focus.
-  const attackFrom = focusRegion && myTeam && focusRegion.holderTeamId !== myTeam.id
+  const attackFrom = focusRegion && myTeam && focusRegion.holderTeamId !== myTeam.id && !setup
     ? neighbours(focusRegion.key).find((n) => regionOf.get(n)?.holderTeamId === myTeam.id) ?? null
     : null;
-
-  function goldLine(): string | null {
-    if (!myTeam) return null;
-    if (setup) {
-      const home = myTeam.home ? `Your home: ${regionName(myTeam.home)}.` : view!.rules.homes === 'captains' ? 'Your captain picks your home before the start.' : view!.rules.homes === 'host' ? 'The host assigns your home before the start.' : 'Your home is dealt once teams are set.';
-      return home;
-    }
-    const n = mineHeld.length;
-    let line = `Your team holds ${n} region${n === 1 ? '' : 's'}, +${myTeam.income ?? 0} an hour.`;
-    if (focusRegion) {
-      const held = focusRegion.holderTeamId === myTeam.id;
-      const best = focusRegion.best;
-      if (held) line += ` Focus: ${focusRegion.name}, keep your ${focusRegion.mine?.words ?? 'result'} ahead to hold it.`;
-      else if (best && !focusRegion.hidden) line += ` Focus: ${focusRegion.name}, beat ${best.words} to take it.`;
-      else line += ` Focus: ${focusRegion.name}, any result takes it.`;
-    } else if (live) line += ' No focus yet: back a region below.';
-    return line;
+  // Regions under attack, as the viewer's team sees it: the one it is attacking (its focus), and its
+  // own regions with a rival pressing.
+  const attacked = new Set<RegionKey>();
+  if (live && myTeam) {
+    if (focusRegion && focusRegion.holderTeamId !== myTeam.id) attacked.add(focusRegion.key);
+    for (const r of view.regions) if (r.holderTeamId === myTeam.id && r.challenger) attacked.add(r.key);
   }
 
+  // Standings: points, then regions; the rank the viewer's team sits at.
   const sortedTeams = [...view.teams].sort((a, b) => (b.points ?? -1) - (a.points ?? -1) || (b.regions ?? -1) - (a.regions ?? -1) || a.name.localeCompare(b.name));
+  const rankOf = (t: TerritoryTeamView) => (t.points == null ? null : sortedTeams.filter((o) => o.points != null && o.points > (t.points ?? 0)).length + 1);
+  const myRank = myTeam ? rankOf(myTeam) : null;
+
   const W = MAP_VIEWBOX;
   const { playing, VB, z, minZ } = camNow!;
   const inPlay = (k: RegionKey) => playing.size === 0 || playing.has(k);
+  const regionsInPlay = view.regions.filter((r) => inPlay(r.key));
   const zoomed = z !== 1 || cam.cx != null;
   // Hovering (or picking) a region draws arrows to where its holder can move next.
   const active = hover ?? sel;
@@ -266,21 +308,34 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
       })
     : [];
   const left = timeLeft(nowMs, setup ? view.startAt : view.endAt);
+  const days = view.startAt && view.endAt ? Math.max(1, Math.round((Date.parse(view.endAt) - Date.parse(view.startAt)) / 86_400_000)) : null;
   const linkKey = (a: string, b: string) => [a, b].sort().join('|');
   const attackKey = attackFrom && focusRegion ? linkKey(attackFrom, focusRegion.key) : null;
+  const raidWorth = regionsInPlay.some((r) => r.worth !== view.rules.pointsPerHour);
+
+  // The subline under the title: who you are in this war and how long is left.
+  const subline = [
+    myTeam ? (voice.decider && !voice.staff ? `You lead ${myTeam.name}.` : `You play for ${myTeam.name}.`) : null,
+    myTeam?.home ? `Home: ${regionName(myTeam.home)}.` : null,
+    setup && left ? `Starts in ${left}.` : live && left ? `${left} left.` : ended ? 'The war is over.' : null,
+  ].filter(Boolean).join(' ');
 
   return (
     <section className="space-y-4" aria-label="Territory war">
       <style>{`
         @keyframes terr-drift { to { transform: translate(-120px, 30px); } }
         @keyframes terr-march { to { stroke-dashoffset: -24; } }
-        @keyframes terr-pulse { 0%,100% { opacity: .9 } 50% { opacity: .45 } }
+        @keyframes terr-pulse { 0%,100% { opacity: .62 } 50% { opacity: .3 } }
+        @keyframes terr-contest { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
         .terr-waves { animation: terr-drift 22s linear infinite; }
         .terr-march { animation: terr-march 1s linear infinite; }
         .terr-pulse { animation: terr-pulse 1.4s ease-in-out infinite; }
+        .terr-contest { transform-box: fill-box; transform-origin: center; animation: terr-contest 1.2s ease-in-out infinite; }
         @keyframes terr-arrow-in { from { opacity: 0; } to { opacity: 1; } }
         .terr-arrow { animation: terr-arrow-in .18s ease-out; }
-        @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse, .terr-arrow { animation: none; } }
+        @keyframes terr-chip-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+        .terr-chip { animation: terr-chip-in .25s ease-out both; }
+        @media (prefers-reduced-motion: reduce) { .terr-waves, .terr-march, .terr-pulse, .terr-contest, .terr-arrow, .terr-chip { animation: none; } }
       `}</style>
 
       {/* Heading */}
@@ -288,64 +343,63 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="h-5 w-1 rounded bg-gold" aria-hidden />
-            <span className="text-xs font-semibold uppercase tracking-[0.1em] text-text-muted">Territory war, {view.teams.length} team{view.teams.length === 1 ? '' : 's'}</span>
+            <span className="text-xs font-semibold uppercase tracking-[0.1em] text-text-muted">
+              Territory war, {view.teams.length} team{view.teams.length === 1 ? '' : 's'}{days ? `, ${days} day${days === 1 ? '' : 's'}` : ''}
+            </span>
           </div>
-          <h2 className="mt-1 font-serif text-2xl font-bold">War for Gielinor</h2>
-          <p className="mt-1 text-sm text-text-muted">
-            {view.howTo}{' '}
-            {setup && left ? `Starts in ${left}.` : live && left ? `${left} left.` : view.phase === 'ended' ? 'The war is over.' : ''}
-          </p>
+          <h2 className="mt-1 font-serif text-2xl font-bold sm:text-3xl">War for Gielinor</h2>
+          {subline && <p className="mt-1 text-sm text-text-muted">{subline}</p>}
         </div>
         {myTeam && !setup && (
-          <div className="flex gap-2">
-            <Stat label="Regions held" value={`${myTeam.regions ?? 0} of ${view.regions.length}`} />
+          <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto">
+            <Stat label="Regions held" value={`${myTeam.regions ?? 0} of ${regionsInPlay.length}`} />
             <Stat label="Income" value={`+${myTeam.income ?? 0} an hour`} gold />
-            <Stat label="Points" value={String(myTeam.points ?? 0)} />
+            <Stat label="Score" value={`${myTeam.points ?? 0}${myRank ? `, ${ordinal(myRank)}` : ''}`} />
           </div>
         )}
       </div>
 
-      {/* Gold bar */}
-      {myTeam && (
-        <div className="flex items-start gap-3 rounded-xl border border-gold/40 bg-gold/10 px-4 py-3 text-sm">
-          <span className="mt-1 h-3 w-3 shrink-0 rounded-sm" style={{ background: myTeam.color }} aria-hidden />
-          <p className="min-w-0">
-            <span className="font-semibold text-gold">{myTeam.name}.</span> {goldLine()}
-          </p>
-        </div>
-      )}
+      {voice.staff && !ended && <HostChecklist view={view} nameOf={nameOf} />}
+
+      {/* The gold "Your war" bar */}
+      {myTeam && <GoldBar view={view} myTeam={myTeam} rank={myRank} regionOf={regionOf} nameOf={nameOf} pick={pick} />}
+
+      {ended && view.awards && <Recap view={view} nameOf={nameOf} colorOf={colorOf} />}
+
       {/* How you score: always on the page, in three steps */}
-      <ol className="grid gap-2 sm:grid-cols-3" aria-label="How you score">
-        {[
-          {
-            title: 'Win a region',
-            body: `Every region has one challenge, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}". The team with the best result holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`,
-          },
-          {
-            title: 'Hold it to score',
-            body: `Every region you hold earns ${view.rules.pointsPerHour} point${view.rules.pointsPerHour === 1 ? '' : 's'} an hour until the end.${view.rules.areaBonus > 0 ? ` Hold a whole area, like Kourend and Varlamore, for ${view.rules.areaBonus} more an hour.` : ''} Most points at the end wins.`,
-          },
-          {
-            title: view.rules.attack === 'any' ? 'Take any region' : 'Push from your borders',
-            body: view.rules.attack === 'any'
-              ? 'Any region can be taken: beat the best result on its challenge.'
-              : 'You can only take regions next to ones you hold (hover one to see its arrows). Beat the holder’s best result and it’s yours.',
-          },
-        ].map((step, i) => (
-          <li key={step.title} className="flex gap-3 rounded-xl border border-card-border bg-card-bg p-3">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold text-sm font-black text-brown-dark" aria-hidden>{i + 1}</span>
-            <div className="min-w-0">
-              <div className="text-sm font-semibold text-foreground">{step.title}</div>
-              <p className="text-xs text-text-muted">{step.body}</p>
-            </div>
-          </li>
-        ))}
-      </ol>
+      {!ended && (
+        <ol className="grid gap-2 sm:grid-cols-3" aria-label="How you score">
+          {[
+            {
+              title: 'Win a region',
+              body: `Every region has one challenge, like "${view.regions.find((r) => r.tileLabel)?.tileLabel ?? 'Fastest Vorkath kill'}". The team with the best result holds it. Your home region is yours from the start.${view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}`,
+            },
+            {
+              title: 'Hold it to score',
+              body: `Every region you hold earns ${view.rules.pointsPerHour} point${view.rules.pointsPerHour === 1 ? '' : 's'} an hour until the end${raidWorth ? ', some more (see each region)' : ''}.${view.rules.areaBonus > 0 ? ` Hold a whole area, like Kourend and Varlamore, for ${view.rules.areaBonus} more an hour.` : ''} Most points at the end wins.`,
+            },
+            {
+              title: view.rules.attack === 'any' ? 'Take any region' : 'Push from your borders',
+              body: view.rules.attack === 'any'
+                ? 'Any region can be taken: beat the best result on its challenge.'
+                : 'You can only take regions next to ones you hold. Beat the holder’s best result and it’s yours.',
+            },
+          ].map((step, i) => (
+            <li key={step.title} className="flex gap-3 rounded-xl border border-card-border bg-card-bg p-3">
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gold text-sm font-black text-brown-dark" aria-hidden>{i + 1}</span>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-foreground">{step.title}</div>
+                <p className="text-xs text-text-muted">{step.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
       {view.curtain && <p className="rounded-xl border border-card-border bg-card-bg px-4 py-2 text-xs text-text-muted">{view.curtain} You can see your own team&apos;s regions and results.</p>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-2">
-          {/* The map */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr]">
+        {/* The map */}
+        <div className="min-w-0 space-y-2 lg:col-start-1 lg:row-start-1">
           <div className="relative overflow-hidden rounded-xl border border-[#5a4526] bg-[#1d2a3a] shadow-[0_0_0_3px_#231c15]">
             <svg
               ref={svgRef}
@@ -405,6 +459,16 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 <filter id="terr-soft" x="-10%" y="-10%" width="120%" height="120%">
                   <feGaussianBlur stdDeviation="7" />
                 </filter>
+                {/* Glints on the water, drifting: one tile of the pattern is exactly one loop of the drift. */}
+                <pattern id="terr-wave" width="120" height="30" patternUnits="userSpaceOnUse">
+                  <ellipse cx="30" cy="8" rx="22" ry="2" fill="rgba(220,240,255,.16)" />
+                  <ellipse cx="90" cy="23" rx="30" ry="2.4" fill="rgba(200,230,255,.11)" />
+                </pattern>
+                {REGIONS.map((r) => (
+                  <clipPath key={r.key} id={`terr-icon-${r.key}`}>
+                    <circle cx={r.at[0]} cy={r.at[1] - 15} r={17} />
+                  </clipPath>
+                ))}
               </defs>
               {/* The world map itself; regions are tinted over it in their holder's colour. */}
               {/* eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link */}
@@ -423,7 +487,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                         opacity={0.62}
                         filter="url(#terr-soft)"
                         style={{ mixBlendMode: 'color' }}
-                        className={focusRegion?.key === r.key && !setup ? 'terr-pulse' : undefined}
+                        className={attacked.has(r.key) ? 'terr-pulse' : undefined}
                       />
                     )}
                     {holder != null && <path d={r.path} fill={colorOf(holder)} opacity={0.14} filter="url(#terr-soft)" />}
@@ -436,6 +500,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                   </g>
                 );
               })}
+              <rect x={W.x - 240} y={W.y - 60} width={W.w + 480} height={W.h + 120} fill="url(#terr-wave)" className="terr-waves" style={{ mixBlendMode: 'screen' }} pointerEvents="none" />
               {/* Borders */}
               {BORDERS.map(({ a, b, sea }) => {
                 if (!inPlay(a) || !inPlay(b)) return null;
@@ -463,8 +528,10 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 const dx = B[0] - A[0];
                 const dy = B[1] - A[1];
                 const len = Math.hypot(dx, dy) || 1;
-                // Leave each badge (116 by 50) before the line starts, and stop short of the next.
-                const edge = (pad: number) => Math.min((58 + pad) / Math.abs(dx || 1e-6), (25 + pad) / Math.abs(dy || 1e-6)) * len;
+                const hw = BADGE.w / 2;
+                const hh = BADGE.h / 2;
+                // Leave each badge before the line starts, and stop short of the next.
+                const edge = (pad: number) => Math.min((hw + pad) / Math.abs(dx || 1e-6), (hh + pad) / Math.abs(dy || 1e-6)) * len;
                 const s0 = edge(4);
                 const s1 = edge(8);
                 let path: string;
@@ -483,9 +550,9 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 } else {
                   // Badges side by side: hop over them, top edge to top edge.
                   const x1 = A[0] + Math.sign(dx) * 20;
-                  const y1 = A[1] - 27;
+                  const y1 = A[1] - hh - 2;
                   const x2 = B[0] - Math.sign(dx) * 20;
-                  const y2 = B[1] - 29;
+                  const y2 = B[1] - hh - 4;
                   const cx = (x1 + x2) / 2;
                   const cy = Math.min(y1, y2) - 46;
                   const tx = x2 - cx;
@@ -507,24 +574,28 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                   </g>
                 );
               })}
-              {/* Badges */}
+              {/* Badges: holder strip, the challenge's icon, the region, who holds it */}
               {REGIONS.map((r) => {
                 if (!inPlay(r.key)) return null;
                 const v = regionOf.get(r.key);
-                const holder = v?.holderTeamId ?? null;
-                const c = v?.hidden ? '#5c5347' : colorOf(holder);
+                const holder = v?.hidden ? null : v?.holderTeamId ?? null;
+                const c = v?.hidden ? HIDDEN : colorOf(holder);
                 const isSel = selected?.key === r.key;
+                const underAttack = attacked.has(r.key) && !isSel;
                 const home = v?.homeTeamId != null && v.homeTeamId === holder;
                 const sub = setup
                   ? v?.homeTeamId != null ? `${nameOf(v.homeTeamId)} home` : 'Open'
                   : v?.hidden ? 'Hidden' : holder != null ? `${nameOf(holder)}${home ? ', home' : ''}` : 'Unclaimed';
+                const strip = setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : holder == null && !v?.hidden ? 'rgba(143,129,112,.45)' : c;
                 const [x, y] = r.at;
+                const bx = x - BADGE.w / 2;
+                const by = y - BADGE.h / 2;
                 return (
                   <g
                     key={r.key}
                     role="button"
                     tabIndex={0}
-                    aria-label={`${r.name}, ${sub}`}
+                    aria-label={`${r.name}, ${sub}${underAttack ? ', under attack' : ''}`}
                     aria-pressed={isSel}
                     onClick={() => {
                       if (!moved.current) setSel(r.key);
@@ -538,14 +609,30 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                         setSel(r.key);
                       }
                     }}
-                    className="cursor-pointer outline-none [&:focus-visible>rect:first-child]:stroke-[#ffd35c]"
+                    className="cursor-pointer outline-none [&:focus-visible>g>rect:first-child]:stroke-[#ffd35c]"
                   >
-                    <rect x={x - 58} y={y - 25} width={116} height={50} rx={9} fill="#1c1714" stroke={isSel ? '#ffd35c' : c} strokeWidth={isSel ? 4 : 2.5} />
-                    <rect x={x - 56.5} y={y - 23.5} width={113} height={6} rx={3} fill={setup && v?.homeTeamId != null ? colorOf(v.homeTeamId) : c} />
-                    <text x={x} y={y + 2} textAnchor="middle" fontSize={15} fontWeight={800} fill="#f0e7d6">{r.name}</text>
-                    <text x={x} y={y + 17} textAnchor="middle" fontSize={11} fontWeight={600} fill={holder != null && !v?.hidden ? c : '#b3a48c'}>
-                      {sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
-                    </text>
+                    <g className={underAttack ? 'terr-contest' : undefined}>
+                      <rect
+                        x={bx} y={by} width={BADGE.w} height={BADGE.h} rx={10}
+                        fill="#1c1714"
+                        stroke={isSel ? '#ffd35c' : underAttack ? ATTACKED : holder == null && !v?.hidden ? UNCLAIMED : c}
+                        strokeWidth={isSel ? 4 : 2.5}
+                        strokeDasharray={underAttack || (holder == null && !v?.hidden && !setup) ? '7 5' : undefined}
+                        style={{ filter: 'drop-shadow(0 6px 10px rgba(0,0,0,.55))' }}
+                      />
+                      <rect x={bx + 1.5} y={by + 1.5} width={BADGE.w - 3} height={6} rx={3} fill={underAttack ? ATTACKED : strip} />
+                      <circle cx={x} cy={y - 15} r={18} fill="#141010" stroke="#332a22" strokeWidth={1.5} />
+                      {v?.icon ? (
+                        // eslint-disable-next-line clan-scope/clan-prefix -- an svg picture from our image cache, not a link
+                        <image href={v.icon} x={x - 13} y={y - 28} width={26} height={26} preserveAspectRatio="xMidYMid meet" clipPath={`url(#terr-icon-${r.key})`} style={{ imageRendering: 'pixelated' }} />
+                      ) : (
+                        <text x={x} y={y - 9} textAnchor="middle" fontSize={16} fontWeight={700} fill="#b3a48c">{r.name[0]}</text>
+                      )}
+                      <text x={x} y={y + 18} textAnchor="middle" fontSize={14} fontWeight={800} fill="#f0e7d6">{r.name}</text>
+                      <text x={x} y={y + 33} textAnchor="middle" fontSize={11} fontWeight={600} fill={holder != null && !v?.hidden ? c : '#b3a48c'}>
+                        {sub.length > 20 ? `${sub.slice(0, 19)}…` : sub}
+                      </text>
+                    </g>
                   </g>
                 );
               })}
@@ -577,207 +664,191 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
                 </button>
               )}
             </div>
-            <div className="pointer-events-none absolute bottom-2 right-2 hidden flex-wrap gap-2 rounded-lg bg-[#141010]/85 px-3 py-1.5 text-[11px] sm:flex">
-              {view.teams.map((t) => (
-                <span key={t.id} className="flex items-center gap-1">
-                  <span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} aria-hidden />
-                  {t.name}
-                </span>
-              ))}
-              <span className="flex items-center gap-1 text-text-muted">
-                <span className="h-2.5 w-2.5 rounded-sm" style={{ background: UNCLAIMED }} aria-hidden />
-                Unclaimed
-              </span>
-            </div>
+            <Legend view={view} className="pointer-events-none absolute bottom-2 right-2 hidden sm:flex" />
           </div>
-          <p className="text-xs text-text-muted">
-            Tap a region for its challenge, hover to see where it can move. Drag to look around, pinch or ctrl and scroll to zoom. Dashed lines are borders you can attack across{view.rules.attack === 'any' ? ', though on this board any region can be attacked' : ''}.
-            {attackFrom ? ' The marching gold line is your team’s focus.' : ''}
-            {view.rules.flip === 'hourly' ? ' Regions change hands on the hour.' : ''}
-          </p>
+          <Legend view={view} className="flex sm:hidden" />
           {/* Region buttons: big tap targets on small screens */}
-          <div className="flex gap-2 overflow-x-auto pb-1 sm:hidden">
-            {view.regions.filter((r) => inPlay(r.key)).map((r) => (
+          <div className="flex gap-2 overflow-x-auto pb-1 sm:hidden" aria-label="Regions">
+            {regionsInPlay.map((r) => (
               <button
                 key={r.key}
                 type="button"
-                onClick={() => setSel(r.key)}
-                className={`min-h-11 shrink-0 rounded-lg border px-3 text-sm ${selected?.key === r.key ? 'border-gold text-gold' : 'border-card-border text-foreground'}`}
+                onClick={() => pick(r.key)}
+                aria-pressed={selected?.key === r.key}
+                className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-sm ${selected?.key === r.key ? 'border-gold text-gold' : attacked.has(r.key) ? 'border-dashed border-[#ff9a85] text-foreground' : 'border-card-border text-foreground'}`}
               >
-                <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: r.hidden ? '#5c5347' : colorOf(r.holderTeamId) }} aria-hidden />
+                <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: r.hidden ? HIDDEN : colorOf(r.holderTeamId) }} aria-hidden />
                 {r.name}
               </button>
             ))}
           </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
+            <span>Tap a region for its challenge. Drag to look around, pinch or ctrl and scroll to zoom.</span>
+            <span>{view.rules.attack === 'any' ? 'Dashed lines are borders, though on this board any region can be attacked.' : 'Dashed lines are borders you can attack across.'}</span>
+            {attackFrom && <span><strong className="text-gold-light">Marching gold line</strong>: your attack in progress.</span>}
+            {attacked.size > 0 && <span><strong className="text-[#ff9a85]">Pulsing dashed badge</strong>: a region under attack.</span>}
+            {view.rules.flip === 'hourly' && <span>Regions change hands on the hour.</span>}
+          </div>
         </div>
 
-        {/* Region panel */}
-        {selected && (
-          <RegionPanel
-            r={selected}
-            view={view}
-            colorOf={colorOf}
-            nameOf={nameOf}
-            busy={busy}
-            act={act}
-            staffTeam={staffTeam}
-            setStaffTeam={setStaffTeam}
-          />
-        )}
-      </div>
-      {note && <p role="status" className={`text-sm ${note.type === 'error' ? 'text-red-400' : 'text-accent-green-light'}`}>{note.text}</p>}
-
-      {/* Focus suggestions */}
-      {myTeam && view.focus && !setup && view.phase !== 'ended' && (
-        <div className="rounded-xl border border-card-border bg-card-bg p-4">
-          <SectionTitle>Where next</SectionTitle>
-          {view.focus.suggestions.length === 0 ? (
-            <p className="text-sm text-text-muted">Nobody has suggested a region yet. Open a region on the map and back it.</p>
-          ) : (
-            <ul className="space-y-2">
-              {view.focus.suggestions.map((s) => (
-                <li key={s.subject} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span>
-                    <span className="font-medium">{regionName(s.subject)}</span>{' '}
-                    <span className="text-text-muted">{s.backers} backing{view.focus?.region === s.subject ? ', the focus' : ''}</span>
-                  </span>
-                  <span className="flex gap-2">
-                    <SmallButton onClick={() => act({ action: 'suggest-focus', teamId: myTeam.id, region: s.subject })} disabled={busy}>
-                      {s.mine ? 'Unback' : 'Back'}
-                    </SmallButton>
-                    {voice.decider && view.focus?.region !== s.subject && (
-                      <SmallButton gold onClick={() => act({ action: 'set-focus', teamId: myTeam.id, region: s.subject }, `Focus set: ${regionName(s.subject)}.`)} disabled={busy}>
-                        Make it the focus
-                      </SmallButton>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
+        {/* Beside the map: the picked region, standings and the war feed */}
+        <div className="flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {selected && (
+            <RegionPanel
+              ref={panelRef}
+              r={selected}
+              view={view}
+              colorOf={colorOf}
+              nameOf={nameOf}
+              busy={busy}
+              act={act}
+              staffTeam={staffTeam}
+              setStaffTeam={setStaffTeam}
+            />
           )}
-        </div>
-      )}
+          {note && <p role="status" className={`text-sm ${note.type === 'error' ? 'text-red-400' : 'text-accent-green-light'}`}>{note.text}</p>}
 
-      {/* Homes before the start */}
-      {setup && (
-        <div className="rounded-xl border border-card-border bg-card-bg p-4">
-          <SectionTitle>Home regions</SectionTitle>
-          <p className="mb-3 text-sm text-text-muted">
-            {view.rules.homes === 'random'
-              ? 'Homes are dealt at random, spread apart, and re-dealt if the teams change. Each team starts holding its home.'
-              : view.rules.homes === 'captains'
-                ? 'Back a home on the map; your captain picks. Any team without a pick by the start gets its most-backed home, or one dealt at random.'
-                : 'The host assigns homes. Any team without one by the start is dealt one at random.'}
-          </p>
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {view.teams.map((t) => (
-              <li key={t.id} className="flex items-center gap-2 text-sm">
-                <span className="h-3 w-3 rounded-sm" style={{ background: t.color }} aria-hidden />
-                <span className="font-medium">{t.name}</span>
-                <span className="text-text-muted">{t.home ? regionName(t.home) : 'not set yet'}</span>
-              </li>
-            ))}
-          </ul>
-          {view.homeSuggestions && view.homeSuggestions.length > 0 && (
-            <p className="mt-3 text-xs text-text-muted">
-              Your team backs: {view.homeSuggestions.map((s) => `${regionName(s.subject)} (${s.backers})`).join(', ')}.
-            </p>
-          )}
-        </div>
-      )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {/* Standings */}
-        <div className="rounded-xl border border-card-border bg-card-bg p-4">
-          <SectionTitle>Standings</SectionTitle>
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-xs text-text-muted">
-                <th className="pb-2 font-medium">Team</th>
-                <th className="pb-2 text-right font-medium">Regions held</th>
-                <th className="pb-2 text-right font-medium">Earning</th>
-                <th className="pb-2 text-right font-medium">Points</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedTeams.map((t) => (
-                <tr key={t.id} className={`border-t border-card-border/60 ${t.id === myTeam?.id ? 'text-gold' : ''}`}>
-                  <td className="py-2">
-                    <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: t.color }} aria-hidden />
-                    {t.name}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">{t.regions ?? 'Hidden'}</td>
-                  <td className="py-2 text-right tabular-nums">{t.income != null ? `+${t.income} an hour` : ''}</td>
-                  <td className="py-2 text-right font-semibold tabular-nums">{t.points ?? ''}</td>
+          {/* Standings */}
+          <div className="rounded-xl border border-card-border bg-card-bg p-4">
+            <SectionTitle>Standings</SectionTitle>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-xs text-text-muted">
+                  <th className="pb-2 font-medium">Team</th>
+                  <th className="pb-2 text-right font-medium">Regions</th>
+                  <th className="pb-2 text-right font-medium">An hour</th>
+                  <th className="pb-2 text-right font-medium">Score</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-2 text-xs text-text-muted">
-            Points build up every hour from the regions a team holds, so a team earning more an hour can still catch the leader.
-            Most points at the end wins.
-          </p>
+              </thead>
+              <tbody>
+                {sortedTeams.map((t) => (
+                  <tr key={t.id} className={`border-t border-card-border/60 ${t.id === myTeam?.id ? 'font-semibold text-gold' : ''}`}>
+                    <td className="py-2">
+                      <span className="mr-2 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: t.color }} aria-hidden />
+                      {t.name}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{t.regions ?? 'Hidden'}</td>
+                    <td className="py-2 text-right tabular-nums">{t.income != null ? `+${t.income}` : ''}</td>
+                    <td className={`py-2 text-right font-bold tabular-nums ${t.id === myTeam?.id ? 'text-gold-light' : ''}`}>{t.points ?? ''}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {view.teams.length === 0 ? (
+              <p className="mt-2 text-xs text-text-muted">No teams yet.</p>
+            ) : (
+              <p className="mt-2 text-xs text-text-muted">Points build up every hour from the regions a team holds, so a team earning more an hour can still catch the leader.</p>
+            )}
+          </div>
+
+          {/* War feed */}
+          <div className="rounded-xl border border-card-border bg-card-bg p-4">
+            <SectionTitle>War feed</SectionTitle>
+            {view.feed.length === 0 ? (
+              <p className="text-sm text-text-muted">{setup ? 'The war feed starts with the war.' : 'No captures yet. The first result on a region takes it.'}</p>
+            ) : (
+              <ul className="max-h-[28rem] space-y-2.5 overflow-y-auto pr-1 text-sm">
+                {view.feed.map((e) => {
+                  const [head, rest] = feedParts(e.text);
+                  const mine = e.teamId != null && e.teamId === myTeam?.id;
+                  return (
+                    <li key={e.id} className="leading-snug">
+                      <strong style={{ color: e.teamId != null ? colorOf(e.teamId) : undefined }}>{mine ? head.replace(myTeam!.name, 'You') : head}</strong>
+                      {rest ? ` ${rest}` : ''} <span className="text-xs text-text-muted">{ago(e.at, nowMs)}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
 
-        {/* Areas */}
-        <div className="rounded-xl border border-card-border bg-card-bg p-4">
-          <SectionTitle>Area bonuses</SectionTitle>
-          {view.rules.areaBonus === 0 ? (
-            <p className="text-sm text-text-muted">No area bonus on this board.</p>
-          ) : (
-            <ul className="space-y-2 text-sm">
-              {view.areas.map((a) => {
+        {/* Under the map: area bonuses, where next, homes */}
+        <div className="min-w-0 space-y-4 self-start lg:col-start-1 lg:row-start-2">
+          {view.rules.areaBonus > 0 && (
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="Area bonuses">
+              {view.areas.filter((a) => a.regions.every((k) => inPlay(k))).map((a) => {
                 const need = myTeam ? a.regions.filter((k) => regionOf.get(k)?.holderTeamId !== myTeam.id) : [];
+                const status = a.holderTeamId != null
+                  ? a.holderTeamId === myTeam?.id ? 'You have it.' : `${nameOf(a.holderTeamId)} have it.`
+                  : myTeam && need.length < a.regions.length ? `You need ${listWords(need.map(regionName))}.` : 'Nobody yet.';
                 return (
-                  <li key={a.key}>
-                    <span className="font-semibold">{a.name}</span>{' '}
-                    <span className="text-text-muted">
-                      Hold {listWords(a.regions.map(regionName))}: +{view.rules.areaBonus} an hour.{' '}
-                      {a.holderTeamId != null
-                        ? a.holderTeamId === myTeam?.id ? 'You have it.' : `${nameOf(a.holderTeamId)} have it.`
-                        : myTeam && need.length < a.regions.length ? `You need ${listWords(need.map(regionName))}.` : 'Nobody yet.'}
-                    </span>
-                  </li>
+                  <div key={a.key} className={`rounded-xl border bg-card-bg px-3.5 py-3 text-sm ${a.holderTeamId != null && a.holderTeamId === myTeam?.id ? 'border-gold/60' : 'border-card-border'}`}>
+                    <div className="mb-1 flex items-center gap-2 font-bold">
+                      {a.holderTeamId != null && <span className="h-2.5 w-2.5 rounded-sm" style={{ background: colorOf(a.holderTeamId) }} aria-hidden />}
+                      {a.name} bonus
+                    </div>
+                    <p className="text-text-muted">Hold {listWords(a.regions.map(regionName))}: +{view.rules.areaBonus} an hour. {status}</p>
+                  </div>
                 );
               })}
-            </ul>
+            </div>
           )}
-        </div>
-      </div>
 
-      {/* War feed */}
-      <div className="rounded-xl border border-card-border bg-card-bg p-4">
-        <SectionTitle>War feed</SectionTitle>
-        {view.feed.length === 0 ? (
-          <p className="text-sm text-text-muted">{setup ? 'The war feed starts with the war.' : 'No captures yet. The first result on a region takes it.'}</p>
-        ) : (
-          <ul className="space-y-2 text-sm">
-            {view.feed.map((e) => (
-              <li key={e.id} className="flex items-start justify-between gap-3">
-                <span className="flex min-w-0 items-start gap-2">
-                  <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: colorOf(e.teamId) }} aria-hidden />
-                  <span>{e.text}</span>
-                </span>
-                <span className="shrink-0 text-xs text-text-muted">{ago(e.at, nowMs)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+          {/* Where next: the team's suggestions */}
+          {myTeam && view.focus && live && (
+            <div className="rounded-xl border border-card-border bg-card-bg p-4">
+              <SectionTitle>Where next</SectionTitle>
+              <p className="mb-3 text-xs text-text-muted">
+                Anyone on the team can back the next region to attack. {voice.decider ? 'You set the team focus; the gold bar leads with it.' : 'Your captain sets the team focus; the gold bar leads with it.'}
+              </p>
+              {view.focus.suggestions.length === 0 ? (
+                <p className="text-sm text-text-muted">Nobody has suggested a region yet. Open a region on the map and back it.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {view.focus.suggestions.map((s) => (
+                    <li key={s.subject} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                      <span>
+                        <span className="font-medium">{regionName(s.subject)}</span>{' '}
+                        <span className="text-text-muted">{s.backers} backing{view.focus?.region === s.subject ? ', the focus' : ''}</span>
+                      </span>
+                      <span className="flex gap-2">
+                        <SmallButton onClick={() => act({ action: 'suggest-focus', teamId: myTeam.id, region: s.subject })} disabled={busy}>
+                          {s.mine ? 'Unback' : 'Back'}
+                        </SmallButton>
+                        {voice.decider && view.focus?.region !== s.subject && (
+                          <SmallButton gold onClick={() => act({ action: 'set-focus', teamId: myTeam.id, region: s.subject }, `Focus set: ${regionName(s.subject)}.`)} disabled={busy}>
+                            Make it the focus
+                          </SmallButton>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {/* Homes before the start */}
+          {setup && <HomesCard view={view} />}
+        </div>
       </div>
     </section>
   );
 }
 
-function listWords(items: string[]): string {
-  if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+function Legend({ view, className }: { view: TerritoryView; className: string }) {
+  return (
+    <div className={`${className} flex-wrap gap-x-3 gap-y-1 rounded-lg bg-[#141010]/85 px-3 py-1.5 text-[11px]`}>
+      {view.teams.map((t) => (
+        <span key={t.id} className="flex items-center gap-1">
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} aria-hidden />
+          {t.name}
+        </span>
+      ))}
+      <span className="flex items-center gap-1 text-text-muted">
+        <span className="h-2.5 w-2.5 rounded-sm border border-dashed border-text-muted" aria-hidden />
+        Unclaimed
+      </span>
+    </div>
+  );
 }
 
 function Stat({ label, value, gold = false }: { label: string; value: string; gold?: boolean }) {
   return (
-    <div className="rounded-xl border border-card-border bg-card-bg px-3 py-2">
+    <div className="min-w-0 rounded-xl border border-card-border bg-card-bg px-3 py-2">
       <div className="text-[11px] text-text-muted">{label}</div>
-      <div className={`text-base font-bold ${gold ? 'text-gold-light' : ''}`}>{value}</div>
+      <div className={`truncate text-base font-bold sm:text-lg ${gold ? 'text-gold-light' : ''}`}>{value}</div>
     </div>
   );
 }
@@ -797,7 +868,303 @@ function SmallButton({ children, onClick, disabled, gold = false }: { children: 
   );
 }
 
+/**
+ * The gold "Your war" bar: the team's regions and income, then what to do next as chips, the team's
+ * focus first: regions to defend (a rival is pressing), to attack (beat this), and open ones nobody
+ * holds. Each chip opens its region.
+ */
+function GoldBar({
+  view,
+  myTeam,
+  rank,
+  regionOf,
+  nameOf,
+  pick,
+}: {
+  view: TerritoryView;
+  myTeam: TerritoryTeamView;
+  rank: number | null;
+  regionOf: Map<RegionKey, TerritoryRegionView>;
+  nameOf: (id: number | null) => string;
+  pick: (key: RegionKey) => void;
+}) {
+  const setup = view.phase === 'setup';
+  const live = view.phase === 'live';
+  if (setup) {
+    const home = myTeam.home ? regionOf.get(myTeam.home) : null;
+    const how = view.rules.homes === 'random'
+      ? 'Dealt at random, spread apart from the other teams.'
+      : view.rules.homes === 'captains'
+        ? myTeam.home ? 'Picked by your captain.' : 'Back a home on the map; your captain picks before the start.'
+        : myTeam.home ? 'Assigned by the host.' : 'The host assigns your home before the start.';
+    return (
+      <div className="flex flex-col gap-1 rounded-xl border border-gold bg-[#2a2117] px-4 py-3">
+        <div className="text-[15px] font-extrabold">{home ? `Your home: ${home.name}` : 'Your home is not set yet'}</div>
+        <p className="text-sm text-[#d8cbb3]">{how} Every team starts the war holding its home, and a home can be lost like any region.</p>
+        {home && (
+          <button type="button" onClick={() => pick(home.key)} className="mt-1 min-h-11 self-start rounded-lg border border-[#5a4526] bg-[#141010] px-3 text-sm hover:border-gold/60">
+            See {home.name}&apos;s challenge
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const focus = view.focus?.region ? regionOf.get(view.focus.region) ?? null : null;
+  const backers = focus ? view.focus?.suggestions.find((s) => s.subject === focus.key)?.backers ?? 0 : 0;
+  type Chip = { key: RegionKey; tone: 'defend' | 'attack' | 'open' | 'focus'; body: React.ReactNode };
+  const chips: Chip[] = [];
+  const seen = new Set<RegionKey>();
+  if (live && focus) {
+    const held = focus.holderTeamId === myTeam.id;
+    chips.push({
+      key: focus.key,
+      tone: 'focus',
+      body: (
+        <>
+          Team focus: <strong>{focus.name}</strong>
+          {held ? ', keep it' : focus.best && !focus.hidden ? `, beat ${focus.best.words}` : ', any result takes it'}
+          {backers ? `, backed by ${backers}` : ''}
+        </>
+      ),
+    });
+    seen.add(focus.key);
+  }
+  if (live) {
+    for (const r of view.regions) {
+      if (seen.has(r.key) || r.holderTeamId !== myTeam.id || !r.challenger) continue;
+      chips.push({
+        key: r.key,
+        tone: 'defend',
+        body: (
+          <>
+            Defend <strong>{r.name}</strong>: {nameOf(r.challenger.teamId)} {r.challenger.behind ? `${r.challenger.behind} behind` : `on ${r.challenger.words}`}
+          </>
+        ),
+      });
+      seen.add(r.key);
+    }
+    const attackable = view.regions.filter((r) => !seen.has(r.key) && r.canAttack && r.holderTeamId !== myTeam.id && r.tileId != null);
+    for (const r of attackable.filter((x) => x.holderTeamId != null || x.hidden).slice(0, 2)) {
+      chips.push({
+        key: r.key,
+        tone: 'attack',
+        body: (
+          <>
+            Attack <strong>{r.name}</strong>: {r.best && !r.hidden ? `beat ${r.best.words}` : 'beat the holder'}
+            {r.mine ? `, your best ${r.mine.words}` : ''}
+          </>
+        ),
+      });
+      seen.add(r.key);
+    }
+    for (const r of attackable.filter((x) => x.holderTeamId == null && !x.hidden).slice(0, 2)) {
+      chips.push({ key: r.key, tone: 'open', body: <>Open: <strong>{r.name}</strong>, nobody holds it</> });
+      seen.add(r.key);
+    }
+  }
+  const toneClass: Record<Chip['tone'], string> = {
+    defend: 'border-[#b7442c] bg-[#2b1a14]',
+    attack: 'border-[#5a4526] bg-[#141010]',
+    open: 'border-dashed border-[#5a4526] text-text-muted',
+    focus: 'border-dashed border-gold text-gold-light',
+  };
+  const n = myTeam.regions ?? 0;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-gold bg-[#2a2117] px-4 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="text-[15px] font-extrabold">
+          <span className="mr-2 inline-block h-3 w-3 rounded-sm align-baseline" style={{ background: myTeam.color }} aria-hidden />
+          {view.phase === 'ended' ? `Your war is over: ${n} region${n === 1 ? '' : 's'} held at the end` : `Your war: ${n} region${n === 1 ? '' : 's'}, +${myTeam.income ?? 0} an hour`}
+        </span>
+        <span className="font-bold text-gold-light">{rank ? `${ordinal(rank)}, ` : ''}{myTeam.points ?? 0}</span>
+      </div>
+      {chips.length > 0 ? (
+        <div className="flex flex-wrap gap-2">
+          {chips.map((c, i) => (
+            <button
+              key={c.key}
+              type="button"
+              onClick={() => pick(c.key)}
+              className={`terr-chip min-h-11 rounded-lg border px-3 py-1.5 text-left text-sm hover:border-gold/70 ${toneClass[c.tone]}`}
+              style={{ animationDelay: `${i * 40}ms` }}
+            >
+              {c.body}
+            </button>
+          ))}
+        </div>
+      ) : live ? (
+        <p className="text-sm text-[#d8cbb3]">Nothing on your borders to take right now. Keep your results ahead to hold what you have.</p>
+      ) : null}
+      {live && !focus && <p className="text-xs text-text-muted">No team focus yet. Open a region and back it; {view.viewer.decider ? 'you' : 'your captain'} can make it the focus.</p>}
+    </div>
+  );
+}
+
+/** Before the start: where every team begins, and how homes are given out. */
+function HomesCard({ view }: { view: TerritoryView }) {
+  return (
+    <div className="rounded-xl border border-card-border bg-card-bg p-4">
+      <SectionTitle>Home regions</SectionTitle>
+      <p className="mb-3 text-sm text-text-muted">
+        {view.rules.homes === 'random'
+          ? 'Homes are dealt at random, spread apart, and dealt again if the teams change.'
+          : view.rules.homes === 'captains'
+            ? 'Teammates back a home on the map and the captain picks. A team without a pick at the start gets its most-backed home, or one dealt at random.'
+            : 'The host assigns homes. A team without one at the start is dealt one at random.'}{' '}
+        Homes count like any region and can be lost.
+      </p>
+      {view.teams.length === 0 ? (
+        <p className="text-sm text-text-muted">No teams yet. Homes are given out once there are teams.</p>
+      ) : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {view.teams.map((t) => (
+            <li key={t.id} className="flex items-center gap-2 text-sm">
+              <span className="h-3 w-3 rounded-sm" style={{ background: t.color }} aria-hidden />
+              <span className="font-medium">{t.name}</span>
+              <span className="text-text-muted">{t.home ? `start in ${regionName(t.home)}` : 'no home yet'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.homeSuggestions && view.homeSuggestions.length > 0 && (
+        <p className="mt-2 text-xs text-text-muted">
+          Your team backs: {view.homeSuggestions.map((s) => `${regionName(s.subject)} (${s.backers})`).join(', ')}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** For staff: what the war still needs before it can start, and where to change it. */
+function HostChecklist({ view, nameOf }: { view: TerritoryView; nameOf: (id: number | null) => string }) {
+  const setup = view.phase === 'setup';
+  const mapped = view.regions.filter((r) => r.tileId != null).length;
+  const teams = view.teams.length;
+  const homes = view.teams.filter((t) => t.home).length;
+  const days = view.startAt && view.endAt ? (Date.parse(view.endAt) - Date.parse(view.startAt)) / 86_400_000 : null;
+  const settings = `/admin/events/${view.eventId}/settings#game-mode`;
+  const items: { done: boolean; title: string; body: string; href?: string; cta?: string }[] = [
+    {
+      done: mapped === view.regions.length,
+      title: `${mapped} of ${view.regions.length} regions have a challenge`,
+      body: mapped === view.regions.length ? 'Each region is won by its challenge tile. Change any of them on the Tiles tab.' : 'A region without a challenge tile sits out of the war. Add tiles, then map them in the war settings.',
+      href: `/admin/events/${view.eventId}/tiles`,
+      cta: 'Regions and challenges',
+    },
+    {
+      done: teams >= 2,
+      title: teams >= 2 ? `${teams} teams` : 'Add at least two teams',
+      body: 'A clan v clan war is one team per clan; invite clans as co-hosts. Two to six teams fit the map well.',
+      href: `/admin/events/${view.eventId}/teams`,
+      cta: 'Teams',
+    },
+    {
+      done: teams > 0 && homes >= teams,
+      title: teams === 0 ? 'Homes are given out once there are teams' : `${homes} of ${teams} teams have a home`,
+      body: view.rules.homes === 'random'
+        ? 'Dealt at random, spread apart. Nothing to do.'
+        : view.rules.homes === 'captains'
+          ? 'Captains pick on this board. Anyone without a pick at the start gets one dealt.'
+          : 'You assign homes: open a region below and use Assign as home. Anyone left without one is dealt one at the start.',
+    },
+    {
+      done: !!view.startAt && !!view.endAt,
+      title: view.startAt && view.endAt ? `Runs ${Math.round(days ?? 0)} day${Math.round(days ?? 0) === 1 ? '' : 's'}` : 'Set a start and an end',
+      body: days != null && (days < 3 || days > 7) ? 'Three to seven days plays best: long enough for fronts to move, short enough to stay tense.' : 'Points build up every hour between the start and the end.',
+      href: `/admin/events/${view.eventId}/settings#schedule`,
+      cta: 'Dates',
+    },
+  ];
+  const rulesLine = [
+    view.rules.homes === 'random' ? 'Homes dealt at random.' : view.rules.homes === 'captains' ? 'Captains pick homes.' : 'You assign homes.',
+    view.rules.attack === 'adjacent' ? 'Teams take regions on their border.' : 'Any team can take any region.',
+    view.rules.flip === 'instant' ? 'A region changes hands the moment its best is beaten.' : 'Regions change hands on the hour.',
+    `${view.rules.pointsPerHour} point${view.rules.pointsPerHour === 1 ? '' : 's'} an hour a region${view.rules.areaBonus > 0 ? `, +${view.rules.areaBonus} for a whole area` : ''}.`,
+  ].join(' ');
+  const left = items.filter((i) => !i.done).length;
+  return (
+    <details open={setup && left > 0} className="group rounded-xl border border-card-border bg-card-bg">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+        <span className="flex items-center gap-2">
+          <span className="h-5 w-1 rounded bg-gold" aria-hidden />
+          <span className="text-sm font-bold">{setup ? 'Host checklist' : 'Host tools'}</span>
+          <span className="text-xs text-text-muted">
+            {setup ? (left === 0 ? 'Ready to start.' : `${left} thing${left === 1 ? '' : 's'} to check.`) : 'Open a region to set its holder by hand. Every change is logged in the war feed.'}
+          </span>
+        </span>
+        <span className="text-xs text-text-muted transition-transform group-open:rotate-180" aria-hidden>▾</span>
+      </summary>
+      <div className="space-y-3 border-t border-card-border/70 px-4 py-3">
+        {setup && (
+          <ol className="grid gap-2 md:grid-cols-2">
+            {items.map((it, i) => (
+              <li key={it.title} className={`flex gap-3 rounded-lg border p-3 ${it.done ? 'border-card-border' : 'border-gold/50 bg-gold/5'}`}>
+                <span
+                  className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-black ${it.done ? 'bg-accent-green/80 text-brown-dark' : 'bg-gold text-brown-dark'}`}
+                  aria-label={it.done ? 'Done' : 'To do'}
+                >
+                  {i + 1}
+                </span>
+                <div className="min-w-0 text-sm">
+                  <div className="font-semibold">{it.title}</div>
+                  <p className="text-xs text-text-muted">{it.body}</p>
+                  {it.href && (
+                    <ClanLink href={it.href} className="mt-1 inline-flex min-h-11 items-center text-xs font-semibold text-gold hover:underline">
+                      {it.cta}
+                    </ClanLink>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p className="text-xs text-text-muted">
+          War rules: {rulesLine}{' '}
+          <ClanLink href={settings} className="inline-flex min-h-11 items-center font-semibold text-gold hover:underline">Change the war rules</ClanLink>
+        </p>
+        {!setup && view.teams.length > 0 && (
+          <p className="text-xs text-text-muted">Teams: {view.teams.map((t) => `${nameOf(t.id)} ${t.regions ?? 0}`).join(', ')} regions.</p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** After the end: the final standings' story, from the hold history. */
+function Recap({ view, nameOf, colorOf }: { view: TerritoryView; nameOf: (id: number | null) => string; colorOf: (id: number | null) => string }) {
+  const a = view.awards!;
+  const winner = [...view.teams].sort((x, y) => (y.points ?? -1) - (x.points ?? -1))[0];
+  const cards = [
+    a.longestHold && { title: 'Longest hold', team: a.longestHold.teamId, body: `${regionName(a.longestHold.region)} for ${a.longestHold.hours >= 48 ? `${Math.round(a.longestHold.hours / 24)} days` : `${Math.round(a.longestHold.hours)} hours`}` },
+    a.mostCaptures && { title: 'Most captures', team: a.mostCaptures.teamId, body: `${a.mostCaptures.count} region${a.mostCaptures.count === 1 ? '' : 's'} taken` },
+    a.lastSteal && { title: 'Last-minute steal', team: a.lastSteal.teamId, body: `${regionName(a.lastSteal.region)}, ${a.lastSteal.minutesLeft} minute${a.lastSteal.minutesLeft === 1 ? '' : 's'} before the end` },
+  ].filter((c): c is { title: string; team: number; body: string } => !!c);
+  return (
+    <div className="rounded-xl border border-gold/60 bg-card-bg p-4">
+      <SectionTitle>War recap</SectionTitle>
+      {winner && winner.points != null && (
+        <p className="mb-3 text-sm">
+          <strong style={{ color: winner.color }}>{winner.name}</strong> won with {winner.points} points from the hours they held. The map below is how the war ended.
+        </p>
+      )}
+      {cards.length > 0 && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {cards.map((c) => (
+            <div key={c.title} className="rounded-lg border border-card-border bg-brown-dark/60 p-3 text-sm">
+              <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">{c.title}</div>
+              <div className="mt-1 font-bold" style={{ color: colorOf(c.team) }}>{nameOf(c.team)}</div>
+              <div className="text-text-muted">{c.body}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function RegionPanel({
+  ref,
   r,
   view,
   colorOf,
@@ -807,6 +1174,7 @@ function RegionPanel({
   staffTeam,
   setStaffTeam,
 }: {
+  ref: React.Ref<HTMLElement>;
   r: TerritoryRegionView;
   view: TerritoryView;
   colorOf: (id: number | null) => string;
@@ -824,38 +1192,51 @@ function RegionPanel({
   const isFocus = view.focus?.region === r.key;
   const backed = view.focus?.suggestions.find((s) => s.subject === r.key);
   const homeBacked = view.homeSuggestions?.find((s) => s.subject === r.key);
-  const c = r.hidden ? '#5c5347' : colorOf(r.holderTeamId);
+  const c = r.hidden ? HIDDEN : colorOf(r.holderTeamId);
   const holderLine = setup
     ? r.homeTeamId != null ? `Home of ${nameOf(r.homeTeamId)}.` : 'Nobody’s home yet.'
     : r.hidden ? 'Held by another team. Standings are hidden for now.'
       : r.holderTeamId != null ? `Held by ${nameOf(r.holderTeamId)}${r.homeTeamId === r.holderTeamId ? ', their home' : ''}.` : 'Unclaimed. The first eligible result takes it.';
   const yours = !my
     ? null
-    : held ? `Yours${r.mine ? ` with ${r.mine.words}${r.mine.by ? ` by ${r.mine.by}` : ''}` : ''}. Keep the best result to hold it.`
-      : r.mine ? `Your best: ${r.mine.words}${r.mine.by ? ` by ${r.mine.by}` : ''}.`
+    : held ? (r.homeTeamId === my ? `Your home${r.mine ? `, held with ${r.mine.words}${r.mine.by ? ` by ${r.mine.by}` : ''}` : ''}. It can be taken like any other.` : `Yours${r.mine ? ` with ${r.mine.words}${r.mine.by ? ` by ${r.mine.by}` : ''}` : ''}. Defend it by keeping the best result.`)
+      : r.mine ? `Your best: ${r.mine.words}${r.mine.by ? ` by ${r.mine.by}` : ''}.${backed ? ` ${backed.backers} teammate${backed.backers === 1 ? '' : 's'} backing it.` : ''}`
         : live ? (r.canAttack ? 'On your border. Any teammate can attack.' : 'Take a bordering region first.') : null;
   const myHome = view.teams.find((t) => t.id === my)?.home ?? null;
   const takenHome = r.homeTeamId != null && r.homeTeamId !== my;
   const area = view.areas.find((a) => a.regions.includes(r.key));
+  const canAct = my != null && (v.member || v.decider);
+
+  // The one big button, as the mockup has it: what this region means for your team right now.
+  let primary: { label: string; tone: 'gold' | 'quiet' | 'progress'; onClick?: () => void } | null = null;
+  if (my != null && live) {
+    if (held) primary = { label: 'You hold this', tone: 'quiet' };
+    else if (!r.canAttack) primary = { label: 'Not on your border yet', tone: 'quiet' };
+    else if (isFocus) primary = { label: 'Attack in progress', tone: 'progress' };
+    else if (v.decider) primary = { label: `Attack ${r.name}`, tone: 'gold', onClick: () => void act({ action: 'set-focus', teamId: my, region: r.key }, `${r.name} is your team’s focus. It leads your gold bar.`) };
+    else if (canAct) primary = { label: backed?.mine ? `You back attacking ${r.name}` : `Back attacking ${r.name}`, tone: backed?.mine ? 'progress' : 'gold', onClick: () => void act({ action: 'suggest-focus', teamId: my, region: r.key }) };
+  }
 
   return (
-    <aside className="flex flex-col gap-3 rounded-xl border border-card-border bg-card-bg p-4" aria-label={`${r.name} details`}>
-      <div className="flex items-start gap-3">
-        <span className="mt-1 h-4 w-4 shrink-0 rounded" style={{ background: c }} aria-hidden />
+    <aside ref={ref} className="flex scroll-mt-4 flex-col gap-3 rounded-xl border border-card-border bg-card-bg p-4" aria-label={`${r.name} details`}>
+      <div className="flex items-center gap-3">
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl border-2 bg-[#141010]" style={{ borderColor: r.holderTeamId == null && !r.hidden ? UNCLAIMED : c }}>
+          <RegionIcon r={r} size={40} />
+        </div>
         <div className="min-w-0">
           <h3 className="font-serif text-xl font-bold">{r.name}</h3>
           <p className="text-sm" style={{ color: r.holderTeamId != null && !r.hidden ? c : undefined }}>{holderLine}</p>
         </div>
       </div>
       <p className="text-xs text-text-muted">{r.content}</p>
-      <div className="rounded-lg border border-card-border bg-brown-dark/60 p-3 text-sm">
-        <div className="text-[11px] uppercase tracking-[0.08em] text-text-muted">Hold challenge</div>
-        <div className="mt-1 font-medium">{r.tileLabel ?? 'No tile yet: the host maps one in the settings.'}</div>
+      <div className="flex flex-col gap-1 rounded-lg border border-[#5a4526] bg-[#141010] p-3 text-sm">
+        <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-text-muted">Hold challenge</div>
+        <div className="font-bold">{r.tileLabel ?? (r.tileId == null ? 'No challenge yet: the host maps one in the settings.' : 'Shown when the board is revealed.')}</div>
         {!setup && (
-          <div className="mt-2">
+          <div>
             {r.best ? (
               <>
-                Best to beat: <span className="font-semibold text-gold">{r.best.words}</span>
+                Best to beat: <strong className="text-gold-light">{r.best.words}</strong>
                 {r.best.by ? ` by ${r.best.by}` : ''}
                 {r.best.teamId !== r.holderTeamId && !r.hidden ? <span className="text-text-muted"> ({nameOf(r.best.teamId)}, not on its border yet)</span> : null}
               </>
@@ -866,34 +1247,63 @@ function RegionPanel({
             )}
           </div>
         )}
-        {yours && <div className="mt-1 text-text-muted">{yours}</div>}
+        {live && r.challenger && (
+          <div className="text-xs">
+            <span style={{ color: colorOf(r.challenger.teamId) }}>{nameOf(r.challenger.teamId)}</span>{' '}
+            {r.challenger.behind ? `are ${r.challenger.behind} behind` : `are on ${r.challenger.words}`}
+            {r.challenger.by ? ` (${r.challenger.by})` : ''}.
+          </div>
+        )}
+        {yours && <div className="text-xs text-text-muted">{yours}</div>}
         {r.tileId != null && r.tileLabel && (
           <button
             type="button"
             onClick={() => openBoardTile(r.tileId!)}
-            className="mt-2 min-h-[44px] rounded-lg border border-card-border px-3 text-sm font-semibold text-foreground hover:border-gold/60"
+            className="mt-1 min-h-11 self-start rounded-lg border border-card-border px-3 text-sm font-semibold text-foreground hover:border-gold/60"
           >
             Challenge details and proof
           </button>
         )}
       </div>
-      <p className="text-xs text-text-muted">
-        Worth +{view.rules.pointsPerHour} an hour{area && view.rules.areaBonus > 0 ? `, part of ${area.name} (+${view.rules.areaBonus} an hour for the whole area)` : ''}.
-        {live && r.attackers.length > 0 ? ` Can be taken by ${listWords(r.attackers.filter((t) => t !== r.holderTeamId).map(nameOf)) || 'nobody else right now'}.` : ''}
-      </p>
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="text-text-muted">Worth</span>
+        <strong>{perHour(r.worth)}</strong>
+      </div>
+      {area && view.rules.areaBonus > 0 && (
+        <p className="-mt-2 text-xs text-text-muted">Part of {area.name}: hold {listWords(area.regions.map(regionName))} for +{view.rules.areaBonus} more an hour.</p>
+      )}
+      {live && r.attackers.length > 0 && view.rules.attack !== 'any' && (
+        <p className="-mt-1 text-xs text-text-muted">Can be taken by {listWords(r.attackers.filter((t) => t !== r.holderTeamId).map(nameOf)) || 'nobody else right now'}.</p>
+      )}
 
-      {/* Team actions */}
-      {my != null && live && (v.member || v.decider) && (
+      {primary && (
+        <button
+          type="button"
+          disabled={busy || !primary.onClick}
+          onClick={primary.onClick}
+          className={`min-h-11 rounded-lg border px-4 text-sm font-bold transition-colors ${
+            primary.tone === 'gold'
+              ? 'border-gold bg-gold text-brown-dark hover:bg-gold-light disabled:opacity-60'
+              : primary.tone === 'progress'
+                ? 'border-dashed border-gold bg-gold/10 text-gold-light'
+                : 'border-card-border bg-transparent text-text-muted'
+          }`}
+        >
+          {primary.label}
+        </button>
+      )}
+      {/* Secondary team actions: back it, clear the focus */}
+      {my != null && live && canAct && !held && r.canAttack && (
         <div className="flex flex-wrap gap-2">
-          {!isFocus && (
+          {v.decider && !isFocus && (
             <SmallButton onClick={() => act({ action: 'suggest-focus', teamId: my, region: r.key })} disabled={busy}>
               {backed?.mine ? 'Unback' : 'Back as next target'}
               {backed ? ` (${backed.backers})` : ''}
             </SmallButton>
           )}
-          {v.decider && !isFocus && (
-            <SmallButton gold onClick={() => act({ action: 'set-focus', teamId: my, region: r.key }, `Focus set: ${r.name}.`)} disabled={busy}>
-              Make it the focus
+          {!v.decider && backed?.mine && (
+            <SmallButton onClick={() => act({ action: 'suggest-focus', teamId: my, region: r.key })} disabled={busy}>
+              Unback
             </SmallButton>
           )}
           {v.decider && isFocus && (
@@ -901,10 +1311,9 @@ function RegionPanel({
               Clear focus
             </SmallButton>
           )}
-          {isFocus && !v.decider && <span className="text-sm text-gold">Your team&apos;s focus.</span>}
         </div>
       )}
-      {my != null && setup && view.rules.homes === 'captains' && (v.member || v.decider) && !takenHome && (
+      {my != null && setup && view.rules.homes === 'captains' && canAct && !takenHome && (
         <div className="flex flex-wrap gap-2">
           <SmallButton onClick={() => act({ action: 'suggest-home', teamId: my, region: r.key })} disabled={busy}>
             {homeBacked?.mine ? 'Unback as home' : 'Back as home'}
@@ -953,6 +1362,7 @@ function RegionPanel({
             )}
           </div>
           {live && <p className="text-[11px] text-text-muted">For fixing mistakes: the next check hands the region to the best eligible result again.</p>}
+          {setup && <p className="text-[11px] text-text-muted">Pick a team, then assign this region as its home. Works whichever way homes are given out.</p>}
         </div>
       )}
     </aside>

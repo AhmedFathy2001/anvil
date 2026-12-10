@@ -7,12 +7,21 @@
 // or (attack 'adjacent', the default) one that holds a bordering region. Homes count as held from
 // the start, and can be lost like anything else. A team that holds nothing at all (it lost every
 // region, or joined after the homes were dealt) may strike anywhere, so nobody is ever out of it.
-// Each region held earns `pointsPerHour` an hour; holding a whole area adds `areaBonus` an hour.
+// Each region held earns its worth an hour (`regionWorth`, else `pointsPerHour`); holding a whole area
+// adds `areaBonus` an hour.
 
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { AREAS, DISTANCES, REGION_KEYS, type RegionKey, isRegionKey, neighbours } from '@/lib/gameModes/territoryMap';
 
-export const TERRITORY_HOW_TO_PLAY = 'Hold regions to earn points every hour. Win one by beating the best result on its challenge.';
+export const TERRITORY_HOW_TO_PLAY = 'Beat the results on your gold bar to take or keep regions. Every region you hold earns points each hour.';
+
+type WorthRules = Pick<TerritoryRules, 'pointsPerHour' | 'areaBonus'> & { regionWorth?: Record<string, number> };
+
+/** What one region earns its holder an hour. */
+export function regionWorth(region: string, rules: Pick<WorthRules, 'pointsPerHour' | 'regionWorth'>): number {
+  const w = rules.regionWorth?.[region];
+  return typeof w === 'number' && Number.isFinite(w) ? w : rules.pointsPerHour;
+}
 
 export const HOUR_MS = 3_600_000;
 
@@ -261,7 +270,7 @@ function intersect(a: Span[], b: Span[]): Span[] {
 const total = (spans: Span[]) => spans.reduce((n, [a, b]) => n + (b - a), 0);
 
 export interface TerritoryScore {
-  /** Whole points: region-hours × pointsPerHour + area-hours × areaBonus, floored once at the end. */
+  /** Whole points: region-hours × each region's worth + area-hours × areaBonus, floored once at the end. */
   points: number;
   /** Hours of region holding (fractional). */
   regionHours: number;
@@ -277,7 +286,7 @@ export function territoryPoints(
   holds: readonly HoldInterval[],
   window: { startMs: number; endMs: number | null },
   nowMs: number,
-  rules: Pick<TerritoryRules, 'pointsPerHour' | 'areaBonus'>,
+  rules: WorthRules,
 ): Map<number, TerritoryScore> {
   const stop = Math.min(nowMs, window.endMs ?? Infinity);
   const byTeam = new Map<number, Map<string, Span[]>>();
@@ -294,7 +303,12 @@ export function territoryPoints(
   for (const [team, regions] of byTeam) {
     const merged = new Map([...regions].map(([r, s]) => [r, merge(s)]));
     let regionMs = 0;
-    for (const s of merged.values()) regionMs += total(s);
+    let earnedMs = 0;
+    for (const [r, s] of merged) {
+      const t = total(s);
+      regionMs += t;
+      earnedMs += t * regionWorth(r, rules);
+    }
     let areaMs = 0;
     for (const area of AREAS) {
       let spans: Span[] | null = null;
@@ -307,14 +321,16 @@ export function territoryPoints(
     }
     const regionHours = regionMs / HOUR_MS;
     const areaHours = areaMs / HOUR_MS;
-    out.set(team, { points: Math.floor(regionHours * rules.pointsPerHour + areaHours * rules.areaBonus + 1e-9), regionHours, areaHours });
+    out.set(team, { points: Math.floor(earnedMs / HOUR_MS + areaHours * rules.areaBonus + 1e-9), regionHours, areaHours });
   }
   return out;
 }
 
-/** What a team earns an hour right now: regions × pointsPerHour + whole areas × areaBonus. */
-export function incomePerHour(held: ReadonlySet<string>, rules: Pick<TerritoryRules, 'pointsPerHour' | 'areaBonus'>): number {
-  return held.size * rules.pointsPerHour + areasHeld(held).length * rules.areaBonus;
+/** What a team earns an hour right now: each held region's worth + whole areas × areaBonus. */
+export function incomePerHour(held: ReadonlySet<string>, rules: WorthRules): number {
+  let n = 0;
+  for (const r of held) n += regionWorth(r, rules);
+  return n + areasHeld(held).length * rules.areaBonus;
 }
 
 /** The areas a team holds whole. */
@@ -325,4 +341,44 @@ export function areasHeld(held: ReadonlySet<string>): string[] {
 /** "+3 an hour" words. */
 export function perHourWords(n: number): string {
   return `+${n} an hour`;
+}
+
+// ─── The recap ─────────────────────────────────────────────────────────────────────────────
+
+export interface TerritoryAwards {
+  /** The longest single hold of one region. */
+  longestHold: { teamId: number; region: RegionKey; hours: number } | null;
+  /** The team that took the most regions (homes don't count). */
+  mostCaptures: { teamId: number; count: number } | null;
+  /** The last region taken in the final hour. */
+  lastSteal: { teamId: number; region: RegionKey; minutesLeft: number } | null;
+}
+
+/** The recap's awards from a war's hold history, clamped to the window. Pure. */
+export function territoryAwards(
+  holds: readonly { regionKey: string; teamId: number; fromMs: number; toMs: number | null }[],
+  window: { startMs: number; endMs: number },
+  visible: (teamId: number) => boolean = () => true,
+): TerritoryAwards {
+  let longestHold: TerritoryAwards['longestHold'] = null;
+  const captures = new Map<number, number>();
+  let lastSteal: TerritoryAwards['lastSteal'] = null;
+  for (const h of holds) {
+    if (!visible(h.teamId)) continue;
+    const a = Math.max(h.fromMs, window.startMs);
+    const b = Math.min(h.toMs ?? window.endMs, window.endMs);
+    const hours = (b - a) / HOUR_MS;
+    if (hours > 0 && (!longestHold || hours > longestHold.hours)) longestHold = { teamId: h.teamId, region: h.regionKey as RegionKey, hours };
+    // A hold opened after the start was taken, not dealt (homes open at the start itself).
+    if (h.fromMs > window.startMs + 60_000 && h.fromMs < window.endMs) {
+      captures.set(h.teamId, (captures.get(h.teamId) ?? 0) + 1);
+      const left = window.endMs - h.fromMs;
+      if (left <= HOUR_MS && (!lastSteal || left / 60_000 < lastSteal.minutesLeft)) {
+        lastSteal = { teamId: h.teamId, region: h.regionKey as RegionKey, minutesLeft: Math.max(0, Math.round(left / 60_000)) };
+      }
+    }
+  }
+  let mostCaptures: TerritoryAwards['mostCaptures'] = null;
+  for (const [teamId, count] of captures) if (!mostCaptures || count > mostCaptures.count) mostCaptures = { teamId, count };
+  return { longestHold, mostCaptures, lastSteal };
 }

@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 
 import { AREAS, BORDERS, DISTANCES, REGIONS, REGION_KEYS, neighbours } from '@/lib/gameModes/territoryMap';
 import {
-  HOUR_MS, areasHeld, canAttack, dealHomes, flipDue, heldByTeam, incomePerHour, regionTiles, resolveCaptures, resolveHolder, seedOf, territoryPoints,
+  HOUR_MS, areasHeld, canAttack, dealHomes, flipDue, heldByTeam, incomePerHour, regionTiles, regionWorth, resolveCaptures, resolveHolder, seedOf, territoryAwards, territoryPoints,
 } from '@/lib/gameModes/territory';
-import { TERRITORY_REGION_ORDER, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+import { TERRITORY_REGION_ORDER, TERRITORY_STARTER_WORTH, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { TIMED_ACTIVITY_SUGGESTIONS } from '@/lib/timedActivities';
 import { BOSSES } from '@/lib/constants';
 import { competeError, isCompeteMeasure } from '@/lib/competeRules';
@@ -176,4 +176,58 @@ test('rules: defaults parse', () => {
   assert.equal(r.flip, 'instant');
   assert.equal(r.homes, 'random');
   assert.equal(r.attack, 'adjacent');
+});
+
+test('region worth: a region can earn more than the base, missing ones earn the base', () => {
+  const rules = { pointsPerHour: 1, areaBonus: 0, regionWorth: { kourend: 2 } };
+  assert.equal(regionWorth('kourend', rules), 2);
+  assert.equal(regionWorth('asgarnia', rules), 1);
+  assert.equal(regionWorth('asgarnia', { pointsPerHour: 3 }), 3);
+  assert.equal(incomePerHour(new Set(['kourend', 'asgarnia']), rules), 3);
+  const start = 2_000 * HOUR_MS;
+  const holds = [
+    { region: 'kourend', teamId: 1, fromMs: start, toMs: null },
+    { region: 'asgarnia', teamId: 1, fromMs: start, toMs: null },
+  ];
+  const pts = territoryPoints(holds, { startMs: start, endMs: null }, start + 4 * HOUR_MS, rules);
+  // 4h × 2 + 4h × 1 = 12; regionHours stays plain hours.
+  assert.equal(pts.get(1)?.points, 12);
+  assert.equal(pts.get(1)?.regionHours, 8);
+  // Boards made before worth existed score exactly as before.
+  assert.equal(territoryPoints(holds, { startMs: start, endMs: null }, start + 4 * HOUR_MS, { pointsPerHour: 1, areaBonus: 0 }).get(1)?.points, 8);
+});
+
+test('parseTerritory keeps region worths, clamped, and defaults to none', () => {
+  assert.deepEqual(parseTerritory({})!.regionWorth, {});
+  const r = parseTerritory({ regionWorth: { kourend: 2, desert: 5000, 'Bad Key': 3, morytania: 'x' } })!;
+  assert.deepEqual(r.regionWorth, { kourend: 2, desert: 1000 });
+  for (const [k, v] of Object.entries(TERRITORY_STARTER_WORTH)) {
+    assert.ok(REGION_KEYS.includes(k as never));
+    assert.equal(v, 2);
+  }
+});
+
+test('territoryAwards: longest hold, most captures (homes excluded), last-minute steal', () => {
+  const start = 3_000 * HOUR_MS;
+  const end = start + 48 * HOUR_MS;
+  const holds = [
+    // Homes open at the start: they count for the longest hold, not as captures.
+    { regionKey: 'asgarnia', teamId: 1, fromMs: start, toMs: null },
+    { regionKey: 'morytania', teamId: 2, fromMs: start, toMs: start + 10 * HOUR_MS },
+    // Team 2 takes two regions, team 1 one.
+    { regionKey: 'misthalin', teamId: 2, fromMs: start + 2 * HOUR_MS, toMs: null },
+    { regionKey: 'desert', teamId: 2, fromMs: start + 5 * HOUR_MS, toMs: end - 20 * 60_000 },
+    { regionKey: 'morytania', teamId: 1, fromMs: start + 10 * HOUR_MS, toMs: end - 50 * 60_000 },
+    // The final hour: 50 minutes left, then 20.
+    { regionKey: 'morytania', teamId: 2, fromMs: end - 50 * 60_000, toMs: null },
+    { regionKey: 'desert', teamId: 1, fromMs: end - 20 * 60_000, toMs: null },
+  ];
+  const a = territoryAwards(holds, { startMs: start, endMs: end });
+  assert.deepEqual(a.longestHold, { teamId: 1, region: 'asgarnia', hours: 48 });
+  assert.deepEqual(a.mostCaptures, { teamId: 2, count: 3 });
+  assert.deepEqual(a.lastSteal, { teamId: 1, region: 'desert', minutesLeft: 20 });
+  // Hidden teams are left out.
+  const b = territoryAwards(holds, { startMs: start, endMs: end }, (t) => t === 2);
+  assert.equal(b.longestHold?.teamId, 2);
+  assert.equal(b.lastSteal?.minutesLeft, 50);
 });
