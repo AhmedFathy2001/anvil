@@ -4,11 +4,14 @@
  *  - A draw distance like the client's: around the point the camera looks at, map chunks and actors
  *    further than `distance` tiles are left out, and the materials' fog fades everything to the
  *    background over the last FOG_TILES before it, so the edge isn't a hard cut.
+ *  - Roofs and upper floors over the player as the client leaves them out (roofs.ts): map chunks and
+ *    the map's animated locs drawn from a level above the client's draw level are hidden.
  *  - Actors outside the view (or beyond the distance) are hidden, and their new animation frame is
  *    only written into their mesh when they are seen (ActorMesh.pose is deferred until `flushPose`).
  */
 import * as THREE from 'three';
 
+import { ALL_LEVELS, drawLevel } from '../roofs';
 import type { SceneMaterials } from './materials';
 import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 
@@ -30,13 +33,22 @@ export interface CullingState {
   fog?: number;
   /** The palette brightness to show the scene in (built at 0.8; sceneLook.ts). */
   brightness?: number;
+  /**
+   * The recording player (their level, and their scene tile: x east, y north from the scene's south-west
+   * corner) and the game's "Hide roofs" setting, for the levels drawn (roofs.ts). Unset: every level.
+   */
+  roofs?: { plane: number; tile: readonly [number, number]; hidden: boolean } | null;
 }
+
+/** Marks a group whose children carry `userData.level` (their minLevel): hidden above the draw level. */
+export const LEVELLED = 'levelled';
 
 const frustum = new THREE.Frustum();
 const projScreen = new THREE.Matrix4();
 const sphere = new THREE.Sphere();
 const dir = new THREE.Vector3();
 const focus = new THREE.Vector3();
+const camAt = new THREE.Vector3();
 
 /** Where the camera's view ray meets the ground (within reason); the draw distance centres on it. */
 export function cameraFocus(camera: THREE.Camera, groundY: number, out = focus): THREE.Vector3 {
@@ -65,10 +77,12 @@ export function createCuller(opts: {
     mats.opaque.uniforms.gamma.value = Math.max(0.6, Math.min(0.9, opts.state.brightness ?? 0.8)) / 0.8;
     const bg = scene.background instanceof THREE.Color ? scene.background : null;
     if (bg) mats.opaque.uniforms.fogColor.value.copy(bg);
+    const top = levelsDrawn(camera, map, opts.state.roofs);
     for (const c of opts.mapGroup.children) {
-      const chunk = c.userData.chunk as { x: number; z: number } | undefined;
-      if (chunk) c.visible = Math.hypot(chunk.x - f.x, chunk.z - f.z) - CHUNK_RADIUS <= d;
+      const chunk = c.userData.chunk as { x: number; z: number; level?: number } | undefined;
+      if (chunk) c.visible = (chunk.level ?? 0) <= top && Math.hypot(chunk.x - f.x, chunk.z - f.z) - CHUNK_RADIUS <= d;
     }
+    for (const o of scene.children) if (o.userData[LEVELLED]) for (const c of o.children) c.visible = ((c.userData.level as number | undefined) ?? 0) <= top;
     camera.updateMatrixWorld();
     projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(projScreen);
@@ -84,4 +98,14 @@ export function createCuller(opts: {
       o.traverseVisible((x) => (x.userData.flushPose as PoseFlush | undefined)?.());
     }
   };
+}
+
+/** The highest map level drawn through `camera` (roofs.ts), from where it stands and how low it looks. */
+export function levelsDrawn(camera: THREE.Camera, map: Pick<BuiltScene, 'scene'>, roofs: CullingState['roofs']): number {
+  if (!roofs) return ALL_LEVELS;
+  camera.getWorldDirection(dir);
+  const p = camera.getWorldPosition(camAt);
+  // Scene units: x east, z south; the client's pitch is how far below level it looks, 2048 a turn.
+  const pitch = (Math.asin(Math.max(-1, Math.min(1, -dir.y))) * 2048) / (Math.PI * 2);
+  return drawLevel(map.scene, roofs.plane, roofs.tile, [Math.floor(p.x), Math.floor(-p.z)], pitch, roofs.hidden);
 }

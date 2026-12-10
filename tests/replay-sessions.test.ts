@@ -9,6 +9,7 @@ import {
   SESSION_RETENTION_MS,
   SESSION_WINDOW_MAX_MS,
   assembleWindow,
+  WINDOW_CHAT_LINES,
   chunkAllowed,
   chunkAreas,
   chunkSummary,
@@ -129,10 +130,48 @@ test('assemble: the window’s first tick carries the interface built up before 
     r.frames.map((f) => f[0]),
     [2200, 2800],
   );
-  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548] });
+  // The chat lines before the window come along (the chatbox showed them); xp stays with its tick.
+  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548], chat: [[0, '', 'hi']] });
   assert.deepEqual(r.frames[1][5], { orbs: [97] });
   assert.deepEqual(r.looks, { me: [0, 1, 2] });
   assert.equal(assembleWindow([a], 5000, 6000), null);
+});
+
+test('assemble: the chatbox starts with the last lines before the window, each once, then the first tick own', () => {
+  const line = (n: number) => [0, '', `line ${n}`];
+  const a: LooseReplay = {
+    v: 1,
+    frames: [
+      [1000, 0, [], [], [], { chat: Array.from({ length: 40 }, (_, i) => line(i)) }],
+      [1600, 0, [], [], [], { chat: [line(40)] }],
+    ],
+  };
+  // b repeats a's last tick (its lines kept once), then more lines before the window and on its first tick.
+  const b: LooseReplay = {
+    v: 1,
+    frames: [
+      [1600, 0, [], [], [], { chat: [line(40)] }],
+      [2200, 0, [], [], [], { chat: Array.from({ length: 15 }, (_, i) => line(41 + i)) }],
+      [2800, 0, [], [], [], { chat: [line(56)] }],
+      [3400, 0, [], [], [], { chat: [line(57)] }],
+    ],
+  };
+  const r = assembleWindow([a, b], 2500, 4000);
+  assert.ok(r);
+  const chat = (r.frames[0][5] as { chat: unknown[][] }).chat;
+  assert.equal(chat.length, WINDOW_CHAT_LINES);
+  assert.deepEqual(chat.at(-1), line(56), "the first tick's own line last");
+  assert.deepEqual(
+    chat.map((l) => l[2]),
+    Array.from({ length: WINDOW_CHAT_LINES }, (_, i) => `line ${57 - WINDOW_CHAT_LINES + i}`),
+    'in order, none twice',
+  );
+  // Later ticks keep only their own.
+  assert.deepEqual(r.frames[1][5], { chat: [line(57)] });
+  // From the first tick: only its own lines. Nothing said before: no chat added.
+  assert.equal((assembleWindow([a], 0, 5000)!.frames[0][5] as { chat: unknown[] }).chat.length, 40);
+  const quiet: LooseReplay = { v: 1, frames: [[1000, 0, [], [], [], { orbs: [99] }], [1600, 0, [], [], [], { orbs: [98] }]] };
+  assert.deepEqual(assembleWindow([quiet], 1500, 5000)!.frames[0][5], { orbs: [98] });
 });
 
 test('assemble: a look key reused for someone else after a tape restart is renamed, its actors pointing at the new name', () => {

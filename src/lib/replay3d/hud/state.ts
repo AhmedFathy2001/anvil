@@ -138,7 +138,7 @@ export type SideItem =
    */
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number]; cols?: [number, number]; tiled?: boolean; flip?: number }
   /** Text `rows` and `cols`: as a sprite's, what a scroll layer above shows of it when it cuts it (newer recordings). */
-  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
+  | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; /** 0 opaque to 255 clear (newer recordings: the colour's top byte). */ opacity?: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
   /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when stackable), when recorded. */
   | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
@@ -246,7 +246,7 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
         const f = n(e[7]);
         items.push({ k: 'sprite', x, y, w: size(e[3]), h: size(e[4]), sprite: n(e[5]), opacity: n(e[6]), ...(flagged ? { tiled: (f & 1) === 1, ...((f & 6) !== 0 ? { flip: (f >> 1) & 3 } : {}), ...clip(8) } : clip(7)) });
       } else if (k === 1 && typeof e[10] === 'string')
-        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
+        items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]) & 0xffffff, ...(n(e[6]) >>> 24 ? { opacity: n(e[6]) >>> 24 } : {}), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
       // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip.
       else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });

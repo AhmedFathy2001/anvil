@@ -16,6 +16,9 @@ import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { mouseTooltipRegion } from '../overlays/tooltip';
+import { regenArc } from '../overlays/regen';
+
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
@@ -29,6 +32,9 @@ import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
+
+/** The orbs by the minimap (interface 160). */
+const ORBS_GROUP = 160;
 
 /** Draws what RuneLite's plugins put over one item (runelite.ts): the item's surface, its id, quantity and slot's top-left. */
 type ItemHook = (sf: Surface, id: number, qty: number, x: number, y: number) => void;
@@ -262,7 +268,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
         for (const line of lines) {
           const w = f.taggedWidth(line);
           const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + (it.w >> 1) - (w >> 1) : x + it.w - w;
-          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
+          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1, 255 - (it.opacity ?? 0));
           base += lh;
         }
       unclip(sf);
@@ -889,11 +895,123 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
   }
 }
 
+/** The xp counter and drops interface. */
+const XP_GROUP = 122;
+/** Drops rise this fast (interface pixels a second), measured against the client. */
+const RECORDED_XP_RISE = 44;
+/** A new drop's baseline, below the counter's top (interface pixels). */
+const RECORDED_XP_START = 99;
+/** Seconds a drop shows at full strength, then fades over the next RECORDED_XP_FADE. */
+const RECORDED_XP_HOLD = 1.3;
+const RECORDED_XP_FADE = 0.3;
+/** The order a drop's skill icons show in, left to right (skill ordinals): combat skills first, the rest after. */
+const XP_ICON_ORDER = [0, 2, 4, 6, 1, 3, 5];
+const xpIconRank = (skill: number) => {
+  const i = XP_ICON_ORDER.indexOf(skill);
+  return i >= 0 ? i : XP_ICON_ORDER.length + skill;
+};
+
+/** A drop's skill icons: the stats tab's (25 pixels) at about the size the drops show them (16). */
+const XP_ICON_SCALE = 16 / 25;
+const smallIcons = new WeakMap<SpriteFrame, SpriteFrame>();
+
+/** `s` trimmed and scaled down by XP_ICON_SCALE, each pixel the area-weighted mean of what it covers. */
+function smallIcon(s: SpriteFrame | null | undefined): SpriteFrame | null {
+  if (!s || !s.width || !s.height) return null;
+  const memo = smallIcons.get(s);
+  if (memo) return memo;
+  const k = XP_ICON_SCALE;
+  const w = Math.max(1, Math.round(s.width * k));
+  const h = Math.max(1, Math.round(s.height * k));
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      // The source rectangle this pixel covers, and each source pixel's share of it.
+      const sx0 = x / k, sx1 = (x + 1) / k, sy0 = y / k, sy1 = (y + 1) / k;
+      let r = 0, g = 0, b = 0, al = 0, area = 0;
+      for (let sy = Math.floor(sy0); sy < Math.min(s.height, Math.ceil(sy1)); sy++)
+        for (let sx = Math.floor(sx0); sx < Math.min(s.width, Math.ceil(sx1)); sx++) {
+          const f = (Math.min(sx + 1, sx1) - Math.max(sx, sx0)) * (Math.min(sy + 1, sy1) - Math.max(sy, sy0));
+          const i = (sy * s.width + sx) * 4;
+          const pa = (s.rgba[i + 3] / 255) * f;
+          r += s.rgba[i] * pa;
+          g += s.rgba[i + 1] * pa;
+          b += s.rgba[i + 2] * pa;
+          al += pa;
+          area += f;
+        }
+      const o = (y * w + x) * 4;
+      if (al > 0) {
+        rgba[o] = r / al;
+        rgba[o + 1] = g / al;
+        rgba[o + 2] = b / al;
+      }
+      rgba[o + 3] = area > 0 ? (255 * al) / area : 0;
+    }
+  const out: SpriteFrame = { canvasWidth: w, canvasHeight: h, offsetX: 0, offsetY: 0, width: w, height: h, rgba };
+  smallIcons.set(s, out);
+  return out;
+}
+
+/**
+ * Xp drops over a recorded interface. The recorder keeps what the client draws, and the client's own
+ * drops (moved every client frame, and often hidden for a plugin's) never make it into the recording:
+ * they are drawn here from the ticks' xp, a line per tick (its skill icons, then the total), rising from
+ * below the xp counter at the right edge of it, the way the client shows them. Only while the counter
+ * shows (its place is where they go).
+ */
+function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | null {
+  if (!frame.xp.length) return null;
+  const counter = frame.state.side.get(XP_GROUP);
+  if (!counter?.length) return null;
+  const [x0, y0, x1] = itemsBox(counter);
+  if (!Number.isFinite(x0) || x1 - x0 < 40) return null;
+  // The client's own drops in the recording (text under the counter): those are drawn as recorded.
+  if (counter.some((it) => it.k === 'text' && it.y > y0 + 32)) return null;
+  const font = a.font(FONT.P12);
+  if (!font) return null;
+  const byTick = new Map<number, HudXpEvent[]>();
+  for (const d of frame.xp) byTick.set(d.tick, [...(byTick.get(d.tick) ?? []), d]);
+  const W = 200;
+  const H = RECORDED_XP_START + 8;
+  let sf: Surface | null = null;
+  for (const [tick, drops] of byTick) {
+    const age = (t - tick) * TICK_S;
+    if (age < 0 || age >= RECORDED_XP_HOLD + RECORDED_XP_FADE) continue;
+    const alpha = age <= RECORDED_XP_HOLD ? 255 : Math.round(255 * (1 - (age - RECORDED_XP_HOLD) / RECORDED_XP_FADE));
+    const baseline = Math.round(RECORDED_XP_START - age * RECORDED_XP_RISE);
+    const text = drops.reduce((n, d) => n + d.amount, 0).toLocaleString('en-US');
+    sf ??= new Surface(W, H);
+    let x = W - 3 - font.width(text);
+    font.draw(sf, text, x, baseline, 0xffffff, 0x000000, alpha);
+    const skills = [...new Set(drops.map((d) => d.skill))].sort((p, q) => xpIconRank(p) - xpIconRank(q));
+    x -= 1;
+    for (const skill of skills.reverse()) {
+      const icon = smallIcon(a.sprite(SKILL_ICONS[skill] ?? -1));
+      if (!icon) continue;
+      x -= icon.width + 2;
+      // Centred on the digits (about 9 pixels tall, standing on the baseline).
+      sf.sprite(icon, x, baseline - 4 - (icon.height >> 1), alpha);
+    }
+  }
+  return sf ? { x: x1 - W, y: y0, surface: sf } : null;
+}
+
 /** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, interactRegions(frame, layout)) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+}
+
+/** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
+function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const st = layout.extras?.settings;
+  const ix = frame.interact;
+  if (!st?.mouse || !ix || !frame.state.ui) return [];
+  const f = layout.assets.font(st.look.tooltipFont);
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, layout.world?.pointer ?? null, frame.state.ui.canvas) : null;
+  return r ? [r] : [];
 }
 
 /** Regions in the client's interface pixels to this canvas's device pixels. */
@@ -950,6 +1068,10 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
   ];
 }
 
+/** Where the client draws its minimap or compass: their own items (newer recordings), else their mask sprites. */
+const isMinimapPart = (it: SideItem) =>
+  it.k === 'engine' ? it.content === MINIMAP_CONTENT || it.content === COMPASS_CONTENT : it.k === 'sprite' && MASK_SPRITES.has(it.sprite);
+
 /** The box items cover (recorded canvas pixels): [x0, y0, x1, y1]. */
 function itemsBox(items: readonly SideItem[]): [number, number, number, number] {
   let b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -1004,7 +1126,20 @@ export function drawSegments(side: ReadonlyMap<number, readonly SideItem[]>, gro
 /** The groups drawn, in the client's order (closed side tabs left out). */
 function shownGroups(st: HudState): number[] {
   const ui = st.ui!;
-  return [...new Set([...ui.order, ...st.side.keys()])].filter((g) => st.side.has(g) && !closedTab(g, st.openTab));
+  const open = shownTab(st);
+  return [...new Set([...ui.order, ...st.side.keys()])].filter((g) => st.side.has(g) && !closedTab(g, open));
+}
+
+/**
+ * The side tab the client drew open. The recorded open tab (varc 171) moves at the tick, but a click on
+ * a tab stone opens it on the next client frame: between ticks the interfaces drawn (`wo`) already hold
+ * the new tab's and not the old one's. Then the one they hold is the open one.
+ */
+export function shownTab(st: HudState): number {
+  const order = st.ui?.order ?? [];
+  const drawn = order.filter((g) => SIDE_TAB_OF.has(g) && (st.side.get(g)?.length ?? 0) > 0);
+  if (!drawn.length || drawn.some((g) => SIDE_TAB_OF.get(g) === st.openTab)) return st.openTab;
+  return SIDE_TAB_OF.get(drawn[0])!;
 }
 
 /**
@@ -1059,8 +1194,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] - (x1 - x0) * (y1 - y0) };
       const sf = new Surface(x1 - x0, y1 - y0);
       // What the client draws before its minimap (the fade over the game view) goes under it: its own layer.
+      // The minimap's or compass's own place marks the cut, not the game view's (also the client's own drawing,
+      // and first of all): cut there, the fade over the game view would cover the minimap the client draws over it.
       const segs = drawSegments(st.side, groups, ui.canvas);
-      const cut = Math.max(0, segs.findIndex((x) => x.items.some((it) => it.k === 'engine')));
+      const cut = Math.max(0, segs.findIndex((x) => x.items.some(isMinimapPart)));
       let lower: Surface | null = null;
       if (cut > 0) {
         budget.left -= (x1 - x0) * (y1 - y0);
@@ -1084,12 +1221,27 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   for (const l of a.uiMemo.under ?? []) out.push({ x: l.x, y: l.y, surface: l.surface });
   out.push(...engine);
   for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface });
+  const drops = recordedXpDrops(a, frame, t);
+  if (drops) out.push(drops);
   // The status bars beside the side panel.
   if (ex?.settings.bars?.anchor) {
     const key = [ex.settings, st.orbs, st.pray, ex.sinceHit >= (ex.settings.bars.hideAfter || Infinity)];
     if (!a.barsMemo || a.barsMemo.key.some((k, i) => k !== key[i])) a.barsMemo = { key, region: drawStatusBars(a, ex, st, (w, h) => new Surface(w, h)) };
     const r = a.barsMemo.region;
     if (r) out.push(r);
+  }
+  // Regeneration Meter's arcs round the orbs: the hitpoints orb's frame is the highest drawn, the special attack one's the lowest.
+  const rg = ex?.settings.regen;
+  if (rg && ex?.regen) {
+    const frames = (st.side.get(ORBS_GROUP) ?? []).filter((it) => it.k === 'sprite' && it.sprite === SPRITE.ORB_FRAME) as { x: number; y: number; h: number }[];
+    if (frames.length >= 2) {
+      frames.sort((p, q) => p.y - q.y);
+      const arcs: [boolean, number | null, { x: number; y: number; h: number }][] = [
+        [true, rg.hitpoints ? ex.regen.hp : null, frames[0]],
+        [false, rg.special ? ex.regen.spec : null, frames[frames.length - 1]],
+      ];
+      for (const [hp, fill, at] of arcs) if (fill !== null && fill > 0) out.push({ x: at.x, y: at.y, surface: regenArc(0, at.h, fill, hp) });
+    }
   }
   // Interface models (dialogue chatheads) over it, moving with their animations.
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.

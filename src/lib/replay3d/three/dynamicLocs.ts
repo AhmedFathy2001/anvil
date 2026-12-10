@@ -11,6 +11,7 @@ import type { ContourGroundInfo } from '../rs/config/loctype/LocModelLoader';
 import { iconModel, iconSpec } from '../hud/itemIcon';
 import type { DynamicLoc, GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
+import { LEVELLED } from './culling';
 import { mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
@@ -68,6 +69,8 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   // On the floor it stands on, as actors stand (a bridge's floor included).
   const at = renderer.worldToScene((bounds.baseX << 7) + entityX, (bounds.baseY << 7) + entityZ, l.plane);
   g.position.copy(at);
+  // Hidden with the level its tile is drawn from, as the map's own are (culling.ts, roofs.ts).
+  g.userData.level = scene.getTileMinLevel(l.plane, tileX, tileY);
   return g;
 }
 
@@ -161,6 +164,8 @@ export class MapLocAnimator {
     private readonly timing: (seq: number) => SeqTiming | undefined,
   ) {
     for (let i = 0; i < built.animated.length; i++) this.shown.push({ g: null, frame: -2 });
+    // Its children hide with the level they are drawn from (culling.ts, roofs.ts).
+    this.group.userData[LEVELLED] = true;
   }
 
   update(ms: number): void {
@@ -189,7 +194,10 @@ export class MapLocAnimator {
     const build = (f: number) => {
       const m = mapLocModel(this.cache, this.built.scene, a.entity, f);
       const out = m ? this.renderer.modelGroup(m.model, true) : null;
-      if (out && m) out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
+      if (out && m) {
+        out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
+        out.userData.level = a.level;
+      }
       return out;
     };
     try {
