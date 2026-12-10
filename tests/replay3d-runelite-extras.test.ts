@@ -299,3 +299,14 @@ test('drawing: status bars around the anchor, with the counter', () => {
   assert.equal(drawStatusBars(a, { ...ex, settings: parsePluginSettings({ statusbars: 'on' }) }, st, (w, h) => new Surface(w, h)), null);
 });
 
+
+test('rune pouch: RuneLite\'s own 11x11 rune icons, by rune item, drawn unscaled', async () => {
+  const { runePouchIcon } = await import('../src/lib/replay3d/hud/runelite.ts');
+  const air = runePouchIcon(556);
+  assert.equal(air?.length, 11 * 11 * 4);
+  // Round: the corners clear, the middle solid.
+  assert.equal(air![3], 0);
+  assert.equal(air![(5 * 11 + 5) * 4 + 3], 255);
+  assert.ok(runePouchIcon(30843), 'aether, the last');
+  assert.equal(runePouchIcon(995), null);
+});

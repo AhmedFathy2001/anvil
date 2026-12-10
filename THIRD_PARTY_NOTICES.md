@@ -239,3 +239,24 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## 3D replay viewer: rune pouch overlay icons
+
+`src/lib/replay3d/hud/runeIcons.ts` holds the 11x11 rune icons of RuneLite's Rune Pouch plugin
+(`air_rune.png` ... `aether_rune.png`, as RGBA), and `src/lib/replay3d/hud/runelite.ts` places them as its
+`RunepouchOverlay` does, so the replay's rune pouch looks as RuneLite drew it.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/resources/net/runelite/client/plugins/runepouch/` and `runelite-client/src/main/java/net/runelite/client/plugins/runepouch/RunepouchOverlay.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Tyler <https://github.com/tylerthardy>; Copyright (c) 2022, Adam <Adam@sigterm.info> (same text as above, with
+  those copyright lines)
+
+## 3D replay viewer: Bank Tags tab sprites
+
+`src/lib/replay3d/hud/bankTagSprites.ts` holds the tab sprites of RuneLite's Bank Tags plugin
+(`tag-tab.png`, `tag-tab-active.png`, `up-arrow.png`, `down-arrow.png`, `new-tab.png`, as RGBA), by the
+negative sprite ids the plugin gives its widgets (`TabSprites`), so a recorded bank shows its tag tabs, the
+open one marked, as RuneLite drew them.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/resources/net/runelite/client/plugins/banktags/tabs/` and `runelite-client/src/main/java/net/runelite/client/plugins/banktags/tabs/TabSprites.java`
+- **Licence:** BSD-2-Clause, copyright the RuneLite contributors named in those files (same text as above,
+  with those copyright lines)

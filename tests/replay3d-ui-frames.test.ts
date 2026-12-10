@@ -1,0 +1,154 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { EMPTY_HUD, hudTimeline, MAX_CHANGE_PARTS, MAX_MENU_ENTRIES, parseInteract, parseUiItems, spliceLists as splice, subStates, type SideItem } from '../src/lib/replay3d/hud/state.ts';
+import { drawSegments, hudFrame } from '../src/lib/replay3d/hud/draw.ts';
+import { interactRegions, menuRowAt, menuSize, mouseoverText } from '../src/lib/replay3d/hud/interact.ts';
+
+const box = (x: number) => [3, x, 0, 4, 4, 0xff0000, 0, 1];
+const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [], [], [], ui, 0];
+
+test('interface between ticks: a wf change shows from its client frame, not the next tick', () => {
+  const frames = [
+    frame(1000, { cv: [100, 100], wo: [149], w149: [box(0), box(10), box(20)], sl: [] }),
+    // 150 ms after the tick the middle part changed; the tick after holds it too.
+    frame(1600, { w149: [box(0), box(11), box(20)], wf: [[150, { w149: [1, 1, [box(11)]] }]] }),
+    frame(2200, null),
+  ];
+  const tl = hudTimeline(frames);
+  const xs = (t: number) => hudFrame(tl, t).state.side.get(149)!.map((it) => it.x);
+  assert.deepEqual(xs(0.1), [0, 10, 20]);
+  assert.deepEqual(xs(0.3), [0, 11, 20]);
+  assert.deepEqual(xs(1.2), [0, 11, 20]);
+});
+
+test('interface between ticks: an interface closed and another opened on a frame', () => {
+  const frames = [
+    frame(0, { cv: [100, 100], wo: [161, 149], w161: [box(1)], w149: [box(0)] }),
+    frame(600, { w149: [], w387: [box(5)], wo: [161, 387], wf: [[40, { w149: [0, 0, []], w387: [0, 0, [box(5)]], wo: [161, 387] }]] }),
+  ];
+  const tl = hudTimeline(frames);
+  const st = hudFrame(tl, 0.5).state;
+  assert.equal(st.side.has(149), false);
+  assert.deepEqual(st.side.get(387)!.map((it) => it.x), [5]);
+  assert.deepEqual(st.ui!.order, [161, 387]);
+});
+
+test('splices keep what the plugin kept and cap what a forged one adds', () => {
+  const lists = new Map<string, unknown[]>([['w1', [1, 2, 3, 4]]]);
+  const spliceLists = (l: Map<string, unknown[]>, c: Record<string, unknown>) => splice(l, c) as Record<string, unknown>;
+  assert.deepEqual(spliceLists(lists, { w1: [1, 2, ['x']] }).w1 as unknown, [1, 'x', 3, 4]);
+  // Kept counts larger than the list are clamped.
+  assert.deepEqual(spliceLists(lists, { w1: [99, 99, []] }).w1 as unknown, [1, 'x', 3, 4]);
+  assert.equal(spliceLists(lists, { w1: 'junk', bad: [0, 0, []] }).w1, undefined);
+});
+
+test('menu, mouseover text, selected and dragged items from ix', () => {
+  const open = parseInteract([[200, 100], 3, ['Attack', '<col=ffff00>Goblin', 'Walk here', '', 'Cancel', ''], 0, 0])!;
+  assert.deepEqual(open.menu, { x: 200, y: 100, entries: [['Attack', '<col=ffff00>Goblin'], ['Walk here', ''], ['Cancel', '']] });
+  assert.equal(mouseoverText(open), null);
+  const closed = parseInteract([0, 4, ['Attack', 'Goblin'], [600, 300, 4151], [640, 300, 995]])!;
+  assert.equal(mouseoverText(closed), 'Attack Goblin<col=ffffff> / 2 more options');
+  assert.deepEqual(closed.selected, { x: 600, y: 300, id: 4151 });
+  assert.deepEqual(closed.dragged, { x: 640, y: 300, id: 995 });
+  assert.equal(mouseoverText(parseInteract([0, 1, ['Cancel', ''], 0, 0])!), null);
+  assert.equal(parseInteract('junk'), null);
+  // Sized and hovered the client's way.
+  const f = { taggedWidth: (s: string) => s.replace(/<[^>]*>/g, '').length * 6 };
+  assert.deepEqual(menuSize(f, open.menu!.entries), { w: 'Attack Goblin'.length * 6 + 8, h: 3 * 15 + 22 });
+  assert.equal(menuRowAt(open.menu!, 80, 3, 210, 100 + 31 - 5), 0);
+  assert.equal(menuRowAt(open.menu!, 80, 3, 210, 100 + 46 - 5), 1);
+  assert.equal(menuRowAt(open.menu!, 80, 3, 190, 100 + 31 - 5), -1);
+});
+
+test('ix holds across ticks until it changes', () => {
+  const frames = [
+    frame(0, { cv: [100, 100], wo: [] }),
+    frame(600, { ix: [[300, [0, 3, ['Walk here', ''], 0, 0]]] }),
+    frame(1200, null),
+    frame(1800, null),
+  ];
+  const tl = hudTimeline(frames);
+  assert.equal(hudFrame(tl, 0.2).interact, null);
+  assert.equal(hudFrame(tl, 0.6).interact?.top?.[0], 'Walk here');
+  assert.equal(hudFrame(tl, 2.5).interact?.top?.[0], 'Walk here');
+});
+
+test('a dragged item leaves its slot empty', () => {
+  const frames = [
+    frame(0, { cv: [100, 100], wo: [149], w149: [[2, 10, 20, 995, 5, 2], [2, 50, 20, 4151, 1, 2]] }),
+    frame(600, { ix: [[100, [0, 2, ['Wield', 'Whip'], 0, [50, 20, 4151]]]] }),
+  ];
+  const st = hudFrame(hudTimeline(frames), 0.5).state;
+  assert.deepEqual(st.side.get(149)!.map((it) => (it as { id: number }).id), [995]);
+});
+
+test('nested interfaces are drawn where they nest; old recordings draw a whole-canvas veil first', () => {
+  const items = (v: unknown[]) => parseUiItems(v);
+  const side = new Map<number, SideItem[]>([
+    [161, items([box(1), [6, 174], box(2)])],
+    [174, items([[3, 0, 0, 100, 100, 0, 102, 1]])],
+    [149, items([box(3)])],
+  ]);
+  const order = (s: Map<number, SideItem[]>) => drawSegments(s, [161, 174, 149], [100, 100]).map((x) => `${x.g}:${x.items.length}`);
+  assert.deepEqual(order(side), ['161:1', '174:1', '161:1', '149:1']);
+  // The same without the mark: the fade goes under everything.
+  side.set(161, items([box(1), box(2)]));
+  assert.deepEqual(order(side), ['174:1', '161:2', '149:1']);
+});
+
+test("RuneLite's Bank Tags sprites are embedded whole by their negative ids", async () => {
+  const { BANK_TAG_SPRITES } = await import('../src/lib/replay3d/hud/bankTagSprites.ts');
+  for (const id of [-201, -202, -203, -204, -205]) {
+    const s = BANK_TAG_SPRITES[id];
+    assert.ok(s, `sprite ${id}`);
+    assert.equal(Buffer.from(s.rgba, 'base64').length, s.w * s.h * 4);
+  }
+});
+
+test('a forged recording can only make each change parse so much, and builds states lazily', () => {
+  const lists = new Map<string, unknown[]>();
+  const big = Array.from({ length: 4000 }, () => box(0));
+  // Lists of 4000 parts (each kept to 3000): past MAX_CHANGE_PARTS in all, the rest of the change is left out.
+  const patch = splice(lists, { w1: [0, 0, big], w2: [0, 0, big], w3: [0, 0, big] }) as Record<string, unknown>;
+  assert.equal((patch.w1 as unknown[]).length, 3000);
+  const kept = ['w1', 'w2', 'w3'].filter((k) => patch[k]).length;
+  assert.equal(kept, Math.floor(MAX_CHANGE_PARTS / 3000));
+  assert.equal(patch.w3, undefined);
+  // More keys than interfaces can be open: the rest ignored.
+  const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`w${i}`, [0, 0, [box(0)]]]));
+  assert.ok(Object.keys(splice(new Map(), many)).length <= 66);
+  // Between-tick states are built when asked for, not when the timeline is.
+  const frames = [frame(0, { cv: [100, 100], wo: [1], w1: [box(0)] }), frame(600, { wf: [[10, { w1: [0, 0, [box(3)]] }]] })];
+  const tl = hudTimeline(frames);
+  assert.ok(tl[0].between);
+  assert.equal(subStates(tl[0]).length, 1);
+  assert.equal(subStates(tl[0]), subStates(tl[0]));
+});
+
+test('menus are capped in entries and never drawn bigger than the canvas', () => {
+  const texts = Array.from({ length: 2000 }, (_, i) => (i % 2 ? '' : 'W'.repeat(200)));
+  const ix = parseInteract([[0, 0], 1000, texts, 0, 0])!;
+  assert.equal(ix.menu!.entries.length, MAX_MENU_ENTRIES);
+  const font = { taggedWidth: (t: string) => t.length * 7, drawTagged: () => {} };
+  const layout = { assets: { font: () => font, icon: () => undefined, selectedIcon: () => undefined }, world: undefined } as never;
+  const state = { ...EMPTY_HUD, ui: { canvas: [100, 80] as const, order: [] } };
+  const regions = interactRegions({ state, xp: [], interact: ix }, layout);
+  assert.equal(regions.length, 1);
+  assert.ok(regions[0].surface.width <= 100 && regions[0].surface.height <= 80);
+  // Drawn once per sample.
+  assert.equal(interactRegions({ state, xp: [], interact: ix }, layout)[0].surface, regions[0].surface);
+});
+
+test('old recordings: a fade over the game view moves between its tick shades instead of holding one', () => {
+  const veil = (o: number) => [[3, 0, 0, 100, 100, 0, o, 1]];
+  const frames = [frame(0, { cv: [100, 100], wo: [174], w174: veil(255) }), frame(600, { w174: veil(0) }), frame(1200, { w174: [] }), frame(1800, null)];
+  const tl = hudTimeline(frames);
+  const shade = (t: number) => (hudFrame(tl, t).state.side.get(174)?.[0] as { opacity: number } | undefined)?.opacity;
+  assert.equal(shade(0), 255);
+  assert.equal(shade(0.5), 128);
+  assert.equal(shade(1), 0);
+  // Closing counts as clear: it fades back in over the tick.
+  assert.equal(shade(1.5), 128);
+  assert.equal(shade(2.1), undefined);
+});
