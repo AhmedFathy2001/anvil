@@ -37,7 +37,7 @@ export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: numbe
     const mapScenes = SpriteLoader.loadIntoIndexedSprites(cache.index(IDX.SPRITES), MAP_SCENES) ?? [];
     const r = new MinimapRenderer(cache.locTypes, mapScenes);
     const pixels = r.renderMinimap(built.scene, plane);
-    return { pixels, width: built.scene.sizeX * 4, height: built.scene.sizeY * 4, baseX: built.bounds.baseX, baseY: built.bounds.baseY };
+    return { pixels, lines: r.lines, width: built.scene.sizeX * 4, height: built.scene.sizeY * 4, baseX: built.bounds.baseX, baseY: built.bounds.baseY };
   } catch (e) {
     console.warn('[replay3d hud] minimap', e);
     return null;
