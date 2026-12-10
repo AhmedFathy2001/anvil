@@ -31,6 +31,10 @@ const CHAT_AFTER = 2;
 const NPC_GONE_HIT_TICKS = 6;
 const NPC_GONE_TILES = 12;
 const MAX_DEATHS = 300;
+/** The most ticks read (a 5-minute window is 500; a session chunk at most 150). */
+const MAX_FRAMES = 20_000;
+/** The most actor keys remembered across the tape (keys past it are not followed). */
+const MAX_KEYS = 20_000;
 
 export type DeathTie = 'party' | 'clan';
 
@@ -151,8 +155,11 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
   const add = (c: Candidate) => {
     if (cands.length < MAX_DEATHS * 4) cands.push(c);
   };
+  const remember = <V>(m: Map<string, V>, key: string, v: V) => {
+    if (m.size < MAX_KEYS || m.has(key)) m.set(key, v);
+  };
 
-  for (let i = 0; i < frames.length; i++) {
+  for (let i = 0; i < frames.length && i < MAX_FRAMES; i++) {
     const f = frames[i];
     if (!Array.isArray(f)) continue;
     const opening = i === 0;
@@ -178,7 +185,7 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       const scale = num(a[9]);
       if (ratio === 0 && scale != null && scale > 0) {
         if (!emptied.has(key)) {
-          emptied.add(key);
+          if (emptied.size < MAX_KEYS) emptied.add(key);
           if (!quiet) add({ tick: i, key, npcId, name: null, tie: null, chat: false });
         }
       } else if (ratio != null && ratio > 0) emptied.delete(key);
@@ -186,7 +193,7 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       // A player starting a death animation.
       const anim = num(a[5]) ?? -1;
       if (npcId < 0 && PLAYER_DEATH_ANIMS.has(anim) && !PLAYER_DEATH_ANIMS.has(anims.get(key) ?? -1) && !quiet) add({ tick: i, key, npcId, name: null, tie: null, chat: false });
-      anims.set(key, anim);
+      remember(anims, key, anim);
 
       // The words over a player's head, to name them from the public chat line that put them there.
       const over = typeof a[15] === 'string' ? plain(a[15]) : '';
@@ -194,10 +201,10 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
         for (const l of chat) {
           if (!Array.isArray(l) || !PUBLIC.has(num(l[0]) ?? -1) || typeof l[1] !== 'string' || typeof l[2] !== 'string') continue;
           const who = plain(l[1]);
-          if (isPlayerName(who) && plain(l[2]) === over) names.set(key, who);
+          if (isPlayerName(who) && plain(l[2]) === over) remember(names, key, who);
         }
       }
-      if (npcId < 0) overheads.set(key, over);
+      if (npcId < 0) remember(overheads, key, over);
 
       if (npcId >= 0) {
         const prev = npcs.get(key);
@@ -250,13 +257,26 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       const d = chatDeath(type, l[2]);
       if (!d) continue;
       if (d.name && d.tie === 'party') party.add(nameKey(d.name));
-      chatDeaths.push({ ...d, tick: i });
+      if (chatDeaths.length < MAX_DEATHS) chatDeaths.push({ ...d, tick: i });
     }
   }
 
   // One death per actor: its signals close together joined, at the first of them.
   cands.sort((a, b) => a.tick - b.tick);
   const deaths: Candidate[] = [];
+  // Deaths by tick, so a chat line looks only at the few ticks before it.
+  const byTick = new Map<number, Candidate[]>();
+  const keep = (d: Candidate): boolean => {
+    if (deaths.length >= MAX_DEATHS) return false;
+    deaths.push(d);
+    const list = byTick.get(d.tick);
+    if (list) list.push(d);
+    else byTick.set(d.tick, [d]);
+    return true;
+  };
+  const near = function* (tick: number): Generator<Candidate> {
+    for (let t = tick - CHAT_BEFORE; t <= tick + CHAT_AFTER; t++) yield* byTick.get(t) ?? [];
+  };
   const lastOf = new Map<string, { death: Candidate; tick: number }>();
   for (const c of cands) {
     const k = c.key ?? '';
@@ -266,7 +286,7 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       continue;
     }
     const d = { ...c };
-    deaths.push(d);
+    if (!keep(d)) break;
     lastOf.set(k, { death: d, tick: c.tick });
   }
 
@@ -274,10 +294,9 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
   const meName = names.get('me');
   for (const cd of chatDeaths) {
     const isMe = cd.name == null || (meName != null && nameKey(cd.name) === nameKey(meName));
-    const inWindow = (d: Candidate) => d.tick >= cd.tick - CHAT_BEFORE && d.tick <= cd.tick + CHAT_AFTER;
     let best: Candidate | null = null;
-    for (const d of deaths) {
-      if (!inWindow(d) || d.npcId >= 0) continue;
+    for (const d of near(cd.tick)) {
+      if (d.npcId >= 0) continue;
       if (isMe ? d.key !== 'me' : d.key === 'me') continue;
       const known = d.name ?? (d.key ? names.get(d.key) : undefined);
       if (!isMe && known && nameKey(known) !== nameKey(cd.name!)) continue;
@@ -289,14 +308,14 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       continue;
     }
     // Told twice ("Target killed: X!" and a broadcast): one death.
-    const twice = deaths.find((d) => d.chat && inWindow(d) && (isMe ? d.key === 'me' : d.name != null && nameKey(d.name) === nameKey(cd.name!)));
+    let twice = false;
+    for (const d of near(cd.tick)) if (d.chat && (isMe ? d.key === 'me' : d.name != null && nameKey(d.name) === nameKey(cd.name!))) twice = true;
     if (twice) continue;
-    deaths.push({ tick: cd.tick, key: isMe ? 'me' : null, npcId: -1, name: isMe ? null : cd.name, tie: cd.tie, chat: true });
+    keep({ tick: cd.tick, key: isMe ? 'me' : null, npcId: -1, name: isMe ? null : cd.name, tie: cd.tie, chat: true });
   }
 
   return deaths
     .sort((a, b) => a.tick - b.tick)
-    .slice(0, MAX_DEATHS)
     .map((d) => {
       const me = d.key === 'me';
       if (d.npcId >= 0) {

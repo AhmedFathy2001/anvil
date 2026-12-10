@@ -293,3 +293,21 @@ test('deaths: one already showing on the first tick counts for a clip, not for a
   // Junk never throws.
   assert.deepEqual(replayDeaths([['x'], [1, 0, 'bad', null, null, { chat: 'no', w773: 5 }]] as unknown as unknown[][]), []);
 });
+
+test('deaths: a forged tape (50k death lines, 5k players falling) is capped and read quickly', () => {
+  const frames: unknown[][] = [];
+  let line = 0;
+  for (let i = 0; i < 1300; i++) {
+    const actors = i < 13 ? Array.from({ length: 400 }, (_, k) => row(`p${i * 400 + k}`, { anim: 836, hp: 0 })) : [row('me')];
+    const chat = Array.from({ length: 40 }, () => [0, '', `Pk${line++ % 99999} has died.`]);
+    frames.push(tick(i, actors, { chat, w773: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'Pk1<br>Pk2']] }));
+  }
+  assert.ok(line >= 50_000);
+  const t0 = performance.now();
+  const deaths = replayDeaths(frames);
+  const ev = replayEvents(frames);
+  const ms = performance.now() - t0;
+  assert.ok(deaths.length <= 300, `${deaths.length} deaths`);
+  assert.ok(ev.filter((e) => e.kind === 'death').length <= 300);
+  assert.ok(ms < 2000, `${Math.round(ms)} ms`);
+});
