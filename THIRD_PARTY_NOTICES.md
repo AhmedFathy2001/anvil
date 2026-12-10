@@ -78,6 +78,17 @@ library (`HitSplatLoader`).
 - **Licence:** BSD-2-Clause, Copyright (c) 2020, Hexagon <hexagon@fking.work> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: item icon rasteriser
+
+`src/lib/replay3d/hud/iconRaster.ts` (flat, Gouraud and textured triangle fills) is a port of
+RuneLite's cache item renderer (`Graphics3D`), and the item sprite composition, model projection,
+depth/priority face order and integer lighting in `src/lib/replay3d/hud/itemIcon.ts` follow its
+`ItemSpriteFactory` and `Model`, so item icons come out as the game client draws them.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `cache/src/main/java/net/runelite/cache/item/`
+- **Licence:** BSD-2-Clause, Copyright (c) 2018, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
 ## 3D replay viewer: map element decoder
 
 `decodeMapElementSprite` in `src/lib/replay3d/hud/minimap.ts` reads map element configs (config group
