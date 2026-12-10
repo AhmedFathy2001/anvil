@@ -16,7 +16,7 @@ import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
-import { prayerOn, recentXp, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
+import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
@@ -522,7 +522,7 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const f = t - i;
   const tick = timeline[i];
   // The interface as it stood on the client frame (newer recordings), else as at the tick.
-  const st = sampleAt(tick.subs, f)?.state ?? tick;
+  const st = sampleAt(subStates(tick), f)?.state ?? tick;
   const interact = sampleAt(tick.interact, f)?.v ?? null;
   return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact };
 }

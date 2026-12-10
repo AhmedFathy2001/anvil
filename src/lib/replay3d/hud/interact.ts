@@ -17,6 +17,8 @@ export const MENU_BACKGROUND = 0x5d5447;
 const TITLE = 'Choose Option';
 export const ROW_H = 15;
 const DRAG_ALPHA = 128;
+/** The last surface drawn for each sample: its menu with that row hovered (-1 none), or its mouseover text (-2). */
+const drawn = new WeakMap<HudInteract, { hover: number; sf: Surface }>();
 
 /** An entry's text as the menu shows it: the option, then the target when there is one. */
 export const entryText = ([option, target]: readonly [string, string]) => (target ? `${option} ${target}` : option);
@@ -71,15 +73,28 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
   }
   const f = a.font(FONT.B12);
   if (!f) return out;
+  // Never bigger than the recorded canvas (replays are untrusted), drawn once per sample (and hovered row).
+  const [cw, ch] = frame.state.ui?.canvas ?? [765, 503];
   const text = mouseoverText(ix);
   if (text) {
-    const w = f.taggedWidth(text) + 2;
-    const sf = new Surface(w + 4, 20);
-    f.drawTagged(sf, text, 4, 15, 0xffffff, 0x000000);
-    out.push({ x: 0, y: 0, surface: sf });
+    let m = drawn.get(ix);
+    if (!m || m.hover !== -2) {
+      const sf = new Surface(Math.min(cw, f.taggedWidth(text) + 6), 20);
+      f.drawTagged(sf, text, 4, 15, 0xffffff, 0x000000);
+      drawn.set(ix, (m = { hover: -2, sf }));
+    }
+    out.push({ x: 0, y: 0, surface: m.sf });
   }
   if (ix.menu) {
-    const { w, h } = menuSize(f, ix.menu.entries);
+    const size = menuSize(f, ix.menu.entries);
+    const w = Math.min(cw, size.w);
+    const h = Math.min(ch, size.h);
+    const hover = p ? menuRowAt(ix.menu, w, ix.menu.entries.length, p.x, p.y) : -1;
+    const m = drawn.get(ix);
+    if (m && m.hover === hover) {
+      out.push({ x: ix.menu.x, y: ix.menu.y, surface: m.sf });
+      return out;
+    }
     const sf = new Surface(w, h);
     sf.fillRect(0, 0, w, h, MENU_BACKGROUND);
     sf.fillRect(1, 1, w - 2, 16, 0x000000);
@@ -88,8 +103,8 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
     sf.fillRect(1, 18, 1, h - 19, 0x000000);
     sf.fillRect(w - 2, 18, 1, h - 19, 0x000000);
     f.drawTagged(sf, TITLE, 3, 14, MENU_BACKGROUND, -1);
-    const hover = p ? menuRowAt(ix.menu, w, ix.menu.entries.length, p.x, p.y) : -1;
     ix.menu.entries.forEach((e, i) => f.drawTagged(sf, entryText(e), 3, 31 + i * ROW_H, i === hover ? 0xffff00 : 0xffffff, 0x000000));
+    drawn.set(ix, { hover, sf });
     out.push({ x: ix.menu.x, y: ix.menu.y, surface: sf });
   }
   return out;

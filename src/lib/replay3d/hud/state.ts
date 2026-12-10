@@ -78,9 +78,14 @@ export interface HudState {
   /**
    * The interface as it changed on the client frames before the next tick (newer recordings: `wf`), each
    * from `at` (0-1 of the way to the next tick): the client answers a click, a key or the wheel on its
-   * next frame, not at the next tick.
+   * next frame, not at the next tick. Raw (the tick's lists and the changes): subStates builds them.
    */
-  subs?: readonly { at: number; state: HudState }[];
+  between?: {
+    lists: ReadonlyMap<string, unknown[]>;
+    changes: readonly { at: number; change: Record<string, unknown> }[];
+    tick: number;
+    npcOf: (index: number) => number;
+  };
   /** The menu, mouseover text and item selected or dragged over the tick (newer recordings: `ix`), from `at` on. */
   interact?: readonly { at: number; v: HudInteract | null }[];
 }
@@ -534,21 +539,35 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
 const MAX_SUBS = 30;
 const MAX_PARTS = 3000;
 const MAX_INTERACT = 60;
+/** Lists one change may touch: the open interfaces at most, and `sl` and `wo`. */
+const MAX_CHANGE_KEYS = MAX_UI_GROUPS + 2;
+/** Parts one change may parse, summed over its lists (a forged recording can't make each re-parse huge). */
+export const MAX_CHANGE_PARTS = 6000;
+/** Ticks whose states between ticks are kept built (the one drawn, and a few either side while scrubbing). */
+const SUB_TICKS_KEPT = 8;
+/** Menu entries kept (the client's menu holds far fewer). */
+export const MAX_MENU_ENTRIES = 64;
 const isList = (k: string) => k === 'sl' || /^w\d{1,5}$/.test(k);
 
 /**
  * One `wf` change applied to the interface's lists as recorded (`lists`, updated): `wo` whole, `sl` and
  * each interface as [kept from the start, kept from the end, the parts between]. The patch to apply.
  */
-export function spliceLists(lists: Map<string, unknown[]>, change: Record<string, unknown>): HudPatch {
+export function spliceLists(lists: Map<string, unknown[]>, change: Record<string, unknown>, budget = { left: MAX_CHANGE_PARTS }): HudPatch {
   const patch: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(change).slice(0, 300)) {
+  let keys = 0;
+  for (const k in change) {
+    if (keys++ >= MAX_CHANGE_KEYS) break;
+    const v = change[k];
     if (k === 'wo') patch.wo = v;
     else if (isList(k) && Array.isArray(v) && v.length === 3 && Array.isArray(v[2])) {
       const was = lists.get(k) ?? [];
       const keep = Math.max(0, Math.min(was.length, int(v[0])));
       const tail = Math.max(0, Math.min(was.length - keep, int(v[1])));
       const list = [...was.slice(0, keep), ...v[2].slice(0, MAX_PARTS), ...was.slice(was.length - tail)].slice(0, MAX_PARTS);
+      // Every list applied is parsed whole: charged to the change's budget, the rest of the change left out.
+      if (list.length > budget.left) break;
+      budget.left -= list.length;
       lists.set(k, list);
       patch[k] = list;
     }
@@ -562,14 +581,14 @@ const spot = (v: unknown) => (Array.isArray(v) && v.length >= 3 ? { x: clampInt(
 /** One `ix` sample's state ([menu [x, y] or 0, entries, [option, target, ...], selected or 0, dragged or 0]), or null when it isn't one. */
 export function parseInteract(v: unknown): HudInteract | null {
   if (!Array.isArray(v) || v.length < 5 || !Array.isArray(v[2])) return null;
-  const texts = v[2].slice(0, 2 * 512);
+  const texts = v[2].slice(0, 2 * MAX_MENU_ENTRIES);
   const pairs: [string, string][] = [];
   for (let i = 0; i + 1 < texts.length; i += 2) pairs.push(pair(texts[i], texts[i + 1]));
   const m = v[0];
   const open = Array.isArray(m) && m.length >= 2;
   return {
     menu: open ? { x: clampInt(m[0], -UI_BOUND, UI_BOUND), y: clampInt(m[1], -UI_BOUND, UI_BOUND), entries: pairs } : null,
-    count: clampInt(v[1], 0, 512),
+    count: clampInt(v[1], 0, 1 << 16),
     top: !open && pairs.length ? pairs[0] : null,
     selected: spot(v[3]),
     dragged: spot(v[4]),
@@ -588,7 +607,7 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
   let shown: HudInteract | null = null;
   for (let i = 0; i < out.length; i++) {
     const p = framePatch(frames[i]);
-    if (p) for (const [k, v] of Object.entries(p)) if (isList(k) && Array.isArray(v)) lists.set(k, v);
+    if (p) for (const [k, v] of Object.entries(p)) if (isList(k) && Array.isArray(v) && (lists.has(k) || lists.size < MAX_CHANGE_KEYS * 4)) lists.set(k, v);
     const next = frames[i + 1];
     const np = framePatch(next);
     const wall = next ? Number(next[0]) - Number(frames[i][0]) : 0;
@@ -596,17 +615,15 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
     const raw = (np ?? {}) as { wf?: unknown; ix?: unknown };
     let extra: Partial<HudState> | null = null;
     if (Array.isArray(raw.wf)) {
-      const now = new Map(lists);
-      const subs: { at: number; state: HudState }[] = [];
-      let st: HudState = { ...out[i], scrollSamples: undefined };
+      // Kept raw: a tick's states between ticks are built when it is drawn (subStates), a few ticks at a time.
+      const changes: { at: number; change: Record<string, unknown> }[] = [];
       for (const e of raw.wf.slice(0, MAX_SUBS)) {
         if (!Array.isArray(e) || typeof e[0] !== 'number' || !e[1] || typeof e[1] !== 'object' || Array.isArray(e[1])) continue;
         const at = Math.max(0, Math.min(1, e[0] / wall));
-        if (subs.length && at < subs[subs.length - 1].at) continue;
-        st = { ...applyHudPatch(st, spliceLists(now, e[1] as Record<string, unknown>), i, npcIndexOf(frames[i])), xp: out[i].xp, sounds: out[i].sounds };
-        subs.push({ at, state: st });
+        if (changes.length && at < changes[changes.length - 1].at) continue;
+        changes.push({ at, change: e[1] as Record<string, unknown> });
       }
-      if (subs.length) extra = { subs };
+      if (changes.length) extra = { between: { lists: new Map(lists), changes, tick: i, npcOf: npcIndexOf(frames[i]) } };
     }
     const samples: { at: number; v: HudInteract | null }[] = [{ at: 0, v: shown }];
     if (Array.isArray(raw.ix))
@@ -619,6 +636,33 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
     if (samples.length > 1 || shown) extra = { ...extra, interact: samples };
     if (extra) out[i] = { ...out[i], ...extra };
   }
+}
+
+const built = new Map<HudState, { at: number; state: HudState }[]>();
+
+/**
+ * A tick's interface as it stood after each change before the next tick (newer recordings), built on
+ * first use and kept for the last few ticks drawn. Each change parses at most MAX_CHANGE_PARTS parts.
+ */
+export function subStates(tick: HudState): readonly { at: number; state: HudState }[] {
+  const b = tick.between;
+  if (!b) return [];
+  let subs = built.get(tick);
+  if (subs) {
+    built.delete(tick);
+    built.set(tick, subs);
+    return subs;
+  }
+  subs = [];
+  const lists = new Map(b.lists);
+  let st: HudState = { ...tick, scrollSamples: undefined, between: undefined };
+  for (const { at, change } of b.changes) {
+    st = { ...applyHudPatch(st, spliceLists(lists, change), b.tick, b.npcOf), xp: tick.xp, sounds: tick.sounds };
+    subs.push({ at, state: st });
+  }
+  built.set(tick, subs);
+  while (built.size > SUB_TICKS_KEPT) built.delete(built.keys().next().value!);
+  return subs;
 }
 
 /** At most this share of an interface's pieces left for one tick reads as the client rebuilding it. */

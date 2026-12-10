@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { hudTimeline, parseInteract, parseUiItems, spliceLists as splice, type SideItem } from '../src/lib/replay3d/hud/state.ts';
+import { EMPTY_HUD, hudTimeline, MAX_CHANGE_PARTS, MAX_MENU_ENTRIES, parseInteract, parseUiItems, spliceLists as splice, subStates, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 import { drawSegments, hudFrame } from '../src/lib/replay3d/hud/draw.ts';
-import { menuRowAt, menuSize, mouseoverText } from '../src/lib/replay3d/hud/interact.ts';
+import { interactRegions, menuRowAt, menuSize, mouseoverText } from '../src/lib/replay3d/hud/interact.ts';
 
 const box = (x: number) => [3, x, 0, 4, 4, 0xff0000, 0, 1];
 const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [], [], [], ui, 0];
@@ -104,4 +104,38 @@ test("RuneLite's Bank Tags sprites are embedded whole by their negative ids", as
     assert.ok(s, `sprite ${id}`);
     assert.equal(Buffer.from(s.rgba, 'base64').length, s.w * s.h * 4);
   }
+});
+
+test('a forged recording can only make each change parse so much, and builds states lazily', () => {
+  const lists = new Map<string, unknown[]>();
+  const big = Array.from({ length: 4000 }, () => box(0));
+  // Lists of 4000 parts (each kept to 3000): past MAX_CHANGE_PARTS in all, the rest of the change is left out.
+  const patch = splice(lists, { w1: [0, 0, big], w2: [0, 0, big], w3: [0, 0, big] }) as Record<string, unknown>;
+  assert.equal((patch.w1 as unknown[]).length, 3000);
+  const kept = ['w1', 'w2', 'w3'].filter((k) => patch[k]).length;
+  assert.equal(kept, Math.floor(MAX_CHANGE_PARTS / 3000));
+  assert.equal(patch.w3, undefined);
+  // More keys than interfaces can be open: the rest ignored.
+  const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`w${i}`, [0, 0, [box(0)]]]));
+  assert.ok(Object.keys(splice(new Map(), many)).length <= 66);
+  // Between-tick states are built when asked for, not when the timeline is.
+  const frames = [frame(0, { cv: [100, 100], wo: [1], w1: [box(0)] }), frame(600, { wf: [[10, { w1: [0, 0, [box(3)]] }]] })];
+  const tl = hudTimeline(frames);
+  assert.ok(tl[0].between);
+  assert.equal(subStates(tl[0]).length, 1);
+  assert.equal(subStates(tl[0]), subStates(tl[0]));
+});
+
+test('menus are capped in entries and never drawn bigger than the canvas', () => {
+  const texts = Array.from({ length: 2000 }, (_, i) => (i % 2 ? '' : 'W'.repeat(200)));
+  const ix = parseInteract([[0, 0], 1000, texts, 0, 0])!;
+  assert.equal(ix.menu!.entries.length, MAX_MENU_ENTRIES);
+  const font = { taggedWidth: (t: string) => t.length * 7, drawTagged: () => {} };
+  const layout = { assets: { font: () => font, icon: () => undefined, selectedIcon: () => undefined }, world: undefined } as never;
+  const state = { ...EMPTY_HUD, ui: { canvas: [100, 80] as const, order: [] } };
+  const regions = interactRegions({ state, xp: [], interact: ix }, layout);
+  assert.equal(regions.length, 1);
+  assert.ok(regions[0].surface.width <= 100 && regions[0].surface.height <= 80);
+  // Drawn once per sample.
+  assert.equal(interactRegions({ state, xp: [], interact: ix }, layout)[0].surface, regions[0].surface);
 });
