@@ -505,3 +505,99 @@ export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? '';
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The host's round count, and the rules in words
+// ---------------------------------------------------------------------------------------------
+
+/** The round counts a host may pick for this many teams (the final included): 1 for two teams, else 2 up to one team out a round. */
+export function roundChoices(teamCount: number): number[] {
+  const n = Math.max(0, Math.floor(teamCount));
+  if (n <= 2) return [1];
+  const most = Math.min(ELIMINATION_MAX_ROUNDS, n - 1);
+  return Array.from({ length: most - 1 }, (_, i) => i + 2);
+}
+
+/**
+ * A cut plan with exactly `rounds` rounds (the final included), for the host's Rounds picker. The
+ * same shape as {@link cutPlan} (a share of the teams still in goes out each round, early rounds
+ * cut the most) with the share picked so the plan comes out at the asked length. When no share
+ * lands on it exactly, the cuts are spread as evenly as they go, early rounds first.
+ */
+export function cutPlanForRounds(teamCount: number, rounds: number): number[] {
+  const n = Math.max(0, Math.floor(teamCount));
+  const choices = roundChoices(n);
+  const R = Math.max(choices[0], Math.min(choices[choices.length - 1], Math.floor(rounds)));
+  if (R <= 1) return [];
+  const want = R - 1;
+  // The share that lands closest to the auto plan's feel: try the gentlest share first.
+  for (let pct = 5; pct <= 95; pct++) {
+    const share = pct / 100;
+    const cuts: number[] = [];
+    let left = n;
+    while (left > 2 && cuts.length <= want) {
+      const out = Math.max(1, Math.min(Math.ceil(left * share - 1e-9), left - 2));
+      cuts.push(out);
+      left -= out;
+    }
+    if (left === 2 && cuts.length === want) return cuts;
+  }
+  const total = n - 2;
+  const base = Math.floor(total / want);
+  const extra = total % want;
+  return Array.from({ length: want }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+export interface EliminationRuleInput {
+  /** 'team' or 'clan'. */
+  noun: string;
+  teamCount: number;
+  cuts: number[];
+  roundLabel: string;
+  tilesPerRound: number;
+  knockedOut: EliminationRules['knockedOut'];
+  draftMinutes: number;
+  undoMinutes: number;
+}
+
+/** How an elimination plays, one plain sentence a line: the board's "How it plays" and the host's preview. */
+export function eliminationRuleLines(r: EliminationRuleInput): { key: string; text: string }[] {
+  const many = `${r.noun}s`;
+  const R = r.cuts.length + 1;
+  const lines: { key: string; text: string }[] = [];
+  lines.push({
+    key: 'rounds',
+    text:
+      R === 1
+        ? `It is one round of ${r.roundLabel}: the final. The top ${r.noun} when the clock hits zero wins.`
+        : `${R} rounds of ${r.roundLabel}. Each round opens about ${r.tilesPerRound} ${r.tilesPerRound === 1 ? 'tile' : 'tiles'} and closes them when its clock hits zero.`,
+  });
+  lines.push({ key: 'reset', text: `Points reset every round. Only what your ${r.noun} does in this round, on this round's tiles, counts towards the cut.` });
+  if (R > 1) {
+    lines.push({
+      key: 'cut',
+      text: `When a round's clock hits zero, the ${many} below the red line are knocked out. ${planSentence(r.teamCount, r.cuts, many)}${r.teamCount >= 2 ? '.' : ''}`,
+    });
+  }
+  lines.push({ key: 'ties', text: 'Ties go to the higher event total, then to whoever got there first.' });
+  lines.push({ key: 'hardest', text: 'The hardest tiles open in the early rounds, so the late rounds are short and frantic. Later rounds stay sealed until they start.' });
+  if (R > 1) {
+    lines.push({
+      key: 'out',
+      text:
+        r.knockedOut === 'draft'
+          ? `Knocked out? You keep playing. Teammates back players and captains pick them, lowest ${many} first. Anyone unpicked after ${r.draftMinutes} minutes joins the lowest ${many}.`
+          : r.knockedOut === 'sit-out'
+            ? `A knocked-out ${r.noun} sits out the rest, but still gets its placing.`
+            : `Knocked out? You keep playing. You join one of the lowest ${many} straight after the cut, so the field evens out.`,
+    });
+  }
+  lines.push({ key: 'final', text: `The last round is the final: the top ${r.noun} wins. Everyone else is placed by when they went out.` });
+  if (r.undoMinutes > 0 && R > 1) lines.push({ key: 'staff', text: `Staff can hold a cut for ${ELIMINATION_HOLD_MINUTES} minutes, or undo it for ${r.undoMinutes} minutes after it lands.` });
+  return lines;
+}
+
+/** "2 players" / "1 player". */
+export function playersWord(n: number): string {
+  return `${n} ${n === 1 ? 'player' : 'players'}`;
+}

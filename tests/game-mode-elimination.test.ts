@@ -287,3 +287,33 @@ test('endOrder: survivors, then later rounds first, then place', () => {
   ]);
   assert.deepEqual(order, [7, 8, 5, 4, 3, 1, 2]);
 });
+
+test('roundChoices and cutPlanForRounds: any picked length ends in a final of 2', async () => {
+  const { roundChoices, cutPlanForRounds } = await import('../src/lib/gameModes/elimination');
+  assert.deepEqual(roundChoices(2), [1]);
+  assert.deepEqual(roundChoices(3), [2]);
+  assert.deepEqual(roundChoices(12), [2, 3, 4, 5, 6, 7, 8]);
+  for (let n = 3; n <= 40; n++) {
+    for (const R of roundChoices(n)) {
+      const cuts = cutPlanForRounds(n, R);
+      assert.equal(cuts.length + 1, R, `n=${n} R=${R}`);
+      assert.ok(cuts.every((c) => c >= 1), `n=${n} R=${R} ${cuts}`);
+      assert.equal(teamsPerRound(n, cuts).at(-1), 2, `n=${n} R=${R} ${cuts}`);
+    }
+  }
+  // The auto plan's length gives back a plan that cuts hardest early.
+  const six = cutPlanForRounds(12, 6);
+  assert.ok(six[0] >= six[six.length - 1]);
+});
+
+test('eliminationRuleLines: says the plan, the reset and where knocked-out players go', async () => {
+  const { eliminationRuleLines } = await import('../src/lib/gameModes/elimination');
+  const lines = eliminationRuleLines({ noun: 'team', teamCount: 12, cuts: cutPlan(12), roundLabel: '8 hours', tilesPerRound: 5, knockedOut: 'join-lowest', draftMinutes: 30, undoMinutes: 15 });
+  const all = lines.map((l) => l.text).join('\n');
+  assert.match(all, /6 rounds of 8 hours/);
+  assert.match(all, /12 teams: 12, 9, 6, 4, 3, then a final of 2/);
+  assert.match(all, /join one of the lowest teams/);
+  assert.ok(!all.includes(' · '));
+  const one = eliminationRuleLines({ noun: 'clan', teamCount: 2, cuts: [], roundLabel: '12 hours', tilesPerRound: 5, knockedOut: 'draft', draftMinutes: 30, undoMinutes: 15 });
+  assert.ok(one.every((l) => l.key !== 'cut' && l.key !== 'out'));
+});
