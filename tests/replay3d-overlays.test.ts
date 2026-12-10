@@ -29,9 +29,12 @@ test('wildcards: whole name, case ignored, regex characters literal', () => {
   assert.ok(matchesName(p, 'Tower guard'));
   assert.ok(matchesName(p, '(x)'));
   assert.ok(!matchesName(p, 'x'));
-  assert.ok(matchesName(p, '<col=ff0000>Banker</col>'));
+  // Names are matched with their tags, as RuneLite's WildcardMatcher gets NPC.getName().
+  assert.ok(!matchesName(p, '<col=ff0000>Banker</col>'));
+  assert.ok(matchesName([wildcard('<col=00ffff>Ancestral Glyph</col>')!], '<col=00ffff>Ancestral Glyph</col>'));
+  assert.ok(matchesName(p, 'Tower\u00a0guard'));
   assert.equal(wildcard(''), null);
-  assert.equal(wildcard('a'.repeat(65)), null);
+  assert.equal(wildcard('a'.repeat(121)), null);
 });
 
 test('ground markers: only when the plugin is on; colour, label, world tile from region', () => {

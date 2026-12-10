@@ -3,10 +3,15 @@
  * over the scene (paint.ts). The playback owns one and draws it on its 2D layer.
  */
 import type { ReplayCache } from '../cache';
-import { paintPluginOverlays, type OverlayActor, type OverlayWorld } from './paint';
+import { instancesByTick } from '../instance';
+import { hpHudTimeline, monsterHpTimeline } from './health';
+import type { NpcInfo } from './npcs';
+import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
+import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
 import { pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
-export { convexHull, paintPluginOverlays, type OverlayActor, type OverlayWorld } from './paint';
+export { convexHull, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
+export { HealthBars, opponentAt, prefetchHealthBars } from './health';
 export * from './parse';
 
 export interface PluginOverlays {
@@ -15,6 +20,11 @@ export interface PluginOverlays {
   /** The actors' true tiles on tick `i` (key -> south-west world tile). */
   trueTiles(i: number): ReadonlyMap<string, [number, number]>;
   paint: typeof paintPluginOverlays;
+  paintOpponent: typeof paintOpponentInfo;
+  /** The instance, Monster HP's health per NPC and the boss hud on tick `i`. */
+  frame(i: number): OverlayFrame;
+  /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
+  lastBar(key: string, i: number): [number, number] | null;
 }
 
 /** For a replay's frames, or null when it recorded no plugin settings. */
@@ -22,6 +32,9 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   const tl = pluginTimeline(frames);
   if (!tl) return null;
   const tiles = new Map<number, Map<string, [number, number]>>();
+  let instances: ReturnType<typeof instancesByTick> | null = null;
+  let hud: ReturnType<typeof hpHudTimeline> | null = null;
+  let hp: ReturnType<typeof monsterHpTimeline> | null = null;
   const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
   return {
     at: (i) => tl[clamp(i)],
@@ -43,6 +56,23 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       return m;
     },
     paint: paintPluginOverlays,
+    paintOpponent: paintOpponentInfo,
+    frame(i) {
+      const k = clamp(i);
+      instances ??= instancesByTick(frames);
+      hud ??= hpHudTimeline(frames);
+      // Monster HP's per-NPC memory only when a tick asks for it with the plugin on.
+      if (!hp && tl[k].settings.monsterHp) hp = monsterHpTimeline(frames);
+      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null };
+    },
+    lastBar(key, i) {
+      for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {
+        const acts = frames[k]?.[2];
+        if (!Array.isArray(acts)) continue;
+        for (const a of acts) if (Array.isArray(a) && a[0] === key && typeof a[9] === 'number' && a[9] > 0 && typeof a[8] === 'number') return [a[8], a[9]];
+      }
+      return null;
+    },
   };
 }
 
@@ -53,7 +83,7 @@ export function cursorStyleAt(o: PluginOverlays | null, i: number): CursorStyle 
 
 /** Cache lookups the painter needs, each kept once. */
 export function overlayTypes(cache: ReplayCache): Pick<OverlayWorld, 'npc' | 'loc'> {
-  const npcs = new Map<number, { name: string; size: number; follower: boolean } | null>();
+  const npcs = new Map<number, NpcInfo | null>();
   const locs = new Map<number, { sizeX: number; sizeY: number } | null>();
   return {
     npc(id) {
@@ -76,7 +106,21 @@ export function overlayTypes(cache: ReplayCache): Pick<OverlayWorld, 'npc' | 'lo
               }
             }
           }
-          npcs.set(id, { name, size: t.size, follower: t.isFollower });
+          const param = (k: number) => t.params?.get(k);
+          const hpName = param(510);
+          const hp = t.stats?.[3] ?? 1;
+          npcs.set(id, {
+            name,
+            size: t.size,
+            follower: t.isFollower,
+            interactable: t.isInteractable,
+            attack: (t.actions ?? []).some((a) => a === 'Attack'),
+            deathExclude: Number(param(PARAM_DEATH_HIDER_EXCLUDE) ?? 0) !== 0,
+            // Unset stats read 1: no hitpoints known (RuneLite's NPC data has none for such NPCs either).
+            hitpoints: hp > 1 || t.combatLevel > 0 ? hp : null,
+            hpName: typeof hpName === 'string' && hpName ? hpName : null,
+            combatLevel: t.combatLevel,
+          });
         } catch {
           npcs.set(id, null);
         }
