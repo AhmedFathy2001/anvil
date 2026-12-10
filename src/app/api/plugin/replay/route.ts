@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 
-import { verifyPluginTokenUser } from '@/lib/auth';
+import { resolvePluginMember, verifyPluginTokenUser } from '@/lib/auth';
 import { REPLAY_MAX_BYTES, storeReplay } from '@/lib/clipReplay';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { CLAN_KIND_HEADER, CLAN_SLUG_HEADER } from '@/lib/requestHeaderProof';
+import { storeLiveBatch } from '@/lib/liveStream';
+import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
 import { storeSessionChunk } from '@/lib/replaySession';
 import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/lib/replaySessionRules';
 
@@ -17,6 +20,9 @@ import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/li
  * its token is "s<start ms>.<seq>.<end>.<raid>" instead (lib/replaySessionRules), never one the site
  * issued; the plugin user and character it comes from own it. 200 { session, dup } kept (a repeat
  * answers dup), 409 the session is closed or full, 410 another character's.
+ *
+ * A live stream's batch too (the plugin's "Go live", every 2 ticks): token "l<start ms>.<seq>.<end>.<key>"
+ * (lib/liveStreamRules). 200 { live: <watch key>, dup }, 409 ended or Clips off, 410 another character's.
  */
 export async function POST(request: Request) {
   const auth = await verifyPluginTokenUser(request);
@@ -25,6 +31,7 @@ export async function POST(request: Request) {
   if (foreign) return foreign;
   const token = request.headers.get('x-replay-token');
   if (token && isSessionToken(token)) return sessionChunk(request, auth.userId, token);
+  if (token && isLiveToken(token)) return liveBatch(request, auth.userId, token);
   const limit = await rateLimit(request, `plugin-replay:${auth.userId}`, { limit: 10, windowMs: 60_000 });
   if (!limit.ok) return NextResponse.json({ error: 'Too many replays' }, { status: 429, headers: rateLimitHeaders(limit) });
   if (!token) return NextResponse.json({ error: 'No replay token' }, { status: 400 });
@@ -51,6 +58,40 @@ async function sessionChunk(request: Request, userId: number, token: string) {
   if (!character || character.userId !== userId) return NextResponse.json({ error: 'No character' }, { status: 409 });
   const r = await storeSessionChunk(t, userId, character.accountId, body);
   return r.ok ? NextResponse.json({ session: r.sessionId, dup: r.dup }) : NextResponse.json({ error: r.error }, { status: r.status });
+}
+
+/**
+ * Who a live batch is from: the plugin user's own character (and the clan it is played in), checked
+ * once a minute per login and character here rather than on every batch (one comes every 1.2 s).
+ */
+const liveWho = new Map<string, { at: number; who: { accountId: number; clanId: number | null } | null }>();
+
+async function liveCharacter(request: Request, userId: number) {
+  const id = `${userId}|${request.headers.get('X-RSN') ?? ''}|${request.headers.get('X-Account-Hash') ?? ''}|${request.headers.get('host') ?? ''}|${request.headers.get(CLAN_SLUG_HEADER) ?? ''}|${request.headers.get(CLAN_KIND_HEADER) ?? ''}`;
+  const hit = liveWho.get(id);
+  if (hit && Date.now() - hit.at < 60_000) return hit.who;
+  const member = await resolvePluginMember(request).catch(() => null);
+  const character = member ?? (await resolvePluginCharacter(request));
+  const who = character && character.userId === userId ? { accountId: character.accountId, clanId: member?.clanId ?? null } : null;
+  if (liveWho.size > 5_000) liveWho.clear();
+  liveWho.set(id, { at: Date.now(), who });
+  return who;
+}
+
+/** A live batch: about 50 a minute from one client, capped per person; the same size caps as a session chunk. */
+async function liveBatch(request: Request, userId: number, token: string) {
+  const limit = await rateLimit(request, `plugin-live:${userId}`, { limit: LIVE_BATCHES_PER_MIN, windowMs: 60_000 });
+  if (!limit.ok) return NextResponse.json({ error: 'Too many batches' }, { status: 429, headers: rateLimitHeaders(limit) });
+  const t = parseLiveToken(token, Date.now());
+  if (!t) return NextResponse.json({ error: 'Bad live token' }, { status: 400 });
+  if (Number(request.headers.get('content-length') || 0) > LIVE_BATCH_MAX_BYTES) return NextResponse.json({ error: 'Batch too large' }, { status: 413 });
+  const body = await readCapped(request, LIVE_BATCH_MAX_BYTES);
+  if (!body) return NextResponse.json({ error: 'Batch too large' }, { status: 413 });
+  // A stream is always of one character: one the plugin user plays.
+  const who = await liveCharacter(request, userId);
+  if (!who) return NextResponse.json({ error: 'No character' }, { status: 409 });
+  const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body);
+  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 
 /** The body, or null once it passes `max` bytes (reading stops there). */

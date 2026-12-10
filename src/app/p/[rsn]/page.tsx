@@ -9,6 +9,7 @@ import { profileLinkState } from '@/lib/profileLink';
 import { configuredOrigin } from '@/lib/request-origin';
 import { getAccountProfile } from '@/lib/memberProfile';
 import CharacterProfile from '@/components/character/CharacterProfile';
+import LiveStreams from '@/components/live/LiveStreams';
 import ReportButton from '@/components/ReportButton';
 
 export const dynamic = 'force-dynamic';
@@ -103,6 +104,9 @@ export default async function CharacterPage({
   // persona, competition history or moments — those are a clan's, and this page has no clan behind it.
   return (
     <div className="mx-auto w-full max-w-5xl">
+      <div className="mb-3 px-4 sm:px-0">
+        <LiveStreams where={{ accountIds: [character.accountId] }} place={{ clanId: null, insider: false }} />
+      </div>
       <CharacterProfile context={{ kind: 'public', character, profile }} viewer={session} link={link} progressTab={progressTab} />
       {/* To Anvil staff, never the player (lib/platformReports). Signed in, and not your own. */}
       {session?.userId && !character.viewerOwns && (

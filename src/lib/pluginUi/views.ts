@@ -77,8 +77,9 @@ import { tripEntryUi } from './tripUi';
 import { type RecState, recCard, recSlot } from './recUi';
 import { getNotifyPrefs, setNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { mySessions } from '@/lib/replaySession';
+import { myLiveStream } from '@/lib/liveStream';
 import { targetLabel } from '@/lib/tripTargetStore';
-import { hasGuidesPanel, hasFeedTab, hasLogSearch, hasPanelImages, hasRecAction, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
+import { hasGuidesPanel, hasFeedTab, hasLiveAction, hasLogSearch, hasPanelImages, hasRecAction, hasTabArgs, hasTabLinks, hasTenureGlyphs, loadPanelPlayerCard, lookupPlayerCard, pluginStaff, viewerPlayerId, visibleClan } from './load';
 import { LAB_CLAN_SLUG } from '@/lib/lab';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { clanBoostLevels } from '@/lib/clanBoosts';
@@ -241,7 +242,7 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
         afterTop: challenges.length ? [h2hUi(challenges)] : [],
         tint: (await supporterInksForRsns([me.rsn]).catch(() => null))?.get(me.rsn)?.color ?? null,
         // Session recording first: Start and Stop without digging.
-        above: [...(ownership ? [ownership] : []), ...(owner && hasRecAction(request) ? [await recState(owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [])],
+        above: [...(ownership ? [ownership] : []), ...(owner && hasRecAction(request) ? [await recState(request, owner.userId, null, localRecAt(request)).then(recSlot).catch(() => null)].filter((n): n is Node => !!n) : [])],
         // The guides card (pluginUi/guidesView): the route followed, else recent guides; none when empty.
         // The pre-trip check's way in: the next-trip target, else "Pre-trip check ›".
         below: [
@@ -255,25 +256,38 @@ async function youView(request: Request, note: string | null = null): Promise<Vi
   return { ui: character ? cardUi : col([...(ownership ? [ownership] : []), cardUi, goalsNode], { gap: 8 }) };
 }
 
-/** The session recording card (pluginUi/recUi): Clips on, and the newest session still taking parts. */
-async function recState(userId: number, asked: RecState['asked'], localAt: number | null): Promise<RecState> {
-  const [prefs, [last]] = await Promise.all([getNotifyPrefs(userId), mySessions(userId, 1)]);
+/** The session recording card (pluginUi/recUi): Clips on, and the newest session still taking parts; with the live stream for a plugin that streams. */
+async function recState(request: Request, userId: number, asked: RecState['asked'], localAt: number | null, liveAsked: 'on' | 'off' | null = null): Promise<RecState> {
+  const streams = hasLiveAction(request);
+  const [prefs, [last], stream] = await Promise.all([getNotifyPrefs(userId), mySessions(userId, 1), streams ? myLiveStream(userId).catch(() => null) : null]);
   const live = last?.live ? { id: last.id, startedAtMs: Date.parse(last.startedAt) } : null;
-  return { clipsOn: prefs.clips.on, live, asked, localAt, now: Date.now() };
+  return {
+    clipsOn: prefs.clips.on,
+    live,
+    asked,
+    localAt,
+    now: Date.now(),
+    ...(streams
+      ? { stream: { localAt: localStamp(request, 'liveAt'), live: stream, asked: liveAsked, withRec: prefs.clips.liveWithRec, delay: prefs.clips.liveDelay, visibility: prefs.clips.liveVis } }
+      : {}),
+  };
 }
 
-/** The plugin's own recording, when it says (`recAt`: when it started, 0 for none); null when it doesn't. */
-function localRecAt(request: Request): number | null {
-  const v = new URL(request.url).searchParams.get('recAt');
+/** The plugin's own recording or stream, when it says (`recAt` / `liveAt`: when it started, 0 for none); null when it doesn't. */
+function localStamp(request: Request, name: 'recAt' | 'liveAt'): number | null {
+  const v = new URL(request.url).searchParams.get(name);
   const n = v == null ? NaN : Number(v);
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
-/** The card again after Start or Stop (`rec`: what was just asked). */
+const localRecAt = (request: Request) => localStamp(request, 'recAt');
+
+/** The card again after Start or Stop (`rec`: what was just asked), or Go live and End stream (`live`). */
 async function recView(request: Request, a: Args): Promise<View> {
   const owner = await ownedAccount(request);
   if (!owner || !hasRecAction(request)) return { ui: gap(0) };
-  return { ui: recCard(await recState(owner.userId, a.rec === '1' ? 'on' : a.rec === '0' ? 'off' : null, localRecAt(request))) };
+  const asked = (v: string | undefined) => (v === '1' ? 'on' : v === '0' ? 'off' : null);
+  return { ui: recCard(await recState(request, owner.userId, asked(a.rec), localRecAt(request), asked(a.live))) };
 }
 
 /** Start or Stop pressed in the plugin (it already started or stopped): Record session on Anvil follows. */
@@ -285,7 +299,7 @@ async function recSetAct(request: Request, a: Args): Promise<View> {
   const on = a.on === 'true' || a.on === '1';
   const prefs = await getNotifyPrefs(owner.userId);
   if (prefs.clips.session !== on) await setNotifyPrefs(owner.userId, { ...prefs, clips: { ...prefs.clips, session: on } });
-  return { ui: recCard(await recState(owner.userId, on ? 'on' : 'off', null)) };
+  return { ui: recCard(await recState(request, owner.userId, on ? 'on' : 'off', null)) };
 }
 
 /** The played character's head-to-head challenges (lib/h2h), when it is yours. */
