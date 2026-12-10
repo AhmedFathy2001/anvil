@@ -21,6 +21,15 @@ type Score = {
   madShifted: number;
   stdReal: number;
   stdOurs: number;
+  cells?: {
+    n: number;
+    missing: number;
+    extra: number;
+    bad: number;
+    dark: number;
+    bright: number;
+  };
+  hot?: [number, number] | null;
   kind: string | null;
 };
 type FrameRow = Record<string, unknown> & {
@@ -69,8 +78,10 @@ interface DiffClass {
 const r1 = (n: number) => Math.round(n * 10) / 10;
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
 function noteOf(s: Score): string {
-  return `ssim ${r3(s.ssim)}, mismatch ${Math.round(s.mismatch * 100)}%, luma ${s.dLuma > 0 ? "+" : ""}${r1(s.dLuma)}, chroma ${r1(s.dChroma)}, detail x${r3(s.detail)}, shift ${s.shift.join(",")} (mad ${r1(s.mad)} -> ${r1(s.madShifted)}), std real ${r1(s.stdReal)} ours ${r1(s.stdOurs)}`;
+  return `ssim ${r3(s.ssim)}, mismatch ${Math.round(s.mismatch * 100)}%, luma ${s.dLuma > 0 ? "+" : ""}${r1(s.dLuma)}, chroma ${r1(s.dChroma)}, detail x${r3(s.detail)}, shift ${s.shift.join(",")} (mad ${r1(s.mad)} -> ${r1(s.madShifted)}), std real ${r1(s.stdReal)} ours ${r1(s.stdOurs)}${s.cells ? `, cells missing ${pct(s.cells.missing)} extra ${pct(s.cells.extra)} bad ${pct(s.cells.bad)} dark ${pct(s.cells.dark)} bright ${pct(s.cells.bright)}` : ""}${s.hot ? `, around ${s.hot.join(",")}` : ""}`;
 }
 
 export function classify(rows: FrameRow[]): DiffClass[] {

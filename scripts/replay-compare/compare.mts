@@ -117,7 +117,14 @@ export function regionsOf(s: Sidecar): Region[] {
     add("tabs", { x: x - 26, y: y - 38, w: w + 52, h: 38 });
     add("tabs", { x: x - 26, y: y + h, w: w + 52, h: H - (y + h) });
   }
+  // Mouseover text and RuneLite's top-left overlays, and the info boxes column under them (down to the chatbox).
   add("top-left", { x: 0, y: 0, w: 200, h: 230 });
+  add("top-left", {
+    x: 0,
+    y: 230,
+    w: 90,
+    h: (chat ? chat.bounds[1] : H - 165) - 230,
+  });
   const xp = mount(122);
   if (xp) {
     const [x, y, w] = xp.bounds;
@@ -144,6 +151,17 @@ export interface RegionScore {
   /** Mean abs luma diff unshifted, and at the best shift. */
   mad: number;
   madShifted: number;
+  /** 24-px cells: share where real has detail ours lacks, the reverse, structurally different, much darker/brighter. */
+  cells: {
+    n: number;
+    missing: number;
+    extra: number;
+    bad: number;
+    dark: number;
+    bright: number;
+  };
+  /** Centre of the cells that differ most (frame pixels), null when none do. */
+  hot: [number, number] | null;
   kind: string | null;
 }
 
@@ -253,6 +271,8 @@ function scoreRegion(
       shift: [0, 0],
       mad: 0,
       madShifted: 0,
+      cells: { n: 0, missing: 0, extra: 0, bad: 0, dark: 0, bright: 0 },
+      hot: null,
       kind: null,
     };
   const mr = sy / n;
@@ -322,7 +342,69 @@ function scoreRegion(
         best = [dx, dy];
       }
     }
+  // 24-px cells: where in the region it differs, and how.
+  const cells = { n: 0, missing: 0, extra: 0, bad: 0, dark: 0, bright: 0 };
+  let hx = 0;
+  let hy = 0;
+  let hk = 0;
+  const CS = 24;
+  for (let cy = box.y; cy + CS <= box.y + box.h; cy += CS)
+    for (let cx = box.x; cx + CS <= box.x + box.w; cx += CS) {
+      let k = 0;
+      let a = 0;
+      let b = 0;
+      let aa = 0;
+      let bb = 0;
+      let ab = 0;
+      let ga = 0;
+      let gb = 0;
+      for (let y = cy; y < cy + CS; y++)
+        for (let x = cx; x < cx + CS; x++) {
+          const p = y * W + x;
+          if (!inR(p)) continue;
+          k++;
+          const r = real.Y[p];
+          const o = ours.Y[p];
+          a += r;
+          b += o;
+          aa += r * r;
+          bb += o * o;
+          ab += r * o;
+          if (x + 1 < W && y + 1 < H) {
+            ga += Math.abs(real.Y[p + 1] - r) + Math.abs(real.Y[p + W] - r);
+            gb += Math.abs(ours.Y[p + 1] - o) + Math.abs(ours.Y[p + W] - o);
+          }
+        }
+      if (k < CS * CS * 0.7) continue;
+      cells.n++;
+      const ma = a / k;
+      const mb = b / k;
+      const va = aa / k - ma * ma;
+      const vb = bb / k - mb * mb;
+      const cov = ab / k - ma * mb;
+      const cs =
+        ((2 * ma * mb + C1) * (2 * cov + C2)) /
+        ((ma * ma + mb * mb + C1) * (va + vb + C2));
+      ga /= k;
+      gb /= k;
+      let flagged = false;
+      if (ga > 6 && gb < 0.35 * ga) (cells.missing++, (flagged = true));
+      else if (gb > 6 && ga < 0.35 * gb) (cells.extra++, (flagged = true));
+      if (cs < 0.3) (cells.bad++, (flagged = true));
+      if (mb - ma < -25) (cells.dark++, (flagged = true));
+      else if (mb - ma > 25) (cells.bright++, (flagged = true));
+      if (flagged) {
+        hx += cx + CS / 2;
+        hy += cy + CS / 2;
+        hk++;
+      }
+    }
+  if (cells.n)
+    for (const key of ["missing", "extra", "bad", "dark", "bright"] as const)
+      cells[key] = Math.round((cells[key] / cells.n) * 1000) / 1000;
   const score: RegionScore = {
+    cells,
+    hot: hk ? [Math.round(hx / hk), Math.round(hy / hk)] : null,
     n,
     mismatch: mis / n,
     ssim: blocks ? ss / blocks : 1,
@@ -343,20 +425,32 @@ function scoreRegion(
 /** Below these the region counts as different. */
 export const SSIM_BAD = { ui: 0.8, game: 0.55 };
 export const MISMATCH_BAD = { ui: 0.12, game: 0.35 };
+/** Share of a region's cells that, flagged one way, make it count as different. */
+export const CELLS_BAD = 0.08;
 
 /** What kind of difference a region reads as, null when it reads as the same. */
 export function kindOf(s: RegionScore, isGame: boolean): string | null {
+  const c = s.cells;
   const bad =
     s.ssim < (isGame ? SSIM_BAD.game : SSIM_BAD.ui) ||
-    s.mismatch > (isGame ? MISMATCH_BAD.game : MISMATCH_BAD.ui);
+    s.mismatch > (isGame ? MISMATCH_BAD.game : MISMATCH_BAD.ui) ||
+    c.missing >= CELLS_BAD ||
+    c.extra >= CELLS_BAD ||
+    c.bad >= CELLS_BAD * 1.5 ||
+    c.dark + c.bright >= CELLS_BAD * 1.5;
   if (!bad) return null;
   if (s.stdReal > 10 && s.stdOurs < 0.35 * s.stdReal)
     return "missing (ours flat)";
   if (s.stdOurs > 10 && s.stdReal < 0.35 * s.stdOurs)
     return "extra (real flat)";
   if ((s.shift[0] || s.shift[1]) && s.madShifted < 0.7 * s.mad) return "offset";
-  if (s.dLuma < -10) return "too dark";
-  if (s.dLuma > 10) return "too bright";
+  if (c.missing >= CELLS_BAD && c.missing >= 1.5 * c.extra)
+    return "parts missing in ours";
+  if (c.extra >= CELLS_BAD && c.extra >= 1.5 * c.missing)
+    return "extra parts in ours";
+  if (c.missing >= CELLS_BAD && c.extra >= CELLS_BAD) return "parts moved";
+  if (s.dLuma < -10 || c.dark >= CELLS_BAD * 1.5) return "too dark";
+  if (s.dLuma > 10 || c.bright >= CELLS_BAD * 1.5) return "too bright";
   if (s.dChroma > 6) return "colour shift";
   if (s.detail < 0.6) return "less detail";
   if (s.detail > 1.6) return "more detail";
