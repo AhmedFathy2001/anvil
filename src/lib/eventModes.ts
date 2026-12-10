@@ -4,7 +4,8 @@ import { parseEventRules, type EventRules, type RevealPolicy } from '@/lib/event
 // pairing plus an optional rules preset (lib/eventRules — the reveal-policy third axis), with
 // its own boardSize semantics. Shared by the create form (EventForm) and the admin Overview
 // "Change Type" editor so both offer identical choices and validation bounds.
-//   • classic   — square N×N bingo grid (boardSize = N, tiles = N²)
+//   • classic   — bingo grid, cols × rows (boardSize = rows, events.board_cols = cols or null when
+//                 square, tiles = cols × rows; lib/gridDims)
 //   • leagues   — points-scored task list (boardSize = tile count)
 //   • race      — ordered linear track   (boardSize = tile count)
 //   • showdown  — points list, tiles revealed on a per-tile schedule (Tiles tab sets times)
@@ -38,24 +39,31 @@ export interface EventModeMeta {
   how: [string, string, string];
 }
 
+/** "5×7 = 35 tiles": a classic grid's size line, columns first. */
+export function gridSizeHelp(cols: number, rows: number): string {
+  return `${cols}×${rows} = ${cols * rows} tiles`;
+}
+
 export const EVENT_MODES: EventModeMeta[] = [
   {
     key: 'classic',
     label: 'Classic bingo',
-    blurb: 'A square N×N grid — teams complete tiles in any order, each worth 1.',
+    blurb: 'A grid of tiles, square or any other shape. Teams complete tiles in any order, each worth 1.',
     format: 'bingo',
     scoringMode: 'tiles',
-    sizeLabel: 'Grid size (N)',
+    // The size here is the ROW count; the columns are set beside it and match it unless changed
+    // (events.board_cols, lib/gridDims). Each side is held so the board stays within 1000 tiles.
+    sizeLabel: 'Rows',
     sizeHelp: (n) => `${n}×${n} = ${n * n} tiles`,
     min: 2,
-    max: 12,
+    max: 500,
     default: 5,
     square: true,
     chips: ['teams', 'tile-scored', 'all visible'],
     how: [
       'Every tile is open from the start — teams pick their own order.',
       'Each tile is worth 1; the most tiles wins, lines and blackout are yours to reward.',
-      'The board is a true square, so N of 5 means 25 tiles.',
+      'Set the columns and rows you want, up to 1000 tiles. Diagonals count as lines only on a square board.',
     ],
   },
   {

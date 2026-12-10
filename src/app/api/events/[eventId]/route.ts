@@ -10,12 +10,13 @@ import { isTeamPlacement, normaliseTeamCap, normaliseTeamCount, placementOf } fr
 import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
 import { db } from '@/db';
-import { releaseEventTilePools } from '@/lib/coffer';
+import { releaseEventTilePools, tileCofferMoney } from '@/lib/coffer';
+import { tileDeleteNeedsTreasurer } from '@/lib/challengePrizes';
 import { postEventRules } from '@/lib/eventRulesPost';
 import { clanAuditLog, clans, events, tiles, teams, completions } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { nestParts, withoutParts } from '@/lib/combo';
-import { eq, inArray, and, count, not } from 'drizzle-orm';
+import { eq, inArray, and, count, not, sql } from 'drizzle-orm';
 import { log } from '@/lib/logger';
 import { startLinesWaiting, takePreStartReads } from '@/lib/startLine';
 import { START_HOLD_STEP_MS } from '@/lib/startHoldRules';
@@ -44,6 +45,9 @@ import { isLiveEvent, meteredPlan } from '@/lib/creatorPlans';
 import { PlanLimitError, roomPlanOfEvent } from '@/lib/creatorPlansDb';
 import { withHostEventSlot } from '@/lib/friendEvents';
 import { refusePractice } from '@/lib/practiceGuard';
+import { MAX_BOARD_TILES, gridDims, reshapeGridPositions, storedBoardCols, validateGrid } from '@/lib/gridDims';
+import { planResize, type ResizeShape } from '@/lib/boardResize';
+import { isPlaceholderTile } from '@/lib/placeholderTile';
 
 export async function GET(
   request: Request,
@@ -126,8 +130,8 @@ export async function PATCH(
   // deadline and rules (game modes) change here; who may enter, its type and its teams never do.
   if (isGoalsHost(clan) && body && typeof body === 'object') {
     // Ending it, resuming it and the editing lock are fine; only changing its type is not.
-    if (body.action === 'change-mode') return NextResponse.json({ error: 'A goals board keeps its type.' }, { status: 400 });
-    const fixed = ['format', 'scoringMode', 'boardSize', 'entry', 'entryGates', 'visibility', 'teamPlacement', 'teamFormation', 'teamCount', 'teamCap', 'openToViewers', 'advertised', 'inviteToken', 'signupOpensAt', 'signupDeadline', 'maxAccountsPerPerson'];
+    if (body.action === 'change-mode' || body.action === 'resize') return NextResponse.json({ error: 'A goals board keeps its type.' }, { status: 400 });
+    const fixed = ['format', 'scoringMode', 'boardSize', 'boardCols', 'entry', 'entryGates', 'visibility', 'teamPlacement', 'teamFormation', 'teamCount', 'teamCap', 'openToViewers', 'advertised', 'inviteToken', 'signupOpensAt', 'signupDeadline', 'maxAccountsPerPerson'];
     if (fixed.some((k) => k in body)) return NextResponse.json({ error: 'A goals board keeps its one player and no sign-ups.' }, { status: 400 });
   }
   if (!isAdmin) {
@@ -479,6 +483,102 @@ export async function PATCH(
     return NextResponse.json({ ...updated, balanceWarning });
   }
 
+  // Resize the board before it starts, keeping its type and every tile's config (lib/boardResize).
+  // change-mode rebuilds the tiles blank; this only moves cells. A classic grid keeps each tile at
+  // its row and column; a list board (points, race, ladder) grows or shrinks at the end. Written tiles
+  // never fall off: the resize is refused and names them. Body: { boardSize, boardCols? }.
+  if (body.action === 'resize') {
+    const event = await db.query.events.findFirst({ where: eq(events.id, id) });
+    if (!event) {
+      return NextResponse.json({ error: 'Event not found' }, { status: 404 });
+    }
+    const now = new Date().toISOString();
+    const started = !!event.startDate && event.startDate <= now;
+    if (started || event.forceEndedAt) {
+      return NextResponse.json({ error: 'Cannot resize the board of an event that has already started.' }, { status: 400 });
+    }
+    const { boardSize } = body;
+    const isClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
+    let shape: ResizeShape;
+    let storedCols: number | null = null;
+    if (isClassicGrid) {
+      const grid = validateGrid(boardSize, body.boardCols);
+      if (!grid.ok) return NextResponse.json({ error: grid.error }, { status: 400 });
+      storedCols = storedBoardCols(grid.dims.cols, grid.dims.rows);
+      shape = { kind: 'grid', from: gridDims(event), to: grid.dims };
+    } else {
+      if (body.boardCols != null) {
+        return NextResponse.json({ error: 'Only a classic grid has columns.' }, { status: 400 });
+      }
+      if (!Number.isInteger(boardSize) || boardSize < 1) {
+        return NextResponse.json({ error: 'boardSize must be a positive integer' }, { status: 400 });
+      }
+      if (boardSize > MAX_BOARD_TILES) {
+        return NextResponse.json({ error: `Events are capped at ${MAX_BOARD_TILES} tiles.` }, { status: 400 });
+      }
+      shape = { kind: 'list', from: event.boardSize, to: boardSize };
+    }
+
+    const result = await db.transaction(async (tx) => {
+      const boardRows = await tx
+        .select({ id: tiles.id, position: tiles.position, label: tiles.label, tileType: tiles.tileType, trackedStat: tiles.trackedStat, mission: tiles.mission })
+        .from(tiles)
+        .where(eventBoardTiles(id));
+      const plan = planResize(
+        shape,
+        boardRows.map((t) => ({ id: t.id, position: t.position, label: t.label, mission: !!t.mission, placeholder: isPlaceholderTile(t) })),
+      );
+      // A blank tile with coffer money on it (a prize hold, an award) counts as written: money only
+      // moves by a treasurer's hand, so the resize leaves it alone and says so.
+      const byId = new Map(boardRows.map((t) => [t.id, t]));
+      const blocked = [...plan.blocked];
+      for (const tileId of plan.deletes) {
+        if (tileDeleteNeedsTreasurer(await tileCofferMoney(tileId))) {
+          const t = byId.get(tileId)!;
+          blocked.push({ id: t.id, label: t.label, position: t.position });
+        }
+      }
+      if (blocked.length > 0) return { blocked: blocked.sort((a, b) => a.position - b.position), row: null };
+      if (plan.deletes.length > 0) {
+        // Blank tiles only; their child rows go by the parent's cascade.
+        await tx.delete(tiles).where(and(eq(tiles.eventId, id), inArray(tiles.id, plan.deletes)));
+        // A race route's links to them go too (lib/raceRoutes), as when a tile is removed by hand.
+        for (const gone of plan.deletes) {
+          await tx
+            .update(tiles)
+            .set({ raceNext: sql`(SELECT COALESCE(jsonb_agg(x), '[]'::jsonb) FROM jsonb_array_elements(${tiles.raceNext}) x WHERE x <> to_jsonb(${gone}::int))` })
+            .where(and(eq(tiles.eventId, id), sql`${tiles.raceNext} @> to_jsonb(${gone}::int)`));
+        }
+      }
+      for (const m of plan.moves) {
+        await tx.update(tiles).set({ position: m.position }).where(and(eq(tiles.eventId, id), eq(tiles.id, m.id)));
+        // A combo's parts and a race tile's easier options share their parent's position.
+        await tx.update(tiles).set({ position: m.position }).where(and(eq(tiles.eventId, id), eq(tiles.parentTileId, m.id)));
+      }
+      if (plan.creates.length > 0) {
+        await tx.insert(tiles).values(plan.creates.map((p) => ({ eventId: id, position: p, label: `Tile ${p + 1}` })));
+      }
+      const [row] = await tx
+        .update(events)
+        .set({ boardSize, boardCols: isClassicGrid ? storedCols : null })
+        .where(eq(events.id, id))
+        .returning();
+      return { blocked: null, row };
+    });
+    if (result.blocked) {
+      const names = result.blocked.slice(0, 8).map((t) => t.label);
+      const more = result.blocked.length > names.length ? ` and ${result.blocked.length - names.length} more` : '';
+      return NextResponse.json(
+        {
+          error: `That size would remove tiles you have already written: ${names.join(', ')}${more}. Clear or move them first.`,
+          blocked: result.blocked,
+        },
+        { status: 400 },
+      );
+    }
+    return NextResponse.json(result.row);
+  }
+
   // Handle change-mode action — switch the event's base type (classic / leagues / race)
   // before it starts. Each type redefines the board shape and tile count, so we wipe the
   // existing tiles and regenerate a fresh placeholder set (label + icon carried over by
@@ -533,14 +633,28 @@ export async function PATCH(
     if (!Number.isInteger(boardSize) || boardSize < 1) {
       return NextResponse.json({ error: 'boardSize must be a positive integer' }, { status: 400 });
     }
+    // A classic grid is cols × rows (lib/gridDims): boardSize is the rows, optional boardCols the
+    // columns (absent = square). Every shape is capped at MAX_BOARD_TILES tiles.
     const isClassicGrid = format === 'bingo' && resolvedScoringMode === 'tiles';
-    if (isClassicGrid && boardSize > 12) {
-      return NextResponse.json({ error: 'A classic grid is capped at 12×12.' }, { status: 400 });
+    let storedCols: number | null = null;
+    let expectedTiles: number;
+    if (isClassicGrid) {
+      const grid = validateGrid(boardSize, body.boardCols);
+      if (!grid.ok) return NextResponse.json({ error: grid.error }, { status: 400 });
+      storedCols = storedBoardCols(grid.dims.cols, grid.dims.rows);
+      expectedTiles = grid.dims.cols * grid.dims.rows;
+    } else {
+      if (boardSize > MAX_BOARD_TILES) {
+        return NextResponse.json({ error: `Events are capped at ${MAX_BOARD_TILES} tiles.` }, { status: 400 });
+      }
+      expectedTiles = boardSize;
     }
-    if (!isClassicGrid && boardSize > 1000) {
-      return NextResponse.json({ error: 'Events are capped at 1000 tiles.' }, { status: 400 });
-    }
-    const expectedTiles = isClassicGrid ? boardSize * boardSize : boardSize;
+    // Grid to grid keeps each label at its row and column; otherwise by position, as before.
+    const wasClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
+    const fromCell =
+      isClassicGrid && wasClassicGrid
+        ? reshapeGridPositions(gridDims(event), gridDims({ boardSize, boardCols: storedCols }))
+        : null;
 
     const updated = await db.transaction(async (tx) => {
       // The tiles are rebuilt blank: their prize holds go back to the coffer, with the rebuild or not at all.
@@ -552,16 +666,20 @@ export async function PATCH(
         .where(eventBoardTiles(id));
       const byPosition = new Map(oldTiles.map((t) => [t.position, t]));
       await tx.delete(tiles).where(eq(tiles.eventId, id));
-      const tileValues = Array.from({ length: expectedTiles }, (_, i) => ({
-        eventId: id,
-        position: i,
-        label: byPosition.get(i)?.label ?? `Tile ${i + 1}`,
-        icon: byPosition.get(i)?.icon ?? null,
-      }));
+      const tileValues = Array.from({ length: expectedTiles }, (_, i) => {
+        const from = fromCell ? fromCell.get(i) : i;
+        const old = from === undefined ? undefined : byPosition.get(from);
+        return {
+          eventId: id,
+          position: i,
+          label: old?.label ?? `Tile ${i + 1}`,
+          icon: old?.icon ?? null,
+        };
+      });
       await tx.insert(tiles).values(tileValues);
       const [row] = await tx
         .update(events)
-        .set({ format, scoringMode: resolvedScoringMode, boardSize, rules: resolvedRules })
+        .set({ format, scoringMode: resolvedScoringMode, boardSize, boardCols: storedCols, rules: resolvedRules })
         .where(eq(events.id, id))
         .returning();
       return row;

@@ -328,7 +328,7 @@ export async function loadEventCards(
     return {
       id: event.id,
       name: event.name,
-      shape: eventShapeBadge(event.format, event.scoringMode, revealed ? event.boardSize : null, event.rules),
+      shape: eventShapeBadge(event.format, event.scoringMode, revealed ? event.boardSize : null, event.rules, event.boardCols),
       chips,
       status,
       top: top && top.score > 0 ? top : null,

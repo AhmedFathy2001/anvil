@@ -59,13 +59,15 @@ export default function BoardSetupStrip({
   const currentMode = modeKeyFor(event.format, event.scoringMode, event.rules);
   // Rectangular grids arrive with events.board_cols; until then a grid is square.
   const storedCols = (event as Event & { boardCols?: number | null }).boardCols;
-  const rectReady = storedCols !== undefined;
+  // Only classic bingo takes columns by rows; battleship and the rest stay square or a count.
+  const rectSupported = storedCols !== undefined;
   const currentCols = storedCols ?? event.boardSize;
   const [mode, setMode] = useState<EventMode>(currentMode);
   const [rows, setRows] = useState(event.boardSize);
   const [cols, setCols] = useState(currentCols);
   const [saving, setSaving] = useState(false);
   const meta = EVENT_MODES.find((m) => m.key === mode)!;
+  const rectReady = rectSupported && mode === 'classic';
   const square = meta.square;
   const shownCols = square ? (rectReady ? cols : rows) : rows;
   const total = square ? shownCols * rows : rows;
@@ -90,6 +92,10 @@ export default function BoardSetupStrip({
   }
 
   async function apply() {
+    if (square && total > 1000) {
+      notify(`A board holds up to 1000 tiles. ${shownCols} by ${rows} is ${total}.`, 'error');
+      return;
+    }
     if (rows < meta.min || rows > meta.max) {
       notify(`${meta.label} takes ${meta.min} to ${meta.max}${square ? ' rows' : ` ${noun}s`}.`, 'error');
       return;

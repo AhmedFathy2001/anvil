@@ -94,6 +94,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       emoji: '⭐',
       mode: modeKeyFor(p.format, p.scoringMode),
       size: p.boardSize,
+      cols: p.boardCols,
       custom: true,
       csv,
     };

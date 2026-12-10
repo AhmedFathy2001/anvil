@@ -59,6 +59,7 @@ export async function POST(
       clanId: clan.id,
       name: `${source.name} (copy)`,
       boardSize: source.boardSize,
+      boardCols: source.boardCols,
       scoringMode: source.scoringMode,
       format: source.format,
       // Money/sign-up configuration carries over; the WINDOW does not (all deadlines cleared below

@@ -26,6 +26,8 @@ export interface EventRow {
   id: number;
   name: string;
   boardSize: number;
+  /** A classic grid's columns; null = square (lib/gridDims). */
+  boardCols?: number | null;
   format: string;
   scoringMode: string;
   rules?: string | null; // game rules JSON (lib/eventRules) — names reveal modes in the badge
@@ -283,14 +285,14 @@ export default function EventsClient({
                     key={`e${item.id}`}
                     href={`/admin/events/${item.id}`}
                     title={item.name}
-                    detail={`${eventShapeBadge(item.format, item.scoringMode, item.boardSize, item.rules)} · ${
+                    detail={`${eventShapeBadge(item.format, item.scoringMode, item.boardSize, item.rules, item.boardCols)} · ${
                       item.teamCount
                     } team${item.teamCount === 1 ? '' : 's'}`}
                     endDate={item.endDate}
                     pace={paceOf(
                       item,
                       summaries[item.id]?.tilesCleared ?? 0,
-                      summaries[item.id]?.tilesTotal || eventTileCount(item.format, item.scoringMode, item.boardSize),
+                      summaries[item.id]?.tilesTotal || eventTileCount(item.format, item.scoringMode, item.boardSize, item.boardCols),
                     )}
                   />
                 ) : item.kind === 'clan' ? (
@@ -420,7 +422,7 @@ function RunningEventHero({
   summary?: RunningEventSummary;
   canManage: boolean;
 }) {
-  const tilesTotal = summary?.tilesTotal || eventTileCount(event.format, event.scoringMode, event.boardSize);
+  const tilesTotal = summary?.tilesTotal || eventTileCount(event.format, event.scoringMode, event.boardSize, event.boardCols);
   const cleared = summary?.tilesCleared ?? 0;
   const pct = tilesTotal > 0 ? Math.min(100, Math.round((cleared / tilesTotal) * 100)) : 0;
   const elapsed = timeProgress(event.startDate, event.endDate);
@@ -435,7 +437,7 @@ function RunningEventHero({
           <span className="text-accent-green-light font-semibold">LIVE</span>
           <span>·</span>
           <span className="bg-gold/15 text-gold/90 px-2 py-0.5 rounded-full font-medium">
-            {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules)}
+            {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)}
           </span>
           {!event.tilesRevealed && (
             <span className="bg-gold/15 text-gold px-2 py-0.5 rounded-full font-medium">Tiles hidden</span>
@@ -782,7 +784,7 @@ function SetupCard({
   deleting: boolean;
   onDelete: () => void;
 }) {
-  const expected = progress?.tilesExpected ?? eventTileCount(event.format, event.scoringMode, event.boardSize);
+  const expected = progress?.tilesExpected ?? eventTileCount(event.format, event.scoringMode, event.boardSize, event.boardCols);
   const authored = progress?.tilesAuthored ?? 0;
   const isDraft = !event.startDate;
   const steps = [
@@ -807,7 +809,7 @@ function SetupCard({
           </span>
         </div>
         <p className="text-xs text-text-muted mt-1">
-          {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules)}
+          {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)}
           {progress ? ` · ${progress.signupCount} signed up` : ''}
           {event.startDate ? (
             <>
@@ -1022,7 +1024,7 @@ function PastEventRow({
       </td>
       <td data-label="Format" className="stack-half px-3 py-2.5 hidden sm:table-cell">
         <span className="text-xs bg-gold/10 text-gold/80 px-2 py-0.5 rounded-full">
-          {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules)}
+          {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)}
         </span>
       </td>
       <td data-label="Ran" className="stack-half px-3 py-2.5 text-xs text-text-muted tabular-nums hidden md:table-cell">

@@ -328,6 +328,7 @@ export default function OverviewClient({
           format={currentEvent.format}
           tiles={localTiles}
           boardSize={currentEvent.boardSize}
+          boardCols={currentEvent.boardCols}
           completions={liveCompletions}
           teams={teams}
           pointsMode={pointsMode}

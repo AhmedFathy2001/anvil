@@ -421,7 +421,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         status: i.status,
         teamCount: teamsById.get(i.id) ?? 0,
         tileCount: tilesById.get(i.id) ?? 0,
-        expectedTiles: row ? eventTileCount(row.format, row.scoringMode, row.boardSize) : 0,
+        expectedTiles: row ? eventTileCount(row.format, row.scoringMode, row.boardSize, row.boardCols) : 0,
         // A ladder is an individual leaderboard — teams are optional there, so never nag for them.
         needsTeams: row ? !isLadderFormat(row.format) : false,
       };

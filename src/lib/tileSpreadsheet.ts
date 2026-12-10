@@ -226,7 +226,7 @@ export async function buildTileSpreadsheet(opts: {
     '  • items uses semicolons; targetNpcs accepts commas or pipes (quote a cell that contains commas).',
     '  • Collection tiles (items WITHOUT requiredAmount) compute their total from the item counts —',
     '    leave requiredAmount blank for them; filling it turns the tile into a pool ("any N of these").',
-    '  • Classic N×N bingo grids are a fixed size — extra rows are ignored. Use a Point Hunt board to grow.',
+    '  • Classic bingo grids are a fixed size — extra rows are ignored. Use a Point Hunt board to grow.',
     '  • Before the event starts you can change everything; after it starts label/type/items lock.',
   ];
   for (const l of lines) help.addRow([l]);

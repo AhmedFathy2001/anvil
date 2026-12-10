@@ -89,7 +89,7 @@ export async function postEventRules(
           eventUrl: clan.origin ? `${clan.origin}/events/${eventId}` : undefined,
           author,
           fields: [
-            field(t.common.fieldFormat, eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules)),
+            field(t.common.fieldFormat, eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)),
             statField(t.common.fieldTeams, event.teamCount),
           ],
           footer: contextLine(clan, event, undefined, t),
