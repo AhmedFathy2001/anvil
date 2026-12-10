@@ -3,7 +3,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { clanPolls, weeklyCompetitions } from '@/db/schema';
-import { verifyAdminOrModerator } from '@/lib/auth';
+import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { BOSSES, SKILLS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import {
@@ -115,6 +115,7 @@ export async function POST(request: Request) {
     lengthDays,
     templateCompetitionId,
     rosterOnly: b.rosterOnly !== false,
+    copyMoney: !!(await verifyFeeCollector()),
     createdById: user.userId,
   });
   return NextResponse.json({ ok: true, id: poll.id, posted: !!(await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clan.id)) }))?.messageId });

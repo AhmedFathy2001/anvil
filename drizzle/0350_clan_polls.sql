@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS "clan_polls" (
   "length_days" integer DEFAULT 7 NOT NULL,
   "template_competition_id" integer REFERENCES "weekly_competitions"("id") ON DELETE set null,
   "roster_only" boolean DEFAULT true NOT NULL,
+  "copy_money" boolean DEFAULT false NOT NULL,
   "source_competition_id" integer REFERENCES "weekly_competitions"("id") ON DELETE set null,
   "pickers" text,
   "pick_by" text,

@@ -396,7 +396,8 @@ function WinnersPick({ view, channelOptions, onSaved }: { view: View; channelOpt
       <h3 className="font-semibold">Winner’s pick</h3>
       <p className="mt-1 text-sm text-text-muted">
         When a SOTW or BOTW ends, its winner picks what could come next on the site. One pick is set up straight away; more go to a clan vote. Then the next one is
-        set up from the last one’s settings, and it goes round again until you pause it. Staff can step in on any round above.
+        set up from the last one’s settings, and it goes round again until you pause it. Staff can step in on any round above. Prizes and entry fees
+        carry over only when a treasurer or admin saved these settings or started the poll.
       </p>
       <div className="mt-4 space-y-2">
         <Checkbox checked={cfg.on} onChange={(on) => patch({ on })} label="Let winners pick the next competition" />

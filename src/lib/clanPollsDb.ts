@@ -228,6 +228,7 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
     const startAt = poll.startAt ? Date.parse(poll.startAt) : NaN;
     const base = Number.isFinite(startAt) && startAt > now ? startAt : nextHour(now + poll.startDelayHours * 3_600_000);
     const windows = scheduleWindows(base, poll.lengthDays, picks.length);
+    const money = poll.copyMoney;
     for (const [i, opt] of picks.entries()) {
       const t = await templateFor(poll, opt.type);
       const [comp] = await db
@@ -242,13 +243,15 @@ export async function makeFromPoll(pollId: number, clanId: number, chosen: strin
           createdById: poll.createdById ?? t?.createdById ?? null,
           status: 'upcoming',
           includeGuests: t?.includeGuests ?? 1,
-          prizes: t?.prizes ?? null,
+          // Prizes and fees spend the coffer: copied only when a treasurer or admin set the poll up,
+          // the same line creating a competition by hand draws.
+          prizes: money ? (t?.prizes ?? null) : null,
           countsOn: t?.countsOn,
           prizeCurrency: t?.prizeCurrency,
           selfSignup: t?.selfSignup,
-          entryFee: t?.entryFee,
-          feesToPrizes: t?.feesToPrizes,
-          feeGatesPrize: t?.feeGatesPrize,
+          entryFee: money ? t?.entryFee : undefined,
+          feesToPrizes: money ? t?.feesToPrizes : undefined,
+          feeGatesPrize: money ? t?.feeGatesPrize : undefined,
           pingRoleId: t?.pingRoleId ?? null,
           pingOnStart: t?.pingOnStart,
           pingOnEnd: t?.pingOnEnd,
@@ -304,6 +307,7 @@ export interface NewPoll {
   lengthDays: number;
   templateCompetitionId: number | null;
   rosterOnly: boolean;
+  copyMoney: boolean;
   createdById: number | null;
 }
 
@@ -327,6 +331,7 @@ export async function createPoll(p: NewPoll, now = Date.now()): Promise<PollRow>
       lengthDays: p.lengthDays,
       templateCompetitionId: p.templateCompetitionId,
       rosterOnly: p.rosterOnly,
+      copyMoney: p.copyMoney,
       createdById: p.createdById,
     })
     .returning();
@@ -540,6 +545,7 @@ async function startPickRounds(now: number): Promise<void> {
           lengthDays: cfg.lengthDays,
           templateCompetitionId: comp.id,
           rosterOnly: cfg.rosterOnly,
+          copyMoney: cfg.copyMoney,
           sourceCompetitionId: comp.id,
           pickers: JSON.stringify(pickers),
           pickBy: isoNow(now + cfg.pickHours * 3_600_000),

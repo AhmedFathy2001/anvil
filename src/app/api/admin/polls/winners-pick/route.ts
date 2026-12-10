@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 
-import { verifyAdminOrModerator } from '@/lib/auth';
+import { verifyAdminOrModerator, verifyFeeCollector } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { cleanWinnersPick, parseWinnersPick, WINNERS_PICK_KEY } from '@/lib/clanPolls';
 import { POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
@@ -27,6 +27,8 @@ export async function PUT(request: Request) {
 
   const saved = {
     ...next,
+    // Prizes and fees carry over only while a treasurer or admin was the last to save this.
+    copyMoney: !!(await verifyFeeCollector()),
     tip: next.on && prev.on ? prev.tip : null,
     since: next.on ? (prev.on && prev.since ? prev.since : new Date().toISOString()) : null,
   };

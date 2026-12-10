@@ -167,6 +167,8 @@ export interface WinnersPickConfig {
   /** Where the vote is posted in Discord. Null: the site only. */
   channelId: string | null;
   rosterOnly: boolean;
+  /** Set by the server: last saved by a treasurer or admin, so results may copy prizes and fees. */
+  copyMoney: boolean;
   /** The competition the chain is waiting on. Null until the first one after turning it on. */
   tip: number | null;
   /** When it was turned on: the chain starts from a competition that finishes after this. */
@@ -187,6 +189,7 @@ export const DEFAULT_WINNERS_PICK: WinnersPickConfig = {
   startDelayHours: 0,
   channelId: null,
   rosterOnly: true,
+  copyMoney: false,
   tip: null,
   since: null,
 };
@@ -213,6 +216,7 @@ export function cleanWinnersPick(raw: unknown): WinnersPickConfig {
     startDelayHours: clampInt(r.startDelayHours, 0, 168, d.startDelayHours),
     channelId: typeof r.channelId === 'string' && /^\d{5,25}$/.test(r.channelId) ? r.channelId : null,
     rosterOnly: r.rosterOnly !== false,
+    copyMoney: r.copyMoney === true,
     tip: typeof r.tip === 'number' && Number.isInteger(r.tip) && r.tip > 0 ? r.tip : null,
     since: typeof r.since === 'string' ? r.since : null,
   };
