@@ -95,7 +95,22 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
  * How many streams the nav's live dot counts: public ones, and clan-only ones of `clanIds` (the
  * person's own clans), nothing of a hidden streamer. One small query on the live index.
  */
-export async function liveNowCount(clanIds: readonly number[], now = Date.now()): Promise<number> {
+/** The rail asks on every page: kept 20 s per set of clans, so a page view is not a database trip. */
+const COUNT_TTL_MS = 20_000;
+const counted = new Map<string, { at: number; n: Promise<number> }>();
+
+export function liveNowCount(clanIds: readonly number[], now = Date.now()): Promise<number> {
+  const key = [...clanIds].sort((a, b) => a - b).join(',');
+  const hit = counted.get(key);
+  if (hit && now - hit.at < COUNT_TTL_MS) return hit.n;
+  if (counted.size > 500) counted.clear();
+  const n = liveNowCountUncached(clanIds, now);
+  counted.set(key, { at: now, n });
+  n.catch(() => counted.delete(key));
+  return n;
+}
+
+async function liveNowCountUncached(clanIds: readonly number[], now: number): Promise<number> {
   const scope = clanIds.length
     ? or(eq(replayStreams.visibility, 'public'), and(eq(replayStreams.visibility, 'clan'), inArray(replayStreams.clanId, [...clanIds])))
     : eq(replayStreams.visibility, 'public');
