@@ -89,3 +89,6 @@ docs/PLUGIN_SUBMISSION.md
 scripts/replay-sweep/out/
 # The update job bundled for the image (Dockerfile)
 /build-jobs/
+
+# replay-compare tool output (captured frames, session data)
+/scripts/replay-compare/out/
