@@ -32,10 +32,19 @@ const SHADOW = 0x302020;
  * brightness: 0.6 brightest to 0.9 darkest), and their icons are drawn in it.
  */
 export const PALETTE_BRIGHTNESS = 0.8;
+/** How many palettes have been built (at most BRIGHTNESS_STEPS.length). */
+export const paletteCount = () => palettes.size;
+/** The client's brightness steps. */
+export const BRIGHTNESS_STEPS = [0.6, 0.7, 0.8, 0.9] as const;
+/** A recorded brightness as the client's step nearest it (0.8 when it isn't a number): recordings are untrusted, so only four palettes ever exist. */
+export function snapBrightness(b: unknown): number {
+  if (typeof b !== 'number' || !Number.isFinite(b)) return PALETTE_BRIGHTNESS;
+  return BRIGHTNESS_STEPS.reduce((best, s) => (Math.abs(s - b) < Math.abs(best - b) ? s : best), PALETTE_BRIGHTNESS);
+}
 const palettes = new Map<number, Int32Array>();
-/** The client's HSL table at a brightness (kept sane: 0.5 to 1). */
-function paletteAt(b: number): Int32Array {
-  const k = Math.round(Math.max(0.5, Math.min(1, Number.isFinite(b) ? b : PALETTE_BRIGHTNESS)) * 100) / 100;
+/** The client's HSL table at a brightness (snapped to its steps). */
+export function paletteAt(b: number): Int32Array {
+  const k = snapBrightness(b);
   let p = palettes.get(k);
   if (!p) palettes.set(k, (p = buildPalette(k, 0, 512)));
   return p;
@@ -151,6 +160,7 @@ export function rasterModel(
   centerY = 16,
   brightness = PALETTE_BRIGHTNESS,
 ): void {
+  brightness = snapBrightness(brightness);
   const pal = paletteAt(brightness);
   model.calculateBoundsCylinder();
   const sinX = (SINE[view.xan2d & 2047] * zoom) >> 16;
@@ -249,7 +259,8 @@ const TEX_SIZE = 128;
 const texelCache = new WeakMap<ReplayCache, Map<string, Int32Array | null>>();
 
 /** A texture's 128x128 texels (0 where see-through), in the HSL table's brightness; null when its sprite wasn't fetched. */
-function texturePixels(cache: ReplayCache, id: number, brightness = PALETTE_BRIGHTNESS): Int32Array | undefined {
+function texturePixels(cache: ReplayCache, id: number, b = PALETTE_BRIGHTNESS): Int32Array | undefined {
+  const brightness = snapBrightness(b);
   let m = texelCache.get(cache);
   if (!m) texelCache.set(cache, (m = new Map()));
   const key = `${id}|${brightness}`;

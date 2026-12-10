@@ -5,7 +5,7 @@
  * with the viewer's soft edge, and the default brightness. Pure.
  */
 import { DRAW_DISTANCE, FOG_TILES } from './three/culling';
-import { PALETTE_BRIGHTNESS } from './hud/itemIcon';
+import { PALETTE_BRIGHTNESS, snapBrightness } from './hud/itemIcon';
 import { pluginTimeline } from './overlays/parse';
 
 export interface SceneLook {
@@ -28,7 +28,7 @@ export function sceneLooks(frames: readonly (readonly unknown[])[]): SceneLook[]
   return frames.map((f, i) => {
     const ui = f[5] as { cv?: unknown } | null | undefined;
     const b = ui && typeof ui === 'object' && Array.isArray(ui.cv) ? ui.cv[4] : undefined;
-    if (typeof b === 'number' && b >= 40 && b <= 120) brightness = b / 100;
+    if (typeof b === 'number' && b >= 40 && b <= 120) brightness = snapBrightness(b / 100);
     const gpu = plugins?.[i]?.settings.gpu;
     if (!gpu) return brightness === PALETTE_BRIGHTNESS ? DEFAULT_LOOK : { ...DEFAULT_LOOK, brightness };
     const distance = Math.min(MAX_DISTANCE, gpu.drawDistance);

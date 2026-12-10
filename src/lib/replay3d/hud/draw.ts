@@ -14,7 +14,7 @@ import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
-import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
+import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
@@ -323,7 +323,7 @@ export class HudAssets {
   brightness = PALETTE_BRIGHTNESS;
   /** Draws icons in brightness `b` from now on (what's drawn in another is dropped). */
   setBrightness(b: number | undefined): void {
-    const v = b ?? PALETTE_BRIGHTNESS;
+    const v = snapBrightness(b);
     if (v === this.brightness) return;
     this.brightness = v;
     this.icons.clear();

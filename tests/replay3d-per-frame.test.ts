@@ -7,6 +7,7 @@ import { hudFrame } from '../src/lib/replay3d/hud/draw';
 import { parseScrollLayers, parseScrollSamples, scrollSide } from '../src/lib/replay3d/hud/scroll';
 import { hudTimeline, parseMusic, parseSounds, type SideItem } from '../src/lib/replay3d/hud/state';
 import { parsePluginSettings } from '../src/lib/replay3d/overlays/parse';
+import { BRIGHTNESS_STEPS, paletteAt, paletteCount, snapBrightness } from '../src/lib/replay3d/hud/itemIcon';
 import { DEFAULT_LOOK, MAX_DISTANCE, sceneLooks } from '../src/lib/replay3d/sceneLook';
 
 const actor = (key: string, x: number, y: number, ori = 0) => [key, key.startsWith('n') ? 3 : -1, x, y, ori, -1, 808, -1, -1, -1];
@@ -109,4 +110,21 @@ test('sounds, music and the GPU plugin are read back checked', () => {
   ]);
   assert.equal(looks[0], DEFAULT_LOOK);
   assert.deepEqual(looks[1], { distance: MAX_DISTANCE, fog: 20, brightness: 0.9 });
+});
+
+test('brightness snaps to the client steps: a forged recording never builds more than four palettes', () => {
+  assert.equal(snapBrightness(0.71), 0.7);
+  assert.equal(snapBrightness(5), 0.9);
+  assert.equal(snapBrightness(Number.NaN), 0.8);
+  assert.equal(snapBrightness('x'), 0.8);
+  const seen = new Set<number>();
+  for (let i = 0; i < 10_000; i++) {
+    const b = 0.4 + i * 0.0000837;
+    seen.add(snapBrightness(b));
+    paletteAt(b);
+  }
+  assert.ok(seen.size <= BRIGHTNESS_STEPS.length);
+  assert.ok(paletteCount() <= BRIGHTNESS_STEPS.length);
+  const tl = hudTimeline(Array.from({ length: 50 }, (_, i) => [i * 600, 0, [], [], [], { cv: [765, 503, 400, 765, 40 + i * 1.6], wo: [] }, i]));
+  assert.ok(new Set(tl.map((s) => s.brightness)).size <= BRIGHTNESS_STEPS.length);
 });

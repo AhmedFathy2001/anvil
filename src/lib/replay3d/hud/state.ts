@@ -7,6 +7,7 @@
  * timeline costs little.
  */
 
+import { snapBrightness } from './itemIcon';
 import { parseScrollLayers, parseScrollSamples, type ScrollLayer, type ScrollSample } from './scroll';
 
 /** One container slot. `id` -1 is empty. */
@@ -448,7 +449,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     // The client's brightness x100 (newer clips): kept to what the client offers and a little either side.
     if (Array.isArray(raw.cv)) {
       const b = raw.cv[4];
-      next.brightness = typeof b === 'number' && b >= 40 && b <= 120 ? b / 100 : undefined;
+      next.brightness = typeof b === 'number' && b >= 40 && b <= 120 ? snapBrightness(b / 100) : undefined;
     }
     next.sideSeen = true;
   }
