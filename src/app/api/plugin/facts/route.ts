@@ -129,8 +129,10 @@ export async function POST(request: Request) {
   const rushHit = new Set<number>();
   // Kill proofs a rush asks for (lib/itemHuntDb creditRushKills): the plugin screenshots now and uploads under each key.
   let rushShots: string[] = [];
-  // In-game popups (the plugin's tile banner, [top, middle, bottom]): Boss Rush kills, tile progress.
+  // In-game popups (the plugin's tile banner, [top, middle, bottom]): head-to-head leads.
   const pops: [string, string, string][] = [];
+  // A Boss Rush kill is a chat line, never a popup: "Boss Rush: +1 kill, Tombs of Amascut (3)".
+  const rushLines: string[] = [];
   const kills = facts.flatMap((f, i) => (f.k === 'kill' ? [{ i, fact: { id: f.id, n: f.n } }] : []));
   if (kills.length) {
     const member = await resolvePluginMember(request).catch(() => null);
@@ -142,7 +144,7 @@ export async function POST(request: Request) {
       });
       for (const j of done.factIndexes) rushHit.add(kills[j].i);
       rushShots = done.shots;
-      if ("pops" in done && done.pops) pops.push(...done.pops);
+      if ("pops" in done && done.pops) rushLines.push(...done.pops.map(([title, got, which]) => `${title}: ${got}${which ? `, ${which}` : ''}`));
     }
   }
   // Gear rules (lib/gearRules) are judged on prices and names: loaded only when a fact carries a fight.
@@ -151,7 +153,7 @@ export async function POST(request: Request) {
   // run challenge's virtual id (lib/h2hRules H2H_RUN_TILE_BASE) is only ever a head-to-head run, and a
   // `raid` fact may be one as well as a board's. A failure here never stands in the way of a board.
   const h2hHit = new Set<number>();
-  const h2hNotes: string[] = [];
+  const h2hNotes: string[] = [...rushLines];
   // Entering ToA (the plugin's `toa` fact): a heads-up per invocation tile, on the read the run will be
   // judged on (lib/toaEntryNotes). Never in the way of anything else.
   const entry = parseToaReads(body?.facts).sort((a, b) => (b.e0 ?? 0) - (a.e0 ?? 0))[0];
