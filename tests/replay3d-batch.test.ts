@@ -236,11 +236,12 @@ test('route: a missing group is absent, but only cached briefly', async () => {
   assert.deepEqual(got, [[1], [2], null]);
 });
 
-test('route: an unknown cache id is a short-lived 404, never "absent" groups', async () => {
-  for (const p of ['2779/7/1.dat', '2779/batch/7:1-2.bin']) {
-    const a = await serveCache(segs(p), '/c', fakeFs(disk));
+test('route: an unknown cache id is a 404 nobody stores (a copy may not have that build yet), never "absent" groups', async () => {
+  for (const p of ['2779/7/1.dat', '2779/batch/7:1-2.bin', '2779/music.json']) {
+    const a = await serveCache(segs(p), '/c', fakeFs(disk), { music: async () => [1, 2] });
     assert.equal(a.status, 404, p);
-    assert.equal(a.headers['Cache-Control'], 'public, max-age=300', p);
+    assert.equal(a.headers['Cache-Control'], 'no-store', p);
+    assert.equal(a.headers['CDN-Cache-Control'], undefined, p);
   }
 });
 

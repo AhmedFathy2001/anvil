@@ -79,15 +79,21 @@ export interface ReplaySound {
 
 const int = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : null);
 
-let rowTracks: Map<number, number> | null = null;
+/** Row -> track maps, per pairs list read (the bundled table, and a build's own when fetched). */
+const rowTrackMaps = new WeakMap<readonly number[], Map<number, number>>();
 
-/** The index 6 track a music table row (varp 3883) plays, or -1 for none or a row not known. */
-export function trackOfRow(row: number): number {
-  if (!rowTracks) {
-    rowTracks = new Map();
-    for (let i = 0; i + 1 < MUSIC_TRACK_ROWS.length; i += 2) rowTracks.set(MUSIC_TRACK_ROWS[i], MUSIC_TRACK_ROWS[i + 1]);
+/**
+ * The index 6 track a music table row (varp 3883) plays, or -1 for none or a row not known. `rows`:
+ * the recording's build's music table as [row, track] pairs (audio/musicRows), else the bundled one.
+ */
+export function trackOfRow(row: number, rows: readonly number[] = MUSIC_TRACK_ROWS): number {
+  let map = rowTrackMaps.get(rows);
+  if (!map) {
+    map = new Map();
+    for (let i = 0; i + 1 < rows.length; i += 2) map.set(rows[i], rows[i + 1]);
+    rowTrackMaps.set(rows, map);
   }
-  return rowTracks.get(row) ?? -1;
+  return map.get(row) ?? -1;
 }
 
 /** A volume setting on a 0..`max` scale as 0..1; null when it isn't one. */
@@ -121,8 +127,9 @@ type FrameLike = readonly unknown[];
 /**
  * The sound a replay's frames describe (see the file comment). `tickTimes`: each tick's start in
  * replay ms as the playback times it (Playback.tickTime); without them tick i is at i * 600 ms.
+ * `musicRows`: the recording's build's music table (ReplayCache.musicRows), else the bundled one.
  */
-export function readReplaySound(frames: readonly FrameLike[], tickTimes?: ArrayLike<number>): ReplaySound {
+export function readReplaySound(frames: readonly FrameLike[], tickTimes?: ArrayLike<number>, musicRows?: readonly number[] | null): ReplaySound {
   const n = frames.length;
   const cues: SoundCue[] = [];
   const music: MusicSetting[] = [];
@@ -164,7 +171,7 @@ export function readReplaySound(frames: readonly FrameLike[], tickTimes?: ArrayL
       const row = int(mus[0], -1, TRACK_ROW_MAX);
       const next: MusicSetting = {
         at: ms,
-        track: row == null ? (cur?.track ?? -1) : trackOfRow(row),
+        track: row == null ? (cur?.track ?? -1) : trackOfRow(row, musicRows ?? undefined),
         music: readVolume(mus[1], 255) ?? cur?.music ?? 1,
         sound: readVolume(mus[2], 127) ?? cur?.sound ?? 1,
         areaSound: readVolume(mus[3], 127) ?? cur?.areaSound ?? 1,

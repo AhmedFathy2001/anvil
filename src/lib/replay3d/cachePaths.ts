@@ -6,6 +6,10 @@
  *   <OSRS_CACHE_DIR>/<cacheId>/<index>/<group>.dat   one cache container (as stored: compressed)
  *   <OSRS_CACHE_DIR>/<cacheId>/255/<index>.dat       an index's reference table
  *   <OSRS_CACHE_DIR>/<cacheId>/manifest.json         what was fetched (not served)
+ *   <OSRS_CACHE_DIR>/versions.json                   the complete builds (cacheVersions), served
+ *
+ * One `<cacheId>` folder per game build (scripts/osrs-cache/update.ts), unchanged files hard-linked
+ * to the build before's, so a build's files never change and every URL carries its build.
  *
  * Every container is gzip or uncompressed (the fetch script re-encodes bzip2 ones) and none is
  * encrypted (it decrypts map groups with their XTEA keys, when the cache has any), so the browser
@@ -14,9 +18,18 @@
  * Pure: no fs, no fetch, so tests import it freely.
  */
 
-/** The OpenRS2 cache the viewer is built against: oldschool live, build 243, 2026-12-01. */
+/**
+ * The default build: OpenRS2 cache 2778, oldschool live, build 243, 2026-12-01. The cache is kept per
+ * game build (cacheVersions.ts, versions.json); this is the one used where no versions list is
+ * served (a box with only the pinned cache) and the one bundled tables (audio/musicTracks) come from.
+ */
 export const OSRS_CACHE_ID = 2778;
 export const OSRS_CACHE_REVISION = 243;
+export const OSRS_CACHE_TIMESTAMP = '2026-12-01T10:15:04.855284Z';
+/** The list of complete builds in the cache root (cacheVersions), served at `<route>/versions.json`. */
+export const VERSIONS_FILE = 'versions.json';
+/** A build's music table, answered per build at `<route>/<cacheId>/music.json` (audio/musicRows). */
+export const MUSIC_FILE = 'music.json';
 
 /** The URL prefix the browser loads groups from. */
 export const OSRS_CACHE_ROUTE = '/api/osrs-cache';

@@ -23,6 +23,11 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ARG GIT_SHA=dev
 ENV GIT_SHA=$GIT_SHA
 RUN npm run build
+# The game-cache update job (scripts/osrs-cache/update.ts), run by the box's cron from this image
+# (deploy/cron/osrs-cache-update.sh): one file, bundled, so the runtime needs no TypeScript. seek-bzip
+# stays outside (it is loaded through createRequire) and is copied in below.
+RUN node_modules/.bin/esbuild scripts/osrs-cache/update.ts --bundle --platform=node --target=node22 --format=esm \
+      --external:seek-bzip --log-level=warning --outfile=build-jobs/osrs-cache-update.mjs
 
 # ─── runner: minimal runtime image ────────────────────────────────────────────
 FROM node:22-bookworm-slim AS runner
@@ -88,6 +93,9 @@ COPY --from=builder --chown=nextjs:nodejs /app/node_modules/postgres-bytea ./nod
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/postgres-date ./node_modules/postgres-date
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/postgres-interval ./node_modules/postgres-interval
 COPY --from=builder --chown=nextjs:nodejs /app/node_modules/pg-cloudflare ./node_modules/pg-cloudflare
+# The game-cache update job (see the builder stage) and the bzip2 decoder it re-encodes containers with.
+COPY --from=builder --chown=nextjs:nodejs /app/build-jobs/osrs-cache-update.mjs ./scripts/osrs-cache/update.mjs
+COPY --from=builder --chown=nextjs:nodejs /app/node_modules/seek-bzip ./node_modules/seek-bzip
 # The live push server (push/server.ts) runs from this same image as its own container, under Node's
 # type stripping: its source, the pure modules it shares with the site, and the socket library.
 COPY --from=builder --chown=nextjs:nodejs /app/push ./push
