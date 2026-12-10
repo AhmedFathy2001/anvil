@@ -267,7 +267,7 @@ export default function CoHostPanel({
                       )}
                       <p className="text-text-muted">
                         Their staff means {c.clanName}&rsquo;s moderators and up, and its tile editors. Suggestions wait on your
-                        Tiles tab until you accept them.
+                        Edit tiles tab until you accept them.
                       </p>
                     </div>
                   );

@@ -248,19 +248,28 @@ test('feed cursor: read from the query, or none', () => {
 
 const flat = (n: unknown): string => JSON.stringify(n);
 
-test('You card: Go live and End stream for a streaming plugin, recording alone for an older one', () => {
+test('You card: one slim card, Record and Go live in a row, a Live line with Stop while streaming', () => {
   const base = { clipsOn: true, live: null, asked: null, localAt: 0, now: NOW };
   const st = { localAt: 0, live: null, asked: null, withRec: false, delay: 60, visibility: 'public' as const };
-  assert.ok(!flat(recCard(base)).includes('Live stream'), 'no stream half without hasLiveAction');
+  assert.ok(!flat(recCard(base)).includes('Go live'), 'no Go live without hasLiveAction');
   const off = flat(recCard({ ...base, stream: st }));
-  assert.ok(off.includes('Go live') && off.includes('"live":true') && off.includes('1 min delay'));
+  assert.ok(off.includes('"label":"Record"') && off.includes('"label":"Go live"') && off.includes('"live":true'));
+  // The explanation is in the tooltip, not a paragraph.
+  assert.ok(off.includes('1 min delay') && !off.includes('"wrap":true'));
+  assert.ok(off.includes('/settings/posts#posts-clips'), 'the settings button');
   assert.ok(!off.includes(' · '));
-  const on = flat(streamCard({ ...st, localAt: NOW - 5 * 60_000, live: { key: 'AbCdEfGhIjKlMnOpQrStUv', startedAtMs: NOW - 5 * 60_000 } }, NOW));
-  assert.ok(on.includes('End stream') && on.includes('/live/AbCdEfGhIjKlMnOpQrStUv') && on.includes('Live for 5 min'));
+  const on = flat(streamCard({ ...st, localAt: NOW - 5 * 60_000, live: { key: 'AbCdEfGhIjKlMnOpQrStUv', startedAtMs: NOW - 5 * 60_000, viewers: 3 } }, NOW));
+  assert.ok(on.includes('"s":"Live"') && on.includes('5 min, 3 watching') && on.includes('/live/AbCdEfGhIjKlMnOpQrStUv'));
+  assert.ok(on.includes('"label":"Stop"') && on.includes('"on":false,"live":true'));
+  assert.ok(!on.includes('"label":"Go live"'));
   assert.ok(flat(streamCard({ ...st, withRec: true }, NOW)).includes('Starts with every recording too'));
   // Just pressed: the card follows what was asked before the site sees it.
-  assert.ok(flat(streamCard({ ...st, asked: 'on' }, NOW)).includes('End stream'));
+  assert.ok(flat(streamCard({ ...st, asked: 'on' }, NOW)).includes('"on":false,"live":true'));
   assert.ok(flat(streamCard({ ...st, localAt: NOW - 1000, asked: 'off' }, NOW)).includes('Go live'));
-  // Clips off: the recording card's own message, no stream half.
-  assert.ok(!flat(recCard({ ...base, clipsOn: false, stream: st })).includes('Go live'));
+  // Recording and live together: two lines, each with its own Stop, no idle row.
+  const both = flat(recCard({ ...base, localAt: NOW - 60_000, stream: { ...st, localAt: NOW - 60_000 } }));
+  assert.ok(both.includes('"s":"Recording"') && both.includes('"s":"Live"') && !both.includes('"label":"Record"') && !both.includes('"label":"Go live"'));
+  // Clips off: one muted line and the settings button, nothing to start.
+  const clipsOff = flat(recCard({ ...base, clipsOn: false, stream: st }));
+  assert.ok(!clipsOff.includes('Go live') && !clipsOff.includes('"a":"rec"') && clipsOff.includes('posts-clips'));
 });

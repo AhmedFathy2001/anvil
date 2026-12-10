@@ -716,6 +716,8 @@ export const events = pgTable('events', {
   signupDeadline: text('signup_deadline'),
   // Off = no public sign-up form; staff add players (by hand, Add them all, or autoEnroll). 0259.
   signupsEnabled: boolean('signups_enabled').notNull().default(true),
+  // "Straight in": a sign-up is approved as it is made, no staff OK (as an invite link does). 0344.
+  signupsAutoApprove: boolean('signups_auto_approve').notNull().default(false),
   // "Keep adding new plugin members": autoEnrollActivePluginMembers' placement, re-run by the cron
   // until the event starts (lib/enroll autoEnrollTick). Null = off. 0259.
   autoEnroll: text('auto_enroll'),

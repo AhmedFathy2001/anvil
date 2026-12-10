@@ -91,7 +91,7 @@ export default function EliminationSettingsPanel({ event, tiles }: { event: Even
   return (
     <SettingsCard
       id="elimination"
-      title="Elimination"
+      title="How it plays"
       description={
         <>
           Rounds of a few tiles each. At every cut the bottom teams go out; the last round is the final. The plan is worked

@@ -2,16 +2,14 @@ import { db } from '@/db';
 import { clientEvent } from '@/lib/clientRows';
 import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
-import { events } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { verifyAdminOrModerator, verifyEventTreasurer } from '@/lib/auth';
 import { getRequiredConfirmations } from '@/lib/feeConfirmations';
 import SignupsClient from './SignupsClient';
 import { clanHref } from '@/lib/clanPath';
 import AccountChangeCard from '@/components/AccountChangeCard';
-import SignupFieldsCard from '../SignupFieldsCard';
-import SurveyClient from '../survey/SurveyClient';
+import ClanLink from '@/components/ClanLink';
 import { surveyQuestions } from '@/db/schema';
 import { and } from 'drizzle-orm';
 import { toQuestionView } from '@/lib/survey';
@@ -56,6 +54,14 @@ export default async function EventSignupsPage({
 
   return (
     <>
+      {/* A deeper view of Players & teams: say so, and the way back. */}
+      <nav className="-mt-2 mb-4 flex items-center gap-2 text-sm">
+        <ClanLink href={`/admin/events/${id}/players`} className="text-text-muted hover:text-gold">
+          ← Players & teams
+        </ClanLink>
+        <span className="text-text-dim">/</span>
+        <span>Entry fees and sign-up answers</span>
+      </nav>
       {/* WAITING ON YOU COMES FIRST, and nothing else does. A request to switch character is a
           person blocked until somebody answers; the card is absent entirely when none are waiting.
           `decide` because an admin's Sign-ups tab is not where somebody asks about their own
@@ -65,38 +71,6 @@ export default async function EventSignupsPage({
         <AccountChangeCard eventId={id} mode="decide" />
       </div>
 
-      {/* CONFIGURATION IS SHUT BY DEFAULT. This tab exists to read sign-ups, and three config cards
-          stacked above the list pushed 27 of them below the fold — you had to scroll past the form
-          builder to reach the thing the page is named after. It is set once and then rarely touched,
-          so it folds away and the list leads. */}
-      {session.role !== 'moderator' && (
-        <details className="group mb-4 rounded-xl border border-card-border bg-card-bg">
-          <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 text-sm font-semibold">
-            <span className="h-5 w-1 rounded-full bg-gold" />
-            The sign-up form
-            <span className="ml-auto font-normal text-[13px] text-text-muted">
-              {signupQuestions.length > 0
-                ? `${signupQuestions.length} of your own question${signupQuestions.length === 1 ? '' : 's'}`
-                : 'What it asks, and your own questions'}
-            </span>
-            <span className="text-text-dim transition-transform group-open:rotate-180" aria-hidden>
-              ▾
-            </span>
-          </summary>
-
-          <div className="space-y-6 border-t border-card-border px-4 py-4">
-            <SignupFieldsCard eventId={id} />
-            <SurveyClient
-              eventId={id}
-              stage="signup"
-              ended={false}
-              initialQuestions={signupQuestions}
-              responseCount={0}
-              templates={[]}
-            />
-          </div>
-        </details>
-      )}
 
       <SignupsClient
         event={clientEvent(event)}

@@ -8,6 +8,7 @@ import DateTimePicker from '@/components/DateTimePicker';
 import type { Event, Tile, ItemRequirement } from '@/lib/types';
 import { useEffect, useMemo, useRef, useState, useDeferredValue } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import StaffTileDrawer, { type DrawerTeam } from '../StaffTileDrawer';
 import TileTrackingConfig from '@/components/TileTrackingConfig';
 import TileCreator from '@/components/tile-creator/TileCreator';
 import ClearTileCredits from '@/components/ClearTileCredits';
@@ -25,6 +26,7 @@ import BossTileGenerator from './BossTileGenerator';
 import LibraryTileGenerator from './LibraryTileGenerator';
 import ScheduleView from './ScheduleView';
 import RotationView from './RotationView';
+import RevealRulesPanel from '../RevealRulesPanel';
 import ActionMenu from '@/components/ActionMenu';
 import ManualOnlyBadge from '@/components/ManualOnlyBadge';
 import { isManualOnlyDropTile } from '@/lib/clogManual';
@@ -155,6 +157,8 @@ interface Props {
   staffHideLocked?: boolean;
   /** The clan owner (or platform owner): may switch "Also hide from event staff" on or off. */
   canChangeStaffHide?: boolean;
+  /** The board's teams: once it has started, a tile opens the staff tile drawer (every team) first. */
+  teams?: DrawerTeam[];
 }
 
 /**
@@ -173,7 +177,7 @@ function useHasRoomForInspector(): boolean {
   return wide;
 }
 
-export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false }: Props) {
+export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false, teams = [] }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The board itself.
@@ -199,8 +203,18 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
       notify('This tile is hidden from event staff until a team can reach it. The clan owner and this board’s tile editors can open it.', 'error');
       return;
     }
+    // A started board opens the tile's progress first (every team, proofs, marks); Edit tile from there.
+    if (id != null && tilesFrozenByStart(event) && teams.length) {
+      leaveGuard(() => {
+        setEditingTileId(null);
+        setViewingTileId(id);
+      });
+      return;
+    }
     leaveGuard(() => setEditingTileId(id));
   };
+  const [viewingTileId, setViewingTileId] = useState<number | null>(null);
+  const viewingTile = viewingTileId == null ? null : tiles.find((t) => t.id === viewingTileId) ?? null;
   const [importing, setImporting] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   // Which generator dialog the Add tiles menu has open, if any.
@@ -1188,9 +1202,25 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   );
 
   return (
-    // Disabled fieldset natively disables every control inside — the locked (finished) event's
-    // tile authoring goes read-only in one place. min-w-0 defeats fieldset's min-content default.
-    // data-wide-page: the site's main column widens for this page on big screens (app/layout).
+    <>
+    {/* Outside the fieldset: a finished board's tiles lock, its proofs and marks don't. */}
+    {viewingTile && (
+      <StaffTileDrawer
+        eventId={event.id}
+        tile={viewingTile}
+        tiles={tiles}
+        teams={teams}
+        pointsMode={pointsMode}
+        onEdit={() => {
+          setViewingTileId(null);
+          setEditingTileId(viewingTile.id);
+        }}
+        onClose={() => setViewingTileId(null)}
+      />
+    )}
+    {/* Disabled fieldset natively disables every control inside — the locked (finished) event's
+        tile authoring goes read-only in one place. min-w-0 defeats fieldset's min-content default.
+        data-wide-page: the site's main column widens for this page on big screens (app/layout). */}
     <fieldset disabled={editLocked} data-wide-page className="space-y-8 block min-w-0 border-0 p-0 m-0">
       {/* Per-tile configuration */}
       <div ref={boardRef}>
@@ -1419,6 +1449,14 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             >
               {VIEW_LABELS[formatJob.view](boardShape).label} →
             </button>
+          </div>
+        )}
+
+        {/* How tiles open (the interval, the window, the draw order) is set here, beside the plan it
+            makes, not in Settings. An elimination's rounds open its tiles, so it has none to set. */}
+        {(viewMode === 'schedule' || viewMode === 'rotation') && !eventRules.elimination && (
+          <div id="opening" className="mb-4 scroll-mt-28">
+            <RevealRulesPanel event={event} tiles={localTiles} />
           </div>
         )}
 
@@ -2059,6 +2097,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         />
       )}
     </fieldset>
+    </>
   );
 }
 

@@ -516,14 +516,14 @@ function RunningEventHero({
             Open board
           </ClanLink>
           <ClanLink
-            href={`/admin/events/${event.id}/stats`}
+            href={`/admin/events/${event.id}#stats`}
             className="px-3 py-1.5 text-xs font-medium rounded-lg border border-card-border hover:border-gold/50 transition-colors"
           >
             Stats
           </ClanLink>
           {canManage && (
             <ClanLink
-              href={`/admin/events/${event.id}/teams`}
+              href={`/admin/events/${event.id}/players`}
               className="px-3 py-1.5 text-xs font-medium rounded-lg border border-card-border hover:border-gold/50 transition-colors"
             >
               Rosters
@@ -584,7 +584,7 @@ function RunningEventHero({
           <p className="text-xs text-text-muted">
             No completions yet. Tiles clear here as proofs come in &mdash; if it stays quiet, check that{' '}
             {canManage ? (
-              <ClanLink href={`/admin/events/${event.id}/teams`} className="text-gold hover:underline">
+              <ClanLink href={`/admin/events/${event.id}/players`} className="text-gold hover:underline">
                 every team has players
               </ClanLink>
             ) : (

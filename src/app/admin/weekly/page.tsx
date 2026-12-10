@@ -1,4 +1,8 @@
+import { redirect } from 'next/navigation';
 import { requireClan } from '@/lib/clanContext';
+import { verifyUser } from '@/lib/auth';
+import { redirectFor } from '@/lib/adminAccess';
+import { clanHref } from '@/lib/clanPath';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import EventForm from '@/components/EventForm';
 import ClanLink from '@/components/ClanLink';
@@ -32,6 +36,14 @@ export const dynamic = 'force-dynamic';
 export default async function NewCompetitionPage() {
   // In-game clans only (lib/creatorSpaces CREATOR_HIDDEN_ADMIN_PATHS).
   await creatorAway('/admin/weekly');
+  // ONE "NEW EVENT". Anyone who may open the picker (/admin/events/new) is sent there: it has every
+  // competition beside the boards and clan events. This page is left for a moderator, who may
+  // schedule a competition and may not create a board.
+  const session = await verifyUser();
+  const access = session
+    ? { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }
+    : null;
+  if (redirectFor('/admin/events/new', access) === null) redirect(await clanHref('/admin/events/new'));
   const clan = await requireClan();
   // The two prize pots, so the form can offer "Paid in: Hardcore Worlds gp" where the clan keeps one.
   const [clanName, hcwSetting, mainPot, hcwPot] = await Promise.all([

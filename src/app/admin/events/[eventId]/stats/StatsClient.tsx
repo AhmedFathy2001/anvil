@@ -29,6 +29,8 @@ function fmtCooldown(secs: number): string {
 }
 
 interface Props {
+  /** Leave out the team standings: the Overview this sits in already draws them. */
+  hideTeamStandings?: boolean;
   event: Event;
   teams: Team[];
   tiles: Tile[];
@@ -52,7 +54,7 @@ interface ActivitySubmission {
   goal?: string | null;
 }
 
-export default function StatsClient({ event, teams, tiles, players, statStandings, teamStandings, statsPulledAt, startingStats = {} }: Props) {
+export default function StatsClient({ event, teams, tiles, players, statStandings, teamStandings, statsPulledAt, startingStats = {}, hideTeamStandings = false }: Props) {
   const router = useRouter();
   // Late joiners still waiting on their starting stats → refresh lightly until they land.
   const startingStatsPoll = useStartingStatsPoll(
@@ -205,7 +207,8 @@ export default function StatsClient({ event, teams, tiles, players, statStanding
   return (
     <div className="space-y-10">
       {/* Team standings — at-a-glance leaderboard + a jump into each team's board to manage. */}
-      {teamStandings.length > 0 && (
+      {/* Inside the Overview (StatsSection) the standings are already drawn above. */}
+      {teamStandings.length > 0 && !hideTeamStandings && (
         <div>
           <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
             <span className="w-1 h-5 bg-gold rounded-full" />
@@ -369,7 +372,7 @@ export default function StatsClient({ event, teams, tiles, players, statStanding
           <p className="text-sm text-text-muted mb-4 max-w-2xl">
             Each drafted player&apos;s starting line (captured at event start) vs. their current stat.
             If a baseline is missing or looks wrong, use &ldquo;Capture starting stats&rdquo; above, or
-            edit it per-player from the Teams &amp; Draft tab.
+            fix it per player from Players &amp; teams.
           </p>
           <Input
             type="text"
@@ -405,7 +408,7 @@ export default function StatsClient({ event, teams, tiles, players, statStanding
         {teams.length === 0 ? (
           <div className="text-center py-8 border border-dashed border-card-border rounded-xl text-sm text-text-muted">
             No teams yet.{' '}
-            <ClanLink href={`/admin/events/${event.id}/teams`} className="text-gold hover:underline">
+            <ClanLink href={`/admin/events/${event.id}/players`} className="text-gold hover:underline">
               Set up teams
             </ClanLink>{' '}
             and each member&rsquo;s share shows here once they start clearing tiles.

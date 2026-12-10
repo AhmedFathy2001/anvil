@@ -146,6 +146,8 @@ export interface CardOptions {
   /** The plugin fills filter templates (`at`, `x`): the log search names the item it matched and lists the items. */
   logSearch?: boolean;
   /** Cards over the profile, inside the same page. */
+  /** Right under the activity streak (or the top card without one): the You tab's recording card. */
+  afterStreak?: Node[];
   above?: Node[];
 }
 
@@ -174,6 +176,7 @@ export function playerCardUi(c: PlayerCard, opts: CardOptions): Node {
   }
   parts.push(...(opts.afterTop ?? []));
   if (anvil && c.streak && (c.streak.weeks > 0 || c.streak.thisWeek > 0 || c.streak.best > 0)) parts.push(streakCard(c.streak));
+  parts.push(...(opts.afterStreak ?? []));
   if (anvil && c.displayCase?.length) parts.push(displayCase(c, opts.slots));
 
   // Stats | Bosses | Log (the collection log; the full words don't fit a third of 220px), the rest (Clues, Times, CAs) folded under them.

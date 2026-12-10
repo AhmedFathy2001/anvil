@@ -1,5 +1,6 @@
 'use client';
 
+import DiscordTeamProvisioning from '@/components/DiscordTeamProvisioning';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
@@ -550,6 +551,11 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
             cleanup {cleanupLabel(roles.cleanup).toLowerCase()}
             {roles.removePlayerRoleAtEnd ? ' · player role taken back at the end' : ''}.
           </p>
+          {/* Making, repairing and tearing down this event's channels and roles: it was only on the old
+              Teams page, away from the switch above. */}
+          <div className="mt-4">
+            <DiscordTeamProvisioning eventId={eventId} showWhenDisabled />
+          </div>
         </Section>
       </div>
 

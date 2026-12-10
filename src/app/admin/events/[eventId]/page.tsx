@@ -3,14 +3,17 @@ import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
-import { events, tiles, teams, completions } from '@/db/schema';
+import { events, tiles, teams, completions, eliminationCuts } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import OverviewClient from './OverviewClient';
 import EventArchiveCard from './EventArchiveCard';
 import EmptyRosterNotice from './EmptyRosterNotice';
 import OwnCharacterNudge from './OwnCharacterNudge';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { modeBonusFor } from '@/lib/gameModes/engine';
+import { parseEventRules } from '@/lib/eventRules';
 import { getTierBands } from '@/lib/pluginConfig';
 import { parseContributionSnapshot } from '@/lib/statTracking';
 import { eventStage } from '@/lib/eventStage';
@@ -79,6 +82,19 @@ export default async function EventOverviewPage({
   // "Held" is narrower than "not ready": the scheduled start has actually come and gone while the
   // event was unstartable, and the cron has been pushing the date forward. The Build checklist
   // covers the ordinary not-ready case, so only the held one still needs a banner.
+  const surveyOn = (await getClanFeatures(event.clanId)).on('survey');
+  // A game mode (lib/gameModes): its points go into the standings, as on the event page, and an
+  // elimination's knocked-out teams are marked as out.
+  const rules = parseEventRules(event.rules);
+  const mode = gameModeOf(rules);
+  const modeBonus = mode ? await modeBonusFor(id, rules) : null;
+  const outRounds =
+    mode === 'elimination'
+      ? Object.fromEntries(
+          (await db.select({ teamId: eliminationCuts.teamId, round: eliminationCuts.round }).from(eliminationCuts).where(and(eq(eliminationCuts.eventId, id), isNull(eliminationCuts.undoneAt)))).map((c) => [c.teamId, c.round]),
+        )
+      : undefined;
+
   const held = stage === 'build' && counts.blockers.length > 0 && event.startHoldNotified === 1;
 
   return (
@@ -108,10 +124,13 @@ export default async function EventOverviewPage({
         recorded={recorded}
         awards={awards}
         tierBands={tierBands}
-        surveyOn={(await getClanFeatures(event.clanId)).on('survey')}
+        surveyOn={surveyOn}
+        modeBonus={modeBonus}
+        outRounds={outRounds}
         // Once it's over: the zip, and when its proof images leave storage (lib/eventMediaRetention).
         archive={stage === 'wrap' ? <EventArchiveCard event={clientEvent(event)} now={renderedAt} /> : null}
       />
     </>
   );
 }
+

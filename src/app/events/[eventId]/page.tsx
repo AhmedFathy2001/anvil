@@ -5,7 +5,7 @@ import { clientEvent } from '@/lib/clientRows';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { raceViewData } from '@/lib/raceSummary';
 import { raceRouteOpts } from '@/lib/raceRoutes';
-import { feeLabel, paidEntriesLabel, standardFee } from '@/lib/entryFeeMath';
+import { paidEntriesLabel, standardFee } from '@/lib/entryFeeMath';
 import CohostTileSuggest from '@/components/CohostTileSuggest';
 import { parseBoardAccess } from '@/lib/cohostBoardAccess';
 import type { Metadata } from 'next';
@@ -20,7 +20,9 @@ import { clanPathOf } from '@/lib/clanScopedPaths';
 import { requireEventForParticipantPage } from '@/lib/eventScope';
 import EventApiHost from '@/components/EventApiHost';
 import { eventIconUrl } from '@/lib/eventImage';
-import { accounts, events, tiles, teams, completions, eventSignups, clanRoster, players, submissions, surveyQuestions, surveyResponses, eventStartProofs, eventParticipants, eventCohosts } from '@/db/schema';
+import { accounts, events, tiles, teams, completions, eventSignups, clanRoster, players, submissions, surveyQuestions, surveyResponses, eventStartProofs, eventParticipants, eventCohosts, signupFees } from '@/db/schema';
+import { joinSentence, myJourney, type JoinFlowEvent, type MyJoin } from '@/lib/joinFlow';
+import { formatGp } from '@/lib/adminEventsFormat';
 import { nestParts } from '@/lib/combo';
 import { tileFullPoints } from '@/lib/boardScoring';
 import { and, eq, isNull, inArray, count } from 'drizzle-orm';
@@ -74,6 +76,7 @@ import { buildLadderView } from '@/lib/ladderView';
 import LadderClient from './LadderClient';
 import EventRulesCard from '@/components/events/EventRulesCard';
 import EventTabs from '@/components/events/EventTabs';
+import { eventStaffTabs } from '@/lib/eventStaffTabs';
 import { eventTabsFor } from '@/lib/eventTabs';
 import { loadRulesFacts } from '@/lib/eventRulebook';
 import { getTierBands } from '@/lib/pluginConfig';
@@ -313,6 +316,7 @@ export default async function EventScoreboardPage({
   });
 
   let mySignup: { status: string } | null = null;
+  let myFeeStatus: string | null = null;
   let editOpen = false;
   let hasVerifiedAccount = false;
   let myMemberIds: number[] = [];
@@ -321,6 +325,9 @@ export default async function EventScoreboardPage({
       where: and(eq(eventSignups.eventId, id), eq(eventSignups.userId, session.userId)),
     });
     mySignup = sig ? { status: sig.status } : null;
+    if (sig && sig.status !== 'withdrawn') {
+      myFeeStatus = (await db.query.signupFees.findFirst({ where: eq(signupFees.signupId, sig.id) }))?.status ?? null;
+    }
     // Whether an already-signed-up viewer can still edit — honors the payment-deadline grace,
     // and stays closed once that (or the sign-up deadline) passes. Without this the banner would
     // keep inviting edits days after sign-ups closed.
@@ -569,7 +576,11 @@ export default async function EventScoreboardPage({
     ? { ...modeBonusAll, byTeam: Object.fromEntries(Object.entries(modeBonusAll.byTeam).filter(([teamId]) => canSeeTeamProgress(standingsScope, Number(teamId)))) }
     : null;
   // The tab bar and the Latest strip point at the same pages, so the tabs are worked out once.
-  const eventTabs = await eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active: 'board', access: viewerChat, curtained: !!curtain });
+  const [eventTabs, staffTabs] = await Promise.all([
+    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active: 'board', access: viewerChat, curtained: !!curtain }),
+    // The staff's tabs after the players' (lib/eventStaffTabs); not on another clan's address.
+    apiPrefix ? Promise.resolve(null) : eventStaffTabs(event, session),
+  ]);
   const mvpScore = (m: { points: number; tasks: number }) => (pointsMode ? `${m.points.toLocaleString()} pts` : `${m.tasks} ${m.tasks === 1 ? 'task' : 'tasks'}`);
   // Latest: the newest finished tiles and moments in one short list (lib/eventLatest). Both are
   // already this viewer's to see: completions and moments were filtered above, tile labels masked.
@@ -786,6 +797,7 @@ export default async function EventScoreboardPage({
         tabs={eventTabs}
         rules={rulesFacts ? <EventRulesCard facts={rulesFacts} /> : null}
         rulesOpen={showRules}
+        staff={staffTabs}
       />
       {myStartProofs.length > 0 && (
         <section id="starting-shot" className="mb-6 scroll-mt-20">
@@ -894,8 +906,30 @@ export default async function EventScoreboardPage({
         hasVerifiedAccount={hasVerifiedAccount}
         windowOpen={window.open}
         windowReason={window.reason}
-        feeText={feeLabel(event)}
         signupClosesAt={event.signupDeadline ?? event.startDate}
+        flow={{
+          signupsEnabled: event.signupsEnabled,
+          signupsAutoApprove: event.signupsAutoApprove,
+          autoEnroll: event.autoEnroll,
+          signupFee: event.signupFee,
+          guestSignupFee: event.guestSignupFee,
+          teamPlacement: placementOf(event),
+          teamFormation: event.teamFormation,
+          startDate: event.startDate,
+        }}
+        addedByStaff={myPlayerIds.length > 0 && (!mySignup || mySignup.status === 'withdrawn')}
+        me={{
+          // On the board without a sign-up of their own: staff added them, which is as good as OK'd.
+          status:
+            mySignup && ['pending', 'approved', 'rejected'].includes(mySignup.status)
+              ? (mySignup.status as MyJoin['status'])
+              : myPlayerIds.length > 0
+                ? 'approved'
+                : null,
+          feeStatus: myFeeStatus,
+          teamName: eventTeams.find((t) => viewerTeamIds.includes(t.id))?.name ?? null,
+          drafting: event.draftStatus === 'active' || event.draftStatus === 'paused',
+        }}
       />
       )}
       {/* The host shows who's in (Sign-up settings → Show who's signed up): names only, so friends find each other. */}
@@ -1080,6 +1114,12 @@ export default async function EventScoreboardPage({
   );
 }
 
+/** A guest price that differs from the member one: the sentence names only the member fee. */
+function guestNote(flow: JoinFlowEvent): string {
+  const g = flow.guestSignupFee;
+  return flow.signupFee && g != null && g !== flow.signupFee ? ` Guests pay ${g > 0 ? formatGp(g) : 'nothing'}.` : '';
+}
+
 function SignupBanner({
   eventId,
   loggedIn,
@@ -1088,19 +1128,25 @@ function SignupBanner({
   hasVerifiedAccount,
   windowOpen,
   windowReason,
-  feeText,
   signupClosesAt,
   signupReturn,
+  flow,
+  me,
+  addedByStaff,
 }: {
   eventId: number;
+  /** On the board with no sign-up of their own: staff (or keep-adding) put them there. */
+  addedByStaff: boolean;
+  /** How this board takes people in (lib/joinFlow), for the step tracker. */
+  flow: JoinFlowEvent;
+  /** Where the viewer is on it. */
+  me: MyJoin;
   loggedIn: boolean;
   mySignup: { status: string } | null;
   editOpen: boolean;
   hasVerifiedAccount: boolean;
   windowOpen: boolean;
   windowReason: string | null;
-  /** The fee(s) in words — lib/entryFeeMath feeLabel. Null = free. */
-  feeText: string | null;
   /** Explicit deadline when set; otherwise the event start is the final sign-up cutoff. */
   signupClosesAt: string | null;
   /** Where login should come back to — clan-prefixed, because `/login` is on the apex. */
@@ -1122,15 +1168,29 @@ function SignupBanner({
   let ctaLabel: string | null = '/events/' + eventId + '/signup';
   let ctaText: string;
   let tone: 'info' | 'success' | 'muted' = 'info';
+  // The way in, step by step, as it stands for this viewer (lib/joinFlow myJourney).
+  const journey = myJourney(flow, me);
+  const nowStep = journey.steps.find((s) => s.key === journey.now) ?? null;
+  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
 
-  if (isActiveSignup) {
-    title = mySignup.status === 'approved' ? "You're in" : 'Sign-up received';
-    body =
-      mySignup.status === 'approved'
-        ? 'You can change your details until the deadline.'
-        : 'The hosts still need to approve it. You can change your details until the deadline.';
+  if (addedByStaff) {
+    if (windowReason === 'event_started') return null;
+    title = me.teamName ? `You're on ${me.teamName}` : "You're in";
+    body = `Staff added you, so there is nothing to sign up for.${nowStep && nowStep.key !== 'join' && nowStep.key !== 'ok' ? ` Next: ${lower(nowStep.line)}.` : ''}`;
+    ctaLabel = null;
+    ctaText = '';
+    tone = 'success';
+  } else if (isActiveSignup) {
+    title = me.teamName ? `You're on ${me.teamName}` : mySignup.status === 'approved' ? "You're in" : "You're signed up";
+    body = nowStep ? `Next: ${lower(nowStep.line)}. You can change your details until the deadline.` : 'All set. See you when it starts. You can change your details until the deadline.';
     ctaText = 'Manage sign-up';
     tone = 'success';
+  } else if (windowReason === 'off') {
+    title = 'Staff add players to this one';
+    body = flow.autoEnroll ? 'There is no sign-up form. Clan members with the plugin are added by themselves.' : 'There is no sign-up form. Ask the hosts if you want in.';
+    ctaLabel = null;
+    ctaText = '';
+    tone = 'muted';
   } else if (!windowOpen) {
     title = windowReason === 'closed' ? 'Sign-ups closed' : 'Sign-ups not open yet';
     body =
@@ -1142,7 +1202,7 @@ function SignupBanner({
     tone = 'muted';
   } else if (!loggedIn) {
     title = 'Sign-ups are open';
-    body = feeText ? `Sign-up fee: ${feeText}.` : 'No sign-up fee.';
+    body = joinSentence(flow) + guestNote(flow);
     ctaText = 'Sign in to sign up';
     // Prefixed. `/login` is a platform path so ClanLink leaves it alone — which is right, and is
     // also why the return inside it has to arrive already carrying the clan.
@@ -1155,9 +1215,11 @@ function SignupBanner({
     ctaText = 'Sign up';
   } else {
     title = 'Sign-ups are open';
-    body = feeText ? `Sign-up fee: ${feeText}.` : 'No sign-up fee.';
+    body = joinSentence(flow) + guestNote(flow);
     ctaText = 'Sign up';
   }
+  // The tracker shows while there is a way in to follow: an open form, or a sign-up of theirs.
+  const showSteps = addedByStaff || !!isActiveSignup || (windowOpen && windowReason !== 'off');
 
   const toneCls =
     tone === 'success'
@@ -1167,10 +1229,32 @@ function SignupBanner({
         : 'border-gold/30 bg-gold/10';
 
   return (
-    <div className={`mb-6 rounded-xl border p-4 flex items-center justify-between gap-4 ${toneCls}`}>
-      <div className="min-w-0">
+    <div className={`mb-6 rounded-xl border p-4 flex flex-wrap items-center justify-between gap-4 ${toneCls}`}>
+      <div className="min-w-0 flex-[1_1_20rem]">
         <div className="font-semibold">{title}</div>
         <div className="text-sm text-text-muted">{body}</div>
+        {showSteps && (
+          <ol aria-label="How you join" className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))]">
+            {journey.steps.map((s, i) => {
+              const now = s.key === journey.now;
+              return (
+                <li key={s.key} className="flex min-w-0 items-start gap-2" aria-current={now ? 'step' : undefined}>
+                  <span
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                      s.done ? 'bg-accent-green/80 text-brown-dark' : now ? 'bg-gold text-brown-dark' : 'border border-card-border text-text-muted'
+                    }`}
+                  >
+                    {s.done ? '✓' : i + 1}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[11px] uppercase tracking-wide text-text-muted">{s.name}</span>
+                    <span className={`block text-[13px] leading-snug ${now ? 'font-semibold text-foreground' : s.done ? 'text-foreground/80' : 'text-text-muted'}`}>{s.line}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
         {signupClosesAt && windowReason !== 'event_started' && (
           <div className="text-xs text-text-muted mt-1">
             Sign-ups {windowReason === 'closed' ? 'closed' : 'close'} at{' '}

@@ -15,6 +15,7 @@ import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/rep
 import { encodeFrames, EXPORT_FPS, type EncodeAudio, frameCount, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
 import { drawOverlay, outputLength, type Branding, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
+import type { ClientFrame } from '@/lib/replay3d/clientFrame';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
 import { pathPose } from './campath';
@@ -56,7 +57,11 @@ export function paintSegment(
   if (!sctx || !stage.canvas) return;
   src.playback.seek(sceneMs);
   src.playback.update();
-  const pose = presetPose(src, seg.camera, seg, sceneMs, w / h);
+  // The client at its recorded size, fitted whole into the frame with black round it (clientFrame.ts).
+  const { view } = src.frameOf(w, h);
+  sctx.fillStyle = '#000';
+  sctx.fillRect(0, 0, w, h);
+  const pose = presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
   if (pose) applyPose(camera, pose);
   else {
     const vc = src.viewportCamera();
@@ -65,8 +70,8 @@ export function paintSegment(
     camera.fov = vc.fov;
     camera.updateProjectionMatrix();
   }
-  const gl = renderScene(src.renderer, camera, w, h);
-  sctx.drawImage(gl, 0, 0, w, h);
+  const gl = renderScene(src.renderer, camera, view.w, view.h);
+  sctx.drawImage(gl, 0, 0, view.w, view.h, view.x, view.y, view.w, view.h);
   // The recorded mouse only lines up with the player's own, un-zoomed view (studio/pointer.ts).
   const mouse = !!opts?.mouse && seg.camera === 'game' && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
   for (const layer of src.layers(seg.hud, { plugins: seg.plugins !== false, mouse })) layer(sctx, camera, w, h, sceneMs);
@@ -96,6 +101,8 @@ type Ctx2D = CanvasRenderingContext2D;
 export interface StudioSource {
   renderer: ReplayRenderer;
   playback: Playback;
+  /** The recorded client fitted whole into a w x h frame, and its game view there (the scene is drawn into that). */
+  frameOf: (w: number, h: number) => ClientFrame;
   /**
    * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
    * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).

@@ -202,7 +202,14 @@ function subscribe(l: (p: Pulse) => void): () => void {
   };
 }
 
-export default function NoticeBell({ className = '' }: { className?: string }) {
+export default function NoticeBell({
+  className = '',
+  menuAt = 'absolute right-0 mt-2',
+}: {
+  className?: string;
+  /** Where the list opens. The app rail scrolls, so from there it opens `fixed`, beside the rail. */
+  menuAt?: string;
+}) {
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<NoticeView[] | null>(null);
@@ -258,7 +265,7 @@ export default function NoticeBell({ className = '' }: { className?: string }) {
         )}
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-xl">
+        <div className={`${menuAt} z-50 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-card-border bg-card-bg shadow-xl`}>
           <div className="flex items-center justify-between border-b border-card-border px-4 py-2.5">
             <span className="text-sm font-semibold text-gold">From Anvil</span>
             <a href="/inbox" className="text-xs text-gray-400 hover:text-gold">

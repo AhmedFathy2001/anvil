@@ -9,7 +9,7 @@ type HudLib = typeof import('@/lib/replay3d/hud');
 
 type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
-import { frameCam, gameViews } from '@/lib/replay3d/gameView';
+import { clientSize } from '@/lib/replay3d/clientFrame';
 import { pluginTimeline } from '@/lib/replay3d/overlays/parse';
 
 /**
@@ -88,32 +88,26 @@ export default function HudOverlay({
     const plugins = pluginTimeline(replay.frames);
     // What RuneLite's plugins drew on the interface (tags, charges, the rune pouch, status bars), per tick.
     const extras = lib.hud.hudExtrasTimeline(replay.frames);
-    // The recorded game window's height: the interface is drawn at its size against the game view.
-    const vpH = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0].height : undefined;
+    // The client's canvas: the interface is drawn at its recorded places on it, fitted whole into this one.
+    const client = clientSize(replay.frames);
     const start = performance.now();
     let raf = 0;
     let lastKey = '';
-    let modern: ModernLayout | undefined;
-    let recorded: ModernLayout | null = null;
-    // The game's own layout at the recorded canvas size (where the minimap sat, for clips that didn't record it).
-    let canvasLayoutFor = '';
-    let canvasLayoutMemo: ModernLayout | null = null;
-    const canvasLayout = (c: readonly [number, number]): ModernLayout | null => {
+    // The game's own layout at a client size (its minimap and panel, for what the recording didn't carry).
+    const layouts = new Map<string, ModernLayout | null>();
+    const layoutAt = (c: readonly [number, number]): ModernLayout | null => {
       const k = `${c[0]}x${c[1]}`;
-      if (k !== canvasLayoutFor) {
-        canvasLayoutFor = k;
+      if (!layouts.has(k)) {
+        let l: ModernLayout | null = null;
         try {
-          canvasLayoutMemo = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), c[0], c[1], cache.interfaceWidgets(lib.hud.IF_CHAT));
+          l = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), c[0], c[1], cache.interfaceWidgets(lib.hud.IF_CHAT));
         } catch {
-          canvasLayoutMemo = null;
+          l = null;
         }
+        layouts.set(k, l);
       }
-      return canvasLayoutMemo;
+      return layouts.get(k)!;
     };
-    let mapPoint: ((x: number, y: number) => [number, number]) | undefined;
-    let onInterface: ((x: number, y: number) => boolean) | undefined;
-    const vp = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0] : null;
-    let lastSize = '';
     let shown: HudTab | null = null;
     const draw = () => {
       raf = requestAnimationFrame(draw);
@@ -125,36 +119,6 @@ export default function HudOverlay({
         el.width = w;
         el.height = h;
       }
-      const scale = lib.hud.hudScaleFor(h, vpH);
-      const key = `${w}x${h}`;
-      if (key !== lastSize && vpH) {
-        lastSize = key;
-        // Recorded clicks and the cursor, placed by what they were on (mapRecordedPoint).
-        const iw = w / scale;
-        const ih = h / scale;
-        try {
-          recorded ??= vp ? lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), vp.width, vp.height, cache.interfaceWidgets(lib.hud.IF_CHAT)) : null;
-        } catch {
-          recorded = null;
-        }
-        const now = (() => {
-          try {
-            return lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), Math.round(iw), Math.round(ih), cache.interfaceWidgets(lib.hud.IF_CHAT));
-          } catch {
-            return null;
-          }
-        })();
-        const k = h / vpH / scale;
-        const rec = recorded;
-        onInterface = (x, y) => lib.hud.onRecordedInterface(rec, x, y);
-        mapPoint = vp ? (x, y) => lib.hud.mapRecordedPoint(recorded, now, { w: vp.width, h: vp.height }, { w: iw, h: ih }, k, x, y) : undefined;
-        // The game's own layout over this canvas, in interface pixels (anchored to its edges, as the client does).
-        try {
-          modern = lib.hud.modernLayout(cache.interfaceWidgets(lib.hud.IF_MODERN), cache.interfaceWidgets(lib.hud.IF_ORBS), Math.round(w / scale), Math.round(h / scale), cache.interfaceWidgets(lib.hud.IF_CHAT));
-        } catch {
-          modern = undefined;
-        }
-      }
       const wv = worldRef.current?.() ?? undefined;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
@@ -162,29 +126,23 @@ export default function HudOverlay({
       const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
-      // Recordings with the whole interface: drawn as the client drew it, at the recorded size scaled
-      // to this canvas and centred the way the game view is (so the two line up as a screen capture would).
+      // The recorded interface when there is one (drawn as the client drew it), else the game's own layout.
       const rec = frame.state.ui;
-      // Fit whole: by height, or by width when the player's window was wider than this canvas (the 3D view does the same, fitFov).
-      const recScale = rec ? Math.min(h / rec.canvas[1], w / rec.canvas[0]) : 0;
-      const place = rec ? { x: (w - rec.canvas[0] * recScale) / 2, y: (h - rec.canvas[1] * recScale) / 2 } : undefined;
-      const layout = rec
-        ? {
-            width: w,
-            height: h,
-            scale: recScale,
-            tab: open,
-            assets: lib.assets,
-            world: wv,
-            place,
-            recordedModern: canvasLayout(rec.canvas) ?? undefined,
-            mapPoint: (x: number, y: number): [number, number] => [x + place!.x / recScale, y + place!.y / recScale],
-            cursor,
-            extras: ex,
-          }
-        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface, cursor, extras: ex };
+      const size = rec?.canvas ?? client;
+      const modern = layoutAt(size) ?? undefined;
+      const layout: import('@/lib/replay3d/hud').HudLayout = {
+        ...lib.hud.fitHud(w, h, size),
+        tab: open,
+        tabPicked: tab != null,
+        assets: lib.assets,
+        world: wv,
+        ...(rec ? { recordedModern: modern } : { modern: wv ? modern : undefined, onInterface: (x: number, y: number) => lib.hud.onRecordedInterface(modern ?? null, x, y) }),
+        cursor,
+        extras: ex,
+      };
+      const key = `${w}x${h}`;
       // The tab buttons follow whichever layout is drawn.
-      const tabsKey = `${key}${layout.modern ? 'm' : ''}${rec ? 'r' : ''}`;
+      const tabsKey = `${key}${size[0]}x${size[1]}${layout.modern ? 'm' : ''}${rec ? 'r' : ''}`;
       if (tabsKey !== lastKey) {
         lastKey = tabsKey;
         // A recorded interface shows what the player had open: no tabs to switch.

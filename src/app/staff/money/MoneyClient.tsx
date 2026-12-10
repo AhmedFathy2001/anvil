@@ -193,7 +193,7 @@ export default function MoneyClient({ money, trials }: { money: Money; trials: T
       <Section title="Subscriptions">
         <div className="grid gap-3 sm:grid-cols-3">
           <div className={card}><div className="text-sm text-gray-400">Paid subscriptions</div><div className="text-2xl text-white">{money.activeCount}</div>
-            <div className="mt-1 text-xs text-gray-500">{money.activeBy.map((a) => `${a.label}: ${a.count}`).join(' · ')}</div>
+            <div className="mt-1 text-xs text-gray-500">{money.activeBy.map((a) => `${a.label}: ${a.count}`).join(', ')}</div>
             {money.unchargedCount > 0 && <div className="mt-1 text-xs text-gray-500">Not counted: {money.unchargedCount} running with no charge on record (trial, gift or test)</div>}</div>
           <div className={card}><div className="text-sm text-gray-400">Monthly recurring revenue</div>
             {Object.entries(money.mrr).map(([c, v]) => <div key={c} className="text-2xl text-gold">{fmt(v.cents, c)}{v.estimated > 0 && EST}</div>)}

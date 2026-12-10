@@ -23,7 +23,7 @@ export default async function FeaturesPage() {
   // Tabbed with the rest of the clan settings (see ClanSettingsHeader), which names the page.
   return (
     <div>
-      <ClanSettingsHeader isAdmin />
+      <ClanSettingsHeader />
       {/* A creator space never sees the switches for modules it cannot have (lib/creatorSpaces). */}
       <FeaturesClient
         initial={FEATURES.filter((f) => !isCreatorSpace(clan) || !CREATOR_ONLY_OFF.includes(f.key)).map((f) => ({

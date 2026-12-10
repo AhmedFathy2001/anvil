@@ -396,14 +396,19 @@ export async function liveNow(where: { clanId?: number; accountIds?: number[]; e
 }
 
 /** The newest stream of this person still running (the plugin's You card), or null. */
-export async function myLiveStream(userId: number, now = Date.now()): Promise<{ key: string; startedAtMs: number } | null> {
+export async function myLiveStream(userId: number, now = Date.now()): Promise<{ key: string; startedAtMs: number; viewers: number } | null> {
   const [row] = await db
-    .select({ key: replayStreams.key, startedAt: replayStreams.startedAt })
+    .select({
+      key: replayStreams.key,
+      startedAt: replayStreams.startedAt,
+      // Who is watching now (the You card's "3 watching"): read only, unlike touchViewer.
+      viewers: sql<number>`(select count(*)::int from ${replayStreamViewers} v where v.stream_id = "replay_streams"."id" and v.seen_at >= ${new Date(now - LIVE_VIEWER_TTL_MS).toISOString()}::timestamptz)`,
+    })
     .from(replayStreams)
     .where(and(eq(replayStreams.userId, userId), isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS))))
     .orderBy(desc(replayStreams.startedAt))
     .limit(1);
-  return row ? { key: row.key, startedAtMs: row.startedAt.getTime() } : null;
+  return row ? { key: row.key, startedAtMs: row.startedAt.getTime(), viewers: Number(row.viewers) || 0 } : null;
 }
 
 /**

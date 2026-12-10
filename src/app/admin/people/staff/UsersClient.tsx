@@ -515,7 +515,7 @@ export default function UsersClient({ currentUserId }: { currentUserId: number |
           <h3 className="font-semibold mb-1">Board editing: {boardsUser.displayName}</h3>
           <p className="text-sm text-text-muted mb-4">
             Tick the boards this person may build and edit tiles on. Granting a board to a regular
-            member gives them just enough access to reach that board&apos;s Tiles tab.
+            member gives them just enough access to reach that board&apos;s Edit tiles tab.
           </p>
           {boardsLoading ? (
             <p className="text-sm text-text-muted">Loading…</p>

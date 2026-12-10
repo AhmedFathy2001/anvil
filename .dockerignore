@@ -16,3 +16,6 @@ docs
 
 # Local Playwright MCP session logs
 .playwright-mcp/
+
+# The split game cache (scripts/osrs-cache): never part of the image
+.osrs-cache*

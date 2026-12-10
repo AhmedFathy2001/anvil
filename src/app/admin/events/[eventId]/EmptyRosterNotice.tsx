@@ -39,7 +39,7 @@ export default async function EmptyRosterNotice({ clanId, eventId, entry }: { cl
           </ClanLink>
         )}
         {entry === 'approval' && (
-          <ClanLink href={`/admin/events/${eventId}/settings/access`} className="font-semibold text-gold hover:underline">
+          <ClanLink href={`/admin/events/${eventId}/settings#tab-access`} className="font-semibold text-gold hover:underline">
             Change who this event asks about &rarr;
           </ClanLink>
         )}

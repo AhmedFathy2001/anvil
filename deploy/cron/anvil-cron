@@ -17,6 +17,7 @@
 #   discord-commands     daily          — reconcile the shared bot's slash commands with the code
 #   billing              daily          — end paid plans Gumroad stopped running (failed card) without telling us
 #   clip-storage         daily          — clip video storage: 80%/100% warnings, expire oldest unpinned past the 7-day grace
+#   osrs-cache-update    every 2 h      — the 3D replays' game cache: each new game build fetched as a diff (own script, see README)
 */15 * * * * root /opt/anvil/cron-anvil.sh stats
 */15 * * * * root /opt/anvil/cron-anvil.sh weekly
 *    * * * * root /opt/anvil/cron-anvil.sh flush-notifications
@@ -40,3 +41,6 @@
 50 4 * * *   root /opt/anvil/cron-anvil.sh billing
 # Clip video storage (lib/clipStorage). Deletes files: run `/api/cron/clip-storage?dryRun=1` and read it before enabling.
 20 5 * * *  root /opt/anvil/cron-anvil.sh clip-storage
+# The 3D replays' game cache (osrs-cache-update.sh, its own script: it runs the job in a container of
+# the site image with the cache mounted read-write). Quiet when there's no new build.
+23 */2 * * * root /opt/anvil/osrs-cache-update.sh

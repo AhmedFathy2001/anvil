@@ -79,9 +79,9 @@ test('labels: watching, when, kept for', () => {
   for (const s of [watchingLabel(2), replayWhen('2026-12-03T09:05:00Z', NOW), keptFor(new Date(NOW).toISOString(), NOW)]) assert.ok(!s.includes('·'));
 });
 
-test('You card: My replays opens /replays next to Start recording', () => {
+test('You card: the settings button\'s right-click menu opens /replays', () => {
   const card = JSON.stringify(recCard({ clipsOn: true, live: null, asked: null, now: NOW }));
   assert.ok(card.includes('My replays'));
   assert.ok(card.includes('"path":"/replays"'));
-  assert.ok(card.includes('Start recording'));
+  assert.ok(card.includes('"label":"Record"'));
 });

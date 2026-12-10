@@ -170,7 +170,9 @@ export default async function StaffLayout({ children }: { children: React.ReactN
 
   return (
     <div className="lg:flex lg:gap-6">
+      {/* The platform is its own place in the rail (components/shell/AppRail), so no box. */}
       <AdminSidebar
+        plain
         groups={groups}
         badgeFeed="/api/staff/pending"
         user={{

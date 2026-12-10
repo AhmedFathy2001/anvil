@@ -12,6 +12,7 @@ import type { ActorsAt, PresetId, Shot } from '../camera/types';
 import { drawOverlay, type OverlayFonts } from '../overlay/draw';
 import { outputLength, phaseAt, type Branding, type MomentCard } from '../overlay/timeline';
 import { livePixelRatio, type ReplayRenderer } from '../three/ReplayRenderer';
+import type { ClientFrame, Rect } from '../clientFrame';
 import { encodeFrames, type EncodedClip } from './encode';
 import { EXPORT_FPS, frameCount, outputSize, type Aspect, type Quality } from './formats';
 import type { PlaybackLike } from './playback';
@@ -31,6 +32,31 @@ export function renderScene(r: ReplayRenderer, camera: THREE.PerspectiveCamera, 
   for (const f of r.beforeDraw) f(camera);
   r.renderer.render(r.scene, camera);
   return r.renderer.domElement;
+}
+
+/**
+ * The scene through `camera` onto ctx (w×h) inside `view` (the recorded client's game view fitted into
+ * the frame, clientFrame.ts), black round it; the whole frame without one.
+ */
+export function drawSceneIn(ctx: CanvasRenderingContext2D, r: ReplayRenderer, camera: THREE.PerspectiveCamera, w: number, h: number, view?: Rect): void {
+  const v = view ?? { x: 0, y: 0, w, h };
+  if (view) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, w, h);
+  }
+  const gl = renderScene(r, camera, v.w, v.h);
+  ctx.drawImage(gl, 0, 0, v.w, v.h, v.x, v.y, v.w, v.h);
+}
+
+/** Runs `draw` with ctx clipped to `view` and its origin at the view's corner (hitsplats over the game view). */
+export function inView(ctx: CanvasRenderingContext2D, view: Rect, draw: (w: number, h: number) => void): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(view.x, view.y, view.w, view.h);
+  ctx.clip();
+  ctx.translate(view.x, view.y);
+  draw(view.w, view.h);
+  ctx.restore();
 }
 
 /**
@@ -81,6 +107,8 @@ export interface ClipSpec {
   layers?: readonly ClipLayer[];
   /** One of the layers is the player's interface (the corner mark moves clear of it). */
   interfaceShown?: boolean;
+  /** The recorded client fitted into a w×h frame: the scene is drawn into its game view (clientFrame.ts). */
+  frame?: (w: number, h: number) => ClientFrame;
 }
 
 /** Output length (trim plus end card), ms. */
@@ -94,10 +122,10 @@ export async function drawClipFrame(spec: ClipSpec, ctx: CanvasRenderingContext2
   await spec.playback.seek(at);
   // No saved shots: the one preset runs from the in-point.
   const shots = spec.shots.length ? spec.shots : [{ id: 'all', at: spec.inMs, preset: spec.preset }];
-  const pose = poseAtTime(shots, { actorsAt: spec.actorsAt, subject: spec.subject, aspect: w / h }, at, spec.preset);
+  const view = spec.frame?.(w, h).view;
+  const pose = poseAtTime(shots, { actorsAt: spec.actorsAt, subject: spec.subject, aspect: view ? view.w / view.h : w / h }, at, spec.preset);
   applyPose(camera, pose);
-  const gl = renderScene(spec.renderer, camera, w, h);
-  ctx.drawImage(gl, 0, 0, w, h);
+  drawSceneIn(ctx, spec.renderer, camera, w, h, view);
   for (const layer of spec.layers ?? []) layer(ctx, camera, w, h, at);
   drawOverlay(ctx, w, h, { t, clipMs, inMs: spec.inMs, branding: spec.branding, moments: spec.moments, fonts: spec.fonts, interfaceShown: spec.interfaceShown });
 }

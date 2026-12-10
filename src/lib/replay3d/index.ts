@@ -1,7 +1,7 @@
 /**
  * 3D scene replays: the public surface the replay page (and the animation work after it) uses.
  *
- *   const cache = new ReplayCache();                              // cache.ts: loaders over the lazy store
+ *   const cache = await cacheForReplay(replay);                   // cache.ts over the replay's game build
  *   const needs = replayNeeds(frame, replay.looks, 16);           // planner.ts: what one frame needs
  *   const stats = await prefetchScene(cache, needs);              // prefetch.ts: fetch only those groups
  *   const view = mountReplay3D(canvas, cache, needs, stats.bounds) // map + texture array + renderer
@@ -20,6 +20,8 @@ import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
 export { OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
+export { cacheForReplay, chainForReplay } from './cacheForReplay';
+export { pickCacheChain, replayStamp, type CacheChain, type CacheVersions } from './cacheVersions';
 export { FlatStore, MissingGroupError } from './flatStore';
 export { animate, PlayerModelLoader } from './playerModel';
 export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorState, type SeqTiming, type Timeline } from './actors';
@@ -123,3 +125,4 @@ export function showFrame(view: Replay3DView, replay: Replay3D, index: number): 
   return drawn;
 }
 export { FIXED_VIEW, FOCAL_HEIGHT, cameraDistance, clientCamera, frameCam, gameViews, fitFov, viewFov, viewPixelScale, type GameView } from './gameView';
+export { boxOfAspect, CLASSIC_CLIENT, clientFrame, clientSize, fitClient, viewportIn, type ClientFrame, type Rect } from './clientFrame';

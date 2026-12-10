@@ -21,7 +21,7 @@ export async function requestCohostDiscordSetup(
   const cohosts = (await cohostsForEvent(eventId)).filter((cohost) => cohost.status === 'accepted');
   return Promise.all(
     cohosts.map(async (cohost) => {
-      const eventSetupUrl = `${ANVIL_SITE_URL}${clanPathOf({ slug: cohost.clanSlug, kind: cohost.clanKind }, `/admin/events/${eventId}/teams?step=3`)}`;
+      const eventSetupUrl = `${ANVIL_SITE_URL}${clanPathOf({ slug: cohost.clanSlug, kind: cohost.clanKind }, `/admin/events/${eventId}/discord`)}`;
       const integrationUrl = `${ANVIL_SITE_URL}${clanPathOf({ slug: cohost.clanSlug, kind: cohost.clanKind }, '/admin/integrations')}`;
       const status = await sendCohostWebhook(cohost.clanId, {
         embeds: [

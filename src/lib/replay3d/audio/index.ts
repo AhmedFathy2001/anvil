@@ -51,7 +51,7 @@ export function startReplayAudio(
   ownerHeard = false,
 ): ReplayAudioHandle | null {
   const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
-  let sound = readReplaySound(frames, times);
+  let sound = readReplaySound(frames, times, cache.musicRows);
   if (!hasSound(sound)) return null;
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
@@ -77,7 +77,7 @@ export function startReplayAudio(
     ready,
     extend(next, shiftMs = 0) {
       const t = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
-      sound = readReplaySound(next, t);
+      sound = readReplaySound(next, t, cache.musicRows);
       engine.replaceSound(sound, shiftMs);
       handle.sound = sound;
       void bank.prefetch(soundIds(sound), abort.signal).catch(() => undefined);

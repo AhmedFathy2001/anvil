@@ -1,15 +1,7 @@
-import ChatSettingsPanel from '../ChatSettingsPanel';
-import { loadSettings } from '../load';
+import { idParam } from '@/lib/routeIds';
+import OldTabRedirect from '../OldTabRedirect';
 
-export const dynamic = 'force-dynamic';
-
-/**
- * Settings › Chat: the board's event chat (on or off, its chatbox tag), whether staff read every
- * team's chat, pausing it, the in-game drops feed, and the way to the moderation page. It was a card
- * on the event's Discord page; both a creator space and a clan have the tab.
- */
-export default async function ChatSettingsPage({ params }: { params: Promise<{ eventId: string }> }) {
-  const { id, kind, isAdmin } = await loadSettings((await params).eventId);
-  if (!isAdmin) return <p className="text-sm text-text-muted">Chat is set by the {kind.creator ? 'space' : 'clan'}&rsquo;s admins.</p>;
-  return <ChatSettingsPanel eventId={id} creator={kind.creator} />;
+/** Settings is one page now (../page.tsx): this old tab address opens its section. */
+export default async function OldSettingsTab({ params }: { params: Promise<{ eventId: string }> }) {
+  return <OldTabRedirect eventId={idParam((await params).eventId)} section="tab-chat" />;
 }

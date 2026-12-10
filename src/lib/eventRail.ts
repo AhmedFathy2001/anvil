@@ -43,16 +43,6 @@ export function eventRailGroups(opts: {
     attn: counts.expectedTiles > 0 && counts.tileCount < counts.expectedTiles,
     matchPrefix: true,
   };
-  const teams = {
-    href: `${base}/teams`,
-    // One name in every stage (it used to flip to "Rosters & subs"); it is also what the guides call the page.
-    label: 'Teams & draft',
-    icon: '◈',
-    sprite: 'bandos' as const,
-    badge: counts.teamCount === 0 ? 'none' : counts.teamCount,
-    attn: counts.teamCount === 0,
-    matchPrefix: true,
-  };
   const signups = {
     href: `${base}/signups`,
     label: 'Sign-ups',
@@ -61,6 +51,19 @@ export function eventRailGroups(opts: {
     badge: counts.pendingSignups > 0 ? `${counts.pendingSignups} new` : counts.signupCount,
     attn: counts.pendingSignups > 0,
     matchPrefix: true,
+  };
+  // ONE PLACE FOR GETTING PEOPLE ONTO THE BOARD. Sign-ups, approval, fees, teams and the draft are one
+  // journey (lib/joinFlow), and splitting them over two tabs meant flipping between them to answer
+  // "who is in, and where". The old pages stay reachable from inside it, so they keep highlighting it.
+  const players = {
+    href: `${base}/players`,
+    label: 'Players & teams',
+    icon: '◈',
+    sprite: 'bandos' as const,
+    badge: counts.pendingSignups > 0 ? `${counts.pendingSignups} new` : counts.signupCount || (counts.teamCount === 0 ? 'none' : undefined),
+    attn: counts.pendingSignups > 0,
+    matchPrefix: true,
+    alsoMatch: [`${base}/teams`, `${base}/signups`],
   };
   const stats = { href: `${base}/stats`, label: 'Stats', icon: '▲', sprite: 'stats' as const, matchPrefix: true };
   // Every proof on the board, flagged or not, newest first. Flagged ones also surface on Home; the
@@ -122,8 +125,7 @@ export function eventRailGroups(opts: {
         items: [
           { href: base, label: 'Home', icon: '◉', sprite: 'casket' as const },
           tiles,
-          teams,
-          signups,
+          players,
           settings,
           discord,
           survey,
@@ -142,8 +144,7 @@ export function eventRailGroups(opts: {
           { href: base, label: 'Home', icon: '◉', sprite: 'casket' as const },
           stats,
           proofs,
-          teams,
-          signups,
+          players,
         ],
       },
       { label: 'Still editable', items: [{ ...tiles, quiet: true }, { ...settings, quiet: true }, { ...discord, quiet: true }] },
@@ -167,7 +168,7 @@ export function eventRailGroups(opts: {
       label: 'Finished, read-only',
       items: [
         { ...tiles, badge: counts.tileCount, attn: false, quiet: true },
-        { ...teams, badge: counts.teamCount, attn: false, quiet: true },
+        { ...players, attn: false, quiet: true },
         { ...settings, quiet: true },
         { ...discord, quiet: true },
       ],

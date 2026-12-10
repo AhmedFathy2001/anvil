@@ -123,6 +123,10 @@ interface Props {
   canToggle: boolean;
   onSubmit?: (data: { tileId: number; teamId: number; amount: number; imageUrl: string; note: string; creditPlayerId: number | null; durationSeconds?: number; itemId?: number; attachments?: ProofAttachmentInput[] }) => Promise<void>;
   onDelete?: (submissionId: number, reason: string) => Promise<void>;
+  /** Staff: a flagged credit checked and fine ("Looks fine" clears the flag). */
+  onClearFlag?: (submissionId: number) => Promise<void>;
+  /** Staff: each team's progress on this tile ("3/10 kills"), shown on its Mark by hand row. */
+  teamProgress?: Record<number, string>;
   /** Staff: change one credit's amount in place (the admin team board passes it). */
   onSetAmount?: (submissionId: number, amount: number) => Promise<void>;
   /** Staff: link an item set credit to the piece it was (the admin team board passes it). */
@@ -180,6 +184,8 @@ export default function TileDetailModal({
   onSubmit,
   onDelete,
   onSetAmount,
+  onClearFlag,
+  teamProgress,
   onSetItem,
   onToggle,
   onMarked,
@@ -1052,7 +1058,11 @@ export default function TileDetailModal({
                           {/* This part's own proof and credits, whoever is looking (a part that is done has no "Add screenshot"). */}
                           {submissions.some((sub) => sub.tileId === p.id) && (
                             <button type="button" onClick={() => setOpenPart(p)} className="text-[11px] text-gold hover:underline">
-                              Proof ({submissions.filter((sub) => sub.tileId === p.id).length})
+                              {/* Count screenshots and notes, not every kill the plugin logged (those roll up inside). */}
+                              {(() => {
+                                const shots = submissions.filter((sub) => sub.tileId === p.id && submissionHasProof(sub)).length;
+                                return shots ? `Proof (${shots})` : 'Log';
+                              })()}
                             </button>
                           )}
                           {teamsDone.map((t) => (
@@ -1317,7 +1327,9 @@ export default function TileDetailModal({
 
           {isStatTile
             && (!statProgress || statProgress.length === 0)
-            && (!teamStatProgress || teamStatProgress.length === 0) && (
+            && (!teamStatProgress || teamStatProgress.length === 0)
+            // The staff drawer's Teams list already says where each team is.
+            && !teamProgress && (
             <div className="text-center py-4 text-text-muted text-sm">
               No stat progress data available yet.
             </div>
@@ -1542,11 +1554,20 @@ export default function TileDetailModal({
                             no starting shot
                           </span>
                         )}
+                        {s.flaggedReason && onClearFlag && (
+                          <button
+                            type="button"
+                            onClick={() => void onClearFlag(s.id)}
+                            className="ml-auto text-accent-green-light hover:underline"
+                          >
+                            Looks fine
+                          </button>
+                        )}
                         {canDeleteSubmission(s) && onDelete && (
                           <button
                             onClick={() => openDeleteModal(s.id)}
                             disabled={deletingId === s.id}
-                            className="ml-auto text-red-400 hover:text-red-300 transition-colors"
+                            className={`${s.flaggedReason && onClearFlag ? '' : 'ml-auto '}text-red-400 hover:text-red-300 transition-colors`}
                           >
                             {deletingId === s.id ? '...' : 'Delete'}
                           </button>
@@ -1736,7 +1757,7 @@ export default function TileDetailModal({
           {/* A clan admin marking progress by hand (an item the plugin cannot credit, the whole tile).
               Renders only for the host clan's admins: the route it reads answers nobody else. */}
           {canManage && (
-            <TileMarks key={tile.id} eventId={eventId} tileId={tile.id} tileLabel={tile.label} onlyTeamId={teamId} onChanged={onMarked} />
+            <TileMarks key={tile.id} eventId={eventId} tileId={tile.id} tileLabel={tile.label} onlyTeamId={teamId} onChanged={onMarked} progress={teamProgress} />
           )}
 
           {/* Stream highlights (lib/highlights): this tile finished live on stream — the clip, or the

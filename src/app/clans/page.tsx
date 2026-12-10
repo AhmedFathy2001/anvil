@@ -13,7 +13,6 @@ import { verifyUser } from '@/lib/auth';
 import { namespaceOf } from '@/lib/clanSlugLookup';
 import { clansOfPerson } from '@/lib/myClans';
 import ClanLookup, { type LookupClan } from '@/components/ClanLookup';
-import Faq from '@/components/landing/Faq';
 import { CLANS_FAQ } from '@/lib/answers';
 import { JsonLd, faqLd } from '@/lib/jsonLd';
 import { clanBoostDisplays, type ClanBoostDisplay } from '@/lib/clanBoosts';
@@ -106,17 +105,21 @@ export default async function ClansPage() {
   }));
 
   return (
-    <>
-      <JsonLd data={faqLd(CLANS_FAQ)} />
+    // One root with the page first: Next scrolls a navigation to the segment's first element, and a
+    // leading invisible <script> sent it to the questions at the foot instead of the top.
+    <div>
       <ClanLookup clans={clans} />
-      <section className="mx-auto mt-14 w-full max-w-5xl">
-        <div className="mb-4 flex items-center gap-2.5">
-          <span className="molten h-5 w-1 shrink-0 rounded-sm" />
-          <h2 className="text-[17px] font-semibold">Questions</h2>
-        </div>
-        <Faq items={CLANS_FAQ} />
+      {/* For searches more than for members: quiet, below the directory, every answer in the HTML. */}
+      <section aria-label="About clans" className="mx-auto mt-16 grid w-full max-w-5xl gap-6 border-t border-card-border pt-8 sm:grid-cols-3">
+        {CLANS_FAQ.map((f) => (
+          <div key={f.q}>
+            <h2 className="text-[13px] font-semibold text-text-muted">{f.q}</h2>
+            <p className="mt-1.5 text-[12.5px] leading-relaxed text-text-dim">{f.a}</p>
+          </div>
+        ))}
       </section>
-    </>
+      <JsonLd data={faqLd(CLANS_FAQ)} />
+    </div>
   );
 }
 

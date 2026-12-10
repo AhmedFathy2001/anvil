@@ -161,7 +161,7 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
           <Empty>
             <p className="font-semibold text-foreground">Nothing recorded yet</p>
             <p className="mt-1">
-              Press <span className="text-foreground">Start recording</span> in the You tab of the Anvil panel, or turn on Record session or Record raids in the
+              Press <span className="text-foreground">Record</span> in the You tab of the Anvil panel, or turn on Record session or Record raids in the
               plugin&rsquo;s settings to record on its own. A recording is one long replay you can watch here and cut clips from. Only you see it, and it is kept for
               90 days. Clips needs to be on in{' '}
               <ClanLink href="/settings/posts#posts-clips" className="text-gold hover:underline">

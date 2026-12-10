@@ -51,7 +51,7 @@ export interface SettingEntry {
    * opened from inside an event, the search goes to that event's `eventPath` instead.
    */
   readonly needsEvent?: boolean;
-  /** With needsEvent: the page under /admin/events/<id>/ — 'settings/board#reveal', 'discord#event-discord-posts'. */
+  /** With needsEvent: the page under /admin/events/<id>/ — 'settings#reveal', 'discord#event-discord-posts'. */
   readonly eventPath?: string;
   /** With needsEvent: a weekly competition's page (/admin/events/weekly/<id>/…) rather than a board's. */
   readonly weekly?: boolean;
@@ -245,7 +245,7 @@ const PAGES: readonly SettingEntry[] = [
     label: 'Post to Discord',
     description: 'Write an announcement here and the bot posts it in a channel. Edit or delete it afterwards.',
     keywords: ['announcement', 'news', 'message', 'broadcast', 'post', 'embed', 'everyone'],
-    href: '/admin/announce',
+    href: '/admin/dashboard?post=1',
     section: 'Clan',
     minRole: 'admin',
     feature: 'announce',
@@ -255,7 +255,7 @@ const PAGES: readonly SettingEntry[] = [
     label: 'Announcement channel and ping',
     description: 'Pick the channel, then who it pings: nobody, @everyone or a role.',
     keywords: ['announce', 'channel', 'ping', 'mention', 'everyone', 'role'],
-    href: '/admin/announce#announce-channel',
+    href: '/admin/dashboard?post=1',
     section: 'Clan → Post to Discord',
     minRole: 'admin',
     feature: 'announce',
@@ -265,7 +265,7 @@ const PAGES: readonly SettingEntry[] = [
     label: 'Send as an embed',
     description: 'A titled card with an accent colour instead of plain text.',
     keywords: ['embed', 'colour', 'color', 'title', 'accent', 'announce'],
-    href: '/admin/announce#announce-options',
+    href: '/admin/dashboard?post=1',
     section: 'Clan → Post to Discord',
     minRole: 'admin',
     feature: 'announce',
@@ -275,7 +275,7 @@ const PAGES: readonly SettingEntry[] = [
     label: 'Edit or delete a sent announcement',
     description: 'Everything sent from here: fix a typo or take it down. Editing never pings again.',
     keywords: ['edit announcement', 'delete announcement', 'typo', 'sent', 'history', 'announce'],
-    href: '/admin/announce#announce-sent',
+    href: '/admin/dashboard?post=1',
     section: 'Clan → Post to Discord',
     minRole: 'admin',
     feature: 'announce',
@@ -1260,12 +1260,12 @@ const DETAILS: readonly SettingEntry[] = [
   },
   ...(
     [
-      ['list-on-anvil', 'List an event on Anvil', 'Advertise one event on anvilosrs.com/events while it is upcoming or live.', 'settings/access#access', ['list on anvil', 'advertise', 'public', 'events page', 'directory']],
-      ['ask-first', 'Ask me about everyone', 'Every entry waits for your yes, even from people you invited.', 'settings/access#access', ['approval', 'approve players', 'ask to join', 'who can enter']],
-      ['shared-accounts', 'Check for shared accounts', 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.', 'settings/rules#rulebook', ['shared account', 'boosting', 'cheating', 'ip', 'alt', 'account sharing']],
-      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'settings/board#opening', ['decay', 'grow', 'points over time', 'diminishing']],
-      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'settings/board#opening', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
-      ['celebrate', 'Celebrate on stream', 'A pop-up on your overlay when a tile finishes or a team scores.', 'settings/stream#overlay', ['celebrate', 'pop-up', 'alert', 'overlay', 'stream']],
+      ['list-on-anvil', 'List an event on Anvil', 'Advertise one event on anvilosrs.com/events while it is upcoming or live.', 'settings#access', ['list on anvil', 'advertise', 'public', 'events page', 'directory']],
+      ['ask-first', 'Ask me about everyone', 'Every entry waits for your yes, even from people you invited.', 'settings#access', ['approval', 'approve players', 'ask to join', 'who can enter']],
+      ['shared-accounts', 'Check for shared accounts', 'Flag different players on one network, impossible travel and late additions from another country to staff during the event.', 'settings#rulebook', ['shared account', 'boosting', 'cheating', 'ip', 'alt', 'account sharing']],
+      ['point-decay', 'Points that change over time', 'Points decay (or grow) the longer a task has been open, with a floor or cap.', 'settings#opening', ['decay', 'grow', 'points over time', 'diminishing']],
+      ['first-finisher', 'First-finisher bonus and locks', 'Extra points for the first team to finish a task, or lock it for everyone else.', 'settings#opening', ['first finisher', 'bonus', 'lock', 'race', 'first to']],
+      ['celebrate', 'Celebrate on stream', 'A pop-up on your overlay when a tile finishes or a team scores.', 'settings#overlay', ['celebrate', 'pop-up', 'alert', 'overlay', 'stream']],
     ] as const
   ).map(([slug, label, description, path, kw]): SettingEntry => ({
     id: `event-detail-${slug}`,
@@ -1386,16 +1386,17 @@ function featureEntries(): SettingEntry[] {
 /** The event's own tabs (lib/eventRail), and the parts of its Discord tab people ask for by name. */
 const EVENT_PAGES: readonly (readonly [string, string, string, string, readonly string[]])[] = [
   ['tiles', 'tiles', 'Event tiles', 'Open an event, then Tiles: add, edit and balance the board’s tasks.', ['tasks', 'board', 'squares', 'points', 'csv', 'import']],
-  ['teams', 'teams', 'Event teams & draft', 'Open an event, then Teams & draft: teams, captains, the draft and team staff.', ['captains', 'draft', 'roster', 'team channels', 'sub', 'auto-balance']],
-  ['signups', 'signups', 'Event sign-ups', 'Open an event, then Sign-ups: approve players, sign-up questions and fees.', ['registration', 'join', 'applications', 'questions', 'entry fee']],
-  ['stats', 'stats', 'Event stats', 'Open an event, then Stats: standings, gains and baselines.', ['standings', 'leaderboard', 'progress', 'baselines']],
-  ['proofs', 'proofs', 'Event proofs', 'Open an event, then Proofs: every submission on the board, flagged or not.', ['submissions', 'screenshots', 'evidence']],
-  ['prizes', 'payouts', 'Event prizes & payouts', 'Open an event, then Prizes: the pot, places and who gets paid.', ['payouts', 'prize pool', 'pot', 'rewards', 'winners']],
+  ['players', 'players', 'Event players & teams', 'Open an event, then Players & teams: who is in, who is waiting for an OK, fees, teams and the draft.', ['players', 'sign-ups', 'approve', 'let in', 'pool', 'placement']],
+  ['teams', 'teams', 'Event teams & draft', 'Open an event, then Players & teams, then Teams & draft: captains, the draft order and team staff.', ['captains', 'draft', 'roster', 'team channels', 'sub', 'auto-balance']],
+  ['signups', 'signups', 'Event sign-ups', 'Open an event, then Players & teams, then Sign-ups: sign-up answers, questions and fee proof.', ['registration', 'join', 'applications', 'questions', 'entry fee']],
+  ['stats', 'stats', 'Event stats', 'Open an event: Stats is part of its Overview, with standings, gains and baselines.', ['standings', 'leaderboard', 'progress', 'baselines']],
+  ['proofs', 'proofs', 'Event proofs', 'Open an event: flagged proofs are on its Overview, and any tile shows its own proofs when opened.', ['submissions', 'screenshots', 'evidence']],
+  ['prizes', 'payouts', 'Event prizes & payouts', 'Open an event: Prizes is part of its Overview, with the pot, places and who gets paid.', ['payouts', 'prize pool', 'pot', 'rewards', 'winners']],
   ['discord', 'discord', 'Event Discord', 'Open an event, then Discord: which posts this event sends, where, and who they ping.', ['announcements', 'channel', 'webhook', 'ping', 'roles', 'presets', 'quiet', 'silent']],
   ['discord-server', 'discord#event-discord-server', 'Event Discord server', 'Open an event, then Discord: a shared server for a co-hosted event, and the join link for players.', ['joint server', 'co-host', 'event server', 'join link', 'invite']],
   ['discord-extra', 'discord#event-discord-extra', 'More Discord channels for an event', 'Open an event, then Discord: extra webhooks that get a copy of its posts.', ['extra webhook', 'copy posts', 'another server', 'webhook']],
   ['settings', 'settings', 'Event settings', 'Open an event, then Settings: dates, visibility, who can enter, rules, staff and more.', ['dates', 'visibility', 'co-host', 'editors', 'rules', 'rename']],
-  ['survey', 'survey', 'Event survey', 'Open an event, then Survey: questions players answer once it ends.', ['feedback', 'questions', 'poll']],
+  ['survey', 'survey', 'Event survey', 'Open an event: the survey is part of its Overview, the questions players answer once it ends.', ['feedback', 'questions', 'poll']],
 ];
 
 function eventPageEntries(): SettingEntry[] {
@@ -1417,26 +1418,32 @@ const EVENT_SETTING_HELP: Record<string, string> = {
   look: 'The event’s icon and banner.',
   format: 'The board’s shape: bingo, race, ladder and the rest, and its size. Locked once it starts.',
   schedule: 'When it starts and ends, or open-ended.',
+  'game-mode': 'A battleship, territory war, elimination or shortcuts and skulls board’s own rules: fleets and shots, regions and homes, rounds and cuts, or the road and its jumps.',
   reveal: 'Show or hide the board to members before the start, or reveal it early on a date.',
   opening: 'How tasks open: all at once, progressive, rotating, one at a time or on a timer; point decay and first-finisher bonuses.',
   'tier-bonus': 'Points boards: extra points for a team that finishes every tile in a difficulty tier.',
   standings: 'Hide the leaderboard until the end or a date.',
   worlds: 'Count progress made on Leagues, Deadman, hardcore and other game-mode worlds for this board.',
+  'join-steps': 'The steps from signing up to playing on a team, as this board has them set.',
+  'who-gets-added': 'The public sign-up form, and keep adding clan members as they get the plugin.',
+  'signup-form': 'What the sign-up form asks: the questions every board asks, and any of your own for this board.',
+  'straight-in': 'Whether each sign-up waits for staff to let them in, or is in straight away.',
+  fee: 'The entry fee in gp, and a different fee for guests.',
+  placement: 'How teams are made: captains draft, Anvil balances, players pick, or everyone solo.',
+  accounts: 'How many of a person’s characters may enter, and whether alts share a team.',
   rulebook: 'The rules post in Discord, an addendum, posting it at the start, and shared-account checks.',
   access: 'Who can see the event, listing it on Anvil, invites, and whether entries need your yes.',
   gate: 'Which viewers may join: Twitch followers or subs, YouTube members, Kick, a Discord role or boosters.',
   cohosts: 'Invite another clan to run a team, what they may do with the tiles, and who holds the cash.',
   'event-chat': 'Players’ chat in the plugin’s Feed tab for this board, and its chatbox tag. On for new boards.',
   'team-chats': 'Whether your mods and admins who play on a team can read the other teams’ chats. Changes are logged.',
-  'pause-chat': 'Make the board’s chat read-only for everyone but staff, straight away (a spam wave, a raid).',
   'chat-feed': 'Every team’s notable drops and completed tiles in players’ RuneLite chat while the event runs.',
-  'chat-moderation': 'Delete messages, mute, time out and ban people, and filter the chat by channel; it slows itself when busy.',
+  'chat-moderation': 'Pause the chat, delete messages, mute, time out and ban people, and filter the chat by channel; it slows itself when busy.',
   staff: 'Give one person a job on this board only: editor or treasurer.',
   overlay: 'OBS overlay links, their look, celebrations on stream, and channel panels.',
   clone: 'Copy the settings and tiles into a new event.',
   template: 'Save the type, size and tiles as a preset for later events.',
   library: 'Share this board with every clan, or suggest your changes back to Anvil.',
-  recompute: 'Re-check tile completions after a rule change.',
   delete: 'Delete the event for good. Not while it runs.',
 };
 
@@ -1444,8 +1451,9 @@ const EVENT_SETTING_HELP: Record<string, string> = {
 function eventSettingEntries(): SettingEntry[] {
   const kinds: { only: 'clan' | 'space'; kind: SettingsKind }[] = [
     // A clan that streams sees every tab; the description says when a tab needs Streaming.
-    { only: 'clan', kind: { creator: false, streams: true } },
-    { only: 'space', kind: { creator: true, streams: true } },
+    // A game mode too, so its section is listed (the label below says "Game mode", not one mode's name).
+    { only: 'clan', kind: { creator: false, streams: true, mode: 'battleship' } },
+    { only: 'space', kind: { creator: true, streams: true, mode: 'battleship' } },
   ];
   const out: SettingEntry[] = [];
   for (const e of SETTINGS_INDEX) {
@@ -1455,7 +1463,7 @@ function eventSettingEntries(): SettingEntry[] {
       .map(({ only, kind }) => {
         const tab: SettingsTab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
         const info = tabsFor(kind).find((t) => t.key === tab);
-        return info ? { only, tabLabel: info.label, path: `settings${info.slug ? `/${info.slug}` : ''}#${e.id}` } : null;
+        return info ? { only, tabLabel: tab === 'mode' ? 'Game mode' : info.label, path: `settings#${e.id}` } : null;
       })
       .filter((v): v is { only: 'clan' | 'space'; tabLabel: string; path: string } => v !== null);
     const same = variants.length === 2 && variants[0].path === variants[1].path && variants[0].tabLabel === variants[1].tabLabel;

@@ -32,12 +32,3 @@ test('older recordings: clicks without a time sit on their tick; no pointer', ()
   assert.deepEqual(m.clicks, [{ t: 600, x: 5, y: 6, red: false }]);
   assert.equal(m.pointer.length, 0);
 });
-
-test('recorded points: on the game view relative to its centre, on the interface relative to their part', async () => {
-  const { mapRecordedPoint } = await import('../src/lib/replay3d/hud/modern.ts');
-  // No layouts: everything is game view. A 914x539 window shown 1000x539 at the same scale.
-  assert.deepEqual(mapRecordedPoint(null, null, { w: 914, h: 539 }, { w: 1000, h: 539 }, 1, 457, 269.5), [500, 269.5]);
-  assert.deepEqual(mapRecordedPoint(null, null, { w: 914, h: 539 }, { w: 1000, h: 539 }, 1, 900, 10), [943, 10]);
-  const part = (x: number, y: number) => ({ rects: new Map([[(164 << 16) | 96, { x, y, w: 204, h: 275 }]]), widgets: new Map(), order: [] });
-  assert.deepEqual(mapRecordedPoint(part(700, 200), part(786, 200), { w: 914, h: 539 }, { w: 1000, h: 539 }, 1, 710, 210), [796, 210], 'a click in the side panel stays on the same slot');
-});

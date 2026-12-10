@@ -9,40 +9,40 @@ const base = { clipsOn: true, live: null, asked: null, now: 10 * 60_000 } as con
 
 test('rec card: Clips off points at the setting, nothing to start', () => {
   const s = json(recCard({ ...base, clipsOn: false }));
-  assert.match(s, /Turn on Clips/);
+  assert.match(s, /Clips are off/);
   assert.match(s, /posts-clips/);
   assert.doesNotMatch(s, /"a":"rec"/);
 });
 
 test('rec card: idle offers Start, which starts in the plugin then reloads the card as asked', () => {
   const s = json(recCard(base));
-  assert.match(s, /Start recording/);
+  assert.match(s, /"label":"Record"/);
   assert.match(s, /"a":"rec","on":true,"then":\{"a":"load","v":"rec","args":\{"rec":"1"\},"into":"rec"\}/);
 });
 
-test('rec card: a live session shows Recording, how long, Stop and Open', () => {
+test('rec card: a live session shows Recording, how long (opening it), and Stop', () => {
   const s = json(recCard({ ...base, live: { id: 7, startedAtMs: 0 } }));
   assert.match(s, /Recording/);
-  assert.match(s, /Running for 10 min/);
+  assert.match(s, /"s":"10 min"/);
   assert.match(s, /"a":"rec","on":false/);
   assert.match(s, /\/replay\/session\/7/);
 });
 
 test('rec card: just pressed wins over what the site has seen', () => {
-  assert.match(json(recCard({ ...base, asked: 'on' })), /Recording.*Running for under a minute\. The first part/);
+  assert.match(json(recCard({ ...base, asked: 'on' })), /Recording.*"s":"under a minute".*Reaches Anvil within a minute/);
   const stopped = json(recCard({ ...base, live: { id: 7, startedAtMs: 0 }, asked: 'off' }));
-  assert.match(stopped, /Start recording/);
-  assert.doesNotMatch(stopped, /Running for/);
+  assert.match(stopped, /"label":"Record"/);
+  assert.doesNotMatch(stopped, /"s":"Recording"/);
 });
 
 test('rec card: the plugin\'s own recording is the truth when it says', () => {
   const s = json(recCard({ ...base, localAt: 4 * 60_000 }));
   assert.match(s, /Recording/);
-  assert.match(s, /Running for 6 min/);
+  assert.match(s, /"s":"6 min"/);
   // The plugin says it isn't recording: a session the site still sees as live doesn't keep the card on.
-  assert.match(json(recCard({ ...base, live: { id: 7, startedAtMs: 0 }, localAt: 0 })), /Start recording/);
+  assert.match(json(recCard({ ...base, live: { id: 7, startedAtMs: 0 }, localAt: 0 })), /"label":"Record"/);
   // A plugin that doesn't say: the site's live session.
-  assert.match(json(recCard({ ...base, live: { id: 7, startedAtMs: 0 }, localAt: null })), /Running for 10 min/);
+  assert.match(json(recCard({ ...base, live: { id: 7, startedAtMs: 0 }, localAt: null })), /"s":"10 min"/);
 });
 
 test('rec card: running times', () => {
