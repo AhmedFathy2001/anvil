@@ -37,21 +37,18 @@ export default async function SettingsLayout({ children }: { children: ReactNode
   const detected = await detectedFor(session.userId, characters);
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto max-w-3xl">
       {/* Search results and hub cards link to #sections: scroll there and ring it, like the admin area. */}
       <HashReveal />
       <SettingsAt />
-      <div className="grid gap-6 lg:grid-cols-[230px_minmax(0,1fr)] lg:gap-10">
-        <aside className="min-w-0">
-          <SettingsNav
-            characters={characters.map((c) => ({ accountId: c.accountId, rsn: c.rsn, isPrimary: c.isPrimary }))}
-            pending={detected.pending.length}
-            claims={Math.max(claimsOnMine.filter((c) => c.status === 'open').length, unread)}
-            flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
-          />
-        </aside>
-        <main className="min-w-0 max-w-3xl">{children}</main>
-      </div>
+      {/* The section menu goes into the app rail (one menu, not a second column); phones get a picker. */}
+      <SettingsNav
+        characters={characters.map((c) => ({ accountId: c.accountId, rsn: c.rsn, isPrimary: c.isPrimary }))}
+        pending={detected.pending.length}
+        claims={Math.max(claimsOnMine.filter((c) => c.status === 'open').length, unread)}
+        flair={supporter ? { tier: supporter.tier.id, style: supporter.style } : null}
+      />
+      <main className="min-w-0 max-w-3xl">{children}</main>
     </div>
   );
 }

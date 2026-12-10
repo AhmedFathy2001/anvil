@@ -248,10 +248,10 @@ test('a breadcrumb names where it lives', () => {
 test('an event setting opens on the event you are in, or on the events list', () => {
   const reveal = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-reveal')!;
   assert.equal(resolveHref(reveal, '/admin/dashboard'), '/admin/events');
-  assert.equal(resolveHref(reveal, '/admin/events/12/tiles'), '/admin/events/12/settings/board#reveal');
+  assert.equal(resolveHref(reveal, '/admin/events/12/tiles'), '/admin/events/12/settings#reveal');
   assert.equal(resolveHref(reveal, '/admin/events/weekly/3'), '/admin/events', 'a weekly is not a board');
-  const chat = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-pause-chat')!;
-  assert.equal(resolveHref(chat, '/admin/events/7'), '/admin/events/7/settings/chat#pause-chat');
+  const chat = ADMIN_SETTINGS.find((e) => e.id === 'event-setting-chat-moderation')!;
+  assert.equal(resolveHref(chat, '/admin/events/7'), '/admin/events/7/settings#chat-moderation');
   assert.equal(chat.section, 'Event settings → Chat');
   const repeat = ADMIN_SETTINGS.find((e) => e.id === 'weekly-repeat')!;
   assert.equal(resolveHref(repeat, '/admin/events/weekly/3/participants'), '/admin/events/weekly/3/settings#weekly-repeat');

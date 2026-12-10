@@ -135,20 +135,10 @@ export default function AdminSettingsSearch({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (open) close();
-        else show();
-      }
-    };
-    window.addEventListener('keydown', onKey);
+    // Ctrl/Cmd K belongs to the one search (components/shell/GlobalSearch); this opens on request.
     window.addEventListener(OPEN_EVENT, show);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener(OPEN_EVENT, show);
-    };
-  }, [open, show, close]);
+    return () => window.removeEventListener(OPEN_EVENT, show);
+  }, [show]);
 
   useEffect(() => {
     if (open) inputRef.current?.focus();

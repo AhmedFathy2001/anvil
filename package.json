@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
+    "test:joinflow": "npx tsx --test tests/join-flow.test.ts",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",

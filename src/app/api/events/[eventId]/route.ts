@@ -670,6 +670,10 @@ export async function PATCH(
     if (typeof body.signupsEnabled !== 'boolean') return NextResponse.json({ error: 'signupsEnabled must be true or false' }, { status: 400 });
     updates.signupsEnabled = body.signupsEnabled;
   }
+  if ('signupsAutoApprove' in body) {
+    if (typeof body.signupsAutoApprove !== 'boolean') return NextResponse.json({ error: 'signupsAutoApprove must be true or false' }, { status: 400 });
+    updates.signupsAutoApprove = body.signupsAutoApprove;
+  }
   if ('signupOpensAt' in body) updates.signupOpensAt = body.signupOpensAt;
   if ('signupDeadline' in body) updates.signupDeadline = body.signupDeadline;
   if ('paymentDeadline' in body) updates.paymentDeadline = body.paymentDeadline;

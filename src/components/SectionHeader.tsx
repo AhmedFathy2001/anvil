@@ -23,7 +23,10 @@ export interface SectionPage {
  * linked to Staff & roles or Who can join, and from Clan profile nothing linked to the Activity log.
  * A page you cannot reach from its own hub is a page nobody finds.
  */
-export default function SectionHeader({ pages }: { pages: SectionPage[] }) {
+/**
+ * `bare`: the tabs alone, for a hub whose pages each carry their own heading and actions (Events).
+ */
+export default function SectionHeader({ pages, bare = false }: { pages: SectionPage[]; bare?: boolean }) {
   const pathname = useClanRelativePath();
   const visible = pages.filter((p) => p.show !== false);
   const matches = (p: SectionPage) => (p.exact ? pathname === p.href : pathname.startsWith(p.href));
@@ -33,12 +36,14 @@ export default function SectionHeader({ pages }: { pages: SectionPage[] }) {
 
   return (
     <>
+      {!bare && (
       <header className="mb-6">
         <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">{here.title}</h1>
         <p className="text-text-muted mt-2 text-[15px]">{here.blurb}</p>
       </header>
+      )}
       {visible.length > 1 && (
-        <div className="relative -mx-1 mb-8">
+        <div className={`relative -mx-1 ${bare ? 'mb-6' : 'mb-8'}`}>
           <ScrollStrip className="flex items-center gap-1 border-b border-card-border overflow-x-auto overflow-y-hidden px-1">
             {visible.map((p) => {
               const active = p === here;

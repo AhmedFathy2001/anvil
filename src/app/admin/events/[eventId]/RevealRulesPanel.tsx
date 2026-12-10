@@ -200,7 +200,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
 
   const policyBlurb: Record<RevealPolicy, string> = {
     all: 'Every tile is visible as soon as you reveal the board.',
-    scheduled: 'Each tile opens at the time you set for it on the Tiles tab.',
+    scheduled: 'Each tile opens at the time you set for it in the Schedule below.',
     interval: 'Hidden tasks open on the timer below and stay open for the rest of the event.',
     rotating: 'A rolling window of open tasks — each draw opens new ones and expires the oldest.',
     bounty: 'One task open at a time — the first to finish it claims it and the next is drawn.',
@@ -262,7 +262,7 @@ export default function RevealRulesPanel({ event, tiles }: { event: Event; tiles
               { value: 'interval', label: 'Progressive — new tiles open on a timer and stay open' },
               { value: 'rotating', label: 'Rotating window — a few open at once; new draws expire the oldest' },
               { value: 'bounty', label: 'One at a time — first to finish claims it, next is drawn' },
-              { value: 'scheduled', label: 'Scheduled — each tile opens at a time you set on the Tiles tab' },
+              { value: 'scheduled', label: 'Scheduled: each tile opens at a time you set in the Schedule' },
             ]}
           />
           <p className="text-[11px] text-text-muted mt-1.5 leading-relaxed">
