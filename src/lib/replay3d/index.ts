@@ -20,7 +20,7 @@ import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
 export { OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
-export { cacheForReplay, chainForReplay } from './cacheForReplay';
+export { cacheForReplay, chainForReplay, fetchCacheVersions } from './cacheForReplay';
 export { pickCacheChain, replayStamp, type CacheChain, type CacheVersions } from './cacheVersions';
 export { FlatStore, MissingGroupError } from './flatStore';
 export { animate, PlayerModelLoader } from './playerModel';
