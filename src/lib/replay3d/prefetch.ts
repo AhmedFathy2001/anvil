@@ -86,19 +86,23 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
 
   // 2. Models: the locs placed in the scene, the npcs, the players' gear and kit, the spotanims.
   const modelIds: number[] = [];
+  const seqIds = [...needs.seqIds];
   for (const inst of opts.mapHeld ? [] : [null, ...instances]) {
     cache.setInstance(inst);
     for (const sq of squares) {
       const locData = cache.mapFiles.getLocData(sq.mapX, sq.mapY, NO_KEYS);
       if (!locData) continue;
       for (const id of locIdsInSquare(locData, sq, bounds)) {
-        const loc = effectiveLoc(cache, cache.locTypes.load(id));
+        const base = cache.locTypes.load(id);
+        const loc = effectiveLoc(cache, base);
         if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+        // The map's animated locs are drawn moving (three/dynamicLocs MapLocAnimator).
+        const seq = base.seqId >= 0 ? base.seqId : (base.randomSeqIds?.[0] ?? -1);
+        if (seq >= 0) seqIds.push(seq);
       }
     }
   }
   if (!opts.mapHeld) cache.setInstance(instances[0] ?? null);
-  const seqIds = [...needs.seqIds];
   for (const id of needs.locIds ?? []) {
     const loc = effectiveLoc(cache, cache.locTypes.load(id));
     if (loc?.models) for (const group of loc.models) modelIds.push(...group);

@@ -31,11 +31,11 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocKey, dynamicLocObject, dynamicLocSeq, groundItemObjects } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqFrameAt, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, buildTileGfx, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
@@ -363,13 +363,21 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const shotGroup = new THREE.Group();
   renderer.scene.add(shotGroup);
 
-  // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings).
+  // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings),
+  // each with when it came (its animation starts then).
   const locsOf = () => {
     const out: DynamicLoc[][] = [];
     let cur: DynamicLoc[] = [];
     replay.frames.forEach((f, i) => {
       const ui = f[5] as { dl?: unknown } | null | undefined;
-      if (ui && typeof ui === 'object' && 'dl' in ui) cur = parseDynamicLocs(ui.dl);
+      if (ui && typeof ui === 'object' && 'dl' in ui) {
+        const was = new Map(cur.map((l) => [dynamicLocKey(l), l.since]));
+        cur = parseDynamicLocs(ui.dl);
+        for (const l of cur) {
+          const k = dynamicLocKey(l);
+          l.since = was.has(k) ? was.get(k) : i > 0 ? tl.times[i] : undefined;
+        }
+      }
       out[i] = cur;
     });
     return out;
@@ -426,10 +434,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         locFrames.delete(k);
       }
     for (const [k, l] of want) {
-      // Animated ones loop their own animation (all in step, as the client's are by game cycle).
-      const seq = dynamicLocSeq(cache, l.id);
-      const tm = seq >= 0 ? timing(seq) : undefined;
-      const frame = tm ? seqFrameAt(tm, ms / CYCLE_MS, true) : -1;
+      // Animated ones play their animation from when they came, as the client steps a loc's.
+      const anim = dynamicLocAnim(cache, l.id);
+      const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
+      const frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
       if (shownLocs.has(k) && locFrames.get(k) === frame) continue;
       const old = shownLocs.get(k);
       if (old) {
@@ -441,6 +449,18 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       shownLocs.set(k, g);
       locFrames.set(k, frame);
     }
+  };
+  // The map's own animated locs, drawn moving (built again with the map: an instance or area change).
+  let mapLocs: MapLocAnimator | null = null;
+  const showMapLocs = (ms: number) => {
+    const built = renderer.builtScene;
+    if (!built) return;
+    if (mapLocs?.built !== built) {
+      mapLocs?.dispose();
+      mapLocs = new MapLocAnimator(cache, renderer, built, timing);
+      renderer.scene.add(mapLocs.group);
+    }
+    mapLocs.update(ms);
   };
   const states = new Map<string, ActorState>();
 
@@ -579,7 +599,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (sh.still) {
         const o = e.mesh.object;
         o.visible = true;
-        o.position.copy(renderer.worldToScene(sh.fromX, sh.fromY, plane));
+        // At the height the client drew it (a splash on a raised floor, a puff in the air).
+        o.position.copy(sh.z !== undefined ? renderer.clientToScene(sh.fromX, sh.fromY, sh.z) : renderer.worldToScene(sh.fromX, sh.fromY, plane));
         const sa = spotType(sh.id);
         const sw = sa ? sa.widthScale / 128 : 1;
         o.scale.set(sw, sa ? sa.heightScale / 128 : 1, sw);
@@ -861,6 +882,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     }
     showShots(ms, plane);
     showLocs(tick, ms);
+    showMapLocs(ms);
     showItems(tick);
     if (followKey) {
       const a = actors.get(followKey);
@@ -1046,6 +1068,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       for (const g of shownLocs.values()) if (g) disposeGroup(g);
       shownLocs.clear();
       renderer.scene.remove(locGroup);
+      mapLocs?.dispose();
+      mapLocs = null;
       itemGroup.traverse((o) => {
         if (o instanceof THREE.Mesh) o.geometry.dispose();
       });

@@ -52,15 +52,16 @@ export function livePixelRatio(): number {
   return Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, LIVE_PIXEL_RATIO_MAX);
 }
 
-export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>): THREE.Group {
+/** `loc`: a loc drawn apart from the map (contoured to the ground, drawn over the floor it lies on). */
+export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>, loc = false): THREE.Group {
   const pair = newPair();
-  addModel(pair, model, textures, tex.layerOf);
+  addModel(pair, model, textures, tex.layerOf, 0, 0, 0, loc);
   const g = new THREE.Group();
   const opaque = pair.opaque.build();
   const alpha = pair.alpha.build();
-  if (opaque) g.add(new THREE.Mesh(opaque, mats.opaque));
+  if (opaque) g.add(new THREE.Mesh(opaque, loc ? mats.locOpaque : mats.opaque));
   if (alpha) {
-    const m = new THREE.Mesh(alpha, mats.alpha);
+    const m = new THREE.Mesh(alpha, loc ? mats.locAlpha : mats.alpha);
     m.renderOrder = 1;
     g.add(m);
   }
@@ -193,10 +194,10 @@ export class ReplayRenderer {
     return this.map;
   }
 
-  /** A model as a standalone object with the map's own materials (locs that come and go). */
-  modelGroup(model: Model): THREE.Group | null {
+  /** A model as a standalone object with the map's own materials (`loc`: a loc drawn apart from the map). */
+  modelGroup(model: Model, loc = false): THREE.Group | null {
     if (!this.tex || !this.mats || !this.textures) return null;
-    return modelObject(model, this.textures, this.tex, this.mats);
+    return modelObject(model, this.textures, this.tex, this.mats, loc);
   }
 
   /** The decoded scene and where it lies, once set (for the HUD's minimap). */
