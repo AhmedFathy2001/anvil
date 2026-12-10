@@ -4,7 +4,17 @@ import { useEffect, useState } from 'react';
 
 import { clanFetch } from '@/lib/clanFetch';
 
+interface MyGear {
+  lines: { slot: string; items: string[]; rule: string }[];
+  allowMissing: number;
+  waiting: boolean;
+  stamp: { r: string; at: string; via: string; miss: string[] } | null;
+  sharing: boolean;
+}
 interface Need {
+  reqId: string;
+  type: string;
+  gear?: MyGear;
   text: string;
   met: boolean | null;
   have: number;
@@ -12,6 +22,7 @@ interface Need {
 }
 interface MyLadder {
   ladder: string;
+  seatId: number;
   rsn: string;
   rank: string | null;
   next: string | null;
@@ -30,6 +41,10 @@ const STANDING: Record<MyLadder['standing'], string> = {
 /** The member's own rank progress on the clan home: what the next rank needs, ticked off. */
 export default function MyRank() {
   const [ladders, setLadders] = useState<MyLadder[] | null>(null);
+  const reload = async () => {
+    const r = await clanFetch('/api/ranks/me').catch(() => null);
+    if (r?.ok) setLadders(((await r.json()) as { ladders: MyLadder[] }).ladders);
+  };
   useEffect(() => {
     let live = true;
     clanFetch('/api/ranks/me')
@@ -93,6 +108,11 @@ export default function MyRank() {
                   ))}
                 </ul>
               )}
+              {l.needs
+                .filter((n) => n.gear && n.met !== true)
+                .map((n) => (
+                  <GearStep key={n.reqId} seatId={l.seatId} need={n} onChange={reload} />
+                ))}
               {l.keep.length > 0 && (
                 <p className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-300">
                   To keep {l.rank}: {l.keep.join(', ')}. Checked on review day.
@@ -103,5 +123,72 @@ export default function MyRank() {
         })}
       </div>
     </section>
+  );
+}
+
+const RULE_NOTE: Record<string, string> = { can_miss: ' (can be missing)', staff: ' (staff decide if missing)' };
+
+/**
+ * The next step for a gear need: the whole list first, then the member's own go-ahead for ONE bank
+ * check. Only the outcome is kept, and staff only ever see that.
+ */
+function GearStep({ seatId, need, onChange }: { seatId: number; need: Need; onChange: () => void }) {
+  const g = need.gear!;
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  async function allow(on: boolean) {
+    setBusy(true);
+    await clanFetch('/api/ranks/gear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatId, reqId: need.reqId, allow: on }) }).catch(() => null);
+    setBusy(false);
+    onChange();
+  }
+  return (
+    <div className="mt-3 rounded-lg border border-gold/30 bg-gold/5 p-3 text-sm">
+      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-gold">Next step: {need.text}</p>
+      {g.stamp?.r === 'no' && (
+        <p className="mt-1">
+          Checked {new Date(g.stamp.at).toLocaleDateString()}: {g.stamp.miss.length ? `not found: ${g.stamp.miss.join(', ')}.` : 'not enough of the list yet.'}
+        </p>
+      )}
+      {g.stamp?.r === 'staff' && <p className="mt-1">Checked {new Date(g.stamp.at).toLocaleDateString()}. A staff member makes the call on the rest.</p>}
+      {g.waiting ? (
+        <>
+          <p className="mt-1">
+            Allowed. Open your bank in game with the Anvil plugin running and it’s checked once.
+            {!g.sharing && ' Turn on “Share my bank with Anvil for guides” in the plugin’s settings first.'}
+          </p>
+          <button type="button" disabled={busy} onClick={() => allow(false)} className="mt-2 text-xs text-text-muted hover:text-gold">
+            Take it back
+          </button>
+        </>
+      ) : (
+        g.stamp?.r !== 'staff' && (
+          <>
+            <button type="button" onClick={() => setOpen(!open)} className="mt-1 text-xs text-text-muted underline hover:text-gold">
+              {open ? 'Hide the list' : 'See everything that’s checked'}
+            </button>
+            {open && (
+              <ul className="mt-2 space-y-1 text-xs">
+                {g.lines.map((l, i) => (
+                  <li key={i}>
+                    <b>{l.slot}:</b> {l.items.join(' or ')}
+                    <span className="text-text-muted">{RULE_NOTE[l.rule] ?? ''}</span>
+                  </li>
+                ))}
+                {g.allowMissing > 0 && <li className="text-text-muted">Passes with up to {g.allowMissing} “can be missing” line{g.allowMissing === 1 ? '' : 's'} missing.</li>}
+              </ul>
+            )}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button type="button" disabled={busy} onClick={() => allow(true)} className="rounded-lg bg-gold px-3 py-1.5 text-xs font-semibold text-brown-dark disabled:opacity-50">
+                {g.stamp ? 'Check again' : 'Allow a bank check'}
+              </button>
+              <span className="text-xs text-text-muted">
+                Anvil reads your bank once, the next time you open it, and keeps only whether it passed. Staff never see your bank. Or send staff a screenshot.
+              </span>
+            </div>
+          </>
+        )
+      )}
+    </div>
   );
 }

@@ -35,12 +35,30 @@ export type ReqType =
   | 'wins'
   | 'pb'
   | 'staff'
-  | 'counter';
+  | 'counter'
+  | 'gear';
 
 export const REQ_TYPES: readonly ReqType[] = [
   'level', 'total', 'xp', 'kc', 'ehp', 'ehb', 'xpGained', 'ehpGained', 'ehbGained',
-  'clogSlots', 'clogItem', 'days', 'streak', 'events', 'wins', 'pb', 'staff', 'counter',
+  'clogSlots', 'clogItem', 'days', 'streak', 'events', 'wins', 'pb', 'staff', 'counter', 'gear',
 ];
+
+/** One line of a gear check: any of `options` counts; what happens when none is there. */
+export interface GearLine {
+  /** What the line is, as staff named it: a slot ("Body") or anything ("Spec weapon"). */
+  slot: string;
+  /** Item ids, any of which counts. Variants, kits and charged forms count automatically. */
+  options: number[];
+  rule: 'must' | 'can_miss' | 'staff';
+}
+
+export interface GearSpec {
+  lines: GearLine[];
+  /** How many "can be missing" lines may be missing and it still passes. */
+  allowMissing: number;
+  /** More than that missing: a staff decision, or not yet. */
+  beyond: 'staff' | 'no';
+}
 
 export interface Req {
   id: string;
@@ -57,6 +75,8 @@ export interface Req {
   days?: number;
   /** PBs: team size, 0 = any. */
   teamSize?: number;
+  /** Gear checks: the lines (lib/rankGear). Checked from a bank read the member allowed. */
+  gear?: GearSpec;
 }
 
 export interface ReqGroup {
@@ -132,6 +152,23 @@ export function cleanReq(raw: unknown): Req | null {
   if ((type === 'staff' || type === 'counter') && !out.label) return null;
   if (WINDOWED.has(type)) out.days = int(r.days, type === 'events' ? 0 : 1, MAX_WINDOW_DAYS, 30);
   if (type === 'pb') out.teamSize = int(r.teamSize, 0, 8, 0);
+  if (type === 'gear') {
+    const g = (r.gear && typeof r.gear === 'object' ? r.gear : {}) as Record<string, unknown>;
+    const lines: GearLine[] = (Array.isArray(g.lines) ? g.lines : [])
+      .map((x) => {
+        const l = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+        const options = [...new Set((Array.isArray(l.options) ? l.options : []).filter((n): n is number => Number.isInteger(n) && (n as number) > 0 && (n as number) < 100_000))].slice(0, 12);
+        const slot = str(l.slot, 40);
+        if (!slot || !options.length) return null;
+        return { slot, options, rule: l.rule === 'can_miss' || l.rule === 'staff' ? l.rule : 'must' } as GearLine;
+      })
+      .filter((l): l is GearLine => !!l)
+      .slice(0, 20);
+    if (!lines.length) return null;
+    out.n = 1;
+    out.label = out.label || 'Gear check';
+    out.gear = { lines, allowMissing: int(g.allowMissing, 0, 20, 0), beyond: g.beyond === 'no' ? 'no' : 'staff' };
+  }
   return out;
 }
 
@@ -223,10 +260,12 @@ export interface SeatFacts {
   /** Staff ticks, by req id. */
   ticks: Set<string>;
   counters: Record<string, number>;
+  /** Gear checks with a valid stamp, by req id (lib/rankGear). Missing: not checked yet. */
+  gear: Record<string, 'yes' | 'no' | 'staff'>;
 }
 
 export function emptyFacts(): SeatFacts {
-  return { skills: {}, bosses: {}, ehp: 0, ehb: 0, gained: {}, clogSlots: 0, clogItems: new Set(), daysInClan: 0, streakWeeks: 0, events: {}, wins: 0, pbs: {}, ticks: new Set(), counters: {} };
+  return { skills: {}, bosses: {}, ehp: 0, ehb: 0, gained: {}, clogSlots: 0, clogItems: new Set(), daysInClan: 0, streakWeeks: 0, events: {}, wins: 0, pbs: {}, ticks: new Set(), counters: {}, gear: {} };
 }
 
 export interface ReqResult {
@@ -275,6 +314,10 @@ export function checkReq(req: Req, f: SeatFacts): ReqResult {
       return { req, met: f.ticks.has(req.id) ? true : null, have: f.ticks.has(req.id) ? 1 : 0 };
     case 'counter':
       return at(f.counters[req.key ?? ''] ?? 0);
+    case 'gear': {
+      const g = f.gear[req.id];
+      return { req, met: g === 'yes' ? true : g === 'staff' ? null : false, have: g === 'yes' ? 1 : 0 };
+    }
   }
 }
 
@@ -442,6 +485,8 @@ export function reqWords(r: Req, labels: { skill?: (k: string) => string; boss?:
       return r.label ?? 'Staff check';
     case 'counter':
       return `${r.n} ${r.label ?? r.key}`;
+    case 'gear':
+      return r.label ?? 'Gear check';
   }
 }
 

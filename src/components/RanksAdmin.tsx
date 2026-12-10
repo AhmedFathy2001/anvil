@@ -8,7 +8,7 @@ import Input from '@/components/Input';
 import NumberInput from '@/components/NumberInput';
 import Select, { type SelectOption } from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
-import type { Ladder, Rank, Req, ReqGroup, ReqType, ReviewEntry } from '@/lib/rankLadders';
+import type { GearLine, GearSpec, Ladder, Rank, Req, ReqGroup, ReqType, ReviewEntry } from '@/lib/rankLadders';
 
 interface View {
   ladders: Ladder[];
@@ -20,6 +20,8 @@ interface View {
   rosterRanks: { name: string; count: number }[];
   members: { id: number; rsn: string; rank: string | null }[];
   metrics: { skills: { key: string; label: string }[]; bosses: { key: string; label: string }[] };
+  gearPresets: { key: string; label: string; gear: GearSpec }[];
+  gearNames: Record<number, string>;
 }
 
 const API = '/api/admin/ranks';
@@ -47,6 +49,7 @@ const TYPE_LABEL: Record<ReqType, string> = {
   pb: 'A personal best',
   staff: 'A staff check',
   counter: 'A clan counter (staff keep count)',
+  gear: 'Gear (checked from their bank)',
 };
 const TYPE_OPTIONS: SelectOption[] = (Object.keys(TYPE_LABEL) as ReqType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }));
 const WINDOW_OPTIONS: SelectOption[] = [7, 14, 30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `last ${d} days` }));
@@ -75,6 +78,7 @@ function newReq(type: ReqType): Req {
   if (type === 'pb') Object.assign(r, { key: '', n: 120, teamSize: 0 });
   if (type === 'staff') r.label = '';
   if (type === 'counter') Object.assign(r, { key: '', label: '', n: 5 });
+  if (type === 'gear') Object.assign(r, { label: 'Gear check', gear: { lines: [], allowMissing: 0, beyond: 'staff' } });
   return r;
 }
 
@@ -541,6 +545,7 @@ function ReqEditor({ req, view, onChange, onRemove }: { req: Req; view: View; on
         </>
       )}
       {req.type === 'clogItem' && <ClogItemPicker req={req} onChange={onChange} />}
+      {req.type === 'gear' && <GearEditor req={req} view={view} onChange={onChange} />}
       {(req.type === 'staff' || req.type === 'counter') && (
         <Input
           className="w-56"
@@ -551,13 +556,153 @@ function ReqEditor({ req, view, onChange, onRemove }: { req: Req; view: View; on
           aria-label="What it is"
         />
       )}
-      {!['staff', 'clogItem', 'pb'].includes(req.type) && num('At least')}
+      {!['staff', 'clogItem', 'pb', 'gear'].includes(req.type) && num('At least')}
       {(req.type === 'xpGained' || req.type === 'ehpGained' || req.type === 'ehbGained') && <Select className="w-36" value={String(req.days ?? 30)} onChange={(v) => p({ days: Number(v) })} options={WINDOW_OPTIONS} />}
       {req.type === 'events' && <Select className="w-36" value={String(req.days ?? 0)} onChange={(v) => p({ days: Number(v) })} options={[{ value: '0', label: 'ever' }, ...WINDOW_OPTIONS]} />}
       <button type="button" onClick={onRemove} className="text-xs text-text-muted hover:text-red-400" aria-label="Remove need">
         ✕
       </button>
     </div>
+  );
+}
+
+const RULE_OPTIONS: SelectOption[] = [
+  { value: 'must', label: 'Must have' },
+  { value: 'can_miss', label: 'Can be missing' },
+  { value: 'staff', label: 'Staff decide' },
+];
+
+function GearEditor({ req, view, onChange }: { req: Req; view: View; onChange: (r: Req) => void }) {
+  const gear: GearSpec = req.gear ?? { lines: [], allowMissing: 0, beyond: 'staff' };
+  const [names, setNames] = useState<Record<number, string>>(view.gearNames);
+  const g = (x: Partial<GearSpec>) => onChange({ ...req, gear: { ...gear, ...x } });
+  const line = (i: number, x: Partial<GearLine>) => g({ lines: gear.lines.map((l, j) => (j === i ? { ...l, ...x } : l)) });
+  const canMiss = gear.lines.filter((l) => l.rule === 'can_miss').length;
+  return (
+    <div className="w-full space-y-2 rounded-lg border border-card-border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="w-56" value={req.label ?? ''} maxLength={80} placeholder="e.g. Raid-ready melee" onChange={(e) => onChange({ ...req, label: e.target.value })} aria-label="Name of the gear check" />
+        <Select
+          className="w-56"
+          value=""
+          placeholder="Start from a preset…"
+          options={view.gearPresets.map((p) => ({ value: p.key, label: p.label }))}
+          onChange={(v) => {
+            const p = view.gearPresets.find((x) => x.key === v);
+            if (p) onChange({ ...req, label: p.label, gear: p.gear });
+          }}
+        />
+      </div>
+      {gear.lines.map((l, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2 border-t border-card-border pt-2">
+          <Input className="w-32" value={l.slot} maxLength={40} onChange={(e) => line(i, { slot: e.target.value })} aria-label="Line" />
+          <span className="flex flex-1 flex-wrap items-center gap-1">
+            {l.options.map((id, k) => (
+              <span key={id} className="inline-flex items-center gap-1">
+                {k > 0 && <span className="text-xs text-text-muted">or</span>}
+                <button
+                  type="button"
+                  className="rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-xs text-gold hover:bg-gold/20"
+                  onClick={() => line(i, { options: l.options.filter((x) => x !== id) })}
+                  aria-label={`Remove ${names[id] ?? id}`}
+                >
+                  {names[id] ?? `Item ${id}`} ✕
+                </button>
+              </span>
+            ))}
+            {l.options.length < 12 && (
+              <GearItemSearch
+                onPick={(it) => {
+                  setNames({ ...names, [it.id]: it.name });
+                  if (!l.options.includes(it.id)) line(i, { options: [...l.options, it.id] });
+                }}
+              />
+            )}
+          </span>
+          <Select className="w-40" value={l.rule} onChange={(v) => line(i, { rule: v as GearLine['rule'] })} options={RULE_OPTIONS} ariaLabel="If it’s missing" />
+          <button type="button" onClick={() => g({ lines: gear.lines.filter((_, j) => j !== i) })} className="text-xs text-text-muted hover:text-red-400" aria-label="Remove line">
+            ✕
+          </button>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2 border-t border-card-border pt-2 text-xs text-text-muted">
+        <Btn onClick={() => g({ lines: [...gear.lines, { slot: `Line ${gear.lines.length + 1}`, options: [], rule: 'must' }] })}>+ Add a line</Btn>
+        {canMiss > 0 && (
+          <>
+            Passes with up to
+            <Select
+              className="w-20"
+              value={String(Math.min(gear.allowMissing, canMiss))}
+              onChange={(v) => g({ allowMissing: Number(v) })}
+              options={Array.from({ length: canMiss + 1 }, (_, n) => ({ value: String(n), label: String(n) }))}
+            />
+            “can be missing” lines missing. Beyond that:
+            <Select
+              className="w-36"
+              value={gear.beyond}
+              onChange={(v) => g({ beyond: v === 'no' ? 'no' : 'staff' })}
+              options={[
+                { value: 'staff', label: 'Staff decide' },
+                { value: 'no', label: 'Not yet' },
+              ]}
+            />
+          </>
+        )}
+      </div>
+      <p className="text-xs text-text-muted">
+        {gear.lines.length === 0 || gear.lines.some((l) => !l.options.length)
+          ? 'Every line needs at least one item, or it isn’t saved. '
+          : ''}
+        Ornament kits, recolours, charged and degraded forms count as the item. Broken gear never does. Members see this whole list before they allow a bank check; staff
+        only see whether it passed.
+      </p>
+    </div>
+  );
+}
+
+function GearItemSearch({ onPick }: { onPick: (it: { id: number; name: string }) => void }) {
+  const [q, setQ] = useState('');
+  const [items, setItems] = useState<{ id: number; name: string; slot: string }[]>([]);
+  useEffect(() => {
+    if (q.trim().length < 2) return;
+    let live = true;
+    const t = setTimeout(() => {
+      clanFetch(`${API}/gear-items?q=${encodeURIComponent(q.trim())}`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ items: { id: number; name: string; slot: string }[] }>) : null))
+        .then((d) => {
+          if (live && d) setItems(d.items);
+        })
+        .catch(() => null);
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q]);
+  return (
+    <span className="relative">
+      <Input className="w-44" value={q} placeholder="+ item…" onChange={(e) => setQ(e.target.value)} aria-label="Add an item" />
+      {items.length > 0 && q.trim().length >= 2 && (
+        <ul className="absolute z-20 mt-1 max-h-56 w-72 overflow-auto rounded-lg border border-card-border bg-card-bg shadow-lg">
+          {items.map((it) => (
+            <li key={it.id}>
+              <button
+                type="button"
+                className="flex w-full justify-between px-3 py-1.5 text-left text-sm hover:bg-gold/10"
+                onClick={() => {
+                  onPick(it);
+                  setQ('');
+                  setItems([]);
+                }}
+              >
+                <span>{it.name}</span>
+                <span className="text-xs text-text-muted">{it.slot}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
   );
 }
 
@@ -624,6 +769,7 @@ interface MemberView {
   ladders: { id: string; name: string; kind: string; ranks: string[]; rank: string | null; next: string | null; standing: string; needs: { id: string; text: string; met: boolean | null }[]; slipped: string[]; misses: number }[];
   ticks: { id: string; label: string; on: boolean }[];
   counters: { key: string; label: string; value: number }[];
+  gear: { id: string; label: string; result: 'yes' | 'no' | 'staff' | null; via: 'bank' | 'staff' | null; at: string | null; waiting: boolean }[];
 }
 
 function MemberTab({ view }: { view: View }) {
@@ -695,6 +841,26 @@ function MemberTab({ view }: { view: View }) {
               <p className="mb-1 text-xs font-semibold text-text-muted">Staff checks</p>
               {m.ticks.map((t) => (
                 <Checkbox key={t.id} checked={t.on} onChange={(on) => set({ set: 'tick', reqId: t.id, on })} label={t.label} />
+              ))}
+            </div>
+          )}
+          {m.gear.length > 0 && (
+            <div>
+              <p className="mb-1 text-xs font-semibold text-text-muted">Gear checks (only whether it passed: what’s in their bank stays theirs)</p>
+              {m.gear.map((g) => (
+                <div key={g.id} className="mb-1 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="w-48">{g.label}</span>
+                  <span className="text-text-muted">
+                    {g.result
+                      ? `${g.result === 'yes' ? 'Passed' : g.result === 'no' ? 'Not yet' : 'Needs a staff decision'}, ${g.via === 'bank' ? 'bank check' : 'set by staff'} ${new Date(g.at!).toLocaleDateString()}`
+                      : g.waiting
+                        ? 'Allowed, waiting for them to open their bank'
+                        : 'Not checked'}
+                  </span>
+                  <Btn onClick={() => set({ set: 'gear', reqId: g.id, result: 'yes' })}>Passed (screenshot)</Btn>
+                  <Btn onClick={() => set({ set: 'gear', reqId: g.id, result: 'no' })}>Not yet</Btn>
+                  {g.result && <Btn onClick={() => set({ set: 'gear', reqId: g.id, result: null })}>Clear</Btn>}
+                </div>
               ))}
             </div>
           )}
