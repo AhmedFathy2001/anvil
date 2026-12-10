@@ -177,7 +177,7 @@ function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: F
         >
           <span className="min-w-0 flex-1">
             <span className="display block text-xl font-semibold text-foreground">Quick start</span>
-            <span className="block text-[#d8cdb8]">A name, the dates and a ready-made board, on one screen. Change anything later.</span>
+            <span className="block text-[#d8cdb8]">Three questions: what you&rsquo;re playing, when, and who. Battleship, territory war and elimination included. Everything else is set for you.</span>
           </span>
           <span className="text-sm font-semibold text-gold">Start in a minute &rarr;</span>
         </ClanLink>
