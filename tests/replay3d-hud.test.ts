@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { hudFrame, hudTabAt, hudTabRects, orbColor, PANEL_H, PANEL_W } from '../src/lib/replay3d/hud/draw.ts';
+import { hudFrame, hudTabAt, hudTabRects, orbColor, PANEL_H, PANEL_W, shownTab } from '../src/lib/replay3d/hud/draw.ts';
 import { GlyphFont } from '../src/lib/replay3d/hud/font.ts';
 import { outline, shadow, stackText, type PixelSprite } from '../src/lib/replay3d/hud/itemIcon.ts';
 import { hudNeeds, hudObjIds, hudSpriteIds, PRAYERS } from '../src/lib/replay3d/hud/plan.ts';
@@ -191,4 +191,18 @@ test('orbs: text colour runs green to red; frames pick the tick for a time', () 
   assert.equal(f.state, tl[2]);
   assert.equal(f.xp.length, 2);
   assert.equal(hudFrame(tl, -5).state, tl[0]);
+});
+
+test('side tab: between ticks the tab drawn is the one the client drew, before the recorded tab moves', () => {
+  const box = { k: 'box', x: 0, y: 0, w: 4, h: 4, colour: 0, opacity: 0, filled: true };
+  const at = (order: number[], side: [number, unknown[]][], openTab = 3) =>
+    ({ ...EMPTY_HUD, openTab, ui: { canvas: [100, 100], order }, side: new Map(side) }) as never;
+  // At the tick: the inventory (3) open and drawn.
+  assert.equal(shownTab(at([161, 149], [[149, [box]], [541, []]])), 3);
+  // A frame after a click on the prayer stone: the prayer book drawn, the inventory gone, varc 171 still 3.
+  assert.equal(shownTab(at([161, 541], [[149, []], [541, [box]]])), 5);
+  // Both drawn (the open one among them): the recorded one stands.
+  assert.equal(shownTab(at([161, 149, 541], [[149, [box]], [541, [box]]])), 3);
+  // None drawn (the panel closed): the recorded one.
+  assert.equal(shownTab(at([161], [[149, []]])), 3);
 });
