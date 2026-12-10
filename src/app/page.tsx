@@ -9,6 +9,7 @@ import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { currentClan, isApexHost } from '@/lib/clanContext';
+import LiveStreams from '@/components/live/LiveStreams';
 import { clanRankFor } from '@/lib/clanLeaderboard';
 import { JsonLd, clanLd, faqLd, softwareLd, websiteLd } from '@/lib/jsonLd';
 import { ANVIL_DEFINITION, LANDING_FAQ } from '@/lib/answers';
@@ -312,6 +313,7 @@ export default async function HomePage() {
               discordInvite: publicView.discordInvite,
             })}
           />
+          <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: false }} className="mb-4" />
           <PublicClanHome
             guide={arrivalGuide ? <GuidedFlow view={arrivalGuide} className="mt-4" /> : null}
             view={publicView}
@@ -364,6 +366,7 @@ export default async function HomePage() {
       {guide && <GuidedFlow view={guide} className="mb-4" />}
       <YouStrip you={view.you} signedIn={!!session?.userId} discordInvite={view.discordInvite} returnTo={clanBasePath(clan)} />
       <LiveNow view={view} />
+      <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: true }} className="mb-9" />
       {/* Who is around on Discord comes after what is on: the events are why a member opened the
           page, and presence is the secondary read. The wrapper gives it the sections' own gap. */}
       {hall && (

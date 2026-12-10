@@ -6722,6 +6722,71 @@ export const replaySessionChunks = pgTable(
 );
 
 /**
+ * A live stream of scene replay (lib/liveStream, drizzle/0343): the plugin's "Go live", watched on
+ * /live/<key> behind the streamer's delay. `key` is the unguessable address; visibility and delay
+ * are the streamer's settings when it started. The row stays as a record; its batches are a short ring.
+ */
+export const replayStreams = pgTable(
+  'replay_streams',
+  {
+    id: serial('id').primaryKey(),
+    key: text('key').notNull(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+    /** The clan the plugin was in when it went live (clan-only streams are that clan's). */
+    clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
+    /** The plugin's own name for it: when it went live (epoch ms). Unique per person. */
+    clientKey: bigint('client_key', { mode: 'number' }).notNull(),
+    /** 'public' | 'clan' | 'link' (lib/liveStreamRules). */
+    visibility: text('visibility').notNull(),
+    delayMs: integer('delay_ms').notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    /** The first and newest ticks held (epoch ms). */
+    firstMs: bigint('first_ms', { mode: 'number' }).notNull(),
+    lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
+    /** When the last batch came: quiet for LIVE_IDLE_MS and it is over. */
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    /** The most watching at once. */
+    peakViewers: integer('peak_viewers').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('replay_streams_key_unique').on(t.key),
+    uniqueIndex('replay_streams_user_client_unique').on(t.userId, t.clientKey),
+    index('replay_streams_live_idx').on(t.endedAt, t.lastSeenAt),
+    index('replay_streams_account_idx').on(t.accountId, t.startedAt),
+  ],
+);
+
+/** One batch of a live stream: gzipped replay JSON of a few ticks; a key batch's first tick carries the whole interface. */
+export const replayStreamBatches = pgTable(
+  'replay_stream_batches',
+  {
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    fromMs: bigint('from_ms', { mode: 'number' }).notNull(),
+    toMs: bigint('to_ms', { mode: 'number' }).notNull(),
+    key: boolean('key').notNull().default(false),
+    bytes: integer('bytes').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamId, t.seq] }), index('replay_stream_batches_span_idx').on(t.streamId, t.fromMs)],
+);
+
+/** Who is watching a stream now: one row a browser (a random id it keeps), seen within LIVE_VIEWER_TTL_MS. */
+export const replayStreamViewers = pgTable(
+  'replay_stream_viewers',
+  {
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    viewer: text('viewer').notNull(),
+    seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamId, t.viewer] })],
+);
+
+/**
  * A person's clip storage standing (lib/clipStorage, drizzle/0335): when they first went over their
  * quota (the 7-day grace before the oldest unpinned videos expire counts from it) and the highest
  * warning already sent (0, 80 or 100), so each crossing is told once.
