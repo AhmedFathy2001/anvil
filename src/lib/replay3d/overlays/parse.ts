@@ -8,6 +8,7 @@
  * and number is checked and capped. Pure.
  */
 
+import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
@@ -159,6 +160,8 @@ export interface PluginSettings {
   look: RuneLiteLook;
   /** Mouse Tooltips (group "mousehighlight"). */
   mouse: MouseTooltips | null;
+  /** Regeneration Meter. */
+  regen: RegenMeter | null;
   /** Interact Highlight (group "interacthighlight"). */
   interact: InteractHighlight | null;
 }
@@ -317,6 +320,7 @@ export const NO_PLUGINS: PluginSettings = {
   monsterHp: null,
   look: { font: 494, tooltipFont: 494, infoBoxFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
   mouse: null,
+  regen: null,
   interact: null,
 };
 
@@ -590,6 +594,16 @@ export function barAnchor(v: string | undefined): StatusBars['anchor'] {
   return { x, y, w, widget };
 }
 
+function regenMeter(m: Map<string, string>): PluginSettings['regen'] {
+  if (!m.has('regenmeter')) return null;
+  const g = (k: string) => m.get(`regenmeter.${k}`);
+  return {
+    hitpoints: bool(g('showHitpoints'), true),
+    special: bool(g('showSpecial'), true),
+    always: bool(g('showWhenNoChange'), false),
+  };
+}
+
 function statusBars(m: Map<string, string>): StatusBars | null {
   if (!m.has('statusbars')) return null;
   const g = (k: string) => m.get(`statusbars.${k}`);
@@ -627,6 +641,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     monsterHp: monsterHp(m),
     look: runeLiteLook(m),
     mouse: mouseTooltips(m),
+    regen: regenMeter(m),
     interact: interactHighlight(m),
   };
 }

@@ -246,3 +246,21 @@ test('mouse tooltips: the top entry, not walking or cancelling, kept on the canv
   assert.equal(tooltipBox(100, 1, 700, 100, [765, 503], false).x, 657);
   assert.equal(tooltipBox(100, 1, 300, 100, [765, 503], true).y, 78);
 });
+
+import { brighter, regenTimeline } from '../src/lib/replay3d/overlays/regen.ts';
+
+test('regeneration meter: counts from the first point regained, hidden when full', () => {
+  const o = (hp: number, spec = 100) => ({ hp, maxHp: 99, prayer: 1, maxPrayer: 1, run: 100, spec });
+  const orbs = [o(50), o(50), o(51), o(51), o(51), o(40), o(99), o(98, 80), o(98, 90), o(98, 90)];
+  const r = regenTimeline(orbs, orbs.map(() => 0));
+  assert.equal(r[1].hp, null);
+  assert.equal(r[2].hp, 0);
+  assert.equal(r[4].hp, 0.02);
+  assert.equal(r[5].hp, 0.03); // a hit doesn't restart the count
+  assert.equal(r[6].hp, null); // full
+  assert.equal(r[8].spec, 0);
+  assert.equal(r[9].spec, 0.02);
+  // Rapid Heal halves the wait.
+  assert.equal(regenTimeline(orbs, orbs.map(() => 1 << 9))[4].hp, 0.04);
+  assert.equal(brighter(0x9b0703), 0xdd0a04);
+});
