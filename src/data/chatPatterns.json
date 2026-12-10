@@ -662,6 +662,30 @@
       ]
     },
     {
+      "key": "activity.rifts_closed",
+      "description": "Guardians of the Rift: the lifetime rifts-closed total (the hiscores counter), printed at the end of a game. Pushed live as riftsClosed.",
+      "types": [
+        "GAMEMESSAGE",
+        "SPAM",
+        "MESBOX",
+        "FRIENDSCHATNOTIFICATION"
+      ],
+      "input": "plain",
+      "match": "find",
+      "regex": "^Amount of [Rr]ifts you have closed: (?<count>[\\d,]+)",
+      "groups": [
+        "count"
+      ],
+      "samples": [
+        {
+          "line": "Amount of Rifts you have closed: 1,234.",
+          "expect": {
+            "count": "1,234"
+          }
+        }
+      ]
+    },
+    {
       "key": "counter.gotr_energy",
       "description": "End of a Guardians of the Rift game: energy attuned this game. Amount = N per line (elemental, catalytic, and their sum).",
       "types": [
