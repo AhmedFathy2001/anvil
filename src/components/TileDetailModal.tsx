@@ -36,6 +36,7 @@ import { isManualTile } from '@/lib/clogManual';
 import { COMING_SOON_NOTE, tileComingSoon } from '@/lib/pluginFeatureGate';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { useGuardedClose } from '@/components/UnsavedChanges';
+import { useTileArrowKeys } from '@/hooks/useTileNav';
 import { clanFetch } from '@/lib/clanFetch';
 import { clogTileLooseSpec, clogTileSetupNote } from '@/lib/clogTileWords';
 import { parseTrialRankTile } from '@/lib/barracudaTrials';
@@ -160,6 +161,11 @@ interface Props {
    * with a team, or the plain reason there is none. Omit where the form is already here.
    */
   submitProof?: { href: string } | { reason: string } | null;
+  /**
+   * Step to the board's previous / next tile (Left / Right, and the arrows in the header). Pass the
+   * object to show the arrows; a missing side is the end of the board.
+   */
+  nav?: { onPrev?: () => void; onNext?: () => void };
 }
 
 /** Combo parts that take a screenshot of their own (the kinds the submission forms below serve). */
@@ -205,6 +211,7 @@ export default function TileDetailModal({
   race,
   highlights,
   submitProof,
+  nav,
 }: Props) {
   // Public board's Team Progress: which team's row is opened into its members.
   const [expandedTeamId, setExpandedTeamId] = useState<number | null>(null);
@@ -753,6 +760,15 @@ export default function TileDetailModal({
     !!note.trim() || !!clearTime.trim() || !!valueGp.trim() || imageUrls.some((u) => !!u.trim()) || extras.length > 0;
   const guardedClose = useGuardedClose(proofStarted, onClose);
   const modalRef = useModalA11y<HTMLDivElement>({ onClose: guardedClose });
+  // Left / Right to the board's previous / next tile. A half-written proof asks first, as closing does.
+  const noop = useCallback(() => {}, []);
+  const guardedPrev = useGuardedClose(proofStarted, nav?.onPrev ?? noop);
+  const guardedNext = useGuardedClose(proofStarted, nav?.onNext ?? noop);
+  useTileArrowKeys(modalRef, nav?.onPrev ? guardedPrev : undefined, nav?.onNext ? guardedNext : undefined);
+  // A new tile starts at its top, not wherever the last one was scrolled to.
+  useEffect(() => {
+    if (modalRef.current) modalRef.current.scrollTop = 0;
+  }, [tile.id, modalRef]);
   const titleId = `tile-modal-title-${tile.id}`;
   // Is there a proof form, and is it scrolled out of sight below? (Drives the jump button.)
   const [proofFormBelow, setProofFormBelow] = useState(false);
@@ -914,14 +930,40 @@ export default function TileDetailModal({
               )}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={guardedClose}
-            aria-label="Close dialog"
-            className="text-text-muted hover:text-foreground text-xl leading-none flex-shrink-0 ml-2 -mr-1 -mt-1 p-2"
-          >
-            &times;
-          </button>
+          <div className="flex flex-shrink-0 items-start ml-2 -mr-1 -mt-1">
+            {nav && (
+              <>
+                <button
+                  type="button"
+                  onClick={guardedPrev}
+                  disabled={!nav.onPrev}
+                  aria-label="Previous tile"
+                  title="Previous tile (Left arrow)"
+                  className="text-text-muted hover:text-foreground text-xl leading-none p-2 disabled:opacity-30 disabled:hover:text-text-muted"
+                >
+                  &lsaquo;
+                </button>
+                <button
+                  type="button"
+                  onClick={guardedNext}
+                  disabled={!nav.onNext}
+                  aria-label="Next tile"
+                  title="Next tile (Right arrow)"
+                  className="text-text-muted hover:text-foreground text-xl leading-none p-2 disabled:opacity-30 disabled:hover:text-text-muted"
+                >
+                  &rsaquo;
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={guardedClose}
+              aria-label="Close dialog"
+              className="text-text-muted hover:text-foreground text-xl leading-none p-2"
+            >
+              &times;
+            </button>
+          </div>
         </div>
 
         <div className="p-4 space-y-4">

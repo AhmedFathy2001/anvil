@@ -1,5 +1,7 @@
 'use client';
 
+import { useTileNeighbours } from '@/hooks/useTileNav';
+import { positionOrder } from '@/lib/tileNav';
 import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -201,6 +203,18 @@ export default function OverviewClient({
       window.history.replaceState(null, '', url.toString());
     }
   }, []);
+  // Left / Right in the drawer walk the board the tile was opened from (hooks/useTileNav). A tile
+  // opened through ?tile= (a game mode's board) keeps the address on the tile shown, replacing the entry.
+  const navFallback = useMemo(() => positionOrder(localTiles), [localTiles]);
+  const tileNav = useTileNeighbours(selectedTileId, navFallback);
+  const moveTile = useCallback((id: number) => {
+    setSelectedTileId(id);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('tile')) {
+      url.searchParams.set('tile', String(id));
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
   // Edit tile leaves for the Tiles page: load it while the panel is open, so the editor is not a wait.
   useEffect(() => {
     if (selectedTileId != null) router.prefetch(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTileId}`));
@@ -338,6 +352,10 @@ export default function OverviewClient({
           pointsMode={pointsMode}
           onEdit={() => router.push(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTile.id}`))}
           onClose={closeTile}
+          nav={{
+            onPrev: tileNav.prev != null ? () => moveTile(tileNav.prev!) : undefined,
+            onNext: tileNav.next != null ? () => moveTile(tileNav.next!) : undefined,
+          }}
         />
       )}
     </div>

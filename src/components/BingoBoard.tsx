@@ -1,5 +1,6 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import TileCell from './TileCell';
 import { tileComingSoon } from '@/lib/pluginFeatureGate';
 import { isManualTile } from '@/lib/clogManual';
@@ -76,9 +77,12 @@ export default function BingoBoard({
 }: BingoBoardProps) {
   const sortedTiles = [...tiles].sort((a, b) => a.position - b.position);
   const teamMap = new Map(teams.map((t) => [t.id, t]));
+  // The dialog's Left / Right walk the grid in reading order, skipping tiles a filter dimmed.
+  const nav = useTileNavBoard(onTileClick ? sortedTiles.filter((t) => !matchedTileIds || matchedTileIds.has(t.id)).map((t) => t.id) : []);
 
   return (
     <div
+      {...nav}
       className={`w-full mx-auto overflow-x-auto overflow-y-hidden p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border ${
         expanded ? 'max-w-6xl' : 'max-w-4xl'
       }`}

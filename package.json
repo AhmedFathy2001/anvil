@@ -206,6 +206,7 @@
     "test:trials": "node --experimental-strip-types --test tests/barracuda-trials.test.ts",
     "test:counters": "npx tsx --test tests/ingame-counters.test.ts tests/game-counters.test.ts",
     "test:boards": "node --experimental-strip-types --test tests/bingo-lines.test.ts",
+    "test:tilenav": "npx tsx --test tests/tile-nav.test.ts",
     "test:ladder": "node --experimental-strip-types --test tests/ladder-insights.test.ts && npx tsx --test tests/member-breakdown.test.ts",
     "test:weeklymetric": "npx tsx --test tests/weekly-metric.test.ts",
     "test:records": "npx tsx --test --test-concurrency=1 tests/records-rules.test.ts tests/records-db.test.ts",

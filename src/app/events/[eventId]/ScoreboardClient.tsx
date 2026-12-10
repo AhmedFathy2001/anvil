@@ -10,6 +10,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useLiveRefresh } from '@/hooks/useLiveRefresh';
 import { dropProgressFor, type DropProgress } from '@/hooks/useDropProgress';
 import { useUrlTile } from '@/hooks/useUrlTile';
+import { useTileNavBoard, useTileNeighbours } from '@/hooks/useTileNav';
+import { positionOrder } from '@/lib/tileNav';
 import { eventStage } from '@/lib/eventStage';
 import EventBoard from '@/components/EventBoard';
 import Scoreboard from '@/components/Scoreboard';
@@ -424,6 +426,11 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
   // Only ANNOUNCED missions are worth a section — an unannounced one is either invisible (members)
   // or already flagged staff-only on the board (staff).
   const missions = useMemo(() => missionTiles(tiles).filter((t) => t.revealedAt), [tiles]);
+  // Left / Right in the tile dialog: the board the tile was opened from publishes its own order
+  // (hooks/useTileNav); a deep-linked tile walks the board in position order.
+  const missionNav = useTileNavBoard(missions.map((m) => m.id));
+  const navFallback = useMemo(() => positionOrder(board), [board]);
+  const tileNav = useTileNeighbours(selectedTileId, navFallback);
 
   const pointsMode = isPointsMode(event.scoringMode);
   // Scores come from lib/boardScoring — the same function payouts, the admin surfaces, the team
@@ -752,6 +759,10 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           pointsMode={pointsMode}
           highlights={tileHighlights?.[selectedTile.id]}
           submitProof={submitProof(selectedTile.id)}
+          nav={{
+            onPrev: tileNav.prev != null ? () => setSelectedTileId(tileNav.prev!) : undefined,
+            onNext: tileNav.next != null ? () => setSelectedTileId(tileNav.next!) : undefined,
+          }}
         />
   ) : null;
 
@@ -1211,7 +1222,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
                   bonus points — earned on top of the board total
                 </span>
               </h3>
-              <div className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">
+              <div {...missionNav} className="rounded-xl border border-gold/25 bg-gold/5 divide-y divide-gold/15 overflow-hidden">
                 {lockedMissions.map((m) => (
                   <div key={`locked-${m.id}`} className="w-full px-3 py-2.5 flex items-center gap-3 opacity-70">
                     <span aria-hidden className="text-base">⚡</span>

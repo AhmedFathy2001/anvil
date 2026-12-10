@@ -1,5 +1,7 @@
 'use client';
 
+import { useTileNeighbours } from '@/hooks/useTileNav';
+import { positionOrder } from '@/lib/tileNav';
 import { parsePlaces } from '@/lib/competeRules';
 import { parsePlacePrize } from '@/lib/challengePrizes';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
@@ -215,6 +217,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   };
   const [viewingTileId, setViewingTileId] = useState<number | null>(null);
   const viewingTile = viewingTileId == null ? null : tiles.find((t) => t.id === viewingTileId) ?? null;
+  // Left / Right in the drawer: the board it was opened from, else the tiles in position order (hooks/useTileNav).
+  const navFallback = useMemo(() => positionOrder(tiles), [tiles]);
+  const tileNav = useTileNeighbours(viewingTileId, navFallback);
   const [importing, setImporting] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   // Which generator dialog the Add tiles menu has open, if any.
@@ -1216,6 +1221,10 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           setEditingTileId(viewingTile.id);
         }}
         onClose={() => setViewingTileId(null)}
+        nav={{
+          onPrev: tileNav.prev != null ? () => setViewingTileId(tileNav.prev) : undefined,
+          onNext: tileNav.next != null ? () => setViewingTileId(tileNav.next) : undefined,
+        }}
       />
     )}
     {/* Disabled fieldset natively disables every control inside — the locked (finished) event's

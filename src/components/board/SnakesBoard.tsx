@@ -10,6 +10,7 @@
 // the roll, then a teleport opens at both ends, a glider or runner carries it up, or the mob lands on
 // it and its ghost is dragged back down the road.
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import ThingIcon from '@/components/ThingIcon';
@@ -256,6 +257,12 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     }
   }
 
+  // The tile dialog's Left / Right walk the road step by step, over the tiles (a live shortcut or
+  // skull is a jump, not a tile to open).
+  const nav = useTileNavBoard(
+    view ? view.road.filter((x) => !x.jump || x.jump.state === 'gone' || x.jump.state === 'closed').map((x) => x.tileId) : [],
+  );
+
   if (!view) {
     return failed ? null : <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the road…</section>;
   }
@@ -356,7 +363,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   const feedTint: Record<string, string> = { roll: '#2a221b', shortcut: '#183020', knocked: '#3a1d18', saved: '#3a3014', ring: '#3a3014', finish: '#4a3a10' };
 
   return (
-    <section className="mb-6 space-y-3" aria-labelledby="snakes-title">
+    <section {...nav} className="mb-6 space-y-3" aria-labelledby="snakes-title">
       <style>{`
         @keyframes snk-pulse{0%,100%{box-shadow:0 0 0 2px #ffd35c,0 0 0 0 rgba(224,170,30,0)}50%{box-shadow:0 0 0 2px #ffd35c,0 0 0 8px rgba(224,170,30,.35)}}
         .snk-mine{animation:snk-pulse 1.6s ease-in-out infinite}

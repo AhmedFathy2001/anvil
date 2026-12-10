@@ -1,5 +1,6 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { TileStateChip } from '@/components/board/TileState';
 import { missionTileState } from '@/lib/tileState';
 import { useEffect, useState } from 'react';
@@ -103,6 +104,8 @@ export default function LiveDropBoard({
     return (b.points ?? 0) - (a.points ?? 0);
   });
   const featured = sorted[0] ?? null;
+  // The dialog's Left / Right go featured task first, then the rest in the order shown.
+  const nav = useTileNavBoard(onTileClick ? sorted.map((t) => t.id) : []);
   const rotatingOut = expiryByTile
     ? open.filter((t) => expiryByTile[t.id] && expiryByTile[t.id] === nextRevealAt).length
     : 0;
@@ -189,7 +192,7 @@ export default function LiveDropBoard({
   };
 
   return (
-    <div className="space-y-5" id="open-now">
+    <div {...nav} className="space-y-5" id="open-now">
       {/* The clock is the headline. On a bounty there is no clock — the next task is drawn when
           this one is claimed — so it says that instead of showing a dash. */}
       <div className="rounded-2xl border border-gold/25 bg-gradient-to-br from-gold/10 via-card-bg to-card-bg p-5">

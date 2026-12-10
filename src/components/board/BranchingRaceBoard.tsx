@@ -1,5 +1,7 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
+import { isRaceHidden } from '@/lib/raceHideAhead';
 import { useEffect, useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
 import {
@@ -113,9 +115,18 @@ export default function BranchingRaceBoard({ tiles, completions, teams, activeTe
   const tileById = new Map(tiles.map((t) => [t.id, t]));
   const nodes = graph.nodes.map((n) => ({ id: n.id, step: n.step, next: n.next, label: tileById.get(n.id)?.label ?? `Tile ${n.id}`, icon: tileById.get(n.id)?.icon ?? null }));
   const mapTeams = teams.map((t) => ({ ...t, path: routes.get(t.id)?.path ?? [] }));
+  // The dialog's Left / Right walk the route step by step, skipping filtered-out tiles and ones hidden past the next step.
+  const nav = useTileNavBoard(
+    onTileClick
+      ? [...graph.nodes]
+          .sort((a, b) => a.step - b.step || (tileById.get(a.id)?.position ?? 0) - (tileById.get(b.id)?.position ?? 0))
+          .filter((n) => (!matchedTileIds || matchedTileIds.has(n.id)) && !isRaceHidden(tileById.get(n.id) ?? {}))
+          .map((n) => n.id)
+      : [],
+  );
 
   return (
-    <div className={cn('w-full mx-auto p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border space-y-4 min-w-0', raceLayout === 'track' ? 'max-w-none' : expanded ? 'max-w-6xl' : 'max-w-4xl')}>
+    <div {...nav} className={cn('w-full mx-auto p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border space-y-4 min-w-0', raceLayout === 'track' ? 'max-w-none' : expanded ? 'max-w-6xl' : 'max-w-4xl')}>
       <FieldStrip variant={variant} standings={standings} steps={steps} teamById={teamById} viewer={viewer} />
 
       {full && route && !route.finished && (route.open.length > 0 || route.pickFrom.length > 0) && (

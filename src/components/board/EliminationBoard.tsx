@@ -7,6 +7,7 @@
 // Everything comes from GET /api/events/:id/elimination, which already left out what this viewer may
 // not see (later rounds' tiles, rival points behind the standings curtain).
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useState } from 'react';
 
 import ThingIcon from '@/components/ThingIcon';
@@ -136,6 +137,9 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
     }
   }
 
+  // The tile dialog's Left / Right walk this round's board.
+  const nav = useTileNavBoard(view ? view.tiles.map((t) => t.id) : []);
+
   if (!view) {
     return failed ? null : (
       <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the rounds…</section>
@@ -185,7 +189,7 @@ export default function EliminationBoard({ eventId }: { eventId: number }) {
         : `${v.plan.sentence}. ${v.plan.roundLabel} a round.`;
 
   return (
-    <section className="mb-6 space-y-4" aria-labelledby="elimination-title">
+    <section {...nav} className="mb-6 space-y-4" aria-labelledby="elimination-title">
       <style>{`
         @keyframes elim-danger{0%,100%{background-color:rgba(183,68,44,.10)}50%{background-color:rgba(183,68,44,.26)}}
         .elim-danger{animation:elim-danger 1.8s ease-in-out infinite}

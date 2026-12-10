@@ -5,6 +5,7 @@
 // (GET /api/events/:id/territory) and polls while the tab is visible. Spectators see the map and
 // the standings the curtain allows; staff get holder and home controls in the region panel.
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
@@ -150,6 +151,9 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
     return (key && regionOf.get(key)) || null;
   }, [view, sel, myTeam, regionOf]);
 
+  // The tile dialog's Left / Right go region by region, over the ones with a challenge to open.
+  const nav = useTileNavBoard(view ? view.regions.filter((r) => r.tileId != null && r.tileLabel).map((r) => r.tileId!) : []);
+
   const playingKey = view ? view.regions.filter((r) => r.tileId != null).map((r) => r.key).join(',') : '';
   useEffect(() => {
     setCam({ z: 1, cx: null, cy: null });
@@ -270,7 +274,7 @@ export default function TerritoryBoard({ eventId }: { eventId: number }) {
   const attackKey = attackFrom && focusRegion ? linkKey(attackFrom, focusRegion.key) : null;
 
   return (
-    <section className="space-y-4" aria-label="Territory war">
+    <section {...nav} className="space-y-4" aria-label="Territory war">
       <style>{`
         @keyframes terr-drift { to { transform: translate(-120px, 30px); } }
         @keyframes terr-march { to { stroke-dashoffset: -24; } }

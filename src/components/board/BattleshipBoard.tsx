@@ -10,6 +10,7 @@
 // Everything hidden is kept hidden by the API (api/events/[id]/battleship): this component only
 // draws what it is sent.
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 import BattleshipShip, { BATTLESHIP_SHIP_CSS } from '@/components/board/BattleshipShip';
@@ -319,6 +320,9 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
     [eventId, load],
   );
 
+  // The tile dialog's Left / Right walk the sea in reading order, over the squares that have a tile.
+  const nav = useTileNavBoard(data ? data.squares.filter((s) => s.points != null).sort((a, b) => a.cell - b.cell).map((s) => s.tileId) : []);
+
   if (loadError && !data) {
     return (
       <section className="mb-6">
@@ -356,7 +360,7 @@ export default function BattleshipBoard({ eventId }: { eventId: number }) {
   }
 
   return (
-    <section className="mb-6 space-y-4" aria-labelledby="battleship-title">
+    <section {...nav} className="mb-6 space-y-4" aria-labelledby="battleship-title">
       <style>{SEA_CSS}</style>
       <Header data={data} />
       {msg && (
