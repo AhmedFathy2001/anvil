@@ -333,7 +333,7 @@ export function drawStatusBars(a: ExtrasAssets, ex: HudExtras, st: HudState, mak
 }
 
 /** Whether a tick's settings draw anything on the interface. */
-export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars);
+export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse);
 
 /**
  * The extras at every tick of a replay, or null when it recorded none of these plugins. A tick's

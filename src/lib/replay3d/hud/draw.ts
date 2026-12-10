@@ -16,6 +16,7 @@ import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { mouseTooltipRegion } from '../overlays/tooltip';
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
@@ -262,7 +263,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
         for (const line of lines) {
           const w = f.taggedWidth(line);
           const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + (it.w >> 1) - (w >> 1) : x + it.w - w;
-          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
+          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1, 255 - (it.opacity ?? 0));
           base += lh;
         }
       unclip(sf);
@@ -893,7 +894,17 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, interactRegions(frame, layout)) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+}
+
+/** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
+function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const st = layout.extras?.settings;
+  const ix = frame.interact;
+  if (!st?.mouse || !ix || !frame.state.ui) return [];
+  const f = layout.assets.font(st.look.tooltipFont);
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, layout.world?.pointer ?? null, frame.state.ui.canvas) : null;
+  return r ? [r] : [];
 }
 
 /** Regions in the client's interface pixels to this canvas's device pixels. */

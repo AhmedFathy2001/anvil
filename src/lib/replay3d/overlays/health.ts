@@ -165,6 +165,8 @@ export class HealthBars {
 /** The fonts RuneLite's overlays use, as the game's own: RuneScape Small (p11) for scene text, RuneScape (p12) for panels. */
 export const FONT_SMALL = 494;
 export const FONT_REGULAR = 495;
+/** RuneScape Bold (b12), RuneLite's BOLD font type. */
+export const FONT_BOLD = 496;
 
 /** Fetches the health bar types, the standard bars' sprites for the scales a replay shows, and the overlay fonts. */
 export async function prefetchHealthBars(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
@@ -192,8 +194,8 @@ export async function prefetchHealthBars(cache: ReplayCache, frames: readonly (r
     if (sprites.size) await cache.store.fetchGroups([...sprites].map((s) => [IDX.SPRITES, s] as const), signal);
   }
   if (plugins) {
-    await cache.store.fetchGroups([FONT_SMALL, FONT_REGULAR].map((s) => [IDX.SPRITES, s] as const), signal);
-    await prefetchFontMetrics(cache, [FONT_SMALL, FONT_REGULAR], signal);
+    await cache.store.fetchGroups([FONT_SMALL, FONT_REGULAR, FONT_BOLD].map((s) => [IDX.SPRITES, s] as const), signal);
+    await prefetchFontMetrics(cache, [FONT_SMALL, FONT_REGULAR, FONT_BOLD], signal);
   }
 }
 

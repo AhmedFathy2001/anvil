@@ -109,9 +109,16 @@ from their sources:
 - `health.ts`: the health bar config decoder (`HealthBarLoader`), Opponent Information's panel and
   hitpoints text (`OpponentInfoOverlay`, `OpponentInfoPlugin`).
 - `radius.ts`: NPC Aggression Timer's lines (`NpcAggroAreaPlugin`, `NpcAggroAreaOverlay`).
+- `paint.ts`: Ground Markers' tiles and labels (`GroundMarkerOverlay`), placed through an instance as
+  `WorldPoint.toLocalInstance` places them.
+- `panels.ts`: the corner stacking of `OverlayRenderer` and `OverlayUtil` (snap corners, priorities,
+  padding, `WidgetOverlay`'s game interfaces), the info boxes (`InfoBoxOverlay`, `InfoBoxManager`,
+  `ui/overlay/components/InfoBoxComponent`, `PanelComponent`, `BackgroundComponent`).
+- `tooltip.ts`: Mouse Tooltips (`MouseHighlightOverlay`) drawn as `TooltipOverlay` and `TooltipComponent` draw them.
 - **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
   (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
-  `plugins/npcunaggroarea`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/HealthBarLoader.java`
+  `plugins/npcunaggroarea`, `plugins/groundmarkers`, `plugins/mousehighlight`, `ui/overlay`,
+  `ui/overlay/infobox`, `ui/overlay/tooltip`, `ui/overlay/components`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/HealthBarLoader.java`
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2018, Adam <Adam@sigterm.info>; (c) 2018, Jordan Atwood;
   (c) 2018-2021, Woox; (c) 2020, Trevor; (c) 2022, Jordan Atwood (same text as above, with those
   copyright lines)
