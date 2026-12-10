@@ -85,6 +85,8 @@ export interface HudState {
     changes: readonly { at: number; change: Record<string, unknown> }[];
     tick: number;
     npcOf: (index: number) => number;
+    /** The next tick's interface parts: what the last change before it is held against (steadySide). */
+    nextSide?: ReadonlyMap<number, readonly SideItem[]>;
   };
   /** The menu, mouseover text and item selected or dragged over the tick (newer recordings: `ix`), from `at` on. */
   interact?: readonly { at: number; v: HudInteract | null }[];
@@ -139,7 +141,7 @@ export type SideItem =
   | { k: 'sprite'; x: number; y: number; w: number; h: number; sprite: number; opacity: number; rows?: [number, number]; cols?: [number, number]; tiled?: boolean; flip?: number }
   /** Text `rows` and `cols`: as a sprite's, what a scroll layer above shows of it when it cuts it (newer recordings). */
   | { k: 'text'; x: number; y: number; w: number; h: number; font: number; colour: number; /** 0 opaque to 255 clear (newer recordings: the colour's top byte). */ opacity?: number; xAlign: number; yAlign: number; shadow: boolean; text: string; rows?: [number, number]; cols?: [number, number] }
-  /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when stackable), when recorded. */
+  /** Item `rows` and `cols`: as text's. `qmode`: when the client writes its quantity (0 never, 1 always, 2 when it stacks or the quantity is not 1), when recorded. */
   | { k: 'item'; x: number; y: number; id: number; qty: number; rows?: [number, number]; cols?: [number, number]; qmode?: number }
   | { k: 'box'; x: number; y: number; w: number; h: number; colour: number; opacity: number; filled: boolean }
   /** Where the client draws something itself (the minimap, the compass): its content type and mask sprite. */
@@ -623,7 +625,7 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
         if (changes.length && at < changes[changes.length - 1].at) continue;
         changes.push({ at, change: e[1] as Record<string, unknown> });
       }
-      if (changes.length) extra = { between: { lists: new Map(lists), changes, tick: i, npcOf: npcIndexOf(frames[i]) } };
+      if (changes.length) extra = { between: { lists: new Map(lists), changes, tick: i, npcOf: npcIndexOf(frames[i]), nextSide: out[i + 1]?.side } };
     }
     const samples: { at: number; v: HudInteract | null }[] = [{ at: 0, v: shown }];
     if (Array.isArray(raw.ix))
@@ -660,6 +662,15 @@ export function subStates(tick: HudState): readonly { at: number; state: HudStat
     st = { ...applyHudPatch(st, spliceLists(lists, change), b.tick, b.npcOf), xp: tick.xp, sounds: tick.sounds };
     subs.push({ at, state: st });
   }
+  // A frame the client drew mid-rebuild (the prayer book remade as a hit drains prayer: its parts gone for one
+  // frame) holds the parts it lacks that the frames either side both show, as ticks do (steadyRebuilds).
+  let before = tick.side;
+  subs = subs.map((sub, k) => {
+    const after = k + 1 < subs!.length ? subs![k + 1].state.side : b.nextSide;
+    const side = after ? steadySide(before, sub.state.side, after) : null;
+    before = side ?? sub.state.side;
+    return side ? { at: sub.at, state: { ...sub.state, side } } : sub;
+  });
   built.set(tick, subs);
   while (built.size > SUB_TICKS_KEPT) built.delete(built.keys().next().value!);
   return subs;
@@ -704,22 +715,31 @@ function fillGap(before: readonly SideItem[], now: readonly SideItem[], after: r
  */
 export function steadyRebuilds(out: HudState[]): HudState[] {
   for (let i = 1; i + 1 < out.length; i++) {
-    const [before, now, after] = [out[i - 1].side, out[i].side, out[i + 1].side];
-    if (now === before) continue;
-    let side: Map<number, readonly SideItem[]> | null = null;
-    for (const [g, items] of now) {
-      const b = before.get(g);
-      const a = after.get(g);
-      if (!b || !a || items === b || a === items) continue;
-      if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
-      else {
-        const filled = fillGap(b, items, a);
-        if (filled !== items) (side ??= new Map(now)).set(g, filled);
-      }
-    }
+    const side = steadySide(out[i - 1].side, out[i].side, out[i + 1].side);
     if (side) out[i] = { ...out[i], side };
   }
   return out;
+}
+
+/** `now`'s parts held steady against the states either side (steadyRebuilds), or null when none change. */
+function steadySide(
+  before: ReadonlyMap<number, readonly SideItem[]>,
+  now: ReadonlyMap<number, readonly SideItem[]>,
+  after: ReadonlyMap<number, readonly SideItem[]>,
+): Map<number, readonly SideItem[]> | null {
+  if (now === before) return null;
+  let side: Map<number, readonly SideItem[]> | null = null;
+  for (const [g, items] of now) {
+    const b = before.get(g);
+    const a = after.get(g);
+    if (!b || !a || items === b || a === items) continue;
+    if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
+    else {
+      const filled = fillGap(b, items, a);
+      if (filled !== items) (side ??= new Map(now)).set(g, filled);
+    }
+  }
+  return side;
 }
 
 /** An xp drop still on screen: `tick` is the tick it was gained on. */
