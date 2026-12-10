@@ -27,6 +27,7 @@ import LibraryTileGenerator from './LibraryTileGenerator';
 import ScheduleView from './ScheduleView';
 import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
+import EliminationRoundsPlan from './EliminationRoundsPlan';
 import ActionMenu from '@/components/ActionMenu';
 import ManualOnlyBadge from '@/components/ManualOnlyBadge';
 import { isManualOnlyDropTile } from '@/lib/clogManual';
@@ -1459,6 +1460,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             <RevealRulesPanel event={event} tiles={localTiles} />
           </div>
         )}
+        {/* An elimination's schedule view leads with the round each tile opens in (the start deals them). */}
+        {viewMode === 'schedule' && eventRules.elimination && <EliminationRoundsPlan eventId={event.id} onPick={(id) => openTileGuarded(id)} />}
 
         {viewMode === 'schedule' ? (
           <ScheduleView

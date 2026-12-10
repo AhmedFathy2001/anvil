@@ -143,6 +143,7 @@ interface PoolRow {
   id: number;
   label: string;
   icon: string | null;
+  description: string | null;
   points: number;
   position: number;
   revealAt: string | null;
@@ -157,6 +158,7 @@ async function loadPool(eventId: number): Promise<PoolRow[]> {
       id: tiles.id,
       label: tiles.label,
       icon: tiles.icon,
+      description: tiles.description,
       points: tiles.points,
       position: tiles.position,
       revealAt: tiles.revealAt,
@@ -175,12 +177,12 @@ async function loadPool(eventId: number): Promise<PoolRow[]> {
     .where(eventBoardTiles(eventId));
   return rows
     .filter((t) => !isMissionTile(t))
-    .map((t) => ({ id: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points, position: t.position, revealAt: t.revealAt, revealedAt: t.revealedAt, closedAt: t.closedAt }))
+    .map((t) => ({ id: t.id, label: t.label, icon: deriveTileIcon(t), description: t.description, points: t.points, position: t.position, revealAt: t.revealAt, revealedAt: t.revealedAt, closedAt: t.closedAt }))
     .sort((a, b) => a.position - b.position);
 }
 
 async function loadTeams(eventId: number) {
-  return db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, eventId)).orderBy(asc(teams.id));
+  return db.select({ id: teams.id, name: teams.name, color: teams.color, clanId: teams.clanId }).from(teams).where(eq(teams.eventId, eventId)).orderBy(asc(teams.id));
 }
 
 /** Every board completion, with the points it is worth (awardedPoints, else the tile's points). */
@@ -671,17 +673,40 @@ export interface EliminationView {
   nowMs: number;
   startMs: number | null;
   teamCount: number;
-  plan: { cuts: number[]; perRound: number[]; sentence: string; roundLabel: string };
+  /** What a team is called on this board: 'clan' when every team is one clan (clan v clan), else 'team'. */
+  noun: { one: string; many: string };
+  /** Players on the board, every team. */
+  playerCount: number;
+  /** The rules that shape the explanation. */
+  rules: { tilesPerRound: number; draftMinutes: number; undoMinutes: number };
+  /** `tiles` = how many tiles each round opens. */
+  plan: { cuts: number[]; perRound: number[]; sentence: string; roundLabel: string; tiles: number[] };
   rounds: { n: number; startMs: number; endMs: number; teams: number; out: number; status: 'done' | 'now' | 'next'; final: boolean }[];
   /** 0 before the start, R + 1 after the final. */
   current: number;
   roundTotal: number;
   cutAtMs: number | null;
   outThisRound: number;
-  tiles: { id: number; label: string; icon: string | null; points: number; mineDone: boolean; teamsDone: number | null }[];
+  tiles: { id: number; label: string; icon: string | null; detail: string | null; points: number; mineDone: boolean; teamsDone: number | null }[];
   pool: { round: number | null; state: 'gone' | 'live' | 'hidden' | 'spare'; label: string | null; icon: string | null }[];
   standingsHidden: boolean;
-  standings: { teamId: number; name: string; color: string; players: number; points: number | null; place: number | null; mine: boolean; danger: boolean }[];
+  /** Before the start: every team in, by name, with no points. */
+  standings: {
+    teamId: number;
+    name: string;
+    color: string;
+    players: number;
+    points: number | null;
+    place: number | null;
+    mine: boolean;
+    danger: boolean;
+    /** This round's tiles the team has (null while hidden or before the start). */
+    tilesDone: number | null;
+    /** Players who joined from knocked-out teams. */
+    joined: number;
+  }[];
+  /** Where the last cut's players went: "Squad Rellekka gets 2 players". Null before any move. */
+  arrivals: { round: number; teams: { teamId: number; name: string; color: string; count: number }[] } | null;
   myLine: { place: number; danger: boolean; gap: number; out: number } | null;
   knockedOut: { teamId: number; name: string; color: string; round: number; place: number }[];
   final: { teamId: number; name: string; color: string }[] | null;
@@ -693,7 +718,7 @@ export interface EliminationView {
     member: boolean;
     decider: boolean;
     staff: boolean;
-    out: { round: number; fromTeam: string; joinedTeam: string | null } | null;
+    out: { round: number; fromTeam: string; joinedTeam: string | null; joinedRound: number | null } | null;
   };
   draft: {
     round: number;
@@ -702,8 +727,24 @@ export interface EliminationView {
     slots: { teamId: number; name: string; total: number; free: number }[];
     myFree: number;
   } | null;
-  staff: { canHold: boolean; holdMinutes: number; undo: { round: number; untilMs: number; teams: string[] } | null } | null;
+  staff: {
+    canHold: boolean;
+    holdMinutes: number;
+    undoMinutes: number;
+    undo: { round: number; untilMs: number; teams: string[] } | null;
+    /** Every pool tile and the round it opens in (null = left out). `fixed` once the start set it. */
+    schedule: { tileId: number; label: string; icon: string | null; points: number; round: number | null }[];
+    fixed: boolean;
+  } | null;
   feed: { id: number; kind: string; text: string; at: string }[];
+}
+
+/** A tile's description cut to one short line for the round board: its first sentence or line. */
+function shortDetail(d: string | null): string | null {
+  const line = (d ?? '').split(/\n/)[0].trim();
+  if (!line) return null;
+  const first = /^(.{8,}?[.!?])(\s|$)/.exec(line)?.[1] ?? line;
+  return first.length > 110 ? `${first.slice(0, 107).trimEnd()}…` : first;
 }
 
 /** The viewer's participant rows on this event (any of their characters). */
@@ -749,7 +790,10 @@ export async function eliminationView(
   ]);
   const byId = new Map(teamRows.map((t) => [t.id, t]));
   const players = new Map(counts.map((c) => [c.teamId, c.n]));
+  const playerCount = counts.filter((c) => c.teamId != null).reduce((n, c) => n + c.n, 0);
   const survivors = survivorsOf(teamRows.map((t) => t.id), st);
+  const clanBoard = teamRows.length >= 2 && teamRows.every((t) => t.clanId != null);
+  const noun = clanBoard ? { one: 'clan', many: 'clans' } : { one: 'team', many: 'teams' };
   const s = st.schedule;
   const startMs = parseStamp(event.startDate);
   const endMs = parseStamp(event.endDate);
@@ -778,10 +822,15 @@ export async function eliminationView(
   const myParticipants = await viewerParticipantIds(event.id, person.playerId);
   const myMove = st.moves.filter((m) => myParticipants.includes(m.participantId)).sort((a, b) => b.round - a.round || b.id - a.id)[0];
   if (myMove) {
-    out = { round: myMove.round, fromTeam: byId.get(myMove.fromTeamId ?? -1)?.name ?? 'your team', joinedTeam: byId.get(myMove.toTeamId ?? -1)?.name ?? null };
+    out = {
+      round: myMove.round,
+      fromTeam: byId.get(myMove.fromTeamId ?? -1)?.name ?? 'your team',
+      joinedTeam: byId.get(myMove.toTeamId ?? -1)?.name ?? null,
+      joinedRound: myMove.round < R ? myMove.round + 1 : null,
+    };
   } else if (myTeam != null && !survivors.includes(myTeam)) {
     const c = st.cuts.find((x) => x.teamId === myTeam);
-    out = { round: c?.round ?? 0, fromTeam: byId.get(myTeam)?.name ?? 'your team', joinedTeam: null };
+    out = { round: c?.round ?? 0, fromTeam: byId.get(myTeam)?.name ?? 'your team', joinedTeam: null, joinedRound: null };
   }
 
   // This round: its tiles and standings.
@@ -808,18 +857,57 @@ export async function eliminationView(
       id: t.id,
       label: t.label,
       icon: t.icon,
+      detail: shortDetail(t.description),
       points: t.points,
       mineDone: myTeam != null && !!doneBy.get(t.id)?.has(myTeam),
       teamsDone: seeAll ? (doneBy.get(t.id)?.size ?? 0) : null,
     }));
+  // Which round each pool tile opens in: the schedule's, once set; before that, the deal the start
+  // will make (createSchedule): the host's own times when every tile has one, else hardest first.
+  const hostScheduled = pool.length > 0 && pool.every((t) => t.revealAt != null);
+  const planned = !s && !hostScheduled ? assignRounds(pool, R, rules.tilesPerRound) : null;
+  const roundOf = (t: PoolRow): number | null => (planned ? planned.get(t.id) ?? null : roundOfRevealAt(sched, parseStamp(t.revealAt)));
   const poolOut = pool
     .map((t) => {
-      const r = s ? roundOfRevealAt(s, parseStamp(t.revealAt)) : null;
+      const r = roundOf(t);
       const revealed = t.revealedAt != null;
-      const state: 'gone' | 'live' | 'hidden' | 'spare' = !revealed ? (r == null && s ? 'spare' : 'hidden') : t.closedAt != null ? 'gone' : 'live';
+      const state: 'gone' | 'live' | 'hidden' | 'spare' = !revealed ? (r == null ? 'spare' : 'hidden') : t.closedAt != null ? 'gone' : 'live';
       return { round: r, state, label: revealed ? t.label : null, icon: revealed ? t.icon : null };
     })
     .sort((a, b) => (a.round ?? 99) - (b.round ?? 99));
+  const tilesPerRound = Array.from({ length: R }, (_, i) => poolOut.filter((p) => p.round === i + 1).length);
+
+  // Each team's tiles this round, inside the round's window.
+  const doneThisRound = new Map<number, Set<number>>();
+  if (s && shownRound) {
+    const w = roundWindow(s, shownRound);
+    const ids = new Set(tileIds);
+    for (const c of comps) {
+      if (!ids.has(c.tileId) || c.atMs < w.startMs || c.atMs > Math.min(w.endMs, nowMs)) continue;
+      doneThisRound.set(c.teamId, (doneThisRound.get(c.teamId) ?? new Set()).add(c.tileId));
+    }
+  }
+  const joinedBy = new Map<number, number>();
+  for (const m of st.moves) if (m.toTeamId != null) joinedBy.set(m.toTeamId, (joinedBy.get(m.toTeamId) ?? 0) + 1);
+  const lastMoveRound = st.moves.reduce((n, m) => Math.max(n, m.round), 0);
+  const arrivalCounts = new Map<number, number>();
+  for (const m of st.moves) if (m.round === lastMoveRound && m.toTeamId != null) arrivalCounts.set(m.toTeamId, (arrivalCounts.get(m.toTeamId) ?? 0) + 1);
+  const arrivals = lastMoveRound
+    ? {
+        round: lastMoveRound,
+        teams: [...arrivalCounts.entries()]
+          .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+          .map(([t, count]) => ({ teamId: t, name: byId.get(t)?.name ?? 'Team', color: byId.get(t)?.color ?? '#9aa3ad', count })),
+      }
+    : null;
+
+  // Before the start (or a board whose rounds have not set up yet): every team in, by name.
+  if (!standingsRows.length && !ended) {
+    standingsRows = survivors
+      .map((t) => ({ teamId: t, place: 0, points: 0, reachedAtMs: null, cumulative: 0 }))
+      .sort((a, b) => (byId.get(a.teamId)?.name ?? '').localeCompare(byId.get(b.teamId)?.name ?? ''));
+  }
+  const entrants = !(s && shownRound);
 
   const safeCount = standingsRows.length - outNow;
   const standings = (seeAll ? standingsRows : [...standingsRows].sort((a, b) => (byId.get(a.teamId)?.name ?? '').localeCompare(byId.get(b.teamId)?.name ?? ''))).map((x) => {
@@ -829,17 +917,19 @@ export async function eliminationView(
       name: byId.get(x.teamId)?.name ?? 'Team',
       color: byId.get(x.teamId)?.color ?? '#9aa3ad',
       players: players.get(x.teamId) ?? 0,
-      points: visible ? x.points : null,
-      place: seeAll ? x.place : null,
+      points: visible && !entrants ? x.points : null,
+      place: seeAll && !entrants ? x.place : null,
       mine: x.teamId === myTeam,
       danger: seeAll && !ended && outNow > 0 && x.place > safeCount,
+      tilesDone: visible && !entrants ? (doneThisRound.get(x.teamId)?.size ?? 0) : null,
+      joined: joinedBy.get(x.teamId) ?? 0,
     };
   });
   const gap = seeAll && myTeam != null && liveRound ? cutLineGap(standingsRows, outNow, myTeam) : null;
 
   const finalMarker = s ? st.ends.get(roundCount(s)) : undefined;
   const final = ended && s
-    ? (finalMarker ? finalMarker.order.filter((t) => survivors.includes(t)) : standingsRows.map((x) => x.teamId))
+    ? (finalMarker ? finalMarker.order.filter((t) => survivors.includes(t)) : entrants ? survivors : standingsRows.map((x) => x.teamId))
         .map((t) => ({ teamId: t, name: byId.get(t)?.name ?? 'Team', color: byId.get(t)?.color ?? '#9aa3ad' }))
     : null;
 
@@ -880,7 +970,16 @@ export async function eliminationView(
       const cutAtMs = Math.max(...cut.map((c) => parseStamp(c.cutAt) ?? 0));
       if (canUndo(cutAtMs, rules.undoMinutes, nowMs)) undo = { round, untilMs: cutAtMs + rules.undoMinutes * MINUTE, teams: cut.map((c) => byId.get(c.teamId)?.name ?? 'Team') };
     }
-    staffOut = { canHold: !!s && !ended && liveRound > 0 && canHold(s, liveRound, nowMs), holdMinutes: ELIMINATION_HOLD_MINUTES, undo };
+    staffOut = {
+      canHold: !!s && !ended && liveRound > 0 && canHold(s, liveRound, nowMs),
+      holdMinutes: ELIMINATION_HOLD_MINUTES,
+      undoMinutes: rules.undoMinutes,
+      undo,
+      schedule: [...pool]
+        .sort((a, b) => (roundOf(a) ?? 99) - (roundOf(b) ?? 99) || b.points - a.points || a.position - b.position)
+        .map((t) => ({ tileId: t.id, label: t.label, icon: t.icon, points: t.points, round: roundOf(t) })),
+      fixed: !!s,
+    };
   }
 
   const feed = (await recentGameModeLog(event.id, 30)).map((l) => ({ id: l.id, kind: l.kind, text: l.text, at: l.at }));
@@ -891,7 +990,10 @@ export async function eliminationView(
     nowMs,
     startMs,
     teamCount: s ? s.teams : teamRows.length,
-    plan: { cuts, perRound: per, sentence: planSentence(s ? s.teams : teamRows.length, cuts), roundLabel: roundLengthLabel(roundMs) },
+    noun,
+    playerCount,
+    rules: { tilesPerRound: rules.tilesPerRound, draftMinutes: rules.draftMinutes, undoMinutes: rules.undoMinutes },
+    plan: { cuts, perRound: per, sentence: planSentence(s ? s.teams : teamRows.length, cuts, noun.many), roundLabel: roundLengthLabel(roundMs), tiles: tilesPerRound },
     rounds,
     current,
     roundTotal: R,
@@ -901,6 +1003,7 @@ export async function eliminationView(
     pool: poolOut,
     standingsHidden: scope.hidden,
     standings,
+    arrivals,
     myLine: gap ? { ...gap, out: outNow } : null,
     knockedOut: [...st.cuts]
       .sort((a, b) => b.round - a.round || a.place - b.place)

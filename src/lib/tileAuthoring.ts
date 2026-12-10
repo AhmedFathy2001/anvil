@@ -1,6 +1,7 @@
 // Relative and extension-qualified, not '@/', so the node test runner can load this directly —
 // same reason as lib/eventAxes and lib/eventRules.
 import { eventAxes, taskNoun, type AxesInput, type EventAxes } from './eventAxes.ts';
+import { parseEventRules } from './eventRules.ts';
 
 /**
  * What authoring THIS board actually involves.
@@ -61,6 +62,8 @@ export interface AuthoringModel {
   drawsFromPool: boolean;
   /** Tasks open and close mid-event, so reveal state is worth bulk-editing. */
   live: boolean;
+  /** An elimination (lib/gameModes/elimination): the start deals the pool into rounds, so no tile needs a time by hand. */
+  dealtByRounds: boolean;
 }
 
 /** Capitalise the first letter, leaving the rest alone. */
@@ -96,6 +99,9 @@ export function authoringModel(event: AxesInput): AuthoringModel {
           ? 'draw-order'
           : 'none';
 
+  const rules = typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules;
+  const dealtByRounds = !!rules.elimination;
+
   return {
     axes,
     noun,
@@ -104,7 +110,10 @@ export function authoringModel(event: AxesInput): AuthoringModel {
     NounPlural: cap(nounPlural),
     views,
     ordering,
-    brief: brief(axes, noun, nounPlural),
+    brief: dealtByRounds
+      ? `The ${nounPlural} are a pool. Each round opens a few of them, hardest first, and closes them at the cut. Schedule shows which round each ${noun} opens in.`
+      : brief(axes, noun, nounPlural),
+    dealtByRounds,
     schedulesReveals,
     drawsFromPool,
     live: axes.live,
@@ -145,7 +154,7 @@ export function unfinishedFormatJob(
   model: AuthoringModel,
   tasks: { revealAt?: string | null; revealedAt?: string | null }[],
 ): { count: number; message: string; view: AuthoringView } | null {
-  if (!model.schedulesReveals) return null;
+  if (!model.schedulesReveals || model.dealtByRounds) return null;
   // A revealed task doesn't need a plan any more — it already happened.
   const unscheduled = tasks.filter((t) => !t.revealAt && !t.revealedAt).length;
   if (unscheduled === 0) return null;
