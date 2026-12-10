@@ -5,11 +5,13 @@
  */
 import * as THREE from 'three';
 
+import { CYCLE_MS, type SeqTiming } from '../actors';
 import type { ReplayCache } from '../cache';
 import type { ContourGroundInfo } from '../rs/config/loctype/LocModelLoader';
 import { iconModel, iconSpec } from '../hud/itemIcon';
 import type { DynamicLoc, GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
+import { mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
 /** `frame`: the frame of its own animation to pose it in (-1 for its resting model). */
@@ -28,8 +30,9 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   let sizeX = locType.sizeX;
   let sizeY = locType.sizeY;
   if (l.rotation === 1 || l.rotation === 3) [sizeX, sizeY] = [sizeY, sizeX];
-  const tileX = l.x - bounds.baseX;
-  const tileY = l.y - bounds.baseY;
+  const [ox, oy] = locOrigin(l, sizeX, sizeY);
+  const tileX = ox - bounds.baseX;
+  const tileY = oy - bounds.baseY;
   if (tileX < 0 || tileY < 0 || tileX >= scene.sizeX || tileY >= scene.sizeY || l.plane >= scene.levels) return null;
   const hm = scene.tileHeights[l.plane];
   const cx = (v: number) => Math.min(v, scene.sizeX);
@@ -52,12 +55,15 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   };
   let model;
   try {
-    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? locType.seqId : -1, frame, contour);
+    const seq = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
+    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? seq : -1, frame, contour);
   } catch {
+    // Its animation's frames not fetched: at rest.
+    if (frame >= 0) return dynamicLocObject(cache, renderer, l, -1);
     return null;
   }
   if (!model) return null;
-  const g = renderer.modelGroup(model);
+  const g = renderer.modelGroup(model, true);
   if (!g) return null;
   // On the floor it stands on, as actors stand (a bridge's floor included).
   const at = renderer.worldToScene((bounds.baseX << 7) + entityX, (bounds.baseY << 7) + entityZ, l.plane);
@@ -65,16 +71,161 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   return g;
 }
 
-/** The animation a loc plays on its own (fires flicker), else -1. */
+/**
+ * A recorded loc's south-west tile. The plugin records a loc where RuneLite says it is: for the
+ * scenery shapes that take the loc's size (10 and 11), the tile its centre is on (the client keeps
+ * their centre, origin + size / 2); every other shape stands on its tile.
+ */
+export function locOrigin(l: Pick<DynamicLoc, 'x' | 'y' | 'type'>, sizeX: number, sizeY: number): [number, number] {
+  if (l.type !== 10 && l.type !== 11) return [l.x, l.y];
+  return [l.x - (sizeX >> 1), l.y - (sizeY >> 1)];
+}
+
+/** The animation a loc plays on its own (fires flicker, debris falls), else -1; and whether it starts on a random frame. */
 export function dynamicLocSeq(cache: ReplayCache, id: number): number {
+  return dynamicLocAnim(cache, id).seq;
+}
+
+export function dynamicLocAnim(cache: ReplayCache, id: number): { seq: number; random: boolean } {
   try {
     let t = cache.locTypes.load(id);
     if (t.transforms) t = t.transform(cache.varManager, cache.locTypes) ?? t;
-    return t.seqId;
+    let seq = t.seqId;
+    if (seq < 0 && t.randomSeqIds?.length) seq = t.randomSeqIds[0];
+    return { seq, random: t.seqRandomStart };
   } catch {
-    return -1;
+    return { seq: -1, random: false };
   }
 }
+
+/**
+ * The frame a loc's animation shows `cycles` after it started, stepped as the client steps a loc's
+ * (DynamicObject): each frame for its length, then back `frameStep` frames at the end (a seq whose
+ * frameStep is its length starts over, 1 holds its last frame); a seq without one plays once and the
+ * loc rests in its plain model after it (-1).
+ */
+export function locFrameAt(t: SeqTiming, cycles: number): number {
+  const n = t.lengths.length;
+  if (n === 0) return -1;
+  let total = 0;
+  for (const l of t.lengths) total += l;
+  // The client starts the clock one cycle in (cycleStart = cycle - 1).
+  let e = Math.max(0, Math.floor(cycles)) + 1;
+  let from = 0;
+  if (e > total) {
+    if (t.frameStep < 1 || t.frameStep > n) return -1;
+    from = n - t.frameStep;
+    let loop = 0;
+    for (let i = from; i < n; i++) loop += t.lengths[i];
+    if (loop <= 0) return n - 1;
+    e = ((e - total - 1) % loop) + 1;
+  }
+  let f = from;
+  while (f < n - 1 && e > t.lengths[f]) e -= t.lengths[f++];
+  return f;
+}
+
+/**
+ * Cycles into its animation a loc is at time `ms`: since it came (`since`, ms; not known: long ago),
+ * plus, for a loc the client starts on a random frame, a fixed offset of its own (from `seed`), so
+ * a field of them doesn't move in step.
+ */
+export function locCycles(t: SeqTiming, ms: number, since: number | undefined, random: boolean, seed: number): number {
+  const c = since !== undefined && Number.isFinite(since) ? (ms - since) / CYCLE_MS : 100_000 + ms / CYCLE_MS;
+  if (!random || t.frameStep === -1) return c;
+  let total = 0;
+  for (const l of t.lengths) total += l;
+  return c + (total > 0 ? hash(seed) % total : 0);
+}
+
+function hash(n: number): number {
+  let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/**
+ * The map's own animated locs (BuiltScene.animated), drawn moving: each posed in the frame its
+ * animation is at, the posed models kept so a looping animation is built once.
+ */
+export class MapLocAnimator {
+  readonly group = new THREE.Group();
+  private readonly shown: { g: THREE.Group | null; frame: number }[] = [];
+  private readonly posed = new Map<string, THREE.Group | null>();
+
+  constructor(
+    private readonly cache: ReplayCache,
+    private readonly renderer: ReplayRenderer,
+    readonly built: BuiltScene,
+    private readonly timing: (seq: number) => SeqTiming | undefined,
+  ) {
+    for (let i = 0; i < built.animated.length; i++) this.shown.push({ g: null, frame: -2 });
+  }
+
+  update(ms: number): void {
+    const { animated, bounds } = this.built;
+    animated.forEach((a, i) => {
+      const e = a.entity;
+      const tm = this.timing(e.seqId);
+      const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
+      const frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
+      const s = this.shown[i];
+      if (s.frame === frame) return;
+      if (s.g) {
+        this.group.remove(s.g);
+        if (this.posed.get(`${i},${s.frame}`) !== s.g) disposeGroup(s.g);
+      }
+      s.frame = frame;
+      s.g = this.pose(a, i, frame);
+      if (s.g) this.group.add(s.g);
+    });
+  }
+
+  private pose(a: MapAnimLoc, i: number, frame: number): THREE.Group | null {
+    const k = `${i},${frame}`;
+    if (this.posed.has(k)) return this.posed.get(k) ?? null;
+    let g: THREE.Group | null = null;
+    const build = (f: number) => {
+      const m = mapLocModel(this.cache, this.built.scene, a.entity, f);
+      const out = m ? this.renderer.modelGroup(m.model, true) : null;
+      if (out && m) out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
+      return out;
+    };
+    try {
+      g = build(frame);
+    } catch {
+      // Its animation's frames not fetched: at rest, as the map drew it before.
+      try {
+        g = frame >= 0 ? build(-1) : null;
+      } catch {
+        g = null;
+      }
+    }
+    // Kept for when the loop comes round again, up to a bound (then built again each time).
+    if (this.posed.size < MAX_POSED) this.posed.set(k, g);
+    return g;
+  }
+
+  dispose(): void {
+    const seen = new Set<THREE.Group>();
+    for (const g of this.posed.values()) if (g) seen.add(g);
+    for (const s of this.shown) if (s.g) seen.add(s.g);
+    for (const g of seen) disposeGroup(g);
+    this.group.removeFromParent();
+    this.group.clear();
+    this.posed.clear();
+  }
+}
+
+function disposeGroup(g: THREE.Object3D): void {
+  g.traverse((o) => {
+    if (o instanceof THREE.Mesh) o.geometry.dispose();
+  });
+}
+
+/** Posed models MapLocAnimator keeps (beyond it, poses are built again when they come round). */
+const MAX_POSED = 6000;
 
 /**
  * The items on each tile as the client shows them: up to three, stacked, each raised by the
