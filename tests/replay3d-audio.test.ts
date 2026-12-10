@@ -1,0 +1,352 @@
+// Run: npx tsx --test tests/replay3d-audio.test.ts (pure: the sound effect synthesiser, music track
+// decoding and stand-in synth, the replay's snd/mus cues, the export's game sound plan). The real-cache
+// checks run when the split cache is on disk (OSRS_CACHE_DIR, else .osrs-cache) and skip otherwise.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { SoundBank } from '../src/lib/replay3d/audio/bank.ts';
+import { areaFalloff, cueGain, meAt, musicAt, readReplaySound, readVolume, soundIds, SOUNDS_PER_TICK_MAX, trackStartAt } from '../src/lib/replay3d/audio/cues.ts';
+import { renderSong, songNotes } from '../src/lib/replay3d/audio/music.ts';
+import { parsePrefs, DEFAULT_PREFS } from '../src/lib/replay3d/audio/prefs.ts';
+import { loopEffect, LOOPED_MAX_MS, synthesizeEffect, SYNTH_RATE, type SynthPcm } from '../src/lib/replay3d/audio/synth.ts';
+import { parseMidi, trackToMidi } from '../src/lib/replay3d/audio/track.ts';
+import { encodeWav, levels } from '../src/lib/replay3d/audio/wav.ts';
+import { ReplayCache } from '../src/lib/replay3d/cache.ts';
+import { OSRS_CACHE_ID } from '../src/lib/replay3d/cachePaths.ts';
+import { FIXTURE_REPLAY } from '../src/lib/replay3d/fixture.ts';
+import { planGameAudio } from '../src/lib/studio/gameAudio.ts';
+
+// ── A hand-built sound effect: one sine instrument ───────────────────────────────────────────────
+
+const u16 = (v: number) => [(v >> 8) & 255, v & 255];
+const i32 = (v: number) => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+/** An envelope: form, start, end, then segments of [duration, phase]. */
+const env = (form: number, start: number, end: number, segs: [number, number][]) => [form, ...i32(start), ...i32(end), segs.length, ...segs.flatMap(([d, p]) => [...u16(d), ...u16(p)])];
+/** One instrument: a `hz` tone, `ms` long, at full volume from `offset` ms; optional echo. */
+function instrument(hz: number, ms: number, offset = 0, form = 2): number[] {
+  return [
+    ...env(form, hz, hz, [
+      [0, 0],
+      [65535, 0],
+    ]),
+    ...env(0, 0, 0, [
+      [0, 65535],
+      [65535, 65535],
+    ]),
+    0, // no vibrato
+    0, // no tremolo
+    0, // no gating
+    100, // oscillator volume (smart, one byte)
+    64, // oscillator pitch 0 (signed smart: 64 - 64)
+    0, // oscillator delay
+    0, // end of oscillators
+    0, // echo delay
+    0, // echo decay
+    ...u16(ms),
+    ...u16(offset),
+    0, // no filter
+  ];
+}
+function effectBytes(instruments: number[][], loop: [number, number] = [0, 0]): Uint8Array {
+  const out: number[] = [];
+  for (let i = 0; i < 10; i++) out.push(...(instruments[i] ?? [0]));
+  out.push(...u16(loop[0]), ...u16(loop[1]));
+  return new Uint8Array(out);
+}
+const crossings = (s: Float32Array) => {
+  let n = 0;
+  for (let i = 1; i < s.length; i++) if (s[i - 1] < 0 !== s[i] < 0) n++;
+  return n;
+};
+
+test('synth: a hand-built sine instrument renders at the right pitch, length and level', () => {
+  const pcm = synthesizeEffect(effectBytes([instrument(440, 500)]));
+  assert.equal(pcm.rate, SYNTH_RATE);
+  assert.equal(pcm.samples.length, Math.trunc((500 * SYNTH_RATE) / 1000));
+  const lv = levels(pcm.samples);
+  assert.ok(lv.peak > 0.9 && lv.peak <= 1, `peak ${lv.peak}`);
+  assert.ok(lv.rms > 0.6 && lv.rms < 0.75, `rms ${lv.rms}`);
+  // 440 Hz over half a second: ~440 zero crossings.
+  const z = crossings(pcm.samples);
+  assert.ok(Math.abs(z - 440) <= 4, `crossings ${z}`);
+});
+
+test('synth: instruments mix at their offsets and clip at full scale; square, saw and noise forms render', () => {
+  const two = synthesizeEffect(effectBytes([instrument(220, 200), instrument(220, 200, 300)]));
+  assert.equal(two.samples.length, Math.trunc((500 * SYNTH_RATE) / 1000));
+  const gap = two.samples.subarray(Math.trunc(0.21 * SYNTH_RATE), Math.trunc(0.29 * SYNTH_RATE));
+  assert.equal(levels(gap).peak, 0, 'silent between the two instruments');
+  const loud = synthesizeEffect(effectBytes([instrument(300, 200), instrument(300, 200)]));
+  assert.ok(levels(loud.samples).peak <= 1);
+  for (const form of [1, 3, 4]) {
+    const s = synthesizeEffect(effectBytes([instrument(330, 100, 0, form)])).samples;
+    assert.ok(levels(s).rms > 0.1, `form ${form} sounds`);
+    assert.ok(s.every((x) => Number.isFinite(x) && x >= -1 && x <= 1));
+  }
+});
+
+test('synth: truncated or nonsense bytes throw instead of yielding noise', () => {
+  const good = effectBytes([instrument(440, 500)]);
+  assert.throws(() => synthesizeEffect(good.subarray(0, 20)));
+  assert.throws(() => synthesizeEffect(new Uint8Array([1, 2, 3])));
+  // An instrument claiming 60 s is refused.
+  assert.throws(() => synthesizeEffect(effectBytes([instrument(440, 60_000)])));
+});
+
+test('synth: loops repeat the loop range (or the whole sound) and are capped', () => {
+  const pcm: SynthPcm = { rate: 1000, samples: Float32Array.from({ length: 100 }, (_, i) => i), loopStart: 20, loopEnd: 40 };
+  const three = loopEffect(pcm, 3);
+  assert.equal(three.length, 100 + 2 * 20);
+  assert.deepEqual([...three.subarray(38, 44)], [38, 39, 20, 21, 22, 23]);
+  assert.equal(three[three.length - 1], 99);
+  const whole = loopEffect({ ...pcm, loopStart: 0, loopEnd: 0 }, 2);
+  assert.equal(whole.length, 200);
+  assert.equal(loopEffect(pcm, 1), pcm.samples);
+  assert.equal(loopEffect({ ...pcm, loopStart: 0, loopEnd: 0 }, 50_000).length, (LOOPED_MAX_MS * 1000) / 1000);
+});
+
+// ── Music ────────────────────────────────────────────────────────────────────────────────────────
+
+/** A tiny SMF: format 0, 96 ticks a quarter, 120 bpm, C-E-G on piano then a drum hit. */
+function tinyMidi(): Uint8Array {
+  const ev = [
+    0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20, // tempo 500000
+    0x00, 0xc0, 0x00, // piano
+    0x00, 0x90, 60, 100,
+    0x60, 0x80, 60, 0,
+    0x00, 0x90, 64, 100,
+    0x60, 0x80, 64, 0,
+    0x00, 0x90, 67, 100,
+    0x60, 0x80, 67, 0,
+    0x00, 0x99, 36, 120,
+    0x30, 0x89, 36, 0,
+    0x00, 0xff, 0x2f, 0x00,
+  ];
+  return new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96, 0x4d, 0x54, 0x72, 0x6b, ...i32(ev.length), ...ev]);
+}
+
+test('music: an SMF reads into timed notes, and renders to stereo PCM without clipping', () => {
+  const song = parseMidi(tinyMidi());
+  const ons = song.events.filter((e) => e.kind === 'on');
+  assert.equal(ons.length, 4);
+  assert.deepEqual(
+    ons.map((e) => +e.t.toFixed(3)),
+    [0, 0.5, 1, 1.5],
+  );
+  const notes = songNotes(song);
+  assert.equal(notes.length, 4);
+  assert.ok(Math.abs(notes[0].end - 0.5) < 1e-9);
+  const pcm = renderSong(song);
+  assert.equal(pcm.left.length, pcm.right.length);
+  assert.ok(pcm.duration > 1.5 && pcm.duration < 4);
+  const lv = levels(pcm.left);
+  assert.ok(lv.peak > 0.02 && lv.peak <= 0.9 + 1e-6, `peak ${lv.peak}`);
+  assert.equal(lv.clipped, 0);
+});
+
+test('music: bad MIDI and bad packed tracks throw', () => {
+  assert.throws(() => parseMidi(new Uint8Array([1, 2, 3, 4, 5])));
+  assert.throws(() => trackToMidi(new Uint8Array([0, 0])));
+  assert.throws(() => trackToMidi(new Uint8Array([9, 9, 9, 9, 1, 0, 96])));
+});
+
+// ── Cues read from a replay ──────────────────────────────────────────────────────────────────────
+
+/** The fixture replay with sound injected into copies of its frames' interface maps. */
+function withSound(): unknown[][] {
+  const frames = FIXTURE_REPLAY.frames.map((f) => {
+    const g: unknown[] = [...f];
+    while (g.length < 6) g.push(null);
+    g[5] = g[5] && typeof g[5] === 'object' ? { ...(g[5] as object) } : {};
+    return g;
+  });
+  const ui = (i: number) => frames[i][5] as Record<string, unknown>;
+  const meRow = FIXTURE_REPLAY.frames[0][2].find((a) => a[0] === 'me')!;
+  ui(0).mus = [76, 50, 100, [64, 127]];
+  ui(1).snd = [
+    [2500, 0, 1, -1, -1, 0],
+    [2501, 10, 2, meRow[2] + 3 * 128, meRow[3], 8],
+  ];
+  // Junk that must be dropped: bad id, bad delay, area without coordinates, not an array.
+  ui(2).snd = [[-5, 0, 1], [70000, 0, 1], [10, -1, 1], [11, 0, 1, 5], 'x', [12, 1e9, 1e9, -1, -1, 0]];
+  ui(3).snd = Array.from({ length: 80 }, (_, i) => [100 + i, 0, 1, -1, -1, 0]);
+  ui(5).mus = [-1, 50, 100, 100];
+  ui(7).mus = [-1, 20, 0, 0];
+  return frames;
+}
+
+test('cues: snd and mus are read, checked and capped; positions and volumes come out right', () => {
+  const frames = withSound();
+  const s = readReplaySound(frames);
+  const t1 = s.cues.filter((c) => c.tick === 1);
+  assert.equal(t1.length, 2);
+  assert.deepEqual(t1[0], { tick: 1, at: 600, id: 2500, loops: 1, area: null });
+  assert.equal(t1[1].at, 600 + 10 * 20);
+  assert.equal(t1[1].loops, 2);
+  assert.deepEqual(t1[1].area?.range, 8);
+  // Tick 2: only [12, huge delay, huge loops] survives, its delay and loops capped.
+  const t2 = s.cues.filter((c) => c.tick === 2);
+  assert.equal(t2.length, 1);
+  assert.equal(t2[0].id, 12);
+  assert.equal(t2[0].at, 1200 + 250 * 20);
+  assert.equal(t2[0].loops, 50);
+  assert.equal(s.cues.filter((c) => c.tick === 3).length, SOUNDS_PER_TICK_MAX);
+  // Sorted by start time.
+  for (let i = 1; i < s.cues.length; i++) assert.ok(s.cues[i].at >= s.cues[i - 1].at);
+  // Music: track 76 at half music volume, area volume 64/127; then no track; then volumes change.
+  assert.equal(s.music.length, 3);
+  assert.equal(musicAt(s, 0).track, 76);
+  assert.equal(musicAt(s, 0).music, 0.5);
+  assert.ok(Math.abs(musicAt(s, 0).areaSound - 64 / 127) < 1e-9);
+  assert.equal(musicAt(s, 3000).track, -1);
+  assert.equal(musicAt(s, 99_999).sound, 0);
+  assert.equal(trackStartAt(s, 2000), 0);
+  assert.deepEqual(soundIds(s).tracks, [76]);
+  assert.ok(soundIds(s).effects.includes(2500));
+  // Given tick times win over i * 600.
+  const timed = readReplaySound(frames, frames.map((_, i) => i * 500));
+  assert.equal(timed.cues.find((c) => c.id === 2500)?.at, 500);
+});
+
+test('cues: replays without sound, or with junk where the map should be, read as silent', () => {
+  const s = readReplaySound(FIXTURE_REPLAY.frames);
+  assert.equal(s.cues.length, 0);
+  assert.equal(s.music.length, 0);
+  const junk = readReplaySound([[0, 0, [], [], [], 'nope'], [600, 0, null, [], [], { snd: 'x', mus: { a: 1 } }], ['x']]);
+  assert.equal(junk.cues.length, 0);
+  assert.equal(junk.music.length, 0);
+});
+
+test('cues: volumes read as percentages, raw client scales, or [value, scale]', () => {
+  assert.equal(readVolume(0), 0);
+  assert.equal(readVolume(100), 1);
+  assert.equal(readVolume(127), 1);
+  assert.equal(readVolume(255), 1);
+  assert.equal(readVolume(50), 0.5);
+  assert.equal(readVolume([0, 4]), 1, 'five-step scale: 0 is loudest');
+  assert.equal(readVolume([4, 4]), 0, 'five-step scale: 4 is off');
+  assert.equal(readVolume([2, 4]), 0.5);
+  assert.equal(readVolume([64, 128]), 0.5);
+  assert.equal(readVolume(256), null);
+  assert.equal(readVolume(-1), null);
+  assert.equal(readVolume([5, 4]), null);
+  assert.equal(readVolume('50'), null);
+});
+
+test('cues: area sounds fall off with distance the way the client does, and follow the player', () => {
+  const area = { x: 100 * 128 + 64, y: 100 * 128 + 64, range: 5 };
+  assert.equal(areaFalloff(area, { x: area.x, y: area.y }), 1);
+  assert.equal(areaFalloff(area, { x: area.x + 128, y: area.y }), 1, 'the first tile is free');
+  assert.equal(areaFalloff(area, { x: area.x + 128 * 3.5, y: area.y }), 0.5);
+  assert.equal(areaFalloff(area, { x: area.x + 128 * 6, y: area.y }), 0);
+  assert.equal(areaFalloff(area, null), 0);
+  const s = readReplaySound(withSound());
+  const me0 = meAt(s, 0)!;
+  assert.ok(Number.isFinite(me0.x));
+  const ui = s.cues.find((c) => c.id === 2500)!;
+  assert.equal(cueGain(s, ui, ui.at), 1, 'interface sounds at the sound volume');
+  const near = s.cues.find((c) => c.id === 2501)!;
+  const g = cueGain(s, near, near.at);
+  assert.ok(g > 0 && g < 64 / 127, `area gain ${g}`);
+});
+
+// ── Export plan ──────────────────────────────────────────────────────────────────────────────────
+
+test('export: effects land through the time map (slowed: later and at the slow rate), music runs over segments', () => {
+  const s = readReplaySound(withSound());
+  const sounds = new Map([[1, s]]);
+  const seg = { replayId: 1, inMs: 0, outMs: 4000, effects: [] };
+  const plain = planGameAudio([seg], sounds, 10_000, { musicOn: true }, () => 1);
+  const ui = plain.effects.find((e) => e.cue.id === 2500)!;
+  assert.equal(ui.when, 0.6);
+  assert.equal(ui.rate, 1);
+  assert.equal(ui.stop, 4);
+  // Music: track 76 from 0 until the 'no track' setting at 3000 ms.
+  assert.equal(plain.music.length, 1);
+  assert.equal(plain.music[0].track, 76);
+  assert.equal(plain.music[0].when, 0);
+  assert.ok(Math.abs(plain.music[0].duration - 3) < 1e-9);
+  // Half speed over 0..2000 ms: the 600 ms cue lands at 1.2 s, played at 0.5x.
+  const slow = planGameAudio([{ ...seg, effects: [{ id: 'a', kind: 'slow' as const, from: 0, to: 2000, rate: 0.5 }] }], sounds, 10_000, { musicOn: false }, () => 1);
+  const e = slow.effects.find((x) => x.cue.id === 2500)!;
+  assert.ok(Math.abs(e.when - 1.2) < 1e-9, `when ${e.when}`);
+  assert.equal(e.rate, 0.5);
+  assert.equal(slow.music.length, 0, 'music off');
+  // A second segment starting at 700 ms: the 600 ms cue (1 s long) rings over its in point, part-way.
+  const two = planGameAudio([seg, { ...seg, inMs: 700, outMs: 1700 }], sounds, 10_000, { musicOn: true }, () => 1);
+  const ring = two.effects.filter((x) => x.cue.id === 2500);
+  assert.equal(ring.length, 2);
+  assert.ok(Math.abs(ring[1].when - 4) < 1e-9);
+  assert.ok(Math.abs(ring[1].offset - 0.1) < 1e-9);
+  // Output cut short: nothing starts past it.
+  const short = planGameAudio([seg], sounds, 500, { musicOn: true }, () => 1);
+  assert.equal(short.effects.filter((x) => x.when >= 0.5).length, 0);
+});
+
+test('prefs: stored settings are checked field by field', () => {
+  assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
+  assert.deepEqual(parsePrefs({ master: 7, muted: 'yes', effects: -1, music: 0.3, musicInExport: false }), { ...DEFAULT_PREFS, master: 1, effects: 0, music: 0.3, musicInExport: false });
+});
+
+test('wav: a mono 16-bit file with the right header and length', () => {
+  const w = encodeWav([new Float32Array([0, 1, -1, 2])], 22050);
+  assert.equal(w.length, 44 + 8);
+  assert.equal(String.fromCharCode(...w.subarray(0, 4)), 'RIFF');
+  const v = new DataView(w.buffer);
+  assert.equal(v.getUint32(24, true), 22050);
+  assert.equal(v.getInt16(46, true), 32767);
+  assert.equal(v.getInt16(50, true), 32767, 'over full scale is clipped');
+});
+
+// ── The real cache (when it's on disk) ───────────────────────────────────────────────────────────
+
+const cacheRoot = path.resolve(process.env.OSRS_CACHE_DIR ?? '.osrs-cache', String(OSRS_CACHE_ID));
+const haveAudio = existsSync(path.join(cacheRoot, '255', '4.dat')) && existsSync(path.join(cacheRoot, '255', '6.dat'));
+
+function realBank(effects: number[], tracks: number[]): SoundBank {
+  const cache = new ReplayCache();
+  const put = (i: number, g: number) => {
+    const p = path.join(cacheRoot, String(i), `${g}.dat`);
+    if (existsSync(p)) cache.store.put(i, g, Int8Array.from(readFileSync(p)));
+  };
+  put(255, 4);
+  put(255, 6);
+  for (const id of effects) put(4, id);
+  for (const id of tracks) put(6, id);
+  return new SoundBank(cache);
+}
+
+test('cache: known sound effects decode and render in range', { skip: !haveAudio && 'split cache with indexes 4 and 6 not on disk' }, () => {
+  const ids = [0, 1, 2, 3, 4, 100, 1000, 2500, 5000, 10000];
+  const bank = realBank(ids, []);
+  for (const id of ids) {
+    const pcm = bank.effect(id);
+    assert.ok(pcm, `effect ${id} decodes`);
+    assert.equal(pcm.rate, SYNTH_RATE);
+    assert.ok(pcm.samples.length > 100 && pcm.samples.length <= 20 * SYNTH_RATE, `effect ${id}: ${pcm.samples.length} samples`);
+    const lv = levels(pcm.samples);
+    assert.ok(pcm.samples.every((x) => Number.isFinite(x) && x >= -1 && x <= 1), `effect ${id} in range`);
+    assert.ok(lv.peak > 0.001, `effect ${id} not silent`);
+  }
+  // Stable: the first effect's length is what the client makes of its instruments.
+  assert.equal(bank.effect(0)!.samples.length, 110250);
+  assert.equal(bank.effect(2500)!.samples.length, 11025);
+  // Ids not in the cache are null, not a throw.
+  assert.equal(realBank([99999], []).effect(99999), null);
+});
+
+test('cache: music tracks unpack to valid MIDI and render', { skip: !haveAudio && 'split cache with indexes 4 and 6 not on disk' }, () => {
+  const bank = realBank([], [0, 76, 300]);
+  for (const id of [0, 76, 300]) {
+    const song = bank.song(id);
+    assert.ok(song, `track ${id} decodes`);
+    assert.ok(song.events.length > 100);
+    assert.ok(song.duration > 30 && song.duration < 900, `track ${id}: ${song.duration} s`);
+  }
+  const pcm = bank.musicNow(300)!;
+  assert.ok(pcm.duration > 30);
+  assert.equal(levels(pcm.left).clipped, 0);
+  assert.ok(levels(pcm.left).rms > 0.005);
+});

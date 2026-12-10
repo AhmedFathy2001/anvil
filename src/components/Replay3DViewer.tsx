@@ -3,9 +3,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
+import SoundControls from '@/components/replay3d/SoundControls';
 import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
+import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
 import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 
 // The clip maker (camera direction + video export) loads only when asked for.
@@ -41,6 +43,8 @@ export interface ViewerScene {
   follow: (key: string | null) => void;
   /** What the HUD's minimap shows now (null until its map is ready). */
   world: () => HudWorld | null;
+  /** The replay's game sound, playing along with the playback (null: it recorded none). */
+  audio: ReplayAudioHandle | null;
 }
 
 /**
@@ -121,7 +125,7 @@ export default function Replay3DViewer({
     let poll: ReturnType<typeof setInterval> | undefined;
     let loaded = false;
     (async () => {
-      const lib = await import('@/lib/replay3d');
+      const [lib, audioLib] = await Promise.all([import('@/lib/replay3d'), import('@/lib/replay3d/audio')]);
       if (!lib.webgl2Supported()) {
         setStatus({
           kind: 'error',
@@ -131,7 +135,9 @@ export default function Replay3DViewer({
       }
       let replay: Replay3D;
       if (fixture) {
-        replay = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
+        const sample = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
+        // With made-up sound effects and music, until real recordings carry them.
+        replay = { ...sample, frames: (await import('@/lib/replay3d/audio/fixtureSound')).withFixtureSound(sample.frames) };
       } else {
         const r = await clanFetch(src ?? `/api/replays/${id}`, { signal: abort.signal });
         if (!r.ok) {
@@ -272,7 +278,10 @@ export default function Replay3DViewer({
         cam.update(now);
       };
       renderer.beforeRender.add(placeCamera);
+      // The game's sound effects and music, fetched behind the picture and played along with it.
+      const audio = audioLib.startReplayAudio(replay.frames, playback, cache);
       dispose = () => {
+        audio?.dispose();
         renderer.beforeRender.delete(placeCamera);
         cam.dispose();
         playback.dispose();
@@ -369,7 +378,7 @@ export default function Replay3DViewer({
           pointer: pointerGate.current?.() === false ? null : playback.pointer(),
         };
       };
-      const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world };
+      const ready: ViewerScene = { view, replay, cache, playback, cam, me: me?.[0] ?? null, follow, world, audio };
       setScene(ready);
       sceneSink.current?.(ready);
       setFollowing(me?.[0] ?? null);
@@ -529,6 +538,7 @@ export default function Replay3DViewer({
               ))}
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
+            {scene?.audio && <SoundControls />}
           </div>
         )}
         {scene && (

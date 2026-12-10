@@ -200,7 +200,7 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
 }
 
 /** HUD entries that belong to their own tick only, never carried into a keyframe. */
-const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx'];
+const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'snd'];
 
 const plainObj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 

@@ -7,6 +7,7 @@ import { useModalA11y } from '@/hooks/useModalA11y';
 import type { EncodedClip } from '@/lib/replay3d/export';
 import type { Branding } from '@/lib/replay3d/overlay';
 import type { VoiceTrack } from '@/lib/studio/compose';
+import type { GameAudioSource, GameLanes } from '@/lib/studio/gameAudio';
 import { fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
@@ -24,6 +25,8 @@ export interface RenderJob {
   voice?: VoiceTrack;
   /** Draw the recorded mouse and clicks (the studio's "Mouse and clicks" switch). */
   mouse?: boolean;
+  /** The game's sound effects and music, at these lane volumes (the export only). */
+  game?: GameLanes;
 }
 
 type Phase =
@@ -120,7 +123,14 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
       }
       setPhase({ kind: 'encoding', done: 0, total: 1 });
       try {
-        const clip = await exportStudio({ job: composeJob, voice: job.voice, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
+        // The game's sound: every replay's effects and tracks fetched first (they load behind the picture).
+        const game = new Map<number, GameAudioSource>();
+        if (job.game && (job.game.effects > 0 || (job.game.musicOn && job.game.music > 0))) {
+          await Promise.all(list.map((s) => s.audio?.ready));
+          for (const [rid, s] of scenes) if (s.audio) game.set(rid, { sound: s.audio.sound, bank: s.audio.bank });
+        }
+        if (gone) return;
+        const clip = await exportStudio({ job: composeJob, voice: job.voice, game: job.game && game.size ? { sources: game, lanes: job.game } : undefined, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
         if (gone) return;
         const url = URL.createObjectURL(clip.blob);
         const file = `${job.name}.${clip.container}`;
@@ -231,7 +241,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
               )}
               <span className="text-xs text-text-muted">
                 {formatClock(phase.clip.ms)} long, {(phase.clip.blob.size / 1048576).toFixed(1)} MB. Made in your browser, nothing was uploaded.
-                {job.voice?.clips.length ? (phase.clip.audioCodec ? ' Your voice clips are in it.' : ' This browser couldn’t add sound, so the voice clips aren’t in it.') : ''}
+                {phase.clip.audioCodec ? ' It has sound.' : job.voice?.clips.length ? ' This browser couldn’t add sound, so the voice clips aren’t in it.' : ''}
               </span>
             </>
           ) : phase.kind === 'encoding' ? (

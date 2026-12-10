@@ -26,6 +26,8 @@ test('cache paths: only <cacheId>/<served index>/<group>.dat parses', () => {
   assert.deepEqual(parseCacheFilePath(seg('2778/7/1234.dat')), { cacheId: 2778, index: 7, group: 1234 });
   assert.deepEqual(parseCacheFilePath(seg('2778/255/2.dat')), { cacheId: 2778, index: 255, group: 2 });
   assert.deepEqual(parseCacheFilePath(seg('2778/0/0.dat')), { cacheId: 2778, index: 0, group: 0 });
+  assert.deepEqual(parseCacheFilePath(seg('2778/4/2500.dat')), { cacheId: 2778, index: 4, group: 2500 }, 'sound effects');
+  assert.deepEqual(parseCacheFilePath(seg('2778/6/76.dat')), { cacheId: 2778, index: 6, group: 76 }, 'music');
   for (const bad of [
     '2778/7/../../etc.dat',
     '2778/../7/1.dat',
@@ -37,7 +39,7 @@ test('cache paths: only <cacheId>/<served index>/<group>.dat parses', () => {
     '2778/7/1.DAT',
     '2778/7/1.json',
     '2778/7/%2e%2e.dat',
-    '2778/4/1.dat', // index not served
+    '2778/10/1.dat', // index not served
     '2778/256/1.dat',
     '2778/07/1.dat',
     'x/7/1.dat',

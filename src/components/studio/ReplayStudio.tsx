@@ -14,6 +14,7 @@ import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type Effe
 import { thumbKey, thumbMoment, thumbShot, THUMB_H, THUMB_W } from '@/lib/studio/thumbs';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
+import { getSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { VOICE_CLIP_MAX_MS, voicesAt } from '@/lib/studio/voice';
 import { parseSubtitles, placeCues, sequenceCues, SUBTITLE_FILE_MAX, toSrt } from '@/lib/studio/subtitles';
 import {
@@ -1122,10 +1123,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const outLen = outputLength(total, branding);
   const clipOutLen = outputLength(lengths[ai] ?? 0, branding);
   const fileName = (stem: string) => `anvil-${(stem || 'video').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'video'}`;
+  /** The game sound's lanes for an export, from the sound mix (components/replay3d/SoundControls). */
+  const gameLanes = () => {
+    const p = getSoundPrefs();
+    return { effects: p.effects, music: p.music, musicOn: p.musicInExport };
+  };
   const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
     if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam });
+    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam, game: gameLanes() });
   };
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
