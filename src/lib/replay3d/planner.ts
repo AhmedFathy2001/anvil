@@ -172,6 +172,8 @@ export interface DynamicLoc {
   plane: number;
   type: number;
   rotation: number;
+  /** When it came (playback ms), set by the playback; unknown when it was there from the start. */
+  since?: number;
 }
 
 /** Parses a frame's `dl` list ([id, x, y, plane, config] flattened), at most 500. */

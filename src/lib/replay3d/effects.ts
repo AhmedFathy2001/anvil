@@ -50,6 +50,8 @@ export interface ShotEvent {
   cycles: number;
   /** A graphic played on a tile (not a projectile): stays put and plays its animation once. */
   still?: boolean;
+  /** A tile graphic's height as recorded (the client's z: ground height less its offset, up negative); unset: on the ground. */
+  z?: number;
   /** When the recorder saw it spawn (ms); timeShots moves `start` on to its launch. */
   spawn?: number;
   /** Where the source stood when it was fired (world, 1/128 tile): the client never moves a projectile's start. */
@@ -75,8 +77,8 @@ export function shotTiming(s: readonly unknown[], gc: unknown, tickMs: number): 
 }
 
 /**
- * Graphics played on a tile, as recorded (`gfx`: [id, x, y (world, 1/128 tile), height, cycles until
- * it starts]), as still shots lasting `cyclesOf(id)` (its animation's length).
+ * Graphics played on a tile, as recorded (`gfx`: [id, x, y (world, 1/128 tile), height (the client's z),
+ * cycles until it starts]), as still shots lasting `cyclesOf(id)` (its animation's length), at their height.
  */
 export function buildTileGfx(frames: unknown[][], times: number[], cyclesOf: (id: number) => number): ShotEvent[] {
   const out: ShotEvent[] = [];
@@ -85,11 +87,14 @@ export function buildTileGfx(frames: unknown[][], times: number[], cyclesOf: (id
     if (!ui || typeof ui !== 'object' || !Array.isArray(ui.gfx)) return;
     for (const g of ui.gfx.slice(0, 100)) {
       if (!Array.isArray(g) || !g.slice(0, 5).every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
-      const [id, x, y, , delay] = g as number[];
+      const [id, x, y, z, delay] = g as number[];
       if (id < 0) continue;
       const cycles = Math.max(1, Math.min(1000, cyclesOf(id)));
       const start = times[i] + Math.max(0, Math.min(500, delay)) * 20;
-      out.push({ id, fromKey: null, toKey: null, fromX: x, fromY: y, toX: x, toY: y, start, end: start + cycles * 20, cycles, still: true });
+      const ev: ShotEvent = { id, fromKey: null, toKey: null, fromX: x, fromY: y, toX: x, toY: y, start, end: start + cycles * 20, cycles, still: true };
+      // 0: a height the client hadn't set (drawn on the ground as before).
+      if (z !== 0 && Math.abs(z) < 8192) ev.z = z;
+      out.push(ev);
     }
   });
   return out;

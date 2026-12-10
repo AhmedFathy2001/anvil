@@ -3,7 +3,8 @@
  * terrain and locs into a Scene; this walks it the way rs-map-viewer's SceneLocs/SdMapDataLoader do
  * (src/mapviewer/webgl/loc/SceneLocs.ts, loader/SdMapDataLoader.ts; BSD-2-Clause, see
  * THIRD_PARTY_NOTICES.md) and merges every tile and loc model into one opaque and one see-through mesh.
- * Animated and multi-state locs are drawn in their resting state.
+ * Multi-state locs are drawn in their resting state; animated ones are left out of the merged mesh and
+ * listed (BuiltScene.animated) for the playback to draw as they move (three/dynamicLocs.ts).
  */
 import * as THREE from 'three';
 
@@ -49,7 +50,25 @@ export interface BuiltScene {
   chunks: MapChunk[];
   /** Average ground height of the viewer's level, three.js Y (for finding where the camera looks). */
   groundY: number;
+  /** The map's own animated locs (fires, falling debris, glowing floors), not in the meshes above. */
+  animated: MapAnimLoc[];
 }
+
+/**
+ * A loc the map places that plays an animation of its own: the client draws it moving, so it is kept
+ * out of the merged mesh and posed each frame instead (mapLocModel).
+ */
+export interface MapAnimLoc {
+  entity: LocEntity;
+  /** Where the client places it: scene units (1/128 tile), x east, y north. */
+  x: number;
+  y: number;
+  /** A floor decoration (drawn under the actors on its tile). */
+  floor: boolean;
+}
+
+/** Most of the map's animated locs drawn moving; past this the rest stay in their resting pose. */
+export const MAX_ANIMATED_LOCS = 400;
 
 /**
  * Decodes the scene for `bounds` (world tiles) and returns its geometry. `plane` is the viewer's
@@ -66,6 +85,13 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
     return p;
   };
 
+  const animated: MapAnimLoc[] = [];
+  // An animated loc goes on the list instead of into the mesh (up to MAX_ANIMATED_LOCS).
+  const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean): boolean => {
+    if (!(entity instanceof LocEntity) || entity.seqId < 0 || animated.length >= MAX_ANIMATED_LOCS) return false;
+    animated.push({ entity, x: loc.x, y: loc.y, floor });
+    return true;
+  };
   for (let level = 0; level < scene.levels; level++) {
     for (let tx = 0; tx < scene.sizeX; tx++) {
       for (let ty = 0; ty < scene.sizeY; ty++) {
@@ -74,7 +100,7 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
         if (!tile || (tile.minLevel > plane && !scene.isPlayerLevel(level, tx, ty, plane))) continue;
         if (tile.tileModel && tile.minLevel <= plane) addTile(out, tile.tileModel, textures, layerOf);
         const fd = tile.floorDecoration;
-        if (fd) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
+        if (fd && !held(fd.entity, fd, true)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
         const wall = tile.wall;
         if (wall) {
           addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0);
@@ -87,7 +113,7 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
         }
         for (const loc of tile.locs) {
           if (loc.startX !== tx || loc.startY !== ty) continue;
-          addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
+          if (!held(loc.entity, loc, false)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
         }
       }
     }
@@ -116,7 +142,7 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
     n++;
   }
   const groundY = n ? -sum / n / 128 : 0;
-  return { scene, bounds, opaque: null, alpha: null, chunks, groundY };
+  return { scene, bounds, opaque: null, alpha: null, chunks, groundY, animated };
 }
 
 function addEntity(
@@ -136,12 +162,20 @@ function addEntity(
     return;
   }
   if (!(entity instanceof LocEntity)) return;
-  // A loc kept as an entity (animated, or multi-state): its resting model, placed as
-  // SdMapDataLoader.addLocEntities places it.
+  const placed = mapLocModel(cache, scene, entity, -1);
+  if (placed) addModel(out, placed.model, textures, layerOf, sceneLoc.x + offX, placed.height, sceneLoc.y + offY, true);
+}
+
+/**
+ * A loc the map keeps as an entity (animated, or multi-state) as a model posed in `frame` of its
+ * animation (-1: resting), contoured to the ground, with the height it stands at; placed as
+ * SdMapDataLoader.addLocEntities places it. Null when it can't be built.
+ */
+export function mapLocModel(cache: ReplayCache, scene: Scene, entity: LocEntity, frame: number): { model: Model; height: number } | null {
   let locType = cache.locTypes.load(entity.id);
   if (locType.transforms) {
     const t = locType.transform(cache.varManager, cache.locTypes);
-    if (!t) return;
+    if (!t) return null;
     locType = t;
   }
   let sizeX = locType.sizeX;
@@ -168,7 +202,6 @@ function addEntity(
     entityY: centerHeight,
     entityZ,
   };
-  const model = cache.locModels.getModelAnimated(locType, entity.type, entity.rotation, -1, -1, contour);
-  if (!model) return;
-  addModel(out, model, textures, layerOf, sceneLoc.x + offX, centerHeight, sceneLoc.y + offY, true);
+  const model = cache.locModels.getModelAnimated(locType, entity.type, entity.rotation, frame >= 0 ? entity.seqId : -1, frame, contour);
+  return model ? { model, height: centerHeight } : null;
 }
