@@ -446,7 +446,7 @@ export default function Replay3DViewer({
         <canvas ref={canvas} className="block h-full w-full bg-black/40" />
         {loadingVeil}
         <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} />}
+        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>
@@ -475,7 +475,7 @@ export default function Replay3DViewer({
           <canvas ref={canvas} className="block aspect-video w-full rounded-lg bg-black/40" />
           {loadingVeil}
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} />}
+          {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} />}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">

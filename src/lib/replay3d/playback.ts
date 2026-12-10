@@ -99,6 +99,8 @@ export interface Playback {
   readonly hasPluginOverlays: boolean;
   /** Draw those overlays in the live view (default on; an export says per call, paintOverlay). */
   setPluginOverlays(on: boolean): void;
+  /** Whether the live view draws them now. */
+  readonly pluginOverlaysOn: boolean;
   /** The player's recorded game view at `ms` (default: now), or fixed mode's when not recorded (gameView.ts). */
   gameView(ms?: number): GameView;
   /** The player's mouse and click crosses at `ms` (default: now), in the game window's pixels; null when not recorded. */
@@ -880,6 +882,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     hasPluginOverlays: !!plugins,
     setPluginOverlays(on) {
       pluginsOn = on;
+    },
+    get pluginOverlaysOn() {
+      return pluginsOn;
     },
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {

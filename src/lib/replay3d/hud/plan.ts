@@ -123,8 +123,14 @@ export const BOTTOM_ICONS = [904, -1, 905, 907, 908, 909, 910];
 /** Sprites the resizable-modern layout draws beyond its interfaces' own: compass, minimap dots, map scenes and the walk-to flag, the bottom row as players see it. */
 export const MODERN_SPRITES = [169, 299, 300, 317, 422, 907, 1709];
 
+/** The run energy icon RuneLite's status bars draw. */
+export const RUN_ICON = 1069;
+
+/** The rune pouch's rune types (varbit values 1-23) as rune items. */
+export const RUNE_ITEMS: readonly number[] = [-1, 556, 555, 557, 554, 558, 562, 560, 565, 564, 561, 563, 559, 566, 9075, 4695, 4698, 4696, 4699, 4694, 4697, 21880, 28929, 30843];
+
 export function hudSpriteIds(): number[] {
-  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES]);
+  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES, RUN_ICON]);
   for (const [, on, off] of PRAYERS) out.add(on).add(off);
   return [...out];
 }
@@ -138,6 +144,9 @@ export function hudObjIds(frames: readonly (readonly unknown[])[]): number[] {
     if (ui.inv) for (const it of parseItems(ui.inv, INV_SLOTS)) if (it.id >= 0) out.add(it.id);
     if (ui.eq) for (const it of parseItems(ui.eq, EQ_SLOTS)) if (it.id >= 0) out.add(it.id);
     for (const items of uiItemLists(ui)) for (const it of items) if (it.k === 'item' && it.id >= 0) out.add(it.id);
+    // The runes in the rune pouch (drawn over the pouch with RuneLite's rune pouch plugin).
+    const rp = (ui as { rp?: unknown }).rp;
+    if (Array.isArray(rp)) for (const t of rp.slice(0, 6)) if (typeof t === 'number' && Number.isInteger(t) && t > 0 && t < RUNE_ITEMS.length) out.add(RUNE_ITEMS[t]);
   }
   return [...out];
 }

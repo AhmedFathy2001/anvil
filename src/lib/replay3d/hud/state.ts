@@ -22,6 +22,8 @@ export interface HudOrbs {
   run: number;
   /** Special attack energy, 0-100. */
   spec: number;
+  /** Varp 102 (newer recordings): at least 1000000 venomed, above 0 poisoned. */
+  poison?: number;
 }
 
 export interface HudXpDrop {
@@ -57,6 +59,8 @@ export interface HudState {
   known: boolean;
   /** The `looks` entry the player wore (for the player's own chathead), when known. */
   meLook?: string;
+  /** The rune pouch (newer recordings, with RuneLite's rune pouch plugin on): rune types 1-6 then amounts 1-6. */
+  rp?: readonly number[] | null;
 }
 
 /**
@@ -248,6 +252,7 @@ export interface HudPatch {
   chat?: unknown[];
   side?: unknown;
   tabs?: unknown[];
+  rp?: unknown;
 }
 
 export const INV_SLOTS = 28;
@@ -289,8 +294,14 @@ export function parseItems(flat: unknown, size: number): HudItem[] {
 
 export function parseOrbs(v: unknown): HudOrbs | null {
   if (!Array.isArray(v) || v.length < 6) return null;
-  const [hp, maxHp, prayer, maxPrayer, run, spec] = v.map((n) => int(n));
-  return { hp, maxHp, prayer, maxPrayer, run, spec };
+  const [hp, maxHp, prayer, maxPrayer, run, spec, poison] = v.slice(0, 7).map((n) => int(n));
+  return { hp, maxHp, prayer, maxPrayer, run, spec, ...(v.length >= 7 ? { poison } : {}) };
+}
+
+/** The rune pouch's 12 varbits (types 0-23, amounts 0 up), or null when not twelve numbers. */
+export function parseRunePouch(v: unknown): number[] | null {
+  if (!Array.isArray(v) || v.length !== 12 || !v.every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+  return v.map((x, i) => (i < 6 ? Math.max(0, Math.min(255, Math.trunc(x))) : Math.max(0, Math.min(2_147_483_647, Math.trunc(x)))));
 }
 
 export function parseXp(v: unknown): HudXpDrop[] {
@@ -330,6 +341,10 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
   }
   if ('pray' in patch) next.pray = int(patch.pray) >>> 0;
   if ('orbs' in patch) next.orbs = parseOrbs(patch.orbs) ?? prev.orbs;
+  if ('rp' in patch) {
+    const rp = parseRunePouch(patch.rp);
+    if (!rp || !prev.rp || rp.some((x, i) => x !== prev.rp![i])) next.rp = rp;
+  }
   if ('xp' in patch) {
     const xp = parseXp(patch.xp);
     if (xp.length) next.xp = xp;

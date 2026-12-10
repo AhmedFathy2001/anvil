@@ -1,11 +1,14 @@
 /**
  * What RuneLite's core plugins drew over the game, as the player had them set: the plugin records their
  * settings (frame ui key `rl`: "group.key" -> the raw stored value, only for plugins switched on, each
- * marked by a bare "group" key; ground and object markers only for the regions loaded) and, each tick,
+ * marked by a bare "group" key; ground and object markers only for the regions loaded; `sb` where the
+ * status bars hang from) and, each tick,
  * the tile walked to and the tile under the mouse (ui key `tl`: [x<<16|y or -1, same]). Here those are
  * read back into what to draw. The data comes from an uploaded file others watch: every count, length
  * and number is checked and capped. Pure.
  */
+
+import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
 export type Argb = number;
@@ -75,6 +78,57 @@ export interface ObjectMarkers {
 export const CURSOR_STYLES = ['RS3_GOLD', 'RS3_SILVER', 'DRAGON_DAGGER', 'DRAGON_DAGGER_POISON', 'TROUT', 'DRAGON_SCIMITAR', 'EQUIPPED_WEAPON', 'CUSTOM_IMAGE'] as const;
 export type CursorStyle = (typeof CURSOR_STYLES)[number];
 
+/** Inventory Tags: each tagged item's colour, and how a tag is drawn. */
+export interface InventoryTags {
+  colours: ReadonlyMap<number, Argb>;
+  outline: boolean;
+  underline: boolean;
+  fill: boolean;
+  /** The fill's alpha (0-255). */
+  fillAlpha: number;
+}
+
+/** Item Charges: which charge types show, the warning levels and colours, and the charges stored per account. */
+export interface ItemCharges {
+  /** By charge type ordinal (itemCharges.ts CHARGE_TYPES). */
+  shown: readonly boolean[];
+  veryLow: number;
+  low: number;
+  veryLowColour: Argb;
+  lowColour: Argb;
+  /** Stored key -> charges (absent: unknown). */
+  stored: ReadonlyMap<string, number>;
+}
+
+export const POUCH_MODES = ['INVENTORY', 'MOUSE_HOVER', 'BOTH'] as const;
+export type PouchMode = (typeof POUCH_MODES)[number];
+
+export interface RunePouch {
+  colour: Argb;
+  mode: PouchMode;
+}
+
+export const BAR_MODES = ['DISABLED', 'HITPOINTS', 'PRAYER', 'RUN_ENERGY', 'SPECIAL_ATTACK', 'WARMTH'] as const;
+export type BarMode = (typeof BAR_MODES)[number];
+
+/** The widgets the status bars hang from: resized box (161:73), resized bottom (164:70), fixed (548:80), fixed bank (15:3). */
+export const BAR_ANCHORS = [10551369, 10747974, 35913808, 983043] as const;
+/** The resized-bottom anchor, whose bars sit beside each other to its left. */
+export const BAR_ANCHOR_BOTTOM = 10747974;
+
+export interface StatusBars {
+  left: BarMode;
+  right: BarMode;
+  counter: boolean;
+  icons: boolean;
+  restore: boolean;
+  /** Hide this many ticks after the last combat (0: always shown). */
+  hideAfter: number;
+  width: number;
+  /** The anchor widget on the recorded canvas: its top-left, width and id; null when it wasn't showing. */
+  anchor: { x: number; y: number; w: number; widget: number } | null;
+}
+
 export interface PluginSettings {
   ground: GroundMarkers | null;
   npcs: NpcIndicators | null;
@@ -82,11 +136,17 @@ export interface PluginSettings {
   objects: ObjectMarkers | null;
   /** The cursor the player picked (null: the plugin is off, the game's own cursor). */
   cursor: CursorStyle | null;
+  tags: InventoryTags | null;
+  charges: ItemCharges | null;
+  pouch: RunePouch | null;
+  bars: StatusBars | null;
 }
 
-export const NO_PLUGINS: PluginSettings = { ground: null, npcs: null, tiles: null, objects: null, cursor: null };
+export const NO_PLUGINS: PluginSettings = { ground: null, npcs: null, tiles: null, objects: null, cursor: null, tags: null, charges: null, pouch: null, bars: null };
 
-const MAX_KEYS = 600;
+/** Enough for every plugin's settings plus a few thousand item tags. */
+const MAX_KEYS = 3000;
+const MAX_TAGS = 2000;
 const MAX_KEY = 80;
 const MAX_VALUE = 200_000;
 const MAX_MARKS = 4000;
@@ -278,11 +338,89 @@ function cursorStyle(m: Map<string, string>): CursorStyle | null {
   return (CURSOR_STYLES as readonly string[]).includes(v) ? (v as CursorStyle) : 'RS3_GOLD';
 }
 
+function inventoryTags(m: Map<string, string>): InventoryTags | null {
+  if (!m.has('inventorytags')) return null;
+  const g = (k: string) => m.get(`inventorytags.${k}`);
+  const colours = new Map<number, Argb>();
+  for (const [k, v] of m) {
+    const hit = /^inventorytags\.tag_(\d{1,6})$/.exec(k);
+    if (!hit || colours.size >= MAX_TAGS || v.length > 200) continue;
+    let tag: unknown;
+    try {
+      tag = JSON.parse(v);
+    } catch {
+      continue;
+    }
+    const c = tag && typeof tag === 'object' && !Array.isArray(tag) ? parseColour((tag as { color?: unknown }).color) : null;
+    if (c != null) colours.set(Number(hit[1]), c);
+  }
+  return { colours, outline: bool(g('showTagOutline'), true), underline: bool(g('showTagUnderline'), false), fill: bool(g('showTagFill'), false), fillAlpha: Math.round(num(g('fillOpacity'), 50, 0, 255)) };
+}
+
+function itemCharges(m: Map<string, string>): ItemCharges | null {
+  if (!m.has('itemCharge')) return null;
+  const g = (k: string) => m.get(`itemCharge.${k}`);
+  const stored = new Map<string, number>();
+  for (const k of STORED_KEYS) {
+    const v = g(k);
+    if (v != null && /^-?\d{1,9}$/.test(v.trim())) stored.set(k, Number(v.trim()));
+  }
+  return {
+    shown: CHARGE_TYPES.map(([key, on]) => bool(g(key), on)),
+    veryLow: Math.trunc(num(g('veryLowWarning'), 1, -1e9, 1e9)),
+    low: Math.trunc(num(g('lowWarning'), 2, -1e9, 1e9)),
+    veryLowColour: colourOr(g('veryLowWarningColor'), (OPAQUE | 0xff0000) >>> 0),
+    lowColour: colourOr(g('lowWarningColor'), YELLOW),
+    stored,
+  };
+}
+
+function runePouch(m: Map<string, string>): RunePouch | null {
+  if (!m.has('runepouch')) return null;
+  const mode = m.get('runepouch.runePouchOverlayMode');
+  return { colour: colourOr(m.get('runepouch.fontcolor'), YELLOW), mode: (POUCH_MODES as readonly string[]).includes(mode ?? '') ? (mode as PouchMode) : 'BOTH' };
+}
+
+/** `sb`: "x,y,w,widgetId", the anchor widget's place on the recorded canvas. */
+export function barAnchor(v: string | undefined): StatusBars['anchor'] {
+  const p = v?.split(',');
+  if (!p || p.length !== 4 || !p.every((s) => /^-?\d{1,8}$/.test(s.trim()))) return null;
+  const [x, y, w, widget] = p.map(Number);
+  if (!(BAR_ANCHORS as readonly number[]).includes(widget) || Math.abs(x) > 8192 || Math.abs(y) > 8192 || w < 0 || w > 8192) return null;
+  return { x, y, w, widget };
+}
+
+function statusBars(m: Map<string, string>): StatusBars | null {
+  if (!m.has('statusbars')) return null;
+  const g = (k: string) => m.get(`statusbars.${k}`);
+  const mode = (v: string | undefined, d: BarMode): BarMode => ((BAR_MODES as readonly string[]).includes(v ?? '') ? (v as BarMode) : d);
+  return {
+    left: mode(g('leftBarMode'), 'HITPOINTS'),
+    right: mode(g('rightBarMode'), 'PRAYER'),
+    counter: bool(g('enableCounter'), false),
+    icons: bool(g('enableSkillIcon'), true),
+    restore: bool(g('enableRestorationBars'), true),
+    hideAfter: Math.trunc(num(g('hideAfterCombatDelay'), 0, 0, 100_000)),
+    width: Math.trunc(num(g('barWidth'), 20, 3, 40)),
+    anchor: barAnchor(m.get('sb')),
+  };
+}
+
 /** One recorded `rl` value as what to draw. */
 export function parsePluginSettings(v: unknown): PluginSettings {
   const m = settingsMap(v);
   if (!m.size) return NO_PLUGINS;
-  return { ground: groundMarkers(m), npcs: npcIndicators(m), tiles: tileIndicators(m), objects: objectMarkers(m), cursor: cursorStyle(m) };
+  return {
+    ground: groundMarkers(m),
+    npcs: npcIndicators(m),
+    tiles: tileIndicators(m),
+    objects: objectMarkers(m),
+    cursor: cursorStyle(m),
+    tags: inventoryTags(m),
+    charges: itemCharges(m),
+    pouch: runePouch(m),
+    bars: statusBars(m),
+  };
 }
 
 /** A packed world tile (x<<16|y), or null for none (-1) or nonsense. */

@@ -30,6 +30,7 @@ export default function HudOverlay({
   clock,
   world,
   toggle = true,
+  plugins = true,
 }: {
   cache: ReplayCache;
   replay: Replay3D;
@@ -39,6 +40,8 @@ export default function HudOverlay({
   world?: () => HudWorld | null;
   /** Its own "Hide interface" button (off where the page around it has the switch, as the studio does). */
   toggle?: boolean;
+  /** Draw what RuneLite's plugins put on the interface (the viewer's "Plugin overlays" switch). */
+  plugins?: boolean;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
@@ -50,11 +53,13 @@ export default function HudOverlay({
   const tickRef = useRef(tick);
   const clockRef = useRef(clock);
   const worldRef = useRef(world);
+  const pluginsRef = useRef(plugins);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
     worldRef.current = world;
-  }, [tick, clock, world]);
+    pluginsRef.current = plugins;
+  }, [tick, clock, world, plugins]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -78,6 +83,8 @@ export default function HudOverlay({
     const timeline = lib.hud.hudTimeline(replay.frames);
     // The cursor the player had picked in RuneLite, when recorded (else the gold arrow).
     const plugins = pluginTimeline(replay.frames);
+    // What RuneLite's plugins drew on the interface (tags, charges, the rune pouch, status bars), per tick.
+    const extras = lib.hud.hudExtrasTimeline(replay.frames);
     // The recorded game window's height: the interface is drawn at its size against the game view.
     const vpH = replay.frames.some((f) => frameCam(f)) ? gameViews(replay.frames)[0].height : undefined;
     const start = performance.now();
@@ -149,6 +156,7 @@ export default function HudOverlay({
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
       const cursor = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings.cursor ?? null;
+      const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
       // Recordings with the whole interface: drawn as the client drew it, at the recorded size scaled
@@ -169,8 +177,9 @@ export default function HudOverlay({
             recordedModern: canvasLayout(rec.canvas) ?? undefined,
             mapPoint: (x: number, y: number): [number, number] => [x + place!.x / recScale, y + place!.y / recScale],
             cursor,
+            extras: ex,
           }
-        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface, cursor };
+        : { width: w, height: h, scale, tab: open, tabPicked: tab != null, assets: lib.assets, modern: wv ? modern : undefined, world: wv, mapPoint, onInterface, cursor, extras: ex };
       // The tab buttons follow whichever layout is drawn.
       const tabsKey = `${key}${layout.modern ? 'm' : ''}${rec ? 'r' : ''}`;
       if (tabsKey !== lastKey) {

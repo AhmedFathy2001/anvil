@@ -24,6 +24,18 @@ import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { parseLooks } from '../planner';
+import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
+
+/** Draws what RuneLite's plugins put over one item (runelite.ts): the item's surface, its id, quantity and slot's top-left. */
+type ItemHook = (sf: Surface, id: number, qty: number, x: number, y: number) => void;
+
+/** The hook for interface `group`, or undefined without extras. */
+function itemHook(a: HudAssets, ex: HudExtras | null | undefined, st: HudState, group: number): ItemHook | undefined {
+  if (!ex) return undefined;
+  return (sf, id, qty, x, y) => {
+    if (id >= 0 && qty > 0 && qty < MISSING_QTY) drawItemExtras(sf, a, ex, st, group, id, qty, x, y);
+  };
+}
 
 export type HudTab = 'combat' | 'stats' | 'inventory' | 'equipment' | 'prayer' | 'spellbook';
 
@@ -179,7 +191,7 @@ function unclip(sf: Surface): void {
  * don't carry clips for text and items: `scroll`, the scroll layer beside a scrollbar (scrollArea), cuts
  * its items, and its text lines too when `chat` (the chatbox's messages).
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>): void {
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
   for (const it of items) {
     if (it.k === 'model' && models === 'later') continue;
     if (budget) {
@@ -208,7 +220,10 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       // Items in a scroll layer (the bank's) show only in its rows: recorded, or the rows beside a scrollbar.
       const rows = it.rows ?? (scroll && itemInScrollArea(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null);
       if (rows && (rows[0] >= it.y + ICON_H || rows[1] <= it.y)) continue;
-      if (clipTo(sf, ox, oy, rows, it.cols)) drawItem(sf, a, { id: it.id, qty: it.qty }, x, y, it.qmode);
+      if (clipTo(sf, ox, oy, rows, it.cols)) {
+        drawItem(sf, a, { id: it.id, qty: it.qty }, x, y, it.qmode);
+        hook?.(sf, it.id, it.qty, x, y);
+      }
       unclip(sf);
     }
     else if (it.k === 'engine') continue;
@@ -297,6 +312,8 @@ export class HudAssets {
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
   uiMemo: { key: unknown[]; layers: { anchor: number; x: number; y: number; surface: Surface }[] } | null = null;
+  /** The last status bars drawn (runelite.ts), and what they showed. */
+  barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
   /** Interface models (chatheads), drawn and kept per frame. */
   readonly widgetModels: WidgetModels;
@@ -373,6 +390,29 @@ export class HudAssets {
     return this.icons.get(key) ?? undefined;
   }
 
+  private readonly bareIcons = new Map<number, PixelSprite | null>();
+
+  /** An item's icon without its drop shadow (what RuneLite takes an item's outline from). */
+  bareIcon(id: number, qty: number): PixelSprite | undefined {
+    let key: number;
+    try {
+      key = iconSpec(this.cache, id, qty).obj.id;
+    } catch {
+      return undefined;
+    }
+    if (!this.bareIcons.has(key)) {
+      let out: PixelSprite | null = null;
+      try {
+        out = renderItemIcon(this.cache, id, qty, { noShadow: true }) ?? null;
+      } catch {
+        out = null;
+      }
+      if (this.bareIcons.size > 256) this.bareIcons.clear();
+      this.bareIcons.set(key, out);
+    }
+    return this.bareIcons.get(key) ?? undefined;
+  }
+
   /** Whether an item stacks (its definition's flag). */
   stackable(id: number): boolean {
     try {
@@ -416,6 +456,8 @@ export interface HudLayout {
   recordedModern?: ModernLayout;
   /** The cursor the player had (RuneLite's Custom Cursor plugin), when recorded. */
   cursor?: CursorStyle | null;
+  /** What RuneLite's plugins drew on the interface at this tick (runelite.ts), when recorded and shown. */
+  extras?: HudExtras | null;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -538,9 +580,13 @@ function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number, 
   }
 }
 
-function drawInventory(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {
+function drawInventory(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number, hook?: ItemHook): void {
   // 4 x 7 grid, 42 x 36 pitch, as the inventory interface lays it out.
-  for (let i = 0; i < 28; i++) drawItem(sf, a, st.inv[i], ox + 16 + (i % 4) * 42, oy + 8 + Math.floor(i / 4) * 36);
+  for (let i = 0; i < 28; i++) {
+    const [x, y] = [ox + 16 + (i % 4) * 42, oy + 8 + Math.floor(i / 4) * 36];
+    drawItem(sf, a, st.inv[i], x, y);
+    hook?.(sf, st.inv[i].id, st.inv[i].qty, x, y);
+  }
 }
 
 /** Equipment slot positions in the worn-equipment panel (panel-inner pixels), by equipment slot. */
@@ -558,7 +604,7 @@ const EQ_POS: Record<number, [number, number]> = {
   12: [133, 165], // ring
 };
 
-function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {
+function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number, hook?: ItemHook): void {
   const tile = a.sprite(SPRITE.EQUIPMENT_TILE);
   const link = 0x4b3f30;
   // The little links between slots.
@@ -576,8 +622,10 @@ function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: 
     const slot = Number(slotStr);
     sf.sprite(tile, ox + x, oy + y);
     const it = st.eq[slot];
-    if (it && it.id >= 0) drawItem(sf, a, it, ox + x, oy + y + 2);
-    else sf.sprite(a.sprite(EQ_SLOT_ICONS[slot]), ox + x + 2, oy + y + 2, 255);
+    if (it && it.id >= 0) {
+      drawItem(sf, a, it, ox + x, oy + y + 2);
+      hook?.(sf, it.id, it.qty, ox + x, oy + y + 2);
+    } else sf.sprite(a.sprite(EQ_SLOT_ICONS[slot]), ox + x + 2, oy + y + 2, 255);
   }
 }
 
@@ -595,7 +643,7 @@ function drawPrayers(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: nu
   if (f && st.orbs) f.drawCentered(sf, `${st.orbs.prayer} / ${st.orbs.maxPrayer}`, ox + 95, oy + 252, 0xff981f);
 }
 
-function drawPanel(a: HudAssets, st: HudState, tab: HudTab): Surface {
+function drawPanel(a: HudAssets, st: HudState, tab: HudTab, ex?: HudExtras | null): Surface {
   const sf = new Surface(PANEL_W, PANEL_H);
   sf.sprite(a.sprite(SPRITE.EDGE_LEFT), 0, PANEL_INNER_Y);
   sf.sprite(a.sprite(SPRITE.SIDE_BACKGROUND), PANEL_INNER_X, PANEL_INNER_Y);
@@ -614,9 +662,10 @@ function drawPanel(a: HudAssets, st: HudState, tab: HudTab): Surface {
     if (BOTTOM_ICONS[i] >= 0) sf.sprite(a.sprite(BOTTOM_ICONS[i]), ix, PANEL_H - 37);
   }
   const recorded = st.side.get(TAB_GROUP[tab]);
-  if (recorded) drawSide(sf, a, recorded, PANEL_INNER_X, PANEL_INNER_Y);
-  else if (tab === 'inventory') drawInventory(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
-  else if (tab === 'equipment') drawEquipment(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
+  const hook = itemHook(a, ex, st, TAB_GROUP[tab]);
+  if (recorded) drawSide(sf, a, recorded, PANEL_INNER_X, PANEL_INNER_Y, undefined, undefined, undefined, undefined, undefined, hook);
+  else if (tab === 'inventory') drawInventory(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y, hook);
+  else if (tab === 'equipment') drawEquipment(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y, itemHook(a, ex, st, EQUIPMENT_GROUP));
   else if (tab === 'prayer') drawPrayers(sf, a, st, PANEL_INNER_X, PANEL_INNER_Y);
   return sf;
 }
@@ -735,8 +784,9 @@ function interfaceRegions(frame: HudFrame, layout: HudLayout, t: number): HudReg
   const { panel, orbs } = hudRects(layout);
   const a = layout.assets;
   const st = frame.state;
-  const key = [st.inv, st.eq, st.pray, st.orbs, layout.tab];
-  if (!a.panelMemo || a.panelMemo.key.some((k, i) => k !== key[i])) a.panelMemo = { key, surface: drawPanel(a, st, layout.tab) };
+  const ex = layout.extras ?? null;
+  const key = [st.inv, st.eq, st.pray, st.orbs, layout.tab, ex?.settings, st.rp];
+  if (!a.panelMemo || a.panelMemo.key.length !== key.length || a.panelMemo.key.some((k, i) => k !== key[i])) a.panelMemo = { key, surface: drawPanel(a, st, layout.tab, ex) };
   return [
     { x: orbs.x, y: orbs.y, surface: drawOrbs(a, frame, t) },
     { x: panel.x, y: panel.y, surface: a.panelMemo.surface },
@@ -843,21 +893,24 @@ function shownGroups(st: HudState): number[] {
 export function recordedPoint(st: HudState, layout: HudLayout, x: number, y: number): [number, number] {
   const ui = st.ui!;
   const { x: px, y: py } = layout.place!;
-  let dx = px;
-  let dy = py;
+  const anchor = anchorAt(st, x, y);
+  const [sx, sy] = anchor == null ? [0, 0] : anchorShift(anchor, layout, ui.canvas);
+  return [x + (px + sx) / layout.scale, y + (py + sy) / layout.scale];
+}
+
+/** The anchor of the topmost piece of recorded interface under a canvas point, or null (the game view). */
+export function anchorAt(st: HudState, x: number, y: number): number | null {
+  const ui = st.ui!;
+  let out: number | null = null;
   for (const g of shownGroups(st)) {
     const items = st.side.get(g)!;
     const anchors = groupAnchors(items, ui.canvas);
     items.forEach((it, i) => {
       if (!('w' in it) || (it.k === 'engine' && it.content === VIEWPORT_CONTENT)) return;
-      if (x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h) {
-        const [sx, sy] = anchorShift(anchors[i], layout, ui.canvas);
-        dx = px + sx;
-        dy = py + sy;
-      }
+      if (x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h) out = anchors[i];
     });
   }
-  return [x + dx / layout.scale, y + dy / layout.scale];
+  return out;
 }
 
 /**
@@ -900,12 +953,13 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     }
   }
   const MAX_UI_LAYERS = 12;
-  const key = [st.side, ui, st.openTab];
-  if (!a.uiMemo || a.uiMemo.key.some((k, i) => k !== key[i])) {
+  const ex = layout.extras ?? null;
+  const key = [st.side, ui, st.openTab, ex?.settings, st.rp];
+  if (!a.uiMemo || a.uiMemo.key.length !== key.length || a.uiMemo.key.some((k, i) => k !== key[i])) {
     // Layers in the client's drawing order: a run of items joins the last layer on its anchor unless a
     // later layer (another anchor) overlaps it, so what the client drew on top stays on top.
     type Box = [number, number, number, number];
-    const layers: { anchor: number; box: Box; runs: { items: SideItem[]; scroll: ScrollArea | null; chat: boolean; mirrored: ReadonlySet<SideItem> | undefined }[] }[] = [];
+    const layers: { anchor: number; box: Box; runs: { items: SideItem[]; scroll: ScrollArea | null; chat: boolean; mirrored: ReadonlySet<SideItem> | undefined; group: number }[] }[] = [];
     const overlaps = (b: Box, c: Box) => b[0] < c[2] && c[0] < b[2] && b[1] < c[3] && c[1] < b[3];
     const layerFor = (anchor: number, box: Box) => {
       for (let i = layers.length - 1; i >= 0; i--) {
@@ -937,7 +991,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
         let j = i;
         while (j < items.length && anchors[j] === anchors[i]) j++;
         const run = items.slice(i, j);
-        layerFor(anchors[i], itemsBox(run)).runs.push({ items: run, scroll, chat: g === CHATBOX_GROUP, mirrored });
+        layerFor(anchors[i], itemsBox(run)).runs.push({ items: run, scroll, chat: g === CHATBOX_GROUP, mirrored, group: g });
         i = j;
       }
     }
@@ -956,12 +1010,20 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       if (budget.left < area) break;
       budget.left -= area;
       const sf = new Surface(x1 - x0, y1 - y0);
-      for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat, r.mirrored);
+      for (const r of l.runs) if (budget.left > 0) drawSide(sf, a, r.items, -x0, -y0, budget, 'later', r.scroll, r.chat, r.mirrored, itemHook(a, ex, st, r.group));
       drawnLayers.push({ anchor: l.anchor, x: x0, y: y0, surface: sf });
     }
     a.uiMemo = { key, layers: drawnLayers };
   }
   for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface, anchor: l.anchor });
+  // The status bars beside the side panel, hanging from the edge the piece of interface they sit by does.
+  if (ex?.settings.bars?.anchor) {
+    const key = [ex.settings, st.orbs, st.pray, ex.sinceHit >= (ex.settings.bars.hideAfter || Infinity)];
+    if (!a.barsMemo || a.barsMemo.key.some((k, i) => k !== key[i])) a.barsMemo = { key, region: drawStatusBars(a, ex, st, (w, h) => new Surface(w, h)) };
+    const r = a.barsMemo.region;
+    const at = ex.settings.bars.anchor;
+    if (r) out.push({ ...r, anchor: anchorAt(st, at.x + Math.max(0, at.w >> 1), at.y + 8) ?? 8 });
+  }
   // Interface models (dialogue chatheads) over it, moving with their animations.
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
   let budget = MODELS_PER_FRAME;
@@ -1001,13 +1063,15 @@ function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world
   // Newer recordings carry every open side tab: none recorded means the player had the panel closed
   // (unless the viewer picked a tab themselves).
   const closed = st.sideSeen && !layout.tabPicked && !st.side.has(TAB_GROUP[layout.tab]);
-  const key = [st.inv, st.eq, st.pray, st.side, layout.tab, l, closed];
+  const ex = layout.extras ?? null;
+  const key = [st.inv, st.eq, st.pray, st.side, layout.tab, l, closed, ex?.settings, st.rp];
   if (!a.panelMemo || a.panelMemo.key.length !== key.length || a.panelMemo.key.some((k, i) => k !== key[i])) {
     const panel = drawModernPanel(a, l, closed ? null : layout.tab, (sf, x, y) => {
       const recorded = st.side.get(TAB_GROUP[layout.tab]);
-      if (recorded) drawSide(sf, a, recorded, x, y);
-      else if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y);
-      else if (layout.tab === 'equipment') drawEquipment(sf, a, st, x, y);
+      const hook = itemHook(a, ex, st, TAB_GROUP[layout.tab]);
+      if (recorded) drawSide(sf, a, recorded, x, y, undefined, undefined, undefined, undefined, undefined, hook);
+      else if (layout.tab === 'inventory') drawInventory(sf, a, st, x, y, hook);
+      else if (layout.tab === 'equipment') drawEquipment(sf, a, st, x, y, itemHook(a, ex, st, EQUIPMENT_GROUP));
       else if (layout.tab === 'prayer') drawPrayers(sf, a, st, x, y);
     });
     a.panelMemo = { key, surface: panel?.surface ?? new Surface(1, 1), at: panel ? [panel.x, panel.y] : [0, 0] };
