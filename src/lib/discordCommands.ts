@@ -197,7 +197,7 @@ function crossClanNote(t: DiscordDict, cross: CrossClanContext): string | null {
  * to encode. Reuse it rather than re-derive it.
  */
 function shapeLabel(event: EventContext): string {
-  return eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules);
+  return eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols);
 }
 
 // ── Hidden standings ────────────────────────────────────────────────────────────────────────────
@@ -1020,7 +1020,7 @@ async function activeItems(clanId: number, nowMs: number = Date.now()): Promise<
     key: eventKey('e', e.id),
     kind: 'e',
     id: e.id,
-    label: `${eventShapeBadge(e.format, e.scoringMode, null, e.rules)}: ${e.name}`,
+    label: `${eventShapeBadge(e.format, e.scoringMode, null, e.rules, e.boardCols)}: ${e.name}`,
     detail: [plainPlural(e.teamCount, 'team', 'teams'), endsInWords(parseStamp(e.endDate), nowMs)].filter(Boolean).join(', '),
   }));
   const weekItems = weeklies.map((c) => ({

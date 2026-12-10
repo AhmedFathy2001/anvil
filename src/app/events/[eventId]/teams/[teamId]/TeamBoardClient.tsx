@@ -405,6 +405,7 @@ export default function TeamBoardClient({ event, team, tiles, completions, playe
               format={event.format}
               tiles={tiles}
               boardSize={event.boardSize}
+              boardCols={event.boardCols}
               completions={completions}
               teams={[team]}
               activeTeamId={team.id}

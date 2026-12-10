@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/eventModes';
+import { EVENT_MODES as MODES, GAME_MODES, gridSizeHelp, type EventMode as Mode } from '@/lib/eventModes';
+import { MAX_BOARD_TILES, MIN_GRID_SIDE } from '@/lib/gridDims';
 import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
 import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
@@ -225,6 +226,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [nameTouched, setNameTouched] = useState(false);
   const [mode, setMode] = useState<Mode>(choice?.mode ?? 'classic');
   const [size, setSize] = useState(() => MODES.find((m) => m.key === (choice?.mode ?? 'classic'))?.default ?? 5);
+  // A classic grid's columns when the host sets them apart from the rows (lib/gridDims). Null = square.
+  const [colsPick, setColsPick] = useState<number | null>(null);
   // Reveal-policy config (showdown / lucky draw / bounty modes — see lib/eventRules). Only sent
   // when the chosen mode carries a revealPolicy; the values mirror EventRules' clamps.
   const [intervalMinutes, setIntervalMinutes] = useState(60);
@@ -343,7 +346,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   // successful create navigates away on purpose).
   const { dirty: formDirty } = useDirtyForm(
     {
-      name, mode, size, intervalMinutes, batchSize, ladderRotation, windowSize, revealOrder, firstBonus,
+      name, mode, size, colsPick, intervalMinutes, batchSize, ladderRotation, windowSize, revealOrder, firstBonus,
       decayEnabled, decayMode, decayTargetPct, decayHours, lockout, maxAccounts, accountSlotMode, feeMode,
       multiClan, placement, teamCount, teamCap, cashPolicy, coHostSlugs, activePreset, startDate, endDate,
       weeklyType, weeklyMetric, hunt, countsOn, prizeCurrencyPick, ping, includeGuests, hostEntrants, entryFeeText, weeklyMode, repeatWeekly, rotation, startFrom, libraryBoardId,
@@ -362,7 +365,10 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
   // How many tiles this board will actually have — N² for a square grid, N otherwise. The generator
   // draws against this number, and the create API rejects a mismatch.
-  const expectedTiles = meta.square ? size * size : size;
+  // A classic grid is columns × rows (`size` is the rows); battleship stays N×N.
+  const gridCols = mode === 'classic' ? (colsPick ?? size) : size;
+  const expectedTiles = meta.square ? gridCols * size : size;
+  const sizeHelpText = mode === 'classic' ? gridSizeHelp(gridCols, size) : meta.sizeHelp(size);
   // A GAME MODE (lib/gameModes): battleship, territory war, elimination. Its own rules key carries
   // every default, so the form asks only what the board needs and the rest is set for it.
   const gameMode = GAME_MODES.includes(mode);
@@ -472,6 +478,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     const m = MODES.find((x) => x.key === next)!;
     setMode(next);
     setSize(m.default);
+    setColsPick(null);
     setPresetCsv(null);
     setActivePreset(null);
     setPresetLabels(null);
@@ -529,6 +536,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     setDrawn(null);
     setMode(preset.mode);
     setSize(preset.size);
+    setColsPick(preset.mode === 'classic' && preset.cols ? preset.cols : null);
     setActivePreset(preset.key);
     setError('');
     // A saved template carries full tile config as parsed CSV; a built-in only carries labels.
@@ -666,6 +674,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           name,
           // A battleship is a points board, where boardSize is the tile count: N×N squares (lib/gameModes).
           boardSize: mode === 'battleship' ? size * size : size,
+          // A classic grid that isn't square sends its columns; boardSize is then the rows.
+          ...(mode === 'classic' && gridCols !== size ? { boardCols: gridCols } : {}),
           format: meta.format,
           scoringMode: meta.scoringMode,
           maxAccountsPerPerson: maxAccounts,
@@ -847,6 +857,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   setLibraryBoardId(b.id);
                   setPresetCsv({ rows: b.tiles, labels: b.tiles.map((r) => r.label ?? ''), source: b.title });
                   setSize(b.mode === 'classic' ? b.boardSize : b.tiles.length);
+                  // Library grids are square.
+                  setColsPick(null);
                   setError('');
                   if (!name.trim() || name === suggestedName) setName(suggestedName);
                 }}
@@ -953,7 +965,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                     }`}
                   >
                     <span className="flex items-center justify-center h-8 mb-2">
-                      <BoardShape mode={m.key} size={active ? size : undefined} />
+                      <BoardShape mode={m.key} size={active ? size : undefined} cols={active ? gridCols : undefined} />
                     </span>
                     <span className={`block text-sm font-medium leading-tight ${active ? 'text-gold' : ''}`}>
                       {m.label}
@@ -1278,6 +1290,53 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
           {!weeklyType && mode !== 'territory' && <Section title="Board">
             <div>
+              {mode === 'classic' ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Columns</span>
+                    <NumberInput
+                      value={gridCols}
+                      onChange={(n) => {
+                        setColsPick(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={MIN_GRID_SIDE}
+                      max={Math.max(MIN_GRID_SIDE, Math.min(meta.max, Math.floor(MAX_BOARD_TILES / Math.max(1, size))))}
+                      fallback={size}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Columns"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Rows</span>
+                    <NumberInput
+                      value={size}
+                      onChange={(n) => {
+                        // Square until the columns are set apart: the columns follow the rows.
+                        setSize(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={meta.min}
+                      max={Math.max(meta.min, Math.min(meta.max, colsPick === null ? Math.floor(Math.sqrt(MAX_BOARD_TILES)) : Math.floor(MAX_BOARD_TILES / Math.max(1, colsPick))))}
+                      fallback={meta.default}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Rows"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <span className="pb-2.5 text-sm text-text-muted">
+                    {presetCsv ? `from ${presetCsv.source}` : sizeHelpText}
+                  </span>
+                </div>
+              ) : (
+              <>
               <label className="block text-sm font-medium text-foreground/70 mb-1.5">{meta.sizeLabel}</label>
               <div className="flex items-center gap-2">
                 <NumberInput
@@ -1299,6 +1358,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   {presetCsv ? `from ${presetCsv.source}` : meta.sizeHelp(size)}
                 </span>
               </div>
+              </>
+              )}
             </div>
           </Section>}
 
@@ -1776,11 +1837,11 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             ) : (
               <>
             <div className="flex justify-center py-1 mb-3">
-              <BoardShape mode={mode} size={size} variant="panel" />
+              <BoardShape mode={mode} size={size} cols={gridCols} variant="panel" />
             </div>
             <p className="text-sm font-medium text-gold">{meta.label}</p>
             <p className="text-xs text-text-muted mt-0.5">
-              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : meta.sizeHelp(size)}
+              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : sizeHelpText}
             </p>
 
             {/* What this format actually costs you in work — the thing you find out the hard way

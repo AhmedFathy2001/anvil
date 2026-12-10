@@ -29,6 +29,7 @@ import LiveDropBoard from '@/components/LiveDropBoard';
 import TeamLens from '@/components/board/TeamLens';
 import LineWatch, { completedLinePositions, needyPositions } from '@/components/board/LineWatch';
 import { lineProgress, nearlyLines } from '@/lib/bingoLines';
+import { gridDims } from '@/lib/gridDims';
 import { closestToDone, lineNotes, ordinal, teamStanding } from '@/lib/yourTeam';
 import YourTeamBar, { type YourTeamTile } from '@/components/board/YourTeamBar';
 import BoardMinimap from '@/components/board/BoardMinimap';
@@ -102,6 +103,8 @@ interface Event {
   id: number;
   name: string;
   boardSize: number;
+  /** Classic grid columns; null = square (lib/gridDims). */
+  boardCols?: number | null;
   createdAt: string;
   draftStatus: string;
   draftOrder: string | null;
@@ -544,17 +547,18 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
 
   // Classic grids are played for lines, and the lens decides whose lines are drawn.
   const isGrid = axes.shape === 'grid';
+  const gridShape = useMemo(() => gridDims({ boardSize: event.boardSize, boardCols: event.boardCols }), [event.boardSize, event.boardCols]);
   const lensOwned = useMemo(
     () => (lensTeamId != null ? ownedByTeam.get(lensTeamId) ?? new Set<number>() : null),
     [lensTeamId, ownedByTeam],
   );
   const linePositions = useMemo(
-    () => (isGrid && lensOwned ? completedLinePositions(event.boardSize, lensOwned, existingPositions) : null),
-    [isGrid, lensOwned, event.boardSize, existingPositions],
+    () => (isGrid && lensOwned ? completedLinePositions(gridShape, lensOwned, existingPositions) : null),
+    [isGrid, lensOwned, gridShape, existingPositions],
   );
   const neededPositions = useMemo(
-    () => (isGrid && lensOwned ? needyPositions(event.boardSize, lensOwned, existingPositions) : null),
-    [isGrid, lensOwned, event.boardSize, existingPositions],
+    () => (isGrid && lensOwned ? needyPositions(gridShape, lensOwned, existingPositions) : null),
+    [isGrid, lensOwned, gridShape, existingPositions],
   );
   const lineTeams = useMemo(
     () => teams.map((t) => ({ id: t.id, name: t.name, color: t.color, owned: ownedByTeam.get(t.id) ?? new Set<number>() })),
@@ -853,6 +857,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
             format={event.format}
             tiles={board}
             boardSize={event.boardSize}
+            boardCols={event.boardCols}
             completions={completions}
             teams={teams}
             activeTeamId={raceViewer ?? undefined}
@@ -936,7 +941,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
       myTeam.id,
       (id) => [{ playerId: 0, gained: gains[id] ?? 0 }],
     ).dropProgress;
-    const nearly = isGrid ? nearlyLines(lineProgress(event.boardSize, ownedByTeam.get(myTeam.id) ?? new Set<number>(), existingPositions), 2) : [];
+    const nearly = isGrid ? nearlyLines(lineProgress(gridShape, ownedByTeam.get(myTeam.id) ?? new Set<number>(), existingPositions), 2) : [];
     const notes = lineNotes(nearly);
     const card = (t: (typeof board)[number]): YourTeamTile => ({
       id: t.id,
@@ -1268,6 +1273,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
             format={event.format}
             tiles={board}
             boardSize={event.boardSize}
+            boardCols={event.boardCols}
             completions={completions}
             teams={teams}
             activeTeamId={lensTeamId ?? undefined}
@@ -1288,7 +1294,7 @@ export default function ScoreboardClient({ event, tiles, teams: allTeams, comple
           {/* What a classic board is really played for, and what a race is really about. */}
           {isGrid && teams.length > 0 && (
             <LineWatch
-              size={event.boardSize}
+              size={gridShape}
               teams={lineTeams}
               existingPositions={existingPositions}
               labelFor={(pos) => labelByPosition.get(pos) ?? `Tile ${pos + 1}`}

@@ -11,7 +11,10 @@ import type { TileEffortConfig } from '@/lib/tileEffortConfig';
 export interface Event {
   id: number;
   name: string;
+  /** Classic grid: the row count. Other formats: the tile count. */
   boardSize: number;
+  /** Classic grid columns (0349); null = square. Read through lib/gridDims. */
+  boardCols?: number | null;
   createdAt: string;
   draftStatus: string;
   draftOrder: string | null;

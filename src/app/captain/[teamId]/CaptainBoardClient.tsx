@@ -382,7 +382,7 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
       </div>
 
       {fetchError && <ErrorBanner message={fetchError} onRetry={() => { setFetchError(null); setLoading(true); fetchSubmissions().then(() => fetchGains()).then(() => setLoading(false)).catch(() => { setFetchError('Failed to load data. Please refresh.'); setLoading(false); }); }} />}
-      {loading && submissions.length === 0 && <BoardSkeleton size={event.boardSize} />}
+      {loading && submissions.length === 0 && <BoardSkeleton size={event.boardSize} cols={event.boardCols} />}
 
       {tiles.length > 9 && (
         <div className="mb-4 max-w-md">
@@ -400,6 +400,7 @@ export default function CaptainBoardClient({ event, team: initialTeam, tiles, co
         format={event.format}
         tiles={tiles}
         boardSize={event.boardSize}
+        boardCols={event.boardCols}
         completions={completions}
         teams={[team]}
         activeTeamId={team.id}

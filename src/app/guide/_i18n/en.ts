@@ -1255,7 +1255,7 @@ export const en = {
       intro:
         '**Events → All events → + New event**. Pick a format first — it decides how the board is scored and what the rest of the form asks you for.',
       formats: {
-        classic: { label: 'Classic bingo', blurb: 'A square N×N grid — teams complete tiles in any order, each worth 1.' },
+        classic: { label: 'Classic bingo', blurb: 'A grid of any shape, square or not. Teams complete tiles in any order, each worth 1.' },
         leagues: { label: 'Point Hunt', blurb: 'A task list where each tile carries a point value — any number of tiles.' },
         race: { label: 'Tile race', blurb: 'An ordered track — teams reach tiles in sequence; furthest reached wins. The host can branch it into routes that split and merge — finishing a tile picks your way.' },
         showdown: {
@@ -1808,7 +1808,7 @@ export const en = {
         },
         {
           term: 'Only dynamic boards grow',
-          body: 'extra rows create new tiles on a Point Hunt board or a tile race, before the event starts, up to 1000. A classic N×N grid is a fixed shape and ignores them. To generate hundreds of tasks, make it a Point Hunt event.',
+          body: 'extra rows create new tiles on a Point Hunt board or a tile race, before the event starts, up to 1000. A classic grid is a fixed shape and ignores them. To generate hundreds of tasks, make it a Point Hunt event.',
         },
         {
           term: 'All or nothing',

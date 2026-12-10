@@ -1545,6 +1545,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               format={event.format}
               tiles={localTiles}
               boardSize={event.boardSize}
+              boardCols={event.boardCols}
               completions={[]}
               teams={[]}
               pointsMode={pointsMode}

@@ -478,7 +478,7 @@ export function filterChips(s: BoardState, race: boolean): Node {
   );
 }
 
-/** The small header a row sits under: a race's step, or a bingo's category (else its row of a square board). */
+/** The small header a row sits under: a race's step, or a bingo's category (else its row of a grid). */
 function groupFn(all: BoardTile[], s: BoardState): ((t: BoardTile) => string | null) {
   if (s.q.trim() || s.status === 'closest') return () => null;
   if (all.some((t) => 'raceStep' in t)) {
@@ -487,6 +487,16 @@ function groupFn(all: BoardTile[], s: BoardState): ((t: BoardTile) => string | n
   }
   const cat = (t: BoardTile) => (t.category ?? '').split(',')[0].trim();
   if (new Set(all.map(cat).filter(Boolean)).size > 1) return (t) => cat(t) || 'Other';
+  // A grid of any shape (lib/gridDims): buildBoard gives each tile its row. Grouped only when it is a
+  // whole rectangle of 2+ rows, each the same length, which a list board (all on row 0) never is.
+  if (all.every((t) => typeof t.row === 'number')) {
+    const perRow = new Map<number, number>();
+    for (const t of all) perRow.set(t.row, (perRow.get(t.row) ?? 0) + 1);
+    const lengths = new Set(perRow.values());
+    if (perRow.size > 1 && lengths.size === 1 && [...lengths][0] > 1) return (t) => `Row ${t.row + 1}`;
+    return () => null;
+  }
+  // Tiles without a row (an older payload): a square count is read as a square grid.
   const side = Math.round(Math.sqrt(all.length));
   if (side > 1 && side * side === all.length) {
     const order = [...all].sort((a, b) => a.position - b.position);
