@@ -1,9 +1,11 @@
 /**
  * The moments worth marking on a replay's timeline, read straight off the tape (lib/clipReplay has
- * the frame layout): hits taken and dealt, kills and deaths (a health bar emptying), items landing on
+ * the frame layout): hits taken and dealt, kills and deaths (lib/studio/deaths), items landing on
  * the ground, chat lines, xp drops and level-ups. Pure: frames in, a sorted list out. Replays are
  * untrusted, so every field is checked and the list is capped.
  */
+
+import { type DeathOptions, deathLabel, replayDeaths } from './deaths';
 
 export type ReplayEventKind = 'hit' | 'kill' | 'death' | 'drop' | 'chat' | 'level' | 'xp';
 
@@ -48,6 +50,8 @@ export const SKILL_NAMES = [
 ];
 
 const MAX_EVENTS = 2000;
+/** Order inside one tick: hits, then kills and deaths, then the rest as read. */
+const PHASE: Record<ReplayEventKind, number> = { hit: 0, kill: 1, death: 1, drop: 2, xp: 3, level: 4, chat: 5 };
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -62,13 +66,6 @@ export function isAnvilLine(name: unknown, text: string): boolean {
   return (name == null || name === '') && /^\s*\[Anvil(?:[ \u00b7][^\]]*)?\]/.test(text.replace(/<[^>]*>/g, ''));
 }
 
-/** Who a key names, in a few words: you, a player, or an NPC. */
-function who(key: string): string {
-  if (key === 'me') return 'You';
-  if (key.startsWith('n')) return 'An NPC';
-  return 'A player';
-}
-
 /** Ground items of a frame's `gi` list ([id, qty, x, y, plane] flattened) as "id@x,y" keys. */
 function groundKeys(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
@@ -81,7 +78,7 @@ function groundKeys(v: unknown): string[] {
   return out;
 }
 
-export interface EventOptions {
+export interface EventOptions extends DeathOptions {
   /** Replay time of each tick (the playback's tickTime); default: frame ms minus the first frame's. */
   times?: readonly number[];
 }
@@ -92,7 +89,6 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
   if (!Array.isArray(frames) || !frames.length) return out;
   const t0 = num(frames[0]?.[0]) ?? 0;
   const timeOf = (i: number) => opts.times?.[i] ?? Math.max(0, (num(frames[i]?.[0]) ?? t0) - t0);
-  const emptied = new Set<string>();
   let ground: Set<string> | null = null;
   let levels: number[] | null = null;
   const push = (e: ReplayEvent) => {
@@ -121,24 +117,6 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
     if (count) {
       const target = bestKey === 'me' ? 'on you' : bestKey.startsWith('n') ? 'on an NPC' : 'on a player';
       push({ at, tick: i, kind: 'hit', amount: best, label: `${count > 1 ? `${count} hits, biggest ` : 'Hit '}${best} ${target}` });
-    }
-
-    // Kills and deaths: a health bar reaching empty (once per actor until it fills again).
-    const actors = Array.isArray(f[2]) ? (f[2] as unknown[]) : [];
-    for (const a of actors.slice(0, 400)) {
-      if (!Array.isArray(a) || typeof a[0] !== 'string') continue;
-      const key = a[0];
-      const ratio = num(a[8]);
-      const scale = num(a[9]);
-      if (ratio === 0 && scale != null && scale > 0) {
-        if (!emptied.has(key)) {
-          emptied.add(key);
-          const npc = (num(a[1]) ?? -1) >= 0;
-          if (key === 'me') push({ at, tick: i, kind: 'death', label: 'You died' });
-          else if (npc) push({ at, tick: i, kind: 'kill', label: 'An NPC went down' });
-          else push({ at, tick: i, kind: 'death', label: `${who(key)} died` });
-        }
-      } else if (ratio != null && ratio > 0) emptied.delete(key);
     }
 
     const ui = obj(f[5]);
@@ -195,7 +173,9 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
       }
     }
   }
-  return out.sort((a, b) => a.at - b.at);
+  // Kills and deaths (lib/studio/deaths reads them, joining every signal into one per actor).
+  for (const d of replayDeaths(frames, opts)) out.push({ at: timeOf(d.tick), tick: d.tick, kind: d.me || d.npcId < 0 ? 'death' : 'kill', label: deathLabel(d) });
+  return out.sort((a, b) => a.at - b.at || a.tick - b.tick || PHASE[a.kind] - PHASE[b.kind]);
 }
 
 /** The next (dir 1) or previous (dir -1) event from `ms`, among `kinds` (all when empty). */
