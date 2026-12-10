@@ -38,7 +38,7 @@ import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqFrameAt, s
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, buildTileGfx, drawHealthBar, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
-import { motionTracks, ownAt, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
+import { motionTracks, othersTracks, ownAt, pointerAt, viewOnTrack, viewPixelScale, type GameView } from './gameView';
 import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
@@ -47,6 +47,7 @@ import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
 import { overlayTypes, pluginOverlays, type OverlayActor } from './overlays';
+import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -535,7 +536,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         }
         continue;
       }
-      const pt = projectileAt(fx, fy, tx, ty, groundAt(fx, fy, plane), groundAt(tx, ty, plane), sh.cycles, c);
+      const pt = projectileAt(fx, fy, tx, ty, groundAt(fx, fy, plane), groundAt(tx, ty, plane), sh.cycles, c, sh.arc);
       const pos = renderer.worldToScene(pt.x, pt.y, plane);
       pos.y = pt.h / 128;
       const o = e.mesh.object;
@@ -597,16 +598,22 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // The camera turns smoothly in the client: through every recorded client frame's view (gameView.ts
   // motionTracks), else between two ticks' views, never a jump at each.
   const motion = motionTracks(replay.frames as unknown[][], tl.times);
+  // Everyone else as the client drew them between ticks (newer recordings), else the simulation.
+  const others = othersTracks(replay.frames as unknown[][], tl.times);
+  const frameCount = (seq: number) => timing(seq)?.lengths.length ?? 0;
   // The player as the client drew them on each frame (newer recordings): their movement exactly.
   const withOwnMotion = (s: ActorState | null, ms: number): ActorState | null => {
-    if (!s || s.key !== 'me') return s;
-    const o = ownAt(motion.own, ms);
+    if (!s) return s;
+    const track = s.key === 'me' ? motion.own : others.get(s.key);
+    const o = track ? ownAt(track, ms) : null;
     if (!o) return s;
     const moved = { ...s, x: o.x, y: o.y, orientation: o.orientation };
     // The pose exactly as drawn (newer clips): no running on the spot before setting off or after stopping.
-    if (o.pose === undefined || o.poseFrame === undefined || o.pose < 0) return moved;
+    if (o.pose === undefined || o.poseFrame === undefined || o.pose < 0 || o.poseFrame >= frameCount(o.pose)) return moved;
     const noAction = s.seq === s.pose && s.frame === s.poseFrame;
-    return { ...moved, pose: o.pose, poseFrame: o.poseFrame, ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame } : {}) };
+    // An action's frame as drawn, while the action the simulation plays is still on (and has that frame).
+    const action = !noAction && s.seq >= 0 && o.animFrame !== undefined && o.animFrame < frameCount(s.seq) ? { frame: o.animFrame } : {};
+    return { ...moved, pose: o.pose, poseFrame: o.poseFrame, ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame } : action) };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paintPlugins = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, s: number) => {
@@ -725,10 +732,14 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let fpsWindow = performance.now();
 
   let appliedMs = 0;
+  // Draw distance, fog and brightness as the player's client had them (newer recordings).
+  const sceneLookAt = sceneLooks(replay.frames as unknown[][]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
+    const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
+    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness });
     const plane = tl.planes[tick] ?? view.plane;
     states.clear();
     for (const track of tl.tracks.values()) {
