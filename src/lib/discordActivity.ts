@@ -102,6 +102,11 @@ export interface ActivityHome {
   streams: { key: string; rsn: string; note: string; path: string }[];
 }
 
+function streamItem(s: Awaited<ReturnType<typeof liveNow>>[number]): ActivityHome['streams'][number] {
+  const delay = delayLabel(Math.round(s.delayMs / 1000));
+  return { key: s.key, rsn: s.rsn, note: s.visibility === 'clan' ? `Clan only, ${delay.toLowerCase()}` : delay, path: `/live/${s.key}` };
+}
+
 /** The clan this server is, and what it has running: the Activity's home screen. */
 export async function activityHome(guildId: string | null, insider: (clanId: number) => Promise<boolean>): Promise<ActivityHome> {
   const ctx = await getClanContext(guildId);
@@ -112,17 +117,23 @@ export async function activityHome(guildId: string | null, insider: (clanId: num
   const inside = await insider(ctx.clanId).catch(() => false);
   // A private clan's boards and weeklies are for its own people, as on the site; anyone in the call
   // still sees the streams they may watch (liveNow applies each stream's own visibility).
-  const open = inside || row.visibility === 'public';
+  // The guild id comes from the caller, so it proves nothing: a clan that isn't public (or a hidden
+  // host, friends or goals) shows nothing of its own, not even its name, to someone outside it.
+  const open = inside || (row.visibility === 'public' && (row.kind === 'clan' || row.kind === 'creator'));
+  if (!open) {
+    const streams = await liveNow({ clanId: ctx.clanId }, { clanId: ctx.clanId, insider: false }).catch(() => []);
+    return { clan: null, boards: [], weeklies: [], streams: streams.map(streamItem) };
+  }
   const [boards, weeklies, streams] = await Promise.all([
-    open ? listLiveEvents(ctx.clanId).catch(() => []) : [],
-    open ? activeWeeklies(ctx.clanId).catch(() => []) : [],
+    listLiveEvents(ctx.clanId).catch(() => []),
+    activeWeeklies(ctx.clanId).catch(() => []),
     liveNow({ clanId: ctx.clanId }, { clanId: ctx.clanId, insider: inside }).catch(() => []),
   ]);
   return {
     clan: { name: row.name, home: clanPathOf(base) },
     boards: boards.map((e) => ({ id: e.id, name: e.name, path: clanPathOf(base, `/events/${e.id}`) })),
     weeklies: weeklies.map((c) => ({ id: c.id, title: c.title, path: clanPathOf(base, `/weekly/${c.id}`) })),
-    streams: streams.map((s) => ({ key: s.key, rsn: s.rsn, note: s.visibility === 'clan' ? `Clan only, ${delayLabel(Math.round(s.delayMs / 1000)).toLowerCase()}` : delayLabel(Math.round(s.delayMs / 1000)), path: `/live/${s.key}` })),
+    streams: streams.map(streamItem),
   };
 }
 
