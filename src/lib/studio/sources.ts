@@ -23,18 +23,24 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
   const { view, replay, cache, playback } = scene;
   const r = view.renderer;
   const hasUi = replay.frames.some((f) => f[5] != null);
-  let hudLayer: ClipLayer | null = null;
+  let hudLayer: ((plugins: boolean) => ClipLayer) | null = null;
   let pointerLayer: ClipLayer | null = null;
   if (hasUi) {
     const lib = await import('@/lib/replay3d/hud');
     const assets = new lib.HudAssets(cache, replay.looks);
     const timeline = lib.hudTimeline(replay.frames);
-    hudLayer = (ctx, _cam, w, h, ms) => {
+    // What RuneLite's plugins drew on the interface: only with the segment's plugin overlays on.
+    const extras = lib.hudExtrasTimeline(replay.frames);
+    const hudOf = (plugins: boolean): ClipLayer => (ctx, _cam, w, h, ms) => {
       const t = tickPosition(playback, ms);
+      const ex = plugins && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       // Scaled to the frame's shorter reach so a tall video keeps the side panel to about a third of its width.
-      const layout = { width: w, height: h, scale: lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets };
+      const layout = { width: w, height: h, scale: lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets, extras: ex };
       lib.drawHud(ctx, lib.hudFrame(timeline, t), layout, t);
     };
+    const withExtras = hudOf(true);
+    const noExtras = hudOf(false);
+    hudLayer = (plugins) => (plugins ? withExtras : noExtras);
     // The recorded mouse and click crosses, where the live view puts them: over the recorded window
     // fitted into the frame (its whole interface when recorded, else its game view), in the cursor the
     // player had picked.
@@ -72,7 +78,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
     playback,
     layers: (hud, o) => {
       const out = [o?.plugins === false ? noPlugins : withPlugins];
-      if (hud && hudLayer) out.push(hudLayer);
+      if (hud && hudLayer) out.push(hudLayer(o?.plugins !== false));
       if (hud && o?.mouse && pointerLayer) out.push(pointerLayer);
       return out;
     },

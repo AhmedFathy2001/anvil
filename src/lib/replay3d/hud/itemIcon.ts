@@ -350,7 +350,7 @@ export function shadow(s: PixelSprite, color = SHADOW): void {
  * One 36x32 inventory icon (no stack number). Undefined when the item has no model. `qty` picks the
  * stack variant. Throws MissingGroupError when its configs or models weren't prefetched.
  */
-export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { inner?: boolean } = {}): PixelSprite | undefined {
+export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { inner?: boolean; noShadow?: boolean } = {}): PixelSprite | undefined {
   const spec = iconSpec(cache, id, qty);
   const model = iconModel(cache, spec);
   if (!model) return undefined;
@@ -360,7 +360,7 @@ export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { 
   rasterModel(cache, model, spec.view, zoom, dst);
   if (!opts.inner) {
     outline(dst);
-    shadow(dst);
+    if (!opts.noShadow) shadow(dst);
   }
   if (spec.noteOf !== undefined && !opts.inner) {
     const inner = renderItemIcon(cache, spec.noteOf, 10, { inner: true });

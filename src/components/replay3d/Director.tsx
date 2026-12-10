@@ -41,7 +41,7 @@ import {
   type EncodedClip,
   type Quality,
 } from '@/lib/replay3d/export';
-import type { HudAssets, HudState } from '@/lib/replay3d/hud';
+import type { HudAssets, HudExtras, HudState } from '@/lib/replay3d/hud';
 import { drawOverlay, END_CARD_MS, pageFonts, type Branding, type MomentCard } from '@/lib/replay3d/overlay';
 
 import Timeline, { formatClock } from './Timeline';
@@ -103,12 +103,12 @@ export default function Director({ view, replay, playback: given, cache, subject
   const duration = given?.duration ?? clipDuration(frames);
   const playback = useMemo(() => (given ? fromPlayback(given) : stubPlayback(frames, duration, (i) => showFrame(view, replay, i))), [given, frames, duration, view, replay]);
   const hasUi = !!cache && !!given && frames.some((f) => f[5] != null);
-  const [hud, setHud] = useState<{ lib: typeof import('@/lib/replay3d/hud'); assets: HudAssets; timeline: HudState[] } | null>(null);
+  const [hud, setHud] = useState<{ lib: typeof import('@/lib/replay3d/hud'); assets: HudAssets; timeline: HudState[]; extras: HudExtras[] | null } | null>(null);
   useEffect(() => {
     if (!hasUi || !cache) return;
     let gone = false;
     void import('@/lib/replay3d/hud').then((lib) => {
-      if (!gone) setHud({ lib, assets: new lib.HudAssets(cache, replay.looks), timeline: lib.hudTimeline(frames) });
+      if (!gone) setHud({ lib, assets: new lib.HudAssets(cache, replay.looks), timeline: lib.hudTimeline(frames), extras: lib.hudExtrasTimeline(frames) });
     });
     return () => {
       gone = true;
@@ -151,7 +151,9 @@ export default function Director({ view, replay, playback: given, cache, subject
       out.push((ctx, _cam, w, h, ms) => {
         const t = tickPosition(given, ms);
         // Scaled to the frame's shorter reach so a tall clip keeps the side panel to about a third of its width.
-        const layout = { width: w, height: h, scale: hud.lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets: hud.assets };
+        // RuneLite's plugin extras on the interface, as the playback's own plugin overlays are drawn (its switch).
+        const extras = given.pluginOverlaysOn ? (hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null) : null;
+        const layout = { width: w, height: h, scale: hud.lib.hudScaleFor(Math.min(h, w * 1.2)), tab: 'inventory' as const, assets: hud.assets, extras };
         hud.lib.drawHud(ctx, hud.lib.hudFrame(hud.timeline, t), layout, t);
       });
     }
