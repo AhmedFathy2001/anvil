@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
-import { serverNpcNames } from '@/lib/studio/npcNames';
+import { serverNpcInfo } from '@/lib/studio/npcNames';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -47,7 +47,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   const parsed = parseReplay(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
-  const sum = chunkSummary(parsed, t.startMs, { npcName: await serverNpcNames() });
+  const npcInfo = await serverNpcInfo();
+  const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
 
   return db.transaction(async (tx) => {
@@ -194,12 +195,13 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
       .select({ seq: replaySessionChunks.seq, data: replaySessionChunks.data })
       .from(replaySessionChunks)
       .where(and(eq(replaySessionChunks.sessionId, id), inArray(replaySessionChunks.seq, stale.map((c) => c.seq))));
-    const npcName = await serverNpcNames();
+    const npcInfo = await serverNpcInfo();
+    const npcName = (id: number) => npcInfo(id)?.name ?? null;
     for (const d of data) {
       const c = chunks.find((x) => x.seq === d.seq);
       if (!c) continue;
       const r = parseReplay(d.data) as LooseReplay | null;
-      const sum = r ? chunkSummary(r, start, { npcName }) : null;
+      const sum = r ? chunkSummary(r, start, { npcName, npcInfo }) : null;
       // One that can't be read again keeps what it has, marked so it isn't tried on every visit.
       c.moments = sum && typeof sum !== 'string' ? sum.moments : [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), [c.fromMs, 'v', '', MOMENTS_VERSION]];
       await db.update(replaySessionChunks).set({ moments: c.moments }).where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, d.seq)));

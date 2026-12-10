@@ -270,6 +270,33 @@ export function replayNeeds(
 export type PlannerFrame = [number, number, ReplayActor[], unknown[], unknown[], ...unknown[]];
 
 /**
+ * Where the recording player spent the most ticks without moving further than `jump` tiles in one
+ * tick (a teleport, or a raid's next room, which is a new instance far off): that stretch's box of
+ * tiles [x0, y0, x1, y1], how far around it still counts (`jump`) and the plane it began on, or null
+ * without the player.
+ */
+export function mainStay(frames: readonly PlannerFrame[], jump: number): [number, number, number, number, number, number] | null {
+  type Stay = { box: [number, number, number, number]; n: number; plane: number };
+  let best: Stay | null = null;
+  let cur: Stay | null = null;
+  let px = 0;
+  let py = 0;
+  for (const f of frames) {
+    const me = f[2]?.find((a) => a[0] === 'me');
+    if (!me || !(me[2] >= 0) || !(me[3] >= 0)) continue;
+    const x = me[2] >> 7;
+    const y = me[3] >> 7;
+    if (!cur || Math.max(Math.abs(x - px), Math.abs(y - py)) > jump) cur = { box: [x, y, x, y], n: 0, plane: f[1] };
+    cur.box = [Math.min(cur.box[0], x), Math.min(cur.box[1], y), Math.max(cur.box[2], x), Math.max(cur.box[3], y)];
+    cur.n++;
+    if (!best || cur.n > best.n) best = cur;
+    px = x;
+    py = y;
+  }
+  return best ? [...best.box, jump, best.plane] : null;
+}
+
+/**
  * What a whole replay needs to play: every tick's actors, their animations, poses and spot
  * animations, and every projectile's spotanim. The area is centred on the box every actor (and
  * projectile tile) stays in, at least `radius` tiles out and at most `maxRadius`, on the first
@@ -285,7 +312,11 @@ export function replayNeedsAll(
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
+  const stay = mainStay(frames, maxRadius * 2);
   const grow = (tx: number, ty: number) => {
+    // Only what is near where the recording player spent most of the replay: a teleport or a new
+    // instance (a raid's next room) is far away, and the area can't hold both.
+    if (stay && (tx < stay[0] - stay[4] || tx > stay[2] + stay[4] || ty < stay[1] - stay[4] || ty > stay[3] + stay[4])) return;
     x0 = Math.min(x0, tx);
     y0 = Math.min(y0, ty);
     x1 = Math.max(x1, tx);
@@ -324,7 +355,7 @@ export function replayNeedsAll(
     area = { x: me ? me[2] >> 7 : 0, y: me ? me[3] >> 7 : 0, plane: frames[0]?.[1] ?? 0, radius };
   } else {
     const half = Math.ceil(Math.max(x1 - x0, y1 - y0) / 2) + margin;
-    area = { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2), plane: frames[0][1], radius: Math.min(maxRadius, Math.max(radius, half)) };
+    area = { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2), plane: stay ? stay[5] : frames[0][1], radius: Math.min(maxRadius, Math.max(radius, half)) };
   }
   const parsed: PlayerLooks[] = [];
   const seen = new Set<string>();

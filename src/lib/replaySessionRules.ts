@@ -39,6 +39,27 @@ const CHUNK_MOMENTS_MAX = 60;
 /** A hit worth a mark on the session's overview (smaller ones show inside a loaded window). */
 const BIG_HIT = 40;
 
+/** What the cache says of an NPC, for whether its fall is a session moment. */
+export interface NpcInfo {
+  name: string | null;
+  combatLevel: number;
+  hitpoints: number;
+}
+
+/** An NPC this strong (combat level) or this tough (hitpoints) going down is a moment: bosses, not a raid room's crowd. */
+export const NOTABLE_NPC_LEVEL = 200;
+export const NOTABLE_NPC_HITPOINTS = 400;
+
+/**
+ * Whether an NPC's fall is worth a session moment: a boss or something as strong, not the dozens of
+ * monsters a raid room or a slayer task brings down a minute (those stay on the studio's Kills filter).
+ * An NPC the cache can't tell about counts (better a moment too many than a boss missed).
+ */
+export function notableNpc(info: NpcInfo | null | undefined): boolean {
+  if (!info) return true;
+  return info.combatLevel >= NOTABLE_NPC_LEVEL || info.hitpoints >= NOTABLE_NPC_HITPOINTS;
+}
+
 export const SESSION_RAIDS = {
   toa: 'Tombs of Amascut',
   'toa-entry': 'Tombs of Amascut (Entry)',
@@ -142,10 +163,11 @@ export function sessionAreas(chunkMoments: readonly unknown[], startMs: number):
 export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) && moments.some((m) => Array.isArray(m) && m[1] === 'area');
 
 /**
- * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell.
+ * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell;
+ * 3 keeps NPC kills only for notable NPCs (notableNpc).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 2;
+export const MOMENTS_VERSION = 3;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -157,7 +179,7 @@ export const momentsCurrent = (moments: unknown): boolean =>
  * (each tick's ms a number, in order) inside the session's 4 hours, and its notable moments
  * (kills, deaths, drops, level-ups, big hits). A string says why it is refused.
  */
-export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOptions, 'npcName'> = {}): ChunkSummary | string {
+export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOptions, 'npcName'> & { npcInfo?: (id: number) => NpcInfo | null } = {}): ChunkSummary | string {
   if (!Array.isArray(r.frames) || !r.frames.length) return 'No ticks';
   let prev = -Infinity;
   for (const f of r.frames) {
@@ -174,7 +196,12 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
   const moments: SessionMoment[] = [];
   // A death already showing on the first tick was marked by the chunk before.
   for (const e of replayEvents(r.frames, { npcName: opts.npcName, countOpening: false })) {
-    const keep = e.kind === 'kill' || e.kind === 'death' || e.kind === 'drop' || e.kind === 'level' || (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
+    const keep =
+      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc)))) ||
+      e.kind === 'death' ||
+      e.kind === 'drop' ||
+      e.kind === 'level' ||
+      (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
     if (!keep) continue;
     moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
