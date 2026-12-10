@@ -35,8 +35,13 @@ export interface NpcIndicators {
   patterns: RegExp[];
   colour: Argb;
   fill: Argb;
+  /** Stroke width (a float, as BasicStroke takes it; the outline takes it as a whole number). */
   border: number;
+  /** The outline's feather, 0-4. */
+  feather: number;
   names: boolean;
+  /** Names beside the minimap dots (the minimap is drawn by the HUD). */
+  minimapNames: boolean;
   styles: ReadonlySet<NpcStyle>;
   ignoreDead: boolean;
   ignorePets: boolean;
@@ -142,6 +147,93 @@ export interface PluginSettings {
   bars: StatusBars | null;
   /** RuneLite's GPU plugin, while it was on (newer recordings). */
   gpu: GpuSettings | null;
+  /** The hub plugin Radius Markers (group "radiusmarkers"). */
+  radius: RadiusMarkers | null;
+  /** NPC Aggression Timer (group "npcUnaggroArea"). */
+  aggro: AggroArea | null;
+  /** Opponent Information (group "opponentinfo"). */
+  opponent: OpponentInfo | null;
+  /** The hub plugin Monster HP Percentage (group "MonsterHP"). */
+  monsterHp: MonsterHp | null;
+}
+
+export const ATTACK_TYPES = ['MELEE', 'HALBERD', 'MAGIC', 'RANGED'] as const;
+
+/** One radius marker as the plugin stores it (RadiusMarker), its derived radii worked out (ColourRadiusMarker). */
+export interface RadiusMarker {
+  name: string;
+  visible: boolean;
+  plane: number;
+  spawnX: number;
+  spawnY: number;
+  npcId: number;
+  attackType: (typeof ATTACK_TYPES)[number];
+  spawn: { colour: Argb; visible: boolean };
+  wander: { radius: number; colour: Argb; visible: boolean };
+  max: { radius: number; colour: Argb; visible: boolean };
+  /** max + attack radius. */
+  aggression: { radius: number; colour: Argb; visible: boolean };
+  /** max + 11. */
+  retreat: { radius: number; colour: Argb; visible: boolean };
+  attack: { radius: number; colour: Argb; visible: boolean };
+  hunt: { radius: number; colour: Argb; visible: boolean };
+  interaction: { radius: number; colour: Argb; visible: boolean };
+}
+
+export interface RadiusMarkers {
+  markers: RadiusMarker[];
+  border: number;
+  include: { wander: boolean; max: boolean; aggression: boolean; retreat: boolean; attack: boolean; hunt: boolean; interaction: boolean };
+}
+
+export interface AggroArea {
+  alwaysActive: boolean;
+  patterns: RegExp[];
+  lines: boolean;
+  aggroColour: Argb;
+  unaggroColour: Argb | null;
+  hideOutOfCombat: boolean;
+  /** The safe-area centres (world tiles), when the account's stored ones were recorded. */
+  centres: { x: number; y: number; plane: number }[];
+}
+
+export const HP_STYLES = ['HITPOINTS', 'PERCENTAGE', 'BOTH'] as const;
+
+export interface OpponentInfo {
+  style: (typeof HP_STYLES)[number];
+  overlay: boolean;
+}
+
+export interface MonsterHp {
+  show: boolean;
+  /** Lower-cased names/ids listed, each with its rule (":n" numeric, ":p" percentage, a number: threshold). */
+  names: { pattern: RegExp; display: 'DEFAULT' | 'NUMERIC' | 'PERCENTAGE'; threshold: number | null }[];
+  ids: { id: number; display: 'DEFAULT' | 'NUMERIC' | 'PERCENTAGE'; threshold: number | null }[];
+  showAll: boolean;
+  blacklist: RegExp[];
+  hideFull: boolean;
+  normalColour: Argb;
+  useLow: boolean;
+  lowThreshold: number;
+  lowColour: Argb;
+  aboveBar: boolean;
+  height: number;
+  hideDeath: boolean;
+  stack: boolean;
+  decimals: number;
+  /** A system font by name (null: the RuneScape fonts). */
+  font: string | null;
+  fontStyle: 'DEFAULT' | 'BOLD' | 'ITALICS' | 'BOLD_ITALICS';
+  fontSize: number;
+  numeric: boolean;
+  background: 'OFF' | 'SHADOW' | 'OUTLINE';
+  shadow: number;
+  outline: number;
+  outlineColour: Argb;
+  gradient: boolean;
+  gradientA: Argb;
+  gradientB: Argb;
+  percent: boolean;
 }
 
 /** The GPU plugin's settings that change what the scene shows: draw distance and fog depth (tiles), and the rest as set. */
@@ -157,7 +249,22 @@ export interface GpuSettings {
   colourBlind: string;
 }
 
-export const NO_PLUGINS: PluginSettings = { ground: null, npcs: null, tiles: null, objects: null, cursor: null, tags: null, charges: null, pouch: null, bars: null, gpu: null };
+export const NO_PLUGINS: PluginSettings = {
+  ground: null,
+  npcs: null,
+  tiles: null,
+  objects: null,
+  cursor: null,
+  tags: null,
+  charges: null,
+  pouch: null,
+  bars: null,
+  gpu: null,
+  radius: null,
+  aggro: null,
+  opponent: null,
+  monsterHp: null,
+};
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
 
@@ -185,7 +292,7 @@ const MAX_VALUE = 200_000;
 const MAX_MARKS = 4000;
 const MAX_LABEL = 40;
 const MAX_PATTERNS = 200;
-const MAX_PATTERN = 64;
+const MAX_PATTERN = 120;
 const MAX_IDS = 500;
 
 const OPAQUE = 0xff000000;
@@ -249,9 +356,13 @@ export function wildcard(p: string): RegExp | null {
   return new RegExp(`^${body}$`, 'i');
 }
 
-/** Whether a name matches any pattern. Tags in the name (<col=...>) are dropped first, as RuneLite does. */
+/**
+ * Whether a name matches any pattern. The name is matched as the client has it, tags and all
+ * (NPC.getName() keeps <col=...>, with non-breaking spaces made plain), as RuneLite's WildcardMatcher
+ * sees it: a pattern added from the NPC's menu carries the tags too.
+ */
 export function matchesName(patterns: readonly RegExp[], name: string): boolean {
-  const n = name.replace(/<[^>]*>/g, '');
+  const n = name.replace(/\u00a0/g, ' ');
   return patterns.some((p) => p.test(n));
 }
 
@@ -327,8 +438,10 @@ function npcIndicators(m: Map<string, string>): NpcIndicators | null {
     patterns,
     colour: colourOr(g('npcColor'), CYAN),
     fill: colourOr(g('fillColor'), argb(20, 0, 255, 255)),
-    border: num(g('borderWidth'), 2, 0, 10),
+    border: num(g('borderWidth'), 2, 0, 50),
+    feather: Math.trunc(num(g('outlineFeather'), 0, 0, 4)),
     names: bool(g('drawNames'), false),
+    minimapNames: bool(g('drawMinimapNames'), false),
     styles,
     ignoreDead: bool(g('ignoreDeadNpcs'), true),
     ignorePets: bool(g('ignorePets'), true),
@@ -454,6 +567,188 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     pouch: runePouch(m),
     bars: statusBars(m),
     gpu: gpuSettings(m),
+    radius: radiusMarkers(m),
+    aggro: aggroArea(m),
+    opponent: opponentInfo(m),
+    monsterHp: monsterHp(m),
+  };
+}
+
+const MAX_RADIUS_MARKERS = 500;
+
+/** Radius Markers: the markers list (gson JSON under "markers"), dropping the ones the plugin drops (RadiusMarker.isInvalid). */
+function radiusMarkers(m: Map<string, string>): RadiusMarkers | null {
+  if (!m.has('radiusmarkers')) return null;
+  const g = (k: string) => m.get(`radiusmarkers.${k}`);
+  let list: unknown = [];
+  try {
+    list = JSON.parse(g('markers') ?? '[]');
+  } catch {
+    list = [];
+  }
+  const markers: RadiusMarker[] = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (markers.length >= MAX_RADIUS_MARKERS) break;
+    if (!raw || typeof raw !== 'object') continue;
+    const o = raw as Record<string, unknown>;
+    const c = (k: string) => parseColour(o[k]);
+    const r = (k: string) => int(o[k], -1000, 1000) ?? 0;
+    const v = (k: string) => o[k] === true;
+    const colours = ['spawnColour', 'wanderColour', 'maxColour', 'aggressionColour', 'retreatInteractionColour', 'attackColour', 'huntColour', 'interactionColour'].map(c);
+    const id = typeof o.id === 'number' ? o.id : 0;
+    const attackType = (ATTACK_TYPES as readonly string[]).includes(o.attackType as string) ? (o.attackType as RadiusMarker['attackType']) : null;
+    if (!(id > 0) || typeof o.name !== 'string' || colours.some((x) => x == null) || !attackType) continue;
+    const [spawn, wander, max, aggression, retreat, attack, hunt, interaction] = colours as Argb[];
+    const maxR = r('maxRadius');
+    markers.push({
+      name: text(o.name, MAX_LABEL) ?? '',
+      visible: v('visible'),
+      plane: int(o.z, 0, 3) ?? 0,
+      spawnX: int(o.spawnX, 0, 0x7fff) ?? 0,
+      spawnY: int(o.spawnY, 0, 0x7fff) ?? 0,
+      npcId: int(o.npcId, -1, 1 << 20) ?? -1,
+      attackType,
+      spawn: { colour: spawn, visible: v('spawnVisible') },
+      wander: { radius: r('wanderRadius'), colour: wander, visible: v('wanderVisible') },
+      max: { radius: maxR, colour: max, visible: v('maxVisible') },
+      aggression: { radius: maxR + r('attackRadius'), colour: aggression, visible: v('aggressionVisible') },
+      retreat: { radius: maxR + 11, colour: retreat, visible: v('retreatInteractionVisible') },
+      attack: { radius: r('attackRadius'), colour: attack, visible: v('attackVisible') },
+      hunt: { radius: r('huntRadius'), colour: hunt, visible: v('huntVisible') },
+      interaction: { radius: r('interactionRadius'), colour: interaction, visible: v('interactionVisible') },
+    });
+  }
+  return {
+    markers,
+    border: Math.trunc(num(g('borderWidth'), 3, 0, 50)),
+    include: {
+      wander: bool(g('includeWanderRange'), true),
+      max: bool(g('includeMaxRange'), true),
+      aggression: bool(g('includeAggressionRange'), true),
+      retreat: bool(g('includeRetreatInteractionRange'), false),
+      attack: bool(g('includeAttackRange'), true),
+      hunt: bool(g('includeHuntRange'), false),
+      interaction: bool(g('includeInteractionRange'), false),
+    },
+  };
+}
+
+/** A stored "x:y:plane" world point (WorldPoint's config form). */
+function worldPoint(v: string | undefined): { x: number; y: number; plane: number } | null {
+  const p = /^(\d{1,5}):(\d{1,5}):([0-3])$/.exec(v?.trim() ?? '');
+  return p ? { x: Number(p[1]), y: Number(p[2]), plane: Number(p[3]) } : null;
+}
+
+/** NPC Aggression Timer: its settings, and the safe-area centres when the account's (RS profile) ones were recorded. */
+function aggroArea(m: Map<string, string>): AggroArea | null {
+  if (!m.has('npcUnaggroArea')) return null;
+  const g = (k: string) => m.get(`npcUnaggroArea.${k}`);
+  const patterns: RegExp[] = [];
+  for (const p of (g('npcUnaggroNames') ?? '').slice(0, MAX_PATTERNS * MAX_PATTERN).split(',')) {
+    if (patterns.length >= MAX_PATTERNS) break;
+    const r = wildcard(p);
+    if (r) patterns.push(r);
+  }
+  const centres: AggroArea['centres'] = [];
+  for (const k of ['center1', 'center2']) {
+    const c = worldPoint(g(k));
+    if (c) centres.push(c);
+  }
+  const unaggro = g('npcUnaggroAreaColor');
+  return {
+    alwaysActive: bool(g('npcUnaggroAlwaysActive'), false),
+    patterns,
+    lines: bool(g('npcUnaggroShowAreaLines'), false),
+    aggroColour: colourOr(g('npcAggroAreaColor'), 0x64ffff00),
+    unaggroColour: unaggro === '' ? null : colourOr(unaggro, YELLOW),
+    hideOutOfCombat: bool(g('hideIfOutOfCombat'), false),
+    centres,
+  };
+}
+
+function opponentInfo(m: Map<string, string>): OpponentInfo | null {
+  if (!m.has('opponentinfo')) return null;
+  const style = m.get('opponentinfo.hitpointsDisplayStyle') ?? '';
+  return {
+    style: (HP_STYLES as readonly string[]).includes(style) ? (style as OpponentInfo['style']) : 'HITPOINTS',
+    overlay: bool(m.get('opponentinfo.showOpponentHealthOverlay'), true),
+  };
+}
+
+type HpDisplay = MonsterHp['names'][number]['display'];
+
+/** One Monster HP list entry ("name:n:10"): its name or id and rule (MonsterHPPlugin.getNpcRule). */
+function hpRule(raw: string): { name: string; display: HpDisplay; threshold: number | null } {
+  const parts = raw.split(':');
+  let display: HpDisplay = 'DEFAULT';
+  let threshold: number | null = null;
+  for (let i = 1; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.toLowerCase() === 'n') display = 'NUMERIC';
+    else if (p.toLowerCase() === 'p') display = 'PERCENTAGE';
+    else if (/^[+-]?\d{1,9}$/.test(p)) threshold = Number(p);
+  }
+  return { name: parts[0] ?? '', display, threshold };
+}
+
+/** Text.fromCSV of a lower-cased list. */
+const csv = (v: string | undefined) =>
+  (v ?? '')
+    .toLowerCase()
+    .slice(0, MAX_PATTERNS * MAX_PATTERN)
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, MAX_PATTERNS);
+
+function monsterHp(m: Map<string, string>): MonsterHp | null {
+  if (!m.has('MonsterHP')) return null;
+  const g = (k: string) => m.get(`MonsterHP.${k}`);
+  const names: MonsterHp['names'] = [];
+  for (const raw of csv(g('npcToShowHp'))) {
+    const r = hpRule(raw);
+    const pattern = wildcard(r.name || raw);
+    if (pattern) names.push({ pattern, display: r.display, threshold: r.threshold });
+  }
+  const ids: MonsterHp['ids'] = [];
+  for (const raw of csv(g('npcIdToShowHp'))) {
+    const r = hpRule(raw);
+    if (/^\d{1,7}$/.test(r.name)) ids.push({ id: Number(r.name), display: r.display, threshold: r.threshold });
+  }
+  const blacklist = csv(g('npcShowAllBlacklist'))
+    .map((p) => wildcard(p))
+    .filter((r): r is RegExp => r != null);
+  const pick = <T extends string>(v: string | undefined, all: readonly T[], d: T): T => ((all as readonly string[]).includes(v ?? '') ? (v as T) : d);
+  const custom = bool(g('customFont'), true);
+  const fontName = (g('fontName') ?? 'roboto').trim();
+  return {
+    show: bool(g('showOverlay'), true),
+    names,
+    ids,
+    showAll: bool(g('npcShowAll'), false),
+    blacklist,
+    hideFull: bool(g('npcHideFull'), false),
+    normalColour: colourOr(g('normalHPColor'), (OPAQUE | 0x00ff00) >>> 0),
+    useLow: bool(g('useLowHP'), true),
+    lowThreshold: Math.trunc(num(g('lowHPThreshold'), 25, -1e6, 1e6)),
+    lowColour: colourOr(g('lowHPColor'), (OPAQUE | 0xff0000) >>> 0),
+    aboveBar: bool(g('aboveHPBar'), true),
+    height: Math.trunc(num(g('HPHeight'), 50, -2000, 2000)),
+    hideDeath: bool(g('hideDeath'), false),
+    stack: bool(g('stackHp'), false),
+    decimals: Math.trunc(num(g('decimalHp'), 0, 0, 2)),
+    font: custom && fontName && /^[\w .-]{1,40}$/.test(fontName) ? fontName : null,
+    fontStyle: pick(g('fontStyle'), ['DEFAULT', 'BOLD', 'ITALICS', 'BOLD_ITALICS'] as const, 'DEFAULT'),
+    fontSize: Math.trunc(num(g('fontSize'), 15, 1, 72)),
+    numeric: bool(g('numericHealth'), false),
+    background: pick(g('fontBackground'), ['OFF', 'SHADOW', 'OUTLINE'] as const, 'SHADOW'),
+    shadow: Math.trunc(num(g('fontShadowSize'), 1, 0, 20)),
+    outline: Math.trunc(num(g('fontOutlineSize'), 4, 0, 20)),
+    outlineColour: colourOr(g('fontOutlineColor'), OPAQUE),
+    gradient: bool(g('gradientHP'), true),
+    gradientA: colourOr(g('gradientHPColorA'), (OPAQUE | 0x00ff00) >>> 0),
+    gradientB: colourOr(g('gradientHPColorB'), (OPAQUE | 0xff0000) >>> 0),
+    percent: bool(g('appendPercentSymbol'), false),
   };
 }
 

@@ -287,12 +287,14 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // panel hands you the misconfigured tile — landing on a 150-tile list and hunting for #48 is the
   // difference between fixing it now and fixing it later.
   const requestedTileId = searchParams.get('tile');
-  const openedFromUrl = useRef(false);
+  // The last ?tile= opened, so a new one (a territory region's "Edit challenge" link on this same
+  // page) opens too, while a re-render with the same one doesn't reopen a drawer you closed.
+  const openedFromUrl = useRef<string | null>(null);
   useEffect(() => {
-    if (openedFromUrl.current || !requestedTileId) return;
+    if (!requestedTileId || openedFromUrl.current === requestedTileId) return;
     const id = parseInt(requestedTileId, 10);
     if (!Number.isFinite(id)) return;
-    openedFromUrl.current = true;
+    openedFromUrl.current = requestedTileId;
     setViewMode((v) => (v === 'mode' ? v : 'cards'));
     setEditingTileId(id);
   }, [requestedTileId]);

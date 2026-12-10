@@ -99,6 +99,32 @@ RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk 
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: plugin overlays and health bars
+
+`src/lib/replay3d/overlays/` draws RuneLite's plugin overlays the way the plugins do, with logic ported
+from their sources:
+
+- `npcs.ts`: NPC Indicators' scene overlay (`NpcOverlay`: hull, tiles, outline, names, draw order),
+  `NpcUtil.isDying` and the outline of `ModelOutlineRenderer` (width and feather).
+- `health.ts`: the health bar config decoder (`HealthBarLoader`), Opponent Information's panel and
+  hitpoints text (`OpponentInfoOverlay`, `OpponentInfoPlugin`).
+- `radius.ts`: NPC Aggression Timer's lines (`NpcAggroAreaPlugin`, `NpcAggroAreaOverlay`).
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
+  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
+  `plugins/npcunaggroarea`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/HealthBarLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2016-2018, Adam <Adam@sigterm.info>; (c) 2018, Jordan Atwood;
+  (c) 2018-2021, Woox; (c) 2020, Trevor; (c) 2022, Jordan Atwood (same text as above, with those
+  copyright lines)
+
+`radius.ts` also ports the marker squares and their colours from the Radius Markers plugin on the
+RuneLite plugin hub, and `health.ts` the health text, colours and rules of the Monster HP Percentage
+plugin, so a replay draws them as the player saw them.
+
+- **Source:** Radius Markers by Skretzo — <https://github.com/Skretzo/runelite-plugins> (branch `radius-markers`); Monster HP
+  Percentage by lejeffe — <https://github.com/lejeffe/MonsterHP>
+- **Licence:** BSD-2-Clause, Copyright (c) 2021, Skretzo; Copyright (c) 2022, Le Jeffe (same text as above, with
+  those copyright lines)
+
 ---
 
 ## 3D replay viewer: map element decoder
@@ -213,3 +239,24 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+## 3D replay viewer: rune pouch overlay icons
+
+`src/lib/replay3d/hud/runeIcons.ts` holds the 11x11 rune icons of RuneLite's Rune Pouch plugin
+(`air_rune.png` ... `aether_rune.png`, as RGBA), and `src/lib/replay3d/hud/runelite.ts` places them as its
+`RunepouchOverlay` does, so the replay's rune pouch looks as RuneLite drew it.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/resources/net/runelite/client/plugins/runepouch/` and `runelite-client/src/main/java/net/runelite/client/plugins/runepouch/RunepouchOverlay.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Tyler <https://github.com/tylerthardy>; Copyright (c) 2022, Adam <Adam@sigterm.info> (same text as above, with
+  those copyright lines)
+
+## 3D replay viewer: Bank Tags tab sprites
+
+`src/lib/replay3d/hud/bankTagSprites.ts` holds the tab sprites of RuneLite's Bank Tags plugin
+(`tag-tab.png`, `tag-tab-active.png`, `up-arrow.png`, `down-arrow.png`, `new-tab.png`, as RGBA), by the
+negative sprite ids the plugin gives its widgets (`TabSprites`), so a recorded bank shows its tag tabs, the
+open one marked, as RuneLite drew them.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/resources/net/runelite/client/plugins/banktags/tabs/` and `runelite-client/src/main/java/net/runelite/client/plugins/banktags/tabs/TabSprites.java`
+- **Licence:** BSD-2-Clause, copyright the RuneLite contributors named in those files (same text as above,
+  with those copyright lines)

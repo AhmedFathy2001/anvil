@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/eventModes';
-import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+import { TERRITORY_STARTER_WORTH, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
 import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
 import { GAME_MODE_DEFAULTS } from '@/lib/quickCreate';
@@ -684,7 +684,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also
           // a scheduled board underneath: its rounds open the tiles (lib/gameModes/elimination).
           ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
-          ...(mode === 'territory' ? { rules: { territory: {} } } : {}),
+          ...(mode === 'territory' ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH } } } : {}),
           ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
           ...(mode === 'snakes' ? { rules: { snakes: {} } } : {}),
           ...(effectivePolicy && !gameMode

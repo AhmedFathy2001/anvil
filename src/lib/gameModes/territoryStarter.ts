@@ -11,6 +11,13 @@
 import type { TileCsvRow } from '@/lib/csvTiles';
 import { REGION_KEYS, type RegionKey, regionName } from '@/lib/gameModes/territoryMap';
 
+/**
+ * What the starter board's regions earn an hour when they differ from the board's base (1): the
+ * raid regions (Chambers of Xeric in Kourend, Theatre of Blood in Morytania, Tombs of Amascut in the
+ * desert) are worth 2, so the map has a few prizes worth fighting over.
+ */
+export const TERRITORY_STARTER_WORTH: Readonly<Partial<Record<RegionKey, number>>> = { kourend: 2, morytania: 2, desert: 2 };
+
 /** The regions in board order: row i of the starter board decides region i. */
 export const TERRITORY_REGION_ORDER: readonly RegionKey[] = REGION_KEYS;
 
