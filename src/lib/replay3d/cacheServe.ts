@@ -5,16 +5,30 @@
  * its file is missing (ENOENT) from a cache id that is really there; an unknown cache id is a plain
  * 404 and any other read error a 503 that nobody stores, so a passing disk hiccup is never cached
  * as "not in this cache".
+ *
+ * Builds (cacheVersions): every URL carries its build's id and a build's files never change, so
+ * browser and edge caching key on the build by themselves. Besides the files: `versions.json`, the
+ * list of builds (short-lived: a new build shows up within minutes), and `<id>/music.json`, a build's
+ * music table (forever, like its files). An id this server doesn't hold (yet: a copy that hasn't
+ * got a new build) is a 404 nobody stores.
  */
 import path from 'node:path';
 
 import { BATCH_MAX_BYTES, encodeBatchBody, parseBatchPath } from './cacheBatch';
-import { cacheFileRelPath, parseCacheFilePath } from './cachePaths';
+import { cacheFileRelPath, MUSIC_FILE, parseCacheFilePath, VERSIONS_FILE } from './cachePaths';
+import type { CacheVersions } from './cacheVersions';
 
 export interface CacheFs {
   read(file: string): Promise<Uint8Array>;
   /** Whether a file exists (the cache id's manifest.json). */
   exists(file: string): Promise<boolean>;
+}
+
+/** What the route answers besides files: the builds list, and a build's music table. */
+export interface CacheExtras {
+  versions?: () => Promise<CacheVersions | null>;
+  /** [row, track] pairs of a build the server holds (its folder is checked first). */
+  music?: (cacheId: number) => Promise<number[]>;
 }
 
 export interface CacheAnswer {
@@ -30,6 +44,14 @@ const cacheHeaders = (v: string): Record<string, string> => ({ 'Cache-Control': 
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 const notFound = (): CacheAnswer => ({ status: 404, headers: cacheHeaders(SHORT), body: 'Not found' });
+/** An id this server doesn't hold: maybe not yet, so not stored anywhere. */
+const unknownBuild = (): CacheAnswer => ({ status: 404, headers: NO_STORE, body: 'Not found' });
+/** The builds list: a minute in the browser and at the edge. */
+const LISTING = 'public, max-age=60, stale-while-revalidate=300';
+const json = (body: unknown, cache: Record<string, string>): CacheAnswer => {
+  const text = JSON.stringify(body);
+  return { status: 200, headers: { 'Content-Type': 'application/json', ...cache }, body: text };
+};
 const failed = (): CacheAnswer => ({ status: 503, headers: NO_STORE, body: 'Cache read failed' });
 const bytes = (body: Uint8Array, cache: Record<string, string>): CacheAnswer => ({
   status: 200,
@@ -59,15 +81,34 @@ async function cacheIdExists(fs: CacheFs, root: string, cacheId: number): Promis
 const READ_CONCURRENCY = 16;
 
 /** The answer for the path segments after /api/osrs-cache/ (raw, undecoded). */
-export async function serveCache(segments: readonly string[], root: string, fs: CacheFs): Promise<CacheAnswer> {
+export async function serveCache(segments: readonly string[], root: string, fs: CacheFs, extras: CacheExtras = {}): Promise<CacheAnswer> {
   root = path.resolve(root);
+  if (segments.length === 1 && segments[0] === VERSIONS_FILE) {
+    if (!extras.versions) return notFound();
+    try {
+      const set = await extras.versions();
+      return set ? json(set, cacheHeaders(LISTING)) : unknownBuild();
+    } catch {
+      return failed();
+    }
+  }
+  if (segments.length === 2 && segments[1] === MUSIC_FILE && /^(0|[1-9][0-9]{0,8})$/.test(segments[0])) {
+    const cacheId = Number(segments[0]);
+    if (!extras.music) return notFound();
+    if (!(await cacheIdExists(fs, root, cacheId))) return unknownBuild();
+    try {
+      return json(await extras.music(cacheId), cacheHeaders(YEAR));
+    } catch (e) {
+      return isMissing(e) ? notFound() : failed();
+    }
+  }
   if (segments[1] === 'batch') return serveBatch(segments, root, fs);
   const req = parseCacheFilePath(segments);
   if (!req) return notFound();
   const file = path.resolve(root, cacheFileRelPath(req));
   // Belt and braces: the parser only lets digits through, but the file must still sit under the root.
   if (!file.startsWith(root + path.sep)) return notFound();
-  if (!(await cacheIdExists(fs, root, req.cacheId))) return notFound();
+  if (!(await cacheIdExists(fs, root, req.cacheId))) return unknownBuild();
   try {
     return bytes(await fs.read(file), cacheHeaders(YEAR));
   } catch (e) {
@@ -80,7 +121,7 @@ async function serveBatch(segments: readonly string[], root: string, fs: CacheFs
   if (!req) return notFound();
   const files = req.refs.map(([index, group]) => path.resolve(root, cacheFileRelPath({ cacheId: req.cacheId, index, group })));
   if (files.some((f) => !f.startsWith(root + path.sep))) return notFound();
-  if (!(await cacheIdExists(fs, root, req.cacheId))) return notFound();
+  if (!(await cacheIdExists(fs, root, req.cacheId))) return unknownBuild();
   const parts: (Uint8Array | null | undefined)[] = new Array(files.length).fill(undefined);
   let next = 0;
   let total = 0;
