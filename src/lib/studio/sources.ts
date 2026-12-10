@@ -90,7 +90,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
     viewportCamera: (): THREE.PerspectiveCamera => {
       // Held, renderOnce only runs the before-render hooks: the playback's and the viewer's camera.
       r.renderOnce(performance.now());
-      r.controls.update();
+      if (r.controls.enabled) r.controls.update();
       r.camera.updateMatrixWorld();
       return r.camera;
     },

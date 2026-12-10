@@ -276,7 +276,10 @@ export class ReplayRenderer {
 
   renderOnce(now = performance.now()): void {
     for (const f of this.beforeRender) f(now);
-    this.controls.update();
+    // Only while the orbit controls drive the camera: switched off, something else placed it this frame
+    // (the player's recorded camera, a studio shot), and their update would turn it to face their
+    // target and pull it within their distance limits.
+    if (this.controls.enabled) this.controls.update();
     this.camera.updateMatrixWorld();
     for (const f of this.afterCamera) f(now);
     for (const f of this.beforeDraw) f(this.camera);

@@ -6,11 +6,13 @@ import { db } from '@/db';
 import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
 import { serverNpcInfo } from '@/lib/studio/npcNames';
+import { replayStamp } from '@/lib/replay3d/cacheVersions';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
   SESSION_CUTS_MAX,
   SESSION_RETENTION_MS,
+  sessionRaidAfter,
   SESSIONS_PER_DAY,
   SESSION_WINDOW_MAX_BYTES,
   SESSION_WINDOW_MAX_CHUNKS,
@@ -48,7 +50,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   const parsed = parseReplay(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
-  const npcInfo = await serverNpcInfo();
+  const npcInfo = await serverNpcInfo(replayStamp(parsed.frames as readonly (readonly unknown[])[]));
   const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
 
@@ -79,7 +81,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .returning({ seq: replaySessionChunks.seq });
     if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };
     // The raid as this chunk shows it (ToA's level, set after recording began), else the one the token names when none was.
-    const raid = sessionRaidOf(s.raid ?? t.raid, [sum.moments]);
+    const raid = sessionRaidOf(sessionRaidAfter(s.raid, t.raid), [sum.moments]);
     await tx
       .update(replaySessions)
       .set({
@@ -199,12 +201,12 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
       .select({ seq: replaySessionChunks.seq, data: replaySessionChunks.data })
       .from(replaySessionChunks)
       .where(and(eq(replaySessionChunks.sessionId, id), inArray(replaySessionChunks.seq, stale.map((c) => c.seq))));
-    const npcInfo = await serverNpcInfo();
-    const npcName = (id: number) => npcInfo(id)?.name ?? null;
     for (const d of data) {
       const c = chunks.find((x) => x.seq === d.seq);
       if (!c) continue;
       const r = parseReplay(d.data) as LooseReplay | null;
+      const npcInfo = await serverNpcInfo(replayStamp(r?.frames as readonly (readonly unknown[])[] | undefined));
+      const npcName = (id: number) => npcInfo(id)?.name ?? null;
       const sum = r ? chunkSummary(r, start, { npcName, npcInfo }) : null;
       // One that can't be read again keeps what it has, marked so it isn't tried on every visit.
       c.moments = sum && typeof sum !== 'string' ? sum.moments : [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), [c.fromMs, 'v', '', MOMENTS_VERSION]];

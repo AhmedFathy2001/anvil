@@ -72,6 +72,17 @@ export const SESSION_RAIDS = {
 export type SessionRaid = keyof typeof SESSION_RAIDS;
 const isRaid = (v: string): v is SessionRaid => Object.prototype.hasOwnProperty.call(SESSION_RAIDS, v);
 
+/**
+ * A session's raid after a chunk naming `next` lands. Each chunk names the raid as the plugin knows
+ * it then (a ToA's level, which makes it Entry or not, is only set once the raid starts), and chunks
+ * land in any order, so: a session without one takes it; Entry turns into the full raid, never back.
+ */
+export function sessionRaidAfter(current: string | null, next: SessionRaid | null): string | null {
+  if (!next) return current;
+  if (!current) return next;
+  return current === `${next}-entry` ? next : current;
+}
+
 /** What a session is called in a list: its raid, else "Session". */
 export const sessionName = (raid: string | null | undefined): string => (raid && isRaid(raid) ? SESSION_RAIDS[raid] : 'Session');
 

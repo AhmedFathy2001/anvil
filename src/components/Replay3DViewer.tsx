@@ -226,7 +226,9 @@ export default function Replay3DViewer({
       const place0 = places.areas[0];
       const all = lib.replayNeedsAll(replay.frames, replay.looks);
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
-      const cache = new lib.ReplayCache(sh?.store ? { store: sh.store } : {});
+      // The game build it was recorded on (and newer ones for anything that build lacks); a session's
+      // viewers share what was already fetched from that build.
+      const cache = await lib.cacheForReplay(replay, abort.signal, sh?.store ? { store: sh.store } : {});
       if (sh) sh.store = cache.store;
       const store = cache.store;
       const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || replay.frames.some((f) => f[5] != null));

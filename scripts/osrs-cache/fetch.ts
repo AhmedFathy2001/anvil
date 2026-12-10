@@ -14,6 +14,9 @@
  * output for the pinned id is left alone, except that indexes added to SERVED_INDEXES since it was
  * written (e.g. 4 and 6, the replay sound) are extracted into it and the manifest updated, so a
  * deployed cache picks them up by running this again.
+ *
+ * This sets up the first build only. After it, scripts/osrs-cache/update.ts adds each new game build
+ * beside it (changed groups only, the rest hard-linked) and lists them in versions.json.
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
