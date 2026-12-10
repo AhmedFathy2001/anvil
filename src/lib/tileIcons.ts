@@ -300,8 +300,8 @@ export interface IconableTile {
 
 /**
  * Display icon URL for a tile: the explicit icon if an admin set one, else the first tracked
- * item, a skill icon for skill tiles, the boss/activity's signature reward for boss KC / kill /
- * timed tiles, coins for loot-value tiles. Null = no icon (e.g. manual tiles).
+ * item, a skill icon for skill tiles, the boss for kill / KC / speed-time tiles, a raid's signature
+ * reward for raid tiles, coins for loot-value tiles. Null = no icon (e.g. manual tiles).
  */
 export function deriveTileIcon(tile: IconableTile): string | null {
   // An admin-set wiki image URL still goes through our cache rather than being hotlinked.
@@ -312,8 +312,13 @@ export function deriveTileIcon(tile: IconableTile): string | null {
 
   const type = (tile.tileType ?? 'standard').toLowerCase();
   if (type === 'timed' || type === 'deathless') {
+    // A speed (or deathless) run wears the boss it is against, its hiscores sprite as RuneLite shows
+    // it: Olm for a CoX time, Jad for the Fight Caves. Content with no such sprite (a big picture
+    // only, like the Sepulchre lobby) keeps its signature reward.
+    const boss = activityImageUrl(tile.timedActivity);
+    if (boss && /_icon[^/]*\.png$/.test(boss)) return boss;
     const notable = notableItemFor(tile.timedActivity);
-    return notable != null ? itemIconUrl(notable) : null;
+    return notable != null ? itemIconUrl(notable) : boss;
   }
   // A raid tile (lib/tileConditions): its first raid's signature reward.
   if (type === 'raid') {
