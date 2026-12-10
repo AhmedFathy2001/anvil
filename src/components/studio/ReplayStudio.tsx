@@ -569,7 +569,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           ? L.seg.path
             ? pathPose(L.seg.path, ms)
             : null
-          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: ASPECT_RATIO[L.aspect] || el.clientWidth / Math.max(1, el.clientHeight) }, ms, preset);
+          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect] }, ms, preset);
       if (!pose) return;
       if (from) {
         const f = (performance.now() - t0) / CAMERA_BLEND_MS;
@@ -1486,7 +1486,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                   const on = seg ? seg.replayId === rid : rid === id;
                   return (
                     <div key={rid} aria-hidden={!on} className={on ? 'absolute inset-0' : 'pointer-events-none absolute left-[-10000px] top-0 h-[180px] w-[320px]'}>
-                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} />
+                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} frameAspect={ASPECT_RATIO[aspect]} />
                     </div>
                   );
                 })}

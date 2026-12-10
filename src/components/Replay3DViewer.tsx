@@ -1,6 +1,6 @@
 'use client';
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
 import SoundControls from '@/components/replay3d/SoundControls';
@@ -9,6 +9,8 @@ import { clanFetch } from '@/lib/clanFetch';
 import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
 import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
+import { boxOfAspect, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
+import { gameViews } from '@/lib/replay3d/gameView';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -65,6 +67,7 @@ export default function Replay3DViewer({
   autoplay = true,
   onScene,
   pointer,
+  frameAspect,
 }: {
   id: number;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
@@ -85,8 +88,35 @@ export default function Replay3DViewer({
    * in the game window's pixels, so a page that moves the camera off the player's own view hides them.
    */
   pointer?: () => boolean;
+  /**
+   * Fit the client into the largest box of this shape (width / height) in the view, as a video of that
+   * shape would (the studio's 9:16 and 1:1). Default: the whole view.
+   */
+  frameAspect?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const outer = useRef<HTMLDivElement>(null);
+  /** The client's canvas and its game view on it (client pixels), once the replay is in (clientFrame.ts). */
+  const [shape, setShape] = useState<{ client: readonly [number, number]; view: Rect } | null>(null);
+  /** Where the client sits in the view (CSS pixels): always its recorded size, scaled whole, black bars round it. */
+  const [frameAt, setFrameAt] = useState<Rect | null>(null);
+  useEffect(() => {
+    const el = outer.current;
+    if (!el || !shape) return;
+    const place = () => {
+      const b = boxOfAspect(el.clientWidth, el.clientHeight, frameAspect ?? 0);
+      const f = fitClient(b.w, b.h, shape.client);
+      const x = Math.round(b.x + f.x);
+      const y = Math.round(b.y + f.y);
+      const w = Math.max(1, Math.round(shape.client[0] * f.scale));
+      const h = Math.max(1, Math.round(shape.client[1] * f.scale));
+      setFrameAt((o) => (o && o.x === x && o.y === y && o.w === w && o.h === h ? o : { x, y, w, h }));
+    };
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [shape, frameAspect]);
   const overlayHost = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -160,6 +190,9 @@ export default function Replay3DViewer({
         setStatus({ kind: 'error', text: 'This replay has no ticks.' });
         return;
       }
+      // The client as recorded: the scene and the interface are laid out at its size, then fitted whole.
+      const client = clientSize(replay.frames);
+      setShape({ client, view: viewportIn(client, gameViews(replay.frames)[0]) });
 
       // One loading phase for everything the replay draws, with a running readout and a bar. Each
       // step's groups are only known once the step before has landed, so the bar gives every step a
@@ -458,6 +491,17 @@ export default function Replay3DViewer({
     pb.seek(((clientX - r.left) / r.width) * pb.duration);
   };
 
+  // The client's frame in the view, and its game view in the frame (the whole frame until the replay is in).
+  const frameStyle: CSSProperties = frameAt ? { left: frameAt.x, top: frameAt.y, width: frameAt.w, height: frameAt.h } : { inset: 0 };
+  const viewStyle: CSSProperties = shape
+    ? {
+        left: `${(shape.view.x / shape.client[0]) * 100}%`,
+        top: `${(shape.view.y / shape.client[1]) * 100}%`,
+        width: `${(shape.view.w / shape.client[0]) * 100}%`,
+        height: `${(shape.view.h / shape.client[1]) * 100}%`,
+      }
+    : { inset: 0, width: '100%', height: '100%' };
+
   const loadingVeil = status.kind === 'loading' && (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8">
       <p className="text-sm font-semibold text-white/80">Building the scene</p>
@@ -477,11 +521,13 @@ export default function Replay3DViewer({
 
   if (bare) {
     return (
-      <div className="relative h-full w-full">
-        <canvas ref={canvas} className="block h-full w-full bg-black/40" />
+      <div ref={outer} className="relative h-full w-full overflow-hidden bg-black">
+        <div className="absolute" style={frameStyle}>
+          <canvas ref={canvas} className="absolute block" style={viewStyle} />
+          <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
+        </div>
         {loadingVeil}
-        <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-        {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>
@@ -506,11 +552,13 @@ export default function Replay3DViewer({
   return (
     <>
       <div className={`rounded-xl border border-card-border bg-card-bg p-4 ${directing ? 'hidden' : ''}`}>
-        <div className={`relative ${status.kind === 'error' ? 'hidden' : ''}`}>
-          <canvas ref={canvas} className="block aspect-video w-full rounded-lg bg-black/40" />
+        <div ref={outer} className={`relative aspect-video w-full overflow-hidden rounded-lg bg-black ${status.kind === 'error' ? 'hidden' : ''}`}>
+          <div className="absolute" style={frameStyle}>
+            <canvas ref={canvas} className="absolute block" style={viewStyle} />
+            <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
+            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} />}
+          </div>
           {loadingVeil}
-          <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} />}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">
