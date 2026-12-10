@@ -1,25 +1,22 @@
 'use client';
 
-import { DEFAULT_AUTO_TEAM_COUNT, placementOf } from '@/lib/teamPlacement';
-import { tileWithPartIds } from '@/lib/combo';
 import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
 import BoardFilters from '@/components/BoardFilters';
-import TileDetailModal from '@/components/TileDetailModal';
+import StaffTileDrawer from './StaffTileDrawer';
 import MissionAdminPanel from '@/components/MissionAdminPanel';
 import MonthEndPanel from '@/components/MonthEndPanel';
 import StartProofAdminPanel from '@/components/StartProofAdminPanel';
 import CreditIntegrityPanel from '@/components/CreditIntegrityPanel';
 import FinalHourButton from '@/components/FinalHourButton';
 import { useEventStream, EventStreamData } from '@/hooks/useEventStream';
-import { isPointsMode, eventNoun, isLadderFormat, isTileRaceFormat } from '@/lib/utils';
+import { isPointsMode, isLadderFormat, isTileRaceFormat } from '@/lib/utils';
 import { isBranchingRoute, raceGraph } from '@/lib/raceRoutes';
 import { eventAxes, supportsMissions } from '@/lib/eventAxes';
-import { ProofsToCheck } from './EventNextStep';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
-import { eventStage, setupFacts, type EventStage, type StageCounts } from '@/lib/eventStage';
+import type { EventStage, StageCounts } from '@/lib/eventStage';
 import { findBoardProblems, type BoardProblem } from '@/lib/boardMisconfig';
 import { isPlaceholderTile } from '@/lib/placeholderTile';
 import { parseEventRules, tierBonusOnlyRules } from '@/lib/eventRules';
@@ -27,7 +24,7 @@ import LiveFixPanel from './LiveFixPanel';
 import type { RecordedTeamResult } from '@/lib/adminEventsOverview';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import ClanLink from '@/components/ClanLink';
-import { scoreTeams } from '@/lib/boardScoring';
+import { scoreTeams, type ModeBonus } from '@/lib/boardScoring';
 import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
 
@@ -55,6 +52,10 @@ interface Props {
   tierBands?: TierBand[];
   /** The clan has surveys switched on (Admin → Features). */
   surveyOn?: boolean;
+  /** A game mode's points per team (lib/gameModes modeBonusFor): battleship hits, territory hours. */
+  modeBonus?: ModeBonus | null;
+  /** Elimination: the round each knocked-out team went out in (a cut not undone). */
+  outRounds?: Record<number, number>;
   /** Finished events only: the archive card, shown under the wrap-up rather than after the board,
    *  which grows as it's scrolled and kept pushing the download out of reach. */
   archive?: React.ReactNode;
@@ -81,6 +82,8 @@ export default function OverviewClient({
   awards = [],
   tierBands = DEFAULT_TIER_BANDS,
   archive,
+  modeBonus = null,
+  outRounds,
 }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
@@ -118,7 +121,6 @@ export default function OverviewClient({
   }, [fetchSubmissions]);
 
   const pointsMode = isPointsMode(currentEvent.scoringMode);
-  const noun = eventNoun(currentEvent.format);
 
   // Standings, computed from the same rows the board draws, so they follow the live stream without
   // a second request. Mirrors lib/statStandings: optional tiles don't score, and a points board
@@ -132,6 +134,9 @@ export default function OverviewClient({
         completions: liveCompletions,
         teams,
         tierBands,
+        // The same mode points the event page adds (hits and sinks, regions held), or staff and
+        // players would see two different scores.
+        modeBonus,
       }).map((s) => [s.teamId, s]),
     );
     return teams
@@ -140,9 +145,11 @@ export default function OverviewClient({
         score: scored.get(team.id)?.score ?? 0,
         bonus: scored.get(team.id)?.bonusScore ?? 0,
         tiles: liveCompletions.filter((c) => c.teamId === team.id).length,
+        outRound: outRounds?.[team.id],
       }))
-      .sort((a, b) => b.score - a.score || a.team.name.localeCompare(b.team.name));
-  }, [teams, liveCompletions, localTiles, pointsMode, currentEvent.rules, tierBands]);
+      // Elimination: the teams still in come first; the knocked-out ones after, latest out first.
+      .sort((a, b) => (a.outRound ?? Infinity) < (b.outRound ?? Infinity) ? 1 : (a.outRound ?? Infinity) > (b.outRound ?? Infinity) ? -1 : b.score - a.score || a.team.name.localeCompare(b.team.name));
+  }, [teams, liveCompletions, localTiles, pointsMode, currentEvent.rules, tierBands, modeBonus, outRounds]);
 
   const topScore = standings[0]?.score ?? 0;
 
@@ -170,42 +177,12 @@ export default function OverviewClient({
   const hasStatTiles = useMemo(() => localTiles.some((t) => !!t.trackedStat), [localTiles]);
 
   // All-teams submission management from the board: click a tile to see/manage every team's proofs.
-  const teamNameById = useMemo(() => Object.fromEntries(teams.map((t) => [t.id, t.name])), [teams]);
   const selectedTile = localTiles.find((t) => t.id === selectedTileId) ?? null;
-  // A combo's proof is its parts' (lib/combo): without them a combo opened here showed none at all.
-  const selectedTileIds = tileWithPartIds(localTiles, selectedTileId);
-  const selectedTileSubmissions = selectedTileId ? submissions.filter((s) => selectedTileIds.has(s.tileId)) : [];
-  const selectedTileCompletedBy = selectedTileId
-    ? liveCompletions
-        .filter((c) => c.tileId === selectedTileId)
-        .map((c) => {
-          const t = teams.find((tm) => tm.id === c.teamId);
-          return { teamId: c.teamId, teamName: t?.name ?? 'Team', color: t?.color ?? '#888', completedAt: c.completedAt };
-        })
-    : [];
+  // Edit tile leaves for the Tiles page: load it while the panel is open, so the editor is not a wait.
+  useEffect(() => {
+    if (selectedTileId != null) router.prefetch(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTileId}`));
+  }, [selectedTileId, router, event.id]);
 
-  // Correcting a credit's amount in place: a clan admin sets any amount, a captain or team staff may
-  // only lower one (the route decides).
-  async function handleSetAmount(submissionId: number, amount: number) {
-    const res = await clanFetch(`/api/events/${event.id}/submissions?submissionId=${submissionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'set-amount', amount }),
-    });
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({}));
-      throw new Error(d.error || 'Could not change that amount.');
-    }
-    setSubmissions((list) => list.map((s) => (s.id === submissionId ? { ...s, amount } : s)));
-  }
-
-  async function deleteSubmission(submissionId: number, reason: string) {
-    await clanFetch(
-      `/api/events/${event.id}/submissions?submissionId=${submissionId}&reason=${encodeURIComponent(reason)}`,
-      { method: 'DELETE' },
-    );
-    setSubmissions((list) => list.filter((s) => s.id !== submissionId));
-  }
 
   // "What do I do next" is the guide strip above every tab of this event (./EventGuide, drawn by the
   // layout). It replaced the Next step panel that used to open this page.
@@ -215,7 +192,6 @@ export default function OverviewClient({
         <BuildHome
           event={currentEvent}
           counts={counts}
-          noun={noun}
           problems={problems}
           handTiles={handTiles}
           tiles={localTiles}
@@ -258,25 +234,11 @@ export default function OverviewClient({
       )}
       {stage === 'wrap' && archive}
 
-      {stage !== 'build' && (
-        <ProofsToCheck
-          eventId={event.id}
-          submissions={submissions}
-          tiles={localTiles}
-          teamNameById={teamNameById}
-          onChange={() => {
-            void fetchSubmissions();
-            // The guide strip counts flagged proofs on the server: let it catch up.
-            router.refresh();
-          }}
-          allHref={`/admin/events/${event.id}/proofs`}
-        />
-      )}
 
       {/* Missions and the starting shot are extras. Switched on, they're in use and stay out in the
           open (the starting shot becomes the review list once the event is live). Switched off, they
-          fold into one "Extras" row — on a first classic bingo they used to sit right under "Add your
-          tiles", two more things that looked required. A starting shot can't be added once the event
+          live under Settings, Rules (they used to sit right under "Add your tiles" on a first
+          classic bingo, two more things that looked required). A starting shot can't be added once the event
           has started, so it isn't offered then. Ladder month-end stays as it was. */}
       {stage !== 'wrap' && (missionOn || startProofOn) && (
         <>
@@ -289,27 +251,7 @@ export default function OverviewClient({
         <MonthEndPanel event={currentEvent} allowed={isLadderFormat(currentEvent.format)} />
       )}
 
-      {stage !== 'wrap' && ((!missionOn && missionsAllowed) || (!startProofOn && stage === 'build')) && (
-        <details className="group rounded-xl border border-card-border bg-card-bg">
-          <summary className="cursor-pointer list-none px-5 py-3.5 flex items-center justify-between gap-3">
-            <span>
-              <span className="font-semibold">Extras</span>
-              <span className="text-sm text-text-muted">
-                {' · '}
-                {[!missionOn && missionsAllowed && 'missions', !startProofOn && stage === 'build' && 'starting shot']
-                  .filter(Boolean)
-                  .join(', ')}{' '}
-                — optional, off
-              </span>
-            </span>
-            <span className="text-text-muted transition-transform group-open:rotate-90" aria-hidden="true">›</span>
-          </summary>
-          <div className="px-5 pb-5 space-y-6">
-            {!missionOn && missionsAllowed && <MissionAdminPanel event={currentEvent} tiles={localTiles} allowed />}
-            {!startProofOn && stage === 'build' && <StartProofAdminPanel event={currentEvent} />}
-          </div>
-        </details>
-      )}
+      {/* Switched off, missions and the starting shot are settings: Settings, Rules turns them on. */}
 
       {/* Kill credits the hiscores or the clock disagree with (lib/creditIntegrity). Renders nothing
           when the board adds up. */}
@@ -343,21 +285,18 @@ export default function OverviewClient({
       </div>
 
       {selectedTile && (
-        <TileDetailModal
-          tile={selectedTile}
-          submissions={selectedTileSubmissions}
-          completedBy={selectedTileCompletedBy}
-          ended={eventStage({ startDate: event.startDate ?? null, endDate: event.endDate ?? null, forceEndedAt: event.forceEndedAt ?? null }) === 'wrap'}
-          canSubmit={false}
-          canManage={true}
-          canToggle={false}
-          onDelete={deleteSubmission}
-          onSetAmount={handleSetAmount}
-          onMarked={fetchSubmissions}
-          onClose={() => setSelectedTileId(null)}
+        <StaffTileDrawer
           eventId={event.id}
-          teamNameById={teamNameById}
+          tile={selectedTile}
+          tiles={localTiles}
+          teams={teams.map((t) => ({ id: t.id, name: t.name, color: t.color ?? null }))}
+          completions={liveCompletions}
+          submissions={submissions}
+          onSubmissionsChange={fetchSubmissions}
+          ended={stage === 'wrap'}
           pointsMode={pointsMode}
+          onEdit={() => router.push(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTile.id}`))}
+          onClose={() => setSelectedTileId(null)}
         />
       )}
     </div>
@@ -371,14 +310,12 @@ export default function OverviewClient({
 function BuildHome({
   event,
   counts,
-  noun,
   problems,
   handTiles,
   tiles,
 }: {
   event: Event;
   counts: StageCounts;
-  noun: string;
   problems: BoardProblem[];
   handTiles: number;
   tiles: Tile[];
@@ -395,23 +332,9 @@ function BuildHome({
     const widest = Math.max(1, ...g.steps.map((s) => s.length));
     return `${g.steps.length} steps${widest > 1 ? `, up to ${widest} side by side` : ''}`;
   }, [race, tiles]);
-  // The same three facts the guide strip ticks its steps from (lib/eventStage setupFacts).
-  const { tilesDone, teamsDone, datesDone } = setupFacts(counts, { startDate: event.startDate ?? null });
-  const blocked = counts.blockers.length > 0;
 
+  // The guide strip above steps through tiles, sign-ups, teams and dates; this is what it doesn't check.
   const checks: CheckRow[] = [
-    {
-      done: tilesDone,
-      title: tilesDone ? `${counts.tileCount} tiles authored` : `${counts.tileCount} of ${counts.expectedTiles} tiles written`,
-      detail: tilesDone
-        ? 'The board is complete.'
-        : race
-          ? 'Click a tile on the race map and type its task, or paste a list.'
-          : 'Paste a list, draw from the library, or generate from the collection log.',
-      href: race ? `${base}/tiles?view=map` : `${base}/tiles`,
-      action: tilesDone ? 'Open the board' : 'Write tiles',
-      blocking: false,
-    },
     // A race's roads: optional (a straight road is a fine race), but say where they're laid out.
     ...(race
       ? [
@@ -463,67 +386,13 @@ function BuildHome({
           })(),
         ]
       : []),
-    (() => {
-      const placement = placementOf(event);
-      const fromSignups = counts.teamCount === 0 && (placement === 'auto' || placement === 'solo');
-      const teamWord = (n: number) => (n === 1 ? 'team' : 'teams');
-      const playerWord = (n: number) => (n === 1 ? 'player' : 'players');
-      return {
-        done: teamsDone,
-        title: fromSignups
-          ? 'Teams form as people sign up'
-          : counts.teamCount === 0
-            ? 'No teams yet'
-            : counts.assignedPlayers === 0
-              ? `${counts.teamCount} ${teamWord(counts.teamCount)}, nobody on one yet`
-              : `${counts.teamCount} ${teamWord(counts.teamCount)}, ${counts.assignedPlayers} ${playerWord(counts.assignedPlayers)} placed`,
-        detail: blocked
-          ? capitalise(counts.blockers[0])
-          : fromSignups
-            ? placement === 'solo'
-              ? 'Each person who signs up gets a team of their own.'
-              : `The first sign-ups are spread across ${event.teamCount ?? DEFAULT_AUTO_TEAM_COUNT} teams.`
-            : placement === 'draft'
-              ? 'Draft them, or assign straight from the roster.'
-              : 'People are placed when they sign up. You can still move anyone by hand.',
-        href: `${base}/teams`,
-        action: counts.teamCount === 0 && !fromSignups ? 'Set up teams' : event.draftStatus && event.draftStatus !== 'none' ? 'Open the draft' : 'Open teams',
-        blocking: blocked,
-      } satisfies CheckRow;
-    })(),
-    {
-      done: datesDone,
-      title: event.startDate
-        ? `Runs from ${new Date(event.startDate).toLocaleDateString()}`
-        : 'No dates set',
-      detail: event.startDate
-        ? event.endDate
-          ? 'Starts and ends on schedule.'
-          : 'Open-ended — it runs until you end it.'
-        : `The ${noun} can still be started by hand, but nothing is scheduled.`,
-      href: `${base}/settings#schedule`,
-      action: 'Edit dates',
-      blocking: false,
-    },
-    {
-      done: counts.pendingSignups === 0,
-      title:
-        counts.pendingSignups > 0
-          ? `${counts.pendingSignups} sign-up${counts.pendingSignups === 1 ? '' : 's'} waiting`
-          : `${counts.signupCount} signed up`,
-      detail: counts.pendingSignups > 0 ? 'Approve them so they can be put on a team.' : 'Nobody is waiting on a decision.',
-      href: `${base}/signups`,
-      // Sign-ups are open from the moment the event exists: this goes to the list, it switches nothing on.
-      action: 'Review sign-ups',
-      blocking: false,
-    },
     {
       done: !!event.tilesRevealed,
       title: event.tilesRevealed ? 'Tiles are visible to members' : 'Tiles are hidden from members',
       detail: event.tilesRevealed
         ? 'Members can read the board before it starts.'
         : 'Fine either way — just decide on purpose before the start.',
-      href: `${base}/settings/board#reveal`,
+      href: `${base}/settings#reveal`,
       action: 'Change',
       blocking: false,
     },
@@ -548,37 +417,15 @@ function BuildHome({
   return (
     <section className="border border-gold/30 rounded-xl bg-card-bg overflow-hidden">
       <div className="p-5 bg-gradient-to-br from-gold/[0.07] to-transparent">
-        {/* The guide strip above names the one next step; this is everything else, folded to a count
-            unless something is blocking the start. */}
-        <details open={blocked} className="group">
-          <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-            <h2 className="text-lg font-semibold flex items-center gap-2.5">
-              <span className="molten-bar" />
-              What is left before the start
-              <span className="text-sm font-normal text-text-muted">
-                {checks.filter((c) => c.done).length} of {checks.length} done
-              </span>
-            </h2>
-            <span className="flex items-center gap-2">
-              {blocked ? (
-                <span className="text-xs font-medium px-2 py-1 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30">
-                  {counts.blockers.length} blocking
-                </span>
-              ) : (
-                <span className="text-xs font-medium px-2 py-1 rounded-full bg-accent-green/15 text-accent-green-light border border-accent-green/30">
-                  Ready to go
-                </span>
-              )}
-              <span aria-hidden className="text-text-muted text-sm transition-transform group-open:rotate-90">▸</span>
-            </span>
-          </summary>
-
-          <div className="mt-4 space-y-2">
-            {checks.map((c) => (
-              <CheckRowView key={c.title} row={c} />
-            ))}
-          </div>
-        </details>
+        <h2 className="text-lg font-semibold flex items-center gap-2.5">
+          <span className="molten-bar" />
+          Worth checking before the start
+        </h2>
+        <div className="mt-4 space-y-2">
+          {checks.map((c) => (
+            <CheckRowView key={c.title} row={c} />
+          ))}
+        </div>
 
         {/* The "starting soon" heads-up tells every clan to get ready — not something to offer on a
             board with nothing on it or nobody to play it. */}
@@ -590,7 +437,7 @@ function BuildHome({
       </div>
 
       <div className="px-5 py-4 border-t border-card-border bg-black/10">
-        <p className="text-[13px] text-text-muted mb-2">Worth checking first</p>
+        <p className="text-[13px] text-text-muted mb-2">Handy before the start</p>
         <div className="flex flex-wrap gap-2">
           <QuietLink href={`/events/${event.id}`}>See the player&apos;s view ↗</QuietLink>
           <CopyLinkButton path={`/events/${event.id}/signup`} label="Copy sign-up link" />
@@ -675,7 +522,7 @@ function RunHome({
   counts: StageCounts;
   problems: BoardProblem[];
   hasStatTiles: boolean;
-  standings: { team: Team; score: number; bonus: number; tiles: number }[];
+  standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   topScore: number;
   pointsMode: boolean;
   streamConnected: boolean;
@@ -776,8 +623,8 @@ function RunHome({
         )}
 
         <div className="mt-4 pt-4 border-t border-card-border flex flex-wrap gap-2">
-          <QuietLink href={`${base}/stats`}>Stats</QuietLink>
-          <QuietLink href={`${base}/teams`}>Teams</QuietLink>
+          <QuietLink href={`/events/${event.id}/stats`}>Stats</QuietLink>
+          <QuietLink href={`${base}/players`}>Teams</QuietLink>
           <button
             type="button"
             onClick={forceEnd}
@@ -828,7 +675,7 @@ function WrapHome({
 }: {
   event: Event;
   counts: StageCounts;
-  standings: { team: Team; score: number; bonus: number; tiles: number }[];
+  standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   recorded: RecordedTeamResult[];
   awards: RecapAwardSummary[];
   pointsMode: boolean;
@@ -844,27 +691,6 @@ function WrapHome({
     ? recorded.slice(0, 3).map((r) => ({ id: r.teamId, name: r.name, score: r.points }))
     : standings.slice(0, 3).map((s) => ({ id: s.team.id, name: s.team.name, score: s.score }));
   const fromRecord = recorded.length > 0;
-
-  const router = useRouter();
-  const [cloning, setCloning] = useState(false);
-  async function runAgain() {
-    const ok = await confirm({
-      title: `Run "${event.name}" again?`,
-      body: 'A new event is created with the same settings, tiles and survey questions, and no teams, players or dates. You are taken straight to the copy.',
-      confirmLabel: 'Create the copy',
-      tone: 'gold',
-    });
-    if (!ok) return;
-    setCloning(true);
-    try {
-      const res = await clanFetch(`/api/events/${event.id}/clone`, { method: 'POST' });
-      if (!res.ok) return;
-      const { id } = await res.json();
-      router.push(clanUrl(`/admin/events/${id}`));
-    } finally {
-      setCloning(false);
-    }
-  }
 
   async function resume() {
     const ok = await confirm({
@@ -950,26 +776,13 @@ function WrapHome({
         </section>
       )}
 
-      {/* Everything left to do with a finished event, in one place. */}
+      {/* What there is to do with a finished event. Prizes are a step on the guide strip and a tab. */}
       <section className="border border-gold/30 rounded-xl bg-card-bg p-5">
-        <h2 className="text-lg font-bold flex items-center gap-2 mb-1">
+        <h2 className="text-lg font-bold flex items-center gap-2 mb-3">
           <span className="w-1 h-5 bg-gold rounded-full" />
-          Wrapping up
+          After the event
         </h2>
-        <p className="text-sm text-text-muted mb-3">Everything left to do with this event, top to bottom.</p>
         <ul className="divide-y divide-card-border/60">
-          <WrapRow
-            title="Pay the prizes"
-            detail={
-              counts.unpaidPayouts > 0
-                ? `${counts.unpaidPayouts} ${counts.unpaidPayouts === 1 ? 'prize is' : 'prizes are'} still owed. Mark each winner paid, with a screenshot.`
-                : counts.payoutCount > 0
-                  ? 'All paid. Nothing outstanding.'
-                  : 'No prizes set yet. Set who gets what, then mark each one paid.'
-            }
-            tone={counts.unpaidPayouts > 0 ? 'attn' : counts.payoutCount > 0 ? 'done' : undefined}
-            action={<QuietLink href={`${base}/payouts`}>{counts.unpaidPayouts > 0 ? 'Pay prizes' : counts.payoutCount > 0 ? 'See prizes' : 'Set prizes'}</QuietLink>}
-          />
           <WrapRow
             title="Send the recap"
             detail="The page that tells the story of the event. Share its link in your Discord."
@@ -994,40 +807,24 @@ function WrapHome({
                 ? `${awards.length} award${awards.length === 1 ? '' : 's'} worked out, plus the per-member breakdown.`
                 : 'The per-member breakdown behind the result.'
             }
-            action={<QuietLink href={`${base}/stats`}>See the stats</QuietLink>}
+            action={<QuietLink href={`/events/${event.id}/stats`}>See the stats</QuietLink>}
           />
-          <WrapRow
-            title="Run it again"
-            detail="Makes a copy with the same settings and tiles, and no teams, players or dates."
-            action={
-              <span className="flex flex-wrap gap-2">
+          {event.forceEndedAt && (
+            <WrapRow
+              title="Ended too early?"
+              detail="It goes back to running and members can submit against it again."
+              action={
                 <button
                   type="button"
-                  onClick={runAgain}
-                  disabled={cloning}
-                  className="px-2.5 py-1 text-xs rounded-lg border border-gold/40 text-gold bg-gold/10 hover:bg-gold/20 transition-colors disabled:opacity-50"
+                  onClick={resume}
+                  disabled={resuming}
+                  className="px-2.5 py-1 text-xs rounded-lg border border-accent-green/30 text-accent-green-light bg-accent-green/10 hover:bg-accent-green/20 transition-colors disabled:opacity-50"
                 >
-                  {cloning ? 'Copying…' : 'Run it again'}
+                  {resuming ? 'Resuming…' : 'Resume the event'}
                 </button>
-                <QuietLink href={`${base}/settings/more#clone`}>Save as a template</QuietLink>
-                {event.forceEndedAt && (
-                  <button
-                    type="button"
-                    onClick={resume}
-                    disabled={resuming}
-                    className="px-2.5 py-1 text-xs rounded-lg border border-accent-green/30 text-accent-green-light bg-accent-green/10 hover:bg-accent-green/20 transition-colors disabled:opacity-50"
-                  >
-                    {resuming ? 'Resuming…' : 'Resume the event'}
-                  </button>
-                )}
-              </span>
-            }
-          />
-          <WrapRow
-            title="Archive it"
-            detail="Proof screenshots are deleted 90 days after the end. Download the archive to keep them."
-            action={<a href="#archive" className="px-2.5 py-1 text-xs rounded-lg border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors">Go to the archive</a>}
-          />
+              }
+            />
+          )}
         </ul>
       </section>
     </div>
@@ -1043,7 +840,7 @@ export function StandingsPanel({
   topScore,
   pointsMode,
 }: {
-  standings: { team: Team; score: number; bonus: number; tiles: number }[];
+  standings: { team: Team; score: number; bonus: number; tiles: number; outRound?: number }[];
   topScore: number;
   pointsMode: boolean;
 }) {
@@ -1059,7 +856,8 @@ export function StandingsPanel({
           <div key={row.team.id} className="grid grid-cols-[14px_1fr_auto] gap-2.5 items-center text-sm py-0.5">
             <span className="text-xs text-text-muted/70 tabular-nums">{i + 1}</span>
             <span className="flex items-center gap-2 min-w-0">
-              <span className="truncate">{row.team.name}</span>
+              <span className={`truncate ${row.outRound ? 'text-text-muted line-through decoration-text-dim' : ''}`}>{row.team.name}</span>
+              {row.outRound && <span className="shrink-0 rounded-full bg-accent-red/15 px-1.5 text-[10.5px] text-accent-red">Out in round {row.outRound}</span>}
               <span className="flex-1 h-1 rounded-full bg-white/[0.06] overflow-hidden min-w-[24px]">
                 <span
                   className="block h-full rounded-full"
@@ -1144,6 +942,3 @@ function SectionTitle({ children, sub }: { children: React.ReactNode; sub?: stri
   );
 }
 
-function capitalise(s: string): string {
-  return s.charAt(0).toUpperCase() + s.slice(1);
-}

@@ -161,6 +161,10 @@ export async function submitEventSignup(session: SignupSession, id: number, body
   // staff vouch (lib/heldEntries), so the person does not need the link a second time.
   const heldInvite = held ? invite : null;
   if (held) invite = null;
+  // "STRAIGHT IN" (events.signups_auto_approve, lib/joinFlow): the host chose to skip the OK, so a new
+  // sign-up is approved as it is made and placed like an invited one. A held character still waits:
+  // straight in never seats somebody staff have not vouched for.
+  const straightIn = !!event.signupsAutoApprove && !held;
 
   // Deselected accounts (previously signed up, now unchecked) get withdrawn — but only when their fee
   // is untouched. A paid fee means money changed hands, so it needs an admin (mirrors DELETE). Check
@@ -313,7 +317,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
               // Only ever written on a team-choice event; null elsewhere leaves a drafted sign-up alone.
               ...(teamChoiceOn ? { requestedTeamId } : {}),
               updatedAt: now,
-              ...(invite && prior.status !== 'approved'
+              ...((invite && prior.status !== 'approved') || (straightIn && (prior.status === 'pending' || prior.status === 'withdrawn'))
                 ? { status: 'approved' as const }
                 : prior.status === 'withdrawn'
                   ? { status: 'pending' as const }
@@ -331,7 +335,7 @@ export async function submitEventSignup(session: SignupSession, id: number, body
               profileData: data,
               requestedTeamId,
               // The team that invited them already decided; there is nobody left to approve it.
-              status: invite ? 'approved' : 'pending',
+              status: invite || straightIn ? 'approved' : 'pending',
               signedUpAt: now,
               updatedAt: now,
             })
@@ -360,13 +364,14 @@ export async function submitEventSignup(session: SignupSession, id: number, body
     event,
     accounts: activeRows.map(({ account }) => ({ seatId: account.id, accountId: account.accountId, rsn: account.rsn })),
     primarySeatId: primaryId,
-    inviteTeamId: invite ? invite.teamId : null,
+    // Straight in answers a team-choice request at once, as approving it would (admin signups PATCH).
+    inviteTeamId: invite ? invite.teamId : straightIn && teamChoiceOn ? requestedTeamId : null,
     pickTeamId,
     timezone: profile.timezone ?? null,
     now,
     newPlayerToken: generatePlayerToken,
     // Waiting for the host: the pool, not a team, until they're approved.
-    poolOnly: !invite && activeRows.some(({ row }) => row.status === 'pending'),
+    poolOnly: !invite && !straightIn && activeRows.some(({ row }) => row.status === 'pending'),
   });
   if (!seated.ok) {
     await releaseInviteSeat();

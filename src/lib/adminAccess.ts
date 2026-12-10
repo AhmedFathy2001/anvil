@@ -44,7 +44,7 @@ function isBoardTreasurer(access: AdminAccess): boolean {
  * The clan's money pages. Rank alone does not reach them: treasurer and moderator tie, and collecting
  * money is the treasurer's job (lib/auth verifyFeeCollector, which the pages and their APIs check).
  */
-const MONEY_PATHS = ['/admin/fees', '/admin/coffer'];
+const MONEY_PATHS = ['/admin/money', '/admin/fees', '/admin/coffer'];
 
 /** What the holder of this grant sees when they open /admin with nowhere particular to go. */
 export function adminLanding(access: AdminAccess): string {
@@ -77,6 +77,8 @@ const MODERATOR_PATHS = [
   '/admin/clan-events',
   '/admin/verifications',
   '/admin/fees',
+  // Money: the coffer and every board's fees on one page. Same tier and same MONEY_PATHS rule as both.
+  '/admin/money',
   // Checking flagged proofs is moderation; this is the cross-board queue for people who can't open events.
   '/admin/proofs',
   // The coffer is the same job as fees — a treasurer's — so it reaches the same tier. MONEY_PATHS

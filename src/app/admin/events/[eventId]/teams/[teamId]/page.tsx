@@ -12,6 +12,7 @@ import AdminTeamBoardClient from './AdminTeamBoardClient';
 import CaptainAssignment from './CaptainAssignment';
 import TeamStaffPanel from './TeamStaffPanel';
 import TeamInvitePanel from '@/components/TeamInvitePanel';
+import ClanLink from '@/components/ClanLink';
 import { idParam } from '@/lib/routeIds';
 import { requireAdminPath } from '@/lib/adminGuard';
 import { withSearchText } from '@/lib/tileSearchText';
@@ -86,6 +87,12 @@ export default async function AdminTeamBoardPage({
       <TeamStaffPanel teamId={team.id} />
       <div className="mb-6">
         <TeamInvitePanel teamId={team.id} captainToggle={{ eventId: event.id, rules: event.rules ?? null }} />
+      </div>
+      {/* This team's proofs are listed on the event's Proofs tab, filtered to the team. */}
+      <div className="mb-4 flex justify-end">
+        <ClanLink href={`/admin/events/${event.id}/proofs?team=${team.id}`} className="text-sm font-semibold text-gold hover:underline">
+          This team&apos;s proofs &rarr;
+        </ClanLink>
       </div>
       <AdminTeamBoardClient
         event={clientEvent(event)}

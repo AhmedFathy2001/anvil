@@ -90,7 +90,7 @@ export default function TerritorySettingsPanel({ event, tiles }: { event: Event;
 
   return (
     <SettingsCard
-      title="Territory war"
+      title="How it plays"
       description="Every region is decided by one tile: the best result among the teams allowed to attack it holds it. Each region held earns points every hour."
       flush
     >

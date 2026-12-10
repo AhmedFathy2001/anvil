@@ -387,7 +387,7 @@ export function friendsPeakNow(rows: readonly FriendsEventRow[], now = Date.now(
   );
 }
 
-/** The apex sidebar's "Friends events" group (components/PlatformRail), or null to leave it out. */
+/** The app rail's "Friends events" group (components/shell/AppRail), or null to leave it out. */
 export interface FriendsRailEntry {
   /** The ones running now, linked straight to their boards. */
   live: { id: number; name: string; href: string }[];

@@ -140,9 +140,9 @@ test('run an event: each step done in turn moves the open step along', () => {
 test('run an event: the dates step lands on the Schedule section, and proofs on the proofs list', () => {
   const dates = runEventFlow({ ...ready, startDate: null }).current!;
   assert.deepEqual(dates.action, { kind: 'link', label: 'Set the dates', href: '/admin/events/21/settings', anchor: 'schedule' });
-  assert.match(dates.sentence, /Sign-ups tab/, 'says where the sign-up deadline and fee are');
+  assert.match(dates.sentence, /Joining & teams/, 'says where the sign-up deadline and fee are');
   const proofs = runEventFlow({ ...ready, stage: 'run', flaggedProofs: 2 }).current!;
-  assert.deepEqual(proofs.action, { kind: 'link', label: 'Check proofs', href: '/admin/events/21', anchor: 'proofs' });
+  assert.deepEqual(proofs.action, { kind: 'link', label: 'Check proofs', href: '/admin/events/21/proofs', anchor: undefined });
   assert.match(proofs.sentence, /Looks fine/, 'uses the words on the buttons');
 });
 
@@ -153,7 +153,7 @@ test('run an event: a blocked start says what blocks it and links to what unbloc
   assert.equal(v.current?.key, 'start');
   assert.ok(v.current?.blocked);
   assert.match(v.current!.blocked!.reason, /draft is still in progress/);
-  assert.equal(v.current!.blocked!.fix.href, '/admin/events/21/teams');
+  assert.equal(v.current!.blocked!.fix.href, '/admin/events/21/players');
 });
 
 test('run an event: starting is the page’s own action, never a plain link', () => {

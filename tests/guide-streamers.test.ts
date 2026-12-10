@@ -127,7 +127,10 @@ test('their links go to pages that exist, and every {placeholder} is one the pag
 });
 
 test('a creator space’s "Admin guide" opens the creators guide; /host and the empty dashboard link to it', () => {
-  assert.match(read('src/app/admin/layout.tsx'), /guideHref=\{creator \? '\/guide\/creators' : '\/guide\/admin'\}/);
+  // The guide link sits at the foot of the rail's staff group (lib/staffNav).
+  const nav = read('src/lib/staffNav.ts');
+  assert.match(nav, /guide: \{ href: '\/guide\/creators', label: 'Creator guide' \}/);
+  assert.match(nav, /guide: \{ href: '\/guide\/admin', label: 'Admin guide' \}/);
   assert.match(read('src/app/host/page.tsx'), /href="\/guide\/creators"/);
   assert.match(read('src/app/admin/dashboard/CreatorDashboard.tsx'), /href="\/guide\/creators"/);
   assert.match(read('src/app/admin/clan/StreamSettings.tsx'), /href="\/guide\/streaming-for-clans"/);

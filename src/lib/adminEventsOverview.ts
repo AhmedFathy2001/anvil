@@ -395,7 +395,7 @@ export function setupAttentionItems(
       severity: 'urgent',
       title: `${event.name} should have started`,
       detail: `Held — ${progress.blockers[0]}`,
-      href: `/admin/events/${event.id}/teams`,
+      href: `/admin/events/${event.id}/players`,
     });
   } else if (progress.blockers.length > 0 && event.startDate) {
     items.push({
@@ -403,7 +403,7 @@ export function setupAttentionItems(
       severity: 'warn',
       title: `${event.name} can't start yet`,
       detail: progress.blockers[0],
-      href: `/admin/events/${event.id}/teams`,
+      href: `/admin/events/${event.id}/players`,
     });
   }
 

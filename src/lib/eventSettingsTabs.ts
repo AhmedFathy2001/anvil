@@ -4,8 +4,12 @@
 //
 // A creator space and a clan are DIFFERENT shapes, not one page with parts hidden:
 //
-//   space   Event · Board & play · Viewers · Rules · Chat · Stream · More
-//   clan    Event · Board & play · Entry & co-hosts · Rules · Chat · Staff · (Stream) · More
+//   space   Event, Board & play, Viewers, Joining & teams, Rules, Chat, Stream, More
+//   clan    Event, Board & play, Entry & co-hosts, Joining & teams, Rules, Chat, Staff, (Stream), More
+//
+// Joining & teams is the one journey from signing up to playing on a team (lib/joinFlow): the form,
+// the staff OK, the fee, how teams are made and characters per person, which used to be spread over
+// the Sign-ups page, the Teams page and Entry.
 //
 // The order is the order a host needs them, matching the guide strip: what the event is and when it
 // runs, how its board opens, who can get in, the rules they play by, how they talk, who helps run it.
@@ -14,7 +18,12 @@
 //
 // The same panels back both where they mean the same thing; the words are the host's.
 
-export type SettingsTab = 'event' | 'board' | 'rules' | 'access' | 'chat' | 'staff' | 'stream' | 'more';
+export type SettingsTab = 'event' | 'mode' | 'board' | 'rules' | 'access' | 'joining' | 'chat' | 'staff' | 'stream' | 'more';
+
+/** A game mode a board is (lib/gameModes/rules GameModeKey), as a type-only copy: this file stays import-free. */
+export type SettingsGameMode = 'battleship' | 'territory' | 'elimination' | 'snakes';
+
+const MODE_LABEL: Record<SettingsGameMode, string> = { battleship: 'Battleship', territory: 'Territory war', elimination: 'Elimination', snakes: 'Shortcuts and skulls' };
 
 export interface SettingsKind {
   /** A creator space (lib/creatorSpaces isCreatorSpace). */
@@ -23,6 +32,8 @@ export interface SettingsKind {
   streams: boolean;
   /** A goals board (lib/goalBoards): one player, no entry, staff or chat to set. */
   goals?: boolean;
+  /** The board is a game mode (lib/gameModes): its rules get a section of their own, after Event. */
+  mode?: SettingsGameMode | null;
 }
 
 export interface TabInfo {
@@ -36,27 +47,40 @@ export interface TabInfo {
 
 const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
   event: () => 'The name and look, the format and board size, and when it starts and ends.',
+  mode: (k) =>
+    k.mode === 'battleship'
+      ? 'The fleets, who calls the shots, what hits and sinks are worth, and power-ups.'
+      : k.mode === 'territory'
+        ? 'The regions and the challenge that decides each, home regions, and points per hour held.'
+        : k.mode === 'snakes'
+          ? 'The road, its shortcuts and skulls, who rolls, and how the finish works.'
+          : 'The rounds, how many teams go out in each, and where knocked-out players go.',
   board: () => 'When tiles are revealed, how they open, who sees the standings, and which game-mode worlds count.',
   access: (k) => (k.creator ? 'Who can see this event and who can join it, by their channel or role.' : 'Who can see and enter this event, and any clans you co-host it with.'),
+  joining: () => 'How players get onto a team: the sign-up form, the staff OK, the entry fee, how teams are made, and characters per person.',
   rules: () => 'The rules your players follow, and posting them to Discord.',
   chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
   staff: () => 'The people who help run this event: board editors and treasurers.',
   stream: (k) => (k.creator ? 'The stream overlay, channel panels, and the moderators for the stream.' : 'The stream overlay and channel panels.'),
-  more: () => 'Copy this event, save it as a template, share the board, repair counts, or delete it.',
+  more: () => 'Copy this event, save it as a template, share the board, or delete it.',
 };
 
-const SLUG: Record<SettingsTab, string> = { event: '', board: 'board', rules: 'rules', access: 'access', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
+const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', joining: 'joining', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
 
 export function tabsFor(kind: SettingsKind): TabInfo[] {
   const t = (key: SettingsTab, label: string): TabInfo => ({ key, slug: SLUG[key], label, blurb: BLURB[key](kind) });
   if (kind.goals) return [t('event', 'Board'), t('board', 'Play'), t('rules', 'Rules'), t('stream', 'Stream')];
+  // A game mode is what the board IS, so its rules come straight after what the event is.
+  const mode = kind.mode ? [t('mode', MODE_LABEL[kind.mode])] : [];
   if (kind.creator) {
-    return [t('event', 'Event'), t('board', 'Board & play'), t('access', 'Viewers'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
+    return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), t('joining', 'Joining & teams'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }
   return [
     t('event', 'Event'),
+    ...mode,
     t('board', 'Board & play'),
     t('access', 'Entry & co-hosts'),
+    t('joining', 'Joining & teams'),
     t('rules', 'Rules'),
     t('chat', 'Chat'),
     t('staff', 'Staff'),
@@ -65,10 +89,17 @@ export function tabsFor(kind: SettingsKind): TabInfo[] {
   ];
 }
 
-/** Where a tab lives, for an event: `/admin/events/7/settings/board`. */
+/**
+ * Where a tab's section is, for an event: `/admin/events/7/settings#tab-board`. Settings is one page
+ * now; the tabs are its sections, and the first one is the top of the page.
+ */
 export function tabHref(eventId: number, tab: SettingsTab): string {
-  const slug = SLUG[tab];
-  return `/admin/events/${eventId}/settings${slug ? `/${slug}` : ''}`;
+  return `/admin/events/${eventId}/settings${SLUG[tab] ? `#tab-${tab}` : ''}`;
+}
+
+/** One setting on the Settings page, by its anchor: `/admin/events/7/settings#reveal`. */
+export function settingHref(eventId: number, anchor: string): string {
+  return `/admin/events/${eventId}/settings#${anchor}`;
 }
 
 /** A space keeps its board staff on Stream (they are the stream's mods); a clan on Staff. */
@@ -98,11 +129,25 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'look', label: 'Name, icon and banner', keywords: ['name', 'rename', 'icon', 'banner', 'image', 'logo', 'picture', 'look'], tab: 'event' },
   { id: 'format', label: 'Format', keywords: ['type', 'shape', 'board size', 'mode', 'bingo', 'race', 'ladder', 'points', 'grid'], tab: 'event' },
   { id: 'schedule', label: 'Dates and schedule', keywords: ['dates', 'start', 'end', 'time', 'timezone', 'open-ended', 'when'], tab: 'event' },
+  {
+    id: 'game-mode',
+    label: 'Game mode rules',
+    keywords: ['game mode', 'battleship', 'fleet', 'ships', 'shots', 'sonar', 'territory', 'regions', 'map', 'homes', 'elimination', 'rounds', 'cuts', 'knocked out', 'shortcuts', 'skulls', 'snakes', 'road', 'roll'],
+    tab: 'mode',
+    only: (k) => !!k.mode,
+  },
   { id: 'reveal', label: 'Reveal tiles', keywords: ['hide tiles', 'reveal', 'visible', 'early', 'hidden board', 'show board'], tab: 'board' },
   { id: 'opening', label: 'How tiles open', keywords: ['progressive', 'rotating', 'draw', 'staggered', 'one at a time', 'reveal rules', 'timer'], tab: 'board' },
   { id: 'tier-bonus', label: 'Tier bonuses', keywords: ['tier', 'bonus', 'difficulty', 'elite', 'grandmaster', 'clear a tier', 'points'], tab: 'board' },
   { id: 'standings', label: 'Hide standings', keywords: ['leaderboard', 'scores', 'hidden standings', 'curtain', 'ranking'], tab: 'board' },
   { id: 'worlds', label: 'Game-mode worlds', keywords: ['leagues', 'deadman', 'game mode', 'hardcore', 'fresh start', 'worlds'], tab: 'board' },
+  { id: 'join-steps', label: 'How players join', keywords: ['join', 'joining', 'steps', 'journey', 'how to join'], tab: 'joining' },
+  { id: 'who-gets-added', label: 'Sign-up form and who gets added', keywords: ['sign-up', 'signup', 'form', 'auto enrol', 'auto enroll', 'keep adding', 'plugin members', 'add them all'], tab: 'joining' },
+  { id: 'signup-form', label: 'Sign-up questions', keywords: ['questions', 'form', 'ask', 'sign-up form', 'custom questions', 'fields'], tab: 'joining' },
+  { id: 'straight-in', label: 'Staff OK each sign-up', keywords: ['approve', 'approval', 'straight in', 'auto approve', 'pending', 'let in', 'accept'], tab: 'joining' },
+  { id: 'fee', label: 'Entry fee', keywords: ['fee', 'entry fee', 'gp', 'guest fee', 'pay', 'buy-in', 'buy in'], tab: 'joining' },
+  { id: 'placement', label: 'How teams are made', keywords: ['teams', 'draft', 'captains', 'auto-balance', 'balance', 'placement', 'solo', 'pick team', 'smallest team'], tab: 'joining' },
+  { id: 'accounts', label: 'Characters per person', keywords: ['alts', 'accounts', 'characters', 'multiple accounts', 'per person'], tab: 'joining' },
   { id: 'rulebook', label: 'Rules and Discord announcement', keywords: ['rules', 'rulebook', 'house rules', 'shared accounts', 'post rules', 'discord rules', 'announcement', 'cheating'], tab: 'rules' },
   { id: 'access', label: 'Who can see and enter', keywords: ['visibility', 'who can see', 'invite', 'invited', 'advertise', 'public', 'private', 'entry', 'listed'], tab: 'access' },
   {
@@ -121,9 +166,8 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   { id: 'event-chat', label: 'Event chat', keywords: ['chat', 'board chat', 'plugin chat', 'feed tab', 'turn on chat', 'chatbox tag', 'chat tag', 'talk'], tab: 'chat' },
   { id: 'team-chats', label: 'Staff can read every team’s chat', keywords: ['team chat', 'team chats', 'private', 'privacy', 'staff read', 'chat'], tab: 'chat' },
-  { id: 'pause-chat', label: 'Pause chat', keywords: ['pause', 'pause chat', 'read-only', 'lock chat', 'freeze', 'raid', 'spam', 'chat'], tab: 'chat' },
   { id: 'chat-feed', label: 'In-game drops feed', keywords: ['feed', 'chat feed', 'drops feed', 'runelite chat', 'game chat', 'drops', 'completions', 'chat'], tab: 'chat' },
-  { id: 'chat-moderation', label: 'Chat moderation', keywords: ['moderate', 'moderation', 'mute', 'ban', 'timeout', 'delete messages', 'slow mode', 'chat'], tab: 'chat' },
+  { id: 'chat-moderation', label: 'Chat moderation and pausing', keywords: ['moderate', 'moderation', 'mute', 'ban', 'timeout', 'delete messages', 'slow mode', 'chat', 'pause', 'pause chat', 'read-only', 'lock chat', 'freeze', 'raid', 'spam'], tab: 'chat' },
   { id: 'staff', label: 'Board staff', keywords: ['board editor', 'treasurer', 'helpers', 'mods', 'moderators', 'staff', 'editor'], tab: staffTab },
   {
     id: 'overlay',
@@ -132,15 +176,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     tab: 'stream',
     only: (k) => k.streams,
   },
-  { id: 'clone', label: 'Clone event', keywords: ['copy', 'run again', 'duplicate', 'clone'], tab: 'more' },
+  { id: 'clone', label: 'Run it again', keywords: ['copy', 'run again', 'duplicate', 'clone'], tab: 'more' },
   { id: 'template', label: 'Save as a template', keywords: ['preset', 'template', 'reuse'], tab: 'more' },
   { id: 'library', label: 'Board library', keywords: ['share', 'library', 'suggest', 'starter board', 'publish'], tab: 'more' },
-  { id: 'recompute', label: 'Recompute completions', keywords: ['repair', 'heal', 'completions', 'fix', 'recount'], tab: 'more' },
   { id: 'delete', label: 'Delete event', keywords: ['remove', 'danger', 'delete', 'erase'], tab: 'more' },
   // Elsewhere in the event: what people look for in Settings but lives on its own tab.
   { id: 'discord', label: 'Discord channels and pings', keywords: ['discord', 'channels', 'webhook', 'pings', 'roles', 'announcements', 'posts'], tab: 'event', elsewhere: 'discord' },
-  { id: 'signups', label: 'Sign-up questions and fees', keywords: ['sign-up', 'signup', 'questions', 'fee', 'entry fee', 'form', 'applications'], tab: 'event', elsewhere: 'signups' },
-  { id: 'teams', label: 'Teams and placement', keywords: ['teams', 'draft', 'captains', 'auto-balance', 'placement', 'solo', 'pick team'], tab: 'event', elsewhere: 'teams' },
+  { id: 'signups', label: 'Sign-up answers and fee proof', keywords: ['answers', 'applications', 'fee proof', 'paid', 'who signed up'], tab: 'event', elsewhere: 'signups' },
+  { id: 'players', label: 'Players & teams', keywords: ['players', 'teams', 'waiting', 'let in', 'pool', 'captains', 'move player'], tab: 'event', elsewhere: 'players' },
   { id: 'prizes', label: 'Prizes and payouts', keywords: ['prizes', 'payouts', 'coffer', 'gp', 'winnings', 'pool'], tab: 'event', elsewhere: 'payouts' },
   { id: 'tiles', label: 'Tiles and points', keywords: ['tiles', 'tasks', 'points', 'board', 'goals', 'tile kinds'], tab: 'event', elsewhere: 'tiles' },
   { id: 'survey', label: 'Survey after the event', keywords: ['survey', 'feedback', 'questions', 'poll', 'after the event'], tab: 'event', elsewhere: 'survey' },
@@ -164,7 +207,7 @@ export interface SearchHit {
   elsewhere: boolean;
 }
 
-const ELSEWHERE_LABEL: Record<string, string> = { discord: 'Discord tab', signups: 'Sign-ups', teams: 'Teams', payouts: 'Prizes', tiles: 'Tiles', survey: 'Survey', stats: 'Stats', proofs: 'Proofs' };
+const ELSEWHERE_LABEL: Record<string, string> = { discord: 'Discord tab', players: 'Players & teams', signups: 'Sign-ups', teams: 'Teams', payouts: 'Overview', tiles: 'Tiles', survey: 'Overview', stats: 'Overview', proofs: 'Overview' };
 
 function norm(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -198,7 +241,7 @@ export function searchSettings(query: string, eventId: number, kind: SettingsKin
       scored.push({ hit: { id: e.id, label: e.label, href: e.clanPath, where: 'Clan settings', elsewhere: true }, score: score - 60 });
       continue;
     }
-    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : `${tabHref(eventId, tab)}#${e.id}`;
+    const href = e.elsewhere ? `/admin/events/${eventId}/${e.elsewhere}` : settingHref(eventId, e.id);
     const where = e.elsewhere ? (ELSEWHERE_LABEL[e.elsewhere] ?? e.elsewhere) : (tabs.find((t) => t.key === tab)?.label ?? '');
     scored.push({ hit: { id: e.id, label: e.label, href, where, elsewhere: !!e.elsewhere }, score: score - (e.elsewhere ? 50 : 0) });
   }

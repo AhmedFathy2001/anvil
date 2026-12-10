@@ -30,7 +30,6 @@ import { getClanDisplayName, getDiscordInviteUrl } from "@/lib/pluginConfig";
 
 import AnalyticsBeacon from "@/components/AnalyticsBeacon";
 import NumberInputGuard from "@/components/NumberInputGuard";
-import SiteNav from "@/components/SiteNav";
 import LabViewAsBanner from "@/components/LabViewAsBanner";
 import ShellGuard from "@/components/ShellGuard";
 import { countLiveTeamInvolvements } from "@/lib/myTeamNav";
@@ -38,21 +37,24 @@ import { clanHasCoffer } from "@/lib/coffer";
 import { getClanFeatures } from "@/lib/clanFeatures";
 import { characterCount, clansOfPerson, myProfileHref } from "@/lib/myClans";
 import { clansWithSomethingLive } from "@/lib/apexHome";
-import PlatformRail, { type RailClan } from "@/components/PlatformRail";
+import { clanBasePath } from '@/lib/clanScopedPaths';
+import GlobalSearch from '@/components/shell/GlobalSearch';
+import AppRail from "@/components/shell/AppRail";
+import { RailSlotProvider } from "@/components/shell/RailSlot";
+import { staffNavFor } from "@/lib/staffNav";
 import { friendsPageReadable, friendsRailEntry } from "@/lib/friendEvents";
 import { isFriendsHost } from "@/lib/friendEventRules";
 import SiteFooter from "@/components/SiteFooter";
 import ClanPrivate from "@/components/ClanPrivate";
 import { canSeeClan } from "@/lib/clanAccess";
-import { hasPlatformRole, isStaffRole } from "@/lib/clanRoles";
+import { hasPlatformRole } from "@/lib/clanRoles";
 import { pendingSummary, staffPending } from "@/lib/staffPending";
 import "./globals.css";
-import ClanLink, { ClanPrefixProvider } from '@/components/ClanLink';
+import { ClanPrefixProvider } from '@/components/ClanLink';
 import { NavProgressProvider } from '@/components/NavProgress';
 import { DialogProvider } from '@/components/Confirm';
 import AccountDeletedNotice from '@/components/AccountDeletedNotice';
 import { UnsavedChangesProvider } from '@/components/UnsavedChanges';
-import { adminLanding } from '@/lib/adminAccess';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -150,15 +152,9 @@ export async function generateMetadata(): Promise<Metadata> {
  * clans' events is meant to be ordinary, so this list can be long, and the ordering is what keeps it
  * usable: your own clan, then staff seats, then everything else alphabetically.
  */
-function railOrder(
-  clans: { id: number; slug: string; name: string; logoUrl: string | null; seat: string | null; staff: boolean; clanKind: string }[],
-  live: Set<number>,
-): RailClan[] {
-  const rank = (c: { seat: string | null; staff: boolean }) =>
-    c.seat === 'member' ? 0 : c.staff ? 1 : 2;
-  return [...clans]
-    .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
-    .map((c) => ({ slug: c.slug, name: c.name, logoUrl: c.logoUrl, live: live.has(c.id), kind: c.clanKind }));
+function placeOrder<T extends { seat: string | null; staff: boolean; name: string }>(clans: T[]): T[] {
+  const rank = (c: T) => (c.seat === 'member' ? 0 : c.staff ? 1 : 2);
+  return [...clans].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
 }
 
 export default async function RootLayout({
@@ -224,27 +220,6 @@ export default async function RootLayout({
     : null;
   const avatar =
     ownMedia?.avatar?.src ?? (userRow?.discordId ? avatarUrl(userRow.discordId, userRow.discordAvatar) : null);
-  // WHO SEES THE ADMIN LINK. `isStaffRole` ranks the clan roles, and asking it rather than
-  // hand-listing them is the whole point: the list here read
-  // ['admin','treasurer','moderator','editor'] and OWNER WAS NOT IN IT, so the one person who
-  // certainly runs the clan had no way into their own admin area — while 'editor', which is not a
-  // clan role at all, sat in the list doing nothing. Authoring is a capability rather than a tier
-  // (lib/adminAccess), so it is asked separately; that is what lets a plain member with a board
-  // grant reach the tiles surface.
-  const isStaff = isStaffRole(session?.role) || !!session?.canEditTiles || !!session?.canEditGuides;
-  // Point at somewhere the current grant can open. A board-scoped editor belongs on My boards;
-  // sending them through Dashboard first needlessly relies on the admin shell to redirect them and
-  // was the path that once dropped The AFK Spot's clan prefix entirely.
-  const adminHref = session
-    ? adminLanding({
-        role: session.role,
-        canEditTiles: session.canEditTiles,
-        editorScope: session.editorScope,
-        canEditGuides: session.canEditGuides,
-        treasurerScope: session.treasurerScope,
-      })
-    : '/admin/dashboard';
-
   // The other axis entirely. Platform capability is not a clan role and no clan can confer it, so
   // an operator had no link to /staff anywhere in the app — the page existed and nothing pointed at
   // it. `support` is the lowest rung that may open it, matching app/staff/layout.
@@ -306,20 +281,20 @@ export default async function RootLayout({
   // Only for someone signed in — a stranger has none, and asking costs two queries.
   const myClans = session ? await clansOfPerson(session.playerId, session.userId) : [];
   // Only the apex rail shows these, so only the apex pays for the queries.
-  const [myCharacters, liveIn, profileHref, friendsRail] =
-    session && !clan
-      ? await Promise.all([
-          characterCount(session.playerId),
-          clansWithSomethingLive(myClans.map((c) => c.id)),
-          myProfileHref(session.playerId),
-          // Their friends events (lib/friendEvents): a Supporter perk with its own sidebar group.
-          friendsRailEntry(session.userId).catch(() => null),
-        ])
-      : [0, new Set<number>(), null, null];
+  const [liveIn, profileHref, friendsRail, staffNav] = session
+    ? await Promise.all([
+        clansWithSomethingLive(myClans.map((c) => c.id)),
+        myProfileHref(session.playerId),
+        // Their friends events (lib/friendEvents): a Supporter perk with its own rail group.
+        clan ? Promise.resolve(null) : friendsRailEntry(session.userId).catch(() => null),
+        // What they run here: the staff group of the rail (lib/staffNav).
+        staffNavFor(session, clan),
+      ])
+    : [new Set<number>(), null, null, null];
   // The switcher wants the whole set (including the current clan) with each one's relationship, so it
   // can show a role chip and mark where you are.
-  const navClans = myClans.map((c) => ({
-    slug: c.slug, name: c.name, logoUrl: c.logoUrl, seat: c.seat, staff: c.staff, role: c.role, kind: c.clanKind,
+  const navClans = placeOrder(myClans).map((c) => ({
+    id: c.id, slug: c.slug, name: c.name, logoUrl: c.logoUrl, seat: c.seat, staff: c.staff, role: c.role, kind: c.clanKind,
   }));
 
   return (
@@ -351,91 +326,50 @@ export default async function RootLayout({
         <ShellGuard prefix={prefix} />
         {/* Staff viewing as a lab test user: said on every page, with the way back. */}
         {session?.labViewAs && <LabViewAsBanner name={session.labViewAs.name} />}
-        {/* ONE NAV PER PLACE. The apex gets a rail of what the PLATFORM has; a clan keeps the top
-            nav it always had. They were the same component until now, which is why the apex offered
-            Events and Members — clan pages that 404 there because the apex has no roster. */}
-        {!clan ? (
+        {/* ONE MENU, EVERYWHERE (components/shell/AppRail). The apex used to get a platform rail and a
+            clan a top bar, with the admin area's own sidebar under that; the same rail now carries the
+            clan's pages, what you run there, the page's own section and the platform. */}
+        {/* One search across everything this person can open (Ctrl K, or the rail's magnifier). */}
+        {session && <GlobalSearch clans={navClans.map((c) => ({ name: c.name, href: clanBasePath({ slug: c.slug, kind: c.kind }) }))} />}
+        <RailSlotProvider>
           <div className="flex flex-1 flex-col lg:flex-row">
-            <PlatformRail
-              clans={railOrder(myClans, liveIn)}
-              signedIn={!!session}
-              displayName={userRow?.displayName ?? null}
-              avatarUrl={session ? avatar : null}
-              supporter={mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null } : null}
-              characterCount={session ? myCharacters : undefined}
-              myProfileHref={profileHref}
-              friends={friendsRail}
-              platformStaff={isPlatformStaff}
-              platformBadge={platformBadge}
+            <AppRail
+              clan={clan ? { slug: clan.slug, name: clan.name, logoUrl: clan.logoUrl, kind: clan.kind } : null}
+              places={navClans.map((c) => ({ ...c, live: liveIn.has(c.id) }))}
+              user={session && userRow ? { displayName: userRow.displayName, avatarUrl: avatar, supporter: mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null } : null } : null}
+              clanPages={{ myTeams, coffer: hasCoffer, fund: hasFund, discordInvite }}
+              staff={staffNav}
+              platform={isPlatformStaff ? platformBadge ?? { count: 0, title: '' } : null}
               // A library guide editor holds no platform role, so the Platform link would 404 for
               // them; they get a link to the one /staff page that is theirs.
               guideLibrary={!isPlatformStaff && userRow?.platformGuideEditor === true}
+              profileHref={profileHref}
+              friends={friendsRail}
             />
-            {/* The CONTENT COLUMN: page and footer together, beside the rail. The footer used to
-                be a sibling of this whole row, so it ran underneath the rail from x=0 while
-                everything else began at 240 — and centred its own text on the window rather than on
-                the column above it. The bottom of the page looked like it had come apart. */}
+            {/* The CONTENT COLUMN: page and footer together, beside the rail. A page that marks itself
+                data-wide-page (the tile editor) gets a wider column on big screens. */}
             <div className="flex min-w-0 flex-1 flex-col">
-              {/* Padding lives HERE, not on each page. Moving it onto the pages left every apex
-                  surface I did not personally touch — guides, records, profile, /u, /p — jammed
-                  against the rail with no margin at all. The landing bleeds out of it on purpose. */}
-              <main className="flex-1 px-4 py-8 sm:px-6 lg:px-8">
+              <main className={`w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${clan ? 'mx-auto max-w-7xl has-[[data-wide-page]]:max-w-[1720px]' : ''}`}>
                 {/* Shown once, on the page someone lands on after deleting their account. */}
                 <AccountDeletedNotice />
-                {children}
+                {clanReadable ? (
+                  children
+                ) : (
+                  <ClanPrivate
+                    name={clan!.name}
+                    slug={clan!.slug}
+                    logoUrl={clan!.logoUrl}
+                    signedIn={!!session}
+                    hasCharacter={hasCharacter}
+                    guestPolicy={clan!.guestPolicy}
+                    kind={clan!.kind}
+                  />
+                )}
               </main>
               <SiteFooter />
             </div>
           </div>
-        ) : (
-        <>
-        <nav className="border-b-2 border-gold/20 bg-gradient-to-b from-card-bg to-background sticky top-0 z-50 backdrop-blur-sm">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between relative">
-            {/* The wordmark goes to the clan you are in, not the apex. Pointing it at '/' made the
-                one control every site puts you "home" with the one that ejected you from the clan. */}
-            {/* The same lockup the rail wears: the real icon, and the wordmark in the display face. */}
-            <ClanLink href={clan ? clanPathOf(clan) : '/'} className="group flex items-center gap-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/icon-48.png" alt="" width={26} height={26} className="shrink-0 rounded-md" />
-              <span className="display text-[18px] font-semibold text-gold transition-colors group-hover:text-gold-light">
-                Anvil
-              </span>
-            </ClanLink>
-            <SiteNav
-              clan={clan ? { slug: clan.slug, name: clan.name, logoUrl: clan.logoUrl, kind: clan.kind } : null}
-              myClans={navClans}
-              signedIn={!!session}
-              myTeams={myTeams}
-              hasCoffer={hasCoffer}
-              hasFund={hasFund}
-              isStaff={isStaff}
-              adminHref={adminHref}
-              platformBadge={isPlatformStaff ? platformBadge ?? { count: 0, title: '' } : null}
-              discordInvite={discordInvite}
-              user={session && userRow ? { displayName: userRow.displayName, avatarUrl: avatar, supporter: mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null } : null } : null}
-            />
-          </div>
-        </nav>
-        {/* A page that marks itself data-wide-page (the tile editor: board + tile panel side by side)
-            gets a wider column on big screens instead of leaving half the window empty. */}
-        <main className="max-w-7xl has-[[data-wide-page]]:max-w-[1720px] w-full mx-auto px-4 sm:px-6 py-8 flex-1">
-          {clanReadable ? (
-            children
-          ) : (
-            <ClanPrivate
-              name={clan!.name}
-              slug={clan!.slug}
-              logoUrl={clan!.logoUrl}
-              signedIn={!!session}
-              hasCharacter={hasCharacter}
-              guestPolicy={clan!.guestPolicy}
-              kind={clan!.kind}
-            />
-          )}
-        </main>
-        </>
-        )}
-        {clan && <SiteFooter />}
+        </RailSlotProvider>
         <AnalyticsBeacon />
         <NumberInputGuard />
         </UnsavedChangesProvider>

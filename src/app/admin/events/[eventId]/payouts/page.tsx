@@ -1,8 +1,5 @@
-import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
-import { events } from '@/db/schema';
-import { eq } from 'drizzle-orm';
-import { notFound, redirect } from 'next/navigation';
+import { redirect } from 'next/navigation';
 import { verifyEventTreasurer } from '@/lib/auth';
 import PayoutsClient from './PayoutsClient';
 import { clanHref } from '@/lib/clanPath';

@@ -1,14 +1,7 @@
-import SettingsClient from '../SettingsClient';
-import { clientEvent } from '@/lib/clientRows';
-import { boardTiles, loadSettings } from '../load';
-import { getTierBands } from '@/lib/pluginConfig';
+import { idParam } from '@/lib/routeIds';
+import OldTabRedirect from '../OldTabRedirect';
 
-export const dynamic = 'force-dynamic';
-
-/** Settings › Board & play: when tiles are seen and open, the standings curtain, worlds and the rules. */
-export default async function BoardSettingsPage({ params }: { params: Promise<{ eventId: string }> }) {
-  const { id, event } = await loadSettings((await params).eventId);
-  // The HOST's bands: the board's tiles were priced against them.
-  const tierBands = event.scoringMode === 'points' ? await getTierBands(event.clanId) : undefined;
-  return <SettingsClient event={clientEvent(event)} tiles={await boardTiles(id)} section="board" tierBands={tierBands} />;
+/** Settings is one page now (../page.tsx): this old tab address opens its section. */
+export default async function OldSettingsTab({ params }: { params: Promise<{ eventId: string }> }) {
+  return <OldTabRedirect eventId={idParam((await params).eventId)} section="tab-board" />;
 }

@@ -144,20 +144,20 @@ export default function LiveFixPanel({
           Edit tiles
         </ClanLink>
         <ClanLink
-          href={`${base}/settings/board`}
+          href={`${base}/settings#tab-board`}
           className="px-3 py-1.5 text-xs rounded-lg border border-card-border text-text-muted hover:text-foreground transition-colors"
         >
           Rules &amp; reveal
         </ClanLink>
         <ClanLink
-          href={`${base}/teams`}
+          href={`${base}/players`}
           className="px-3 py-1.5 text-xs rounded-lg border border-card-border text-text-muted hover:text-foreground transition-colors"
         >
           Teams
         </ClanLink>
         {hasStatTiles && (
           <ClanLink
-            href={`${base}/stats`}
+            href={`/events/${eventId}/stats#staff-tools`}
             className="px-3 py-1.5 text-xs rounded-lg border border-card-border text-text-muted hover:text-foreground transition-colors"
           >
             Fix starting points

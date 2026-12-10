@@ -1,6 +1,8 @@
 import { notFound } from 'next/navigation';
 
 import ClanLink from '@/components/ClanLink';
+import { verifyUser } from '@/lib/auth';
+import { redirectFor } from '@/lib/adminAccess';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { parseModules, recentKeys } from '@/lib/clanEventModules';
@@ -34,16 +36,31 @@ export default async function ClanEventManagePage({ params }: { params: Promise<
     getRequiredConfirmations(clan.id),
   ]);
 
+  // Clan events are listed on Events for whoever can open it; moderators keep the Clan events list.
+  const session = await verifyUser();
+  const onEvents =
+    !!session &&
+    redirectFor('/admin/events', { role: session.role, canEditTiles: session.canEditTiles, editorScope: session.editorScope, canEditGuides: session.canEditGuides, treasurerScope: session.treasurerScope }) === null;
   return (
     <div>
-      <ClanLink href="/admin/clan-events" className="mb-3 inline-flex text-sm text-text-muted hover:text-gold">
-        &larr; Clan events
+      <ClanLink href={onEvents ? '/admin/events' : '/admin/clan-events'} className="mb-3 inline-flex text-sm text-text-muted hover:text-gold">
+        &larr; {onEvents ? 'Events' : 'Clan events'}
       </ClanLink>
-      <header className="mb-6">
-        <h1 className="mb-1 text-2xl font-bold text-gold sm:text-3xl">{e.title}</h1>
-        <p className="text-sm text-text-muted">
-          Switch on what this event needs — sign-ups, an entry fee, payouts, a survey. Each is set up for this event only.
-        </p>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="mb-1 text-2xl font-bold text-gold sm:text-3xl">{e.title}</h1>
+          <p className="text-sm text-text-muted">
+            Switch on what this event needs: sign-ups, an entry fee, payouts, a survey. Each is set up for this event only.
+          </p>
+        </div>
+        {onEvents && (
+          <ClanLink
+            href={`/admin/clan-events?edit=${e.id}`}
+            className="rounded-lg border border-card-border px-3 py-2 text-sm font-semibold text-foreground hover:border-gold/50 hover:text-gold"
+          >
+            Edit details
+          </ClanLink>
+        )}
       </header>
       <ClanEventManageClient
         id={e.id}

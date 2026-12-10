@@ -175,7 +175,7 @@ export default function WebhooksPanel({ channels, botEnabled, creator = false }:
               {matches.map(({ section, field }, i) => (
                 <div key={field.key} className={i > 0 ? 'border-t border-card-border pt-4' : undefined}>
                   <p className="text-[11px] uppercase tracking-wide text-text-muted mb-2">
-                    {groupLabel(section.group)} · {section.title}
+                    {groupLabel(section.group)}: {section.title}
                   </p>
                   <Field field={field} channels={channels} botEnabled={botEnabled} modes={!creator} />
                 </div>

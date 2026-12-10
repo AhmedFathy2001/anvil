@@ -123,7 +123,7 @@ export function nextStep(e: NextStepInput): NextStep {
         key: 'approve',
         title: `Approve ${plural(e.pendingSignups, 'sign-up', 'sign-ups')}`,
         body: 'People are waiting to hear if they’re in. Approve them before you make teams.',
-        action: { kind: 'link', label: 'Review sign-ups', tab: 'signups' },
+        action: { kind: 'link', label: 'Review sign-ups', tab: 'players' },
       };
     }
     const formsFromSignups = e.placement === 'auto' || e.placement === 'solo';
@@ -157,7 +157,7 @@ export function nextStep(e: NextStepInput): NextStep {
           e.teamCount === 0
             ? `${plural(e.signupCount, 'person has', 'people have')} signed up. Create the teams, then draft or place players.`
             : 'The teams exist but nobody is on one yet. Run the draft or place players by hand.',
-        action: { kind: 'link', label: 'Make teams', tab: 'teams' },
+        action: { kind: 'link', label: 'Make teams', tab: 'players' },
       };
     }
     if (!e.startDate) {
@@ -173,7 +173,7 @@ export function nextStep(e: NextStepInput): NextStep {
         key: 'blocked',
         title: 'Almost ready',
         body: `It can’t start yet: ${e.blockers[0]}.`,
-        action: { kind: 'link', label: 'Fix it', tab: 'teams' },
+        action: { kind: 'link', label: 'Fix it', tab: 'players' },
       };
     }
     return {
@@ -190,7 +190,7 @@ export function nextStep(e: NextStepInput): NextStep {
         key: 'proofs',
         title: `Check ${plural(e.flaggedProofs, 'proof', 'proofs')}`,
         body: 'Most things count by themselves through the plugin. These were flagged for a human look.',
-        action: { kind: 'link', label: 'Check proofs', tab: '#proofs' },
+        action: { kind: 'link', label: 'Check proofs', tab: 'proofs' },
       };
     }
     return {
@@ -209,7 +209,7 @@ export function nextStep(e: NextStepInput): NextStep {
       key: 'proofs',
       title: `Check ${plural(e.flaggedProofs, 'proof', 'proofs')} before paying out`,
       body: 'Settle anything flagged first, so the final standings are right.',
-      action: { kind: 'link', label: 'Check proofs', tab: '#proofs' },
+      action: { kind: 'link', label: 'Check proofs', tab: 'proofs' },
     };
   }
   if (e.payoutCount === 0) {

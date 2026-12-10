@@ -139,14 +139,10 @@ export default function GuidesAdminClient({ clanName }: { clanName: string }) {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gold">Guides</h1>
-          <p className="mt-1 max-w-2xl text-sm text-text-muted">
-            In-game guides for {clanName}: on your site under <span className="text-foreground">Guides</span>, and posted to your Discord
-            channels or forums by the bot — which edits its messages whenever the guide changes. Start from the Anvil library or write
-            your own.
-          </p>
-        </div>
+        <p className="max-w-2xl text-sm text-text-muted">
+          On {clanName}&apos;s site under <span className="text-foreground">Guides</span>, and posted to your Discord by the bot, which
+          edits its messages whenever the guide changes.
+        </p>
         {data.canEdit && (
           <div className="flex flex-wrap gap-2">
             {data.guides.some((g) => g.status === 'published') && (

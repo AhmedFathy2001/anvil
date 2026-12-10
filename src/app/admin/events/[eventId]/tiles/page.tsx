@@ -3,7 +3,7 @@ import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
-import { events, tiles, eventParticipants } from '@/db/schema';
+import { events, tiles, eventParticipants, teams } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { eq } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
@@ -87,6 +87,12 @@ export default async function EventTilesPage({
 
   const fixedGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
 
+  // For the staff tile drawer a started board opens (every team's progress on a tile).
+  const boardTeams = await db
+    .select({ id: teams.id, name: teams.name, color: teams.color })
+    .from(teams)
+    .where(eq(teams.eventId, event.id));
+
   return (
     <>
     {/* Suggestions come from co-host clans; a creator space has none (lib/coHost coHostKindRefusal),
@@ -114,6 +120,7 @@ export default async function EventTilesPage({
       canLab={hasPlatformRole(user?.platformRole, CAN_WRITE)}
       staffHideLocked={staffHideLocked}
       canChangeStaffHide={canChangeStaffHide}
+      teams={boardTeams}
     />
     </>
   );
