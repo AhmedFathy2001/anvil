@@ -143,6 +143,20 @@ export function minimapOffset(e: number, n: number, yaw: number): [number, numbe
   return [e * cos + n * sin, -(n * cos - e * sin)];
 }
 
+/**
+ * Where a spot `dx` east and `dy` north of the player (world, 1/128 tile) shows on the minimap, as the
+ * client places its dots: whole pixels from the minimap's centre, y down. The distance scaled to the
+ * zoom and cut to whole pixels first, then turned with the camera in the client's 16.16 sums (each
+ * rounded down), as RuneLite's Perspective.localToMinimap does it (BSD-2-Clause, RuneLite).
+ */
+export function minimapSpot(dx: number, dy: number, zoom: number, yaw: number): [number, number] {
+  const x = Math.trunc((dx * zoom) / 128);
+  const y = Math.trunc((dy * zoom) / 128);
+  const sin = SINE[yaw & 2047];
+  const cos = COSINE[yaw & 2047];
+  return [Math.floor((cos * x + sin * y) / 65536), Math.floor((sin * x - cos * y) / 65536)];
+}
+
 /** The laid-out frame for a recorded game window. */
 export interface ModernLayout {
   rects: Map<number, Rect>;
@@ -227,9 +241,10 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
   const cos = COSINE[yaw] / 65536;
   const cx = r.w / 2;
   const cy = r.h / 2;
-  // The player's spot on the map image (4 px a tile; image rows run north to south).
-  const mx = ((world.me.x - map.baseX * 128) / 128) * 4;
-  const my = map.height - ((world.me.y - map.baseY * 128) / 128) * 4;
+  // The player's spot on the map image (4 px a tile; image rows run north to south), in whole map pixels
+  // as the client centres it (its local position / 32): the map steps a pixel at a time as the player walks.
+  const mx = Math.trunc((world.me.x - map.baseX * 128) / 32);
+  const my = map.height - Math.trunc((world.me.y - map.baseY * 128) / 32);
   const open = (x: number, y: number) => {
     const sx = x - mask.offsetX;
     const sy = y - mask.offsetY;
@@ -256,9 +271,9 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
     const e = ((wx - world.me!.x) / 128) * zoom;
     const n = ((wy - world.me!.y) / 128) * zoom;
     if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
-    const [ox2, oy2] = minimapOffset(e, n, yaw);
-    const x0 = Math.round(cx + ox2) - (s.canvasWidth >> 1) + s.offsetX;
-    const y0 = Math.round(cy + oy2) - (s.canvasHeight >> 1) + s.offsetY;
+    const [ox2, oy2] = minimapSpot(wx - world.me!.x, wy - world.me!.y, zoom, yaw);
+    const x0 = Math.floor(cx) + ox2 - (s.canvasWidth >> 1) + s.offsetX;
+    const y0 = Math.floor(cy) + oy2 - (s.canvasHeight >> 1) + s.offsetY;
     for (let sy = 0; sy < s.height; sy++) {
       for (let sx = 0; sx < s.width; sx++) {
         const k = (sy * s.width + sx) * 4;

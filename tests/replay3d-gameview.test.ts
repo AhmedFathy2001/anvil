@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, ownAt, viewBetween, viewOnTrack, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
+import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, ownAt, viewBetween, viewCut, viewOnTrack, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
 import { clientSize, viewportIn } from '../src/lib/replay3d/clientFrame.ts';
 
 const frame = (cam: number[] | null) => [0, 0, [], [], [], cam ? { cam } : null];
@@ -66,6 +66,23 @@ test('a camera cut (teleport, new instance) is not slid across', () => {
   assert.equal(viewBetween(a, b, 0.5).camX, 0);
   assert.equal(viewBetween(a, b, 1).camX, 128 * 400);
   assert.equal(viewBetween(a, { ...a, camX: 128 * 2 }, 0.5).camX, 128);
+});
+
+test('a short snap (the client jumping its camera more than 500 units, a raid moving you 8 tiles) is a cut; a turn is not', () => {
+  const a = { yaw: 1522, pitch: 295, scale: 432, width: 914, height: 539, camX: 1565754, camY: 1560688, camZ: -1759 };
+  assert.ok(viewCut(a, { ...a, camX: 1566792 }), '8 tiles at once');
+  assert.ok(!viewCut(a, { ...a, camX: a.camX + 300 }), 'a glide');
+  // Turning half round swings the camera across the player: far, but not a cut.
+  assert.ok(!viewCut(a, { ...a, yaw: (a.yaw + 1024) % 2048, camX: a.camX + 1800 }));
+});
+
+test('a snap just before a moment is not smoothed into it (session 6: the camera overshot by 172 units)', () => {
+  const s = (t: number, x: number) => [12180, 2361, 432, x, 1560688, -1759, -1, -1, t, x + 1144, 1560640, 0];
+  const mv: number[][] = [];
+  for (let t = 7; t < 600; t += 7) mv.push(s(t, t < 560 ? 1565700 + t * 0.1 : 1566792));
+  const { views } = motionTracks([frame([12180, 2361, 432, 914, 539, 1565700, 1560688, -1759]), [600, 0, [], [], [], { mv }]], [0, 600]);
+  for (const t of [567, 575, 590]) assert.equal(Math.round(viewOnTrack(views, t).camX!), 1566792, `at ${t}`);
+  assert.ok(viewOnTrack(views, 550).camX! < 1565800);
 });
 
 test('client frames timed a few ms off, and a tick repeating the frame before it, play at an even pace', () => {

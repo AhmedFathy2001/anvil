@@ -53,6 +53,8 @@ import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelS
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
+import { roofsHiddenByTick } from './roofs';
+import { LEVELLED } from './three/culling';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -415,6 +417,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const g of groundItemObjects(cache, renderer, want).values()) itemGroup.add(g);
   };
   const locGroup = new THREE.Group();
+  locGroup.userData[LEVELLED] = true;
   renderer.scene.add(locGroup);
   const shownLocs = new Map<string, THREE.Group | null>();
   // The animation frame each animated one was last built in.
@@ -878,6 +881,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let appliedMs = 0;
   // Draw distance, fog and brightness as the player's client had them (newer recordings).
   let sceneLookAt = sceneLooks(replay.frames as unknown[][]);
+  // The game's "Hide roofs" setting, tick by tick (roofs.ts).
+  let roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
@@ -903,6 +908,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (!s || !inBounds(s.x, s.y)) continue;
       states.set(track.key, s);
     }
+    // Roofs and upper floors as the client draws them over the player (roofs.ts, culling.ts).
+    const me = states.get('me');
+    renderer.culling.roofs = me
+      ? { plane: me.plane, tile: [(me.x >> 7) - bounds.baseX, (me.y >> 7) - bounds.baseY], hidden: roofsHiddenAt[tick] ?? true }
+      : { plane, tile: [-1, -1], hidden: true };
     for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
     for (const s of states.values()) showActor(s);
     // One model a tile where several stand still on it, as the client adds them (tileRule.ts); their
@@ -1071,6 +1081,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);
+      roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
       looksOf.clear();
       pointsCache.clear();
       const keep = at - dropped;
