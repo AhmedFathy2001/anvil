@@ -6,6 +6,7 @@
 import { iconModelIds } from './hud/itemIcon';
 import { CONFIG, IDX, type ReplayCache } from './cache';
 import type { GroupRef } from './flatStore';
+import { templateSquares } from './instance';
 import { PlayerModelLoader } from './playerModel';
 import {
   configGroupsFor,
@@ -13,6 +14,7 @@ import {
   frameBaseId,
   ids,
   locIdsInSquare,
+  mapSquareGroup,
   mapSquaresFor,
   sceneBoundsFor,
   type SceneBounds,
@@ -60,11 +62,17 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
   await store.fetchGroups(tables, opts.signal);
 
   const bounds = sceneBoundsFor(needs.area);
-  const squares = mapSquaresFor(bounds).filter((sq) => cache.index(IDX.MAPS).archiveExists(sq.group));
+  const maps = cache.index(IDX.MAPS);
+  // An instance's own coordinates have no map files: it is read from the squares it copies.
+  const instances = needs.instances ?? [];
+  const squares = mapSquaresFor(bounds);
+  const groups0 = [...squares.map((sq) => sq.group), ...instances.flatMap((t) => templateSquares(t).map(([x, y]) => mapSquareGroup(x, y)))];
   await store.fetchGroups(
     [
       ...configGroupsFor(needs, CONFIG).map((g) => [IDX.CONFIGS, g] as const),
-      ...squares.map((sq) => [IDX.MAPS, sq.group] as const),
+      ...ids(groups0)
+        .filter((g) => maps.archiveExists(g))
+        .map((g) => [IDX.MAPS, g] as const),
       [IDX.TEXTURES, 0] as const,
     ],
     opts.signal,
@@ -73,14 +81,18 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
 
   // 2. Models: the locs placed in the scene, the npcs, the players' gear and kit, the spotanims.
   const modelIds: number[] = [];
-  for (const sq of squares) {
-    const locData = cache.mapFiles.getLocData(sq.mapX, sq.mapY, NO_KEYS);
-    if (!locData) continue;
-    for (const id of locIdsInSquare(locData, sq, bounds)) {
-      const loc = effectiveLoc(cache, cache.locTypes.load(id));
-      if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+  for (const inst of [null, ...instances]) {
+    cache.setInstance(inst);
+    for (const sq of squares) {
+      const locData = cache.mapFiles.getLocData(sq.mapX, sq.mapY, NO_KEYS);
+      if (!locData) continue;
+      for (const id of locIdsInSquare(locData, sq, bounds)) {
+        const loc = effectiveLoc(cache, cache.locTypes.load(id));
+        if (loc?.models) for (const group of loc.models) modelIds.push(...group);
+      }
     }
   }
+  cache.setInstance(instances[0] ?? null);
   const seqIds = [...needs.seqIds];
   for (const id of needs.locIds ?? []) {
     const loc = effectiveLoc(cache, cache.locTypes.load(id));
