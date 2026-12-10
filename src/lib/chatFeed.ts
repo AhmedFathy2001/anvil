@@ -288,6 +288,29 @@ export async function emitBoardLines(eventId: number, texts: string[]): Promise<
   return reached;
 }
 
+/**
+ * Lines for one team on a board (a game mode telling a team its own news: "Your shot on E5 hit…"),
+ * to that team's players who want board lines. Untagged, like emitBoardLines. Never throws.
+ */
+export async function emitTeamLines(eventId: number, teamId: number, texts: string[]): Promise<number> {
+  if (!texts.length) return 0;
+  try {
+    const people = [...new Set((await boardUsers(eventId)).filter((u) => u.teamId === teamId).map((u) => u.userId))];
+    if (!people.length) return 0;
+    const prefs = await prefsFor(people);
+    let reached = 0;
+    for (const text of texts) {
+      const item: FeedItem = { kind: 'reveal', who: '', text };
+      const to = people.filter((u) => wants(prefs.get(u) ?? DEFAULT_PREFS, item)).map((userId) => ({ userId, tag: '' }));
+      reached = await deliver(item, to);
+    }
+    return reached;
+  } catch (err) {
+    log.warn('chat-feed.team-lines-failed', { eventId, teamId, message: (err as Error).message });
+    return 0;
+  }
+}
+
 /** A player's own item (drop, pet, slot, task, level, quest, game-mode unlock). How many it reached. */
 export async function emitPersonalItem(sender: { accountId: number; userId: number }, item: FeedItem): Promise<number> {
   try {

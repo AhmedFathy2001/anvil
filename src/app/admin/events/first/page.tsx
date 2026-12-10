@@ -14,13 +14,15 @@ import { FRIENDS_CAPS, isFriendsHost } from '@/lib/friendEventRules';
 import { tierOfFriendsHost } from '@/lib/friendEvents';
 import { SUPPORTER_TIERS } from '@/lib/supporterTiers';
 import FirstEventClient from './FirstEventClient';
+import { getClanFeatures } from '@/lib/clanFeatures';
+import { FORMAT_CARDS } from '@/lib/formatCatalog';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * The quick event screen — where "Host an event" lands (lib/creatorSpaces). A name, the dates and
- * one of three big format cards; everything else stays on its default, and the full wizard is one
- * "More options" link away. Works in any clan, but is written for somebody who has never used Anvil.
+ * The quick event screen — where "Host an event" lands (lib/creatorSpaces). Three questions (what,
+ * when, who) and everything else set for you (lib/quickCreate); the full wizard is one link away.
+ * Works in any clan, but is written for somebody who has never used Anvil.
  */
 export default async function FirstEventPage() {
   const clan = await requireClan();
@@ -31,6 +33,9 @@ export default async function FirstEventPage() {
   // them to /host/friends, which says why and how to come back.
   const friendsTier = isFriendsHost(clan) ? await tierOfFriendsHost(clan.id) : null;
   if (isFriendsHost(clan) && !friendsTier) redirect('/host/friends'); // clan-prefix: platform -- the friends host's home is on the apex
+  // The kinds behind a switched-off feature (Admin, Features) aren't offered, as on the full picker.
+  const features = await getClanFeatures(clan.id);
+  const offered = FORMAT_CARDS.filter((f) => !f.feature || features.on(f.feature)).map((f) => f.key);
   const friends = friendsTier ? { playersCap: FRIENDS_CAPS[friendsTier].playersPerEvent, tierName: SUPPORTER_TIERS[friendsTier].name } : null;
   return (
     <>
@@ -42,6 +47,7 @@ export default async function FirstEventPage() {
         first={(ec?.c ?? 0) === 0}
         creator={isCreatorSpace(clan)}
         friends={friends}
+        offered={offered}
       />
     </>
   );
