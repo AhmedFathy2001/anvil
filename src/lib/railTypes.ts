@@ -1,0 +1,47 @@
+/**
+ * The shape of everything listed in the app rail (components/shell/AppRail): the clan's pages, the
+ * staff group, and a section a page adds for itself (an event's own pages, the platform's).
+ * Plain data, so a server layout can build it and hand it to the client rail.
+ */
+
+import type { SpriteName } from '@/components/ItemSlot';
+export interface SidebarItem {
+  href: string;
+  label: string;
+  /** Emoji fallback. Ignored when `sprite` is set. */
+  icon: string;
+  /** An OSRS item sprite standing for the page (see components/ItemSlot). */
+  sprite?: SpriteName;
+  /** A number badge (hidden at 0) or a short word — 'read-only', '0 of 8', 'unpaid'. */
+  badge?: number | string;
+  /** Amber badge: this one is waiting on someone. */
+  attn?: boolean;
+  /** Reachable, but not part of the job at hand — an event's Payouts before it has ended. */
+  quiet?: boolean;
+  matchPrefix?: boolean; // highlight when pathname starts with href
+  /** Sub-paths that have their own item, so this one shouldn't light up there too. */
+  exclude?: string[];
+  /** Other path prefixes that belong to this item — a hub whose tabs live at other addresses. */
+  alsoMatch?: string[];
+  /**
+   * A hub's own pages, listed indented under it: always while you are inside the hub, and on demand
+   * (the chevron) from anywhere else. A tabbed hub hides what it holds behind one word, so its tabs
+   * are named here without each becoming a top-level item.
+   */
+  children?: SidebarChild[];
+  /** A pattern (RegExp source) for pages deep inside the hub where its children stay folded. */
+  kidsStepAsideUnder?: string;
+}
+
+export interface SidebarChild {
+  href: string;
+  label: string;
+  /** Lit only on exactly this path — the hub's first tab shares its address with the hub. */
+  exact?: boolean;
+}
+
+export interface SidebarGroup {
+  label: string;
+  items: SidebarItem[];
+}
+

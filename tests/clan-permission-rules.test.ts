@@ -133,7 +133,8 @@ test('roster list and schedule use the same moderator-tier gate as roster writes
     assert.match(body, /verifyAdminOrModerator\(\)/, f);
     assert.doesNotMatch(body, /role === 'treasurer'/, `${f}: treasurer singled out again`);
   }
-  assert.match(src('src/app/admin/fees/page.tsx'), /verifyFeeCollector\(\)/);
+  // Fees and the coffer are sections of Money (app/admin/money): the page and each section check the fee collector.
+  for (const f of ['src/app/admin/money/page.tsx', 'src/app/admin/fees/FeesSection.tsx', 'src/app/admin/coffer/CofferSection.tsx']) assert.match(src(f), /verifyFeeCollector\(\)/, f);
 });
 
 test('a person banned from a clan holds no authority there, whatever row survived the ban', () => {

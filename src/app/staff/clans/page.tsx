@@ -58,7 +58,7 @@ export default async function StaffClansPage() {
           Found Anvil via:{' '}
           {sources.map((s, i) => (
             <span key={s.via ?? i} className="text-gray-300">
-              {i ? ' · ' : ''}
+              {i ? ', ' : ''}
               {foundViaLabel(s.via) ?? s.via} {s.n}
             </span>
           ))}

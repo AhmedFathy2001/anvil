@@ -6,10 +6,8 @@ import ClanLink from '@/components/ClanLink';
 import PathChip from '@/components/PathChip';
 import type { JoinPath } from '@/lib/characterState';
 import { eventStage } from '@/lib/eventStage';
-import { parseEventRules } from '@/lib/eventRules';
 import { useRouter } from 'next/navigation';
 import { atLeast } from '@/lib/clanRoles';
-import DateTimePicker from '@/components/DateTimePicker';
 import Select from '@/components/Select';
 import Input from '@/components/Input';
 import PlayerStatsPanel from '@/components/PlayerStatsPanel';
@@ -20,13 +18,9 @@ import type { Event } from '@/lib/types';
 import type { SignupProfile } from '@/lib/signup';
 import { formatHoursRange } from '@/lib/signup';
 import { clanFetch } from '@/lib/clanFetch';
-import Checkbox from '@/components/Checkbox';
-import { useDirtyForm, UnsavedIndicator } from '@/components/UnsavedChanges';
 import { useDialog } from '@/components/Confirm';
 import type { SurveyQuestionView } from '@/lib/survey';
 import CopyLinkButton from '@/components/CopyLinkButton';
-import { DEFAULT_AUTO_TEAM_COUNT, placementOf, type TeamPlacement } from '@/lib/teamPlacement';
-import TeamPlacementFields from '@/components/TeamPlacementFields';
 import ShowMoreButton from '@/components/ShowMoreButton';
 
 // Default 8-color palette matching the app's existing team color presets.
@@ -126,7 +120,6 @@ const SIGNUP_CHUNK = 25;
 
 export default function SignupAdminPanel({
   event,
-  onEventUpdated,
   viewerRole,
   viewerId,
   confirmationsRequired,
@@ -137,24 +130,6 @@ export default function SignupAdminPanel({
   // `atLeast`, not `=== 'admin'`: the clan's owner outranks admin, and equality hid every admin
   // action on this tab — "Add member" included — from the one person certain to hold the role.
   const isAdmin = atLeast(viewerRole, 'admin');
-  const [feeInput, setFeeInput] = useState<string>(
-    event.signupFee != null ? String(event.signupFee) : '',
-  );
-  // Blank = guests pay the member fee.
-  const [guestFeeInput, setGuestFeeInput] = useState<string>(
-    event.guestSignupFee != null ? String(event.guestSignupFee) : '',
-  );
-  const [addedPrizeInput, setAddedPrizeInput] = useState<string>(
-    event.addedPrizePool != null ? String(event.addedPrizePool) : '',
-  );
-  const [opensAt, setOpensAt] = useState(event.signupOpensAt ?? '');
-  const [signupDeadline, setSignupDeadline] = useState(event.signupDeadline ?? '');
-  const [paymentDeadline, setPaymentDeadline] = useState(event.paymentDeadline ?? '');
-  const [captainDeadline, setCaptainDeadline] = useState(event.captainSelectionDeadline ?? '');
-  const [savingConfig, setSavingConfig] = useState(false);
-  const [configError, setConfigError] = useState<string | null>(null);
-  const [configSaved, setConfigSaved] = useState(false);
-
   const [signups, setSignups] = useState<SignupRow[]>([]);
   const [boardTeams, setBoardTeams] = useState<{ id: number; name: string; color: string }[]>([]);
   const [settlingFees, setSettlingFees] = useState(false);
@@ -183,20 +158,6 @@ export default function SignupAdminPanel({
   const [signupSort, setSignupSort] = useState<SignupSort>('applied-newest');
   const [closingFees, setClosingFees] = useState(false);
   const [mountedAt] = useState(() => new Date().getTime());
-  // How players get onto a team: drafted (default) or by asking for one when they sign up.
-  const storedTeamChoice = parseEventRules(event.rules).teamChoice;
-  const [teamChoice, setTeamChoice] = useState(storedTeamChoice);
-  // Team placement (lib/teamPlacement): where each new sign-up lands. Not offered on a per-clan board,
-  // which places by clan.
-  const perClan = event.teamFormation === 'per_clan';
-  const storedPlacement = placementOf(event);
-  const [placement, setPlacement] = useState<TeamPlacement>(storedPlacement);
-  const [teamCount, setTeamCount] = useState(event.teamCount ?? DEFAULT_AUTO_TEAM_COUNT);
-  const [teamCap, setTeamCap] = useState(event.teamCap ?? 0);
-  // Unsaved-changes guard for the sign-up settings card (manual Save below).
-  const configValues = { feeInput, guestFeeInput, addedPrizeInput, opensAt, signupDeadline, paymentDeadline, captainDeadline, teamChoice, placement, teamCount, teamCap };
-  const { dirty: configDirty, markSaved: markConfigSaved } = useDirtyForm(configValues);
-
   const load = useCallback(async () => {
     const res = await clanFetch(`/api/admin/events/${event.id}/signups`);
     if (res.ok) {
@@ -453,64 +414,6 @@ export default function SignupAdminPanel({
     if (ok) setCaptainPromptId(null);
   }
 
-  async function saveConfig() {
-    setSavingConfig(true);
-    setConfigError(null);
-    setConfigSaved(false);
-    try {
-      const parsedFee = feeInput.trim() === '' ? null : Number(feeInput);
-      if (parsedFee !== null && (!Number.isFinite(parsedFee) || parsedFee < 0)) {
-        throw new Error('Fee must be a non-negative number, or blank for free.');
-      }
-      const parsedGuestFee = guestFeeInput.trim() === '' ? null : Number(guestFeeInput);
-      if (parsedGuestFee !== null && (!Number.isFinite(parsedGuestFee) || parsedGuestFee < 0)) {
-        throw new Error('Guest fee must be a non-negative number, or blank to match the member fee.');
-      }
-      const parsedAddedPrize = addedPrizeInput.trim() === '' ? null : Number(addedPrizeInput);
-      if (parsedAddedPrize !== null && (!Number.isFinite(parsedAddedPrize) || parsedAddedPrize < 0)) {
-        throw new Error('Added prize pool must be a non-negative number, or blank.');
-      }
-      const res = await clanFetch(`/api/events/${event.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          signupFee: parsedFee,
-          guestSignupFee: parsedGuestFee,
-          addedPrizePool: parsedAddedPrize,
-          signupOpensAt: opensAt || null,
-          signupDeadline: signupDeadline || null,
-          paymentDeadline: paymentDeadline || null,
-          captainSelectionDeadline: captainDeadline || null,
-          // Only when it actually changed. The rules blob also carries the reveal policy and the
-          // scoring modifiers, which are edited on other tabs — sending it every time would let a
-          // sign-up save overwrite them with whatever this page happened to load.
-          ...(teamChoice !== storedTeamChoice ? { rules: { teamChoice } } : {}),
-          ...(perClan
-            ? {}
-            : {
-                teamPlacement: placement,
-                ...(placement === 'auto' ? { teamCount } : {}),
-                ...(placement === 'pick' ? { teamCap: teamCap > 0 ? teamCap : null } : {}),
-              }),
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || 'Failed to save');
-      }
-      const updated: Event = await res.json();
-      onEventUpdated(updated);
-      setConfigSaved(true);
-      markConfigSaved(configValues);
-      // A fee change re-prices unpaid entries server-side; show the new amounts on their rows.
-      load();
-      router.refresh();
-    } catch (err) {
-      setConfigError(err instanceof Error ? err.message : 'Failed to save');
-    } finally {
-      setSavingConfig(false);
-    }
-  }
 
   function toggleExpanded(id: number) {
     setExpanded((prev) => {
@@ -615,211 +518,32 @@ export default function SignupAdminPanel({
   const approvedEntries = signups.filter((s) => s.status === 'approved' && !s.excludeFromPrizePool);
   const approvedSignupCount = approvedEntries.length;
   const approvedFeesGp = approvedEntries.reduce((sum, s) => sum + (s.fee?.amount ?? 0), 0);
-  const livePrizePool = (Number(addedPrizeInput) || 0) + approvedFeesGp;
-
-  // Some boards need a form (questions, fees, approval), some don't (everyone in the clan plays):
-  // off, players come only from staff — by hand, Add them all, or "keep adding" — and each one still
-  // gets an approved sign-up, so fees, prizes and placements work the same.
-  async function setSignupsEnabled(on: boolean) {
-    const res = await clanFetch(`/api/events/${event.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ signupsEnabled: on }),
-    });
-    if (res.ok) onEventUpdated({ ...event, signupsEnabled: on });
-  }
+  const livePrizePool = (event.addedPrizePool ?? 0) + approvedFeesGp;
 
   return (
     <div className="space-y-6">
-      <div className="border border-card-border rounded-xl p-5 bg-card-bg">
-        <Checkbox
-          checked={event.signupsEnabled !== false}
-          onChange={(on) => void setSignupsEnabled(on)}
-          label="Players sign up with a form"
-          description="Off: no sign-up form. You add players on the Teams tab (by hand, Add them all, or keep adding as members get the plugin); each still counts as signed up, so fees, prizes, placements and the coffer work the same."
-        />
-      </div>
-      {/* Configuration */}
-      <div className="border border-card-border rounded-xl p-5 bg-card-bg space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold flex items-center gap-2">
-            <span className="w-1 h-5 bg-gold rounded-full" />
-            Sign-up Configuration
-          </h3>
-          {/* The link members need. Nothing in the admin used to hand it over. */}
-          <CopyLinkButton path={`/events/${event.id}/signup`} label="Copy sign-up link" />
-        </div>
-
-        <div className="grid sm:grid-cols-2 gap-4">
-          <label className="block">
-            <span className="text-xs text-text-muted">Fee (gp)</span>
-            <Input
-              type="number"
-              min={0}
-              step={1000}
-              value={feeInput}
-              onChange={(e) => setFeeInput(e.target.value)}
-              placeholder="0 = free"
-              className="w-full mt-1 px-2 py-1.5 rounded-lg bg-brown-dark border border-card-border text-sm focus:outline-none focus:border-gold/60"
-            />
-            <p className="text-xs text-text-muted mt-1">
-              {creator ? 'What each player pays. Leave blank for a free event.' : 'What clan members pay. Leave blank for a free event.'}
-            </p>
-          </label>
-
-          {!creator && (
-          <label className="block">
-            <span className="text-xs text-text-muted">Guest fee (gp)</span>
-            <Input
-              type="number"
-              min={0}
-              step={1000}
-              value={guestFeeInput}
-              onChange={(e) => setGuestFeeInput(e.target.value)}
-              placeholder="Same as members"
-              className="w-full mt-1 px-2 py-1.5 rounded-lg bg-brown-dark border border-card-border text-sm focus:outline-none focus:border-gold/60"
-            />
-            <p className="text-xs text-text-muted mt-1">
-              For players who aren&apos;t members of a clan running this board. Unpaid entries move to the new
-              fee when you save; change one player&apos;s fee on their row below.
-            </p>
-          </label>
-          )}
-
-          <label className="block">
-            <span className="text-xs text-text-muted">Added prize pool (gp)</span>
-            <Input
-              type="number"
-              min={0}
-              step={1000}
-              value={addedPrizeInput}
-              onChange={(e) => setAddedPrizeInput(e.target.value)}
-              placeholder="0 = none"
-              className="w-full mt-1 px-2 py-1.5 rounded-lg bg-brown-dark border border-card-border text-sm focus:outline-none focus:border-gold/60"
-            />
-            <p className="text-xs text-text-muted mt-1">
-              Bonus you&apos;re adding on top of entry fees.
-            </p>
-          </label>
-
-          <p className="sm:col-span-2 text-xs text-text-muted">
-            These are the sign-up dates. When the event itself starts and ends is under{' '}
-            <ClanLink href={`/admin/events/${event.id}/settings#schedule`} className="text-gold hover:underline underline-offset-2">
-              Settings, Schedule
-            </ClanLink>
-            .
-          </p>
-          <div>
-            <span className="text-xs text-text-muted">Sign-ups open</span>
-            <div className="mt-1">
-              <DateTimePicker
-                value={opensAt}
-                onChange={setOpensAt}
-                placeholder="Open immediately"
-                ariaLabel="Sign-ups open"
-              />
-            </div>
-          </div>
-
-          <div>
-            <span className="text-xs text-text-muted">Sign-up deadline</span>
-            <div className="mt-1">
-              <DateTimePicker
-                value={signupDeadline}
-                onChange={setSignupDeadline}
-                placeholder="Open until event starts"
-                ariaLabel="Sign-up deadline"
-              />
-            </div>
-          </div>
-
-          <div>
-            <span className="text-xs text-text-muted">Payment deadline</span>
-            <div className="mt-1">
-              <DateTimePicker
-                value={paymentDeadline}
-                onChange={setPaymentDeadline}
-                placeholder="No grace — follows sign-up deadline"
-                ariaLabel="Payment deadline"
-              />
-            </div>
-            <p className="text-xs text-text-muted mt-1">
-              Players can keep editing their answers and pay until this passes — even after
-              sign-ups close. Leave blank to lock edits at the sign-up deadline.
-            </p>
-          </div>
-
-          <div>
-            <span className="text-xs text-text-muted">Captains finalized by</span>
-            <div className="mt-1">
-              <DateTimePicker
-                value={captainDeadline}
-                onChange={setCaptainDeadline}
-                placeholder="Optional"
-                ariaLabel="Captain selection deadline"
-              />
-            </div>
-            <p className="text-xs text-text-muted mt-1">
-              Internal deadline — between sign-up close and event start, you pick captains.
-            </p>
-          </div>
-        </div>
-
-        {!perClan && (
-          <TeamPlacementFields
-            placement={placement}
-            onPlacementChange={setPlacement}
-            teamCount={teamCount}
-            onTeamCountChange={setTeamCount}
-            teamCap={teamCap}
-            onTeamCapChange={setTeamCap}
-          />
-        )}
-
-        {(perClan || placement === 'draft') && (
-          <Checkbox
-            checked={teamChoice}
-            onChange={setTeamChoice}
-            className="rounded-lg border border-card-border bg-brown-dark/40 px-4 py-3"
-            label="Players ask for a team when they sign up"
-            description="For a board whose teams already exist and aren’t drafted. Sign-ups stay open to everyone and each applicant names the team they’re joining — you or that team’s captain approves them, and approving is what puts them on the roster. Leave off to draft."
-          />
-        )}
-
-        <div className="rounded-lg border border-gold/25 bg-gold/5 px-4 py-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <div className="text-xs uppercase tracking-wide text-text-muted min-w-0">
-            Total prize pool so far
-          </div>
-          {/* The fees come from the sign-up list: until it has loaded there is no total to show. */}
-          <div className="text-xl font-extrabold text-gold tabular-nums whitespace-nowrap">
+      {/* What the event asks and charges is set in Settings, Joining & teams (it was edited here too).
+          This page is who signed up: the link to hand out, the pot so far, and the list. */}
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-card-border bg-card-bg px-5 py-4">
+        <div className="min-w-0">
+          <div className="text-xs uppercase tracking-wide text-text-muted">Prize pool so far</div>
+          <div className="text-xl font-extrabold tabular-nums text-gold">
             {loading ? <span className="text-sm font-medium text-text-muted">Adding up entries…</span> : `${livePrizePool.toLocaleString()} gp`}
           </div>
-        </div>
-        <p className={`text-xs text-text-muted -mt-2 ${loading ? 'invisible' : ''}`} aria-hidden={loading}>
-          {addedPrizeInput.trim() ? `${(Number(addedPrizeInput) || 0).toLocaleString()} gp added` : 'No bonus'}
-          {' + '}
-          {approvedSignupCount} approved {approvedSignupCount === 1 ? 'entry' : 'entries'}
-          {approvedFeesGp > 0 ? ` owing ${approvedFeesGp.toLocaleString()} gp` : ' (free)'}
-          . Approved entries count even if the fee isn&apos;t paid yet; fee changes show here once saved.
-        </p>
-
-        {configError && (
-          <div className="text-sm text-red-400 border border-red-500/30 bg-red-500/10 rounded-lg p-3">
-            {configError}
+          <div className={`text-xs text-text-muted ${loading ? 'invisible' : ''}`}>
+            {event.addedPrizePool ? `${event.addedPrizePool.toLocaleString()} gp you add, plus ` : ''}
+            {approvedSignupCount} approved {approvedSignupCount === 1 ? 'entry' : 'entries'}
+            {approvedFeesGp > 0 ? ` owing ${approvedFeesGp.toLocaleString()} gp` : ' (free)'}
           </div>
-        )}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={saveConfig}
-            disabled={savingConfig}
-            className="text-sm font-medium bg-gold/15 text-gold border border-gold/30 px-4 py-2 rounded-lg hover:bg-gold/25 transition-colors disabled:opacity-50"
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {event.signupsEnabled !== false && <CopyLinkButton path={`/events/${event.id}/signup`} label="Copy sign-up link" />}
+          <ClanLink
+            href={`/admin/events/${event.id}/settings#tab-joining`}
+            className="rounded-lg border border-card-border px-3 py-1.5 text-sm transition-colors hover:border-gold/40 hover:text-gold"
           >
-            {savingConfig ? 'Saving…' : 'Save'}
-          </button>
-          <UnsavedIndicator dirty={configDirty} />
-          {configSaved && !configError && (
-            <span className="text-xs text-accent-green-light">Saved.</span>
-          )}
+            Fees, dates and the form →
+          </ClanLink>
         </div>
       </div>
 

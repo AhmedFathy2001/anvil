@@ -12,6 +12,7 @@ import { verifyUser } from '@/lib/auth';
 import type { ChatAccess } from '@/lib/eventChat';
 import type { ScopedEvent } from '@/lib/eventScope';
 import { eventTabsFor } from '@/lib/eventTabs';
+import { eventStaffTabs } from '@/lib/eventStaffTabs';
 
 /**
  * The top of an event's own pages (Stats, Feed & chat, Moderate): the event's icon and name (back to
@@ -39,7 +40,11 @@ export default async function EventPageHeader({
   const session = await verifyUser();
   const [hostClan, paid, cofferFunded] = await Promise.all([resolveClanById(event.clanId), countPaidEntries(event.id), eventPoolGp(event.id)]);
   const prizePool = computePrizePool({ addedPrizePool: event.addedPrizePool, signupFee: event.signupFee, approvedCount: paid.count, paidFeesGp: paid.gp, cofferFunded });
-  const tabs = await eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active, access, curtained });
+  const [tabs, staff] = await Promise.all([
+    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix, active, access, curtained }),
+    // The staff's tabs after the players' (lib/eventStaffTabs); not on another clan's address.
+    apiPrefix ? Promise.resolve(null) : eventStaffTabs(event, session),
+  ]);
   return (
     <header className="mb-5">
       {/* Off the Board tab the banner folds away: the icon carries the event, with the prize and the clock. */}
@@ -63,7 +68,7 @@ export default async function EventPageHeader({
         </div>
       </div>
       <div className="mt-3">
-        <EventTabs eventId={event.id} active={active} tabs={tabs} hasRules />
+        <EventTabs eventId={event.id} active={active} tabs={tabs} hasRules staff={staff} />
       </div>
       {children && <div className="-mt-2 text-sm text-text-muted">{children}</div>}
     </header>

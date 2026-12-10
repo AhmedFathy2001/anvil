@@ -2,10 +2,16 @@
 
 import ScrollStrip from '@/components/ScrollStrip';
 import { useState, type ReactNode } from 'react';
-import ClanLink from '@/components/ClanLink';
+import { useRouter } from 'next/navigation';
+import ClanLink, { useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
+import ActionMenu from '@/components/ActionMenu';
 import type { EventTabsData } from '@/lib/eventTabs';
+import type { EventStaffTabs } from '@/lib/eventStaffTabs';
+import { isActive } from '@/components/shell/RailGroups';
+import { withClanPrefix } from '@/lib/clanScopedPaths';
 
-type Active = 'board' | 'stats' | 'live' | 'chat';
+/** 'staff': a staff page of the event, where none of the players' tabs is the one open. */
+type Active = 'board' | 'stats' | 'live' | 'chat' | 'staff';
 
 /**
  * The event's own pages as one tab bar: Board, Feed & chat, Stats, Rules, and Moderate on the far
@@ -23,6 +29,7 @@ export default function EventTabs({
   rules = null,
   hasRules = false,
   rulesOpen = false,
+  staff = null,
 }: {
   eventId: number;
   active: Active;
@@ -32,22 +39,29 @@ export default function EventTabs({
   /** Elsewhere: whether to show a Rules tab linking back to the event page's panel. */
   hasRules?: boolean;
   rulesOpen?: boolean;
+  /** The staff's tabs, after a divider (lib/eventStaffTabs). Null for players. */
+  staff?: EventStaffTabs | null;
 }) {
   const [open, setOpen] = useState(rulesOpen);
+  const here = useClanRelativePath();
+  const prefix = useClanPrefixValue();
+  const router = useRouter();
   const showRules = !!rules || hasRules;
-  if (!tabs.stats && !tabs.live && !tabs.moderate && !showRules) return null;
+  if (!tabs.stats && !tabs.live && !tabs.moderate && !showRules && !staff) return null;
 
-  const tab =
-    'flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-sm font-semibold transition-colors';
+  // With the staff's half the bar holds up to ten tabs: closer together, so they fit a laptop.
+  const tab = `flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 ${staff ? 'px-2.5' : 'px-3.5'} py-2.5 text-sm font-semibold transition-colors`;
   const on = `${tab} border-gold text-gold`;
   const idle = `${tab} border-transparent text-text-muted hover:text-foreground`;
   const base = `/events/${eventId}`;
 
   return (
     <div id={rules ? 'rules' : undefined} className="mb-6 scroll-mt-20">
+      {/* "More" sits outside the strip: inside it, it scrolled out of view and its menu was clipped. */}
+      <div className="flex items-stretch border-b border-card-border">
       <ScrollStrip
         aria-label="Event pages"
-        className="flex items-stretch gap-0.5 overflow-x-auto border-b border-card-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {active === 'board' ? (
           rules && open ? (
@@ -103,7 +117,34 @@ export default function EventTabs({
             </ClanLink>
           )
         )}
-        {tabs.moderate && (
+        {staff && (
+          <>
+            {/* Players see the tabs before this line; what is after it is for the people running it. */}
+            <span aria-hidden className="mx-1.5 my-2 w-px shrink-0 bg-card-border" title="Only staff see the tabs after this line" />
+            {staff.tabs.map((t) => {
+              const lit = isActive(here, t);
+              const badge = t.badge != null && t.badge !== 0 && t.badge !== '' && t.badge !== 'none' ? t.badge : null;
+              return (
+                <ClanLink
+                  key={t.href}
+                  prefetch={false}
+                  href={t.href}
+                  aria-current={lit ? 'page' : undefined}
+                  className={lit ? on : idle}
+                >
+                  {t.label}
+                  {badge != null && (
+                    <span className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${t.attn ? 'bg-yellow-500/20 text-yellow-300' : 'bg-white/[0.06] text-text-muted'}`}>
+                      {badge}
+                    </span>
+                  )}
+                </ClanLink>
+              );
+            })}
+          </>
+        )}
+        {/* Staff with their own tabs find Moderate under More: the bar has no room left for it. */}
+        {tabs.moderate && !staff && (
           <ClanLink
  prefetch={false}
             href={`${base}/chat`}
@@ -118,6 +159,26 @@ export default function EventTabs({
           </ClanLink>
         )}
       </ScrollStrip>
+      {staff && (staff.more.length > 0 || tabs.moderate) && (
+        <span
+          className={`flex shrink-0 items-center pl-2 ${
+            staff.more.some((t) => isActive(here, t)) || active === 'chat' ? '[&_button]:text-gold' : ''
+          }`}
+        >
+          <ActionMenu
+            label="More"
+            align="right"
+            items={[
+              ...(tabs.moderate ? [{ label: 'Moderate chat', onClick: () => router.push(withClanPrefix(prefix, `${base}/chat`)) }] : []),
+              ...staff.more.map((t) => ({
+                label: t.label,
+                onClick: () => router.push(withClanPrefix(prefix, t.href)),
+              })),
+            ]}
+          />
+        </span>
+      )}
+      </div>
       {rules && open && (
         <div id="event-rules-panel" className="rounded-b-xl border border-t-0 border-card-border bg-card-bg p-4">
           {rules}

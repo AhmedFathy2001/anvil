@@ -151,7 +151,7 @@ export default async function StaffAnalyticsPage({
           {unusedFeatures(a.features).length > 0 && (
             <div className="mt-4 border-t border-card-border pt-3">
               <div className="text-xs font-medium text-text-muted">Built, and nobody has used it in 90 days</div>
-              <p className="mt-1 text-sm text-amber-400">{unusedFeatures(a.features).map((f) => f.label).join(' · ')}</p>
+              <p className="mt-1 text-sm text-amber-400">{unusedFeatures(a.features).map((f) => f.label).join(', ')}</p>
             </div>
           )}
         </Card>

@@ -18,6 +18,9 @@ import { getStageCounts } from '@/lib/eventStageCounts';
 import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
 import AdminSidebar from '@/app/admin/_components/AdminSidebar';
+import EventTabs from '@/components/events/EventTabs';
+import { eventStaffTabs } from '@/lib/eventStaffTabs';
+import { eventTabsFor } from '@/lib/eventTabs';
 import { atLeast } from '@/lib/clanRoles';
 import ClanLink from '@/components/ClanLink';
 import { clanHref } from '@/lib/clanPath';
@@ -116,7 +119,6 @@ export default async function EventLayout({
     : null;
   const guide = guideFacts ? runEventFlow(guideFacts) : null;
   // The strip as the Teams page draws it (a layout cannot know which tab is open; the client picks).
-  const teamsGuide = guideFacts ? runEventFlow(guideFacts, { page: 'teams' }) : null;
   const tileCount = { c: stageCounts.tileCount };
   const teamCount = { c: stageCounts.teamCount };
 
@@ -159,13 +161,23 @@ export default async function EventLayout({
 
   const heroIcon = eventIconUrl(event, await resolveClanById(event.clanId));
 
+  // ONE TAB BAR (components/events/EventTabs): the players' tabs, then the staff's. It replaces the
+  // event's own section in the app rail. When it has nothing for this person (a co-host's staff on
+  // the host's address), the rail section stays, so nobody is left without the event's pages.
+  const [staffTabs, playerTabs] = await Promise.all([
+    eventStaffTabs(event, session),
+    eventTabsFor(event, { userId: session?.userId ?? null, apiPrefix: null, active: 'board' }),
+  ]);
+
   return (
     <div className="lg:flex lg:gap-6">
-      <AdminSidebar
-        scope="event"
-        groups={rail}
-        header={{ title: event.name, subtitle: eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules) }}
-      />
+      {!staffTabs && (
+        <AdminSidebar
+          scope="event"
+          groups={rail}
+          header={{ title: event.name, subtitle: eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules) }}
+        />
+      )}
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"
@@ -220,21 +232,25 @@ export default async function EventLayout({
               </span>
             </div>
           </div>
-          <ClanLink
-            href={`/events/${id}`}
-            className="inline-flex min-h-10 items-center rounded-lg border border-card-border px-4 text-sm font-medium transition-colors hover:border-gold/40 hover:text-gold sm:mt-11"
-          >
-            Player view ↗
-          </ClanLink>
+          {!staffTabs && (
+            <ClanLink
+              href={`/events/${id}`}
+              className="inline-flex min-h-10 items-center rounded-lg border border-card-border px-4 text-sm font-medium transition-colors hover:border-gold/40 hover:text-gold sm:mt-11"
+            >
+              Player view ↗
+            </ClanLink>
+          )}
         </div>
       </header>
+
+      {staffTabs && <EventTabs eventId={id} active="staff" tabs={playerTabs} hasRules staff={staffTabs} />}
 
       {/* The event's own rail carries navigation; this strip answers the other question: where the
           event is in its life, and the one thing that moves it forward. On every tab, so the next
           step is the same wherever the admin is working. */}
-      {guide && <EventGuide view={guide} teamsView={teamsGuide ?? guide} eventId={id} />}
-      {isEditor && <EventTabNav eventId={id} tilesOnly taskNounPlural={NounPlural} />}
-      {isBoardTreasurer && <EventTabNav eventId={id} moneyOnly taskNounPlural={NounPlural} />}
+      {guide && <EventGuide view={guide} eventId={id} />}
+      {!staffTabs && isEditor && <EventTabNav eventId={id} tilesOnly taskNounPlural={NounPlural} />}
+      {!staffTabs && isBoardTreasurer && <EventTabNav eventId={id} moneyOnly taskNounPlural={NounPlural} />}
 
       {/* Finished events are read-only (lib/eventLock guards the APIs) — say so on every tab, and
           give admins the explicit unlock/re-lock control. */}

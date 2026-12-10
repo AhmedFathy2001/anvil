@@ -430,7 +430,7 @@ export default function TileLibraryClient({ tierBands, seedTotal }: Props) {
       ) : visible.length === 0 ? (
         <p className="text-sm text-text-muted">
           {tasks.length === 0
-            ? 'Nothing here yet. Import the starter tasks for a ready-made set, add tasks from Anvil’s library, or save a board’s tiles from its Tiles tab.'
+            ? 'Nothing here yet. Import the starter tasks for a ready-made set, add tasks from Anvil’s library, or save a board’s tiles from its Edit tiles tab.'
             : 'No tasks match those filters.'}
         </p>
       ) : (

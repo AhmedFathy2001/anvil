@@ -1,19 +1,27 @@
 import ClanLink from '@/components/ClanLink';
-import { clientEvent } from '@/lib/clientRows';
-import { tabHref } from '@/lib/eventSettingsTabs';
-import SettingsClient from './SettingsClient';
-import SettingsMap from './SettingsMap';
-import { eventModeLabel } from '@/lib/utils';
-import { parseEventRules } from '@/lib/eventRules';
-import { placementOf } from '@/lib/teamPlacement';
-import EventLookPanel from './EventLookPanel';
+import { tabHref, tabsFor, type SettingsTab } from '@/lib/eventSettingsTabs';
 import { boardTiles, loadSettings } from './load';
+import {
+  AccessSection,
+  JoiningSection,
+  BoardSection,
+  ChatSection,
+  ElsewhereNote,
+  EventSection,
+  ModeSection,
+  MoreSection,
+  RulesSection,
+  StaffSection,
+  StreamSection,
+} from './sections';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Settings › Event: what the event is and when it runs — its name and look, its format and its dates.
- * Everything else moved to its own tab (lib/eventSettingsTabs); the search box finds any of it.
+ * An event's Settings: ONE PAGE. It was eight (Event, Board & play, Entry & co-hosts, Rules, Chat,
+ * Staff, Stream, More), each its own address, so finding a setting meant guessing its tab first. Now
+ * every section is on one scroll in the order a host needs them (lib/eventSettingsTabs), the strip at
+ * the top jumps between them, and the search box rings any one setting. One save bar covers it all.
  */
 export default async function EventSettingsPage({
   params,
@@ -22,14 +30,28 @@ export default async function EventSettingsPage({
   params: Promise<{ eventId: string }>;
   searchParams: Promise<{ uninvited?: string }>;
 }) {
-  const { id, event, clan, kind } = await loadSettings((await params).eventId);
-  // Clans the create form could not invite — a typo, or the multi-clan plan gate. The fix is on the
-  // entry tab; this only says so, because the create form lands here.
+  const s = await loadSettings((await params).eventId);
+  const { id, kind } = s;
+  // Clans the create form could not invite: a typo, or the multi-clan plan gate. The create form
+  // lands here; the fix is in Entry & co-hosts.
   const uninvited = ((await searchParams).uninvited ?? '')
     .split(',')
     .map((x) => x.trim())
     .filter(Boolean);
   const tiles = await boardTiles(id);
+
+  const body: Record<SettingsTab, React.ReactNode> = {
+    event: <EventSection s={s} tiles={tiles} />,
+    mode: <ModeSection s={s} tiles={tiles} />,
+    board: <BoardSection s={s} tiles={tiles} />,
+    rules: <RulesSection s={s} tiles={tiles} />,
+    access: <AccessSection s={s} />,
+    joining: <JoiningSection s={s} />,
+    chat: <ChatSection s={s} />,
+    staff: <StaffSection s={s} />,
+    stream: <StreamSection s={s} />,
+    more: <MoreSection s={s} tiles={tiles} />,
+  };
 
   return (
     <>
@@ -41,48 +63,25 @@ export default async function EventSettingsPage({
           <div className="mt-0.5 text-[12.5px] text-text-muted">
             The board was created, but {uninvited.join(', ')} could not be reached. This event is
             invite-only, so until somebody is invited, nobody outside your clan can see it.{' '}
-            <ClanLink href={`${tabHref(id, 'access')}#access`} className="text-gold hover:underline">
+            <ClanLink href={`/admin/events/${id}/settings#access`} className="text-gold hover:underline">
               Invite them
             </ClanLink>
           </div>
         </div>
       )}
-      <SettingsMap
-        eventId={id}
-        kind={kind}
-        facts={{
-          name: event.name,
-          formatLabel: eventModeLabel(event.format, event.scoringMode, event.rules),
-          boardSize: event.boardSize,
-          startDate: event.startDate ?? null,
-          endDate: event.endDate ?? null,
-          tilesRevealed: !!event.tilesRevealed,
-          tilesRevealAt: event.tilesRevealAt ?? null,
-          revealPolicy: parseEventRules(event.rules).revealPolicy,
-          standings: parseEventRules(event.rules).standings.visibility,
-          worldModeCount: parseEventRules(event.rules).worldModes.length,
-          visibility: event.visibility,
-          signupsEnabled: event.signupsEnabled !== false,
-          signupFee: event.signupFee ?? null,
-          teamPlacement: placementOf(event),
-          teamCount: event.teamCount ?? null,
-          chatEnabled: !!event.chatEnabled,
-          chatPaused: !!event.chatPaused,
-          chatFeed: !!event.chatFeed,
-          staffReadTeamChats: !parseEventRules(event.rules).teamChatsPrivate,
-        }}
-      />
-      <div id="look" className="scroll-mt-28 rounded-xl">
-        <EventLookPanel
-          eventId={event.id}
-          eventName={event.name}
-          clanLogoUrl={clan.logoUrl}
-          initialIcon={event.iconUrl}
-          initialBanner={event.bannerUrl}
-          initialBannerPosition={event.bannerPosition ?? null}
-        />
-      </div>
-      <SettingsClient event={clientEvent(event)} tiles={tiles} section="event" />
+      {tabsFor(kind).map((t, i) => (
+        <section key={t.key} data-reveal="top" id={tabHref(id, t.key).split('#')[1] ?? 'tab-event'} aria-labelledby={`h-${t.key}`} className={`scroll-mt-28 space-y-6 ${i > 0 ? 'border-t border-card-border pt-10' : ''}`}>
+          <header>
+            <h2 id={`h-${t.key}`} className="flex items-center gap-2 text-xl font-bold">
+              <span className="h-5 w-1 rounded-full bg-gold" aria-hidden />
+              {t.label}
+            </h2>
+            <p className="mt-1 text-sm text-text-muted">{t.blurb}</p>
+          </header>
+          {body[t.key]}
+        </section>
+      ))}
+      <ElsewhereNote id={id} creator={kind.creator} />
     </>
   );
 }

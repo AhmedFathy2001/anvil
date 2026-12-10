@@ -911,3 +911,15 @@ test('matchFacts: one drop sent under every id of its name (a cape off the kill 
   run({ trackedDrops: [two] }, [loot([[7158, 1], [3140, 1]], { src: 'Kalphite Queen' })]);
   assert.equal(two.currentAmount, 2);
 });
+
+test('buildRuleTable: a combo part tells the plugin its combo, so screenshots follow the furthest part', () => {
+  const kill = (tileId: number, partOf?: number) => ({ tileId, label: `K${tileId}`, requiredAmount: 100, currentAmount: 0, targetNpcs: ['Sarachnis'], ...(partOf ? { partOf } : {}) });
+  const table = buildRuleTable({
+    trackedKills: [kill(1, 9), kill(2, 7), kill(3)],
+    trackedCombos: [{ tileId: 9, label: 'Combo' }],
+  });
+  const g = Object.fromEntries(table.kills.sarachnis.map((r) => [r.t, r.g]));
+  assert.equal(g[1], 9); // a combo part
+  assert.equal(g[2], undefined); // tagged partOf but not a combo (a race's easier option)
+  assert.equal(g[3], undefined); // a plain tile
+});
