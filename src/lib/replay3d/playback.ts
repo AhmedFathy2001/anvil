@@ -152,7 +152,8 @@ const NEAR_ME_TILES = 24;
 export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
   const { cache, renderer } = view;
   const res = renderer.modelResources();
-  const bounds = view.map.bounds;
+  // The map built now (it moves with the player to another area: lib/replay3d followAreas).
+  let bounds = view.map.bounds;
 
   // --- seq timing ----------------------------------------------------------------------------------
   const timings = new Map<number, SeqTiming | undefined>();
@@ -753,6 +754,17 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
     Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness });
     const plane = tl.planes[tick] ?? view.plane;
+    if (view.map.bounds !== bounds) {
+      // The map was built somewhere else: what was placed on the old one goes up again on this one.
+      bounds = view.map.bounds;
+      for (const g of shownLocs.values()) if (g) {
+        locGroup.remove(g);
+        disposeGroup(g);
+      }
+      shownLocs.clear();
+      locFrames.clear();
+      shownItems = null;
+    }
     meTile = meTileAt(ms, tick);
     states.clear();
     for (const track of tl.tracks.values()) {

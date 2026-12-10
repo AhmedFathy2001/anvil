@@ -166,10 +166,7 @@ export default function Replay3DViewer({
   }, [scene, showPlugins]);
   useEffect(() => {
     if (!scene) return;
-    const r = scene.view.renderer;
-    // One frame first, so its models are on the GPU before it is swapped in.
-    if (idle && !r.paused) r.renderOnce();
-    r.paused = idle;
+    scene.view.renderer.setPaused(idle);
   }, [scene, idle]);
 
   useEffect(() => {
@@ -224,7 +221,11 @@ export default function Replay3DViewer({
       // One loading phase for everything the replay draws, with a running readout and a bar. Each
       // step's groups are only known once the step before has landed, so the bar gives every step a
       // fixed share (roughly its share of the bytes) and fills that share as its groups arrive.
-      const needs = lib.replayNeedsAll(replay.frames, replay.looks);
+      // Where the recording player goes (a raid's rooms, a teleport): a map for each place, the first built first.
+      const places = lib.sceneAreas(replay.frames, replay.looks);
+      const place0 = places.areas[0];
+      const all = lib.replayNeedsAll(replay.frames, replay.looks);
+      const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
       const cache = new lib.ReplayCache(sh?.store ? { store: sh.store } : {});
       if (sh) sh.store = cache.store;
       const store = cache.store;
@@ -258,6 +259,8 @@ export default function Replay3DViewer({
           show();
         },
       });
+      // The other places' maps (most of the models and animations are already here).
+      for (const a of places.areas.slice(1)) await lib.prefetchScene(cache, a.needs, { signal: abort.signal });
       while (steps[step].label !== 'hitsplats') next();
       show();
       await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
@@ -272,7 +275,7 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, lib.sceneInstanceByTick(replay.frames, stats.bounds)[0] ?? null);
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[0] ?? null);
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
       const playback = lib.createPlayback(view, replay, {
@@ -372,8 +375,8 @@ export default function Replay3DViewer({
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
-      // The instance changed under the scene: the minimap is drawn again from the new map.
-      unfollow = lib.followInstances(view, replay.frames, playback, () => {
+      // The map was built again (another place, or another instance there): so is the minimap.
+      unfollow = lib.followAreas(view, places, playback, () => {
         built = renderer.builtScene;
         mapImages.clear();
         mapIcons.clear();
