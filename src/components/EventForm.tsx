@@ -7,6 +7,7 @@ import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/
 import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
 import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
+import { GAME_MODE_DEFAULTS } from '@/lib/quickCreate';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
 import { MAX_WEEKLY_METRIC_KEYS, joinWeeklyMetricPicks, weeklyMetricPicks } from '@/lib/weeklyMetricInput';
@@ -177,18 +178,7 @@ function activeRunPreset(startIso: string, endIso: string): 'weekend' | 'week' |
   return null;
 }
 
-/** A titled block of related controls — the form is long enough that flat stacking stopped reading. */
-/**
- * What a game mode sets up by itself (lib/gameModes/rules defaults), said once so a host knows there
- * is nothing else to do. Every one of these can change later in Settings, Board & play.
- */
-const GAME_MODE_DEFAULTS: Partial<Record<Mode, string[]>> = {
-  battleship: ['Fleets of 5, 4, 3 and 2', 'Captains place them, or one tap for random', 'Team suggests targets, captain calls 3 at a time', '2 points a hit, 5 more for a sink', 'Ends when one fleet is left'],
-  territory: ['11 regions with a challenge each', 'Homes dealt at random, spread apart', 'Regions change hands the moment they are beaten', '1 point an hour per region, area bonuses on'],
-  snakes: ['Shortcuts and skulls placed along the road for you', 'The die rolls by itself when a tile is done', 'Each shortcut and skull works once, 3 per team at most', 'Some steps hand out a Ring of life', 'First team over the line ends it'],
-  elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Leave the end blank: it runs exactly its rounds', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
-};
-
+/** What a game mode sets up by itself (lib/quickCreate GAME_MODE_DEFAULTS), said once. */
 function GameModeDefaults({ mode }: { mode: Mode }) {
   const lines = GAME_MODE_DEFAULTS[mode];
   if (!lines) return null;
@@ -205,6 +195,7 @@ function GameModeDefaults({ mode }: { mode: Mode }) {
   );
 }
 
+/** A titled block of related controls — the form is long enough that flat stacking stopped reading. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border border-card-border rounded-xl bg-brown-dark/30 p-4">

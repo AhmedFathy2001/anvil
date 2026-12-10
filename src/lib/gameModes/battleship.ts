@@ -361,7 +361,24 @@ export interface TickInput {
   nowIso: string;
 }
 
+/** One volley a completion fired (a shot or a strike), for the messages: who it hit, what it did. */
+export interface FiredVolley {
+  shooterTeamId: number;
+  tileId: number;
+  /** The square that was finished (a strike also fires at its neighbours). */
+  cell: number;
+  via: 'shot' | 'strike';
+  /** The call this shot used up, when it fired through one. */
+  calledId: number | null;
+  /** Per rival fleet: the best it did there ('sunk' over 'hit' over 'miss'). */
+  results: { targetTeamId: number; result: ShotResult }[];
+  /** Every hit row, with the ship it struck (for "your Frigate was sunk", "repair open"). */
+  hits: { targetTeamId: number; cell: number; result: 'hit' | 'sunk'; shipLen: number }[];
+}
+
 export interface TickPlan {
+  /** Each volley in order, for Discord and the in-game lines. */
+  fired: FiredVolley[];
   newShots: ShotRow[];
   repairs: { id: number; at: string }[];
   resolveCallIds: number[];
@@ -384,13 +401,15 @@ function listNames(names: string[]): string {
  */
 export function planTick(input: TickInput): TickPlan {
   const { n, rules, fleets, shots } = input;
-  const plan: TickPlan = { newShots: [], repairs: [], resolveCallIds: [], logs: [], sinks: [], fleetsOut: [] };
+  const plan: TickPlan = { fired: [], newShots: [], repairs: [], resolveCallIds: [], logs: [], sinks: [], fleetsOut: [] };
   const afloatBefore = new Map<number, number>();
   for (const [teamId, ships] of fleets) afloatBefore.set(teamId, shipsAfloat(ships, n, shots.filter((s) => s.targetTeamId === teamId)));
   const on = (teamId: number) => shots.filter((s) => s.targetTeamId === teamId);
   const callsLeft = [...input.openCalls];
 
-  const fire = (shooter: number, tileId: number, cells: number[], via: 'shot' | 'strike', at: string) => {
+  const fire = (shooter: number, tileId: number, cells: number[], via: 'shot' | 'strike', at: string, centre: number, calledId: number | null) => {
+    const volley: FiredVolley = { shooterTeamId: shooter, tileId, cell: centre, via, calledId, results: [], hits: [] };
+    plan.fired.push(volley);
     const hitNames: string[] = [];
     const sunkNames: string[] = [];
     const missNames: string[] = [];
@@ -407,6 +426,8 @@ export function planTick(input: TickInput): TickPlan {
         shots.push(row);
         plan.newShots.push(row);
         if (result !== 'miss') {
+          const struck = ships.find((s) => shipCells(s, n).includes(cell));
+          volley.hits.push({ targetTeamId: target, cell, result, shipLen: struck?.len ?? 0 });
           plan.logs.push({ kind: 'hit', teamId: shooter, otherTeamId: target, tileId, subject: cellName(cell, n), text: `${input.teamName(shooter)} hit ${input.teamName(target)} at ${cellName(cell, n)}.` });
         }
         if (result === 'sunk') {
@@ -419,6 +440,7 @@ export function planTick(input: TickInput): TickPlan {
         else if (any == null) any = result;
       }
       const name = input.teamName(target);
+      if (any != null) volley.results.push({ targetTeamId: target, result: any });
       if (any === 'sunk') sunkNames.push(name);
       else if (any === 'hit') hitNames.push(name);
       else if (any === 'miss') missNames.push(name);
@@ -456,16 +478,18 @@ export function planTick(input: TickInput): TickPlan {
     // 2. The shot.
     if (!input.done.has(doneKey('shot', c.teamId, c.tileId))) {
       let fired = rules.targeting === 'every';
+      let calledId: number | null = null;
       if (!fired) {
         const i = callsLeft.findIndex((k) => k.teamId === c.teamId && k.subject === String(c.tileId));
         if (i >= 0) {
           fired = true;
+          calledId = callsLeft[i].id;
           plan.resolveCallIds.push(callsLeft[i].id);
           callsLeft.splice(i, 1);
         }
       }
       if (fired) {
-        fire(c.teamId, c.tileId, [cell], 'shot', at);
+        fire(c.teamId, c.tileId, [cell], 'shot', at, cell, calledId);
         input.done.add(doneKey('shot', c.teamId, c.tileId));
       }
     }
@@ -473,7 +497,7 @@ export function planTick(input: TickInput): TickPlan {
     // 3. A power-up on the tile, whether or not it was called.
     const power = rules.powerUps[String(c.tileId)];
     if (power === 'strike' && !input.done.has(doneKey('strike', c.teamId, c.tileId))) {
-      fire(c.teamId, c.tileId, orthogonalNeighbours(cell, n), 'strike', at);
+      fire(c.teamId, c.tileId, orthogonalNeighbours(cell, n), 'strike', at, cell, null);
       input.done.add(doneKey('strike', c.teamId, c.tileId));
     }
     if (power === 'sonar' && !input.done.has(doneKey('sonar', c.teamId, c.tileId))) {

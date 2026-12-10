@@ -31,6 +31,7 @@ import {
   type Ship,
   type ShotView,
 } from '@/lib/gameModes/battleship';
+import { bonusPlace, ordinal } from '@/lib/gameModes/battleshipMessages';
 
 interface Square { cell: number; name: string; tileId: number; label: string; icon: string | null; points: number | null }
 interface TeamRow { id: number; name: string; color: string; placed: boolean; ships: number; afloat: number | null; hits: number | null; shots: number | null; sinks: number | null; bonus: number | null }
@@ -131,6 +132,26 @@ function SectionTitle({ children, id }: { children: ReactNode; id?: string }) {
   );
 }
 
+/**
+ * The sea with its chart edges: column letters along the top, row numbers down the side, so "E5" in a
+ * message or a call can be found at a glance. The squares grid itself is untouched (drag maths reads it).
+ */
+function Charted({ n, gapClass, children }: { n: number; gapClass: string; children: ReactNode }) {
+  const letters = Array.from({ length: n }, (_, i) => String.fromCharCode(65 + i));
+  return (
+    <div className={`grid grid-cols-[12px_minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[16px_minmax(0,1fr)] ${gapClass}`}>
+      <span aria-hidden />
+      <div aria-hidden className={`grid ${gapClass}`} style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+        {letters.map((l) => <span key={l} className="text-center text-[10px] font-bold leading-none text-[rgba(240,231,214,.6)] sm:text-[11px]">{l}</span>)}
+      </div>
+      <div aria-hidden className={`grid ${gapClass}`} style={{ gridTemplateRows: `repeat(${n}, minmax(0, 1fr))` }}>
+        {letters.map((l, i) => <span key={l} className="flex items-center justify-center text-[10px] font-bold leading-none text-[rgba(240,231,214,.6)] sm:text-[11px]">{i + 1}</span>)}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
   return <div className={`border border-card-border rounded-xl bg-card-bg p-4 space-y-3 ${className}`}>{children}</div>;
 }
@@ -191,7 +212,7 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
       <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] overflow-hidden break-words rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
         {sq.label}
       </span>
-      <span className="pointer-events-none absolute right-1 top-0.5 z-20 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
+      <span className="pointer-events-none absolute right-1 top-0.5 z-20 hidden text-[9px] sm:block font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
       {sq.points != null && (
         <span className="pointer-events-none absolute left-1 top-0.5 z-20 hidden text-[9px] font-bold text-gold/80 sm:block" title={`${sq.points} points`}>{sq.points}</span>
       )}
@@ -417,11 +438,19 @@ function Header({ data }: { data: State }) {
   const myTeam = data.teams.find((t) => t.id === data.me?.teamId);
   const left = data.phase === 'live' ? until(data.endDate) : data.phase === 'setup' ? until(data.startDate) : null;
   const chips: { label: string; value: string; gold?: boolean }[] = [];
+  const decider = !!data.me?.decider;
   if (myTeam && data.phase !== 'setup') {
     if (data.rules.targeting !== 'every') chips.push({ label: 'Called shots', value: `${data.calls.length} of ${data.rules.callsAtOnce}`, gold: true });
+    if (myTeam.bonus != null) {
+      // Ranked on hits and sinks, the battle's own points (the scoreboard adds tile points).
+      const seen = data.teams.filter((t) => t.bonus != null);
+      const bonus = Object.fromEntries(seen.map((t) => [t.id, t.bonus ?? 0]));
+      const place = bonusPlace(myTeam.id, bonus, seen.map((t) => t.id));
+      chips.push({ label: 'Your score', value: seen.length > 1 ? `${myTeam.bonus} pts, ${ordinal(place)}` : `${myTeam.bonus} pts` });
+    }
     if (myTeam.afloat != null) chips.push({ label: 'Your fleet', value: `${myTeam.afloat} of ${myTeam.ships} afloat` });
-    if (myTeam.bonus != null) chips.push({ label: 'Hits and sinks', value: `${myTeam.bonus} pts` });
   }
+  if (myTeam && data.phase === 'setup' && left) chips.push({ label: 'Locks in', value: left, gold: true });
   return (
     <div className="flex flex-wrap items-end justify-between gap-4">
       <div className="space-y-1.5 min-w-0">
@@ -435,8 +464,14 @@ function Header({ data }: { data: State }) {
           {data.phase === 'setup' ? (myTeam ? 'Place your fleet' : 'Before the start') : data.phase === 'ended' ? 'The battle is over' : 'Battle stations'}
         </h2>
         <p className="text-sm text-text-muted">
-          {myTeam ? <>You sail with <strong className="text-foreground">{myTeam.name}</strong>. </> : null}
-          {data.phase === 'setup' && left ? `Fleets lock when the event starts, in ${left}.` : null}
+          {myTeam ? <>You {decider ? 'captain' : 'sail with'} <strong className="text-foreground">{myTeam.name}</strong>. </> : null}
+          {data.phase === 'setup'
+            ? myTeam
+              ? data.rules.placement === 'random'
+                ? 'Every fleet goes down at random. Rivals never see yours.'
+                : decider ? 'Placement locks when the event starts. Rivals never see it.' : 'Your captain places the fleet; drag ships to suggest a layout. Rivals never see it.'
+              : left ? `Fleets lock when the event starts, in ${left}.` : null
+            : null}
           {data.phase === 'live' && left ? `${left} left.` : null}
           {data.phase === 'ended' ? 'Every fleet is shown on the final board.' : null}
         </p>
@@ -558,8 +593,8 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
   const myRandomLayout = data.myFleet?.bySite;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-      <Card>
+    <div className="grid content-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+      <Card className="lg:col-start-1 lg:row-start-1">
         <SectionTitle>{onTeam ? 'Your waters' : forStaff ? `The board, placing for ${placingTeam?.name ?? 'a team'}` : 'The board'}</SectionTitle>
         {editable && (
           <p className="text-sm text-text-muted">
@@ -569,6 +604,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
           </p>
         )}
         <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15]">
+          <Charted n={n} gapClass="gap-1.5 sm:gap-2.5">
           <div
             ref={gridRef}
             className="relative grid gap-1.5 touch-none select-none sm:gap-2.5"
@@ -631,6 +667,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
               );
             })}
           </div>
+          </Charted>
         </div>
         {onTeam && rules.placement === 'random' && (
           <p className="text-sm text-text-muted">This event places every fleet at random. {data.myFleet ? 'Yours is shown above.' : 'Yours appears here shortly.'}</p>
@@ -638,7 +675,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
         {!onTeam && !forStaff && <p className="text-sm text-text-muted">Every team is hiding a fleet under these squares. Nobody sees a ship until it sinks.</p>}
       </Card>
 
-      <div className="space-y-4">
+      <div className="min-w-0 space-y-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {editable && (
           <Card>
             <SectionTitle>{forStaff ? `Placing for ${placingTeam?.name ?? 'a team'}` : 'Your fleet'}</SectionTitle>
@@ -746,6 +783,13 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
           ) : (
             <>
               <p className="text-sm text-text-muted">{placedCount} of {data.teams.length} placed. Any fleet not placed by the start goes down at random.</p>
+              {staff && (data.teams.length < 2 || data.teams.length > 4) && (
+                <p className="rounded-lg border border-gold/30 bg-gold/5 p-2 text-xs text-gold">
+                  {data.teams.length < 2
+                    ? 'Battleship needs at least 2 teams: with one fleet there is nobody to fire at.'
+                    : `Battleship plays best with 2 to 4 teams. With ${data.teams.length}, every square fires at ${data.teams.length - 1} fleets and ships sink fast.`}
+                </p>
+              )}
               {staff && !onTeam && (
                 <p className="text-sm text-text-muted">
                   {rules.placement === 'captain'
@@ -769,7 +813,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                             setDraft(draftFrom(null, rules.fleet));
                             setPick(0);
                           }}
-                          className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold ${forTeam === t.id ? 'border-gold bg-gold/10 text-gold' : 'border-card-border hover:border-gold/50'}`}
+                          className={`min-h-[44px] rounded-lg border px-3 text-xs font-semibold ${forTeam === t.id ? 'border-gold bg-gold/10 text-gold' : 'border-card-border hover:border-gold/50'}`}
                         >
                           Place
                         </button>
@@ -779,7 +823,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                           type="button"
                           disabled={busy}
                           onClick={() => act({ action: 'random', teamId: t.id }, `${t.name}'s fleet is down at random.`)}
-                          className="min-h-[36px] rounded-lg border border-card-border px-2.5 text-xs font-semibold hover:border-gold/50"
+                          className="min-h-[44px] rounded-lg border border-card-border px-3 text-xs font-semibold hover:border-gold/50"
                         >
                           Random
                         </button>
@@ -788,13 +832,56 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   </li>
                 ))}
               </ul>
+              {staff && !onTeam && placedCount < data.teams.length && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    for (const t of data.teams.filter((x) => !x.placed)) await act({ action: 'random', teamId: t.id });
+                  }}
+                  className="min-h-[44px] w-full rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
+                >
+                  {data.teams.length - placedCount === 1 ? 'Place the last fleet at random now' : `Place the ${data.teams.length - placedCount} unplaced fleets at random now`}
+                </button>
+              )}
             </>
           )}
         </Card>
 
         <RulesCard data={data} />
       </div>
+      <div className="min-w-0 lg:col-start-1 lg:row-start-2">
+        <OverlapCard data={data} />
+      </div>
     </div>
+  );
+}
+
+/** The overlap rules, said before anyone places a ship: every fleet sits on the same squares. */
+function OverlapCard({ data }: { data: State }) {
+  const r = data.rules;
+  const squares = data.n * data.n;
+  return (
+    <Card>
+      <SectionTitle>When squares overlap</SectionTitle>
+      <ul className="space-y-2 text-sm text-text-muted">
+        <li><strong className="text-foreground">Your own ships</strong> can&apos;t share a square.</li>
+        <li><strong className="text-foreground">Rival fleets can sit on your squares.</strong> Every team places on the same {squares} tiles, so overlaps happen and nobody is told.</li>
+        <li>
+          <strong className="text-foreground">One shot, many hulls.</strong>{' '}
+          {r.targeting === 'every' ? 'A finished square' : 'A called square that is finished'} fires at every rival fleet parked there.
+        </li>
+        {r.repairs && (
+          <li>
+            <strong className="text-foreground">Under your own damaged ship?</strong> Finishing that tile repairs yours
+            {r.targeting === 'every' ? ', and it also fires at rivals there.' : ', and if you called it, it also fires at rivals there.'}
+          </li>
+        )}
+        {r.targeting !== 'every' && (
+          <li><strong className="text-foreground">Same square called by two teams?</strong> No lock. Each team fires when it finishes the tile.</li>
+        )}
+      </ul>
+    </Card>
   );
 }
 
@@ -805,19 +892,15 @@ function RulesCard({ data }: { data: State }) {
     <Card>
       <SectionTitle>How this battle runs</SectionTitle>
       <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1.5 text-sm">
-        <dt className="text-text-muted">Fleet</dt><dd>{r.fleet.map((l) => shipName(l)).join(', ')}</dd>
+        <dt className="text-text-muted">Fleets</dt><dd>{data.teams.length ? `${data.teams.length} ${data.teams.length === 1 ? 'team' : 'teams'}` : 'No teams yet'}</dd>
+        <dt className="text-text-muted">Ships</dt><dd>{r.fleet.map((l) => shipName(l)).join(', ')}</dd>
         <dt className="text-text-muted">Targets</dt>
         <dd>{r.targeting === 'every' ? 'Every finished tile fires' : r.targeting === 'captain' ? `Captain calls, ${r.callsAtOnce} at once` : `Team suggests, captain calls, ${r.callsAtOnce} at once`}</dd>
         <dt className="text-text-muted">Repairs</dt><dd>{r.repairs ? 'On, not on sunk ships' : 'Off'}</dd>
         <dt className="text-text-muted">Power-ups</dt><dd>{powerUps.length ? `${powerUps.filter((p) => p === 'sonar').length} sonar, ${powerUps.filter((p) => p === 'strike').length} strike` : 'None'}</dd>
         <dt className="text-text-muted">Scoring</dt><dd>{r.hitPoints} a hit, +{r.sinkPoints} a sink</dd>
       </dl>
-      <ul className="space-y-1 text-xs text-text-muted">
-        <li>Your own ships can&apos;t share a square. Rival fleets can sit on your squares; nobody is told.</li>
-        <li>A fired square shoots at every rival fleet parked there.</li>
-        {r.repairs && <li>Finishing a square under your own damaged ship patches it.</li>}
-        {r.endWhenSunk && <li>When only one fleet is left afloat, the event ends.</li>}
-      </ul>
+      {r.endWhenSunk && <p className="text-xs text-text-muted">When only one fleet is left afloat, the event ends.</p>}
     </Card>
   );
 }
@@ -881,14 +964,28 @@ function LiveView({
     }
   }
 
+  /** A rival tab's line: what your team has done to them, or (watching) how many ships they have left. */
+  const tabStat = (t: TeamRow): string => {
+    if (!onTeam) return t.afloat != null ? `${t.afloat} of ${t.ships} afloat` : '';
+    const mine = data.shots.filter((s) => s.shooterTeamId === myTeamId && s.targetTeamId === t.id && s.via !== 'sonar' && s.result !== 'miss');
+    const wreckCells = new Set(data.wrecks.filter((w) => w.teamId === t.id).flatMap((w) => shipCells(w.ship, n)));
+    // Ships you sank, and squares of theirs still burning from your hits (not repaired, not a wreck).
+    const sunk = mine.filter((s) => s.result === 'sunk').length;
+    const hits = mine.filter((s) => s.result === 'hit' && !s.repaired && !wreckCells.has(s.cell)).length;
+    if (!sunk && !hits) return 'no hits yet';
+    return [sunk ? `${sunk} sunk` : '', hits ? `${hits} ${hits === 1 ? 'hit' : 'hits'}` : ''].filter(Boolean).join(', ');
+  };
+
   const shownFleets = staffFleets ?? data.allFleets;
   const selSq = sel != null ? tileOfCell.get(sel) ?? null : null;
   const myColor = data.teams.find((t) => t.id === myTeamId)?.color ?? null;
   const myName = data.teams.find((t) => t.id === myTeamId)?.name ?? '';
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-      <div className="min-w-0 space-y-4">
+    // On a wide screen: the rival waters top left, your own side down the right, the standings and
+    // the feed under the waters. On a phone, in reading order: waters, your side, then the rest.
+    <div className="grid content-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] xl:grid-rows-[auto_1fr]">
+      <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-1">
         <Card>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SectionTitle>{onTeam ? 'Enemy waters' : 'The fleets'}</SectionTitle>
@@ -906,7 +1003,7 @@ function LiveView({
                   >
                     <span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} />
                     <span className="font-semibold">{t.name}</span>
-                    {t.afloat != null && <span className="text-xs text-text-muted">{t.afloat} of {t.ships} afloat</span>}
+                    <span className="text-xs text-text-muted">{tabStat(t)}</span>
                   </button>
                 );
               })}
@@ -914,6 +1011,7 @@ function LiveView({
           </div>
           {target ? (
             <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15] sm:p-4">
+              <Charted n={n} gapClass="gap-1.5 sm:gap-2.5">
               <div className="relative grid gap-1.5 sm:gap-2.5" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
                 {data.squares.map((sq) => {
                   const look = lookOn(target.id, sq.cell);
@@ -951,6 +1049,7 @@ function LiveView({
                     </div>
                   ))}
               </div>
+              </Charted>
             </div>
           ) : (
             <p className="text-sm text-text-muted">No rival fleets on this board.</p>
@@ -964,7 +1063,7 @@ function LiveView({
             {onTeam && Object.values(rules.powerUps).includes('sonar') && <span><strong className="text-[#8fd0ea]">Pulsing edge</strong> sonar found a ship near</span>}
           </div>
           <p className="text-xs text-text-muted">
-            {rules.hitPoints} {rules.hitPoints === 1 ? 'point' : 'points'} a hit, +{rules.sinkPoints} for the hit that sinks a ship, on top of tile points. They count in the standings below.
+            {rules.hitPoints} {rules.hitPoints === 1 ? 'point' : 'points'} a hit, +{rules.sinkPoints} for the hit that sinks a ship, on top of tile points. They count in the standings.
             {rules.endWhenSunk ? ' Sink every rival fleet to end it early.' : ''}
           </p>
           {staff && (
@@ -1003,14 +1102,22 @@ function LiveView({
         )}
       </div>
 
-      <div className="min-w-0 space-y-4">
-        {onTeam && <OwnWaters data={data} myTeamId={myTeamId!} teamName={teamName} />}
+      {onTeam && (
+      <div className="min-w-0 space-y-4 xl:col-start-2 xl:row-span-2 xl:row-start-1">
+        <OwnWaters data={data} myTeamId={myTeamId!} teamName={teamName} />
         {onTeam && rules.targeting !== 'every' && (
           <CallsCard data={data} decider={decider} busy={busy} live={live} myTeamId={myTeamId!} act={act} onSelect={(tileId) => {
             const sq = data.squares.find((s) => s.tileId === tileId);
             if (sq) setSel(sq.cell);
           }} />
         )}
+        {onTeam && Object.keys(rules.powerUps).length > 0 && (
+          <PowerUpsCard data={data} onSelect={(cell) => setSel(cell)} />
+        )}
+      </div>
+      )}
+      <div className={`grid min-w-0 content-start items-start gap-4 ${onTeam ? 'sm:grid-cols-2 xl:col-start-1 xl:row-start-2' : 'xl:col-start-2 xl:row-start-1'}`}>
+        <StandingsCard data={data} />
         <Feed data={data} />
       </div>
     </div>
@@ -1246,6 +1353,88 @@ function CallsCard({
           </p>
         </>
       )}
+    </Card>
+  );
+}
+
+/** The power-up squares: finishing one uses it, called or not (lib/gameModes/battleship planTick). */
+function PowerUpsCard({ data, onSelect }: { data: State; onSelect: (cell: number) => void }) {
+  const rows = data.squares
+    .map((sq) => ({ sq, power: data.rules.powerUps[String(sq.tileId)] }))
+    .filter((r): r is { sq: Square; power: 'sonar' | 'strike' } => !!r.power);
+  const left = (p: 'sonar' | 'strike') => rows.filter((r) => r.power === p && !data.myDone.includes(r.sq.tileId)).length;
+  return (
+    <Card>
+      <SectionTitle>Power-ups</SectionTitle>
+      <div className="flex flex-wrap gap-2 text-xs font-bold">
+        <span className="rounded-md bg-[#13202a] px-2 py-1 text-[#bfe6f0]">SONAR x{left('sonar')}</span>
+        <span className="rounded-md bg-[#2b1d12] px-2 py-1 text-[#f3c79a]">STRIKE x{left('strike')}</span>
+      </div>
+      <ul className="space-y-1.5">
+        {rows.map(({ sq, power }) => {
+          const used = data.myDone.includes(sq.tileId);
+          return (
+            <li key={sq.tileId}>
+              <button
+                type="button"
+                onClick={() => onSelect(sq.cell)}
+                className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg border border-[#5a4526] bg-brown-dark/50 px-2 text-left text-sm ${used ? 'opacity-60' : ''}`}
+              >
+                <ThingIcon src={sq.icon} alt="" size={24} />
+                <span className="min-w-0 flex-1 truncate"><span className="font-semibold text-gold">{sq.name}</span> {sq.label}</span>
+                <span className={`shrink-0 text-xs font-bold ${power === 'sonar' ? 'text-[#8fd0ea]' : 'text-[#f3c79a]'}`}>{used ? 'Used' : power === 'sonar' ? 'Sonar' : 'Strike'}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-xs text-text-muted">
+        Finish one of these squares to use it, called or not. Sonar tells you whether a rival ship is in the 3 by 3 around it. Strike also fires at the four squares beside it.
+      </p>
+    </Card>
+  );
+}
+
+/** Hits and points from the battle, best first. The scoreboard below adds tile points on top. */
+function StandingsCard({ data }: { data: State }) {
+  const { rules } = data;
+  const rows = [...data.teams].sort((a, b) => (b.bonus ?? -1) - (a.bonus ?? -1) || (b.hits ?? -1) - (a.hits ?? -1) || a.name.localeCompare(b.name));
+  if (!rows.length) return null;
+  return (
+    <Card>
+      <SectionTitle>Standings</SectionTitle>
+      <table className="w-full text-sm">
+        <thead>
+          <tr className="text-left text-xs text-text-muted">
+            <th className="py-1 font-medium">Fleet</th>
+            <th className="py-1 text-right font-medium">Afloat</th>
+            <th className="py-1 text-right font-medium">Hits</th>
+            <th className="py-1 text-right font-medium">Points</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t) => {
+            const me = t.id === data.me?.teamId;
+            return (
+              <tr key={t.id} className="border-t border-card-border/60">
+                <td className="py-1.5 pr-2">
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: t.color }} />
+                    <span className={`truncate ${me ? 'font-semibold text-gold' : ''}`}>{t.name}{me ? ' (you)' : ''}</span>
+                  </span>
+                </td>
+                <td className="py-1.5 text-right text-text-muted">{t.afloat != null ? `${t.afloat} of ${t.ships}` : 'Hidden'}</td>
+                <td className="py-1.5 text-right">{t.hits ?? 'Hidden'}</td>
+                <td className="py-1.5 text-right font-bold">{t.bonus ?? 'Hidden'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="text-xs text-text-muted">
+        {rules.hitPoints} {rules.hitPoints === 1 ? 'point' : 'points'} per square hit, +{rules.sinkPoints} per ship sunk.
+        {rules.endWhenSunk ? ' Sink every rival fleet to end it early.' : ''} The scoreboard adds tile points to these.
+      </p>
     </Card>
   );
 }
