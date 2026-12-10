@@ -4,11 +4,12 @@ import { eventsDueForPurge, purgeEventMedia } from '@/lib/eventMediaRetention';
 import { eventsNeedingNotice, sendPurgeNotice } from '@/lib/eventMediaNotice';
 import { huntsDueForPurge, huntsNeedingNotice, purgeHuntMedia, sendHuntPurgeNotice } from '@/lib/huntMediaRetention';
 import { log } from '@/lib/logger';
+import { purgeStreams } from '@/lib/liveStream';
 import { purgeOldSessions } from '@/lib/replaySession';
 
 // Daily: remind clans ahead of deletion (lib/eventMediaNotice), then delete the proof images of
 // events (and item hunts' drop screenshots, lib/huntMediaRetention) past their date (lib/eventMediaRetention) — 90 days after the end, and never sooner than a
-// week after the first reminder. Recorded replay sessions go 90 days after they started (lib/replaySession; clips cut from them stay). `?dryRun=1` lists the reminders and deletions it WOULD make.
+// week after the first reminder. Recorded replay sessions go 90 days after they started (lib/replaySession; clips cut from them stay). Live streams stopped and played out lose their batches (lib/liveStream), the rows going after 30 days. `?dryRun=1` lists the reminders and deletions it WOULD make.
 
 const CRON_SECRET = process.env.CRON_SECRET;
 
@@ -47,7 +48,8 @@ export async function GET(request: Request) {
     if (r) hunts.push({ ...r, purgeAt: h.purgeAt.toISOString() });
   }
   const sessions = await purgeOldSessions(now, { dryRun });
+  const streams = await purgeStreams(now, { dryRun });
   const files = results.reduce((t, r) => t + r.files, 0) + hunts.reduce((t, r) => t + r.files, 0);
-  log.info('media-retention.tick', { dryRun, notices: notices.length + huntNotices.length, events: results.length, hunts: hunts.length, files, sessions: sessions.sessions });
-  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions });
+  log.info('media-retention.tick', { dryRun, notices: notices.length + huntNotices.length, events: results.length, hunts: hunts.length, files, sessions: sessions.sessions, streamBatches: streams.batches });
+  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions, streams });
 }

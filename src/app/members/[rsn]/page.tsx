@@ -12,6 +12,8 @@ import { memberLinkDescription } from '@/lib/linkText';
 import { clanVisibilityOf } from '@/lib/clanVisibility';
 import ClanLink from '@/components/ClanLink';
 import CharacterProfile from '@/components/character/CharacterProfile';
+import LiveStreams from '@/components/live/LiveStreams';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,6 +68,9 @@ export default async function MemberProfilePage({
       <ClanLink href="/members" className="text-sm text-text-muted hover:text-gold">
         ← All members
       </ClanLink>
+      <div className="mt-3">
+        <LiveStreams where={{ accountIds: [profile.accountId] }} place={{ clanId: clan.id, insider: await viewerIsClanInsider(clan.id).catch(() => false) }} />
+      </div>
       <CharacterProfile context={{ kind: 'clan', clanId: clan.id, seat: profile }} viewer={viewer} link={link} progressTab={progressTab} />
     </main>
   );

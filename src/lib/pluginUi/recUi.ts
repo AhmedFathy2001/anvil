@@ -1,5 +1,7 @@
+import { LIVE_VISIBILITY_LABELS, delayLabel, type LiveVisibility } from '@/lib/liveStreamRules';
+
 import type { Action, Node } from './nodes';
-import { button, muted, row } from './nodes';
+import { button, col, muted, row } from './nodes';
 import { chip, section, title } from './sections';
 
 /**
@@ -21,9 +23,24 @@ export interface RecState {
   /** The plugin's own recording: when it started (ms), 0 when none; null from a plugin that doesn't say. */
   localAt?: number | null;
   now: number;
+  /** Live streaming, for a plugin that can (hasLiveAction): absent, the card shows recording only. */
+  stream?: StreamCardState;
 }
 
-const reload = (asked: 'on' | 'off'): Action => ({ a: 'load', v: 'rec', args: { rec: asked === 'on' ? '1' : '0' }, into: REC_SLOT });
+export interface StreamCardState {
+  /** The plugin's own stream: when it went live (ms), 0 when not; null from a plugin that doesn't say. */
+  localAt: number | null;
+  /** The newest stream of this person still running, for its watch link. */
+  live: { key: string; startedAtMs: number } | null;
+  /** Just pressed: Go live or End stream. */
+  asked: 'on' | 'off' | null;
+  /** Also go live when I record. */
+  withRec: boolean;
+  delay: number;
+  visibility: LiveVisibility;
+}
+
+const reload = (asked: 'on' | 'off', live = false): Action => ({ a: 'load', v: 'rec', args: live ? { live: asked === 'on' ? '1' : '0' } : { rec: asked === 'on' ? '1' : '0' }, into: REC_SLOT });
 
 /** "12 min", "1 h 5 min": how long a recording has run. */
 export function recRunning(ms: number): string {
@@ -33,7 +50,48 @@ export function recRunning(ms: number): string {
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
 
+/** Recording and, for a plugin that streams, the live stream under it. */
 export function recCard(s: RecState): Node {
+  const rec = recordingCard(s);
+  return s.stream && s.clipsOn ? col([rec, streamCard(s.stream, s.now)], { gap: 8 }) : rec;
+}
+
+/**
+ * The live stream half: Go live, or LIVE with how long, its delay and who may watch, End stream and
+ * Watch. Go live and End stream are the plugin's own `rec` action with `live`: it starts or stops at
+ * once (its purple LIVE box shows) and this card reloads. Pure.
+ */
+export function streamCard(st: StreamCardState, now: number): Node {
+  const local = st.localAt;
+  const on = st.asked === 'on' || (st.asked == null && (local != null ? local > 0 : !!st.live));
+  const how = `${delayLabel(st.delay)}, ${LIVE_VISIBILITY_LABELS[st.visibility].toLowerCase()}.`;
+  if (!on) {
+    return section([
+      title('Live stream'),
+      muted(`Let others watch your game on Anvil as it happens, no streaming software needed. ${how}${st.withRec ? ' Starts with every recording too.' : ''}`, { wrap: true }),
+      row(
+        button('Go live', { a: 'rec', on: true, live: true, then: reload('on', true) }, 'Starts streaming now'),
+        undefined,
+        button('Stream settings', { a: 'site', path: '/settings/posts#posts-clips' }, 'Who may watch, and the delay', 'outline'),
+        { gap: 6 },
+      ),
+    ]);
+  }
+  const live = st.asked === 'off' ? null : st.live;
+  const since = local ? local : (live?.startedAtMs ?? now);
+  return section([
+    row(title('Live stream'), undefined, chip('Live', 'purple'), { gap: 6 }),
+    muted(`Live for ${recRunning(now - since)}. ${how}`, { wrap: true }),
+    row(
+      button('End stream', { a: 'rec', on: false, live: true, then: reload('off', true) }, 'Ends the stream now'),
+      undefined,
+      live ? button('Watch', { a: 'site', path: `/live/${live.key}` }, 'Your stream on Anvil, as viewers see it', 'outline') : undefined,
+      { gap: 6 },
+    ),
+  ]);
+}
+
+function recordingCard(s: RecState): Node {
   if (!s.clipsOn) {
     return section([
       title('Session recording'),

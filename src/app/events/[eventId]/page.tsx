@@ -98,6 +98,8 @@ import { standingsLayout } from '@/lib/standingsWindow';
 import { placementOf } from '@/lib/teamPlacement';
 import { supporterLooksByName } from '@/lib/supporter';
 import { standingsScopeForSession } from '@/lib/standingsAccess';
+import LiveStreams from '@/components/live/LiveStreams';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { canSeeTeamProgress, curtainInfo, filterToVisibleTeams, standingsHidden, standingsRevealAt } from '@/lib/standingsVisibility';
 
 export const dynamic = 'force-dynamic';
@@ -776,6 +778,8 @@ export default async function EventScoreboardPage({
         startHeld={event.startHoldNotified === 1 && !event.startNotified}
         solo={soloBoard}
       />
+      {/* Players of this board streaming now (lib/liveStream): public streams, and this clan's own to people inside it. */}
+      <LiveStreams where={{ eventId: event.id }} place={{ clanId: clan.id, insider: await viewerIsClanInsider(clan.id).catch(() => false) }} className="mb-4" />
       <EventTabs
         eventId={event.id}
         active="board"
