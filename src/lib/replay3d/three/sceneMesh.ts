@@ -21,11 +21,13 @@ import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } fr
 /** Tiles a side of a map chunk: the unit the draw distance shows or hides. */
 export const CHUNK_TILES = 8;
 
-/** The terrain and locs of one CHUNK_TILES square (locs by the tile they start on). */
+/** The terrain and locs of one CHUNK_TILES square (locs by the tile they start on) whose tiles are drawn from one level. */
 export interface MapChunk {
   /** Centre, in scene tiles (x east, y north from the scene's south-west corner). */
   centerX: number;
   centerY: number;
+  /** The lowest level its tiles are drawn from (their minLevel): left out while the client draws below it (roofs.ts). */
+  level: number;
   opaque: THREE.BufferGeometry | null;
   alpha: THREE.BufferGeometry | null;
   /**
@@ -65,21 +67,24 @@ export interface MapAnimLoc {
   y: number;
   /** A floor decoration (drawn under the actors on its tile). */
   floor: boolean;
+  /** Its tile's minLevel (roofs.ts). */
+  level: number;
 }
 
 /** Most of the map's animated locs drawn moving; past this the rest stay in their resting pose. */
 export const MAX_ANIMATED_LOCS = 400;
 
 /**
- * Decodes the scene for `bounds` (world tiles) and returns its geometry. `plane` is the viewer's
- * level: tiles whose lowest visible level is above it (roofs over the player) are left out.
+ * Decodes the scene for `bounds` (world tiles) and returns its geometry, every level of it, split by
+ * the level each tile is drawn from (roofs.ts leaves the ones above the client's draw level out).
+ * `plane` is the viewer's level, for the ground height the camera looks at.
  */
 export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
   const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
   const textures = cache.textures;
   const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
-  const chunkOf = (tx: number, ty: number): { world: GeometryPair; decal: GeometryPair } => {
-    const k = Math.floor(tx / CHUNK_TILES) * 4096 + Math.floor(ty / CHUNK_TILES);
+  const chunkOf = (tx: number, ty: number, level: number): { world: GeometryPair; decal: GeometryPair } => {
+    const k = (Math.floor(tx / CHUNK_TILES) * 4096 + Math.floor(ty / CHUNK_TILES)) * 4 + level;
     let p = pairs.get(k);
     if (!p) pairs.set(k, (p = { world: newPair(), decal: newPair() }));
     return p;
@@ -87,20 +92,21 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
 
   const animated: MapAnimLoc[] = [];
   // An animated loc goes on the list instead of into the mesh (up to MAX_ANIMATED_LOCS).
-  const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean): boolean => {
+  const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number): boolean => {
     if (!(entity instanceof LocEntity) || entity.seqId < 0 || animated.length >= MAX_ANIMATED_LOCS) return false;
-    animated.push({ entity, x: loc.x, y: loc.y, floor });
+    animated.push({ entity, x: loc.x, y: loc.y, floor, level });
     return true;
   };
   for (let level = 0; level < scene.levels; level++) {
     for (let tx = 0; tx < scene.sizeX; tx++) {
       for (let ty = 0; ty < scene.sizeY; ty++) {
-        const { world: out, decal } = chunkOf(tx, ty);
         const tile = scene.tiles[level][tx][ty];
-        if (!tile || (tile.minLevel > plane && !scene.isPlayerLevel(level, tx, ty, plane))) continue;
-        if (tile.tileModel && tile.minLevel <= plane) addTile(out, tile.tileModel, textures, layerOf);
+        if (!tile) continue;
+        const from = Math.max(0, Math.min(3, tile.minLevel));
+        const { world: out, decal } = chunkOf(tx, ty, from);
+        if (tile.tileModel) addTile(out, tile.tileModel, textures, layerOf);
         const fd = tile.floorDecoration;
-        if (fd && !held(fd.entity, fd, true)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
+        if (fd && !held(fd.entity, fd, true, from)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
         const wall = tile.wall;
         if (wall) {
           addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0);
@@ -113,7 +119,7 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
         }
         for (const loc of tile.locs) {
           if (loc.startX !== tx || loc.startY !== ty) continue;
-          if (!held(loc.entity, loc, false)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
+          if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
         }
       }
     }
@@ -125,9 +131,11 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
     const decal = p.decal.opaque.build();
     const decalAlpha = p.decal.alpha.build();
     if (!opaque && !alpha && !decal && !decalAlpha) continue;
+    const c = k >> 2;
     chunks.push({
-      centerX: Math.floor(k / 4096) * CHUNK_TILES + CHUNK_TILES / 2,
-      centerY: (k % 4096) * CHUNK_TILES + CHUNK_TILES / 2,
+      centerX: Math.floor(c / 4096) * CHUNK_TILES + CHUNK_TILES / 2,
+      centerY: (c % 4096) * CHUNK_TILES + CHUNK_TILES / 2,
+      level: k & 3,
       opaque,
       alpha,
       decal,
