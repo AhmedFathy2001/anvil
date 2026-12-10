@@ -10,6 +10,7 @@
  */
 
 import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type ClanScope, type Observation } from '@/lib/moments';
+import { LIVE_DELAY_DEFAULT, readLiveDelay, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import type { SupporterTierId } from '@/lib/supporterTiers';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
@@ -68,6 +69,11 @@ export interface ClipPrefs {
   raids: boolean;
   /** How their replays sound to anyone watching (lib/replay3d/audio): every recorded sound at full volume, or at the in-game volumes they had set. */
   sound: ReplaySoundMode;
+  /** Live streams (lib/liveStreamRules): who may watch, and how far behind the game they are (seconds). Read when a stream starts. */
+  liveVis: LiveVisibility;
+  liveDelay: number;
+  /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
+  liveWithRec: boolean;
 }
 
 /** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
@@ -88,7 +94,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full' };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -137,6 +143,9 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     session: o.session === true,
     raids: o.raids === true,
     sound: readReplaySoundMode(o.sound),
+    liveVis: readLiveVisibility(o.liveVis),
+    liveDelay: readLiveDelay(o.liveDelay),
+    liveWithRec: o.liveWithRec === true,
   };
 }
 

@@ -416,6 +416,8 @@ export interface PluginMe {
   /** Record session and Record raids (clips.session / clips.raids): the plugin's session recording follows them. */
   recordSession: boolean;
   recordRaids: boolean;
+  /** Also go live when I record (clips.liveWithRec): a recording the plugin starts starts a stream too. Older plugins ignore it. */
+  liveRec: boolean;
 }
 
 export function pluginMe(
@@ -463,5 +465,6 @@ export function pluginMe(
     clipsPerWindow: prefs.clips.on && prefs.clips.obs && prefs.clips.perWindow,
     recordSession: prefs.clips.on && prefs.clips.session,
     recordRaids: prefs.clips.on && prefs.clips.raids,
+    liveRec: prefs.clips.on && prefs.clips.liveWithRec,
   };
 }

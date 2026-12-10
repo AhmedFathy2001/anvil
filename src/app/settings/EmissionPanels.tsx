@@ -38,6 +38,7 @@ import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
 import { SUPPORTER_HREF } from './_ui';
+import { LIVE_DELAYS, LIVE_VISIBILITIES, LIVE_VISIBILITY_LABELS, delayLabel, readLiveDelay, readLiveVisibility } from '@/lib/liveStreamRules';
 
 const KIND_LABELS: Record<string, string> = HOOK_KIND_LABELS;
 const KINDS = Object.keys(KIND_LABELS);
@@ -889,6 +890,32 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         </PrefRow>
         <PrefRow title="Record raids" hint="Each ToA, ToB and CoX run records as a session of its own, start to finish.">
           <Switch checked={p.clips.raids} onChange={(v) => saveClips({ raids: v })} disabled={busy || !p.clips.on} label="Record raids" />
+        </PrefRow>
+        <PrefRow
+          title="Who may watch my live streams"
+          hint="Go live from the You tab in the plugin panel and others watch your game on Anvil, rebuilt from your game data. Public streams show on your profile, your clan's home and your event's page. My clan only needs them signed in to your clan. A link stream is never listed: only people you give its link can watch. Changes apply to your next stream."
+        >
+          <Select
+            value={p.clips.liveVis}
+            onChange={(v) => saveClips({ liveVis: readLiveVisibility(v) })}
+            options={LIVE_VISIBILITIES.map((m) => ({ value: m, label: LIVE_VISIBILITY_LABELS[m] }))}
+            disabled={busy || !p.clips.on}
+            ariaLabel="Who may watch my live streams"
+            className="w-48 shrink-0"
+          />
+        </PrefRow>
+        <PrefRow title="Stream delay" hint="How far behind your game viewers are. A delay keeps people from using your stream against you in PvP or a race.">
+          <Select
+            value={String(p.clips.liveDelay)}
+            onChange={(v) => saveClips({ liveDelay: readLiveDelay(Number(v)) })}
+            options={LIVE_DELAYS.map((d) => ({ value: String(d), label: delayLabel(d) }))}
+            disabled={busy || !p.clips.on}
+            ariaLabel="Stream delay"
+            className="w-48 shrink-0"
+          />
+        </PrefRow>
+        <PrefRow title="Also go live when I record" hint="Starting a recording starts a live stream too, and stopping it ends that stream. A stream you started on its own keeps going.">
+          <Switch checked={p.clips.liveWithRec} onChange={(v) => saveClips({ liveWithRec: v })} disabled={busy || !p.clips.on} label="Also go live when I record" />
         </PrefRow>
         <PrefRow
           title="Sound in my replays"
