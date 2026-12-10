@@ -87,6 +87,22 @@ library (`HitSplatLoader`).
 - **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay sound: sound effect and music track decoders
+
+The sound effect reader in `src/lib/replay3d/audio/synth.ts` (`SoundEffect`, `Instrument`,
+`Envelope`, `Filter` decoding) follows the byte layout of RuneLite's cache loaders
+(`SoundEffectLoader`, `SoundEffect1Loader`, `SoundEffect2Loader`, `SoundEffect3Loader`), and
+`trackToMidi` in `src/lib/replay3d/audio/track.ts` is a port of RuneLite's `TrackLoader`, which
+unpacks the cache's music tracks into standard MIDI files.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `cache/src/main/java/net/runelite/cache/definitions/loaders/sound/` and `cache/src/main/java/net/runelite/cache/definitions/loaders/TrackLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
+The synthesis itself (oscillators, envelopes, gating, echo and the pole/zero filter rendered at
+22050 Hz) is written from the game client's documented algorithm, not copied from a project. The
+music's instruments are a stand-in written for Anvil (`src/lib/replay3d/audio/music.ts`).
+
 The player body-colour tables in `src/lib/replay3d/playerColours.ts` are numbers the game client
 recolours player models with; they were read out of the client (see the file header), not copied from
 any project.

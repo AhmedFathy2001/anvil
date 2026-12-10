@@ -11,7 +11,9 @@
  *   - groups OpenRS2 has XTEA keys for are decrypted, so no keys are ever served.
  * The download is checked against the pinned size and SHA-256 before anything is extracted.
  * `OSRS_CACHE_DIR` (or --out) says where the route reads from. Idempotent: an existing complete
- * output for the pinned id is left alone.
+ * output for the pinned id is left alone, except that indexes added to SERVED_INDEXES since it was
+ * written (e.g. 4 and 6, the replay sound) are extracted into it and the manifest updated, so a
+ * deployed cache picks them up by running this again.
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -67,16 +69,10 @@ async function download(url: string, dest: string): Promise<void> {
 type KeyEntry = { archive: number; group: number; key: number[] };
 
 
-async function main(): Promise<void> {
-  const manifestPath = path.join(outDir, 'manifest.json');
-  if (existsSync(manifestPath)) {
-    const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as { id?: number; flatFileSha256?: string; complete?: boolean };
-    if (m.id === PIN.id && m.flatFileSha256 === PIN.flatFileSha256 && m.complete) {
-      console.log(`[osrs-cache] ${outDir} already holds cache ${PIN.id}; nothing to do.`);
-      return;
-    }
-  }
+type Manifest = { id?: number; flatFileSha256?: string; complete?: boolean; indexes?: number[]; files?: number; bytes?: number };
 
+/** Downloads (or reuses) the pinned flat-file export and checks it; returns its path. */
+async function pinnedTarball(): Promise<string> {
   mkdirSync(downloadDir, { recursive: true });
   const tarball = path.join(downloadDir, `openrs2-${PIN.id}-flat-file.tar.gz`);
   if (!existsSync(tarball) || statSync(tarball).size !== PIN.flatFileBytes) {
@@ -89,47 +85,97 @@ async function main(): Promise<void> {
     throw new Error(`downloaded cache is ${size} bytes, sha256 ${sha}; the pin is ${PIN.flatFileBytes} bytes, ${PIN.flatFileSha256}`);
   }
   console.log('[osrs-cache] download verified');
+  return tarball;
+}
 
-  const keysRes = await fetch(`${BASE}/keys.json`, { headers: { 'User-Agent': 'osrs-cache-fetch' } });
-  if (!keysRes.ok) throw new Error(`keys.json: HTTP ${keysRes.status}`);
-  const keys = (await keysRes.json()) as KeyEntry[];
+/**
+ * Extracts `indexes` (and their reference tables) from the tarball into `dst`, made browser-ready.
+ * Map groups are decrypted with OpenRS2's keys when the maps index is among them.
+ */
+async function split(tarball: string, indexes: readonly number[], dst: string): Promise<{ files: number; bytes: number; reencoded: number; decrypted: number }> {
   const keyOf = new Map<string, number[]>();
-  for (const k of keys) if (Array.isArray(k.key) && k.key.length === 4) keyOf.set(`${k.archive}/${k.group}`, k.key);
-
+  if (indexes.includes(MAPS_INDEX)) {
+    const keysRes = await fetch(`${BASE}/keys.json`, { headers: { 'User-Agent': 'osrs-cache-fetch' } });
+    if (!keysRes.ok) throw new Error(`keys.json: HTTP ${keysRes.status}`);
+    const keys = (await keysRes.json()) as KeyEntry[];
+    for (const k of keys) if (Array.isArray(k.key) && k.key.length === 4) keyOf.set(`${k.archive}/${k.group}`, k.key);
+  }
   // Extracted into a fresh folder beside the download, never inside the output.
   const extractDir = path.join(downloadDir, `extract-${PIN.id}`);
   rmSync(extractDir, { recursive: true, force: true });
   mkdirSync(extractDir, { recursive: true });
-  const wanted = SERVED_INDEXES.map((i) => `cache/${i}`);
+  const wanted = indexes.filter((i) => i !== 255).map((i) => `cache/${i}`);
+  // Reference tables: the whole 255 folder only for a full split, else just the new indexes' tables.
+  if (indexes.includes(255)) wanted.push('cache/255');
+  else for (const i of indexes) wanted.push(`cache/255/${i}.dat`);
   const tar = spawnSync('tar', ['-xzf', tarball, '-C', extractDir, '--no-same-owner', '--no-same-permissions', ...wanted], { stdio: 'inherit' });
   if (tar.status !== 0) throw new Error(`tar exited ${tar.status}`);
 
-  const staging = `${outDir}.staging`;
-  rmSync(staging, { recursive: true, force: true });
   let files = 0;
   let bytes = 0;
   let reencoded = 0;
   let decrypted = 0;
-  for (const index of SERVED_INDEXES) {
+  const write = (index: number, name: string, raw: Buffer) => {
+    const key = index === MAPS_INDEX ? keyOf.get(`${index}/${name.replace(/\.dat$/, '')}`) : undefined;
+    const out = normaliseContainer(raw, key);
+    if (raw[0] === 1) reencoded++;
+    if (key) decrypted++;
+    mkdirSync(path.join(dst, String(index)), { recursive: true });
+    writeFileSync(path.join(dst, String(index), name), out);
+    files++;
+    bytes += out.length;
+  };
+  for (const index of indexes) {
+    if (index === 255) continue;
     const src = path.join(extractDir, 'cache', String(index));
     if (!existsSync(src)) throw new Error(`index ${index} missing from the export`);
-    const dst = path.join(staging, String(index));
-    mkdirSync(dst, { recursive: true });
-    for (const name of readdirSync(src)) {
-      const m = /^(\d+)\.dat$/.exec(name);
-      if (!m) continue;
-      // Reference tables are only kept for the indexes served.
-      if (index === 255 && !SERVED_INDEXES.includes(Number(m[1]))) continue;
-      const raw = readFileSync(path.join(src, name));
-      const key = index === MAPS_INDEX ? keyOf.get(`${index}/${m[1]}`) : undefined;
-      const out = normaliseContainer(raw, key);
-      if (raw[0] === 1) reencoded++;
-      if (key) decrypted++;
-      writeFileSync(path.join(dst, name), out);
-      files++;
-      bytes += out.length;
+    for (const name of readdirSync(src)) if (/^\d+\.dat$/.test(name)) write(index, name, readFileSync(path.join(src, name)));
+  }
+  // Reference tables are only kept for the indexes served.
+  const refs = path.join(extractDir, 'cache', '255');
+  for (const name of existsSync(refs) ? readdirSync(refs) : []) {
+    const m = /^(\d+)\.dat$/.exec(name);
+    if (m && SERVED_INDEXES.includes(Number(m[1])) && (indexes.includes(255) || indexes.includes(Number(m[1])))) write(255, name, readFileSync(path.join(refs, name)));
+  }
+  rmSync(extractDir, { recursive: true, force: true });
+  return { files, bytes, reencoded, decrypted };
+}
+
+async function main(): Promise<void> {
+  const manifestPath = path.join(outDir, 'manifest.json');
+  if (existsSync(manifestPath)) {
+    const m = JSON.parse(readFileSync(manifestPath, 'utf8')) as Manifest;
+    if (m.id === PIN.id && m.flatFileSha256 === PIN.flatFileSha256 && m.complete) {
+      const have = Array.isArray(m.indexes) ? m.indexes : [];
+      const missing = SERVED_INDEXES.filter((i) => !have.includes(i) && !existsSync(path.join(outDir, String(i))));
+      // Indexes fetched another way (fetch-hud.ts) are on disk but not in the manifest: recorded, not refetched.
+      const onDisk = SERVED_INDEXES.filter((i) => !have.includes(i) && !missing.includes(i));
+      if (!missing.length) {
+        if (onDisk.length) writeFileSync(manifestPath, JSON.stringify({ ...m, indexes: [...have, ...onDisk].sort((a, b) => a - b) }, null, 2));
+        console.log(`[osrs-cache] ${outDir} already holds cache ${PIN.id}; nothing to do.`);
+        return;
+      }
+      console.log(`[osrs-cache] adding indexes ${missing.join(', ')} to ${outDir}`);
+      const tarball = await pinnedTarball();
+      const r = await split(tarball, missing, outDir);
+      writeFileSync(
+        manifestPath,
+        JSON.stringify(
+          { ...m, indexes: [...new Set([...have, ...onDisk, ...missing])].sort((a, b) => a - b), files: (m.files ?? 0) + r.files, bytes: (m.bytes ?? 0) + r.bytes, updatedAt: new Date().toISOString() },
+          null,
+          2,
+        ),
+      );
+      if (!keepDownload) rmSync(tarball, { force: true });
+      console.log(`[osrs-cache] added ${r.files} groups (${(r.bytes / 1e6).toFixed(1)} MB) to ${outDir}`);
+      return;
     }
   }
+
+  const tarball = await pinnedTarball();
+  const staging = `${outDir}.staging`;
+  rmSync(staging, { recursive: true, force: true });
+  const { files, bytes, reencoded, decrypted } = await split(tarball, SERVED_INDEXES, staging);
   writeFileSync(
     path.join(staging, 'manifest.json'),
     JSON.stringify(
@@ -153,7 +199,6 @@ async function main(): Promise<void> {
   );
   rmSync(outDir, { recursive: true, force: true });
   renameSync(staging, outDir);
-  rmSync(extractDir, { recursive: true, force: true });
   if (!keepDownload) rmSync(tarball, { force: true });
   console.log(`[osrs-cache] wrote ${files} groups (${(bytes / 1e6).toFixed(1)} MB, ${reencoded} re-encoded from bzip2, ${decrypted} decrypted) to ${outDir}`);
 }

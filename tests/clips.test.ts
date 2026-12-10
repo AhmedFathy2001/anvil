@@ -27,6 +27,7 @@ import {
   countsTowardLimit,
   newClipStatus,
   normalizeClipPrefs,
+  readReplaySoundMode,
   replayWindow,
   observedClipCandidates,
   parseClipMoments,
@@ -46,7 +47,7 @@ const ON: ClipPrefs = { ...CLIP_DEFAULTS, on: true };
 const m = (key: string, kind: ClipMoment['kind'], at: number): ClipMoment => ({ key, kind, text: `did ${key}`, at, eventId: null });
 
 test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clog/ca ticked, sharing on', () => {
-  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false };
+  const fresh = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full' };
   assert.deepEqual(normalizeClipPrefs(null), fresh);
   assert.deepEqual(normalizeClipPrefs({}), fresh);
   assert.deepEqual(NOTIFY_DEFAULTS.clips, CLIP_DEFAULTS);
@@ -65,8 +66,19 @@ test('clip prefs: on by default (scene replays), OBS and voice off, pet/drop/clo
     after: 5,
     session: false,
     raids: false,
+    sound: 'full',
   });
   assert.deepEqual(normalizeClipPrefs({ kinds: [] }).kinds, []);
+});
+
+test('clip prefs: replay sound is all game sound unless "as I heard it" was picked', () => {
+  assert.equal(normalizeClipPrefs({}).sound, 'full');
+  assert.equal(normalizeClipPrefs({ sound: 'heard' }).sound, 'heard');
+  assert.equal(normalizeClipPrefs({ sound: 'full' }).sound, 'full');
+  for (const junk of ['HEARD', 1, true, null, { a: 1 }]) assert.equal(normalizeClipPrefs({ sound: junk }).sound, 'full');
+  assert.equal(normalizeNotifyPrefs({ clips: { sound: 'heard' } }).clips.sound, 'heard');
+  assert.equal(readReplaySoundMode('heard'), 'heard');
+  assert.equal(readReplaySoundMode('x'), 'full');
 });
 
 test('clip prefs from before OBS was its own switch: Clips on meant OBS; a stored off was the old default, so replays come on', () => {

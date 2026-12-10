@@ -18,6 +18,7 @@ import type { Playback } from '@/lib/replay3d';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
 import { pathPose } from './campath';
+import { mixGameInto, type GameMix } from './gameAudio';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
 import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
@@ -228,9 +229,13 @@ const MIX_RATE = 48_000;
 
 /** The voice clips mixed down to stereo PCM over `outputMs` (null when there's nothing to hear). */
 export async function mixVoice(v: VoiceTrack, outputMs: number): Promise<EncodeAudio | null> {
+  return mixAudio({ voice: v }, outputMs);
+}
+
+/** Lays the voice clips into `ctx`. Resolves to whether any was added. */
+async function mixVoiceInto(ctx: BaseAudioContext, v: VoiceTrack, outputMs: number): Promise<boolean> {
   const plan = mixPlan(v.clips, outputMs);
-  if (!plan.length || typeof OfflineAudioContext === 'undefined') return null;
-  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((outputMs / 1000) * MIX_RATE)), MIX_RATE);
+  if (!plan.length) return false;
   const decoded = new Map<string, AudioBuffer>();
   for (const p of plan) {
     const blob = v.blobs.get(p.id);
@@ -253,6 +258,19 @@ export async function mixVoice(v: VoiceTrack, outputMs: number): Promise<EncodeA
     src.start(p.when, p.offset, p.duration);
     any = true;
   }
+  return any;
+}
+
+/**
+ * The export's soundtrack over `outputMs`, as stereo PCM: the voice clips and the game's sound
+ * (effects and music, gameAudio.ts) in one mix. Null when there's nothing to hear.
+ */
+export async function mixAudio(parts: { voice?: VoiceTrack; game?: GameMix }, outputMs: number): Promise<EncodeAudio | null> {
+  if (typeof OfflineAudioContext === 'undefined' || (!parts.voice && !parts.game)) return null;
+  const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((outputMs / 1000) * MIX_RATE)), MIX_RATE);
+  let any = false;
+  if (parts.voice && (await mixVoiceInto(ctx, parts.voice, outputMs))) any = true;
+  if (parts.game && (await mixGameInto(ctx, parts.game, outputMs))) any = true;
   if (!any) return null;
   const out = await ctx.startRendering();
   return { sampleRate: out.sampleRate, channels: [out.getChannelData(0), out.getChannelData(1)] };
@@ -261,6 +279,8 @@ export async function mixVoice(v: VoiceTrack, outputMs: number): Promise<EncodeA
 export interface StudioExport {
   job: ComposeJob;
   voice?: VoiceTrack;
+  /** The game's sound effects and music, per replay (segments are the job's). */
+  game?: Omit<GameMix, 'segments'>;
   aspect: Aspect;
   quality: Quality;
   signal?: AbortSignal;
@@ -278,7 +298,7 @@ export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
   const composer = makeComposer(o.job);
   const fps = EXPORT_FPS;
   const frames = frameCount(composer.length, fps);
-  const audio = o.voice ? await mixVoice(o.voice, (frames * 1000) / fps) : null;
+  const audio = await mixAudio({ voice: o.voice, game: o.game ? { ...o.game, segments: o.job.segments } : undefined }, (frames * 1000) / fps);
   return encodeFrames({
     audio: audio ?? undefined,
     canvas,

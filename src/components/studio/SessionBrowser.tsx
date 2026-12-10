@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 
 import Input from '@/components/Input';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
+import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
@@ -100,6 +101,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [slots, setSlots] = useState<[Slot, Slot]>(() => [playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs), null]);
   const [active, setActive] = useState(0);
   const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
+  const [ownerHeard, setOwnerHeard] = useState(false);
   /** The slot being built to show next (its picture not there yet), for the loading note. */
   const [waiting, setWaiting] = useState<number | null>(0);
   const [pendingIn, setPendingIn] = useState<number | null>(null);
@@ -193,6 +195,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       scenes.current[slot] = s;
       setReady((r) => (slot === 0 ? [!!s, r[1]] : [r[0], !!s]));
       if (!s) return;
+      if (s.audio) setOwnerHeard(s.audio.ownerHeard);
       s.playback.setSpeed(live.current.speed);
       const w = want.current;
       if (w && w.slot === slot) {
@@ -552,6 +555,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </button>
             ))}
           </div>
+          <SoundControls heardDefault={ownerHeard} />
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
             <span className="px-2 text-[11px] text-text-dim">
               <Icon name="scissors" size={11} className="mr-1 inline" />

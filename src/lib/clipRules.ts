@@ -66,7 +66,15 @@ export interface ClipPrefs {
   session: boolean;
   /** Record raids: each ToA, ToB and CoX run records as a session on its own. Off by default. */
   raids: boolean;
+  /** How their replays sound to anyone watching (lib/replay3d/audio): every recorded sound at full volume, or at the in-game volumes they had set. */
+  sound: ReplaySoundMode;
 }
+
+/** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
+export type ReplaySoundMode = 'full' | 'heard';
+export const REPLAY_SOUND_MODES: readonly ReplaySoundMode[] = ['full', 'heard'];
+export const REPLAY_SOUND_LABELS: Record<ReplaySoundMode, string> = { full: 'All game sound', heard: 'As I heard it' };
+export const readReplaySoundMode = (v: unknown): ReplaySoundMode => (v === 'heard' ? 'heard' : 'full');
 
 /** The replay window's bounds, in seconds: the plugin keeps a minute and caps what it sends at 55 s. */
 export const REPLAY_BEFORE = { min: 5, max: 45 } as const;
@@ -80,7 +88,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full' };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -128,6 +136,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     after: secs(o.after, REPLAY_AFTER, CLIP_DEFAULTS.after),
     session: o.session === true,
     raids: o.raids === true,
+    sound: readReplaySoundMode(o.sound),
   };
 }
 

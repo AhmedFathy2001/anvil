@@ -67,7 +67,7 @@ test('batch: the parser reads back what the encoder wrote, and nothing else', ()
     '2778/batch/7:01.bin',
     '2778/batch/7:1/2:1.bin', // indexes not ascending
     '2778/batch/7:1/7:2.bin', // index twice
-    '2778/batch/4:1.bin', // index not served
+    '2778/batch/10:1.bin', // index not served
     '2778/batch/7:-1.bin',
     '2778/batch/7:1%2C2.bin',
     '2778/batch/..%2F7:1.bin',

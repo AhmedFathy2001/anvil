@@ -37,6 +37,8 @@ export interface Replay3D {
   /** [ms, plane, actors, hits, shots, ui?] (ui: the player's interface, see hud/state). */
   frames: [number, number, ReplayActor[], unknown[], unknown[], unknown?][];
   looks?: Record<string, number[]>;
+  /** The owner's "Sound in my replays" choice (lib/clipRules ReplaySoundMode), set by the API. */
+  sound?: 'full' | 'heard';
 }
 
 export interface Replay3DView {
