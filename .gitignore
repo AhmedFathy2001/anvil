@@ -86,3 +86,4 @@ docs/PLUGIN_SUBMISSION.md
 
 # OSRS cache split for the 3D replay viewer (scripts/osrs-cache/fetch.ts)
 .osrs-cache/
+scripts/replay-sweep/out/
