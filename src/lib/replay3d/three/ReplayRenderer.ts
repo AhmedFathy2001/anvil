@@ -135,10 +135,16 @@ export class ReplayRenderer {
 
   /** The map (terrain + locs) and the textures every later model is drawn with. */
   setMap(built: BuiltScene, tex: TextureArray, textures: TextureLoader): void {
-    this.map = built;
     this.tex = tex;
     this.textures = textures;
     this.mats = sceneMaterials(tex);
+    this.replaceMap(built);
+  }
+
+  /** Another map in the same place (an instance rebuilt), drawn with the textures and materials set. */
+  replaceMap(built: BuiltScene): void {
+    if (!this.mats) throw new Error('setMap first');
+    this.map = built;
     disposeObject(this.mapGroup);
     this.mapGroup.clear();
     for (const c of built.chunks) {

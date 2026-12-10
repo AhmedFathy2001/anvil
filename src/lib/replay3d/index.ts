@@ -12,7 +12,8 @@
  */
 import { IDX, type ReplayCache } from './cache';
 import { PlayerModelLoader } from './playerModel';
-import { lookKeyOf, parseLooks, type ReplayActor, type SceneBounds, type SceneNeeds } from './planner';
+import type { InstanceTemplate } from './instance';
+import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
 import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
@@ -24,7 +25,8 @@ export { animate, PlayerModelLoader } from './playerModel';
 export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorState, type SeqTiming, type Timeline } from './actors';
 export { drawOverheads, hasOverheads, OVERHEAD, prefetchHitsplats, prefetchOverheads } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
-export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
+export { parseInstance, type InstanceTemplate } from './instance';
+export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
@@ -47,6 +49,8 @@ export interface Replay3DView {
   map: BuiltScene;
   players: PlayerModelLoader;
   plane: number;
+  /** Where each texture sits in the map's texture array (for building the map again). */
+  layerOf: Parameters<typeof buildSceneGeometry>[3];
 }
 
 /** Every texture whose sprites were fetched (prefetch fetched those the scene and its models use). */
@@ -57,12 +61,42 @@ function fetchedTextureIds(cache: ReplayCache): number[] {
 }
 
 /** Builds the map for `bounds` and a renderer on `canvas` showing it. Call after prefetchScene. */
-export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, needs: SceneNeeds, bounds: SceneBounds): Replay3DView {
+export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, needs: SceneNeeds, bounds: SceneBounds, instance: InstanceTemplate | null = null): Replay3DView {
   const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
+  cache.setInstance(instance);
   const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf);
   const renderer = new ReplayRenderer(canvas);
   renderer.setMap(map, tex, cache.textures);
-  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane };
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf };
+}
+
+/**
+ * Builds the map again as instance `t` (an instance changed where the scene is: instance.ts), in the
+ * same place, keeping the actors and textures. False when it was already that.
+ */
+export function showInstance(view: Replay3DView, t: InstanceTemplate | null): boolean {
+  if ((view.cache.instance?.key ?? null) === (t?.key ?? null)) return false;
+  view.cache.setInstance(t);
+  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf);
+  view.renderer.replaceMap(view.map);
+  return true;
+}
+
+/**
+ * Keeps the map on the instance in force at the playback's tick (planner sceneInstanceByTick), calling
+ * `changed` after each rebuild. Returns the unsubscribe; null when the replay never is in an instance.
+ */
+export function followInstances(
+  view: Replay3DView,
+  frames: Replay3D['frames'],
+  playback: { onTick(cb: (tick: number) => void): () => void },
+  changed: () => void,
+): (() => void) | null {
+  const byTick = sceneInstanceByTick(frames, view.map.bounds);
+  if (!byTick.some((t) => t)) return null;
+  return playback.onTick((tick) => {
+    if (showInstance(view, byTick[Math.min(Math.max(tick, 0), byTick.length - 1)] ?? null)) changed();
+  });
 }
 
 /**

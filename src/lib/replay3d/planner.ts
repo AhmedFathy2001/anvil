@@ -7,6 +7,7 @@
  *   3. texture sprites, animation frames/keyframes (from the models' textures and the seqs)
  *   4. skeletons (frame bases)                    (from the frames)
  */
+import { instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -134,6 +135,11 @@ export interface SceneNeeds {
   locIds?: number[];
   /** Items lying on the ground (newer recordings). */
   objIds?: number[];
+  /**
+   * The instances (raids, bosses, houses: instance.ts) whose scene reaches the area at some tick, in
+   * the order they first come; their template squares are fetched instead of the area's own.
+   */
+  instances?: InstanceTemplate[];
 }
 
 /** An item on the ground, as recorded (`gi`). */
@@ -367,7 +373,20 @@ export function replayNeedsAll(
     seen.add(sig);
     parsed.push(l);
   }
-  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds) };
+  const bounds = sceneBoundsFor(area);
+  const instances = [...new Set(instancesByTick(frames))].filter((t): t is InstanceTemplate => !!t && instanceOverlaps(t, bounds));
+  return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds), instances };
+}
+
+/**
+ * Per tick, the instance the scene `bounds` is drawn as: the one in force then when it reaches the
+ * bounds; while the player is elsewhere (in another instance's room, or outside), the one shown last
+ * (before the first, the first to come). Null throughout for the open world.
+ */
+export function sceneInstanceByTick(frames: readonly (readonly unknown[])[], bounds: SceneBounds): (InstanceTemplate | null)[] {
+  const inForce = instancesByTick(frames).map((t) => (t && instanceOverlaps(t, bounds) ? t : null));
+  let cur = inForce.find((t) => t) ?? null;
+  return inForce.map((t) => (cur = t ?? cur));
 }
 
 /** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */

@@ -89,6 +89,18 @@ depth/priority face order and integer lighting in `src/lib/replay3d/hud/itemIcon
 - **Licence:** BSD-2-Clause, Copyright (c) 2018, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: instanced maps
+
+`src/lib/replay3d/instance.ts` reads instance template chunks with the bit packing documented for
+RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk the way RuneLite's
+`WorldPoint.fromLocalInstance` / `rotate` do.
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-api/src/main/java/net/runelite/api/WorldView.java` and `runelite-api/src/main/java/net/runelite/api/coords/WorldPoint.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2016-2017, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
+---
+
 ## 3D replay viewer: map element decoder
 
 `decodeMapElementSprite` in `src/lib/replay3d/hud/minimap.ts` reads map element configs (config group
