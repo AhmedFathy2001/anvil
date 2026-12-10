@@ -387,12 +387,17 @@ function scoreRegion(
         ((ma * ma + mb * mb + C1) * (va + vb + C2));
       ga /= k;
       gb /= k;
-      let flagged = false;
-      if (ga > 6 && gb < 0.35 * ga) (cells.missing++, (flagged = true));
-      else if (gb > 6 && ga < 0.35 * gb) (cells.extra++, (flagged = true));
-      if (cs < 0.3) (cells.bad++, (flagged = true));
-      if (mb - ma < -25) (cells.dark++, (flagged = true));
-      else if (mb - ma > 25) (cells.bright++, (flagged = true));
+      const kind =
+        ga > 6 && gb < 0.35 * ga
+          ? "missing"
+          : gb > 6 && ga < 0.35 * gb
+            ? "extra"
+            : null;
+      if (kind) cells[kind]++;
+      const light = mb - ma < -25 ? "dark" : mb - ma > 25 ? "bright" : null;
+      if (light) cells[light]++;
+      if (cs < 0.3) cells.bad++;
+      const flagged = !!kind || !!light || cs < 0.3;
       if (flagged) {
         hx += cx + CS / 2;
         hy += cy + CS / 2;
