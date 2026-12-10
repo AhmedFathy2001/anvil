@@ -56,7 +56,8 @@ test('client frames before the camera is placed are left out of the camera track
   const frames = [frame([0, 2304, 653, 914, 539, 1280, 1280, -300]), [600, 0, [], [], [], { mv: [[0, 0, 0, 0, 0, 0, 10, 10, 100], [0, 2304, 653, 1280, 1280, -300, 10, 10, 200]] }]];
   const { views } = motionTracks(frames, [0, 600]);
   assert.ok(views.every((s) => s.v.scale > 0));
-  assert.equal(views.length, 3);
+  // The first tick's camera and the placed client frame (the second tick only held the first's camera).
+  assert.equal(views.length, 2);
 });
 
 test('a camera cut (teleport, new instance) is not slid across', () => {
@@ -104,4 +105,24 @@ test('a start and a stop keep their time; a cut is not smoothed across', () => {
   // The teleport at 400: on one side the walk's end, on the other the new spot exactly.
   assert.ok(viewOnTrack(views, 395).camX! < 1280 + 100);
   assert.ok(Math.abs(viewOnTrack(views, 450).camX! - 128 * 400) < 0.01);
+});
+
+test('a stretch that starts on a tick holding an older camera does not step back to it', () => {
+  // The first frame carries no `cam` (unchanged since before the stretch); its client frames say
+  // where the camera really is, and the next recorded `cam` comes later. No sample is the stale one.
+  const mv = (from: number, x: number) => Array.from({ length: 20 }, (_, k) => [0, 2304, 653, x + k * 10, 1280, -300, -1, -1, from + k * 30, x + k * 10, 1280, 0]);
+  const frames = [
+    [0, 0, [], [], [], { mv: mv(10, 5000) }],
+    [600, 0, [], [], [], { mv: mv(10, 5200) }],
+    [1200, 0, [], [], [], { cam: [0, 2304, 653, 914, 539, 5590, 1280, -300], mv: mv(10, 5400) }],
+  ];
+  const { views } = motionTracks(frames, [0, 600, 1200]);
+  let last = -Infinity;
+  for (let t = -500; t < 1200; t += 16) {
+    const x = viewOnTrack(views, t).camX!;
+    assert.ok(x >= last - 0.01, `back-step at ${t}: ${last} -> ${x}`);
+    last = x;
+  }
+  // The first frame's client frames came before its tick, in order.
+  assert.ok(views[0].t < 0 && views[0].v.camX! < 5050);
 });
