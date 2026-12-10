@@ -198,7 +198,8 @@ async function rollTeam(event: EventRow, rules: SnakesRules, teamId: number, byU
       })
       .where(eq(snakesTeams.id, row.id));
     const text = moveWords(name, move);
-    entries.push({ kind: move.outcome === 'shortcut' || move.outcome === 'knocked' || move.outcome === 'saved' ? move.outcome : move.outcome === 'finish' ? 'finish' : 'roll', teamId, subject: move.jump ? String(move.jump.from) : String(move.to), text });
+    // tileId: the tile whose finish sent this roll (none off the start), so a recap can credit who finished it.
+    entries.push({ kind: move.outcome === 'shortcut' || move.outcome === 'knocked' || move.outcome === 'saved' ? move.outcome : move.outcome === 'finish' ? 'finish' : 'roll', teamId, subject: move.jump ? String(move.jump.from) : String(move.to), tileId: ready.tileId, text });
     return { ok: true as const, move, entries, place };
   });
   if (!res.ok) return res;
@@ -441,6 +442,26 @@ export async function snakesView(event: EventRow, rules: SnakesRules, person: { 
 }
 
 /** The tile a team may finish right now, for the completion gate: null = none (at the start, or over the line). */
+/** The plugin panel's "Your road" card: where the team stands, and the tile it is on. */
+export interface SnakesPanel {
+  steps: number;
+  step: number;
+  finished: boolean;
+  place: number | null;
+  roll: SnakesRules['roll'];
+  tileId: number | null;
+}
+
+export async function snakesPanel(event: Pick<EventRow, 'id'>, rules: SnakesRules, teamId: number): Promise<SnakesPanel> {
+  const [[row], steps] = await Promise.all([
+    db.select().from(snakesTeams).where(and(eq(snakesTeams.eventId, event.id), eq(snakesTeams.teamId, teamId))).limit(1),
+    roadTiles(event.id),
+  ]);
+  const step = row?.step ?? 0;
+  const finished = !!row?.finishedAt;
+  return { steps: steps.length, step, finished, place: row?.place ?? null, roll: rules.roll, tileId: !finished && step > 0 ? steps[step - 1]?.id ?? null : null };
+}
+
 export async function snakesOpenTile(event: Pick<EventRow, 'id' | 'rules'>, rules: SnakesRules, teamId: number): Promise<{ tileId: number | null; finished: boolean }> {
   const [row] = await db.select().from(snakesTeams).where(and(eq(snakesTeams.eventId, event.id), eq(snakesTeams.teamId, teamId))).limit(1);
   if (!row || row.step <= 0) return { tileId: null, finished: false };

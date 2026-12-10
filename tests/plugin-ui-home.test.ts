@@ -636,3 +636,21 @@ test('a goals board opened as a board page is its goals: no feed, chat, teams or
   assert.ok(!all.some((t) => /pts|Feed|Chat|Teams|Nearest/.test(t)), all.join(' | '));
   assert.ok(walk(page).some((n) => (n.on as { a?: string; path?: string } | undefined)?.path === '/goals/5'));
 });
+
+test('a road (Shortcuts and skulls): step of steps, the one tile that counts, the road on the site', () => {
+  const road = (snakes: NonNullable<NonNullable<HomeConfig['event']>['snakes']>, tiles = [tile(7, 0, 1)]) =>
+    texts(eventUi(base(liveCfg({ event: { id: 5, name: 'The road', format: 'bingo', scoringMode: 'tiles', snakes }, board: { tilesComplete: 3, tilesTotal: 60, pointsScored: false }, panel: { tiles } })), 'board')!);
+  const on = road({ steps: 60, step: 23, finished: false, place: null, roll: 'auto', tileId: 7 });
+  assert.ok(on.includes('Shortcuts and skulls'));
+  assert.ok(on.includes('Step 23 of 60'));
+  assert.ok(on.includes('Your step') && on.includes('Tile 7'));
+  assert.ok(on.includes('Only this tile counts. Finish it and the die rolls you on.'));
+  assert.ok(on.includes('View the road') && !on.some((t) => /^View all/.test(t)));
+  assert.ok(road({ steps: 60, step: 23, finished: false, place: null, roll: 'captain', tileId: 7 }).includes('Only this tile counts. Finish it, then your captain rolls.'));
+  assert.ok(road({ steps: 60, step: 0, finished: false, place: null, roll: 'auto', tileId: null }, []).includes('The road opens when the event starts.'));
+  const done = road({ steps: 60, step: 61, finished: true, place: 2, roll: 'auto', tileId: null }, []);
+  assert.ok(done.includes('2nd over the line') && !done.includes('Your step'));
+  // The home card counts steps, not tiles.
+  const home = texts(homeUi(base(liveCfg({ event: { id: 5, name: 'The road', format: 'bingo', scoringMode: 'tiles', snakes: { steps: 60, step: 23, finished: false, place: null, roll: 'auto', tileId: 7 } }, panel: { tiles: [tile(7, 0, 1)] } }))));
+  assert.ok(home.includes('22 / 60 steps'), home.join(' | '));
+});

@@ -38,7 +38,7 @@ before(async () => {
   ids.teamA = (await db.insert(s.teams).values({ eventId: ids.event, name: 'Red Dragons', color: '#c94f3d' }).returning())[0].id;
   ids.teamB = (await db.insert(s.teams).values({ eventId: ids.event, name: 'Blue Wyverns', color: '#3f8fc4' }).returning())[0].id;
   for (let i = 0; i < 20; i++) {
-    ids.tiles.push((await db.insert(s.tiles).values({ eventId: ids.event, position: i, label: `Tile ${i + 1}`, tileType: 'drop', requiredAmount: 1 }).returning())[0].id);
+    ids.tiles.push((await db.insert(s.tiles).values({ eventId: ids.event, position: i, label: `Tile ${i + 1}`, tileType: 'drop', trackedItemIds: `[${4000 + i}]`, requiredAmount: 1 }).returning())[0].id);
   }
 });
 
@@ -107,6 +107,16 @@ test('the gate: only the tile on the team\'s step counts', async () => {
   assert.match(refused.reason ?? '', /Only the tile on your team/);
 });
 
+test('the plugin only watches the tile on the team\'s step', async () => {
+  const enrolled = await import('../src/lib/pluginConfigEnrolled.ts');
+  const clan = (await (await import('../src/lib/clanContext.ts')).resolveClanById(ids.clan))!;
+  const cfg = await enrolled.buildEnrolledConfig({ eventId: ids.event, teamId: ids.teamA, clan, viewer: null });
+  assert.ok(cfg.ok);
+  const watched = new Set(((cfg.body as { trackedDrops?: { tileId?: number }[] }).trackedDrops ?? []).map((d) => d.tileId));
+  const a = await row(ids.teamA);
+  assert.deepEqual([...watched], [ids.tiles[a.step - 1]], 'only the step\'s tile is watched');
+});
+
 test('a done tile rolls the team on; a skull knocks it back and the log says "rolled onto"', async () => {
   const { snakesTick, staffPlace } = await import('../src/lib/gameModes/snakesDb.ts');
   assert.equal((await staffPlace(await event(), await rulesOf(), ids.teamA, 9, Date.now(), 'Staff')).ok, true);
@@ -122,6 +132,7 @@ test('a done tile rolls the team on; a skull knocks it back and the log says "ro
   assert.equal(log.length, 1);
   assert.match(log[0].text, /^Red Dragons rolled a \d onto a PKer at \d+ and were knocked back to \d\.$/);
   assert.equal(log[0].subject, String(r.lastLanded));
+  assert.equal(log[0].tileId, ids.tiles[8], 'the move remembers the tile whose finish sent it');
 });
 
 test('a Ring of life saves the team: it stays on the skull square and plays the tile under it', async () => {
@@ -195,4 +206,21 @@ test('after the end nothing moves: no roll, no swap, no hand move', async () => 
   assert.deepEqual(await rollNow(await event(), await rulesOf(), ids.teamA, 1, later), { ok: false, error: 'The event is over.' });
   assert.equal((await swapNow(await event(), await rulesOf(), ids.teamA, 1, later + 9 * HOUR)).ok, false);
   assert.deepEqual(await staffPlace(await event(), await rulesOf(), ids.teamA, 3, later, 'Staff'), { ok: false, error: 'The event is over.' });
+});
+
+test('recap: the skull goes to whoever finished the tile that rolled onto it', async () => {
+  const { db, schema: s } = loaded;
+  const { eq, and } = await import('drizzle-orm');
+  const [p] = await db.insert(s.eventParticipants).values({ eventId: ids.event, name: 'Zezima', teamId: ids.teamA }).returning();
+  await db.update(s.completions).set({ creditPlayerId: p.id }).where(and(eq(s.completions.teamId, ids.teamA), eq(s.completions.tileId, ids.tiles[8])));
+  const { getEventRecap } = await import('../src/lib/eventRecap.ts');
+  const recap = await getEventRecap(ids.event);
+  const skull = recap!.awards.find((a) => a.key === 'skull-magnet');
+  assert.equal(skull?.winner.name, 'Zezima');
+  // Every skull roll sent by that tile, whenever the team stood on it (the ring test sends it again).
+  const { inArray } = await import('drizzle-orm');
+  const sent = (await db.select().from(s.gameModeLog).where(and(eq(s.gameModeLog.teamId, ids.teamA), eq(s.gameModeLog.tileId, ids.tiles[8]), inArray(s.gameModeLog.kind, ['knocked', 'saved'])))).length;
+  assert.ok(sent >= 1);
+  assert.equal(skull?.winner.value, sent);
+  assert.equal(recap!.awards.find((a) => a.key === 'over-the-line'), undefined, 'nobody credited with a finishing tile');
 });

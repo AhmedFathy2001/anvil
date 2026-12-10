@@ -9,14 +9,16 @@ import { Segmented, SettingRow } from './settings/controls';
 import { clanFetch } from '@/lib/clanFetch';
 import { parseEventRules } from '@/lib/eventRules';
 import { DEFAULT_SNAKES, type SnakesRules, type SnakesUse } from '@/lib/gameModes/rules';
-import { JUMP_KINDS, SNAKES_MIN_STEPS, placeJumps, roadOf, roadSeed, snakesRuleLines } from '@/lib/gameModes/snakes';
+import { SNAKES_MIN_STEPS, placeJumps, roadOf, roadSeed, snakesRuleLines } from '@/lib/gameModes/snakes';
+import SnakesRoadEditor from './SnakesRoadEditor';
 import type { Event } from '@/lib/types';
 
 /**
  * Shortcuts and skulls (rules.snakes, lib/gameModes/snakes). Up front: how often a shortcut and a
  * skull work, the caps, Rings of life and who rolls. Under More: the last step, stuck tiles, and
  * whether the first team over the line ends it. The road itself (which steps jump where) is placed
- * for you from the tile count; Shuffle deals a new one before the start.
+ * for you from the tile count; the host can change any step (SnakesRoadEditor) or Shuffle a new one
+ * before the start.
  *
  * Saves only its own rules key; the API merges it over the rest and logs the change.
  */
@@ -37,6 +39,7 @@ export default function SnakesSettingsPanel({ event, tiles }: { event: Event; ti
   };
 
   const n = tiles.length;
+  const labels = [...tiles].sort((a, b) => a.position - b.position || a.id - b.id).map((t) => t.label);
   const road = roadOf(rules, n, roadSeed(event.id));
   const ups = road.jumps.filter((j) => j.to > j.from);
   const downs = road.jumps.filter((j) => j.to < j.from);
@@ -89,21 +92,7 @@ export default function SnakesSettingsPanel({ event, tiles }: { event: Event; ti
               {n} steps, {ups.length} shortcut{ups.length === 1 ? '' : 's'} and {downs.length} skull{downs.length === 1 ? '' : 's'}
               {rules.jumps.length ? ', placed by you.' : ', placed for you. Every jump square keeps its tile for when the jump is used up.'}
             </p>
-            <ul className="mt-3 flex flex-wrap gap-2" aria-label="Jumps on the road">
-              {road.jumps.map((j) => {
-                const k = JUMP_KINDS[j.kind];
-                return (
-                  <li key={j.from} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${k.up ? 'border-accent-green/40 text-accent-green-light' : 'border-red-500/40 text-red-300'}`}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={k.art} alt="" width={20} height={20} className="h-5 w-5 object-contain" style={k.pixel ? { imageRendering: 'pixelated' } : undefined} />
-                    <span>{k.short}: {j.from} {k.up ? 'up' : 'back'} to {j.to}</span>
-                  </li>
-                );
-              })}
-              {road.ringSteps.map((s) => (
-                <li key={`r${s}`} className="flex items-center gap-2 rounded-lg border border-gold/40 px-2.5 py-1.5 text-xs text-gold">Ring of life at {s}</li>
-              ))}
-            </ul>
+            <SnakesRoadEditor rules={rules} n={n} seed={roadSeed(event.id)} labels={labels} locked={started} onChange={set} />
             {!started && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <button

@@ -1,7 +1,10 @@
 import { isEventOver } from '@/lib/eventLock';
 import { db } from '@/db';
-import { events, teams, tiles, eventParticipants, completions, submissions, players } from '@/db/schema';
-import { eq, inArray } from 'drizzle-orm';
+import { events, teams, tiles, eventParticipants, completions, submissions, players, gameModeLog, snakesTeams } from '@/db/schema';
+import { and, eq, inArray } from 'drizzle-orm';
+import { parseEventRules } from '@/lib/eventRules';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { snakesCredits } from '@/lib/gameModes/snakes';
 import { withOtherCharacters } from '@/lib/personLabel';
 import { computeEventMvp, computeMemberBreakdown, contributionRows, rollupByOwner, type StatGainMap } from '@/lib/memberBreakdown';
 import { loadPlayerOwners } from '@/lib/draftProfiles';
@@ -151,6 +154,10 @@ interface PersonStat {
   activeDays: Set<number>;
   /** Lottery-marked tiles this person finished, by label — Lottery Winner. */
   lotteryWins: string[];
+  /** Shortcuts and skulls (lib/gameModes/snakes): what this person's finishes rolled their team into. */
+  snakesShortcuts: number;
+  snakesSkulls: number;
+  snakesFinishPlace: number | null;
 }
 
 function emptyStat(personKey: string): PersonStat {
@@ -199,6 +206,9 @@ function emptyStat(personKey: string): PersonStat {
     tilesTouched: new Set(),
     activeDays: new Set(),
     lotteryWins: [],
+    snakesShortcuts: 0,
+    snakesSkulls: 0,
+    snakesFinishPlace: null,
   };
 }
 
@@ -219,6 +229,13 @@ function skillLabel(key: string | null): string | undefined {
 const MIN_MINUTES_FOR_RATE = 60;
 
 // Play time as people say it: "14h 20m", or plain minutes under an hour.
+/** 1 → "first over the line", 2 → "2nd over the line". */
+function placeWord(place: number): string {
+  if (place === 1) return 'first over the line';
+  const sfx = place % 100 >= 11 && place % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][place % 10] ?? 'th';
+  return `${place}${sfx} over the line`;
+}
+
 function formatPlaytime(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
@@ -310,6 +327,21 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
     const ms = stampMs(stamp);
     return ms != null && ms >= fromMs && ms < toMs;
   };
+  // Shortcuts and skulls: who finished each tile, before a window trims the completions, since a roll
+  // in the window may have been sent by a tile finished before it.
+  const snakesMoves = gameModeOf(parseEventRules(event.rules)) === 'snakes'
+    ? (await db
+        .select({ kind: gameModeLog.kind, teamId: gameModeLog.teamId, tileId: gameModeLog.tileId, at: gameModeLog.at })
+        .from(gameModeLog)
+        .where(and(eq(gameModeLog.eventId, eventId), inArray(gameModeLog.kind, ['shortcut', 'knocked', 'saved', 'finish']))))
+        .filter((m) => inWindow(m.at))
+    : [];
+  const snakesFinisherOf = new Map(eventCompletions.map((c) => [`${c.teamId}:${c.tileId}`, c.creditPlayerId]));
+  const snakesPlaceOf = snakesMoves.some((m) => m.kind === 'finish')
+    ? new Map((await db.select({ teamId: snakesTeams.teamId, place: snakesTeams.place }).from(snakesTeams).where(eq(snakesTeams.eventId, eventId)))
+        .filter((r): r is { teamId: number; place: number } => r.place != null)
+        .map((r) => [r.teamId, r.place]))
+    : new Map<number, number>();
   if (window) {
     const keepSubs = eventSubmissions.filter((sub) => inWindow(sub.createdAt));
     eventSubmissions.length = 0;
@@ -549,6 +581,14 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
     if (s.accounts > 1) s.name = withOtherCharacters(s.name, s.accounts - 1);
   }
 
+  for (const [playerId, c] of snakesCredits(snakesMoves, snakesFinisherOf, snakesPlaceOf)) {
+    const s = stat(playerId);
+    if (!s) continue;
+    s.snakesShortcuts += c.shortcuts;
+    s.snakesSkulls += c.skulls;
+    if (c.finishPlace != null && (s.snakesFinishPlace == null || c.finishPlace < s.snakesFinishPlace)) s.snakesFinishPlace = c.finishPlace;
+  }
+
   // ── Award builders ──────────────────────────────────────────────────────────────────────────
   const contenders = [...byPerson.values()];
   const toEntry = (s: PersonStat, value: number, valueLabel: string, detail?: string): RecapEntry => ({
@@ -770,6 +810,23 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
 
   // ── Derived from data already on the board — no plugin release needed ───────────────────────
 
+  // Shortcuts and skulls: each credited to whoever finished the tile that sent the roll.
+  pushAward(
+    award('shortcut-finder', '🪜', 'Shortcut Finder', 'Finished the tiles that rolled their team onto the most shortcuts', (s) =>
+      s.snakesShortcuts > 0 ? toEntry(s, s.snakesShortcuts, `${s.snakesShortcuts} ${s.snakesShortcuts === 1 ? 'shortcut' : 'shortcuts'}`) : null,
+    ),
+  );
+  pushAward(
+    award('skull-magnet', '☠️', 'Skull Magnet', 'Finished the tiles that rolled their team onto the most skulls', (s) =>
+      s.snakesSkulls > 0 ? toEntry(s, s.snakesSkulls, `${s.snakesSkulls} ${s.snakesSkulls === 1 ? 'skull' : 'skulls'}`) : null,
+    ),
+  );
+  pushAward(
+    award('over-the-line', '🏁', 'Over the Line', 'Finished the tile that rolled their team over the finish', (s) =>
+      s.snakesFinishPlace != null ? toEntry(s, s.snakesFinishPlace, placeWord(s.snakesFinishPlace)) : null,
+      { asc: true },
+    ),
+  );
   pushAward(
     award('solo-act', '🧍', 'Solo Act', 'Finished the most tiles single-handed', (s) =>
       s.soloFinishes > 0
