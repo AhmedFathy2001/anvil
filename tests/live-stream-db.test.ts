@@ -148,6 +148,82 @@ test('Watch live lists public and clan streams where they belong, never link str
   assert.equal(await live.mayWatch(c, 999_999, async (id) => id === clan.id), true);
 });
 
+test('the live feed: joins just behind the edge, then only the ticks since, never past the delay, waits for a missing batch', async () => {
+  const who = await person({ liveDelay: 0 });
+  const now = Date.now();
+  const start = now - 40_000;
+  // 40 s of batches, 1.2 s apart, a key every 30 s; batch 30 never comes.
+  for (let i = 0; i < 33; i++) {
+    if (i === 30) continue;
+    const ms = start + i * 1200;
+    const key = i % 25 === 0;
+    const r = await live.storeLiveBatch({ startMs: start, seq: i, end: false, key }, who.userId, who.accountId, null, gz([tick(ms, key ? { inv: [2] } : null), tick(ms + 600)]), now);
+    assert.ok(r.ok, `batch ${i}`);
+  }
+  const [row] = await db.select().from(s.replayStreams).where(eq(s.replayStreams.userId, who.userId));
+  const stream = (await live.streamByKey(row.key))!;
+  const gate = start + 27 * 1200 + 300;
+  // Joining at a moment inside batch 27: the last few seconds, from the key batch before, the interface folded in.
+  const join = await live.streamFeed(stream, { cursor: null, viewer: null }, gate);
+  assert.ok(join.join && join.cursor);
+  const frames = join.join!.frames;
+  assert.ok((frames[frames.length - 1][0] as number) <= gate, 'never past the gate');
+  assert.ok((frames[0][0] as number) >= gate - 9_000, 'only the last few seconds');
+  assert.equal((frames[0][5] as Record<string, unknown>).inv?.toString(), '2');
+  assert.equal(join.cursor!.seq, 27);
+  assert.equal(join.viewers, null, 'not counted unless asked');
+  // Then only what came since: the rest of batch 27 and 28, 29; 31 waits for 30 (just landed).
+  const next = await live.streamFeed(stream, { cursor: join.cursor, viewer: 'feed-viewer' }, start + 33 * 1200);
+  assert.deepEqual(next.batches!.map((b) => [b.seq, b.gap]), [[27, false], [28, false], [29, false]]);
+  assert.ok(next.batches!.every((b) => b.frames.every((f) => (f[0] as number) > join.cursor!.after)));
+  assert.equal(next.viewers, 1);
+  assert.deepEqual(next.cursor, { seq: 29, after: start + 29 * 1200 + 600 });
+  // Nothing new since: an empty answer, the cursor kept.
+  const none = await live.streamFeed(stream, { cursor: next.cursor, viewer: null }, start + 33 * 1200);
+  assert.deepEqual(none.batches, []);
+  assert.deepEqual(none.cursor, next.cursor);
+  // Batch 30 never came: once 31 has waited, it is handed marked as after a gap.
+  const later = await live.streamFeed(stream, { cursor: next.cursor, viewer: null }, Date.now() + 3_000);
+  assert.deepEqual(later.batches!.map((b) => [b.seq, b.gap]), [[31, true], [32, false]]);
+});
+
+test('a stream that sends no key batch: its ring is still pruned, and it is ended once a key batch is overdue', async () => {
+  const who = await person({ liveDelay: 0 });
+  const now = Date.now();
+  const start = now - 100_000;
+  const results: { ok: boolean; status?: number }[] = [];
+  for (let i = 0; i < 80; i++) {
+    const ms = start + i * 1200;
+    results.push(await live.storeLiveBatch({ startMs: start, seq: i, end: false, key: false }, who.userId, who.accountId, null, gz([tick(ms), tick(ms + 600)]), now));
+  }
+  // Accepted while a key batch could still come (about 75 s), refused after.
+  const firstRefused = results.findIndex((r) => !r.ok);
+  assert.ok(firstRefused > 50 && firstRefused < 70, `refused from batch ${firstRefused}`);
+  assert.equal((results[firstRefused] as { status: number }).status, 409);
+  const [row] = await db.select().from(s.replayStreams).where(eq(s.replayStreams.userId, who.userId));
+  assert.ok(row.endedAt, 'ended');
+  const held = await db.select({ toMs: s.replayStreamBatches.toMs }).from(s.replayStreamBatches).where(eq(s.replayStreamBatches.streamId, row.id));
+  assert.equal(held.length, 0, 'nothing of it is kept');
+});
+
+test('the ring is pruned on batches that are not key batches too', async () => {
+  const who = await person({ liveDelay: 0 });
+  const now = Date.now();
+  const start = now - 4 * 60_000;
+  // A key batch every 30 s, but the pruning batch after each window is not one.
+  for (let i = 0; i < 200; i++) {
+    const ms = start + i * 1200;
+    const key = i % 25 === 0;
+    const r = await live.storeLiveBatch({ startMs: start, seq: i, end: false, key }, who.userId, who.accountId, null, gz([tick(ms, key ? { inv: [] } : null), tick(ms + 600)]), now);
+    assert.ok(r.ok, `batch ${i}`);
+  }
+  const [row] = await db.select().from(s.replayStreams).where(eq(s.replayStreams.userId, who.userId));
+  const held = await db.select({ seq: s.replayStreamBatches.seq, fromMs: s.replayStreamBatches.fromMs, key: s.replayStreamBatches.key }).from(s.replayStreamBatches).where(eq(s.replayStreamBatches.streamId, row.id));
+  const oldest = Math.min(...held.map((b) => b.fromMs));
+  // Only the join window (2 min) and the key batch before it: never the whole 4 minutes.
+  assert.ok(now - oldest <= 2 * 60_000 + 31_000, `oldest held ${now - oldest} ms old`);
+});
+
 test('cleanup: quiet streams end, played-out rings go, rows stay', async () => {
   const who = await person();
   const start = Date.now() - 60 * 60_000;

@@ -21,6 +21,7 @@
  *   pb.follow(key | null)       keep the orbit camera's target on an actor (keeps the user's angle)
  *   pb.overlay                  the 2D canvas (hitsplats, health bars) to composite when exporting
  *   pb.update(ms?)              apply a moment now, without waiting for a frame (export stepping)
+ *   pb.extend(dropped?)         the replay's ticks changed (a live stream grew): build again, keep the moment
  *   pb.paintOverlay(ctx, cam, w, h)  the same health bars and hitsplats through another camera and size
  *   pb.setPluginOverlays(on)    draw the player's RuneLite plugin overlays (ground markers, NPC and tile indicators)
  *   pb.stats()                  frame time and fps, posed models cached
@@ -92,6 +93,12 @@ export interface Playback {
   actorsAt(ms: number): ActorPoint[];
   follow(key: string | null): void;
   update(ms?: number): void;
+  /**
+   * A live stream's replay grew: `replay.frames` (and `looks`) were replaced by the caller, the oldest
+   * `dropped` ticks gone from the front. Everything worked out from the ticks is built again; the
+   * scene, models and posed frames stay, and the clock keeps its place (the same moment of the game).
+   */
+  extend(dropped?: number): void;
   /**
    * Draws the health bars and hitsplats of the moment last applied, seen through `camera`, onto a
    * w×h 2D canvas (for exports and previews that use their own camera and size).
@@ -200,27 +207,36 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return null;
     }
   };
-  const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)), {
-    timing,
-    spotTiming,
-    turnSpeed: (id) => npcType(id)?.rotationSpeed ?? 32,
-    size: (id) => npcType(id)?.size ?? 1,
-  });
-  const shots = buildShots(replay.frames as unknown[][], tl.times);
-  attachShots(shots, tl);
-  timeShots(shots, tl);
-  shots.push(
-    ...buildTileGfx(replay.frames as unknown[][], tl.times, (id) => {
-      const sa = spotType(id);
-      const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
-      return tm ? seqDurationCycles(tm) : 1;
-    }),
-  );
+  // Everything worked out from the ticks is built by a function, so a live stream's growing replay
+  // can build it again (pb.extend) while the scene, its models and posed frames stay.
+  const timelineOf = () =>
+    buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)), {
+      timing,
+      spotTiming,
+      turnSpeed: (id) => npcType(id)?.rotationSpeed ?? 32,
+      size: (id) => npcType(id)?.size ?? 1,
+    });
+  let tl = timelineOf();
+  const shotsOf = () => {
+    const out = buildShots(replay.frames as unknown[][], tl.times);
+    attachShots(out, tl);
+    timeShots(out, tl);
+    out.push(
+      ...buildTileGfx(replay.frames as unknown[][], tl.times, (id) => {
+        const sa = spotType(id);
+        const tm = sa && sa.sequenceId >= 0 ? timing(sa.sequenceId) : undefined;
+        return tm ? seqDurationCycles(tm) : 1;
+      }),
+    );
+    return out;
+  };
+  let shots = shotsOf();
   const art = new HitsplatArt(cache);
-  const hits = buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
+  const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
+  let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
-  const plugins = pluginOverlays(replay.frames as unknown[][]);
-  const pluginTypes = plugins ? overlayTypes(cache) : null;
+  let plugins = pluginOverlays(replay.frames as unknown[][]);
+  let pluginTypes = plugins ? overlayTypes(cache) : null;
   let pluginsOn = true;
 
   // --- models and poses ----------------------------------------------------------------------------
@@ -334,32 +350,41 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   renderer.scene.add(shotGroup);
 
   // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings).
-  const locsByTick: DynamicLoc[][] = [];
-  {
+  const locsOf = () => {
+    const out: DynamicLoc[][] = [];
     let cur: DynamicLoc[] = [];
     replay.frames.forEach((f, i) => {
       const ui = f[5] as { dl?: unknown } | null | undefined;
       if (ui && typeof ui === 'object' && 'dl' in ui) cur = parseDynamicLocs(ui.dl);
-      locsByTick[i] = cur;
+      out[i] = cur;
     });
-  }
+    return out;
+  };
+  let locsByTick = locsOf();
   // Items on the ground, likewise; rebuilt only when the list changes.
-  const itemsByTick: GroundItem[][] = [];
-  {
+  const itemsOf = () => {
+    const out: GroundItem[][] = [];
     let cur: GroundItem[] = [];
     replay.frames.forEach((f, i) => {
       const ui = f[5] as { gi?: unknown } | null | undefined;
       if (ui && typeof ui === 'object' && 'gi' in ui) cur = parseGroundItems(ui.gi);
-      itemsByTick[i] = cur;
+      out[i] = cur;
     });
-  }
+    return out;
+  };
+  let itemsByTick = itemsOf();
   let shownItems: GroundItem[] | null = null;
+  let shownItemsKey = '';
   const itemGroup = new THREE.Group();
   renderer.scene.add(itemGroup);
   const showItems = (tick: number) => {
     const want = itemsByTick[tick] ?? [];
     if (want === shownItems) return;
     shownItems = want;
+    // The same items after a live stream's replay was built again (pb.extend): nothing to redo.
+    const key = JSON.stringify(want);
+    if (key === shownItemsKey) return;
+    shownItemsKey = key;
     for (const g of [...itemGroup.children]) {
       itemGroup.remove(g);
       disposeGroup(g);
@@ -614,9 +639,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    */
   // The camera turns smoothly in the client: through every recorded client frame's view (gameView.ts
   // motionTracks), else between two ticks' views, never a jump at each.
-  const motion = motionTracks(replay.frames as unknown[][], tl.times);
+  let motion = motionTracks(replay.frames as unknown[][], tl.times);
   // Everyone else as the client drew them between ticks (newer recordings), else the simulation.
-  const others = othersTracks(replay.frames as unknown[][], tl.times);
+  let others = othersTracks(replay.frames as unknown[][], tl.times);
   const frameCount = (seq: number) => timing(seq)?.lengths.length ?? 0;
   // The player as the client drew them on each frame (newer recordings): their movement exactly.
   const withOwnMotion = (s: ActorState | null, ms: number): ActorState | null => {
@@ -750,7 +775,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
 
   let appliedMs = 0;
   // Draw distance, fog and brightness as the player's client had them (newer recordings).
-  const sceneLookAt = sceneLooks(replay.frames as unknown[][]);
+  let sceneLookAt = sceneLooks(replay.frames as unknown[][]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
@@ -854,8 +879,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
 
   const pointsCache = new Map<number, ActorPoint[]>();
   const pb: Playback = {
-    duration: tl.duration,
-    ticks: tl.times.length,
+    get duration() {
+      return tl.duration;
+    },
+    get ticks() {
+      return tl.times.length;
+    },
     overlay,
     time: () => time,
     playing: () => isPlaying,
@@ -917,6 +946,26 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     update(ms) {
       if (ms !== undefined) pb.seek(ms);
       apply(time);
+    },
+    extend(dropped = 0) {
+      // Where the clock stands, as a tick and the time into it, to find the same moment again.
+      const at = tickAt(tl.times, time);
+      const into = time - (tl.times[at] ?? 0);
+      tl = timelineOf();
+      shots = shotsOf();
+      hits = hitsOf();
+      plugins = pluginOverlays(replay.frames as unknown[][]);
+      pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
+      locsByTick = locsOf();
+      itemsByTick = itemsOf();
+      motion = motionTracks(replay.frames as unknown[][], tl.times);
+      others = othersTracks(replay.frames as unknown[][], tl.times);
+      sceneLookAt = sceneLooks(replay.frames as unknown[][]);
+      looksOf.clear();
+      pointsCache.clear();
+      const keep = at - dropped;
+      time = keep >= 0 ? Math.min((tl.times[keep] ?? 0) + into, Math.max(0, tl.duration - 1)) : 0;
+      shownTick = -1;
     },
     paintOverlay(c, camera, w, h, o) {
       camera.updateMatrixWorld();

@@ -38,6 +38,11 @@ export interface PrefetchOptions {
   signal?: AbortSignal;
   /** Called after each phase with a short label (for a loading readout). */
   onPhase?: (label: string) => void;
+  /**
+   * The map is built already (a live stream's new ticks, components/Replay3DViewer extend): only what
+   * the needs' own ids draw is fetched, not the map squares and the locs on them again.
+   */
+  mapHeld?: boolean;
 }
 
 function effectiveLoc(cache: ReplayCache, loc: LocType): LocType | undefined {
@@ -65,7 +70,7 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
   const maps = cache.index(IDX.MAPS);
   // An instance's own coordinates have no map files: it is read from the squares it copies.
   const instances = needs.instances ?? [];
-  const squares = mapSquaresFor(bounds);
+  const squares = opts.mapHeld ? [] : mapSquaresFor(bounds);
   const groups0 = [...squares.map((sq) => sq.group), ...instances.flatMap((t) => templateSquares(t).map(([x, y]) => mapSquareGroup(x, y)))];
   await store.fetchGroups(
     [
@@ -81,7 +86,7 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
 
   // 2. Models: the locs placed in the scene, the npcs, the players' gear and kit, the spotanims.
   const modelIds: number[] = [];
-  for (const inst of [null, ...instances]) {
+  for (const inst of opts.mapHeld ? [] : [null, ...instances]) {
     cache.setInstance(inst);
     for (const sq of squares) {
       const locData = cache.mapFiles.getLocData(sq.mapX, sq.mapY, NO_KEYS);
@@ -92,7 +97,7 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
       }
     }
   }
-  cache.setInstance(instances[0] ?? null);
+  if (!opts.mapHeld) cache.setInstance(instances[0] ?? null);
   const seqIds = [...needs.seqIds];
   for (const id of needs.locIds ?? []) {
     const loc = effectiveLoc(cache, cache.locTypes.load(id));

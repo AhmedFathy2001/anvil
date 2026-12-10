@@ -27,6 +27,9 @@ import ClanLink from '@/components/ClanLink';
 import { scoreTeams, type ModeBonus } from '@/lib/boardScoring';
 import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
+import GameModeBoard from '@/components/board/GameModeBoard';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { parseTileParam } from '@/lib/urlTile';
 
 /** One superlative, flattened for display — see lib/eventRecap. */
 export interface RecapAwardSummary {
@@ -167,6 +170,7 @@ export default function OverviewClient({
     [localTiles],
   );
   const parsedRules = useMemo(() => parseEventRules(currentEvent.rules), [currentEvent.rules]);
+  const gameMode = gameModeOf(parsedRules);
   const missionOn = parsedRules.mission != null;
   const startProofOn = parsedRules.startProof != null;
   const missionsAllowed = supportsMissions(eventAxes(currentEvent));
@@ -178,6 +182,25 @@ export default function OverviewClient({
 
   // All-teams submission management from the board: click a tile to see/manage every team's proofs.
   const selectedTile = localTiles.find((t) => t.id === selectedTileId) ?? null;
+  // A game mode's own board opens a tile through ?tile= (openBoardTile): here that opens the staff
+  // drawer, and closing the drawer takes the parameter back off.
+  useEffect(() => {
+    if (!gameMode) return;
+    const read = () => {
+      const id = parseTileParam(new URL(window.location.href).searchParams.get('tile'));
+      if (id != null) setSelectedTileId(id);
+    };
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, [gameMode]);
+  const closeTile = useCallback(() => {
+    setSelectedTileId(null);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('tile')) {
+      url.searchParams.delete('tile');
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
   // Edit tile leaves for the Tiles page: load it while the panel is open, so the editor is not a wait.
   useEffect(() => {
     if (selectedTileId != null) router.prefetch(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTileId}`));
@@ -257,16 +280,34 @@ export default function OverviewClient({
           when the board adds up. */}
       {stage !== 'build' && <CreditIntegrityPanel eventId={currentEvent.id} />}
 
-      {/* Board — search, filter, and click any tile to manage every team's submissions in one place. */}
+      {/* Board: a game mode previews as the members' own board (the road, the grid, the map), with
+          every tile listed under it; otherwise search, filter, and click any tile to manage every
+          team's submissions in one place. */}
+      {gameMode && (
+        <div className="min-w-0">
+          <SectionTitle
+            sub={
+              stage === 'build'
+                ? 'What members will see. Click a tile to check how it reads.'
+                : 'What members see. Click a tile to see and manage submissions from every team.'
+            }
+          >
+            Board
+          </SectionTitle>
+          <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
+        </div>
+      )}
       <div className="min-w-0">
         <SectionTitle
           sub={
-            stage === 'build'
-              ? 'A preview of what members will see. Click a tile to check how it reads.'
-              : 'Click any tile to see and manage submissions from every team.'
+            gameMode
+              ? 'Search, filter and open any tile.'
+              : stage === 'build'
+                ? 'A preview of what members will see. Click a tile to check how it reads.'
+                : 'Click any tile to see and manage submissions from every team.'
           }
         >
-          Board
+          {gameMode ? 'Every tile' : 'Board'}
         </SectionTitle>
         <BoardFilters tiles={localTiles} tierBands={tierBands} pointsMode={pointsMode} onMatched={setMatchedTileIds} />
         <EventBoard
@@ -296,7 +337,7 @@ export default function OverviewClient({
           ended={stage === 'wrap'}
           pointsMode={pointsMode}
           onEdit={() => router.push(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTile.id}`))}
-          onClose={() => setSelectedTileId(null)}
+          onClose={closeTile}
         />
       )}
     </div>

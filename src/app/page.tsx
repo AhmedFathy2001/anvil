@@ -10,6 +10,7 @@ import { notFound, redirect } from 'next/navigation';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { currentClan, isApexHost } from '@/lib/clanContext';
 import LiveStreams from '@/components/live/LiveStreams';
+import ClanRecentClips from '@/components/replays/ClanRecentClips';
 import { clanRankFor } from '@/lib/clanLeaderboard';
 import { JsonLd, clanLd, faqLd, softwareLd, websiteLd } from '@/lib/jsonLd';
 import { ANVIL_DEFINITION, LANDING_FAQ } from '@/lib/answers';
@@ -329,6 +330,8 @@ export default async function HomePage() {
               ) : null
             }
           />
+          {/* The clan's newest shared clips (lib/clipFeed): what a visitor would want to watch. */}
+          <ClanRecentClips clanId={clan.id} className="mt-9" />
         </>
       );
     }
@@ -367,6 +370,7 @@ export default async function HomePage() {
       <YouStrip you={view.you} signedIn={!!session?.userId} discordInvite={view.discordInvite} returnTo={clanBasePath(clan)} />
       <LiveNow view={view} />
       <LiveStreams where={{ clanId: clan.id }} place={{ clanId: clan.id, insider: true }} className="mb-9" />
+      <ClanRecentClips clanId={clan.id} className="mb-9" />
       {/* Who is around on Discord comes after what is on: the events are why a member opened the
           page, and presence is the secondary read. The wrapper gives it the sections' own gap. */}
       {hall && (

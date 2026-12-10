@@ -27,7 +27,7 @@ export interface EventIndexItem {
   kind: IndexKind;
   id: number;
   title: string;
-  /** Short shape label: 'Leagues · 150', '5×5', 'SOTW'. */
+  /** Short shape label: 'Leagues of 150', '5×5', 'SOTW'. */
   badge: string;
   status: IndexStatus;
   startDate: string | null;
