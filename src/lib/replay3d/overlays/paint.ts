@@ -10,7 +10,7 @@ import * as THREE from 'three';
 
 import type { InstanceTemplate } from '../instance';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
-import { convexHull, drawOutline, isDying, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
+import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
 import { css, npcHighlight, type Argb, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
 import { aggroActive, aggroSegments, radiusStrokes, type Segment } from './radius';
 
@@ -277,6 +277,7 @@ export function paintPluginOverlays(
   // NPC indicators (NpcOverlay): hull, tile, true tile, south-west tiles, outline, name, in that order.
   if (st.npcs && st.npcs.patterns.length) {
     const n = st.npcs;
+    let shapes = 0;
     for (const a of npcs) {
       const info = world.npc(a.npcId);
       const hl = info && npcHighlight(n, a.npcId, info.name);
@@ -288,7 +289,8 @@ export function paintPluginOverlays(
       const width = n.border * scale;
       const s = hl.styles;
       const model = s.has('hull') || s.has('outline') || n.names ? a.model() : null;
-      const tris = model && (s.has('hull') || s.has('outline')) ? projectedTriangles(cam, model.object, w, h) : null;
+      // A bounded number of model shapes a frame, however many NPCs a config highlights.
+      const tris = model && (s.has('hull') || s.has('outline')) && shapes++ < MAX_MODEL_SHAPES ? projectedTriangles(cam, model.object, w, h) : null;
       if (s.has('hull') && tris) borderThenFill(c, trianglesHull(tris), hl.colour, n.fill, width);
       if (s.has('tile')) borderThenFill(c, areaPoly(world, cam, w, h, a.x - half, a.y - half, a.x + half, a.y + half, plane), hl.colour, n.fill, width);
       if (a.trueTile && s.has('truetile')) {

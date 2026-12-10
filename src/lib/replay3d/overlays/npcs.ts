@@ -47,6 +47,12 @@ export function isDying(npcId: number, info: Pick<NpcInfo, 'attack' | 'deathExcl
 
 const wp = new THREE.Vector3();
 const MAX_POINTS = 60_000;
+/** ModelOutlineRenderer.MAX_OUTLINE_WIDTH. */
+export const MAX_OUTLINE_WIDTH = 50;
+/** The largest area one outline is worked out over (game pixels): bigger than any view. */
+export const MAX_OUTLINE_PIXELS = 1_000_000;
+/** Outlines and hulls worked out per frame at most (each projects a model). */
+export const MAX_MODEL_SHAPES = 48;
 
 /**
  * The posed model's triangles on screen (CSS pixels), three [x, y] pairs a triangle; corners behind the
@@ -104,57 +110,89 @@ export function trianglesHull(tris: Float32Array): [number, number][] | null {
   return hull.length >= 3 ? hull : null;
 }
 
-/**
- * ModelOutlineRenderer's distance list: every offset within `width` of a model pixel, nearest first,
- * with the alpha multiplier the feather gives it (feather 0-4 fades the outer part of the outline).
- */
-export function outlineOffsets(width: number, feather: number): { dx: number; dy: number; d: number; a: number }[] {
-  const faded = (Math.max(0, Math.min(4, feather)) / 4) * (width - 0.5);
-  const out: { dx: number; dy: number; d: number; a: number }[] = [];
-  for (let x = -width; x <= width; x++)
-    for (let y = -width; y <= width; y++) {
-      if (!x && !y) continue;
-      const d = Math.hypot(x, y);
-      if (d > width) continue;
-      const outer = width - d + 0.5;
-      out.push({ dx: x, dy: y, d, a: outer < faded ? outer / faded : 1 });
-    }
-  return out.sort((a, b) => a.d - b.d);
-}
 
 /**
  * The outline as an RGBA image: `mask` is the silhouette (1 = model pixel) on a mw×mh grid; each other
  * pixel within `width` of it takes the colour at the alpha of its nearest model pixel's offset.
  */
 export function outlinePixels(mask: Uint8Array, mw: number, mh: number, width: number, feather: number, argb: number): Uint8ClampedArray<ArrayBuffer> {
-  const best = new Float32Array(mw * mh).fill(Infinity);
-  const alpha = new Float32Array(mw * mh);
-  const offs = outlineOffsets(width, feather);
-  for (let y = 0; y < mh; y++)
-    for (let x = 0; x < mw; x++) {
-      if (!mask[y * mw + x]) continue;
-      // Only edge pixels reach outside.
-      if (x > 0 && y > 0 && x < mw - 1 && y < mh - 1 && mask[y * mw + x - 1] && mask[y * mw + x + 1] && mask[(y - 1) * mw + x] && mask[(y + 1) * mw + x]) continue;
-      for (const o of offs) {
-        const px = x + o.dx;
-        const py = y + o.dy;
-        if (px < 0 || py < 0 || px >= mw || py >= mh) continue;
-        const k = py * mw + px;
-        if (mask[k] || o.d >= best[k]) continue;
-        best[k] = o.d;
-        alpha[k] = o.a;
-      }
-    }
+  width = Math.max(0, Math.min(MAX_OUTLINE_WIDTH, Math.trunc(width)));
+  const faded = (Math.max(0, Math.min(4, feather)) / 4) * (width - 0.5);
+  // Each pixel's distance to the model (an exact Euclidean distance transform, linear in the pixels):
+  // the nearest model pixel is the one the outline's offsets would reach it from first.
+  const d2 = squaredDistances(mask, mw, mh);
   const out = new Uint8ClampedArray(new ArrayBuffer(mw * mh * 4));
   const a0 = argb >>> 24;
+  const w2 = width * width;
   for (let k = 0; k < mw * mh; k++) {
-    if (!(best[k] < Infinity)) continue;
+    if (mask[k] || d2[k] > w2) continue;
+    const d = Math.sqrt(d2[k]);
+    const outer = width - d + 0.5;
     out[k * 4] = (argb >> 16) & 0xff;
     out[k * 4 + 1] = (argb >> 8) & 0xff;
     out[k * 4 + 2] = argb & 0xff;
-    out[k * 4 + 3] = Math.round(a0 * alpha[k]);
+    out[k * 4 + 3] = Math.round(a0 * (outer < faded ? outer / faded : 1));
   }
   return out;
+}
+
+/** Squared distance from each pixel to the nearest set one (Felzenszwalb and Huttenlocher's two passes); Infinity with none. */
+function squaredDistances(mask: Uint8Array, mw: number, mh: number): Float64Array {
+  const f = new Float64Array(mw * mh);
+  for (let k = 0; k < f.length; k++) f[k] = mask[k] ? 0 : Infinity;
+  const n = Math.max(mw, mh);
+  const line = new Float64Array(n);
+  const res = new Float64Array(n);
+  const v = new Int32Array(n);
+  const z = new Float64Array(n + 1);
+  const pass = (len: number) => {
+    let k = 0;
+    let first = -1;
+    for (let q = 0; q < len; q++) if (line[q] < Infinity) { first = q; break; }
+    if (first < 0) {
+      res.fill(Infinity, 0, len);
+      return;
+    }
+    v[0] = first;
+    z[0] = -Infinity;
+    z[1] = Infinity;
+    for (let q = first + 1; q < len; q++) {
+      if (line[q] === Infinity) continue;
+      let sx = 0;
+      for (;;) {
+        const p = v[k];
+        sx = (line[q] + q * q - (line[p] + p * p)) / (2 * q - 2 * p);
+        if (sx <= z[k] && k > 0) k--;
+        else break;
+      }
+      if (sx <= z[k]) {
+        v[k] = q;
+        z[k + 1] = Infinity;
+        continue;
+      }
+      k++;
+      v[k] = q;
+      z[k] = sx;
+      z[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0; q < len; q++) {
+      while (z[k + 1] < q) k++;
+      const p = v[k];
+      res[q] = (q - p) * (q - p) + line[p];
+    }
+  };
+  for (let x = 0; x < mw; x++) {
+    for (let y = 0; y < mh; y++) line[y] = f[y * mw + x];
+    pass(mh);
+    for (let y = 0; y < mh; y++) f[y * mw + x] = res[y];
+  }
+  for (let y = 0; y < mh; y++) {
+    for (let x = 0; x < mw; x++) line[x] = f[y * mw + x];
+    pass(mw);
+    for (let x = 0; x < mw; x++) f[y * mw + x] = res[x];
+  }
+  return f;
 }
 
 type Canvas2D = HTMLCanvasElement | OffscreenCanvas;
@@ -174,7 +212,7 @@ function canvas(w: number, h: number): Canvas2D | null {
  * the frame unsmoothed. `width` in game pixels (a whole number, as the client takes it).
  */
 export function drawOutline(c: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, tris: Float32Array, s: number, width: number, feather: number, argb: number): void {
-  width = Math.min(50, Math.trunc(width));
+  width = Math.min(MAX_OUTLINE_WIDTH, Math.trunc(width));
   if (width <= 0 || !(argb >>> 24) || tris.length < 6) return;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -190,7 +228,7 @@ export function drawOutline(c: CanvasRenderingContext2D | OffscreenCanvasRenderi
   const gy = Math.floor(y0 / s) - width - 1;
   const mw = Math.ceil(x1 / s) - gx + width + 2;
   const mh = Math.ceil(y1 / s) - gy + width + 2;
-  if (mw <= 0 || mh <= 0 || mw * mh > 4_000_000) return;
+  if (mw <= 0 || mh <= 0 || mw * mh > MAX_OUTLINE_PIXELS) return;
   const cv = canvas(mw, mh);
   const g = cv?.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!cv || !g) return;

@@ -18,7 +18,7 @@ import {
   opponentHealth,
   STANDARD_BARS,
 } from '../src/lib/replay3d/overlays/health.ts';
-import { isDying, outlineOffsets, outlinePixels, trianglesHull } from '../src/lib/replay3d/overlays/npcs.ts';
+import { drawOutline, isDying, MAX_OUTLINE_PIXELS, outlinePixels, trianglesHull } from '../src/lib/replay3d/overlays/npcs.ts';
 import { npcHighlight, parsePluginSettings } from '../src/lib/replay3d/overlays/parse.ts';
 import { aggroActive, aggroSegments, instancePoints, radiusStrokes, squareSegments } from '../src/lib/replay3d/overlays/radius.ts';
 import { packChunk, type InstanceTemplate } from '../src/lib/replay3d/instance.ts';
@@ -152,12 +152,6 @@ test('dying NPCs: the client rules RuneLite hides them by', () => {
 });
 
 test('outline: pixels within the width of the silhouette, the feather fading the outer ones', () => {
-  const offs = outlineOffsets(2, 0);
-  assert.equal(offs[0].d, 1);
-  assert.ok(offs.every((o) => o.a === 1 && o.d <= 2));
-  const feathered = outlineOffsets(4, 4);
-  assert.ok(feathered[feathered.length - 1].a < 0.5);
-  assert.equal(feathered[0].a, 1);
   // One model pixel in a 7x7 grid, width 2: a disc of radius 2 around it, the pixel itself left alone.
   const mask = new Uint8Array(49);
   mask[3 * 7 + 3] = 1;
@@ -168,6 +162,31 @@ test('outline: pixels within the width of the silhouette, the feather fading the
   assert.equal(at(4, 4), 255);
   assert.equal(at(5, 5), 0);
   assert.equal(px[(1 * 7 + 3) * 4], 255);
+  // Feather 4 fades the outer ring: the pixel at distance 2 is fainter than the one at 1.
+  const soft = outlinePixels(mask, 7, 7, 2, 4, 0xffff0000);
+  assert.ok(soft[(1 * 7 + 3) * 4 + 3] < soft[(2 * 7 + 3) * 4 + 3]);
+});
+
+test('hostile config: huge widths and areas stay bounded', () => {
+  const s = parsePluginSettings({ npcindicators: 'on', 'npcindicators.borderWidth': '1e9', 'npcindicators.outlineFeather': '99', 'npcindicators.npcToHighlight': '*' });
+  assert.equal(s.npcs!.border, 50);
+  assert.equal(s.npcs!.feather, 4);
+  // A width far past the renderer's 50 is cut to 50; a big grid finishes in linear time.
+  const mw = 900;
+  const mh = 900;
+  const mask = new Uint8Array(mw * mh);
+  mask[450 * mw + 450] = 1;
+  const t0 = performance.now();
+  const px = outlinePixels(mask, mw, mh, 1e9, 4, 0xffffffff);
+  assert.ok(performance.now() - t0 < 2000);
+  assert.equal(px[(450 * mw + 450 + 51) * 4 + 3], 0);
+  assert.ok(px[(450 * mw + 450 + 50) * 4 + 3] > 0);
+  // An outline over more than the cap is not worked out at all.
+  let called = 0;
+  const c = { save() {}, restore() {}, drawImage() { called++; } } as unknown as CanvasRenderingContext2D;
+  drawOutline(c, Float32Array.from([0, 0, 1e6, 0, 0, 1e6]), 1, 2, 0, 0xffffffff);
+  assert.equal(called, 0);
+  assert.ok(MAX_OUTLINE_PIXELS <= 1_000_000);
 });
 
 test('hull: every projected corner', () => {
