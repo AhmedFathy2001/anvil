@@ -48,6 +48,7 @@ import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
 import { overlayTypes, pluginOverlays, type OverlayActor } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
+import { noteProblem } from './problems';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -281,8 +282,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         m = actorModel(s, s.seq, s.frame);
       }
       p = m ? poseOf(m) : null;
-    } catch {
+    } catch (e) {
       p = null;
+      noteProblem('model_failed', `${s.npcId >= 0 ? `npc ${s.npcId}` : 'player'} seq ${s.seq}`, e);
     }
     return remember(k, p);
   };
@@ -298,8 +300,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         if (sa.retextureFrom) for (let i = 0; i < sa.retextureFrom.length; i++) md.retexture(sa.retextureFrom[i], sa.retextureTo[i]);
         m = md.light(cache.textures, sa.ambient + 64, sa.contrast + 850, -30, -50, -30);
       }
-    } catch {
+    } catch (e) {
       m = null;
+      noteProblem('spotanim_failed', `spot anim ${id}`, e);
     }
     spotModels.set(id, m);
     return m;
@@ -458,6 +461,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (!base && !failedModels.has(modelKey)) {
         // Said once per model, so an actor that never shows has a reason in the console.
         failedModels.add(modelKey);
+        noteProblem('actor_no_model', s.npcId >= 0 ? `npc ${s.npcId}` : modelKey ? `player ${modelKey}` : 'no look recorded', error);
         console.warn(`replay3d: no model for ${s.key} (${modelKey || 'no look recorded'})`, error ?? '');
       }
       if (base) {
