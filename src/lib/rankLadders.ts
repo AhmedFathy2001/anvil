@@ -36,12 +36,17 @@ export type ReqType =
   | 'pb'
   | 'staff'
   | 'counter'
-  | 'gear';
+  | 'gear'
+  | 'points'
+  | 'splits';
 
 export const REQ_TYPES: readonly ReqType[] = [
   'level', 'total', 'xp', 'kc', 'ehp', 'ehb', 'xpGained', 'ehpGained', 'ehbGained',
-  'clogSlots', 'clogItem', 'days', 'streak', 'events', 'wins', 'pb', 'staff', 'counter', 'gear',
+  'clogSlots', 'clogItem', 'days', 'streak', 'events', 'wins', 'pb', 'staff', 'counter', 'gear', 'points', 'splits',
 ];
+
+/** What a splits need counts: splits given, gp given in them, or shares received (confirmed only). */
+export type SplitKey = 'given' | 'gp' | 'got';
 
 /** One line of a gear check: any of `options` counts; what happens when none is there. */
 export interface GearLine {
@@ -65,13 +70,13 @@ export interface Req {
   type: ReqType;
   /** The number to reach (a PB: seconds to beat). */
   n: number;
-  /** A skill (level, xp), a boss (kc), a PB activity, a counter's key. */
+  /** A skill (level, xp), a boss (kc), a PB activity, a counter's key, what a splits need counts (SplitKey). */
   key?: string;
   /** A clog item id. */
   itemId?: number;
   /** Shown to members and staff where the type alone doesn't say it (an item, a staff check, a counter). */
   label?: string;
-  /** Gains and events: counted over the last this many days. 0 = ever (events only). */
+  /** Gains, events and splits: counted over the last this many days. 0 = ever (events and splits only). */
   days?: number;
   /** PBs: team size, 0 = any. */
   teamSize?: number;
@@ -127,7 +132,7 @@ const int = (v: unknown, lo: number, hi: number, d: number) => {
 };
 const idOf = (v: unknown) => (typeof v === 'string' && /^[a-z0-9]{1,16}$/i.test(v) ? v : Math.random().toString(36).slice(2, 10));
 const NEEDS_KEY: ReadonlySet<ReqType> = new Set(['level', 'xp', 'kc', 'pb', 'counter']);
-const WINDOWED: ReadonlySet<ReqType> = new Set(['xpGained', 'ehpGained', 'ehbGained', 'events']);
+const WINDOWED: ReadonlySet<ReqType> = new Set(['xpGained', 'ehpGained', 'ehbGained', 'events', 'splits']);
 
 export function cleanReq(raw: unknown): Req | null {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
@@ -150,7 +155,8 @@ export function cleanReq(raw: unknown): Req | null {
   const label = str(r.label, 80);
   if (label) out.label = label;
   if ((type === 'staff' || type === 'counter') && !out.label) return null;
-  if (WINDOWED.has(type)) out.days = int(r.days, type === 'events' ? 0 : 1, MAX_WINDOW_DAYS, 30);
+  if (type === 'splits') out.key = r.key === 'gp' || r.key === 'got' ? r.key : 'given';
+  if (WINDOWED.has(type)) out.days = int(r.days, type === 'events' || type === 'splits' ? 0 : 1, MAX_WINDOW_DAYS, type === 'splits' ? 0 : 30);
   if (type === 'pb') out.teamSize = int(r.teamSize, 0, 8, 0);
   if (type === 'gear') {
     const g = (r.gear && typeof r.gear === 'object' ? r.gear : {}) as Record<string, unknown>;
@@ -262,10 +268,14 @@ export interface SeatFacts {
   counters: Record<string, number>;
   /** Gear checks with a valid stamp, by req id (lib/rankGear). Missing: not checked yet. */
   gear: Record<string, 'yes' | 'no' | 'staff'>;
+  /** Clan points inside the clan's window (lib/clanPoints). */
+  points: number;
+  /** `${SplitKey}:${days}` → confirmed splits (lib/clanSplitsDb). */
+  splits: Record<string, number>;
 }
 
 export function emptyFacts(): SeatFacts {
-  return { skills: {}, bosses: {}, ehp: 0, ehb: 0, gained: {}, clogSlots: 0, clogItems: new Set(), daysInClan: 0, streakWeeks: 0, events: {}, wins: 0, pbs: {}, ticks: new Set(), counters: {}, gear: {} };
+  return { skills: {}, bosses: {}, ehp: 0, ehb: 0, gained: {}, clogSlots: 0, clogItems: new Set(), daysInClan: 0, streakWeeks: 0, events: {}, wins: 0, pbs: {}, ticks: new Set(), counters: {}, gear: {}, points: 0, splits: {} };
 }
 
 export interface ReqResult {
@@ -318,6 +328,10 @@ export function checkReq(req: Req, f: SeatFacts): ReqResult {
       const g = f.gear[req.id];
       return { req, met: g === 'yes' ? true : g === 'staff' ? null : false, have: g === 'yes' ? 1 : 0 };
     }
+    case 'points':
+      return at(f.points);
+    case 'splits':
+      return at(f.splits[`${req.key ?? 'given'}:${req.days ?? 0}`] ?? 0);
   }
 }
 
@@ -487,10 +501,27 @@ export function reqWords(r: Req, labels: { skill?: (k: string) => string; boss?:
       return `${r.n} ${r.label ?? r.key}`;
     case 'gear':
       return r.label ?? 'Gear check';
+    case 'points':
+      return `${r.n} clan points`;
+    case 'splits': {
+      const when = r.days ? ` in the last ${r.days} days` : '';
+      if (r.key === 'gp') return `${gpWords(r.n)} given in splits${when}`;
+      if (r.key === 'got') return `${r.n} split${r.n === 1 ? '' : 's'} received${when}`;
+      return `${r.n} drop${r.n === 1 ? '' : 's'} split${when}`;
+    }
   }
 }
 
 /** Every Discord role a Discord ladder gives: Anvil manages these in role sync. */
 export function ladderRoleIds(ladders: Ladder[]): string[] {
   return ladders.filter((l) => l.kind === 'discord').flatMap((l) => l.ranks.map((r) => r.roleId).filter((id): id is string => !!id));
+}
+
+/** 1.2b, 350m, 75k. */
+function gpWords(n: number): string {
+  const trim = (x: number) => x.toFixed(1).replace(/\.0$/, '');
+  if (n >= 1e9) return `${trim(n / 1e9)}b gp`;
+  if (n >= 1e6) return `${trim(n / 1e6)}m gp`;
+  if (n >= 1e3) return `${trim(n / 1e3)}k gp`;
+  return `${n} gp`;
 }

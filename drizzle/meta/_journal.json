@@ -1968,6 +1968,13 @@
       "when": 1797013200000,
       "tag": "0351_rank_ladders",
       "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1797012800000,
+      "tag": "0349_clan_points",
+      "breakpoints": true
     }
   ]
 }

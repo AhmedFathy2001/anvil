@@ -229,8 +229,9 @@ test('COMMAND_DEFINITIONS: every subcommand the tree advertises is one the dispa
 test('COMMAND_DEFINITIONS: every clan-wide command the tree advertises has a handler', async () => {
   // Same guard as /bingo's subcommands, one level up: a top-level command that isn't /bingo must
   // have an entry in CLAN_COMMANDS, or it autocompletes and then answers "unknown command". /events
-  // is answered by the dispatcher itself (lib/discordCommands handleEventsCommand), like /bingo.
-  const advertised = COMMAND_DEFINITIONS.map((c) => c.name).filter((n) => n !== COMMAND_NAME && n !== 'events');
+  // is answered by the dispatcher itself (lib/discordCommands handleEventsCommand), like /bingo, and
+  // so are /thanks and /split (lib/discordPointsCommands).
+  const advertised = COMMAND_DEFINITIONS.map((c) => c.name).filter((n) => n !== COMMAND_NAME && n !== 'events' && n !== 'thanks' && n !== 'split');
   const { CLAN_COMMAND_NAMES } = await import('../src/lib/discordClanCommands.ts');
   assert.deepEqual([...advertised].sort(), [...CLAN_COMMAND_NAMES].sort());
 });
