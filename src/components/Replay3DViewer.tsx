@@ -124,8 +124,13 @@ export default function Replay3DViewer({
     let dispose: (() => void) | undefined;
     let poll: ReturnType<typeof setInterval> | undefined;
     let loaded = false;
+    const loadStart = performance.now();
+    // Rendering problems go to Anvil staff (lib/replay3d/problemWatch); set once the replay is known.
+    let watch: typeof import('@/lib/replay3d/problemWatch') | null = null;
+    let where: import('@/lib/replay3d/problemWatch').WatchWhere | null = null;
     (async () => {
-      const [lib, audioLib] = await Promise.all([import('@/lib/replay3d'), import('@/lib/replay3d/audio')]);
+      const [lib, audioLib, problems] = await Promise.all([import('@/lib/replay3d'), import('@/lib/replay3d/audio'), import('@/lib/replay3d/problemWatch')]);
+      watch = problems;
       if (!lib.webgl2Supported()) {
         setStatus({
           kind: 'error',
@@ -149,6 +154,7 @@ export default function Replay3DViewer({
         }
         replay = (await r.json()) as Replay3D;
       }
+      where = problems.viewerWhere({ id, src, bare, fixture, replay: replay as Replay3D & { plugin?: unknown } });
       const first = replay.frames[0];
       if (!first) {
         setStatus({ kind: 'error', text: 'This replay has no ticks.' });
@@ -282,7 +288,10 @@ export default function Replay3DViewer({
       // The game's sound effects and music, fetched behind the picture and played along with it.
       const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
       let unfollow: (() => void) | null = null;
+      const unwatch = where ? problems.watchView(view, playback, meKey, where) : null;
+      if (where) problems.reportLoadTime(performance.now() - loadStart, where);
       dispose = () => {
+        unwatch?.();
         unfollow?.();
         audio?.dispose();
         renderer.beforeRender.delete(placeCamera);
@@ -414,6 +423,7 @@ export default function Replay3DViewer({
       clearInterval(poll);
       if (abort.signal.aborted) return;
       console.error('[replay3d]', e);
+      if (where) watch?.reportProblem('load_failed', loaded ? 'drawing the scene' : 'loading the game data', e, where);
       setStatus({
         kind: 'error',
         text: loaded ? 'Couldn’t draw this replay in 3D.' : 'Couldn’t load the game data. Check your connection and try again.',

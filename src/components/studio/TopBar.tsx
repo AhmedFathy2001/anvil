@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import Input from '@/components/Input';
 import { ASPECT_IDS, type AspectId } from '@/lib/studio/sequence';
@@ -175,6 +175,8 @@ export default function TopBar(p: {
   onHelp: () => void;
   helpOn: boolean;
   exportMenu: Parameters<typeof ExportMenu>[0];
+  /** "Something looks wrong" (components/replay3d/ReplayProblemButton), for a signed-in viewer. */
+  report?: ReactNode;
 }) {
   const router = useRouter();
   const back = () => {
@@ -208,6 +210,7 @@ export default function TopBar(p: {
       </nav>
 
       <div className="ml-auto flex items-center gap-0.5 sm:ml-0">
+        {p.report}
         <IconButton icon="undo" label="Undo" kbd="Ctrl+Z" onClick={p.onUndo} disabled={!p.canUndo} />
         <IconButton icon="redo" label="Redo" kbd="Ctrl+Shift+Z" onClick={p.onRedo} disabled={!p.canRedo} />
         <IconButton icon="help" label="Keyboard shortcuts" kbd="?" onClick={p.onHelp} active={p.helpOn} />

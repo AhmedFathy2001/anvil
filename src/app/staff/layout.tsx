@@ -114,7 +114,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         // webhook set up by several clans (lib/sharedWebhooks).
         { href: '/staff/ownership', label: 'Requests', icon: '♛', badge: badge['/staff/ownership'], matchPrefix: true, alsoMatch: ['/staff/webhooks'] },
         // What broke, across every clan: the surface the hourly digest links back to.
-        { href: '/staff/errors', label: 'Errors', icon: '⚠', badge: badge['/staff/errors'], matchPrefix: true },
+        { href: '/staff/errors', label: 'Errors', icon: '⚠', badge: badge['/staff/errors'], matchPrefix: true, alsoMatch: ['/staff/replay-problems'] },
       ],
     },
     {
@@ -164,6 +164,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       ],
     },
     { tabs: [{ href: '/staff/feedback', label: 'Feedback & bugs' }, { href: '/staff/surveys', label: 'Surveys' }] },
+    // Server failures, and what the 3D replay viewer draws wrong in the field (lib/replayProblems).
+    { tabs: [{ href: '/staff/errors', label: 'Server errors' }, { href: '/staff/replay-problems', label: 'Replay problems' }] },
     { tabs: [{ href: '/staff/discord', label: 'Anvil Discord' }, { href: '/staff/event-chat', label: 'Event chat' }] },
     { tabs: [{ href: '/staff/chat-patterns', label: 'Chat patterns' }, { href: '/staff/mode-lines', label: 'Game-mode lines' }] },
   ];

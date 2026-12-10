@@ -6843,3 +6843,50 @@ export const goalBoardHelperLinks = pgTable('goal_board_helper_links', {
   token: text('token').notNull().unique(),
   createdAt: text('created_at').default(utcNow).notNull(),
 });
+
+/**
+ * Rendering problems the replay viewer noticed itself (lib/replayProblems, lib/replayProblemRules):
+ * one row per class + key + map square, with a count, when it was first and last seen, and the newest
+ * sample's context (coarse browser/GPU/device, the replay or session, the position, the signed-in
+ * user id if any). Read on /staff/replay-problems; rows not seen for 30 days are pruned.
+ */
+export const replayProblems = pgTable(
+  'replay_problems',
+  {
+    id: serial('id').primaryKey(),
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    /** Map square ((x >> 6) << 8 | (y >> 6)), -1 unknown. */
+    area: integer('area').notNull().default(-1),
+    count: integer('count').notNull().default(1),
+    sample: jsonb('sample').notNull().default({}),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('replay_problems_kind_key_area_unique').on(t.kind, t.key, t.area), index('replay_problems_last_seen_idx').on(t.lastSeenAt)],
+);
+
+/**
+ * A viewer's "Something looks wrong" on a replay (signed-in only): the reason, an optional note,
+ * where in the recording and how the camera stood, and a small screenshot in the private bucket
+ * (shot_key, lib/storage clipsBucket). Pruned with its screenshot after 30 days.
+ */
+export const replayProblemReports = pgTable(
+  'replay_problem_reports',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    note: text('note').notNull().default(''),
+    /** The clip replay (its clip id) or the recorded session; no foreign key, the report outlives neither. */
+    replayId: integer('replay_id'),
+    sessionId: integer('session_id'),
+    positionMs: integer('position_ms'),
+    area: integer('area').notNull().default(-1),
+    camera: jsonb('camera'),
+    context: jsonb('context').notNull().default({}),
+    shotKey: text('shot_key'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_problem_reports_created_idx').on(t.createdAt), index('replay_problem_reports_reason_area_idx').on(t.reason, t.area)],
+);
