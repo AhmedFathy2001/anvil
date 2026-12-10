@@ -93,13 +93,13 @@ export const EVENT_MODES: EventModeMeta[] = [
     how: [
       'Tiles unlock in order — a team must finish tile 3 before tile 4 counts.',
       'Whoever gets furthest down the track wins.',
-      'Put the tiles in the order you want them chased on the Tiles tab.',
+      'Put the tiles in the order you want them chased on Edit tiles.',
     ],
   },
   {
     key: 'showdown',
     label: 'Showdown',
-    blurb: 'Tiles stay hidden until their scheduled moment — set each reveal time on the Tiles tab. Points-scored, DMM All Stars style.',
+    blurb: 'Tiles stay hidden until their scheduled moment — set each reveal time on Edit tiles. Points-scored, DMM All Stars style.',
     format: 'bingo',
     scoringMode: 'points',
     revealPolicy: 'scheduled',
@@ -113,7 +113,7 @@ export const EVENT_MODES: EventModeMeta[] = [
     how: [
       'Tiles stay hidden until the moment you schedule for each one.',
       'Points-scored, so a late reveal can still swing the standings.',
-      'Set each reveal time on the Tiles tab once the event exists.',
+      'Set each reveal time on Edit tiles once the event exists.',
     ],
   },
   {

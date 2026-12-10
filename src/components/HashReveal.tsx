@@ -66,8 +66,11 @@ export function revealHash(hash: string, fallback?: string) {
     // A folded section opens downwards, so its top is what you want to see; a single line reads best
     // in the middle of the screen, clear of the sticky header.
     const smooth = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    el.scrollIntoView({ block: el instanceof HTMLDetailsElement ? 'start' : 'center', behavior: smooth ? 'smooth' : 'auto' });
-    flashElement(el);
+    // A whole section (data-reveal="top": an event's Settings sections, Overview's Stats) lands at its
+    // top, unringed: a ring round a screen-high block says nothing, and its middle is nowhere in particular.
+    const section = el.dataset.reveal === 'top';
+    el.scrollIntoView({ block: section || el instanceof HTMLDetailsElement ? 'start' : 'center', behavior: smooth ? 'smooth' : 'auto' });
+    if (!section) flashElement(el);
   };
   tick();
 }

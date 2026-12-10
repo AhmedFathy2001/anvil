@@ -70,8 +70,9 @@ test('a participant reaches a board or team screen without token, contact or pri
 });
 
 test('the stats page payload has no playerToken', () => {
-  // The admin stats page maps every participant through boardPlayer and the event through clientEvent.
-  const page = src('app/admin/events/[eventId]/stats/page.tsx');
+  // The staff stats tools (shown on the event's Stats page) map every participant through boardPlayer
+  // and the event through clientEvent.
+  const page = src('app/admin/events/[eventId]/stats/StatsSection.tsx');
   assert.match(page, /players=\{eventPlayers\.map\(boardPlayer\)\}/);
   assert.match(page, /event=\{clientEvent\(event\)\}/);
   assert.equal('playerToken' in boardPlayer(participant), false);

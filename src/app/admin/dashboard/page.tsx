@@ -6,6 +6,8 @@ import { pendingUpdateCount } from '@/lib/guides';
 import { redirect } from 'next/navigation';
 import { verifyUser } from '@/lib/auth';
 import { redirectFor } from '@/lib/adminAccess';
+import PostToDiscordButton from '../announce/PostToDiscordButton';
+import { getClanFeatures } from '@/lib/clanFeatures';
 import { atLeast } from '@/lib/clanRoles';
 import { getSetting, setSetting } from '@/lib/settings';
 import { SNOOZE_SETTING_KEY, parseSnoozes } from '@/lib/adminSnooze';
@@ -59,7 +61,7 @@ const FEED_WORDS: Record<string, string> = {
   owner_trial_revoked: 'trial from Anvil ended early',
 };
 
-export default async function AdminDashboardPage({ searchParams }: { searchParams: Promise<{ billing?: string }> }) {
+export default async function AdminDashboardPage({ searchParams }: { searchParams: Promise<{ billing?: string; post?: string }> }) {
   const clan = await requireClan();
   // WHAT THIS READER CAN ACTUALLY OPEN. This page is the landing tile for every staff tier, and it
   // was written for an admin: a moderator without the authoring capability cannot reach /admin/events
@@ -77,6 +79,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
     : null;
   const canReach = (href: string) => redirectFor(href, access) === null;
   const canManageEvents = canReach('/admin/events');
+  const canPost = canReach('/admin/announce') && (await getClanFeatures(clan.id)).on('announce');
   // First-run: a brand-new clan (no webhook, never dismissed) is sent straight to the guided
   // wizard ONCE. `isFresh` stays true until setup is finished or skipped, so on its own it sent the
   // owner back to the wizard on every Dashboard click; the shown flag is written before the redirect
@@ -495,14 +498,18 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
 
   return (
     <div>
-      <header className="mb-6">
-        <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">
-          {new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
-        </h1>
-        <p className="text-text-muted text-[15px] mt-2">
-          {creator ? '' : `${activeMembers} on the roster · `}
-          {runningLabel(countRunning(running))} · {openCount(queue)} waiting on you
-        </p>
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">
+            {new Date(now).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </h1>
+          <p className="text-text-muted text-[15px] mt-2">
+            {creator ? '' : `${activeMembers} on the roster, `}
+            {runningLabel(countRunning(running))}, {openCount(queue)} waiting on you
+          </p>
+        </div>
+        {/* Post to Discord was a page of its own; it is a button here now. */}
+        {canPost && <PostToDiscordButton startOpen={(await searchParams).post === '1'} />}
       </header>
 
       {!creator && <MemberCapNotice status={capStatus} />}
@@ -539,13 +546,9 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
             </ClanLink>
           )}
         </div>
-        <div className="space-y-2">
-          {queue
-            .filter((item) => item !== leadItem)
-            .map((item) => (
-              <AttentionCard key={item.key} item={item} />
-            ))}
-        </div>
+        {/* One list, not a card per item: ten cards pushed Pulse off the screen. The first few show,
+            the rest fold under "Show N more". */}
+        <AttentionList items={queue.filter((item) => item !== leadItem)} />
       </section>
 
       {/* Measurements, not counts. */}
@@ -798,26 +801,46 @@ function LeadCard({ item }: { item: AttentionItem }) {
   );
 }
 
-function AttentionCard({ item }: { item: AttentionItem }) {
+const SHOWN = 4;
+
+function AttentionList({ items }: { items: AttentionItem[] }) {
+  if (!items.length) return null;
+  const rest = items.slice(SHOWN);
+  return (
+    <div className="overflow-hidden rounded-xl border border-card-border bg-card-bg">
+      <ul className="divide-y divide-card-border">
+        {items.slice(0, SHOWN).map((item) => <AttentionRow key={item.key} item={item} />)}
+      </ul>
+      {rest.length > 0 && (
+        <details className="group border-t border-card-border">
+          <summary className="cursor-pointer list-none px-4 py-2.5 text-xs text-text-muted hover:text-gold group-open:hidden">
+            Show {rest.length} more
+          </summary>
+          <ul className="divide-y divide-card-border">
+            {rest.map((item) => <AttentionRow key={item.key} item={item} />)}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function AttentionRow({ item }: { item: AttentionItem }) {
   const s = SEVERITY_STYLE[item.severity];
   return (
-    <div
-      className={`flex items-center gap-3 border border-card-border border-l-[3px] ${s.rail} rounded-xl bg-card-bg p-3.5 ${
-        item.severity === 'clear' ? 'opacity-70' : 'hover:bg-card-bg-hover transition-colors'
-      }`}
-    >
-      <span className={`w-8 h-8 shrink-0 rounded-lg grid place-items-center text-sm font-bold ${s.chip}`}>
+    <li className={`flex items-center gap-3 px-4 py-2.5 ${item.severity === 'clear' ? 'opacity-70' : 'transition-colors hover:bg-card-bg-hover'}`}>
+      <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md text-[11px] font-bold ${s.chip}`} aria-hidden>
         {s.mark}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold">{item.title}</div>
-        <div className="text-xs text-text-muted mt-0.5">{item.detail}</div>
+        <div className="truncate text-sm font-medium">{item.title}</div>
+        <div className="truncate text-xs text-text-muted" title={item.detail}>{item.detail}</div>
       </div>
       {/* "I know" sits BEFORE the action, quieter than it, and only where the queue allows it. */}
       {item.snoozable && <SnoozeButton itemKey={item.key} title={item.title} />}
       <ClanLink
         href={item.href}
-        className={`shrink-0 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors ${
+        className={`shrink-0 rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
           item.severity === 'critical'
             ? 'bg-gold text-brown-dark hover:bg-gold-light'
             : 'border border-card-border hover:border-gold/40 hover:text-gold'
@@ -825,7 +848,7 @@ function AttentionCard({ item }: { item: AttentionItem }) {
       >
         {item.action}
       </ClanLink>
-    </div>
+    </li>
   );
 }
 

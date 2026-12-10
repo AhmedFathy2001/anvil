@@ -290,7 +290,7 @@ export default function AnvilDiscordSettings({
             <Check key={r.key} ok={!!r.id && !r.problem}>
               <b>{r.name}</b>
               {r.key === 'subscriber' && <span className="text-text-dim"> (every tier)</span>}
-              {' · '}
+              {', '}
               {!r.id ? 'not created' : r.problem ?? 'ready'}
             </Check>
           ))}

@@ -1037,7 +1037,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                           : [
                               { value: 'interval', label: 'On a timer — new tasks open and stay open' },
                               { value: 'bounty', label: 'One at a time — first to finish claims it' },
-                              { value: 'scheduled', label: 'Per-tile times — you set each one on the Tiles tab' },
+                              { value: 'scheduled', label: 'Per-tile times: you set each one on Edit tiles' },
                             ]
                       }
                     />
@@ -1323,7 +1323,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
               )}
               <p className="text-xs text-text-muted leading-relaxed">
                 {effectivePolicy === 'scheduled' &&
-                  'Tiles stay hidden until their scheduled time. Set each tile’s reveal moment on the Tiles tab after creating the event.'}
+                  'Tiles stay hidden until their scheduled time. Set each tile’s reveal moment on Edit tiles, in its Schedule, after creating the event.'}
                 {effectivePolicy === 'interval' &&
                   'Hidden tasks go live automatically on the interval below, starting the moment the event begins, and stay open.'}
                 {effectivePolicy === 'rotating' &&
@@ -1969,7 +1969,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           ? selectedOnly
             ? 'Nobody is entered yet. Next you add the people who race.'
             : 'Everyone on the roster is entered when it starts — nothing else to set up.'
-          : "Next you'll add tiles on the event's Tiles tab — with a spreadsheet (dropdowns + examples) or a quick paste."}
+          : "Next you'll add tiles on the event's Edit tiles tab, with a spreadsheet (dropdowns and examples) or a quick paste."}
       </p>
     </form>
   );

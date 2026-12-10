@@ -12,6 +12,8 @@ import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { requireEventForPage } from '@/lib/eventScope';
 import type { SettingsKind } from '@/lib/eventSettingsTabs';
+import { gameModeOf } from '@/lib/gameModes/rules';
+import { parseEventRules } from '@/lib/eventRules';
 
 /**
  * What every settings tab starts from: the event (scoped to this clan — ids are global and this one
@@ -23,9 +25,17 @@ export async function loadSettings(rawId: string) {
   await requireEventForPage(id);
   const [event, session, clan] = await Promise.all([db.query.events.findFirst({ where: eq(events.id, id) }), verifyUser(), requireClan()]);
   if (!event) notFound();
-  const goals = isGoalsHost(clan);
-  const kind: SettingsKind = { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals };
+  const kind = settingsKindFor(clan, event);
   return { id, event, session, clan, kind, isAdmin: atLeast(session?.role, 'admin') };
+}
+
+/**
+ * Which shape of Settings this host and board get (lib/eventSettingsTabs). One function, so the page's
+ * sections and the layout's jump strip can never disagree.
+ */
+export function settingsKindFor(clan: Parameters<typeof isGoalsHost>[0] & Parameters<typeof isCreatorSpace>[0] & Parameters<typeof streamsEvents>[0], event: { rules: string | null }): SettingsKind {
+  const goals = isGoalsHost(clan);
+  return { creator: isCreatorSpace(clan), streams: streamsEvents(clan) || goals, goals, mode: goals ? null : gameModeOf(parseEventRules(event.rules)) };
 }
 
 /** The board's own tiles (combo parts left out), for the tabs that read them. */

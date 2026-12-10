@@ -4,6 +4,8 @@ import ClanLink from '@/components/ClanLink';
 import { usePathname, useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import Select from '@/components/Select';
+import { RailSection } from '@/components/shell/RailSlot';
+import { RailHeading, rowClass } from '@/components/shell/RailGroups';
 
 import { useDialog } from '@/components/Confirm';
 import SupporterName from '@/components/SupporterName';
@@ -205,25 +207,16 @@ export function SettingsNav({
 }) {
   const path = usePathname();
   const nav = useRouter();
-  const item = (href: string, active: boolean, children: ReactNode, extra = '') => (
-    <ClanLink
-      key={href}
-      href={href}
-      aria-current={active ? 'page' : undefined}
-      className={`flex shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[13.5px] transition-colors ${
-        active ? 'bg-card-bg text-foreground shadow-[inset_3px_0_0_var(--gold)]' : 'text-text-muted hover:bg-card-bg hover:text-foreground'
-      } ${extra}`}
-    >
+  // Rows in the app rail's own voice: this menu is a section of the one menu, not a second sidebar.
+  const item = (href: string, active: boolean, children: ReactNode) => (
+    <ClanLink key={href} href={href} aria-current={active ? 'page' : undefined} className={rowClass(active)}>
       {children}
     </ClanLink>
   );
   const icon = (glyph: string) => (
-    <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-md border border-tile-border bg-tile-bg text-[11px] text-gold" aria-hidden>
+    <span className="grid h-[18px] w-[18px] shrink-0 place-items-center text-[11px] text-gold/80" aria-hidden>
       {glyph}
     </span>
-  );
-  const heading = (text: string) => (
-    <div className="mb-1.5 mt-4 hidden px-2.5 text-[11px] uppercase tracking-[0.08em] text-text-dim first:mt-0 lg:block">{text}</div>
   );
   const badge = (n: number) =>
     n > 0 ? <span className="ml-auto rounded-full bg-gold px-1.5 text-[10px] font-semibold text-brown-dark">{n}</span> : null;
@@ -235,7 +228,7 @@ export function SettingsNav({
     ...characters.map((c) => ({ value: `/settings/characters/${c.accountId}`, label: `Character: ${c.rsn}` })),
   ];
   const picker = (
-    <div className="sm:hidden">
+    <div className="lg:hidden">
       <Select
         value={
           pickerOptions.find((o) => o.value === path)?.value ??
@@ -252,37 +245,41 @@ export function SettingsNav({
     </div>
   );
 
+  // Phones and tablets: the picker above the page. From lg: a section of the app rail (RailSection),
+  // in place of the second column this page used to draw beside the rail.
   return (
     <>
-    {picker}
-    <nav aria-label="Settings" className="max-sm:hidden -mx-4 flex gap-1 overflow-x-auto overflow-y-hidden scroll-quiet px-4 pb-2 lg:sticky lg:top-20 lg:mx-0 lg:block lg:overflow-visible lg:px-0 lg:pb-0">
-      {item('/settings', path === '/settings', <>{icon('⌂')}Overview & search</>)}
-      {heading('Settings')}
-      {PAGES.map((p) =>
-        item(
-          p.href,
-          path === p.href,
-          <>
-            {icon(p.icon)}
-            {p.label}
-            {p.href === '/settings/characters' && badge(claims + pending)}
-          </>,
-        ),
-      )}
-      {characters.length > 0 && heading('Your characters')}
-      {characters.map((c) => {
-        const href = `/settings/characters/${c.accountId}`;
-        return item(
-          href,
-          path === href,
-          <>
-            {icon(c.rsn.slice(0, 1).toUpperCase())}
-            <SupporterName name={c.rsn} tier={flair?.tier} style={flair?.style} plain className="truncate" />
-            {c.isPrimary && <span className="ml-auto rounded-full border border-gold-dark px-1.5 text-[10px] text-gold">main</span>}
-          </>,
-        );
-      })}
-    </nav>
+      {picker}
+      <RailSection>
+        <nav aria-label="Settings" className="flex flex-col gap-px max-lg:hidden">
+          <RailHeading>Settings</RailHeading>
+          {item('/settings', path === '/settings', <>{icon('⌂')}Overview & search</>)}
+          {PAGES.map((p) =>
+            item(
+              p.href,
+              path === p.href || !!path?.startsWith(`${p.href}/`) && p.href !== '/settings/characters',
+              <>
+                {icon(p.icon)}
+                <span className="truncate">{p.label}</span>
+                {p.href === '/settings/characters' && badge(claims + pending)}
+              </>,
+            ),
+          )}
+          {characters.length > 0 && <div className="mt-2"><RailHeading>Your characters</RailHeading></div>}
+          {characters.map((c) => {
+            const href = `/settings/characters/${c.accountId}`;
+            return item(
+              href,
+              path === href,
+              <>
+                {icon(c.rsn.slice(0, 1).toUpperCase())}
+                <SupporterName name={c.rsn} tier={flair?.tier} style={flair?.style} plain className="truncate" />
+                {c.isPrimary && <span className="ml-auto rounded-full border border-gold-dark px-1.5 text-[10px] text-gold">main</span>}
+              </>,
+            );
+          })}
+        </nav>
+      </RailSection>
     </>
   );
 }

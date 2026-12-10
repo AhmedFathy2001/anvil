@@ -83,7 +83,7 @@ test('a board opening this week with no teams is critical', () => {
   const teams = q.find((i) => i.key === 'teams-1');
   assert.equal(teams?.severity, 'critical');
   assert.match(teams!.title, /starts in 3 days with no teams/);
-  assert.equal(teams?.href, '/admin/events/1/teams');
+  assert.equal(teams?.href, '/admin/events/1/players');
 });
 
 test('the same board six weeks out is only information', () => {

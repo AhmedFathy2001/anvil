@@ -29,16 +29,14 @@ const draftOf = (s: ChatState): Draft => ({ chatEnabled: s.chatEnabled, staffRea
 /**
  * Settings › Chat: everything about talking on this board, in one place. It was a card on the
  * event's Discord page. The switches (event chat, team-chat privacy, the drops feed, the chatbox
- * tag) save with the tab's save bar; Pause is a live moderation action and takes effect at once.
- * All of it goes through api/admin/events/[id]/chat-feed, which audit-logs the pause and the
- * team-chat privacy change (lib/eventChat).
+ * tag) save with the tab's save bar, through api/admin/events/[id]/chat-feed, which audit-logs the
+ * team-chat privacy change (lib/eventChat). Pausing is live moderation: it is done on Moderate
+ * (app/events/[eventId]/chat), which the Moderation card links to.
  */
 export default function ChatSettingsPanel({ eventId, creator }: { eventId: number; creator: boolean }) {
   const [state, setState] = useState<ChatState | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pausing, setPausing] = useState(false);
-  const [pauseError, setPauseError] = useState<string | null>(null);
 
   useEffect(() => {
     clanFetch(`/api/admin/events/${eventId}/chat-feed`)
@@ -90,22 +88,6 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
     if (state) setDraft(draftOf(state));
     setError(null);
   });
-
-  async function setPaused(paused: boolean) {
-    if (!state) return;
-    setPausing(true);
-    setPauseError(null);
-    try {
-      const next = await put({ chatPaused: paused });
-      setState(next);
-      // Keep any unsaved switches as they are; only the pause moved.
-      setDraft((d) => d ?? draftOf(next));
-    } catch (err) {
-      setPauseError((err as Error).message);
-    } finally {
-      setPausing(false);
-    }
-  }
 
   if (!state || !draft) {
     return error ? <p className="text-sm text-accent-red">{error}</p> : <p className="text-sm text-text-muted">Loading…</p>;
@@ -169,39 +151,6 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
         </SettingsCard>
       </div>
 
-      <div id="pause-chat" className="scroll-mt-28 rounded-xl">
-        <SettingsCard
-          title="Pause chat"
-          description="Read-only for everyone except you and your mods, straight away: for a spam wave or a raid. Announcements still post. This takes effect at once, without the save bar."
-          aside={
-            state.chatPaused ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-red/40 bg-accent-red/10 px-2.5 py-0.5 text-[12px] font-medium text-accent-red">
-                Paused now
-              </span>
-            ) : undefined
-          }
-        >
-          {state.chatEnabled ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                disabled={pausing}
-                onClick={() => void setPaused(!state.chatPaused)}
-                className={`min-h-10 rounded-lg px-4 text-sm font-semibold transition-colors disabled:opacity-50 ${
-                  state.chatPaused ? 'bg-gold text-brown-dark hover:bg-gold-light' : 'border border-accent-red/40 text-accent-red hover:bg-accent-red/10'
-                }`}
-              >
-                {pausing ? 'Saving…' : state.chatPaused ? 'Reopen chat' : 'Pause chat now'}
-              </button>
-              <span className="text-[13px] text-text-muted">{state.chatPaused ? 'Only staff can post until you reopen it.' : 'Chat is open.'}</span>
-            </div>
-          ) : (
-            <p className="text-[13px] text-text-muted">Event chat is off for this board, so there is nothing to pause.</p>
-          )}
-          {pauseError && <p className="mt-2 text-[12px] text-accent-red">{pauseError}</p>}
-        </SettingsCard>
-      </div>
-
       <div id="chat-feed" className="scroll-mt-28 rounded-xl">
         <SettingsCard title="In-game drops feed" description="Other teams’ big moments in players’ RuneLite chat, separate from the event chat." flush>
           <SettingRow
@@ -218,8 +167,15 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
 
       <div id="chat-moderation" className="scroll-mt-28 rounded-xl">
         <SettingsCard
-          title="Moderation"
-          description="Mods can delete a message or mute someone by right-clicking a line in the plugin. The moderation page has the rest."
+          title="Moderation and pausing"
+          description="Mods can delete a message or mute someone by right-clicking a line in the plugin. The moderation page has the rest, including pausing the chat for a spam wave or a raid."
+          aside={
+            state.chatPaused ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-accent-red/40 bg-accent-red/10 px-2.5 py-0.5 text-[12px] font-medium text-accent-red">
+                Paused now
+              </span>
+            ) : undefined
+          }
         >
           {state.chatEnabled ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -229,7 +185,7 @@ export default function ChatSettingsPanel({ eventId, creator }: { eventId: numbe
               >
                 Open the moderation page →
               </ClanLink>
-              <span className="text-[13px] text-text-muted">Time out or ban people, lift mutes and filter the chat by channel.</span>
+              <span className="text-[13px] text-text-muted">Pause the chat, time out or ban people, lift mutes and filter the chat by channel.</span>
             </div>
           ) : (
             <p className="text-[13px] text-text-muted">Turn event chat on (and save) to moderate it here.</p>

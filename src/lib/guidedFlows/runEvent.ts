@@ -193,7 +193,7 @@ function copyFor(e: RunEventInput, next: NextStep, base: string): Omit<FlowStepC
     case 'dates':
       return {
         sentence:
-          'Set when it starts and ends under Settings, Schedule, so it opens by itself; the sign-up deadline and fee are on the Sign-ups tab.',
+          'Set when it starts and ends under Settings, Schedule, so it opens by itself; the sign-up dates and fee are under Settings, Joining & teams.',
         action,
         guideHref: '/guide/admin#launch',
       };
@@ -204,7 +204,7 @@ function copyFor(e: RunEventInput, next: NextStep, base: string): Omit<FlowStepC
         guideHref: '/guide/admin#launch',
         blocked: {
           reason: `It cannot start yet: ${e.blockers[0]}.`,
-          fix: { label: 'Open teams', href: `${base}/teams` },
+          fix: { label: 'Open Players & teams', href: `${base}/players` },
         },
       };
     case 'ready':
@@ -233,7 +233,7 @@ function copyFor(e: RunEventInput, next: NextStep, base: string): Omit<FlowStepC
       };
     case 'prizes-set':
       return {
-        sentence: 'The event is over: decide who gets what on the Prizes page, so winners can see what they are owed.',
+        sentence: 'The event is over: decide who gets what under Prizes, so winners can see what they are owed.',
         action,
         guideHref: '/guide/admin#after',
       };

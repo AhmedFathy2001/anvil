@@ -146,7 +146,7 @@ export default function StaffLibraryClient({ canEdit }: { canEdit: boolean }) {
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm truncate">{t.label}</span>
                     <span className="block text-[11px] text-text-muted">
-                      {[t.category, tier, `${t.points} pts`, `v${t.version}`, t.archived ? 'archived' : null].filter(Boolean).join(' · ')}
+                      {[t.category, tier, `${t.points} pts`, `v${t.version}`, t.archived ? 'archived' : null].filter(Boolean).join(', ')}
                     </span>
                   </span>
                   {badge && <span className={`text-[10px] px-1.5 py-0.5 rounded ${badge.cls}`}>{badge.label}</span>}
@@ -247,7 +247,7 @@ function changedFields(a: TileCsvRow, b: TileCsvRow): string[] {
 
 function taskLine(t: { label: string; points: number; category?: string | null; config: TileCsvRow }): string {
   const badge = TILE_KIND_BADGES[tileKindKey(t.config as TileKindLike)]?.label;
-  return [t.label, `${t.points} pts`, t.category, badge].filter(Boolean).join(' · ');
+  return [t.label, `${t.points} pts`, t.category, badge].filter(Boolean).join(', ');
 }
 
 /** One waiting suggestion: what it changes, side by side with what's there now, and approve / reject. */

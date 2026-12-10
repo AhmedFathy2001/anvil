@@ -4,6 +4,7 @@ import { listBotChannels } from '@/lib/discord-broadcast';
 import { configuredOrigin } from '@/lib/request-origin';
 import GuideLink from '@/components/GuideLink';
 import DiscordSettings from './DiscordSettings';
+import ClanSettingsHeader from '../clan/ClanSettingsHeader';
 import { rosterLinkCounts } from '@/lib/discord-roles';
 import { isCreatorSpace } from '@/lib/creatorSpaces';
 
@@ -24,16 +25,10 @@ export default async function AdminDiscordPage() {
   const linkCounts = creator ? { notLinked: 0, unconfirmed: 0 } : await rosterLinkCounts(clan.id);
   return (
     <div className="max-w-3xl">
-      <header className="mb-8">
-        <h1 className="display display-lg text-4xl sm:text-[44px] font-semibold leading-tight">Discord</h1>
-        <p className="text-text-muted mt-2 text-[15px]">
-          Let the bot set up your channels, then tell your {creator ? 'viewers' : 'members'}. Everything else is under
-          More settings.
-        </p>
-        <p className="mt-2">
-          <GuideLink href="/guide/discord">Discord guide</GuideLink>
-        </p>
-      </header>
+      <ClanSettingsHeader />
+      <p className="-mt-4 mb-6">
+        <GuideLink href="/guide/discord">Discord guide</GuideLink>
+      </p>
       <DiscordSettings
         channels={channels}
         botEnabled={botEnabled}

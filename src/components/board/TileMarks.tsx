@@ -34,6 +34,7 @@ export default function TileMarks({
   tileLabel,
   onlyTeamId,
   onChanged,
+  progress,
 }: {
   eventId: number;
   tileId: number;
@@ -42,6 +43,8 @@ export default function TileMarks({
   onlyTeamId?: number;
   /** The board's own copy of credits and completions to fetch again after a mark. */
   onChanged?: () => void | Promise<void>;
+  /** Each team's progress so far ("3/10 kills"), shown beside "Not done". */
+  progress?: Record<number, string>;
 }) {
   const { ask, notify } = useDialog();
   const [state, setState] = useState<{ items: MarkItem[]; teams: MarkTeam[] } | null>(null);
@@ -121,9 +124,9 @@ export default function TileMarks({
 
   return (
     <div className="rounded-lg border border-gold/30 bg-gold/[0.04] p-3">
-      <h3 className="text-sm font-semibold text-foreground">Mark by hand</h3>
+      <h3 className="text-sm font-semibold text-foreground">{progress ? 'Teams' : 'Mark by hand'}</h3>
       <p className="mt-0.5 text-xs text-text-muted">
-        For things the plugin cannot see. Each mark goes in your clan&apos;s audit log with your name.
+        {progress ? 'Where each team is. Mark by hand what the plugin cannot see; each mark goes in your clan\u2019s audit log with your name.' : <>For things the plugin cannot see. Each mark goes in your clan&apos;s audit log with your name.</>}
       </p>
       <ul className="mt-2 space-y-2">
         {teams.map((team) => {
@@ -136,7 +139,7 @@ export default function TileMarks({
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: team.color ?? '#888' }} />
                 <span className="font-semibold text-foreground">{team.name}</span>
-                <span className={team.done ? 'text-accent-green-light' : 'text-text-muted'}>{team.done ? 'Done' : 'Not done'}</span>
+                <span className={team.done ? 'text-accent-green-light' : 'text-text-muted'}>{team.done ? 'Done' : progress?.[team.id] ?? 'Not done'}</span>
                 {hasItems && (
                   <>
                     <span className="text-text-muted">

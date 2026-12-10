@@ -72,7 +72,7 @@ export default function BattleshipSettingsPanel({ event, tiles }: { event: Event
 
   return (
     <SettingsCard
-      title="Battleship"
+      title="How it plays"
       flush
       description={
         <>

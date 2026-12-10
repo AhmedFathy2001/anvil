@@ -473,7 +473,8 @@ export default function DiscordFeedsPanel({
     (id: string | null) => {
       if (!id) return null;
       const c = view?.channels.channels.find((x) => x.id === id);
-      return c ? `#${c.name}` : 'a channel';
+      // A channel the bot cannot see any more (deleted, or its permissions changed).
+      return c ? `#${c.name}` : 'a channel the bot can’t see';
     },
     [view],
   );
@@ -483,7 +484,7 @@ export default function DiscordFeedsPanel({
     (key: string) => {
       const k = view?.keys[key];
       if (!k?.set) return null;
-      return channelName(k.channelId) ?? 'a pasted webhook';
+      return channelName(k.channelId) ?? 'a pasted channel link';
     },
     [view, channelName],
   );
@@ -702,7 +703,7 @@ export default function DiscordFeedsPanel({
                   className="min-h-9 max-sm:min-h-10 rounded-lg border border-card-border px-3 text-[13px] hover:border-gold/50"
                 >
                   Posts {posting}/{mine.length}
-                  {m.dropFloor != null || m.dropMinValue != null || m.levels != null || m.kindDefaults != null ? ' · own filters' : ''} {open === m.id ? '▴' : '▾'}
+                  {m.dropFloor != null || m.dropMinValue != null || m.levels != null || m.kindDefaults != null ? ', own filters' : ''} {open === m.id ? '▴' : '▾'}
                 </button>
               </div>
               {pasteRow(m.hookKey, m.label)}
@@ -772,7 +773,7 @@ export default function DiscordFeedsPanel({
               onClick={() => setTab(t.id)}
               className={`relative min-h-11 px-4 text-sm font-medium ${tab === t.id ? 'text-gold' : 'text-text-muted hover:text-foreground'}`}
             >
-              {t.label} <span className="font-normal text-text-muted">· {live}/{total} posting</span>
+              {t.label} <span className="font-normal text-text-muted">{live} of {total} on</span>
               {tab === t.id && <span className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-gold" />}
             </button>
           );
@@ -787,7 +788,7 @@ export default function DiscordFeedsPanel({
           const eff = effectiveKey(f, isSet);
           const isOff = off.has(f.id);
           const firstFallback = f.fallback.find(isSet);
-          const fallbackLabel = f.fallback.length === 0 ? 'Nowhere (off)' : firstFallback ? `Same as ${keyLabel(firstFallback)}` : 'Nowhere yet (set the catch-all)';
+          const fallbackLabel = f.fallback.length === 0 ? 'Nowhere (off)' : firstFallback ? (firstFallback === 'discord_webhook_url' ? `The catch-all (${keyLabel(firstFallback)})` : `Same as ${keyLabel(firstFallback)}`) : 'Nowhere yet (set the catch-all)';
           const where = isOff ? 'Off' : eff ? `Posts to ${keyLabel(eff)}` : 'Posts nowhere';
           return (
             <li key={f.id} id={`discord-feed-${f.id}`} className="scroll-mt-24 border-b border-card-border-soft last:border-b-0">

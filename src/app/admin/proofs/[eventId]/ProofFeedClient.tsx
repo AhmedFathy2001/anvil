@@ -9,7 +9,7 @@ import { useDialog } from '@/components/Confirm';
 import { clanFetch } from '@/lib/clanFetch';
 import { pageCount, proofFeedSearch, type ProofFeedQuery, type ProofFlagFilter } from '@/lib/proofFeedQuery';
 import { linkHost, type ProofAttachment } from '@/lib/proofAttachments';
-import { FLAG_SHOWS_NOTE, FLAG_TEXT } from '../EventNextStep';
+import { FLAG_SHOWS_NOTE, FLAG_TEXT } from '@/app/admin/events/[eventId]/EventNextStep';
 import { CheckboxBox } from '@/components/Checkbox';
 
 /**
@@ -59,9 +59,21 @@ function when(s: string): string {
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
-export default function ProofFeedClient({ eventId }: { eventId: number }) {
+export default function ProofFeedClient({
+  eventId,
+  initialFlag = 'all',
+  initialTeamId = null,
+  initialTileId = null,
+}: {
+  eventId: number;
+  /** 'flagged' when some wait for a look, so those come first. */
+  initialFlag?: ProofFlagFilter;
+  /** Opened from a team's page or a tile's panel: the feed starts filtered to it. */
+  initialTeamId?: number | null;
+  initialTileId?: number | null;
+}) {
   const { ask } = useDialog();
-  const [q, setQ] = useState<ProofFeedQuery>({ teamId: null, tileId: null, playerId: null, flag: 'all', page: 1 });
+  const [q, setQ] = useState<ProofFeedQuery>({ teamId: initialTeamId, tileId: initialTileId, playerId: null, flag: initialFlag, page: 1 });
   const [rows, setRows] = useState<FeedRow[] | null>(null);
   const [total, setTotal] = useState(0);
   const [pageSize, setPageSize] = useState(30);
@@ -272,7 +284,7 @@ export default function ProofFeedClient({ eventId }: { eventId: number }) {
           />
           {picked.length > 0 ? `${picked.length} selected` : `Select this page`}
         </label>
-        <span className="text-xs text-text-dim hidden sm:inline">j / k to move · x to select · o to open</span>
+        <span className="text-xs text-text-dim hidden sm:inline">Keys: j and k move, x selects, o opens</span>
         {picked.length > 0 && (
           <div className="flex gap-2 ml-auto">
             <button
@@ -353,7 +365,7 @@ export default function ProofFeedClient({ eventId }: { eventId: number }) {
                     {s.amount > 1 && <span className="text-text-muted font-normal"> × {s.amount.toLocaleString()}</span>}
                   </div>
                   <div className="text-sm text-text-muted mt-0.5">
-                    {s.playerName || 'Someone'} · {s.teamName} · {when(s.createdAt)}
+                    {s.playerName || 'Someone'}, {s.teamName}, {when(s.createdAt)}
                   </div>
                   {!!s.attachments?.length && (
                     <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -414,7 +426,7 @@ export default function ProofFeedClient({ eventId }: { eventId: number }) {
       {total > 0 && (
         <div className="flex items-center justify-between gap-3 mt-4 text-sm text-text-muted">
           <span>
-            {total.toLocaleString()} {total === 1 ? 'proof' : 'proofs'} · page {q.page} of {pages}
+            {total.toLocaleString()} {total === 1 ? 'proof' : 'proofs'}, page {q.page} of {pages}
           </span>
           <div className="flex gap-2">
             <button
