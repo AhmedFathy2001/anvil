@@ -441,7 +441,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
           {slots.map((w, i) =>
             w ? (
               <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} onScene={i === 0 ? onScene0 : onScene1} />
+                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} idle={i !== active} shareKey={`session:${session.id}`} onScene={i === 0 ? onScene0 : onScene1} />
               </div>
             ) : null,
           )}

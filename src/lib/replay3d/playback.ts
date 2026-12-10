@@ -146,11 +146,14 @@ const DRAW_BIAS_ME = 0.15;
 /** How far apart (tiles, toward the camera) actors' depth slabs are kept, and the most one is pushed back. */
 const ACTOR_LAYER = 0.12;
 const ACTOR_LAYER_MAX = 0.6;
+/** Tiles around the recording player (each way) within which everyone is drawn, on the built map or not. */
+const NEAR_ME_TILES = 24;
 
 export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
   const { cache, renderer } = view;
   const res = renderer.modelResources();
-  const bounds = view.map.bounds;
+  // The map built now (it moves with the player to another area: lib/replay3d followAreas).
+  let bounds = view.map.bounds;
 
   // --- seq timing ----------------------------------------------------------------------------------
   const timings = new Map<number, SeqTiming | undefined>();
@@ -399,10 +402,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
   const states = new Map<string, ActorState>();
 
+  /** Where the recording player stands at the moment being drawn (world tiles), when it is there. */
+  let meTile: [number, number] | null = null;
+  const meTileAt = (ms: number, tick: number): [number, number] | null => {
+    const track = tl.tracks.get('me');
+    const s = track ? withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms) : null;
+    return s ? [s.x >> 7, s.y >> 7] : null;
+  };
+  // Drawn: what stands on the built map, and whatever is near the recording player wherever they are
+  // (a raid's next room or its lobby lie outside the map built for a stretch, far off).
   const inBounds = (x: number, y: number) => {
     const tx = x >> 7;
     const ty = y >> 7;
-    return tx >= bounds.baseX && ty >= bounds.baseY && tx < bounds.baseX + bounds.sizeX && ty < bounds.baseY + bounds.sizeY;
+    if (tx >= bounds.baseX && ty >= bounds.baseY && tx < bounds.baseX + bounds.sizeX && ty < bounds.baseY + bounds.sizeY) return true;
+    return !!meTile && Math.max(Math.abs(tx - meTile[0]), Math.abs(ty - meTile[1])) <= NEAR_ME_TILES;
   };
 
   const dropActor = (key: string) => {
@@ -741,6 +754,18 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
     Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness });
     const plane = tl.planes[tick] ?? view.plane;
+    if (view.map.bounds !== bounds) {
+      // The map was built somewhere else: what was placed on the old one goes up again on this one.
+      bounds = view.map.bounds;
+      for (const g of shownLocs.values()) if (g) {
+        locGroup.remove(g);
+        disposeGroup(g);
+      }
+      shownLocs.clear();
+      locFrames.clear();
+      shownItems = null;
+    }
+    meTile = meTileAt(ms, tick);
     states.clear();
     for (const track of tl.tracks.values()) {
       const s = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
@@ -756,13 +781,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const a = actors.get(followKey);
       if (a) {
         const at = a.root.position.clone();
-        if (followAt) {
-          const d = at.clone().sub(followAt);
-          renderer.controls.target.add(d);
-          renderer.camera.position.add(d);
-        }
+        // Moved since the last frame: the camera moves as much. Just come into the scene (the stretch
+        // began where it isn't drawn, or it came back from far off): the camera goes to it.
+        const d = followAt ? at.clone().sub(followAt) : at.clone().setY(at.y + 1).sub(renderer.controls.target);
+        renderer.controls.target.add(d);
+        renderer.camera.position.add(d);
         followAt = at;
-      }
+      } else followAt = null;
     }
     if (tick !== shownTick) {
       shownTick = tick;
@@ -864,12 +889,15 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       if (hit) return hit;
       const tick = tickAt(tl.times, ms);
       const out: ActorPoint[] = [];
+      const shown = meTile;
+      meTile = meTileAt(ms, tick);
       for (const track of tl.tracks.values()) {
         const st = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
         if (!st || !inBounds(st.x, st.y)) continue;
         const p = renderer.worldToScene(st.x, st.y, st.plane);
         out.push({ key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) });
       }
+      meTile = shown;
       if (pointsCache.size >= 256) pointsCache.clear();
       pointsCache.set(ms, out);
       return out;

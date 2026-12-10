@@ -9,7 +9,7 @@ import { parseMusicRows } from './audio/musicRows';
 import { ReplayCache } from './cache';
 import { MUSIC_FILE, OSRS_CACHE_ID, OSRS_CACHE_REVISION, OSRS_CACHE_ROUTE, OSRS_CACHE_TIMESTAMP, VERSIONS_FILE } from './cachePaths';
 import { parseVersions, pickCacheChain, replayStamp, singleVersion, type CacheChain, type CacheVersions } from './cacheVersions';
-import type { FlatStoreOptions } from './flatStore';
+import type { FlatStore, FlatStoreOptions } from './flatStore';
 
 const LIST_TTL_MS = 10 * 60_000;
 let listed: { at: number; base: string; set: Promise<CacheVersions | null> } | null = null;
@@ -43,10 +43,13 @@ export async function chainForReplay(replay: FramesOf, opts: { baseUrl?: string;
 }
 
 /** A ReplayCache over the replay's own build (and newer ones to fall back on), with its music table. */
-export async function cacheForReplay(replay: FramesOf, signal?: AbortSignal, opts: FlatStoreOptions = {}): Promise<ReplayCache> {
+export async function cacheForReplay(replay: FramesOf, signal?: AbortSignal, opts: FlatStoreOptions & { store?: FlatStore } = {}): Promise<ReplayCache> {
   const base = opts.baseUrl ?? OSRS_CACHE_ROUTE;
   const chain = await chainForReplay(replay, { baseUrl: base, fetchImpl: opts.fetchImpl });
-  const cache = new ReplayCache({ ...opts, cacheId: chain.ids[0], fallbackIds: chain.ids.slice(1), revision: chain.revision });
+  // A store already filled is reused only for the same build (a session spanning a game update gets a new one).
+  const { store: given, ...rest } = opts;
+  const store = given && given.cacheId === chain.ids[0] ? given : undefined;
+  const cache = new ReplayCache({ ...rest, store, cacheId: chain.ids[0], fallbackIds: chain.ids.slice(1), revision: chain.revision });
   if (playsMusic(replay.frames)) {
     const f = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     cache.musicRows = await f(`${base}/${chain.ids[0]}/${MUSIC_FILE}`, { signal })

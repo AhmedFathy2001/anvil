@@ -6,7 +6,7 @@ import HudOverlay from '@/components/replay3d/HudOverlay';
 import SoundControls from '@/components/replay3d/SoundControls';
 import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
-import type { GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
+import type { FlatStore, GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
 import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 import { boxOfAspect, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
@@ -31,6 +31,16 @@ const LOAD_STEPS = [
 ];
 
 const SPEEDS = [0.5, 1, 2];
+
+/**
+ * What the viewers of one recorded session share (their `shareKey`): the game data already fetched
+ * (each stretch the session player loads needs much the same files, and they come in batches whose
+ * addresses differ, so the browser's own cache rarely has them) and the last few stretches' replays,
+ * so a seek back, or to a part seen before, fetches nothing again. One session at a time.
+ */
+let shared: { key: string; store: FlatStore | null; replays: Map<string, Replay3D> } | null = null;
+const SHARED_REPLAYS_MAX = 6;
+const sharedFor = (key: string) => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
 
 /** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
 export interface ViewerScene {
@@ -68,6 +78,8 @@ export default function Replay3DViewer({
   onScene,
   pointer,
   frameAspect,
+  idle = false,
+  shareKey,
 }: {
   id: number;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
@@ -93,6 +105,10 @@ export default function Replay3DViewer({
    * shape would (the studio's 9:16 and 1:1). Default: the whole view.
    */
   frameAspect?: number;
+  /** Built ahead and off screen (the session player's next stretch): drawn once, then not until it is shown. */
+  idle?: boolean;
+  /** Viewers with the same key share their fetched game data and replays (the stretches of one session). */
+  shareKey?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const outer = useRef<HTMLDivElement>(null);
@@ -148,6 +164,10 @@ export default function Replay3DViewer({
   useEffect(() => {
     scene?.playback.setPluginOverlays(showPlugins);
   }, [scene, showPlugins]);
+  useEffect(() => {
+    if (!scene) return;
+    scene.view.renderer.setPaused(idle);
+  }, [scene, idle]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -164,10 +184,16 @@ export default function Replay3DViewer({
         return;
       }
       let replay: Replay3D;
+      const sh = shareKey && !fixture ? sharedFor(shareKey) : null;
       if (fixture) {
         const sample = (await import('@/lib/replay3d/fixture')).FIXTURE_REPLAY;
         // With made-up sound effects and music, until real recordings carry them.
         replay = { ...sample, frames: (await import('@/lib/replay3d/audio/fixtureSound')).withFixtureSound(sample.frames) };
+      } else if (sh && src && sh.replays.has(src)) {
+        replay = sh.replays.get(src)!;
+        // The most recently used stay longest.
+        sh.replays.delete(src);
+        sh.replays.set(src, replay);
       } else {
         const r = await clanFetch(src ?? `/api/replays/${id}`, { signal: abort.signal });
         if (!r.ok) {
@@ -178,6 +204,10 @@ export default function Replay3DViewer({
           return;
         }
         replay = (await r.json()) as Replay3D;
+        if (sh && src) {
+          sh.replays.set(src, replay);
+          while (sh.replays.size > SHARED_REPLAYS_MAX) sh.replays.delete(sh.replays.keys().next().value!);
+        }
       }
       const first = replay.frames[0];
       if (!first) {
@@ -191,9 +221,15 @@ export default function Replay3DViewer({
       // One loading phase for everything the replay draws, with a running readout and a bar. Each
       // step's groups are only known once the step before has landed, so the bar gives every step a
       // fixed share (roughly its share of the bytes) and fills that share as its groups arrive.
-      const needs = lib.replayNeedsAll(replay.frames, replay.looks);
-      // The game build it was recorded on (and newer ones for anything that build lacks).
-      const cache = await lib.cacheForReplay(replay, abort.signal);
+      // Where the recording player goes (a raid's rooms, a teleport): a map for each place, the first built first.
+      const places = lib.sceneAreas(replay.frames, replay.looks);
+      const place0 = places.areas[0];
+      const all = lib.replayNeedsAll(replay.frames, replay.looks);
+      const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
+      // The game build it was recorded on (and newer ones for anything that build lacks); a session's
+      // viewers share what was already fetched from that build.
+      const cache = await lib.cacheForReplay(replay, abort.signal, sh?.store ? { store: sh.store } : {});
+      if (sh) sh.store = cache.store;
       const store = cache.store;
       const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || replay.frames.some((f) => f[5] != null));
       const total = steps.reduce((n, st) => n + st.share, 0);
@@ -225,6 +261,8 @@ export default function Replay3DViewer({
           show();
         },
       });
+      // The other places' maps (most of the models and animations are already here).
+      for (const a of places.areas.slice(1)) await lib.prefetchScene(cache, a.needs, { signal: abort.signal });
       while (steps[step].label !== 'hitsplats') next();
       show();
       await lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal);
@@ -239,7 +277,7 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, lib.sceneInstanceByTick(replay.frames, stats.bounds)[0] ?? null);
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[0] ?? null);
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
       const playback = lib.createPlayback(view, replay, {
@@ -339,8 +377,8 @@ export default function Replay3DViewer({
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
-      // The instance changed under the scene: the minimap is drawn again from the new map.
-      unfollow = lib.followInstances(view, replay.frames, playback, () => {
+      // The map was built again (another place, or another instance there): so is the minimap.
+      unfollow = lib.followAreas(view, places, playback, () => {
         built = renderer.builtScene;
         mapImages.clear();
         mapIcons.clear();
@@ -460,7 +498,7 @@ export default function Replay3DViewer({
       if (dispose) sceneSink.current?.(null);
       dispose?.();
     };
-    // `bare` and `autoplay` are read once per load.
+    // `bare`, `autoplay` and `shareKey` are read once per load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, src, fixture, attempt]);
 
@@ -516,7 +554,7 @@ export default function Replay3DViewer({
         <div className="absolute" style={frameStyle}>
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} />}
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} idle={idle} />}
         </div>
         {loadingVeil}
         {status.kind === 'error' && (

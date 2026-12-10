@@ -27,6 +27,7 @@ import {
   sessionLive,
   sessionMoments,
   sessionName,
+  sessionRaidOf,
   sessionsToEvict,
   type LooseReplay,
   type SessionToken,
@@ -79,6 +80,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .onConflictDoNothing()
       .returning({ seq: replaySessionChunks.seq });
     if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };
+    // The raid as this chunk shows it (ToA's level, set after recording began), else the one the token names when none was.
+    const raid = sessionRaidOf(sessionRaidAfter(s.raid, t.raid), [sum.moments]);
     await tx
       .update(replaySessions)
       .set({
@@ -87,7 +90,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
         bytes: sql`${replaySessions.bytes} + ${gz.length}`,
         lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
         endSeq: t.end ? t.seq : s.endSeq,
-        raid: sessionRaidAfter(s.raid, t.raid),
+        ...(raid !== s.raid ? { raid } : {}),
         updatedAt: new Date(now),
       })
       .where(eq(replaySessions.id, s.id));
@@ -209,6 +212,12 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
       c.moments = sum && typeof sum !== 'string' ? sum.moments : [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), [c.fromMs, 'v', '', MOMENTS_VERSION]];
       await db.update(replaySessionChunks).set({ moments: c.moments }).where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, d.seq)));
     }
+  }
+  // The raid as the chunks show it (ToA's level), for sessions named before it was read.
+  const raid = sessionRaidOf(row.raid, chunks.map((c) => c.moments));
+  if (raid !== row.raid) {
+    await db.update(replaySessions).set({ raid }).where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)));
+    row.raid = raid;
   }
   // Neighbouring chunks (one tick apart) join into one stretch.
   const spans: [number, number][] = [];

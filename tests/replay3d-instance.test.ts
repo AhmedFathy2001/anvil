@@ -25,7 +25,7 @@ import {
   type InstanceTemplate,
   type MapLoc,
 } from '../src/lib/replay3d/instance.ts';
-import { mapSquareGroup, replayNeedsAll, sceneBoundsFor, sceneInstanceByTick, type ReplayActor } from '../src/lib/replay3d/planner.ts';
+import { mapSquareGroup, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { prefetchScene } from '../src/lib/replay3d/prefetch.ts';
 import { LocLoadType } from '../src/lib/replay3d/rs/scene/SceneBuilder.ts';
 import type { Scene } from '../src/lib/replay3d/rs/scene/Scene.ts';
@@ -217,6 +217,31 @@ test('instance: the instance in force per tick, and the one the scene shows', ()
   assert.deepEqual(shown.map((t) => t?.baseX ?? null), [11072, 11072, 11072, 11072, 11072, 11072, 11072]);
   // No `it` at all: the open world, as before.
   assert.deepEqual(replayNeedsAll([[0, 0, [A(3200, 3200)], [], []]] as never, {}).instances, []);
+});
+
+test('instance: the scene follows the player from place to place (the lobby, then each room)', () => {
+  const A = (x: number, y: number): ReplayActor => ['me', -1, x << 7, y << 7, 0, -1, 808, -1, -1, -1];
+  const a = rawInstance(10304, 6784, 392, 432, () => 0);
+  const b = rawInstance(11072, 6784, 400, 432, () => 1);
+  const frames = [
+    [0, 0, [A(3200, 3200)], [], [], { it: 0 }],
+    [600, 0, [A(3201, 3200)], [], []],
+    [1200, 0, [A(10336, 6825)], [], [], { it: a }],
+    [1800, 0, [A(10337, 6825)], [], []],
+    [2400, 0, [A(11089, 6817)], [], [], { it: b }],
+    [3000, 0, [A(11090, 6817)], [], []],
+    [3600, 0, [A(3200, 3201)], [], [], { it: 0 }],
+  ] as never;
+  const { areas, byTick } = sceneAreas(frames, {});
+  assert.equal(areas.length, 3);
+  assert.deepEqual(byTick, [0, 0, 1, 1, 2, 2, 0], 'back in the lobby: its map again');
+  // Each place is drawn where the player is, as the instance standing there.
+  assert.ok(Math.abs(areas[0].needs.area.x - 3200) < 3);
+  assert.deepEqual(areas[0].needs.instances, []);
+  assert.deepEqual(areas[1].needs.instances?.map((t) => t.baseX), [10304]);
+  assert.deepEqual(areas[2].needs.instances?.map((t) => t.baseX), [11072]);
+  assert.equal(areas[1].instances[3]?.baseX, 10304);
+  assert.equal(areas[2].instances[5]?.baseX, 11072);
 });
 
 // ── The real map (when the split cache is on disk) ───────────────────────────────────────────────────
