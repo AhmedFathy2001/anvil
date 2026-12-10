@@ -99,6 +99,32 @@ RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk 
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: plugin overlays and health bars
+
+`src/lib/replay3d/overlays/` draws RuneLite's plugin overlays the way the plugins do, with logic ported
+from their sources:
+
+- `npcs.ts`: NPC Indicators' scene overlay (`NpcOverlay`: hull, tiles, outline, names, draw order),
+  `NpcUtil.isDying` and the outline of `ModelOutlineRenderer` (width and feather).
+- `health.ts`: the health bar config decoder (`HealthBarLoader`), Opponent Information's panel and
+  hitpoints text (`OpponentInfoOverlay`, `OpponentInfoPlugin`).
+- `radius.ts`: NPC Aggression Timer's lines (`NpcAggroAreaPlugin`, `NpcAggroAreaOverlay`).
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
+  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
+  `plugins/npcunaggroarea`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/HealthBarLoader.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2016-2018, Adam <Adam@sigterm.info>; (c) 2018, Jordan Atwood;
+  (c) 2018-2021, Woox; (c) 2020, Trevor; (c) 2022, Jordan Atwood (same text as above, with those
+  copyright lines)
+
+`radius.ts` also ports the marker squares and their colours from the Radius Markers plugin on the
+RuneLite plugin hub, and `health.ts` the health text, colours and rules of the Monster HP Percentage
+plugin, so a replay draws them as the player saw them.
+
+- **Source:** Radius Markers by Skretzo — <https://github.com/Skretzo/runelite-plugins> (branch `radius-markers`); Monster HP
+  Percentage by lejeffe — <https://github.com/lejeffe/MonsterHP>
+- **Licence:** BSD-2-Clause, Copyright (c) 2021, Skretzo; Copyright (c) 2022, Le Jeffe (same text as above, with
+  those copyright lines)
+
 ---
 
 ## 3D replay viewer: map element decoder
