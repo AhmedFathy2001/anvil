@@ -2,7 +2,9 @@
  * Adapted from rs-map-viewer by dennisdev (https://github.com/dennisdev/rs-map-viewer, commit d3c569b),
  * src/rs/map/MapImageRenderer.ts (renderMinimap, drawTile, drawLoc), BSD-2-Clause,
  * Copyright (c) 2023, dennisdev; Copyright (c) 2022, Abex; Copyright (c) 2022, Mark.
- * Licence text in THIRD_PARTY_NOTICES.md. Changed: draws into a plain pixel array.
+ * Licence text in THIRD_PARTY_NOTICES.md. Changed: draws into a plain pixel array, visits the locs
+ * row by row as the client does, and keeps the wall and door marks apart as well (`lines`) so a
+ * zoomed-out minimap can still show them (hud/modern.ts).
  */
 import { LocModelType } from "../config/loctype/LocModelType";
 import type { LocTypeLoader } from "../config/loctype/LocTypeLoader";
@@ -36,6 +38,12 @@ const tileRotation2D = [
 
 /** The client's minimap image of a scene: 4 pixels a tile, north up, row 0 at the north edge. */
 export class MinimapRenderer {
+    /**
+     * After renderMinimap: the wall and door marks of the image alone (their colour where one shows
+     * in the image, else 0), the 1-pixel lines a zoomed-out minimap must not lose between samples.
+     */
+    lines: Int32Array = new Int32Array(0);
+
     constructor(
         readonly locTypeLoader: LocTypeLoader,
         readonly mapScenes: IndexedSprite[],
@@ -75,8 +83,12 @@ export class MinimapRenderer {
 
         Rasterizer2D.setRaster(pixels, width, height);
 
-        for (let tileX = 0; tileX < scene.sizeX; tileX++) {
-            for (let tileY = 0; tileY < scene.sizeY; tileY++) {
+        const lines = new Int32Array(width * height);
+        this.lines = lines;
+        // Row by row, south to north and west to east within a row, as the client draws its locs (a
+        // map scene icon spilling onto the next tile covers what that tile drew before it).
+        for (let tileY = 0; tileY < scene.sizeY; tileY++) {
+            for (let tileX = 0; tileX < scene.sizeX; tileX++) {
                 let realLevel = level;
                 if ((scene.tileRenderFlags[1][tileX][tileY] & 0x2) === 2) {
                     realLevel++;
@@ -110,6 +122,13 @@ export class MinimapRenderer {
                         wallInteractiveRgb,
                     );
                 }
+            }
+        }
+
+        // A mark another loc's map scene icon drew over afterwards is not a mark any more.
+        for (let i = 0; i < lines.length; i++) {
+            if (lines[i] !== 0 && pixels[i] !== lines[i]) {
+                lines[i] = 0;
             }
         }
 
@@ -183,6 +202,14 @@ export class MinimapRenderer {
         wallRgb: number,
         wallInteractiveRgb: number,
     ): void {
+        const lines = this.lines;
+        let rgb = wallRgb;
+        const mark = (i: number) => {
+            pixels[i] = rgb;
+            if (lines.length === pixels.length) {
+                lines[i] = rgb;
+            }
+        };
         const wallTag = scene.getWallTag(level, tileX, tileY);
         if (wallTag !== BigInt(0)) {
             const locFlags = scene.getLocFlags(level, tileX, tileY, wallTag);
@@ -200,7 +227,7 @@ export class MinimapRenderer {
                     mapScene.drawAt(tileX * 4 + x, y + (scene.sizeY - tileY - locType.sizeY) * 4);
                 }
             } else {
-                let rgb = wallRgb;
+                rgb = wallRgb;
                 if (isEntityInteractive(wallTag)) {
                     rgb = wallInteractiveRgb;
                 }
@@ -208,61 +235,61 @@ export class MinimapRenderer {
                 const offset = tileX * 4 + (scene.sizeY - 1 - tileY) * width * 4;
                 if (type === LocModelType.WALL || type === LocModelType.WALL_CORNER) {
                     if (rotation === 0) {
-                        pixels[offset] = rgb;
-                        pixels[offset + width] = rgb;
-                        pixels[offset + width * 2] = rgb;
-                        pixels[offset + width * 3] = rgb;
+                        mark(offset);
+                        mark(offset + width);
+                        mark(offset + width * 2);
+                        mark(offset + width * 3);
                     } else if (rotation === 1) {
-                        pixels[offset] = rgb;
-                        pixels[offset + 1] = rgb;
-                        pixels[offset + 2] = rgb;
-                        pixels[offset + 3] = rgb;
+                        mark(offset);
+                        mark(offset + 1);
+                        mark(offset + 2);
+                        mark(offset + 3);
                     } else if (rotation === 2) {
-                        pixels[offset + 3] = rgb;
-                        pixels[offset + width + 3] = rgb;
-                        pixels[offset + width * 2 + 3] = rgb;
-                        pixels[offset + width * 3 + 3] = rgb;
+                        mark(offset + 3);
+                        mark(offset + width + 3);
+                        mark(offset + width * 2 + 3);
+                        mark(offset + width * 3 + 3);
                     } else if (rotation === 3) {
-                        pixels[offset + width * 3] = rgb;
-                        pixels[offset + width * 3 + 1] = rgb;
-                        pixels[offset + width * 3 + 2] = rgb;
-                        pixels[offset + width * 3 + 3] = rgb;
+                        mark(offset + width * 3);
+                        mark(offset + width * 3 + 1);
+                        mark(offset + width * 3 + 2);
+                        mark(offset + width * 3 + 3);
                     }
                 }
 
                 if (type === LocModelType.WALL_RECT_CORNER) {
                     if (rotation === 0) {
-                        pixels[offset] = rgb;
+                        mark(offset);
                     } else if (rotation === 1) {
-                        pixels[offset + 3] = rgb;
+                        mark(offset + 3);
                     } else if (rotation === 2) {
-                        pixels[offset + width * 3 + 3] = rgb;
+                        mark(offset + width * 3 + 3);
                     } else if (rotation === 3) {
-                        pixels[offset + width * 3] = rgb;
+                        mark(offset + width * 3);
                     }
                 }
 
                 if (type === LocModelType.WALL_CORNER) {
                     if (rotation === 3) {
-                        pixels[offset] = rgb;
-                        pixels[offset + width] = rgb;
-                        pixels[offset + width * 2] = rgb;
-                        pixels[offset + width * 3] = rgb;
+                        mark(offset);
+                        mark(offset + width);
+                        mark(offset + width * 2);
+                        mark(offset + width * 3);
                     } else if (rotation === 0) {
-                        pixels[offset] = rgb;
-                        pixels[offset + 1] = rgb;
-                        pixels[offset + 2] = rgb;
-                        pixels[offset + 3] = rgb;
+                        mark(offset);
+                        mark(offset + 1);
+                        mark(offset + 2);
+                        mark(offset + 3);
                     } else if (rotation === 1) {
-                        pixels[offset + 3] = rgb;
-                        pixels[offset + width + 3] = rgb;
-                        pixels[offset + width * 2 + 3] = rgb;
-                        pixels[offset + width * 3 + 3] = rgb;
+                        mark(offset + 3);
+                        mark(offset + width + 3);
+                        mark(offset + width * 2 + 3);
+                        mark(offset + width * 3 + 3);
                     } else if (rotation === 2) {
-                        pixels[offset + width * 3] = rgb;
-                        pixels[offset + width * 3 + 1] = rgb;
-                        pixels[offset + width * 3 + 2] = rgb;
-                        pixels[offset + width * 3 + 3] = rgb;
+                        mark(offset + width * 3);
+                        mark(offset + width * 3 + 1);
+                        mark(offset + width * 3 + 2);
+                        mark(offset + width * 3 + 3);
                     }
                 }
             }
@@ -285,22 +312,22 @@ export class MinimapRenderer {
                     mapScene.drawAt(tileX * 4 + x, (scene.sizeY - tileY - locType.sizeY) * 4 + y);
                 }
             } else if (type === LocModelType.WALL_DIAGONAL) {
-                let rgb = wallRgb;
+                rgb = wallRgb;
                 if (isEntityInteractive(locTag)) {
                     rgb = wallInteractiveRgb;
                 }
 
                 const offset = tileX * 4 + (scene.sizeY - 1 - tileY) * width * 4;
                 if (rotation !== 0 && rotation !== 2) {
-                    pixels[offset] = rgb;
-                    pixels[offset + width + 1] = rgb;
-                    pixels[offset + width * 2 + 2] = rgb;
-                    pixels[offset + width * 3 + 3] = rgb;
+                    mark(offset);
+                    mark(offset + width + 1);
+                    mark(offset + width * 2 + 2);
+                    mark(offset + width * 3 + 3);
                 } else {
-                    pixels[offset + width * 3] = rgb;
-                    pixels[offset + width * 2 + 1] = rgb;
-                    pixels[offset + width + 2] = rgb;
-                    pixels[offset + 3] = rgb;
+                    mark(offset + width * 3);
+                    mark(offset + width * 2 + 1);
+                    mark(offset + width + 2);
+                    mark(offset + 3);
                 }
             }
         }

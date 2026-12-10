@@ -7,6 +7,9 @@
  * timeline costs little.
  */
 
+import { snapBrightness } from './itemIcon';
+import { parseScrollLayers, parseScrollSamples, type ScrollLayer, type ScrollSample } from './scroll';
+
 /** One container slot. `id` -1 is empty. */
 export interface HudItem {
   id: number;
@@ -61,6 +64,37 @@ export interface HudState {
   meLook?: string;
   /** The rune pouch (newer recordings, with RuneLite's rune pouch plugin on): rune types 1-6 then amounts 1-6. */
   rp?: readonly number[] | null;
+  /** The client's brightness (newer recordings): its palette's, 0.6 brightest to 0.9 darkest (the default 0.8). */
+  brightness?: number;
+  /** The scroll layers shown and the scroll their pieces were drawn at (newer recordings; scroll.ts). */
+  scroll?: readonly ScrollLayer[];
+  /** Where those layers scrolled to before the next tick (hudTimeline; hudFrame applies them). */
+  scrollSamples?: readonly ScrollSample[];
+  /** The music playing and the volumes (newer recordings), held until it changes. */
+  music?: HudMusic | null;
+  /** Sounds played this tick (newer recordings; an event, like xp). */
+  sounds?: readonly ReplaySound[];
+}
+
+/** `mus`: the track (varp 3883 as recorded), the music, sound effect and area sound volumes, and the master volume (varp 3796). */
+export interface HudMusic {
+  track: number;
+  music: number;
+  sound: number;
+  area: number;
+  master: number;
+}
+
+/** One `snd` entry: a sound effect, and for an area sound where it came from (world, 1/128 tile) and how far it carries (tiles). */
+export interface ReplaySound {
+  id: number;
+  /** Client cycles (20 ms) after the tick it was played in. */
+  delay: number;
+  loops: number;
+  /** -1 for a sound that isn't an area sound. */
+  x: number;
+  y: number;
+  range: number;
 }
 
 /**
@@ -253,6 +287,10 @@ export interface HudPatch {
   side?: unknown;
   tabs?: unknown[];
   rp?: unknown;
+  sl?: unknown;
+  sc?: unknown;
+  mus?: unknown;
+  snd?: unknown;
 }
 
 export const INV_SLOTS = 28;
@@ -279,6 +317,32 @@ export const EMPTY_HUD: HudState = Object.freeze({
 });
 
 const int = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? Math.trunc(v) : fallback);
+const clampInt = (v: unknown, lo: number, hi: number, fallback = lo) => Math.max(lo, Math.min(hi, int(v, fallback)));
+
+/** `mus`, or null when it isn't one. */
+export function parseMusic(v: unknown): HudMusic | null {
+  if (!Array.isArray(v) || v.length < 4 || !v.slice(0, 5).every((x) => typeof x === 'number' && Number.isFinite(x))) return null;
+  return { track: clampInt(v[0], -1, 1 << 20, -1), music: clampInt(v[1], 0, 255), sound: clampInt(v[2], 0, 255), area: clampInt(v[3], 0, 255), master: clampInt(v[4], 0, 255, 255) };
+}
+
+/** Sounds played in one tick kept, at most. */
+export const MAX_SOUNDS = 64;
+/** The world's furthest edge in 1/128 tile (a sound placed beyond it is nonsense). */
+const WORLD_UNITS = 1 << 22;
+
+/** `snd`: the sounds as recorded, capped; broken entries dropped. */
+export function parseSounds(v: unknown): ReplaySound[] {
+  if (!Array.isArray(v)) return [];
+  const out: ReplaySound[] = [];
+  for (const e of v.slice(0, MAX_SOUNDS)) {
+    if (!Array.isArray(e) || e.length < 6 || !e.slice(0, 6).every((x) => typeof x === 'number' && Number.isInteger(x))) continue;
+    const [id, delay, loops, x, y, range] = e as number[];
+    if (id < 0 || id > 1 << 20) continue;
+    const area = x >= 0 && y >= 0 && x < WORLD_UNITS && y < WORLD_UNITS;
+    out.push({ id, delay: Math.max(0, Math.min(1000, delay)), loops: Math.max(0, Math.min(255, loops)), x: area ? x : -1, y: area ? y : -1, range: area ? Math.max(0, Math.min(255, range)) : 0 });
+  }
+  return out;
+}
 
 /** `[id, qty, id, qty, ...]` into `size` slots (missing slots empty; extra pairs dropped). */
 export function parseItems(flat: unknown, size: number): HudItem[] {
@@ -329,8 +393,14 @@ function sameItems(a: readonly HudItem[], b: readonly HudItem[]): boolean {
 
 /** The state after one tick: `prev` patched by the tick's `ui` (xp replaced, never accumulated). */
 export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick = 0, npcOf?: (index: number) => number): HudState {
-  if (!patch) return prev.xp.length ? { ...prev, xp: NO_XP } : prev;
-  const next: HudState = { ...prev, xp: NO_XP, known: true };
+  if (!patch) return prev.xp.length || prev.sounds ? { ...prev, xp: NO_XP, sounds: undefined } : prev;
+  const next: HudState = { ...prev, xp: NO_XP, sounds: undefined, known: true };
+  if ('sl' in patch) next.scroll = parseScrollLayers(patch.sl);
+  if ('mus' in patch) next.music = parseMusic(patch.mus) ?? prev.music;
+  if ('snd' in patch) {
+    const snd = parseSounds(patch.snd);
+    if (snd.length) next.sounds = snd;
+  }
   if ('inv' in patch) {
     const inv = parseItems(patch.inv, INV_SLOTS);
     if (!sameItems(inv, prev.inv)) next.inv = inv;
@@ -376,6 +446,11 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     // The width the canvas showed at (newer clips; bigger in stretched mode, where the mouse cursor is not stretched).
     const sw = Array.isArray(raw.cv) && typeof raw.cv[3] === 'number' ? Math.max(1, Math.min(4 * MAX_CANVAS[0], n(raw.cv[3]))) : Array.isArray(raw.cv) ? undefined : prev.ui?.shownWidth;
     next.ui = { canvas: [w, h], order, ...(z ? { mapZoom: z } : {}), ...(sw ? { shownWidth: sw } : {}) };
+    // The client's brightness x100 (newer clips): kept to what the client offers and a little either side.
+    if (Array.isArray(raw.cv)) {
+      const b = raw.cv[4];
+      next.brightness = typeof b === 'number' && b >= 40 && b <= 120 ? snapBrightness(b / 100) : undefined;
+    }
     next.sideSeen = true;
   }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
@@ -413,7 +488,14 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
   const out: HudState[] = [];
   let s = EMPTY_HUD;
   frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f)), f))));
-  return steadyRebuilds(out);
+  steadyRebuilds(out);
+  // Scrolling between ticks rides the frame after: kept on the tick it follows.
+  for (let i = 0; i + 1 < out.length; i++) {
+    if (!out[i].scroll?.length) continue;
+    const samples = parseScrollSamples(framePatch(frames[i + 1])?.sc, Number(frames[i + 1][0]) - Number(frames[i][0]));
+    if (samples.length) out[i] = { ...out[i], scrollSamples: samples };
+  }
+  return out;
 }
 
 /** At most this share of an interface's pieces left for one tick reads as the client rebuilding it. */

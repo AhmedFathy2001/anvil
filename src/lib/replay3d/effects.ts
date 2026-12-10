@@ -28,8 +28,12 @@ export const HITSPLAT_GROUP = 32;
 // ---------------------------------------------------------------------------------------------------
 // Projectiles
 
-/** A recorded shot: [spotanimId, fromKey, toKey, fromTileX, fromTileY, toTileX, toTileY, cycles]. */
-export type ReplayShot = [number, string | null, string | null, number, number, number, number, number];
+/**
+ * A recorded shot: [spotanimId, fromKey, toKey, fromTileX, fromTileY, toTileX, toTileY, cycles]; newer
+ * recordings add [startCycle, endCycle, slope, startHeight, endHeight, startPos] (game cycles, against the
+ * frame's own game cycle, f[6]).
+ */
+export type ReplayShot = [number, string | null, string | null, number, number, number, number, number, ...number[]];
 
 export interface ShotEvent {
   id: number;
@@ -51,6 +55,23 @@ export interface ShotEvent {
   /** Where the source stood when it was fired (world, 1/128 tile): the client never moves a projectile's start. */
   launchX?: number;
   launchY?: number;
+  /** Its start and end were recorded (newer recordings): timeShots leaves its timing alone. */
+  timed?: boolean;
+  /** Its arc as recorded (newer recordings), else PROJECTILE's. */
+  arc?: { startHeight: number; endHeight: number; slope: number; startDistance: number };
+}
+
+/** A shot's recorded timing and arc (newer recordings), checked; null when not recorded or nonsense. */
+export function shotTiming(s: readonly unknown[], gc: unknown, tickMs: number): { start: number; cycles: number; arc: ShotEvent['arc'] } | null {
+  const n = s.slice(8, 14);
+  if (n.length < 2 || typeof gc !== 'number' || !Number.isInteger(gc) || !n.every((x) => typeof x === 'number' && Number.isInteger(x))) return null;
+  const [startCycle, endCycle, slope, startHeight, endHeight, startPos] = n as number[];
+  const cycles = endCycle - startCycle;
+  // Launched within a few ticks either side of the frame that holds it, flying at most 20 s.
+  if (cycles < 1 || cycles > 1000 || Math.abs(startCycle - gc) > 300) return null;
+  const ok = (v: number | undefined, hi: number) => v !== undefined && v >= 0 && v <= hi;
+  const arc = n.length >= 6 && ok(slope, 255) && ok(startPos, 255) ? { slope, startDistance: startPos, startHeight: ok(startHeight, 1024) ? startHeight : PROJECTILE.startHeight, endHeight: ok(endHeight, 1024) ? endHeight : PROJECTILE.endHeight } : undefined;
+  return { start: tickMs + (startCycle - gc) * CYCLE_MS, cycles, arc };
 }
 
 /**
@@ -81,6 +102,12 @@ export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
     if (!Array.isArray(shots)) return;
     for (const s of shots as ReplayShot[]) {
       if (!Array.isArray(s) || typeof s[0] !== 'number') continue;
+      const rec = shotTiming(s, f[6], times[i]);
+      if (rec) {
+        const [fromX, fromY, toX, toY] = [s[3] * 128 + 64, s[4] * 128 + 64, s[5] * 128 + 64, s[6] * 128 + 64];
+        out.push({ id: s[0], fromKey: s[1] ?? null, toKey: s[2] ?? null, fromX, fromY, toX, toY, start: rec.start, end: rec.start + rec.cycles * CYCLE_MS, cycles: rec.cycles, timed: true, ...(rec.arc ? { arc: rec.arc } : {}) });
+        continue;
+      }
       const cycles = Math.max(1, s[7] | 0);
       out.push({
         id: s[0],
@@ -151,6 +178,13 @@ const ATTACK_WINDOW_MS = 2 * TICK_MS;
 export function timeShots(shots: ShotEvent[], tl: Timeline): void {
   for (const sh of shots) {
     if (sh.still || sh.spawn !== undefined) continue;
+    if (sh.timed) {
+      // Recorded: launched when the client launched it, from where its source stood then.
+      const s = sh.fromKey ? tl.tracks.get(sh.fromKey)?.samples[tickAt(tl.times, sh.start)] : undefined;
+      sh.spawn = sh.start;
+      if (s) [sh.launchX, sh.launchY] = [s.x, s.y];
+      continue;
+    }
     const spawn = sh.start;
     const flight = sh.end - sh.start;
     const tr = sh.fromKey ? tl.tracks.get(sh.fromKey) : undefined;
@@ -235,8 +269,8 @@ export function shotEuler(pt: Pick<ProjectilePoint, 'yaw' | 'pitch'>): { x: numb
 // ---------------------------------------------------------------------------------------------------
 // Hits
 
-/** A recorded hit: [actorKey, amount, hitsplatType]. */
-export type ReplayHit = [string, number, number];
+/** A recorded hit: [actorKey, amount, hitsplatType]; newer recordings add [cycle shown, cycle gone] (game cycles; the frame's own is f[6]). */
+export type ReplayHit = [string, number, number, ...number[]];
 
 export interface HitEvent {
   key: string;
@@ -262,7 +296,7 @@ export function buildHits(frames: unknown[][], times: number[], showMs: number |
     if (!Array.isArray(hits)) return;
     for (const h of hits as ReplayHit[]) {
       if (!Array.isArray(h) || typeof h[0] !== 'string') continue;
-      const t = times[i];
+      const t = hitStart(h, f[6], times[i], shown(h[2] | 0));
       const until = busy.get(h[0]) ?? [0, 0, 0, 0];
       let slot = until.findIndex((u) => u <= t);
       if (slot < 0) slot = until.indexOf(Math.min(...until));
@@ -272,6 +306,17 @@ export function buildHits(frames: unknown[][], times: number[], showMs: number |
     }
   });
   return out;
+}
+
+/**
+ * When a hit shows (ms): newer recordings say which cycle it goes (and was applied on), and it shows
+ * for its type's display time before that (`showMs`), never before it was applied; else its tick's time.
+ */
+export function hitStart(h: readonly unknown[], gc: unknown, tickMs: number, showMs: number): number {
+  const [shown, gone] = [h[3], h[4]];
+  if (typeof gc !== 'number' || typeof shown !== 'number' || typeof gone !== 'number' || ![gc, shown, gone].every(Number.isInteger)) return tickMs;
+  if (gone <= shown || gone - shown > 1000 || Math.abs(shown - gc) > 300) return tickMs;
+  return tickMs + (Math.max(shown, gone - Math.round(showMs / CYCLE_MS)) - gc) * CYCLE_MS;
 }
 
 /** The client's spot offsets (screen pixels, before scaling) for hitsplat slots 0-3. */

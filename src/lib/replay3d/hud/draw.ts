@@ -13,7 +13,8 @@ import { IDX, type ReplayCache } from '../cache';
 import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
-import { ICON_H, ICON_W, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
+import { scrollSampleAt, scrollSide } from './scroll';
+import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { prayerOn, recentXp, type HudItem, type HudState, type HudXpEvent } from './state';
 import { decodeSprites, type SpriteFrame } from './sprites';
@@ -318,6 +319,18 @@ export class HudAssets {
   /** Interface models (chatheads), drawn and kept per frame. */
   readonly widgetModels: WidgetModels;
 
+  /** The palette brightness item icons are drawn in (the recorded one when known; itemIcon.ts). */
+  brightness = PALETTE_BRIGHTNESS;
+  /** Draws icons in brightness `b` from now on (what's drawn in another is dropped). */
+  setBrightness(b: number | undefined): void {
+    const v = snapBrightness(b);
+    if (v === this.brightness) return;
+    this.brightness = v;
+    this.icons.clear();
+    this.bareIcons.clear();
+    this.panelMemo = this.uiMemo = null;
+  }
+
   /** `looks`: the replay's looks table, for the player's own chathead. */
   constructor(
     readonly cache: ReplayCache,
@@ -381,7 +394,7 @@ export class HudAssets {
     if (!this.icons.has(key)) {
       let out: PixelSprite | null = null;
       try {
-        out = renderItemIcon(this.cache, id, qty) ?? null;
+        out = renderItemIcon(this.cache, id, qty, { brightness: this.brightness }) ?? null;
       } catch (e) {
         console.warn('[replay3d hud] item icon', id, e);
       }
@@ -403,7 +416,7 @@ export class HudAssets {
     if (!this.bareIcons.has(key)) {
       let out: PixelSprite | null = null;
       try {
-        out = renderItemIcon(this.cache, id, qty, { noShadow: true }) ?? null;
+        out = renderItemIcon(this.cache, id, qty, { noShadow: true, brightness: this.brightness }) ?? null;
       } catch {
         out = null;
       }
@@ -472,7 +485,19 @@ export const XP_DROP_TICKS = 4;
 /** The frame for replay time `t` (in ticks) from a whole-replay timeline (state.ts hudTimeline). */
 export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const i = Math.max(0, Math.min(timeline.length - 1, Math.floor(t)));
-  return { state: timeline[i], xp: recentXp(timeline, i, XP_DROP_TICKS) };
+  return { state: scrolledAt(timeline[i], t - i), xp: recentXp(timeline, i, XP_DROP_TICKS) };
+}
+
+/** States with their layers scrolled, per tick state and sample (so a frame between ticks reuses the drawn interface). */
+const scrolled = new WeakMap<HudState, HudState[]>();
+
+/** The tick's state as shown `f` (0-1) of the way to the next tick: its scroll layers where they had scrolled to then (newer recordings). */
+function scrolledAt(st: HudState, f: number): HudState {
+  const k = st.scroll?.length ? scrollSampleAt(st.scrollSamples, f) : -1;
+  if (k < 0) return st;
+  let memo = scrolled.get(st);
+  if (!memo) scrolled.set(st, (memo = []));
+  return (memo[k] ??= { ...st, side: scrollSide(st.side, st.scroll!, st.scrollSamples![k].scroll) });
 }
 
 /**
@@ -760,6 +785,7 @@ function drawXpDrops(sf: Surface, a: HudAssets, frame: HudFrame, t: number, righ
 /** The HUD's surfaces and where they go on the canvas (device pixels). Pure. */
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
+  layout.assets.setBrightness(frame.state.brightness);
   return [...interfaceRegions(frame, layout, t), ...pointerRegions(layout, frame)];
 }
 

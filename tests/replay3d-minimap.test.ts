@@ -3,7 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, playerDot } from '../src/lib/replay3d/hud/minimap.ts';
-import { minimapOffset } from '../src/lib/replay3d/hud/modern.ts';
+import { minimapOffset, minimapSample } from '../src/lib/replay3d/hud/modern.ts';
+import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
+import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
+import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
+import type { IndexedSprite } from '../src/lib/replay3d/rs/sprite/IndexedSprite.ts';
+import type { Scene } from '../src/lib/replay3d/rs/scene/Scene.ts';
 import { EQUIPMENT_SLOTS, ITEM_OFFSET } from '../src/lib/replay3d/planner.ts';
 
 const bytes = (...b: number[]) => new Int8Array(b);
@@ -82,4 +87,122 @@ test('player dots: blue for our team cape, else white', () => {
   assert.equal(playerDot(1, 1), DOT.TEAM);
   assert.equal(playerDot(1, 2), DOT.PLAYER);
   assert.equal(playerDot(0, 0), DOT.PLAYER, 'no team is nobody’s team');
+});
+
+/** A loc's scene tag as the scene builder makes it: x, y, entity type 2 (loc), the not-interactive bit, id. */
+const locTag = (x: number, y: number, id: number, interactive: boolean) =>
+  BigInt(x) | (BigInt(y) << BigInt(7)) | (BigInt(2) << BigInt(14)) | (interactive ? BigInt(0) : BigInt(0x10000)) | (BigInt(id) << BigInt(17));
+
+/** A 4x4-tile scene with walls (`walls`) and locs (`locs`) given as [tileX, tileY, id, type, rotation, interactive]. */
+function wallScene(walls: [number, number, number, number, number, boolean][], locs: [number, number, number, number, number, boolean][]) {
+  const size = 4;
+  const flags = new Map<bigint, number>();
+  const wallAt = new Map<string, bigint>();
+  const locAt = new Map<string, bigint>();
+  for (const [x, y, id, type, rot, inter] of walls) {
+    const t = locTag(x, y, id, inter);
+    wallAt.set(`${x},${y}`, t);
+    flags.set(t, type | (rot << 6));
+  }
+  for (const [x, y, id, type, rot, inter] of locs) {
+    const t = locTag(x, y, id, inter);
+    locAt.set(`${x},${y}`, t);
+    flags.set(t, type | (rot << 6));
+  }
+  const grid = () => Array.from({ length: size }, () => new Array(size).fill(0));
+  return {
+    sizeX: size,
+    sizeY: size,
+    tileRenderFlags: [grid(), grid(), grid(), grid()],
+    tiles: [grid(), grid(), grid(), grid()],
+    getWallTag: (_l: number, x: number, y: number) => wallAt.get(`${x},${y}`) ?? BigInt(0),
+    getLocTag: (_l: number, x: number, y: number) => locAt.get(`${x},${y}`) ?? BigInt(0),
+    getFloorDecorationTag: () => BigInt(0),
+    getLocFlags: (_l: number, _x: number, _y: number, tag: bigint) => flags.get(tag) ?? -1,
+  } as unknown as Scene;
+}
+
+const WALL = 0xeeeeee;
+const DOOR = 0xee0000;
+
+test('minimap walls: straight, corner, dot and diagonal marks, doors red, as the client draws them', () => {
+  // Tile (0,3) is the north-west tile: image rows 0-3, columns 0-3.
+  const scene = wallScene(
+    [
+      [0, 3, 1, 0, 0, false], // west side
+      [1, 3, 2, 0, 1, true], // north side, a door
+      [2, 3, 1, 2, 2, false], // corner: east and south sides
+      [3, 3, 1, 3, 0, false], // the north-west corner dot
+    ],
+    [[0, 0, 3, 9, 1, false]], // diagonal, rotation 1: north-west to south-east
+  );
+  const loader = { load: () => ({ mapSceneId: -1, sizeX: 1, sizeY: 1 }) } as unknown as LocTypeLoader;
+  const r = new MinimapRenderer(loader, []);
+  const px = r.renderMinimap(scene, 0);
+  const w = 16;
+  const at = (x: number, y: number) => px[y * w + x];
+  assert.deepEqual([0, 1, 2, 3].map((y) => at(0, y)), [WALL, WALL, WALL, WALL], 'west side');
+  assert.deepEqual([4, 5, 6, 7].map((x) => at(x, 0)), [DOOR, DOOR, DOOR, DOOR], 'north side, red: a door');
+  assert.deepEqual([0, 1, 2, 3].map((y) => at(11, y)), [WALL, WALL, WALL, WALL], 'corner: east side');
+  assert.deepEqual([8, 9, 10, 11].map((x) => at(x, 3)), [WALL, WALL, WALL, WALL], 'corner: south side');
+  assert.equal(at(12, 0), WALL, 'corner dot');
+  assert.equal(at(13, 0), 0);
+  // Tile (0,0) is image rows 12-15.
+  assert.deepEqual([0, 1, 2, 3].map((i) => at(i, 12 + i)), [WALL, WALL, WALL, WALL], 'diagonal');
+  // The marks alone, for the zoomed-out minimap.
+  assert.equal(r.lines[0], WALL);
+  assert.equal(r.lines[4], DOOR);
+  assert.equal(r.lines[13], 0);
+  assert.equal(r.lines.filter((c) => c !== 0).length, px.filter((c) => c !== 0).length);
+});
+
+test('minimap walls: a map scene icon drawn over a mark takes it out of the marks', () => {
+  const scene = wallScene([[0, 0, 1, 0, 1, false]], [[1, 0, 2, 10, 0, false]]);
+  // Loc 2 is a 2x1 thing with a map scene icon reaching back over tile (0,0)'s north edge.
+  const icon = {
+    subWidth: 8,
+    subHeight: 4,
+    drawAt: (x: number, y: number) => {
+      for (let i = 0; i < 2; i++) Rasterizer2D.pixels[y * Rasterizer2D.width + x - 2 + i] = 0x123456;
+    },
+  } as unknown as IndexedSprite;
+  const loader = { load: (id: number) => (id === 2 ? { mapSceneId: 0, sizeX: 1, sizeY: 1 } : { mapSceneId: -1, sizeX: 1, sizeY: 1 }) } as unknown as LocTypeLoader;
+  const r = new MinimapRenderer(loader, [icon]);
+  const px = r.renderMinimap(scene, 0);
+  const row = 12 * 16;
+  assert.deepEqual([0, 1, 2, 3].map((x) => px[row + x]), [0x123456, 0x123456, WALL, WALL]);
+  assert.deepEqual([0, 1, 2, 3].map((x) => r.lines[row + x]), [0, 0, WALL, WALL]);
+});
+
+test('minimap zoomed out: every 1-pixel wall still shows, once', () => {
+  // An 8x8 image: a wall along row 3, a door down column 5, a diagonal, on a grey floor.
+  const width = 8;
+  const height = 8;
+  const pixels = new Int32Array(width * height).fill(0x555555);
+  const lines = new Int32Array(width * height);
+  const put = (x: number, y: number, c: number) => {
+    pixels[y * width + x] = c;
+    lines[y * width + x] = c;
+  };
+  for (let x = 0; x < 8; x++) put(x, 3, WALL);
+  for (let y = 0; y < 3; y++) put(5, y, DOOR);
+  for (let i = 4; i < 8; i++) put(i - 4, i, WALL);
+  const map = { pixels, lines, width, height };
+  for (const off of [0, 0.3, 0.5, 0.9, 1, 1.4]) {
+    // 2 pixels a tile: each screen pixel covers 2 map pixels a side.
+    const shown = (sx: number, sy: number) => minimapSample(map, off + sx * 2, off + sy * 2, 2);
+    const rows = [0, 1, 2, 3].map((sy) => [0, 1, 2, 3].map((sx) => shown(sx, sy)));
+    const wallRows = rows.filter((r) => r.filter((c) => c === WALL).length >= 3).length;
+    assert.equal(wallRows, 1, `the wall shows on one screen row (offset ${off})`);
+    const doorPixels = rows.flat().filter((c) => c === DOOR).length;
+    assert.ok(doorPixels >= 1, `the door shows (offset ${off})`);
+    const flat = rows.flat();
+    assert.ok(flat.includes(0x555555), 'the floor between');
+  }
+  // One sample a screen pixel at the client's own 4 pixels a tile: the pixel it lands on.
+  assert.equal(minimapSample(map, 2.7, 3.2, 1), WALL);
+  assert.equal(minimapSample(map, 2.7, 4.2, 1), 0x555555);
+  // Without the marks (an older image), the plain sample.
+  assert.equal(minimapSample({ pixels, width, height }, 0.2, 2.2, 2), 0x555555);
+  assert.equal(minimapSample(map, -5, -5, 2), 0);
 });

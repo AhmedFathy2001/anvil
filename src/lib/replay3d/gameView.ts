@@ -146,6 +146,8 @@ export interface OwnSample {
   /** The pose (idle/walk/run) seq and frame the client drew them in (newer clips). */
   pose?: number;
   poseFrame?: number;
+  /** The action animation's frame (others' samples). */
+  animFrame?: number;
 }
 
 /**
@@ -160,7 +162,7 @@ export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   if (b.t - a.t > 120 || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
   const k = b.t > a.t ? (ms - a.t) / (b.t - a.t) : 0;
   const turn = ((((b.orientation - a.orientation) % 2048) + 3072) % 2048) - 1024;
-  return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame };
+  return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame, ...(a.animFrame !== undefined ? { animFrame: a.animFrame } : {}) };
 }
 
 export function motionTracks(
@@ -215,6 +217,57 @@ export function motionTracks(
   pointer.sort((a, b) => a.t - b.t);
   clicks.sort((a, b) => a.t - b.t);
   return { views, pointer, clicks, own };
+}
+
+/** Others' samples kept per frame, and actors per sample (the plugin sends at most 15 and 64). */
+const MAX_AF_SAMPLES = 30;
+const MAX_AF_ACTORS = 200;
+
+/**
+ * Where everyone else was drawn on the client frames between ticks (newer recordings: `af`, carried by
+ * the frame after the tick, [[ms after the tick, [index into that tick's actors, x, y, facing, pose,
+ * poseFrame, animFrame]...]...], listing only those that moved, turned or changed pose), by actor key,
+ * with each tick's own recorded spot as an anchor, sorted by time. Actors with no samples are left out
+ * (they keep the movement simulation); `ownAt` reads a track as it reads the player's own.
+ */
+export function othersTracks(frames: readonly (readonly unknown[])[], times: readonly number[]): Map<string, OwnSample[]> {
+  const out = new Map<string, OwnSample[]>();
+  const int = (v: unknown) => typeof v === 'number' && Number.isInteger(v);
+  for (let i = 1; i < frames.length; i++) {
+    const ui = frames[i][5] as { af?: unknown } | null;
+    const before = frames[i - 1][2];
+    if (!ui || typeof ui !== 'object' || !Array.isArray(ui.af) || !Array.isArray(before)) continue;
+    const wall = Number(frames[i][0]) - Number(frames[i - 1][0]);
+    const span = (times[i] ?? 0) - (times[i - 1] ?? 0);
+    for (const sample of ui.af.slice(0, MAX_AF_SAMPLES)) {
+      if (!Array.isArray(sample) || !int(sample[0])) continue;
+      const t = times[i - 1] + (wall > 0 ? Math.min(1, Math.max(0, (sample[0] as number) / wall)) : 1) * span;
+      for (const e of sample.slice(1, 1 + MAX_AF_ACTORS)) {
+        if (!Array.isArray(e) || e.length < 5 || !e.slice(0, 7).every(int)) continue;
+        const a = before[e[0] as number] as unknown[] | undefined;
+        if (!Array.isArray(a) || typeof a[0] !== 'string' || a[0] === 'me') continue;
+        const [, x, y, o, pose, poseFrame, animFrame] = e as number[];
+        // Never further than a long run (a few tiles) from where the tick had it: anything else is a broken or forged sample.
+        if (!(typeof a[2] === 'number' && typeof a[3] === 'number') || Math.max(Math.abs(x - a[2]), Math.abs(y - a[3])) > 8 * 128) continue;
+        let tr = out.get(a[0]);
+        if (!tr) out.set(a[0], (tr = []));
+        tr.push({ t, x, y, orientation: o & 2047, ...(pose >= 0 && poseFrame >= 0 && poseFrame < 1024 ? { pose, poseFrame } : {}), ...(e.length >= 7 && animFrame >= 0 && animFrame < 1024 ? { animFrame } : {}) });
+      }
+    }
+  }
+  // The ticks' own recorded spots anchor each track, keeping the pose drawn around them.
+  frames.forEach((f, i) => {
+    if (!Array.isArray(f[2])) return;
+    for (const a of f[2] as unknown[][]) {
+      const tr = Array.isArray(a) && typeof a[0] === 'string' ? out.get(a[0]) : undefined;
+      if (tr && typeof a[2] === 'number' && typeof a[3] === 'number') tr.push({ t: times[i] ?? 0, x: a[2], y: a[3], orientation: (typeof a[4] === 'number' ? a[4] : 0) & 2047 });
+    }
+  });
+  for (const tr of out.values()) {
+    tr.sort((a, b) => a.t - b.t);
+    for (let i = 1; i < tr.length; i++) if (tr[i].pose === undefined && tr[i - 1].pose !== undefined) tr[i] = { ...tr[i], pose: tr[i - 1].pose, poseFrame: tr[i - 1].poseFrame };
+  }
+  return out;
 }
 
 /** The last index whose `t` is at or before `ms` (0 when none is). */
