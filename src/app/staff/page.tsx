@@ -115,7 +115,7 @@ export default async function StaffOverview() {
       {/* Four numbers, each a link to where it is acted on. The rest of the totals are further down. */}
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi href="/staff/clans" label="Clans with players this week" value={`${activeThisWeek} of ${active.length}`} hint="anyone on the plugin in 7 days" />
-        <Kpi href="/staff/analytics?tab=plugin" label="Players on the plugin" value={plugin ? plugin.now.toLocaleString() : '—'} hint={plugin ? `playing now · ${plugin.day.toLocaleString()} in 24 hours` : 'could not be read'} />
+        <Kpi href="/staff/analytics?tab=plugin" label="Players on the plugin" value={plugin ? plugin.now.toLocaleString() : '—'} hint={plugin ? `playing now, ${plugin.day.toLocaleString()} in 24 hours` : 'could not be read'} />
         <Kpi href="/staff/clans" label="Paying clans" value={String(paying)} hint={`of ${active.length} active`} />
         <Kpi href="/staff/people?supporter=any" label="Supporters" value={supporters == null ? '—' : supporters.toLocaleString()} hint="memberships and gifts in force" />
       </div>
@@ -143,7 +143,7 @@ export default async function StaffOverview() {
                           <ClanLink href={`/staff/clans/${c.id}`} className="font-medium text-gold-light hover:text-gold">
                             {c.name}
                           </ClanLink>
-                          <span className="text-text-muted"> · {c.why}</span>
+                          <span className="text-text-muted">: {c.why}</span>
                         </span>
                         {canWrite && c.hasOwner && <MessageOwnerButton clanId={c.id} clanName={c.name} why={c.why} welcome={c.welcome} last={lastSent[c.id] ?? null} />}
                       </li>

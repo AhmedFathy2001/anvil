@@ -4,16 +4,12 @@ import type { Event, Tile } from '@/lib/types';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import ClanLink from '@/components/ClanLink';
+import { authoringModel } from '@/lib/tileAuthoring';
 import DateRangeField from '@/components/DateRangeField';
 import DateTimePicker from '@/components/DateTimePicker';
 import NumberInput from '@/components/NumberInput';
 import RevealRulesPanel from '../RevealRulesPanel';
 import TierBonusPanel from '../TierBonusPanel';
-import BattleshipSettingsPanel from '../BattleshipSettingsPanel';
-import TerritorySettingsPanel from '../TerritorySettingsPanel';
-import EliminationSettingsPanel from '../EliminationSettingsPanel';
-import SnakesSettingsPanel from '../SnakesSettingsPanel';
-import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
@@ -45,6 +41,8 @@ interface Props {
 export default function SettingsClient({ event, tiles, section, tierBands }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
+  // The tiles page view that sets how tiles open, when the board has one (lib/tileAuthoring).
+  const openingView = (['schedule', 'rotation'] as const).find((v) => authoringModel(currentEvent).views.includes(v)) ?? null;
 
   const [startDate, setStartDate] = useState(() => event.startDate ?? '');
   const [endDate, setEndDate] = useState(() => event.endDate ?? '');
@@ -63,8 +61,6 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   const [tilesRevealAt, setTilesRevealAt] = useState(() => event.tilesRevealAt ?? '');
   const [savingRevealAt, setSavingRevealAt] = useState(false);
   const [revealScheduleMsg, setRevealScheduleMsg] = useState('');
-  const [recomputing, setRecomputing] = useState(false);
-  const [recomputeMsg, setRecomputeMsg] = useState('');
   const [cloning, setCloning] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -92,14 +88,14 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
     editType &&
     (typeMode !== modeKeyFor(currentEvent.format, currentEvent.scoringMode, currentEvent.rules) || typeSize !== currentEvent.boardSize);
   const revealAtDirty = section === 'board' && tilesRevealAt !== (currentEvent.tilesRevealAt ?? '');
-  const inBar = useSaveBar('schedule', 'Dates', datesDirty, () => saveDates(), () => {
+  const inBar = useSaveBar(`${section}:schedule`, 'Dates', datesDirty, () => saveDates(), () => {
     setStartDate(currentEvent.startDate ?? '');
     setEndDate(currentEvent.endDate ?? '');
     setDateError('');
     setEditDates(false);
   });
-  useSaveBar('format', 'Format', typeDirty, () => saveType(), () => setEditType(false));
-  useSaveBar('reveal-at', 'Early reveal time', revealAtDirty, () => saveRevealSchedule(), () => {
+  useSaveBar(`${section}:format`, 'Format', typeDirty, () => saveType(), () => setEditType(false));
+  useSaveBar(`${section}:reveal-at`, 'Early reveal time', revealAtDirty, () => saveRevealSchedule(), () => {
     setTilesRevealAt(currentEvent.tilesRevealAt ?? '');
     setRevealScheduleMsg('');
   });
@@ -293,25 +289,6 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
     }
   }
 
-  async function recomputeCompletions() {
-    setRecomputing(true);
-    setRecomputeMsg('');
-    try {
-      const res = await clanFetch(`/api/events/${event.id}/recompute-completions`, { method: 'POST' });
-      if (res.ok) {
-        const { healed } = await res.json();
-        setRecomputeMsg(healed > 0 ? `Healed ${healed} tile${healed === 1 ? '' : 's'}.` : 'All up to date.');
-        router.refresh();
-      } else {
-        setRecomputeMsg('Failed — try again.');
-      }
-    } catch {
-      setRecomputeMsg('Failed — try again.');
-    } finally {
-      setRecomputing(false);
-    }
-  }
-
   async function cloneEvent() {
     if (
       !(await confirm({
@@ -330,7 +307,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
         const { id } = await res.json();
         router.push(clanUrl(`/admin/events/${id}`));
       } else {
-        notify('Could not clone this event.', 'error');
+        notify('Could not copy this event.', 'error');
       }
     } finally {
       setCloning(false);
@@ -592,26 +569,27 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
         <GameModeWorldsPanel event={currentEvent} />
       </div>
 
-      {/* A game mode's own settings (lib/gameModes), first: it is what this board is. */}
-      {(() => {
-        const mode = gameModeOf(parseEventRules(currentEvent.rules));
-        if (!mode) return null;
-        // Board squares only: combo parts are already out (load.ts), missions are never squares.
-        const boardTileRows = tiles.filter((t) => !t.mission && t.parentTileId == null).map((t) => ({ id: t.id, label: t.label, position: t.position, icon: t.icon }));
-        return (
-          <div id="game-mode" className="scroll-mt-28 rounded-xl">
-            {mode === 'battleship' && <BattleshipSettingsPanel event={currentEvent} tiles={boardTileRows} />}
-            {mode === 'territory' && <TerritorySettingsPanel event={currentEvent} tiles={boardTileRows} />}
-            {mode === 'elimination' && <EliminationSettingsPanel event={currentEvent} tiles={boardTileRows} />}
-            {mode === 'snakes' && <SnakesSettingsPanel event={currentEvent} tiles={boardTileRows} />}
-          </div>
-        );
-      })()}
+      {/* A game mode's own rules have their own section of Settings now (sections.tsx ModeSection). */}
 
       {/* Only renders on reveal-policy boards — a classic board has nothing to schedule. */}
       <div id="opening" className="scroll-mt-28 rounded-xl">
         {/* An elimination's rounds open its tiles (lib/gameModes), so there is no reveal schedule to set. */}
-        {!parseEventRules(currentEvent.rules).elimination && <RevealRulesPanel event={currentEvent} tiles={tiles} />}
+        {/* On a board with a Schedule or Rotation view, that view on the tiles page sets how tiles
+            open, beside the plan it makes. Only a board with neither (a ladder showing everything)
+            sets it here. */}
+        {!parseEventRules(currentEvent.rules).elimination &&
+          (openingView ? (
+            <SettingsCard title="How tiles open" description="When each tile opens, and in what order, is set beside the plan it makes.">
+              <ClanLink
+                href={`/admin/events/${currentEvent.id}/tiles?view=${openingView}#opening`}
+                className="inline-flex min-h-10 items-center rounded-lg border border-card-border px-4 text-sm font-semibold text-foreground transition-colors hover:border-gold/60 hover:text-gold"
+              >
+                {openingView === 'schedule' ? 'Open the Schedule' : 'Open the Rotation'} on Edit tiles &rarr;
+              </ClanLink>
+            </SettingsCard>
+          ) : (
+            <RevealRulesPanel event={currentEvent} tiles={tiles} />
+          ))}
       </div>
 
       {/* Points boards: a bonus per difficulty tier (rules.tierBonus). */}
@@ -627,27 +605,13 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       {section === 'more' && (
       <>
       {/* Maintenance */}
-      <SettingsCard id="clone" title="Run it again, or repair it" description="Copy this event for next time, or re-check completions after a rule change.">
-        <span id="recompute" className="block scroll-mt-28" aria-hidden />
-
+      {/* Recheck all tiles lives on Overview while the event runs (LiveFixPanel), next to what it repairs. */}
+      <SettingsCard id="clone" title="Run it again" description="Copy this event for next time: the same settings, tiles and survey questions, and no teams, players or dates.">
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={recomputeCompletions}
-            disabled={recomputing}
-            title="Re-check every tile's completion — heals tiles that were already at their target before a completion-rule change (e.g. a full item set collected earlier). Only adds; never removes a completion."
-          >
-            {recomputing ? 'Recomputing…' : 'Recompute completions'}
+          <Button onClick={cloneEvent} disabled={cloning}>
+            {cloning ? 'Copying…' : 'Run it again'}
           </Button>
-          <Button
-            onClick={cloneEvent}
-            disabled={cloning}
-            title="Create a new event with the same settings, tiles and survey questions — no teams, players or dates."
-          >
-            {cloning ? 'Cloning…' : 'Clone event'}
-          </Button>
-          {recomputeMsg && <span className="text-xs text-text-muted">{recomputeMsg}</span>}
         </div>
-
       </SettingsCard>
 
       {/* The dangerous corner, on its own so nothing else on the tab sits beside it. */}

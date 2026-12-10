@@ -22,10 +22,12 @@ export const TEAMS_CHANGED = 'anvil:teams-changed';
  * No storage scope: dismissing it on one event dismisses it on all of them, so an admin who knows the
  * job is asked once, not once per event. "Show guide" brings it back.
  */
-export default function EventGuide({ view, teamsView, eventId }: { view: FlowView; teamsView: FlowView; eventId: number }) {
+export default function EventGuide({ view, eventId }: { view: FlowView; eventId: number }) {
   const router = useRouter();
-  // On the Teams tab the strip opens the Teams step while teams are not done (runEventFlow `page`).
-  const onTeams = /\/admin\/events\/\d+\/teams\/?$/.test(usePathname() ?? '');
+  // Overview leads with it; on the working tabs (tiles, players, settings) it was a third bar stacked
+  // over the page's own controls.
+  const path = usePathname() ?? '';
+  const shown = /\/admin\/events\/\d+\/?$/.test(path);
   const starter = useStartNow(eventId, () => router.refresh());
   // "Team everyone up": seat the pool the way the board's Team placement seats a sign-up. The same
   // request the Teams page's own button sends; that page reloads its rosters on TEAMS_CHANGED.
@@ -53,9 +55,10 @@ export default function EventGuide({ view, teamsView, eventId }: { view: FlowVie
       setTeaming(false);
     }
   }
+  if (!shown) return null;
   return (
     <GuidedFlow
-      view={onTeams ? teamsView : view}
+      view={view}
       onCustom={(id) => {
         if (id === 'start') void starter.start();
         if (id === 'team-up') void teamUp();

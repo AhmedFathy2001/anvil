@@ -33,7 +33,7 @@ export interface StatTileIn {
 
 export interface RulesConfigIn {
   trackedDrops?: (DropTile & { partOf?: number | null })[] | null;
-  trackedKills?: KillTile[] | null;
+  trackedKills?: (KillTile & { partOf?: number | null })[] | null;
   trackedValues?: ValueTile[] | null;
   trackedStats?: StatTileIn[] | null;
   completedTiles?: { tileId: number }[] | null;
@@ -152,6 +152,8 @@ export interface KillRule {
   coop?: boolean;
   /** Kills in a row (lib/deathlessStreak): the client says when the player leaves the boss, which breaks it. */
   st?: true;
+  /** Its combo's tile: the parts screenshot on the steps of whichever part is furthest along. */
+  g?: number;
 }
 
 export interface ValueRule {
@@ -473,6 +475,8 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
   }
 
   const kills: Record<string, KillRule[]> = {};
+  // Only real combos group their parts' screenshots (a race's easier option is tagged partOf too).
+  const combos = new Set((cfg.trackedCombos ?? []).map((c) => c.tileId));
   for (const k of cfg.trackedKills ?? []) {
     const compete = isCompeteMeasure(k.compete);
     if (!compete && k.currentAmount >= k.requiredAmount) continue;
@@ -491,6 +495,7 @@ export function buildRuleTable(cfg: RulesConfigIn, opts: RulesOpts = {}): RuleTa
       ...(cap || compete ? { quiet: true } : {}),
       ...((k.coopCredit ?? '').toLowerCase() === 'per-kill' || (k.coopMinMembers ?? 0) > 0 ? { coop: true } : {}),
       ...(k.conditions?.streak ? { st: true as const } : {}),
+      ...(k.partOf && combos.has(k.partOf) && !compete ? { g: k.partOf } : {}),
     };
     for (const target of k.targetNpcs ?? []) {
       for (const key of killTargetKeys(target)) if (!(kills[key] ??= []).includes(rule)) kills[key].push(rule);

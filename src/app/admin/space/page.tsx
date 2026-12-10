@@ -8,6 +8,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import CreatorSettings from '../clan/CreatorSettings';
 import DeleteClan from '../clan/DeleteClan';
 import LookSettings from '../clan/LookSettings';
+import ClanSettingsHeader from '../clan/ClanSettingsHeader';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +25,7 @@ export default async function SpaceSettingsPage() {
   const grant = session ? await clanGrant(clan.id, session.userId) : null;
   return (
     <>
+      <ClanSettingsHeader />
       <CreatorSettings />
       <div className="mt-6">
         <LookSettings name={clan.name} />

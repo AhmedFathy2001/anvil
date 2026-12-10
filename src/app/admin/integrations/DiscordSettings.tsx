@@ -84,11 +84,38 @@ export default function DiscordSettings({
 
   return (
     <div className="space-y-3.5">
-      {botEnabled ? (
-        <p className="text-sm">
-          <span className="text-gold">✓</span> The bot is in your server.
+      {/* What this page is for, before any switch: most clans need only the first line. */}
+      <section className="rounded-xl border border-card-border bg-card-bg p-5">
+        <h2 className="display text-lg font-semibold">What Anvil does in your Discord</h2>
+        <ol className="mt-3 space-y-2 text-sm text-text-muted">
+          <li>
+            <b className="text-foreground">Posts for you.</b> Events, drops, level-ups and results land in the channels you pick. This is
+            the part most {creator ? 'spaces' : 'clans'} want, and the only one you need.
+          </li>
+          {!creator && (
+            <li>
+              <b className="text-foreground">Keeps roles and names in step</b> with your clan ranks, if you switch it on.
+            </li>
+          )}
+          <li>
+            <b className="text-foreground">Gives members commands</b> like /bingo, and a private channel for each team during an event.
+          </li>
+        </ol>
+        <p className="mt-3 text-sm">
+          {botEnabled ? (
+            <>
+              <span className="text-gold">✓</span> The bot is in your server.{' '}
+              <a href="#discord-connection" className="text-text-muted hover:text-gold">
+                Its name, language and invite
+              </a>
+            </>
+          ) : (
+            <span className="text-text-muted">First, connect your server below.</span>
+          )}
         </p>
-      ) : (
+      </section>
+
+      {botEnabled ? null : (
         <section className="border border-card-border rounded-xl p-5 bg-card-bg space-y-4">
           <h2 className="display text-lg font-semibold">Connect your bot</h2>
           <p className="text-sm text-text-muted">
@@ -134,40 +161,6 @@ export default function DiscordSettings({
 
       {botEnabled && (
       <>
-      <h2 className="display text-lg font-semibold pt-6">More settings</h2>
-
-      <FoldSection
-        id="discord-connection"
-        sprite="discord"
-        title="Connection"
-        summary={botEnabled ? 'The bot is in your server. Its name, language and permissions.' : 'The bot’s name, language and invite link.'}
-      >
-        {botEnabled && (
-          <>
-            <p className="text-sm text-text-muted">
-              {creator
-                ? 'One bot connects your channels, checks Discord roles for your entry rules, and makes team channels.'
-                : 'One bot connects your channels, syncs roles and nicknames, and makes team channels.'}{' '}
-              Use the shared Anvil
-              bot or bring your own; either way it has to be <strong className="text-foreground">invited to your server</strong>.
-              The status below says whether it is, and the invite asks Discord for exactly the permissions it needs.
-            </p>
-            <DiscordBotSettings />
-            <Divider />
-          </>
-        )}
-        <BotIdentitySettings />
-        <Divider />
-        <DiscordLanguageSetting />
-        <Divider />
-        <PlainSetting
-          settingKey="discord_invite_url"
-          label="Discord invite link"
-          placeholder="https://discord.gg/your-invite"
-          helpText={`Shown as the Discord link in the top menu and on your ${creator ? 'space' : "clan's"} home page. Hidden when blank.`}
-        />
-      </FoldSection>
-
       <FoldSection
         id="discord-feeds"
         sprite="clue"
@@ -283,6 +276,11 @@ export default function DiscordSettings({
         {!creator && <FeedRulesHint />}
       </FoldSection>
 
+      <div className="pt-6">
+        <h2 className="display text-lg font-semibold">Extras</h2>
+        <p className="text-sm text-text-muted">All optional. Open one when you need it.</p>
+      </div>
+
       <FoldSection
         id="discord-event-posts"
         sprite="casket"
@@ -382,6 +380,38 @@ export default function DiscordSettings({
 
       {/* Last on purpose: pasting channel links by hand is the fallback for a server that can't take
           the bot, not a step anyone should start with. */}
+      <FoldSection
+        id="discord-connection"
+        sprite="discord"
+        title="Bot name, language and invite"
+        summary={botEnabled ? 'The bot is in your server. Its name, language and permissions.' : 'The bot’s name, language and invite link.'}
+      >
+        {botEnabled && (
+          <>
+            <p className="text-sm text-text-muted">
+              {creator
+                ? 'One bot connects your channels, checks Discord roles for your entry rules, and makes team channels.'
+                : 'One bot connects your channels, syncs roles and nicknames, and makes team channels.'}{' '}
+              Use the shared Anvil
+              bot or bring your own; either way it has to be <strong className="text-foreground">invited to your server</strong>.
+              The status below says whether it is, and the invite asks Discord for exactly the permissions it needs.
+            </p>
+            <DiscordBotSettings />
+            <Divider />
+          </>
+        )}
+        <BotIdentitySettings />
+        <Divider />
+        <DiscordLanguageSetting />
+        <Divider />
+        <PlainSetting
+          settingKey="discord_invite_url"
+          label="Discord invite link"
+          placeholder="https://discord.gg/your-invite"
+          helpText={`Shown as the Discord link in the top menu and on your ${creator ? 'space' : "clan's"} home page. Hidden when blank.`}
+        />
+      </FoldSection>
+
       <FoldSection
         id="discord-by-hand"
         sprite="clue"

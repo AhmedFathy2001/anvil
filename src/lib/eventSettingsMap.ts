@@ -4,7 +4,7 @@
 //
 // It only READS: no setting moves, and every link is the same anchor the search box opens.
 
-import { SETTINGS_INDEX, tabHref, tabsFor, type SettingsKind, type SettingsTab } from './eventSettingsTabs.ts';
+import { SETTINGS_INDEX, settingHref, tabHref, tabsFor, type SettingsKind, type SettingsTab } from './eventSettingsTabs.ts';
 
 export interface MapFacts {
   name: string;
@@ -23,6 +23,8 @@ export interface MapFacts {
   /** events.visibility. */
   visibility: string;
   signupsEnabled: boolean;
+  /** events.signups_auto_approve: "Straight in". */
+  signupsAutoApprove?: boolean;
   signupFee: number | null;
   teamPlacement: string;
   teamCount: number | null;
@@ -91,15 +93,19 @@ function valueFor(id: string, f: MapFacts): string | null {
       return f.worldModeCount > 0 ? `${f.worldModeCount} game ${f.worldModeCount === 1 ? 'mode' : 'modes'} count` : 'Main game only';
     case 'access':
       return f.visibility === 'public' ? 'Public' : f.visibility === 'invited' ? 'Invited only' : 'Your clan';
-    case 'signups':
-      return `${f.signupsEnabled ? 'Sign-up form on' : 'No sign-up form'}, ${f.signupFee ? `${f.signupFee.toLocaleString('en-US')} gp fee` : 'no fee'}`;
-    case 'teams':
+    case 'who-gets-added':
+      return f.signupsEnabled ? 'Sign-up form on' : 'No sign-up form';
+    case 'straight-in':
+      return !f.signupsEnabled ? null : f.signupsAutoApprove ? 'No, straight in' : 'Yes';
+    case 'fee':
+      return f.signupFee ? `${f.signupFee.toLocaleString('en-US')} gp` : 'Free';
+    case 'placement':
       return `${PLACEMENT_WORDS[f.teamPlacement] ?? 'Host drafts'}${f.teamPlacement === 'auto' ? `, ${f.teamCount ?? 4} teams` : ''}`;
     case 'event-chat':
       return f.chatEnabled ? 'On' : 'Off';
     case 'team-chats':
       return f.staffReadTeamChats ? 'Yes' : 'No, team chats are private';
-    case 'pause-chat':
+    case 'chat-moderation':
       return f.chatEnabled ? (f.chatPaused ? 'Paused' : 'Open') : null;
     case 'chat-feed':
       return f.chatFeed ? 'On' : 'Off';
@@ -109,7 +115,7 @@ function valueFor(id: string, f: MapFacts): string | null {
 }
 
 /** Settings entries a host expects to see on the map (the rest are searchable, but add only noise). */
-const ELSEWHERE_ON_MAP = ['signups', 'teams', 'discord', 'payouts', 'prizes', 'survey'];
+const ELSEWHERE_ON_MAP = ['signups', 'players', 'discord', 'payouts', 'prizes', 'survey'];
 
 export function settingsMap(eventId: number, kind: SettingsKind, facts: MapFacts): MapGroup[] {
   const tabs = tabsFor(kind);
@@ -121,7 +127,7 @@ export function settingsMap(eventId: number, kind: SettingsKind, facts: MapFacts
       if (e.only && !e.only(kind)) continue;
       const t: SettingsTab = typeof e.tab === 'function' ? e.tab(kind) : e.tab;
       if (t !== tab.key) continue;
-      rows.push({ id: e.id, label: e.label, value: valueFor(e.id, facts), href: `${tabHref(eventId, tab.key)}#${e.id}`, elsewhere: false });
+      rows.push({ id: e.id, label: e.label, value: valueFor(e.id, facts), href: settingHref(eventId, e.id), elsewhere: false });
     }
     if (rows.length > 0) groups.push({ key: tab.key, label: tab.label, blurb: tab.blurb, href: tabHref(eventId, tab.key), rows });
   }

@@ -46,10 +46,12 @@ test('rows carry the current value', () => {
   assert.equal(rows.schedule, '2026-11-20 to no end date');
   assert.equal(rows.reveal, 'Hidden until the start');
   assert.equal(rows.access, 'Your clan');
-  assert.equal(rows.signups, 'Sign-up form on, 2,000,000 gp fee');
-  assert.equal(rows.teams, 'Even split, 4 teams');
+  assert.equal(rows['who-gets-added'], 'Sign-up form on');
+  assert.equal(rows['straight-in'], 'Yes');
+  assert.equal(rows.fee, '2,000,000 gp');
+  assert.equal(rows.placement, 'Even split, 4 teams');
   assert.equal(rows['event-chat'], 'On');
-  assert.equal(rows['pause-chat'], 'Open');
+  assert.equal(rows['chat-moderation'], 'Open');
   assert.equal(rows['chat-feed'], 'Off');
   assert.equal(rows['team-chats'], 'Yes');
 });
@@ -64,7 +66,7 @@ test('no dates reads as no dates, a dated reveal names the date', () => {
 test('links are the same anchors the search uses; nothing is invented or dropped', () => {
   const rows = settingsMap(7, clan, facts).flatMap((g) => g.rows.filter((r) => !r.elsewhere));
   assert.ok(rows.every((r) => r.href.startsWith('/admin/events/7/settings') && r.href.includes('#')));
-  assert.ok(rows.find((r) => r.id === 'reveal')!.href.endsWith('/settings/board#reveal'));
+  assert.ok(rows.find((r) => r.id === 'reveal')!.href.endsWith('/settings#reveal'));
   // Every in-Settings entry the host can have appears once.
   const expected = SETTINGS_INDEX.filter((e) => !e.elsewhere && !e.clanPath && (!e.only || e.only(clan)) && tabsFor(clan).some((t) => t.key === (typeof e.tab === 'function' ? e.tab(clan) : e.tab)));
   assert.equal(rows.length, expected.length);

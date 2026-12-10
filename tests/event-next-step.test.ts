@@ -28,7 +28,7 @@ const base: NextStepInput = {
 test('build walks tiles → sign-ups → teams → dates → start, in that order', () => {
   assert.equal(nextStep({ ...base, tileCount: 0 }).action.kind === 'link' && (nextStep({ ...base, tileCount: 0 }).action as { tab: string }).tab, 'tiles');
   assert.match(nextStep({ ...base, tileCount: 20 }).title, /Add 5 more tiles/);
-  assert.equal((nextStep({ ...base, pendingSignups: 3 }).action as { tab: string }).tab, 'signups');
+  assert.equal((nextStep({ ...base, pendingSignups: 3 }).action as { tab: string }).tab, 'players');
   assert.equal(nextStep({ ...base, signupCount: 0, teamCount: 0, assignedPlayers: 0 }).title, 'Share the sign-up link');
   assert.equal(nextStep({ ...base, teamCount: 0, assignedPlayers: 0 }).title, 'Make the teams');
   assert.equal(nextStep({ ...base, startDate: null }).title, 'Pick the dates');
@@ -88,5 +88,5 @@ test('auto-balance with sign-ups but nobody on a team: the action teams them up'
   // Solo placement: each player gets their own entry.
   assert.match(nextStep({ ...base, placement: 'solo', signupCount: 1, teamCount: 0, assignedPlayers: 0 }).body, /1 person has signed up .* own entry/);
   // A hand-built board still links to the Teams page.
-  assert.deepEqual(nextStep({ ...base, placement: 'draft', signupCount: 5, teamCount: 0, assignedPlayers: 0 }).action, { kind: 'link', label: 'Make teams', tab: 'teams' });
+  assert.deepEqual(nextStep({ ...base, placement: 'draft', signupCount: 5, teamCount: 0, assignedPlayers: 0 }).action, { kind: 'link', label: 'Make teams', tab: 'players' });
 });

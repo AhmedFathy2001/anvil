@@ -90,6 +90,7 @@ export function ProofsToCheck({
   teamNameById,
   onChange,
   allHref,
+  onOpenTile,
 }: {
   eventId: number;
   submissions: Submission[];
@@ -98,6 +99,8 @@ export function ProofsToCheck({
   onChange: () => void;
   /** The board's "All proofs" feed. Unflagged proofs count on their own; this is where they're browsed. */
   allHref?: string;
+  /** Open the proof's tile (the staff tile drawer), where its other credits and the teams are. */
+  onOpenTile?: (tileId: number) => void;
 }) {
   const { ask, notify } = useDialog();
   // Ids with a request in flight, and ids already handled. The ref is the guard (state lags a click
@@ -113,6 +116,13 @@ export function ProofsToCheck({
     .filter((s) => s.flaggedReason && !handled.has(s.id))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   if (flagged.length === 0) {
+    if (onOpenTile) {
+      return (
+        <section id="proofs" className="scroll-mt-24">
+          <p className="text-sm text-text-muted">No proofs need a look. Open any tile on the board to see its proofs.</p>
+        </section>
+      );
+    }
     return allHref ? (
       <p className="text-sm text-text-muted">
         No proofs need checking.{' '}
@@ -268,9 +278,15 @@ export function ProofsToCheck({
                 <span className="w-28 h-16 shrink-0 rounded-md item-slot text-[11px] text-text-dim">no image</span>
               )}
               <div className="flex-1 min-w-[200px]">
-                <div className="font-semibold">{tileName(s.tileId)}</div>
+                {onOpenTile ? (
+                  <button type="button" onClick={() => onOpenTile(s.tileId)} className="font-semibold hover:text-gold hover:underline text-left">
+                    {tileName(s.tileId)}
+                  </button>
+                ) : (
+                  <div className="font-semibold">{tileName(s.tileId)}</div>
+                )}
                 <div className="text-sm text-text-muted mt-0.5">
-                  {s.creditPlayerName || s.uploaderName || 'Someone'} · {teamNameById[s.teamId] ?? 'Team'} ·{' '}
+                  {s.creditPlayerName || s.uploaderName || 'Someone'} for {teamNameById[s.teamId] ?? 'Team'},{' '}
                   {new Date(s.createdAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </div>
                 <div className="text-sm text-yellow-400 mt-1">{FLAG_TEXT[s.flaggedReason!] ?? 'Flagged for a look'}</div>

@@ -1926,6 +1926,13 @@
       "when": 1797008800000,
       "tag": "0343_replay_streams",
       "breakpoints": true
+    },
+    {
+      "idx": 341,
+      "version": "7",
+      "when": 1797012000000,
+      "tag": "0344_signups_straight_in",
+      "breakpoints": true
     }
   ]
 }

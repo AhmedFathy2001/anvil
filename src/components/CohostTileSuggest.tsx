@@ -96,7 +96,7 @@ export default function CohostTileSuggest({ eventId, hostName, explainClosed = f
               {busy ? 'Sending…' : `Suggest to ${hostName}`}
             </button>
           </div>
-          {sent && <p className="text-[13px] text-accent-green-light">Sent. {hostName} sees it on their Tiles tab.</p>}
+          {sent && <p className="text-[13px] text-accent-green-light">Sent. {hostName} sees it on their Edit tiles tab.</p>}
           {error && <p className="text-[13px] text-accent-red">{error}</p>}
         </div>
       )}

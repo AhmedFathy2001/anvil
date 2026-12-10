@@ -4,7 +4,7 @@ import ClanLink from '@/components/ClanLink';
 import { verifyAdminOrModerator } from '@/lib/auth';
 import { clanHref } from '@/lib/clanPath';
 import { requireEventForPage } from '@/lib/eventScope';
-import ProofFeedClient from '../../events/[eventId]/proofs/ProofFeedClient';
+import ProofFeedClient from './ProofFeedClient';
 import { idParam } from '@/lib/routeIds';
 
 export const dynamic = 'force-dynamic';

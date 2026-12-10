@@ -119,7 +119,7 @@ const SLOT_HINTS: Record<ChannelSlot, string> = { chat: 'Where to talk about it'
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: string | null }) {
+export default function ClanEventsClient({ prefillDay = null, formOnly = false, editId = null }: { prefillDay?: string | null; formOnly?: boolean; editId?: number | null }) {
   const clanUrl = useClanUrl();
   const [events, setEvents] = useState<Ev[] | null>(null);
   const [form, setForm] = useState<Form>(BLANK);
@@ -154,6 +154,16 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
       .then((d: { enabled?: boolean; channels?: LinkableChannel[] }) => setDiscord({ enabled: !!d.enabled, channels: d.channels ?? [] }))
       .catch(() => setDiscord({ enabled: false, channels: [] }));
   }, []);
+
+  // Opened to edit one (its page's "Edit details"): fill the form once the list is in.
+  const [editOpened, setEditOpened] = useState(false);
+  useEffect(() => {
+    if (editOpened || editId == null || !events) return;
+    const ev = events.find((e) => e.id === editId);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot: open the asked-for event in the form
+    setEditOpened(true);
+    if (ev) edit(ev);
+  }, [events, editId, editOpened]);
 
   function pickChannel(slot: ChannelSlot, id: string) {
     const picked = discord?.channels.find((c) => c.id === id);
@@ -260,6 +270,11 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
         if (q && !q.ok) setError('Scheduled, but the questions didn’t save — add them from “Sign-ups & more”.');
       }
     }
+    // Opened as the New event form (admins list clan events on Events): back to that list.
+    if (formOnly) {
+      window.location.assign(clanUrl('/admin/events'));
+      return;
+    }
     setBusy(false);
     setForm(BLANK);
     setEditing(null);
@@ -313,6 +328,10 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
   async function cancel(ev: Ev) {
     if (!window.confirm(`Call off “${ev.title}”${ev.repeat === 'weekly' ? ' (every week)' : ''}? Its Discord post will say it’s cancelled.`)) return;
     await clanFetch(`/api/admin/clan-events/${ev.id}`, { method: 'DELETE' });
+    if (formOnly) {
+      window.location.assign(clanUrl('/admin/events'));
+      return;
+    }
     if (editing === ev.id) {
       setEditing(null);
       setForm(BLANK);
@@ -322,7 +341,8 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
 
   const label = 'mb-1 block text-xs font-medium text-text-muted';
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className={formOnly ? 'max-w-xl' : 'grid gap-6 lg:grid-cols-[1fr_380px]'}>
+      {!formOnly && (
       <section className="rounded-xl border border-card-border bg-card-bg p-5">
         <h2 className="mb-3 flex items-center gap-2 text-lg font-semibold text-gold">
           <span className="h-5 w-1 bg-gold" /> Coming up
@@ -363,11 +383,14 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
           </ul>
         )}
       </section>
+      )}
 
       <form onSubmit={save} className="space-y-3 rounded-xl border border-card-border bg-card-bg p-5">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-gold">
-          <span className="h-5 w-1 bg-gold" /> {editing ? 'Edit clan event' : 'New clan event'}
-        </h2>
+        {!formOnly && (
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-gold">
+            <span className="h-5 w-1 bg-gold" /> {editing ? 'Edit clan event' : 'New clan event'}
+          </h2>
+        )}
         <div>
           <label className={label}>Name</label>
           <Input value={form.title} onChange={(e) => set('title', e.target.value)} placeholder="Sunday Nex mass" maxLength={80} required />
@@ -615,6 +638,15 @@ export default function ClanEventsClient({ prefillDay = null }: { prefillDay?: s
               className="rounded border border-card-border px-4 py-2 text-sm text-text-muted hover:text-foreground"
             >
               Cancel edit
+            </button>
+          )}
+          {formOnly && editing && events?.some((e) => e.id === editing) && (
+            <button
+              type="button"
+              onClick={() => void cancel(events.find((e) => e.id === editing)!)}
+              className="ml-auto rounded px-4 py-2 text-sm text-text-muted hover:text-red-400"
+            >
+              Call off
             </button>
           )}
         </div>

@@ -131,8 +131,8 @@ export default function MissionAdminPanel({
           <>
             Hidden objectives you drop mid-event, scored separately from the board.{' '}
             {enabled
-              ? 'Now flag the tiles you want as missions on the Tiles tab.'
-              : 'Turn them on here, then flag tiles as missions on the Tiles tab.'}
+              ? 'Now flag the tiles you want as missions on Edit tiles.'
+              : 'Turn them on here, then flag tiles as missions on Edit tiles.'}
           </>
         ) : (
           <>

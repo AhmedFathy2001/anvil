@@ -29,6 +29,7 @@ import EarlyBirdBadge from '@/components/EarlyBirdBadge';
 import LaterPrice from '@/components/LaterPrice';
 import PlanTrialPanel from '@/components/PlanTrialPanel';
 import PlanPayers from './PlanPayers';
+import ClanSettingsHeader from '../clan/ClanSettingsHeader';
 import AskToPay from './AskToPay';
 import { openPayRequests, payRequestStatesFor } from '@/lib/planPayRequests';
 import { canAskToPay } from '@/lib/planPayRequestRules';
@@ -139,13 +140,8 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="max-w-4xl">
-      <header className="mb-8">
-        <h1 className="display display-lg text-4xl font-semibold leading-tight sm:text-[44px]">Plan and billing</h1>
-        <p className="mt-2 max-w-[66ch] text-[15px] leading-relaxed text-text-muted">
-          Anvil is a free, indie project. It&rsquo;s free for clans up to {freeCap} members, and bigger clans keep it
-          running for everyone else.
-        </p>
-      </header>
+      <ClanSettingsHeader />
+      <p className="-mt-4 mb-6 max-w-[66ch] text-sm text-text-muted">Free for clans up to {freeCap} members.</p>
 
       <section id="plan-usage" className="scroll-mt-24 rounded-xl border border-card-border bg-card-bg p-5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

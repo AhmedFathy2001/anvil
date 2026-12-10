@@ -119,7 +119,7 @@ export default function ProposalReviewClient({ id, origin }: { id: number; origi
           {p.reviewNote ? ` — ${p.reviewNote}` : ''}
           {p.resultGuideId && (
             <>
-              {' · '}
+              {', '}
               <ClanLink href={`/staff/guides/${p.resultGuideId}`} className="text-gold hover:underline">
                 Open the guide
               </ClanLink>

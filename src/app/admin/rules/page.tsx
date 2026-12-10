@@ -16,7 +16,7 @@ export default async function RulesPage() {
   if (!(await verifyAdmin())) redirect(await clanHref('/admin/dashboard'));
   return (
     <div>
-      <ClanSettingsHeader isAdmin />
+      <ClanSettingsHeader />
       <div className="max-w-3xl">
         <RulesSettings />
       </div>
