@@ -34,25 +34,33 @@ export function frameCam(f: readonly unknown[]): GameView | null {
   const [yaw, pitch, scale, width, height, camX, camY, camZ] = c as number[];
   if (scale <= 0 || width <= 0 || height <= 0) return null;
   const v: GameView = { yaw, pitch, scale, width, height };
-  if (c.length >= 8) Object.assign(v, { camX, camY, camZ });
+  // A spot at the world's corner is the client before it placed its camera (logging in): no spot.
+  if (c.length >= 8 && (camX !== 0 || camY !== 0)) Object.assign(v, { camX, camY, camZ });
   return v;
 }
 
 /**
- * The view at each tick: the last recorded one, else the fixed-mode default. Newer clients report
- * yaw and pitch at 8x the precision (yaw 0-16383): a replay with any yaw over 2047 or pitch over 511
- * is in those units throughout, and comes back in 2048 units.
+ * The view at each tick: the last recorded one (before the first, the first: a recording can start
+ * before the client has placed its camera), else the fixed-mode default. Newer clients report yaw and
+ * pitch at 8x the precision (yaw 0-16383): a replay with any yaw over 2047 or pitch over 511 is in
+ * those units throughout, and comes back in 2048 units.
  */
 export function gameViews(frames: readonly (readonly unknown[])[]): GameView[] {
   const raw = frames.map(frameCam);
   const fine = raw.some((v) => v && (v.yaw > 2047 || v.pitch > 511));
-  let v = FIXED_VIEW;
-  return raw.map((c) => (v = c ? (fine ? { ...c, yaw: c.yaw / 8, pitch: c.pitch / 8 } : c) : v));
+  const norm = (c: GameView) => (fine ? { ...c, yaw: c.yaw / 8, pitch: c.pitch / 8 } : c);
+  const first = raw.find((c) => c);
+  let v = first ? norm(first) : FIXED_VIEW;
+  return raw.map((c) => (v = c ? norm(c) : v));
 }
 
-/** Between two ticks' views (`f` 0-1): angles the short way round, the rest straight. */
+/** The camera moved further than this between two samples (world units, 16 tiles): it cut (a teleport, a new instance), it didn't travel. */
+const CAMERA_CUT = 16 * 128;
+
+/** Between two ticks' views (`f` 0-1): angles the short way round, the rest straight; a cut is not slid across. */
 export function viewBetween(a: GameView, b: GameView, f: number): GameView {
   if (a === b || f <= 0) return a;
+  if (a.camX != null && b.camX != null && Math.max(Math.abs(b.camX - a.camX), Math.abs(b.camY! - a.camY!)) > CAMERA_CUT) return f < 1 ? a : b;
   let dy = (((b.yaw - a.yaw) % 2048) + 2048) % 2048;
   if (dy > 1024) dy -= 2048;
   const l = (x: number, y: number) => x + (y - x) * f;
@@ -198,7 +206,12 @@ export function motionTracks(
     const t = at(i, s[8]);
     const base = ticks[i - 1] ?? ticks[i];
     const k = fine ? 8 : 1;
-    views.push({ t, v: { ...base, yaw: s[0] / k, pitch: s[1] / k, scale: s[2], camX: s[3], camY: s[4], camZ: s[5] } });
+    // A client frame before the camera was placed (logging in: no zoom, no spot) says nothing.
+    if (s[2] > 0) {
+      const v: GameView = { yaw: s[0] / k, pitch: s[1] / k, scale: s[2], width: base.width, height: base.height };
+      if (s[3] !== 0 || s[4] !== 0) Object.assign(v, { camX: s[3], camY: s[4], camZ: s[5] });
+      views.push({ t, v });
+    }
     if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
     if (s.length >= 12 && s[9] >= 0 && s[10] >= 0)
       own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
