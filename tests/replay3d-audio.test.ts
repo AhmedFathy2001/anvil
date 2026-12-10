@@ -7,9 +7,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { SoundBank } from '../src/lib/replay3d/audio/bank.ts';
-import { areaFalloff, cueGain, meAt, musicAt, readReplaySound, readVolume, soundIds, SOUNDS_PER_TICK_MAX, trackStartAt } from '../src/lib/replay3d/audio/cues.ts';
+import { areaFalloff, cueGain, meAt, musicAt, readReplaySound, readVolume, soundIds, SOUNDS_PER_TICK_MAX, trackOfRow, trackStartAt } from '../src/lib/replay3d/audio/cues.ts';
 import { renderSong, songNotes } from '../src/lib/replay3d/audio/music.ts';
-import { parsePrefs, DEFAULT_PREFS } from '../src/lib/replay3d/audio/prefs.ts';
+import { parsePrefs, DEFAULT_PREFS, resolveHeard } from '../src/lib/replay3d/audio/prefs.ts';
 import { loopEffect, LOOPED_MAX_MS, synthesizeEffect, SYNTH_RATE, type SynthPcm } from '../src/lib/replay3d/audio/synth.ts';
 import { parseMidi, trackToMidi } from '../src/lib/replay3d/audio/track.ts';
 import { encodeWav, levels } from '../src/lib/replay3d/audio/wav.ts';
@@ -164,7 +164,8 @@ function withSound(): unknown[][] {
   });
   const ui = (i: number) => frames[i][5] as Record<string, unknown>;
   const meRow = FIXTURE_REPLAY.frames[0][2].find((a) => a[0] === 'me')!;
-  ui(0).mus = [76, 50, 100, [64, 127]];
+  // Row 2777 of the music table plays track 76. Music full, sounds full, area half, master half.
+  ui(0).mus = [2777, 255, 127, 64, 50];
   ui(1).snd = [
     [2500, 0, 1, -1, -1, 0],
     [2501, 10, 2, meRow[2] + 3 * 128, meRow[3], 8],
@@ -172,8 +173,8 @@ function withSound(): unknown[][] {
   // Junk that must be dropped: bad id, bad delay, area without coordinates, not an array.
   ui(2).snd = [[-5, 0, 1], [70000, 0, 1], [10, -1, 1], [11, 0, 1, 5], 'x', [12, 1e9, 1e9, -1, -1, 0]];
   ui(3).snd = Array.from({ length: 80 }, (_, i) => [100 + i, 0, 1, -1, -1, 0]);
-  ui(5).mus = [-1, 50, 100, 100];
-  ui(7).mus = [-1, 20, 0, 0];
+  ui(5).mus = [-1, 255, 127, 127, 100];
+  ui(7).mus = [-1, 51, 0, 0, 100];
   return frames;
 }
 
@@ -195,13 +196,24 @@ test('cues: snd and mus are read, checked and capped; positions and volumes come
   assert.equal(s.cues.filter((c) => c.tick === 3).length, SOUNDS_PER_TICK_MAX);
   // Sorted by start time.
   for (let i = 1; i < s.cues.length; i++) assert.ok(s.cues[i].at >= s.cues[i - 1].at);
-  // Music: track 76 at half music volume, area volume 64/127; then no track; then volumes change.
+  // Music: track 76; then no track; then volumes change. Recorded as sent, 0..1 on each scale.
   assert.equal(s.music.length, 3);
+  assert.deepEqual(s.music[0], { at: 0, track: 76, music: 1, sound: 1, areaSound: 64 / 127, master: 0.5 });
+  assert.equal(s.music[2].music, 51 / 255);
+  // By default everything plays at full volume, whatever the player had set.
+  assert.equal(s.heard, false);
+  assert.deepEqual(musicAt(s, 0), { at: 0, track: 76, music: 1, sound: 1, areaSound: 1, master: 1 });
+  assert.equal(musicAt(s, 99_999).sound, 1);
+  // As the player heard it: the recorded volumes, each times master.
+  s.heard = true;
   assert.equal(musicAt(s, 0).track, 76);
   assert.equal(musicAt(s, 0).music, 0.5);
-  assert.ok(Math.abs(musicAt(s, 0).areaSound - 64 / 127) < 1e-9);
+  assert.ok(Math.abs(musicAt(s, 0).areaSound - (64 / 127) * 0.5) < 1e-9);
   assert.equal(musicAt(s, 3000).track, -1);
+  assert.equal(musicAt(s, 3000).music, 1, 'master back to 100');
   assert.equal(musicAt(s, 99_999).sound, 0);
+  assert.ok(Math.abs(musicAt(s, 99_999).music - 51 / 255) < 1e-9);
+  s.heard = false;
   assert.equal(trackStartAt(s, 2000), 0);
   assert.deepEqual(soundIds(s).tracks, [76]);
   assert.ok(soundIds(s).effects.includes(2500));
@@ -219,20 +231,47 @@ test('cues: replays without sound, or with junk where the map should be, read as
   assert.equal(junk.music.length, 0);
 });
 
-test('cues: volumes read as percentages, raw client scales, or [value, scale]', () => {
-  assert.equal(readVolume(0), 0);
-  assert.equal(readVolume(100), 1);
-  assert.equal(readVolume(127), 1);
-  assert.equal(readVolume(255), 1);
-  assert.equal(readVolume(50), 0.5);
-  assert.equal(readVolume([0, 4]), 1, 'five-step scale: 0 is loudest');
-  assert.equal(readVolume([4, 4]), 0, 'five-step scale: 4 is off');
-  assert.equal(readVolume([2, 4]), 0.5);
-  assert.equal(readVolume([64, 128]), 0.5);
-  assert.equal(readVolume(256), null);
-  assert.equal(readVolume(-1), null);
-  assert.equal(readVolume([5, 4]), null);
-  assert.equal(readVolume('50'), null);
+test('cues: volumes read on the scale the plugin sends each on; music table rows map to tracks', () => {
+  assert.equal(readVolume(0, 255), 0);
+  assert.equal(readVolume(255, 255), 1);
+  assert.equal(readVolume(127, 127), 1);
+  assert.equal(readVolume(50, 100), 0.5);
+  assert.equal(readVolume(128, 127), null);
+  assert.equal(readVolume(-1, 100), null);
+  assert.equal(readVolume(1.5, 100), null);
+  assert.equal(readVolume('50', 100), null);
+  assert.equal(readVolume([2, 4], 100), null, 'no step scale');
+  assert.equal(trackOfRow(2777), 76, 'Harmony');
+  assert.equal(trackOfRow(-1), -1);
+  assert.equal(trackOfRow(123_456), -1, 'a row not in the table: no music');
+  // A track id sent where a row belongs isn't taken as a track.
+  const s = readReplaySound([[0, 0, [], [], [], { mus: [999_999, 255, 127, 127, 100] }]]);
+  assert.equal(s.music[0].track, -1);
+  // Junk volumes carry the last good one (full before any).
+  const j = readReplaySound([
+    [0, 0, [], [], [], { mus: [2777, 128, 64, 'x', 200] }],
+    [600, 0, [], [], [], { mus: [2777, -4, 1e9, 64, 50] }],
+  ]);
+  assert.deepEqual(
+    j.music.map((m) => [m.music, m.sound, m.areaSound, m.master]),
+    [
+      [128 / 255, 64 / 127, 1, 1],
+      [128 / 255, 64 / 127, 64 / 127, 0.5],
+    ],
+  );
+});
+
+test('cues: heard or full follows the viewer once they pick, else the owner', () => {
+  assert.equal(resolveHeard({ heard: null }, true), true);
+  assert.equal(resolveHeard({ heard: null }, false), false);
+  assert.equal(resolveHeard({ heard: false }, true), false);
+  assert.equal(resolveHeard({ heard: true }, false), true);
+  const s = readReplaySound(withSound());
+  const ui = s.cues.find((c) => c.id === 2500)!;
+  s.heard = true;
+  assert.equal(cueGain(s, ui, ui.at), 0.5, 'sound volume 127 of 127, master 50');
+  s.heard = false;
+  assert.equal(cueGain(s, ui, ui.at), 1);
 });
 
 test('cues: area sounds fall off with distance the way the client does, and follow the player', () => {
@@ -249,7 +288,10 @@ test('cues: area sounds fall off with distance the way the client does, and foll
   assert.equal(cueGain(s, ui, ui.at), 1, 'interface sounds at the sound volume');
   const near = s.cues.find((c) => c.id === 2501)!;
   const g = cueGain(s, near, near.at);
-  assert.ok(g > 0 && g < 64 / 127, `area gain ${g}`);
+  assert.ok(g > 0 && g < 1, `area gain ${g}`);
+  s.heard = true;
+  const heard = cueGain(s, near, near.at);
+  assert.ok(Math.abs(heard - g * (64 / 127) * 0.5) < 1e-9, `heard area gain ${heard}`);
 });
 
 // ── Export plan ──────────────────────────────────────────────────────────────────────────────────
@@ -288,6 +330,9 @@ test('export: effects land through the time map (slowed: later and at the slow r
 test('prefs: stored settings are checked field by field', () => {
   assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(parsePrefs({ master: 7, muted: 'yes', effects: -1, music: 0.3, musicInExport: false }), { ...DEFAULT_PREFS, master: 1, effects: 0, music: 0.3, musicInExport: false });
+  assert.equal(parsePrefs({}).heard, null, 'not picked: the owner decides');
+  assert.equal(parsePrefs({ heard: true }).heard, true);
+  assert.equal(parsePrefs({ heard: 'yes' }).heard, null);
 });
 
 test('wav: a mono 16-bit file with the right header and length', () => {

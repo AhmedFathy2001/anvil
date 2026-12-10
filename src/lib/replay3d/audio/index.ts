@@ -10,7 +10,7 @@ import type { ReplayCache } from '../cache';
 import { SoundBank } from './bank';
 import { hasSound, readReplaySound, soundIds, type ReplaySound } from './cues';
 import { ReplayAudio, type AudioClock } from './engine';
-import { getSoundPrefs, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 
 export { SoundBank, AUDIO_IDX } from './bank';
 export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
@@ -19,12 +19,14 @@ export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
 export { encodeWav, levels } from './wav';
-export { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, parsePrefs, setSoundPrefs, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+export { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setSoundPrefs, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 
 export interface ReplayAudioHandle {
   sound: ReplaySound;
   bank: SoundBank;
   engine: ReplayAudio;
+  /** The replay's owner's choice: heard as they heard it (their in-game volumes) by default. */
+  ownerHeard: boolean;
   /** Settles when the replay's effects and tracks have been fetched (and the first track rendered). */
   ready: Promise<void>;
   dispose(): void;
@@ -33,19 +35,25 @@ export interface ReplayAudioHandle {
 /**
  * Sound for a loaded replay, following `clock` (a Playback): reads its cues, fetches their groups in
  * the background (the picture never waits for them) and plays along at the page's sound settings
- * (prefs.ts), following them as they change. Null when the replay recorded no sound.
+ * (prefs.ts), following them as they change. `ownerHeard`: the owner's "Sound in my replays" choice
+ * (the replay JSON's `sound` is 'heard'), used unless the viewer picked for themselves. Null when the
+ * replay recorded no sound.
  */
 export function startReplayAudio(
   frames: readonly (readonly unknown[])[],
   clock: AudioClock & { ticks: number; tickTime(i: number): number },
   cache: ReplayCache,
+  ownerHeard = false,
 ): ReplayAudioHandle | null {
   const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
   const sound = readReplaySound(frames, times);
   if (!hasSound(sound)) return null;
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
-  const apply = (p: SoundPrefs) => engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, music: p.music });
+  const apply = (p: SoundPrefs) => {
+    sound.heard = resolveHeard(p, ownerHeard);
+    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, music: p.music });
+  };
   apply(getSoundPrefs());
   const unsub = subscribeSoundPrefs(apply);
   const abort = new AbortController();
@@ -60,6 +68,7 @@ export function startReplayAudio(
     sound,
     bank,
     engine,
+    ownerHeard,
     ready,
     dispose() {
       abort.abort();

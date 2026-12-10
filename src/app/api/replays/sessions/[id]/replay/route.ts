@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 
+import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { sessionWindow } from '@/lib/replaySession';
 
 import { noStore, notFound, sessionGate } from '../../gate';
@@ -15,6 +16,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const g = await sessionGate(request, 'sessions-read', 60, params);
   if (g instanceof NextResponse) return g;
   const q = new URL(request.url).searchParams;
-  const w = await sessionWindow(g.userId, g.id, Number(q.get('from') ?? 0), Number(q.get('to') ?? 0));
-  return w ? NextResponse.json(w.replay, { headers: noStore }) : notFound();
+  const [w, sound] = await Promise.all([sessionWindow(g.userId, g.id, Number(q.get('from') ?? 0), Number(q.get('to') ?? 0)), replaySoundModeOf(g.userId)]);
+  return w ? NextResponse.json({ ...w.replay, sound }, { headers: noStore }) : notFound();
 }

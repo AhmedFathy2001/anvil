@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import Slider from '@/components/Slider';
 import Switch from '@/components/Switch';
-import { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, setSoundPrefs, subscribeSoundPrefs } from '@/lib/replay3d/audio/prefs';
+import { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, resolveHeard, setSoundPrefs, subscribeSoundPrefs } from '@/lib/replay3d/audio/prefs';
 
 const getServer = () => DEFAULT_PREFS;
 
@@ -22,11 +22,22 @@ function Speaker({ muted, size = 16 }: { muted: boolean; size?: number }) {
 }
 
 /**
- * The replay's sound controls: mute and master volume, and with `lanes` a panel for the game sound
- * and music volumes and whether the music goes into exported videos. One setting for the whole site
- * in this browser (lib/replay3d/audio/prefs); every playing replay follows it.
+ * The replay's sound controls: mute and master volume, and a panel with "As the player heard it"
+ * (`heardDefault`: the replay owner's choice, shown until the viewer flips it) and, with `lanes`, the
+ * game sound and music volumes and whether the music goes into exported videos. One setting for the
+ * whole site in this browser (lib/replay3d/audio/prefs); every playing replay follows it.
  */
-export default function SoundControls({ lanes = false, align = 'right', className = '' }: { lanes?: boolean; align?: 'left' | 'right'; className?: string }) {
+export default function SoundControls({
+  lanes = false,
+  heardDefault = false,
+  align = 'right',
+  className = '',
+}: {
+  lanes?: boolean;
+  heardDefault?: boolean;
+  align?: 'left' | 'right';
+  className?: string;
+}) {
   const prefs = useSyncExternalStore(subscribeSoundPrefs, getSoundPrefs, getServer);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -65,21 +76,25 @@ export default function SoundControls({ lanes = false, align = 'right', classNam
         ariaLabel="Volume"
         className="w-20"
       />
-      {lanes && (
-        <>
-          <button
-            type="button"
-            onClick={() => setOpen((o) => !o)}
-            aria-expanded={open}
-            aria-label="Sound mix"
-            title="Sound mix"
-            className="h-7 rounded-md border border-card-border px-1.5 text-[11px] text-text-muted hover:text-foreground"
-          >
-            Mix
-          </button>
-          {open && (
-            <div role="dialog" aria-label="Sound mix" className={`absolute bottom-full z-30 mb-2 w-64 ${align === 'left' ? 'left-0' : 'right-0'} rounded-lg border border-card-border bg-card-bg p-3 text-xs shadow-xl`}>
-              <p className="mb-1 text-text-muted">Game sounds {Math.round(prefs.effects * 100)}%</p>
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-label="Sound options"
+        title="Sound options"
+        className="h-7 rounded-md border border-card-border px-1.5 text-[11px] text-text-muted hover:text-foreground"
+      >
+        {lanes ? 'Mix' : 'Sound'}
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Sound options" className={`absolute bottom-full z-30 mb-2 w-64 ${align === 'left' ? 'left-0' : 'right-0'} rounded-lg border border-card-border bg-card-bg p-3 text-xs shadow-xl`}>
+          <Switch checked={resolveHeard(prefs, heardDefault)} onChange={(on) => setSoundPrefs({ heard: on })}>
+            As the player heard it
+          </Switch>
+          <p className="mt-1 text-[11px] leading-snug text-text-dim">On: the music and sound volumes they had set in game. Off: every sound the replay recorded.</p>
+          {lanes && (
+            <>
+              <p className="mb-1 mt-3 text-text-muted">Game sounds {Math.round(prefs.effects * 100)}%</p>
               <Slider value={Math.round(prefs.effects * 100)} onChange={(v) => setSoundPrefs({ effects: v / 100 })} min={0} max={LANE_MAX * 100} step={5} ariaLabel="Game sounds volume" className="w-full" />
               <p className="mb-1 mt-3 text-text-muted">Music {Math.round(prefs.music * 100)}%</p>
               <Slider value={Math.round(prefs.music * 100)} onChange={(v) => setSoundPrefs({ music: v / 100 })} min={0} max={LANE_MAX * 100} step={5} ariaLabel="Music volume" className="w-full" />
@@ -89,9 +104,9 @@ export default function SoundControls({ lanes = false, align = 'right', classNam
               <p className="mt-2 text-[11px] leading-snug text-text-dim">
                 Game sounds and music go into the video at these levels. The music is a stand-in played from the game&apos;s tracks, not the game&apos;s own instruments.
               </p>
-            </div>
+            </>
           )}
-        </>
+        </div>
       )}
     </div>
   );

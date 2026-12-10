@@ -1278,6 +1278,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const transport = (overlayed: boolean) => (
     <Transport
       clock={clock}
+      heardDefault={[...scenes.values()].some((s) => s.audio?.ownerHeard)}
       total={total}
       ready={ready}
       playing={playing}

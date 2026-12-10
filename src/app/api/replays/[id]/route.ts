@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { verifyUser } from '@/lib/auth';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
+import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +11,8 @@ export const dynamic = 'force-dynamic';
 /**
  * GET /api/replays/:id — a clip's scene replay as JSON (stored gzipped, sent as is). Its owner may
  * always load it; anyone else only when they may see the clip itself (lib/clipFeed publicClipFor).
- * Not allowed and not there answer alike.
+ * Not allowed and not there answer alike. `sound` carries the owner's choice of how it sounds
+ * (lib/clipRules ReplaySoundMode), the default for whoever watches.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await rateLimit(request, 'replays-load', { limit: 60, windowMs: 60_000 })).ok) {
@@ -25,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
   const parsed = parseReplay(replay.data);
   if (!parsed) return notFound();
-  return NextResponse.json(parsed, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(replay.userId) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 function notFound() {

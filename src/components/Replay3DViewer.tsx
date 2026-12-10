@@ -279,7 +279,7 @@ export default function Replay3DViewer({
       };
       renderer.beforeRender.add(placeCamera);
       // The game's sound effects and music, fetched behind the picture and played along with it.
-      const audio = audioLib.startReplayAudio(replay.frames, playback, cache);
+      const audio = audioLib.startReplayAudio(replay.frames, playback, cache, replay.sound === 'heard');
       dispose = () => {
         audio?.dispose();
         renderer.beforeRender.delete(placeCamera);
@@ -538,7 +538,7 @@ export default function Replay3DViewer({
               ))}
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
-            {scene?.audio && <SoundControls />}
+            {scene?.audio && <SoundControls heardDefault={scene.audio.ownerHeard} />}
           </div>
         )}
         {scene && (

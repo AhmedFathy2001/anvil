@@ -1,17 +1,20 @@
 /**
  * The viewer's sound settings, one set for the whole site in this browser (localStorage): master
- * volume and mute, the effects and music lane volumes, and whether studio exports carry the music.
- * Every live replay sound follows them as they change.
+ * volume and mute, the effects and music lane volumes, whether studio exports carry the music, and
+ * (once they choose) whether replays play as their player heard them. Every live replay sound
+ * follows them as they change.
  */
 import { DEFAULT_MIX, type AudioMix } from './engine';
 
 export interface SoundPrefs extends AudioMix {
   /** Put the music into studio exports. */
   musicInExport: boolean;
+  /** Hear replays at the volumes their player had set in game; null until the viewer picks, when each replay's owner's choice applies. */
+  heard: boolean | null;
 }
 
 const KEY = 'anvil:replay-sound';
-export const DEFAULT_PREFS: SoundPrefs = { ...DEFAULT_MIX, musicInExport: true };
+export const DEFAULT_PREFS: SoundPrefs = { ...DEFAULT_MIX, musicInExport: true, heard: null };
 export const LANE_MAX = 1.5;
 
 const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -25,8 +28,12 @@ export function parsePrefs(raw: unknown): SoundPrefs {
     effects: num(o.effects, 0, LANE_MAX, DEFAULT_PREFS.effects),
     music: num(o.music, 0, LANE_MAX, DEFAULT_PREFS.music),
     musicInExport: typeof o.musicInExport === 'boolean' ? o.musicInExport : DEFAULT_PREFS.musicInExport,
+    heard: typeof o.heard === 'boolean' ? o.heard : null,
   };
 }
+
+/** Whether a replay plays as its player heard it: the viewer's own pick, else its owner's choice. */
+export const resolveHeard = (prefs: Pick<SoundPrefs, 'heard'>, ownerHeard: boolean): boolean => prefs.heard ?? ownerHeard;
 
 let current: SoundPrefs | null = null;
 const subs = new Set<(p: SoundPrefs) => void>();

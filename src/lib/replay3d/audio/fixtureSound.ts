@@ -6,14 +6,15 @@
 type Frames = readonly (readonly unknown[])[];
 
 const SOUND: Record<number, { snd?: unknown[][]; mus?: unknown[] }> = {
-  0: { mus: [76, 60, 100, 100] },
+  // Row 2777 of the music table is Harmony (track 76); music at 60% of 255, master 100.
+  0: { mus: [2777, 153, 127, 127, 100] },
   // The cast, at the player (an interface/own sound), then the impact by the goblin (an area sound).
   1: { snd: [[220, 0, 1, -1, -1, 0]] },
   2: { snd: [[2393, 5, 1, -1, -1, 0]] },
   3: { snd: [[221, 0, 1, 3226 * 128 + 64, 3219 * 128 + 64, 10]] },
   6: { snd: [[2500, 0, 1, 3223 * 128 + 64, 3218 * 128 + 64, 10]] },
   8: { snd: [[2500, 0, 2, 3223 * 128 + 64, 3218 * 128 + 64, 10]] },
-  10: { snd: [[1000, 0, 1, -1, -1, 0]], mus: [76, 30, 100, 100] },
+  10: { snd: [[1000, 0, 1, -1, -1, 0]], mus: [2777, 77, 127, 127, 100] },
 };
 
 /** A copy of `frames` with the sample sound added to their interface maps (the input is left alone). */
