@@ -458,6 +458,9 @@ export default function Replay3DViewer({
         }
         return teams.get(look)!;
       };
+      let piFor = -1;
+      let piSettings: ReturnType<typeof lib.pluginTimeline> = null;
+      let piPlayers: ReturnType<typeof lib.playersTimeline> | null = null;
       const world = (): HudWorld | null => {
         if (!built || !hud) return null;
         const tick = playback.tickAt(playback.time());
@@ -494,6 +497,22 @@ export default function Replay3DViewer({
           } else dots.push({ ...w, kind: hud.playerDot(row ? teamOf(lib.lookKeyOf(row)) : 0, ourTeam) });
         }
         for (const t of itemTiles[tick] ?? []) if (t.plane === plane) dots.push({ x: t.x * 128 + 64, y: t.y * 128 + 64, kind: hud.DOT.ITEM });
+        // Player Indicators' names on the minimap, as the recorder had the plugin set.
+        if (piFor !== replay.frames.length) {
+          piFor = replay.frames.length;
+          piSettings = lib.pluginTimeline(replay.frames);
+          piPlayers = piSettings?.some((t) => t.settings.players?.minimapNames) ? lib.playersTimeline(replay.frames) : null;
+        }
+        const named: { key: string; x: number; y: number }[] = [];
+        if (piPlayers)
+          for (const key of renderer.actors.keys()) {
+            if (key.startsWith('n')) continue;
+            const p = playback.actorPosition(key);
+            const w = p && toWorld(p);
+            if (w) named.push({ key, ...w });
+          }
+        const feetW = feet ? toWorld(feet) : null;
+        const names = piPlayers ? lib.minimapNames(piSettings?.[Math.min(tick, piSettings.length - 1)]?.settings.players ?? null, piPlayers[tick] ?? null, named, feetW) : [];
         const flag = flags[tick];
         // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
         // Scene x east, z south; the client's yaw faces (-sin, cos) in (east, north), 2048 a turn.
@@ -507,6 +526,7 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
+          names,
           // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
           pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
         };

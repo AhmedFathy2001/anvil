@@ -19,6 +19,7 @@ import { Container } from './rs/cache/Container';
 import { GlyphFont } from './hud/font';
 import { prefetchFontMetrics } from './hud/prefetch';
 import { prefetchHealthBars } from './overlays/health';
+import { prefetchPlayerIndicators } from './overlays/players';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
 
@@ -612,7 +613,7 @@ export function hasOverheads(frames: readonly (readonly unknown[])[]): boolean {
 
 /** Fetches the health bars' types and sprites and RuneLite's overlay fonts, and the overhead icon groups and font when the replay has overheads. */
 export async function prefetchOverheads(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
-  await prefetchHealthBars(cache, frames, signal);
+  await Promise.all([prefetchHealthBars(cache, frames, signal), prefetchPlayerIndicators(cache, frames, signal)]);
   if (!hasOverheads(frames)) return;
   await cache.store.fetchGroups([OVERHEAD.SKULLS, OVERHEAD.PRAYERS, OVERHEAD.FONT].map((s) => [IDX.SPRITES, s] as const), signal);
   await prefetchFontMetrics(cache, [OVERHEAD.FONT], signal);

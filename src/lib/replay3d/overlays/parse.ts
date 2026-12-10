@@ -164,6 +164,29 @@ export interface PluginSettings {
   regen: RegenMeter | null;
   /** Interact Highlight (group "interacthighlight"). */
   interact: InteractHighlight | null;
+  /** Player Indicators (group "playerindicators"). */
+  players: PlayerIndicators | null;
+}
+
+/** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
+export type HighlightSetting = 'DISABLED' | 'ENABLED' | 'PVP';
+/** Player Indicators' PlayerNameLocation. */
+export type PlayerNameLocation = 'DISABLED' | 'ABOVE_HEAD' | 'MODEL_CENTER' | 'MODEL_RIGHT';
+
+/** Player Indicators (PlayerIndicatorsConfig): who is highlighted in which colour, and how. */
+export interface PlayerIndicators {
+  own: [HighlightSetting, Argb];
+  party: [HighlightSetting, Argb];
+  friends: [HighlightSetting, Argb];
+  friendsChat: [HighlightSetting, Argb];
+  team: [HighlightSetting, Argb];
+  clan: [HighlightSetting, Argb];
+  others: [HighlightSetting, Argb];
+  tiles: boolean;
+  names: PlayerNameLocation;
+  minimapNames: boolean;
+  friendsChatRanks: boolean;
+  clanRanks: boolean;
 }
 
 /** RuneLite's FontType as the game font standing in for it: RuneScape Small, RuneScape (plain) and RuneScape Bold. */
@@ -322,6 +345,7 @@ export const NO_PLUGINS: PluginSettings = {
   mouse: null,
   regen: null,
   interact: null,
+  players: null,
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -643,6 +667,32 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     mouse: mouseTooltips(m),
     regen: regenMeter(m),
     interact: interactHighlight(m),
+    players: playerIndicators(m),
+  };
+}
+
+const HIGHLIGHTS: readonly HighlightSetting[] = ['DISABLED', 'ENABLED', 'PVP'];
+const NAME_PLACES: readonly PlayerNameLocation[] = ['DISABLED', 'ABOVE_HEAD', 'MODEL_CENTER', 'MODEL_RIGHT'];
+
+/** Player Indicators: its settings, RuneLite's defaults for any not stored. */
+function playerIndicators(m: Map<string, string>): PlayerIndicators | null {
+  if (!m.has('playerindicators')) return null;
+  const g = (k: string) => m.get(`playerindicators.${k}`);
+  const hs = (k: string, d: HighlightSetting): HighlightSetting => (HIGHLIGHTS as readonly string[]).includes(g(k) ?? '') ? (g(k) as HighlightSetting) : d;
+  const place = g('playerNamePosition');
+  return {
+    own: [hs('highlightSelf', 'DISABLED'), colourOr(g('ownNameColor'), argb(255, 0, 184, 212))],
+    party: [hs('highlightPartyMembers', 'ENABLED'), colourOr(g('partyMemberNameColor'), argb(255, 234, 123, 91))],
+    friends: [hs('highlightFriends', 'ENABLED'), colourOr(g('friendNameColor'), argb(255, 0, 200, 83))],
+    friendsChat: [hs('highlightFriendsChat', 'ENABLED'), colourOr(g('clanMemberColor'), argb(255, 170, 0, 255))],
+    team: [hs('highlightTeamMembers', 'ENABLED'), colourOr(g('teamMemberColor'), argb(255, 19, 110, 247))],
+    clan: [hs('highlightClanMembers', 'ENABLED'), colourOr(g('clanChatMemberColor'), argb(255, 36, 15, 171))],
+    others: [hs('highlightOthers', 'DISABLED'), colourOr(g('nonClanMemberColor'), argb(255, 255, 0, 0))],
+    tiles: bool(g('drawPlayerTiles'), false),
+    names: (NAME_PLACES as readonly string[]).includes(place ?? '') ? (place as PlayerNameLocation) : 'ABOVE_HEAD',
+    minimapNames: bool(g('drawMinimapNames'), false),
+    friendsChatRanks: bool(g('clanMenuIcons'), true),
+    clanRanks: bool(g('clanchatMenuIcons'), true),
   };
 }
 

@@ -23,7 +23,7 @@ import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type Hud
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
-import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
+import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
 import { Surface } from './surface';
 import { cursorSurface } from './cursor';
@@ -1001,7 +1001,37 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+}
+
+/**
+ * Player Indicators' names on the minimap (PlayerIndicatorsMinimapOverlay, over the interface): each
+ * name's left at the player's minimap spot (Actor.getMinimapLocation: the minimap's centre plus
+ * Perspective.localToMinimap), its baseline there, in the dynamic overlay font with the black shadow.
+ * Newer recordings only (the minimap's recorded place).
+ */
+function minimapNameRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const world = layout.world;
+  const names = world?.names;
+  const ui = frame.state.ui;
+  if (!names?.length || !world?.me || !ui) return [];
+  let map: { x: number; y: number; w: number; h: number } | null = null;
+  for (const items of frame.state.side.values())
+    for (const it of items) if ((it.k === 'engine' && it.content === MINIMAP_CONTENT) || (it.k === 'sprite' && it.sprite === MAP_MASK_SPRITE)) map = 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : map;
+  const f = layout.assets.font(layout.extras?.settings?.look.font ?? FONT.P11);
+  if (!map || !f) return [];
+  const zoom = ui.mapZoom || 4;
+  const cx = map.x + Math.trunc(map.w / 2);
+  const cy = map.y + Math.trunc(map.h / 2);
+  const out: HudRegion[] = [];
+  for (const n of names.slice(0, 200)) {
+    const [dx, dy] = minimapSpot(n.x - world.me.x, n.y - world.me.y, zoom, world.yaw);
+    const tw = f.width(n.text);
+    const sf = new Surface(tw + 2, f.ascent + 4);
+    f.draw(sf, n.text, 0, f.ascent, n.colour & 0xffffff);
+    out.push({ x: cx + dx, y: cy + dy - f.ascent, surface: sf });
+  }
+  return out;
 }
 
 /** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
