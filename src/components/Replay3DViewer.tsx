@@ -360,20 +360,22 @@ export default function Replay3DViewer({
       // The player's own camera, as recorded (gameView.ts): from where it stood, or back from the
       // followed player by the client's own distance. Used until the user steers.
       const meKey = me?.[0] ?? null;
+      // Where the player's camera stood at `ms` (its view at that moment, the player as drawn now).
+      const recordedPose = (ms?: number) => {
+        const feet = meKey ? playback.actorPosition(meKey) : null;
+        if (!feet) return null;
+        const v = playback.gameView(ms);
+        const c = lib.clientCamera(v, { x: 0, y: 0, h: 0 });
+        // Scene axes: x east, y up, z south (client h is down +, y north).
+        const forward = feet.clone().set(c.forward.x, -c.forward.h, -c.forward.y);
+        const position =
+          v.camX != null
+            ? renderer.clientToScene(v.camX, v.camY!, v.camZ!)
+            : feet.clone().setY(feet.y + lib.FOCAL_HEIGHT / 128).addScaledVector(forward, -lib.cameraDistance(v.pitch) / 128);
+        return { position, forward, fov: lib.fitFov(v, renderer.camera.aspect) };
+      };
       if (replay.frames.some((f) => lib.frameCam(f))) {
-        cam.recorded = () => {
-          const feet = meKey ? playback.actorPosition(meKey) : null;
-          if (!feet) return null;
-          const v = playback.gameView();
-          const c = lib.clientCamera(v, { x: 0, y: 0, h: 0 });
-          // Scene axes: x east, y up, z south (client h is down +, y north).
-          const forward = feet.clone().set(c.forward.x, -c.forward.h, -c.forward.y);
-          const position =
-            v.camX != null
-              ? renderer.clientToScene(v.camX, v.camY!, v.camZ!)
-              : feet.clone().setY(feet.y + lib.FOCAL_HEIGHT / 128).addScaledVector(forward, -lib.cameraDistance(v.pitch) / 128);
-          return { position, forward };
-        };
+        cam.recorded = () => recordedPose();
         setOwnView(true);
       }
       // The player's field of view (gameView.ts): the recorded one, else fixed mode's.
@@ -438,6 +440,8 @@ export default function Replay3DViewer({
         itemTiles = m.groundItemTilesByTick(replay.frames);
         flags = m.destinationsByTick(replay.frames);
       });
+      const clickSpots = new Map<string, ReturnType<typeof lib.clickSpot>>();
+      const clientView = viewportIn(client, gameViews(replay.frames)[0]);
       const toWorld = (p: { x: number; z: number }) => (built ? { x: p.x * 128 + built.bounds.baseX * 128, y: -p.z * 128 + built.bounds.baseY * 128 } : null);
       // Who gets a dot: npcs the client marks (not pets and other unclickable ones), players by team cape.
       const npcDot = new Map<number, boolean>();
@@ -503,7 +507,8 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
-          pointer: pointerGate.current?.() === false ? null : playback.pointer(),
+          // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
+          pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
         };
       };
       // A live stream: new ticks are added to the playing replay (lib/liveBuffer has the rules).

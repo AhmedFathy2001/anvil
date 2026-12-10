@@ -179,6 +179,14 @@ export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame, ...(a.animFrame !== undefined ? { animFrame: a.animFrame } : {}) };
 }
 
+/** The offset of a frame's last client frame (its `mv`), 0 without any. */
+function lastDtOf(f: readonly unknown[]): number {
+  const mv = (f[5] as { mv?: unknown } | null)?.mv;
+  let m = 0;
+  if (Array.isArray(mv)) for (const s of mv) if (Array.isArray(s) && typeof s[8] === 'number' && s[8] > m) m = s[8];
+  return m;
+}
+
 export function motionTracks(
   frames: readonly (readonly unknown[])[],
   times: readonly number[],
@@ -195,17 +203,25 @@ export function motionTracks(
       for (const c of ui.click) if (Array.isArray(c) && c.length >= 3 && c.every(num)) clicks.push({ t: at(i, c.length >= 4 ? c[3] : null), x: c[1], y: c[2], red: c[0] === 1 });
   });
   // The time on the timeline of `dt` ms after the tick before frame i (or frame i itself, without dt).
+  // A frame's client frames all came before its tick: the last one's offset is about when the tick fell.
   function at(i: number, dt: number | null): number {
-    if (dt == null || i === 0) return times[i] ?? 0;
-    const wall = Number(frames[i][0]) - Number(frames[i - 1][0]);
+    if (dt == null) return times[i] ?? 0;
+    const wall = i > 0 ? Number(frames[i][0]) - Number(frames[i - 1][0]) : 0;
+    // No tick before it (a stretch's first frame) or no clock to go by: back from this tick, as long
+    // before it as they came before the last one (piled on the tick, they would play out of order).
+    if (!(wall > 0)) return (times[i] ?? 0) - Math.max(0, Math.max(600, lastDtOf(frames[i])) - dt);
     const span = times[i] - times[i - 1];
-    return times[i - 1] + (wall > 0 ? Math.min(1, Math.max(0, dt / wall)) : 1) * span;
+    return times[i - 1] + Math.min(1, Math.max(0, dt / wall)) * span;
   }
   const fine = ticks.some((v) => v.yaw > 2047) || rawMv.some(({ s }) => s[0] > 2047 || s[1] > 511) || frames.some((f) => {
     const c = frameCam(f);
     return !!c && (c.yaw > 2047 || c.pitch > 511);
   });
-  const views: ViewSample[] = ticks.map((v, i) => ({ t: times[i] ?? 0, v }));
+  // Frames carry `cam` only when it changed; the ticks between hold the one before (gameViews), and a
+  // stretch that starts on such a tick has only the first one after it. With the client frames to go
+  // by, only the ticks that recorded their camera are samples: a held one is stale next to the frames
+  // around it (the camera would step back to it on each tick).
+  const views: ViewSample[] = ticks.flatMap((v, i) => (!rawMv.length || frameCam(frames[i]) ? [{ t: times[i] ?? 0, v }] : []));
   const pointer: PointerSample[] = [];
   const own: OwnSample[] = [];
   for (const { i, s } of rawMv) {

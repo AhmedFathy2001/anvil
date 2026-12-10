@@ -189,6 +189,13 @@ export class ReplayRenderer {
     return { textures: this.textures, tex: this.tex, mats: this.mats };
   }
 
+  /** Where a ray (scene units) first meets the map's ground, walls and objects; null if it misses. */
+  groundHit(origin: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 | null {
+    const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, 400);
+    const hit = ray.intersectObject(this.mapGroup, true).find((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
+    return hit ? hit.point.clone() : null;
+  }
+
   /** The built map (scene heights, bounds). */
   get builtMap(): BuiltScene | null {
     return this.map;
