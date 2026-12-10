@@ -7,6 +7,7 @@ import * as THREE from 'three';
 
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import type { TextureLayerOf } from './geometry';
+import { noteProblem } from '../problems';
 
 const TEXTURE_SIZE = 128;
 
@@ -26,8 +27,9 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
   for (const id of ids) {
     try {
       loaded.push({ id, pixels: textures.getPixelsArgb(id, TEXTURE_SIZE, true, 1.0), opaque: !textures.isTransparent(id) });
-    } catch {
+    } catch (e) {
       // sprite not fetched or unreadable: falls back to the average colour
+      noteProblem('texture_failed', `texture ${id}`, e);
     }
   }
   const px = TEXTURE_SIZE * TEXTURE_SIZE;

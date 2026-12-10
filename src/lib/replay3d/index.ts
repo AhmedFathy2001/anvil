@@ -13,7 +13,7 @@
 import { IDX, type ReplayCache } from './cache';
 import { PlayerModelLoader } from './playerModel';
 import type { InstanceTemplate } from './instance';
-import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneBounds, type SceneNeeds } from './planner';
+import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
 import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
@@ -28,7 +28,7 @@ export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorS
 export { drawOverheads, hasOverheads, OVERHEAD, prefetchHitsplats, prefetchOverheads } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
 export { parseInstance, type InstanceTemplate } from './instance';
-export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
+export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
@@ -98,6 +98,38 @@ export function followInstances(
   if (!byTick.some((t) => t)) return null;
   return playback.onTick((tick) => {
     if (showInstance(view, byTick[Math.min(Math.max(tick, 0), byTick.length - 1)] ?? null)) changed();
+  });
+}
+
+/**
+ * Keeps the map where the recording player is (planner sceneAreas): when the playback's tick is in
+ * another place (a raid's next room, back to the lobby), or the same place as another instance, the
+ * map is built there, keeping the actors and textures (every area's groups must have been fetched).
+ * Calls `changed` after each rebuild. Returns the unsubscribe.
+ */
+export function followAreas(
+  view: Replay3DView,
+  places: { areas: readonly SceneArea[]; byTick: readonly number[] },
+  playback: { onTick(cb: (tick: number) => void): () => void },
+  changed: () => void,
+): () => void {
+  let shown = 0;
+  return playback.onTick((tick) => {
+    const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
+    const at = places.byTick[i] ?? 0;
+    const area = places.areas[at];
+    if (!area) return;
+    const t = area.instances[i] ?? null;
+    if (at === shown) {
+      if (showInstance(view, t)) changed();
+      return;
+    }
+    shown = at;
+    view.cache.setInstance(t);
+    view.plane = area.needs.area.plane;
+    view.map = buildSceneGeometry(view.cache, area.bounds, view.plane, view.layerOf);
+    view.renderer.replaceMap(view.map);
+    changed();
   });
 }
 

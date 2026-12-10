@@ -28,6 +28,7 @@ export default function HudOverlay({
   replay,
   tick,
   clock,
+  idle = false,
   world,
   toggle = true,
   plugins = true,
@@ -39,6 +40,8 @@ export default function HudOverlay({
   grown?: number;
   tick?: number;
   clock?: () => number;
+  /** Drawn nothing while set (a view built ahead, off screen). */
+  idle?: boolean;
   /** What the minimap shows now (the player's spot, camera yaw, dots); with it, the game's own layout is drawn. */
   world?: () => HudWorld | null;
   /** Its own "Hide interface" button (off where the page around it has the switch, as the studio does). */
@@ -57,12 +60,14 @@ export default function HudOverlay({
   const clockRef = useRef(clock);
   const worldRef = useRef(world);
   const pluginsRef = useRef(plugins);
+  const idleRef = useRef(idle);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
     worldRef.current = world;
     pluginsRef.current = plugins;
-  }, [tick, clock, world, plugins]);
+    idleRef.current = idle;
+  }, [tick, clock, world, plugins, idle]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -111,6 +116,7 @@ export default function HudOverlay({
     let shown: HudTab | null = null;
     const draw = () => {
       raf = requestAnimationFrame(draw);
+      if (idleRef.current) return;
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(el.clientWidth * dpr);
       const h = Math.round(el.clientHeight * dpr);

@@ -91,6 +91,14 @@ export class ReplayRenderer {
   private mapGroup = new THREE.Group();
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
+  /** Not drawn while set (a view built ahead, off screen): the loop keeps running but draws nothing. */
+  paused = false;
+
+  /** Stops drawing (a view off screen), or starts again; drawn once first, so its models are on the GPU when it shows. */
+  setPaused(on: boolean): void {
+    if (on && !this.paused) this.renderOnce();
+    this.paused = on;
+  }
   private resize: ResizeObserver | null = null;
   /** The draw distance (tiles around where the camera looks; Infinity for all). */
   readonly culling: CullingState = { distance: DRAW_DISTANCE };
@@ -316,6 +324,10 @@ export class ReplayRenderer {
     };
     const loop = (now: number) => {
       this.frame = requestAnimationFrame(loop);
+      if (this.paused) {
+        last = 0;
+        return;
+      }
       this.renderOnce(now);
       pace(now);
     };

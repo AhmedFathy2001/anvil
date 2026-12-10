@@ -7,6 +7,7 @@
  */
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
+import { toaModeFor } from '@/lib/tileConditions';
 
 /** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
 export const SESSION_CHUNK_MAX_BYTES = 512 * 1024;
@@ -63,6 +64,7 @@ export function notableNpc(info: NpcInfo | null | undefined): boolean {
 export const SESSION_RAIDS = {
   toa: 'Tombs of Amascut',
   'toa-entry': 'Tombs of Amascut (Entry)',
+  'toa-expert': 'Tombs of Amascut (Expert)',
   cox: 'Chambers of Xeric',
   tob: 'Theatre of Blood',
   'tob-entry': 'Theatre of Blood (Entry)',
@@ -124,12 +126,59 @@ export type SessionMoment = [number, ReplayEventKind, string, number | null];
 /** [epoch ms, 'area', '', map region id or -1]: where the player stood at a chunk's first tick, and at each change. */
 export type AreaMark = [number, 'area', string, number];
 
+/** [epoch ms, 'raid', raid key, raid level]: the raid a chunk shows it was (ToA: the level its own interface showed). */
+export type RaidMark = [number, 'raid', string, number];
+
+/** ToA's own interface (the raid level and timer in the corner). */
+const TOA_HUD_GROUP = 'w481';
+const TOA_LEVEL = /^Level: (\d{1,3})$/;
+
+/**
+ * ToA's raid level as a chunk's recorded interface shows it ("Level: 300" in the raid's corner
+ * panel): the highest shown, or null when the chunk never shows it. The plugin picks a session's raid
+ * when recording starts, before the level is set, so this is what tells Entry, Normal and Expert apart.
+ */
+export function chunkToaLevel(frames: readonly unknown[]): number | null {
+  let best: number | null = null;
+  for (const f of frames) {
+    const ui = Array.isArray(f) ? f[5] : null;
+    const items = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>)[TOA_HUD_GROUP] : null;
+    if (!Array.isArray(items)) continue;
+    for (const e of items.slice(0, 200)) {
+      if (!Array.isArray(e) || e[0] !== 1 || typeof e[10] !== 'string') continue;
+      const m = TOA_LEVEL.exec(e[10]);
+      if (m && Number(m[1]) <= 600) best = Math.max(best ?? 0, Number(m[1]));
+    }
+  }
+  return best;
+}
+
+/** The session raid key for a ToA level: Entry below 150, Normal 150 to 299, Expert from 300. */
+export function toaRaidOf(level: number): SessionRaid {
+  const mode = toaModeFor(level);
+  return mode === 'entry' ? 'toa-entry' : mode === 'expert' ? 'toa-expert' : 'toa';
+}
+
+/**
+ * The raid a session was, from its chunks' raid marks: a ToA level any chunk showed (the highest)
+ * wins over the raid the plugin named when recording began; else the one it has.
+ */
+export function sessionRaidOf(current: string | null, chunkMoments: readonly unknown[]): SessionRaid | null {
+  let level: number | null = null;
+  for (const list of chunkMoments) {
+    if (!Array.isArray(list)) continue;
+    for (const m of list) if (Array.isArray(m) && m[1] === 'raid' && typeof m[3] === 'number' && m[3] >= 0 && m[3] <= 600) level = Math.max(level ?? 0, m[3]);
+  }
+  if (level != null) return toaRaidOf(level);
+  return current && isRaid(current) ? current : null;
+}
+
 export interface ChunkSummary {
   fromMs: number;
   toMs: number;
   ticks: number;
-  /** The overview's moments, then the chunk's area marks and its version mark (kept in the same column). */
-  moments: (SessionMoment | AreaMark | MomentsMark)[];
+  /** The overview's moments, then the chunk's area marks, its raid mark and its version mark (kept in the same column). */
+  moments: (SessionMoment | AreaMark | RaidMark | MomentsMark)[];
 }
 
 /** The map region the recording player stands in on a tick (x >> 6 << 8 | y >> 6 of their tile), or -1. */
@@ -175,10 +224,10 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
 
 /**
  * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell;
- * 3 keeps NPC kills only for notable NPCs (notableNpc).
+ * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 3;
+export const MOMENTS_VERSION = 4;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -217,7 +266,9 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
     moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
   }
-  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames), [fromMs, 'v', '', MOMENTS_VERSION]] };
+  const level = chunkToaLevel(r.frames);
+  const raid: RaidMark[] = level == null ? [] : [[fromMs, 'raid', toaRaidOf(level), level]];
+  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames), ...raid, [fromMs, 'v', '', MOMENTS_VERSION]] };
 }
 
 /**

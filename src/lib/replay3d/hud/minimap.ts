@@ -19,6 +19,7 @@ import { EQUIPMENT_SLOTS, ITEM_OFFSET, parseGroundItems, parseLooks } from '../p
 import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
+import { errorKey, noteProblem } from '../problems';
 
 /** The map scene icons (trees, rocks, ladders): sprite group 317. */
 const MAP_SCENES = 317;
@@ -40,6 +41,7 @@ export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: numbe
     return { pixels, lines: r.lines, width: built.scene.sizeX * 4, height: built.scene.sizeY * 4, baseX: built.bounds.baseX, baseY: built.bounds.baseY };
   } catch (e) {
     console.warn('[replay3d hud] minimap', e);
+    noteProblem('minimap_failed', errorKey(e), e);
     return null;
   }
 }

@@ -14,6 +14,7 @@ import { ApiType } from './rs/cache/ApiType';
 import type { CacheStore } from './rs/cache/store/CacheStore';
 import { BatchDecoder, batchUrl, planBatches } from './cacheBatch';
 import { groupUrl, OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
+import { noteProblem } from './problems';
 
 export class MissingGroupError extends Error {
   constructor(
@@ -102,6 +103,7 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     const data = this.groups.get(k);
     if (data) return data;
     if (this.absent.has(k)) return new Int8Array(0);
+    noteProblem('file_not_prefetched', `${index}/${group}`);
     throw new MissingGroupError(index, group);
   }
 
@@ -163,7 +165,11 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     }
     if (this.groups.has(k) || this.absent.has(k)) return;
     if (data) this.groups.set(k, data);
-    else this.absent.add(k);
+    else {
+      this.absent.add(k);
+      // Map squares (open sea) and font metrics are often simply not there; anything else should be.
+      if (index !== 5 && index !== 13) noteProblem('file_missing', `${index}/${group}`);
+    }
     this.groupsLoaded++;
   }
 

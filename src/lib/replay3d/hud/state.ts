@@ -9,6 +9,7 @@
 
 import { snapBrightness } from './itemIcon';
 import { parseScrollLayers, parseScrollSamples, type ScrollLayer, type ScrollSample } from './scroll';
+import { noteProblem } from '../problems';
 
 /** One container slot. `id` -1 is empty. */
 export interface HudItem {
@@ -220,6 +221,8 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
         items.push({ k: 'model', x, y, w: Math.min(size(e[3]), MODEL_MAX_SIZE), h: Math.min(size(e[4]), MODEL_MAX_SIZE), type: n(e[5]), id: n(e[6]), anim: n(e[7]), rotX: n(e[8]) & 2047, rotY: n(e[9]) & 2047, rotZ: n(e[10]) & 2047, zoom: Math.max(1, Math.min(1 << 16, n(e[11]))), since: 0 });
+      else if (k === 5 && !MODEL_TYPES.has(n(e[5]))) noteProblem('interface_unknown', `model type ${n(e[5])}`);
+      else if (k > 5 || k < 0 || (k === 1 && typeof e[10] !== 'string')) noteProblem('interface_unknown', `kind ${k}`);
     }
   }
   return items;

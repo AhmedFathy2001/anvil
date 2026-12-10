@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
+import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
 import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
 import type * as ComposeMod from '@/lib/studio/compose';
@@ -1464,6 +1465,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         onHelp={() => setHelp((v) => !v)}
         helpOn={help}
         exportMenu={exportMenu}
+        report={signedIn && !fixture && seg ? <ReplayProblemButton scene={() => scenes.get(seg.replayId) ?? null} replayId={seg.replayId} surface="studio" className="max-md:hidden" /> : null}
       />
 
       <div className="flex min-h-0 flex-1 flex-col max-lg:overflow-y-auto lg:grid lg:grid-cols-[17rem_minmax(0,1fr)_19rem] lg:grid-rows-[minmax(0,1fr)_minmax(12rem,15rem)]">

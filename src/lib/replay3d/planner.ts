@@ -389,5 +389,77 @@ export function sceneInstanceByTick(frames: readonly (readonly unknown[])[], bou
   return inForce.map((t) => (cur = t ?? cur));
 }
 
+/** Most places one replay builds a map for (the rest of its ticks show the main one). */
+export const SCENE_AREAS_MAX = 6;
+
+/** One place a replay's map is built for: what to fetch for it, its rectangle and the instance per tick there. */
+export interface SceneArea {
+  needs: SceneNeeds;
+  bounds: SceneBounds;
+  /** Per tick of the whole replay, the instance this area is drawn as (sceneInstanceByTick). */
+  instances: (InstanceTemplate | null)[];
+}
+
+/**
+ * The places the recording player goes in a replay, each with the map to build there, and per tick
+ * the one to show: a new place begins where the player moves further than a scene in one tick (a
+ * teleport, a raid's next room, an instance far off); a place already met is used again. The first
+ * is the one built first (where the replay begins). At most SCENE_AREAS_MAX; ticks past that show the
+ * place they are nearest to.
+ */
+export function sceneAreas(
+  frames: PlannerFrame[],
+  looks: Record<string, number[]> | undefined,
+  opts: { radius?: number; maxRadius?: number; margin?: number } = {},
+): { areas: SceneArea[]; byTick: number[] } {
+  const jump = (opts.maxRadius ?? 40) * 2;
+  // Runs of ticks without a jump (ticks without the player join the run they are in).
+  const runs: { from: number; to: number }[] = [];
+  let px = NaN;
+  let py = NaN;
+  frames.forEach((f, i) => {
+    const me = f[2]?.find((a) => a[0] === 'me');
+    const ok = !!me && me[2] >= 0 && me[3] >= 0;
+    const x = ok ? me[2] >> 7 : px;
+    const y = ok ? me[3] >> 7 : py;
+    if (!runs.length || (ok && !Number.isNaN(px) && Math.max(Math.abs(x - px), Math.abs(y - py)) > jump)) runs.push({ from: i, to: i + 1 });
+    else runs[runs.length - 1].to = i + 1;
+    px = x;
+    py = y;
+  });
+  const standing = instancesByTick(frames);
+  const areas: SceneArea[] = [];
+  const byTick = new Array<number>(frames.length).fill(0);
+  const centre = (b: SceneBounds) => [b.baseX + b.sizeX / 2, b.baseY + b.sizeY / 2];
+  for (const r of runs) {
+    const part = frames.slice(r.from, r.to);
+    const needs = replayNeedsAll(part, looks, opts);
+    const bounds = sceneBoundsFor(needs.area);
+    const [cx, cy] = centre(bounds);
+    // A place met before (back to a room): its map again.
+    let at = areas.findIndex((a) => cx >= a.bounds.baseX && cy >= a.bounds.baseY && cx < a.bounds.baseX + a.bounds.sizeX && cy < a.bounds.baseY + a.bounds.sizeY && a.needs.area.plane === needs.area.plane);
+    if (at < 0 && areas.length >= SCENE_AREAS_MAX) {
+      let best = Infinity;
+      areas.forEach((a, k) => {
+        const [ax, ay] = centre(a.bounds);
+        const d = Math.hypot(ax - cx, ay - cy);
+        if (d < best) [best, at] = [d, k];
+      });
+    }
+    if (at < 0) {
+      // The instances standing on this run's ticks (frames carry `it` only when it changes).
+      const inst = [...new Set(standing.slice(r.from, r.to))].filter((t): t is InstanceTemplate => !!t && instanceOverlaps(t, bounds));
+      areas.push({ needs: { ...needs, instances: inst }, bounds, instances: [] });
+      at = areas.length - 1;
+    }
+    for (let i = r.from; i < r.to; i++) byTick[i] = at;
+  }
+  for (const a of areas) {
+    a.instances = sceneInstanceByTick(frames, a.bounds);
+    a.needs.instances = [...new Set(a.instances)].filter((t): t is InstanceTemplate => !!t);
+  }
+  return { areas, byTick };
+}
+
 /** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
 export { hudNeeds, type HudNeeds } from './hud/plan';

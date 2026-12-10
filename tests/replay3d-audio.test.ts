@@ -8,10 +8,10 @@ import path from 'node:path';
 
 import { SoundBank } from '../src/lib/replay3d/audio/bank.ts';
 import { areaFalloff, cueGain, meAt, musicAt, readReplaySound, readVolume, soundIds, SOUNDS_PER_TICK_MAX, trackOfRow, trackStartAt } from '../src/lib/replay3d/audio/cues.ts';
-import { renderSong, songNotes } from '../src/lib/replay3d/audio/music.ts';
+import { PEDAL_HOLD_MAX_S, renderSong, songNotes } from '../src/lib/replay3d/audio/music.ts';
 import { parsePrefs, DEFAULT_PREFS, resolveHeard } from '../src/lib/replay3d/audio/prefs.ts';
 import { loopEffect, LOOPED_MAX_MS, synthesizeEffect, SYNTH_RATE, type SynthPcm } from '../src/lib/replay3d/audio/synth.ts';
-import { parseMidi, trackToMidi } from '../src/lib/replay3d/audio/track.ts';
+import { parseMidi, trackToMidi, type MidiSong } from '../src/lib/replay3d/audio/track.ts';
 import { encodeWav, levels } from '../src/lib/replay3d/audio/wav.ts';
 import { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { OSRS_CACHE_ID } from '../src/lib/replay3d/cachePaths.ts';
@@ -144,6 +144,31 @@ test('music: an SMF reads into timed notes, and renders to stereo PCM without cl
   const lv = levels(pcm.left);
   assert.ok(lv.peak > 0.02 && lv.peak <= 0.9 + 1e-6, `peak ${lv.peak}`);
   assert.equal(lv.clipped, 0);
+});
+
+test('music: the sustain pedal never lifted holds notes a few seconds at most, and a re-struck key stops the held one', () => {
+  const song: MidiSong = {
+    duration: 600,
+    events: [
+      { t: 0, kind: 'program', ch: 5, program: 16 }, // organ: holds while sounding
+      { t: 1, kind: 'cc', ch: 5, cc: 64, value: 107 }, // pedal down, never up
+      { t: 2, kind: 'on', ch: 5, note: 60, vel: 100 },
+      { t: 2.5, kind: 'off', ch: 5, note: 60 },
+      { t: 3, kind: 'on', ch: 5, note: 60, vel: 100 },
+      { t: 3.5, kind: 'off', ch: 5, note: 60 },
+      { t: 4, kind: 'on', ch: 5, note: 64, vel: 100 },
+      { t: 4.5, kind: 'off', ch: 5, note: 64 },
+      { t: 600, kind: 'on', ch: 0, note: 40, vel: 1 },
+    ],
+  };
+  const notes = songNotes(song);
+  assert.equal(notes.length, 4);
+  assert.ok(Math.abs(notes[0].end - 3) < 1e-9, 'struck again at 3 s: the held one stops');
+  assert.ok(Math.abs(notes[1].end - (3.5 + PEDAL_HOLD_MAX_S)) < 1e-9);
+  assert.ok(Math.abs(notes[2].end - (4.5 + PEDAL_HOLD_MAX_S)) < 1e-9);
+  // Lifting the pedal lets go at once.
+  const lifted = songNotes({ duration: 10, events: [...song.events.slice(0, 4), { t: 2.8, kind: 'cc', ch: 5, cc: 64, value: 0 }] });
+  assert.ok(Math.abs(lifted[0].end - 2.8) < 1e-9);
 });
 
 test('music: bad MIDI and bad packed tracks throw', () => {
