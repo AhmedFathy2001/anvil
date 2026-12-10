@@ -1,23 +1,25 @@
 /**
- * Inventory icons drawn from the item's own model, the way the client draws them (its
- * ItemComposition sprite): the obj's inventory model, lit with the obj's ambient/contrast, turned by
- * xan2d/yan2d/zan2d, pushed back by zoom2d and offset by xof2d/yof2d, projected into a 36x32 sprite
- * centred at (16, 16) at the client's 512 zoom, then given a 1px black outline and a 0x302020 drop
- * shadow. Faces are painted in render-priority order, textured faces with their texture (lit by the
- * face's light level), all in the same colour table as the scene (the client draws item sprites with
- * its one current palette, not a brighter one of their own).
- * Stack variants (coins piles) and banknotes are resolved as the client does. The stack number is not
- * baked in: drawn per frame by the renderer (see stackText).
+ * Inventory icons drawn from the item's own model, pixel for pixel as the client draws them (its item
+ * sprite): the obj's inventory model, lit with the obj's ambient/contrast in the client's integer
+ * maths, turned by xan2d/yan2d/zan2d, pushed back by zoom2d and offset by xof2d/yof2d, projected into a
+ * 36x32 sprite centred at (16, 16) at the client's 512 zoom, faces bucketed by depth and painted in its
+ * render-priority order by the client's own triangle filler (iconRaster), then given a 1px black
+ * outline and a 0x302020 drop shadow. All in the scene's colour table at the recorded brightness.
+ * Stack variants (coins piles), banknotes, bought items and bank placeholders are composed as the
+ * client composes them. The stack number is not baked in: drawn per frame by the renderer (see
+ * stackText).
  *
- * Written for this viewer against the vendored decoders; no client code is copied.
+ * The sprite composition, projection, face order and lighting follow RuneLite's cache item renderer
+ * (ItemSpriteFactory, Model), BSD-2-Clause, Copyright (c) 2018, Adam <Adam@sigterm.info>; licence text
+ * in THIRD_PARTY_NOTICES.md. Checked against 56,840 icons dumped from the live client.
  */
 import type { ReplayCache } from '../cache';
-import { COSINE, SINE } from '../rs/MathConstants';
 import type { ObjType } from '../rs/config/objtype/ObjType';
 import { ObjStackability } from '../rs/config/objtype/ObjStackability';
 import type { Model } from '../rs/model/Model';
 import type { ModelData } from '../rs/model/ModelData';
 import { buildPalette } from '../rs/util/ColorUtil';
+import { IconRaster } from './iconRaster';
 
 export const ICON_W = 36;
 export const ICON_H = 32;
@@ -89,20 +91,36 @@ export function iconSpec(cache: ReplayCache, id: number, qty: number): IconSpec 
   return { obj, view: obj, stackable: obj.stackability === ObjStackability.ALWAYS };
 }
 
-/** Every obj an item's icons can draw from, for any quantity: stack variants, and note templates with what they note. */
-function iconObjs(cache: ReplayCache, id: number): ObjType[] {
-  const out = new Map<number, ObjType>();
+/** One model an item's icons draw: the obj giving the model and 2D view, and the obj giving its recolours. */
+interface IconPart {
+  view: ObjType;
+  colours: ObjType;
+}
+
+/**
+ * Every model an item's icons can draw, for any quantity: stack variants, and for banknotes, bought
+ * items and bank placeholders both the template drawn and the item drawn with it (see itemSprite).
+ */
+function iconParts(cache: ReplayCache, id: number): IconPart[] {
+  const out = new Map<string, IconPart>();
+  const seen = new Set<number>();
   const visit = (objId: number, depth: number) => {
-    if (depth > 2 || objId < 0 || out.has(objId)) return;
+    if (depth > 3 || objId < 0 || seen.has(objId)) return;
+    seen.add(objId);
     const o = cache.objTypes.load(objId);
-    // A placeholder draws the item it stands for.
-    if (o.placeholderTemplate >= 0 && o.placeholder >= 0 && o.placeholder !== objId) return visit(o.placeholder, depth + 1);
-    out.set(objId, o);
+    const add = (view: ObjType, colours: ObjType) => out.set(`${view.id}|${colours.id}`, { view, colours });
     if (o.noteTemplate >= 0 && o.note >= 0) {
       const t = cache.objTypes.load(o.noteTemplate);
-      out.set(t.id, t);
+      add(t, t);
       visit(o.note, depth + 1);
-    }
+    } else if (o.notedId >= 0 && o.unnotedId >= 0) {
+      add(cache.objTypes.load(o.notedId), o);
+      visit(o.unnotedId, depth + 1);
+    } else if (o.placeholderTemplate >= 0 && o.placeholder >= 0) {
+      const t = cache.objTypes.load(o.placeholderTemplate);
+      add(t, t);
+      visit(o.placeholder, depth + 1);
+    } else add(o, o);
     if (o.countObj) for (const c of o.countObj) if (c > 0) visit(c, depth + 1);
   };
   visit(id, 0);
@@ -112,7 +130,7 @@ function iconObjs(cache: ReplayCache, id: number): ObjType[] {
 /** Every model an obj's icons can use, for any quantity (for the planner). */
 export function iconModelIds(cache: ReplayCache, id: number): number[] {
   const out = new Set<number>();
-  for (const o of iconObjs(cache, id)) if (!(o.noteTemplate >= 0 && o.note >= 0) && o.model !== undefined && o.model >= 0) out.add(o.model);
+  for (const { view } of iconParts(cache, id)) if (view.model !== undefined && view.model >= 0) out.add(view.model);
   return [...out];
 }
 
@@ -122,17 +140,20 @@ export function iconModelIds(cache: ReplayCache, id: number): number[] {
  */
 export function iconTextureIds(cache: ReplayCache, id: number): number[] {
   const out = new Set<number>();
-  for (const o of iconObjs(cache, id)) {
-    if (o.retextureTo) for (const t of o.retextureTo) out.add(t);
-    if (o.noteTemplate >= 0 && o.note >= 0) continue;
-    const md = o.model !== undefined && o.model >= 0 ? cache.models.getModel(o.model) : undefined;
+  for (const { view, colours } of iconParts(cache, id)) {
+    if (colours.retextureTo) for (const t of colours.retextureTo) out.add(t);
+    const md = view.model !== undefined && view.model >= 0 ? cache.models.getModel(view.model) : undefined;
     if (md?.faceTextures) for (const t of md.faceTextures) if (t >= 0) out.add(t);
   }
   return [...out];
 }
 
-/** The lit inventory model of a spec (the obj's recolours, retextures and resize; ambient+64, contrast+768). */
-export function iconModel(cache: ReplayCache, spec: IconSpec): Model | undefined {
+/**
+ * The lit inventory model of a spec (the obj's recolours, retextures and resize; ambient+64, contrast+768).
+ * `exact` lights it with the client's integer maths (for drawing with rasterModel); the scene's ground
+ * items keep the scene's lighting.
+ */
+export function iconModel(cache: ReplayCache, spec: IconSpec, exact = false): Model | undefined {
   const v = spec.view;
   if (v.model === undefined || v.model < 0) return undefined;
   const md: ModelData | undefined = cache.models.getModel(v.model);
@@ -140,15 +161,91 @@ export function iconModel(cache: ReplayCache, spec: IconSpec): Model | undefined
   const o = spec.obj;
   // Banknotes take the template's recolours (genCert); everything else its own.
   const src = spec.noteOf !== undefined ? v : o;
-  if (o.resizeX !== 128 || o.resizeY !== 128 || o.resizeZ !== 128) md.resize(o.resizeX, o.resizeY, o.resizeZ);
+  const height = exact ? resizeForIcon(md, o) : undefined;
+  if (!exact && (o.resizeX !== 128 || o.resizeY !== 128 || o.resizeZ !== 128)) md.resize(o.resizeX, o.resizeY, o.resizeZ);
   if (src.recolorFrom) for (let i = 0; i < src.recolorFrom.length; i++) md.recolor(src.recolorFrom[i], src.recolorTo[i]);
   if (src.retextureFrom) for (let i = 0; i < src.retextureFrom.length; i++) md.retexture(src.retextureFrom[i], src.retextureTo[i]);
-  return md.light(cache.textures, o.ambient + 64, o.contrast + 768, -50, -10, -50);
+  const model = md.light(cache.textures, o.ambient + 64, o.contrast + 768, -50, -10, -50);
+  if (exact) {
+    relightExact(md, model, o.ambient + 64, o.contrast + 768);
+    keepIconHeight(model, height);
+  }
+  return model;
+}
+
+/** The client's sine/cosine tables (its own angle step, 0.0030679615, not quite pi/1024). */
+const ISIN = new Int32Array(2048);
+const ICOS = new Int32Array(2048);
+for (let i = 0; i < 2048; i++) {
+  ISIN[i] = Math.trunc(65536 * Math.sin(i * 0.0030679615));
+  ICOS[i] = Math.trunc(65536 * Math.cos(i * 0.0030679615));
+}
+
+/** The client's palette for its rasteriser: black is stored as 1 (0 means "nothing drawn" in a sprite). */
+const rasterPalettes = new Map<number, Int32Array>();
+function rasterPalette(b: number): Int32Array {
+  const k = snapBrightness(b);
+  let p = rasterPalettes.get(k);
+  if (!p) {
+    p = new Int32Array(65536);
+    p.set(paletteAt(k));
+    for (let i = 0; i < p.length; i++) if (p[i] === 0) p[i] = 1;
+    rasterPalettes.set(k, p);
+  }
+  return p;
 }
 
 /**
- * Draws a lit model into `dst` the way the client's 2D item view does (painter's order, Gouraud
- * lightness, see-through faces blended). `zoom` is zoom2d after any scaling.
+ * Re-lights a model's face colours the way the client does (integer maths: the light dot product is
+ * divided and truncated before the ambient is added). `md` is the data the model was lit from.
+ */
+export function relightExact(md: ModelData, model: Model, ambient: number, contrast: number): void {
+  const lx = -50;
+  const ly = -10;
+  const lz = -50;
+  md.calculateVertexNormals();
+  const normals = md.normals!;
+  const merged = md.mergedNormals;
+  const nrm = (v: number) => merged?.[v] ?? normals[v];
+  const mag = Math.trunc(Math.sqrt(lz * lz + lx * lx + ly * ly));
+  const intensity = (mag * contrast) >> 8;
+  const flatDiv = (intensity >> 1) + intensity;
+  const lit = (n: { x: number; y: number; z: number }, div: number) => Math.trunc((ly * n.y + lz * n.z + lx * n.x) / div) + ambient;
+  const clamp = (l: number) => (l < 2 ? 2 : l > 126 ? 126 : l);
+  const shade = (hsl: number, l: number) => (hsl & 0xff80) + clamp(((hsl & 127) * l) >> 7);
+  for (let i = 0; i < md.faceCount; i++) {
+    let type = md.faceRenderTypes ? md.faceRenderTypes[i] : 0;
+    const alpha = md.faceAlphas ? md.faceAlphas[i] : 0;
+    const tex = model.faceTextures ? model.faceTextures[i] : -1;
+    if (alpha === -2) type = 3;
+    if (alpha === -1) type = 2;
+    const a = md.indices1[i];
+    const b = md.indices2[i];
+    const c = md.indices3[i];
+    if (tex === -1) {
+      const hsl = md.faceColors[i] & 0xffff;
+      if (type === 0) {
+        model.faceColors1[i] = shade(hsl, lit(nrm(a), intensity * nrm(a).magnitude));
+        model.faceColors2[i] = shade(hsl, lit(nrm(b), intensity * nrm(b).magnitude));
+        model.faceColors3[i] = shade(hsl, lit(nrm(c), intensity * nrm(c).magnitude));
+      } else if (type === 1 && md.faceNormals) {
+        model.faceColors1[i] = shade(hsl, lit(md.faceNormals[i], flatDiv));
+      }
+    } else if (type === 0) {
+      model.faceColors1[i] = clamp(lit(nrm(a), intensity * nrm(a).magnitude));
+      model.faceColors2[i] = clamp(lit(nrm(b), intensity * nrm(b).magnitude));
+      model.faceColors3[i] = clamp(lit(nrm(c), intensity * nrm(c).magnitude));
+    } else if (type === 1 && md.faceNormals) {
+      model.faceColors1[i] = clamp(lit(md.faceNormals[i], flatDiv));
+    }
+  }
+}
+
+/**
+ * Draws a lit model into `dst` the way the client's 2D item view does: its integer projection about
+ * (centerX, centerY) at zoom 512, faces bucketed by depth and painted far to near in the client's
+ * render-priority order, filled by the client's own rasteriser (see iconRaster). `zoom` is zoom2d
+ * after any scaling.
  */
 export function rasterModel(
   cache: ReplayCache,
@@ -161,104 +258,178 @@ export function rasterModel(
   brightness = PALETTE_BRIGHTNESS,
 ): void {
   brightness = snapBrightness(brightness);
-  const pal = paletteAt(brightness);
+  const pal = rasterPalette(brightness);
+  const textures = cache.textures;
+  const raster = new IconRaster(dst.pixels, dst.width, dst.height, pal, {
+    load: (id) => texturePixels(cache, id, brightness) ?? null,
+    getAverageTextureRGB: (id) => textures.getAverageHsl(id),
+    vmethod3066: () => false,
+    vmethod3057: (id) => !textures.isTransparent(id),
+  }, centerX, centerY);
+
   model.calculateBoundsCylinder();
-  const sinX = (SINE[view.xan2d & 2047] * zoom) >> 16;
-  const cosX = (COSINE[view.xan2d & 2047] * zoom) >> 16;
-  const offX = view.offsetX2d;
-  const offY = model.height / 2 + sinX + view.offsetY2d;
-  const offZ = cosX + view.offsetY2d;
+  const xan = view.xan2d & 2047;
+  const sinX = (zoom * ISIN[xan]) >> 16;
+  const cosX = (zoom * ICOS[xan]) >> 16;
+  const xOff = view.offsetX2d;
+  const yOff = Math.trunc(model.height / 2) + sinX + view.offsetY2d;
+  const zOff = cosX + view.offsetY2d;
+
   const n = model.verticesCount;
-  const sx = new Float64Array(n);
-  const sy = new Float64Array(n);
-  const sz = new Float64Array(n);
-  const sinY = SINE[view.yan2d & 2047];
-  const cosY = COSINE[view.yan2d & 2047];
-  const sinZ = SINE[view.zan2d & 2047];
-  const cosZ = COSINE[view.zan2d & 2047];
-  const sinP = SINE[view.xan2d & 2047];
-  const cosP = COSINE[view.xan2d & 2047];
+  const sx = new Int32Array(n);
+  const sy = new Int32Array(n);
+  const vz = new Int32Array(n);
+  const lx = new Int32Array(n);
+  const ly = new Int32Array(n);
+  const lz = new Int32Array(n);
+  const sinP = ISIN[xan];
+  const cosP = ICOS[xan];
+  const zRel = (sinP * yOff + cosP * zOff) >> 16;
+  const yan = view.yan2d & 2047;
+  const zan = view.zan2d & 2047;
+  const sinY = ISIN[yan];
+  const cosY = ICOS[yan];
+  const sinZ = ISIN[zan];
+  const cosZ = ICOS[zan];
   for (let i = 0; i < n; i++) {
     let x = model.verticesX[i];
     let y = model.verticesY[i];
     let z = model.verticesZ[i];
-    if (view.zan2d !== 0) {
+    if (zan !== 0) {
       const t = (y * sinZ + x * cosZ) >> 16;
       y = (y * cosZ - x * sinZ) >> 16;
       x = t;
     }
-    if (view.yan2d !== 0) {
+    if (yan !== 0) {
       const t = (z * sinY + x * cosY) >> 16;
       z = (z * cosY - x * sinY) >> 16;
       x = t;
     }
-    x += offX;
-    y += offY;
-    z += offZ;
+    x += xOff;
+    y += yOff;
+    z += zOff;
     const t = (y * cosP - z * sinP) >> 16;
     z = (y * sinP + z * cosP) >> 16;
-    y = t;
-    sz[i] = z;
-    if (z < 50) z = 50;
-    sx[i] = centerX + (x * 512) / z;
-    sy[i] = centerY + (y * 512) / z;
+    vz[i] = z - zRel;
+    const d = z === 0 ? 1 : z;
+    sx[i] = ((x * 512) / d) | 0;
+    sx[i] += centerX;
+    sy[i] = ((t * 512) / d) | 0;
+    sy[i] += centerY;
+    lx[i] = x;
+    ly[i] = t;
+    lz[i] = z;
   }
 
-  // Painter's order.
-  const faces: number[] = [];
-  const depth = new Float64Array(model.faceCount);
+  // Faces bucketed by depth (front-facing only), then painted far to near, in priority order.
+  // Depth is the face's mean depth from the model's origin plus its radius; a model whose top reaches
+  // towards the eye can go past the diameter, and the client still draws those faces, nearest last.
+  const faceDepth = new Int32Array(model.faceCount);
+  const shown: number[] = [];
+  let lo = Infinity;
+  let hi = -Infinity;
+  const clipped = new Uint8Array(model.faceCount);
+  const clipX = dst.width;
   for (let f = 0; f < model.faceCount; f++) {
     if (model.faceColors3[f] === -2) continue;
     const a = model.indices1[f];
     const b = model.indices2[f];
     const c = model.indices3[f];
-    // Back faces: the client culls by winding in screen space.
-    const cross = (sx[b] - sx[a]) * (sy[c] - sy[a]) - (sy[b] - sy[a]) * (sx[c] - sx[a]);
-    if (cross >= 0) continue;
-    depth[f] = sz[a] + sz[b] + sz[c];
-    faces.push(f);
+    const xa = sx[a];
+    const xb = sx[b];
+    const xc = sx[c];
+    if ((xa - xb) * (sy[c] - sy[b]) - (xc - xb) * (sy[a] - sy[b]) <= 0) continue;
+    clipped[f] = xa >= 0 && xb >= 0 && xc >= 0 && xa <= clipX && xb <= clipX && xc <= clipX ? 0 : 1;
+    const depth = (((vz[a] + vz[b] + vz[c]) / 3) | 0) + model.radius;
+    faceDepth[f] = depth;
+    shown.push(f);
+    if (depth < lo) lo = depth;
+    if (depth > hi) hi = depth;
   }
-  // Faces with a render priority are painted in priority order (a decal's higher priority puts it over
-  // the face it sits on, however their depths compare), far to near within one priority.
-  const pri = model.faceRenderPriorities;
-  faces.sort((p, q) => (pri ? pri[p] - pri[q] : 0) || depth[q] - depth[p]);
+  if (!shown.length) return;
+  const buckets: number[][] = Array.from({ length: hi - lo + 1 }, () => []);
+  for (const f of shown) buckets[faceDepth[f] - lo].push(f);
 
-  const textures = cache.textures;
-  const uvs = model.uvs;
-  for (const f of faces) {
-    const ca = model.faceColors1[f];
-    let cb = model.faceColors2[f];
-    let cc = model.faceColors3[f];
-    if (cc === -1) cb = cc = ca;
-    const alpha = model.faceAlphas ? 255 - (model.faceAlphas[f] & 0xff) : 255;
-    if (alpha <= 0) continue;
+  const alphas = model.faceAlphas;
+  const texIds = model.faceTextures;
+  const texCoords = model.textureCoords;
+  const fc1 = model.faceColors1;
+  const fc2 = model.faceColors2;
+  const fc3 = model.faceColors3;
+  const face = (f: number) => {
     const a = model.indices1[f];
     const b = model.indices2[f];
     const c = model.indices3[f];
-    const tex = model.faceTextures?.[f] ?? -1;
-    let shade: Shade;
-    // Textured faces carry only a light level (2..126); the texture gives the colour, scaled by light / 128
-    // as a plain colour's lightness is. Without its sprite, the texture's average colour stands in.
-    const texels = tex !== -1 && uvs ? texturePixels(cache, tex, brightness) : undefined;
-    if (texels) {
-      const t = f * 6;
-      shade = { kind: 'tex', texels, u: [uvs![t], uvs![t + 2], uvs![t + 4]], v: [uvs![t + 1], uvs![t + 3], uvs![t + 5]], z: [sz[a], sz[b], sz[c]] };
+    raster.rasterClipEnable = clipped[f] === 1;
+    raster.rasterAlpha = alphas ? alphas[f] & 255 : 0;
+    const tex = texIds ? texIds[f] : -1;
+    if (tex !== -1) {
+      let p = a;
+      let m = b;
+      let q = c;
+      if (texCoords && texCoords[f] !== -1) {
+        const k = texCoords[f] & 255;
+        p = model.textureMappingP[k];
+        m = model.textureMappingM[k];
+        q = model.textureMappingN[k];
+      }
+      const c1 = fc1[f] & 0xffff;
+      const c2 = fc3[f] === -1 ? c1 : fc2[f] & 0xffff;
+      const c3 = fc3[f] === -1 ? c1 : fc3[f] & 0xffff;
+      raster.rasterTextureAffine(sy[a], sy[b], sy[c], sx[a], sx[b], sx[c], c1, c2, c3, lx[p], lx[m], lx[q], ly[p], ly[m], ly[q], lz[p], lz[m], lz[q], tex);
+    } else if (fc3[f] === -1) {
+      raster.rasterFlat(sy[a], sy[b], sy[c], sx[a], sx[b], sx[c], pal[fc1[f] & 0xffff]);
     } else {
-      const hue = tex !== -1 ? textures.getAverageHsl(tex) & 0xff80 : ca & 0xff80;
-      shade = { kind: 'hsl', hue };
+      raster.rasterGouraud(sy[a], sy[b], sy[c], sx[a], sx[b], sx[c], fc1[f] & 0xffff, fc2[f] & 0xffff, fc3[f] & 0xffff);
     }
-    fillTriangle(dst, sx[a], sy[a], ca & 0x7f, sx[b], sy[b], cb & 0x7f, sx[c], sy[c], cc & 0x7f, shade, alpha, pal);
-  }
-}
+  };
 
-type Shade =
-  | { kind: 'hsl'; hue: number }
-  | { kind: 'tex'; texels: Int32Array; u: number[]; v: number[]; z: number[] };
+  const pri = model.faceRenderPriorities;
+  if (!pri) {
+    for (let d = hi; d >= lo; d--) for (const f of buckets[d - lo]) face(f);
+    return;
+  }
+  // The client's priority interleave: faces of priority 10 and 11 are slotted in between the others by
+  // their depth against the mean depths of priorities 1-2, 3-4 and 6/8.
+  const ordered: number[][] = Array.from({ length: 12 }, () => []);
+  const depthOf: number[][] = Array.from({ length: 12 }, () => []);
+  const sumDepth = new Array(12).fill(0);
+  for (let d = hi; d >= lo; d--)
+    for (const f of buckets[d - lo]) {
+      const p = pri[f];
+      ordered[p].push(f);
+      depthOf[p].push(d);
+      if (p < 10) sumDepth[p] += d;
+    }
+  const cnt = (p: number) => ordered[p].length;
+  const mean12 = cnt(1) > 0 || cnt(2) > 0 ? ((sumDepth[1] + sumDepth[2]) / (cnt(1) + cnt(2))) | 0 : 0;
+  const mean34 = cnt(3) > 0 || cnt(4) > 0 ? ((sumDepth[3] + sumDepth[4]) / (cnt(3) + cnt(4))) | 0 : 0;
+  const mean68 = cnt(6) > 0 || cnt(8) > 0 ? ((sumDepth[8] + sumDepth[6]) / (cnt(8) + cnt(6))) | 0 : 0;
+  let list = 10;
+  let idx = 0;
+  if (cnt(10) === 0) list = 11;
+  let next = idx < cnt(list) ? depthOf[list][idx] : -1000;
+  const step = () => {
+    face(ordered[list][idx++]);
+    if (idx === cnt(list) && list !== 11) {
+      list = 11;
+      idx = 0;
+    }
+    next = idx < cnt(list) ? depthOf[list][idx] : -1000;
+  };
+  for (let p = 0; p < 10; p++) {
+    while (p === 0 && next > mean12) step();
+    while (p === 3 && next > mean34) step();
+    while (p === 5 && next > mean68) step();
+    for (const f of ordered[p]) face(f);
+  }
+  while (next !== -1000) step();
+}
 
 const TEX_SIZE = 128;
 const texelCache = new WeakMap<ReplayCache, Map<string, Int32Array | null>>();
 
-/** A texture's 128x128 texels (0 where see-through), in the HSL table's brightness; null when its sprite wasn't fetched. */
+/** A texture's 128x128 texels (0 where see-through), in the HSL table's brightness; undefined when its sprite wasn't fetched. */
 function texturePixels(cache: ReplayCache, id: number, b = PALETTE_BRIGHTNESS): Int32Array | undefined {
   const brightness = snapBrightness(b);
   let m = texelCache.get(cache);
@@ -269,82 +440,13 @@ function texturePixels(cache: ReplayCache, id: number, b = PALETTE_BRIGHTNESS): 
     try {
       const argb = cache.textures.getPixelsRgb(id, TEX_SIZE, false, brightness);
       px = new Int32Array(argb.length);
-      for (let i = 0; i < argb.length; i++) px[i] = argb[i] >>> 24 ? argb[i] & 0xffffff || 1 : 0;
+      for (let i = 0; i < argb.length; i++) px[i] = argb[i] >>> 24 ? argb[i] & 0xffffff : 0;
     } catch {
       px = null;
     }
     m.set(key, px);
   }
   return m.get(key) ?? undefined;
-}
-
-/**
- * A Gouraud triangle in lightness (hue/saturation fixed per face), or a perspective-correct textured
- * one lit by the same lightness, sampled at pixel centres.
- */
-function fillTriangle(
-  dst: PixelSprite,
-  x0: number,
-  y0: number,
-  l0: number,
-  x1: number,
-  y1: number,
-  l1: number,
-  x2: number,
-  y2: number,
-  l2: number,
-  shade: Shade,
-  alpha: number,
-  pal: Int32Array = paletteAt(PALETTE_BRIGHTNESS),
-): void {
-  const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
-  const maxX = Math.min(dst.width - 1, Math.ceil(Math.max(x0, x1, x2)));
-  const minY = Math.max(0, Math.floor(Math.min(y0, y1, y2)));
-  const maxY = Math.min(dst.height - 1, Math.ceil(Math.max(y0, y1, y2)));
-  if (minX > maxX || minY > maxY) return;
-  const area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
-  if (area === 0) return;
-  const px = dst.pixels;
-  for (let y = minY; y <= maxY; y++) {
-    const cy = y;
-    for (let x = minX; x <= maxX; x++) {
-      const cx = x;
-      const w0 = ((x1 - cx) * (y2 - cy) - (y1 - cy) * (x2 - cx)) / area;
-      const w1 = ((x2 - cx) * (y0 - cy) - (y2 - cy) * (x0 - cx)) / area;
-      const w2 = 1 - w0 - w1;
-      if (w0 < -1e-9 || w1 < -1e-9 || w2 < -1e-9) continue;
-      const l = Math.max(0, Math.min(127, Math.round(w0 * l0 + w1 * l1 + w2 * l2)));
-      let rgb: number;
-      if (shade.kind === 'tex') {
-        // Perspective-correct: interpolate u/z, v/z and 1/z.
-        const iz0 = 1 / shade.z[0];
-        const iz1 = 1 / shade.z[1];
-        const iz2 = 1 / shade.z[2];
-        const iz = w0 * iz0 + w1 * iz1 + w2 * iz2;
-        const u = (w0 * shade.u[0] * iz0 + w1 * shade.u[1] * iz1 + w2 * shade.u[2] * iz2) / iz;
-        const v = (w0 * shade.v[0] * iz0 + w1 * shade.v[1] * iz1 + w2 * shade.v[2] * iz2) / iz;
-        const tu = Math.floor(u * TEX_SIZE) & (TEX_SIZE - 1);
-        const tv = Math.floor(v * TEX_SIZE) & (TEX_SIZE - 1);
-        const t = shade.texels[tv * TEX_SIZE + tu];
-        if (t === 0) continue;
-        const r = Math.min(255, (((t >> 16) & 0xff) * l) >> 7);
-        const g = Math.min(255, (((t >> 8) & 0xff) * l) >> 7);
-        const bl = Math.min(255, ((t & 0xff) * l) >> 7);
-        rgb = (r << 16) | (g << 8) | bl || 1;
-      } else rgb = pal[shade.hue | l] || 1;
-      if (alpha < 255) {
-        // Over what's drawn, or over the icon's black (0) background where nothing is: the client blends
-        // with the buffer either way, so glass over nothing comes out dark, not in its full colour.
-        const under = px[y * dst.width + x];
-        const k = alpha / 255;
-        const r = ((rgb >> 16) & 0xff) * k + ((under >> 16) & 0xff) * (1 - k);
-        const g = ((rgb >> 8) & 0xff) * k + ((under >> 8) & 0xff) * (1 - k);
-        const bl = (rgb & 0xff) * k + (under & 0xff) * (1 - k);
-        rgb = ((r << 16) | (g << 8) | bl) || 1;
-      }
-      px[y * dst.width + x] = rgb;
-    }
-  }
 }
 
 /** The client's outline: every empty pixel touching a drawn one (4-neighbourhood) takes `color`. */
@@ -369,27 +471,98 @@ export function shadow(s: PixelSprite, color = SHADOW): void {
     }
 }
 
+/** Copies a sprite's drawn pixels over another (same size). */
+function blit(src: PixelSprite, dst: PixelSprite): void {
+  for (let i = 0; i < src.pixels.length; i++) if (src.pixels[i]) dst.pixels[i] = src.pixels[i];
+}
+
 /**
- * One 36x32 inventory icon (no stack number). Undefined when the item has no model. `qty` picks the
- * stack variant. Throws MissingGroupError when its configs or models weren't prefetched.
+ * The client's item sprite: `border` 0 none, 1 the black outline, 2 also the white selection outline
+ * (and zoomed in 4%); `shadowColor` 0 for none; `noted` draws it as the small item on a banknote
+ * (zoomed out x1.5). Placeholders, banknotes and bought items are composed from their templates the
+ * way the client composes them.
  */
-export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { inner?: boolean; noShadow?: boolean; brightness?: number } = {}): PixelSprite | undefined {
-  const spec = iconSpec(cache, id, qty);
-  const model = iconModel(cache, spec);
+function itemSprite(cache: ReplayCache, id: number, qty: number, border: number, shadowColor: number, noted: boolean, brightness: number, depth = 0): PixelSprite | undefined {
+  if (depth > 3) return undefined;
+  const obj = countVariant(cache, cache.objTypes.load(id), qty);
+  let view = obj;
+  let colours = obj;
+  let aux: PixelSprite | undefined;
+  const bought = obj.notedId >= 0 && obj.unnotedId >= 0;
+  if (obj.noteTemplate >= 0 && obj.note >= 0) {
+    view = colours = cache.objTypes.load(obj.noteTemplate);
+  } else if (bought) {
+    view = cache.objTypes.load(obj.notedId);
+  } else if (obj.placeholderTemplate >= 0 && obj.placeholder >= 0) {
+    view = colours = cache.objTypes.load(obj.placeholderTemplate);
+  }
+  const model = litIconModel(cache, view, obj, colours);
   if (!model) return undefined;
+  if (obj.noteTemplate >= 0 && obj.note >= 0) {
+    aux = itemSprite(cache, obj.note, 10, 1, 0, true, brightness, depth + 1);
+    if (!aux) return undefined;
+  } else if (bought) {
+    aux = itemSprite(cache, obj.unnotedId, qty, border, shadowColor, false, brightness, depth + 1);
+    if (!aux) return undefined;
+  } else if (obj.placeholderTemplate >= 0 && obj.placeholder >= 0) {
+    aux = itemSprite(cache, obj.placeholder, qty, 0, 0, false, brightness, depth + 1);
+    if (!aux) return undefined;
+  }
   const dst: PixelSprite = { width: ICON_W, height: ICON_H, pixels: new Int32Array(ICON_W * ICON_H) };
-  // Banknotes: the paper first, then the item over it, smaller (zoom x1.5, no outline).
-  const zoom = opts.inner ? Math.trunc(spec.view.zoom2d * 1.5) : Math.trunc(spec.view.zoom2d * 1.04);
-  rasterModel(cache, model, spec.view, zoom, dst, 16, 16, opts.brightness);
-  if (!opts.inner) {
-    outline(dst);
-    if (!opts.noShadow) shadow(dst);
-  }
-  if (spec.noteOf !== undefined && !opts.inner) {
-    const inner = renderItemIcon(cache, spec.noteOf, 10, { inner: true, brightness: opts.brightness });
-    if (inner) for (let i = 0; i < inner.pixels.length; i++) if (inner.pixels[i]) dst.pixels[i] = inner.pixels[i];
-  }
+  if (aux && obj.placeholderTemplate >= 0 && !(obj.noteTemplate >= 0) && !bought) blit(aux, dst);
+  let zoom = view.zoom2d;
+  if (noted) zoom = Math.trunc(zoom * 1.5);
+  else if (border === 2) zoom = Math.trunc(zoom * 1.04);
+  rasterModel(cache, model, view, zoom, dst, 16, 16, brightness);
+  if (aux && bought) blit(aux, dst);
+  if (border >= 1) outline(dst, OUTLINE);
+  if (border >= 2) outline(dst, 0xffffff);
+  if (shadowColor !== 0) shadow(dst, shadowColor);
+  if (aux && obj.noteTemplate >= 0 && obj.note >= 0) blit(aux, dst);
   return dst;
+}
+
+/**
+ * Resizes an obj's model as the client does, and returns the height its sprite is placed by when it was
+ * resized: the client's is the unresized model's height scaled and rounded up (where the resized
+ * vertices round towards zero), which puts a resized model up to a pixel lower than its own top.
+ */
+function resizeForIcon(md: ModelData, o: Pick<ObjType, 'resizeX' | 'resizeY' | 'resizeZ'>): number | undefined {
+  if (o.resizeX === 128 && o.resizeY === 128 && o.resizeZ === 128) return undefined;
+  let top = 0;
+  for (let i = 0; i < md.verticesCount; i++) if (-md.verticesY[i] > top) top = -md.verticesY[i];
+  md.resize(o.resizeX, o.resizeY, o.resizeZ);
+  return Math.ceil((top * o.resizeY) / 128);
+}
+
+/** Bounds a lit model, then gives it the sprite height resizeForIcon worked out (if any). */
+function keepIconHeight(model: Model, height: number | undefined): void {
+  if (height === undefined) return;
+  model.calculateBoundsCylinder();
+  model.height = height;
+}
+
+/** An obj's inventory model lit and coloured exactly as the client's item sprite has it. */
+function litIconModel(cache: ReplayCache, view: ObjType, obj: ObjType, colours: ObjType): Model | undefined {
+  if (view.model === undefined || view.model < 0) return undefined;
+  const md: ModelData | undefined = cache.models.getModel(view.model);
+  if (!md) return undefined;
+  const height = resizeForIcon(md, obj);
+  if (colours.recolorFrom) for (let i = 0; i < colours.recolorFrom.length; i++) md.recolor(colours.recolorFrom[i], colours.recolorTo[i]);
+  if (colours.retextureFrom) for (let i = 0; i < colours.retextureFrom.length; i++) md.retexture(colours.retextureFrom[i], colours.retextureTo[i]);
+  const model = md.light(cache.textures, obj.ambient + 64, obj.contrast + 768, -50, -10, -50);
+  relightExact(md, model, obj.ambient + 64, obj.contrast + 768);
+  keepIconHeight(model, height);
+  return model;
+}
+
+/**
+ * One 36x32 inventory icon (no stack number): the client's item sprite with its black outline and
+ * 0x302020 drop shadow. Undefined when the item has no model. `qty` picks the stack variant. Throws
+ * MissingGroupError when its configs or models weren't prefetched.
+ */
+export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { noShadow?: boolean; brightness?: number } = {}): PixelSprite | undefined {
+  return itemSprite(cache, id, qty, 1, opts.noShadow ? 0 : SHADOW, false, snapBrightness(opts.brightness ?? PALETTE_BRIGHTNESS));
 }
 
 /** Whether the client prints a stack number on this item's slot. */

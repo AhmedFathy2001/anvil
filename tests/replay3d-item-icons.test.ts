@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 
 import type { ReplayCache } from '../src/lib/replay3d/cache.ts';
 import { iconModelIds, iconTextureIds, rasterModel, type PixelSprite } from '../src/lib/replay3d/hud/itemIcon.ts';
+import { IconRaster } from '../src/lib/replay3d/hud/iconRaster.ts';
 import type { Model } from '../src/lib/replay3d/rs/model/Model.ts';
 import { buildPalette, HSL_RGB_MAP } from '../src/lib/replay3d/rs/util/ColorUtil.ts';
 
@@ -53,6 +54,7 @@ function model(faces: Face[]): Model {
     faceTextures: textured ? Int16Array.from(faces.map((f) => f.texture ?? -1)) : undefined,
     uvs: textured ? new Float32Array(n * 6).fill(0.5) : undefined,
     height: 0,
+    radius: 0,
     calculateBoundsCylinder() {},
   } as unknown as Model;
 }
@@ -61,6 +63,7 @@ function textureCache(textures: Record<number, Int32Array | null>, averageHsl = 
   return {
     textures: {
       getAverageHsl: () => averageHsl,
+      isTransparent: () => false,
       getPixelsRgb: (id: number) => {
         const t = textures[id];
         if (!t) throw new Error(`texture ${id} sprite not fetched`);
@@ -114,7 +117,8 @@ test("item icons: a texture whose sprite wasn't fetched falls back to its averag
   const avg = (21 << 10) | (5 << 7) | 90;
   const s = sprite();
   rasterModel(textureCache({}, avg), model([{ z: 0, hsl: 70, texture: 3 }]), VIEW, ZOOM, s);
-  assert.equal(centre(s), ICON_PALETTE[(avg & 0xff80) | 70]);
+  // The client scales the average colour's own lightness by the face's light (90 * 70 / 128 = 49).
+  assert.equal(centre(s), ICON_PALETTE[(avg & 0xff80) | ((90 * 70) >> 7)]);
 });
 
 test('item icons: models and textures to fetch cover stack variants, notes and retextures', () => {
@@ -139,4 +143,20 @@ test('item icons: models and textures to fetch cover stack variants, notes and r
   assert.deepEqual(iconModelIds(cache, 386).sort(), [103, 104], 'a banknote: the paper and the item on it');
   assert.deepEqual(iconTextureIds(cache, 995).sort((a, b) => a - b), [12, 44]);
   assert.deepEqual(iconTextureIds(cache, 386), [13]);
+});
+
+test("item icons: the client's fill covers top/left edges, not bottom/right, and steps Gouraud colour in whole palette indices", () => {
+  const pal = new Int32Array(65536).map((_, i) => i || 1);
+  const tex = { load: () => null, getAverageTextureRGB: () => 0, vmethod3066: () => false, vmethod3057: () => true };
+  const px = new Int32Array(36 * 32);
+  // Screen corners (2, 2), (12, 2), (2, 12): the ys first, then the xs.
+  new IconRaster(px, 36, 32, pal, tex, 16, 16).rasterFlat(2, 2, 12, 2, 12, 2, 0x123456);
+  for (let y = 0; y < 32; y++)
+    for (let x = 0; x < 36; x++) {
+      const inside = y >= 2 && y < 12 && x >= 2 && x < 2 + (12 - y);
+      assert.equal(px[y * 36 + x] !== 0, inside, `pixel ${x},${y}`);
+    }
+  const g = new Int32Array(36 * 32);
+  new IconRaster(g, 36, 32, pal, tex, 16, 16).rasterGouraud(0, 0, 10, 0, 10, 0, 100, 110, 100);
+  assert.deepEqual([...g.slice(0, 10)], [101, 102, 103, 104, 105, 106, 107, 108, 109, 110]);
 });

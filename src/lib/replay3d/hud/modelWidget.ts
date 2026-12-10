@@ -15,7 +15,7 @@ import type { NpcType } from '../rs/config/npctype/NpcType';
 import type { ObjType } from '../rs/config/objtype/ObjType';
 import type { Model } from '../rs/model/Model';
 import { ModelData } from '../rs/model/ModelData';
-import { iconModel, iconSpec, rasterModel, type PixelSprite } from './itemIcon';
+import { iconModel, iconSpec, rasterModel, relightExact, type PixelSprite } from './itemIcon';
 import type { ModelItem } from './state';
 
 /** Client cycles a tick. */
@@ -93,8 +93,11 @@ export function widgetModel(cache: ReplayCache, it: Pick<ModelItem, 'type' | 'id
     md = mergeIds(cache, npcHeadModelIds(cache, npc.id));
     if (md) recolour(md, npc);
   } else if (it.type === 3) md = looks ? playerHeadData(cache, looks) : undefined;
-  else if (it.type === 4) return iconModel(cache, iconSpec(cache, it.id, 1));
-  return md?.light(cache.textures, 64, 768, -50, -10, -50);
+  else if (it.type === 4) return iconModel(cache, iconSpec(cache, it.id, 1), true);
+  if (!md) return undefined;
+  const model = md.light(cache.textures, 64, 768, -50, -10, -50);
+  relightExact(md, model, 64, 768);
+  return model;
 }
 
 /** A seq's frame timing (a skeletal seq: one frame a cycle), as the scene times actors. */
