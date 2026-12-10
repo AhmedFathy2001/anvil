@@ -187,7 +187,7 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
           </span>
         )}
       </span>
-      <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
+      <span className="relative z-20 mt-[4%] hidden max-w-[calc(100%-8px)] overflow-hidden break-words rounded bg-[rgba(20,16,16,.78)] px-1 text-center text-[10px] font-semibold leading-tight text-foreground [-webkit-box-orient:vertical] [-webkit-line-clamp:2] sm:[display:-webkit-box]">
         {sq.label}
       </span>
       <span className="pointer-events-none absolute right-1 top-0.5 z-20 text-[9px] font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
@@ -428,7 +428,7 @@ function Header({ data }: { data: State }) {
           </span>
         </div>
         <h2 id="battleship-title" className="text-xl font-bold text-foreground">
-          {data.phase === 'setup' ? 'Place your fleet' : data.phase === 'ended' ? 'The battle is over' : 'Battle stations'}
+          {data.phase === 'setup' ? (myTeam ? 'Place your fleet' : 'Before the start') : data.phase === 'ended' ? 'The battle is over' : 'Battle stations'}
         </h2>
         <p className="text-sm text-text-muted">
           {myTeam ? <>You sail with <strong className="text-foreground">{myTeam.name}</strong>. </> : null}
@@ -479,8 +479,14 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
   const { n, rules } = data;
   const myTeamId = data.me?.teamId ?? null;
   const onTeam = myTeamId != null && !!(data.me?.member || data.me?.decider);
-  const decider = !!data.me?.decider && myTeamId != null;
-  const editable = onTeam && rules.placement === 'captain';
+  // Staff who don't sail with a team can place a fleet for any team (the captain's job, done for them).
+  const staff = !!data.me?.staff;
+  const [forTeam, setForTeam] = useState<number | null>(null);
+  const forStaff = !onTeam && staff && forTeam != null;
+  const placingFor = onTeam ? myTeamId : forTeam;
+  const placingTeam = data.teams.find((t) => t.id === placingFor) ?? null;
+  const decider = (!!data.me?.decider && myTeamId != null) || forStaff;
+  const editable = (onTeam && rules.placement === 'captain') || forStaff;
   const savedKey = data.myFleet ? layoutKey(data.myFleet.ships) : null;
   const [draft, setDraft] = useState<DraftShip[]>(() => draftFrom(data.myFleet?.ships, rules.fleet));
   const [pick, setPick] = useState<number>(0);
@@ -550,10 +556,12 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <Card>
-        <SectionTitle>{onTeam ? 'Your waters' : 'The board'}</SectionTitle>
+        <SectionTitle>{onTeam ? 'Your waters' : forStaff ? `The board, placing for ${placingTeam?.name ?? 'a team'}` : 'The board'}</SectionTitle>
         {editable && (
           <p className="text-sm text-text-muted">
-            {decider ? 'Drag a ship, or pick one and tap a square. Rivals never see your fleet.' : 'Drag ships to suggest a layout. Your captain locks one in.'}
+            {forStaff
+              ? `Drag a ship, or pick one and tap a square, then lock it in for ${placingTeam?.name ?? 'the team'}. It replaces any fleet they set.`
+              : decider ? 'Drag a ship, or pick one and tap a square. Rivals never see your fleet.' : 'Drag ships to suggest a layout. Your captain locks one in.'}
           </p>
         )}
         <div className="bs-sea rounded-xl border border-[#5a4526] p-2 shadow-[inset_0_0_60px_rgba(0,0,0,.45),0_0_0_3px_#231c15]">
@@ -614,7 +622,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   }}
                   onPointerCancel={() => setDrag(null)}
                 >
-                  <div className="pointer-events-none absolute inset-0"><BattleshipShip len={ship.len} vertical={ship.vertical} flag={data.teams.find((t) => t.id === myTeamId)?.color ?? '#e0aa1e'} /></div>
+                  <div className="pointer-events-none absolute inset-0"><BattleshipShip len={ship.len} vertical={ship.vertical} flag={placingTeam?.color ?? '#e0aa1e'} /></div>
                 </div>
               );
             })}
@@ -623,13 +631,13 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
         {onTeam && rules.placement === 'random' && (
           <p className="text-sm text-text-muted">This event places every fleet at random. {data.myFleet ? 'Yours is shown above.' : 'Yours appears here shortly.'}</p>
         )}
-        {!onTeam && <p className="text-sm text-text-muted">Every team is hiding a fleet under these squares. Nobody sees a ship until it sinks.</p>}
+        {!onTeam && !forStaff && <p className="text-sm text-text-muted">Every team is hiding a fleet under these squares. Nobody sees a ship until it sinks.</p>}
       </Card>
 
       <div className="space-y-4">
         {editable && (
           <Card>
-            <SectionTitle>Your fleet</SectionTitle>
+            <SectionTitle>{forStaff ? `Placing for ${placingTeam?.name ?? 'a team'}` : 'Your fleet'}</SectionTitle>
             <ul className="space-y-1.5">
               {draft.map((s, i) => (
                 <li key={i}>
@@ -655,7 +663,10 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                 <button
                   type="button"
                   disabled={busy || !complete || isSaved}
-                  onClick={() => act({ action: 'place', teamId: myTeamId, ships: placed }, 'Fleet locked in. You can still move it until the start.')}
+                  onClick={async () => {
+                    const d = await act({ action: 'place', teamId: placingFor, ships: placed }, forStaff ? `Fleet locked in for ${placingTeam?.name ?? 'the team'}.` : 'Fleet locked in. You can still move it until the start.');
+                    if (d && forStaff) setForTeam(null);
+                  }}
                   className="min-h-[44px] flex-1 rounded-lg bg-gold px-3 text-sm font-bold text-brown-dark disabled:opacity-50"
                 >
                   {isSaved ? 'Locked in' : 'Lock in fleet'}
@@ -676,23 +687,31 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                 type="button"
                 disabled={busy}
                 onClick={async () => {
-                  const d = await act({ action: 'random', teamId: myTeamId }, 'Placed at random and locked in.');
-                  if (d && Array.isArray(d.ships)) setDraft(draftFrom(d.ships as Ship[], rules.fleet));
+                  const d = await act({ action: 'random', teamId: placingFor }, 'Placed at random and locked in.');
+                  if (d && forStaff) setForTeam(null);
+                  else if (d && Array.isArray(d.ships)) setDraft(draftFrom(d.ships as Ship[], rules.fleet));
                 }}
                 className="min-h-[44px] w-full rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
               >
-                Place at random for us, one tap
+                {forStaff ? `Place at random for ${placingTeam?.name ?? 'them'}` : 'Place at random for us, one tap'}
+              </button>
+            )}
+            {forStaff && (
+              <button type="button" onClick={() => setForTeam(null)} className="min-h-[44px] w-full rounded-lg border border-card-border px-3 text-sm text-text-muted hover:border-gold/50">
+                Stop placing
               </button>
             )}
             <p className="text-xs text-text-muted">
-              {data.myFleet
+              {forStaff
+                ? 'Your name is saved with the fleet. The team can still move it until the start.'
+                : data.myFleet
                 ? myRandomLayout ? 'Your fleet is down at random. Move it if you like.' : 'Your fleet is locked in. It can move until the start.'
                 : 'Not placed yet. A fleet not placed by the start goes down at random.'}
             </p>
           </Card>
         )}
 
-        {editable && data.layouts.length > 0 && (
+        {editable && onTeam && data.layouts.length > 0 && (
           <Card>
             <SectionTitle>Suggested layouts</SectionTitle>
             <ul className="space-y-2">
@@ -716,15 +735,57 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
 
         <Card>
           <SectionTitle>Fleets ready</SectionTitle>
-          <p className="text-sm text-text-muted">{placedCount} of {data.teams.length} placed. Any fleet not placed by the start goes down at random.</p>
-          <ul className="space-y-1 text-sm">
-            {data.teams.map((t) => (
-              <li key={t.id} className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: t.color }} />{t.name}</span>
-                <span className={t.placed ? 'text-accent-green-light' : 'text-text-muted'}>{t.placed ? 'Placed' : 'Not yet'}</span>
-              </li>
-            ))}
-          </ul>
+          {data.teams.length === 0 ? (
+            <p className="text-sm text-text-muted">
+              No teams yet. {staff ? 'Add teams on Players & teams. ' : ''}Each team&apos;s captain then places its fleet on this board before the start; a fleet nobody places goes down at random.
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-text-muted">{placedCount} of {data.teams.length} placed. Any fleet not placed by the start goes down at random.</p>
+              {staff && !onTeam && (
+                <p className="text-sm text-text-muted">
+                  {rules.placement === 'captain'
+                    ? 'Captains place their own fleets from the event page. To place one for a team, pick Place, or drop it at random.'
+                    : 'This event places every fleet at random at the start. You can drop one now.'}
+                </p>
+              )}
+              <ul className="space-y-1 text-sm">
+                {data.teams.map((t) => (
+                  <li key={t.id} className="flex min-h-[44px] items-center justify-between gap-2">
+                    <span className="flex min-w-0 items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: t.color }} /><span className="truncate">{t.name}</span></span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      <span className={t.placed ? 'text-accent-green-light' : 'text-text-muted'}>{t.placed ? 'Placed' : 'Not yet'}</span>
+                      {staff && !onTeam && rules.placement === 'captain' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-pressed={forTeam === t.id}
+                          onClick={() => {
+                            setForTeam(forTeam === t.id ? null : t.id);
+                            setDraft(draftFrom(null, rules.fleet));
+                            setPick(0);
+                          }}
+                          className={`min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold ${forTeam === t.id ? 'border-gold bg-gold/10 text-gold' : 'border-card-border hover:border-gold/50'}`}
+                        >
+                          Place
+                        </button>
+                      )}
+                      {staff && !onTeam && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => act({ action: 'random', teamId: t.id }, `${t.name}'s fleet is down at random.`)}
+                          className="min-h-[36px] rounded-lg border border-card-border px-2.5 text-xs font-semibold hover:border-gold/50"
+                        >
+                          Random
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </Card>
 
         <RulesCard data={data} />
