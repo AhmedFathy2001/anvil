@@ -28,10 +28,18 @@ const SHADOW = 0x302020;
  * one HSL table, set by the brightness option, and paints item sprites with it like everything else.
  * Checked against a real client's inventory (28 items): 0.8 matched its mean colour within ~2/255 per
  * channel; the 0.6 used before drew every icon ~22/255 too bright and washed out (pale, low contrast).
- * Texture texels use the same brightness.
+ * Texture texels use the same brightness. Newer recordings carry the player's own brightness (HudState
+ * brightness: 0.6 brightest to 0.9 darkest), and their icons are drawn in it.
  */
-const PALETTE_BRIGHTNESS = 0.8;
-const HSL_RGB_MAP = buildPalette(PALETTE_BRIGHTNESS, 0, 512);
+export const PALETTE_BRIGHTNESS = 0.8;
+const palettes = new Map<number, Int32Array>();
+/** The client's HSL table at a brightness (kept sane: 0.5 to 1). */
+function paletteAt(b: number): Int32Array {
+  const k = Math.round(Math.max(0.5, Math.min(1, Number.isFinite(b) ? b : PALETTE_BRIGHTNESS)) * 100) / 100;
+  let p = palettes.get(k);
+  if (!p) palettes.set(k, (p = buildPalette(k, 0, 512)));
+  return p;
+}
 
 /** An opaque-or-empty RGB sprite: 0 is transparent, anything else a colour (the client's convention). */
 export interface PixelSprite {
@@ -141,7 +149,9 @@ export function rasterModel(
   dst: PixelSprite,
   centerX = 16,
   centerY = 16,
+  brightness = PALETTE_BRIGHTNESS,
 ): void {
+  const pal = paletteAt(brightness);
   model.calculateBoundsCylinder();
   const sinX = (SINE[view.xan2d & 2047] * zoom) >> 16;
   const cosX = (COSINE[view.xan2d & 2047] * zoom) >> 16;
@@ -219,7 +229,7 @@ export function rasterModel(
     let shade: Shade;
     // Textured faces carry only a light level (2..126); the texture gives the colour, scaled by light / 128
     // as a plain colour's lightness is. Without its sprite, the texture's average colour stands in.
-    const texels = tex !== -1 && uvs ? texturePixels(cache, tex) : undefined;
+    const texels = tex !== -1 && uvs ? texturePixels(cache, tex, brightness) : undefined;
     if (texels) {
       const t = f * 6;
       shade = { kind: 'tex', texels, u: [uvs![t], uvs![t + 2], uvs![t + 4]], v: [uvs![t + 1], uvs![t + 3], uvs![t + 5]], z: [sz[a], sz[b], sz[c]] };
@@ -227,7 +237,7 @@ export function rasterModel(
       const hue = tex !== -1 ? textures.getAverageHsl(tex) & 0xff80 : ca & 0xff80;
       shade = { kind: 'hsl', hue };
     }
-    fillTriangle(dst, sx[a], sy[a], ca & 0x7f, sx[b], sy[b], cb & 0x7f, sx[c], sy[c], cc & 0x7f, shade, alpha);
+    fillTriangle(dst, sx[a], sy[a], ca & 0x7f, sx[b], sy[b], cb & 0x7f, sx[c], sy[c], cc & 0x7f, shade, alpha, pal);
   }
 }
 
@@ -236,24 +246,25 @@ type Shade =
   | { kind: 'tex'; texels: Int32Array; u: number[]; v: number[]; z: number[] };
 
 const TEX_SIZE = 128;
-const texelCache = new WeakMap<ReplayCache, Map<number, Int32Array | null>>();
+const texelCache = new WeakMap<ReplayCache, Map<string, Int32Array | null>>();
 
 /** A texture's 128x128 texels (0 where see-through), in the HSL table's brightness; null when its sprite wasn't fetched. */
-function texturePixels(cache: ReplayCache, id: number): Int32Array | undefined {
+function texturePixels(cache: ReplayCache, id: number, brightness = PALETTE_BRIGHTNESS): Int32Array | undefined {
   let m = texelCache.get(cache);
   if (!m) texelCache.set(cache, (m = new Map()));
-  if (!m.has(id)) {
+  const key = `${id}|${brightness}`;
+  if (!m.has(key)) {
     let px: Int32Array | null = null;
     try {
-      const argb = cache.textures.getPixelsRgb(id, TEX_SIZE, false, PALETTE_BRIGHTNESS);
+      const argb = cache.textures.getPixelsRgb(id, TEX_SIZE, false, brightness);
       px = new Int32Array(argb.length);
       for (let i = 0; i < argb.length; i++) px[i] = argb[i] >>> 24 ? argb[i] & 0xffffff || 1 : 0;
     } catch {
       px = null;
     }
-    m.set(id, px);
+    m.set(key, px);
   }
-  return m.get(id) ?? undefined;
+  return m.get(key) ?? undefined;
 }
 
 /**
@@ -273,6 +284,7 @@ function fillTriangle(
   l2: number,
   shade: Shade,
   alpha: number,
+  pal: Int32Array = paletteAt(PALETTE_BRIGHTNESS),
 ): void {
   const minX = Math.max(0, Math.floor(Math.min(x0, x1, x2)));
   const maxX = Math.min(dst.width - 1, Math.ceil(Math.max(x0, x1, x2)));
@@ -308,7 +320,7 @@ function fillTriangle(
         const g = Math.min(255, (((t >> 8) & 0xff) * l) >> 7);
         const bl = Math.min(255, ((t & 0xff) * l) >> 7);
         rgb = (r << 16) | (g << 8) | bl || 1;
-      } else rgb = HSL_RGB_MAP[shade.hue | l] || 1;
+      } else rgb = pal[shade.hue | l] || 1;
       if (alpha < 255) {
         // Over what's drawn, or over the icon's black (0) background where nothing is: the client blends
         // with the buffer either way, so glass over nothing comes out dark, not in its full colour.
@@ -350,20 +362,20 @@ export function shadow(s: PixelSprite, color = SHADOW): void {
  * One 36x32 inventory icon (no stack number). Undefined when the item has no model. `qty` picks the
  * stack variant. Throws MissingGroupError when its configs or models weren't prefetched.
  */
-export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { inner?: boolean; noShadow?: boolean } = {}): PixelSprite | undefined {
+export function renderItemIcon(cache: ReplayCache, id: number, qty = 1, opts: { inner?: boolean; noShadow?: boolean; brightness?: number } = {}): PixelSprite | undefined {
   const spec = iconSpec(cache, id, qty);
   const model = iconModel(cache, spec);
   if (!model) return undefined;
   const dst: PixelSprite = { width: ICON_W, height: ICON_H, pixels: new Int32Array(ICON_W * ICON_H) };
   // Banknotes: the paper first, then the item over it, smaller (zoom x1.5, no outline).
   const zoom = opts.inner ? Math.trunc(spec.view.zoom2d * 1.5) : Math.trunc(spec.view.zoom2d * 1.04);
-  rasterModel(cache, model, spec.view, zoom, dst);
+  rasterModel(cache, model, spec.view, zoom, dst, 16, 16, opts.brightness);
   if (!opts.inner) {
     outline(dst);
     if (!opts.noShadow) shadow(dst);
   }
   if (spec.noteOf !== undefined && !opts.inner) {
-    const inner = renderItemIcon(cache, spec.noteOf, 10, { inner: true });
+    const inner = renderItemIcon(cache, spec.noteOf, 10, { inner: true, brightness: opts.brightness });
     if (inner) for (let i = 0; i < inner.pixels.length; i++) if (inner.pixels[i]) dst.pixels[i] = inner.pixels[i];
   }
   return dst;

@@ -26,6 +26,10 @@ export type PoseFlush = () => void;
 export interface CullingState {
   /** Tiles; Infinity draws everything. */
   distance: number;
+  /** Tiles the edge fades over (FOG_TILES when unset; 0 a hard edge). */
+  fog?: number;
+  /** The palette brightness to show the scene in (built at 0.8; sceneLook.ts). */
+  brightness?: number;
 }
 
 const frustum = new THREE.Frustum();
@@ -56,7 +60,9 @@ export function createCuller(opts: {
     if (!map || !mats) return;
     const d = opts.state.distance;
     const f = cameraFocus(camera, map.groundY);
-    mats.opaque.uniforms.fog.value.set(f.x, f.z, d - FOG_TILES, d);
+    mats.opaque.uniforms.fog.value.set(f.x, f.z, d - Math.max(0.01, opts.state.fog ?? FOG_TILES), d);
+    // The client's palette is pow(colour, brightness): the scene's colours, built at 0.8, raised again.
+    mats.opaque.uniforms.gamma.value = (opts.state.brightness ?? 0.8) / 0.8;
     const bg = scene.background instanceof THREE.Color ? scene.background : null;
     if (bg) mats.opaque.uniforms.fogColor.value.copy(bg);
     for (const c of opts.mapGroup.children) {

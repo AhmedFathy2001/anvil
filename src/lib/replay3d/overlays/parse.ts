@@ -140,9 +140,42 @@ export interface PluginSettings {
   charges: ItemCharges | null;
   pouch: RunePouch | null;
   bars: StatusBars | null;
+  /** RuneLite's GPU plugin, while it was on (newer recordings). */
+  gpu: GpuSettings | null;
 }
 
-export const NO_PLUGINS: PluginSettings = { ground: null, npcs: null, tiles: null, objects: null, cursor: null, tags: null, charges: null, pouch: null, bars: null };
+/** The GPU plugin's settings that change what the scene shows: draw distance and fog depth (tiles), and the rest as set. */
+export interface GpuSettings {
+  drawDistance: number;
+  /** 0: no fog (a hard edge). */
+  fogDepth: number;
+  antiAliasing: string;
+  anisotropic: number;
+  uiScaling: string;
+  smoothBanding: boolean;
+  brightTextures: boolean;
+  colourBlind: string;
+}
+
+export const NO_PLUGINS: PluginSettings = { ground: null, npcs: null, tiles: null, objects: null, cursor: null, tags: null, charges: null, pouch: null, bars: null, gpu: null };
+
+const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
+
+/** The GPU plugin's settings (its defaults for any not stored). */
+function gpuSettings(m: Map<string, string>): GpuSettings | null {
+  if (!m.has('gpu')) return null;
+  const g = (k: string) => m.get(`gpu.${k}`);
+  return {
+    drawDistance: Math.trunc(num(g('drawDistance'), 50, 1, 184)),
+    fogDepth: Math.trunc(num(g('fogDepth'), 0, 0, 100)),
+    antiAliasing: word(g('antiAliasingMode'), 'MSAA_2'),
+    anisotropic: Math.trunc(num(g('anisotropicFilteringLevel'), 1, 0, 16)),
+    uiScaling: word(g('uiScalingMode'), 'HYBRID'),
+    smoothBanding: bool(g('smoothBanding'), true),
+    brightTextures: bool(g('brightTextures'), false),
+    colourBlind: word(g('colorBlindMode'), 'NONE'),
+  };
+}
 
 /** Enough for every plugin's settings plus a few thousand item tags. */
 const MAX_KEYS = 3000;
@@ -420,6 +453,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     charges: itemCharges(m),
     pouch: runePouch(m),
     bars: statusBars(m),
+    gpu: gpuSettings(m),
   };
 }
 

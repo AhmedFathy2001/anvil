@@ -141,6 +141,7 @@ const fragmentShader = /* glsl */ `
   in vec2 vWorld;
   uniform vec4 fog;
   uniform vec3 fogColor;
+  uniform float gamma;
   layout(location = 0) out vec4 outColor;
   void main() {
     if (vCull > 0.5 && !gl_FrontFacing) discard;
@@ -153,6 +154,7 @@ const fragmentShader = /* glsl */ `
       c.rgb *= pow(t.rgb, vec3(brightness));
     }
     if (c.a < 0.01) discard;
+    c.rgb = pow(c.rgb, vec3(gamma));
     c.rgb = mix(c.rgb, fogColor, fogAmount);
     outColor = c;
   }
@@ -187,6 +189,8 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     brightness: { value: 1.0 },
     fog: { value: new THREE.Vector4(0, 0, 1e6, 2e6) },
     fogColor: { value: new THREE.Color(0, 0, 0) },
+    // The recorded brightness against the 0.8 the colours were built at (culling.ts sets it).
+    gamma: { value: 1.0 },
   };
   const make = (transparent: boolean, actor: boolean, decal = false) => {
     const m = new THREE.ShaderMaterial({
