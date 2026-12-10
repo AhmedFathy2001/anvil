@@ -564,3 +564,16 @@ test('a person with no bans leaves nothing in the ban table, and signs in again 
   const [back] = await db.select().from(s.users).where(eq(s.users.discordId, DISCORD));
   assert.equal(await isBannedFromClan(clanId, back.playerId), false);
 });
+
+test('the screenshots sent with their replay problem reports are deleted from the private bucket too', async () => {
+  const p = await plantPerson('Reporter', '700000000000000077');
+  await db.insert(s.replayProblemReports).values([
+    { userId: p.userId, reason: 'wrong_model', shotKey: 'replay-problems/a.webp' },
+    { userId: p.userId, reason: 'other' },
+  ]);
+  const deleted: string[] = [];
+  const r = await erasePerson({ userId: p.userId, delClipKeys: async (keys) => void deleted.push(...keys) });
+  assert.ok(r.ok && !r.alreadyGone);
+  assert.deepEqual(deleted.filter((k) => k.startsWith('replay-problems/')), ['replay-problems/a.webp']);
+  assert.equal((await db.select().from(s.replayProblemReports).where(eq(s.replayProblemReports.userId, p.userId))).length, 0);
+});
