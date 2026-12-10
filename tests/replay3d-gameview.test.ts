@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, viewBetween, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
+import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, ownAt, viewBetween, viewOnTrack, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
 import { clientSize, viewportIn } from '../src/lib/replay3d/clientFrame.ts';
 
 const frame = (cam: number[] | null) => [0, 0, [], [], [], cam ? { cam } : null];
@@ -65,4 +65,43 @@ test('a camera cut (teleport, new instance) is not slid across', () => {
   assert.equal(viewBetween(a, b, 0.5).camX, 0);
   assert.equal(viewBetween(a, b, 1).camX, 128 * 400);
   assert.equal(viewBetween(a, { ...a, camX: 128 * 2 }, 0.5).camX, 128);
+});
+
+test('client frames timed a few ms off, and a tick repeating the frame before it, play at an even pace', () => {
+  // A steady pan of 0.4 units a ms, sampled every ~7 ms with the recorder's timing wobble; the tick
+  // at 600 repeats the last frame's spot, and the next tick's first frame comes 12 ms after it.
+  const wobble = [0, 3, -2, 2, -3, 1, -1];
+  const mv = (from: number, to: number) => {
+    const out: number[][] = [];
+    for (let t = from, k = 0; t < to; t += 7, k++) {
+      const x = 1280 + 0.4 * (t + wobble[k % wobble.length]);
+      out.push([0, 2304, 653, x, 1280, -300, -1, -1, t % 600 || 600, x, 1280, 0]);
+    }
+    return out;
+  };
+  const cam = (x: number) => [0, 2304, 653, 914, 539, x, 1280, -300];
+  const frames = [frame(cam(1280)), [600, 0, [], [], [], { cam: cam(1280 + 0.4 * 593), mv: mv(5, 600) }], [1200, 0, [], [], [], { cam: cam(1280 + 0.4 * 1197), mv: mv(612, 1200) }]];
+  const { views, own } = motionTracks(frames, [0, 600, 1200]);
+  const step = (f: (t: number) => number) => {
+    let worst = 0;
+    for (let t = 100; t < 1100; t += 16) worst = Math.max(worst, Math.abs(f(t + 16) - 2 * f(t) + f(t - 16)));
+    return worst;
+  };
+  // A frame's change of pace at most a fraction of a unit (it was a stop then a catch-up of ~3).
+  assert.ok(step((t) => viewOnTrack(views, t).camX!) < 1, `camera ${step((t) => viewOnTrack(views, t).camX!)}`);
+  assert.ok(step((t) => ownAt(own, t)!.x) < 1);
+  // And it goes on getting there on time.
+  assert.ok(Math.abs(viewOnTrack(views, 900).camX! - (1280 + 0.4 * 900)) < 3);
+});
+
+test('a start and a stop keep their time; a cut is not smoothed across', () => {
+  const s = (t: number, x: number) => [0, 2304, 653, x, 1280, -300, -1, -1, t, x, 1280, 0];
+  const mv: number[][] = [];
+  for (let t = 6; t < 600; t += 6) mv.push(s(t, t < 300 ? 1280 : t < 400 ? 1280 + (t - 300) : 128 * 400));
+  const { views } = motionTracks([frame([0, 2304, 653, 914, 539, 1280, 1280, -300]), [600, 0, [], [], [], { mv }]], [0, 600]);
+  assert.ok(Math.abs(viewOnTrack(views, 200).camX! - 1280) < 0.01);
+  assert.ok(Math.abs(viewOnTrack(views, 350).camX! - 1330) < 2);
+  // The teleport at 400: on one side the walk's end, on the other the new spot exactly.
+  assert.ok(viewOnTrack(views, 395).camX! < 1280 + 100);
+  assert.ok(Math.abs(viewOnTrack(views, 450).camX! - 128 * 400) < 0.01);
 });
