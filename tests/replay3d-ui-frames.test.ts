@@ -139,3 +139,16 @@ test('menus are capped in entries and never drawn bigger than the canvas', () =>
   // Drawn once per sample.
   assert.equal(interactRegions({ state, xp: [], interact: ix }, layout)[0].surface, regions[0].surface);
 });
+
+test('old recordings: a fade over the game view moves between its tick shades instead of holding one', () => {
+  const veil = (o: number) => [[3, 0, 0, 100, 100, 0, o, 1]];
+  const frames = [frame(0, { cv: [100, 100], wo: [174], w174: veil(255) }), frame(600, { w174: veil(0) }), frame(1200, { w174: [] }), frame(1800, null)];
+  const tl = hudTimeline(frames);
+  const shade = (t: number) => (hudFrame(tl, t).state.side.get(174)?.[0] as { opacity: number } | undefined)?.opacity;
+  assert.equal(shade(0), 255);
+  assert.equal(shade(0.5), 128);
+  assert.equal(shade(1), 0);
+  // Closing counts as clear: it fades back in over the tick.
+  assert.equal(shade(1.5), 128);
+  assert.equal(shade(2.1), undefined);
+});

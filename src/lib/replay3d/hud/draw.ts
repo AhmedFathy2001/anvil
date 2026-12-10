@@ -315,7 +315,7 @@ export class HudAssets {
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
-  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[] } | null = null;
+  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[]; under?: { x: number; y: number; surface: Surface }[] } | null = null;
   /** The last status bars drawn (runelite.ts), and what they showed. */
   barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
@@ -522,7 +522,7 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const f = t - i;
   const tick = timeline[i];
   // The interface as it stood on the client frame (newer recordings), else as at the tick.
-  const st = sampleAt(subStates(tick), f)?.state ?? tick;
+  const st = sampleAt(subStates(tick), f)?.state ?? fadeBetween(tick, timeline[i + 1], f);
   const interact = sampleAt(tick.interact, f)?.v ?? null;
   return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact };
 }
@@ -532,6 +532,47 @@ function sampleAt<T extends { at: number }>(list: readonly T[] | undefined, f: n
   let out: T | undefined;
   if (list) for (const s of list) if (s.at <= f) out = s;
     else break;
+  return out;
+}
+
+/** A veil's single box, when the interface is one: a filled box over the whole canvas (the client's fade, 174). */
+function veilBox(items: readonly SideItem[] | undefined, canvas: readonly [number, number]): Extract<SideItem, { k: 'box' }> | null {
+  if (!items || items.length !== 1) return null;
+  const b = items[0];
+  return b.k === 'box' && b.filled && b.x <= 0 && b.y <= 0 && b.x + b.w >= canvas[0] && b.y + b.h >= canvas[1] ? b : null;
+}
+
+/** Steps a fade is drawn in between two ticks (the client's script moves it a little each frame). */
+const FADE_STEPS = 30;
+const faded = new WeakMap<HudState, HudState[]>();
+
+/**
+ * Recordings without the interface between ticks: a fade over the game view (a whole-canvas box whose
+ * see-through the client's script moves each frame) goes from the tick's see-through to the next tick's,
+ * a closed one counting as clear, rather than holding one shade a whole tick.
+ */
+function fadeBetween(tick: HudState, next: HudState | undefined, f: number): HudState {
+  const canvas = tick.ui?.canvas;
+  if (!canvas || !next || tick.between) return tick;
+  let side: Map<number, readonly SideItem[]> | null = null;
+  const step = Math.max(0, Math.min(FADE_STEPS, Math.round(f * FADE_STEPS)));
+  const memo = faded.get(tick);
+  if (memo?.[step]) return memo[step];
+  for (const [g, items] of tick.side) {
+    const b = veilBox(items, canvas);
+    if (!b) continue;
+    const to = next.side.has(g) ? veilBox(next.side.get(g), canvas)?.opacity : 255;
+    if (to === undefined || to === b.opacity) continue;
+    (side ??= new Map(tick.side)).set(g, [{ ...b, opacity: Math.round(b.opacity + ((to - b.opacity) * step) / FADE_STEPS) }]);
+  }
+  if (!side) return tick;
+  const out = { ...tick, side };
+  if (memo) memo[step] = out;
+  else {
+    const m: HudState[] = [];
+    m[step] = out;
+    faded.set(tick, m);
+  }
   return out;
 }
 
@@ -976,6 +1017,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
   const st = frame.state;
   const ui = st.ui!;
   const out: HudRegion[] = [];
+  const engine: HudRegion[] = [];
   const groups = shownGroups(st);
   if (layout.world) {
     // Where the client drew its minimap and compass: recorded (newer clips: their own items; earlier
@@ -991,10 +1033,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       }
     const rect = (it: SideItem | null) => (it && 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : null);
     const world = ui.mapZoom ? { ...layout.world, zoom: ui.mapZoom } : layout.world;
-    if (map || compass) out.push(...drawEngineParts(a, rect(map), rect(compass), world));
+    if (map || compass) engine.push(...drawEngineParts(a, rect(map), rect(compass), world));
     else if (layout.recordedModern) {
       const r = drawMinimapEngine(a, layout.recordedModern, world);
-      if (r) out.push(r);
+      if (r) engine.push(r);
     }
   }
   const ex = layout.extras ?? null;
@@ -1011,12 +1053,21 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     const x1 = Math.min(ui.canvas[0], Math.ceil(box[2]));
     const y1 = Math.min(ui.canvas[1], Math.ceil(box[3]));
     const layers: { x: number; y: number; surface: Surface }[] = [];
+    const under: { x: number; y: number; surface: Surface }[] = [];
     if (x1 > x0 && y1 > y0) {
       // At most sixteen canvases' worth of pixels a redraw (a forged recording could ask for far more).
       const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] - (x1 - x0) * (y1 - y0) };
       const sf = new Surface(x1 - x0, y1 - y0);
+      // What the client draws before its minimap (the fade over the game view) goes under it: its own layer.
+      const segs = drawSegments(st.side, groups, ui.canvas);
+      const cut = Math.max(0, segs.findIndex((x) => x.items.some((it) => it.k === 'engine')));
+      let lower: Surface | null = null;
+      if (cut > 0) {
+        budget.left -= (x1 - x0) * (y1 - y0);
+        under.push({ x: x0, y: y0, surface: (lower = new Surface(x1 - x0, y1 - y0)) });
+      }
       const how = new Map<number, { scroll: ReturnType<typeof scrollColumns>; mirrored?: Set<SideItem>; hook?: ItemHook }>();
-      for (const { g, items } of drawSegments(st.side, groups, ui.canvas)) {
+      for (const [n, { g, items }] of segs.entries()) {
         if (budget.left <= 0) break;
         let h = how.get(g);
         if (!h) {
@@ -1024,12 +1075,14 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
           const exact = exactClips(all);
           how.set(g, (h = { scroll: exact ? null : scrollColumns(scrollArea(all), all), mirrored: exact ? undefined : guessMirrored(all), hook: itemHook(a, ex, st, g) }));
         }
-        drawSide(sf, a, items, -x0, -y0, budget, 'later', h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
+        drawSide(n < cut && lower ? lower : sf, a, items, -x0, -y0, budget, 'later', h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
       }
       layers.push({ x: x0, y: y0, surface: sf });
     }
-    a.uiMemo = { key, layers };
+    a.uiMemo = { key, layers, under };
   }
+  for (const l of a.uiMemo.under ?? []) out.push({ x: l.x, y: l.y, surface: l.surface });
+  out.push(...engine);
   for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface });
   // The status bars beside the side panel.
   if (ex?.settings.bars?.anchor) {
