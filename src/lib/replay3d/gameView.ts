@@ -58,9 +58,15 @@ export function gameViews(frames: readonly (readonly unknown[])[]): GameView[] {
 const CAMERA_CUT = 16 * 128;
 
 /** Between two ticks' views (`f` 0-1): angles the short way round, the rest straight; a cut is not slid across. */
+/** Whether the camera jumped between two views (a teleport, a new room): cut, never slid. */
+function viewCut(a: GameView, b: GameView): boolean {
+  if ((a.camX != null) !== (b.camX != null)) return true;
+  return a.camX != null && Math.max(Math.abs(b.camX! - a.camX), Math.abs(b.camY! - a.camY!)) > CAMERA_CUT;
+}
+
 export function viewBetween(a: GameView, b: GameView, f: number): GameView {
   if (a === b || f <= 0) return a;
-  if (a.camX != null && b.camX != null && Math.max(Math.abs(b.camX - a.camX), Math.abs(b.camY! - a.camY!)) > CAMERA_CUT) return f < 1 ? a : b;
+  if (viewCut(a, b)) return f < 1 ? a : b;
   let dy = (((b.yaw - a.yaw) % 2048) + 2048) % 2048;
   if (dy > 1024) dy -= 2048;
   const l = (x: number, y: number) => x + (y - x) * f;
@@ -229,7 +235,89 @@ export function motionTracks(
   views.sort((a, b) => a.t - b.t);
   pointer.sort((a, b) => a.t - b.t);
   clicks.sort((a, b) => a.t - b.t);
-  return { views, pointer, clicks, own };
+  return { views: rawMv.length ? smoothViews(views) : views, pointer, clicks, own: smoothOwn(own) };
+}
+
+/**
+ * Client frames come every few ms, but each is timed by when the recorder saw it, not when the
+ * client moved: one frame lands a few ms late, the next early, and the tick's own sample repeats the
+ * frame before it. Drawn sample to sample, the camera (and the player it follows) stops for a frame
+ * and then catches up, most of all at each tick. The game moves them evenly, so each sample is
+ * replaced by the straight line fitted through its neighbours within SMOOTH_MS either side (never
+ * across a cut, a teleport or a gap): an even pace keeps its pace, a start or stop keeps its time.
+ */
+export const SMOOTH_MS = 60;
+
+/** Straight-line fit of each sample's values over its neighbours (triangle-weighted), at its own time. */
+function fitLines<T extends { t: number }>(s: readonly T[], values: (x: T, ref: T) => number[] | null, joined: (a: T, b: T) => boolean, out: (x: T, v: number[]) => T): T[] {
+  return s.map((c, i) => {
+    const vc = values(c, c);
+    if (!vc) return c;
+    let lo = i;
+    while (lo > 0 && c.t - s[lo - 1].t <= SMOOTH_MS && joined(s[lo - 1], s[lo])) lo--;
+    let hi = i;
+    while (hi < s.length - 1 && s[hi + 1].t - c.t <= SMOOTH_MS && joined(s[hi], s[hi + 1])) hi++;
+    if (hi - lo < 2) return c;
+    const n = vc.length;
+    let sw = 0;
+    let st = 0;
+    let stt = 0;
+    const sv = new Array<number>(n).fill(0);
+    const stv = new Array<number>(n).fill(0);
+    for (let j = lo; j <= hi; j++) {
+      const v = values(s[j], c);
+      if (!v) return c;
+      const w = 1 - Math.abs(s[j].t - c.t) / (SMOOTH_MS + 1);
+      const dt = s[j].t - c.t;
+      sw += w;
+      st += w * dt;
+      stt += w * dt * dt;
+      for (let k = 0; k < n; k++) {
+        sv[k] += w * v[k];
+        stv[k] += w * dt * v[k];
+      }
+    }
+    // The line's value at dt = 0: mean - slope * mean dt.
+    const den = sw * stt - st * st;
+    return out(
+      c,
+      sv.map((_, k) => {
+        const mean = sv[k] / sw;
+        if (Math.abs(den) < 1e-9) return mean;
+        const slope = (sw * stv[k] - st * sv[k]) / den;
+        return mean - (slope * st) / sw;
+      }),
+    );
+  });
+}
+
+/** Neighbouring samples the fit may join: close in time, and the camera not cut or teleported between. */
+const SMOOTH_GAP_MS = 150;
+
+function smoothViews(views: readonly ViewSample[]): ViewSample[] {
+  return fitLines(
+    views,
+    ({ v }, { v: ref }) => {
+      // Yaw unwrapped next to the sample being fitted.
+      const yaw = ref.yaw + (((((v.yaw - ref.yaw) % 2048) + 3072) % 2048) - 1024);
+      return v.camX != null ? [yaw, v.pitch, v.scale, v.camX, v.camY!, v.camZ!] : [yaw, v.pitch, v.scale];
+    },
+    (a, b) => b.t - a.t <= SMOOTH_GAP_MS && (a.v.camX != null) === (b.v.camX != null) && !viewCut(a.v, b.v),
+    (x, [yaw, pitch, scale, camX, camY, camZ]) => {
+      const v: GameView = { ...x.v, yaw: ((yaw % 2048) + 2048) % 2048, pitch, scale };
+      if (camX !== undefined) Object.assign(v, { camX, camY, camZ });
+      return { t: x.t, v };
+    },
+  );
+}
+
+function smoothOwn(own: readonly OwnSample[]): OwnSample[] {
+  return fitLines(
+    own,
+    (o) => [o.x, o.y],
+    (a, b) => b.t - a.t <= SMOOTH_GAP_MS && Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) <= 256,
+    (o, [x, y]) => ({ ...o, x, y }),
+  );
 }
 
 /** Others' samples kept per frame, and actors per sample (the plugin sends at most 15 and 64). */

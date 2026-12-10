@@ -25,7 +25,7 @@ import {
   type InstanceTemplate,
   type MapLoc,
 } from '../src/lib/replay3d/instance.ts';
-import { mapSquareGroup, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type ReplayActor } from '../src/lib/replay3d/planner.ts';
+import { instanceArea, mapSquareGroup, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { prefetchScene } from '../src/lib/replay3d/prefetch.ts';
 import { LocLoadType } from '../src/lib/replay3d/rs/scene/SceneBuilder.ts';
 import type { Scene } from '../src/lib/replay3d/rs/scene/Scene.ts';
@@ -264,6 +264,21 @@ test('instance: the scene follows the player from place to place (the lobby, the
   assert.deepEqual(areas[2].needs.instances?.map((t) => t.baseX), [11072]);
   assert.equal(areas[1].instances[3]?.baseX, 10304);
   assert.equal(areas[2].instances[5]?.baseX, 11072);
+});
+
+test('instance: the map covers the whole instance, not just where the player walked', () => {
+  // A room of 8 x 8 chunks in the middle of the 13 x 13 (as a raid room is), the player near its east side.
+  const raw = rawInstance(12008, 8120, 400, 600, () => 0) as [number, number, number[][]];
+  for (const plane of raw[2]) for (let cx = 0; cx < INSTANCE_CHUNKS; cx++) for (let cy = 0; cy < INSTANCE_CHUNKS; cy++) if (cx < 3 || cx > 10 || cy < 1 || cy > 8) plane[cx * INSTANCE_CHUNKS + cy] = -1;
+  const t = parseInstance(raw)!;
+  const area = instanceArea(t, { x: 12068, y: 8159, plane: 0, radius: 16 });
+  const b = sceneBoundsFor(area);
+  assert.ok(b.baseX <= 12008 + 24 && b.baseX + b.sizeX >= 12008 + 88, 'every chunk west to east');
+  assert.ok(b.baseY <= 8120 + 8 && b.baseY + b.sizeY >= 8120 + 72, 'and south to north');
+  assert.ok(b.sizeX < 90, 'not the empty chunks around it');
+  const A = (x: number, y: number): ReplayActor => ['me', -1, x << 7, y << 7, 0, -1, 808, -1, -1, -1];
+  const { areas } = sceneAreas([[0, 0, [A(12068, 8159)], [], [], { it: raw }], [600, 0, [A(12069, 8159)], [], []]] as never, {});
+  assert.deepEqual(areas[0].bounds, b);
 });
 
 // ── The real map (when the split cache is on disk) ───────────────────────────────────────────────────
