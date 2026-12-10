@@ -157,7 +157,12 @@ export function hudObjIds(frames: readonly (readonly unknown[])[]): number[] {
 /** Every recorded interface's items in a patch (the side tabs build, and the whole-interface one). */
 function uiItemLists(ui: unknown): SideItem[][] {
   if (!ui || typeof ui !== 'object') return [];
-  return [...(parseSide((ui as { side?: unknown }).side)?.values() ?? []), ...patchGroups(ui).map(([, v]) => parseUiItems(v))];
+  // And the parts the interface gained between ticks (newer recordings: `wf` changes, [kept, kept, parts]).
+  const wf = (ui as { wf?: unknown }).wf;
+  const between = Array.isArray(wf)
+    ? wf.slice(0, 30).flatMap((e) => (Array.isArray(e) && e[1] && typeof e[1] === 'object' ? patchGroups(e[1]).map(([, v]) => parseUiItems(Array.isArray(v) ? v[2] : null)) : []))
+    : [];
+  return [...(parseSide((ui as { side?: unknown }).side)?.values() ?? []), ...patchGroups(ui).map(([, v]) => parseUiItems(v)), ...between];
 }
 
 /** Sprites and fonts the recorded interfaces draw. */

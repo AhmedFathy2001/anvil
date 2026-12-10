@@ -49,6 +49,7 @@ import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
 import { overlayTypes, pluginOverlays, type OverlayActor } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
+import { tileHiddenActors } from './tileRule';
 
 export interface PlaybackOptions {
   /** Element the overlay canvas is put in (default: the 3D canvas's parent, made position:relative). */
@@ -199,6 +200,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     } catch {
       return null;
     }
+  };
+  const npcTileInfo = (id: number) => {
+    const t = npcType(id);
+    return t ? { priority: !!t.isVisible, size: t.size } : null;
   };
   const tl = buildTimeline(replay.frames, (s) => durationOf(timing(s)), (s) => durationOf(spotTiming(s)), {
     timing,
@@ -778,6 +783,13 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     }
     for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
     for (const s of states.values()) showActor(s);
+    // One model a tile where several stand still on it, as the client adds them (tileRule.ts); their
+    // bars, splats and overheads still draw (the overlay goes by the actor, not its model).
+    const tileHidden = tileHiddenActors(states.values(), npcTileInfo);
+    for (const [key, a] of actors) {
+      const show = !tileHidden.has(key);
+      for (const c of a.root.children) c.visible = show;
+    }
     showShots(ms, plane);
     showLocs(tick, ms);
     showItems(tick);

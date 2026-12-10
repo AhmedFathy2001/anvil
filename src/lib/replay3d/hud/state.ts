@@ -75,6 +75,27 @@ export interface HudState {
   music?: HudMusic | null;
   /** Sounds played this tick (newer recordings; an event, like xp). */
   sounds?: readonly ReplaySound[];
+  /**
+   * The interface as it changed on the client frames before the next tick (newer recordings: `wf`), each
+   * from `at` (0-1 of the way to the next tick): the client answers a click, a key or the wheel on its
+   * next frame, not at the next tick.
+   */
+  subs?: readonly { at: number; state: HudState }[];
+  /** The menu, mouseover text and item selected or dragged over the tick (newer recordings: `ix`), from `at` on. */
+  interact?: readonly { at: number; v: HudInteract | null }[];
+}
+
+/**
+ * What the client drew over the interface for the mouse: its right-click menu when open (its top-left on
+ * the canvas and each [option, target] top first), else the top entry (the mouseover text) and how many
+ * there were, the item selected to use and the item being dragged ([x, y] of its slot on the canvas).
+ */
+export interface HudInteract {
+  menu: { x: number; y: number; entries: readonly (readonly [string, string])[] } | null;
+  count: number;
+  top: readonly [string, string] | null;
+  selected: { x: number; y: number; id: number } | null;
+  dragged: { x: number; y: number; id: number } | null;
 }
 
 /** `mus`: the track (varp 3883 as recorded), the music, sound effect and area sound volumes, and the master volume (varp 3796). */
@@ -124,7 +145,13 @@ export type SideItem =
    * the id, the animation playing on it (-1 none), its turn (x, y, z), zoom, and `since`: the tick it
    * appeared with that animation (the animation's clock).
    */
-  | ModelItem;
+  | ModelItem
+  /**
+   * Where another interface (`group`) is drawn inside this one (newer recordings): the client draws it
+   * there, between this one's parts, not after all of them (the fade over the game view lies under the
+   * minimap and side panel that come later). Not drawn itself.
+   */
+  | { k: 'nest'; x: 0; y: 0; group: number };
 
 export interface ModelItem {
   k: 'model';
@@ -222,7 +249,8 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
         items.push({ k: 'model', x, y, w: Math.min(size(e[3]), MODEL_MAX_SIZE), h: Math.min(size(e[4]), MODEL_MAX_SIZE), type: n(e[5]), id: n(e[6]), anim: n(e[7]), rotX: n(e[8]) & 2047, rotY: n(e[9]) & 2047, rotZ: n(e[10]) & 2047, zoom: Math.max(1, Math.min(1 << 16, n(e[11]))), since: 0 });
       else if (k === 5 && !MODEL_TYPES.has(n(e[5]))) noteProblem('interface_unknown', `model type ${n(e[5])}`);
-      else if (k > 5 || k < 0 || (k === 1 && typeof e[10] !== 'string')) noteProblem('interface_unknown', `kind ${k}`);
+      else if (k === 6) items.push({ k: 'nest', x: 0, y: 0, group: Math.max(0, Math.min(0xffff, n(e[1]))) });
+      else if (k > 6 || k < 0 || (k === 1 && typeof e[10] !== 'string')) noteProblem('interface_unknown', `kind ${k}`);
     }
   }
   return items;
@@ -498,7 +526,99 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
     const samples = parseScrollSamples(framePatch(frames[i + 1])?.sc, Number(frames[i + 1][0]) - Number(frames[i][0]));
     if (samples.length) out[i] = { ...out[i], scrollSamples: samples };
   }
+  betweenTicks(frames, out);
   return out;
+}
+
+/** Interface changes kept a tick, at most (the plugin sends 30), and the parts one interface may hold. */
+const MAX_SUBS = 30;
+const MAX_PARTS = 3000;
+const MAX_INTERACT = 60;
+const isList = (k: string) => k === 'sl' || /^w\d{1,5}$/.test(k);
+
+/**
+ * One `wf` change applied to the interface's lists as recorded (`lists`, updated): `wo` whole, `sl` and
+ * each interface as [kept from the start, kept from the end, the parts between]. The patch to apply.
+ */
+export function spliceLists(lists: Map<string, unknown[]>, change: Record<string, unknown>): HudPatch {
+  const patch: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(change).slice(0, 300)) {
+    if (k === 'wo') patch.wo = v;
+    else if (isList(k) && Array.isArray(v) && v.length === 3 && Array.isArray(v[2])) {
+      const was = lists.get(k) ?? [];
+      const keep = Math.max(0, Math.min(was.length, int(v[0])));
+      const tail = Math.max(0, Math.min(was.length - keep, int(v[1])));
+      const list = [...was.slice(0, keep), ...v[2].slice(0, MAX_PARTS), ...was.slice(was.length - tail)].slice(0, MAX_PARTS);
+      lists.set(k, list);
+      patch[k] = list;
+    }
+  }
+  return patch as HudPatch;
+}
+
+const pair = (a: unknown, b: unknown): [string, string] => [typeof a === 'string' ? a.slice(0, 200) : '', typeof b === 'string' ? b.slice(0, 200) : ''];
+const spot = (v: unknown) => (Array.isArray(v) && v.length >= 3 ? { x: clampInt(v[0], -UI_BOUND, UI_BOUND), y: clampInt(v[1], -UI_BOUND, UI_BOUND), id: int(v[2], -1) } : null);
+
+/** One `ix` sample's state ([menu [x, y] or 0, entries, [option, target, ...], selected or 0, dragged or 0]), or null when it isn't one. */
+export function parseInteract(v: unknown): HudInteract | null {
+  if (!Array.isArray(v) || v.length < 5 || !Array.isArray(v[2])) return null;
+  const texts = v[2].slice(0, 2 * 512);
+  const pairs: [string, string][] = [];
+  for (let i = 0; i + 1 < texts.length; i += 2) pairs.push(pair(texts[i], texts[i + 1]));
+  const m = v[0];
+  const open = Array.isArray(m) && m.length >= 2;
+  return {
+    menu: open ? { x: clampInt(m[0], -UI_BOUND, UI_BOUND), y: clampInt(m[1], -UI_BOUND, UI_BOUND), entries: pairs } : null,
+    count: clampInt(v[1], 0, 512),
+    top: !open && pairs.length ? pairs[0] : null,
+    selected: spot(v[3]),
+    dragged: spot(v[4]),
+  };
+}
+
+/**
+ * The interface between ticks (newer recordings): the frame after tick i carries `wf`, the interface as it
+ * changed on each client frame since tick i ([ms after it, change]), and `ix`, the menu and items under the
+ * mouse as they changed. Tick i's state gets `subs` (its interface from each change on) and `interact`
+ * (what showed for the mouse from each change on, starting with what showed at the tick).
+ */
+function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]): void {
+  // Each interface's list as the plugin last walked it at a tick (what `wf` changes are against).
+  const lists = new Map<string, unknown[]>();
+  let shown: HudInteract | null = null;
+  for (let i = 0; i < out.length; i++) {
+    const p = framePatch(frames[i]);
+    if (p) for (const [k, v] of Object.entries(p)) if (isList(k) && Array.isArray(v)) lists.set(k, v);
+    const next = frames[i + 1];
+    const np = framePatch(next);
+    const wall = next ? Number(next[0]) - Number(frames[i][0]) : 0;
+    if (!(wall > 0)) continue;
+    const raw = (np ?? {}) as { wf?: unknown; ix?: unknown };
+    let extra: Partial<HudState> | null = null;
+    if (Array.isArray(raw.wf)) {
+      const now = new Map(lists);
+      const subs: { at: number; state: HudState }[] = [];
+      let st: HudState = { ...out[i], scrollSamples: undefined };
+      for (const e of raw.wf.slice(0, MAX_SUBS)) {
+        if (!Array.isArray(e) || typeof e[0] !== 'number' || !e[1] || typeof e[1] !== 'object' || Array.isArray(e[1])) continue;
+        const at = Math.max(0, Math.min(1, e[0] / wall));
+        if (subs.length && at < subs[subs.length - 1].at) continue;
+        st = { ...applyHudPatch(st, spliceLists(now, e[1] as Record<string, unknown>), i, npcIndexOf(frames[i])), xp: out[i].xp, sounds: out[i].sounds };
+        subs.push({ at, state: st });
+      }
+      if (subs.length) extra = { subs };
+    }
+    const samples: { at: number; v: HudInteract | null }[] = [{ at: 0, v: shown }];
+    if (Array.isArray(raw.ix))
+      for (const e of raw.ix.slice(0, MAX_INTERACT)) {
+        if (!Array.isArray(e) || typeof e[0] !== 'number') continue;
+        const at = Math.max(0, Math.min(1, e[0] / wall));
+        if (at < samples[samples.length - 1].at) continue;
+        samples.push({ at, v: (shown = parseInteract(e[1])) });
+      }
+    if (samples.length > 1 || shown) extra = { ...extra, interact: samples };
+    if (extra) out[i] = { ...out[i], ...extra };
+  }
 }
 
 /** At most this share of an interface's pieces left for one tick reads as the client rebuilding it. */

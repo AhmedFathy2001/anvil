@@ -111,7 +111,7 @@ export function scrollSide(
     const own = layers.filter((l) => l.id >>> 16 === g).sort((a, b) => a.w * a.h - b.w * b.h);
     const next: SideItem[] = [];
     for (const it of items) {
-      if (it.k === 'engine' || it.k === 'model') {
+      if (it.k === 'engine' || it.k === 'model' || it.k === 'nest') {
         next.push(it);
         continue;
       }
