@@ -8,11 +8,12 @@ import { hpHudTimeline, monsterHpTimeline } from './health';
 import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
-import { pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
+import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
-export { convexHull, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
+export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
 export { HealthBars, opponentAt, prefetchHealthBars } from './health';
 export * from './parse';
+export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';
 
 export interface PluginOverlays {
   /** What the plugins showed on tick `i`. */
@@ -25,6 +26,8 @@ export interface PluginOverlays {
   frame(i: number): OverlayFrame;
   /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
   lastBar(key: string, i: number): [number, number] | null;
+  /** An info box image (`ibi`) decoded, or null while it isn't (or isn't recorded, or there is no DOM). */
+  image(key: string): HTMLImageElement | null;
 }
 
 /** For a replay's frames, or null when it recorded no plugin settings. */
@@ -35,6 +38,8 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let instances: ReturnType<typeof instancesByTick> | null = null;
   let hud: ReturnType<typeof hpHudTimeline> | null = null;
   let hp: ReturnType<typeof monsterHpTimeline> | null = null;
+  let pngs: Map<string, string> | null = null;
+  const decoded = new Map<string, HTMLImageElement | null>();
   const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
   return {
     at: (i) => tl[clamp(i)],
@@ -72,6 +77,20 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
         for (const a of acts) if (Array.isArray(a) && a[0] === key && typeof a[9] === 'number' && a[9] > 0 && typeof a[8] === 'number') return [a[8], a[9]];
       }
       return null;
+    },
+    image(key) {
+      if (!decoded.has(key)) {
+        pngs ??= infoBoxImages(frames);
+        const b64 = pngs.get(key);
+        let img: HTMLImageElement | null = null;
+        if (b64 && typeof Image !== 'undefined') {
+          img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+        }
+        decoded.set(key, img);
+      }
+      const img = decoded.get(key) ?? null;
+      return img && img.complete && img.naturalWidth > 0 ? img : null;
     },
   };
 }

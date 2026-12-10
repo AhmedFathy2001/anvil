@@ -16,6 +16,9 @@ import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { mouseTooltipRegion } from '../overlays/tooltip';
+import { regenArc } from '../overlays/regen';
+
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
@@ -29,6 +32,9 @@ import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
+
+/** The orbs by the minimap (interface 160). */
+const ORBS_GROUP = 160;
 
 /** Draws what RuneLite's plugins put over one item (runelite.ts): the item's surface, its id, quantity and slot's top-left. */
 type ItemHook = (sf: Surface, id: number, qty: number, x: number, y: number) => void;
@@ -262,7 +268,7 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
         for (const line of lines) {
           const w = f.taggedWidth(line);
           const lx = it.xAlign === 0 ? x : it.xAlign === 1 ? x + (it.w >> 1) - (w >> 1) : x + it.w - w;
-          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1);
+          f.drawTagged(sf, line, lx, base, it.colour, it.shadow ? 0x000000 : -1, 255 - (it.opacity ?? 0));
           base += lh;
         }
       unclip(sf);
@@ -995,7 +1001,17 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, interactRegions(frame, layout)) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+}
+
+/** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
+function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const st = layout.extras?.settings;
+  const ix = frame.interact;
+  if (!st?.mouse || !ix || !frame.state.ui) return [];
+  const f = layout.assets.font(st.look.tooltipFont);
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, layout.world?.pointer ?? null, frame.state.ui.canvas) : null;
+  return r ? [r] : [];
 }
 
 /** Regions in the client's interface pixels to this canvas's device pixels. */
@@ -1213,6 +1229,19 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     if (!a.barsMemo || a.barsMemo.key.some((k, i) => k !== key[i])) a.barsMemo = { key, region: drawStatusBars(a, ex, st, (w, h) => new Surface(w, h)) };
     const r = a.barsMemo.region;
     if (r) out.push(r);
+  }
+  // Regeneration Meter's arcs round the orbs: the hitpoints orb's frame is the highest drawn, the special attack one's the lowest.
+  const rg = ex?.settings.regen;
+  if (rg && ex?.regen) {
+    const frames = (st.side.get(ORBS_GROUP) ?? []).filter((it) => it.k === 'sprite' && it.sprite === SPRITE.ORB_FRAME) as { x: number; y: number; h: number }[];
+    if (frames.length >= 2) {
+      frames.sort((p, q) => p.y - q.y);
+      const arcs: [boolean, number | null, { x: number; y: number; h: number }][] = [
+        [true, rg.hitpoints ? ex.regen.hp : null, frames[0]],
+        [false, rg.special ? ex.regen.spec : null, frames[frames.length - 1]],
+      ];
+      for (const [hp, fill, at] of arcs) if (fill !== null && fill > 0) out.push({ x: at.x, y: at.y, surface: regenArc(0, at.h, fill, hp) });
+    }
   }
   // Interface models (dialogue chatheads) over it, moving with their animations.
   // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.

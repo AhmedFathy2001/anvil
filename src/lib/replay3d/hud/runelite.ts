@@ -5,6 +5,8 @@
  * interface surfaces as the items (draw.ts), at the recorded canvas's pixels, as the plugins draw them
  * onto the game's canvas. The layout maths here is pure; the drawing needs the HUD's assets.
  */
+import { regenTimeline } from '../overlays/regen';
+import { framePatch, parseOrbs } from './state';
 import { FIXED_CHARGES, STORED_CHARGES } from '../overlays/itemCharges';
 import { BAR_ANCHOR_BOTTOM, pluginTimeline, type Argb, type BarMode, type ItemCharges, type PluginSettings, type StatusBars } from '../overlays/parse';
 import type { PixelSprite } from './itemIcon';
@@ -20,6 +22,8 @@ export interface HudExtras {
   settings: PluginSettings;
   /** Ticks since a hitsplat last landed on the recording player (Infinity: none yet). */
   sinceHit: number;
+  /** Regeneration Meter's arcs (0 to 1), when known. */
+  regen?: { hp: number | null; spec: number | null };
 }
 
 /** The assets the extras draw with (HudAssets has them). */
@@ -333,7 +337,7 @@ export function drawStatusBars(a: ExtrasAssets, ex: HudExtras, st: HudState, mak
 }
 
 /** Whether a tick's settings draw anything on the interface. */
-export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars);
+export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse || s.regen);
 
 /**
  * The extras at every tick of a replay, or null when it recorded none of these plugins. A tick's
@@ -344,9 +348,25 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
   const tl = pluginTimeline(frames);
   if (!tl || !tl.some((t) => hasExtras(t.settings))) return null;
   let last = -Infinity;
+  let regen: ReturnType<typeof regenTimeline> | null = null;
+  if (tl.some((t) => t.settings.regen)) {
+    // Each tick's orbs and prayers, carried from the tick they change on.
+    let o: HudOrbs | null = null;
+    let p = 0;
+    const orbs: (HudOrbs | null)[] = [];
+    const pray: number[] = [];
+    for (const f of frames) {
+      const patch = framePatch(f) as { orbs?: unknown; pray?: unknown } | undefined;
+      if (patch && 'orbs' in patch) o = parseOrbs(patch.orbs) ?? o;
+      if (patch && typeof patch.pray === 'number') p = patch.pray >>> 0;
+      orbs.push(o);
+      pray.push(p);
+    }
+    regen = regenTimeline(orbs, pray, tl.find((t) => t.settings.regen)?.settings.regen?.always);
+  }
   return tl.map((t, i) => {
     const hits = frames[i]?.[3];
     if (Array.isArray(hits) && hits.some((h) => Array.isArray(h) && h[0] === 'me')) last = i;
-    return { settings: t.settings, sinceHit: i - last };
+    return { settings: t.settings, sinceHit: i - last, ...(regen && t.settings.regen ? { regen: regen[i] } : {}) };
   });
 }

@@ -48,7 +48,8 @@ import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
 import { FONT_SMALL } from './overlays/health';
-import { HealthBars, opponentAt, overlayTypes, pluginOverlays, type OverlayActor, type OverlayWorld } from './overlays';
+import { clientSize, viewportIn } from './clientFrame';
+import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
@@ -730,22 +731,53 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins.frame(tick),
     );
   };
-  /** Opponent Information's panel, over the health bars (RuneLite draws its panels above the scene's 2D). */
-  const paintOpponent = (c: CanvasRenderingContext2D, ms: number, s: number) => {
+  /**
+   * RuneLite's panels at the view's corners, over the health bars (RuneLite draws its panels above the
+   * scene's 2D): Opponent Information and the info boxes, stacked at top left under the game's own
+   * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
+   */
+  let clientMemo: { n: number; size: readonly [number, number] } | null = null;
+  const paintPanels = (c: CanvasRenderingContext2D, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
-    const cfg = plugins.at(tick).settings.opponent;
-    if (!cfg) return;
-    const key = opponentAt(hits, ms);
+    const pt = plugins.at(tick);
+    const look = pt.settings.look;
+    const world = { worldToScene: (x: number, y: number, p: number) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText };
+    // Opponent Information's opponent, unless the game's boss hud shows it.
+    const cfg = pt.settings.opponent;
+    let opponent: Opponent | null = null;
+    const key = cfg ? opponentAt(hits, ms) : null;
     const st = key ? states.get(key) : undefined;
     const info = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
-    if (!key || !info) return;
-    const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
-    // Hidden while the game's boss hud shows this NPC.
-    const hud = plugins.frame(tick).hud;
-    if (hud && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, ''))) return;
-    const bar = plugins.lastBar(key, tick);
-    plugins.paintOpponent(c, s, cfg, { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints }, { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText });
+    if (key && info) {
+      const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
+      const hud = plugins.frame(tick).hud;
+      if (!(hud && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
+        const bar = plugins.lastBar(key, tick);
+        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints };
+      }
+    }
+    const boxes = pt.boxes;
+    if (!(opponent && cfg?.overlay) && !boxes.length) return;
+    // The client's canvas and where its game view is on it (client pixels); this layer is the game view.
+    const v = viewAt(ms);
+    if (!clientMemo || clientMemo.n !== replay.frames.length) clientMemo = { n: replay.frames.length, size: clientSize(replay.frames as unknown[][]) };
+    const client = clientMemo.size;
+    const vp = viewportIn(client, v);
+    const resized = vp.w === client[0] && vp.h === client[1];
+    const opp = opponent && cfg?.overlay ? opponentPanelSize(opponent, world) : { w: 0, h: 0 };
+    const panel = infoBoxPanelSize(boxes.length, look, look.places.get('InfoBoxOverlay'));
+    const [oppAt, boxAt] = placeOverlays(vp, client, resized, [...pt.widgets.values()], [
+      { name: 'OpponentInfoOverlay', position: 'TOP_LEFT', priority: PRIORITY_HIGH, w: opp.w, h: opp.h },
+      { name: 'InfoBoxOverlay', position: 'TOP_LEFT', priority: PRIORITY_DEFAULT, w: panel.w, h: panel.h },
+    ], look.places);
+    if (boxAt) {
+      c.save();
+      c.scale(s, s);
+      drawInfoBoxes(c, boxes, panel.at, boxAt[0] - vp.x, boxAt[1] - vp.y, look, (k) => plugins?.image(k) ?? null, (f, t, rgb) => overlayText(f, t, rgb), FONT_SMALL);
+      c.restore();
+    }
+    if (oppAt) plugins.paintOpponent(c, s, cfg, opponent, world, [oppAt[0] - vp.x, oppAt[1] - vp.y], look.background);
   };
   const paint = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, withPlugins = pluginsOn) => {
     // Drawn at the game's own pixel size for the recorded viewport (gameView.ts).
@@ -811,7 +843,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       }
     }
     for (const t of texts) t();
-    if (withPlugins) paintOpponent(c, ms, s);
+    if (withPlugins) paintPanels(c, ms, s);
   };
   const drawOverlay = (ms: number) => {
     if (!ctx) return;
