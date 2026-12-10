@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, lt, lte, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
+import { serverNpcNames } from '@/lib/studio/npcNames';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -15,10 +16,10 @@ import {
   SESSION_WINDOW_MAX_CHUNKS,
   assembleWindow,
   chunkAllowed,
-  chunkAreas,
   chunkSummary,
   clampWindow,
-  hasAreas,
+  MOMENTS_VERSION,
+  momentsCurrent,
   sessionAreas,
   sessionDuration,
   sessionLive,
@@ -46,7 +47,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   const parsed = parseReplay(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
-  const sum = chunkSummary(parsed, t.startMs);
+  const sum = chunkSummary(parsed, t.startMs, { npcName: await serverNpcNames() });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
 
   return db.transaction(async (tx) => {
@@ -159,8 +160,8 @@ export interface SessionOverview extends MySession {
   cuts: SessionCutRow[];
 }
 
-/** Chunks stored before area marks get theirs read once, this many per overview. */
-const AREA_BACKFILL = 120;
+/** Chunks whose moments were read by an older MOMENTS_VERSION are read again, this many per overview. */
+const MOMENTS_BACKFILL = 120;
 
 /** The clips cut from one of your sessions (lib/replaySession cutSession keys them "session:<id>:<from>"). */
 async function sessionCuts(userId: number, id: number, start: number): Promise<SessionCutRow[]> {
@@ -186,20 +187,21 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     .from(replaySessionChunks)
     .where(eq(replaySessionChunks.sessionId, id))
     .orderBy(asc(replaySessionChunks.seq));
-  // Chunks from before area marks: read their ticks once and keep the marks with their moments.
-  const missing = chunks.filter((c) => !hasAreas(c.moments)).slice(0, AREA_BACKFILL);
-  if (missing.length) {
+  // Chunks read before this MOMENTS_VERSION (or before area marks): read their ticks again, once.
+  const stale = chunks.filter((c) => !momentsCurrent(c.moments)).slice(0, MOMENTS_BACKFILL);
+  if (stale.length) {
     const data = await db
       .select({ seq: replaySessionChunks.seq, data: replaySessionChunks.data })
       .from(replaySessionChunks)
-      .where(and(eq(replaySessionChunks.sessionId, id), inArray(replaySessionChunks.seq, missing.map((c) => c.seq))));
+      .where(and(eq(replaySessionChunks.sessionId, id), inArray(replaySessionChunks.seq, stale.map((c) => c.seq))));
+    const npcName = await serverNpcNames();
     for (const d of data) {
-      const r = parseReplay(d.data) as LooseReplay | null;
       const c = chunks.find((x) => x.seq === d.seq);
-      if (!r || !c || !Array.isArray(r.frames)) continue;
-      const areas = chunkAreas(r.frames);
-      if (!areas.length) continue;
-      c.moments = [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), ...areas];
+      if (!c) continue;
+      const r = parseReplay(d.data) as LooseReplay | null;
+      const sum = r ? chunkSummary(r, start, { npcName }) : null;
+      // One that can't be read again keeps what it has, marked so it isn't tried on every visit.
+      c.moments = sum && typeof sum !== 'string' ? sum.moments : [...(Array.isArray(c.moments) ? (c.moments as unknown[]) : []), [c.fromMs, 'v', '', MOMENTS_VERSION]];
       await db.update(replaySessionChunks).set({ moments: c.moments }).where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, d.seq)));
     }
   }

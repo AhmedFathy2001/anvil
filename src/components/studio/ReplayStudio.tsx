@@ -181,7 +181,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const m = new Map<number, ReplayEvent[]>();
     for (const [rid, s] of scenes) {
       const times = s.replay.frames.map((_, i) => s.playback.tickTime(i));
-      m.set(rid, replayEvents(s.replay.frames, { times }));
+      // NPC names from the scene's own cache (already holding every NPC it draws).
+      const npcName = (npc: number) => {
+        try {
+          return s.cache.npcTypes.load(npc).name;
+        } catch {
+          return null;
+        }
+      };
+      m.set(rid, replayEvents(s.replay.frames, { times, npcName }));
     }
     return m;
   }, [scenes]);
