@@ -63,6 +63,8 @@ const HIDDEN_ORBS = [O(43), O(48)];
 /** The minimap image of the loaded scene (MinimapRenderer): 4 pixels a tile, north up, row 0 north. */
 export interface MinimapImage {
   pixels: Int32Array;
+  /** The wall and door marks alone (their colour, else 0), kept whole when the minimap is zoomed out. */
+  lines?: Int32Array;
   width: number;
   height: number;
   /** The scene's south-west corner, in tiles. */
@@ -102,6 +104,34 @@ const MAP_MARKER = 422;
 const MINIMAP_REACH = 80;
 /** Mapdot frames in the order the client draws them: ground items, npcs, then players (friends, team and clan last). */
 const DOT_ORDER = [0, 1, 2, 4, 3, 5];
+
+/**
+ * The minimap image's colour for a screen pixel whose sample lands on (`fx`, `fy`) (map pixels) and
+ * which covers `step` map pixels a side. Zoomed in or at the client's 4 pixels a tile (step <= 1) it is
+ * the pixel the sample lands on. Zoomed out, one sample a screen pixel would step over the 1-pixel
+ * wall and door marks (whole walls vanish at 2 pixels a tile), so each screen pixel takes the map
+ * pixels whose centres it covers and shows a mark among them when there is one: every mark shows,
+ * one screen pixel thick, as the game's zoomed-out minimap draws them.
+ */
+export function minimapSample(map: Pick<MinimapImage, 'pixels' | 'lines' | 'width' | 'height'>, fx: number, fy: number, step: number): number {
+  const { width, height } = map;
+  if (step <= 1 || !map.lines) {
+    const px = Math.floor(fx);
+    const py = Math.floor(fy);
+    return px >= 0 && py >= 0 && px < width && py < height ? map.pixels[py * width + px] : 0;
+  }
+  const x0 = Math.ceil(fx - 0.5);
+  const y0 = Math.ceil(fy - 0.5);
+  const x1 = Math.max(x0, Math.ceil(fx + step - 0.5) - 1);
+  const y1 = Math.max(y0, Math.ceil(fy + step - 0.5) - 1);
+  for (let py = Math.max(0, y0); py <= y1 && py < height; py++) {
+    for (let px = Math.max(0, x0); px <= x1 && px < width; px++) {
+      const l = map.lines[py * width + px];
+      if (l) return l;
+    }
+  }
+  return x0 >= 0 && y0 >= 0 && x0 < width && y0 < height ? map.pixels[y0 * width + x0] : 0;
+}
 
 /**
  * Where something `e` east and `n` north of the player (minimap pixels) shows, turned with the
@@ -215,9 +245,7 @@ function drawMinimap(sf: Surface, a: HudAssets, r: Rect, ox: number, oy: number,
       // Screen pixels to map pixels (the map image is 4 a tile; the client's zoom is `zoom` a tile).
       const east = ((dx * cos - up * sin) * 4) / zoom;
       const north = ((dx * sin + up * cos) * 4) / zoom;
-      const px = Math.floor(mx + east);
-      const py = Math.floor(my - north);
-      const c = px >= 0 && py >= 0 && px < map.width && py < map.height ? map.pixels[py * map.width + px] : 0;
+      const c = minimapSample(map, mx + east, my - north, 4 / zoom);
       sf.plot(r.x - ox + x, r.y - oy + y, c || 0, 255);
     }
   }

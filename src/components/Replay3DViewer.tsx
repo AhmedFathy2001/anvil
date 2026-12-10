@@ -286,12 +286,20 @@ export default function Replay3DViewer({
       playback.onTick((_, ms) => setTickMs(ms));
       view.renderer.start();
       if (autoplay) playback.play();
-      // The HUD's minimap: the scene drawn the client's way once (when its sprites have arrived) with its
-      // map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items and
-      // the walk-to flag each frame, in world units.
+      // The HUD's minimap: the scene drawn the client's way once per plane the player stands on (when its
+      // sprites have arrived; the client redraws it only when the plane changes or the map reloads) with
+      // its map function icons, then the player's spot, the camera yaw, everyone's dots, the ground items
+      // and the walk-to flag each frame, in world units.
       const built = renderer.builtScene;
-      let mapImage: MinimapImage | null | undefined;
-      let mapIcons: MinimapIcon[] = [];
+      const mapImages = new Map<number, MinimapImage | null>();
+      const mapIcons = new Map<number, MinimapIcon[]>();
+      const iconsOf = (plane: number): MinimapIcon[] => {
+        if (!mapIcons.has(plane)) {
+          mapIcons.set(plane, []);
+          if (built && hud) void hud.loadMinimapIcons(cache, built, plane, abort.signal).then((icons) => mapIcons.set(plane, icons), () => undefined);
+        }
+        return mapIcons.get(plane)!;
+      };
       let hud: typeof import('@/lib/replay3d/hud') | null = null;
       let itemTiles: { x: number; y: number; plane: number }[][] = [];
       let flags: ({ x: number; y: number } | null)[] = [];
@@ -299,7 +307,6 @@ export default function Replay3DViewer({
         hud = m;
         itemTiles = m.groundItemTilesByTick(replay.frames);
         flags = m.destinationsByTick(replay.frames);
-        if (built) void m.loadMinimapIcons(cache, built, first[1], abort.signal).then((icons) => (mapIcons = icons), () => undefined);
       });
       const toWorld = (p: { x: number; z: number }) => (built ? { x: p.x * 128 + built.bounds.baseX * 128, y: -p.z * 128 + built.bounds.baseY * 128 } : null);
       // Who gets a dot: npcs the client marks (not pets and other unclickable ones), players by team cape.
@@ -319,12 +326,13 @@ export default function Replay3DViewer({
       };
       const world = (): HudWorld | null => {
         if (!built || !hud) return null;
-        if (mapImage === undefined) {
+        const tick = playback.tickAt(playback.time());
+        const plane = replay.frames[tick]?.[1] ?? first[1];
+        if (!mapImages.has(plane)) {
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
-          mapImage = hud.minimapImage(cache, built, first[1]);
+          mapImages.set(plane, hud.minimapImage(cache, built, plane));
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
-        const tick = playback.tickAt(playback.time());
         const rows = new Map<string, unknown[]>();
         for (const a of replay.frames[tick]?.[2] ?? []) rows.set(a[0], a as unknown[]);
         const meRow = me ? rows.get(me[0]) : undefined;
@@ -351,7 +359,6 @@ export default function Replay3DViewer({
             if (npcDot.get(id)) dots.push({ ...w, kind: hud.DOT.NPC });
           } else dots.push({ ...w, kind: hud.playerDot(row ? teamOf(lib.lookKeyOf(row)) : 0, ourTeam) });
         }
-        const plane = replay.frames[tick]?.[1] ?? first[1];
         for (const t of itemTiles[tick] ?? []) if (t.plane === plane) dots.push({ x: t.x * 128 + 64, y: t.y * 128 + 64, kind: hud.DOT.ITEM });
         const flag = flags[tick];
         // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
@@ -360,11 +367,11 @@ export default function Replay3DViewer({
         const m = renderer.camera.matrixWorld.elements;
         const yaw = ((Math.atan2(m[8], m[10]) * 1024) / Math.PI + 2048) % 2048;
         return {
-          map: mapImage ?? null,
+          map: mapImages.get(plane) ?? null,
           me: feet ? toWorld(feet) : null,
           yaw,
           dots,
-          icons: mapIcons,
+          icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
           pointer: pointerGate.current?.() === false ? null : playback.pointer(),
         };
