@@ -1,12 +1,9 @@
 import { NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
-
-import { db } from '@/db';
-import { accounts } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { resolveClanBySlug } from '@/lib/clanContext';
-import { loadSheet, myTrials, saveDraft, startTrial, withdrawTrial } from '@/lib/clanTrialsDb';
+import { mayAddressClan } from '@/lib/clanAddress';
+import { loadSheet, myTrials, saveDraft, startTrial, trialCharacters, withdrawTrial } from '@/lib/clanTrialsDb';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 /**
@@ -27,6 +24,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Not allowed from another site.' }, { status: 403 });
   const session = await verifyUser();
   if (!session?.userId || session.playerId == null) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
   const clan = await resolveClanBySlug((await params).slug);
@@ -35,7 +33,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!limit.ok) return NextResponse.json({ error: 'Slow down a little.' }, { status: 429 });
   if (await isBannedFromClan(clan.id, session.playerId)) return NextResponse.json({ error: 'This clan isn’t taking a trial from you.' }, { status: 403 });
   const b = await request.json().catch(() => null);
-  const own = (await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.playerId, session.playerId))).map((a) => a.id);
+  // The same bar as applying (api/clans/[slug]/apply): their own characters that came in by a real
+  // path, at a clan they may address at all (members-only and hidden clans included).
+  const own = (await trialCharacters(session.playerId)).map((a) => a.id);
+  if (!(await mayAddressClan({ clanId: clan.id, playerId: session.playerId, userId: session.userId }))) {
+    return NextResponse.json({ error: 'This clan isn’t taking a trial from you.' }, { status: 403 });
+  }
 
   switch (b?.action) {
     case 'start': {

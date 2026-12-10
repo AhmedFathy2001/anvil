@@ -8,6 +8,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts, clanTrials, userNotices } from '@/db/schema';
 import { cleanEntries, cleanGrades, entryProblems, parseSheetSetting, tally, TRIAL_SHEET_KEY, type Grade, type RaidEntry, type TrialSheet } from '@/lib/clanTrials';
+import { mayJoinWith } from '@/lib/characterState';
 import { getSetting, setSetting } from '@/lib/settings';
 
 export async function loadSheet(clanId: number): Promise<TrialSheet> {
@@ -59,9 +60,18 @@ function view(r: Row, rsn: string, liveSheet: TrialSheet): TrialView {
   };
 }
 
-/** The applicant's latest trial with this clan, for each of their characters. */
+/**
+ * The person's characters that may take a trial: their own, and come in by a real path (the plugin,
+ * the XP check, or waiting on staff review), the same bar as applying (lib/characterState).
+ */
+export async function trialCharacters(playerId: number): Promise<{ id: number; rsn: string }[]> {
+  const rows = await db.select().from(accounts).where(eq(accounts.playerId, playerId));
+  return rows.filter((a) => mayJoinWith(a)).map((a) => ({ id: a.id, rsn: a.rsn }));
+}
+
+/** The applicant's latest trial with this clan, for each character that may take one. */
 export async function myTrials(clanId: number, playerId: number): Promise<{ accountId: number; rsn: string; trial: TrialView | null }[]> {
-  const accs = await db.select({ id: accounts.id, rsn: accounts.rsn }).from(accounts).where(eq(accounts.playerId, playerId));
+  const accs = await trialCharacters(playerId);
   if (!accs.length) return [];
   const rows = await db
     .select()

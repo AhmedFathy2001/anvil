@@ -103,7 +103,7 @@ export default function TrialClient({ slug }: { slug: string }) {
           Sign in to take the trial
         </ClanLink>
       ) : data.mine.length === 0 ? (
-        <p className="text-sm text-text-muted">Add your character to Anvil first (your profile), then come back.</p>
+        <p className="text-sm text-text-muted">Link and confirm your character on Anvil first (with the plugin or the XP check, on your profile), then come back.</p>
       ) : (
         data.mine.length > 1 && (
           <Select
