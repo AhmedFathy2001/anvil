@@ -1961,6 +1961,13 @@
       "when": 1797013100000,
       "tag": "0350_clan_polls",
       "breakpoints": true
+    },
+    {
+      "idx": 339,
+      "version": "7",
+      "when": 1797008600000,
+      "tag": "0342_rank_ladders",
+      "breakpoints": true
     }
   ]
 }

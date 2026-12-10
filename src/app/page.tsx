@@ -1,5 +1,6 @@
 import { landingClans, recruitingClans } from '@/lib/landingClans';
 import ClanPolls from '@/components/home/ClanPolls';
+import MyRank from '@/components/home/MyRank';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { memberStartGuide, personStartGuide } from '@/lib/guidedFlowFacts';
 import GuidedFlow from '@/components/GuidedFlow';
@@ -374,6 +375,8 @@ export default async function HomePage() {
       <ClanRecentClips clanId={clan.id} className="mb-9" />
       {/* Votes on what comes next, and a winner's pick (lib/clanPolls). Renders nothing when there are none. */}
       <ClanPolls />
+      {/* The member's own rank progress (lib/rankLadders). Renders nothing without ladders. */}
+      <MyRank />
       {/* Who is around on Discord comes after what is on: the events are why a member opened the
           page, and presence is the secondary read. The wrapper gives it the sections' own gap. */}
       {hall && (

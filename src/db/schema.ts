@@ -7046,3 +7046,30 @@ export const clanPollVotes = pgTable('clan_poll_votes', {
   source: text('source').notNull(), // 'site' | 'discord' | 'pick'
   createdAt: text('created_at').default(utcNow).notNull(),
 }, (table) => [uniqueIndex('clan_poll_votes_unique').on(table.pollId, table.voterKey, table.optionId, table.source)]);
+
+// Rank-ups (lib/rankLadders, lib/rankLaddersDb). Per seat, small facts staff set or the review keeps:
+//   tick:<reqId>        '1'  a staff check ticked
+//   counter:<key>       '<n>' a clan counter
+//   rank:<ladderId>     '<rankId>' the rank held on a Discord ladder
+//   miss:<ladderId>     '<n>' reviews missed in a row on the keep rules
+//   away                '<iso>' on leave until then: keep rules aren't checked
+export const rankMarks = pgTable('rank_marks', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  seatId: integer('seat_id').notNull().references(() => clanMemberships.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  value: text('value').notNull(),
+  updatedById: integer('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: text('updated_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('rank_marks_unique').on(table.clanId, table.seatId, table.key)]);
+
+// One review of one ladder, frozen when it ran: `entries` is JSON ReviewEntry[], and staff decisions
+// are written into it. One per ladder per review time.
+export const rankReviews = pgTable('rank_reviews', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  ladderId: text('ladder_id').notNull(),
+  reviewAt: text('review_at').notNull(),
+  entries: text('entries').notNull().default('[]'),
+  createdAt: text('created_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('rank_reviews_unique').on(table.clanId, table.ladderId, table.reviewAt)]);
