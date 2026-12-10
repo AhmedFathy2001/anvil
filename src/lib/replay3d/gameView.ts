@@ -56,13 +56,28 @@ export function gameViews(frames: readonly (readonly unknown[])[]): GameView[] {
 
 /** The camera moved further than this between two samples (world units, 16 tiles): it cut (a teleport, a new instance), it didn't travel. */
 const CAMERA_CUT = 16 * 128;
+/**
+ * The client glides its camera after the player, except when the player lands more than 500 units
+ * (about 4 tiles) away on either axis: then it snaps there in one frame (a short teleport, an
+ * agility jump, a raid's puzzle moving you). A move that far a turn can't explain is such a snap.
+ */
+export const CAMERA_SNAP = 500;
+/** How far (world units per radian of turn) turning may swing the camera round what it looks at: more than any zoom's distance. */
+const ORBIT_REACH = 4096;
+
+/** Whether the camera jumped between two views (a teleport, a new room, a snap): cut, never slid or smoothed across. */
+export function viewCut(a: GameView, b: GameView): boolean {
+  if ((a.camX != null) !== (b.camX != null)) return true;
+  if (a.camX == null) return false;
+  const moved = Math.max(Math.abs(b.camX! - a.camX), Math.abs(b.camY! - a.camY!));
+  if (moved > CAMERA_CUT) return true;
+  let dYaw = Math.abs((((b.yaw - a.yaw) % 2048) + 2048) % 2048);
+  if (dYaw > 1024) dYaw = 2048 - dYaw;
+  const turn = ((dYaw + Math.abs(b.pitch - a.pitch)) / 2048) * Math.PI * 2;
+  return moved > CAMERA_SNAP + turn * ORBIT_REACH;
+}
 
 /** Between two ticks' views (`f` 0-1): angles the short way round, the rest straight; a cut is not slid across. */
-/** Whether the camera jumped between two views (a teleport, a new room): cut, never slid. */
-function viewCut(a: GameView, b: GameView): boolean {
-  if ((a.camX != null) !== (b.camX != null)) return true;
-  return a.camX != null && Math.max(Math.abs(b.camX! - a.camX), Math.abs(b.camY! - a.camY!)) > CAMERA_CUT;
-}
 
 export function viewBetween(a: GameView, b: GameView, f: number): GameView {
   if (a === b || f <= 0) return a;
