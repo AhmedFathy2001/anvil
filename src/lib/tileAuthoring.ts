@@ -1,6 +1,8 @@
 // Relative and extension-qualified, not '@/', so the node test runner can load this directly —
 // same reason as lib/eventAxes and lib/eventRules.
 import { eventAxes, taskNoun, type AxesInput, type EventAxes } from './eventAxes.ts';
+import { parseEventRules } from './eventRules.ts';
+import { gameModeOf, type GameModeKey } from './gameModes/rules.ts';
 
 /**
  * What authoring THIS board actually involves.
@@ -21,6 +23,8 @@ import { eventAxes, taskNoun, type AxesInput, type EventAxes } from './eventAxes
 
 /** The authoring surfaces a board can offer. The first in `views` is where the page opens. */
 export type AuthoringView =
+  /** A game mode's own board (the road, the map, the sea): click a tile on it to write it. */
+  | 'mode'
   /** The board itself — a grid to click (bingo). */
   | 'board'
   /** A tile race's map: roads laid out and tiles written on it (lib/raceRoutes). */
@@ -52,6 +56,8 @@ export interface AuthoringModel {
   NounPlural: string;
   /** Views this board offers, in tab order. `views[0]` is the default. */
   views: AuthoringView[];
+  /** The game mode this board plays, if any (lib/gameModes); its own board is the first view. */
+  gameMode: GameModeKey | null;
   ordering: Ordering;
   /** One line naming the job that makes this format what it is. */
   brief: string;
@@ -86,6 +92,10 @@ export function authoringModel(event: AxesInput): AuthoringModel {
   const views: AuthoringView[] = axes.shape === 'list' ? ['cards'] : axes.shape === 'track' ? ['routes', 'cards'] : ['board', 'cards'];
   if (schedulesReveals) views.push('schedule');
   if (drawsFromPool) views.push('rotation');
+  // A game mode's tiles mean something only on its board (a step on the road, a region on the map),
+  // so that board is where they are written; the list stays for bulk work.
+  const gameMode = gameModeOf(typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules);
+  if (gameMode) views.unshift('mode');
 
   const ordering: Ordering =
     axes.shape === 'grid'
@@ -103,6 +113,7 @@ export function authoringModel(event: AxesInput): AuthoringModel {
     Noun: cap(noun),
     NounPlural: cap(nounPlural),
     views,
+    gameMode,
     ordering,
     brief: brief(axes, noun, nounPlural),
     schedulesReveals,

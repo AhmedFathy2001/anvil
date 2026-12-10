@@ -14,7 +14,7 @@ import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
-import { EVENT_MODES, modeKeyFor, type EventMode } from '@/lib/eventModes';
+import { EVENT_MODES, modeKeyFor, rulesForMode, rulesPatchForMode, rawRules, type EventMode } from '@/lib/eventModes';
 import { eventModeLabel, isTileRaceFormat, isPointsMode } from '@/lib/utils';
 import { eventAxes } from '@/lib/eventAxes';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
@@ -175,7 +175,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             // Just the policy; the API merges it over the stored rules.
-            rules: { revealPolicy: typeMeta.revealPolicy ?? 'all' },
+            rules: rulesPatchForMode(typeMode, rawRules(currentEvent.rules)),
           }),
         });
         if (res.ok) {
@@ -214,8 +214,8 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
           format: typeMeta.format,
           scoringMode: typeMeta.scoringMode,
           boardSize: typeSize,
-          // Reveal-policy modes carry their rules preset; classic modes clear any previous rules.
-          rules: typeMeta.revealPolicy ? { revealPolicy: typeMeta.revealPolicy } : null,
+          // The type's rules preset (game modes and challenge included); classic types clear any previous rules.
+          rules: rulesForMode(typeMode),
         }),
       });
       if (res.ok) {

@@ -300,3 +300,45 @@ export function modeKeyFor(
   if (scoringMode === 'points') return 'leagues';
   return 'classic';
 }
+
+/** Rules keys that mark a mode (game modes, challenge). Switching type clears the ones not chosen. */
+const MODE_RULE_KEYS = ['challenge', 'battleship', 'territory', 'elimination', 'snakes'] as const;
+
+/**
+ * The stored rules a type starts with when a board is switched to it (change-mode replaces the
+ * rules column): the reveal policy and, for a game mode or challenge, its key with every default.
+ * null means classic behaviour (no rules row). Mirrors what EventForm sends on create.
+ */
+export function rulesForMode(mode: EventMode): Record<string, unknown> | null {
+  const meta = EVENT_MODES.find((m) => m.key === mode);
+  if (mode === 'challenge') return { challenge: true };
+  if (mode === 'elimination') return { revealPolicy: 'scheduled', elimination: {} };
+  if (mode === 'battleship' || mode === 'territory' || mode === 'snakes') return { [mode]: {} };
+  return meta?.revealPolicy ? { revealPolicy: meta.revealPolicy } : null;
+}
+
+/**
+ * The rules PATCH that turns a board into `mode` without rebuilding its tiles (same format, scoring
+ * and size): the reveal policy, the chosen mode's key, and null for every other mode key so the
+ * merge (lib/eventRules mergeEventRulesPatch) drops it. A key already set keeps its settings.
+ */
+export function rulesPatchForMode(mode: EventMode, current: Record<string, unknown> | null): Record<string, unknown> {
+  const base = rulesForMode(mode) ?? {};
+  const patch: Record<string, unknown> = { revealPolicy: (base.revealPolicy as string | undefined) ?? 'all' };
+  for (const k of MODE_RULE_KEYS) {
+    if (k in base) patch[k] = current && current[k] != null ? current[k] : base[k];
+    else patch[k] = null;
+  }
+  return patch;
+}
+
+/** An event's stored rules JSON as a plain object, or null (unparseable or empty). */
+export function rawRules(stored: string | null | undefined): Record<string, unknown> | null {
+  if (!stored) return null;
+  try {
+    const v = JSON.parse(stored);
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
