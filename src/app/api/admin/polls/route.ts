@@ -1,0 +1,121 @@
+import { NextResponse } from 'next/server';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+
+import { db } from '@/db';
+import { clanPolls, weeklyCompetitions } from '@/db/schema';
+import { verifyAdminOrModerator } from '@/lib/auth';
+import { requireClan } from '@/lib/clanContext';
+import { BOSSES, SKILLS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
+import {
+  cleanOptions,
+  MAX_LENGTH_DAYS,
+  MAX_POLL_HOURS,
+  MAX_QUESTION,
+  MAX_SERIES,
+  parseWinnersPick,
+  WINNERS_PICK_KEY,
+} from '@/lib/clanPolls';
+import { createPoll, parsePickers, pollView, POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
+import { listBotChannels } from '@/lib/discord-broadcast';
+import { getSetting } from '@/lib/settings';
+import { refuseForCreatorSpace } from '@/lib/creatorGuard';
+
+/**
+ * Clan polls, for staff (lib/clanPollsDb).
+ *   GET          the polls, the winner's-pick settings, channels the bot can post in, the
+ *                competitions a result can copy its settings from, and every skill and boss
+ *   POST {poll}  start a poll
+ * Moderators and admins, like scheduling a competition.
+ */
+export async function GET() {
+  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const clan = await requireClan();
+  const [rows, channels, cfgRaw, staffChannel, comps] = await Promise.all([
+    db.select().from(clanPolls).where(eq(clanPolls.clanId, clan.id)).orderBy(desc(clanPolls.id)).limit(25),
+    listBotChannels(clan.id).catch(() => ({ enabled: false, channels: [] })),
+    getSetting(clan.id, WINNERS_PICK_KEY),
+    getSetting(clan.id, POLLS_STAFF_CHANNEL_KEY),
+    db
+      .select({ id: weeklyCompetitions.id, title: weeklyCompetitions.title, type: weeklyCompetitions.type, startDate: weeklyCompetitions.startDate })
+      .from(weeklyCompetitions)
+      .where(and(eq(weeklyCompetitions.clanId, clan.id), inArray(weeklyCompetitions.type, ['skill', 'boss'])))
+      .orderBy(desc(weeklyCompetitions.id))
+      .limit(30),
+  ]);
+  const polls = await Promise.all(
+    rows.map(async (r) => ({
+      ...(await pollView(r, null)),
+      make: r.make,
+      resultMode: r.resultMode,
+      topN: r.topN,
+      startAt: r.startAt,
+      lengthDays: r.lengthDays,
+      pickers: parsePickers(r.pickers).length,
+      channelId: r.channelId,
+    })),
+  );
+  return NextResponse.json({
+    polls,
+    winnersPick: parseWinnersPick(cfgRaw),
+    staffChannel,
+    botReady: channels.enabled,
+    channels: channels.channels,
+    competitions: comps,
+    metrics: [
+      ...SKILLS.filter((s) => s !== 'overall').map((s) => ({ type: 'skill', metric: s, label: skillMetricLabel(s) })),
+      ...BOSSES.map((b) => ({ type: 'boss', metric: b.key, label: bossMetricLabel(b.key) })),
+    ],
+  });
+}
+
+export async function POST(request: Request) {
+  const notForCreators = await refuseForCreatorSpace();
+  if (notForCreators) return notForCreators;
+  const user = await verifyAdminOrModerator();
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const clan = await requireClan();
+  const b = await request.json().catch(() => null);
+  if (!b || typeof b !== 'object') return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+
+  const question = typeof b.question === 'string' ? b.question.trim().slice(0, MAX_QUESTION) : '';
+  if (!question) return NextResponse.json({ error: 'Ask a question.' }, { status: 400 });
+  const options = cleanOptions(b.options);
+  if (options.length < 2) return NextResponse.json({ error: 'Give it at least two options.' }, { status: 400 });
+  const hours = Number(b.hours);
+  if (!Number.isFinite(hours) || hours < 1 || hours > MAX_POLL_HOURS) return NextResponse.json({ error: `A poll runs 1 to ${MAX_POLL_HOURS} hours.` }, { status: 400 });
+
+  let channelId: string | null = null;
+  if (typeof b.channelId === 'string' && b.channelId) {
+    const { channels } = await listBotChannels(clan.id).catch(() => ({ channels: [] as { id: string }[] }));
+    if (!channels.some((c) => c.id === b.channelId)) return NextResponse.json({ error: 'Anvil’s bot can’t post in that channel.' }, { status: 400 });
+    channelId = b.channelId;
+  }
+  let templateCompetitionId: number | null = null;
+  if (Number.isInteger(b.templateCompetitionId)) {
+    const t = await db.query.weeklyCompetitions.findFirst({ where: and(eq(weeklyCompetitions.id, b.templateCompetitionId), eq(weeklyCompetitions.clanId, clan.id)) });
+    if (!t) return NextResponse.json({ error: 'That competition isn’t this clan’s.' }, { status: 400 });
+    templateCompetitionId = t.id;
+  }
+  const resultMode = b.resultMode === 'series' ? 'series' : 'winner';
+  const topN = Math.max(2, Math.min(MAX_SERIES, Math.round(Number(b.topN) || 2), options.length));
+  const startAt = typeof b.startAt === 'string' && Number.isFinite(Date.parse(b.startAt)) ? new Date(b.startAt).toISOString() : null;
+  const lengthDays = Math.max(1, Math.min(MAX_LENGTH_DAYS, Math.round(Number(b.lengthDays) || 7)));
+
+  const poll = await createPoll({
+    clanId: clan.id,
+    question,
+    options,
+    multi: b.multi === true,
+    hours,
+    channelId,
+    resultMode,
+    topN,
+    make: b.make === 'ask' ? 'ask' : 'auto',
+    startAt,
+    lengthDays,
+    templateCompetitionId,
+    rosterOnly: b.rosterOnly !== false,
+    createdById: user.userId,
+  });
+  return NextResponse.json({ ok: true, id: poll.id, posted: !!(await db.query.clanPolls.findFirst({ where: and(eq(clanPolls.id, poll.id), eq(clanPolls.clanId, clan.id)) }))?.messageId });
+}

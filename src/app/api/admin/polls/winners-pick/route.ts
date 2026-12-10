@@ -1,0 +1,36 @@
+import { NextResponse } from 'next/server';
+
+import { verifyAdminOrModerator } from '@/lib/auth';
+import { requireClan } from '@/lib/clanContext';
+import { cleanWinnersPick, parseWinnersPick, WINNERS_PICK_KEY } from '@/lib/clanPolls';
+import { POLLS_STAFF_CHANNEL_KEY } from '@/lib/clanPollsDb';
+import { listBotChannels } from '@/lib/discord-broadcast';
+import { getSetting, setSetting } from '@/lib/settings';
+
+/**
+ * PUT { winnersPick, staffChannel }: the winner's-pick settings and where poll ties go for staff.
+ * Turning it on starts the chain from the next SOTW or BOTW to finish; turning it off forgets where
+ * the chain was. Pausing keeps its place. Where the chain is (`tip`, `since`) is kept by the server.
+ */
+export async function PUT(request: Request) {
+  if (!(await verifyAdminOrModerator())) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const clan = await requireClan();
+  const b = await request.json().catch(() => null);
+  const prev = parseWinnersPick(await getSetting(clan.id, WINNERS_PICK_KEY));
+  const next = cleanWinnersPick(b?.winnersPick);
+
+  const { channels } = await listBotChannels(clan.id).catch(() => ({ channels: [] as { id: string }[] }));
+  const ok = (id: string | null) => !id || channels.some((c) => c.id === id);
+  if (!ok(next.channelId)) return NextResponse.json({ error: 'Anvil’s bot can’t post in that channel.' }, { status: 400 });
+  const staffChannel = typeof b?.staffChannel === 'string' && b.staffChannel ? b.staffChannel : null;
+  if (!ok(staffChannel)) return NextResponse.json({ error: 'Anvil’s bot can’t post in that staff channel.' }, { status: 400 });
+
+  const saved = {
+    ...next,
+    tip: next.on && prev.on ? prev.tip : null,
+    since: next.on ? (prev.on && prev.since ? prev.since : new Date().toISOString()) : null,
+  };
+  await setSetting(clan.id, WINNERS_PICK_KEY, JSON.stringify(saved));
+  await setSetting(clan.id, POLLS_STAFF_CHANNEL_KEY, staffChannel);
+  return NextResponse.json({ ok: true, winnersPick: saved, staffChannel });
+}

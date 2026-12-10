@@ -1954,6 +1954,13 @@
       "when": 1797013000000,
       "tag": "0349_board_cols",
       "breakpoints": true
+    },
+    {
+      "idx": 345,
+      "version": "7",
+      "when": 1797013100000,
+      "tag": "0350_clan_polls",
+      "breakpoints": true
     }
   ]
 }
