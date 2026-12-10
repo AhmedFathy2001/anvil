@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { applyHudPatch, EMPTY_HUD, parseSide, parseUiItems } from '../src/lib/replay3d/hud/state.ts';
-import { closedTab, HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
+import { closedTab, equipmentTab, HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
 
 test('side tabs: sprites, text, items and boxes per interface, as the plugin records them', () => {
   const side = parseSide([
@@ -78,4 +78,29 @@ test('only the open side tab is drawn', () => {
   assert.equal(closedTab(218, 6), false);
   assert.equal(closedTab(162, 3), false);
   assert.equal(closedTab(116, -1), true);
+});
+
+/**
+ * The equipment tab (interface 387) as the client drew it, recorded on beta session 2 (resizable
+ * modern, panel at 698, 239), with Dizana's quiver worn (its ammo slot, 816, 245, holds 3072 arrows).
+ */
+const RECORDED_387 = [[0, 705, 449, 9, 9, 913, 0], [0, 736, 449, 9, 9, 914, 0], [0, 705, 480, 9, 9, 915, 0], [0, 736, 480, 9, 9, 916, 0], [0, 705, 458, 9, 22, 917, 0], [0, 714, 449, 22, 9, 918, 0], [0, 736, 458, 9, 22, 919, 0], [0, 714, 480, 22, 9, 920, 0], [0, 750, 449, 9, 9, 913, 0], [0, 781, 449, 9, 9, 914, 0], [0, 750, 480, 9, 9, 915, 0], [0, 781, 480, 9, 9, 916, 0], [0, 750, 458, 9, 22, 917, 0], [0, 759, 449, 22, 9, 918, 0], [0, 781, 458, 9, 22, 919, 0], [0, 759, 480, 22, 9, 920, 0], [0, 795, 449, 9, 9, 913, 0], [0, 826, 449, 9, 9, 914, 0], [0, 795, 480, 9, 9, 915, 0], [0, 826, 480, 9, 9, 916, 0], [0, 795, 458, 9, 22, 917, 0], [0, 804, 449, 22, 9, 918, 0], [0, 826, 458, 9, 22, 919, 0], [0, 804, 480, 22, 9, 920, 0], [0, 840, 449, 9, 9, 913, 0], [0, 871, 449, 9, 9, 914, 0], [0, 840, 480, 9, 9, 915, 0], [0, 871, 480, 9, 9, 916, 0], [0, 840, 458, 9, 22, 917, 0], [0, 849, 449, 22, 9, 918, 0], [0, 871, 458, 9, 22, 919, 0], [0, 849, 480, 22, 9, 920, 0], [0, 775, 280, 36, 124, 172, 0], [0, 719, 359, 36, 45, 172, 0], [0, 831, 359, 36, 45, 172, 0], [0, 754, 322, 78, 36, 173, 0], [0, 769, 283, 48, 36, 173, 0], [0, 775, 245, 36, 36, 170, 0], [2, 777, 247, 28254, 1], [0, 734, 284, 36, 36, 170, 0], [2, 736, 286, 28957, 1], [0, 775, 284, 36, 36, 170, 0], [2, 777, 286, 29801, 1], [0, 719, 323, 36, 36, 170, 0], [2, 721, 325, 29607, 1], [0, 775, 323, 36, 36, 170, 0], [2, 777, 325, 27238, 1], [0, 831, 323, 36, 36, 170, 0], [2, 833, 325, 22322, 1], [0, 775, 363, 36, 36, 170, 0], [2, 777, 365, 27241, 1], [0, 719, 403, 36, 36, 170, 0], [2, 721, 405, 31106, 1], [0, 775, 403, 36, 36, 170, 0], [2, 777, 405, 31097, 1], [0, 831, 403, 36, 36, 170, 0], [2, 833, 405, 28307, 1], [0, 816, 284, 36, 36, 170, 0], [2, 818, 286, 22947, 1], [0, 816, 245, 36, 36, 170, 0], [2, 818, 247, 33595, 3072], [0, 708, 451, 32, 32, 675, 0], [0, 754, 453, 32, 32, 1090, 0], [0, 797, 452, 34, 34, 912, 0], [0, 843, 452, 32, 32, 1343, 0]];
+
+test('equipment tab: drawn without a recording, it is the recorded tab piece for piece (bar the quiver slot, which needs the quiver\'s ammo)', () => {
+  const [ox, oy] = [698, 239];
+  const recorded = parseUiItems(RECORDED_387).map((it) => ({ ...it, x: it.x - ox, y: it.y - oy }));
+  const quiver = (it: { x: number; y: number }) => it.x >= 118 && it.x < 154 && it.y >= 6 && it.y < 42;
+  const eq = Array.from({ length: 14 }, () => ({ id: -1, qty: 0 }));
+  for (const it of recorded) if (it.k === 'item' && !quiver(it)) {
+    const slot = ({ '79,8': 0, '38,47': 1, '79,47': 2, '23,86': 3, '79,86': 4, '135,86': 5, '79,126': 7, '23,166': 9, '79,166': 10, '135,166': 12, '120,47': 13 } as Record<string, number>)[`${it.x},${it.y}`];
+    assert.ok(slot !== undefined, `item at ${it.x},${it.y}`);
+    eq[slot] = { id: it.id, qty: it.qty };
+  }
+  const key = (it: object) => JSON.stringify(it);
+  const ours = equipmentTab(eq).map(key).sort();
+  const theirs = recorded.filter((it) => !quiver(it)).map(key).sort();
+  assert.deepEqual(ours, theirs);
+  // An empty slot shows its outline in the box.
+  const bare = equipmentTab(Array.from({ length: 14 }, () => ({ id: -1, qty: 0 })));
+  assert.ok(bare.some((it) => it.k === 'sprite' && it.sprite === 156 && it.x === 79 && it.y === 8));
 });

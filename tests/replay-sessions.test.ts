@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  MOMENTS_VERSION,
   SESSION_MAX_CHUNKS,
   SESSION_MAX_MS,
   SESSION_RETENTION_MS,
@@ -12,6 +13,7 @@ import {
   chunkAreas,
   chunkSummary,
   hasAreas,
+  momentsCurrent,
   sessionAreas,
   clampWindow,
   isSessionToken,
@@ -68,8 +70,13 @@ test('chunk: its span and big moments are read; out-of-order or out-of-session t
       [start + 1800, 'kill'],
       // Where the player stood at the first tick (the test actor's tile).
       [start + 600, 'area'],
+      // How the moments were read (chunks read by an older version are read again).
+      [start + 600, 'v'],
     ],
   );
+  assert.equal(momentsCurrent(s.moments), true);
+  assert.equal(momentsCurrent([[1, 'kill', 'x', null], [1, 'area', '', 5]]), false);
+  assert.equal(momentsCurrent([[1, 'v', '', MOMENTS_VERSION - 1]]), false);
   assert.equal(chunkSummary({ v: 1, frames: [[start + 5], [start + 1]] }, start), 'Ticks out of order');
   assert.equal(chunkSummary({ v: 1, frames: [[start + SESSION_MAX_MS + 1]] }, start), 'Outside the session');
   assert.equal(chunkSummary({ v: 1, frames: [['x']] }, start), 'Ticks out of order');
@@ -205,4 +212,34 @@ test("areas: the region at a chunk's first tick and at each change; a session's 
   );
   // Area marks never show up as moments.
   assert.deepEqual(sessionMoments([[[1_000, 'area', '', 13454]]], 0), []);
+});
+
+test("deaths: one on a chunk's edge is one moment, the named reading winning; a death on a chunk's first tick was the last chunk's", () => {
+  const m = sessionMoments(
+    [
+      [[10_000, 'death', 'A player died', null], [10_500, 'death', 'A player died', null]],
+      [[11_800, 'death', 'Clanmate Bob died', null], [30_000, 'death', 'A player died', null]],
+    ],
+    0,
+  );
+  // The first chunk's two (two players) stay; the second chunk's Bob names the nearer; 30 s on is another death.
+  assert.deepEqual(
+    m.map((x) => [x.at, x.label]),
+    [
+      [10_000, 'A player died'],
+      [10_500, 'Clanmate Bob died'],
+      [30_000, 'A player died'],
+    ],
+  );
+  // Inside one chunk, two deaths with the same words are two deaths.
+  assert.equal(sessionMoments([[[1_000, 'kill', 'Zebak went down', null], [2_000, 'kill', 'Zebak went down', null]]], 0).length, 2);
+
+  const start = NOW;
+  const dead = (ms: number, hp: number) => [ms, 0, [actor('me', -1), actor('p1', -1, hp)], [], []];
+  const carried = chunkSummary({ v: 1, frames: [dead(start + 600, 0), dead(start + 1200, 0)] }, start);
+  assert.ok(typeof carried !== 'string');
+  assert.equal(carried.moments.filter((x) => x[1] === 'death').length, 0);
+  const fresh = chunkSummary({ v: 1, frames: [dead(start + 600, 20), dead(start + 1200, 0)] }, start);
+  assert.ok(typeof fresh !== 'string');
+  assert.deepEqual(fresh.moments.filter((x) => x[1] === 'death').map((x) => x[2]), ['A player died']);
 });

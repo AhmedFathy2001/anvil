@@ -5,6 +5,7 @@
  * whole interface as it stood, so each chunk plays on its own. The site keeps the chunks in order and
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
+import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 
 /** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
@@ -95,8 +96,8 @@ export interface ChunkSummary {
   fromMs: number;
   toMs: number;
   ticks: number;
-  /** The overview's moments, then the chunk's area marks (kept in the same column). */
-  moments: (SessionMoment | AreaMark)[];
+  /** The overview's moments, then the chunk's area marks and its version mark (kept in the same column). */
+  moments: (SessionMoment | AreaMark | MomentsMark)[];
 }
 
 /** The map region the recording player stands in on a tick (x >> 6 << 8 | y >> 6 of their tile), or -1. */
@@ -141,11 +142,22 @@ export function sessionAreas(chunkMoments: readonly unknown[], startMs: number):
 export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) && moments.some((m) => Array.isArray(m) && m[1] === 'area');
 
 /**
+ * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell.
+ * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
+ */
+export const MOMENTS_VERSION = 2;
+export type MomentsMark = [number, 'v', string, number];
+
+/** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
+export const momentsCurrent = (moments: unknown): boolean =>
+  Array.isArray(moments) && moments.some((m) => Array.isArray(m) && m[1] === 'v' && typeof m[3] === 'number' && m[3] >= MOMENTS_VERSION);
+
+/**
  * Checks a chunk against its session and reads what the overview needs: the span of its ticks
  * (each tick's ms a number, in order) inside the session's 4 hours, and its notable moments
  * (kills, deaths, drops, level-ups, big hits). A string says why it is refused.
  */
-export function chunkSummary(r: LooseReplay, startMs: number): ChunkSummary | string {
+export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOptions, 'npcName'> = {}): ChunkSummary | string {
   if (!Array.isArray(r.frames) || !r.frames.length) return 'No ticks';
   let prev = -Infinity;
   for (const f of r.frames) {
@@ -160,13 +172,14 @@ export function chunkSummary(r: LooseReplay, startMs: number): ChunkSummary | st
   // A chunk is cut every 45 s from a 60 s tape: one claiming a longer stretch isn't one.
   if (toMs - fromMs > SESSION_CHUNK_MAX_SPAN_MS) return 'Chunk too long';
   const moments: SessionMoment[] = [];
-  for (const e of replayEvents(r.frames)) {
+  // A death already showing on the first tick was marked by the chunk before.
+  for (const e of replayEvents(r.frames, { npcName: opts.npcName, countOpening: false })) {
     const keep = e.kind === 'kill' || e.kind === 'death' || e.kind === 'drop' || e.kind === 'level' || (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
     if (!keep) continue;
     moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
   }
-  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames)] };
+  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames), [fromMs, 'v', '', MOMENTS_VERSION]] };
 }
 
 /**
@@ -285,21 +298,51 @@ export function sessionsToEvict(sessions: readonly { id: number; startedAt: numb
   return out;
 }
 
+/** Two chunks' marks of one death are at most this far apart. */
+const EDGE_DEATH_MS = 9_000;
+
 const MOMENT_KINDS = new Set<string>(['hit', 'kill', 'death', 'drop', 'chat', 'level', 'xp']);
 
-/** The overview's moments: every chunk's, oldest first, as offsets from the start, capped. */
+/** A death or kill's words that name no one, so the same fall read with a name elsewhere wins. */
+const nameless = (label: string) => label === 'A player died' || label === 'An NPC went down';
+
+/**
+ * The overview's moments: every chunk's, oldest first, as offsets from the start, capped. A death
+ * on a chunk's edge can be read by both chunks (the bar empties in one, the fall plays in the next):
+ * kinds kill and death from two chunks a few seconds apart with the same words, or one nameless,
+ * are one moment.
+ */
 export function sessionMoments(chunkMoments: readonly unknown[], startMs: number, cap = 3000): { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] {
-  const out: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] = [];
-  for (const list of chunkMoments) {
-    if (!Array.isArray(list)) continue;
+  type Row = { at: number; kind: ReplayEventKind; label: string; amount: number | null; chunk: number };
+  const all: Row[] = [];
+  chunkMoments.forEach((list, chunk) => {
+    if (!Array.isArray(list)) return;
     for (const m of list) {
       if (!Array.isArray(m) || typeof m[0] !== 'number' || typeof m[1] !== 'string' || typeof m[2] !== 'string') continue;
       if (!MOMENT_KINDS.has(m[1])) continue;
-      out.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null });
+      all.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null, chunk });
     }
+  });
+  all.sort((a, b) => a.at - b.at);
+  const out: Row[] = [];
+  for (const m of all) {
+    if (m.kind === 'death' || m.kind === 'kill') {
+      let twin: Row | null = null;
+      for (let j = out.length - 1; j >= 0 && m.at - out[j].at <= EDGE_DEATH_MS; j--) {
+        const o = out[j];
+        if (o.kind === m.kind && o.chunk !== m.chunk && (o.label === m.label || nameless(o.label) || nameless(m.label))) {
+          twin = o;
+          break;
+        }
+      }
+      if (twin) {
+        if (nameless(twin.label)) twin.label = m.label;
+        continue;
+      }
+    }
+    out.push(m);
   }
-  out.sort((a, b) => a.at - b.at);
-  return out.slice(0, cap);
+  return out.slice(0, cap).map(({ at, kind, label, amount }) => ({ at, kind, label, amount }));
 }
 
 /** "1 h 12 min", "14 min", "40 s": a session's length in a list. */

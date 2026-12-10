@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildTimeMap, captionsAt, freezeCrossed, outAt, parseEdit, rateAt, sceneAt, zoomAt, zoomRect, type Effect } from '../src/lib/studio/effects.ts';
+import { chatDeath, replayDeaths } from '../src/lib/studio/deaths.ts';
 import { eventCounts, isAnvilLine, nearestEvent, replayEvents, suggestHighlight } from '../src/lib/studio/events.ts';
 import { parseSequence, segmentLengths, sequenceAt, sequenceLength, sourcesOf } from '../src/lib/studio/sequence.ts';
 
@@ -188,4 +189,125 @@ test('sequence: timing, transitions and validation', () => {
   assert.equal(parseSequence({ segments: [{ ...seg, replayId: -1 }] }).ok, false);
   assert.equal(parseSequence({ segments: [1, 2, 3, 4, 5].map((replayId) => ({ ...seg, replayId })) }).ok, false);
   assert.equal(parseSequence({ segments: Array(13).fill(seg) }).ok, false);
+});
+
+// A full actor row: [key, npcId, x, y, ori, anim, pose, spot, hpRatio, hpScale, lookRef, trueTile, animFrame, spots, overheads, overheadText].
+const row = (key: string, o: { npc?: number; x?: number; y?: number; anim?: number; hp?: number; say?: string } = {}) => [
+  key, o.npc ?? -1, (o.x ?? 3200) * 128, (o.y ?? 3200) * 128, 0, o.anim ?? -1, 808, -1, o.hp ?? -1, o.hp == null ? -1 : 30, null, 0, 0, null, null, o.say ?? null,
+];
+const tick = (i: number, actors: unknown[][], ui: Record<string, unknown> | null = null, hits: unknown[][] = []) => [1000 + i * 600, 0, actors, hits, [], ui];
+const deathsOf = (frames: unknown[][], opts = {}) => replayEvents(frames, opts).filter((e) => e.kind === 'death' || e.kind === 'kill');
+
+test('deaths: a teammate with no health bar showing falls (death animation) and the raid line names them', () => {
+  const party = { w773: [[1, 0, 0, 10, 10, 494, 0, 1, 1, 1, 'Party'], [1, 0, 0, 10, 10, 494, 0, 1, 1, 1, 'Zezima<br>dead person<br>-<br>-']] };
+  const frames = [
+    tick(0, [row('me'), row('p5')], party),
+    tick(1, [row('me'), row('p5')]),
+    tick(2, [row('me'), row('p5', { anim: 836 })]),
+    tick(3, [row('me'), row('p5', { anim: 836 })]),
+    tick(4, [row('me')], { chat: [[0, '', 'Zezima has died. Death count: 1.']] }),
+  ];
+  const ev = deathsOf(frames);
+  assert.deepEqual(ev.map((e) => [e.tick, e.kind, e.label]), [[2, 'death', 'Teammate Zezima died']]);
+});
+
+test('deaths: a clanmate named by their public chat; bar, fall and vanish are one death', () => {
+  const clan = { w701: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'The Clan (3)'], [1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'Bob'], [1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'W310']] };
+  const frames = [
+    tick(0, [row('me'), row('p7', { hp: 30 })], clan),
+    tick(1, [row('me'), row('p7', { hp: 30, say: 'gl all' })], { chat: [[2, '<img=1>Bob', 'gl all']] }),
+    tick(2, [row('me'), row('p7', { hp: 4, say: 'gl all' })]),
+    tick(3, [row('me'), row('p7', { hp: 0 })]),
+    tick(6, [row('me'), row('p7', { hp: 0, anim: 836 })]),
+    tick(10, [row('me')]),
+  ];
+  assert.deepEqual(deathsOf(frames).map((e) => [e.tick, e.label]), [[3, 'Clanmate Bob died']]);
+  // Someone else's public line with the same words names no one wrongly: a different speaker, different words.
+  const other = frames.map((f, i) => (i === 1 ? tick(1, [row('me'), row('p7', { hp: 30, say: 'gl all' })], { chat: [[2, 'Alice', 'hello']] }) : f));
+  assert.deepEqual(deathsOf(other).map((e) => e.label), ['A player died']);
+});
+
+test('deaths: your own death is one moment (bar, your death animation, the chat line)', () => {
+  const frames = [
+    tick(0, [row('me', { hp: 30 })], { w162: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'dead person: Press Enter to Chat...']] }),
+    tick(1, [row('me', { hp: 0 })]),
+    tick(4, [row('me', { hp: 0, anim: 10629 })]),
+    tick(8, [row('me')], { chat: [[0, '', 'Oh dear, you are dead!']] }),
+  ];
+  assert.deepEqual(deathsOf(frames).map((e) => [e.tick, e.label]), [[1, 'You died']]);
+  // The chat line alone (a death the tape's ticks missed) still marks it.
+  assert.deepEqual(deathsOf([tick(0, [row('me')]), tick(1, [row('me')], { chat: [[0, '', 'Oh dear, you are dead!']] })]).map((e) => e.label), ['You died']);
+});
+
+test('deaths: a PvP kill line names the player who fell just before it; told twice it is one death', () => {
+  const frames = [
+    tick(0, [row('me'), row('p9', { hp: 30 })]),
+    tick(1, [row('me'), row('p9', { hp: 0 })]),
+    tick(8, [row('me'), row('p9', { anim: 836 })], { chat: [[0, '', 'Target killed: Avouch! Kills: 942.'], [0, '', 'You have defeated Avouch.']] }),
+  ];
+  assert.deepEqual(deathsOf(frames).map((e) => [e.tick, e.label]), [[1, 'Avouch died']]);
+  // Nobody on the tape: the chat's death stands alone, once.
+  const alone = [tick(0, [row('me')]), tick(1, [row('me')], { chat: [[0, '', 'Target killed: Avouch!'], [0, '', 'You have defeated Avouch.']] })];
+  assert.deepEqual(deathsOf(alone).map((e) => e.label), ['Avouch died']);
+});
+
+test('deaths: clan broadcasts name clanmates who fell elsewhere; players typing the words do not count', () => {
+  const frames = [
+    tick(0, [row('me')]),
+    tick(1, [row('me')], {
+      chat: [
+        [43, '', 'Alice has been defeated by Eve in The Wilderness and lost (12,000 coins) worth of loot.'],
+        [41, 'Carl', 'Dan has died'],
+        [2, 'Carl', 'Oh dear, you are dead!'],
+      ],
+    }),
+  ];
+  assert.deepEqual(deathsOf(frames).map((e) => e.label), ['Clanmate Alice died']);
+  assert.deepEqual(chatDeath(43, 'Bob has defeated Eve in The Wilderness and received (5 coins) worth of loot.'), { name: 'Eve', tie: null });
+  assert.equal(chatDeath(0, 'You have died 3 times.'), null);
+  assert.equal(chatDeath(0, 'A very long name indeed has died'), null);
+});
+
+test('deaths: an NPC being hit that vanishes near you went down, named from the cache; others leaving do not', () => {
+  const boss = (x: number) => row('n3', { npc: 11778, x });
+  const frames = [
+    tick(0, [row('me'), boss(3205), row('n4', { npc: 50, x: 3206 })]),
+    tick(1, [row('me'), boss(3205), row('n4', { npc: 50, x: 3206 })], null, [['n3', 20, 1]]),
+    tick(2, [row('me'), boss(3205), row('n4', { npc: 50, x: 3206 })], null, [['n3', 30, 1]]),
+    // Both gone: n3 was being hit, n4 never was.
+    tick(3, [row('me')]),
+  ];
+  const names = (id: number) => (id === 11778 ? 'Ba-Ba' : 'Rat');
+  assert.deepEqual(deathsOf(frames, { npcName: names }).map((e) => [e.tick, e.kind, e.label]), [[2, 'kill', 'Ba-Ba went down']]);
+  // You teleporting away is not a kill.
+  const tele = frames.map((f, i) => (i === 3 ? tick(3, [row('me', { x: 3400 })]) : f));
+  assert.equal(deathsOf(tele).length, 0);
+  // An NPC's bar emptying still counts; with no names it is "An NPC".
+  assert.deepEqual(deathsOf([tick(0, [row('n1', { npc: 5, hp: 10 })]), tick(1, [row('n1', { npc: 5, hp: 0 })])]).map((e) => e.label), ['An NPC went down']);
+});
+
+test('deaths: one already showing on the first tick counts for a clip, not for a session chunk', () => {
+  const frames = [tick(0, [row('me'), row('p1', { hp: 0, anim: 836 })]), tick(1, [row('me'), row('p1', { hp: 0, anim: 836 })])];
+  assert.equal(replayDeaths(frames).length, 1);
+  assert.equal(replayDeaths(frames, { countOpening: false }).length, 0);
+  // Junk never throws.
+  assert.deepEqual(replayDeaths([['x'], [1, 0, 'bad', null, null, { chat: 'no', w773: 5 }]] as unknown as unknown[][]), []);
+});
+
+test('deaths: a forged tape (50k death lines, 5k players falling) is capped and read quickly', () => {
+  const frames: unknown[][] = [];
+  let line = 0;
+  for (let i = 0; i < 1300; i++) {
+    const actors = i < 13 ? Array.from({ length: 400 }, (_, k) => row(`p${i * 400 + k}`, { anim: 836, hp: 0 })) : [row('me')];
+    const chat = Array.from({ length: 40 }, () => [0, '', `Pk${line++ % 99999} has died.`]);
+    frames.push(tick(i, actors, { chat, w773: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'Pk1<br>Pk2']] }));
+  }
+  assert.ok(line >= 50_000);
+  const t0 = performance.now();
+  const deaths = replayDeaths(frames);
+  const ev = replayEvents(frames);
+  const ms = performance.now() - t0;
+  assert.ok(deaths.length <= 300, `${deaths.length} deaths`);
+  assert.ok(ev.filter((e) => e.kind === 'death').length <= 300);
+  assert.ok(ms < 2000, `${Math.round(ms)} ms`);
 });

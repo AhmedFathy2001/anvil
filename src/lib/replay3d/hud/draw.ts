@@ -589,44 +589,68 @@ function drawInventory(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: 
   }
 }
 
-/** Equipment slot positions in the worn-equipment panel (panel-inner pixels), by equipment slot. */
-const EQ_POS: Record<number, [number, number]> = {
+/**
+ * The worn-equipment tab (interface 387) as the client lays it out, in panel-inner pixels, read off
+ * tabs the plugin recorded: each slot's box (sprite 170, 36 x 36) by equipment slot, its item 2 px
+ * in, the links between the boxes (sprites 172 and 173) and the four buttons under them (equipment
+ * stats, guide prices, items kept on death, call follower). Drawn as a recorded tab is (drawSide), so
+ * a replay without the recorded tab shows the same tab.
+ */
+export const EQ_BOX: Readonly<Record<number, readonly [number, number]>> = {
   0: [77, 6], // head
   1: [36, 45], // cape
   2: [77, 45], // amulet
   13: [118, 45], // ammo
-  3: [21, 85], // weapon
-  4: [77, 85], // body
-  5: [133, 85], // shield
-  7: [77, 125], // legs
-  9: [21, 165], // gloves
-  10: [77, 165], // boots
-  12: [133, 165], // ring
+  3: [21, 84], // weapon
+  4: [77, 84], // body
+  5: [133, 84], // shield
+  7: [77, 124], // legs
+  9: [21, 164], // gloves
+  10: [77, 164], // boots
+  12: [133, 164], // ring
 };
 
-function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number, hook?: ItemHook): void {
-  const tile = a.sprite(SPRITE.EQUIPMENT_TILE);
-  const link = 0x4b3f30;
-  // The little links between slots.
-  for (const [x0, y0, x1, y1] of [
-    [95, 42, 95, 45],
-    [95, 81, 95, 85],
-    [95, 121, 95, 125],
-    [95, 161, 95, 165],
-    [57, 103, 77, 103],
-    [113, 103, 133, 103],
-    [39, 121, 39, 165],
-    [151, 121, 151, 165],
-  ]) sf.fillRect(ox + x0 - 1, oy + y0, Math.max(2, x1 - x0), Math.max(2, y1 - y0), link);
-  for (const [slotStr, [x, y]] of Object.entries(EQ_POS)) {
+const sprite = (x: number, y: number, w: number, h: number, id: number): SideItem => ({ k: 'sprite', x, y, w, h, sprite: id, opacity: 0 });
+
+/** A button's 40 x 40 frame (corners 913 to 916, edges 917 to 920) at x, y. */
+const buttonFrame = (x: number, y: number): SideItem[] => [
+  sprite(x, y, 9, 9, 913),
+  sprite(x + 31, y, 9, 9, 914),
+  sprite(x, y + 31, 9, 9, 915),
+  sprite(x + 31, y + 31, 9, 9, 916),
+  sprite(x, y + 9, 9, 22, 917),
+  sprite(x + 9, y, 22, 9, 918),
+  sprite(x + 31, y + 9, 9, 22, 919),
+  sprite(x + 9, y + 31, 22, 9, 920),
+];
+
+const EQ_UNDER: readonly SideItem[] = [
+  ...[7, 52, 97, 142].flatMap((x) => buttonFrame(x, 210)),
+  sprite(77, 41, 36, 124, 172),
+  sprite(21, 120, 36, 45, 172),
+  sprite(133, 120, 36, 45, 172),
+  sprite(56, 83, 78, 36, 173),
+  sprite(71, 44, 48, 36, 173),
+];
+
+const EQ_OVER: readonly SideItem[] = [sprite(10, 212, 32, 32, 675), sprite(56, 214, 32, 32, 1090), sprite(99, 213, 34, 34, 912), sprite(145, 213, 32, 32, 1343)];
+
+/** The equipment tab's pieces for a worn set: boxes, each slot's item or its empty-slot outline, links and buttons. */
+export function equipmentTab(eq: readonly HudItem[]): SideItem[] {
+  const out: SideItem[] = [...EQ_UNDER];
+  for (const [slotStr, [x, y]] of Object.entries(EQ_BOX)) {
     const slot = Number(slotStr);
-    sf.sprite(tile, ox + x, oy + y);
-    const it = st.eq[slot];
-    if (it && it.id >= 0) {
-      drawItem(sf, a, it, ox + x, oy + y + 2);
-      hook?.(sf, it.id, it.qty, ox + x, oy + y + 2);
-    } else sf.sprite(a.sprite(EQ_SLOT_ICONS[slot]), ox + x + 2, oy + y + 2, 255);
+    out.push(sprite(x, y, 36, 36, SPRITE.EQUIPMENT_TILE));
+    const it = eq[slot];
+    if (it && it.id >= 0) out.push({ k: 'item', x: x + 2, y: y + 2, id: it.id, qty: it.qty });
+    else out.push(sprite(x + 2, y + 2, 32, 32, EQ_SLOT_ICONS[slot]));
   }
+  out.push(...EQ_OVER);
+  return out;
+}
+
+function drawEquipment(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number, hook?: ItemHook): void {
+  drawSide(sf, a, equipmentTab(st.eq), ox, oy, undefined, undefined, undefined, undefined, undefined, hook);
 }
 
 function drawPrayers(sf: Surface, a: HudAssets, st: HudState, ox: number, oy: number): void {

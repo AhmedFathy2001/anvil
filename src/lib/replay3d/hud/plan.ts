@@ -51,6 +51,9 @@ export const SPRITE = {
 /** Equipment slot silhouettes by equipment slot (Wornicons). */
 export const EQ_SLOT_ICONS: Record<number, number> = { 0: 156, 1: 157, 2: 158, 3: 159, 4: 161, 5: 162, 7: 163, 9: 164, 10: 165, 12: 160, 13: 166 };
 
+/** The equipment tab's own pieces beyond its boxes: links, the buttons' frames and their icons (hud/draw EQ_BOX). */
+export const EQ_TAB_SPRITES: readonly number[] = [172, 173, 913, 914, 915, 916, 917, 918, 919, 920, 675, 1090, 912, 1343];
+
 /** Skill icons (Staticons) by RuneLite Skill ordinal, for xp drops. */
 export const SKILL_ICONS: readonly number[] = [
   197, // attack
@@ -130,7 +133,7 @@ export const RUN_ICON = 1069;
 export const RUNE_ITEMS: readonly number[] = [-1, 556, 555, 557, 554, 558, 562, 560, 565, 564, 561, 563, 559, 566, 9075, 4695, 4698, 4696, 4699, 4694, 4697, 21880, 28929, 30843];
 
 export function hudSpriteIds(): number[] {
-  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES, RUN_ICON]);
+  const out = new Set<number>([...Object.values(FONT), ...Object.values(SPRITE), ...Object.values(EQ_SLOT_ICONS), ...EQ_TAB_SPRITES, ...SKILL_ICONS, ...BOTTOM_ICONS.filter((i) => i >= 0), ...MODERN_SPRITES, RUN_ICON]);
   for (const [, on, off] of PRAYERS) out.add(on).add(off);
   return [...out];
 }
