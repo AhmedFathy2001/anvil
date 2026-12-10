@@ -159,7 +159,7 @@ export class ReplayRenderer {
     for (const c of built.chunks) {
       // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
-      g.userData.chunk = { x: c.centerX, z: -c.centerY };
+      g.userData.chunk = { x: c.centerX, z: -c.centerY, level: c.level };
       if (c.opaque) {
         const m = new THREE.Mesh(c.opaque, this.mats.opaque);
         m.renderOrder = RENDER_ORDER_MAP;
