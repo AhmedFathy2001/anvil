@@ -142,6 +142,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('replay_sequences', 'user_id', 'their saved replay studio sequences'),
   own('replay_sessions', 'user_id', 'their recorded play sessions (scene replay chunks, kept 90 days)'),
   e('replay_sessions', 'account_id', 'account', 'delete', 'sql', 'the character each recorded session is of'),
+  own('replay_problem_reports', 'user_id', 'their "Something looks wrong" reports on replays, with a screenshot (kept 30 days)'),
   own('guide_tip_votes', 'user_id', 'their votes on guide tips'),
   own('guide_views', 'user_id', 'guides they opened'),
   own('guide_writer_awards', 'user_id', 'writer awards they were given'),
