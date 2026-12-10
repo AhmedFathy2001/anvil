@@ -62,7 +62,9 @@ export class MinimapRenderer {
                 if ((scene.tileRenderFlags[1][tileX][tileY] & 0x2) === 2) {
                     realLevel++;
                 }
-                if ((scene.tileRenderFlags[level][tileX][tileY] & 0x18) === 0) {
+                // On the top plane under a bridge the shifted level is past the last one: nothing
+                // is there (the client's bridge-shifted scene has no tile), so nothing is drawn.
+                if (realLevel < scene.tiles.length && (scene.tileRenderFlags[level][tileX][tileY] & 0x18) === 0) {
                     this.drawTile(scene, pixels, offset, width, realLevel, tileX, tileY);
                 }
 
@@ -93,7 +95,7 @@ export class MinimapRenderer {
                 if ((scene.tileRenderFlags[1][tileX][tileY] & 0x2) === 2) {
                     realLevel++;
                 }
-                if ((scene.tileRenderFlags[level][tileX][tileY] & 0x18) === 0) {
+                if (realLevel < scene.tiles.length && (scene.tileRenderFlags[level][tileX][tileY] & 0x18) === 0) {
                     this.drawLoc(
                         scene,
                         pixels,

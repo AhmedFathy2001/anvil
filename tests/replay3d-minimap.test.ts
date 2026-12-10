@@ -206,3 +206,24 @@ test('minimap zoomed out: every 1-pixel wall still shows, once', () => {
   assert.equal(minimapSample({ pixels, width, height }, 0.2, 2.2, 2), 0x555555);
   assert.equal(minimapSample(map, -5, -5, 2), 0);
 });
+
+test('minimap on the top plane under a bridge: the shifted level is past the last, so nothing is drawn there (no throw)', () => {
+  // A bridge flag on level 1 shifts the drawn level up by one; on plane 3 that is level 4, which
+  // doesn't exist (the client's bridge-shifted scene has no tile there). This used to throw and blank
+  // the whole minimap.
+  const scene = wallScene(
+    [
+      [1, 1, 1, 0, 0, false], // under the bridge flag
+      [2, 2, 1, 0, 0, false],
+    ],
+    [],
+  );
+  scene.tileRenderFlags[1][1][1] = 2;
+  const loader = { load: () => ({ mapSceneId: -1, sizeX: 1, sizeY: 1 }) } as unknown as LocTypeLoader;
+  const r = new MinimapRenderer(loader, []);
+  const px = r.renderMinimap(scene, 3);
+  assert.equal(px.filter((c) => c !== 0).length, 4, 'only the unflagged tile’s wall');
+  const w = 16;
+  // Tile (2,2): image rows 4-7, column 8 (west side).
+  assert.deepEqual([4, 5, 6, 7].map((y) => px[y * w + 8]), [WALL, WALL, WALL, WALL]);
+});

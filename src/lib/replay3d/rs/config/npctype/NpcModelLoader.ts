@@ -38,6 +38,12 @@ export class NpcModelLoader {
             return this.getModel(transformed, seqId, frame);
         }
 
+        // A type with no models (e.g. the state a varbit-switched npc shows at its default value) draws
+        // nothing, as in the client.
+        if (!npcType.modelIds?.length) {
+            return undefined;
+        }
+
         let model = this.modelCache.get(npcType.id);
         if (!model) {
             const models = new Array<ModelData>(npcType.modelIds.length);

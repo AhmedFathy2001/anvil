@@ -382,6 +382,36 @@ test('cache: known sound effects decode and render in range', { skip: !haveAudio
   assert.equal(realBank([99999], []).effect(99999), null);
 });
 
+test('cache: effects stored as Vorbis decode to what a reference Vorbis decoder makes of them', { skip: !haveAudio && 'split cache with indexes 4 and 6 not on disk' }, () => {
+  // Newer effects are [u32 setup length][Vorbis setup][sample], not synth instruments. Reference
+  // values: the same packets wrapped as an Ogg Vorbis file and decoded by ffmpeg (libvorbis), 16-bit.
+  const ref: Record<number, { n: number; rms: number; at20000: number[] }> = {
+    11988: { n: 284578, rms: 0.042, at20000: [-3579, -3547, -3511, -3470, -3427] },
+    12140: { n: 56754, rms: 0.0439, at20000: [-349, -312, -276, -239, -202] },
+    12808: { n: 67914, rms: 0.1045, at20000: [1635, 758, -4, -576, -981] },
+  };
+  const ids = Object.keys(ref).map(Number);
+  const bank = realBank(ids, []);
+  for (const id of ids) {
+    const pcm = bank.effect(id);
+    assert.ok(pcm, `vorbis effect ${id} decodes`);
+    assert.equal(pcm.rate, 44100);
+    assert.equal(pcm.samples.length, ref[id].n);
+    assert.ok(Math.abs(levels(pcm.samples).rms - ref[id].rms) < 0.0005, `effect ${id} rms ${levels(pcm.samples).rms}`);
+    const got = Array.from(pcm.samples.subarray(20000, 20005), (v) => Math.round(v * 32768));
+    got.forEach((v, i) => assert.ok(Math.abs(v - ref[id].at20000[i]) <= 2, `effect ${id} sample ${20000 + i}: ${v} vs ${ref[id].at20000[i]}`));
+  }
+  // A cut-short Vorbis effect throws rather than yielding noise.
+  const p = path.join(cacheRoot, '4', '12140.dat');
+  const cache = new ReplayCache();
+  cache.store.put(255, 4, Int8Array.from(readFileSync(path.join(cacheRoot, '255', '4.dat'))));
+  cache.store.put(4, 12140, Int8Array.from(readFileSync(p)));
+  const a = cache.index(4).getArchive(12140);
+  const f = a.getFile(0) ?? a.getFile(a.fileIds[0])!;
+  const bytes = new Uint8Array(f.data.buffer, f.data.byteOffset, f.data.byteLength);
+  assert.throws(() => synthesizeEffect(bytes.subarray(0, 4100)), /vorbis/);
+});
+
 test('cache: music tracks unpack to valid MIDI and render', { skip: !haveAudio && 'split cache with indexes 4 and 6 not on disk' }, () => {
   const bank = realBank([], [0, 76, 300]);
   for (const id of [0, 76, 300]) {

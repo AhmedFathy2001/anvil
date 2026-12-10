@@ -9,6 +9,7 @@
  * it. Pure: bytes in, samples out.
  */
 import { AudioDataError, Reader } from './reader';
+import { isVorbisEffect, parseVorbisEffect, type VorbisSample, type VorbisSetup } from './vorbis';
 
 /** The client renders sound effects at this rate. */
 export const SYNTH_RATE = 22050;
@@ -406,10 +407,16 @@ export class SoundEffect {
   /** Loop range, ms (start == end: none). */
   loopStart = 0;
   loopEnd = 0;
+  /** Set when the effect is stored as Vorbis (newer effects) rather than synth instruments. */
+  vorbis: { setup: VorbisSetup; sample: VorbisSample } | null = null;
 
   static decode(bytes: Uint8Array): SoundEffect {
-    const r = new Reader(bytes);
     const se = new SoundEffect();
+    if (isVorbisEffect(bytes)) {
+      se.vorbis = parseVorbisEffect(bytes);
+      return se;
+    }
+    const r = new Reader(bytes);
     for (let i = 0; i < 10; i++) {
       if (r.peek() !== 0) se.instruments[i] = Instrument.decode(r);
       else r.skip(1);
@@ -421,13 +428,14 @@ export class SoundEffect {
 
   /** Length in ms: the latest instrument's offset + duration. */
   get durationMs(): number {
+    if (this.vorbis) return Math.trunc((this.vorbis.sample.sampleCount * 1000) / this.vorbis.sample.rate);
     let ms = 0;
     for (const ins of this.instruments) if (ins && ins.duration + ins.offset > ms) ms = ins.duration + ins.offset;
     return ms;
   }
 }
 
-/** A rendered effect: mono samples in -1..1 at SYNTH_RATE, and its loop range in samples (start == end: none). */
+/** A rendered effect: mono samples in -1..1 at `rate` (SYNTH_RATE for synth, the sample's own for Vorbis), and its loop range in samples (start == end: none). */
 export interface SynthPcm {
   rate: number;
   samples: Float32Array;
@@ -437,6 +445,7 @@ export interface SynthPcm {
 
 /** Renders an effect the way the client mixes its instruments (summed, clipped to 16 bits). */
 export function renderEffect(se: SoundEffect): SynthPcm {
+  if (se.vorbis) return se.vorbis.sample.decode(se.vorbis.setup);
   const total = se.durationMs;
   if (total <= 0) return { rate: SYNTH_RATE, samples: new Float32Array(0), loopStart: 0, loopEnd: 0 };
   if (total > SYNTH_MAX_MS) throw new AudioDataError(`sound effect is ${total} ms long`);
@@ -460,7 +469,7 @@ export function renderEffect(se: SoundEffect): SynthPcm {
   return { rate: SYNTH_RATE, samples, loopStart, loopEnd };
 }
 
-/** Decodes and renders effect bytes (one index 4 file). Throws AudioDataError on bad data. */
+/** Decodes and renders effect bytes (one index 4 file, synth or Vorbis). Throws AudioDataError on bad data. */
 export function synthesizeEffect(bytes: Uint8Array): SynthPcm {
   return renderEffect(SoundEffect.decode(bytes));
 }
