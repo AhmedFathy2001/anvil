@@ -27,6 +27,7 @@
     "discord:commands": "tsx scripts/register-discord-commands.mts",
     "db:studio": "drizzle-kit studio",
     "test": "node scripts/test-all.mjs",
+    "test:rolepanels": "npx tsx --test tests/role-panels.test.ts",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
     "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",
     "test:clips": "npx tsx --test tests/clips.test.ts",

@@ -30,6 +30,7 @@ import PlainSetting from '@/components/PlainSetting';
 import RoleSetting from '@/components/RoleSetting';
 import DiscordCommandToggles from '@/components/DiscordCommandToggles';
 import RankRulesPanel from '@/components/RankRulesPanel';
+import RolePanelsPanel from '@/components/RolePanelsPanel';
 import { creatorHidesDiscordSection } from '@/lib/creatorSpaces';
 
 function Field({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
@@ -356,6 +357,10 @@ export default function DiscordSettings({
             </div>
           </>
         )}
+      </FoldSection>
+
+      <FoldSection id="discord-role-panels" sprite="emblem" title="Role panels" summary="Posts with buttons that let members pick their own roles: pings, region, account type.">
+        <RolePanelsPanel />
       </FoldSection>
 
       <FoldSection id="discord-team-channels" sprite="emblem" title="Team channels" summary="A private channel for each team during an event.">
