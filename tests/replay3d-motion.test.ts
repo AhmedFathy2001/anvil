@@ -14,7 +14,9 @@ test('in-between camera samples land inside their tick on the timeline, in 2048 
   const m = motionTracks(frames, times);
   assert.deepEqual(m.views.map((s) => s.t), [0, 300, 600]);
   assert.equal(m.views[1].v.yaw, 1050);
-  assert.equal(viewOnTrack(m.views, 150).yaw, 1025, 'halfway between the tick and the sample');
+  // Nothing recorded between: the tick's view until the client frame before the sample (50 ms at most), then over that frame.
+  assert.equal(viewOnTrack(m.views, 150).yaw, 1000, 'held while nothing changed');
+  assert.equal(viewOnTrack(m.views, 275).yaw, 1025, 'halfway over the last frame');
   assert.equal(m.views[1].v.width, 900, 'the window size comes from the tick before');
 });
 

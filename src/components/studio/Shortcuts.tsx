@@ -11,7 +11,7 @@ const SHORTCUTS: [string, string][] = [
   ['L', 'Loop the clip'],
   ['1 to 7', 'Pick a camera (7: your recorded camera path)'],
   ['W A S D  Q E', 'Fly the cinematic camera (when it is on; drag to look, Shift for faster)'],
-  ['C', 'Next camera'],
+  ['C', "Next camera (back to the player's camera while you steer it)"],
   ['- =', 'Slower or faster'],
   ['H', 'Game interface on or off'],
   ['M', 'Mouse and clicks on or off'],
