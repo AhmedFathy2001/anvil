@@ -53,6 +53,8 @@ export interface OverlayFrame {
 }
 
 const TILE = 128;
+/** The largest NPC size drawn as such (the cache stores it in a byte; the biggest in game are about 9). */
+const MAX_NPC_SIZE = 32;
 /** GroundMarkerOverlay.MAX_DRAW_DISTANCE. */
 const GROUND_DRAW_DISTANCE = 32;
 const v = new THREE.Vector3();
@@ -289,7 +291,8 @@ export function paintPluginOverlays(
       if (!hl || !info || !info.interactable) continue;
       if (n.ignoreDead && isDying(a.npcId, info, a.hpRatio, a.hpScale)) continue;
       if (n.ignorePets && info.follower) continue;
-      const size = Math.max(1, Math.min(5, info.size));
+      // NPCComposition.getSize as is: Zebak is 9 tiles across (bounded only against hostile data).
+      const size = Math.max(1, Math.min(MAX_NPC_SIZE, info.size));
       const half = (size * TILE) / 2;
       const width = n.border * scale;
       const s = hl.styles;
