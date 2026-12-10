@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, playerDot } from '../src/lib/replay3d/hud/minimap.ts';
-import { minimapOffset, minimapSample } from '../src/lib/replay3d/hud/modern.ts';
+import { minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
 import type { LocTypeLoader } from '../src/lib/replay3d/rs/config/loctype/LocTypeLoader.ts';
@@ -226,4 +226,15 @@ test('minimap on the top plane under a bridge: the shifted level is past the las
   const w = 16;
   // Tile (2,2): image rows 4-7, column 8 (west side).
   assert.deepEqual([4, 5, 6, 7].map((y) => px[y * w + 8]), [WALL, WALL, WALL, WALL]);
+});
+
+test('minimap: dots land on whole pixels the client way (distance cut to pixels, turned, rounded down)', () => {
+  // Facing north at 4 pixels a tile: 2.9 tiles east is 11 pixels (11.6 cut), 1 tile south is 4 down.
+  assert.deepEqual(minimapSpot(371, -128, 4, 0), [11, 4]);
+  // Facing south: east is left, and the sums round down (-11, -4), not to nearest.
+  assert.deepEqual(minimapSpot(371, -128, 4, 1024), [-11, -4]);
+  // A spot under a pixel away shows on the player's pixel.
+  assert.deepEqual(minimapSpot(20, 20, 4, 0), [0, 0]);
+  // Zoomed in to 8 a tile: twice as far.
+  assert.deepEqual(minimapSpot(128, 0, 8, 0), [8, 0]);
 });

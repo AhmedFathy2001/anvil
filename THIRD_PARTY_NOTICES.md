@@ -99,6 +99,15 @@ RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk 
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: minimap dots
+
+`minimapSpot` in `src/lib/replay3d/hud/modern.ts` places minimap dots with the integer sums of RuneLite's
+`Perspective.localToMinimap` (distance scaled to the zoom and cut to whole pixels, then turned in 16.16).
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-api/src/main/java/net/runelite/api/Perspective.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
 ## 3D replay viewer: plugin overlays and health bars
 
 `src/lib/replay3d/overlays/` draws RuneLite's plugin overlays the way the plugins do, with logic ported

@@ -288,8 +288,11 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
   return t > f ? { from: f, to: t } : null;
 }
 
-/** HUD entries that belong to their own tick only, never carried into a keyframe. */
+/** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
 const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd'];
+
+/** Chat lines carried into a window's first tick: what the chatbox held then (the viewer keeps as many). */
+export const WINDOW_CHAT_LINES = 50;
 
 const plainObj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -306,6 +309,9 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   const frames: unknown[][] = [];
   const looks: Record<string, unknown> = {};
   let hud: Record<string, unknown> = {};
+  // The chat lines seen before the window (each tick carries only its new ones), the last few kept.
+  let chat: unknown[] = [];
+  let chatAt = -Infinity;
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -316,6 +322,11 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       const ui = plainObj(f[5]);
       if (ms < fromMs || ms <= last) {
         if (ui) hud = { ...hud, ...ui };
+        // Before the window (a tick two chunks both hold adds its lines once).
+        if (ms < fromMs && ms > chatAt) {
+          chatAt = ms;
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat].slice(-WINDOW_CHAT_LINES);
+        }
         continue;
       }
       if (ms > toMs) break;
@@ -357,6 +368,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         for (const k of TRANSIENT) delete state[k];
         while (g.length < 6) g.push(null);
         g[5] = { ...state, ...(ui ?? {}) };
+        // The chatbox as it stood: the lines before the window, then the first tick's own.
+        if (chat.length) (g[5] as Record<string, unknown>).chat = [...chat, ...(Array.isArray(ui?.chat) ? ui.chat : [])].slice(-WINDOW_CHAT_LINES);
       }
       frames.push(g);
       last = ms;
