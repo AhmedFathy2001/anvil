@@ -8,6 +8,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
+import { getItemPrices } from '@/lib/itemPrices';
 import { clanRoster, clanSplitShares, clanSplits } from '@/db/schema';
 import { MAX_SPLIT_PEOPLE, shareOf } from '@/lib/clanPoints';
 import { loadPointsConfig } from '@/lib/clanPointsDb';
@@ -15,9 +16,18 @@ import { loadPointsConfig } from '@/lib/clanPointsDb';
 const OPEN_DAYS = 14;
 
 /** A drop the plugin posted for a clan seat: kept as "split this?" when the clan wants splits and it's worth enough. */
-export async function recordPluginDrop(clanId: number, seatId: number, item: string, itemId: number | null, value: number, now = Date.now()): Promise<void> {
+export async function recordPluginDrop(clanId: number, seatId: number, item: string, itemId: number | null, qty: number, now = Date.now()): Promise<void> {
   const cfg = await loadPointsConfig(clanId);
-  if (!cfg.on || !cfg.splits.on || !(value >= Math.max(1, cfg.splits.minValue))) return;
+  if (!cfg.on || !cfg.splits.on) return;
+  // The value is the site's own, from the item's price (lib/itemPrices), never the number the plugin
+  // sent: "gp given in splits" gates ranks, and a client can send anything. No id or no price (an
+  // untradeable, or the price feed down): not a split.
+  if (itemId == null || !Number.isInteger(itemId) || itemId <= 0) return;
+  const count = Number.isInteger(qty) && qty > 0 ? Math.min(qty, 1_000_000) : 1;
+  const price = (await getItemPrices()).get(itemId);
+  if (!price) return;
+  const value = Math.min(price * count, MAX_MANUAL_SPLIT);
+  if (!(value >= Math.max(1, cfg.splits.minValue))) return;
   const name = item.replace(/<[^>]*>/g, '').trim().slice(0, 80);
   if (!name) return;
   // A clan seat (not an event-only one) that is still here.

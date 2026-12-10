@@ -258,12 +258,12 @@ export async function POST(request: Request) {
   if (kind === 'drop' && !mode && member && member.clanId === clan.id && facts && typeof facts === 'object' && Array.isArray((facts as { items?: unknown }).items)) {
     const items = ((facts as { items: unknown[] }).items)
       .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
-      .filter((i) => typeof i.name === 'string' && typeof i.value === 'number' && Number.isFinite(i.value))
+      .filter((i) => typeof i.name === 'string' && typeof i.id === 'number')
       .slice(0, 10);
     const seatId = member.clanMemberId;
     after(async () => {
       for (const i of items) {
-        await recordPluginDrop(clan.id, seatId, i.name as string, typeof i.id === 'number' ? i.id : null, i.value as number).catch((err) =>
+        await recordPluginDrop(clan.id, seatId, i.name as string, i.id as number, typeof i.qty === 'number' ? i.qty : 1).catch((err) =>
           log.warn('notify.split-record-failed', { clanId: clan.id }, err),
         );
       }
