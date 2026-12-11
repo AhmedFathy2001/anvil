@@ -65,7 +65,8 @@ export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount'>): num
     case 'drop':
       return 30 + Math.min(10, m.amount ?? 1);
     case 'hit':
-      return 10 + Math.min(20, (m.amount ?? 0) / 5);
+      // Bigger is better, all below a drop: 10 to 29 over 0 to 200 damage.
+      return 10 + 19 * Math.min(1, Math.max(0, m.amount ?? 0) / 200);
     default:
       return 0;
   }
@@ -136,3 +137,27 @@ export function nudge(p: Pick<Proposal, 'inMs' | 'outMs'>, edge: 'in' | 'out', d
 
 /** Picked proposals in session order (how they play one after another). */
 export const inSessionOrder = <T extends Pick<Proposal, 'inMs'>>(list: readonly T[]): T[] => [...list].sort((a, b) => a.inMs - b.inMs);
+
+export interface CutGroup<T> {
+  /** The stretch cut from the session for these parts. */
+  inMs: number;
+  outMs: number;
+  parts: T[];
+}
+
+/**
+ * Picked stretches as the cuts to make for one video: in session order, neighbours that fit in one
+ * cut together (first in to last out within `maxMs`) share it and play as separate clips of it. A
+ * sequence draws from a few replays at most (MAX_SOURCES), so the Olm's five phases are one cut, not five.
+ */
+export function cutGroups<T extends { inMs: number; outMs: number }>(list: readonly T[], maxMs = CUT_MAX_MS): CutGroup<T>[] {
+  const out: CutGroup<T>[] = [];
+  for (const p of inSessionOrder(list)) {
+    const g = out[out.length - 1];
+    if (g && Math.max(g.outMs, p.outMs) - g.inMs <= maxMs) {
+      g.outMs = Math.max(g.outMs, p.outMs);
+      g.parts.push(p);
+    } else out.push({ inMs: p.inMs, outMs: p.outMs, parts: [p] });
+  }
+  return out;
+}
