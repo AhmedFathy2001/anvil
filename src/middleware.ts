@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { requireSecret } from '@/lib/env';
+import { SESSION_COOKIES, activityOriginFor, writeRefusal } from '@/lib/activityCsrf';
 import { clanBasePath, isPlatformPath, kindOfSegment, loginHref } from '@/lib/clanScopedPaths';
 import {
   CLAN_PREFIX_HEADER,
@@ -113,27 +114,24 @@ async function setPath(downstream: Headers, pathname: string, search: string): P
   downstream.set(PATH_PROOF_HEADER, await pathHeaderProof(pathname, search));
 }
 
-const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
-/** This app's Activity host. Unset client id: no discordsays.com page may write at all. */
-function ownActivityOrigin(): string {
-  const id = (process.env.DISCORD_CLIENT_ID ?? '').trim();
-  return /^\d{5,25}$/.test(id) ? `https://${id}.discordsays.com` : 'none';
-}
-
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // ── The Discord Activity's frame (lib/discordActivity) ─────────────────────────────────────
+  // ── Cross-site writes, and the Discord Activity's frame (lib/activityCsrf) ─────────────────
   // Inside Discord the site is served from <app id>.discordsays.com, and its session cookie there is
-  // SameSite=None (it has to be, to live in Discord's frame). Every other app's Activity is also on
-  // discordsays.com, which browsers count as the same site, so SameSite would not stop one of them
-  // writing to Anvil as the person. A write from a discordsays.com page is only taken from ours.
-  if (!SAFE_METHODS.has(request.method)) {
-    const origin = request.headers.get('origin') ?? '';
-    if (/^https:\/\/[^/]+\.discordsays\.com$/i.test(origin) && origin.toLowerCase() !== ownActivityOrigin()) {
-      return NextResponse.json({ error: 'Not allowed from another app.' }, { status: 403 });
-    }
-  }
+  // SameSite=None (it has to be, to live in Discord's frame), so the browser attaches it to a write
+  // from any page framed under discord.com. Writes for the Activity are taken only from our own
+  // Activity origin, and a signed-in write is never taken cross-site or from `Origin: null`.
+  const refusal = writeRefusal({
+    method: request.method,
+    origin: request.headers.get('origin'),
+    secFetchSite: request.headers.get('sec-fetch-site'),
+    host: request.headers.get('host'),
+    forwardedHost: request.headers.get('x-forwarded-host'),
+    hasSessionCookie: SESSION_COOKIES.some((name) => request.cookies.has(name)),
+    ownActivityOrigin: activityOriginFor(process.env.DISCORD_CLIENT_ID),
+  });
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
 
   // ── Clans are addressed by PATH ────────────────────────────────────────────────────────────
   //

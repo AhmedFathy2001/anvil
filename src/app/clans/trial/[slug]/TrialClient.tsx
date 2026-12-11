@@ -59,6 +59,7 @@ export default function TrialClient({ slug }: { slug: string }) {
   }, []);
 
   if (!data) return <p className="text-sm text-text-muted">Loading…</p>;
+  if (!data.on) return <p className="text-text-muted">This clan isn’t taking trials on Anvil right now.</p>;
   const { sheet } = data;
   const mine = data.mine.find((m) => m.accountId === accountId) ?? null;
   const trial = mine?.trial ?? null;
