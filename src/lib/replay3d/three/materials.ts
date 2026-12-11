@@ -218,6 +218,14 @@ export interface SceneMaterials {
    */
   actorOpaque: THREE.ShaderMaterial;
   actorAlpha: THREE.ShaderMaterial;
+  /**
+   * Scenery painted in order with the actors (drawOrder.ts orderWithActors): like `locOpaque` and
+   * `locAlpha`, drawn after the actors, and not over an actor the client paints after it. Every actor
+   * leaves its paint rank (playback.ts, nearer higher) in the stencil buffer where it lands; scenery
+   * draws only over lower ranks (stencilRef: its own rank, set before each draw).
+   */
+  sceneryOpaque: THREE.ShaderMaterial;
+  sceneryAlpha: THREE.ShaderMaterial;
 }
 
 /** The opaque and the see-through materials over one texture array. */
@@ -257,9 +265,8 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     } else if (decal) {
       // Floor decorations skip marked pixels and leave the marks as they are.
       m.stencilWrite = true;
-      m.stencilFunc = THREE.NotEqualStencilFunc;
-      m.stencilRef = ACTOR_STENCIL;
-      m.stencilFuncMask = ACTOR_STENCIL;
+      m.stencilFunc = THREE.EqualStencilFunc;
+      m.stencilRef = 0;
       m.stencilWriteMask = 0;
     }
     return m;
@@ -273,6 +280,8 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     locAlpha: overFloor(make(true, false)),
     actorOpaque: make(false, true),
     actorAlpha: make(true, true),
+    sceneryOpaque: overScenery(overFloor(make(false, false))),
+    sceneryAlpha: overScenery(overFloor(make(true, false))),
   };
 }
 
@@ -296,8 +305,20 @@ function overFloor(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
   return m;
 }
 
-/** The stencil bit actors set where they are drawn (floor decorations skip those pixels). */
-const ACTOR_STENCIL = 1;
+/** Scenery: only over pixels whose actor rank (stencil) is below its own; the marks left as they are. */
+function overScenery(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  m.stencilWrite = true;
+  m.stencilFunc = THREE.GreaterStencilFunc;
+  m.stencilRef = ACTOR_STENCIL;
+  m.stencilWriteMask = 0;
+  return m;
+}
+
+/**
+ * The stencil value actors leave where they are drawn, unless given their paint rank (drawOrder.ts):
+ * floor decorations skip every marked pixel, scenery the ones of actors painted after it.
+ */
+export const ACTOR_STENCIL = 0xff;
 
 /**
  * Draw order: the map's terrain and locs first, then actors (and the models placed like them), then
@@ -305,6 +326,8 @@ const ACTOR_STENCIL = 1;
  */
 export const RENDER_ORDER_MAP = -1;
 export const RENDER_ORDER_DECAL = 0.5;
+/** Scenery painted with the actors: after them (it skips the pixels of actors painted after it), before floor decorations. */
+export const RENDER_ORDER_SCENERY = 0.25;
 
 /** Which winding the client's front faces have once in three.js axes (geometry.ts). */
 const ACTOR_SIDE: THREE.Side = THREE.FrontSide;
