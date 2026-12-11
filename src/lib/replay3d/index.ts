@@ -16,7 +16,7 @@ import type { InstanceTemplate } from './instance';
 import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
-import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
+import { buildSceneGeometry, buildSceneGeometrySteps, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
 export { OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
@@ -104,11 +104,36 @@ export function followInstances(
   });
 }
 
+/** How far ahead (ticks) the next place's map starts being built: 30 s, ample for a raid room. */
+export const BUILD_AHEAD_TICKS = 50;
+/** Main-thread time a slice of a map built ahead may take before giving the page a frame. */
+export const BUILD_SLICE_MS = 6;
+
+/** The place and instance the playback is in at tick `i` (planner sceneAreas): a key for "the same map". */
+export function placeAt(places: { areas: readonly SceneArea[]; byTick: readonly number[] }, i: number): { at: number; area: SceneArea; t: InstanceTemplate | null; key: string } | null {
+  const k = Math.min(Math.max(i, 0), places.byTick.length - 1);
+  const at = places.byTick[k] ?? 0;
+  const area = places.areas[at];
+  if (!area) return null;
+  const t = area.instances[k] ?? null;
+  return { at, area, t, key: `${at}:${t?.key ?? ''}` };
+}
+
+/** The next tick after `i` (within `ahead` ticks) whose map differs from tick `i`'s, or -1. */
+export function nextPlaceChange(places: { areas: readonly SceneArea[]; byTick: readonly number[] }, i: number, ahead: number): number {
+  const here = placeAt(places, i)?.key;
+  const end = Math.min(places.byTick.length - 1, i + ahead);
+  for (let j = i + 1; j <= end; j++) if (placeAt(places, j)?.key !== here) return j;
+  return -1;
+}
+
 /**
  * Keeps the map where the recording player is (planner sceneAreas): when the playback's tick is in
  * another place (a raid's next room, back to the lobby), or the same place as another instance, the
  * map is built there, keeping the actors and textures (every area's groups must have been fetched).
- * Calls `changed` after each rebuild. Returns the unsubscribe.
+ * The next place's map is built ahead, a few milliseconds a frame, once the recording is within
+ * BUILD_AHEAD_TICKS of it, so the change itself only swaps the meshes (a CoX room took about a second
+ * of frozen picture to build on the spot). Calls `changed` after each rebuild. Returns the unsubscribe.
  */
 export function followAreas(
   view: Replay3DView,
@@ -117,25 +142,98 @@ export function followAreas(
   /** The place the map was built for (mountReplay3D). */
   shownFirst: number,
   changed: () => void,
+  opts: {
+    ahead?: number;
+    sliceMs?: number;
+    schedule?: (run: () => void) => void;
+    /** How a place's map is built, a step at a time (tests stand in for the game data). */
+    build?: (area: SceneArea) => Generator<void, BuiltScene, void>;
+  } = {},
 ): () => void {
-  let shown = shownFirst;
-  return playback.onTick((tick) => {
-    const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
-    const at = places.byTick[i] ?? 0;
-    const area = places.areas[at];
-    if (!area) return;
-    const t = area.instances[i] ?? null;
-    if (at === shown) {
-      if (showInstance(view, t)) changed();
+  const { cache } = view;
+  const ahead = opts.ahead ?? BUILD_AHEAD_TICKS;
+  const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
+  const schedule = opts.schedule ?? ((run: () => void) => setTimeout(run, 0));
+  const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf));
+  let shownKey = `${shownFirst}:${cache.instance?.key ?? ''}`;
+  let next: { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null } | null = null;
+  let stopped = false;
+  let pumping = false;
+
+  /** Steps the map built ahead with its own instance in force, until `until` (ms clock) or done. */
+  const step = (n: NonNullable<typeof next>, until: number) => {
+    const before = cache.instance;
+    cache.setInstance(n.t);
+    try {
+      while (!n.built) {
+        const r = n.steps.next();
+        // A build that threw is over without a map: never stepped again.
+        if (r.done && !r.value) throw new Error('the map built ahead failed');
+        if (r.done) n.built = r.value;
+        else if (performance.now() >= until) break;
+      }
+    } finally {
+      cache.setInstance(before);
+    }
+  };
+  const pump = () => {
+    pumping = false;
+    if (stopped || !next || next.built) return;
+    try {
+      step(next, performance.now() + sliceMs);
+    } catch (e) {
+      // Built when it is needed instead (where a failure shows as it always did).
+      console.warn('[replay3d] building the next place ahead failed', e);
+      next = null;
       return;
     }
-    shown = at;
-    view.cache.setInstance(t);
-    view.plane = area.needs.area.plane;
-    view.map = buildSceneGeometry(view.cache, area.bounds, view.plane, view.layerOf);
-    view.renderer.replaceMap(view.map);
-    changed();
+    if (!next.built) {
+      pumping = true;
+      schedule(pump);
+    }
+  };
+
+  const unsub = playback.onTick((tick) => {
+    const p = placeAt(places, tick);
+    if (!p) return;
+    if (p.key !== shownKey) {
+      let built: BuiltScene | null = null;
+      if (next?.key === p.key) {
+        try {
+          step(next, Infinity);
+          built = next.built;
+        } catch {
+          built = null;
+        }
+      }
+      if (!built) {
+        const now = { key: p.key, t: p.t, steps: build(p.area), built: null };
+        step(now, Infinity);
+        built = now.built!;
+      }
+      next = null;
+      shownKey = p.key;
+      cache.setInstance(p.t);
+      view.plane = p.area.needs.area.plane;
+      view.map = built;
+      view.renderer.replaceMap(view.map);
+      changed();
+    }
+    const j = nextPlaceChange(places, tick, ahead);
+    const q = j >= 0 ? placeAt(places, j) : null;
+    if (q && next?.key !== q.key) {
+      next = { key: q.key, t: q.t, steps: build(q.area), built: null };
+      if (!pumping) {
+        pumping = true;
+        schedule(pump);
+      }
+    }
   });
+  return () => {
+    stopped = true;
+    next = null;
+    unsub();
+  };
 }
 
 /**

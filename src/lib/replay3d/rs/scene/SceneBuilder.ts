@@ -86,6 +86,25 @@ export class SceneBuilder {
         smoothUnderlays: boolean = false,
         locLoadType: LocLoadType = LocLoadType.MODELS,
     ): Scene {
+        const steps = this.buildSceneSteps(baseX, baseY, sizeX, sizeY, smoothUnderlays, locLoadType);
+        for (;;) {
+            const r = steps.next();
+            if (r.done) return r.value;
+        }
+    }
+
+    /**
+     * buildScene in steps (Anvil): yields after each map square's terrain and locs, the tile models and
+     * the lighting, so a caller can spread the work over frames (replay3d sceneMesh buildSceneGeometrySteps).
+     */
+    *buildSceneSteps(
+        baseX: number,
+        baseY: number,
+        sizeX: number,
+        sizeY: number,
+        smoothUnderlays: boolean = false,
+        locLoadType: LocLoadType = LocLoadType.MODELS,
+    ): Generator<void, Scene, void> {
         const scene = new Scene(Scene.MAX_LEVELS, sizeX, sizeY);
 
         const mapStartX = Math.floor(baseX / Scene.MAP_SQUARE_SIZE);
@@ -103,6 +122,7 @@ export class SceneBuilder {
                     const offsetX = mx * Scene.MAP_SQUARE_SIZE - baseX;
                     const offsetY = my * Scene.MAP_SQUARE_SIZE - baseY;
                     this.decodeTerrain(scene, terrainData, offsetX, offsetY, baseX, baseY);
+                    yield;
                 } else {
                     emptyTerrainIds.add(getMapSquareId(mx, my));
                 }
@@ -137,11 +157,13 @@ export class SceneBuilder {
                 const offsetX = mx * Scene.MAP_SQUARE_SIZE - baseX;
                 const offsetY = my * Scene.MAP_SQUARE_SIZE - baseY;
                 this.decodeLocs(scene, locData, offsetX, offsetY, locLoadType);
+                yield;
             }
         }
 
         this.addTileModels(scene, smoothUnderlays);
         scene.setTileMinLevels();
+        yield;
 
         if (locLoadType === LocLoadType.MODELS) {
             scene.light(this.locModelLoader.textureLoader, -50, -10, -50);

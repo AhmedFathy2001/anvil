@@ -80,7 +80,20 @@ export const MAX_ANIMATED_LOCS = 400;
  * `plane` is the viewer's level, for the ground height the camera looks at.
  */
 export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
-  const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+  const steps = buildSceneGeometrySteps(cache, bounds, plane, layerOf);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * buildSceneGeometry in steps: yields after each map square read, the lighting, every few columns of
+ * tiles and every few chunks' buffers, so a map can be built over several frames (sceneAhead.ts) while
+ * another one is drawn. The cache's instance must be the one being built whenever it is stepped.
+ */
+export function* buildSceneGeometrySteps(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): Generator<void, BuiltScene, void> {
+  const scene = yield* cache.sceneBuilder.buildSceneSteps(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
   const textures = cache.textures;
   const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
   const chunkOf = (tx: number, ty: number, level: number): { world: GeometryPair; decal: GeometryPair } => {
@@ -122,10 +135,13 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
           if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
         }
       }
+      if (tx % 4 === 3) yield;
     }
   }
   const chunks: MapChunk[] = [];
+  let built = 0;
   for (const [k, p] of pairs) {
+    if (++built % 16 === 0) yield;
     const opaque = p.world.opaque.build();
     const alpha = p.world.alpha.build();
     const decal = p.decal.opaque.build();
