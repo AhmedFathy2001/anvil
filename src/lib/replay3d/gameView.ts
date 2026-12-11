@@ -391,9 +391,15 @@ export function viewOnTrack(s: readonly ViewSample[], ms: number): GameView {
   return viewBetween(a.v, b.v, between(a, b, ms));
 }
 
-/** The mouse at `ms` (held between samples, as the cursor is) and the click crosses showing then. */
+/**
+ * The mouse at `ms` (held between samples, as the cursor is) and the click cross showing then. The client
+ * has one cross (its mouseCross place, state and colour): each click restarts it where it landed, so spam
+ * clicks show only the newest, never one cross per click.
+ */
 export function pointerAt(p: readonly PointerSample[], clicks: readonly ClickMark[], ms: number): { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null {
-  const crosses = clicks.filter((c) => ms >= c.t && ms - c.t < CROSS_MS).map((c) => ({ x: c.x, y: c.y, red: c.red, age: ms - c.t }));
+  let last: ClickMark | null = null;
+  for (const c of clicks) if (c.t <= ms && (!last || c.t >= last.t)) last = c;
+  const crosses = last && ms - last.t < CROSS_MS ? [{ x: last.x, y: last.y, red: last.red, age: ms - last.t }] : [];
   if (!p.length || ms < p[0].t) return crosses.length ? { x: -1, y: -1, crosses } : null;
   const s = p[sampleAt(p, ms)];
   return { x: s.x, y: s.y, crosses };

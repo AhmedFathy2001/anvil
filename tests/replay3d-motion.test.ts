@@ -34,3 +34,14 @@ test('older recordings: clicks without a time sit on their tick; no pointer', ()
   assert.deepEqual(m.clicks, [{ t: 600, x: 5, y: 6, red: false }]);
   assert.equal(m.pointer.length, 0);
 });
+
+test('spam clicks: one cross, restarted at the newest click (the client keeps one)', () => {
+  const clicks = [
+    { t: 100, x: 10, y: 10, red: false },
+    { t: 150, x: 40, y: 40, red: true },
+    { t: 180, x: 70, y: 70, red: false },
+  ];
+  assert.deepEqual(pointerAt([], clicks, 160)!.crosses, [{ x: 40, y: 40, red: true, age: 10 }]);
+  assert.deepEqual(pointerAt([], clicks, 300)!.crosses, [{ x: 70, y: 70, red: false, age: 120 }]);
+  assert.equal(pointerAt([], clicks, 600), null);
+});
