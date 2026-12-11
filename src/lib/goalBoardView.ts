@@ -17,7 +17,7 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
 import { goalDeadlineText, goalDoneOn, goalDueText, goalPercent, goalProgressText, goalTracksText } from '@/lib/goalBoardRules';
 import { itemNames } from '@/lib/gearCheck';
-import { levelReqLine, parseLevelReqs, type LevelReqLine } from '@/lib/goalLevelReqs';
+import { goalLevelReqs, levelReqLine, type LevelReqLine } from '@/lib/goalLevelReqs';
 import { liveStatsForMembers } from '@/lib/liveStats';
 import { countedModes, modeCurrentValue } from '@/lib/modeStats';
 import { levelValue } from '@/lib/statLevels';
@@ -160,7 +160,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
   // The character's levels for the level lines: the counted modes' readings on a mode-only board,
   // else the stored hiscores with the plugin's live XP over them. Read once, only when some goal has lines.
   const rules = parseEventRules(event.rules);
-  const anyReqs = tileRows.some((t) => t.goalReqs);
+  const anyReqs = tileRows.some((t) => goalLevelReqs(t).length > 0);
   const liveXp = anyReqs && player?.clanMemberId != null ? (await liveStatsForMembers([player.clanMemberId])).get(player.clanMemberId) ?? {} : {};
   const counted = countedModes(rules);
   const levelNow = (skill: string): number | null => {
@@ -210,7 +210,7 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
       itemMatch,
       itemCount: allOf ? allOfCount(tile.itemRequirements) : items ? tile.requiredAmount ?? 1 : null,
       items,
-      reqs: parseLevelReqs(tile.goalReqs).map((r) => levelReqLine(r, levelNow(r.skill))),
+      reqs: goalLevelReqs(tile).map((r) => levelReqLine(r, levelNow(r.skill))),
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,

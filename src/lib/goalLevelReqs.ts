@@ -60,9 +60,12 @@ export function levelReqsJson(reqs: readonly LevelReq[]): string | null {
   return reqs.length ? JSON.stringify(reqs.map(({ skill, level }) => ({ skill, level }))) : null;
 }
 
+/** A hand edit that cleared every line: kept as an empty list, so the item's own lines don't come back. */
+export const NO_LEVEL_REQS = '[]';
+
 /** What an edit sent: an array of lines, or null to clear. */
 export function checkLevelReqs(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
-  if (raw == null) return { ok: true, value: null };
+  if (raw == null || (Array.isArray(raw) && raw.length === 0)) return { ok: true, value: NO_LEVEL_REQS };
   if (!Array.isArray(raw)) return { ok: false, error: 'Pick a skill and a level.' };
   for (const r of raw) {
     const { skill, level } = (r ?? {}) as { skill?: unknown; level?: unknown };
@@ -72,7 +75,18 @@ export function checkLevelReqs(raw: unknown): { ok: true; value: string | null }
   }
   const reqs = normalizeLevelReqs(raw);
   if (reqs.length > MAX_LEVEL_REQS) return { ok: false, error: `Up to ${MAX_LEVEL_REQS} levels on one goal.` };
-  return { ok: true, value: levelReqsJson(reqs) };
+  return { ok: true, value: levelReqsJson(reqs) ?? NO_LEVEL_REQS };
+}
+
+/**
+ * The lines a goal shows. Stored ones when the goal has any (or a hand edit cleared them, `[]`); a goal
+ * never given any (made before these existed, like the first goals boards) gets its items' own unlock
+ * levels, worked out on read, so no backfill is needed.
+ */
+export function goalLevelReqs(t: { goalReqs: string | null; tileType: string | null; trackedItemIds: string | null; itemRequirements: string | null }): LevelReq[] {
+  if (t.goalReqs != null) return parseLevelReqs(t.goalReqs);
+  const { ids, match } = goalItemIds(t);
+  return unlockReqsFor(ids, match);
 }
 
 /** An item goal's item ids, whether it counts any one of them or all of them. */
