@@ -35,6 +35,8 @@ export interface CullingState {
   brightness?: number;
   /** The GPU plugin's anisotropic filtering level for textures (materials.ts setTextureFiltering; 1 when unset). */
   anisotropic?: number;
+  /** The GPU plugin's MSAA samples (0 off; ReplayRenderer draws through a multisampled target past the canvas's own). */
+  msaa?: number;
   /**
    * The recording player (their level, and their scene tile: x east, y north from the scene's south-west
    * corner) and the game's "Hide roofs" setting, for the levels drawn (roofs.ts). Unset: every level.
@@ -101,8 +103,8 @@ export function createCuller(opts: {
     if (bg) mats.opaque.uniforms.fogColor.value.copy(bg);
     const top = levelsDrawn(camera, map, opts.state.roofs);
     for (const c of opts.mapGroup.children) {
-      const chunk = c.userData.chunk as { x: number; z: number; level?: number } | undefined;
-      if (chunk) c.visible = (chunk.level ?? 0) <= top && Math.hypot(chunk.x - f.x, chunk.z - f.z) - CHUNK_RADIUS <= d;
+      const chunk = c.userData.chunk as { x: number; z: number; level?: number; radius?: number } | undefined;
+      if (chunk) c.visible = (chunk.level ?? 0) <= top && Math.hypot(chunk.x - f.x, chunk.z - f.z) - (chunk.radius ?? CHUNK_RADIUS) <= d;
     }
     for (const o of scene.children) if (o.userData[LEVELLED]) for (const c of o.children) c.visible = ((c.userData.level as number | undefined) ?? 0) <= top;
     camera.updateMatrixWorld();

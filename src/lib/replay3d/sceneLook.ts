@@ -18,12 +18,20 @@ export interface SceneLook {
   brightness: number;
   /** Texture filtering: the GPU plugin's anisotropic level (0 nearest, 1 mipmaps, more: anisotropic). */
   anisotropic: number;
+  /** MSAA samples the GPU plugin drew with (antiAliasingMode MSAA_n; 0 off or unknown). */
+  msaa: number;
 }
 
 /** The furthest drawn here, whatever the player had (the scene costs grow with its square). */
 export const MAX_DISTANCE = 100;
 
-export const DEFAULT_LOOK: SceneLook = { distance: DRAW_DISTANCE, fog: FOG_TILES, brightness: PALETTE_BRIGHTNESS, anisotropic: DEFAULT_ANISOTROPIC };
+export const DEFAULT_LOOK: SceneLook = { distance: DRAW_DISTANCE, fog: FOG_TILES, brightness: PALETTE_BRIGHTNESS, anisotropic: DEFAULT_ANISOTROPIC, msaa: 0 };
+
+/** Samples of a GPU plugin antiAliasingMode (MSAA_2 to MSAA_16; anything else none). */
+export function msaaSamples(mode: string): number {
+  const m = /^MSAA_(2|4|8|16)$/.exec(mode);
+  return m ? Number(m[1]) : 0;
+}
 
 export function sceneLooks(frames: readonly (readonly unknown[])[]): SceneLook[] {
   const plugins = pluginTimeline(frames);
@@ -35,6 +43,6 @@ export function sceneLooks(frames: readonly (readonly unknown[])[]): SceneLook[]
     const gpu = plugins?.[i]?.settings.gpu;
     if (!gpu) return brightness === PALETTE_BRIGHTNESS ? DEFAULT_LOOK : { ...DEFAULT_LOOK, brightness };
     const distance = Math.min(MAX_DISTANCE, gpu.drawDistance);
-    return { distance, fog: Math.min(distance, gpu.fogDepth), brightness, anisotropic: gpu.anisotropic };
+    return { distance, fog: Math.min(distance, gpu.fogDepth), brightness, anisotropic: gpu.anisotropic, msaa: msaaSamples(gpu.antiAliasing) };
   });
 }
