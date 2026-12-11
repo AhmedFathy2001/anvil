@@ -1,6 +1,7 @@
 'use client';
 
 import { useTileNeighbours } from '@/hooks/useTileNav';
+import AwardMark from '@/components/AwardMark';
 import { positionOrder } from '@/lib/tileNav';
 import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
@@ -36,7 +37,8 @@ import { parseTileParam } from '@/lib/urlTile';
 /** One superlative, flattened for display — see lib/eventRecap. */
 export interface RecapAwardSummary {
   key: string;
-  emoji: string;
+  emoji?: string;
+  icon?: string;
   title: string;
   winner: string;
   value: string;
@@ -823,7 +825,7 @@ function WrapHome({
           <div className="grid gap-2 sm:grid-cols-2">
             {awards.map((a) => (
               <div key={a.key} className="flex items-center gap-3 p-3 rounded-lg border border-card-border bg-black/15">
-                <span aria-hidden className="text-lg flex-shrink-0">{a.emoji}</span>
+                <AwardMark award={a} size={22} className="text-lg flex-shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] uppercase tracking-wider text-text-muted/70">{a.title}</span>
                   <span className="block text-sm font-medium truncate">{a.winner}</span>

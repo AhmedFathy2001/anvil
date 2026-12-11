@@ -1,4 +1,5 @@
 import { maskRaceTilesForSession } from '@/lib/raceHideAheadDb';
+import { awardMark } from '@/lib/recapAward';
 import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
@@ -72,7 +73,7 @@ export default async function EventOverviewPage({
   const recap = stage === 'wrap' ? await getEventRecap(id).catch(() => null) : null;
   const awards = (recap?.awards ?? []).slice(0, 4).map((a) => ({
     key: a.key,
-    emoji: a.emoji,
+    ...awardMark(a),
     title: a.title,
     winner: a.winner.name,
     value: a.winner.valueLabel,

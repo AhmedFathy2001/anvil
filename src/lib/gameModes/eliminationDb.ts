@@ -75,6 +75,8 @@ import {
   squeezeRoundMs,
   teamsPerRound,
   teamsToCut,
+  type EliminationMoveResult,
+  type EliminationRoundResult,
   type EliminationSchedule,
   type RoundCompletion,
   type RoundEndMarker,
@@ -571,6 +573,34 @@ export async function eliminationEndOrder(eventId: number): Promise<number[]> {
   }
   for (const t of survivors) if (!ordered.includes(t)) ordered.push(t);
   return endOrder(ordered, st.cuts.map((c) => ({ teamId: c.teamId, round: c.round, place: c.place })));
+}
+
+/**
+ * What the recap's awards read (lib/gameModes/modeAwards): every finished round's teams, best first,
+ * with their points in that round and who went out, plus the standing moves. Rounds still to play
+ * are left out.
+ */
+export async function eliminationRecapInput(eventId: number): Promise<{ rounds: EliminationRoundResult[]; moves: EliminationMoveResult[]; finalRound: number } | null> {
+  const st = await loadState(eventId);
+  if (!st.schedule || !st.ends.size) return null;
+  const s = st.schedule;
+  const R = roundCount(s);
+  const [pool, comps] = await Promise.all([loadPool(eventId), loadCompletions(eventId)]);
+  const rounds: EliminationRoundResult[] = [];
+  for (const [r, marker] of [...st.ends.entries()].sort((a, b) => a[0] - b[0])) {
+    const { standings } = standingsFor(s, r, marker.order, pool, comps, roundWindow(s, r).endMs);
+    rounds.push({
+      round: r,
+      order: marker.order,
+      out: st.cuts.filter((c) => c.round === r).map((c) => c.teamId),
+      points: new Map(standings.map((x) => [x.teamId, x.points])),
+      final: r === R,
+    });
+  }
+  const moves = st.moves
+    .filter((m): m is MoveRow & { toTeamId: number } => m.toTeamId != null)
+    .map((m) => ({ participantId: m.participantId, toTeamId: m.toTeamId, round: m.round }));
+  return { rounds, moves, finalRound: R };
 }
 
 // ---------------------------------------------------------------------------------------------

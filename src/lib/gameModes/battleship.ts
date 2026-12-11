@@ -603,7 +603,7 @@ export interface BattleshipAwards {
   /** Most hits; ties go to the better hit rate, then the lower team id. */
   sharpshooter: { teamId: number; hits: number; shots: number } | null;
   /** The one team still afloat; if several, the most squares undamaged; if none, whose last ship went down last. */
-  lastAfloat: { teamId: number; afloat: number } | null;
+  lastAfloat: { teamId: number; afloat: number; teamsAfloat: number } | null;
 }
 
 export function battleshipAwards(shots: ShotRow[], fleets: Map<number, Ship[]>, n: number): BattleshipAwards {
@@ -620,12 +620,53 @@ export function battleshipAwards(shots: ShotRow[], fleets: Map<number, Ship[]>, 
     return { teamId, afloat: afloat.length, intact, lastSunk };
   });
   const floating = rows.filter((r) => r.afloat > 0).sort((a, b) => b.intact - a.intact || b.afloat - a.afloat || a.teamId - b.teamId);
-  if (floating.length) lastAfloat = { teamId: floating[0].teamId, afloat: floating[0].afloat };
+  if (floating.length) lastAfloat = { teamId: floating[0].teamId, afloat: floating[0].afloat, teamsAfloat: floating.length };
   else if (rows.length) {
     const r = [...rows].sort((a, b) => b.lastSunk.localeCompare(a.lastSunk) || a.teamId - b.teamId)[0];
-    lastAfloat = { teamId: r.teamId, afloat: 0 };
+    lastAfloat = { teamId: r.teamId, afloat: 0, teamsAfloat: 0 };
   }
   return { sharpshooter, lastAfloat };
+}
+
+/** One player's part in the battle, for the recap. */
+export interface BattleshipCredit {
+  /** Hits (and sinks) fired by squares they finished, one per rival fleet struck. */
+  hits: number;
+  /** Squares of their own team's ships they patched by finishing them. */
+  repairs: number;
+}
+
+/**
+ * Credit the battle to whoever finished the square that did it (`finisherOf` keyed `team:tile`):
+ * a hit to the finisher of the shooter's tile, a repair to the finisher of the patched square on the
+ * repairing team. Sonar pings credit nobody. One completion patching a square hit by several rivals
+ * is one repair. Pure.
+ */
+export function battleshipCredits(
+  shots: Pick<ShotRow, 'shooterTeamId' | 'targetTeamId' | 'tileId' | 'cell' | 'result' | 'via' | 'repairedAt'>[],
+  finisherOf: ReadonlyMap<string, number | null>,
+  tileOfCell: ReadonlyMap<number, number>,
+): Map<number, BattleshipCredit> {
+  const out = new Map<number, BattleshipCredit>();
+  const credit = (who: number | null | undefined, f: (c: BattleshipCredit) => void) => {
+    if (who == null) return;
+    const c = out.get(who) ?? { hits: 0, repairs: 0 };
+    f(c);
+    out.set(who, c);
+  };
+  const patched = new Set<string>();
+  for (const s of shots) {
+    if (s.via === 'sonar') continue;
+    if (s.result === 'hit' || s.result === 'sunk') credit(finisherOf.get(`${s.shooterTeamId}:${s.tileId}`), (c) => { c.hits += 1; });
+    if (DAMAGING(s as ShotRow) && s.repairedAt) {
+      const key = `${s.targetTeamId}:${s.cell}:${s.repairedAt}`;
+      if (patched.has(key)) continue;
+      patched.add(key);
+      const tile = tileOfCell.get(s.cell);
+      if (tile != null) credit(finisherOf.get(`${s.targetTeamId}:${tile}`), (c) => { c.repairs += 1; });
+    }
+  }
+  return out;
 }
 
 // ── What a viewer may see ───────────────────────────────────────────────────────────────────────
