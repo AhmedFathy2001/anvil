@@ -184,6 +184,12 @@ export class ReplayRenderer {
       }
       this.mapGroup.add(g);
     }
+    // The map never moves: its matrices are worked out once, not again for every object every frame.
+    this.mapGroup.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+    this.mapGroup.matrixWorldNeedsUpdate = true;
   }
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */

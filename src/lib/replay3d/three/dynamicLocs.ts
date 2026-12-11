@@ -197,6 +197,11 @@ export class MapLocAnimator {
       if (out && m) {
         out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
         out.userData.level = a.level;
+        // Placed for good: its matrices are worked out once.
+        out.traverse((o) => {
+          o.updateMatrix();
+          o.matrixAutoUpdate = false;
+        });
       }
       return out;
     };
