@@ -1,4 +1,5 @@
 import { after, NextResponse } from 'next/server';
+import { stampFromBank } from '@/lib/rankGearDb';
 import { withRequestScope } from '@/lib/requestScope';
 
 import { verifyPluginTokenUser } from '@/lib/auth';
@@ -74,6 +75,8 @@ export const POST = withRequestScope(async function POST(request: Request) {
   const region = Number.isInteger(body.region) ? (body.region as number) : null;
   const regions = region != null && !armed ? await tripRegions() : null;
   if (snap.bank && (armed || (region != null && regions?.[region] && !regions[region].noBank))) after(() => warmTrip(request, region));
+  // A rank-up gear check the member allowed waits for this: a bank read made after they allowed it.
+  if (snap.bank) after(() => stampFromBank(own.accountId).catch(() => 0));
   return NextResponse.json({ ok: true, stored: stored + (state ? 1 : 0), armed });
 });
 

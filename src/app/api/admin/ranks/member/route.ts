@@ -7,6 +7,8 @@ import { verifyAdmin, verifyUser } from '@/lib/auth';
 import { requireClan } from '@/lib/clanContext';
 import { ladderReqs, planSeat } from '@/lib/rankLadders';
 import { clanFacts, heldRank, loadLadders, rankName, setDiscordRank, setMark, words } from '@/lib/rankLaddersDb';
+import { parseStamp, stampValid } from '@/lib/rankGear';
+import { staffStamp } from '@/lib/rankGearDb';
 
 /**
  * One member, for staff.
@@ -56,6 +58,12 @@ export async function GET(request: Request) {
     }),
     // Every staff check and counter any ladder uses, with this member's value.
     ticks: [...new Map(ladders.flatMap(ladderReqs).filter((r) => r.type === 'staff').map((r) => [r.id, { id: r.id, label: r.label ?? '', on: f.ticks.has(r.id) }])).values()],
+    // Gear checks: whether it passed, how and when. Never what is in their bank or what was missing.
+    gear: [...new Map(ladders.flatMap(ladderReqs).filter((r) => r.type === 'gear' && r.gear).map((r) => [r.id, r])).values()].map((r) => {
+      const st = parseStamp(marks.get(`gear:${r.id}`));
+      const valid = !!st && stampValid(st, r.gear!, Date.now());
+      return { id: r.id, label: r.label ?? 'Gear check', result: valid ? st!.r : null, via: valid ? st!.via : null, at: valid ? st!.at : null, waiting: marks.has(`gearok:${r.id}`) };
+    }),
     counters: [...new Map(ladders.flatMap(ladderReqs).filter((r) => r.type === 'counter').map((r) => [r.key!, { key: r.key!, label: r.label ?? r.key!, value: f.counters[r.key!] ?? 0 }])).values()],
   });
 }
@@ -82,6 +90,13 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: 'No such counter, or a number out of range.' }, { status: 400 });
       }
       await setMark(clan.id, seat.id, `counter:${b.key}`, String(Math.round(value)), session.userId);
+      break;
+    }
+    case 'gear': {
+      // A screenshot sent to staff: they set the outcome by hand. Kept like a bank check's, outcome only.
+      const req = reqs.find((r) => r.type === 'gear' && r.id === b.reqId);
+      if (!req || (b.result !== 'yes' && b.result !== 'no' && b.result !== null)) return NextResponse.json({ error: 'No such gear check.' }, { status: 400 });
+      await staffStamp(clan.id, seat.id, req, b.result, session.userId);
       break;
     }
     case 'away': {

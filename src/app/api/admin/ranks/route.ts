@@ -13,6 +13,8 @@ import { cleanLadder, ladderRoleIds, MAX_LADDERS, type Ladder, type ReviewEntry 
 import { loadLadders, RANK_STAFF_CHANNEL_KEY, saveLadders } from '@/lib/rankLaddersDb';
 import { loadPanels } from '@/lib/rolePanelsDb';
 import { getSetting, setSetting } from '@/lib/settings';
+import { gearItemName, gearPresets } from '@/lib/rankGearItems';
+import { ladderReqs } from '@/lib/rankLadders';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
 
 /**
@@ -61,6 +63,8 @@ export async function GET() {
   });
   const titles = new Map<string, number>();
   for (const r of roster) if (r.rank) titles.set(r.rank, (titles.get(r.rank) ?? 0) + 1);
+  const presets = gearPresets();
+  const gearIds = [...ladders.flatMap(ladderReqs).flatMap((r) => r.gear?.lines.flatMap((l) => l.options) ?? []), ...presets.flatMap((p) => p.gear.lines.flatMap((l) => l.options))];
   return NextResponse.json({
     ladders,
     reviews: latest.filter(Boolean),
@@ -68,6 +72,9 @@ export async function GET() {
     botReady: channels.enabled,
     channels: channels.channels,
     staffChannel,
+    gearPresets: presets,
+    // Names for the items gear checks and presets list, so the editor can show them.
+    gearNames: Object.fromEntries([...new Set(gearIds)].map((id) => [id, gearItemName(id)])),
     rosterRanks: [...titles].map(([name, count]) => ({ name, count })),
     members: roster.map((r) => ({ id: r.id, rsn: r.rsn, rank: r.rank })),
     metrics: {

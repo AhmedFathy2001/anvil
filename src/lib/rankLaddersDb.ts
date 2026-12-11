@@ -8,7 +8,7 @@
 import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clans, events, memberClog, memberClogItems, memberDailyStats, memberPersonalBests, playerEventFacts, rankMarks, rankReviews, settings, users } from '@/db/schema';
+import { clanRoster, clans, events, memberClog, playerItemSnapshots, memberClogItems, memberDailyStats, memberPersonalBests, playerEventFacts, rankMarks, rankReviews, settings, users } from '@/db/schema';
 import { streakWeeksFor } from '@/lib/activityStreaks';
 import { bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import { discordRest, getBotCredentials, syncRolesForClanMemberFireAndForget } from '@/lib/discord-roles';
@@ -31,6 +31,8 @@ import {
   type SeatPlan,
 } from '@/lib/rankLadders';
 import { getSetting, setSetting } from '@/lib/settings';
+import { consentOpen, parseConsent, parseStamp, stampValid } from '@/lib/rankGear';
+import { gearItemName } from '@/lib/rankGearItems';
 
 export const RANK_STAFF_CHANNEL_KEY = 'rank_staff_channel';
 const LABELS = { skill: skillMetricLabel, boss: bossMetricLabel };
@@ -211,12 +213,19 @@ export async function clanFacts(clanId: number, ladders: Ladder[], now = Date.no
   }
 
   const marks = await marksFor(clanId, seatIds);
+  const gearReqs = new Map(reqs.filter((r) => r.type === 'gear' && r.gear).map((r) => [r.id, r.gear!]));
   for (const [seatId, m] of marks) {
     const f = facts.get(seatId);
     if (!f) continue;
     for (const [k, v] of m) {
       if (k.startsWith('tick:')) f.ticks.add(k.slice(5));
       else if (k.startsWith('counter:')) f.counters[k.slice(8)] = Number(v) || 0;
+      else if (k.startsWith('gear:')) {
+        // Only a recent check against the list as it stands now counts.
+        const spec = gearReqs.get(k.slice(5));
+        const stamp = parseStamp(v);
+        if (spec && stamp && stampValid(stamp, spec, now)) f.gear[k.slice(5)] = stamp.r;
+      }
     }
   }
   return { seats, facts, marks };
@@ -361,13 +370,24 @@ export async function decideEntry(clanId: number, reviewId: number, seatId: numb
 
 // ── A member's own progress ─────────────────────────────────────────────────────────────────────
 
+export interface MyGear {
+  lines: { slot: string; items: string[]; rule: string }[];
+  allowMissing: number;
+  /** They allowed a check and it is waiting for the bank to be opened. */
+  waiting: boolean;
+  stamp: { r: string; at: string; via: string; miss: string[] } | null;
+  /** Anvil has had a bank from this character before: sharing is on in the plugin. */
+  sharing: boolean;
+}
+
 export interface MyLadder {
   ladder: string;
+  seatId: number;
   rsn: string;
   rank: string | null;
   next: string | null;
   standing: SeatPlan['standing'];
-  needs: { text: string; met: boolean | null; have: number; need: number }[];
+  needs: { reqId: string; type: string; text: string; met: boolean | null; have: number; need: number; gear?: MyGear }[];
   keep: string[];
 }
 
@@ -382,24 +402,55 @@ export async function myProgress(clanId: number, playerId: number): Promise<MyLa
   if (!mine.length) return [];
   const data = await clanFacts(clanId, ladders, Date.now(), mine.map((m) => m.id));
   const seats = [...data.seats].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary));
+  // Whether the plugin has ever sent these characters' banks: their own data, read for their own view.
+  const sharing = new Set(
+    (
+      await db
+        .selectDistinct({ accountId: playerItemSnapshots.accountId })
+        .from(playerItemSnapshots)
+        .where(and(inArray(playerItemSnapshots.accountId, seats.map((x) => x.accountId).concat(-1)), eq(playerItemSnapshots.container, 'bank')))
+    ).map((r) => r.accountId),
+  );
   const out: MyLadder[] = [];
   for (const l of ladders) {
     for (const seat of seats) {
       const held = heldRank(l, seat, data.marks);
       const plan = planSeat(l, held, data.facts.get(seat.id)!);
       if (plan.target == null && !plan.slipped.length) continue;
+      const m = data.marks.get(seat.id);
       out.push({
         ladder: l.name,
+        seatId: seat.id,
         rsn: seat.rsn,
         rank: rankName(l, held),
         next: plan.target != null ? l.ranks[plan.target].name : null,
         standing: plan.standing,
-        needs: (plan.result?.parts ?? []).map((p) => ({ text: words(p.req), met: p.met, have: p.have, need: p.req.n })),
+        needs: (plan.result?.parts ?? []).map((p) => ({
+          reqId: p.req.id,
+          type: p.req.type,
+          text: words(p.req),
+          met: p.met,
+          have: p.have,
+          need: p.req.n,
+          gear: p.req.gear ? myGear(p.req.gear, m?.get(`gearok:${p.req.id}`), m?.get(`gear:${p.req.id}`), sharing.has(seat.accountId)) : undefined,
+        })),
         keep: plan.slipped.map((p) => words(p.req)),
       });
     }
   }
   return out;
+}
+
+function myGear(spec: NonNullable<Ladder['ranks'][number]['keep'][number]['gear']>, consentRaw: string | undefined, stampRaw: string | undefined, sharing: boolean): MyGear {
+  const now = Date.now();
+  const stamp = parseStamp(stampRaw);
+  return {
+    lines: spec.lines.map((l) => ({ slot: l.slot, items: l.options.map(gearItemName), rule: l.rule })),
+    allowMissing: spec.allowMissing,
+    waiting: consentOpen(parseConsent(consentRaw), spec, now),
+    stamp: stamp && stampValid(stamp, spec, now) ? { r: stamp.r, at: stamp.at, via: stamp.via, miss: stamp.miss ?? [] } : null,
+    sharing,
+  };
 }
 
 /** For the setup screen: how many current seats meet each rank's needs today. */
