@@ -114,9 +114,11 @@ export function followAreas(
   view: Replay3DView,
   places: { areas: readonly SceneArea[]; byTick: readonly number[] },
   playback: { onTick(cb: (tick: number) => void): () => void },
+  /** The place the map was built for (mountReplay3D). */
+  shownFirst: number,
   changed: () => void,
 ): () => void {
-  let shown = 0;
+  let shown = shownFirst;
   return playback.onTick((tick) => {
     const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
     const at = places.byTick[i] ?? 0;

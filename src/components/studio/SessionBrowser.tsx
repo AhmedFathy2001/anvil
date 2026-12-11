@@ -11,7 +11,7 @@ import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
-import { CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, toPlaybackMs, toSessionMs, wallClock, wantsNext, windowIndexAt, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
+import { BUILT_MAX, CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
@@ -62,6 +62,7 @@ type Mark = { inMs: number; outMs: number };
 
 type Slot = PlayWindow | null;
 const same = (a: Slot, b: Slot) => !!a && !!b && a.from === b.from && a.to === b.to;
+const SLOTS = Array.from({ length: BUILT_MAX }, (_, i) => i);
 
 /** A window's two clocks, read once per loaded scene (lib/studio/sessionPlayer). */
 const clocks = new WeakMap<ViewerScene, { times: number[]; frameMs: number[] }>();
@@ -99,9 +100,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [playing, setPlaying] = useState(true);
   const [following, setFollowing] = useState(initial.live);
   const [speed, setSpeed] = useState(1);
-  const [slots, setSlots] = useState<[Slot, Slot]>(() => [playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs), null]);
+  const [slots, setSlots] = useState<Slot[]>(() => SLOTS.map((i) => (i === 0 ? playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs) : null)));
   const [active, setActive] = useState(0);
-  const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
+  const [ready, setReady] = useState<boolean[]>(() => SLOTS.map(() => false));
+  /** Where each slot's stretch is first shown (session ms): its map is built for the place there. */
+  const [firstShown, setFirstShown] = useState<number[]>(() => SLOTS.map(() => firstAt));
   const [ownerHeard, setOwnerHeard] = useState(false);
   /** The slot being built to show next (its picture not there yet), for the loading note. */
   const [waiting, setWaiting] = useState<number | null>(0);
@@ -114,7 +117,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [msg, setMsg] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
 
-  const scenes = useRef<[ViewerScene | null, ViewerScene | null]>([null, null]);
+  const scenes = useRef<(ViewerScene | null)[]>(SLOTS.map(() => null));
+  /** The last seek went backwards (scrubbing back): the stretch before is built too. */
+  const backward = useRef(false);
   /** A slot still loading: where it should start (session ms). The picture on screen stays until it is ready. */
   const want = useRef<{ slot: number; ms: number } | null>(want0(firstAt));
   const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following });
@@ -131,7 +136,19 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     s.playback.seek(toPlaybackMs(c.times, c.frameMs, live.current.startMs, ms));
   }, []);
 
-  /** Moves the playhead to `ms`: within the window on screen, onto the one built behind it, or loads the one that holds it. */
+  /** Puts window `w` in slot `i` (its viewer is built there; whatever it held goes). */
+  const fill = useCallback((i: number, w: PlayWindow, at = w.from) => {
+    const sl = live.current.slots;
+    if (same(sl[i], w)) return;
+    scenes.current[i] = null;
+    setFirstShown((f) => f.map((x, k) => (k === i ? at : x)));
+    setReady((r) => r.map((x, k) => (k === i ? false : x)));
+    const next = sl.map((x, k) => (k === i ? w : x));
+    live.current.slots = next;
+    setSlots(next);
+  }, []);
+
+  /** Moves the playhead to `ms`: within the window on screen, onto one built behind it, or loads the one that holds it. */
   const seek = useCallback(
     (raw: number) => {
       const { slots: sl, active: act, playing: on, dur: d } = live.current;
@@ -139,6 +156,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       clock.set(ms);
       const w = playWindow(windowIndexAt(ms, d), d);
       if (!w) return;
+      const cur = sl[act];
+      if (cur && w.k !== cur.k) backward.current = w.k < cur.k;
       const here = scenes.current[act];
       if (same(sl[act], w) && (here || want.current?.slot === act)) {
         if (here) {
@@ -150,36 +169,31 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         }
         return;
       }
-      const other = 1 - act;
-      const there = scenes.current[other];
-      if (same(sl[other], w) && there) {
+      const held = slotOf(sl, w);
+      const there = held >= 0 ? scenes.current[held] : null;
+      if (there) {
         here?.playback.pause();
         placeIn(there, ms);
         there.playback.setSpeed(live.current.speed);
         if (on) there.playback.play();
         want.current = null;
         setWaiting(null);
-        live.current.active = other;
-        setActive(other);
+        live.current.active = held;
+        setActive(held);
         return;
       }
-      // Not loaded: built in the other slot; the picture on screen holds (paused) until it is ready.
+      // Not built yet (or still building): the picture on screen holds (paused) until it is ready.
       here?.playback.pause();
-      if (!same(sl[other], w)) {
-        scenes.current[other] = null;
-        setReady((r) => (other === 0 ? [false, r[1]] : [r[0], false]));
-        const next: [Slot, Slot] = other === 0 ? [w, sl[1]] : [sl[0], w];
-        live.current.slots = next;
-        setSlots(next);
-      }
-      want.current = { slot: other, ms };
-      setWaiting(other);
+      const slot = held >= 0 ? held : slotFor(sl, [act], w);
+      fill(slot, w, ms);
+      want.current = { slot, ms };
+      setWaiting(slot);
       if (!here) {
-        live.current.active = other;
-        setActive(other);
+        live.current.active = slot;
+        setActive(slot);
       }
     },
-    [clock, placeIn],
+    [clock, placeIn, fill],
   );
 
   /** A seek the viewer asked for: leaves Live mode unless it lands near the live end. */
@@ -194,7 +208,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const sceneReady = useCallback(
     (slot: number, s: ViewerScene | null) => {
       scenes.current[slot] = s;
-      setReady((r) => (slot === 0 ? [!!s, r[1]] : [r[0], !!s]));
+      setReady((r) => r.map((x, k) => (k === slot ? !!s : x)));
       if (!s) return;
       if (s.audio) setOwnerHeard(s.audio.ownerHeard);
       s.playback.setSpeed(live.current.speed);
@@ -203,7 +217,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         want.current = null;
         setWaiting(null);
         placeIn(s, w.ms);
-        scenes.current[1 - slot]?.playback.pause();
+        for (const [k, o] of scenes.current.entries()) if (k !== slot) o?.playback.pause();
         live.current.active = slot;
         setActive(slot);
         if (live.current.playing) s.playback.play();
@@ -217,10 +231,10 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     },
     [placeIn],
   );
-  const onScene0 = useCallback((s: ViewerScene | null) => sceneReady(0, s), [sceneReady]);
-  const onScene1 = useCallback((s: ViewerScene | null) => sceneReady(1, s), [sceneReady]);
+  const onScenes = useMemo(() => SLOTS.map((i) => (s: ViewerScene | null) => sceneReady(i, s)), [sceneReady]);
 
-  // The frame loop: the playhead follows the picture; the next window is built at half-way and swapped in at the end.
+  // The frame loop: the playhead follows the picture; the next window (and after a seek back, the one
+  // before) is built behind it once it plays, and swapped in at the end.
   useEffect(() => {
     let raf = 0;
     const loop = () => {
@@ -232,15 +246,23 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       const t = Math.min(d, sessionMsOf(s));
       clock.set(t);
       if (!on) return;
-      const nextW = playWindow(w.k + 1, d);
-      const other = 1 - act;
-      if (nextW && wantsNext(w, t) && !same(sl[other], nextW)) {
-        scenes.current[other] = null;
-        const next: [Slot, Slot] = other === 0 ? [nextW, sl[1]] : [sl[0], nextW];
-        live.current.slots = next;
-        setSlots(next);
+      // One built at a time, and only once the one on screen is drawing (they share the page's time).
+      const building = sl.some((x, k) => !!x && k !== act && !scenes.current[k]);
+      if (!building) {
+        const wanted = windowsAhead(w, t, d, backward.current);
+        const todo = wanted.find((x) => slotOf(sl, x) < 0);
+        // Never in place of the one on screen or another wanted one (the next, while the one before is built).
+        const slot = todo ? slotFor(sl, [act, ...wanted.map((x) => slotOf(sl, x))], todo) : -1;
+        if (todo && slot >= 0) fill(slot, todo);
       }
       const pb = s.playback;
+      // Into the next window's time with it built: over to it now, without waiting for this one to stop.
+      const nextW = playWindow(w.k + 1, d);
+      const nextAt = nextW ? slotOf(sl, nextW) : -1;
+      if (nextW && nextAt >= 0 && scenes.current[nextAt] && t >= nextW.from) {
+        seek(t);
+        return;
+      }
       if (!pb.playing() && pb.time() >= pb.duration - 2) {
         // The end of this window: on to whatever holds the next moment, or wait for a live session to grow.
         const after = playWindow(windowIndexAt(t + 1, d), d);
@@ -253,7 +275,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [clock, seek, sessionMsOf]);
+  }, [clock, seek, sessionMsOf, fill]);
 
   // A session still recording: its overview again every so often (longer, new stretches, moments and areas).
   useEffect(() => {
@@ -442,7 +464,18 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
           {slots.map((w, i) =>
             w ? (
               <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} idle={i !== active} shareKey={`session:${session.id}`} onScene={i === 0 ? onScene0 : onScene1} />
+                <Replay3DViewer
+                  key={`${w.from}-${w.to}`}
+                  id={0}
+                  src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`}
+                  fixture={false}
+                  bare
+                  autoplay={false}
+                  idle={i !== active}
+                  shareKey={`session:${session.id}`}
+                  startAt={startMs + firstShown[i]}
+                  onScene={onScenes[i]}
+                />
               </div>
             ) : null,
           )}
