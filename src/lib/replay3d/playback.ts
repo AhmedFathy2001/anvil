@@ -987,7 +987,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
-    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, cycle: ms / CYCLE_MS });
+    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, msaa: look.msaa, cycle: ms / CYCLE_MS });
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.

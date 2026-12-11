@@ -15,7 +15,7 @@ import { PlayerModelLoader } from './playerModel';
 import type { InstanceTemplate } from './instance';
 import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
-import { ReplayRenderer } from './three/ReplayRenderer';
+import { disposeBuilt, ReplayRenderer } from './three/ReplayRenderer';
 import { replacedSlots } from './three/dynamicLocs';
 import { buildSceneGeometry, buildSceneGeometrySteps, type BuiltScene } from './three/sceneMesh';
 
@@ -195,7 +195,7 @@ export function followAreas(
   };
   /** Lets go of the map built ahead, unshown (its meshes may be on the GPU already). */
   const drop = () => {
-    if (next?.built) for (const c of next.built.chunks) for (const g of [c.opaque, c.alpha, c.decal, c.decalAlpha]) g?.dispose();
+    if (next?.built) disposeBuilt(next.built);
     next = null;
   };
   const pump = () => {

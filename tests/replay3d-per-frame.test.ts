@@ -107,11 +107,11 @@ test('sounds, music and the GPU plugin are read back checked', () => {
   assert.equal(parsePluginSettings({ groundMarker: 'on' }).gpu, null);
   const looks = sceneLooks([
     [0, 0, [], [], [], null],
-    [600, 0, [], [], [], { rl: { gpu: 'on', 'gpu.drawDistance': '184', 'gpu.fogDepth': '20', 'gpu.anisotropicFilteringLevel': '8' }, cv: [765, 503, 400, 765, 90] }],
+    [600, 0, [], [], [], { rl: { gpu: 'on', 'gpu.drawDistance': '184', 'gpu.fogDepth': '20', 'gpu.anisotropicFilteringLevel': '8', 'gpu.antiAliasingMode': 'MSAA_16' }, cv: [765, 503, 400, 765, 90] }],
   ]);
   assert.equal(looks[0], DEFAULT_LOOK);
   assert.equal(DEFAULT_LOOK.anisotropic, 1, 'the GPU plugin default: mipmaps, no anisotropy');
-  assert.deepEqual(looks[1], { distance: MAX_DISTANCE, fog: 20, brightness: 0.9, anisotropic: 8 });
+  assert.deepEqual(looks[1], { distance: MAX_DISTANCE, fog: 20, brightness: 0.9, anisotropic: 8, msaa: 16 });
 });
 
 test('brightness snaps to the client steps: a forged recording never builds more than four palettes', () => {

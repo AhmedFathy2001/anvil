@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
+import { drawEngineParts, MAX_ENGINE_PLACES, minimapKey } from '../src/lib/replay3d/hud/modern.ts';
 import { enlargeFactor, uiScalingStep, exactClips, flipFrame, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
 import { applyHudPatch, EMPTY_HUD, parseUiItems, steadyRebuilds, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 import { shrunk } from '../src/lib/replay3d/hud/cursor.ts';
@@ -186,4 +187,28 @@ test("the interface is scaled up as the player's client scaled it (GPU plugin UI
   assert.deepEqual(uiScalingStep(2.5, 'HYBRID'), { k: 3, smooth: true });
   assert.deepEqual(uiScalingStep(2.5, undefined), { k: 3, smooth: true }, 'no GPU plugin: hybrid');
   assert.deepEqual(uiScalingStep(2, undefined), { k: 1, smooth: false });
+});
+
+test('the minimap is drawn again only when what it shows changes', () => {
+  const a = { sprite: () => undefined, frames: () => null } as unknown as Parameters<typeof minimapKey>[0];
+  const map = { baseX: 3200, baseY: 3200, width: 416, height: 416 } as unknown as NonNullable<Parameters<typeof minimapKey>[2]['map']>;
+  const r = { x: 0, y: 0, w: 150, h: 150 };
+  const at = (x: number, y: number, yaw = 0, dots: { x: number; y: number; kind: number }[] = []) => minimapKey(a, r, { map, me: { x, y }, yaw, dots });
+  const here = at(3220 * 128 + 5, 3220 * 128 + 5);
+  assert.equal(at(3220 * 128 + 20, 3220 * 128 + 20), here, 'within one map pixel (32 units): the same picture');
+  assert.notEqual(at(3220 * 128 + 40, 3220 * 128 + 5), here, 'a map pixel further: drawn again');
+  assert.notEqual(at(3220 * 128 + 5, 3220 * 128 + 5, 100), here, 'turned: drawn again');
+  const dot = { x: 3222 * 128, y: 3221 * 128, kind: 1 };
+  assert.notEqual(at(3220 * 128 + 5, 3220 * 128 + 5, 0, [dot]), here, 'an npc in reach');
+  assert.equal(at(3220 * 128 + 5, 3220 * 128 + 5, 0, [{ ...dot, x: 3400 * 128 }]), here, 'one out of reach is not drawn');
+});
+
+test('the remembered minimaps stay bounded however many places a recording gives', () => {
+  const a = { sprite: () => undefined, frames: () => null } as unknown as Parameters<typeof drawEngineParts>[0];
+  const world = { map: null, me: null, yaw: 0, dots: [] };
+  const first = drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface;
+  for (let i = 1; i <= MAX_ENGINE_PLACES * 4; i++) drawEngineParts(a, { x: i, y: 0, w: 4, h: 4 }, null, world);
+  assert.notEqual(drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface, first, 'the oldest place was let go');
+  const again = drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface;
+  assert.equal(drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface, again, 'unchanged: the same surface');
 });
