@@ -194,7 +194,7 @@ const MODE_COLOR = { battleship: 0x3f8fc4, territory: 0xc94f3d, elimination: 0xe
 export function postGameMode(
   event: { id: number; clanId: number; name: string },
   mode: keyof typeof MODE_COLOR,
-  post: { title: string; description?: string; teamId?: number | null; tileId?: number | null },
+  post: { title: string; description?: string; teamId?: number | null; tileId?: number | null; url?: string | null; imageUrl?: string | null },
 ): void {
   void sendEventBingoWebhook(
     event.clanId,
@@ -204,6 +204,8 @@ export function postGameMode(
         author: { name: event.name },
         title: post.title.slice(0, 250),
         ...(post.description ? { description: post.description.slice(0, 3900) } : {}),
+        ...(post.url ? { url: post.url } : {}),
+        ...(post.imageUrl ? { image: { url: post.imageUrl } } : {}),
         color: MODE_COLOR[mode],
       }],
     },
