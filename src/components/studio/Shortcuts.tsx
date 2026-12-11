@@ -9,7 +9,7 @@ const SHORTCUTS: [string, string][] = [
   ['I  O', 'Set the clip’s start or end at the playhead'],
   ['Home  End', 'Go to the clip’s start or end'],
   ['L', 'Loop the clip'],
-  ['1 to 7', 'Pick a camera (7: your recorded camera path)'],
+  ['1 to 9', 'Pick a camera (the last: your recorded camera path)'],
   ['W A S D  Q E', 'Fly the cinematic camera (when it is on; drag to look, Shift for faster)'],
   ['C', "Next camera (back to the player's camera while you steer it)"],
   ['- =', 'Slower or faster'],
