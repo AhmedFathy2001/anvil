@@ -57,7 +57,8 @@ export async function GET(request: Request) {
     here: home.here ? { name: home.here.name } : null,
     live: home.live,
     clips,
-    call: pick ? { ...pick, allowed } : null,
+    // What it is (a stream key can be a private link) only to someone who may watch it.
+    call: pick ? (allowed ? { ...pick, allowed } : { kind: pick.kind, ref: '', allowed }) : null,
     launch,
     signedIn: !!session,
   });
