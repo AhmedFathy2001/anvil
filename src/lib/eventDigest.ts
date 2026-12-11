@@ -1,4 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
+import { awardTextPrefix } from '@/lib/recapAward';
 import { modeBonusFor } from '@/lib/gameModes/engine';
 import { competeStandings } from '@/lib/competeSettle';
 import { tileAwards } from '@/lib/coffer';
@@ -88,7 +89,7 @@ const HALFWAY_MIN_MS = 2 * DAY_MS;
 
 function awardLine(a: RecapAward): string {
   const detail = a.winner.detail ? ` · ${a.winner.detail}` : '';
-  return `${a.emoji} **${a.title}** — ${a.winner.name} _(${a.winner.valueLabel}${detail})_`;
+  return `${awardTextPrefix(a)}**${a.title}** — ${a.winner.name} _(${a.winner.valueLabel}${detail})_`;
 }
 
 function pickAwards(awards: RecapAward[], order: string[], count: number): RecapAward[] {

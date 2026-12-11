@@ -1,4 +1,5 @@
 import { eventReadsDone, liveAtEnd } from '@/lib/finalReadGate';
+import { awardMark, type AwardMark } from '@/lib/recapAward';
 import { gameModeEndOrder, modeBonusFor, processGameModes } from '@/lib/gameModes/engine';
 import { settleCompeteTiles } from '@/lib/competeSettle';
 import { parseStatKeyTimes } from '@/lib/liveStats';
@@ -61,7 +62,7 @@ import { queueWinnerHighlight } from '@/lib/highlights/store';
 
 // The awards worth celebrating in the Discord end post, most-fun-first — we take the first few of
 // these that actually have a winner so the embed stays punchy.
-const RECAP_HIGHLIGHT_ORDER = ['mvp', 'over-the-line', 'skull-magnet', 'shortcut-finder', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
+const RECAP_HIGHLIGHT_ORDER = ['mvp', 'over-the-line', 'skull-magnet', 'shortcut-finder', 'last-ship-standing', 'sharpshooter', 'shipwright', 'clutch-survivor', 'biggest-round', 'travelled-furthest', 'longest-hold', 'most-captures', 'last-minute-steal', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
 const RECAP_HIGHLIGHT_COUNT = 7;
 
 // While an event's scheduled start is HELD (start time reached but the event isn't startable —
@@ -454,7 +455,7 @@ export async function processEventLifecycleNotifications(): Promise<void> {
 
       // Fun superlatives for the end post (MVP, biggest drop, most kills, …). Best-effort — a recap
       // hiccup must never block the actual "event ended" announcement.
-      let superlatives: { emoji: string; title: string; winner: string; valueLabel: string }[] | undefined;
+      let superlatives: (AwardMark & { title: string; winner: string; valueLabel: string })[] | undefined;
       try {
         const recap = await getEventRecap(event.id);
         if (recap && recap.awards.length > 0) {
@@ -462,7 +463,7 @@ export async function processEventLifecycleNotifications(): Promise<void> {
           superlatives = RECAP_HIGHLIGHT_ORDER.map((k) => byKey.get(k))
             .filter((a): a is NonNullable<typeof a> => !!a)
             .slice(0, RECAP_HIGHLIGHT_COUNT)
-            .map((a) => ({ emoji: a.emoji, title: a.title, winner: a.winner.name, valueLabel: a.winner.valueLabel }));
+            .map((a) => ({ ...awardMark(a), title: a.title, winner: a.winner.name, valueLabel: a.winner.valueLabel }));
         }
       } catch (err) {
         log.warn('event-lifecycle.recap-failed', { eventId: event.id, err: String(err) });

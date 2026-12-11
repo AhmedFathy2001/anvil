@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 
 import BattleshipShip, { BATTLESHIP_SHIP_CSS } from '@/components/board/BattleshipShip';
 import ThingIcon from '@/components/ThingIcon';
+import { EFFORT_GRADE_WORD, type EffortGrade } from '@/lib/effortGrade';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { useDialog } from '@/components/Confirm';
 import { useModalA11y } from '@/hooks/useModalA11y';
@@ -33,7 +34,32 @@ import {
 } from '@/lib/gameModes/battleship';
 import { bonusPlace, ordinal } from '@/lib/gameModes/battleshipMessages';
 
-interface Square { cell: number; name: string; tileId: number; label: string; icon: string | null; points: number | null }
+interface Square { cell: number; name: string; tileId: number; label: string; icon: string | null; points: number | null; effort?: EffortGrade | null }
+
+/** The difficulty badge's colours, as the mockup: green easy, cream medium, red hard, violet luck. */
+const EFFORT_LOOK: Record<EffortGrade, { letter: string; fg: string; bg: string }> = {
+  easy: { letter: 'E', fg: '#8fd18f', bg: 'rgba(20,16,16,.82)' },
+  medium: { letter: 'M', fg: '#f0e7d6', bg: 'rgba(20,16,16,.82)' },
+  hard: { letter: 'H', fg: '#ff9a85', bg: 'rgba(20,16,16,.82)' },
+  luck: { letter: 'L', fg: '#c9a2ff', bg: 'rgba(20,16,16,.82)' },
+};
+
+/** "Easy tile" for a square's popup and its screen-reader name, or nothing when unmodelled. */
+const effortWords = (sq: Square) => (sq.effort ? `${EFFORT_GRADE_WORD[sq.effort]} tile` : null);
+
+/** The key under a sea with difficulty badges on it. Hidden on phones, where the badges are. */
+function EffortKey({ squares, hint }: { squares: Square[]; hint?: string }) {
+  const used = new Set(squares.map((s) => s.effort).filter((e): e is EffortGrade => !!e));
+  if (!used.size) return null;
+  return (
+    <div className="hidden flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted sm:flex">
+      {(['easy', 'medium', 'hard', 'luck'] as const).filter((g) => used.has(g)).map((g) => (
+        <span key={g}><strong style={{ color: EFFORT_LOOK[g].fg }}>{EFFORT_LOOK[g].letter}</strong> {g === 'luck' ? 'luck (drop chance)' : EFFORT_GRADE_WORD[g].toLowerCase()}</span>
+      ))}
+      {hint && <span>{hint}</span>}
+    </div>
+  );
+}
 interface TeamRow { id: number; name: string; color: string; placed: boolean; ships: number; afloat: number | null; hits: number | null; shots: number | null; sinks: number | null; bonus: number | null }
 interface FeedLine { id: number; kind: string; teamId: number | null; text: string; at: string }
 interface State {
@@ -213,8 +239,19 @@ function SeaTile({ sq, n, look, done, teamColor, teamName, selected, onClick, ti
         {sq.label}
       </span>
       <span className="pointer-events-none absolute right-1 top-0.5 z-20 hidden text-[9px] sm:block font-bold text-[rgba(240,231,214,.7)]">{sq.name}</span>
-      {sq.points != null && (
-        <span className="pointer-events-none absolute left-1 top-0.5 z-20 hidden text-[9px] font-bold text-gold/80 sm:block" title={`${sq.points} points`}>{sq.points}</span>
+      {(sq.effort || sq.points != null) && (
+        <span className="pointer-events-none absolute left-1 top-0.5 z-20 hidden items-center gap-1 sm:flex">
+          {sq.effort && (
+            <span
+              className="rounded-[3px] px-1 text-[9px] font-extrabold leading-tight"
+              style={{ color: EFFORT_LOOK[sq.effort].fg, background: EFFORT_LOOK[sq.effort].bg }}
+              title={effortWords(sq) ?? undefined}
+            >
+              {EFFORT_LOOK[sq.effort].letter}
+            </span>
+          )}
+          {sq.points != null && <span className="text-[9px] font-bold text-gold/80" title={`${sq.points} points`}>{sq.points}</span>}
+        </span>
       )}
       {done && teamColor && (
         <span
@@ -628,7 +665,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                     if (next >= 0) setPick(next);
                   } : undefined}
                   tint={preview.includes(sq.cell) ? (ok ? 'rgba(224,170,30,.25)' : 'rgba(200,60,40,.3)') : undefined}
-                  label={`${sq.name}, ${sq.label}`}
+                  label={[sq.name, sq.label, effortWords(sq)].filter(Boolean).join(', ')}
                 />
               );
             })}
@@ -669,6 +706,7 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
           </div>
           </Charted>
         </div>
+        <EffortKey squares={data.squares} hint={editable ? 'Hide ships on squares rivals will struggle to complete.' : undefined} />
         {onTeam && rules.placement === 'random' && (
           <p className="text-sm text-text-muted">This event places every fleet at random. {data.myFleet ? 'Yours is shown above.' : 'Yours appears here shortly.'}</p>
         )}
@@ -1028,7 +1066,7 @@ function LiveView({
                       teamName={myName}
                       selected={sel === sq.cell}
                       onClick={() => setSel(sq.cell)}
-                      label={`${sq.name}, ${sq.label}, ${WORD[look]}`}
+                      label={[sq.name, sq.label, effortWords(sq), WORD[look]].filter(Boolean).join(', ')}
                     >
                       {sonarCells.has(sq.cell) && <span className="bs-sonar pointer-events-none absolute z-20 inset-0 rounded-lg" />}
                       {power && <span className={`pointer-events-none absolute z-20 bottom-0.5 left-0.5 rounded px-1 text-[8px] font-bold ${power === 'sonar' ? 'bg-[#13202a] text-[#bfe6f0]' : 'bg-[#2b1d12] text-[#f3c79a]'}`}>{power === 'sonar' ? 'SONAR' : 'STRIKE'}</span>}
@@ -1054,6 +1092,7 @@ function LiveView({
           ) : (
             <p className="text-sm text-text-muted">No rival fleets on this board.</p>
           )}
+          <EffortKey squares={data.squares} />
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-muted">
             {onTeam && rules.targeting !== 'every' && <span><strong className="text-gold">Crosshair</strong> called, not fired</span>}
             <span><strong className="text-[#f08a3c]">Fire</strong> hit</span>
@@ -1164,7 +1203,7 @@ function SelectedSquare({
           <ThingIcon src={sq.icon} alt="" size={40} />
         </div>
         <div className="min-w-0 space-y-1">
-          <div className="text-xs text-text-muted">Square {sq.name}{sq.points != null ? `, ${sq.points} ${sq.points === 1 ? 'point' : 'points'}` : ''}{power ? `, ${power} power-up` : ''}</div>
+          <div className="text-xs text-text-muted">Square {sq.name}{sq.points != null ? `, ${sq.points} ${sq.points === 1 ? 'point' : 'points'}` : ''}{sq.effort ? `, ${effortWords(sq)!.toLowerCase()}` : ''}{power ? `, ${power} power-up` : ''}</div>
           <div className="text-lg font-bold text-foreground">{sq.label}</div>
           <div className="text-sm text-text-muted">{note}</div>
           {onTeam && (

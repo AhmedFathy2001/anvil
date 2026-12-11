@@ -1,4 +1,5 @@
 import { webhookIdentity } from '@/lib/discordIdentity';
+import { awardTextPrefix, type AwardMark } from '@/lib/recapAward';
 import type { HuntRule } from '@/lib/itemHunt';
 import { huntDropEmbed, type HuntDropPost } from '@/lib/huntDropPost';
 import { fetchDiscordWebhook } from '@/lib/discordWebhookUrl';
@@ -2140,7 +2141,7 @@ interface EventEndNotifyParams {
   unit?: string;
   // Optional fun end-of-event "superlatives" (MVP, biggest drop, most kills, …) to celebrate in the
   // end post. Each is one pre-formatted line: emoji, award title, the winner, and their number.
-  superlatives?: { emoji: string; title: string; winner: string; valueLabel: string }[];
+  superlatives?: (AwardMark & { title: string; winner: string; valueLabel: string })[];
   // One-line event facts from lib/eventDigest (the comeback, the nemesis, clan-of-the-day tally).
   facts?: string[];
 }
@@ -2182,7 +2183,7 @@ export async function notifyEventEnd(params: EventEndNotifyParams): Promise<bool
   const fields: DiscordEmbedField[] = [field('Final standings', standingsText || 'No completions', false)];
   if (superlatives && superlatives.length > 0) {
     const awardsText = superlatives
-      .map((a) => `${a.emoji} **${a.title}** — ${a.winner} _(${a.valueLabel})_`)
+      .map((a) => `${awardTextPrefix(a)}**${a.title}** — ${a.winner} _(${a.valueLabel})_`)
       .join('\n');
     fields.push(field('🏅 Superlatives', awardsText, false));
   }

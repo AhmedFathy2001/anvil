@@ -5,6 +5,7 @@
 // recap already shows; Wrapped just puts one person's (or one team's) share of it on a picture.
 
 import { formatCount } from '@/lib/clogLuck';
+import { awardMark, type AwardMark } from '@/lib/recapAward';
 import { bossImageUrl, itemIconUrl } from '@/lib/tileIcons';
 import type { WrappedPersonStats, WrappedTile } from '@/lib/eventRecap';
 
@@ -91,8 +92,8 @@ export interface WrappedPlayer {
   pets: WrappedDrop[];
   spooned: WrappedLuck | null;
   dry: WrappedLuck | null;
-  awards: { emoji: string; title: string; valueLabel: string }[];
-  runnerUp: { emoji: string; title: string; place: number; valueLabel: string }[];
+  awards: (AwardMark & { title: string; valueLabel: string })[];
+  runnerUp: (AwardMark & { title: string; place: number; valueLabel: string })[];
 }
 
 export interface WrappedTeam {
@@ -115,7 +116,7 @@ export interface WrappedTeam {
   /** The boss the team spent the most kills on, from each member's own top boss. */
   topBoss: { name: string; kc: number } | null;
   /** Recap awards a member of this team took home. */
-  awards: { emoji: string; title: string; winner: string }[];
+  awards: (AwardMark & { title: string; winner: string })[];
 }
 
 /** The drops that make a story: pets first, then uniques, then the rest by value. */
@@ -165,7 +166,7 @@ function luckFor(rows: WrappedLuckRow[], tone: WrappedLuckRow['tone']): WrappedL
  */
 export function shapeWrapped(input: {
   people: WrappedPersonStats[];
-  awards: { emoji: string; title: string; winner: { name: string; teamName: string | null } }[];
+  awards: (AwardMark & { title: string; winner: { name: string; teamName: string | null } })[];
   standings: WrappedStanding[];
   moments: WrappedMomentRow[];
   luck: WrappedLuckRow[];
@@ -272,7 +273,7 @@ export function shapeWrapped(input: {
       topBoss: teamTopBoss(members),
       awards: input.awards
         .filter((a) => a.winner.teamName === s.name)
-        .map((a) => ({ emoji: a.emoji, title: a.title, winner: a.winner.name })),
+        .map((a) => ({ ...awardMark(a), title: a.title, winner: a.winner.name })),
     };
   });
 

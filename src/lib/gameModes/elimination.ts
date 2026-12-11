@@ -601,3 +601,104 @@ export function eliminationRuleLines(r: EliminationRuleInput): { key: string; te
 export function playersWord(n: number): string {
   return `${n} ${n === 1 ? 'player' : 'players'}`;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The recap's awards
+// ---------------------------------------------------------------------------------------------
+
+/** One finished round, as the recap reads it back. */
+export interface EliminationRoundResult {
+  round: number;
+  /** The teams that played it, best first (the round-end marker's order). */
+  order: number[];
+  /** The teams cut at its end; empty for the final. */
+  out: number[];
+  /** Each team's points in the round alone. */
+  points: ReadonlyMap<number, number>;
+  /** The last round, the final: its order is the result. */
+  final: boolean;
+}
+
+/** A knocked-out player moving to a surviving team (a standing move, not an undone one). */
+export interface EliminationMoveResult {
+  participantId: number;
+  toTeamId: number;
+  /** The round whose cut sent them. */
+  round: number;
+}
+
+export interface EliminationAwards {
+  /** The last team above the line at a cut, closest first: one line per team, its closest shave. */
+  clutch: { teamId: number; round: number; margin: number }[];
+  /** Each team's best single round, biggest first. */
+  biggestRound: { teamId: number; round: number; points: number }[];
+  /** Knocked-out players by how many rounds they played on after joining, furthest first. */
+  travelled: { participantId: number; teamId: number; joinedRound: number; rounds: number; reach: 'won' | 'final' | 'out'; reachRound: number }[];
+}
+
+/**
+ * Elimination's awards from its finished rounds and its moves. Pure.
+ *
+ *   clutch        at each cut, the margin between the last team through and the best team out
+ *                 (0 = through on the tie-break); the smallest wins
+ *   biggestRound  the most points any team made in one round
+ *   travelled     a knocked-out player's rounds played after their first move, to wherever their
+ *                 last team went out (or the final); ties go to the winner, then the earlier move
+ */
+export function eliminationAwards(rounds: EliminationRoundResult[], moves: EliminationMoveResult[]): EliminationAwards {
+  const sorted = [...rounds].sort((a, b) => a.round - b.round);
+  const finalRound = sorted.length ? sorted[sorted.length - 1] : null;
+  const isFinal = (r: EliminationRoundResult) => r.final;
+  const pts = (r: EliminationRoundResult, t: number) => r.points.get(t) ?? 0;
+
+  const clutchBest = new Map<number, { teamId: number; round: number; margin: number }>();
+  for (const r of sorted) {
+    if (!r.out.length || isFinal(r)) continue;
+    const out = new Set(r.out);
+    const through = r.order.filter((t) => !out.has(t));
+    const firstOut = r.order.find((t) => out.has(t));
+    if (!through.length || firstOut == null) continue;
+    const last = through[through.length - 1];
+    const margin = Math.max(0, pts(r, last) - pts(r, firstOut));
+    const prev = clutchBest.get(last);
+    // The closer shave wins; on a tie the later round, where more was at stake.
+    if (!prev || margin < prev.margin || (margin === prev.margin && r.round > prev.round)) clutchBest.set(last, { teamId: last, round: r.round, margin });
+  }
+  const clutch = [...clutchBest.values()].sort((a, b) => a.margin - b.margin || b.round - a.round || a.teamId - b.teamId);
+
+  const bestRound = new Map<number, { teamId: number; round: number; points: number }>();
+  for (const r of sorted) {
+    for (const t of r.order) {
+      const p = pts(r, t);
+      if (p <= 0) continue;
+      const prev = bestRound.get(t);
+      if (!prev || p > prev.points) bestRound.set(t, { teamId: t, round: r.round, points: p });
+    }
+  }
+  const biggestRound = [...bestRound.values()].sort((a, b) => b.points - a.points || a.round - b.round || a.teamId - b.teamId);
+
+  // Where each team got to: the round it went out in, or the final.
+  const exitRound = new Map<number, number>();
+  for (const r of sorted) for (const t of r.out) if (!exitRound.has(t)) exitRound.set(t, r.round);
+  const winner = finalRound && isFinal(finalRound) ? finalRound.order[0] ?? null : null;
+  const lastRound = finalRound?.round ?? 0;
+
+  const byPlayer = new Map<number, { first: number; last: EliminationMoveResult }>();
+  for (const m of [...moves].sort((a, b) => a.round - b.round)) {
+    const p = byPlayer.get(m.participantId);
+    byPlayer.set(m.participantId, { first: p?.first ?? m.round, last: m });
+  }
+  const travelled: EliminationAwards['travelled'] = [];
+  for (const [participantId, { first, last }] of byPlayer) {
+    const cut = exitRound.get(last.toTeamId);
+    const reachRound = cut ?? lastRound;
+    const rounds = reachRound - first;
+    if (rounds < 1) continue;
+    const reach = cut != null ? 'out' : winner === last.toTeamId ? 'won' : 'final';
+    travelled.push({ participantId, teamId: last.toTeamId, joinedRound: first, rounds, reach, reachRound });
+  }
+  const reachRank = { won: 0, final: 1, out: 2 } as const;
+  travelled.sort((a, b) => b.rounds - a.rounds || reachRank[a.reach] - reachRank[b.reach] || a.joinedRound - b.joinedRound || a.participantId - b.participantId);
+
+  return { clutch, biggestRound, travelled };
+}
