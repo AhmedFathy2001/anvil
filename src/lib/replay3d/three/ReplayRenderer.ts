@@ -25,13 +25,23 @@ import type { BuiltScene } from './sceneMesh';
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
+let webgl2: boolean | null = null;
+
+/**
+ * Whether the browser draws WebGL2. Asked once a page: each ask makes a drawing context, which costs
+ * a GPU process round trip and is never given back (a session page asks once per stretch).
+ */
 export function webgl2Supported(): boolean {
   if (typeof document === 'undefined') return false;
+  if (webgl2 !== null) return webgl2;
   try {
-    return !!document.createElement('canvas').getContext('webgl2');
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    webgl2 = !!gl;
   } catch {
-    return false;
+    webgl2 = false;
   }
+  return webgl2;
 }
 
 /** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */
@@ -203,6 +213,17 @@ export class ReplayRenderer {
     const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, 400);
     const hit = ray.intersectObject(this.mapGroup, true).find((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
     return hit ? hit.point.clone() : null;
+  }
+
+  /** Whether the map's ground, walls or objects stand between two points (scene units): a camera there would not see the first. */
+  blocked(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const o = new THREE.Vector3(from.x, from.y, from.z);
+    const d = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+    const len = d.length();
+    if (len < 0.5) return false;
+    // A little short of the camera (it may stand right on a wall's face) and clear of the subject's own spot.
+    const ray = new THREE.Raycaster(o, d.normalize(), 0.4, len + 0.3);
+    return ray.intersectObject(this.mapGroup, true).some((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
   }
 
   /** The built map (scene heights, bounds). */

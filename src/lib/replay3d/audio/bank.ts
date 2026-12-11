@@ -2,7 +2,7 @@
  * Sound effects and music for one replay, out of the split cache: fetches the groups a replay plays
  * (index 4 effects, index 6 tracks, and those indexes' reference tables), then decodes and renders
  * each id once and keeps the result. An id that is missing or won't decode is null (and stays null):
- * the replay plays on without it.
+ * the replay plays on without it. One not fetched yet is null for now and asked for again.
  */
 import { IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
@@ -114,7 +114,8 @@ export class SoundBank {
     }
     const song = this.song(id);
     const pcm = song && song.events.length ? renderSong(song) : null;
-    this.music.set(id, pcm);
+    // Not fetched yet: asked again later, not remembered as silent.
+    if (pcm || this.cache.store.has(AUDIO_IDX.MUSIC, id)) this.music.set(id, pcm);
     if (pcm) keepShared(id, pcm);
     return pcm;
   }
@@ -135,7 +136,7 @@ export class SoundBank {
       p = other.then((pcm) => (pcm ? pcm : this.renderLater(id)));
       this.pending.set(id, p);
       void p.then((pcm) => {
-        this.music.set(id, pcm);
+        if (pcm || this.cache.store.has(AUDIO_IDX.MUSIC, id)) this.music.set(id, pcm);
         this.pending.delete(id);
       });
       return p;
@@ -150,12 +151,29 @@ export class SoundBank {
     return p;
   }
 
-  /** Renders track `id` a slice at a time between frames, into this bank. */
-  private renderLater(id: number): Promise<MusicPcm | null> {
+  /**
+   * Renders track `id` a slice at a time between frames, into this bank. Its group is fetched first
+   * when it hasn't come yet: the player asks for the track it reaches as soon as sound is on, which
+   * can be before the replay's sounds have arrived (a track asked for then was once kept as silent
+   * for good, so the opening music never played).
+   */
+  private async renderLater(id: number): Promise<MusicPcm | null> {
+    if (!this.cache.store.has(AUDIO_IDX.MUSIC, id)) {
+      try {
+        await this.cache.store.fetchGroups(SoundBank.refs({ effects: [], tracks: [id] }));
+      } catch {
+        // Offline or refused: silent this time, asked again later.
+      }
+      if (!this.cache.store.has(AUDIO_IDX.MUSIC, id)) {
+        this.pending.delete(id);
+        return null;
+      }
+    }
     return new Promise<MusicPcm | null>((resolve) => {
       const song = this.song(id);
       if (!song || !song.events.length) {
         this.music.set(id, null);
+        this.pending.delete(id);
         resolve(null);
         return;
       }

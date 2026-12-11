@@ -38,6 +38,7 @@ import { getClanFeatures } from "@/lib/clanFeatures";
 import { characterCount, clansOfPerson, myProfileHref } from "@/lib/myClans";
 import { clansWithSomethingLive } from "@/lib/apexHome";
 import { clanBasePath } from '@/lib/clanScopedPaths';
+import { railAwayFor } from '@/lib/railAway';
 import GlobalSearch from '@/components/shell/GlobalSearch';
 import AppRail from "@/components/shell/AppRail";
 import { liveNowCount } from "@/lib/replayHome";
@@ -299,6 +300,9 @@ export default async function RootLayout({
   const navClans = placeOrder(myClans).map((c) => ({
     id: c.id, slug: c.slug, name: c.name, logoUrl: c.logoUrl, seat: c.seat, staff: c.staff, role: c.role, kind: c.clanKind,
   }));
+  // On Anvil's own pages the rail keeps a clan's rows where they always are (lib/railAway).
+  const away = !clan && session ? await railAwayFor(session, navClans) : null;
+  const railClan = clan ?? away?.clan ?? null;
 
   return (
     <html lang="en">
@@ -337,11 +341,12 @@ export default async function RootLayout({
         <RailSlotProvider>
           <div className="flex flex-1 flex-col lg:flex-row">
             <AppRail
-              clan={clan ? { slug: clan.slug, name: clan.name, logoUrl: clan.logoUrl, kind: clan.kind } : null}
+              clan={railClan ? { slug: railClan.slug, name: railClan.name, logoUrl: railClan.logoUrl, kind: railClan.kind } : null}
+              away={away ? { prefix: away.prefix } : null}
               places={navClans.map((c) => ({ ...c, live: liveIn.has(c.id) }))}
               user={session && userRow ? { displayName: userRow.displayName, avatarUrl: avatar, supporter: mySupport ? { tier: mySupport.tier.id, style: mySupport.style ?? null } : null } : null}
-              clanPages={{ myTeams, coffer: hasCoffer, fund: hasFund, discordInvite }}
-              staff={staffNav}
+              clanPages={away ? away.clanPages : { myTeams, coffer: hasCoffer, fund: hasFund, discordInvite }}
+              staff={away ? away.staff : staffNav}
               platform={isPlatformStaff ? platformBadge ?? { count: 0, title: '' } : null}
               // A library guide editor holds no platform role, so the Platform link would 404 for
               // them; they get a link to the one /staff page that is theirs.

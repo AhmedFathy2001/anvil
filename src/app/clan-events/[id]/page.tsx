@@ -66,7 +66,7 @@ export default async function ClanEventPage({ params }: { params: Promise<{ id: 
   ];
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main>
       <ClanLink href="/events" className="mb-4 inline-flex min-h-11 items-center gap-1 text-sm text-text-muted hover:text-gold">
         &larr; Events
       </ClanLink>

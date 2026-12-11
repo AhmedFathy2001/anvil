@@ -42,6 +42,11 @@ export const OSRS_CACHE_ROUTE = '/api/osrs-cache';
 export const SERVED_INDEXES: readonly number[] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 22, 255];
 /** The interfaces the replay HUD lays out (index 3): orbs, chatbox, resizable modern, and the side tabs. */
 export const HUD_INTERFACES: readonly number[] = [149, 160, 162, 164, 218, 320, 387, 541, 593];
+/**
+ * Read only by a replay that shows the bank PIN (drawn empty from its layout, hud/pinScreen.ts): the PIN
+ * interface and the two top levels whose main modal it sits in (fixed, resizable classic; modern is above).
+ */
+export const PIN_INTERFACES: readonly number[] = [213, 548, 161];
 /** Font metrics groups (index 13, same ids as the fonts' glyph sprites): p11, p12, b12, q8. */
 export const HUD_FONT_METRICS: readonly number[] = [494, 495, 496, 497];
 /** Group ids are non-negative and well under 2^31; anything longer is refused before parsing. */

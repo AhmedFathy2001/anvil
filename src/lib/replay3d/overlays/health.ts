@@ -178,7 +178,7 @@ export async function prefetchHealthBars(cache: ReplayCache, frames: readonly (r
     if (!plugins && ui && typeof ui === 'object' && 'rl' in (ui as object)) plugins = true;
   }
   if (scales.size) {
-    await cache.store.fetchGroups([[IDX.CONFIGS, HEALTHBAR_GROUP]], signal);
+    await cache.store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.CONFIGS, HEALTHBAR_GROUP]], signal);
     const sprites = new Set<number>();
     for (const sc of scales) {
       const id = STANDARD_BARS[sc];

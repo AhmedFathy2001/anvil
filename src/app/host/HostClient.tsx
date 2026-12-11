@@ -70,7 +70,7 @@ export default function HostClient({
       window.location.assign(
         plan
           ? `/s/${made}/admin/dashboard${billing === 'yearly' ? '?billing=yearly' : ''}#plan`
-          : (j.next ?? `/s/${made}/admin/events/first`),
+          : (j.next ?? `/s/${made}/admin/events/new`),
       );
     } finally {
       setBusy(false);

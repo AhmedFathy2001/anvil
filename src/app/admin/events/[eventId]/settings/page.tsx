@@ -1,3 +1,4 @@
+import { SettingsPane } from './SettingsTabs';
 import ClanLink from '@/components/ClanLink';
 import { tabHref, tabsFor, type SettingsTab } from '@/lib/eventSettingsTabs';
 import { boardTiles, loadSettings } from './load';
@@ -18,10 +19,9 @@ import {
 export const dynamic = 'force-dynamic';
 
 /**
- * An event's Settings: ONE PAGE. It was eight (Event, Board & play, Entry & co-hosts, Rules, Chat,
- * Staff, Stream, More), each its own address, so finding a setting meant guessing its tab first. Now
- * every section is on one scroll in the order a host needs them (lib/eventSettingsTabs), the strip at
- * the top jumps between them, and the search box rings any one setting. One save bar covers it all.
+ * An event's Settings: one address, one section shown at a time (SettingsTabs). Every section is on
+ * the page, so the search box can ring any setting and one save bar covers them all, but the list
+ * beside them picks which one shows: all of them at once was a 7,000-pixel scroll.
  */
 export default async function EventSettingsPage({
   params,
@@ -69,8 +69,8 @@ export default async function EventSettingsPage({
           </div>
         </div>
       )}
-      {tabsFor(kind).map((t, i) => (
-        <section key={t.key} data-reveal="top" id={tabHref(id, t.key).split('#')[1] ?? 'tab-event'} aria-labelledby={`h-${t.key}`} className={`scroll-mt-28 space-y-6 ${i > 0 ? 'border-t border-card-border pt-10' : ''}`}>
+      {tabsFor(kind).map((t) => (
+        <SettingsPane key={t.key} tab={t.key} id={tabHref(id, t.key).split('#')[1] ?? 'tab-event'} labelledBy={`h-${t.key}`}>
           <header>
             <h2 id={`h-${t.key}`} className="flex items-center gap-2 text-xl font-bold">
               <span className="h-5 w-1 rounded-full bg-gold" aria-hidden />
@@ -79,7 +79,7 @@ export default async function EventSettingsPage({
             <p className="mt-1 text-sm text-text-muted">{t.blurb}</p>
           </header>
           {body[t.key]}
-        </section>
+        </SettingsPane>
       ))}
       <ElsewhereNote id={id} creator={kind.creator} />
     </>

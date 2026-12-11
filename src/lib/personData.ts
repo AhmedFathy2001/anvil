@@ -334,7 +334,10 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['tile_library', 'created_by_user_id'], ['tile_suggestions', 'decided_by_user_id'], ['unmatched_purchases', 'resolved_by_user_id'],
     ['weekly_competition_clans', 'decided_by_user_id'], ['weekly_competition_clans', 'invited_by_user_id'], ['weekly_competitions', 'created_by_id'],
     ['battleship_fleets', 'placed_by_user_id'], ['game_mode_choices', 'chosen_by_user_id'], ['territory_homes', 'picked_by_user_id'],
+    ['clan_trials', 'graded_by_user_id'], ['clan_trials', 'decided_by_user_id'],
   ].map(([t, c]) => actor(t, c)),
+  e('clan_trials', 'account_id', 'account', 'delete', 'sql', 'a character’s trial to join a clan: its checklist and proof; it goes with the character'),
+  e('clan_trials', 'user_id', 'user', 'detach', 'fk', 'who started a character’s trial; the trial stays with the character'),
   own('game_mode_suggestions', 'user_id', 'their suggestions to their team in a game mode event (a shot, a home, a pick)'),
   e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
 ];

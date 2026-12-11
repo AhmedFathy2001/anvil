@@ -20,6 +20,8 @@ export interface ReplayEvent {
   amount?: number;
   /** For kills: the NPC's id. */
   npc?: number;
+  /** For kills and deaths: who (an actor's key), when known. */
+  actor?: string;
 }
 
 export const EVENT_KINDS: readonly ReplayEventKind[] = ['kill', 'death', 'hit', 'drop', 'level', 'xp', 'chat'];
@@ -176,7 +178,7 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
     }
   }
   // Kills and deaths (lib/studio/deaths reads them, joining every signal into one per actor).
-  for (const d of replayDeaths(frames, opts)) out.push({ at: timeOf(d.tick), tick: d.tick, kind: d.me || d.npcId < 0 ? 'death' : 'kill', label: deathLabel(d), ...(d.me || d.npcId < 0 ? {} : { npc: d.npcId }) });
+  for (const d of replayDeaths(frames, opts)) out.push({ at: timeOf(d.tick), tick: d.tick, kind: d.me || d.npcId < 0 ? 'death' : 'kill', label: deathLabel(d), ...(d.me || d.npcId < 0 ? {} : { npc: d.npcId }), ...(d.key ? { actor: d.key } : {}) });
   return out.sort((a, b) => a.at - b.at || a.tick - b.tick || PHASE[a.kind] - PHASE[b.kind]);
 }
 

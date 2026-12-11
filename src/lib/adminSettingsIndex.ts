@@ -180,6 +180,15 @@ const PAGES: readonly SettingEntry[] = [
     section: 'People',
   },
   {
+    id: 'people-trials',
+    label: 'Trials',
+    description: 'Your trial checklist for applicants, and grading the trials they send in.',
+    keywords: ['trial', 'trialist', 'checklist', 'application', 'apply', 'raid trial', 'recruit', 'recording'],
+    href: '/admin/people/trials',
+    section: 'People',
+    only: 'clan',
+  },
+  {
     id: 'people-staff',
     label: 'Staff & roles',
     description: 'Give someone a staff role, board-builder or guide-writer access, or hand over ownership.',

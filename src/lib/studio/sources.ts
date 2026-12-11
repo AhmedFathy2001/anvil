@@ -11,6 +11,7 @@ import { pluginTimeline } from '@/lib/replay3d/overlays/parse';
 import { holdLiveLoop, type ClipLayer } from '@/lib/replay3d/export';
 
 import type { StudioSource } from './compose';
+import { reelCamera } from './reelCamera';
 
 export interface SceneLike {
   view: Replay3DView;
@@ -71,9 +72,9 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
   }
   // Hitsplats, health bars and plugin overlays: over the game view, through the camera the scene was drawn with.
   const splats =
-    (plugins: boolean): ClipLayer =>
+    (plugins: boolean, full: boolean): ClipLayer =>
     (ctx, cam, w, h) => {
-      const v = frameOf(w, h).view;
+      const v = full ? { x: 0, y: 0, w, h } : frameOf(w, h).view;
       ctx.save();
       ctx.beginPath();
       ctx.rect(v.x, v.y, v.w, v.h);
@@ -82,13 +83,19 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       playback.paintOverlay(ctx, cam, v.w, v.h, { plugins });
       ctx.restore();
     };
-  const withPlugins = splats(true);
-  const noPlugins = splats(false);
+  const withPlugins = splats(true, false);
+  const noPlugins = splats(false, false);
+  const withPluginsFull = splats(true, true);
+  const noPluginsFull = splats(false, true);
+  const reel = reelCamera(playback, r);
   return {
     renderer: r,
     playback,
     frameOf,
+    reel,
     layers: (hud, o) => {
+      // A filled reel frame: the scene edge to edge, no recorded interface or mouse (they belong to the whole client).
+      if (o?.fill) return [o.plugins === false ? noPluginsFull : withPluginsFull];
       const out = [o?.plugins === false ? noPlugins : withPlugins];
       if (hud && hudLayer) out.push(hudLayer(o?.plugins !== false));
       if (hud && o?.mouse && pointerLayer) out.push(pointerLayer);

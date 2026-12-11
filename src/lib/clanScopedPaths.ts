@@ -139,6 +139,9 @@ export const PLATFORM_ROOTS = [
   '/api/version',
   // Page-view beacons: the clan is named in the body (lib/analyticsPattern), never by a prefix.
   '/api/analytics',
+  // The Discord Activity (lib/discordActivity): opened inside a call, its clan is the server's.
+  '/activity',
+  '/api/activity',
 ] as const;
 
 /**

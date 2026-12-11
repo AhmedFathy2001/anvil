@@ -23,13 +23,14 @@ import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type Hud
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
-import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
+import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
 import { Surface } from './surface';
 import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
 
@@ -78,6 +79,8 @@ const MASK_SPRITES = new Set([MAP_MASK_SPRITE, COMPASS_MASK_SPRITE]);
 /** The client's content types for the minimap and compass widgets. */
 const ORB_DRAIN_SPRITE = 1059;
 const MODELS_PER_FRAME = 16;
+/** Most layers the kept-drawn interfaces are cut into at their models (each a canvas-sized surface at most). */
+const MAX_LAYERS = 8;
 const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
@@ -196,14 +199,19 @@ function unclip(sf: Surface): void {
 }
 
 /**
- * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
- * are drawn as they first showed. What a layer cuts is drawn inside its recorded clip. Older recordings
+ * `models`, when given, takes each interface model in its place (the caller draws them, as they move with
+ * their animations) and returns the surface for what the client draws after it, over it; else they are
+ * drawn as they first showed. What a layer cuts is drawn inside its recorded clip. Older recordings
  * don't carry clips for text and items: `scroll`, the scroll layer beside a scrollbar (scrollArea), cuts
  * its items, and its text lines too when `chat` (the chatbox's messages).
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: (it: ModelItem) => Surface, scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
   for (const it of items) {
-    if (it.k === 'nest' || (it.k === 'model' && models === 'later')) continue;
+    if (it.k === 'model' && models) {
+      sf = models(it);
+      continue;
+    }
+    if (it.k === 'nest') continue;
     if (budget) {
       budget.left -= Math.max(64, it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height));
       if (budget.left < 0) return;
@@ -314,6 +322,9 @@ export function guessMirrored(items: readonly SideItem[]): Set<SideItem> {
 }
 
 /** Decoded sprites, fonts and item icons, built on first use from prefetched groups. */
+/** A kept-drawn layer of the recorded interfaces, or an interface model drawn between two (each frame, as it moves). */
+type UiLayer = { x: number; y: number; surface: Surface } | ModelItem;
+
 export class HudAssets {
   private readonly sprites = new Map<number, SpriteFrame[] | null>();
   private readonly icons = new Map<number, PixelSprite | null>();
@@ -321,7 +332,8 @@ export class HudAssets {
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
-  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[]; under?: { x: number; y: number; surface: Surface }[] } | null = null;
+  /** The kept-drawn interfaces: layers, and between them the models (each drawn a frame) in drawing order. */
+  uiMemo: { key: unknown[]; layers: UiLayer[]; under?: UiLayer[] } | null = null;
   /** The last status bars drawn (runelite.ts), and what they showed. */
   barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
@@ -1012,7 +1024,37 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
+}
+
+/**
+ * Player Indicators' names on the minimap (PlayerIndicatorsMinimapOverlay, over the interface): each
+ * name's left at the player's minimap spot (Actor.getMinimapLocation: the minimap's centre plus
+ * Perspective.localToMinimap), its baseline there, in the dynamic overlay font with the black shadow.
+ * Newer recordings only (the minimap's recorded place).
+ */
+function minimapNameRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const world = layout.world;
+  const names = world?.names;
+  const ui = frame.state.ui;
+  if (!names?.length || !world?.me || !ui) return [];
+  let map: { x: number; y: number; w: number; h: number } | null = null;
+  for (const items of frame.state.side.values())
+    for (const it of items) if ((it.k === 'engine' && it.content === MINIMAP_CONTENT) || (it.k === 'sprite' && it.sprite === MAP_MASK_SPRITE)) map = 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : map;
+  const f = layout.assets.font(layout.extras?.settings?.look.font ?? FONT.P11);
+  if (!map || !f) return [];
+  const zoom = ui.mapZoom || 4;
+  const cx = map.x + Math.trunc(map.w / 2);
+  const cy = map.y + Math.trunc(map.h / 2);
+  const out: HudRegion[] = [];
+  for (const n of names.slice(0, 200)) {
+    const [dx, dy] = minimapSpot(n.x - world.me.x, n.y - world.me.y, zoom, world.yaw);
+    const tw = f.width(n.text);
+    const sf = new Surface(tw + 2, f.ascent + 4);
+    f.draw(sf, n.text, 0, f.ascent, n.colour & 0xffffff);
+    out.push({ x: cx + dx, y: cy + dy - f.ascent, surface: sf });
+  }
+  return out;
 }
 
 /** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
@@ -1049,7 +1091,8 @@ export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] 
     sf.sprite(f, 0, 0);
     out.push({ x: c.x - 8, y: c.y - 8, surface: sf });
   }
-  if (p.x >= 0) {
+  // None while the bank PIN is open (the recording leaves the mouse out then).
+  if (p.x >= 0 && !frame.state.pin) {
     const { x, y } = p;
     const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
     const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
@@ -1158,9 +1201,27 @@ export function shownTab(st: HudState): number {
  * order, at its recorded place on the recorded canvas, over the minimap the client draws itself.
  * Regions in the client's interface pixels.
  */
+/** States with the bank PIN drawn in (withPin), per state. */
+const pinned = new WeakMap<HudState, HudState>();
+
+/**
+ * The state with the bank PIN screen in it while the recording says it was open: the interface's own
+ * layout, drawn empty (pinScreen.ts), over the recorded interfaces. Else the state as it is.
+ */
+function withPin(a: HudAssets, st: HudState): HudState {
+  if (!st.pin || !st.ui) return st;
+  let out = pinned.get(st);
+  if (!out) {
+    const items = pinScreen(a.cache, st.ui.order, st.ui.canvas);
+    out = items ? { ...st, side: new Map(st.side).set(PIN_GROUP, items), ui: { ...st.ui, order: [...st.ui.order.filter((g) => g !== PIN_GROUP), PIN_GROUP] } } : st;
+    pinned.set(st, out);
+  }
+  return out;
+}
+
 function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
-  const st = frame.state;
+  const st = withPin(a, frame.state);
   const ui = st.ui!;
   const out: HudRegion[] = [];
   const engine: HudRegion[] = [];
@@ -1198,12 +1259,12 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     const y0 = Math.max(0, Math.floor(box[1]));
     const x1 = Math.min(ui.canvas[0], Math.ceil(box[2]));
     const y1 = Math.min(ui.canvas[1], Math.ceil(box[3]));
-    const layers: { x: number; y: number; surface: Surface }[] = [];
-    const under: { x: number; y: number; surface: Surface }[] = [];
+    const layers: UiLayer[] = [];
+    const under: UiLayer[] = [];
     if (x1 > x0 && y1 > y0) {
       // At most sixteen canvases' worth of pixels a redraw (a forged recording could ask for far more).
       const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] - (x1 - x0) * (y1 - y0) };
-      const sf = new Surface(x1 - x0, y1 - y0);
+      let sf = new Surface(x1 - x0, y1 - y0);
       // What the client draws before its minimap (the fade over the game view) goes under it: its own layer.
       // The minimap's or compass's own place marks the cut, not the game view's (also the client's own drawing,
       // and first of all): cut there, the fade over the game view would cover the minimap the client draws over it.
@@ -1212,8 +1273,23 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       let lower: Surface | null = null;
       if (cut > 0) {
         budget.left -= (x1 - x0) * (y1 - y0);
-        under.push({ x: x0, y: y0, surface: (lower = new Surface(x1 - x0, y1 - y0)) });
+        lower = new Surface(x1 - x0, y1 - y0);
       }
+      // A model in the client's order: the layer so far goes under it, what follows on a new one over it
+      // (the raids reward's items over its chest). Past MAX_LAYERS, a model just follows its layer.
+      let split = 0;
+      const splitter = (list: UiLayer[], now: () => Surface, next: (s: Surface) => Surface) => (it: ModelItem): Surface => {
+        if (split >= MAX_LAYERS || budget.left < (x1 - x0) * (y1 - y0)) {
+          list.push(it);
+          return now();
+        }
+        split++;
+        budget.left -= (x1 - x0) * (y1 - y0);
+        list.push({ x: x0, y: y0, surface: now() }, it);
+        return next(new Surface(x1 - x0, y1 - y0));
+      };
+      const overModel = splitter(layers, () => sf, (s) => (sf = s));
+      const underModel = splitter(under, () => lower!, (s) => (lower = s));
       const how = new Map<number, { scroll: ReturnType<typeof scrollColumns>; mirrored?: Set<SideItem>; hook?: ItemHook }>();
       for (const [n, { g, items }] of segs.entries()) {
         if (budget.left <= 0) break;
@@ -1223,15 +1299,32 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
           const exact = exactClips(all);
           how.set(g, (h = { scroll: exact ? null : scrollColumns(scrollArea(all), all), mirrored: exact ? undefined : guessMirrored(all), hook: itemHook(a, ex, st, g) }));
         }
-        drawSide(n < cut && lower ? lower : sf, a, items, -x0, -y0, budget, 'later', h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
+        const low = n < cut && lower;
+        drawSide(low ? lower! : sf, a, items, -x0, -y0, budget, low ? underModel : overModel, h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
       }
+      if (lower) under.push({ x: x0, y: y0, surface: lower });
       layers.push({ x: x0, y: y0, surface: sf });
     }
     a.uiMemo = { key, layers, under };
   }
-  for (const l of a.uiMemo.under ?? []) out.push({ x: l.x, y: l.y, surface: l.surface });
+  // Interface models (dialogue chatheads) in their places between the layers, moving with their animations.
+  // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
+  let budget = MODELS_PER_FRAME;
+  const placed = new Set<SideItem>();
+  const emit = (list: readonly UiLayer[]) => {
+    for (const l of list) {
+      if ('surface' in l) out.push({ x: l.x, y: l.y, surface: l.surface });
+      else {
+        placed.add(l);
+        if (budget-- <= 0) continue;
+        const r = modelRegion(a, l, t, st.meLook);
+        if (r) out.push(r);
+      }
+    }
+  };
+  emit(a.uiMemo.under ?? []);
   out.push(...engine);
-  for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface });
+  emit(a.uiMemo.layers);
   const drops = recordedXpDrops(a, frame, t);
   if (drops) out.push(drops);
   // The status bars beside the side panel.
@@ -1254,12 +1347,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       for (const [hp, fill, at] of arcs) if (fill !== null && fill > 0) out.push({ x: at.x, y: at.y, surface: regenArc(0, at.h, fill, hp) });
     }
   }
-  // Interface models (dialogue chatheads) over it, moving with their animations.
-  // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
-  let budget = MODELS_PER_FRAME;
+  // The rest (past the redraw's budget) over everything.
   for (const g of groups)
     for (const it of st.side.get(g)!) {
-      if (it.k !== 'model' || budget-- <= 0) continue;
+      if (it.k !== 'model' || placed.has(it) || budget-- <= 0) continue;
       const r = modelRegion(a, it, t, st.meLook);
       if (r) out.push(r);
     }

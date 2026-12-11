@@ -285,7 +285,7 @@ test('clan setup: each step done in turn moves the open step along', () => {
   }
   // The buttons name the part of the wizard they mean, and the last one hands over to the event flow.
   assert.deepEqual(clanSetupFlow({ ...newClan, pluginSeen: true }).current?.action, { kind: 'link', label: 'Show me the steps', href: '/admin/setup?step=game' });
-  assert.deepEqual(clanSetupFlow({ ...newClan, pluginSeen: true, verified: true, memberCount: 40 }).current?.action, { kind: 'link', label: 'Create an event', href: '/admin/events/first' });
+  assert.deepEqual(clanSetupFlow({ ...newClan, pluginSeen: true, verified: true, memberCount: 40 }).current?.action, { kind: 'link', label: 'Create an event', href: '/admin/events/new' });
 });
 
 test('clan setup: a verified name or a loaded roster proves the plugin connected', () => {

@@ -19,8 +19,10 @@ import { Container } from './rs/cache/Container';
 import { GlyphFont } from './hud/font';
 import { prefetchFontMetrics } from './hud/prefetch';
 import { prefetchHealthBars } from './overlays/health';
+import { prefetchPlayerIndicators } from './overlays/players';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
+import { noteProblem } from './problems';
 
 /** Config group of hitsplat types (index 2). */
 export const HITSPLAT_GROUP = 32;
@@ -134,10 +136,10 @@ export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
 /**
  * Gives a shot recorded without its source (or target) the actor standing on or next to that end's
  * tile at the tick it was fired: the one on the tile first, then one whose action started that
- * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. Edits the
- * shots in place.
+ * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. A shot
+ * `fromLoc` says a loc fired keeps its tile. Edits the shots in place.
  */
-export function attachShots(shots: ShotEvent[], tl: Timeline): void {
+export function attachShots(shots: ShotEvent[], tl: Timeline, fromLoc?: (sh: ShotEvent) => boolean): void {
   const pick = (tx: number, ty: number, i: number, other: string | null): string | null => {
     let best: string | null = null;
     let bestScore = Infinity;
@@ -158,7 +160,7 @@ export function attachShots(shots: ShotEvent[], tl: Timeline): void {
   };
   for (const sh of shots) {
     const i = tickAt(tl.times, sh.start);
-    if (!sh.fromKey) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
+    if (!sh.fromKey && !fromLoc?.(sh)) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
     if (!sh.toKey) sh.toKey = pick(sh.toX >> 7, sh.toY >> 7, i, sh.fromKey);
   }
 }
@@ -282,32 +284,63 @@ export interface HitEvent {
   amount: number;
   type: number;
   start: number;
+  /** When it goes (ms): its type's display time after it shows, or sooner when a later hit takes its slot. */
+  end: number;
   /** Which of the client's four spots it takes (0 centre, 1 above, 2 left, 3 right). */
   slot: number;
 }
 
+/** What a full actor does with one more hit, by its type's opcode 12 (HitSplatDefinition.useDamage). */
+export type HitReplace = (type: number) => number;
+
 /**
- * Every hit, in its tick, slotted the way the client stacks up to four on one actor: a slot is free
- * again once the splat in it has gone, which is its type's own display time (`showMs`, ms, or per
- * hitsplat type; the client's default is 70 cycles). Keeping a slot busy longer than its splat shows
- * pushes the next hit up a slot for no reason, onto the health bar.
+ * Every hit, in its tick, slotted as the client's Actor.addHitSplat slots it. Four slots per actor,
+ * each busy until its splat's end (its type's display time, `showMs`, ms or per type; the client's
+ * default is 70 cycles). With every slot free the client starts over at slot 0; otherwise it goes
+ * round from the slot after the last one it used, taking the first free one. With none free, the
+ * type's opcode 12 (`replace`) says: -1 (default) drop the hit, 0 take the slot that ends soonest, 1
+ * take the slot with the smallest amount unless that is not below this one's.
  */
-export function buildHits(frames: unknown[][], times: number[], showMs: number | ((type: number) => number) = 70 * CYCLE_MS): HitEvent[] {
+export function buildHits(frames: unknown[][], times: number[], showMs: number | ((type: number) => number) = 70 * CYCLE_MS, replace: HitReplace = () => -1): HitEvent[] {
   const out: HitEvent[] = [];
-  const busy = new Map<string, number[]>();
+  const actors = new Map<string, { ends: number[]; hits: (HitEvent | null)[]; next: number }>();
   const shown = typeof showMs === 'number' ? () => showMs : showMs;
   frames.forEach((f, i) => {
     const hits = f[3];
     if (!Array.isArray(hits)) return;
     for (const h of hits as ReplayHit[]) {
       if (!Array.isArray(h) || typeof h[0] !== 'string') continue;
-      const t = hitStart(h, f[6], times[i], shown(h[2] | 0));
-      const until = busy.get(h[0]) ?? [0, 0, 0, 0];
-      let slot = until.findIndex((u) => u <= t);
-      if (slot < 0) slot = until.indexOf(Math.min(...until));
-      until[slot] = t + shown(h[2] | 0);
-      busy.set(h[0], until);
-      out.push({ key: h[0], amount: h[1] | 0, type: h[2] | 0, start: t, slot });
+      const type = h[2] | 0;
+      const amount = h[1] | 0;
+      const show = shown(type);
+      const t = hitStart(h, f[6], times[i], show);
+      let a = actors.get(h[0]);
+      if (!a) actors.set(h[0], (a = { ends: [-Infinity, -Infinity, -Infinity, -Infinity], hits: [null, null, null, null], next: 0 }));
+      let slot = -1;
+      if (a.ends.every((e) => e > t)) {
+        const mode = replace(type);
+        if (mode === 0) slot = a.ends.indexOf(Math.min(...a.ends));
+        else if (mode === 1) {
+          const amounts = a.hits.map((x) => x?.amount ?? 0);
+          const least = Math.min(...amounts);
+          if (least < amount) slot = amounts.indexOf(least);
+        }
+      } else {
+        if (a.ends.every((e) => e <= t)) a.next = 0;
+        for (let k = 0; k < 4 && slot < 0; k++) {
+          const s = a.next;
+          a.next = (a.next + 1) % 4;
+          if (a.ends[s] <= t) slot = s;
+        }
+      }
+      if (slot < 0) continue;
+      // A splat still showing in the slot it takes goes now.
+      const old = a.hits[slot];
+      if (old && old.end > t) old.end = t;
+      const e: HitEvent = { key: h[0], amount, type, start: t, end: t + show, slot };
+      a.ends[slot] = e.end;
+      a.hits[slot] = e;
+      out.push(e);
     }
   });
   return out;
@@ -347,6 +380,8 @@ export interface HitsplatType {
   format: string;
   displayCycles: number;
   fadeStart: number;
+  /** Opcode 12: what a full actor does with this hit (-1 drop it, 0 replace the soonest gone, 1 replace the smallest). */
+  replace: number;
   textOffsetY: number;
   /** Varbit-chosen variants (the last entry is the default) or null. */
   multi: number[] | null;
@@ -369,6 +404,7 @@ export function decodeHitsplat(data: Int8Array): HitsplatType {
     format: '',
     displayCycles: 70,
     fadeStart: -1,
+    replace: -1,
     textOffsetY: 0,
     multi: null,
   };
@@ -389,7 +425,7 @@ export function decodeHitsplat(data: Int8Array): HitsplatType {
     } else if (op === 9) d.displayCycles = b.readUnsignedShort();
     else if (op === 10) d.scrollY = b.readShort();
     else if (op === 11) d.fadeStart = 0;
-    else if (op === 12) b.readUnsignedByte();
+    else if (op === 12) d.replace = b.readUnsignedByte();
     else if (op === 13) d.textOffsetY = b.readShort();
     else if (op === 14) d.fadeStart = b.readUnsignedShort();
     else if (op === 17 || op === 18) {
@@ -435,6 +471,7 @@ const HITSPLAT_FONT = 494;
 /** Hitsplat types and their sprites and fonts, read from the cache (prefetchHitsplats first). */
 export class HitsplatArt {
   private readonly types = new Map<number, HitsplatType | null>();
+  private readonly bases = new Map<number, HitsplatType | null>();
   private readonly groups = new Map<number, SpriteFrame[] | null>();
   private readonly fonts = new Map<number, GlyphFont | null>();
   private readonly splats = new Map<string, HTMLCanvasElement | null>();
@@ -448,20 +485,40 @@ export class HitsplatArt {
       const file = this.cache.configArchive(HITSPLAT_GROUP).getFile(id);
       if (file) t = decodeHitsplat(file.data);
       if (t?.multi && depth < 2) {
-        const pick = t.multi.find((v) => v >= 0) ?? -1;
+        // The variant the setting picks isn't recorded: the type's own default (the list's last entry), as
+        // the client falls back to it, else the first variant there is.
+        const pick = (t.multi[t.multi.length - 1] ?? -1) >= 0 ? t.multi[t.multi.length - 1] : (t.multi.find((v) => v >= 0) ?? -1);
         t = pick >= 0 ? this.type(pick, depth + 1) : t;
       }
     } catch {
-      t = null;
+      // Not fetched yet (read too soon): not kept, so it is looked up again once it has come.
+      return null;
     }
     this.types.set(id, t);
     return t;
+  }
+
+  /** A type as sent, before its varbit picks a variant: Actor.addHitSplat times and slots a hit by it. */
+  baseType(id: number): HitsplatType | null {
+    if (!this.bases.has(id)) {
+      let t: HitsplatType | null = null;
+      try {
+        const file = this.cache.configArchive(HITSPLAT_GROUP).getFile(id);
+        if (file) t = decodeHitsplat(file.data);
+      } catch {
+        t = null;
+      }
+      this.bases.set(id, t);
+    }
+    return this.bases.get(id) ?? null;
   }
 
   /** A sprite group, decoded with its alpha plane (hud/sprites.ts): the anti-aliased rims stay soft, not speckled. */
   private frames(id: number): SpriteFrame[] | null {
     if (id < 0) return null;
     if (!this.groups.has(id)) {
+      // Not fetched yet: asked again later rather than kept as missing.
+      if (!this.cache.store.has(IDX.SPRITES, id)) return null;
       let out: SpriteFrame[] | null = null;
       try {
         if (this.cache.store.holds(IDX.SPRITES, id)) out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
@@ -481,6 +538,7 @@ export class HitsplatArt {
     const fid = id >= 0 ? id : HITSPLAT_FONT;
     if (!this.fonts.has(fid)) {
       const f = this.frames(fid);
+      if (!f && !this.cache.store.has(IDX.SPRITES, fid)) return null;
       this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(fid)) : null);
     }
     return this.fonts.get(fid) ?? null;
@@ -541,7 +599,8 @@ export class HitsplatArt {
       c.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
       out = c;
     }
-    this.splats.set(key, out);
+    // Not kept when it couldn't be made: its sprites may still be on the way.
+    if (out) this.splats.set(key, out);
     return out;
   }
 
@@ -612,7 +671,7 @@ export function hasOverheads(frames: readonly (readonly unknown[])[]): boolean {
 
 /** Fetches the health bars' types and sprites and RuneLite's overlay fonts, and the overhead icon groups and font when the replay has overheads. */
 export async function prefetchOverheads(cache: ReplayCache, frames: readonly (readonly unknown[])[], signal?: AbortSignal): Promise<void> {
-  await prefetchHealthBars(cache, frames, signal);
+  await Promise.all([prefetchHealthBars(cache, frames, signal), prefetchPlayerIndicators(cache, frames, signal)]);
   if (!hasOverheads(frames)) return;
   await cache.store.fetchGroups([OVERHEAD.SKULLS, OVERHEAD.PRAYERS, OVERHEAD.FONT].map((s) => [IDX.SPRITES, s] as const), signal);
   await prefetchFontMetrics(cache, [OVERHEAD.FONT], signal);
@@ -656,7 +715,10 @@ export function drawOverheads(
 /** Fetches the hitsplat types and the sprites the replay's hit types draw with. */
 export async function prefetchHitsplats(cache: ReplayCache, hitTypes: number[], signal?: AbortSignal): Promise<void> {
   if (!hitTypes.length) return;
-  await cache.store.fetchGroups([[IDX.CONFIGS, HITSPLAT_GROUP]], signal);
+  // The configs' reference table too: the types can't be read without it, and the scene's prefetch
+  // fetching it alongside may not have landed yet (then no sprites were asked for, and every splat
+  // fell back to a drawn circle).
+  await cache.store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.CONFIGS, HITSPLAT_GROUP]], signal);
   const art = new HitsplatArt(cache);
   const spriteIds = new Set<number>();
   for (const id of hitTypes) {
@@ -687,6 +749,8 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
   const shown = t ?? { ...decodeHitsplat(new Int8Array([0])), format: '%1' };
   const alpha = hitsplatAlpha(shown, c);
   if (alpha <= 0) return;
+  // The game's own splat could not be drawn (its type or sprites missing): a stand-in, and a problem report.
+  if (!t || !art?.splat(t, hitsplatText(t, hit.amount))) noteProblem('hitsplat_fallback', `type ${hit.type}`);
   const u = shown.displayCycles > 0 ? c / shown.displayCycles : 0;
   x += shown.scrollX * u * s;
   y += shown.scrollY * u * s;
@@ -726,8 +790,8 @@ function drawText(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
 }
 
 /** Hits showing at `ms`. */
-export function hitsAt(hits: HitEvent[], ms: number, maxMs = 200 * CYCLE_MS): HitEvent[] {
-  return hits.filter((h) => h.start <= ms && ms - h.start < maxMs);
+export function hitsAt(hits: HitEvent[], ms: number): HitEvent[] {
+  return hits.filter((h) => h.start <= ms && ms < h.end);
 }
 
 /** Shots in the air at `ms`. */

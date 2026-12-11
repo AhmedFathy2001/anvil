@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { CUT_MAX_MS, PLAY_WINDOW_MS, chapterAt, chapters, clampInOut, placeName, playWindow, toPlaybackMs, toSessionMs, wantsNext, windowIndexAt } from '../src/lib/studio/sessionPlayer.ts';
+import { BUILT_MAX, CUT_MAX_MS, PLAY_WINDOW_MS, chapterAt, chapters, clampInOut, placeName, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wantsNext, windowIndexAt, windowsAhead } from '../src/lib/studio/sessionPlayer.ts';
 
 test('session player: windows cover the whole session, the last one cut short', () => {
   const dur = PLAY_WINDOW_MS * 2 + 30_000;
@@ -15,8 +15,29 @@ test('session player: windows cover the whole session, the last one cut short', 
   assert.equal(windowIndexAt(dur, dur), 2);
   assert.equal(windowIndexAt(dur + 9_000, dur), 2);
   assert.equal(windowIndexAt(-5, dur), 0);
-  assert.equal(wantsNext(playWindow(0, dur)!, PLAY_WINDOW_MS * 0.4), false);
-  assert.equal(wantsNext(playWindow(0, dur)!, PLAY_WINDOW_MS * 0.6), true);
+  // The next one is built early, a few seconds in (a raid's stretch takes seconds to build).
+  assert.equal(wantsNext(playWindow(0, dur)!, PLAY_WINDOW_MS * 0.05), false);
+  assert.equal(wantsNext(playWindow(0, dur)!, PLAY_WINDOW_MS * 0.2), true);
+});
+
+test('session player: stretches built ahead, at most three, the one on screen and wanted ones kept', () => {
+  const dur = PLAY_WINDOW_MS * 20;
+  const W = (k: number) => playWindow(k, dur)!;
+  assert.equal(BUILT_MAX, 3);
+  // Playing window 5 forwards: the next; after a seek back, the one before too.
+  assert.deepEqual(windowsAhead(W(5), W(5).from + 1_000, dur, false), []);
+  assert.deepEqual(windowsAhead(W(5), W(5).from + 30_000, dur, false), [W(6)]);
+  assert.deepEqual(windowsAhead(W(5), W(5).from + 30_000, dur, true), [W(6), W(4)]);
+  assert.deepEqual(windowsAhead(W(0), W(0).from + 30_000, dur, true), [W(1)]);
+  assert.deepEqual(windowsAhead(W(19), W(19).from + 30_000, dur, false), []);
+  const slots = [W(5), W(6), W(9)];
+  assert.equal(slotOf(slots, W(6)), 1);
+  assert.equal(slotOf(slots, W(4)), -1);
+  // An empty slot first, else the farthest; never the one on screen or a kept one.
+  assert.equal(slotFor([W(5), null, W(6)], [0], W(4)), 1);
+  assert.equal(slotFor(slots, [0], W(4)), 2);
+  assert.equal(slotFor(slots, [0, 2], W(4)), 1);
+  assert.equal(slotFor(slots, [0, 1, 2], W(4)), -1);
 });
 
 test('session player: playback and session clocks map tick by tick, both ways', () => {

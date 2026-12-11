@@ -10,11 +10,13 @@ import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
+import { cutGroups } from '@/lib/studio/findMoments';
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
-import { CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, toPlaybackMs, toSessionMs, wallClock, wantsNext, windowIndexAt, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
+import { BUILT_MAX, CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
+import MomentFinder, { type FoundStretch } from './MomentFinder';
 import { IconButton, primaryBtn, toolBtn } from './ui';
 import { useSequenceDraft } from './useSequenceDraft';
 
@@ -52,6 +54,8 @@ const LIVE_LAG_MS = 5_000;
 /** Seeking to within this of the end of a live session is "back to live". */
 const LIVE_NEAR_MS = 15_000;
 /** One-click clips: this much up to the playhead. */
+/** What "Open in studio" takes when nothing is marked. */
+const OPEN_DEFAULT_MS = 60_000;
 const QUICK_CLIPS = [
   { ms: 30_000, label: '30 s' },
   { ms: 60_000, label: '1 min' },
@@ -62,6 +66,7 @@ type Mark = { inMs: number; outMs: number };
 
 type Slot = PlayWindow | null;
 const same = (a: Slot, b: Slot) => !!a && !!b && a.from === b.from && a.to === b.to;
+const SLOTS = Array.from({ length: BUILT_MAX }, (_, i) => i);
 
 /** A window's two clocks, read once per loaded scene (lib/studio/sessionPlayer). */
 const clocks = new WeakMap<ViewerScene, { times: number[]; frameMs: number[] }>();
@@ -99,9 +104,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [playing, setPlaying] = useState(true);
   const [following, setFollowing] = useState(initial.live);
   const [speed, setSpeed] = useState(1);
-  const [slots, setSlots] = useState<[Slot, Slot]>(() => [playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs), null]);
+  const [slots, setSlots] = useState<Slot[]>(() => SLOTS.map((i) => (i === 0 ? playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs) : null)));
   const [active, setActive] = useState(0);
-  const [ready, setReady] = useState<[boolean, boolean]>([false, false]);
+  const [ready, setReady] = useState<boolean[]>(() => SLOTS.map(() => false));
+  /** Where each slot's stretch is first shown (session ms): its map is built for the place there. */
+  const [firstShown, setFirstShown] = useState<number[]>(() => SLOTS.map(() => firstAt));
   const [ownerHeard, setOwnerHeard] = useState(false);
   /** The slot being built to show next (its picture not there yet), for the loading note. */
   const [waiting, setWaiting] = useState<number | null>(0);
@@ -113,8 +120,13 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
+  /** Find moments open in the side panel, and what is picked there (shown on the timeline). */
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<FoundStretch[]>([]);
 
-  const scenes = useRef<[ViewerScene | null, ViewerScene | null]>([null, null]);
+  const scenes = useRef<(ViewerScene | null)[]>(SLOTS.map(() => null));
+  /** The last seek went backwards (scrubbing back): the stretch before is built too. */
+  const backward = useRef(false);
   /** A slot still loading: where it should start (session ms). The picture on screen stays until it is ready. */
   const want = useRef<{ slot: number; ms: number } | null>(want0(firstAt));
   const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following });
@@ -131,7 +143,19 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     s.playback.seek(toPlaybackMs(c.times, c.frameMs, live.current.startMs, ms));
   }, []);
 
-  /** Moves the playhead to `ms`: within the window on screen, onto the one built behind it, or loads the one that holds it. */
+  /** Puts window `w` in slot `i` (its viewer is built there; whatever it held goes). */
+  const fill = useCallback((i: number, w: PlayWindow, at = w.from) => {
+    const sl = live.current.slots;
+    if (same(sl[i], w)) return;
+    scenes.current[i] = null;
+    setFirstShown((f) => f.map((x, k) => (k === i ? at : x)));
+    setReady((r) => r.map((x, k) => (k === i ? false : x)));
+    const next = sl.map((x, k) => (k === i ? w : x));
+    live.current.slots = next;
+    setSlots(next);
+  }, []);
+
+  /** Moves the playhead to `ms`: within the window on screen, onto one built behind it, or loads the one that holds it. */
   const seek = useCallback(
     (raw: number) => {
       const { slots: sl, active: act, playing: on, dur: d } = live.current;
@@ -139,6 +163,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       clock.set(ms);
       const w = playWindow(windowIndexAt(ms, d), d);
       if (!w) return;
+      const cur = sl[act];
+      if (cur && w.k !== cur.k) backward.current = w.k < cur.k;
       const here = scenes.current[act];
       if (same(sl[act], w) && (here || want.current?.slot === act)) {
         if (here) {
@@ -150,36 +176,31 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         }
         return;
       }
-      const other = 1 - act;
-      const there = scenes.current[other];
-      if (same(sl[other], w) && there) {
+      const held = slotOf(sl, w);
+      const there = held >= 0 ? scenes.current[held] : null;
+      if (there) {
         here?.playback.pause();
         placeIn(there, ms);
         there.playback.setSpeed(live.current.speed);
         if (on) there.playback.play();
         want.current = null;
         setWaiting(null);
-        live.current.active = other;
-        setActive(other);
+        live.current.active = held;
+        setActive(held);
         return;
       }
-      // Not loaded: built in the other slot; the picture on screen holds (paused) until it is ready.
+      // Not built yet (or still building): the picture on screen holds (paused) until it is ready.
       here?.playback.pause();
-      if (!same(sl[other], w)) {
-        scenes.current[other] = null;
-        setReady((r) => (other === 0 ? [false, r[1]] : [r[0], false]));
-        const next: [Slot, Slot] = other === 0 ? [w, sl[1]] : [sl[0], w];
-        live.current.slots = next;
-        setSlots(next);
-      }
-      want.current = { slot: other, ms };
-      setWaiting(other);
+      const slot = held >= 0 ? held : slotFor(sl, [act], w);
+      fill(slot, w, ms);
+      want.current = { slot, ms };
+      setWaiting(slot);
       if (!here) {
-        live.current.active = other;
-        setActive(other);
+        live.current.active = slot;
+        setActive(slot);
       }
     },
-    [clock, placeIn],
+    [clock, placeIn, fill],
   );
 
   /** A seek the viewer asked for: leaves Live mode unless it lands near the live end. */
@@ -194,7 +215,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const sceneReady = useCallback(
     (slot: number, s: ViewerScene | null) => {
       scenes.current[slot] = s;
-      setReady((r) => (slot === 0 ? [!!s, r[1]] : [r[0], !!s]));
+      setReady((r) => r.map((x, k) => (k === slot ? !!s : x)));
       if (!s) return;
       if (s.audio) setOwnerHeard(s.audio.ownerHeard);
       s.playback.setSpeed(live.current.speed);
@@ -203,7 +224,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         want.current = null;
         setWaiting(null);
         placeIn(s, w.ms);
-        scenes.current[1 - slot]?.playback.pause();
+        for (const [k, o] of scenes.current.entries()) if (k !== slot) o?.playback.pause();
         live.current.active = slot;
         setActive(slot);
         if (live.current.playing) s.playback.play();
@@ -217,10 +238,10 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     },
     [placeIn],
   );
-  const onScene0 = useCallback((s: ViewerScene | null) => sceneReady(0, s), [sceneReady]);
-  const onScene1 = useCallback((s: ViewerScene | null) => sceneReady(1, s), [sceneReady]);
+  const onScenes = useMemo(() => SLOTS.map((i) => (s: ViewerScene | null) => sceneReady(i, s)), [sceneReady]);
 
-  // The frame loop: the playhead follows the picture; the next window is built at half-way and swapped in at the end.
+  // The frame loop: the playhead follows the picture; the next window (and after a seek back, the one
+  // before) is built behind it once it plays, and swapped in at the end.
   useEffect(() => {
     let raf = 0;
     const loop = () => {
@@ -232,15 +253,23 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       const t = Math.min(d, sessionMsOf(s));
       clock.set(t);
       if (!on) return;
-      const nextW = playWindow(w.k + 1, d);
-      const other = 1 - act;
-      if (nextW && wantsNext(w, t) && !same(sl[other], nextW)) {
-        scenes.current[other] = null;
-        const next: [Slot, Slot] = other === 0 ? [nextW, sl[1]] : [sl[0], nextW];
-        live.current.slots = next;
-        setSlots(next);
+      // One built at a time, and only once the one on screen is drawing (they share the page's time).
+      const building = sl.some((x, k) => !!x && k !== act && !scenes.current[k]);
+      if (!building) {
+        const wanted = windowsAhead(w, t, d, backward.current);
+        const todo = wanted.find((x) => slotOf(sl, x) < 0);
+        // Never in place of the one on screen or another wanted one (the next, while the one before is built).
+        const slot = todo ? slotFor(sl, [act, ...wanted.map((x) => slotOf(sl, x))], todo) : -1;
+        if (todo && slot >= 0) fill(slot, todo);
       }
       const pb = s.playback;
+      // Into the next window's time with it built: over to it now, without waiting for this one to stop.
+      const nextW = playWindow(w.k + 1, d);
+      const nextAt = nextW ? slotOf(sl, nextW) : -1;
+      if (nextW && nextAt >= 0 && scenes.current[nextAt] && t >= nextW.from) {
+        seek(t);
+        return;
+      }
       if (!pb.playing() && pb.time() >= pb.duration - 2) {
         // The end of this window: on to whatever holds the next moment, or wait for a live session to grow.
         const after = playWindow(windowIndexAt(t + 1, d), d);
@@ -253,7 +282,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [clock, seek, sessionMsOf]);
+  }, [clock, seek, sessionMsOf, fill]);
 
   // A session still recording: its overview again every so often (longer, new stretches, moments and areas).
   useEffect(() => {
@@ -370,33 +399,68 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     }
   };
 
-  /** Every queued mark cut, then one video of them in the studio (the sequence draft it opens with). */
-  const openAll = async () => {
-    if (!marks.length) return;
+  /**
+   * Stretches cut, then one video of them in the studio (the sequence draft it opens with): the
+   * queued marks (a cut each), or the moments picked in Find moments (`shared`: neighbours share a
+   * cut, lib/studio/findMoments cutGroups, each still its own clip, named by its `label`).
+   */
+  const openStretches = async (list: (Mark & { label?: string })[], shared = false) => {
+    if (!list.length) return;
     setMsg(null);
     setBusy(true);
     const name = title.trim() || null;
+    const groups = shared ? cutGroups(list) : list.map((m) => ({ inMs: m.inMs, outMs: m.outMs, parts: [m] }));
     const ids: number[] = [];
-    for (const [i, m] of marks.entries()) {
-      const id = await cut(m, name ? (marks.length > 1 ? `${name} ${i + 1}` : name) : null);
+    for (const [i, g] of groups.entries()) {
+      if (groups.length > 1) setMsg(`Cutting ${i + 1} of ${groups.length}…`);
+      const id = await cut(g, name ? (groups.length > 1 ? `${name} ${i + 1}` : name) : g.parts.length === 1 ? (g.parts[0].label ?? null) : null);
       if (!id) break;
       ids.push(id);
     }
     setBusy(false);
-    if (ids.length !== marks.length) return;
-    const segments: Segment[] = ids.map((id, i) => ({
+    if (ids.length !== groups.length) return;
+    const parts = groups.flatMap((g, gi) => g.parts.map((m) => ({ m, from: g.inMs, id: ids[gi] })));
+    const segments: Segment[] = parts.map(({ m, from, id }, i) => ({
       replayId: id,
-      inMs: 0,
-      outMs: Math.max(600, marks[i].outMs - marks[i].inMs),
+      inMs: Math.max(0, m.inMs - from),
+      outMs: Math.max(600, m.outMs - from),
       effects: [],
       look: DEFAULT_LOOK,
       camera: 'game',
       hud: true,
       transition: i ? 'fade' : 'cut',
-      label: `${session.name}, ${sessionClock(marks[i].inMs)}`,
+      label: m.label ?? `${session.name}, ${sessionClock(m.inMs)}`,
     }));
     setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null });
     router.push(`/replay/${ids[0]}`);
+  };
+
+  /** Every queued mark cut, then one video of them in the studio; nothing marked, the minute up to the playhead (so the button always does something). */
+  const openAll = () => {
+    const t = clock.get();
+    const take = marks.length ? marks : [clampInOut(t - OPEN_DEFAULT_MS, t, dur, 'out')];
+    if (take[0].outMs <= take[0].inMs) return;
+    return openStretches(take);
+  };
+
+  /** The moments picked in Find moments, each cut as a clip of its own into Clips from this session; the keys cut. */
+  const cutEach = async (list: (Mark & { key: string; label: string })[]): Promise<string[]> => {
+    if (!list.length) return [];
+    setBusy(true);
+    const name = title.trim() || null;
+    const done: string[] = [];
+    for (const [i, m] of list.entries()) {
+      setMsg(`Cutting ${i + 1} of ${list.length}…`);
+      const id = await cut(m, name ? (list.length > 1 ? `${name} ${i + 1}` : name) : m.label);
+      if (!id) break;
+      done.push(m.key);
+    }
+    setBusy(false);
+    if (done.length === list.length) {
+      setMsg(`${done.length === 1 ? 'One clip' : `${done.length} clips`} made. ${done.length === 1 ? 'It is' : 'They are'} in Clips from this session.`);
+      setTitle('');
+    }
+    return done;
   };
 
   const del = async () => {
@@ -442,7 +506,18 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
           {slots.map((w, i) =>
             w ? (
               <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-                <Replay3DViewer key={`${w.from}-${w.to}`} id={0} src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`} fixture={false} bare autoplay={false} idle={i !== active} shareKey={`session:${session.id}`} onScene={i === 0 ? onScene0 : onScene1} />
+                <Replay3DViewer
+                  key={`${w.from}-${w.to}`}
+                  id={0}
+                  src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`}
+                  fixture={false}
+                  bare
+                  autoplay={false}
+                  idle={i !== active}
+                  shareKey={`session:${session.id}`}
+                  startAt={startMs + firstShown[i]}
+                  onScene={onScenes[i]}
+                />
               </div>
             ) : null,
           )}
@@ -454,50 +529,71 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         </main>
 
         <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
-          <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
-            {KINDS.map((k) => {
-              const on = kinds.has(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setKinds((s) => {
-                    const n = new Set(s);
-                    if (on) n.delete(k);
-                    else n.add(k);
-                    return n;
-                  })}
-                  className={`inline-flex h-6 items-center gap-1.5 rounded border px-1.5 text-[11px] ${on ? 'border-gold/50 text-foreground' : 'border-card-border text-text-dim'}`}
-                >
-                  <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: EVENT_COLOURS[k] }} />
-                  {k === 'hit' ? 'Big hits' : EVENT_LABELS[k]}
+          {finding ? (
+            <MomentFinder
+              moments={session.moments}
+              durationMs={dur}
+              busy={busy}
+              onSeek={userSeek}
+              onClose={() => setFinding(false)}
+              onPicked={setFound}
+              onOpenTogether={(list) => void openStretches(list, true)}
+              onCutEach={cutEach}
+            />
+          ) : (
+            <>
+              <div className="border-b border-card-border p-2">
+                <button type="button" className={`${toolBtn} w-full`} onClick={() => setFinding(true)} disabled={!session.moments.length} data-testid="session-find" title="Proposes stretches worth clipping from the whole session">
+                  <Icon name="sparkle" size={12} />
+                  Find moments to clip
                 </button>
-              );
-            })}
-          </div>
-          <ol className="min-h-0 flex-1 overflow-y-auto p-1">
-            {chapters.length > 1 &&
-              chapters.map((c, i) => (
-                <li key={`c${i}`}>
-                  <button type="button" onClick={() => userSeek(c.from)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-text-muted hover:bg-white/[0.04]">
-                    <Icon name="bookmark" size={10} className="shrink-0 text-gold/70" />
-                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                    <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.from)}</span>
-                  </button>
-                </li>
-              ))}
-            {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The timeline still holds the whole session.</li>}
-            {moments.slice(0, 500).map((m, i) => (
-              <li key={i}>
-                <button type="button" onClick={() => userSeek(m.at - 2_000)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04]">
-                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: EVENT_COLOURS[m.kind] }} />
-                  <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                  <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(m.at)}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
+              </div>
+              <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
+                {KINDS.map((k) => {
+                  const on = kinds.has(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setKinds((s) => {
+                        const n = new Set(s);
+                        if (on) n.delete(k);
+                        else n.add(k);
+                        return n;
+                      })}
+                      className={`inline-flex h-6 items-center gap-1.5 rounded border px-1.5 text-[11px] ${on ? 'border-gold/50 text-foreground' : 'border-card-border text-text-dim'}`}
+                    >
+                      <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: EVENT_COLOURS[k] }} />
+                      {k === 'hit' ? 'Big hits' : EVENT_LABELS[k]}
+                    </button>
+                  );
+                })}
+              </div>
+              <ol className="min-h-0 flex-1 overflow-y-auto p-1">
+                {chapters.length > 1 &&
+                  chapters.map((c, i) => (
+                    <li key={`c${i}`}>
+                      <button type="button" onClick={() => userSeek(c.from)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-text-muted hover:bg-white/[0.04]">
+                        <Icon name="bookmark" size={10} className="shrink-0 text-gold/70" />
+                        <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                        <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.from)}</span>
+                      </button>
+                    </li>
+                  ))}
+                {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The timeline still holds the whole session.</li>}
+                {moments.slice(0, 500).map((m, i) => (
+                  <li key={i}>
+                    <button type="button" onClick={() => userSeek(m.at - 2_000)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04]">
+                      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: EVENT_COLOURS[m.kind] }} />
+                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                      <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(m.at)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
           <section className="max-h-[40%] shrink-0 overflow-y-auto border-t border-card-border p-1" aria-label="Clips from this session" data-testid="session-cuts">
             <h2 className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">Clips from this session</h2>
             {cuts.length === 0 && <p className="px-2 pb-2 text-[11px] text-text-dim">None yet. Clip the last 30 s, 1 or 2 min from the playhead, or mark in and out.</p>}
@@ -520,7 +616,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       </div>
 
       <footer className="shrink-0 border-t border-card-border bg-brown-dark px-3 pb-3 pt-2">
-        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
+        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} found={found} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
@@ -590,9 +686,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </span>
             ))}
             <Input aria-label="Name for the clip" placeholder="Name it (optional)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="h-8 w-40 px-2 py-0 text-xs" />
-            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy || !marks.length} title={marks.length ? undefined : 'Mark in and out first'} data-testid="session-open">
+            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy} title={marks.length ? undefined : 'Opens the last minute; mark in and out to pick a stretch'} data-testid="session-open">
               <Icon name="scissors" size={13} />
-              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : 'Open in studio'}
+              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : marks.length ? 'Open in studio' : 'Open last minute in studio'}
             </button>
           </div>
         </div>
@@ -631,6 +727,7 @@ function Timeline({
   chapters,
   moments,
   marks,
+  found,
   pendingIn,
   loaded,
   onSeek,
@@ -642,6 +739,8 @@ function Timeline({
   chapters: Chapter[];
   moments: SessionView['moments'];
   marks: Mark[];
+  /** Picked in Find moments. */
+  found: Mark[];
   pendingIn: number | null;
   loaded: Slot[];
   onSeek: (ms: number) => void;
@@ -703,6 +802,9 @@ function Timeline({
       <span aria-hidden className="absolute bottom-4 left-0 top-6 bg-gold/25" style={{ width: pct(t) }} />
       {marks.map((m, i) => (
         <span key={i} aria-hidden className="absolute bottom-0 top-4 border-x-2 border-gold bg-gold/15" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} />
+      ))}
+      {found.map((m, i) => (
+        <span key={`f${i}`} aria-hidden className="absolute bottom-0 top-4 border-x border-dashed border-gold/70 bg-gold/10" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} data-testid="session-found" />
       ))}
       {pendingIn != null && <span aria-hidden className="absolute bottom-0 top-4 w-0.5 bg-gold" style={{ left: pct(pendingIn) }} />}
       {moments.map((m, i) => (

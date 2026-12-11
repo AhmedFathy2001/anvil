@@ -125,7 +125,9 @@ export default function HudOverlay({
         el.width = w;
         el.height = h;
       }
-      const wv = worldRef.current?.() ?? undefined;
+      const w0 = worldRef.current?.() ?? undefined;
+      // Plugin overlays switched off: no Player Indicators names on the minimap either.
+      const wv = w0 && !pluginsRef.current && w0.names?.length ? { ...w0, names: undefined } : w0;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
       const pluginsNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;

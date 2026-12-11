@@ -16,6 +16,7 @@ import type { InstanceTemplate } from './instance';
 import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
+import { replacedSlots } from './three/dynamicLocs';
 import { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
@@ -35,6 +36,8 @@ export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
 export { GameCamera } from './three/gameCamera';
 export { clickSpot, freePointer, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
+export { minimapNames, playersTimeline } from './overlays/players';
+export { pluginTimeline } from './overlays/parse';
 
 /** A v1 scene replay as /api/replays/:id answers it (lib/clipReplay has the field order). */
 export interface Replay3D {
@@ -54,6 +57,8 @@ export interface Replay3DView {
   plane: number;
   /** Where each texture sits in the map's texture array (for building the map again). */
   layerOf: Parameters<typeof buildSceneGeometry>[3];
+  /** Map loc slots the replay's own locs take at some tick (kept apart from the map mesh: three/dynamicLocs). */
+  replaced?: ReadonlySet<string>;
 }
 
 /** Every texture whose sprites were fetched (prefetch fetched those the scene and its models use). */
@@ -64,13 +69,22 @@ function fetchedTextureIds(cache: ReplayCache): number[] {
 }
 
 /** Builds the map for `bounds` and a renderer on `canvas` showing it. Call after prefetchScene. */
-export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, needs: SceneNeeds, bounds: SceneBounds, instance: InstanceTemplate | null = null): Replay3DView {
+/** `frames`: the replay's (its locs that come and go replace the map's own: replacedSlots). */
+export function mountReplay3D(
+  canvas: HTMLCanvasElement,
+  cache: ReplayCache,
+  needs: SceneNeeds,
+  bounds: SceneBounds,
+  instance: InstanceTemplate | null = null,
+  frames?: readonly (readonly unknown[])[],
+): Replay3DView {
   const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
   cache.setInstance(instance);
-  const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf);
+  const replaced = frames ? replacedSlots(cache, frames) : undefined;
+  const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf, replaced);
   const renderer = new ReplayRenderer(canvas);
   renderer.setMap(map, tex, cache.textures);
-  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf };
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
 }
 
 /**
@@ -80,7 +94,7 @@ export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, nee
 export function showInstance(view: Replay3DView, t: InstanceTemplate | null): boolean {
   if ((view.cache.instance?.key ?? null) === (t?.key ?? null)) return false;
   view.cache.setInstance(t);
-  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf);
+  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf, view.replaced);
   view.renderer.replaceMap(view.map);
   return true;
 }
@@ -112,9 +126,11 @@ export function followAreas(
   view: Replay3DView,
   places: { areas: readonly SceneArea[]; byTick: readonly number[] },
   playback: { onTick(cb: (tick: number) => void): () => void },
+  /** The place the map was built for (mountReplay3D). */
+  shownFirst: number,
   changed: () => void,
 ): () => void {
-  let shown = 0;
+  let shown = shownFirst;
   return playback.onTick((tick) => {
     const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
     const at = places.byTick[i] ?? 0;
@@ -128,7 +144,7 @@ export function followAreas(
     shown = at;
     view.cache.setInstance(t);
     view.plane = area.needs.area.plane;
-    view.map = buildSceneGeometry(view.cache, area.bounds, view.plane, view.layerOf);
+    view.map = buildSceneGeometry(view.cache, area.bounds, view.plane, view.layerOf, view.replaced);
     view.renderer.replaceMap(view.map);
     changed();
   });

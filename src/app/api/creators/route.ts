@@ -59,5 +59,5 @@ export async function POST(request: Request) {
   });
   track('creator.created', { clanId: result.clanId, userId: session.userId });
 
-  return NextResponse.json({ ok: true, slug: result.slug, next: clanPathOf({ slug: result.slug, kind: 'creator' }, '/admin/events/first') });
+  return NextResponse.json({ ok: true, slug: result.slug, next: clanPathOf({ slug: result.slug, kind: 'creator' }, '/admin/events/new') });
 }

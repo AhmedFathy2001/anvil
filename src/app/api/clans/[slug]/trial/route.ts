@@ -1,0 +1,61 @@
+import { NextResponse } from 'next/server';
+import { verifyUser } from '@/lib/auth';
+import { isBannedFromClan } from '@/lib/clanBans';
+import { resolveClanBySlug } from '@/lib/clanContext';
+import { mayAddressClan } from '@/lib/clanAddress';
+import { loadSheet, myTrials, saveDraft, startTrial, trialCharacters, withdrawTrial } from '@/lib/clanTrialsDb';
+import { rateLimitByKey } from '@/lib/rate-limit';
+
+/**
+ * A trial to join this clan, for the person signed in (lib/clanTrials).
+ *
+ * Addressed by slug, like /api/clans/[slug]/apply: an applicant isn't in the clan yet, so this is a
+ * platform route. GET: the clan's sheet and the person's trials. POST: start / save / submit /
+ * withdraw, on their own characters only.
+ */
+export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  const clan = await resolveClanBySlug((await params).slug);
+  if (!clan || clan.platformHidden) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const sheet = await loadSheet(clan.id);
+  if (!sheet.on) return NextResponse.json({ on: false });
+  const session = await verifyUser();
+  const mine = session?.playerId != null ? await myTrials(clan.id, session.playerId) : [];
+  return NextResponse.json({ on: true, clanName: clan.name, sheet, signedIn: !!session?.playerId, mine });
+}
+
+export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
+  if (request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Not allowed from another site.' }, { status: 403 });
+  const session = await verifyUser();
+  if (!session?.userId || session.playerId == null) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
+  const clan = await resolveClanBySlug((await params).slug);
+  if (!clan || clan.platformHidden) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  const limit = await rateLimitByKey('clan-trial', String(session.userId), { limit: 60, windowMs: 60_000 });
+  if (!limit.ok) return NextResponse.json({ error: 'Slow down a little.' }, { status: 429 });
+  if (await isBannedFromClan(clan.id, session.playerId)) return NextResponse.json({ error: 'This clan isn’t taking a trial from you.' }, { status: 403 });
+  const b = await request.json().catch(() => null);
+  // The same bar as applying (api/clans/[slug]/apply): their own characters that came in by a real
+  // path, at a clan they may address at all (members-only and hidden clans included).
+  const own = (await trialCharacters(session.playerId)).map((a) => a.id);
+  if (!(await mayAddressClan({ clanId: clan.id, playerId: session.playerId, userId: session.userId }))) {
+    return NextResponse.json({ error: 'This clan isn’t taking a trial from you.' }, { status: 403 });
+  }
+
+  switch (b?.action) {
+    case 'start': {
+      if (!(await loadSheet(clan.id)).on) return NextResponse.json({ error: 'This clan isn’t taking trials right now.' }, { status: 400 });
+      if (!Number.isInteger(b.accountId) || !own.includes(b.accountId)) return NextResponse.json({ error: 'Pick one of your characters.' }, { status: 400 });
+      return NextResponse.json({ ok: true, trialId: await startTrial(clan.id, b.accountId, session.userId) });
+    }
+    case 'save':
+    case 'submit': {
+      if (!Number.isInteger(b.trialId)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+      const out = await saveDraft(clan.id, b.trialId, own, { entries: b.entries, note: b.note, submit: b.action === 'submit' });
+      return out.ok ? NextResponse.json({ ok: true }) : NextResponse.json({ error: out.problems.join(' '), problems: out.problems }, { status: 400 });
+    }
+    case 'withdraw': {
+      if (!Number.isInteger(b.trialId)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+      return (await withdrawTrial(clan.id, b.trialId, own)) ? NextResponse.json({ ok: true }) : NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
+  }
+  return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+}
