@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { motionTracks, pointerAt, viewOnTrack } from '../src/lib/replay3d/gameView.ts';
+import { clientFrames, motionTracks, pointerAt, viewOnTrack } from '../src/lib/replay3d/gameView.ts';
 
 // Two ticks 600 ms apart (wall clock and timeline); between them the client turned the camera and moved the mouse.
 const frames = [
@@ -44,4 +44,30 @@ test('spam clicks: one cross, restarted at the newest click (the client keeps on
   assert.deepEqual(pointerAt([], clicks, 160)!.crosses, [{ x: 40, y: 40, red: true, age: 10 }]);
   assert.deepEqual(pointerAt([], clicks, 300)!.crosses, [{ x: 70, y: 70, red: false, age: 120 }]);
   assert.equal(pointerAt([], clicks, 600), null);
+});
+
+test('compact tapes (mv version 2) read as the same client frames, with their own frame times', () => {
+  const s1 = [8400, 2400, 600, 1000, 2000, -300, 100, 200, 0, 3000, 4000, 1024, 808, 2];
+  // Version, then: mask (all but 8), 300 ms after the tick, 16.7 ms long, the fields; then only yaw and mouseX changed.
+  const all = 0x3eff;
+  const mv = [2, all, 3000, 167, 8400, 2400, 600, 1000, 2000, -300, 100, 200, 3000, 4000, 1024, 808, 2, 1 | (1 << 6), 3200, 200, 40, 5];
+  const got = clientFrames(mv);
+  assert.deepEqual(got[0], { s: [...s1.slice(0, 8), 300, ...s1.slice(9)], frameMs: 16.7 });
+  assert.deepEqual(got[1].s, [8440, 2400, 600, 1000, 2000, -300, 105, 200, 320, 3000, 4000, 1024, 808, 2]);
+  assert.equal(got[1].frameMs, 20);
+  // Older tapes read as they were.
+  assert.deepEqual(clientFrames([[1, 2, 3, 4, 5, 6, 7, 8, 9]]), [{ s: [1, 2, 3, 4, 5, 6, 7, 8, 9] }]);
+  // A cut-short record stops the read, never a shifted field.
+  assert.equal(clientFrames([2, all, 10, 10, 1, 2]).length, 0);
+});
+
+test('compact tapes: each frame goes on screen when the tape says the frame before it was drawn, not a guessed 50 ms', () => {
+  // A still camera for 290 ms, then one 10 ms frame turns it (an older tape would ease over 50 ms).
+  const mv = [2, 1 | 2 | 4, 3000, 100, 8400, 2400, 600];
+  const m = motionTracks([frames[0], [1600, 0, [], [], [], { cam: [8400, 2400, 600, 900, 500, 0, 0, 0], mv }]], times);
+  const v = m.views.find((x) => x.t === 300)!;
+  assert.equal(v.from, 290);
+  assert.equal(v.exact, true);
+  assert.equal(viewOnTrack(m.views, 285).yaw, 1000, 'held up to the frame before');
+  assert.equal(viewOnTrack(m.views, 295).yaw, 1025, 'halfway over its own 10 ms');
 });
