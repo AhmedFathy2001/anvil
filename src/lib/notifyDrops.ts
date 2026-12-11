@@ -5,6 +5,7 @@ import type { GuaranteedDrops } from '@/lib/dropFacts';
 import { bossKeyForSource } from '@/lib/itemHunt';
 import { dropSourcesFor } from '@/lib/itemObtain';
 import { rollTableFor } from '@/lib/rollTables';
+import { baseFightName } from '@/lib/separateFights';
 import { DROP_MINIMUMS, dropGates, hookGates, modeGate, type ClanDropSettings, type DropGates, type HookDropFilter, type NotifyPrefs } from '@/lib/notifyPrefs';
 
 /**
@@ -336,8 +337,10 @@ export function enrichNotable(facts: Record<string, unknown>, look: NotableLooku
   let sourceKind = text(facts.sourceKind);
   if (!source && facts.notable === 'unlock') {
     const ids = id != null ? [id] : look.idsOf?.(name.toLowerCase()) ?? [];
-    // One monster's wiki variants ("Vorkath#Post-quest") are one source.
-    const sources = new Set(ids.flatMap((i) => dropSourcesFor(i, Infinity)).map((s) => s.split('#')[0].trim()));
+    // One monster's wiki variants ("Vorkath#Post-quest") are one source, and so is its awakened
+    // fight: an unlock line names the item, not the kill, so it is credited to the boss (and its
+    // ordinary rate and count) rather than to neither.
+    const sources = new Set(ids.flatMap((i) => dropSourcesFor(i, Infinity)).map((s) => baseFightName(s.split('#')[0])));
     if (sources.size === 1) {
       [source] = sources;
       sourceKind = 'npc';
@@ -354,7 +357,8 @@ export function enrichNotable(facts: Record<string, unknown>, look: NotableLooku
   }
   // A vestige's listed rate is for the whole item, which lands on the third hidden roll
   // (lib/rollTables): the luck maths needs to know, or a low count reads far too ordinary.
-  const rolls = rollTableFor(source);
+  // The awakened fight runs the same vestige cadence as the boss it belongs to.
+  const rolls = rollTableFor(baseFightName(source));
   if (rolls && rolls.rollsPerVestige > 1 && (rolls.vestigeItemId === id || rolls.vestigeName.toLowerCase() === name.toLowerCase())) {
     out.rateRolls = rolls.rollsPerVestige;
   }

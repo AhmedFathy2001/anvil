@@ -15,6 +15,7 @@ import npcDrops from '@/data/npcDrops.json';
 import raidRewards from '@/data/raidRewards.json';
 import { PET_GROUPS } from '@/lib/petGroups';
 import { clogMinorIds } from '@/lib/clogMinor';
+import { isSeparateFight } from '@/lib/separateFights';
 import type { MatchItem } from '@/lib/taskMatch';
 
 let monsterIds: Set<number> | null = null;
@@ -73,7 +74,7 @@ export function isMonsterDrop(id: number): boolean {
 }
 
 let sourcesByItem: Map<number, { npc: string; d: number }[]> | null = null;
-/** The monsters that drop an item, likeliest first (lowest 1-in-N). */
+/** The monsters that drop an item, likeliest first (lowest 1-in-N), awakened fights after the rest. */
 export function dropSourcesFor(id: number, limit = 6): string[] {
   if (!sourcesByItem) {
     sourcesByItem = new Map();
@@ -87,7 +88,10 @@ export function dropSourcesFor(id: number, limit = 6): string[] {
       }
     }
   }
-  return (sourcesByItem.get(id) ?? []).slice().sort((a, b) => a.d - b.d).slice(0, limit).map((s) => s.npc);
+  // A boss's awakened fight rolls the same uniques three times as often: ranked purely by rate it
+  // would push the ordinary bosses (the ones people actually farm) off a short list.
+  const rank = (npc: string) => (isSeparateFight(npc) ? 1 : 0);
+  return (sourcesByItem.get(id) ?? []).slice().sort((a, b) => rank(a.npc) - rank(b.npc) || a.d - b.d).slice(0, limit).map((s) => s.npc);
 }
 
 export interface ItemObtainInfo {

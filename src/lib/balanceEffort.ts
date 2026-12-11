@@ -27,6 +27,7 @@ import { expectedKillsForAll, itemChance } from '@/lib/dropOdds';
 import { clogTileGroups, clogTileItemIds, clogTileSpec } from '@/lib/clogTiles';
 import { clogItemNames } from '@/lib/clogDataset';
 import { boardActivityKeys } from '@/lib/draftCoverage';
+import { baseFightName, isSeparateFight } from '@/lib/separateFights';
 
 export type Triplet = [number, number, number]; // fast, average, slow
 export type Floor = 'anyone' | 'mid' | 'high' | 'elite';
@@ -379,6 +380,12 @@ function sourceNames(source: DropSource): string[] {
   return [source.source, source.bossKey, boss?.label, ...(boss?.aliases ?? [])].filter((s): s is string => !!s);
 }
 
+/** An awakened fight is timed as the boss it belongs to, not as an unknown mob. */
+function killNames(source: DropSource): string[] {
+  const names = sourceNames(source);
+  return isSeparateFight(source.source) ? [...names, baseFightName(source.source)] : names;
+}
+
 function sourceAllowed(source: DropSource, restrict: string[] | null): boolean {
   if (!restrict || restrict.length === 0) return true;
   const candidates = new Set(sourceNames(source).map(normName));
@@ -394,7 +401,13 @@ function sourcesForItem(
   return resolveDrops(itemId, raidConfig).filter((source) =>
     // An explicit balance mode is intentionally separate from RuneLite's source name. For example,
     // tracking still receives "Tombs of Amascut" while balancing may pin the Expert table.
-    raidConfig?.mode && source.bossKey === raidConfig.mode ? true : sourceAllowed(source, restrict),
+    raidConfig?.mode && source.bossKey === raidConfig.mode
+      ? true
+      : // An awakened fight (three times the rate, an awakener's orb per kill) is only the route
+        // when the tile names it; otherwise it would price every DT2 unique as the cheap option.
+        isSeparateFight(source.source) && !(restrict && restrict.length > 0)
+        ? false
+        : sourceAllowed(source, restrict),
   );
 }
 
@@ -530,7 +543,7 @@ function killTripletForDropSource(
   source: DropSource,
   raidConfig?: TileRaidEffortConfig | null,
 ): KillTriplet {
-  const names = sourceNames(source);
+  const names = killNames(source);
   const bossLike = !!source.bossKey || names.some((name) => BOSS_NAMES.has(normName(name)));
   // Most rows in npcDrops are ordinary monsters. Treating every unknown source as a boss made an
   // abyssal-demon drop cost 140 seconds per kill while a kill tile used 16 seconds for that same

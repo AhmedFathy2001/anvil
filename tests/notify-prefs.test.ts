@@ -251,6 +251,26 @@ test('a notable unlock gets its one source, the rate and the site kill count', (
   assert.equal(byName.kcAbout, undefined);
 });
 
+test('an awakened DT2 kill gets the awakened rate and its own count; an ordinary kill keeps the ordinary rate', () => {
+  const vestige = { id: 28281, name: 'Magus vestige', qty: 1 };
+  const virtus = { id: 26241, name: 'Virtus mask', qty: 1 };
+  assert.ok(Math.abs((dropRarity('npc', 'Duke Sucellus', vestige, noNames) as number) - 1 / 720) < 1e-12);
+  assert.ok(Math.abs((dropRarity('npc', 'Duke Sucellus (awakened)', vestige, noNames) as number) - 1 / 240) < 1e-12);
+  assert.ok(Math.abs((dropRarity('npc', 'Duke Sucellus', virtus, noNames) as number) - 1 / 2160) < 1e-12);
+  assert.ok(Math.abs((dropRarity('npc', 'Leviathan (awakened)', virtus, noNames) as number) - 1 / 768) < 1e-12);
+
+  const asked: string[] = [];
+  const loot = { notable: 'loot', source: 'Duke Sucellus (awakened)', sourceKind: 'npc', kc: 12, items: [{ ...vestige, value: 0 }] };
+  const out = enrichNotable(loot, { nameOf: noNames, siteKc: (key) => (asked.push(key), 900) });
+  assert.ok(Math.abs((out.dropRate as number) - 1 / 240) < 1e-12);
+  assert.equal(out.rateRolls, 3); // same vestige cadence as the ordinary fight
+  assert.equal(out.kc, 12); // the awakened count the plugin sent, never the ordinary boss's
+  // No count sent: the hiscores carry no awakened row, so nothing is borrowed from the ordinary boss.
+  const bare = enrichNotable({ ...loot, kc: null }, { nameOf: noNames, siteKc: (key) => (asked.push(key), 900) });
+  assert.equal(bare.kc, null);
+  assert.deepEqual(asked, []);
+});
+
 test('a notable unlock with several sources, or none, stays as it was', () => {
   // Abyssal whip: several monsters drop it.
   const whip = { notable: 'unlock', items: [{ id: 4151, name: 'Abyssal whip', qty: 1, value: 0 }] };
