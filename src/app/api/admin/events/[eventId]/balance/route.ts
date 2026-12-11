@@ -2,18 +2,14 @@ import { NextResponse } from 'next/server';
 import { eventForRequest } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
 import { db } from '@/db';
-import { getSetting } from '@/lib/settings';
-import { eventParticipants, eventSignups, events, teams, tiles } from '@/db/schema';
+import { events } from '@/db/schema';
 import { eventBoardTiles } from '@/lib/comboSql';
-import { and, count, eq, isNotNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { verifyTileEditorForEvent } from '@/lib/auth';
 import { analyzeEffort } from '@/lib/balanceEffort';
-import { capabilityShares, type CapabilityShares } from '@/lib/capabilityPool';
+import { effortOptionsFor } from '@/lib/eventEffort';
 import { boardActivityKeys } from '@/lib/draftCoverage';
 import { BOSSES } from '@/lib/constants';
-import { isPointsMode } from '@/lib/utils';
-import { BALANCE_RATES_SETTING_KEY } from '@/lib/balanceRates';
-import { RAID_LUCK_SETTING_KEY } from '@/lib/raidLuck';
 import { tileBalanceRevision } from '@/lib/tileBalanceRevision';
 import { unobtainableItems } from '@/lib/dropSourceCheck';
 import { dropVariants } from '@/lib/dropVariants';
@@ -50,62 +46,10 @@ export async function GET(
   // Board cells only — combo parts (lib/combo) carry no points of their own.
   const eventTiles = await db.query.tiles.findMany({ where: eventBoardTiles(eId) });
 
-  let ratesOverride: unknown = null;
-  let raidRatesOverride: unknown = null;
-  const [stored, storedRaidRates] = await Promise.all([
-    getSetting(clan.id, BALANCE_RATES_SETTING_KEY),
-    getSetting(clan.id, RAID_LUCK_SETTING_KEY),
-  ]);
-  if (stored) {
-    try {
-      ratesOverride = JSON.parse(stored);
-    } catch {
-      /* malformed overrides are ignored — defaults still apply */
-    }
-  }
-  if (storedRaidRates) {
-    try {
-      raidRatesOverride = JSON.parse(storedRaidRates);
-    } catch {
-      /* malformed overrides are ignored — defaults still apply */
-    }
-  }
-
-  // Event window for the realizability (lottery) classification — falls back to the model's
-  // default when dates aren't set yet at authoring time.
-  const eventDays =
-    event.startDate && event.endDate
-      ? Math.max(1, Math.round((Date.parse(event.endDate) - Date.parse(event.startDate)) / 86_400_000))
-      : null;
-
-  // Players per team: a team-tracked XP/KC goal is fed by every member at once. Before the draft
-  // there are no placed players, so approved sign-ups over the planned teams stand in.
-  const [teamCount, placed, approved] = await Promise.all([
-    db.select({ n: count() }).from(teams).where(eq(teams.eventId, eId)),
-    db.select({ n: count() }).from(eventParticipants).where(and(eq(eventParticipants.eventId, eId), isNotNull(eventParticipants.teamId))),
-    db.select({ n: count() }).from(eventSignups).where(and(eq(eventSignups.eventId, eId), eq(eventSignups.status, 'approved'))),
-  ]);
-  const nTeams = teamCount[0]?.n ?? 0;
-  const players = (placed[0]?.n ?? 0) || (approved[0]?.n ?? 0);
-  const teamSize = nTeams > 0 && players > 0 ? players / nTeams : null;
-
-  // Who it's priced for: the sign-up pool, else the clan, else the curated floors (lib/capabilityPool).
-  // Best-effort: a read hiccup prices on the floors rather than failing the audit.
-  let capability: CapabilityShares = { pricedFor: 'baseline', population: 0, shares: new Map() };
-  try {
-    capability = await capabilityShares(clan.id, eId, boardActivityKeys(eventTiles));
-  } catch {
-    /* advisory */
-  }
-
-  const report = analyzeEffort(eventTiles, {
-    pointsMode: isPointsMode(event.scoringMode),
-    ratesOverride,
-    raidRatesOverride,
-    eventDays,
-    teamSize,
-    capabilityShares: new Map([...capability.shares].map(([k, v]) => [k, v.share])),
-  });
+  // The clan's rate overrides, the event's length, team size and who can do what: shared with the
+  // difficulty words a game-mode board shows (lib/eventEffort).
+  const { opts, capability } = await effortOptionsFor(event, clan.id, eventTiles);
+  const report = analyzeEffort(eventTiles, opts);
 
   // Drop tiles restricted to a monster that doesn't drop the item can never complete — and neither
   // can one asking for the wrong variant of a drop (a charged Tumeken's shadow, when the chest gives

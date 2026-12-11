@@ -64,6 +64,8 @@ export async function GET(
     id: event.id,
     name: event.name,
     boardSize: event.boardSize,
+    // A classic grid's columns when it isn't square (lib/gridDims); absent = square.
+    ...(event.boardCols != null ? { boardCols: event.boardCols } : {}),
     startDate: event.startDate,
     endDate: event.endDate,
     forceEndedAt: event.forceEndedAt,

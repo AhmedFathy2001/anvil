@@ -11,7 +11,8 @@ import { competeStandings } from '@/lib/competeSettle';
 import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import type { TerritoryRules } from '@/lib/gameModes/rules';
 import { recentGameModeLog, suggestionTallies, teamVoice, type SuggestionTally } from '@/lib/gameModes/common';
-import { TERRITORY_HOW_TO_PLAY, areasHeld, canAttack, heldByTeam, incomePerHour, regionTiles, territoryPoints } from '@/lib/gameModes/territory';
+import { type TerritoryAwards, TERRITORY_HOW_TO_PLAY, areasHeld, canAttack, heldByTeam, incomePerHour, regionTiles, regionWorth, territoryAwards, territoryPoints } from '@/lib/gameModes/territory';
+import { deriveTileIcon } from '@/lib/tileIcons';
 import { AREAS, REGIONS, regionName, type RegionKey } from '@/lib/gameModes/territoryMap';
 import { tilesForViewer } from '@/lib/tilesForViewer';
 import { db } from '@/db';
@@ -30,6 +31,10 @@ export interface TerritoryRegionView {
   tileLabel: string | null;
   /** How the tile is won: "Fastest", "Most". */
   measure: string | null;
+  /** The challenge's icon (lib/tileIcons), through our image cache. Null before the board is revealed. */
+  icon: string | null;
+  /** Points an hour it earns its holder. */
+  worth: number;
   /** The holder now. Null = unclaimed, or hidden by the curtain (see `hidden`). */
   holderTeamId: number | null;
   hidden: boolean;
@@ -41,6 +46,11 @@ export interface TerritoryRegionView {
   best: { teamId: number; words: string; by: string | null } | null;
   /** The viewer team's own best. */
   mine: { words: string; by: string | null } | null;
+  /**
+   * While it runs: the best visible result of a team that could take it from its holder, and how far
+   * behind the holder's result it is ("9 kills"). Null when unclaimed, hidden or nobody is pressing.
+   */
+  challenger: { teamId: number; words: string; by: string | null; behind: string | null } | null;
   /** Visible teams that may attack it now (the holder included). */
   attackers: number[];
   /** Can the viewer's team take it now. */
@@ -75,6 +85,8 @@ export interface TerritoryView {
   focus: { region: RegionKey | null; suggestions: SuggestionTally[] } | null;
   homeSuggestions: SuggestionTally[] | null;
   feed: { id: number; kind: string; text: string; at: string; teamId: number | null }[];
+  /** After the end: the recap's awards, from the hold history. */
+  awards: TerritoryAwards | null;
 }
 
 async function names(ids: number[]): Promise<Map<number, string>> {
@@ -118,13 +130,14 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
   // measure) only from the tiles this viewer may see: nothing before the board is revealed.
   const shownTiles = await tilesForViewer(event, tileRows);
   const labelOf = new Map(shownTiles.map((t) => [t.id, t.label]));
+  const iconOf = new Map(shownTiles.map((t) => [t.id, deriveTileIcon(t)]));
   const competeOf = new Map(shownTiles.map((t) => [t.id, t.compete]));
   const measureOf = (m: unknown) => (isCompeteMeasure(m) ? COMPETE_LABEL[m] : null);
   const holdings = holdingsOf(holds);
   const held = heldByTeam(holdings);
   const homeOf = new Map(homes.map((h) => [h.regionKey, h.teamId]));
   const homeByTeam = new Map(homes.map((h) => [h.teamId, h.regionKey as RegionKey]));
-  const playerIds = standings.flatMap((t) => t.standings.slice(0, 1).concat(t.standings.filter((s) => s.teamId === myTeam)).map((s) => s.playerId).filter((p): p is number => p != null));
+  const playerIds = standings.flatMap((t) => t.standings.filter((s) => visible(s.teamId)).map((s) => s.playerId).filter((p): p is number => p != null));
   const who = await names([...new Set(playerIds)]);
   const myHeld = myTeam != null ? held.get(myTeam) ?? new Set<string>() : new Set<string>();
 
@@ -138,6 +151,20 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
     const mine = myTeam != null ? tile?.standings.find((s) => s.teamId === myTeam) : undefined;
     const openHold = holds.find((h) => h.regionKey === r.key && h.toAt == null);
     const live = phase === 'live';
+    // Who is pressing the holder: the best visible result of a team allowed to take it.
+    const held0 = show && holder != null ? tile?.standings.find((s) => s.teamId === holder) : undefined;
+    const press = live && show && holder != null
+      ? seen.find((s) => s.teamId !== holder && canAttack(r.key, held.get(s.teamId) ?? new Set(), rules.attack))
+      : undefined;
+    const gapMeasure = tile && tile.measure !== 'score';
+    const challenger = press && tile
+      ? {
+          teamId: press.teamId,
+          words: standingWords(tile, press.value),
+          by: press.playerId != null ? who.get(press.playerId) ?? null : null,
+          behind: held0 && gapMeasure ? standingWords(tile, Math.abs(held0.value - press.value)) : null,
+        }
+      : null;
     return {
       key: r.key,
       name: r.name,
@@ -145,12 +172,15 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
       tileId,
       tileLabel: tileId != null ? labelOf.get(tileId) ?? null : null,
       measure: measureOf(tileId != null && labelOf.has(tileId) ? tile?.measure ?? competeOf.get(tileId) : null),
+      icon: tileId != null ? iconOf.get(tileId) ?? null : null,
+      worth: regionWorth(r.key, rules),
       holderTeamId: show ? holder : null,
       hidden: !show,
       since: show && openHold ? openHold.fromAt : null,
       homeTeamId: homeOf.get(r.key) ?? null,
       best: best && tile ? { teamId: best.teamId, words: standingWords(tile, best.value), by: best.playerId != null ? who.get(best.playerId) ?? null : null } : null,
       mine: mine && tile ? { words: standingWords(tile, mine.value), by: mine.playerId != null ? who.get(mine.playerId) ?? null : null } : null,
+      challenger,
       attackers: live ? teamIds.filter((t) => visible(t) && (holder === t || canAttack(r.key, held.get(t) ?? new Set(), rules.attack))) : [],
       canAttack: live && myTeam != null && (holder === myTeam || canAttack(r.key, myHeld, rules.attack)),
     };
@@ -199,7 +229,7 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
     startAt: startMs != null ? new Date(startMs).toISOString() : null,
     endAt: endMs != null ? new Date(endMs).toISOString() : null,
     now: new Date(nowMs).toISOString(),
-    rules: { flip: rules.flip, homes: rules.homes, attack: rules.attack, pointsPerHour: rules.pointsPerHour, areaBonus: rules.areaBonus },
+    rules: { flip: rules.flip, homes: rules.homes, attack: rules.attack, pointsPerHour: rules.pointsPerHour, regionWorth: rules.regionWorth, areaBonus: rules.areaBonus },
     howTo: TERRITORY_HOW_TO_PLAY,
     curtain: scope.hidden && !staff ? standingsHiddenNotice(scope) : null,
     regions,
@@ -212,5 +242,8 @@ export async function territoryView(event: EventRow, rules: TerritoryRules, nowM
     focus,
     homeSuggestions,
     feed,
+    awards: phase === 'ended' && startMs != null && endMs != null
+      ? territoryAwards(holds.map((h) => ({ regionKey: h.regionKey, teamId: h.teamId, fromMs: tsMs(h.fromAt) ?? startMs, toMs: tsMs(h.toAt) })), { startMs, endMs }, (t) => visible(t))
+      : null,
   };
 }

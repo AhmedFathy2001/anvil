@@ -358,10 +358,14 @@ export interface SnakesView {
     swapAtMs: number | null;
     rings: number;
     finished: boolean;
+    /** Shortcuts the team has taken, and skulls that knocked it back (against rules.shortCap / skullCap). */
+    shortcuts: number;
+    knocked: number;
   } | null;
   rules: Pick<SnakesRules, 'shortUse' | 'shortCap' | 'skullUse' | 'skullCap' | 'ring' | 'finish' | 'roll' | 'stuckHours' | 'endOnFinish'>;
   staff: boolean;
-  feed: { id: number; kind: string; text: string; at: string }[];
+  /** step: the step the line is about (a jump's square for a shortcut or skull), when it names one. */
+  feed: { id: number; kind: string; text: string; at: string; step: number | null }[];
 }
 
 export async function snakesView(event: EventRow, rules: SnakesRules, person: { userId: number | null; playerId: number | null }, scope: StandingsScope, nowMs: number): Promise<SnakesView> {
@@ -429,11 +433,13 @@ export async function snakesView(event: EventRow, rules: SnakesRules, person: { 
       swapAtMs: st?.swapAtMs ?? null,
       rings: row?.rings ?? 0,
       finished: !!row?.finishedAt,
+      shortcuts: uses.filter((u) => u.teamId === myTeam && u.kind === 'shortcut').length,
+      knocked: uses.filter((u) => u.teamId === myTeam && u.kind === 'knocked').length,
     };
   }
 
   const hiddenIds = new Set(rows.filter((r) => !canSeeTeamProgress(scope, r.teamId)).map((r) => r.teamId));
-  const feed = rawFeed.filter((f) => f.teamId == null || !hiddenIds.has(f.teamId)).map((f) => ({ id: f.id, kind: f.kind, text: f.text, at: f.at }));
+  const feed = rawFeed.filter((f) => f.teamId == null || !hiddenIds.has(f.teamId)).map((f) => ({ id: f.id, kind: f.kind, text: f.text, at: f.at, step: f.subject != null && /^\d+$/.test(f.subject) ? Number(f.subject) : null }));
   return {
     nowMs, steps: road.steps, started, ended, startMs, road: roadView, teams, hiddenTeams: Math.max(0, teamRows.length - teams.length), viewer,
     rules: { shortUse: rules.shortUse, shortCap: rules.shortCap, skullUse: rules.skullUse, skullCap: rules.skullCap, ring: rules.ring, finish: rules.finish, roll: rules.roll, stuckHours: rules.stuckHours, endOnFinish: rules.endOnFinish },

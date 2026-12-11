@@ -9,14 +9,16 @@ import { CYCLE_MS, type SeqTiming } from '../actors';
 import type { ReplayCache } from '../cache';
 import type { ContourGroundInfo } from '../rs/config/loctype/LocModelLoader';
 import { iconModel, iconSpec } from '../hud/itemIcon';
-import type { DynamicLoc, GroundItem } from '../planner';
+import { Model } from '../rs/model/Model';
+import { LocEntity } from '../rs/scene/entity/LocEntity';
+import { parseDynamicLocs, type DynamicLoc, type GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
 import { LEVELLED } from './culling';
-import { mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
+import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
-/** `frame`: the frame of its own animation to pose it in (-1 for its resting model). */
-export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1): THREE.Group | null {
+/** `frame`: the frame of its animation to pose it in (-1 for its resting model); `seq`: that animation, when not its own. */
+export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1, seq?: number): THREE.Group | null {
   const built = renderer.builtScene;
   if (!built) return null;
   const { scene, bounds } = built;
@@ -56,8 +58,9 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   };
   let model;
   try {
-    const seq = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
-    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? seq : -1, frame, contour);
+    const own = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
+    const anim = seq !== undefined && seq >= 0 ? seq : own;
+    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? anim : -1, frame, contour);
   } catch {
     // Its animation's frames not fetched: at rest.
     if (frame >= 0) return dynamicLocObject(cache, renderer, l, -1);
@@ -168,13 +171,17 @@ export class MapLocAnimator {
     this.group.userData[LEVELLED] = true;
   }
 
-  update(ms: number): void {
+  /** `taken`: the slots (locSlotKey) a loc that came mid-play stands in now; the map's loc there is gone. */
+  update(ms: number, taken?: ReadonlySet<string>): void {
     const { animated, bounds } = this.built;
     animated.forEach((a, i) => {
       const e = a.entity;
-      const tm = this.timing(e.seqId);
-      const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
-      const frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
+      let frame = GONE;
+      if (!a.slot || !taken?.has(a.slot)) {
+        const tm = e.seqId >= 0 ? this.timing(e.seqId) : undefined;
+        const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
+        frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
+      }
       const s = this.shown[i];
       if (s.frame === frame) return;
       if (s.g) {
@@ -182,7 +189,7 @@ export class MapLocAnimator {
         if (this.posed.get(`${i},${s.frame}`) !== s.g) disposeGroup(s.g);
       }
       s.frame = frame;
-      s.g = this.pose(a, i, frame);
+      s.g = frame === GONE ? null : this.pose(a, i, frame);
       if (s.g) this.group.add(s.g);
     });
   }
@@ -197,6 +204,11 @@ export class MapLocAnimator {
       if (out && m) {
         out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
         out.userData.level = a.level;
+        // Placed for good: its matrices are worked out once.
+        out.traverse((o) => {
+          o.updateMatrix();
+          o.matrixAutoUpdate = false;
+        });
       }
       return out;
     };
@@ -232,12 +244,51 @@ function disposeGroup(g: THREE.Object3D): void {
   });
 }
 
+/** MapLocAnimator: a map loc replaced by one that came mid-play, not drawn. */
+const GONE = -3;
+
+/**
+ * The slot (sceneMesh locSlotKey) a recorded loc takes: its south-west tile (locOrigin, by the size
+ * its type gives it), plane and layer.
+ */
+export function dynamicLocSlot(cache: ReplayCache, l: DynamicLoc): string {
+  let sx = 1;
+  let sy = 1;
+  try {
+    const t = cache.locTypes.load(l.id);
+    [sx, sy] = l.rotation === 1 || l.rotation === 3 ? [t.sizeY, t.sizeX] : [t.sizeX, t.sizeY];
+  } catch {
+    // Unknown: as a 1x1.
+  }
+  const [x, y] = locOrigin(l, sx, sy);
+  return locSlotKey(l.plane, x, y, l.type);
+}
+
+/** Every slot the replay's recorded locs take at some tick (what buildSceneGeometry keeps apart). */
+export function replacedSlots(cache: ReplayCache, frames: readonly (readonly unknown[])[]): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const f of frames) {
+    const ui = f[5] as { dl?: unknown } | null | undefined;
+    if (!ui || typeof ui !== 'object' || !('dl' in ui)) continue;
+    for (const l of parseDynamicLocs(ui.dl)) {
+      const k = dynamicLocKey(l);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.add(dynamicLocSlot(cache, l));
+    }
+  }
+  return out;
+}
+
 /** Posed models MapLocAnimator keeps (beyond it, poses are built again when they come round). */
 const MAX_POSED = 6000;
 
 /**
- * The items on each tile as the client shows them: up to three, stacked, each raised by the
- * height of the one under it. `items` in the order they came; the newest on top.
+ * The items on each tile as the client shows them: up to three, all at the same spot on the tile,
+ * raised by the tallest loc model standing on it (items lying on a table sit on its top). `items`
+ * in the order they came; the newest three shown. As the client's ground item pile does it (the
+ * 317-era client's addGroundItem: its height is the tallest object's model height on the tile).
  */
 export function groundItemObjects(cache: ReplayCache, renderer: ReplayRenderer, items: readonly GroundItem[]): Map<string, THREE.Group> {
   const out = new Map<string, THREE.Group>();
@@ -251,7 +302,7 @@ export function groundItemObjects(cache: ReplayCache, renderer: ReplayRenderer, 
     tiles.set(k, l);
   }
   for (const [k, list] of tiles) {
-    let lift = 0;
+    const lift = tileObjectHeight(cache, built, list[0].x, list[0].y, list[0].plane);
     for (const it of list.slice(-3)) {
       let model;
       try {
@@ -265,12 +316,34 @@ export function groundItemObjects(cache: ReplayCache, renderer: ReplayRenderer, 
       const at = renderer.worldToScene((it.x << 7) + 64, (it.y << 7) + 64, it.plane);
       g.position.copy(at);
       g.position.y += lift / 128;
-      model.calculateBoundsCylinder();
-      lift += model.height;
-      out.set(`${k},${it.id},${it.qty},${lift}`, g);
+      out.set(`${k},${it.id},${it.qty}`, g);
     }
   }
   return out;
+}
+
+/** The tallest model height (1/128 tile) of the locs standing on a world tile (none: 0). */
+export function tileObjectHeight(cache: ReplayCache, built: BuiltScene, wx: number, wy: number, plane: number): number {
+  const { scene, bounds } = built;
+  const tx = wx - bounds.baseX;
+  const ty = wy - bounds.baseY;
+  if (tx < 0 || ty < 0 || tx >= scene.sizeX || ty >= scene.sizeY) return 0;
+  // A bridge's deck: what stands on level 1 is held a level down, with the deck.
+  const level = plane > 0 && (scene.tileRenderFlags[1][tx][ty] & 2) === 2 ? plane - 1 : plane;
+  const tile = scene.tiles[Math.min(level, scene.levels - 1)]?.[tx]?.[ty];
+  let top = 0;
+  for (const loc of tile?.locs ?? []) {
+    let m: Model | undefined;
+    try {
+      m = loc.entity instanceof Model ? loc.entity : loc.entity instanceof LocEntity ? mapLocModel(cache, scene, loc.entity, -1)?.model : undefined;
+    } catch {
+      m = undefined;
+    }
+    if (!m) continue;
+    m.calculateBoundsCylinder();
+    top = Math.max(top, m.height);
+  }
+  return top;
 }
 
 /** A recorded loc's identity (the same loc at the same spot, turned the same way). */

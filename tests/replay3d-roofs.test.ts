@@ -40,3 +40,21 @@ test('the setting comes from the interface patch\'s rf, held between ticks; with
   assert.deepEqual(roofsHiddenByTick([f(null), f([0, 0]), f(null), f([1, 0]), f([0, 1])]), [true, false, false, true, true]);
   assert.deepEqual(roofsHiddenByTick([f(null)], false), [false]);
 });
+
+test('culling looks at the floor under the player, not the plane\'s mean (a raid room in a void)', async () => {
+  const { focusGround } = await import('../src/lib/replay3d/three/culling.ts');
+  const n = 8;
+  const grid = (v: number) => Array.from({ length: n }, () => new Int32Array(n).fill(v));
+  // Plane 3: a room's floor at -2400 (one tile of it here) in a void at 0.
+  const tileHeights = [grid(0), grid(-800), grid(-1600), grid(0)];
+  tileHeights[3][4][4] = -2400;
+  const flags = [grid(0), grid(0), grid(0), grid(0)];
+  const scene = { sizeX: n, sizeY: n, levels: 4, tileHeights, tileRenderFlags: flags };
+  const map = { scene, groundY: 0 } as never;
+  assert.equal(focusGround(map, { plane: 3, tile: [4, 4], hidden: true }), 2400 / 128);
+  assert.equal(focusGround(map, null), 0, 'no player: the map\'s middle');
+  assert.equal(focusGround(map, { plane: 1, tile: [-1, -1], hidden: true }), 0, 'player off the map');
+  // On a bridge the player stands on the level above.
+  flags[1][2][2] = 2;
+  assert.equal(focusGround(map, { plane: 1, tile: [2, 2], hidden: true }), 1600 / 128);
+});

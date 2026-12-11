@@ -29,13 +29,22 @@ export class NpcModelLoader {
         this.modelCache = new Map();
     }
 
-    getModel(npcType: NpcType, seqId: number, frame: number): Model | undefined {
+    /**
+     * `poseWith`: poses the unscaled model in place of seqId/frame (an action mixed with a walk:
+     * replay3d/interleave.ts); the type's scale goes on after, as for any pose.
+     */
+    getModel(
+        npcType: NpcType,
+        seqId: number,
+        frame: number,
+        poseWith?: (model: Model) => Model,
+    ): Model | undefined {
         if (npcType.transforms) {
             const transformed = npcType.transform(this.varManager, this.npcTypeLoader);
             if (!transformed) {
                 return undefined;
             }
-            return this.getModel(transformed, seqId, frame);
+            return this.getModel(transformed, seqId, frame, poseWith);
         }
 
         // A type with no models (e.g. the state a varbit-switched npc shows at its default value) draws
@@ -87,8 +96,10 @@ export class NpcModelLoader {
 
         const hasScale = npcType.widthScale !== 128 || npcType.heightScale !== 128;
 
-        const seqType = this.seqTypeLoader.load(seqId);
-        if (seqType && seqId !== -1 && frame !== -1) {
+        const seqType = poseWith || seqId === -1 ? undefined : this.seqTypeLoader.load(seqId);
+        if (poseWith) {
+            model = poseWith(model);
+        } else if (seqType && seqId !== -1 && frame !== -1) {
             model = this.transformNpcModel(model, seqType, frame);
             // model = Model.copyAnimated(model, true, true);
         } else if (hasScale) {

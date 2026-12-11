@@ -370,6 +370,26 @@ test('wav: a mono 16-bit file with the right header and length', () => {
   assert.equal(v.getInt16(50, true), 32767, 'over full scale is clipped');
 });
 
+test('bank: a track asked for before its group came is fetched, and never kept as silent while it is missing', async () => {
+  const cache = new ReplayCache();
+  const asked: string[] = [];
+  // Nothing arrives: the group stays missing (offline, or the replay's prefetch not done yet).
+  cache.store.fetchGroups = async (refs) => {
+    for (const [i, g] of refs) asked.push(`${i}/${g}`);
+  };
+  const bank = new SoundBank(cache);
+  assert.equal(await bank.musicLater(740), null);
+  assert.ok(asked.includes('6/740'), 'the track group is fetched when it is asked for');
+  assert.equal(bank.musicReady(740), null);
+  asked.length = 0;
+  assert.equal(await bank.musicLater(740), null);
+  assert.ok(asked.includes('6/740'), 'asked again, not remembered as silent');
+  assert.equal(bank.musicNow(741), null);
+  asked.length = 0;
+  await bank.musicLater(741);
+  assert.ok(asked.includes('6/741'), 'musicNow before the fetch does not keep it silent either');
+});
+
 // ── The real cache (when it's on disk) ───────────────────────────────────────────────────────────
 
 const cacheRoot = path.resolve(process.env.OSRS_CACHE_DIR ?? '.osrs-cache', String(OSRS_CACHE_ID));

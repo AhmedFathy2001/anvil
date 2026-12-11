@@ -64,3 +64,10 @@ test('Discord asks for the 4× sprite; a fallback picture is never scaled', () =
   assert.equal(competitionIconUrl('skill', 'mining', 4), '/img/wiki/Mining_icon.png?x=4');
   assert.doesNotMatch(bossIconUrl('Barbarian Assault', 4) ?? '', /\?x=/);
 });
+
+test('speed-time tiles wear the boss they are against, signature reward only where there is no sprite', () => {
+  assert.equal(deriveTileIcon({ tileType: 'timed', timedActivity: 'Chambers of Xeric' }), '/img/wiki/Great_Olm_icon.png');
+  assert.equal(deriveTileIcon({ tileType: 'timed', timedActivity: 'Fight Caves' }), '/img/wiki/TzTok-Jad_icon.png');
+  assert.equal(deriveTileIcon({ tileType: 'deathless', timedActivity: 'Inferno' }), '/img/wiki/TzKal-Zuk_icon.png');
+  assert.match(deriveTileIcon({ tileType: 'timed', timedActivity: 'Hallowed Sepulchre' }) ?? '', /\/img\/item\/24844/);
+});

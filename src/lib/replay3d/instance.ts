@@ -82,9 +82,25 @@ export function chunkAt(t: InstanceTemplate, plane: number, cx: number, cy: numb
   return unpackChunk(t.chunks[plane][cx * INSTANCE_CHUNKS + cy]);
 }
 
+/** Most distinct instance layouts one replay takes (a whole raid sends a few dozen). */
+export const MAX_INSTANCE_TEMPLATES = 64;
+
+/**
+ * Stands for an instance past MAX_INSTANCE_TEMPLATES: no chunks, and nowhere (it overlaps nothing), so
+ * no map is built for it and no other layout is drawn in its place.
+ */
+export const TOO_MANY_INSTANCES: InstanceTemplate = Object.freeze({
+  baseX: -(1 << 30),
+  baseY: -(1 << 30),
+  chunks: Array.from({ length: PLANES }, () => new Int32Array(INSTANCE_CHUNKS * INSTANCE_CHUNKS).fill(-1)),
+  key: '!too-many-instances',
+});
+
 /**
  * Per frame, the instance in force (the last `it` before or on it; null outside one). Frames hold
  * `it` in their 6th element only when it changed, and a cut's first frame carries the one standing.
+ * Past MAX_INSTANCE_TEMPLATES distinct layouts, a new one is TOO_MANY_INSTANCES (a crafted or broken
+ * tape can't make the viewer hold and build without end).
  */
 export function instancesByTick(frames: readonly (readonly unknown[])[]): (InstanceTemplate | null)[] {
   const out: (InstanceTemplate | null)[] = [];
@@ -94,7 +110,10 @@ export function instancesByTick(frames: readonly (readonly unknown[])[]): (Insta
     const ui = f[5];
     if (ui && typeof ui === 'object' && !Array.isArray(ui) && 'it' in ui) {
       const t = parseInstance((ui as { it?: unknown }).it);
-      cur = t ? (seen.get(t.key) ?? (seen.set(t.key, t), t)) : null;
+      if (!t) cur = null;
+      else if (seen.has(t.key)) cur = seen.get(t.key)!;
+      else if (seen.size < MAX_INSTANCE_TEMPLATES) seen.set(t.key, (cur = t));
+      else cur = TOO_MANY_INSTANCES;
     }
     out.push(cur);
   }

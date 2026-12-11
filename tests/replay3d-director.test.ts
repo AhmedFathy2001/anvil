@@ -52,13 +52,36 @@ test('presets are pure functions of time', () => {
   }
 });
 
-test('follow sits behind the subject, looking at it', () => {
-  // "me" faces north on the first tick, then east for the rest of the clip: the heading is what it
-  // settles to, so even at t=0 the camera is west of it (smaller x), not swinging round from south.
+test('follow sits behind the subject, above, with who they fight ahead', () => {
+  // n1 stands 4 tiles east of "me": the camera is west of them (smaller x), looking down past them at it.
   const pose = presetPose('follow', { ...base, t: 0, start: 0 });
   assert.ok(pose.position.x < pose.target.x - 3);
-  assert.ok(pose.position.y > pose.target.y);
-  near(pose.target.x, 10);
+  assert.ok(pose.position.y > pose.target.y + 3, 'well above, not at ground level');
+  assert.ok(pose.target.x > 10 && pose.target.x < 12, 'the centre leans toward the fight');
+});
+
+test('shots follow on springs: no step with the ticks, a cut on a teleport, the same with or without a memo', () => {
+  const memo = {};
+  const at = (t: number, m?: object) => presetPose('follow', { ...base, t, start: 0, memo: m });
+  // Smooth: the camera's move between two frames 33 ms apart stays small while walking.
+  for (let t = 100; t < 1100; t += 33) assert.ok(Math.hypot(at(t + 33).target.x - at(t).target.x, at(t + 33).target.z - at(t).target.z) < 0.25, `step at ${t}`);
+  // The teleport (11 to 30 tiles at 1200): straight there, not a slide.
+  assert.ok(at(1250).target.x > 25);
+  assert.ok(at(1150).target.x < 13);
+  // A memo keeps the steps; the answer is the same as working it out afresh (once settled).
+  for (const t of [300, 900, 1700]) near(at(t, memo).target.x, at(t).target.x, 1e-3);
+});
+
+test('the map in the way: the camera rises (or comes in) until the subject can be seen', () => {
+  const free = presetPose('follow', { ...base, t: 400, start: 0 });
+  // A wall a tile west of everyone, 3 tiles high: blocks a line that passes it below that.
+  const blocked = (a: { x: number; y: number }, b: { x: number; y: number }) => {
+    const f = (9 - a.x) / (b.x - a.x);
+    return f > 0 && f < 1 && a.y + (b.y - a.y) * f < 3;
+  };
+  const seen = presetPose('follow', { ...base, t: 400, start: 0, blocked });
+  const elev = (p: CameraPose) => Math.atan2(p.position.y - p.target.y, Math.hypot(p.position.x - p.target.x, p.position.z - p.target.z));
+  assert.ok(elev(seen) > elev(free) || Math.hypot(seen.position.x - seen.target.x, seen.position.z - seen.target.z) < Math.hypot(free.position.x - free.target.x, free.position.z - free.target.z));
 });
 
 test('pull out moves away over time, push in moves closer', () => {
@@ -67,12 +90,12 @@ test('pull out moves away over time, push in moves closer', () => {
   assert.ok(dist(presetPose('pushIn', { ...base, t: 1500, start: 0 })) < dist(presetPose('pushIn', { ...base, t: 0, start: 0 })));
 });
 
-test('wide aims between every actor and is further out for a tall frame', () => {
+test('wide aims between the subject and those round them, never nearer for a tall frame', () => {
   const wide = presetPose('wide', { ...base, t: 0, start: 0 });
   assert.ok(wide.target.x > 10 && wide.target.x < 14);
   const tall = presetPose('wide', { ...base, aspect: 9 / 16, t: 0, start: 0 });
   const d = (p: CameraPose) => Math.hypot(p.position.x - p.target.x, p.position.z - p.target.z);
-  assert.ok(d(tall) > d(wide));
+  assert.ok(d(tall) >= d(wide));
 });
 
 test('free uses its pose; no actors falls back to a fixed view', () => {
@@ -186,4 +209,25 @@ test('follow: no swing at the start when the first tick faces south and the rest
   }
   // Behind a subject that faces north (scene -z) is to its south (+z): the first tick's south is ignored.
   assert.ok(p0.z > -10 + 3, String(p0.z));
+});
+
+test('a big NPC between the camera and the subject: the camera rises over it', () => {
+  // A 5-tile NPC standing 3 tiles west of "me" (where Follow's camera looks from, n1 being east).
+  const withBig = (ms: number) => [...actorsAt(ms), { key: 'n9', pos: { x: 7, y: 0, z: -10 }, facing: { x: 1, z: 0 } }];
+  const elev = (p: CameraPose) => Math.atan2(p.position.y - p.target.y, Math.hypot(p.position.x - p.target.x, p.position.z - p.target.z));
+  const plain = presetPose('follow', { ...base, actorsAt: withBig, opponentAt: () => 'n1', t: 500, start: 0 });
+  const seen = presetPose('follow', { ...base, actorsAt: withBig, opponentAt: () => 'n1', bulkOf: (k) => (k === 'n9' ? 5 : 1), t: 500, start: 0 });
+  assert.ok(elev(seen) > elev(plain) + 0.1, `${elev(seen)} ${elev(plain)} ${JSON.stringify(plain)}`);
+});
+
+test('far shots sweep no faster than about half a tile a frame', () => {
+  for (const p of ['wide', 'boss', 'orbit', 'follow'] as const) {
+    let last = presetPose(p, { ...base, t: 0, start: 0 }).position;
+    for (let t = 33; t < 2200; t += 33) {
+      const now = presetPose(p, { ...base, t, start: 0 }).position;
+      const d = Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z);
+      if (!(t > 1150 && t < 1300)) assert.ok(d < 0.55, `${p} at ${t}: ${d.toFixed(2)}`);
+      last = now;
+    }
+  }
 });

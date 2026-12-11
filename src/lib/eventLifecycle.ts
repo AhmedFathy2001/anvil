@@ -1,4 +1,5 @@
 import { eventReadsDone, liveAtEnd } from '@/lib/finalReadGate';
+import { awardMark, type AwardMark } from '@/lib/recapAward';
 import { gameModeEndOrder, modeBonusFor, processGameModes } from '@/lib/gameModes/engine';
 import { settleCompeteTiles } from '@/lib/competeSettle';
 import { parseStatKeyTimes } from '@/lib/liveStats';
@@ -17,6 +18,7 @@ import { computeStartReadiness, type StartReadiness } from '@/lib/eventReadiness
 import { autoGeneratePayoutsOnEnd } from '@/lib/payouts';
 import { getEventRecap } from '@/lib/eventRecap';
 import { writePlayerEventFacts } from '@/lib/playerEventFacts';
+import { giveWinnerRolesNow } from '@/lib/earnedRolesDb';
 import { processTileReveals } from '@/lib/revealEngine';
 import { rebaseEfficiencyCompetitions } from '@/lib/efficiencyRebase';
 import { rebuildOldDailyHours } from '@/lib/dailyHoursRebuildDb';
@@ -58,10 +60,11 @@ import { runClipArchiveRetry } from '@/lib/clipArchive';
 import { runWeeklyDayRanks } from '@/lib/rankMoves';
 import { closeFinishedEventSeats } from '@/lib/eventPlayers';
 import { queueWinnerHighlight } from '@/lib/highlights/store';
+import { postTerritoryMap } from '@/lib/gameModes/territoryMapPostDb';
 
 // The awards worth celebrating in the Discord end post, most-fun-first — we take the first few of
 // these that actually have a winner so the embed stays punchy.
-const RECAP_HIGHLIGHT_ORDER = ['mvp', 'over-the-line', 'skull-magnet', 'shortcut-finder', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
+const RECAP_HIGHLIGHT_ORDER = ['mvp', 'over-the-line', 'skull-magnet', 'shortcut-finder', 'last-ship-standing', 'sharpshooter', 'shipwright', 'clutch-survivor', 'biggest-round', 'travelled-furthest', 'longest-hold', 'most-captures', 'last-minute-steal', 'big-baller', 'lottery-winner', 'warmonger', 'speed-demon', 'boss-slayer', 'first-blood', 'photo-finish', 'clue-hunter', 'loot-goblin', 'pker', 'untouchable', 'iron-will'];
 const RECAP_HIGHLIGHT_COUNT = 7;
 
 // While an event's scheduled start is HELD (start time reached but the event isn't startable —
@@ -454,7 +457,7 @@ export async function processEventLifecycleNotifications(): Promise<void> {
 
       // Fun superlatives for the end post (MVP, biggest drop, most kills, …). Best-effort — a recap
       // hiccup must never block the actual "event ended" announcement.
-      let superlatives: { emoji: string; title: string; winner: string; valueLabel: string }[] | undefined;
+      let superlatives: (AwardMark & { title: string; winner: string; valueLabel: string })[] | undefined;
       try {
         const recap = await getEventRecap(event.id);
         if (recap && recap.awards.length > 0) {
@@ -462,7 +465,7 @@ export async function processEventLifecycleNotifications(): Promise<void> {
           superlatives = RECAP_HIGHLIGHT_ORDER.map((k) => byKey.get(k))
             .filter((a): a is NonNullable<typeof a> => !!a)
             .slice(0, RECAP_HIGHLIGHT_COUNT)
-            .map((a) => ({ emoji: a.emoji, title: a.title, winner: a.winner.name, valueLabel: a.winner.valueLabel }));
+            .map((a) => ({ ...awardMark(a), title: a.title, winner: a.winner.name, valueLabel: a.winner.valueLabel }));
         }
       } catch (err) {
         log.warn('event-lifecycle.recap-failed', { eventId: event.id, err: String(err) });
@@ -487,6 +490,13 @@ export async function processEventLifecycleNotifications(): Promise<void> {
         superlatives,
         facts,
       });
+      // Territory war: the final map picture, after the result (lib/gameModes/territoryMapPost). Once,
+      // as this whole block runs once per event (the endNotified flip above).
+      if (rules.territory) {
+        await postTerritoryMap(event, rules.territory, null).catch((err) =>
+          log.warn('event-lifecycle.territory-map-failed', { eventId: event.id }, err),
+        );
+      }
 
       // Close out fees the treasurer already collected, when the clan opted into that. Off by
       // default — it skips the second-pair-of-eyes confirmation, which is a real trade-off — and it
@@ -510,6 +520,10 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       // backfill script can always re-materialize later.
       await writePlayerEventFacts(event.id).catch((err) =>
         log.warn('event-lifecycle.facts-failed', { eventId: event.id, err: String(err) }),
+      );
+      // Winner roles (lib/earnedRoles) go out now rather than on the next daily role sync.
+      await giveWinnerRolesNow(event.clanId, event.id).catch((err) =>
+        log.warn('event-lifecycle.winner-roles-failed', { eventId: event.id, err: String(err) }),
       );
     }
   }

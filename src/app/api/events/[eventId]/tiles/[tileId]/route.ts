@@ -103,7 +103,7 @@ export async function DELETE(
   const isClassicGrid = (event.format ?? 'bingo') === 'bingo' && (event.scoringMode ?? 'tiles') === 'tiles';
   if (isClassicGrid) {
     return NextResponse.json(
-      { error: 'A classic bingo grid is a fixed N×N board — tiles cannot be removed individually.' },
+      { error: 'A classic bingo grid has a fixed size, so tiles cannot be removed one at a time. Change its columns or rows in Settings instead.' },
       { status: 400 },
     );
   }

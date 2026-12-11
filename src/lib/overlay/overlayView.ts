@@ -290,7 +290,7 @@ export function boardPayload(opts: {
   claims: Map<number, number[]>;
   teamColors: Map<number, string>;
   curtain: OverlayCurtain;
-  /** A square grid's side, or null for a list board (drawn 5 wide). */
+  /** A grid's column count (lib/gridDims; the name is from when grids were square), or null for a list board (drawn 5 wide). */
   square: number | null;
 }): BoardPayload {
   if (!opts.revealed) return { notice: 'The board is not revealed yet' };

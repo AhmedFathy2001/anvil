@@ -232,15 +232,17 @@ export function scheduledKind(b: ScheduleBingo): string {
   return b.scoringMode === 'points' ? 'Point Hunt' : 'Bingo';
 }
 
-/** "5×5 · 25 tiles" for a grid, "240 tiles" for a list (Leagues, races, ladders), or "". */
+/** "5×5, 25 tiles" (columns × rows) for a grid, "240 tiles" for a list (Leagues, races, ladders), or "". */
 export function sizeLabel(b: ScheduleBingo): string {
   const tiles = b.tileCount ?? 0;
   const side = b.boardSize ?? 0;
-  const square = b.format ? b.format === 'bingo' && b.scoringMode !== 'points' : tiles > 0 && side > 0 && side * side === tiles;
+  // A grid's columns (lib/gridDims): absent = square.
+  const cols = b.boardCols ?? side;
+  const square = b.format ? b.format === 'bingo' && b.scoringMode !== 'points' : tiles > 0 && side > 0 && side * cols === tiles;
   const n = (k: number) => `${k} ${k === 1 ? 'tile' : 'tiles'}`;
   if (square) {
     if (side <= 0) return tiles > 0 ? n(tiles) : '';
-    return tiles > 0 ? `${side}×${side}, ${n(tiles)}` : `${side}×${side}`;
+    return tiles > 0 ? `${cols}×${side}, ${n(tiles)}` : `${cols}×${side}`;
   }
   const c = tiles > 0 ? tiles : side;
   return c > 0 ? n(c) : '';

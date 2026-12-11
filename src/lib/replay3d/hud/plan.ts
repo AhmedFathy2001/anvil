@@ -223,13 +223,26 @@ export function hudModelNeeds(frames: readonly (readonly unknown[])[]): HudModel
   return { npcIds: [...npc], modelIds: [...model], objIds: [...obj], seqIds: [...seq], playerHead };
 }
 
-/** What the overlay needs for a replay: the items to draw, the sprites, and the interface models. */
+/** Whether a replay shows the bank PIN open at any tick or between ticks (its layout is fetched only then). */
+export function hudShowsPin(frames: readonly (readonly unknown[])[]): boolean {
+  const open = (v: unknown) => v === true || v === 1;
+  for (const f of frames) {
+    const ui = framePatch(f) as { pin?: unknown; wf?: unknown } | undefined;
+    if (!ui) continue;
+    if (open(ui.pin)) return true;
+    if (Array.isArray(ui.wf)) for (const e of ui.wf) if (Array.isArray(e) && e[1] && typeof e[1] === 'object' && open((e[1] as { pin?: unknown }).pin)) return true;
+  }
+  return false;
+}
+
+/** What the overlay needs for a replay: the items to draw, the sprites, the interface models, and whether the PIN shows. */
 export interface HudNeeds {
   objIds: number[];
   spriteIds: number[];
   models: HudModelNeeds;
+  pin: boolean;
 }
 
 export function hudNeeds(frames: readonly (readonly unknown[])[]): HudNeeds {
-  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])], models: hudModelNeeds(frames) };
+  return { objIds: hudObjIds(frames), spriteIds: [...new Set([...hudSpriteIds(), ...hudSideSpriteIds(frames)])], models: hudModelNeeds(frames), pin: hudShowsPin(frames) };
 }

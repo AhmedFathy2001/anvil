@@ -4,9 +4,11 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import Slider from '@/components/Slider';
 import Switch from '@/components/Switch';
+import { audioState, subscribeAudioState, unlockAudio } from '@/lib/replay3d/audio/context';
 import { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, resolveHeard, setSoundPrefs, subscribeSoundPrefs } from '@/lib/replay3d/audio/prefs';
 
 const getServer = () => DEFAULT_PREFS;
+const noAudio = () => 'none' as const;
 
 function Speaker({ muted, size = 16 }: { muted: boolean; size?: number }) {
   return (
@@ -54,22 +56,35 @@ export default function SoundControls({
       window.removeEventListener('keydown', esc);
     };
   }, [open]);
+  const state = useSyncExternalStore(subscribeAudioState, audioState, noAudio);
   const silent = prefs.muted || prefs.master <= 0;
+  // On, but the browser holds the audio back until a click (after a reload): shown as off, and a click starts it.
+  const held = !silent && state === 'suspended';
+  const toggle = () => {
+    // Inside the click: the one place the browser lets the audio start.
+    unlockAudio();
+    if (held) return;
+    setSoundPrefs(silent ? { muted: false, master: prefs.master > 0 ? prefs.master : DEFAULT_PREFS.master } : { muted: true });
+  };
   return (
     <div ref={box} className={`relative flex items-center gap-1.5 ${className}`}>
       <button
         type="button"
-        onClick={() => setSoundPrefs(silent ? { muted: false, master: prefs.master > 0 ? prefs.master : DEFAULT_PREFS.master } : { muted: true })}
-        aria-label={silent ? 'Turn the sound on' : 'Mute'}
-        aria-pressed={silent}
-        title={silent ? 'Sound off' : 'Sound on'}
-        className={`inline-flex h-7 w-7 items-center justify-center rounded-md border border-card-border hover:border-gold ${silent ? 'text-text-muted' : 'text-gold'}`}
+        onClick={toggle}
+        aria-label={silent || held ? 'Turn the sound on' : 'Mute'}
+        aria-pressed={silent || held}
+        title={held ? 'Click to turn the sound on (the browser waits for a click)' : silent ? 'Sound off' : 'Sound on'}
+        data-held={held || undefined}
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-md border hover:border-gold ${held ? 'border-gold/60' : 'border-card-border'} ${silent || held ? 'text-text-muted' : 'text-gold'}`}
       >
-        <Speaker muted={silent} />
+        <Speaker muted={silent || held} />
       </button>
       <Slider
         value={Math.round((prefs.muted ? 0 : prefs.master) * 100)}
-        onChange={(v) => setSoundPrefs({ master: v / 100, muted: v === 0 })}
+        onChange={(v) => {
+          unlockAudio();
+          setSoundPrefs({ master: v / 100, muted: v === 0 });
+        }}
         min={0}
         max={100}
         step={5}

@@ -30,6 +30,7 @@ import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
 
@@ -78,6 +79,8 @@ const MASK_SPRITES = new Set([MAP_MASK_SPRITE, COMPASS_MASK_SPRITE]);
 /** The client's content types for the minimap and compass widgets. */
 const ORB_DRAIN_SPRITE = 1059;
 const MODELS_PER_FRAME = 16;
+/** Most layers the kept-drawn interfaces are cut into at their models (each a canvas-sized surface at most). */
+const MAX_LAYERS = 8;
 const MINIMAP_CONTENT = 1338;
 const COMPASS_CONTENT = 1339;
 
@@ -196,14 +199,19 @@ function unclip(sf: Surface): void {
 }
 
 /**
- * `models`: 'later' leaves interface models out (the caller draws them over, animated); otherwise they
- * are drawn as they first showed. What a layer cuts is drawn inside its recorded clip. Older recordings
+ * `models`, when given, takes each interface model in its place (the caller draws them, as they move with
+ * their animations) and returns the surface for what the client draws after it, over it; else they are
+ * drawn as they first showed. What a layer cuts is drawn inside its recorded clip. Older recordings
  * don't carry clips for text and items: `scroll`, the scroll layer beside a scrollbar (scrollArea), cuts
  * its items, and its text lines too when `chat` (the chatbox's messages).
  */
-export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: 'later', scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
+export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: (it: ModelItem) => Surface, scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
   for (const it of items) {
-    if (it.k === 'nest' || (it.k === 'model' && models === 'later')) continue;
+    if (it.k === 'model' && models) {
+      sf = models(it);
+      continue;
+    }
+    if (it.k === 'nest') continue;
     if (budget) {
       budget.left -= Math.max(64, it.k === 'item' ? 36 * 32 : it.k === 'text' ? Math.min(it.w, sf.width) * 16 : Math.min(it.w, sf.width) * Math.min(it.h, sf.height));
       if (budget.left < 0) return;
@@ -314,6 +322,9 @@ export function guessMirrored(items: readonly SideItem[]): Set<SideItem> {
 }
 
 /** Decoded sprites, fonts and item icons, built on first use from prefetched groups. */
+/** A kept-drawn layer of the recorded interfaces, or an interface model drawn between two (each frame, as it moves). */
+type UiLayer = { x: number; y: number; surface: Surface } | ModelItem;
+
 export class HudAssets {
   private readonly sprites = new Map<number, SpriteFrame[] | null>();
   private readonly icons = new Map<number, PixelSprite | null>();
@@ -321,7 +332,8 @@ export class HudAssets {
   /** The last side panel drawn and what it showed (it only changes when the state or tab does). */
   panelMemo: { key: unknown[]; surface: Surface; at?: [number, number] } | null = null;
   /** The last recorded interface drawn (renderRecorded), and what it showed. */
-  uiMemo: { key: unknown[]; layers: { x: number; y: number; surface: Surface }[]; under?: { x: number; y: number; surface: Surface }[] } | null = null;
+  /** The kept-drawn interfaces: layers, and between them the models (each drawn a frame) in drawing order. */
+  uiMemo: { key: unknown[]; layers: UiLayer[]; under?: UiLayer[] } | null = null;
   /** The last status bars drawn (runelite.ts), and what they showed. */
   barsMemo: { key: unknown[]; region: { x: number; y: number; surface: Surface } | null } | null = null;
 
@@ -509,6 +521,8 @@ export interface HudLayout {
   cursor?: CursorStyle | null;
   /** What RuneLite's plugins drew on the interface at this tick (runelite.ts), when recorded and shown. */
   extras?: HudExtras | null;
+  /** How the client scaled its interface up to the window (the GPU plugin's UI scaling mode); HYBRID when unset. */
+  uiScaling?: string;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -1010,7 +1024,7 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
 }
 
 /**
@@ -1077,7 +1091,8 @@ export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] 
     sf.sprite(f, 0, 0);
     out.push({ x: c.x - 8, y: c.y - 8, surface: sf });
   }
-  if (p.x >= 0) {
+  // None while the bank PIN is open (the recording leaves the mouse out then).
+  if (p.x >= 0 && !frame.state.pin) {
     const { x, y } = p;
     const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
     const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
@@ -1186,9 +1201,27 @@ export function shownTab(st: HudState): number {
  * order, at its recorded place on the recorded canvas, over the minimap the client draws itself.
  * Regions in the client's interface pixels.
  */
+/** States with the bank PIN drawn in (withPin), per state. */
+const pinned = new WeakMap<HudState, HudState>();
+
+/**
+ * The state with the bank PIN screen in it while the recording says it was open: the interface's own
+ * layout, drawn empty (pinScreen.ts), over the recorded interfaces. Else the state as it is.
+ */
+function withPin(a: HudAssets, st: HudState): HudState {
+  if (!st.pin || !st.ui) return st;
+  let out = pinned.get(st);
+  if (!out) {
+    const items = pinScreen(a.cache, st.ui.order, st.ui.canvas);
+    out = items ? { ...st, side: new Map(st.side).set(PIN_GROUP, items), ui: { ...st.ui, order: [...st.ui.order.filter((g) => g !== PIN_GROUP), PIN_GROUP] } } : st;
+    pinned.set(st, out);
+  }
+  return out;
+}
+
 function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
-  const st = frame.state;
+  const st = withPin(a, frame.state);
   const ui = st.ui!;
   const out: HudRegion[] = [];
   const engine: HudRegion[] = [];
@@ -1226,12 +1259,12 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
     const y0 = Math.max(0, Math.floor(box[1]));
     const x1 = Math.min(ui.canvas[0], Math.ceil(box[2]));
     const y1 = Math.min(ui.canvas[1], Math.ceil(box[3]));
-    const layers: { x: number; y: number; surface: Surface }[] = [];
-    const under: { x: number; y: number; surface: Surface }[] = [];
+    const layers: UiLayer[] = [];
+    const under: UiLayer[] = [];
     if (x1 > x0 && y1 > y0) {
       // At most sixteen canvases' worth of pixels a redraw (a forged recording could ask for far more).
       const budget = { left: 16 * ui.canvas[0] * ui.canvas[1] - (x1 - x0) * (y1 - y0) };
-      const sf = new Surface(x1 - x0, y1 - y0);
+      let sf = new Surface(x1 - x0, y1 - y0);
       // What the client draws before its minimap (the fade over the game view) goes under it: its own layer.
       // The minimap's or compass's own place marks the cut, not the game view's (also the client's own drawing,
       // and first of all): cut there, the fade over the game view would cover the minimap the client draws over it.
@@ -1240,8 +1273,23 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       let lower: Surface | null = null;
       if (cut > 0) {
         budget.left -= (x1 - x0) * (y1 - y0);
-        under.push({ x: x0, y: y0, surface: (lower = new Surface(x1 - x0, y1 - y0)) });
+        lower = new Surface(x1 - x0, y1 - y0);
       }
+      // A model in the client's order: the layer so far goes under it, what follows on a new one over it
+      // (the raids reward's items over its chest). Past MAX_LAYERS, a model just follows its layer.
+      let split = 0;
+      const splitter = (list: UiLayer[], now: () => Surface, next: (s: Surface) => Surface) => (it: ModelItem): Surface => {
+        if (split >= MAX_LAYERS || budget.left < (x1 - x0) * (y1 - y0)) {
+          list.push(it);
+          return now();
+        }
+        split++;
+        budget.left -= (x1 - x0) * (y1 - y0);
+        list.push({ x: x0, y: y0, surface: now() }, it);
+        return next(new Surface(x1 - x0, y1 - y0));
+      };
+      const overModel = splitter(layers, () => sf, (s) => (sf = s));
+      const underModel = splitter(under, () => lower!, (s) => (lower = s));
       const how = new Map<number, { scroll: ReturnType<typeof scrollColumns>; mirrored?: Set<SideItem>; hook?: ItemHook }>();
       for (const [n, { g, items }] of segs.entries()) {
         if (budget.left <= 0) break;
@@ -1251,15 +1299,32 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
           const exact = exactClips(all);
           how.set(g, (h = { scroll: exact ? null : scrollColumns(scrollArea(all), all), mirrored: exact ? undefined : guessMirrored(all), hook: itemHook(a, ex, st, g) }));
         }
-        drawSide(n < cut && lower ? lower : sf, a, items, -x0, -y0, budget, 'later', h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
+        const low = n < cut && lower;
+        drawSide(low ? lower! : sf, a, items, -x0, -y0, budget, low ? underModel : overModel, h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
       }
+      if (lower) under.push({ x: x0, y: y0, surface: lower });
       layers.push({ x: x0, y: y0, surface: sf });
     }
     a.uiMemo = { key, layers, under };
   }
-  for (const l of a.uiMemo.under ?? []) out.push({ x: l.x, y: l.y, surface: l.surface });
+  // Interface models (dialogue chatheads) in their places between the layers, moving with their animations.
+  // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
+  let budget = MODELS_PER_FRAME;
+  const placed = new Set<SideItem>();
+  const emit = (list: readonly UiLayer[]) => {
+    for (const l of list) {
+      if ('surface' in l) out.push({ x: l.x, y: l.y, surface: l.surface });
+      else {
+        placed.add(l);
+        if (budget-- <= 0) continue;
+        const r = modelRegion(a, l, t, st.meLook);
+        if (r) out.push(r);
+      }
+    }
+  };
+  emit(a.uiMemo.under ?? []);
   out.push(...engine);
-  for (const l of a.uiMemo.layers) out.push({ x: l.x, y: l.y, surface: l.surface });
+  emit(a.uiMemo.layers);
   const drops = recordedXpDrops(a, frame, t);
   if (drops) out.push(drops);
   // The status bars beside the side panel.
@@ -1282,12 +1347,10 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       for (const [hp, fill, at] of arcs) if (fill !== null && fill > 0) out.push({ x: at.x, y: at.y, surface: regenArc(0, at.h, fill, hp) });
     }
   }
-  // Interface models (dialogue chatheads) over it, moving with their animations.
-  // At most MODELS_PER_FRAME interface models a frame, whatever the clip says.
-  let budget = MODELS_PER_FRAME;
+  // The rest (past the redraw's budget) over everything.
   for (const g of groups)
     for (const it of st.side.get(g)!) {
-      if (it.k !== 'model' || budget-- <= 0) continue;
+      if (it.k !== 'model' || placed.has(it) || budget-- <= 0) continue;
       const r = modelRegion(a, it, t, st.meLook);
       if (r) out.push(r);
     }
@@ -1347,18 +1410,27 @@ function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-let scratch: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
+/**
+ * Canvases the surfaces drawn once (rebuilt every frame: the minimap, xp drops, the menu) are put
+ * into, taken in turn. Never the same one twice running: writing a canvas the frame has just drawn
+ * from makes the browser finish that draw first (a GPU round trip per surface; reusing one canvas for
+ * every surface cost 5-7 ms a frame, a canvas each under 1 ms).
+ */
+type Ring = { at: number; slots: ({ canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | undefined)[] };
+/** For the surfaces as they are, and (fewer: they are bigger) enlarged for HYBRID scaling. */
+const putRing: Ring = { at: 0, slots: new Array(24) };
+const enlargeRing: Ring = { at: 0, slots: new Array(8) };
 
-function scratchCanvas(w: number, h: number) {
-  if (!scratch) {
-    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const ctx = canvas.getContext('2d') as Canvas2D | null;
-    if (!ctx) throw new Error('2D canvas unavailable');
-    scratch = { canvas, ctx };
+function ringCanvas(r: Ring, w: number, h: number) {
+  r.at = (r.at + 1) % r.slots.length;
+  let c = r.slots[r.at];
+  if (!c) r.slots[r.at] = c = newCanvas(w, h);
+  // Grown only (a resize clears it anyway); drawn from by source rectangle.
+  if (c.canvas.width < w || c.canvas.height < h) {
+    c.canvas.width = Math.max(c.canvas.width, w);
+    c.canvas.height = Math.max(c.canvas.height, h);
   }
-  if (scratch.canvas.width < w) scratch.canvas.width = w;
-  if (scratch.canvas.height < h) scratch.canvas.height = h;
-  return scratch;
+  return c;
 }
 
 /**
@@ -1366,27 +1438,22 @@ function scratchCanvas(w: number, h: number) {
  * is there. `t` is replay time in ticks; it moves the xp drops between ticks.
  */
 export function drawHud(ctx: Canvas2D, frame: HudFrame, layout: HudLayout, t: number): void {
-  drawRegions(ctx, renderHudRegions(frame, layout, t), layout.scale);
+  drawRegions(ctx, renderHudRegions(frame, layout, t), layout.scale, layout.uiScaling);
 }
 
 /** Only the mouse and click crosses (an export's pointer layer), placed as drawHud places them. */
 export function drawPointer(ctx: Canvas2D, frame: HudFrame, layout: HudLayout): void {
-  drawRegions(ctx, pointerRegions(layout, frame), layout.scale);
+  drawRegions(ctx, pointerRegions(layout, frame), layout.scale, layout.uiScaling);
 }
 
-/** Surfaces drawn more than once (the memoised interface layers), kept enlarged, per whole-number factor. */
-const enlarged = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
-/** Enlarged canvases are kept up to this many pixels each (bigger ones are drawn directly). */
-const ENLARGED_MAX = 1 << 23;
-
-let enlargeShared: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
-
-function enlargeScratch(w: number, h: number) {
-  enlargeShared ??= newCanvas(w, h);
-  if (enlargeShared.canvas.width < w) enlargeShared.canvas.width = w;
-  if (enlargeShared.canvas.height < h) enlargeShared.canvas.height = h;
-  return enlargeShared;
-}
+/**
+ * Surfaces drawn more than once (the memoised interface layers), kept as canvases (enlarged, for the
+ * HYBRID mode's whole-number step): drawn from there each frame, never copied in again with
+ * putImageData. A surface drawn once (rebuilt every frame) goes through a shared canvas.
+ */
+const kept = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
+/** Kept canvases are up to this many pixels each (bigger ones go through the shared canvas every time). */
+const KEPT_MAX = 1 << 23;
 
 function newCanvas(w: number, h: number) {
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -1406,43 +1473,54 @@ export function enlargeFactor(scale: number): number {
   return Math.ceil(scale);
 }
 
-function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number): void {
+/**
+ * How a surface is scaled onto the canvas, as the client scales its interface to the window (RuneLite's
+ * GPU plugin, uiScalingMode): LINEAR bilinear straight from the game's pixels (smooth), NEAREST
+ * nearest-neighbour, HYBRID (and without the GPU plugin) nearest to a whole-number size, then smoothed
+ * the rest of the way. `k`: the whole-number enlargement first; `smooth`: whether the last step filters.
+ */
+export function uiScalingStep(scale: number, mode: string | undefined): { k: number; smooth: boolean } {
+  if (mode === 'LINEAR') return { k: 1, smooth: scale !== 1 };
+  if (mode === 'NEAREST') return { k: 1, smooth: scale < 1 };
+  const k = enlargeFactor(scale);
+  // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
+  return { k, smooth: k > 1 || scale < 1 };
+}
+
+/** The surface as a canvas enlarged `k` times (kept for a surface drawn again, else the shared one). */
+function surfaceImage(surface: Surface, k: number): HTMLCanvasElement | OffscreenCanvas {
+  const { width: w, height: h, data } = surface;
+  const fits = w * h * k * k <= KEPT_MAX;
+  const have = fits ? kept.get(surface) : null;
+  if (have && have.k === k) return have.canvas;
+  // Kept only for a surface drawn again (seen before); one drawn once uses a shared canvas.
+  const keep = fits && kept.has(surface);
+  const s = k === 1 && keep ? newCanvas(w, h) : ringCanvas(putRing, w, h);
+  // putImageData replaces every pixel of the rectangle (no blending): nothing to clear first.
+  s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+  const out = k === 1 ? s : keep ? newCanvas(w * k, h * k) : ringCanvas(enlargeRing, w * k, h * k);
+  if (out !== s) {
+    out.ctx.clearRect(0, 0, w * k, h * k);
+    out.ctx.imageSmoothingEnabled = false;
+    out.ctx.drawImage(s.canvas, 0, 0, w, h, 0, 0, w * k, h * k);
+  }
+  if (fits) kept.set(surface, keep ? { k, canvas: out.canvas } : null);
+  return out.canvas;
+}
+
+function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number, mode?: string): void {
   if (!regions.length) return;
   const smoothing = ctx.imageSmoothingEnabled;
   const quality = 'imageSmoothingQuality' in ctx ? ctx.imageSmoothingQuality : undefined;
-  const k = enlargeFactor(scale);
+  const { k, smooth } = uiScalingStep(scale, mode);
+  ctx.imageSmoothingEnabled = smooth;
+  // Down from a whole-number enlargement: the best filter; straight up from the game's pixels: bilinear, as the GPU does.
+  if (quality !== undefined) ctx.imageSmoothingQuality = k > 1 || scale < 1 ? 'high' : 'low';
   for (const r of regions) {
-    const { width: w, height: h, data } = r.surface;
-    const dw = Math.round(w * scale);
-    const dh = Math.round(h * scale);
-    const fits = k > 1 && w * h * k * k <= ENLARGED_MAX;
-    let big = fits ? enlarged.get(r.surface) : null;
-    if (fits && (!big || big.k !== k)) {
-      const s = scratchCanvas(w, h);
-      s.ctx.clearRect(0, 0, w, h);
-      s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-      // Kept only for a surface drawn again (seen before); one drawn once uses a shared canvas.
-      const keep = enlarged.has(r.surface);
-      const e = keep ? newCanvas(w * k, h * k) : enlargeScratch(w * k, h * k);
-      e.ctx.clearRect(0, 0, w * k, h * k);
-      e.ctx.imageSmoothingEnabled = false;
-      e.ctx.drawImage(s.canvas, 0, 0, w, h, 0, 0, w * k, h * k);
-      big = { k, canvas: e.canvas };
-      enlarged.set(r.surface, keep ? big : null);
-    }
-    if (big) {
-      // Down from the whole-number enlargement to the size wanted, smoothed.
-      ctx.imageSmoothingEnabled = true;
-      if (quality !== undefined) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(big.canvas, 0, 0, w * k, h * k, r.x, r.y, dw, dh);
-      continue;
-    }
-    // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
-    ctx.imageSmoothingEnabled = scale < 1;
-    const s = scratchCanvas(w, h);
-    s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
-    s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, dw, dh);
+    const { width: w, height: h } = r.surface;
+    if (!w || !h) continue;
+    const img = surfaceImage(r.surface, k);
+    ctx.drawImage(img, 0, 0, w * k, h * k, r.x, r.y, Math.round(w * scale), Math.round(h * scale));
   }
   ctx.imageSmoothingEnabled = smoothing;
   if (quality !== undefined) ctx.imageSmoothingQuality = quality;

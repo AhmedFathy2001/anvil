@@ -5,6 +5,7 @@ import { redirectFor } from '@/lib/adminAccess';
 import { clanHref } from '@/lib/clanPath';
 import { getClanDisplayName } from '@/lib/pluginConfig';
 import EventForm from '@/components/EventForm';
+import PollsAdmin from '@/components/PollsAdmin';
 import ClanLink from '@/components/ClanLink';
 import { creatorAway } from '@/lib/creatorGuard';
 import { getSetting } from '@/lib/settings';
@@ -78,6 +79,10 @@ export default async function NewCompetitionPage() {
           suggestedName={clanName ? `${clanName} SOTW` : ''}
           prizePots={{ hcwCoffer: hcwSetting === '1', mainAvailable: mainPot.available, hcwAvailable: hcwPot.available }}
         />
+      </div>
+      {/* Or let the clan vote on it, and the winner pick the options (lib/clanPolls). */}
+      <div className="max-w-4xl">
+        <PollsAdmin />
       </div>
     </div>
   );

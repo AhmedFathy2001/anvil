@@ -1,3 +1,4 @@
+import { gridCorner, gridDims } from '@/lib/gridDims';
 import { GOALS_KIND } from '@/lib/goalBoardRules';
 import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
 import { and, asc, eq, inArray } from 'drizzle-orm';
@@ -182,10 +183,12 @@ async function board(event: EventRow, curtain: OverlayCurtain) {
       claims.set(r.tileId, list);
     }
   }
-  const square = event.format === 'bingo' && event.scoringMode !== 'points' && event.boardSize > 0 ? event.boardSize : null;
+  // A grid of any shape (lib/gridDims) draws its top-left corner, at most 10 by 10, so its rows line up.
+  const corner = event.format === 'bingo' && event.scoringMode !== 'points' && event.boardSize > 0 ? gridCorner(shown, gridDims(event), 10, 10) : null;
+  const square = corner ? corner.cols : null;
   return boardPayload({
     revealed,
-    tiles: shown.map((t) => ({ id: t.id, label: t.label, icon: deriveTileIcon(t) })),
+    tiles: (corner ? corner.tiles : shown).map((t) => ({ id: t.id, label: t.label, icon: deriveTileIcon(t) })),
     claims,
     teamColors,
     curtain,

@@ -29,6 +29,7 @@ import { competitionMode } from '@/lib/competitionTeams';
 import { ANONYMOUS_VIEWER, buildGroupStandings, competitionForClan, competitionReadableBy, entryStatus, racingClans } from '@/lib/competitionTeamsDb';
 import OptOutToggle from '@/components/weekly/OptOutToggle';
 import GroupStandings from '@/components/weekly/GroupStandings';
+import { weeklyStaffTabs } from '@/lib/weeklyStaffTabs';
 import BestDrops from '@/components/weekly/BestDrops';
 import CompetitionPrizes from '@/components/weekly/CompetitionPrizes';
 import { MixedGameNote } from '@/components/weekly/GameTags';
@@ -139,6 +140,8 @@ export default async function WeeklyLeaderboardPage({
 
   const session = await verifyUser();
   const mode = competitionMode(competition.mode);
+  // Staff get their tabs after the players' (lib/weeklyStaffTabs): one page for both.
+  const staffTabs = await weeklyStaffTabs(compId, session);
   // A clan-vs-clan board lists every racing clan's players, so it shows only when EVERY racing clan's
   // privacy lets this viewer in — the host's included when a partner's page is the one asking.
   if (!(await competitionReadableBy(competition, { playerId: session?.playerId ?? null, userId: session?.userId ?? null }))) {
@@ -206,7 +209,7 @@ export default async function WeeklyLeaderboardPage({
             ← All competitions
           </ClanLink>
           {huntHero}
-          <CompetitionTabs competitionId={compId} active="feed" recap={huntEnded} />
+          <CompetitionTabs staff={staffTabs} competitionId={compId} active="feed" recap={huntEnded} />
           <CompetitionFeed
             days={huntFeed}
             title={hunt.rule === 'rush' ? 'Drops, deaths and kills together' : 'Drops in this hunt'}
@@ -239,7 +242,7 @@ export default async function WeeklyLeaderboardPage({
             ← All competitions
           </ClanLink>
           {huntHero}
-          <CompetitionTabs competitionId={compId} active="recap" recap />
+          <CompetitionTabs staff={staffTabs} competitionId={compId} active="recap" recap />
           <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} hunt feePot={feePot} />
           {hunt.me && recap.mine && (
             <RecapYourWeek
@@ -288,7 +291,7 @@ export default async function WeeklyLeaderboardPage({
           ← All competitions
         </ClanLink>
         {huntHero}
-        <CompetitionTabs competitionId={compId} active="standings" recap={huntEnded} />
+        <CompetitionTabs staff={staffTabs} competitionId={compId} active="standings" recap={huntEnded} />
         <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} hunt feePot={feePot} />
         {selfEntry}
         {huntEntry?.entered && <OptOutToggle competitionId={compId} initialOptedOut={huntEntry.optedOut} seats={huntEntry.seats} />}
@@ -408,7 +411,7 @@ export default async function WeeklyLeaderboardPage({
           ← All competitions
         </ClanLink>
         {hero}
-        <CompetitionTabs competitionId={compId} active="feed" recap={ended} />
+        <CompetitionTabs staff={staffTabs} competitionId={compId} active="feed" recap={ended} />
         {view.mine.map((m) => (
           <YouStrip key={m.entry.rsn} me={m} type={view.type} unit={view.unit} elapsed={view.elapsed} showDaily={showDaily} started={started} />
         ))}
@@ -439,7 +442,7 @@ export default async function WeeklyLeaderboardPage({
           ← All competitions
         </ClanLink>
         {hero}
-        <CompetitionTabs competitionId={compId} active="recap" recap />
+        <CompetitionTabs staff={staffTabs} competitionId={compId} active="recap" recap />
         <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} feePot={feePot} />
         {view.me && recap.mine && (
           <RecapYourWeek
@@ -490,7 +493,7 @@ export default async function WeeklyLeaderboardPage({
       </ClanLink>
 
       {hero}
-      <CompetitionTabs competitionId={compId} active="standings" recap={ended} />
+      <CompetitionTabs staff={staffTabs} competitionId={compId} active="standings" recap={ended} />
       <CompetitionPrizes prizes={competition.prizes} currency={competition.prizeCurrency} feePot={feePot} />
       {selfEntry}
 

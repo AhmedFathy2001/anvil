@@ -181,7 +181,7 @@ export default function NewClanClient({
               navigation instead of a client route that would leave the app holding the apex's
               context while showing a clan's page. */}
           <ClanLink
-            href={`${home}/admin/events/first`}
+            href={`${home}/admin/events/new`}
             className="rounded-xl bg-gold px-4 py-2.5 text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light"
           >
             Create your first event

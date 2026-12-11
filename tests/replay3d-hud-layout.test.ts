@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
-import { enlargeFactor, exactClips, flipFrame, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
+import { enlargeFactor, uiScalingStep, exactClips, flipFrame, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
 import { applyHudPatch, EMPTY_HUD, parseUiItems, steadyRebuilds, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 import { shrunk } from '../src/lib/replay3d/hud/cursor.ts';
 import { Surface } from '../src/lib/replay3d/hud/surface.ts';
@@ -176,4 +176,14 @@ test('interface pixels are enlarged by a whole number before the smoothed last s
   assert.equal(enlargeFactor(2), 1, 'whole numbers: straight');
   assert.equal(enlargeFactor(0.8), 1);
   assert.equal(enlargeFactor(1.5), 2);
+});
+
+test("the interface is scaled up as the player's client scaled it (GPU plugin UI scaling)", () => {
+  assert.deepEqual(uiScalingStep(2.5, 'LINEAR'), { k: 1, smooth: true }, 'bilinear straight from the game pixels');
+  assert.deepEqual(uiScalingStep(1, 'LINEAR'), { k: 1, smooth: false });
+  assert.deepEqual(uiScalingStep(2.5, 'NEAREST'), { k: 1, smooth: false });
+  assert.deepEqual(uiScalingStep(0.8, 'NEAREST'), { k: 1, smooth: true }, 'below 1x rows of text would drop');
+  assert.deepEqual(uiScalingStep(2.5, 'HYBRID'), { k: 3, smooth: true });
+  assert.deepEqual(uiScalingStep(2.5, undefined), { k: 3, smooth: true }, 'no GPU plugin: hybrid');
+  assert.deepEqual(uiScalingStep(2, undefined), { k: 1, smooth: false });
 });

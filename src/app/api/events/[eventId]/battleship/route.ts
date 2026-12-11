@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { completions, gameModeChoices, teams } from '@/db/schema';
+import { completions, gameModeChoices, gameModeLog, teams, users } from '@/db/schema';
 import { verifyAdmin, verifyCaptain, verifyUser } from '@/lib/auth';
 import { parseEventRules } from '@/lib/eventRules';
 import { eventForRequest, readableEventForRequest } from '@/lib/eventScope';
@@ -10,6 +10,8 @@ import { standingsScopeForSession, viewerTeamIds } from '@/lib/standingsAccess';
 import { canSeeTeamProgress } from '@/lib/standingsVisibility';
 import { deriveTileIcon } from '@/lib/tileIcons';
 import { tilesForViewer } from '@/lib/tilesForViewer';
+import { eventEffortGrades } from '@/lib/eventEffort';
+import type { EffortGrade } from '@/lib/effortGrade';
 import { parseStamp } from '@/lib/dbTime';
 import {
   clearSuggestion,
@@ -37,6 +39,10 @@ import {
   shotsForViewer,
   validateFleet,
 } from '@/lib/gameModes/battleship';
+import { battleshipReminderPayload, remindWaitMs, waitWords, type RemindTeam } from '@/lib/gameModes/battleshipRemind';
+import { sendEventBingoWebhook } from '@/lib/discord';
+import { eventPageUrl } from '@/lib/eventLinks';
+import { claimWindow } from '@/lib/crossProcess';
 import { battleshipPhase, battleshipSquares, loadFleets, loadShots, revealAllFleets, saveFleet, undoShot } from '@/lib/gameModes/battleshipDb';
 
 // Battleship (rules.battleship, lib/gameModes/battleship).
@@ -44,7 +50,18 @@ import { battleshipPhase, battleshipSquares, loadFleets, loadShots, revealAllFle
 //          except sunk ships and, once the event is over, all of them), their team's calls and
 //          suggestions, the standings strip and the feed.
 //   POST { action, teamId?, ... } — place / random / suggest-layout (before the start), target /
-//          dismiss / call / drop (while it runs), show-fleets / undo-shot (staff).
+//          dismiss / call / drop (while it runs), show-fleets / undo-shot / remind (staff).
+
+/** When staff last sent "Remind in Discord" for this event (the mode's log keeps it), or null. */
+async function lastRemindAt(eventId: number): Promise<string | null> {
+  const [row] = await db
+    .select({ at: gameModeLog.at })
+    .from(gameModeLog)
+    .where(and(eq(gameModeLog.eventId, eventId), eq(gameModeLog.kind, 'remind')))
+    .orderBy(desc(gameModeLog.at))
+    .limit(1);
+  return row?.at ?? null;
+}
 
 type Params = { params: Promise<{ eventId: string }> };
 
@@ -159,14 +176,18 @@ export async function GET(request: Request, { params }: Params) {
   }
 
   const PRIVATE = new Set(['call', 'sonar', 'fleet']);
+  const STAFF_ONLY = new Set(['remind']);
   const feed = (await recentGameModeLog(eId, 40))
-    .filter((l) => l.kind !== 'hit')
+    .filter((l) => l.kind !== 'hit' && (!STAFF_ONLY.has(l.kind) || voice.staff))
     .filter((l) => (PRIVATE.has(l.kind) ? l.teamId != null && (l.teamId === myTeamId || voice.staff) : l.teamId == null || canSee(l.teamId)))
     .slice(0, 25)
     .map((l) => ({ id: l.id, kind: l.kind, teamId: l.teamId, text: l.text, at: l.at }));
 
   const tileIdByCell = squares.map((t) => t.id);
   const shownIds = new Set((await tilesForViewer(event, squares)).map((t) => t.id));
+  // Each square's difficulty word, from the board-balance effort model (lib/eventEffort), only for
+  // squares this viewer may see.
+  const grades = shownIds.size ? await eventEffortGrades(event) : new Map<number, EffortGrade>();
   return NextResponse.json({
     howTo: BATTLESHIP_HOW_TO_PLAY,
     phase: phase.phase,
@@ -188,8 +209,8 @@ export async function GET(request: Request, { params }: Params) {
     // A square's place is public (fleets are placed on it before the start); what the tile IS stays
     // hidden until the board is revealed to this viewer (lib/tilesForViewer).
     squares: squares.map((t, cell) => shownIds.has(t.id)
-      ? { cell, name: cellName(cell, n), tileId: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points }
-      : { cell, name: cellName(cell, n), tileId: t.id, label: 'Hidden until the board is revealed', icon: null, points: null }),
+      ? { cell, name: cellName(cell, n), tileId: t.id, label: t.label, icon: deriveTileIcon(t), points: t.points, effort: grades.get(t.id) ?? null }
+      : { cell, name: cellName(cell, n), tileId: t.id, label: 'Hidden until the board is revealed', icon: null, points: null, effort: null }),
     teams: standings,
     me: myTeamId != null || voice.staff
       ? { teamId: myTeamId, member: voice.member, decider: voice.decider, staff: voice.staff }
@@ -208,6 +229,7 @@ export async function GET(request: Request, { params }: Params) {
     nextAuto,
     feed,
     tileIdByCell,
+    remindedAt: voice.staff && phase.phase === 'setup' ? await lastRemindAt(eId) : null,
   });
 }
 
@@ -226,6 +248,37 @@ export async function POST(request: Request, { params }: Params) {
   const lens = effectiveFleet(rules.fleet, n);
 
   // ── Staff actions.
+  if (action === 'remind') {
+    const user = await verifyUser();
+    if (!user || !(await verifyAdmin())) return err('Only event staff can do that.', 403);
+    if (phase.started) return err('Fleets are locked: the event has started.');
+    const wait = remindWaitMs(parseStamp(await lastRemindAt(eId)), nowMs);
+    if (wait > 0) return err(`A reminder went out a few minutes ago. You can send another in ${waitWords(wait)}.`, 429);
+    // Two staff pressing at once: the first one sends.
+    if (!(await claimWindow('battleship-remind', String(eId), 30_000, nowMs))) return err('A reminder is already on its way.', 429);
+    const placed = new Set((await loadFleets(eId)).map((f) => f.teamId));
+    const rows = await db
+      .select({ id: teams.id, name: teams.name, roleId: teams.discordRoleId, captainDiscordId: users.discordId })
+      .from(teams)
+      .leftJoin(users, eq(users.id, teams.captainUserId))
+      .where(eq(teams.eventId, eId));
+    const waiting: RemindTeam[] = rows
+      .filter((t) => !placed.has(t.id))
+      .map((t) => ({ name: t.name, captainDiscordId: t.captainDiscordId ?? null, roleId: t.roleId ?? null }));
+    if (waiting.length === 0) return err('Every fleet is already placed.');
+    const payload = battleshipReminderPayload({ eventName: event.name, teams: waiting, boardUrl: eventPageUrl(eId), startIso: event.startDate });
+    const sent = await sendEventBingoWebhook(event.clanId, eId, payload, { post: 'gameMode' }).catch(() => false);
+    if (!sent) {
+      return err('The reminder did not post. Check that Discord is connected and that game mode posts are on for this event (Discord tab).', 502);
+    }
+    const pinged = payload.allowed_mentions.users.length + payload.allowed_mentions.roles.length;
+    await logGameMode(eId, [{
+      kind: 'remind',
+      text: `Staff reminded ${waiting.length === 1 ? '1 team' : `${waiting.length} teams`} in Discord to place ${waiting.length === 1 ? 'its fleet' : 'their fleets'}.`,
+    }]);
+    return NextResponse.json({ ok: true, teams: waiting.length, pinged });
+  }
+
   if (action === 'show-fleets' || action === 'undo-shot') {
     const user = await verifyUser();
     if (!user || !(await verifyAdmin())) return err('Only event staff can do that.', 403);

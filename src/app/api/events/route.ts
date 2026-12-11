@@ -1,3 +1,4 @@
+import { MAX_BOARD_TILES, gridDims, gridLabel, storedBoardCols, validateGrid } from '@/lib/gridDims';
 import { notPractice } from '@/lib/practiceScope';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { NextResponse } from 'next/server';
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const { name, boardSize, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap } = await request.json();
+  const { name, boardSize, boardCols, tileLabels, tileIcons, scoringMode, format, maxAccountsPerPerson, accountSlotMode, feeMode, rules, startDate, endDate, teamFormation, cashPolicy, visibility, teamPlacement, teamCount, teamCap } = await request.json();
 
   if (!name || !boardSize) {
     return NextResponse.json({ error: 'Name and boardSize are required' }, { status: 400 });
@@ -169,25 +170,32 @@ export async function POST(request: Request) {
   }
 
   // Three event shapes, all keyed off (format, scoringMode):
-  //   • Classic bingo  (bingo + tiles)  → a square N×N grid, so boardSize is N and tiles = N².
+  //   • Classic bingo  (bingo + tiles)  → a grid: boardSize is the ROW count, optional boardCols the
+  //     column count (absent = square), tiles = cols × rows (lib/gridDims).
   //   • Point Hunt  (bingo + points) → an arbitrary-length task list, boardSize IS the tile count.
   //   • Tile race      (tilerace)       → a linear track, boardSize IS the tile count.
-  // Only classic squares boardSize; the other two use it directly as the number of tiles.
+  // Every shape is capped at MAX_BOARD_TILES tiles.
   const isClassicGrid = resolvedFormat === 'bingo' && resolvedScoringMode === 'tiles';
-  if (isClassicGrid && boardSize > 12) {
-    return NextResponse.json({ error: 'A classic grid is capped at 12×12.' }, { status: 400 });
+  let storedCols: number | null = null;
+  let expectedTiles: number;
+  if (isClassicGrid) {
+    const grid = validateGrid(boardSize, boardCols);
+    if (!grid.ok) return NextResponse.json({ error: grid.error }, { status: 400 });
+    storedCols = storedBoardCols(grid.dims.cols, grid.dims.rows);
+    expectedTiles = grid.dims.cols * grid.dims.rows;
+  } else {
+    if (boardSize > MAX_BOARD_TILES) {
+      return NextResponse.json({ error: `Events are capped at ${MAX_BOARD_TILES} tiles.` }, { status: 400 });
+    }
+    expectedTiles = boardSize;
   }
-  if (!isClassicGrid && boardSize > 1000) {
-    return NextResponse.json({ error: 'Events are capped at 1000 tiles.' }, { status: 400 });
-  }
-  const expectedTiles = isClassicGrid ? boardSize * boardSize : boardSize;
   // tileLabels is optional — when omitted (the "blank create" path) we generate
   // placeholder labels and the user fills tiles in via the per-tile editor / CSV import.
   let resolvedLabels: string[];
   if (Array.isArray(tileLabels) && tileLabels.length > 0) {
     if (tileLabels.length !== expectedTiles) {
       const shape = isClassicGrid
-        ? `${boardSize}×${boardSize} grid`
+        ? `${gridLabel(gridDims({ boardSize, boardCols: storedCols }))} grid`
         : resolvedFormat === 'tilerace'
           ? `${boardSize}-tile race`
           : `${boardSize}-tile Point Hunt board`;
@@ -228,7 +236,7 @@ export async function POST(request: Request) {
     event = await withHostEventSlot(clan, { clanId: clan.id, clanPlan: live ? meteredPlan(clan) : null }, async (tx) => {
     const [created] = await tx.insert(events).values({
       clanId: clan.id,
-      name, boardSize, scoringMode: resolvedScoringMode, format: resolvedFormat,
+      name, boardSize, boardCols: storedCols, scoringMode: resolvedScoringMode, format: resolvedFormat,
       maxAccountsPerPerson: resolvedMaxAccounts, accountSlotMode: resolvedAccountSlotMode, feeMode: resolvedFeeMode,
       rules: resolvedRules,
       teamFormation: resolvedFormation,

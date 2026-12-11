@@ -1,5 +1,6 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import ClaimAvatars from '@/components/ClaimAvatars';
 
 import { useState, useEffect, useRef } from 'react';
@@ -133,6 +134,8 @@ export default function LeaguesBoard({
     bandStats.set(key, row);
   }
   const teamMap = new Map(teams.map((t) => [t.id, t]));
+  // The dialog's Left / Right follow the list as sorted and filtered (every page, not just the loaded one).
+  const nav = useTileNavBoard(onTileClick ? sorted.map((t) => t.id) : []);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
 
   // A points/task board can carry 150+ tiles — render them in pages so the list isn't a wall.
@@ -175,7 +178,7 @@ export default function LeaguesBoard({
   }
 
   return (
-    <div className={`w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
+    <div {...nav} className={`w-full ${wide ? 'max-w-5xl' : 'max-w-3xl'} mx-auto`}>
       <div className="bg-brown-dark/50 rounded-xl border border-card-border divide-y divide-card-border overflow-hidden">
       {visible.map((tile, visibleIndex) => {
         const bandKey = tileTierKey(tierPointsOf(tile), tierBands) ?? '';

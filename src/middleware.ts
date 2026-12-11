@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { requireSecret } from '@/lib/env';
+import { SESSION_COOKIES, activityOriginFor, writeRefusal } from '@/lib/activityCsrf';
 import { clanBasePath, isPlatformPath, kindOfSegment, loginHref } from '@/lib/clanScopedPaths';
 import {
   CLAN_PREFIX_HEADER,
@@ -115,6 +116,22 @@ async function setPath(downstream: Headers, pathname: string, search: string): P
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ── Cross-site writes, and the Discord Activity's frame (lib/activityCsrf) ─────────────────
+  // Inside Discord the site is served from <app id>.discordsays.com, and its session cookie there is
+  // SameSite=None (it has to be, to live in Discord's frame), so the browser attaches it to a write
+  // from any page framed under discord.com. Writes for the Activity are taken only from our own
+  // Activity origin, and a signed-in write is never taken cross-site or from `Origin: null`.
+  const refusal = writeRefusal({
+    method: request.method,
+    origin: request.headers.get('origin'),
+    secFetchSite: request.headers.get('sec-fetch-site'),
+    host: request.headers.get('host'),
+    forwardedHost: request.headers.get('x-forwarded-host'),
+    hasSessionCookie: SESSION_COOKIES.some((name) => request.cookies.has(name)),
+    ownActivityOrigin: activityOriginFor(process.env.DISCORD_CLIENT_ID),
+  });
+  if (refusal) return NextResponse.json({ error: refusal }, { status: 403 });
 
   // ── Clans are addressed by PATH ────────────────────────────────────────────────────────────
   //

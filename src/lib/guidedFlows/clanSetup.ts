@@ -87,7 +87,7 @@ export function clanSetupFlow(f: ClanSetupFacts): FlowView {
         return {
           title: 'Create your first event',
           sentence: 'Pick a format and give it a name; the event then has its own guide for tiles, teams and dates.',
-          action: { kind: 'link', label: 'Create an event', href: '/admin/events/first' },
+          action: { kind: 'link', label: 'Create an event', href: '/admin/events/new' },
           guideHref: '/guide/admin#board',
         };
     }

@@ -26,6 +26,7 @@ export const POST_GROUPS: { key: PostGroup; label: string }[] = [
 // `big` = one of the "big moments" a host can share with partners without the play-by-play.
 // `partner` = false: only ever posts to the host (staff info, or a post addressed to one clan).
 export const DISCORD_POST_TYPES = [
+  { key: 'eventAnnounced', group: 'life', label: 'New event posted', help: 'When staff create an event and post it, with a Join button', hook: 'announcements', ping: true, big: true, partner: true },
   { key: 'boardRevealed', group: 'life', label: 'Board revealed', help: 'When the tiles go public before the start', hook: 'announcements', ping: true, big: false, partner: true },
   { key: 'eventStart', group: 'life', label: 'Event started', help: 'At the start, with the starting spot', hook: 'lifecycle', ping: true, big: true, partner: true },
   { key: 'rules', group: 'life', label: 'Rules post', help: 'Posted at the start; updates itself when the rules change', hook: null, ping: false, big: true, partner: true },

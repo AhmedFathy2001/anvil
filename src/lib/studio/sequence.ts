@@ -10,8 +10,9 @@
  *
  * Pure timing and validation; the drawing is compose.ts and draw2d.ts.
  */
-import { parsePath, type CamKey } from './campath';
+import { parsePath, parsePathStyle, type CamKey, type PathStyle } from './campath';
 import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
+import { parseReframe, type Reframe } from './reel';
 
 /** Saved sequences hold these strings: add new ones at the end, never rename ('fade' is the dip to black). */
 export const TRANSITIONS = ['cut', 'fade', 'flash', 'crossfade', 'wipeLeft', 'wipeRight', 'slide', 'zoom'] as const;
@@ -43,10 +44,12 @@ export const transitionMsOf = (s: { transitionMs?: number }) => (typeof s.transi
  * Camera presets a segment may name (lib/replay3d/camera/types PRESETS, plus the player's own camera,
  * and 'path': the segment's own recorded camera path).
  */
-export const SEGMENT_CAMERAS = ['game', 'follow', 'pullOut', 'wide', 'pushIn', 'orbit', 'path'] as const;
+export const SEGMENT_CAMERAS = ['game', 'follow', 'shoulder', 'boss', 'wide', 'topDown', 'orbit', 'low', 'path'] as const;
+/** Shots since retired, saved in older sequences: what they play as now. */
+const RETIRED_CAMERAS: Record<string, SegmentCamera> = { pullOut: 'follow', pushIn: 'follow' };
 export type SegmentCamera = (typeof SEGMENT_CAMERAS)[number];
 
-export interface Segment extends ClipEdit {
+export interface Segment extends ClipEdit, Reframe {
   /** The clip whose replay this comes from (clip_replays.clip_id). */
   replayId: number;
   /** How this segment comes in from the one before (ignored on the first). */
@@ -56,12 +59,16 @@ export interface Segment extends ClipEdit {
   camera: SegmentCamera;
   /** A camera path recorded with the cinematic camera (scene ms keys); used when camera is 'path'. */
   path?: CamKey[];
+  /** How the path plays: smoothing, ease, even speed, the subject lock (absent: as its keys say). */
+  pathStyle?: PathStyle;
   /** The interface drawn over it. */
   hud: boolean;
   /** RuneLite's plugin overlays (ground markers, NPC and tile indicators) drawn over it; absent: on. */
   plugins?: boolean;
   /** Your own words for it in the list. */
   label: string;
+  /** Who the camera shots follow (an actor's key; absent: you). */
+  subject?: string;
 }
 
 export const ASPECT_IDS = ['16:9', '9:16', '1:1'] as const;
@@ -167,12 +174,16 @@ export function parseSegment(v: unknown): Segment | null {
   const replayId = typeof o.replayId === 'number' && Number.isInteger(o.replayId) && o.replayId > 0 ? o.replayId : null;
   if (replayId == null) return null;
   const transition = (TRANSITIONS as readonly string[]).includes(o.transition as string) ? (o.transition as Transition) : 'cut';
-  const camera = (SEGMENT_CAMERAS as readonly string[]).includes(o.camera as string) ? (o.camera as SegmentCamera) : 'game';
+  const camera = (SEGMENT_CAMERAS as readonly string[]).includes(o.camera as string) ? (o.camera as SegmentCamera) : (RETIRED_CAMERAS[o.camera as string] ?? 'game');
   const label = typeof o.label === 'string' ? o.label.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 60) : '';
   const path = parsePath(o.path, MAX_SCENE_MS);
   const out: Segment = { ...edit, replayId, transition, camera: camera === 'path' && !path ? 'game' : camera, hud: o.hud !== false, label };
   if (path) out.path = path;
+  const pathStyle = path ? parsePathStyle(o.pathStyle) : undefined;
+  if (pathStyle) out.pathStyle = pathStyle;
   if (o.plugins === false) out.plugins = false;
+  Object.assign(out, parseReframe(o));
+  if (typeof o.subject === 'string' && /^[a-z][\w~-]{0,40}$/i.test(o.subject)) out.subject = o.subject;
   if (typeof o.transitionMs === 'number' && Number.isFinite(o.transitionMs)) out.transitionMs = clampTransitionMs(o.transitionMs);
   return out;
 }

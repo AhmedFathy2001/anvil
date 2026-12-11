@@ -16,6 +16,7 @@ import { LocEntity } from '../rs/scene/entity/LocEntity';
 import type { Entity } from '../rs/scene/entity/Entity';
 import { Scene } from '../rs/scene/Scene';
 import type { SceneLoc } from '../rs/scene/SceneLoc';
+import type { SceneBuilder } from '../rs/scene/SceneBuilder';
 import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } from './geometry';
 
 /** Tiles a side of a map chunk: the unit the draw distance shows or hides. */
@@ -69,6 +70,18 @@ export interface MapAnimLoc {
   floor: boolean;
   /** Its tile's minLevel (roofs.ts). */
   level: number;
+  /** Its slot (locSlotKey) when a loc that comes mid-play takes it: hidden while one stands there. */
+  slot?: string;
+}
+
+/**
+ * A loc's slot: a tile holds one loc of each layer (wall, wall decoration, scenery, floor
+ * decoration), and a loc the server adds there replaces the one standing in it (as the client's
+ * loc add does). Keyed by plane, south-west tile and layer.
+ */
+export function locSlotKey(plane: number, x: number, y: number, type: number): string {
+  const layer = type <= 3 ? 0 : type <= 8 ? 1 : type <= 21 ? 2 : 3;
+  return `${plane},${x},${y},${layer}`;
 }
 
 /** Most of the map's animated locs drawn moving; past this the rest stay in their resting pose. */
@@ -79,8 +92,14 @@ export const MAX_ANIMATED_LOCS = 400;
  * the level each tile is drawn from (roofs.ts leaves the ones above the client's draw level out).
  * `plane` is the viewer's level, for the ground height the camera looks at.
  */
-export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
-  const steps = buildSceneGeometrySteps(cache, bounds, plane, layerOf);
+export function buildSceneGeometry(
+  cache: ReplayCache,
+  bounds: SceneBounds,
+  plane: number,
+  layerOf: TextureLayerOf,
+  replaced?: ReadonlySet<string>,
+): BuiltScene {
+  const steps = buildSceneGeometrySteps(cache, bounds, plane, layerOf, replaced);
   for (;;) {
     const r = steps.next();
     if (r.done) return r.value;
@@ -89,11 +108,40 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
 
 /**
  * buildSceneGeometry in steps: yields after each map square read, the lighting, every few columns of
- * tiles and every few chunks' buffers, so a map can be built over several frames (sceneAhead.ts) while
+ * tiles and every few chunks' buffers, so a map can be built over several frames (followAreas) while
  * another one is drawn. The cache's instance must be the one being built whenever it is stepped.
  */
-export function* buildSceneGeometrySteps(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): Generator<void, BuiltScene, void> {
-  const scene = yield* cache.sceneBuilder.buildSceneSteps(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+export function* buildSceneGeometrySteps(
+  cache: ReplayCache,
+  bounds: SceneBounds,
+  plane: number,
+  layerOf: TextureLayerOf,
+  replaced?: ReadonlySet<string>,
+): Generator<void, BuiltScene, void> {
+  // Scenery and floor decorations in slots a replay's locs take (walls stay merged).
+  const slotOf = (level: number, tx: number, ty: number, type: number) =>
+    replaced?.size && type >= 9 ? locSlotKey(level, bounds.baseX + tx, bounds.baseY + ty, type) : null;
+  const builder = cache.sceneBuilder;
+  const keepApart: SceneBuilder['keepApart'] = replaced?.size ? (level, tx, ty, type) => replaced.has(slotOf(level, tx, ty, type) ?? '') : undefined;
+  // The builder is shared (another map may be built between this one's steps): its keepApart is this
+  // map's only while a step of it runs.
+  const sceneSteps = builder.buildSceneSteps(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+  let scene: Scene;
+  for (;;) {
+    const before = builder.keepApart;
+    builder.keepApart = keepApart;
+    let r: IteratorResult<void, Scene>;
+    try {
+      r = sceneSteps.next();
+    } finally {
+      builder.keepApart = before;
+    }
+    if (r.done) {
+      scene = r.value;
+      break;
+    }
+    yield;
+  }
   const textures = cache.textures;
   const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
   const chunkOf = (tx: number, ty: number, level: number): { world: GeometryPair; decal: GeometryPair } => {
@@ -104,10 +152,14 @@ export function* buildSceneGeometrySteps(cache: ReplayCache, bounds: SceneBounds
   };
 
   const animated: MapAnimLoc[] = [];
-  // An animated loc goes on the list instead of into the mesh (up to MAX_ANIMATED_LOCS).
+  // An animated loc, or one a replay's loc replaces, goes on the list instead of into the mesh (up to
+  // MAX_ANIMATED_LOCS).
   const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number): boolean => {
-    if (!(entity instanceof LocEntity) || entity.seqId < 0 || animated.length >= MAX_ANIMATED_LOCS) return false;
-    animated.push({ entity, x: loc.x, y: loc.y, floor, level });
+    if (!(entity instanceof LocEntity) || animated.length >= MAX_ANIMATED_LOCS) return false;
+    const key = slotOf(entity.level, entity.tileX, entity.tileY, entity.type);
+    const slot = key && replaced?.has(key) ? key : undefined;
+    if (entity.seqId < 0 && !slot) return false;
+    animated.push({ entity, x: loc.x, y: loc.y, floor, level, ...(slot ? { slot } : {}) });
     return true;
   };
   for (let level = 0; level < scene.levels; level++) {
@@ -163,7 +215,10 @@ export function* buildSceneGeometrySteps(cache: ReplayCache, bounds: SceneBounds
   let sum = 0;
   let n = 0;
   const hm = scene.tileHeights[Math.min(plane, scene.levels - 1)];
+  // The floor's middle height, over the tiles that have a floor (not the void round a raid room).
+  const lv = Math.min(plane, scene.levels - 1);
   for (let x = 0; x < scene.sizeX; x++) for (let y = 0; y < scene.sizeY; y++) {
+    if (!scene.tileUnderlays[lv][x][y] && !scene.tileOverlays[lv][x][y]) continue;
     sum += hm[x][y];
     n++;
   }

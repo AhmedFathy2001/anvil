@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import ClanLink, { useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
+import ClanLink, { ClanPrefixProvider, useClanPrefixValue, useClanRelativePath } from '@/components/ClanLink';
 import ClanCrest from '@/components/ClanCrest';
 import CreatorChip from '@/components/CreatorChip';
 import NoticeBell from '@/components/NoticeBell';
@@ -57,6 +57,11 @@ interface Props {
   friends: { live: { id: number; name: string; href: string }[]; total: number } | null;
   /** Streams running now that this person may see listed (lib/replayHome liveNowCount): a count on Live now. */
   liveCount?: number;
+  /**
+   * On one of Anvil's own pages, the clan the rail keeps showing (the last one visited, else the
+   * first of theirs): `clan` is that clan and `prefix` its address, so its links still go there.
+   */
+  away?: { prefix: string } | null;
 }
 
 /**
@@ -75,12 +80,18 @@ interface Props {
  * slides in from the left, under a slim top bar that keeps the clan, the bell and you in view. It is
  * one element rather than two so a page's section (RailSlot) has one place to render into.
  */
-export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0 }: Props) {
+export default function AppRail({ clan, places, user, clanPages, staff, platform, guideLibrary, profileHref, friends, liveCount = 0, away = null }: Props) {
   const here = useClanRelativePath();
   const pathname = usePathname() ?? '/';
   const prefix = useClanPrefixValue();
   const slotRef = useRailSlotTarget();
   useFreshRail();
+  // Remember where they were, so Anvil's own pages keep this clan's part of the rail (root layout).
+  useEffect(() => {
+    if (clan && !away) document.cookie = `anvil_rail_place=${encodeURIComponent(`${clan.kind === 'creator' ? 'creator' : 'clan'}:${clan.slug}`)}; path=/; max-age=31536000; samesite=lax`;
+  }, [clan, away]);
+  // A clan's rows never light up on Anvil's own pages: they are that clan's, not this page's.
+  const clanHere = away ? '\u0000' : here;
 
   // The drawer is open only for the page it was opened on, so any navigation closes it.
   const [openFor, setOpenFor] = useState<string | null>(null);
@@ -90,6 +101,21 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const [switchingOn, setSwitchingOn] = useState<string | null>(null);
   const switching = switchingOn === pathname;
   const setSwitching = (fn: (v: boolean) => boolean) => setSwitchingOn(fn(switching) ? pathname : null);
+  // The clan list floats over the rail; a click anywhere else, or Escape, closes it.
+  const switchRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!switching) return;
+    const onDown = (e: PointerEvent) => {
+      if (!switchRef.current?.contains(e.target as Node)) setSwitchingOn(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSwitchingOn(null);
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [switching]);
 
   const signedIn = !!user;
   const isCurrent = (c: RailPlace) => !!clan && c.slug === clan.slug && (c.kind === 'creator') === (clan.kind === 'creator');
@@ -98,9 +124,10 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const groups = groupClansAndSpaces(others, (c) => c.kind);
   const loginHref = loginHrefFor(prefix, pathname);
 
-  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string; after?: React.ReactNode } = {}) => {
+  const link = (href: string, label: string, icon: React.ReactNode, opts: { exact?: boolean; badge?: { count: number; title: string } | null; hint?: string; match?: string; clanSide?: boolean; after?: React.ReactNode } = {}) => {
     const at = opts.match ?? href;
-    const active = opts.exact ? here === at : under(here, at);
+    const h = opts.clanSide ? clanHere : here;
+    const active = opts.exact ? h === at : under(h, at);
     return (
       <ClanLink key={href} href={href} title={opts.hint} aria-current={active ? 'page' : undefined} className={rowClass(active)}>
         <span className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${active ? 'text-gold' : 'text-text-dim'}`}>{icon}</span>
@@ -119,13 +146,13 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
   const runs = new Set((staff?.items ?? []).map((i) => i.href));
   const clanLinks = clan && kind !== 'friends'
     ? [
-        link(clanHome, kind === 'creator' ? 'Space home' : 'Clan home', <HomeIcon />, { exact: true, match: '/' }),
-        ...(runs.has('/admin/events') || runs.has('/admin/schedule') ? [] : [link('/events', 'Events', <CalendarIcon />)]),
-        ...(kind === 'creator' || runs.has('/admin/people') ? [] : [link('/members', 'Members', <PeopleIcon />)]),
-        link('/guides', 'Guides', <BookIcon />),
-        ...(signedIn && clanPages.myTeams > 0 ? [link('/team', clanPages.myTeams > 1 ? 'My teams' : 'My team', <FlagIcon />, { badge: clanPages.myTeams > 1 ? { count: clanPages.myTeams, title: `You're on ${clanPages.myTeams} teams` } : null })] : []),
-        ...(clanPages.coffer && !runs.has('/admin/money') ? [link('/coffer', 'Coffer', <CoinIcon />)] : []),
-        ...(clanPages.fund ? [link('/fund', 'Fund', <CoinIcon />)] : []),
+        link(clanHome, kind === 'creator' ? 'Space home' : 'Clan home', <HomeIcon />, { exact: true, match: '/', clanSide: true }),
+        ...(runs.has('/admin/events') || runs.has('/admin/schedule') ? [] : [link('/events', 'Events', <CalendarIcon />, { clanSide: true })]),
+        ...(kind === 'creator' || runs.has('/admin/people') ? [] : [link('/members', 'Members', <PeopleIcon />, { clanSide: true })]),
+        link('/guides', 'Guides', <BookIcon />, { clanSide: true }),
+        ...(signedIn && clanPages.myTeams > 0 ? [link('/team', clanPages.myTeams > 1 ? 'My teams' : 'My team', <FlagIcon />, { clanSide: true, badge: clanPages.myTeams > 1 ? { count: clanPages.myTeams, title: `You're on ${clanPages.myTeams} teams` } : null })] : []),
+        ...(clanPages.coffer && !runs.has('/admin/money') ? [link('/coffer', 'Coffer', <CoinIcon />, { clanSide: true })] : []),
+        ...(clanPages.fund ? [link('/fund', 'Fund', <CoinIcon />, { clanSide: true })] : []),
       ]
     : [];
 
@@ -198,7 +225,8 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
     <>
       {/* Where am I, and the way to anywhere else that is mine. On Anvil's own pages there is no "where"
           to show (the logo above says it), so your clans are listed as rows further down instead. */}
-      {clan && <div className="relative">
+      <ClanScope prefix={away?.prefix ?? null}>
+      {clan && <div ref={switchRef} className="relative">
         <button
           type="button"
           onClick={() => setSwitching((v) => !v)}
@@ -222,7 +250,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           </svg>
         </button>
         {switching && (
-          <div className="mt-1.5 overflow-hidden rounded-lg border border-card-border bg-card-bg">
+          <div className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-[70vh] overflow-y-auto rounded-lg border border-card-border bg-card-bg shadow-2xl">
             {groups.map((g) => (
               <div key={g.key} className="py-1">
                 <RailHeading aside={<span className="font-mono text-[10px] text-text-dim/70">{g.items.length}</span>}>{g.label}</RailHeading>
@@ -230,7 +258,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
                   {g.items.map((o) => (
                     <ClanLink
                       key={`${o.kind}:${o.slug}`}
-                      href={clan ? switchTargetPath(pathname, o) : clanBasePath(o)}
+                      href={clan && !away ? switchTargetPath(pathname, o) : clanBasePath(o)}
                       className="flex items-center gap-2.5 px-2.5 py-1.5 text-[13px] text-text-muted transition-colors hover:bg-brown-light hover:text-foreground max-lg:min-h-11"
                     >
                       <ClanCrest variant="letter" slug={o.slug} name={o.name} logoUrl={o.logoUrl ?? null} size={18} />
@@ -312,9 +340,9 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           >
             {staff.label}
           </RailHeading>
-          <RailItems items={staff.items} here={here} />
+          <RailItems items={staff.items} here={clanHere} />
           {staff.guide && (
-            <ClanLink prefetch={false} href={staff.guide.href} className={`${rowClass(under(here, staff.guide.href))} mt-1`}>
+            <ClanLink prefetch={false} href={staff.guide.href} className={`${rowClass(under(clanHere, staff.guide.href))} mt-1`}>
               <span className="grid h-[18px] w-[18px] shrink-0 place-items-center text-text-dim"><HelpIcon /></span>
               <span className="truncate">{staff.guide.label}</span>
             </ClanLink>
@@ -322,8 +350,7 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
         </div>
       )}
 
-      {/* The page's own section, when it has one: an event's pages, the platform's. See RailSlot. */}
-      <div ref={slotRef} className="flex flex-col gap-4 empty:hidden" />
+      </ClanScope>
 
       {friends && (
         <div className="flex flex-col gap-px">
@@ -348,6 +375,10 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
           {guideLibrary && link('/staff/guides', 'Guide library', <ShieldIcon />)}
         </div>
       )}
+
+      {/* The page's own section, when it has one (your settings' sections). LAST, so the rows above
+          are in the same place on every page and never pushed down by it. See RailSlot. */}
+      <div ref={slotRef} className="flex flex-col gap-4 empty:hidden" />
     </>
   );
 
@@ -476,18 +507,22 @@ export default function AppRail({ clan, places, user, clanPages, staff, platform
  * to be the row plus two loose icons, and the settings one read as a light-mode switch.
  */
 function AccountMenu({ avatar, name }: { avatar: React.ReactNode; name: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+  // Open only on the page it was opened on: picking one of its links closes it.
+  const pathname = usePathname() ?? '/';
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === pathname;
+  const setOpen = (v: boolean | ((o: boolean) => boolean)) => setOpenOn((typeof v === 'function' ? v(open) : v) ? pathname : null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpenOn(null);
     };
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDown);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpenOn(null);
+    document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
-      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
     };
   }, [open]);
@@ -605,3 +640,8 @@ const DiscordIcon = () => (
     <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028 14.09 14.09 0 0 0 1.226-1.994.076.076 0 0 0-.041-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z" />
   </svg>
 );
+
+/** The remembered clan's rows link into that clan from Anvil's own pages (AppRail `away`). */
+function ClanScope({ prefix, children }: { prefix: string | null; children: React.ReactNode }) {
+  return prefix == null ? <>{children}</> : <ClanPrefixProvider prefix={prefix}>{children}</ClanPrefixProvider>;
+}

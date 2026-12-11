@@ -1,3 +1,4 @@
+import { gridDims } from '@/lib/gridDims';
 import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
 import { competeStandings } from '@/lib/competeSettle';
 import { isCompeteMeasure } from '@/lib/competeRules';
@@ -295,6 +296,9 @@ export async function buildBoard(
       format: event.format,
       scoringMode: event.scoringMode,
       boardSize: event.boardSize,
+      // A classic grid's columns when it isn't square (lib/gridDims). Absent = square, so square boards'
+      // payloads and ETags are unchanged and older plugins (which assume square) read them as before.
+      ...(event.boardCols != null ? { boardCols: event.boardCols } : {}),
       yourTeamId: callerTeamId ?? -1,
       readOnly: callerTeamId == null,
       tilesRevealed: false,
@@ -542,7 +546,8 @@ export async function buildBoard(
     ]),
   );
   const teamName = new Map(eventTeams.map((tm) => [tm.id, tm.name]));
-  const cols = event.boardSize > 0 ? event.boardSize : 1;
+  // Row/column per tile: a classic grid's real column count (lib/gridDims); a list board's is its length.
+  const cols = Math.max(1, gridDims(event).cols);
 
   // A BRANCHING tile race (lib/raceRoutes): each tile's step and links, and — for the caller's team —
   // whether it is open next, done, still ahead or closed. The panel draws the route from these.
@@ -575,6 +580,9 @@ export async function buildBoard(
     format: event.format,
     scoringMode: event.scoringMode,
     boardSize: event.boardSize,
+    // A classic grid's columns when it isn't square (lib/gridDims). Absent = square, so square boards'
+    // payloads and ETags are unchanged and older plugins (which assume square) read them as before.
+    ...(event.boardCols != null ? { boardCols: event.boardCols } : {}),
     yourTeamId: callerTeamId ?? -1,
     readOnly: callerTeamId == null,
     tilesRevealed: true,

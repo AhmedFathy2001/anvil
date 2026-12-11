@@ -66,7 +66,16 @@ export function holdingsOf(holds: readonly { regionKey: string; teamId: number; 
 }
 
 export async function boardTiles(eventId: number) {
-  return db.select({ id: tiles.id, label: tiles.label, position: tiles.position, icon: tiles.icon, compete: tiles.compete }).from(tiles).where(eventBoardTiles(eventId));
+  // The tracking columns too, so the board can draw each region's challenge icon (lib/tileIcons).
+  return db
+    .select({
+      id: tiles.id, label: tiles.label, position: tiles.position, icon: tiles.icon, compete: tiles.compete,
+      tileType: tiles.tileType, trackedStat: tiles.trackedStat, statType: tiles.statType, trackedItemIds: tiles.trackedItemIds,
+      itemRequirements: tiles.itemRequirements, timedActivity: tiles.timedActivity, targetNpcs: tiles.targetNpcs,
+      sourceNpcs: tiles.sourceNpcs, conditions: tiles.conditions,
+    })
+    .from(tiles)
+    .where(eventBoardTiles(eventId));
 }
 
 /** Deal random homes before the start: every team gets one, re-dealt whenever the teams change. */

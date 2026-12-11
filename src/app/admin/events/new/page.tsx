@@ -19,6 +19,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { parseGapPrefill, type GapPrefill } from '@/lib/gapPrefill';
 import { getSetting } from '@/lib/settings';
 import { getCofferBalance } from '@/lib/coffer';
+import { bingoChannelReady } from '@/lib/discord';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
 import { FORMAT_CARDS, FORMAT_GROUP_BLURB, findFormat, type FormatCard } from '@/lib/formatCatalog';
 
@@ -94,11 +95,14 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       emoji: '⭐',
       mode: modeKeyFor(p.format, p.scoringMode),
       size: p.boardSize,
+      cols: p.boardCols,
       custom: true,
       csv,
     };
   });
   const presets = [...customPresets, ...BUILTIN_PRESETS];
+  // "Create and post to Discord" on the form, when the clan has an event channel. Never for a weekly.
+  const discordReady = chosen.choice.weekly ? false : await bingoChannelReady(clan.id).catch(() => false);
 
   return (
     <div>
@@ -131,6 +135,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
           gapPrefill={gap}
           guardLeave
           prizePots={prizePots}
+          discordReady={discordReady}
         />
       </div>
     </div>
@@ -170,17 +175,6 @@ function FormatPicker({ cards, hidden, creator = false, gap = null }: { cards: F
         </p>
       </header>
       <div className="space-y-9">
-        {/* The quick screen (/admin/events/first) is a way through this picker, not a second door. */}
-        <ClanLink
-          href="/admin/events/first"
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-gold/30 bg-gold/[0.06] px-5 py-4 transition-colors hover:border-gold/55"
-        >
-          <span className="min-w-0 flex-1">
-            <span className="display block text-xl font-semibold text-foreground">Quick start</span>
-            <span className="block text-[#d8cdb8]">A name, the dates and a ready-made board, on one screen. Change anything later.</span>
-          </span>
-          <span className="text-sm font-semibold text-gold">Start in a minute &rarr;</span>
-        </ClanLink>
         {GROUPS.map((group) => {
           const inGroup = cards.filter((c) => c.group === group);
           if (inGroup.length === 0) return null;

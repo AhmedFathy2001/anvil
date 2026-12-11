@@ -1,8 +1,10 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import TileCell from './TileCell';
 import { tileComingSoon } from '@/lib/pluginFeatureGate';
 import { isManualTile } from '@/lib/clogManual';
+import { gridDims } from '@/lib/gridDims';
 
 interface Tile {
   id: number;
@@ -32,7 +34,10 @@ interface Team {
 
 interface BingoBoardProps {
   tiles: Tile[];
+  /** Classic grid: the row count (and the column count when boardCols is unset). */
   boardSize: number;
+  /** Classic grid columns (events.board_cols); null/absent = square. See lib/gridDims. */
+  boardCols?: number | null;
   completions: Completion[];
   teams: Team[];
   activeTeamId?: number;
@@ -58,6 +63,7 @@ interface BingoBoardProps {
 export default function BingoBoard({
   tiles,
   boardSize,
+  boardCols,
   completions,
   teams,
   activeTeamId,
@@ -76,9 +82,13 @@ export default function BingoBoard({
 }: BingoBoardProps) {
   const sortedTiles = [...tiles].sort((a, b) => a.position - b.position);
   const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const { cols } = gridDims({ boardSize, boardCols });
+  // The dialog's Left / Right walk the grid in reading order, skipping tiles a filter dimmed.
+  const nav = useTileNavBoard(onTileClick ? sortedTiles.filter((t) => !matchedTileIds || matchedTileIds.has(t.id)).map((t) => t.id) : []);
 
   return (
     <div
+      {...nav}
       className={`w-full mx-auto overflow-x-auto overflow-y-hidden p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border ${
         expanded ? 'max-w-6xl' : 'max-w-4xl'
       }`}
@@ -86,11 +96,12 @@ export default function BingoBoard({
       <div
         className="grid gap-1.5 sm:gap-2"
         style={{
-          gridTemplateColumns: `repeat(${boardSize}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
           // Floor each cell at ~44px (incl. gap) so a large board stays tappable and legible on a
           // phone — it scrolls horizontally instead of shrinking cells into unreadable specks. On
-          // wider screens the grid fills the container and cells expand evenly (1fr).
-          minWidth: `${boardSize * 3.25}rem`,
+          // wider screens the grid fills the container and cells expand evenly (1fr). A wide board
+          // (any column count, lib/gridDims) scrolls the same way.
+          minWidth: `${cols * 3.25}rem`,
         }}
       >
       {sortedTiles.map((tile) => {
@@ -118,7 +129,7 @@ export default function BingoBoard({
             interactive={interactive}
             onIntent={onTileIntent ? () => onTileIntent(tile.id) : undefined}
             onClick={onTileClick ? () => onTileClick(tile.id) : undefined}
-            size={boardSize}
+            size={cols}
             tileType={tile.tileType}
             progress={progress}
             statProgress={tileStat}

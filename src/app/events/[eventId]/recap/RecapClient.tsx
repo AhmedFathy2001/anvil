@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import AwardMark from '@/components/AwardMark';
 import type { EventRecap, RecapAward, RecapEntry } from '@/lib/eventRecap';
 
 // Split a pre-formatted value label ("1,204 kills", "51,200,000 gp") into an integer to count up and
@@ -99,7 +100,7 @@ function AwardCard({ award }: { award: RecapAward }) {
   return (
     <div className="border border-card-border rounded-xl bg-card-bg p-4 flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <span className="text-2xl leading-none" aria-hidden>{award.emoji}</span>
+        <AwardMark award={award} size={28} className="text-2xl leading-none" />
         <div className="min-w-0">
           <p className="font-bold text-gold leading-tight">{award.title}</p>
           <p className="text-xs text-text-muted leading-tight">{award.blurb}</p>

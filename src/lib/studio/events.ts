@@ -1,11 +1,12 @@
 /**
  * The moments worth marking on a replay's timeline, read straight off the tape (lib/clipReplay has
- * the frame layout): hits taken and dealt, kills and deaths (lib/studio/deaths), items landing on
- * the ground, chat lines, xp drops and level-ups. Pure: frames in, a sorted list out. Replays are
+ * the frame layout): hits taken and dealt, kills and deaths (lib/studio/deaths), loot (lib/studio/loot:
+ * an NPC's drop or the game's loot lines, never items the player puts down), chat lines, xp drops and level-ups. Pure: frames in, a sorted list out. Replays are
  * untrusted, so every field is checked and the list is capped.
  */
 
 import { type DeathOptions, deathLabel, replayDeaths } from './deaths';
+import { type LootOptions, replayLoot } from './loot';
 
 export type ReplayEventKind = 'hit' | 'kill' | 'death' | 'drop' | 'chat' | 'level' | 'xp';
 
@@ -16,10 +17,14 @@ export interface ReplayEvent {
   kind: ReplayEventKind;
   /** Short words for a tooltip or a list row. */
   label: string;
-  /** For hits: the biggest splat that tick. For xp: the amount. */
+  /** For hits: the biggest splat that tick. For xp: the amount. For loot: its value in gp, when known. */
   amount?: number;
+  /** For loot: a pet, raid unique, collection log item or clue scroll (a moment whatever its value). */
+  rare?: boolean;
   /** For kills: the NPC's id. */
   npc?: number;
+  /** For kills and deaths: who (an actor's key), when known. */
+  actor?: string;
 }
 
 export const EVENT_KINDS: readonly ReplayEventKind[] = ['kill', 'death', 'hit', 'drop', 'level', 'xp', 'chat'];
@@ -28,7 +33,7 @@ export const EVENT_LABELS: Record<ReplayEventKind, string> = {
   kill: 'Kills',
   death: 'Deaths',
   hit: 'Hits',
-  drop: 'Drops',
+  drop: 'Loot',
   level: 'Level-ups',
   xp: 'Xp drops',
   chat: 'Chat',
@@ -68,19 +73,7 @@ export function isAnvilLine(name: unknown, text: string): boolean {
   return (name == null || name === '') && /^\s*\[Anvil(?:[ \u00b7][^\]]*)?\]/.test(text.replace(/<[^>]*>/g, ''));
 }
 
-/** Ground items of a frame's `gi` list ([id, qty, x, y, plane] flattened) as "id@x,y" keys. */
-function groundKeys(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  const out: string[] = [];
-  for (let i = 0; i + 4 < v.length && out.length < 500; i += 5) {
-    const id = num(v[i]);
-    if (id == null || id < 0) continue;
-    out.push(`${id}@${num(v[i + 2]) ?? 0},${num(v[i + 3]) ?? 0}`);
-  }
-  return out;
-}
-
-export interface EventOptions extends DeathOptions {
+export interface EventOptions extends DeathOptions, LootOptions {
   /** Replay time of each tick (the playback's tickTime); default: frame ms minus the first frame's. */
   times?: readonly number[];
 }
@@ -91,7 +84,6 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
   if (!Array.isArray(frames) || !frames.length) return out;
   const t0 = num(frames[0]?.[0]) ?? 0;
   const timeOf = (i: number) => opts.times?.[i] ?? Math.max(0, (num(frames[i]?.[0]) ?? t0) - t0);
-  let ground: Set<string> | null = null;
   let levels: number[] | null = null;
   const push = (e: ReplayEvent) => {
     if (out.length < MAX_EVENTS) out.push(e);
@@ -123,17 +115,6 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
 
     const ui = obj(f[5]);
     if (!ui) continue;
-
-    // Drops: ground items that weren't there the tick before (the first list is the scene as found).
-    if ('gi' in ui) {
-      const now = new Set(groundKeys(ui.gi));
-      if (ground) {
-        let fresh = 0;
-        for (const k of now) if (!ground.has(k)) fresh++;
-        if (fresh) push({ at, tick: i, kind: 'drop', amount: fresh, label: fresh > 1 ? `${fresh} items dropped` : 'An item dropped' });
-      }
-      ground = now;
-    }
 
     // Xp drops.
     if (Array.isArray(ui.xp)) {
@@ -176,7 +157,12 @@ export function replayEvents(frames: readonly (readonly unknown[])[], opts: Even
     }
   }
   // Kills and deaths (lib/studio/deaths reads them, joining every signal into one per actor).
-  for (const d of replayDeaths(frames, opts)) out.push({ at: timeOf(d.tick), tick: d.tick, kind: d.me || d.npcId < 0 ? 'death' : 'kill', label: deathLabel(d), ...(d.me || d.npcId < 0 ? {} : { npc: d.npcId }) });
+  const deaths = replayDeaths(frames, opts);
+  for (const d of deaths) out.push({ at: timeOf(d.tick), tick: d.tick, kind: d.me || d.npcId < 0 ? 'death' : 'kill', label: deathLabel(d), ...(d.me || d.npcId < 0 ? {} : { npc: d.npcId }), ...(d.key ? { actor: d.key } : {}) });
+  // Loot: an NPC's drop or the game's loot lines.
+  // A session chunk leaves out a fall already showing on its first tick (the chunk before marked it), but its drop may land in this one.
+  const falls = opts.countOpening === false ? replayDeaths(frames, { ...opts, countOpening: true }) : deaths;
+  for (const l of replayLoot(frames, falls, opts)) push({ at: timeOf(l.tick), tick: l.tick, kind: 'drop', label: l.label, ...(l.value != null ? { amount: l.value } : {}), ...(l.rare ? { rare: true } : {}) });
   return out.sort((a, b) => a.at - b.at || a.tick - b.tick || PHASE[a.kind] - PHASE[b.kind]);
 }
 

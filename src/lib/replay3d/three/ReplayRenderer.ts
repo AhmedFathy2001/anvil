@@ -19,7 +19,7 @@ import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
 import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
-import { RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, type TextureArray } from './materials';
+import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
 import type { BuiltScene } from './sceneMesh';
 
 /** One full turn in the client's angle units. */
@@ -136,6 +136,8 @@ export class ReplayRenderer {
     this.controls.minDistance = 2;
     this.controls.maxDistance = 80;
     this.scene.add(this.mapGroup);
+    // Before every draw (live, studio or export): the texture filtering the recording calls for.
+    this.beforeDraw.add(() => this.applyTextureFiltering());
     this.scene.onBeforeRender = createCuller({
       state: this.culling,
       mapGroup: this.mapGroup,
@@ -159,9 +161,15 @@ export class ReplayRenderer {
   /** The map (terrain + locs) and the textures every later model is drawn with. */
   setMap(built: BuiltScene, tex: TextureArray, textures: TextureLoader): void {
     this.tex = tex;
+    this.filterLevel = DEFAULT_ANISOTROPIC;
     this.textures = textures;
     this.mats = sceneMaterials(tex);
     this.replaceMap(built);
+  }
+
+  /** Hides the map (a stretch with no map of its own) or shows it again; actors still draw. */
+  setMapShown(shown: boolean): void {
+    this.mapGroup.visible = shown;
   }
 
   /** Another map in the same place (an instance rebuilt), drawn with the textures and materials set. */
@@ -177,6 +185,12 @@ export class ReplayRenderer {
       for (const m of this.chunkMeshes(c)) g.add(m);
       this.mapGroup.add(g);
     }
+    // The map never moves: its matrices are worked out once, not again for every object every frame.
+    this.mapGroup.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+    this.mapGroup.matrixWorldNeedsUpdate = true;
   }
 
   private chunkMeshes(c: BuiltScene['chunks'][number]): THREE.Mesh[] {
@@ -246,6 +260,17 @@ export class ReplayRenderer {
     const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, 400);
     const hit = ray.intersectObject(this.mapGroup, true).find((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
     return hit ? hit.point.clone() : null;
+  }
+
+  /** Whether the map's ground, walls or objects stand between two points (scene units): a camera there would not see the first. */
+  blocked(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const o = new THREE.Vector3(from.x, from.y, from.z);
+    const d = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+    const len = d.length();
+    if (len < 0.5) return false;
+    // A little short of the camera (it may stand right on a wall's face) and clear of the subject's own spot.
+    const ray = new THREE.Raycaster(o, d.normalize(), 0.4, len + 0.3);
+    return ray.intersectObject(this.mapGroup, true).some((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
   }
 
   /** The built map (scene heights, bounds). */
@@ -332,6 +357,17 @@ export class ReplayRenderer {
     this.controls.target.copy(target);
     this.camera.position.copy(target).add(offset);
     this.controls.update();
+  }
+
+  /** The texture filtering level the texture array was last set to (it starts at the default). */
+  private filterLevel = DEFAULT_ANISOTROPIC;
+
+  /** The player's texture filtering (culling.anisotropic, from their GPU plugin), set when it changes. */
+  private applyTextureFiltering(): void {
+    const level = this.culling.anisotropic ?? DEFAULT_ANISOTROPIC;
+    if (!this.tex || level === this.filterLevel) return;
+    this.filterLevel = level;
+    setTextureFiltering(this.tex.texture, level, this.renderer.capabilities.getMaxAnisotropy());
   }
 
   renderOnce(now = performance.now()): void {

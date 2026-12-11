@@ -2,15 +2,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { widgetFrame } from '../src/lib/replay3d/hud/modelWidget.ts';
+import { widgetFrame, widgetView } from '../src/lib/replay3d/hud/modelWidget.ts';
 import { hudModelNeeds } from '../src/lib/replay3d/hud/plan.ts';
 import { hudTimeline, parseUiItems, type ModelItem } from '../src/lib/replay3d/hud/state.ts';
 
-const HANS = [5, 46, 427, 32, 32, 2, 3105, 588, 40, 1882, 0, 796];
+// As RuneLite reads a dialogue chathead: rotation X 40, Y 0, Z 1882.
+const HANS = [5, 46, 427, 32, 32, 2, 3105, 588, 40, 0, 1882, 796];
 
 test('parses an interface model (kind 5)', () => {
   const [it] = parseUiItems([HANS]);
-  assert.deepEqual(it, { k: 'model', x: 46, y: 427, w: 32, h: 32, type: 2, id: 3105, anim: 588, rotX: 40, rotY: 1882, rotZ: 0, zoom: 796, since: 0 });
+  assert.deepEqual(it, { k: 'model', x: 46, y: 427, w: 32, h: 32, type: 2, id: 3105, anim: 588, rotX: 40, rotY: 0, rotZ: 1882, zoom: 796, since: 0 });
+});
+
+test("RuneLite's rotation Z is the client's yaw (yan2d) and Y its roll (zan2d)", () => {
+  const [head] = parseUiItems([HANS]) as ModelItem[];
+  assert.deepEqual(widgetView(head), { xan2d: 40, yan2d: 1882, zan2d: 0, offsetX2d: 0, offsetY2d: 0 });
+  // The raids reward chest's Olm statue stands upright, turned to face out (it lay on its side read as a roll).
+  const [olm] = parseUiItems([[5, 212, 117, 125, 130, 1, 32506, -1, 0, 0, 1536, 1500]]) as ModelItem[];
+  assert.equal(widgetView(olm).yan2d, 1536);
+  assert.equal(widgetView(olm).zan2d, 0);
 });
 
 test("leaves out other players' models and unknown types, keeps the player's own head without an id", () => {

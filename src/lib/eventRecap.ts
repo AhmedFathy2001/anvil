@@ -5,6 +5,15 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { parseEventRules } from '@/lib/eventRules';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { snakesCredits } from '@/lib/gameModes/snakes';
+import { battleshipAwards, battleshipCredits } from '@/lib/gameModes/battleship';
+import { battleshipSquares, loadFleets, loadShots } from '@/lib/gameModes/battleshipDb';
+import { eliminationAwards } from '@/lib/gameModes/elimination';
+import { eliminationRecapInput } from '@/lib/gameModes/eliminationDb';
+import { territoryAwards } from '@/lib/gameModes/territory';
+import { eventEndMs, loadHolds, tsMs } from '@/lib/gameModes/territoryDb';
+import { SHARPSHOOTER, SHIPWRIGHT, battleshipTeamAwards, eliminationRecapAwards, territoryRecapAwards } from '@/lib/gameModes/modeAwards';
+import { awardMark, type AwardMark, type RecapAward, type RecapEntry } from '@/lib/recapAward';
+import { log } from '@/lib/logger';
 import { withOtherCharacters } from '@/lib/personLabel';
 import { computeEventMvp, computeMemberBreakdown, contributionRows, rollupByOwner, type StatGainMap } from '@/lib/memberBreakdown';
 import { loadPlayerOwners } from '@/lib/draftProfiles';
@@ -43,25 +52,8 @@ export interface RecapWindow {
 // merged into one contender (mirrors the MVP rollup) so alts don't split — or stack — someone's total.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-// One contender's line in an award (winner or runner-up).
-export interface RecapEntry {
-  name: string;
-  teamName: string | null;
-  teamColor: string | null;
-  value: number;
-  valueLabel: string; // pre-formatted, e.g. "1,204 kills" / "51,200,000 gp" / "1:23"
-  detail?: string; // optional context, e.g. the tile a haul/clear came from
-}
-
-// A single superlative. Omitted entirely from a recap when nobody qualifies.
-export interface RecapAward {
-  key: string;
-  emoji: string;
-  title: string;
-  blurb: string;
-  winner: RecapEntry;
-  runnersUp: RecapEntry[];
-}
+// The award and entry shapes live in lib/recapAward (pure, so the game modes' pickers can build them).
+export type { RecapAward, RecapEntry } from '@/lib/recapAward';
 
 export interface EventRecap {
   eventId: number;
@@ -87,7 +79,7 @@ export interface EventRecap {
 // A person's own slice of the recap, for the plugin dashboard card.
 export interface PlayerRecap {
   ended: boolean;
-  awardsWon: { emoji: string; title: string; valueLabel: string }[];
+  awardsWon: (AwardMark & { title: string; valueLabel: string })[];
   stats: { key: string; label: string; value: string }[];
 }
 
@@ -158,6 +150,9 @@ interface PersonStat {
   snakesShortcuts: number;
   snakesSkulls: number;
   snakesFinishPlace: number | null;
+  /** Battleship (lib/gameModes/battleship): hits fired and own squares patched by tiles they finished. */
+  battleshipHits: number;
+  battleshipRepairs: number;
 }
 
 function emptyStat(personKey: string): PersonStat {
@@ -209,6 +204,8 @@ function emptyStat(personKey: string): PersonStat {
     snakesShortcuts: 0,
     snakesSkulls: 0,
     snakesFinishPlace: null,
+    battleshipHits: 0,
+    battleshipRepairs: 0,
   };
 }
 
@@ -329,7 +326,8 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
   };
   // Shortcuts and skulls: who finished each tile, before a window trims the completions, since a roll
   // in the window may have been sent by a tile finished before it.
-  const snakesMoves = gameModeOf(parseEventRules(event.rules)) === 'snakes'
+  const mode = gameModeOf(parseEventRules(event.rules));
+  const snakesMoves = mode === 'snakes'
     ? (await db
         .select({ kind: gameModeLog.kind, teamId: gameModeLog.teamId, tileId: gameModeLog.tileId, at: gameModeLog.at })
         .from(gameModeLog)
@@ -589,6 +587,52 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
     if (c.finishPlace != null && (s.snakesFinishPlace == null || c.finishPlace < s.snakesFinishPlace)) s.snakesFinishPlace = c.finishPlace;
   }
 
+  // ── Game-mode awards (lib/gameModes/modeAwards). The whole event only: a mode's story is told once.
+  const modeAwards: RecapAward[] = [];
+  if (!window && (mode === 'battleship' || mode === 'elimination' || mode === 'territory')) {
+    const teamOf = (teamId: number) => teamById.get(teamId);
+    try {
+      if (mode === 'battleship') {
+        const [{ n, cellOfTile }, shots, fleetRows] = await Promise.all([battleshipSquares(eventId), loadShots(eventId), loadFleets(eventId)]);
+        const tileOfCell = new Map([...cellOfTile].map(([tileId, cell]) => [cell, tileId]));
+        for (const [playerId, c] of battleshipCredits(shots, snakesFinisherOf, tileOfCell)) {
+          const s = stat(playerId);
+          if (!s) continue;
+          s.battleshipHits += c.hits;
+          s.battleshipRepairs += c.repairs;
+        }
+        if (n > 0) modeAwards.push(...battleshipTeamAwards(battleshipAwards(shots, new Map(fleetRows.map((f) => [f.teamId, f.ships])), n), { teamOf }));
+      } else if (mode === 'elimination') {
+        const input = await eliminationRecapInput(eventId);
+        if (input) {
+          const nameOf = new Map(eventPlayers.map((p) => [p.id, p.name]));
+          modeAwards.push(
+            ...eliminationRecapAwards(eliminationAwards(input.rounds, input.moves), {
+              finalRound: input.finalRound,
+              teamOf,
+              personOf: (id) => (nameOf.has(id) ? { name: nameOf.get(id) || 'Unknown' } : undefined),
+            }),
+          );
+        }
+      } else {
+        const startMs = tsMs(event.startDate);
+        const endMs = eventEndMs(event);
+        if (startMs != null && endMs != null && endMs <= Date.now()) {
+          const holds = await loadHolds(eventId);
+          modeAwards.push(
+            ...territoryRecapAwards(
+              territoryAwards(holds.map((h) => ({ regionKey: h.regionKey, teamId: h.teamId, fromMs: tsMs(h.fromAt) ?? startMs, toMs: tsMs(h.toAt) })), { startMs, endMs }),
+              { teamOf },
+            ),
+          );
+        }
+      }
+    } catch (err) {
+      // A mode's awards are extras: a read hiccup leaves them out, never the recap.
+      log.warn('event-recap.mode-awards', { eventId, mode }, err);
+    }
+  }
+
   // ── Award builders ──────────────────────────────────────────────────────────────────────────
   const contenders = [...byPerson.values()];
   const toEntry = (s: PersonStat, value: number, valueLabel: string, detail?: string): RecapEntry => ({
@@ -608,14 +652,15 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
     title: string,
     blurb: string,
     entryFor: (s: PersonStat) => RecapEntry | null,
-    opts: { asc?: boolean } = {},
+    opts: { asc?: boolean; icon?: string } = {},
   ): RecapAward | null {
     const ranked = contenders
       .map((s) => entryFor(s))
       .filter((e): e is RecapEntry => e != null)
       .sort((a, b) => (opts.asc ? a.value - b.value : b.value - a.value));
     if (ranked.length === 0) return null;
-    return { key, emoji, title, blurb, winner: ranked[0], runnersUp: ranked.slice(1, 3) };
+    // An icon award (the newer ones) carries no emoji at all.
+    return { key, ...(opts.icon ? { icon: opts.icon } : { emoji }), title, blurb, winner: ranked[0], runnersUp: ranked.slice(1, 3) };
   }
 
   const awards: RecapAward[] = [];
@@ -680,6 +725,21 @@ async function computeRecap(eventId: number, window?: RecapWindow): Promise<{
   const pushAward = (a: RecapAward | null) => {
     if (a) awards.push(a);
   };
+
+  // The game mode's own story comes straight after the MVP: on a mode board it is the event.
+  awards.push(...modeAwards);
+  pushAward(
+    award(SHARPSHOOTER.key, '', SHARPSHOOTER.title, SHARPSHOOTER.blurb, (s) =>
+      s.battleshipHits > 0 ? toEntry(s, s.battleshipHits, `${s.battleshipHits} ${s.battleshipHits === 1 ? 'hit' : 'hits'}`) : null,
+      { icon: SHARPSHOOTER.icon },
+    ),
+  );
+  pushAward(
+    award(SHIPWRIGHT.key, '', SHIPWRIGHT.title, SHIPWRIGHT.blurb, (s) =>
+      s.battleshipRepairs > 0 ? toEntry(s, s.battleshipRepairs, `${s.battleshipRepairs} ${s.battleshipRepairs === 1 ? 'repair' : 'repairs'}`) : null,
+      { icon: SHIPWRIGHT.icon },
+    ),
+  );
 
   pushAward(
     award('big-baller', '💎', 'Big Baller', 'Biggest single loot drop', (s) =>
@@ -1047,7 +1107,7 @@ export async function getPlayerRecap(eventId: number, playerId: number): Promise
   const awardsWon = key
     ? r.awards
         .filter((a) => a.winner && sameContender(a.winner, s))
-        .map((a) => ({ emoji: a.emoji, title: a.title, valueLabel: a.winner.valueLabel }))
+        .map((a) => ({ ...awardMark(a), title: a.title, valueLabel: a.winner.valueLabel }))
     : [];
 
   const stats: PlayerRecap['stats'] = [];
@@ -1115,9 +1175,9 @@ export interface WrappedPersonStats {
   fastestClear: { seconds: number; tile: string | null } | null;
   topBoss: { name: string; kc: number } | null;
   topSkill: { name: string; xp: number } | null;
-  awardsWon: { emoji: string; title: string; valueLabel: string }[];
+  awardsWon: (AwardMark & { title: string; valueLabel: string })[];
   /** Awards they came 2nd or 3rd in — the near misses. */
-  runnerUp: { emoji: string; title: string; place: number; valueLabel: string }[];
+  runnerUp: (AwardMark & { title: string; place: number; valueLabel: string })[];
 }
 
 /** One tile a person worked on, for their Wrapped page. */
@@ -1171,10 +1231,10 @@ export async function getWrappedStats(
       topSkill: s.topSkillXp > 0 ? { name: skillLabel(s.topSkillName) ?? 'Skill', xp: s.topSkillXp } : null,
       awardsWon: r.awards
         .filter((a) => a.winner && sameContender(a.winner, s))
-        .map((a) => ({ emoji: a.emoji, title: a.title, valueLabel: a.winner.valueLabel })),
+        .map((a) => ({ ...awardMark(a), title: a.title, valueLabel: a.winner.valueLabel })),
       runnerUp: r.awards.flatMap((a) => {
         const i = a.runnersUp.findIndex((e) => sameContender(e, s));
-        return i < 0 ? [] : [{ emoji: a.emoji, title: a.title, place: i + 2, valueLabel: a.runnersUp[i].valueLabel }];
+        return i < 0 ? [] : [{ ...awardMark(a), title: a.title, place: i + 2, valueLabel: a.runnersUp[i].valueLabel }];
       }),
     }),
   );

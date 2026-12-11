@@ -3,6 +3,7 @@
 // been counting.
 
 import { notPractice } from '@/lib/practiceScope';
+import { awardTextPrefix } from '@/lib/recapAward';
 import { and, eq, like, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -117,7 +118,7 @@ async function yearEvents(accountId: number, year: string): Promise<YearEvent[]>
       team: me?.team && me.team.of > 1 ? { name: me.team.name, rank: me.team.rank, of: me.team.of } : null,
       placeInTeam: me?.placeInTeam ?? null,
       points: me?.points ?? 0,
-      awards: me?.awards.map((a) => `${a.emoji} ${a.title}`) ?? [],
+      awards: me?.awards.map((a) => `${awardTextPrefix(a)}${a.title}`) ?? [],
     });
   }
   return out.sort((a, b) => a.eventId - b.eventId);

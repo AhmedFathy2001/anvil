@@ -33,7 +33,14 @@ function rig(steps = 4) {
   const shown: unknown[] = [];
   const warmed: unknown[] = [];
   const disposed: string[] = [];
-  const view = { cache, plane: 0, map: null, renderer: { replaceMap: (m: unknown) => shown.push(m), warmMap: (m: unknown) => (warmed.push(m), true) }, layerOf: () => 0 } as unknown as Replay3DView;
+  const visible: boolean[] = [];
+  const view = {
+    cache,
+    plane: 0,
+    map: null,
+    renderer: { replaceMap: (m: unknown) => shown.push(m), warmMap: (m: unknown) => (warmed.push(m), true), setMapShown: (v: boolean) => visible.push(v) },
+    layerOf: () => 0,
+  } as unknown as Replay3DView;
   let tick: (t: number) => void = () => {};
   const playback = { onTick: (cb: (t: number) => void) => ((tick = cb), () => (tick = () => {})) };
   const queue: (() => void)[] = [];
@@ -46,7 +53,7 @@ function rig(steps = 4) {
     const geo = { dispose: () => disposed.push(name) };
     return { name, inst: cache.instance?.key ?? '-', chunks: [{ opaque: geo }] } as unknown as BuiltScene;
   };
-  return { log, cache, view, shown, warmed, disposed, queue, tick: (t: number) => tick(t), playback, build, run: () => queue.splice(0).forEach((f) => f()) };
+  return { log, cache, view, shown, warmed, disposed, visible, queue, tick: (t: number) => tick(t), playback, build, run: () => queue.splice(0).forEach((f) => f()) };
 }
 
 test('the next room is built ahead in slices with its own instance, then shown at once on the change', () => {
@@ -104,4 +111,21 @@ test('a map built ahead and then not shown (a seek elsewhere, or the view closin
   assert.deepEqual(r.disposed, ['raid']);
   stop();
   assert.deepEqual(r.disposed, ['raid'], 'nothing else was built ahead');
+});
+
+test('ticks past the area cap hide the map and build nothing; back in the same place it shows again as it was', () => {
+  const r = rig();
+  // Room A, then three ticks with no place (byTick -1), then room A again.
+  const capped = { areas: [places.areas[0]], byTick: [0, 0, 0, -1, -1, -1, 0, 0] };
+  followAreas(r.view, capped, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build });
+  r.tick(0);
+  assert.equal(r.queue.length, 0, 'nothing to build ahead for the capped ticks');
+  r.tick(3);
+  assert.deepEqual(r.visible, [false]);
+  r.tick(4);
+  assert.deepEqual(r.visible, [false], 'hidden once');
+  r.tick(6);
+  assert.deepEqual(r.visible, [false, true]);
+  assert.equal(r.shown.length, 0, 'room A was never built again');
+  assert.equal(r.log.length, 0);
 });

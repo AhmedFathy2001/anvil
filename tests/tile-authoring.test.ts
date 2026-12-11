@@ -116,3 +116,14 @@ test('staggering reveals walks forward by the interval', () => {
   // A zero interval would stack every reveal on one instant; the floor keeps them distinct.
   assert.equal(staggeredTimes('2026-08-16T18:00:00.000Z', 0, 2)[1], '2026-08-16T18:01:00.000Z');
 });
+
+test('a game mode is written on its own board first, the list stays for bulk work', () => {
+  for (const mode of ['battleship', 'territory', 'elimination', 'snakes'] as const) {
+    const m = authoringModel({ format: 'bingo', scoringMode: 'points', rules: JSON.stringify({ [mode]: {}, ...(mode === 'elimination' ? { revealPolicy: 'scheduled' } : {}) }) });
+    assert.equal(m.gameMode, mode);
+    assert.equal(m.views[0], 'mode');
+    assert.ok(m.views.includes('cards'));
+  }
+  assert.equal(authoringModel(PRESETS.classic).gameMode, null);
+  assert.ok(!authoringModel(PRESETS.classic).views.includes('mode'));
+});
