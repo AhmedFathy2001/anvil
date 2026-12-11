@@ -15,11 +15,16 @@
  *     controls) and per-kind lane volumes scale the lot.
  *
  * Browsers only start audio after a click or key press: until then nothing is scheduled, and the
- * first press anywhere on the page lets it start (from the right moment).
+ * first press anywhere on the page lets it start (from the right moment). Sound turned on (or let go
+ * by the browser) part-way places everything afresh from the clock's moment: effects already under
+ * way restart part-way, the music from where the moment puts it in its track.
  */
 import type { SoundBank } from './bank';
 import { areaFalloff, cueGain, meAt, musicAt, trackStartAt, type ReplaySound, type SoundCue } from './cues';
+import { sharedAudioContext } from './context';
 import { loopEffect } from './synth';
+
+export { armAudioUnlock, audioState, sharedAudioContext, subscribeAudioState, unlockAudio } from './context';
 
 export interface AudioClock {
   time(): number;
@@ -52,21 +57,6 @@ const FADE_S = 1;
 const VOICES_MAX = 48;
 /** Effects that started up to this long ago are restarted part-way on a resync (the longest a looped one is made). */
 const RESUME_BACK_MS = 30_000;
-
-let shared: AudioContext | null = null;
-/** The page's one audio context (browsers cap how many a page may have), made on first use. */
-export function sharedAudioContext(): AudioContext | null {
-  if (shared) return shared;
-  const Ctor = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
-  if (!Ctor) return null;
-  shared = new Ctor({ latencyHint: 'interactive' });
-  const wake = () => {
-    if (shared && shared.state === 'suspended') void shared.resume().catch(() => {});
-  };
-  window.addEventListener('pointerdown', wake, true);
-  window.addEventListener('keydown', wake, true);
-  return shared;
-}
 
 interface Voice {
   cue: SoundCue;
@@ -117,6 +107,9 @@ export class ReplayAudio {
   private unsubscribe: (() => void) | null = null;
   private mix: AudioMix = { ...DEFAULT_MIX };
   private disposed = false;
+  private onState: (() => void) | null = null;
+  /** Tracks whose rendering this engine waits on (asked once, not every frame). */
+  private musicAsked = new Set<number>();
 
   /** How far effects have been scheduled (replay ms). */
   private horizon = 0;
@@ -155,6 +148,11 @@ export class ReplayAudio {
     const ctx = sharedAudioContext();
     if (!ctx) return null;
     this.ctx = ctx;
+    // Let go by the browser (a click after a reload) or held back again: placed afresh from the clock's moment.
+    this.onState = () => {
+      this.resync = true;
+    };
+    ctx.addEventListener('statechange', this.onState);
     this.master = ctx.createGain();
     this.master.gain.value = this.mix.muted ? 0 : this.mix.master;
     this.master.connect(ctx.destination);
@@ -326,9 +324,13 @@ export class ReplayAudio {
     if (have) return have;
     const pcm = this.bank.musicReady(track);
     if (!pcm) {
-      void this.bank.musicLater(track).then((p) => {
-        if (p && !this.disposed) this.musicDirty = true;
-      });
+      if (!this.musicAsked.has(track)) {
+        this.musicAsked.add(track);
+        void this.bank.musicLater(track).then((p) => {
+          this.musicAsked.delete(track);
+          if (p && !this.disposed) this.musicDirty = true;
+        });
+      }
       return null;
     }
     if (!this.ctx) return null;
@@ -423,6 +425,7 @@ export class ReplayAudio {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.stopAll();
+    if (this.onState) this.ctx?.removeEventListener('statechange', this.onState);
     this.master?.disconnect();
     this.buffers.clear();
     this.musicBuffers.clear();
