@@ -2559,6 +2559,7 @@ const sv: PartialGuideDict = {
         choice: 'välj från en lista',
         search: 'skriv för att söka',
         yesno: 'ja eller nej',
+        file: 'en bild',
       },
     },
 
@@ -2617,7 +2618,7 @@ const sv: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'För en drop som pluginet inte fångade. Varje person du nämner trycker Got my split, och bara bekräftade andelar räknas mot ranks.',
+        tip: 'För en drop som pluginet inte fångade. Varje person du nämner trycker Got my split, och bara bekräftade andelar räknas mot ranks. Bifoga en skärmdump av droppet i image: då räknas det så fort varje person bekräftar; utan bild kollar en klanmoderator det också.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

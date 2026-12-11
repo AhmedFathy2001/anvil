@@ -2691,6 +2691,7 @@ const fi: PartialGuideDict = {
         choice: 'valitse listalta',
         search: 'kirjoita hakeaksesi',
         yesno: 'kyllä tai ei',
+        file: 'kuva',
       },
     },
 
@@ -2749,7 +2750,7 @@ const fi: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Dropille, jota plugin ei huomannut. Jokainen nimeämäsi henkilö painaa Got my split, ja vain vahvistetut osuudet lasketaan rankeihin.',
+        tip: 'Dropille, jota plugin ei huomannut. Jokainen nimeämäsi henkilö painaa Got my split, ja vain vahvistetut osuudet lasketaan rankeihin. Liitä kuvakaappaus dropista kohtaan image: silloin se lasketaan heti, kun jokainen vahvistaa; ilman sitä klaanin moderaattori tarkistaa sen myös.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

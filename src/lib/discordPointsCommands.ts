@@ -1,6 +1,7 @@
 // /thanks and /split, and the "Got my split" button (lib/clanPoints, lib/clanPointsDb, lib/clanSplitsDb).
-// /split takes no picture, so every typed split also waits for a moderator (lib/splitDropCheck): its
-// post carries staff-only Approve / Reject buttons.
+// /split takes an optional screenshot: the bot re-posts it and the split keeps that message as proof,
+// like a plugin drop's. Without one it also waits for a moderator (lib/splitDropCheck): its post
+// carries staff-only Approve / Reject buttons.
 //
 // Both write, so both answer only in the clan's own server (never a foreign server answering for the
 // invoker's clan), and only for someone whose Discord is linked to a character on this roster. A
@@ -13,12 +14,15 @@ import { clanRoster, clanSplits } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { gpText, parseGp, shareOf } from '@/lib/clanPoints';
 import { giveThanks, loadPointsConfig } from '@/lib/clanPointsDb';
-import { confirmShare, decideSplit, recordManualSplit, type SplitRefusal, type StaffDecision } from '@/lib/clanSplitsDb';
+import { attachSplitProof, confirmShare, decideSplit, recordManualSplit, type SplitRefusal, type StaffDecision } from '@/lib/clanSplitsDb';
 import { clanGrant } from '@/lib/clanGrants';
 import { holdsModeratorTier } from '@/lib/clanRoles';
-import { staffLetsCount } from '@/lib/splitDropCheck';
+import { MAX_SPLIT_IMAGE_BYTES, discordMessageLink, splitImage, staffLetsCount } from '@/lib/splitDropCheck';
+import type { PostedWebhookMessage } from '@/lib/discord';
+import { log } from '@/lib/logger';
+import { after } from 'next/server';
 import { getClanContext, resolveInvoker, type ClanContext } from '@/lib/discordContext';
-import { BUTTON_STYLE, COMPONENT_TYPE, CALLBACK_TYPE, invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
+import { BUTTON_STYLE, COMPONENT_TYPE, CALLBACK_TYPE, deferred, invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { rateLimitByKey } from '@/lib/rate-limit';
 import { rosterClanSeat } from '@/lib/seatScope';
 
@@ -121,7 +125,7 @@ async function thanks(interaction: Interaction, clan: ClanContext, options: Reco
   };
 }
 
-/** /split item:<name> value:<gp> with:<rsn> [with2..with5] */
+/** /split item:<name> value:<gp> with:<rsn> [with2..with5] [image] */
 async function split(interaction: Interaction, clan: ClanContext, options: Record<string, unknown>): Promise<InteractionResponse> {
   const cfg = await loadPointsConfig(clan.clanId);
   if (!cfg.on || !cfg.splits.on) return textReply('This clan doesn’t track splits.');
@@ -149,28 +153,95 @@ async function split(interaction: Interaction, clan: ClanContext, options: Recor
     .where(and(eq(clanRoster.clanId, clan.clanId), isNull(clanRoster.leftAt), rosterClanSeat(), eq(clanRoster.accountId, identity.primaryAccountId ?? -1)))
     .limit(1);
   const dropperSeat = dropper ?? { id: identity.memberIds[0], rsn: identity.rsn ?? 'Someone' };
+  // The screenshot, if one came: only a picture on Discord's own CDN (lib/splitDropCheck splitImage).
+  const imageId = options.image != null ? String(options.image) : null;
+  const image = imageId ? splitImage(interaction.data?.resolved?.attachments?.[imageId]) : null;
+  if (imageId && !image) return textReply('That file isn’t a screenshot Anvil can take: send a PNG, JPEG, WebP or GIF under 8 MB.');
   const r = await recordManualSplit(clan.clanId, dropperSeat.id, item, value, seats.map((s) => s.id), identity.memberIds);
   if (!r.ok) return textReply(SPLIT_WHY[r.why]);
   const each = shareOf(value, r.people);
+  const line = `**${dropperSeat.rsn}** split **${item}** (${gpText(value)}) with ${seats.map((s) => `**${s.rsn}**`).join(', ')}: ${gpText(each)} each.`;
+  // With a screenshot: "thinking…" now, then the bot re-posts the picture in its answer and the split
+  // keeps that message as its proof (no moderator needed). Without one, or if that fails: staff check.
+  if (image) {
+    const splitId = r.id;
+    after(() => postSplitWithImage(interaction, clan.clanId, splitId, line, image));
+    return deferred({ ephemeral: false });
+  }
+  return { type: CALLBACK_TYPE.CHANNEL_MESSAGE, data: waitingPost(line, r.id) };
+}
+
+/** A split post that waits for a moderator: the staff buttons beside "Got my split". */
+function waitingPost(line: string, splitId: number) {
   return {
-    type: CALLBACK_TYPE.CHANNEL_MESSAGE,
-    data: {
-      content:
-        `**${dropperSeat.rsn}** split **${item}** (${gpText(value)}) with ${seats.map((s) => `**${s.rsn}**`).join(', ')}: ${gpText(each)} each.\n` +
-        `-# Got yours? Press the button so it counts. Waiting for staff (no screenshot): a moderator approves it too.`,
-      allowed_mentions: { parse: [] },
-      components: [
-        {
-          type: COMPONENT_TYPE.ACTION_ROW,
-          components: [
-            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.PRIMARY, label: 'Got my split', custom_id: splitButtonId(r.id) },
-            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SUCCESS, label: 'Approve (staff)', custom_id: splitStaffButtonId(r.id, 'approved') },
-            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SECONDARY, label: 'Reject (staff)', custom_id: splitStaffButtonId(r.id, 'rejected') },
-          ],
-        },
-      ],
-    },
+    content: `${line}\n-# Got yours? Press the button so it counts. Waiting for staff (no screenshot): a moderator approves it too.`,
+    allowed_mentions: { parse: [] as string[] },
+    components: [
+      {
+        type: COMPONENT_TYPE.ACTION_ROW,
+        components: [
+          { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.PRIMARY, label: 'Got my split', custom_id: splitButtonId(splitId) },
+          { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SUCCESS, label: 'Approve (staff)', custom_id: splitStaffButtonId(splitId, 'approved') },
+          { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SECONDARY, label: 'Reject (staff)', custom_id: splitStaffButtonId(splitId, 'rejected') },
+        ],
+      },
+    ],
   };
+}
+
+/** The deferred /split answer (lib/discordInteractions editDeferred's endpoint), as `init` sends it. */
+async function editOriginal(interaction: Interaction, init: RequestInit): Promise<Response | null> {
+  const url = `https://discord.com/api/v10/webhooks/${encodeURIComponent(interaction.application_id)}/${encodeURIComponent(interaction.token)}/messages/@original`;
+  return fetch(url, { ...init, method: 'PATCH', signal: AbortSignal.timeout(15_000) }).catch(() => null);
+}
+
+/** Fetch the member's screenshot off Discord's CDN, at most MAX_SPLIT_IMAGE_BYTES. */
+async function fetchSplitImage(image: NonNullable<ReturnType<typeof splitImage>>): Promise<ArrayBuffer | null> {
+  const res = await fetch(image.url, { redirect: 'error', signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  if (!res?.ok) return null;
+  const declared = Number(res.headers.get('content-length') ?? 0);
+  if (declared > MAX_SPLIT_IMAGE_BYTES) return null;
+  const bytes = await res.arrayBuffer().catch(() => null);
+  return bytes && bytes.byteLength > 0 && bytes.byteLength <= MAX_SPLIT_IMAGE_BYTES ? bytes : null;
+}
+
+/**
+ * Answer a /split that came with a screenshot: the post carries the picture, and that message, in the
+ * clan's own server, becomes the split's proof. Anything failing leaves the split waiting for staff,
+ * with the staff buttons on the post.
+ */
+async function postSplitWithImage(interaction: Interaction, clanId: number, splitId: number, line: string, image: NonNullable<ReturnType<typeof splitImage>>): Promise<void> {
+  try {
+    const bytes = await fetchSplitImage(image);
+    if (bytes) {
+      const form = new FormData();
+      form.append(
+        'payload_json',
+        JSON.stringify({
+          content: `${line}\n-# Got yours? Press the button so it counts.`,
+          allowed_mentions: { parse: [] },
+          components: [
+            {
+              type: COMPONENT_TYPE.ACTION_ROW,
+              components: [{ type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.PRIMARY, label: 'Got my split', custom_id: splitButtonId(splitId) }],
+            },
+          ],
+          attachments: [{ id: 0, filename: image.filename }],
+        }),
+      );
+      form.append('files[0]', new Blob([bytes], { type: image.contentType }), image.filename);
+      const res = await editOriginal(interaction, { body: form });
+      const message = res?.ok ? ((await res.json().catch(() => null)) as PostedWebhookMessage | null) : null;
+      if (message?.id && message.attachments?.length) {
+        const proof = discordMessageLink(interaction.guild_id, message.channel_id ?? interaction.channel_id, message.id);
+        if (await attachSplitProof(clanId, splitId, proof)) return;
+      }
+    }
+  } catch (err) {
+    log.warn('discord.split-image-failed', { clanId, splitId }, err);
+  }
+  // No picture made it: the split waits for a moderator, and the post says so.
+  await editOriginal(interaction, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(waitingPost(line, splitId)) });
 }
 
 /** /thanks or /split. Null for any other command. */

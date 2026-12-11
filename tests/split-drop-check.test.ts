@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, discordMessageLink, gpCounts, safeProofUrl, staffCheckFor, staffLetsCount, vetPluginSplitItem } from '../src/lib/splitDropCheck.ts';
+import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, discordMessageLink, gpCounts, safeProofUrl, splitImage, staffCheckFor, staffLetsCount, vetPluginSplitItem } from '../src/lib/splitDropCheck.ts';
 
 const TWISTED_BOW = 20997;
 const ABYSSAL_WHIP = 4151;
@@ -79,8 +79,11 @@ test('only a checked plugin drop with its screenshot skips the moderator', () =>
   assert.equal(staffCheckFor({ source: PLUGIN_SPLIT, proofUrl: LINK }), null);
   assert.equal(staffCheckFor({ source: PLUGIN_SPLIT, proofUrl: null }), 'waiting');
   assert.equal(staffCheckFor({ source: PLUGIN_SPLIT_UNCHECKED, proofUrl: LINK }), 'waiting');
-  // /split takes no picture.
+  // A typed /split: with its screenshot re-posted, like a plugin drop; without, a moderator checks it.
+  assert.equal(staffCheckFor({ source: 'manual', proofUrl: LINK }), null);
   assert.equal(staffCheckFor({ source: 'manual', proofUrl: null }), 'waiting');
+  // Only a Discord message link counts as a screenshot.
+  assert.equal(staffCheckFor({ source: 'manual', proofUrl: 'https://evil.example/x.png' }), 'waiting');
 });
 
 test('a split counts only with no check needed, or once approved', () => {
@@ -107,4 +110,20 @@ test('a proof link is a Discord message link, nothing else', () => {
   assert.equal(safeProofUrl('javascript:alert(1)'), null);
   assert.equal(safeProofUrl('https://evil.example/channels/1/2/3'), null);
   assert.equal(safeProofUrl(null), null);
+});
+
+test('a /split screenshot is only a picture on Discord\'s own CDN', () => {
+  const ok = { content_type: 'image/png', size: 200_000, url: 'https://cdn.discordapp.com/ephemeral-attachments/1/2/drop.png?ex=1&is=2&hm=3' };
+  assert.deepEqual(splitImage(ok), { url: ok.url, filename: 'split.png', contentType: 'image/png' });
+  assert.equal(splitImage({ ...ok, url: 'https://media.discordapp.net/attachments/1/2/a.webp', content_type: 'image/webp' })?.filename, 'split.webp');
+  // Anywhere else is never fetched.
+  for (const url of ['http://cdn.discordapp.com/a.png', 'https://evil.example/a.png', 'https://cdn.discordapp.com.evil.example/a.png', 'https://user@cdn.discordapp.com/a.png', 'https://cdn.discordapp.com:8443/a.png', 'not a url', 42]) {
+    assert.equal(splitImage({ ...ok, url }), null, String(url));
+  }
+  // Not a picture, empty, or too big.
+  assert.equal(splitImage({ ...ok, content_type: 'text/html' }), null);
+  assert.equal(splitImage({ ...ok, content_type: 'image/svg+xml' }), null);
+  assert.equal(splitImage({ ...ok, size: 0 }), null);
+  assert.equal(splitImage({ ...ok, size: 9 * 1024 * 1024 }), null);
+  assert.equal(splitImage(null), null);
 });

@@ -2561,6 +2561,7 @@ const fr: PartialGuideDict = {
         choice: 'choix dans une liste',
         search: 'recherche à la saisie',
         yesno: 'oui ou non',
+        file: 'une image',
       },
     },
 
@@ -2619,7 +2620,7 @@ const fr: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Pour un drop que le plugin n’a pas capté. Chaque personne citée appuie sur Got my split, et seules les parts confirmées comptent pour les rangs.',
+        tip: 'Pour un drop que le plugin n’a pas capté. Chaque personne citée appuie sur Got my split, et seules les parts confirmées comptent pour les rangs. Joins une capture du drop dans image : il compte alors dès que chaque personne confirme ; sans capture, un modérateur du clan le vérifie aussi.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

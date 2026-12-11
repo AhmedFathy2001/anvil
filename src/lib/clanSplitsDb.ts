@@ -11,7 +11,7 @@ import { and, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, ne, or, sql
 import { db } from '@/db';
 import { getItemPrices } from '@/lib/itemPrices';
 import { itemNameIndex } from '@/lib/notifyDropItems';
-import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, safeProofUrl, staffCheckFor, vetPluginSplitItem, type StaffCheck } from '@/lib/splitDropCheck';
+import { MANUAL_SPLIT, PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, safeProofUrl, staffCheckFor, vetPluginSplitItem, type StaffCheck } from '@/lib/splitDropCheck';
 import { clanRoster, clanSplitShares, clanSplits, users } from '@/db/schema';
 import { MAX_SPLIT_PEOPLE, shareOf } from '@/lib/clanPoints';
 import { loadPointsConfig } from '@/lib/clanPointsDb';
@@ -167,17 +167,41 @@ export async function recordManualSplit(clanId: number, dropperSeatId: number, i
         item: item.trim().slice(0, 80) || 'A drop',
         itemId: null,
         value: Math.round(value),
-        source: 'manual',
+        source: MANUAL_SPLIT,
         status: 'split',
         splitAt: new Date(),
         // /split takes no picture: a moderator checks it before it counts.
-        staffCheck: staffCheckFor({ source: 'manual', proofUrl: null }),
+        staffCheck: staffCheckFor({ source: MANUAL_SPLIT, proofUrl: null }),
       })
       .returning({ id: clanSplits.id });
     await tx.insert(clanSplitShares).values(shares.ids.map((seatId) => ({ splitId: row.id, seatId, share })));
     return row.id;
   });
   return { ok: true, id, share, people: shares.ids.length };
+}
+
+/**
+ * A typed /split's screenshot, once the bot has re-posted it in the clan's channel: the split keeps
+ * the link and, with it, needs no moderator (lib/splitDropCheck). Only a typed split still waiting
+ * and not yet holding one.
+ */
+export async function attachSplitProof(clanId: number, splitId: number, proofUrl: string | null): Promise<boolean> {
+  const proof = safeProofUrl(proofUrl);
+  if (!proof) return false;
+  const rows = await db
+    .update(clanSplits)
+    .set({ proofUrl: proof, staffCheck: staffCheckFor({ source: MANUAL_SPLIT, proofUrl: proof }) })
+    .where(
+      and(
+        eq(clanSplits.clanId, clanId),
+        eq(clanSplits.id, splitId),
+        eq(clanSplits.source, MANUAL_SPLIT),
+        eq(clanSplits.staffCheck, 'waiting'),
+        isNull(clanSplits.proofUrl),
+      ),
+    )
+    .returning({ id: clanSplits.id });
+  return rows.length > 0;
 }
 
 /** "Got my split": the named person confirms their share. */

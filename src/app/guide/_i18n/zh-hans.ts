@@ -2679,6 +2679,7 @@ const zhHans: PartialGuideDict = {
         choice: '从列表中选',
         search: '输入搜索',
         yesno: '是或否',
+        file: '图片',
       },
     },
 
@@ -2737,7 +2738,7 @@ const zhHans: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: '用于插件没有记录到的掉落。你点名的每个人都要按 Got my split，只有确认过的份额才计入等级。',
+        tip: '用于插件没有记录到的掉落。你点名的每个人都要按 Got my split，只有确认过的份额才计入等级。在 image 中附上掉落截图，每个人确认后即可计入；没有截图时，还需要部落管理员审核。',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

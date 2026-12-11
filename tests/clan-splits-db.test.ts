@@ -166,3 +166,27 @@ test('an unchecked plugin drop with no check recorded never counts', async () =>
   assert.equal(t.get(seat)?.given ?? 0, 0);
   assert.equal(t.get(seat)?.givenGp ?? 0, 0);
 });
+
+test('a typed /split with its screenshot needs only the confirmation; still no gp', async () => {
+  const r = await S.recordManualSplit(ids.clan, ids.dropperSeat, 'Dragon claws', 80_000_000, [ids.friendSeat], [ids.dropperSeat]);
+  assert.ok(r.ok);
+  // Anything but a Discord message link is refused.
+  assert.equal(await S.attachSplitProof(ids.clan, r.id, 'https://evil.example/x.png'), false);
+  assert.equal(await S.attachSplitProof(ids.clan, r.id, LINK), true);
+  // Once only.
+  assert.equal(await S.attachSplitProof(ids.clan, r.id, LINK), false);
+  const [row] = await db.select().from(s.clanSplits).where(eq(s.clanSplits.id, r.id));
+  assert.equal(row.staffCheck, null);
+  assert.equal(row.proofUrl, LINK);
+
+  const seat = ids.dropperSeat;
+  const before = (await S.splitTotals(ids.clan, [seat], 0)).get(seat)!;
+  await S.confirmShare(ids.clan, r.id, [ids.friendSeat]);
+  const after = (await S.splitTotals(ids.clan, [seat], 0)).get(seat)!;
+  assert.equal(after.given, before.given + 1);
+  assert.equal(after.givenGp, before.givenGp);
+
+  // A plugin drop's row never takes a /split proof.
+  const plugin = await pluginDrop(ids.clan, seat, 100_000_000, 'plugin', null, 'waiting');
+  assert.equal(await S.attachSplitProof(ids.clan, plugin, LINK), false);
+});

@@ -140,8 +140,39 @@ export type StaffCheck = 'waiting' | 'approved' | 'rejected';
 
 /** What a new split waits on. `proofUrl`: the posted screenshot's Discord message, when there is one. */
 export function staffCheckFor(split: { source: string; proofUrl: string | null }): StaffCheck | null {
-  if (split.source === PLUGIN_SPLIT && split.proofUrl) return null;
+  // A checked plugin drop, or a typed /split, with its screenshot posted in the clan's own channel.
+  if ((split.source === PLUGIN_SPLIT || split.source === MANUAL_SPLIT) && safeProofUrl(split.proofUrl)) return null;
   return 'waiting';
+}
+
+/** A typed /split (Discord or the site). */
+export const MANUAL_SPLIT = 'manual';
+
+/** The biggest screenshot /split takes: the plugin's own cap. */
+export const MAX_SPLIT_IMAGE_BYTES = 8 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+const ATTACHMENT_HOSTS = new Set(['cdn.discordapp.com', 'media.discordapp.net']);
+
+/**
+ * A /split screenshot the site will fetch and re-post, or null. Only a picture Discord itself holds
+ * (its own CDN, over https), of a known image type and size: the URL comes in the signed interaction,
+ * but nothing else is fetched on a member's say-so. The filename is ours.
+ */
+export function splitImage(att: { content_type?: unknown; size?: unknown; url?: unknown } | null | undefined): { url: string; filename: string; contentType: string } | null {
+  if (!att) return null;
+  const type = typeof att.content_type === 'string' ? att.content_type.split(';')[0].trim().toLowerCase() : '';
+  const ext = IMAGE_TYPES[type];
+  if (!ext) return null;
+  if (typeof att.size !== 'number' || att.size <= 0 || att.size > MAX_SPLIT_IMAGE_BYTES) return null;
+  if (typeof att.url !== 'string') return null;
+  let u: URL;
+  try {
+    u = new URL(att.url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || !ATTACHMENT_HOSTS.has(u.hostname) || u.username || u.password || u.port) return null;
+  return { url: u.toString(), filename: `split.${ext}`, contentType: type };
 }
 
 /** Whether a split counts toward points, split counts and rank needs (confirmed shares aside). */

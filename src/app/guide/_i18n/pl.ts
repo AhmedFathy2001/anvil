@@ -2545,6 +2545,7 @@ const pl: PartialGuideDict = {
         choice: 'wybór z listy',
         search: 'wpisz, by wyszukać',
         yesno: 'tak lub nie',
+        file: 'obraz',
       },
     },
 
@@ -2603,7 +2604,7 @@ const pl: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Do dropu, którego plugin nie wyłapał. Każda wymieniona osoba klika Got my split, a do rang liczą się tylko potwierdzone udziały.',
+        tip: 'Do dropu, którego plugin nie wyłapał. Każda wymieniona osoba klika Got my split, a do rang liczą się tylko potwierdzone udziały. Dołącz zrzut ekranu dropu w image: wtedy liczy się, gdy tylko każda osoba potwierdzi; bez zrzutu sprawdza go też moderator klanu.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],
