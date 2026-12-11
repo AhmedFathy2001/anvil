@@ -460,7 +460,7 @@ export default async function CharacterProfile({
           avatar={media.avatar ? <ProfileAvatar avatar={media.avatar} size={92} eager className="rounded-none" /> : null}
           combatLevel={profile.combatLevel}
           name={
-            <Name className="text-3xl font-black tracking-tight text-gold break-words sm:text-4xl">{nameNode}</Name>
+            <Name className="text-2xl font-black tracking-tight text-gold break-words sm:text-4xl">{nameNode}</Name>
           }
           tags={tags}
           pastNames={pastNames}

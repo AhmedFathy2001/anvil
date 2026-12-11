@@ -122,8 +122,8 @@ export default function ProfileHero(p: ProfileHeroProps) {
         aria-hidden
       />
 
-      <div className="relative px-5 pt-7 pb-5 sm:px-7 sm:pt-8">
-        <div className="flex flex-wrap items-center gap-5 sm:gap-7">
+      <div className="relative px-4 pt-5 pb-4 sm:px-7 sm:pt-8 sm:pb-5">
+        <div className="flex flex-wrap items-start gap-4 sm:items-center sm:gap-7">
           {/* Avatar with the combat level pinned to it, where a player looks for it in game. */}
           <div className="relative shrink-0">
             {/* A Supporter's avatar sits in a frame of their colours; everyone else's in their metal. */}
@@ -131,7 +131,7 @@ export default function ProfileHero(p: ProfileHeroProps) {
               className={`rounded-[20px] p-[3px] shadow-[0_14px_34px_-10px_#000] ${sup?.moving ? 'arc-band' : ''}`}
               style={{ background: sup ? supGrad : `linear-gradient(160deg, ${look.light}, ${look.color} 45%, ${look.dark})`, backgroundSize: sup?.moving ? '200% 100%' : undefined }}
             >
-              <div className="flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-[17px] bg-brown-dark">
+              <div className="flex h-[76px] w-[76px] items-center justify-center overflow-hidden rounded-[15px] bg-brown-dark sm:h-[100px] sm:w-[100px] sm:rounded-[17px]">
                 {p.avatar ?? <span className="text-4xl font-black text-gold/70">{'?'}</span>}
               </div>
             </div>
@@ -185,13 +185,18 @@ export default function ProfileHero(p: ProfileHeroProps) {
 
           {/* The account's rank, the one badge the whole page builds to. */}
           <div
-            className="flex items-center gap-4 rounded-2xl border px-4 py-3 backdrop-blur-sm"
+            className="flex w-full items-center gap-3 rounded-2xl border px-3 py-2 backdrop-blur-sm sm:w-auto sm:gap-4 sm:px-4 sm:py-3"
             style={{ borderColor: `${look.color}80`, background: `radial-gradient(90% 120% at 15% 50%, ${look.color}38, transparent 70%), #1a130fd9`, boxShadow: `0 12px 34px -14px ${look.color}` }}
           >
-            <MetalShield metal={p.metal} size={74} shine />
+            <span className="sm:hidden">
+              <MetalShield metal={p.metal} size={46} shine />
+            </span>
+            <span className="hidden sm:block">
+              <MetalShield metal={p.metal} size={74} shine />
+            </span>
             <div>
               <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-text-muted">Account tier</div>
-              <div className="text-2xl font-black uppercase leading-tight tracking-wide" style={{ color: look.light }}>
+              <div className="text-xl font-black uppercase leading-tight tracking-wide sm:text-2xl" style={{ color: look.light }}>
                 {look.label}
               </div>
               {p.nextMetal ? (
@@ -217,14 +222,15 @@ export default function ProfileHero(p: ProfileHeroProps) {
         {p.switcher}
 
         {/* The five sides. */}
-        <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+        {/* On a phone the five sides scroll sideways in one row instead of stacking into a tower. */}
+        <div className="-mx-4 mt-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-3 sm:gap-2.5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-5">
           {p.pillars.map((pl, i) => {
             const v = pillarValue(pl, p.logTotal, p.caPoints);
             const m = METAL_LOOK[pl.metal];
             return (
               <div
                 key={pl.key}
-                className="arc-rise relative overflow-hidden rounded-xl border p-3 backdrop-blur-sm"
+                className="arc-rise relative w-[150px] shrink-0 snap-start overflow-hidden rounded-xl border p-3 backdrop-blur-sm sm:w-auto"
                 style={{
                   borderColor: `${m.color}55`,
                   background: 'linear-gradient(180deg, #2d1f15 0%, #21170f 60%, #1c140e 100%)',
@@ -243,7 +249,7 @@ export default function ProfileHero(p: ProfileHeroProps) {
                     </div>
                   </div>
                 </div>
-                <div className="mt-2 text-[28px] font-black leading-none tracking-tight text-foreground">
+                <div className="mt-2 text-2xl font-black leading-none tracking-tight text-foreground sm:text-[28px]">
                   <CountUp value={v.big} format={v.format} />
                 </div>
                 {v.sub && <div className="mt-0.5 text-[11px] text-text-muted">{v.sub}</div>}
