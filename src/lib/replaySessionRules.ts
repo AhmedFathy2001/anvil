@@ -307,7 +307,7 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
 }
 
 /** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
-const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd'];
+const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd', 'la'];
 
 /** Chat lines carried into a window's first tick: what the chatbox held then (the viewer keeps as many). */
 export const WINDOW_CHAT_LINES = 50;
