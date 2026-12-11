@@ -48,6 +48,8 @@ export interface HudState {
   xp: readonly HudXpDrop[];
   /** The side tab the player had open (varc 171: 0 combat ... 3 inventory, 4 equipment, 5 prayer, 6 spellbook), -1 unknown. */
   openTab: number;
+  /** The bank PIN was open (newer recordings say only that, never what it showed): drawn empty (pinScreen.ts). */
+  pin?: boolean;
   /** The side tabs as the client showed them (newer recordings), by interface group: what each drew, where. */
   side: ReadonlyMap<number, readonly SideItem[]>;
   /** Whether the recording carries side tabs at all (then a missing open tab means a closed panel). */
@@ -345,6 +347,7 @@ export interface HudPatch {
   sc?: unknown;
   mus?: unknown;
   snd?: unknown;
+  pin?: unknown;
 }
 
 export const INV_SLOTS = 28;
@@ -508,6 +511,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     next.sideSeen = true;
   }
   if (Array.isArray(patch.tabs) && typeof patch.tabs[2] === 'number') next.openTab = int(patch.tabs[2], -1);
+  if ('pin' in patch) next.pin = patch.pin === true || patch.pin === 1;
   if (Array.isArray(patch.chat)) {
     const lines: HudChatLine[] = [];
     for (const l of patch.chat) {
@@ -578,6 +582,7 @@ export function spliceLists(lists: Map<string, unknown[]>, change: Record<string
     if (keys++ >= MAX_CHANGE_KEYS) break;
     const v = change[k];
     if (k === 'wo') patch.wo = v;
+    else if (k === 'pin') patch.pin = v;
     else if (isList(k) && Array.isArray(v) && v.length === 3 && Array.isArray(v[2])) {
       const was = lists.get(k) ?? [];
       const keep = Math.max(0, Math.min(was.length, int(v[0])));

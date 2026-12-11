@@ -4,11 +4,12 @@
  * models paint, and the interface sprites and fonts (plan.ts). Groups the scene already
  * fetched are not fetched twice.
  */
-import { HUD_FONT_METRICS, HUD_INTERFACES } from '../cachePaths';
+import { HUD_FONT_METRICS, HUD_INTERFACES, PIN_INTERFACES } from '../cachePaths';
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
 import { iconModelIds, iconTextureIds } from './itemIcon';
 import { hudNeeds, type HudModelNeeds, type HudNeeds } from './plan';
+import { PIN_GROUP } from './pinScreen';
 import { npcHeadModelIds, playerHeadModelIds } from './modelWidget';
 import { prefetchSeqs } from '../prefetch';
 import { lookKeyOf, parseLooks, type PlayerLooks } from '../planner';
@@ -43,6 +44,19 @@ export async function prefetchHud(
     opts.signal,
   );
   for (const g of HUD_INTERFACES) for (const w of cache.interfaceWidgets(g).values()) if (w.sprite >= 0 && !needs.spriteIds.includes(w.sprite)) needs.spriteIds.push(w.sprite);
+  // The bank PIN (drawn empty from its layout, pinScreen.ts): its layout, the top levels it sits in, its sprites
+  // and fonts. A cache that lacks them (fetched by fetch-hud.ts) leaves the PIN undrawn, nothing else.
+  if (needs.pin)
+    try {
+      await store.fetchGroups(
+        PIN_INTERFACES.map((g) => [IDX.INTERFACES, g] as const),
+        opts.signal,
+      );
+      for (const w of cache.interfaceWidgets(PIN_GROUP).values())
+        for (const s of [w.sprite, w.font]) if (s >= 0 && !needs.spriteIds.includes(s)) needs.spriteIds.push(s);
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
   const first: GroupRef[] = needs.spriteIds.map((s) => [IDX.SPRITES, s] as const);
   if (needs.objIds.length) first.push([IDX.CONFIGS, CONFIG.OBJ], [IDX.TEXTURES, 0]);
   await store.fetchGroups(first, opts.signal);
