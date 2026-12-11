@@ -206,6 +206,17 @@ export class ReplayRenderer {
     return hit ? hit.point.clone() : null;
   }
 
+  /** Whether the map's ground, walls or objects stand between two points (scene units): a camera there would not see the first. */
+  blocked(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const o = new THREE.Vector3(from.x, from.y, from.z);
+    const d = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+    const len = d.length();
+    if (len < 0.5) return false;
+    // A little short of the camera (it may stand right on a wall's face) and clear of the subject's own spot.
+    const ray = new THREE.Raycaster(o, d.normalize(), 0.4, len + 0.3);
+    return ray.intersectObject(this.mapGroup, true).some((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
+  }
+
   /** The built map (scene heights, bounds). */
   get builtMap(): BuiltScene | null {
     return this.map;

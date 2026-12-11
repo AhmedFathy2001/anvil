@@ -90,6 +90,7 @@ export default function Replay3DViewer({
   onScene,
   pointer,
   frameAspect,
+  fillFrame = false,
   idle = false,
   shareKey,
   startAt,
@@ -120,6 +121,11 @@ export default function Replay3DViewer({
    * shape would (the studio's 9:16 and 1:1). Default: the whole view.
    */
   frameAspect?: number;
+  /**
+   * Fill that box with the scene instead (the studio's filled 9:16 and 1:1, studio/reel.ts): no client
+   * fitted in it, the page drives the camera.
+   */
+  fillFrame?: boolean;
   /** Built ahead and off screen (the session player's next stretch): drawn once, then not until it is shown. */
   idle?: boolean;
   /** Viewers with the same key share their fetched game data and replays (the stretches of one session). */
@@ -141,6 +147,11 @@ export default function Replay3DViewer({
     if (!el || !shape) return;
     const place = () => {
       const b = boxOfAspect(el.clientWidth, el.clientHeight, frameAspect ?? 0);
+      if (fillFrame) {
+        const r = { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) };
+        setFrameAt((o) => (o && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h ? o : r));
+        return;
+      }
       const f = fitClient(b.w, b.h, shape.client);
       const x = Math.round(b.x + f.x);
       const y = Math.round(b.y + f.y);
@@ -152,7 +163,7 @@ export default function Replay3DViewer({
     const ro = new ResizeObserver(place);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [shape, frameAspect]);
+  }, [shape, frameAspect, fillFrame]);
   const overlayHost = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -704,7 +715,7 @@ export default function Replay3DViewer({
 
   // The client's frame in the view, and its game view in the frame (the whole frame until the replay is in).
   const frameStyle: CSSProperties = frameAt ? { left: frameAt.x, top: frameAt.y, width: frameAt.w, height: frameAt.h } : { inset: 0 };
-  const viewStyle: CSSProperties = shape
+  const viewStyle: CSSProperties = shape && !fillFrame
     ? {
         left: `${(shape.view.x / shape.client[0]) * 100}%`,
         top: `${(shape.view.y / shape.client[1]) * 100}%`,

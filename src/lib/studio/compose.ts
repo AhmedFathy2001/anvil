@@ -20,6 +20,9 @@ import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
 import { pathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
+import { reelFills } from './reel';
+import { shotContext } from './shotContext';
+import type { ReelCamera } from './reelCamera';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
 import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
@@ -57,11 +60,13 @@ export function paintSegment(
   if (!sctx || !stage.canvas) return;
   src.playback.seek(sceneMs);
   src.playback.update();
-  // The client at its recorded size, fitted whole into the frame with black round it (clientFrame.ts).
-  const { view } = src.frameOf(w, h);
+  // A tall or square video fills the frame with the scene (reel.ts); otherwise the client at its
+  // recorded size, fitted whole into the frame with black round it (clientFrame.ts).
+  const fill = reelFills(seg, w / h);
+  const view = fill ? { x: 0, y: 0, w, h } : src.frameOf(w, h).view;
   sctx.fillStyle = '#000';
   sctx.fillRect(0, 0, w, h);
-  const pose = presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
+  const pose = seg.camera === 'game' && fill ? src.reel.pose(seg.inMs, sceneMs, w / h, seg, seg.subject) : presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
   if (pose) applyPose(camera, pose);
   else {
     const vc = src.viewportCamera();
@@ -73,8 +78,12 @@ export function paintSegment(
   const gl = renderScene(src.renderer, camera, view.w, view.h);
   sctx.drawImage(gl, 0, 0, view.w, view.h, view.x, view.y, view.w, view.h);
   // The recorded mouse only lines up with the player's own, un-zoomed view (studio/pointer.ts).
-  const mouse = !!opts?.mouse && seg.camera === 'game' && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
-  for (const layer of src.layers(seg.hud, { plugins: seg.plugins !== false, mouse })) layer(sctx, camera, w, h, sceneMs);
+  const mouse = !fill && !!opts?.mouse && seg.camera === 'game' && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
+  // The interface and the mouse belong to the player's own view of their whole window: under a studio
+  // camera (or a filled reel) they are left out. Hitsplats, health bars and the plugins' marks stand on
+  // the world and are drawn through whichever camera this is.
+  const own = seg.camera === 'game' && !fill;
+  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, mouse, fill })) layer(sctx, camera, w, h, sceneMs);
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
 }
 
@@ -103,11 +112,13 @@ export interface StudioSource {
   playback: Playback;
   /** The recorded client fitted whole into a w x h frame, and its game view there (the scene is drawn into that). */
   frameOf: (w: number, h: number) => ClientFrame;
+  /** The filled reel camera (reel.ts): the player's view centred on their character. */
+  reel: ReelCamera;
   /**
    * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
    * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).
    */
-  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean }) => readonly ClipLayer[];
+  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean; fill?: boolean }) => readonly ClipLayer[];
   /**
    * Runs the viewer's own camera for the moment last applied (its before-render hooks) and returns
    * that camera: the "viewport camera" choice.
@@ -116,10 +127,10 @@ export interface StudioSource {
 }
 
 /** The camera pose for a segment at scene ms `s`, or null for the viewport camera. */
-function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path'>, s: number, aspect: number): CameraPose | null {
+function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path' | 'subject'>, s: number, aspect: number): CameraPose | null {
   if (cam === 'game') return null;
   if (cam === 'path') return seg.path ? pathPose(seg.path, s) : null;
-  return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], { actorsAt: (ms) => src.playback.actorsAt(ms), subject: 'me', aspect }, s, cam as PresetId);
+  return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], shotContext(src.playback, src.renderer, seg.subject ?? 'me', aspect), s, cam as PresetId);
 }
 
 export interface ComposeJob {

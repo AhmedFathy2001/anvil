@@ -96,6 +96,10 @@ export interface Playback {
    * `ms`, so a preset seeks and exports the same way every time.
    */
   actorsAt(ms: number): ActorPoint[];
+  /** Who the recording player was fighting at `ms` (the last NPC they hit, held a while), or null. */
+  opponentAt(ms: number): string | null;
+  /** One actor at replay time `ms`, as actorsAt has it (null when not in the scene then). */
+  actorAt(key: string, ms: number): ActorPoint | null;
   follow(key: string | null): void;
   update(ms?: number): void;
   /**
@@ -1039,6 +1043,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
+    opponentAt: (ms) => opponentAt(hits, ms),
+    actorAt(key, ms) {
+      const track = tl.tracks.get(key);
+      if (!track) return null;
+      const tick = tickAt(tl.times, ms);
+      const shown = meTile;
+      meTile = meTileAt(ms, tick);
+      const st = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
+      const ok = !!st && inBounds(st.x, st.y);
+      meTile = shown;
+      if (!st || !ok) return null;
+      const p = renderer.worldToScene(st.x, st.y, st.plane);
+      return { key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) };
+    },
     actorsAt(ms) {
       // Presets ask for the same few moments many times a frame (smoothing samples, blends).
       const hit = pointsCache.get(ms);
