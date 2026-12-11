@@ -14,11 +14,19 @@ interface Home {
 }
 
 type Sdk = import('@discord/embedded-app-sdk').DiscordSDK;
-type Phase = { at: 'outside' } | { at: 'starting' } | { at: 'failed'; why: string } | { at: 'ready'; home: Home };
+type Phase = { at: 'outside' } | { at: 'starting'; step: string } | { at: 'failed'; why: string } | { at: 'ready'; home: Home };
 
 /** Over the site's own header and footer: inside Discord the Activity is the whole frame. */
 function Frame({ children }: { children: React.ReactNode }) {
   return <div className="fixed inset-0 z-[200] overflow-y-auto bg-background text-foreground">{children}</div>;
+}
+
+/**
+ * Each start-up step either finishes or fails within 15 seconds, naming itself, so a launch that
+ * stalls says where (Discord's handshake, its sign-in prompt, ours) instead of waiting forever.
+ */
+function within<T>(p: Promise<T>, step: string, ms = 15_000): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, no) => setTimeout(() => no(new Error(`Stopped at: ${step}.`)), ms))]);
 }
 
 /** Relative to this origin: inside Discord every request has to go through its proxy, which is this origin. */
@@ -32,7 +40,7 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T | null> {
  * the site's own page for the thing picked (a board, a weekly, a live stream).
  */
 export default function ActivityApp({ clientId }: { clientId: string | null }) {
-  const [phase, setPhase] = useState<Phase>({ at: 'starting' });
+  const [phase, setPhase] = useState<Phase>({ at: 'starting', step: 'Loading Anvil' });
   const [view, setView] = useState<{ path: string; label: string } | null>(null);
   const sdkRef = useRef<Sdk | null>(null);
 
@@ -45,15 +53,28 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
         return;
       }
       try {
-        const { DiscordSDK } = await import('@discord/embedded-app-sdk');
+        const step = (s: string) => {
+          if (live) setPhase({ at: 'starting', step: s });
+        };
+        step('Starting Discord’s connection');
+        const { DiscordSDK } = await within(import('@discord/embedded-app-sdk'), 'loading Discord’s connection');
         const sdk = new DiscordSDK(clientId);
         sdkRef.current = sdk;
-        await sdk.ready();
-        const { code } = await sdk.commands.authorize({ client_id: clientId, response_type: 'code', state: '', prompt: 'none', scope: ['identify', 'rpc.activities.write'] });
-        const session = await getJson<{ accessToken: string }>('/api/activity/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) });
+        step('Waiting for Discord');
+        await within(sdk.ready(), `Discord’s handshake (app ${clientId})`);
+        step('Asking Discord who you are');
+        // A first launch shows Discord's "Authorize" prompt, so this one waits longer.
+        const { code } = await within(
+          sdk.commands.authorize({ client_id: clientId, response_type: 'code', state: '', prompt: 'none', scope: ['identify', 'rpc.activities.write'] }),
+          'Discord’s sign-in prompt',
+          120_000,
+        );
+        step('Signing in to Anvil');
+        const session = await within(getJson<{ accessToken: string }>('/api/activity/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }) }), 'Anvil’s sign-in');
         if (!session) throw new Error('Anvil couldn’t sign you in.');
-        await sdk.commands.authenticate({ access_token: session.accessToken });
-        const home = await getJson<Home>(`/api/activity/home?guild=${encodeURIComponent(sdk.guildId ?? '')}`);
+        await within(sdk.commands.authenticate({ access_token: session.accessToken }), 'Discord accepting the sign-in');
+        step('Loading what’s on');
+        const home = await within(getJson<Home>(`/api/activity/home?guild=${encodeURIComponent(sdk.guildId ?? '')}`), 'loading what’s on');
         if (!home) throw new Error('Anvil couldn’t load what’s on.');
         if (!live) return;
         setPhase({ at: 'ready', home });
@@ -89,7 +110,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   if (phase.at === 'starting')
     return (
       <Frame>
-        <p className="p-8 text-center text-sm text-text-muted">Opening Anvil…</p>
+        <p className="p-8 text-center text-sm text-text-muted">{phase.step}…</p>
       </Frame>
     );
   if (phase.at === 'failed') {
