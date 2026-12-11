@@ -95,7 +95,8 @@ export interface Interaction {
   token: string;
   guild_id?: string;
   channel_id?: string;
-  member?: { user: InteractionUser; nick?: string | null };
+  /** `roles`: the member's role ids, as Discord sent them with this interaction. */
+  member?: { user: InteractionUser; nick?: string | null; roles?: string[] };
   user?: InteractionUser;
   /** The invoking member's own client language, e.g. `da`, `pt-BR`. Absent on some payloads. */
   locale?: string;
@@ -285,6 +286,7 @@ export interface InteractionResponse {
     components?: ActionRow[];
     /** AUTOCOMPLETE_RESULT only: the suggestions shown as the member types. */
     choices?: { name: string; value: string }[];
+    allowed_mentions?: { parse: string[] };
   };
 }
 

@@ -2,6 +2,7 @@ import ClanLink from '@/components/ClanLink';
 
 import { NotificationGroups } from '../_parts/notifications';
 import { PostsGroups } from '../_parts/announcements';
+import { DiscordNickGroups } from '../_parts/discordNick';
 import { WebhookGroups } from '../_parts/webhooks';
 import { PartJumps, SettingsPart, SettingsTitle } from '../_ui';
 
@@ -49,6 +50,7 @@ export default function PostsSettingsPage() {
         intro="What your plugin posts to your clans’ Discords (drops, pets, deaths, combat achievements and the rest) and which chat is hidden in its screenshots. Bingo submissions aren’t affected: those always reach the clan running the board."
       >
         <PostsGroups />
+        <DiscordNickGroups />
       </SettingsPart>
 
       <SettingsPart

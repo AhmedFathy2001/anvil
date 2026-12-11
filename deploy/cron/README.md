@@ -29,6 +29,7 @@ Jagex hiscores. One call is the whole point.
 | `backup` | the database (`pg_dump` to object storage) |
 | `discord-commands` | the shared bot's global slash-command set — awaited at boot, required after each production deploy, and reconciled daily; also removes old guild-scoped copies that shadow the global set |
 | `billing` | paying clans whose renewal date went by (or was never recorded) — asks Gumroad, and drops to free the ones it no longer runs |
+| `role-sync` | every clan with Discord role sync on: each member's roles, so expired winner and streak roles come off |
 
 ## The game cache (`osrs-cache-update.sh`)
 
