@@ -19,7 +19,7 @@ export default async function TileLibraryPage() {
   const tierBands = await getTierBands(clan.id);
 
   return (
-    <div className="max-w-4xl">
+    <div>
       <EventsTabs />
       <div className="flex items-center gap-2 mb-1">
         <span className="w-1 h-6 bg-gold rounded-full" />

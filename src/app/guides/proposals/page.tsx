@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
+import { currentClan } from '@/lib/clanContext';
 import { listMine } from '@/lib/guideProposals';
 
 export const metadata: Metadata = { title: 'My guide proposals' };
@@ -16,8 +17,10 @@ const TONE: Record<string, string> = {
 export default async function MyProposalsPage() {
   const user = await verifyUser();
   const rows = user ? await listMine(user.userId) : [];
+  // Fills the clan column; the apex (no column width) keeps a reading width.
+  const clan = await currentClan();
   return (
-    <div className="max-w-3xl space-y-5">
+    <div className={clan ? 'space-y-5' : 'max-w-3xl space-y-5'}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <ClanLink href="/guides" className="text-xs text-text-muted hover:text-gold">

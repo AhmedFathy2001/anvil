@@ -45,7 +45,7 @@ export default async function WarRoomPage({
   const drafting = event.draftStatus === 'active' || event.draftStatus === 'paused';
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div>
       <ClanLink
         href={`/team/${tId}`}
         className="inline-flex items-center gap-1 text-text-muted text-sm hover:text-gold transition-colors mb-4"

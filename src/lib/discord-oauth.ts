@@ -115,6 +115,24 @@ export async function exchangeCodeForTokenSet(code: string): Promise<DiscordToke
   return postTokenEndpoint(body);
 }
 
+/**
+ * Exchange a code from the Discord Activity's `authorize` (lib/discordActivity). Activities get their
+ * code inside Discord, with no redirect, so none is sent.
+ */
+export async function exchangeActivityCode(code: string): Promise<DiscordTokenSet> {
+  const { clientId, clientSecret } = requireConfig();
+  return postTokenEndpoint(new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'authorization_code', code }));
+}
+
+/** The app's public client id (the Activity's SDK needs it in the browser), or null when unset. */
+export function discordClientId(): string | null {
+  try {
+    return requireConfig().clientId;
+  } catch {
+    return null;
+  }
+}
+
 /** Refresh a stored grant (lib/discordUserTokens). */
 export async function refreshTokenSet(refreshToken: string): Promise<DiscordTokenSet> {
   const { clientId, clientSecret } = requireConfig();

@@ -135,7 +135,7 @@ export default async function HostPage({ searchParams }: { searchParams: Promise
               <p className="mt-2 text-sm text-text-muted">Make your next event there.</p>
               <div className="mt-4 flex flex-wrap gap-3">
                 <ClanLink
-                  href={clanPathOf({ slug: existing.slug, kind: 'creator' }, '/admin/events/first')}
+                  href={clanPathOf({ slug: existing.slug, kind: 'creator' }, '/admin/events/new')}
                   className="rounded-xl bg-gold px-4 py-2.5 text-sm font-semibold text-brown-dark transition-colors hover:bg-gold-light"
                 >
                   New event

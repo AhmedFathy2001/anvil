@@ -7,6 +7,7 @@
  *   3. texture sprites, animation frames/keyframes (from the models' textures and the seqs)
  *   4. skeletons (frame bases)                    (from the frames)
  */
+import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_CHUNKS, instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 
@@ -357,6 +358,10 @@ export function replayNeedsAll(
       if (typeof s[5] === 'number' && typeof s[6] === 'number') grow(s[5], s[6]);
     }
   }
+  // The poses playback draws from each client frame (newer recordings: the player's own from `mv`, everyone
+  // else's from `af`), which the ticks' actor lists may never carry: a run or a weapon's stance seen only
+  // between ticks would otherwise be read before it was fetched.
+  for (const s of framePoses(frames)) seqIds.push(s);
   const me = frames[0]?.[2].find((a) => a[0] === 'me') ?? frames[0]?.[2][0];
   let area: WorldArea;
   if (x0 === Infinity) {
@@ -378,6 +383,15 @@ export function replayNeedsAll(
   const bounds = sceneBoundsFor(area);
   const instances = [...new Set(instancesByTick(frames))].filter((t): t is InstanceTemplate => !!t && instanceOverlaps(t, bounds));
   return { area, npcIds: ids(npcIds), looks: parsed, seqIds: ids(seqIds), spotAnimIds: ids(spotIds), locIds: ids(locIds), objIds: ids(objIds), instances };
+}
+
+/** The pose animations the recording's client frames show (gameView motionTracks / othersTracks read them for playback). */
+export function framePoses(frames: readonly (readonly unknown[])[]): number[] {
+  const times = frames.map((f) => Number(f[0]));
+  const out: number[] = [];
+  for (const s of motionTracks(frames, times).own) if (s.pose !== undefined) out.push(s.pose);
+  for (const tr of othersTracks(frames, times).values()) for (const s of tr) if (s.pose !== undefined) out.push(s.pose);
+  return ids(out);
 }
 
 /**

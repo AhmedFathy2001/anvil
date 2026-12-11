@@ -14,7 +14,7 @@ import PlayerEditor from '@/components/PlayerEditor';
 import PlayerBaselineEditor from '@/components/PlayerBaselineEditor';
 import PlayerDrawer, { type DrawerSignup } from './PlayerDrawer';
 import { useDialog } from '@/components/Confirm';
-import { clanFetch } from '@/lib/clanFetch';
+import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import { joinCounts, joinSteps, PAID } from '@/lib/joinFlow';
 import type { TeamPlacement } from '@/lib/teamPlacement';
 import { formatGp } from '@/lib/adminEventsFormat';
@@ -268,13 +268,112 @@ export default function PlayersTeamsClient({
   const openChip = (p: PTPlayer) => setOpen({ player: p.id, signup: null });
   // Once it has started, how people get in is history: say who is playing.
   const onTeams = players.filter((p) => p.teamId != null).length;
-  const lower = (t: string) => t.charAt(0).toLowerCase() + t.slice(1);
+  // "Anvil puts them…" keeps its capital mid-sentence; "Players sign up" does not.
+  const lower = (t: string) => (t.startsWith('Anvil') ? t : t.charAt(0).toLowerCase() + t.slice(1));
   const summary = event.started
     ? `${players.length} ${players.length === 1 ? 'player' : 'players'}${hasBoard ? ` on ${teams.length} ${teams.length === 1 ? 'team' : 'teams'}` : ''}.`
     : `${Math.max(players.length, counts.signedUp)} in so far. ${steps
         .filter((st) => st.key !== 'play')
         .map((st, i) => (i === 0 ? st.staff : lower(st.staff)))
         .join(', then ')}.`;
+
+  // NOBODY IS IN YET. An empty board, an empty team box and three links to other pages said nothing
+  // about how to start. Until someone is in, the page is the two ways in, and how it goes from there.
+  const empty = !event.started && signups !== null && signups.length === 0 && players.length === 0;
+  if (empty) {
+    const howSentence = steps
+      .filter((st) => st.key !== 'play')
+      .map((st, i) => (i === 0 ? st.staff : lower(st.staff)))
+      .join(', then ');
+    const copyLink = async () => {
+      const url = `${window.location.origin}${clanUrl(`/events/${event.id}`)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        notify('Sign-up link copied');
+      } catch {
+        notify(url);
+      }
+    };
+    const card = 'flex flex-col gap-2 rounded-xl border border-card-border bg-brown-dark/40 p-4';
+    const btn = 'rounded-lg border border-card-border px-3 py-1.5 text-sm hover:border-gold/40 hover:text-gold';
+    return (
+      <div className="space-y-5">
+        <section className="rounded-xl border border-gold/30 bg-card-bg p-5">
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <span className="h-5 w-1 rounded-full bg-gold" aria-hidden />
+            Nobody is in yet
+          </h2>
+          <p className="mt-1 text-sm text-text-muted">
+            How it goes on this board: {howSentence}.{' '}
+            <ClanLink href={`/admin/events/${event.id}/settings#tab-joining`} className="text-gold hover:underline underline-offset-2">
+              Change how people join
+            </ClanLink>
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {event.signupsEnabled ? (
+              <div className={card}>
+                <h3 className="text-sm font-semibold">Players sign up themselves</h3>
+                <p className="text-sm text-text-muted">
+                  The sign-up form is on the event page. Share its link in your clan&rsquo;s Discord and people show up here as they sign up.
+                </p>
+                <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                  <button type="button" onClick={() => void copyLink()} className="rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light">
+                    Copy sign-up link
+                  </button>
+                  <ClanLink href={`/events/${event.id}`} className={btn}>
+                    Open the event page
+                  </ClanLink>
+                </div>
+              </div>
+            ) : (
+              <div className={card}>
+                <h3 className="text-sm font-semibold">Sign-ups are off</h3>
+                <p className="text-sm text-text-muted">On this board only staff put people in. Turn the sign-up form on to let players join themselves.</p>
+                <div className="mt-auto pt-1">
+                  <ClanLink href={`/admin/events/${event.id}/settings#tab-joining`} className={btn}>
+                    Turn sign-ups on
+                  </ClanLink>
+                </div>
+              </div>
+            )}
+            <div className={card}>
+              <h3 className="text-sm font-semibold">Add players yourself</h3>
+              <p className="text-sm text-text-muted">Pick people from the clan roster, or type a name for someone who isn&rsquo;t on it.</p>
+              <div className="mt-auto flex flex-wrap gap-2 pt-1">
+                {!locked && (
+                  <button type="button" onClick={() => setAdding(true)} className={event.signupsEnabled ? btn : 'rounded-lg bg-gold px-3 py-1.5 text-sm font-semibold text-brown-dark hover:bg-gold-light'}>
+                    + Add players
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          {hasBoard && editable && event.teamPlacement !== 'auto' && (
+            <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-text-muted">
+              {teams.length === 0 ? 'No teams yet.' : `${teams.length} ${teams.length === 1 ? 'team' : 'teams'} so far.`} You can set them up now or once people are in.
+              <button type="button" disabled={busy} onClick={() => void addTeam()} className={`${btn} text-xs`}>
+                + Add a team
+              </button>
+            </p>
+          )}
+        </section>
+        {adding && (
+          <AddPlayersDialog
+            eventId={event.id}
+            teams={teams}
+            signature=""
+            onClose={() => setAdding(false)}
+            onAdded={(msg) => {
+              setAdding(false);
+              notify(msg);
+              void loadSignups();
+              router.refresh();
+            }}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">

@@ -34,7 +34,7 @@ export default async function PracticeBoardPage({
   const note = (await searchParams).note;
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-6">
+    <div>
       <PracticeBoardClient
         view={{ ...view, hook: maskedHook(view.hook) }}
         manage={manage}

@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import WritersPage from '@/components/guides/WritersPage';
 import { verifyUser } from '@/lib/auth';
+import { currentClan } from '@/lib/clanContext';
 import { db } from '@/db';
 import { users } from '@/db/schema';
 import { eq } from 'drizzle-orm';
@@ -21,7 +22,7 @@ export default async function GuideWritersPage() {
   const row = user ? await db.query.users.findFirst({ where: eq(users.id, user.userId), columns: { platformRole: true } }) : null;
   const mine = user ? ranks.get(user.userId) : null;
   const tone = (r: { quill: string } | null | undefined) => (r ? (r.quill as 'bronze' | 'silver' | 'gold') : null);
-  return (
+  const page = (
     <WritersPage
       month={month}
       me={
@@ -46,4 +47,6 @@ export default async function GuideWritersPage() {
       wanted={wanted.map((w) => ({ guideTitle: w.guideTitle, topic: w.topic, requesters: w.requesters, slug: w.guideSlug }))}
     />
   );
+  // Fills the clan column; the apex (no column width) keeps a reading width.
+  return (await currentClan()) ? page : <div className="mx-auto max-w-5xl">{page}</div>;
 }
