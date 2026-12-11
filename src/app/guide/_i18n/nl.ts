@@ -2745,6 +2745,14 @@ const nl: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'De efficiëntieranglijst van de clan en jouw plek erin. Standaard gespeelde uren; kies bossuren voor bossen.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'Geeft de persoon clanpunten, gepost in het kanaal. Een paar bedankjes per week, dezelfde persoon één keer per week, nooit jezelf of je eigen andere characters.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'Voor een drop die de plugin niet zag. Iedereen die je noemt drukt op Got my split, en alleen bevestigde delen tellen mee voor ranks.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'Het saldo van de kas, de grootste gevers en de recente bewegingen.',

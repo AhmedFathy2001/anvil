@@ -2606,6 +2606,14 @@ const ar: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'لوحة كفاءة العشيرة وترتيبك فيها. ساعات اللعب افتراضياً؛ واختر ساعات الزعماء لقتال الزعماء.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'يمنح الشخص نقاط الكلان، وتُنشر في القناة. بضعة شكر في الأسبوع، والشخص نفسه مرة واحدة في الأسبوع، وليس لنفسك أو لشخصياتك الأخرى أبدًا.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'لدروب لم يلتقطه البلجن. كل شخص تذكره يضغط Got my split، ولا تُحتسب نحو الرتب إلا الحصص المؤكدة.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'رصيد الصندوق، وأكبر المتبرعين، وآخر الحركات.',
