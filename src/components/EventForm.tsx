@@ -26,6 +26,7 @@ import TileLibraryDraw from '@/components/TileLibraryDraw';
 import type { LibraryTask } from '@/lib/tileLibrary';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import Checkbox from '@/components/Checkbox';
+import Switch from '@/components/Switch';
 import HuntFields, { DEFAULT_HUNT, huntPayload, huntPrizesPayload, huntUnchosen, type HuntFormValue } from '@/components/weekly/HuntFields';
 import WeeklyModeFields, { DEFAULT_WEEKLY_MODE, type WeeklyModeValue } from '@/components/weekly/WeeklyModeFields';
 import { useDialog } from '@/components/Confirm';
@@ -76,6 +77,8 @@ interface EventFormProps {
    * never asked. Unset = no HCW coffer.
    */
   prizePots?: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number };
+  /** The clan's event channel is set (lib/discord bingoChannelReady): offer to post the new board there. */
+  discordReady?: boolean;
 }
 
 /**
@@ -206,7 +209,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export default function EventForm({ presets = [], suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots }: EventFormProps) {
+export default function EventForm({ presets = [], suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
   const router = useRouter();
   const chosenWeekly = choice?.weekly ? WEEKLY_KINDS.find((w) => w.type === choice.weekly) ?? null : null;
   const [name, setName] = useState(
@@ -264,6 +267,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [presetCsv, setPresetCsv] = useState<{ rows: TileCsvRow[]; labels: string[]; source: string } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // "Create and post to Discord" (boards only, not weekly competitions): on by default.
+  const [postToDiscord, setPostToDiscord] = useState(true);
   const { confirm } = useDialog();
   // Schedule, set here rather than after the fact. An event created without dates lands in the
   // events list as "no dates yet" — legitimate for a draft, a nuisance when you knew the dates all
@@ -781,6 +786,11 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       // A multi-clan event lands on Settings → Who can play, where the co-host invites and roll-up
       // live — and where an admin can retry whichever ones did not go out. Carried in the URL rather
       // than shown here, because the board exists either way and this form is done.
+      // The announcement with its Join button (api/events/[id]/announce), last, once the tiles and
+      // invites are in. Never fatal: the board exists either way, and it can be posted again later.
+      if (discordReady && postToDiscord) {
+        await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
+      }
       const failedQs = failed.length > 0 ? `?uninvited=${encodeURIComponent(failed.join(','))}` : '';
       router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}` : ''}`));
       router.refresh();
@@ -2009,12 +2019,17 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       </div>
 
       {error && <p className="text-red-400 text-sm">{error}</p>}
+      {!weeklyType && discordReady && (
+        <Switch checked={postToDiscord} onChange={setPostToDiscord} className="min-h-[44px] text-sm">
+          Post it to your clan&rsquo;s Discord with a Join button
+        </Switch>
+      )}
       <button
         type="submit"
         disabled={loading}
-        className="w-full bg-gold hover:bg-gold-light text-brown-dark font-bold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
+        className="w-full min-h-[44px] bg-gold hover:bg-gold-light text-brown-dark font-bold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
       >
-        {loading ? 'Creating…' : weeklyType ? 'Create competition' : 'Create Event'}
+        {loading ? 'Creating…' : weeklyType ? 'Create competition' : discordReady && postToDiscord ? 'Create and post to Discord' : 'Create Event'}
       </button>
       <p className="text-xs text-text-muted text-center">
         {weeklyType

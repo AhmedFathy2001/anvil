@@ -21,6 +21,7 @@ import {
   type WhoKey,
 } from '@/lib/quickCreate';
 import EntryGatePicker from '@/components/EntryGatePicker';
+import Switch from '@/components/Switch';
 import type { EntryGates, GateOptions } from '@/lib/entryGates';
 
 /**
@@ -87,6 +88,7 @@ export default function FirstEventClient({
   creator = false,
   friends = null,
   offered,
+  discordReady = false,
 }: {
   suggestedName: string;
   first: boolean;
@@ -96,6 +98,8 @@ export default function FirstEventClient({
   friends?: { playersCap: number; tierName: string } | null;
   /** The kinds this clan has switched on (Admin, Features), by wizard key. */
   offered: string[];
+  /** The clan's event channel is set (lib/discord bingoChannelReady): offer "Create and post to Discord". */
+  discordReady?: boolean;
 }) {
   // A friends event is a small private board: the three simple kinds. Everywhere else, the eight a
   // clan runs most, solo added for a creator space (a stream plays everyone for themselves).
@@ -144,6 +148,11 @@ export default function FirstEventClient({
   const [takesSignups, setTakesSignups] = useState(false);
   const [uninvited, setUninvited] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
+  // "Create and post to Discord": on by default where there is a channel to post to. A friends
+  // event is private (invite link only), so it never posts.
+  const canPost = discordReady && !friends;
+  const [postToDiscord, setPostToDiscord] = useState(true);
+  const [posted, setPosted] = useState<'yes' | string | null>(null);
 
   // Worked out in the browser, so the day and the time are the host's own (not the server's zone).
   const [saturday, setSaturday] = useState<Date | null>(null);
@@ -259,6 +268,13 @@ export default function FirstEventClient({
           setGateNote(`${d?.error ?? 'Who can join wasn’t saved.'} Anyone can join for now. Change it in the event’s settings.`);
         }
       }
+      // The announcement goes out last, once the tiles, invites and gates are in. Never fatal: the
+      // event exists either way, and the next screen says what happened.
+      if (canPost && postToDiscord) {
+        const p = await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
+        const d = p ? await p.json().catch(() => ({})) : {};
+        setPosted(p?.ok ? 'yes' : (d.error ?? 'The Discord post did not go out. Post it from the event later.'));
+      }
       setCreated(data.id);
       setInvitePath(data.invitePath ?? null);
       setFilled(Boolean(tiles));
@@ -290,6 +306,8 @@ export default function FirstEventClient({
                   ? 'Share this link on stream or in Discord.'
                   : 'Sign-ups open once the event has a start date still ahead of it. Until then, this is the page to share.'}
           </p>
+          {posted === 'yes' && <p className="mt-2 text-sm text-accent-green-light">Posted to your clan&rsquo;s Discord with a Join button.</p>}
+          {posted && posted !== 'yes' && <p className="mt-2 text-sm text-accent-red">{posted}</p>}
           {gateNote && <p className="mt-2 text-sm text-accent-red">{gateNote}</p>}
           {uninvited.length > 0 && (
             <p className="mt-2 text-sm text-accent-red">
@@ -481,9 +499,24 @@ export default function FirstEventClient({
             disabled={busy || !name.trim() || (useStarter && !!f.starter && starter === undefined)}
             className="min-h-[48px] rounded-xl bg-gold px-6 text-base font-extrabold text-brown-dark transition-colors hover:bg-gold-light disabled:opacity-50"
           >
-            {busy ? 'Creating...' : 'Create event'}
+            {busy ? 'Creating...' : canPost && postToDiscord ? 'Create and post to Discord' : 'Create event'}
           </button>
         </div>
+        {canPost ? (
+          <Switch checked={postToDiscord} onChange={setPostToDiscord} className="min-h-[44px] text-sm">
+            Post it to your clan&rsquo;s Discord with a Join button
+          </Switch>
+        ) : (
+          !friends && (
+            <p className="text-xs text-text-muted">
+              Want it posted in Discord with a Join button?{' '}
+              <ClanLink href="/admin/integrations" className="font-semibold text-gold hover:text-gold-light">
+                Connect Discord under Integrations
+              </ClanLink>
+              , then create it here.
+            </p>
+          )
+        )}
         {error && <p className="text-sm text-accent-red">{error}</p>}
       </section>
 

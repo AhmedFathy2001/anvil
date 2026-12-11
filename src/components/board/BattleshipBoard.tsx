@@ -19,6 +19,7 @@ import { openBoardTile } from '@/hooks/useUrlTile';
 import { useDialog } from '@/components/Confirm';
 import { useModalA11y } from '@/hooks/useModalA11y';
 import { clanFetch } from '@/lib/clanFetch';
+import { parseStamp } from '@/lib/dbTime';
 import {
   BATTLESHIP_HOW_TO_PLAY,
   areaAround,
@@ -67,6 +68,8 @@ interface State {
   layouts: { ships: Ship[]; backers: number; mine: boolean }[];
   nextAuto: { tileId: number; at: string } | null;
   feed: FeedLine[];
+  /** Staff, before the start: when "Remind in Discord" last went out. */
+  remindedAt?: string | null;
 }
 
 const SEA_CSS = `
@@ -833,16 +836,32 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                 ))}
               </ul>
               {staff && !onTeam && placedCount < data.teams.length && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    for (const t of data.teams.filter((x) => !x.placed)) await act({ action: 'random', teamId: t.id });
-                  }}
-                  className="min-h-[44px] w-full rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
-                >
-                  {data.teams.length - placedCount === 1 ? 'Place the last fleet at random now' : `Place the ${data.teams.length - placedCount} unplaced fleets at random now`}
-                </button>
+                <div className="space-y-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => act({ action: 'remind' }, 'Reminder posted in Discord.')}
+                      className="min-h-[44px] flex-1 rounded-lg bg-gold px-3 text-sm font-bold text-brown-dark hover:bg-gold-light disabled:opacity-50"
+                    >
+                      Remind in Discord
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={async () => {
+                        for (const t of data.teams.filter((x) => !x.placed)) await act({ action: 'random', teamId: t.id });
+                      }}
+                      className="min-h-[44px] flex-1 rounded-lg border border-gold/40 px-3 text-sm font-semibold text-gold hover:bg-gold/10 disabled:opacity-50"
+                    >
+                      {data.teams.length - placedCount === 1 ? 'Place the last fleet at random' : `Place the ${data.teams.length - placedCount} unplaced fleets at random`}
+                    </button>
+                  </div>
+                  <p className="text-xs text-text-muted">
+                    Remind in Discord posts once in the event&apos;s channel and pings the captain of each team still placing.
+                    {data.remindedAt ? ` Last sent ${remindedWords(data.remindedAt)}.` : ''}
+                  </p>
+                </div>
               )}
             </>
           )}
@@ -855,6 +874,16 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
       </div>
     </div>
   );
+}
+
+/** "4 minutes ago" for the last reminder line. */
+function remindedWords(at: string): string {
+  const ms = Date.now() - (parseStamp(at) ?? Date.now());
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return 'just now';
+  if (m < 60) return `${m} ${m === 1 ? 'minute' : 'minutes'} ago`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h} ${h === 1 ? 'hour' : 'hours'} ago` : `${Math.floor(h / 24)} ${Math.floor(h / 24) === 1 ? 'day' : 'days'} ago`;
 }
 
 /** The overlap rules, said before anyone places a ship: every fleet sits on the same squares. */
