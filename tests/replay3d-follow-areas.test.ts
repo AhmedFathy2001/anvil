@@ -129,3 +129,40 @@ test('ticks past the area cap hide the map and build nothing; back in the same p
   assert.equal(r.shown.length, 0, 'room A was never built again');
   assert.equal(r.log.length, 0);
 });
+
+/** The map the view was mounted with: room A, as the rig's builds make them. */
+const mountedA = (r: ReturnType<typeof rig>) => {
+  (r.view as { map: unknown }).map = { name: 'raid', inst: 'A', chunks: [{ opaque: { dispose: () => r.disposed.push('raid') } }] };
+};
+
+test('keeping places: rooms left and rooms nearby stay built, so seeking back and forth swaps maps and builds nothing', () => {
+  const r = rig(1);
+  mountedA(r);
+  const stop = followAreas(r.view, places, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build, keep: 2 });
+  r.tick(0);
+  while (r.queue.length) r.run();
+  // Room B (coming up) then the bank (the next nearest), both built in the background.
+  assert.deepEqual(r.log, ['raid@B', 'bank@-']);
+  r.tick(25);
+  r.tick(12);
+  r.tick(3);
+  r.tick(25);
+  assert.deepEqual(names(r.shown), ['bank@-', 'raid@B', 'raid@A', 'bank@-'], 'each seek swapped in a kept map');
+  assert.equal(r.log.length, 2, 'nothing built again');
+  assert.deepEqual(r.disposed, []);
+  stop();
+  assert.equal(r.disposed.length, 2, 'the two kept maps are let go of with the view (the one shown is the view\'s)');
+});
+
+test('keeping places: past the cap, the place farthest in time from the playback is let go of', () => {
+  const r = rig(1);
+  mountedA(r);
+  followAreas(r.view, places, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build, keep: 1 });
+  r.tick(0);
+  while (r.queue.length) r.run();
+  // Only room B fits: the bank is not built while it is farther than B.
+  assert.deepEqual(r.log, ['raid@B']);
+  r.tick(25);
+  // Room A left behind, B kept: one too many, and A (0-9) is farther from 25 than B (10-19).
+  assert.deepEqual(r.disposed, ['raid']);
+});
