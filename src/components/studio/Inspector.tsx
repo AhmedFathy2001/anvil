@@ -9,6 +9,8 @@ import Switch from '@/components/Switch';
 import { EFFECT_LABELS, effectSpan, GRADE_PRESETS, GRADES, LETTERBOX_LABELS, LETTERBOXES, type Effect, type EffectKind, type GradeId, type Letterbox, type Look } from '@/lib/studio/effects';
 import { ASPECT_IDS, isBlend, TRANSITION_LABELS, TRANSITION_MS_MAX, TRANSITION_MS_MIN, TRANSITIONS, type AspectId, type SegmentCamera, type Transition } from '@/lib/studio/sequence';
 
+import { REEL_FOCUS_MAX, REEL_ZOOM, REEL_ZOOM_MAX, REEL_ZOOM_MIN, type Reframe } from '@/lib/studio/reel';
+
 import { formatClock } from './clock';
 import EffectEditor, { ADD_ORDER, EFFECT_HINTS, EFFECT_ICONS, EFFECT_SHORT } from './EffectEditor';
 import { Icon } from './icons';
@@ -54,6 +56,10 @@ export interface InspectorProps {
   cameraChoices: CameraChoice[];
   freeCamera: boolean;
   onOwnView: (() => void) | null;
+  /** Who the shots follow, and who they may follow. */
+  subject: string;
+  subjects: { value: string; label: string }[];
+  onSubject: (key: string) => void;
   // Effects
   effects: Effect[];
   selectedFx: string | null;
@@ -76,6 +82,11 @@ export interface InspectorProps {
   hasUi: boolean;
   hud: boolean;
   onHud: (v: boolean) => void;
+  /** Why the game interface isn't drawn now despite its switch (null: it is). */
+  hudHiddenBy: string | null;
+  /** A tall or square video's framing of this segment (null in 16:9). */
+  reel: Reframe | null;
+  onReel: (r: Reframe) => void;
   /** The replay recorded the player's RuneLite plugin settings (ground markers, NPC and tile indicators). */
   hasPlugins: boolean;
   plugins: boolean;
@@ -264,7 +275,11 @@ function CameraSection(p: InspectorProps) {
       </Row>
       {choice && <p className="pl-[7rem] text-[11px] leading-snug text-text-dim">{choice.hint}</p>}
       <Row label="Follows">
-        <span className="text-xs text-foreground/85">{p.camera === 'game' ? (p.freeCamera ? 'Steered by you' : 'Your own view') : 'You'}</span>
+        {p.camera === 'game' && !(p.reel && !p.reel.fit) ? (
+          <span className="text-xs text-foreground/85">{p.freeCamera ? 'Steered by you' : 'The player\'s own view'}</span>
+        ) : (
+          <Select ariaLabel="Who the camera follows" value={p.subject} onChange={p.onSubject} options={p.subjects.some((c) => c.value === p.subject) ? p.subjects : [...p.subjects, { value: p.subject, label: 'Someone in the replay' }]} className={selectSm} />
+        )}
       </Row>
       {p.camera === 'game' && p.freeCamera && p.onOwnView && (
         <div className="flex justify-end">
@@ -273,8 +288,50 @@ function CameraSection(p: InspectorProps) {
           </button>
         </div>
       )}
-      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 7 pick a shot, C cycles (or, while you steer, goes back to the player&apos;s camera). In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
+      {p.reel && <ReelRows p={p} reel={p.reel} />}
+      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 9 pick a shot, C cycles (or, while you steer, goes back to the player&apos;s camera). In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
     </Section>
+  );
+}
+
+/** A tall or square video: fill the frame with the scene around the character (zoom, where they sit), or fit the whole client. */
+function ReelRows({ p, reel }: { p: InspectorProps; reel: Reframe }) {
+  const filled = !reel.fit;
+  return (
+    <>
+      <Row label="Framing">
+        <Segmented
+          label="Framing"
+          value={filled ? 'fill' : 'fit'}
+          onChange={(v) => p.onReel({ fit: v === 'fit' ? true : undefined })}
+          options={[
+            { value: 'fill', label: 'Fill', title: 'The scene fills the frame, centred on you' },
+            { value: 'fit', label: 'Fit', title: 'The whole game window, black above and below' },
+          ]}
+        />
+      </Row>
+      {filled && p.camera === 'game' && (
+        <>
+          <Row label="Zoom">
+            <Slider ariaLabel="Zoom" min={REEL_ZOOM_MIN} max={REEL_ZOOM_MAX} step={0.05} value={reel.zoom ?? REEL_ZOOM} onChange={(v) => p.onReel({ zoom: v })} className="w-full" />
+          </Row>
+          <Row label="Across">
+            <Slider ariaLabel="Where you sit across the frame" min={-REEL_FOCUS_MAX} max={REEL_FOCUS_MAX} step={0.01} value={reel.focusX ?? 0} onChange={(v) => p.onReel({ focusX: v })} className="w-full" />
+          </Row>
+          <Row label="Down">
+            <Slider ariaLabel="Where you sit down the frame" min={-REEL_FOCUS_MAX} max={REEL_FOCUS_MAX} step={0.01} value={reel.focusY ?? 0} onChange={(v) => p.onReel({ focusY: v })} className="w-full" />
+          </Row>
+          {(reel.zoom !== undefined || reel.focusX || reel.focusY) && (
+            <div className="flex justify-end">
+              <button type="button" onClick={() => p.onReel({ zoom: undefined, focusX: undefined, focusY: undefined })} className={toolBtn}>
+                Centre on you
+              </button>
+            </div>
+          )}
+        </>
+      )}
+      {filled && <p className="text-[11px] leading-snug text-text-dim">The camera follows you gently and widens to keep who you fight in shot. The game interface is left out (pick Fit to show the whole window).</p>}
+    </>
   );
 }
 
@@ -412,10 +469,10 @@ function LookSection(p: InspectorProps) {
 function InterfaceSection(p: InspectorProps) {
   return (
     <Section title="Interface" icon="hud">
-      <Row label="Game interface">{p.hasUi ? <Switch checked={p.hud} onChange={p.onHud} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
+      <Row label="Game interface">{!p.hasUi ? <span className="text-[11px] text-text-dim">Not recorded</span> : p.hudHiddenBy ? <span className="text-[11px] text-text-dim">{p.hudHiddenBy}</span> : <Switch checked={p.hud} onChange={p.onHud} />}</Row>
       <Row label="Plugin overlays">{p.hasPlugins ? <Switch checked={p.plugins} onChange={p.onPlugins} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       <Row label="Mouse and clicks">{p.hasPointer ? <Switch checked={p.mouse} onChange={p.onMouse} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
-      {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">Hidden now: {p.mouseHiddenBy}. They only line up with your own view.</p>}
+      {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">The mouse and clicks are hidden now: {p.mouseHiddenBy}. They only line up with the player&apos;s own view of the whole window.</p>}
     </Section>
   );
 }

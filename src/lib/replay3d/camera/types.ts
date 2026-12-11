@@ -27,11 +27,15 @@ export interface ActorPoint {
 /** Actor positions at a clip time. Must be pure (same ms, same answer) so exports are repeatable. */
 export type ActorsAt = (ms: number) => ActorPoint[];
 
-export const PRESETS = ['follow', 'pullOut', 'wide', 'pushIn', 'orbit', 'free', 'yourView'] as const;
+export const PRESETS = ['follow', 'shoulder', 'wide', 'topDown', 'orbit', 'boss', 'low', 'pullOut', 'pushIn', 'free', 'yourView'] as const;
 export type PresetId = (typeof PRESETS)[number];
 
 export const PRESET_LABELS: Record<PresetId, string> = {
   follow: 'Follow',
+  shoulder: 'Over the shoulder',
+  topDown: 'Top down',
+  boss: 'Boss cam',
+  low: 'Low angle',
   pullOut: 'Pull out',
   wide: 'Wide',
   pushIn: 'Push in',
@@ -64,4 +68,10 @@ export interface ShotContext {
   aspect: number;
   /** Pose for free shots (and the fallback when there are no actors). */
   freePose?: CameraPose;
+  /** Who the subject fights at a moment (an actor key), when known: shots keep them in frame. */
+  opponentAt?: (ms: number) => string | null;
+  /** Whether the map (ground, walls, scenery) blocks the straight line between two points: shots rise or pull in to see past it. */
+  blocked?: (from: Vec3, to: Vec3) => boolean;
+  /** One object per loaded replay (its playback): the shots keep their worked-out steps on it. */
+  memo?: object;
 }

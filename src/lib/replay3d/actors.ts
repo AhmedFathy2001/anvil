@@ -503,7 +503,9 @@ function attachMotion(tl: Timeline, track: ActorTrack, opts: TimelineOptions): v
  * placed so that the recorded frame is the one showing at the tick.
  */
 function framedStart(prev: ActorSample | undefined, anim: number, frame: number, t: number, tm: SeqTiming, skipped: boolean): number {
-  const placed = t - seqCyclesTo(tm, frame) * CYCLE_MS;
+  // Frame 0 at a tick is a play the server started on that tick (a long first frame would otherwise
+  // put its start half that frame early, and the herb-picking loop, restarted every 3 ticks, jumps).
+  const placed = frame === 0 ? t : t - seqCyclesTo(tm, frame) * CYCLE_MS;
   if (!prev || skipped || prev.anim !== anim || prev.animStart <= NO_START) return placed;
   const was = seqFrameAt(tm, (t - prev.animStart) / CYCLE_MS, false);
   // Still running and within a frame of the recorded one: the same play.
