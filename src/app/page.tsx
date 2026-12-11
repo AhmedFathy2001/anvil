@@ -203,7 +203,14 @@ async function ApexRoot() {
   );
 }
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Discord launches the Activity at the root of its URL mapping, with frame_id in the address. A
+  // relative redirect keeps the frame on Discord's proxy origin.
+  const sp = await searchParams;
+  if (typeof sp.frame_id === 'string') {
+    const q = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : (v ?? []).map((x) => [k, x]))));
+    redirect(`/activity?${q}`);
+  }
   const clan = await currentClan();
   if (!clan) {
     // No clan resolved. That is the apex if the host IS the apex, and nothing at all otherwise —
