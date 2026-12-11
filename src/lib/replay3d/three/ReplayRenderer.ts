@@ -14,13 +14,14 @@
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
 import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
 import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
-import type { BuiltScene } from './sceneMesh';
+import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
@@ -90,6 +91,93 @@ export interface ActorHandle {
   body: THREE.Group | null;
 }
 
+/** Chunks merged into one draw per side of a block (8-tile chunks: 32 tiles a block). */
+export const MERGE_CHUNKS = 4;
+
+interface MapBlock {
+  x: number;
+  z: number;
+  level: number;
+  radius: number;
+  opaque: THREE.BufferGeometry | null;
+  decal: THREE.BufferGeometry | null;
+}
+
+/** A built map's merged blocks, made once per map (a map shown again reuses them). */
+const blocksOf = new WeakMap<BuiltScene, MapBlock[]>();
+
+/**
+ * The map's opaque and decal geometry merged per MERGE_CHUNKS x MERGE_CHUNKS block of chunks and per
+ * level (the level the roofs rule hides by), centred where the block's chunks are, with the radius
+ * that covers them (culling.ts).
+ */
+export function mergedBlocks(built: BuiltScene): MapBlock[] {
+  const hit = blocksOf.get(built);
+  if (hit) return hit;
+  // Finishes a merge already under way (warmMap), else does it all now.
+  const steps = merging.get(built) ?? mergedBlocksSteps(built);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** Merges going on a block at a time (warmMap, a map built ahead), by map. */
+const merging = new WeakMap<BuiltScene, Generator<void, MapBlock[], void>>();
+
+/** mergedBlocks a block at a time: yields after each merge, so a map built ahead is merged over several frames. */
+export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[], void> {
+  const groups = new Map<string, { level: number; chunks: BuiltScene['chunks'] }>();
+  const span = CHUNK_TILES * MERGE_CHUNKS;
+  for (const c of built.chunks) {
+    if (!c.opaque && !c.decal) continue;
+    const k = `${Math.floor(c.centerX / span)},${Math.floor(c.centerY / span)},${c.level}`;
+    let g = groups.get(k);
+    if (!g) groups.set(k, (g = { level: c.level, chunks: [] }));
+    g.chunks.push(c);
+  }
+  const out: MapBlock[] = [];
+  for (const { level, chunks } of groups.values()) {
+    const xs = chunks.map((c) => c.centerX);
+    const ys = chunks.map((c) => c.centerY);
+    const x0 = Math.min(...xs) - CHUNK_TILES / 2;
+    const x1 = Math.max(...xs) + CHUNK_TILES / 2;
+    const y0 = Math.min(...ys) - CHUNK_TILES / 2;
+    const y1 = Math.max(...ys) + CHUNK_TILES / 2;
+    const merge = (geos: (THREE.BufferGeometry | null)[]) => {
+      const list = geos.filter((g): g is THREE.BufferGeometry => !!g);
+      if (list.length <= 1) return list[0] ?? null;
+      return mergeGeometries(list, false) ?? null;
+    };
+    out.push({
+      x: (x0 + x1) / 2,
+      z: -(y0 + y1) / 2,
+      level,
+      radius: Math.hypot(x1 - x0, y1 - y0) / 2,
+      opaque: merge(chunks.map((c) => c.opaque)),
+      decal: merge(chunks.map((c) => c.decal)),
+    });
+    yield;
+  }
+  // The chunks' own opaque and decal geometry is in the blocks now: let it go (it is never drawn again).
+  for (const c of built.chunks) {
+    for (const b of [c.opaque, c.decal]) if (b && !out.some((o) => o.opaque === b || o.decal === b)) b.dispose();
+    c.opaque = null;
+    c.decal = null;
+  }
+  blocksOf.set(built, out);
+  merging.delete(built);
+  return out;
+}
+
+/** Lets go of a map that will not be shown (built ahead, then passed by): its geometry, merged or not, leaves the GPU. */
+export function disposeBuilt(built: BuiltScene): void {
+  merging.delete(built);
+  for (const b of blocksOf.get(built) ?? []) for (const g of [b.opaque, b.decal]) g?.dispose();
+  blocksOf.delete(built);
+  for (const c of built.chunks) for (const g of [c.opaque, c.alpha, c.decal, c.decalAlpha]) g?.dispose();
+}
+
 export class ReplayRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -100,6 +188,10 @@ export class ReplayRenderer {
   private mats: ReturnType<typeof sceneMaterials> | null = null;
   private textures: TextureLoader | null = null;
   private mapGroup = new THREE.Group();
+  /** Of each map being sent to the GPU ahead (warmMap), how many of its meshes (blocks, then see-through chunks) are there. */
+  private warmed = new WeakMap<BuiltScene, number>();
+  private warmTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly warmScene = new THREE.Scene();
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
   /** Not drawn while set (a view built ahead, off screen): the loop keeps running but draws nothing. */
@@ -174,29 +266,20 @@ export class ReplayRenderer {
     this.map = built;
     disposeObject(this.mapGroup);
     this.mapGroup.clear();
+    // Opaque terrain and locs (and their decals) merged a block of chunks at a time, per level: a few
+    // dozen draws instead of hundreds. See-through meshes stay per chunk (they are sorted by distance).
+    for (const b of mergedBlocks(built)) {
+      const g = new THREE.Group();
+      g.userData.chunk = { x: b.x, z: b.z, level: b.level, radius: b.radius };
+      for (const m of this.blockMeshes(b)) g.add(m);
+      if (g.children.length) this.mapGroup.add(g);
+    }
     for (const c of built.chunks) {
+      if (!c.alpha && !c.decalAlpha) continue;
       // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
       g.userData.chunk = { x: c.centerX, z: -c.centerY, level: c.level };
-      if (c.opaque) {
-        const m = new THREE.Mesh(c.opaque, this.mats.opaque);
-        m.renderOrder = RENDER_ORDER_MAP;
-        g.add(m);
-      }
-      if (c.decal) {
-        const m = new THREE.Mesh(c.decal, this.mats.decal);
-        m.renderOrder = RENDER_ORDER_DECAL;
-        g.add(m);
-      }
-      for (const [geo, mat] of [
-        [c.alpha, this.mats.alpha],
-        [c.decalAlpha, this.mats.decalAlpha],
-      ] as const) {
-        if (!geo) continue;
-        const m = new THREE.Mesh(geo, mat);
-        m.renderOrder = 1;
-        g.add(m);
-      }
+      for (const m of this.alphaMeshes(c)) g.add(m);
       this.mapGroup.add(g);
     }
     // The map never moves: its matrices are worked out once, not again for every object every frame.
@@ -205,6 +288,78 @@ export class ReplayRenderer {
       o.matrixAutoUpdate = false;
     });
     this.mapGroup.matrixWorldNeedsUpdate = true;
+  }
+
+  /** A merged block's meshes (opaque, decal), as replaceMap draws them. */
+  private blockMeshes(b: MapBlock): THREE.Mesh[] {
+    const mats = this.mats!;
+    const out: THREE.Mesh[] = [];
+    if (b.opaque) out.push(Object.assign(new THREE.Mesh(b.opaque, mats.opaque), { renderOrder: RENDER_ORDER_MAP }));
+    if (b.decal) out.push(Object.assign(new THREE.Mesh(b.decal, mats.decal), { renderOrder: RENDER_ORDER_DECAL }));
+    return out;
+  }
+
+  /** A chunk's see-through meshes (kept per chunk: they are sorted by distance). */
+  private alphaMeshes(c: BuiltScene['chunks'][number]): THREE.Mesh[] {
+    const mats = this.mats!;
+    const out: THREE.Mesh[] = [];
+    if (c.alpha) out.push(Object.assign(new THREE.Mesh(c.alpha, mats.alpha), { renderOrder: 1 }));
+    if (c.decalAlpha) out.push(Object.assign(new THREE.Mesh(c.decalAlpha, mats.decalAlpha), { renderOrder: 1 }));
+    return out;
+  }
+
+  /**
+   * Readies a map for replaceMap before it is shown, a piece at a time until `until`
+   * (performance.now()): true once it is all done. First its blocks are merged (mergedBlocks, one
+   * block a step), then each mesh replaceMap will draw (the blocks', then each chunk's see-through
+   * ones) goes to the GPU: drawn once with nothing to draw (no vertices, into a 1x1 target), which is
+   * when the renderer uploads its buffers and sets up how they are read. replaceMap's meshes share
+   * that geometry, so they draw at once.
+   */
+  warmMap(built: BuiltScene, until: number): boolean {
+    if (!this.mats) return true;
+    if (!blocksOf.has(built)) {
+      let steps = merging.get(built);
+      if (!steps) merging.set(built, (steps = mergedBlocksSteps(built)));
+      for (;;) {
+        if (steps.next().done) break;
+        if (performance.now() >= until) return false;
+      }
+    }
+    const blocks = blocksOf.get(built)!;
+    const see = built.chunks.filter((c) => c.alpha || c.decalAlpha);
+    const total = blocks.length + see.length;
+    let i = this.warmed.get(built) ?? 0;
+    if (i >= total) return true;
+    if (!this.warmTarget) {
+      this.warmTarget = new THREE.WebGLRenderTarget(1, 1);
+      // Drawn as for the canvas (a render target's own colour space would make the renderer build other shaders).
+      this.warmTarget.texture.colorSpace = this.renderer.outputColorSpace;
+    }
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.warmTarget);
+    try {
+      do {
+        const meshes = i < blocks.length ? this.blockMeshes(blocks[i]) : this.alphaMeshes(see[i - blocks.length]);
+        i++;
+        const counts = meshes.map((m) => m.geometry.drawRange.count);
+        for (const m of meshes) {
+          m.frustumCulled = false;
+          m.geometry.drawRange.count = 0;
+          this.warmScene.add(m);
+        }
+        try {
+          this.renderer.render(this.warmScene, this.camera);
+        } finally {
+          meshes.forEach((m, k) => (m.geometry.drawRange.count = counts[k]));
+          this.warmScene.clear();
+        }
+      } while (i < total && performance.now() < until);
+    } finally {
+      this.renderer.setRenderTarget(before);
+      this.warmed.set(built, i);
+    }
+    return i >= total;
   }
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
@@ -328,6 +483,83 @@ export class ReplayRenderer {
     setTextureFiltering(this.tex.texture, level, this.renderer.capabilities.getMaxAnisotropy());
   }
 
+  /** The canvas's own multisampling (the browser's, from `antialias: true`; usually 4). */
+  private canvasSamples = -1;
+  /** The most samples the loop lets the player's MSAA have: halved while frames run slow at the lowest pixel ratio. */
+  private msaaCap = Infinity;
+  private msaa: { rt: THREE.WebGLRenderTarget; scene: THREE.Scene; cam: THREE.OrthographicCamera; mat: THREE.ShaderMaterial } | null = null;
+  private readonly size = new THREE.Vector2();
+  private readonly clearAs = new THREE.Color();
+  private readonly rgb = { r: 0, g: 0, b: 0 };
+
+  /** Samples the drawn frame gets: the recording's MSAA (GPU plugin), within the device's and the loop's caps. */
+  private msaaSamples(): number {
+    const gl = this.renderer.getContext();
+    if (this.canvasSamples < 0) this.canvasSamples = Number(gl.getParameter(gl.SAMPLES)) || 0;
+    const max = this.renderer.capabilities.maxSamples;
+    return Math.min(this.culling.msaa ?? 0, max, this.msaaCap);
+  }
+
+  /**
+   * The scene through `camera` onto the canvas. When the player ran more MSAA than the canvas has
+   * (RuneLite's GPU plugin goes to 16x; the canvas's own is usually 4x), it is drawn into a
+   * multisampled target with that many samples, resolved, and copied onto the canvas as it is.
+   */
+  private draw(camera: THREE.Camera): void {
+    const samples = this.msaaSamples();
+    if (samples <= this.canvasSamples) {
+      if (this.msaa) this.dropMsaa();
+      this.renderer.render(this.scene, camera);
+      return;
+    }
+    this.renderer.getDrawingBufferSize(this.size);
+    const w = Math.max(1, this.size.x);
+    const h = Math.max(1, this.size.y);
+    if (!this.msaa || this.msaa.rt.samples !== samples) {
+      this.dropMsaa();
+      const rt = new THREE.WebGLRenderTarget(w, h, { samples, depthBuffer: true, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { map: { value: rt.texture } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        // Copied as it is: the scene's shaders already wrote the colours the canvas shows.
+        fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main() { gl_FragColor = texture2D(map, vUv); }',
+        depthTest: false,
+        depthWrite: false,
+      });
+      const scene = new THREE.Scene();
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+      quad.frustumCulled = false;
+      scene.add(quad);
+      this.msaa = { rt, scene, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), mat };
+    } else if (this.msaa.rt.width !== w || this.msaa.rt.height !== h) this.msaa.rt.setSize(w, h);
+    const { rt } = this.msaa;
+    // three clears a target in its working (linear) colours and the canvas in sRGB: the background is
+    // given as its sRGB values, so the copy shows the colour the canvas would have cleared to.
+    const bg = this.scene.background;
+    if (bg instanceof THREE.Color) {
+      bg.getRGB(this.rgb, THREE.SRGBColorSpace);
+      this.scene.background = this.clearAs.setRGB(this.rgb.r, this.rgb.g, this.rgb.b, THREE.LinearSRGBColorSpace);
+    }
+    this.renderer.setRenderTarget(rt);
+    try {
+      this.renderer.render(this.scene, camera);
+    } finally {
+      this.renderer.setRenderTarget(null);
+      this.scene.background = bg;
+    }
+    this.renderer.render(this.msaa.scene, this.msaa.cam);
+  }
+
+  private dropMsaa(): void {
+    if (!this.msaa) return;
+    this.msaa.rt.dispose();
+    this.msaa.mat.dispose();
+    this.msaa.scene.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    this.msaa = null;
+  }
+
   renderOnce(now = performance.now()): void {
     for (const f of this.beforeRender) f(now);
     // Only while the orbit controls drive the camera: switched off, something else placed it this frame
@@ -337,7 +569,7 @@ export class ReplayRenderer {
     this.camera.updateMatrixWorld();
     for (const f of this.afterCamera) f(now);
     for (const f of this.beforeDraw) f(this.camera);
-    this.renderer.render(this.scene, this.camera);
+    this.draw(this.camera);
   }
 
   start(): void {
@@ -363,7 +595,11 @@ export class ReplayRenderer {
       const mean = sum / count;
       sum = count = 0;
       const ratio = this.renderer.getPixelRatio();
-      if (mean > SLOW_FRAME_MS && ratio > LIVE_PIXEL_RATIO_MIN) {
+      // Slow at the lowest ratio already, with more MSAA than the canvas's own: halve the samples.
+      if (mean > SLOW_FRAME_MS && ratio <= LIVE_PIXEL_RATIO_MIN && this.msaaSamples() > this.canvasSamples) {
+        this.msaaCap = Math.max(this.canvasSamples, this.msaaSamples() >> 1);
+        fastChecks = 0;
+      } else if (mean > SLOW_FRAME_MS && ratio > LIVE_PIXEL_RATIO_MIN) {
         ceiling = ratio - PIXEL_RATIO_STEP;
         this.renderer.setPixelRatio(Math.max(LIVE_PIXEL_RATIO_MIN, ceiling));
         this.fit();
@@ -389,11 +625,13 @@ export class ReplayRenderer {
   }
 
   dispose(): void {
+    this.dropMsaa();
     cancelAnimationFrame(this.frame);
     this.resize?.disconnect();
     this.controls.dispose();
     disposeObject(this.scene);
     this.tex?.texture.dispose();
+    this.warmTarget?.dispose();
     for (const m of Object.values(this.mats ?? {})) m.dispose();
     this.renderer.dispose();
   }

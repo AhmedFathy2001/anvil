@@ -49,6 +49,7 @@ import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
+import { keepBehindStandersIn, orderWithActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -507,6 +508,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
           locPosedCount++;
         }
       }
+      // Scenery (shapes 10 and 11) is painted in order with the actors, as the client paints it.
+      if (g && (l.type === 10 || l.type === 11)) orderWithActors(g, renderer.modelResources().mats, g.userData.locSize as [number, number]);
       if (g) locGroup.add(g);
       shownLocs.set(k, g);
       locFrames.set(k, posed);
@@ -987,7 +990,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
-    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, cycle: ms / CYCLE_MS });
+    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, msaa: look.msaa, cycle: ms / CYCLE_MS });
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.
@@ -1066,26 +1069,42 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // The client draws each actor whole, one after another: where several stand together (a crowd on a
   // tile, a pet under its owner) one is entirely over the next, never parts of each through the other.
   // Each actor's depth is a thin slab (materials.ts); farthest first, each nearer one is brought
-  // forward far enough not to share a slab with the one behind it (at most ACTOR_LAYER_MAX). Never
-  // pushed back: that sank feet into the ground. Worked out for whichever camera draws (live view,
-  // studio, export).
+  // forward far enough not to share a slab with the one behind it (at most ACTOR_LAYER_MAX). Actors are
+  // never pushed back (that sank feet into the ground); a big NPC or scenery is, behind whoever stands
+  // inside its footprint (drawOrder.ts). Worked out for whichever camera draws (live view, studio, export).
   const camAt = new THREE.Vector3();
   const rootAt = new THREE.Vector3();
   const layerActors = (camera: THREE.Camera) => {
     camAt.setFromMatrixPosition(camera.matrixWorld);
-    const list: { root: THREE.Object3D; key: number }[] = [];
+    const list: (OrderEntry & { root: THREE.Object3D; own: number })[] = [];
+    const add = (root: THREE.Object3D, distance: number) => {
+      const key = distance - ((root.userData.drawBias as number) ?? 0);
+      const size = (root.userData.drawSize as DrawSize | undefined) ?? 1;
+      const pos = ((root.userData.drawPos as THREE.Vector3 | undefined) ??= new THREE.Vector3()).copy(rootAt);
+      list.push({ root, key, own: key, pos, size, reach: reachOf(pos, size, camAt) });
+    };
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      list.push({ root: a.root, key: footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt) - ((a.root.userData.drawBias as number) ?? 0) });
+      add(a.root, footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt));
     }
+    // Recorded scenery, ranked with the actors (drawOrder.ts orderWithActors), under whoever stands in it.
+    if (locGroup.visible)
+      for (const g of locGroup.children) {
+        if (!g.visible || !g.userData.drawScenery) continue;
+        rootAt.setFromMatrixPosition(g.matrixWorld);
+        add(g, sceneryDistance(rootAt, g.userData.drawSize as DrawSize, camAt));
+      }
+    keepBehindStandersIn(list, ACTOR_LAYER);
     list.sort((p, q) => q.key - p.key);
     let prev = Infinity;
-    for (const e of list) {
+    list.forEach((e, i) => {
+      e.root.userData.drawRank = paintRank(i, list.length);
+      if (e.root.userData.drawScenery) return;
       const at = Math.max(e.key - ACTOR_LAYER_MAX, Math.min(e.key, prev - ACTOR_LAYER));
-      e.root.userData.drawLayer = at - e.key;
+      e.root.userData.drawLayer = at - e.own;
       prev = at;
-    }
+    });
   };
   const onCamera = () => drawOverlay(appliedMs);
   renderer.afterCamera.add(onCamera);

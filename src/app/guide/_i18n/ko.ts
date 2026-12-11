@@ -2736,6 +2736,14 @@ const ko: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: '클랜 효율 순위표와 그 안에서의 내 순위. 기본은 플레이 시간이고, 보스는 보스 시간를 고르세요.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: '상대에게 클랜 포인트를 주고 채널에 게시됩니다. 일주일에 몇 번만, 같은 사람에게는 일주일에 한 번, 자신이나 자신의 다른 캐릭터에게는 절대 안 됩니다.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: '플러그인이 잡지 못한 드롭용입니다. 지목한 각 사람이 Got my split를 누르고, 확인된 몫만 랭크에 반영됩니다.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: '금고 잔액, 기부 순위, 그리고 최근 움직임.',

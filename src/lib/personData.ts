@@ -342,6 +342,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
   actor('clan_polls', 'created_by_id'),
   actor('rank_marks', 'updated_by_id'),
+  actor('clan_points', 'giver_user_id'),
 ];
 
 /**

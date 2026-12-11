@@ -1,0 +1,131 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { followAreas, nextPlaceChange, placeAt, type BuiltScene, type Replay3DView, type SceneArea } from '../src/lib/replay3d/index.ts';
+import type { InstanceTemplate } from '../src/lib/replay3d/instance.ts';
+
+// A raid: room A for ticks 0-9, room B (same area, another instance) for 10-19, then area 1.
+const tA = { key: 'A' } as InstanceTemplate;
+const tB = { key: 'B' } as InstanceTemplate;
+const area = (name: string, inst: (InstanceTemplate | null)[]) => ({ name, instances: inst, bounds: {}, needs: { area: { plane: 0 } } }) as unknown as SceneArea;
+const ticks = 30;
+const places = {
+  areas: [area('raid', Array.from({ length: ticks }, (_, i) => (i < 10 ? tA : i < 20 ? tB : null))), area('bank', Array(ticks).fill(null))],
+  byTick: Array.from({ length: ticks }, (_, i) => (i < 20 ? 0 : 1)),
+};
+
+test('a place is its area and instance; the next change is found within reach only', () => {
+  assert.equal(placeAt(places, 3)!.key, '0:A');
+  assert.equal(placeAt(places, 12)!.key, '0:B');
+  assert.equal(placeAt(places, 25)!.key, '1:');
+  assert.equal(nextPlaceChange(places, 3, 50), 10);
+  assert.equal(nextPlaceChange(places, 3, 5), -1);
+  assert.equal(nextPlaceChange(places, 12, 50), 20);
+  assert.equal(nextPlaceChange(places, 25, 50), -1);
+});
+
+const names = (xs: unknown[]) => xs.map((x) => { const b = x as { name: string; inst: string }; return `${b.name}@${b.inst}`; });
+
+/** A view with a fake cache, and builds that take `steps` steps each, logged with the instance in force. */
+function rig(steps = 4) {
+  const log: string[] = [];
+  const cache = { instance: tA as InstanceTemplate | null, setInstance(t: InstanceTemplate | null) { this.instance = t; } };
+  const shown: unknown[] = [];
+  const warmed: unknown[] = [];
+  const disposed: string[] = [];
+  const visible: boolean[] = [];
+  const view = {
+    cache,
+    plane: 0,
+    map: null,
+    renderer: { replaceMap: (m: unknown) => shown.push(m), warmMap: (m: unknown) => (warmed.push(m), true), setMapShown: (v: boolean) => visible.push(v) },
+    layerOf: () => 0,
+  } as unknown as Replay3DView;
+  let tick: (t: number) => void = () => {};
+  const playback = { onTick: (cb: (t: number) => void) => ((tick = cb), () => (tick = () => {})) };
+  const queue: (() => void)[] = [];
+  const build = function* (a: SceneArea): Generator<void, BuiltScene, void> {
+    const name = (a as unknown as { name: string }).name;
+    for (let i = 0; i < steps; i++) {
+      log.push(`${name}@${cache.instance?.key ?? '-'}`);
+      yield;
+    }
+    const geo = { dispose: () => disposed.push(name) };
+    return { name, inst: cache.instance?.key ?? '-', chunks: [{ opaque: geo }] } as unknown as BuiltScene;
+  };
+  return { log, cache, view, shown, warmed, disposed, visible, queue, tick: (t: number) => tick(t), playback, build, run: () => queue.splice(0).forEach((f) => f()) };
+}
+
+test('the next room is built ahead in slices with its own instance, then shown at once on the change', () => {
+  const r = rig();
+  // Every slice takes one step (a 0 ms budget).
+  const stop = followAreas(r.view, places, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build });
+  r.tick(0);
+  assert.equal(r.shown.length, 0, 'the first room is the one mounted');
+  r.run();
+  r.run();
+  assert.deepEqual(r.log, ['raid@B', 'raid@B'], 'room B, two slices so far, built with its own instance');
+  assert.equal(r.cache.instance?.key, 'A', 'the instance on screen is put back after each slice');
+  r.tick(10);
+  assert.deepEqual(names(r.shown), ['raid@B'], 'finished on the change and swapped in');
+  assert.equal(r.warmed.length, 0, 'not yet on the GPU (it was still being built)');
+  assert.equal(r.log.length, 4, 'not built again');
+  assert.equal(r.cache.instance?.key, 'B');
+  // The bank comes next, built ahead too, then sent to the GPU before it shows.
+  while (r.queue.length) r.run();
+  assert.deepEqual(names(r.warmed), ['bank@-']);
+  r.tick(20);
+  assert.deepEqual(names(r.shown), ['raid@B', 'bank@-']);
+  assert.equal(r.log.length, 8);
+  assert.deepEqual(r.disposed, [], 'what is shown is kept');
+  stop();
+});
+
+test('a seek past the room built ahead builds where it lands; a failed build ahead is built again when needed', () => {
+  const r = rig(2);
+  let fail = true;
+  const build = function* (a: SceneArea): Generator<void, BuiltScene, void> {
+    if (fail) {
+      fail = false;
+      throw new Error('missing data');
+    }
+    return yield* r.build(a);
+  };
+  followAreas(r.view, places, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build });
+  r.tick(0);
+  r.run();
+  r.tick(10);
+  assert.deepEqual(names(r.shown), ['raid@B']);
+  r.tick(25);
+  assert.deepEqual(names(r.shown), ['raid@B', 'bank@-']);
+});
+
+test('a map built ahead and then not shown (a seek elsewhere, or the view closing) lets go of its GPU copy', () => {
+  const r = rig(1);
+  const stop = followAreas(r.view, places, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build });
+  r.tick(0);
+  while (r.queue.length) r.run();
+  assert.deepEqual(names(r.warmed), ['raid@B']);
+  // A seek into the bank: room B was never shown.
+  r.tick(25);
+  assert.deepEqual(r.disposed, ['raid']);
+  stop();
+  assert.deepEqual(r.disposed, ['raid'], 'nothing else was built ahead');
+});
+
+test('ticks past the area cap hide the map and build nothing; back in the same place it shows again as it was', () => {
+  const r = rig();
+  // Room A, then three ticks with no place (byTick -1), then room A again.
+  const capped = { areas: [places.areas[0]], byTick: [0, 0, 0, -1, -1, -1, 0, 0] };
+  followAreas(r.view, capped, r.playback, 0, () => {}, { ahead: 50, sliceMs: -1, schedule: (f) => r.queue.push(f), build: r.build });
+  r.tick(0);
+  assert.equal(r.queue.length, 0, 'nothing to build ahead for the capped ticks');
+  r.tick(3);
+  assert.deepEqual(r.visible, [false]);
+  r.tick(4);
+  assert.deepEqual(r.visible, [false], 'hidden once');
+  r.tick(6);
+  assert.deepEqual(r.visible, [false, true]);
+  assert.equal(r.shown.length, 0, 'room A was never built again');
+  assert.equal(r.log.length, 0);
+});

@@ -50,8 +50,15 @@ const TYPE_LABEL: Record<ReqType, string> = {
   staff: 'A staff check',
   counter: 'A clan counter (staff keep count)',
   gear: 'Gear (checked from their bank)',
+  points: 'Clan points (inside the points window)',
+  splits: 'Splits (confirmed by the others)',
 };
 const TYPE_OPTIONS: SelectOption[] = (Object.keys(TYPE_LABEL) as ReqType[]).map((t) => ({ value: t, label: TYPE_LABEL[t] }));
+const SPLIT_KEY_OPTIONS: SelectOption[] = [
+  { value: 'given', label: 'drops split' },
+  { value: 'gp', label: 'gp given (drops the plugin saw)' },
+  { value: 'got', label: 'splits received' },
+];
 const WINDOW_OPTIONS: SelectOption[] = [7, 14, 30, 60, 90, 180, 365].map((d) => ({ value: String(d), label: `last ${d} days` }));
 
 const STATUS_LABEL: Record<ReviewEntry['status'], string> = {
@@ -79,6 +86,8 @@ function newReq(type: ReqType): Req {
   if (type === 'staff') r.label = '';
   if (type === 'counter') Object.assign(r, { key: '', label: '', n: 5 });
   if (type === 'gear') Object.assign(r, { label: 'Gear check', gear: { lines: [], allowMissing: 0, beyond: 'staff' } });
+  if (type === 'points') r.n = 100;
+  if (type === 'splits') Object.assign(r, { key: 'given', n: 5, days: 0 });
   return r;
 }
 
@@ -559,6 +568,12 @@ function ReqEditor({ req, view, onChange, onRemove }: { req: Req; view: View; on
       {!['staff', 'clogItem', 'pb', 'gear'].includes(req.type) && num('At least')}
       {(req.type === 'xpGained' || req.type === 'ehpGained' || req.type === 'ehbGained') && <Select className="w-36" value={String(req.days ?? 30)} onChange={(v) => p({ days: Number(v) })} options={WINDOW_OPTIONS} />}
       {req.type === 'events' && <Select className="w-36" value={String(req.days ?? 0)} onChange={(v) => p({ days: Number(v) })} options={[{ value: '0', label: 'ever' }, ...WINDOW_OPTIONS]} />}
+      {req.type === 'splits' && (
+        <>
+          <Select className="w-52" value={req.key ?? 'given'} onChange={(key) => p({ key })} options={SPLIT_KEY_OPTIONS} ariaLabel="What counts" />
+          <Select className="w-36" value={String(req.days ?? 0)} onChange={(v) => p({ days: Number(v) })} options={[{ value: '0', label: 'ever' }, ...WINDOW_OPTIONS]} ariaLabel="Over" />
+        </>
+      )}
       <button type="button" onClick={onRemove} className="text-xs text-text-muted hover:text-red-400" aria-label="Remove need">
         ✕
       </button>

@@ -13,6 +13,8 @@ export const TOGGLEABLE_COMMANDS = [
   { name: 'botw', label: '/botw', help: 'Boss of the week standings' },
   { name: 'eff', label: '/eff', help: 'The efficiency leaderboard' },
   { name: 'coffer', label: '/coffer', help: 'The clan’s gp balance' },
+  { name: 'thanks', label: '/thanks', help: 'Thank a member: they get clan points' },
+  { name: 'split', label: '/split', help: 'Record a split drop for the others to confirm' },
   { name: 'guide', label: '/guide', help: 'Setup and gear guides' },
   { name: 'setup', label: '/setup', help: 'Step-by-step Anvil setup help' },
 ] as const;
@@ -54,6 +56,8 @@ export const COMMAND_USES: Record<(typeof TOGGLEABLE_COMMANDS)[number]['name'], 
     { form: '/coffer add <amount> [donor] [note]', sub: 'add', help: 'Add gp. Treasurer, admin or owner only' },
     { form: '/coffer remove <amount> [note]', sub: 'remove', help: 'Remove gp. Treasurer, admin or owner only' },
   ],
+  thanks: [{ form: '/thanks <who> [reason]', sub: null, help: 'Thank a member for helping. A few a week, once a week per person' }],
+  split: [{ form: '/split <item> <value> <with> [with2..with5]', sub: null, help: 'Record a drop you split; each person presses Got my split' }],
   guide: [{ form: '/guide <guide>', sub: null, help: 'Post a guide’s summary and link. Start typing its name' }],
   setup: [{ form: '/setup <topic> [step]', sub: null, help: 'A setup guide: the overview, or one step with a link' }],
 };

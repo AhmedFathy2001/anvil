@@ -2612,6 +2612,14 @@ const es: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'La clasificación de eficiencia del clan y tu puesto en ella. horas jugadas por defecto; elige horas de jefes para jefes.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'Da puntos de clan a la persona, publicado en el canal. Unos pocos agradecimientos por semana, a la misma persona una vez por semana, nunca a ti mismo ni a tus otros personajes.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'Para un drop que el plugin no captó. Cada persona que nombras pulsa Got my split, y solo las partes confirmadas cuentan para los rangos.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'El saldo de la caja, los mayores donantes y los últimos movimientos.',

@@ -96,6 +96,8 @@ export default function Replay3DViewer({
   idle = false,
   shareKey,
   startAt,
+  retries = 0,
+  onFailed,
 }: {
   id: number;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
@@ -130,6 +132,10 @@ export default function Replay3DViewer({
   fillFrame?: boolean;
   /** Built ahead and off screen (the session player's next stretch): drawn once, then not until it is shown. */
   idle?: boolean;
+  /** Tries again by itself after a failure that may pass (the connection, the server): this many times, 1 s, 2 s, 4 s… apart. */
+  retries?: number;
+  /** Called once it has given up (the failure stays shown, with its Retry button). */
+  onFailed?: () => void;
   /** Viewers with the same key share their fetched game data and replays (the stretches of one session). */
   shareKey?: string;
   /**
@@ -193,6 +199,26 @@ export default function Replay3DViewer({
   const [ownView, setOwnView] = useState(false);
   /** Bumped by the Retry button: runs the whole load again (the browser keeps what already came). */
   const [attempt, setAttempt] = useState(0);
+  /** The tries made by itself since the last success (see `retries`). */
+  const autoTries = useRef(0);
+  const failedSink = useRef(onFailed);
+  useEffect(() => {
+    failedSink.current = onFailed;
+  });
+  useEffect(() => {
+    if (status.kind === 'ready') autoTries.current = 0;
+    if (status.kind !== 'error') return;
+    if (!status.retry || autoTries.current >= retries) {
+      failedSink.current?.();
+      return;
+    }
+    const wait = 1_000 * 2 ** autoTries.current++;
+    const t = setTimeout(() => {
+      setStatus({ kind: 'loading', text: 'Loading the replay…' });
+      setAttempt((a) => a + 1);
+    }, wait);
+    return () => clearTimeout(t);
+  }, [status, retries]);
   /** The actor the camera follows (null: free). */
   const [following, setFollowing] = useState<string | null>(null);
   /** The viewer's own "Plugin overlays" switch (a bare view follows its page's `plugins`). */
@@ -269,6 +295,8 @@ export default function Replay3DViewer({
           setStatus({
             kind: 'error',
             text: r.status === 404 ? 'This replay isn’t there, or isn’t yours to see.' : `Couldn’t load the replay (${r.status}).`,
+            // The server busy or down: it may answer the next time.
+            retry: r.status >= 500 || r.status === 429,
           });
           return;
         }
@@ -516,9 +544,6 @@ export default function Replay3DViewer({
         }
         return teams.get(look)!;
       };
-      let piFor = -1;
-      let piSettings: ReturnType<typeof lib.pluginTimeline> = null;
-      let piPlayers: ReturnType<typeof lib.playersTimeline> | null = null;
       const world = (): HudWorld | null => {
         if (!built || !hud) return null;
         const tick = playback.tickAt(playback.time());
@@ -555,22 +580,6 @@ export default function Replay3DViewer({
           } else dots.push({ ...w, kind: hud.playerDot(row ? teamOf(lib.lookKeyOf(row)) : 0, ourTeam) });
         }
         for (const t of itemTiles[tick] ?? []) if (t.plane === plane) dots.push({ x: t.x * 128 + 64, y: t.y * 128 + 64, kind: hud.DOT.ITEM });
-        // Player Indicators' names on the minimap, as the recorder had the plugin set.
-        if (piFor !== replay.frames.length) {
-          piFor = replay.frames.length;
-          piSettings = lib.pluginTimeline(replay.frames);
-          piPlayers = piSettings?.some((t) => t.settings.players?.minimapNames) ? lib.playersTimeline(replay.frames) : null;
-        }
-        const named: { key: string; x: number; y: number }[] = [];
-        if (piPlayers)
-          for (const key of renderer.actors.keys()) {
-            if (key.startsWith('n')) continue;
-            const p = playback.actorPosition(key);
-            const w = p && toWorld(p);
-            if (w) named.push({ key, ...w });
-          }
-        const feetW = feet ? toWorld(feet) : null;
-        const names = piPlayers ? lib.minimapNames(piSettings?.[Math.min(tick, piSettings.length - 1)]?.settings.players ?? null, piPlayers[tick] ?? null, named, feetW) : [];
         const flag = flags[tick];
         // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
         // Scene x east, z south; the client's yaw faces (-sin, cos) in (east, north), 2048 a turn.
@@ -584,7 +593,6 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
-          names,
           // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
           pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
         };

@@ -1,6 +1,7 @@
 import { landingClans, recruitingClans } from '@/lib/landingClans';
 import ClanPolls from '@/components/home/ClanPolls';
 import MyRank from '@/components/home/MyRank';
+import MyPoints from '@/components/home/MyPoints';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { memberStartGuide, personStartGuide } from '@/lib/guidedFlowFacts';
 import GuidedFlow from '@/components/GuidedFlow';
@@ -202,7 +203,14 @@ async function ApexRoot() {
   );
 }
 
-export default async function HomePage() {
+export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // Discord launches the Activity at the root of its URL mapping, with frame_id in the address. A
+  // relative redirect keeps the frame on Discord's proxy origin.
+  const sp = await searchParams;
+  if (typeof sp.frame_id === 'string') {
+    const q = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : (v ?? []).map((x) => [k, x]))));
+    redirect(`/activity?${q}`);
+  }
   const clan = await currentClan();
   if (!clan) {
     // No clan resolved. That is the apex if the host IS the apex, and nothing at all otherwise —
@@ -377,6 +385,8 @@ export default async function HomePage() {
       <ClanPolls />
       {/* The member's own rank progress (lib/rankLadders). Renders nothing without ladders. */}
       <MyRank />
+      {/* The member's own clan points and splits (lib/clanPoints). Renders nothing when the clan doesn't use them. */}
+      <MyPoints />
       {/* Who is around on Discord comes after what is on: the events are why a member opened the
           page, and presence is the secondary read. The wrapper gives it the sections' own gap. */}
       {hall && (

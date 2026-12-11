@@ -144,6 +144,8 @@ export interface ViewSample {
   v: GameView;
   /** A client frame's own camera (newer recordings): when the frame before it was drawn (see markFrames). */
   from?: number;
+  /** `from` as the tape timed it (mv version 2), not guessed. */
+  exact?: boolean;
 }
 
 /**
@@ -158,11 +160,14 @@ export interface ViewSample {
  */
 export const FRAME_MAX_MS = 50;
 
-/** Marks each client frame of a track (sorted) with when the frame before it was drawn. */
-function markFrames<T extends { t: number; from?: number }>(s: T[]): void {
+/**
+ * Marks each client frame of a track (sorted) with when the frame before it was drawn. Newer tapes
+ * (`mv` version 2) carry it (`exact`): only older ones are guessed from the samples around.
+ */
+function markFrames<T extends { t: number; from?: number; exact?: boolean }>(s: T[]): void {
   for (let i = 0; i < s.length; i++) {
     const x = s[i];
-    if (x.from === undefined) continue;
+    if (x.from === undefined || x.exact) continue;
     const before = i > 0 ? x.t - s[i - 1].t : Infinity;
     const after = i + 1 < s.length && s[i + 1].from !== undefined ? s[i + 1].t - x.t : Infinity;
     const frame = before <= FRAME_MAX_MS ? before : Math.min(after, FRAME_MAX_MS);
@@ -214,6 +219,8 @@ export interface OwnSample {
   animFrame?: number;
   /** Our own client frame (newer recordings): when the frame before it was drawn (see markFrames). */
   from?: number;
+  /** `from` as the tape timed it (mv version 2), not guessed. */
+  exact?: boolean;
 }
 
 /** The longest wait between two of the others' samples still drawn as one move (they are taken every 50 ms at most, and only when the actor changed). */
@@ -240,11 +247,53 @@ export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame, ...(a.animFrame !== undefined ? { animFrame: a.animFrame } : {}) };
 }
 
+/** One client frame of a tick's `mv`: its 14 fields (s[8]: ms after the tick before) and, on newer tapes, how long it was on screen (ms). */
+export interface ClientFrame {
+  s: number[];
+  frameMs?: number;
+}
+
+/** The fields a version 2 `mv` record may carry, by mask bit (8 is the time, sent on its own). */
+const MV_FIELDS = 14;
+/** Longest frame length trusted (the first frame after a login is timed from nothing). */
+const MV_FRAME_MAX_MS = 1_000;
+
+/**
+ * A tick's client frames, from either tape format. Version 1: [[yaw, pitch, scale, camX, camY, camZ,
+ * mouseX, mouseY, ms, ourX, ourY, facing, pose, poseFrame]..], each whole, timed by when the recorder
+ * read it. Version 2 (flat): [2, then per frame: mask, time after the tick and time since the frame
+ * before (both 0.1 ms, off the client's nano clock), then each field in the mask (bit = field index)
+ * as the change from the tick's frame before (the first: from 0)].
+ */
+export function clientFrames(mv: unknown): ClientFrame[] {
+  if (!Array.isArray(mv) || !mv.length) return [];
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  if (mv[0] !== 2) return mv.filter((s): s is number[] => Array.isArray(s) && s.length >= 9 && s.every(num)).map((s) => ({ s }));
+  const out: ClientFrame[] = [];
+  const v = new Array<number>(MV_FIELDS).fill(0);
+  let i = 1;
+  while (i + 2 < mv.length && num(mv[i]) && num(mv[i + 1]) && num(mv[i + 2])) {
+    const mask = mv[i] as number;
+    const t = (mv[i + 1] as number) / 10;
+    const len = (mv[i + 2] as number) / 10;
+    i += 3;
+    for (let k = 0; k < MV_FIELDS; k++) {
+      if (k === 8 || !(mask & (1 << k))) continue;
+      const d = mv[i++];
+      if (!num(d)) return out;
+      v[k] += d;
+    }
+    const s = v.slice();
+    s[8] = t;
+    out.push(len > 0 && len <= MV_FRAME_MAX_MS ? { s, frameMs: len } : { s });
+  }
+  return out;
+}
+
 /** The offset of a frame's last client frame (its `mv`), 0 without any. */
 function lastDtOf(f: readonly unknown[]): number {
-  const mv = (f[5] as { mv?: unknown } | null)?.mv;
   let m = 0;
-  if (Array.isArray(mv)) for (const s of mv) if (Array.isArray(s) && typeof s[8] === 'number' && s[8] > m) m = s[8];
+  for (const { s } of clientFrames((f[5] as { mv?: unknown } | null)?.mv)) if (s[8] > m) m = s[8];
   return m;
 }
 
@@ -253,13 +302,13 @@ export function motionTracks(
   times: readonly number[],
 ): { views: ViewSample[]; pointer: PointerSample[]; clicks: ClickMark[]; own: OwnSample[] } {
   const ticks = gameViews(frames);
-  const rawMv: { i: number; s: number[] }[] = [];
+  const rawMv: { i: number; s: number[]; frameMs?: number }[] = [];
   const clicks: ClickMark[] = [];
   const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
   frames.forEach((f, i) => {
     const ui = f[5] as { mv?: unknown; click?: unknown } | null;
     if (!ui || typeof ui !== 'object') return;
-    if (Array.isArray(ui.mv)) for (const s of ui.mv) if (Array.isArray(s) && s.length >= 9 && s.every(num)) rawMv.push({ i, s: s as number[] });
+    for (const c of clientFrames(ui.mv)) rawMv.push({ i, ...c });
     if (Array.isArray(ui.click))
       for (const c of ui.click) if (Array.isArray(c) && c.length >= 3 && c.every(num)) clicks.push({ t: at(i, c.length >= 4 ? c[3] : null), x: c[1], y: c[2], red: c[0] === 1 });
   });
@@ -285,19 +334,21 @@ export function motionTracks(
   const views: ViewSample[] = ticks.flatMap((v, i) => (!rawMv.length || frameCam(frames[i]) ? [{ t: times[i] ?? 0, v }] : []));
   const pointer: PointerSample[] = [];
   const own: OwnSample[] = [];
-  for (const { i, s } of rawMv) {
+  for (const { i, s, frameMs } of rawMv) {
     const t = at(i, s[8]);
+    // Newer tapes time the frame itself: it went on screen when the one before it was drawn.
+    const timed = frameMs !== undefined ? { from: at(i, s[8] - frameMs), exact: true } : { from: t };
     const base = ticks[i - 1] ?? ticks[i];
     const k = fine ? 8 : 1;
     // A client frame before the camera was placed (logging in: no zoom, no spot) says nothing.
     if (s[2] > 0) {
       const v: GameView = { yaw: s[0] / k, pitch: s[1] / k, scale: s[2], width: base.width, height: base.height };
       if (s[3] !== 0 || s[4] !== 0) Object.assign(v, { camX: s[3], camY: s[4], camZ: s[5] });
-      views.push({ t, v, from: t });
+      views.push({ t, v, ...timed });
     }
     if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
     if (s.length >= 12 && s[9] >= 0 && s[10] >= 0)
-      own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, from: t, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
+      own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, ...timed, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
   }
   // The ticks' own recorded spots anchor it too.
   if (own.length)
