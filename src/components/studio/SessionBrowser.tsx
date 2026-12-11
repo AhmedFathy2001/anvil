@@ -52,6 +52,8 @@ const LIVE_LAG_MS = 5_000;
 /** Seeking to within this of the end of a live session is "back to live". */
 const LIVE_NEAR_MS = 15_000;
 /** One-click clips: this much up to the playhead. */
+/** What "Open in studio" takes when nothing is marked. */
+const OPEN_DEFAULT_MS = 60_000;
 const QUICK_CLIPS = [
   { ms: 30_000, label: '30 s' },
   { ms: 60_000, label: '1 min' },
@@ -394,28 +396,31 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
 
   /** Every queued mark cut, then one video of them in the studio (the sequence draft it opens with). */
   const openAll = async () => {
-    if (!marks.length) return;
+    // Nothing marked: the minute up to the playhead, so the button always does something.
+    const t = clock.get();
+    const take = marks.length ? marks : [clampInOut(t - OPEN_DEFAULT_MS, t, dur, 'out')];
+    if (take[0].outMs <= take[0].inMs) return;
     setMsg(null);
     setBusy(true);
     const name = title.trim() || null;
     const ids: number[] = [];
-    for (const [i, m] of marks.entries()) {
-      const id = await cut(m, name ? (marks.length > 1 ? `${name} ${i + 1}` : name) : null);
+    for (const [i, m] of take.entries()) {
+      const id = await cut(m, name ? (take.length > 1 ? `${name} ${i + 1}` : name) : null);
       if (!id) break;
       ids.push(id);
     }
     setBusy(false);
-    if (ids.length !== marks.length) return;
+    if (ids.length !== take.length) return;
     const segments: Segment[] = ids.map((id, i) => ({
       replayId: id,
       inMs: 0,
-      outMs: Math.max(600, marks[i].outMs - marks[i].inMs),
+      outMs: Math.max(600, take[i].outMs - take[i].inMs),
       effects: [],
       look: DEFAULT_LOOK,
       camera: 'game',
       hud: true,
       transition: i ? 'fade' : 'cut',
-      label: `${session.name}, ${sessionClock(marks[i].inMs)}`,
+      label: `${session.name}, ${sessionClock(take[i].inMs)}`,
     }));
     setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null });
     router.push(`/replay/${ids[0]}`);
@@ -623,9 +628,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </span>
             ))}
             <Input aria-label="Name for the clip" placeholder="Name it (optional)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="h-8 w-40 px-2 py-0 text-xs" />
-            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy || !marks.length} title={marks.length ? undefined : 'Mark in and out first'} data-testid="session-open">
+            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy} title={marks.length ? undefined : 'Opens the last minute; mark in and out to pick a stretch'} data-testid="session-open">
               <Icon name="scissors" size={13} />
-              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : 'Open in studio'}
+              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : marks.length ? 'Open in studio' : 'Open last minute in studio'}
             </button>
           </div>
         </div>
