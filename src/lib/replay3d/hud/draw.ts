@@ -702,16 +702,25 @@ export const MISSING_QTY = 2147483647;
 /** How opaque the client draws a placeholder's item. */
 const PLACEHOLDER_ALPHA = 128;
 
-/** `qmode`: when the component writes the quantity (0 never, 1 always, 2 for stackable items), when recorded. */
+/** Whether the client writes an interface item's quantity: mode 1 always, 2 when it stacks or isn't 1, never for -1. */
+export function writesQuantity(qmode: number, qty: number, stackable: () => boolean): boolean {
+  if (qty < 0) return false;
+  return qmode === 1 || (qmode === 2 && (qty !== 1 || stackable()));
+}
+
+/**
+ * `qmode`: when the component writes the quantity, when recorded: 0 never, 1 always, 2 when the item stacks or the
+ * quantity isn't 1 (a storage's vials). A quantity of -1 (a spell tooltip's runes) shows the item alone, no number.
+ */
 function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number, qmode?: number): void {
   if (it.id < 0) return;
   // Bank placeholders and slots for items not held: the item faded, no number.
-  if (it.qty >= MISSING_QTY || it.qty <= 0 || a.placeholder(it.id)) {
+  if (it.qty >= MISSING_QTY || it.qty === 0 || a.placeholder(it.id)) {
     sf.pixels(a.icon(it.id, 1), x, y, PLACEHOLDER_ALPHA);
     return;
   }
-  sf.pixels(a.icon(it.id, it.qty), x, y);
-  if (qmode === undefined ? a.showsStack(it.id, it.qty) : qmode === 1 || (qmode === 2 && a.stackable(it.id))) {
+  sf.pixels(a.icon(it.id, Math.max(1, it.qty)), x, y);
+  if (qmode === undefined ? a.showsStack(it.id, it.qty) : writesQuantity(qmode, it.qty, () => a.stackable(it.id))) {
     const f = a.font(FONT.P11);
     const { text, color } = stackText(it.qty);
     f?.draw(sf, text, x, y + 9, color);

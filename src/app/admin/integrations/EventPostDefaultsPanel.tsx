@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import Checkbox from '@/components/Checkbox';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
+import PingSelect from '@/components/PingSelect';
 import { clanFetch } from '@/lib/clanFetch';
 import {
   DISCORD_POST_TYPES,
@@ -19,12 +20,6 @@ interface Defaults {
   pings: Partial<Record<DiscordPostType, PingChoice>>;
   roles: ClanEventRoleDefaults;
 }
-
-const PING_OPTIONS = [
-  { value: 'none', label: 'Nobody' },
-  { value: 'members', label: '@Members' },
-  { value: 'players', label: '@Bingo player' },
-];
 
 /**
  * What every event starts from: each event post on or off and who it pings, and when the player
@@ -97,11 +92,10 @@ export default function EventPostDefaultsPanel() {
                   </div>
                   <label className="flex items-center gap-2 text-[12px] text-text-muted">
                     Ping
-                    <Select
+                    <PingSelect
                       className="w-44"
                       value={ping}
                       onChange={(v) => void save({ ...d, pings: { ...d.pings, [t.key]: v as PingChoice } })}
-                      options={PING_OPTIONS}
                       ariaLabel={`Who ${t.label} pings`}
                       disabled={saving || !on}
                     />

@@ -69,6 +69,8 @@ export interface GameCameraOptions {
   onPick?: (x: number, y: number) => void;
   /** Called when the user first turns, zooms or pans away from the recorded view. */
   onTakeOver?: () => void;
+  /** Called when the camera goes back to the player's recorded one (useRecorded). */
+  onRecorded?: () => void;
 }
 
 /** A camera pose in scene units: where it stands and the way it looks. */
@@ -129,9 +131,11 @@ export class GameCamera {
     this.distance = DEFAULT_VIEW.distance;
   }
 
-  /** Back to the player's own recorded camera. */
+  /** Back to the player's own recorded camera, at once (a cut: update() places it there next frame). */
   useRecorded(): void {
     this.free = false;
+    this.keys.clear();
+    this.opts.onRecorded?.();
   }
 
   /** The user steers: carry on from where the recorded camera was, then let the orbit drive it. */

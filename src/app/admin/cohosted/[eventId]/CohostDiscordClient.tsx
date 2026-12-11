@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import Checkbox from '@/components/Checkbox';
 import Input from '@/components/Input';
 import Select, { type SelectOption } from '@/components/Select';
+import PingSelect from '@/components/PingSelect';
 import { clanFetch } from '@/lib/clanFetch';
 import { POST_GROUPS, type PartnerDiscordPrefs, type PartnerPreset, type PostGroup } from '@/lib/discordPostPolicy';
 
@@ -149,14 +150,9 @@ export default function CohostDiscordClient({ eventId, hostName }: { eventId: nu
             </label>
             <label className="flex flex-col gap-1.5 text-[12px] text-text-muted">
               Ping on the start, wins and the end
-              <Select
+              <PingSelect
                 value={prefs.ping ?? 'members'}
                 onChange={(v) => void save({ ...prefs, ping: v as PartnerDiscordPrefs['ping'] })}
-                options={[
-                  { value: 'none', label: 'Nobody' },
-                  { value: 'members', label: '@Members' },
-                  { value: 'players', label: '@Bingo player' },
-                ]}
                 ariaLabel="Who gets pinged"
                 disabled={saving}
               />
