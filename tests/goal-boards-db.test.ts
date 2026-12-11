@@ -344,6 +344,9 @@ test('a goal changes what it counts: any item, all items, or another kind; it st
   assert.equal(await E.addGoal(ids.event, add.tile), null);
   const [tile] = await db.select().from(s.tiles).where(and(eq(s.tiles.eventId, ids.event), eq(s.tiles.label, 'Augury / Dex')));
   const line = async () => (await goalBoardPage(ids.event, { live: false }))!.goals.find((g) => g.tileId === tile.id)!;
+  // The scroll brings the levels Augury needs, shown under the goal (lib/goalLevelReqs).
+  assert.deepEqual(JSON.parse(tile.goalReqs!), [{ skill: 'defence', level: 70 }, { skill: 'prayer', level: 77 }]);
+  assert.deepEqual((await line()).reqs.map((r) => [r.skill, r.level]), [['defence', 70], ['prayer', 77]]);
 
   // Both scrolls, each needed.
   const both = { kind: 'item', itemIds: [21079, 21034], itemNames: ['Arcane prayer scroll', 'Dexterous prayer scroll'], match: 'all', label: 'Augury / Dex' };
@@ -356,11 +359,17 @@ test('a goal changes what it counts: any item, all items, or another kind; it st
   assert.equal(l.itemMatch, 'all');
   assert.deepEqual(l.items!.map((i) => i.name), ['Arcane prayer scroll', 'Dexterous prayer scroll']);
   assert.match(l.tracks, /every one of Arcane prayer scroll and Dexterous prayer scroll/);
+  assert.deepEqual(l.reqs.map((r) => [r.skill, r.level]), [['defence', 70], ['prayer', 77]], 'all of them: the higher level per skill');
+  // By hand: a line added, one removed; nonsense refused.
+  assert.equal(await E.editGoal(ids.event, tile.id, { reqs: [{ skill: 'prayer', level: 77 }, { skill: 'magic', level: 75 }] }), null);
+  assert.deepEqual((await line()).reqs.map((r) => r.text.replace(/\d+ \/ |— \/ /, '')), ['Prayer 77', 'Magic 75']);
+  assert.ok(await E.editGoal(ids.event, tile.id, { reqs: [{ skill: 'prayer', level: 120 }] }), 'a level past 99 is refused');
 
   // Back to either one.
   assert.equal(await E.editGoal(ids.event, tile.id, { retrack: { ...both, match: 'any' } }), null);
   [row] = await db.select().from(s.tiles).where(eq(s.tiles.id, tile.id));
   assert.deepEqual([JSON.parse(row.trackedItemIds!), row.itemRequirements, row.requiredAmount], [[21079, 21034], null, 1]);
+  assert.deepEqual(JSON.parse(row.goalReqs!), [{ skill: 'defence', level: 70 }, { skill: 'prayer', level: 74 }], 'either one: what gets you one of them');
 
   // Another kind altogether: a level. A hand-ticked finish of the old goal doesn't carry over.
   await db.update(s.tiles).set({ tileType: 'standard', trackedItemIds: null, requiredAmount: null }).where(eq(s.tiles.id, tile.id));

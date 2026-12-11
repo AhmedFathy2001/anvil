@@ -1975,6 +1975,13 @@
       "when": 1797013300000,
       "tag": "0352_clan_points",
       "breakpoints": true
+    },
+    {
+      "idx": 348,
+      "version": "7",
+      "when": 1797013400000,
+      "tag": "0354_goal_level_reqs",
+      "breakpoints": true
     }
   ]
 }

@@ -17,6 +17,12 @@ import { deriveTileIcon } from '@/lib/tileIcons';
 import { isManualGoal, goalAmountOf } from '@/lib/goalEditorRules';
 import { goalDeadlineText, goalDoneOn, goalDueText, goalPercent, goalProgressText, goalTracksText } from '@/lib/goalBoardRules';
 import { itemNames } from '@/lib/gearCheck';
+import { levelReqLine, parseLevelReqs, type LevelReqLine } from '@/lib/goalLevelReqs';
+import { liveStatsForMembers } from '@/lib/liveStats';
+import { countedModes, modeCurrentValue } from '@/lib/modeStats';
+import { levelValue } from '@/lib/statLevels';
+import { levelFromXp } from '@/lib/xp';
+import type { HiscoresSnapshot } from '@/lib/hiscores';
 
 export interface GoalSide {
   teamId: number;
@@ -57,6 +63,8 @@ export interface GoalLine {
   itemMatch: 'any' | 'all' | null;
   /** An item goal's number: how many in all ('any'), or of each item ('all'). Null for other kinds. */
   itemCount: number | null;
+  /** Levels the goal's item needs (lib/goalLevelReqs), with the character's level beside each. Shown only. */
+  reqs: LevelReqLine[];
 }
 
 export interface GoalFeedLine {
@@ -110,7 +118,17 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
   const account = await db.query.accounts.findFirst({ where: eq(accounts.id, board.accountId), columns: { rsn: true, playerId: true, claimedAt: true } });
   if (!account) return null;
   // clan-scope: global -- the board's one player row.
-  const players = await db.select({ id: eventParticipants.id, teamId: eventParticipants.teamId, accountId: eventParticipants.accountId }).from(eventParticipants).where(eq(eventParticipants.eventId, event.id));
+  const players = await db
+    .select({
+      id: eventParticipants.id,
+      teamId: eventParticipants.teamId,
+      accountId: eventParticipants.accountId,
+      clanMemberId: eventParticipants.clanMemberId,
+      cachedStats: eventParticipants.cachedStats,
+      modeStats: eventParticipants.modeStats,
+    })
+    .from(eventParticipants)
+    .where(eq(eventParticipants.eventId, event.id));
   const player = players.find((p) => p.accountId === board.accountId) ?? players[0];
   // clan-scope: global -- this board's sides.
   const teamRows = await db.select({ id: teams.id, name: teams.name, color: teams.color }).from(teams).where(eq(teams.eventId, event.id)).orderBy(asc(teams.id));
@@ -139,6 +157,26 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
   const none = new Map<number, string>();
   // The list is a fetch when cold: never hold the page more than two seconds for it.
   const names = anyItems ? await Promise.race([itemNames().catch(() => none), new Promise<Map<number, string>>((r) => setTimeout(() => r(none), 2000))]) : none;
+  // The character's levels for the level lines: the counted modes' readings on a mode-only board,
+  // else the stored hiscores with the plugin's live XP over them. Read once, only when some goal has lines.
+  const rules = parseEventRules(event.rules);
+  const anyReqs = tileRows.some((t) => t.goalReqs);
+  const liveXp = anyReqs && player?.clanMemberId != null ? (await liveStatsForMembers([player.clanMemberId])).get(player.clanMemberId) ?? {} : {};
+  const counted = countedModes(rules);
+  const levelNow = (skill: string): number | null => {
+    if (!player) return null;
+    if (counted.mainOff) return modeCurrentValue(player.modeStats, counted, [`level:${skill}`], 'skill');
+    let snap: HiscoresSnapshot | null = null;
+    try {
+      snap = player.cachedStats ? (JSON.parse(player.cachedStats) as HiscoresSnapshot) : null;
+    } catch {
+      snap = null;
+    }
+    const fromTable = snap ? levelValue(snap, skill) : null;
+    const fromLive = liveXp[skill] != null && liveXp[skill] > 0 ? levelFromXp(liveXp[skill]) : null;
+    if (fromTable == null && fromLive == null) return null;
+    return Math.max(fromTable ?? 0, fromLive ?? 0);
+  };
   const goals: GoalLine[] = [];
   for (const tile of tileRows) {
     const allOf = tile.tileType === 'drop' && !tile.trackedItemIds ? allOfItems(tile.itemRequirements, tile.groupMode) : null;
@@ -172,13 +210,13 @@ export async function goalBoardPage(eventId: number, opts: { live?: boolean; ite
       itemMatch,
       itemCount: allOf ? allOfCount(tile.itemRequirements) : items ? tile.requiredAmount ?? 1 : null,
       items,
+      reqs: parseLevelReqs(tile.goalReqs).map((r) => levelReqLine(r, levelNow(r.skill))),
       percent: goalPercent(line),
       text: goalProgressText(line),
       done,
     });
   }
 
-  const rules = parseEventRules(event.rules);
   const modes = (rules.worldModes ?? []).map((key) => {
     const def = worldModeDef(key);
     return { key, label: def?.label ?? key, icon: def?.icon ?? null };

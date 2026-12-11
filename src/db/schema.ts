@@ -1104,6 +1104,9 @@ export const tiles = pgTable('tiles', {
   // A goals board's own finish-by date for this one goal ('YYYY-MM-DD'), set by its owner or a
   // helper. Shown only; nothing closes on it. Null on every bingo tile.
   goalDue: text('goal_due'),
+  // A goals board's level requirements for this goal's item (lib/goalLevelReqs), JSON
+  // [{skill, level}]. Shown under the goal only; nothing waits on them. Null on every bingo tile.
+  goalReqs: text('goal_reqs'),
   // MISSION tiles (DMM-All-Stars-style objectives dropped mid-event). A mission is hidden until
   // ANNOUNCED (which stamps revealedAt, the decay anchor) — independent of the board's revealPolicy,
   // so a classic bingo can still drop missions while its normal tiles stay visible. Announced from
