@@ -3,6 +3,7 @@
   "version": "1.30.43",
   "private": true,
   "scripts": {
+    "test:clantrials": "npx tsx --test tests/clan-trials.test.ts",
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
     "test:joinflow": "npx tsx --test tests/join-flow.test.ts",
     "dev": "next dev",

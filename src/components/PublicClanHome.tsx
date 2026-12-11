@@ -284,6 +284,12 @@ export default function PublicClanHome({
                   ? 'Open to join — hop in.'
                   : 'New members are reviewed before joining.'}
             </div>
+            {/* The clan's own trial (lib/clanTrials): read the checklist, raid with staff or send a recording. */}
+            {view.trials && (
+              <ClanLink href={`/clans/trial/${view.slug}`} className="mt-1 inline-block text-[13px] font-semibold text-[var(--sa-text)] underline underline-offset-2">
+                Take the trial: see what’s checked
+              </ClanLink>
+            )}
           </div>
           {(view.guestPolicy !== 'closed' || !!view.discordInvite) &&
             (view.discordInvite ? (
