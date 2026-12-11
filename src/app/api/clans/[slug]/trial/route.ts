@@ -3,22 +3,27 @@ import { verifyUser } from '@/lib/auth';
 import { isBannedFromClan } from '@/lib/clanBans';
 import { resolveClanBySlug } from '@/lib/clanContext';
 import { mayAddressClan } from '@/lib/clanAddress';
-import { loadSheet, myTrials, saveDraft, startTrial, trialCharacters, withdrawTrial } from '@/lib/clanTrialsDb';
+import { loadSheet, myTrials, saveDraft, startTrial, trialCharacters, trialGateFor, withdrawTrial } from '@/lib/clanTrialsDb';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 /**
  * A trial to join this clan, for the person signed in (lib/clanTrials).
  *
  * Addressed by slug, like /api/clans/[slug]/apply: an applicant isn't in the clan yet, so this is a
- * platform route. GET: the clan's sheet and the person's trials. POST: start / save / submit /
+ * platform route. GET: the clan's sheet and the person's trials, to anyone at a public clan and to
+ * people with a tie at a members-only one (lib/clanTrials trialGate). POST: start / save / submit /
  * withdraw, on their own characters only.
  */
 export async function GET(_request: Request, { params }: { params: Promise<{ slug: string }> }) {
   const clan = await resolveClanBySlug((await params).slug);
   if (!clan || clan.platformHidden) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  // The same bar as the POST: a clan this person may not address is not there; a ban takes no trial.
+  const session = await verifyUser();
+  const gate = await trialGateFor(clan, { playerId: session?.playerId, userId: session?.userId });
+  if (gate === 'hidden') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (gate === 'closed') return NextResponse.json({ on: false });
   const sheet = await loadSheet(clan.id);
   if (!sheet.on) return NextResponse.json({ on: false });
-  const session = await verifyUser();
   const mine = session?.playerId != null ? await myTrials(clan.id, session.playerId) : [];
   return NextResponse.json({ on: true, clanName: clan.name, sheet, signedIn: !!session?.playerId, mine });
 }

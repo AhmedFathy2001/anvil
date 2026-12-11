@@ -48,6 +48,21 @@ export interface TrialSheet {
   raids: TrialRaid[];
 }
 
+/**
+ * Who may read a clan's trial sheet (api/clans/[slug]/trial GET, app/clans/trial/[slug]), held to the
+ * same bar as starting one (the POST): a clan hidden by the platform, or one the person may not
+ * address at all (members-only, no tie to it: lib/clanAddress), is answered as if it did not exist; a
+ * person banned from the clan is told it takes no trials. A public clan's sheet stays readable to
+ * anyone, signed in or not: the recruiting box links visitors to it.
+ */
+export type TrialGate = 'hidden' | 'closed' | 'open';
+
+export function trialGate(opts: { platformHidden: boolean; mayAddress: boolean; banned: boolean }): TrialGate {
+  if (opts.platformHidden || !opts.mayAddress) return 'hidden';
+  if (opts.banned) return 'closed';
+  return 'open';
+}
+
 export const EMPTY_SHEET: TrialSheet = { on: false, title: 'Trial', intro: '', general: [], raids: [] };
 
 export type Grade = 'done' | 'missed' | 'na';

@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:clantrials": "npx tsx --test tests/clan-trials.test.ts",
+    "test:trialgatecsrf": "npx tsx --test tests/trial-gate-activity-csrf.test.ts",
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
     "test:joinflow": "npx tsx --test tests/join-flow.test.ts",
     "dev": "next dev",
