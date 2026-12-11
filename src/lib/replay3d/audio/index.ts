@@ -9,12 +9,12 @@
 import type { ReplayCache } from '../cache';
 import { SoundBank } from './bank';
 import { hasSound, readReplaySound, soundIds, type ReplaySound } from './cues';
-import { ReplayAudio, type AudioClock } from './engine';
+import { armAudioUnlock, ReplayAudio, type AudioClock } from './engine';
 import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 
 export { SoundBank, AUDIO_IDX } from './bank';
 export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
-export { DEFAULT_MIX, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, type AudioClock, type AudioMix } from './engine';
+export { armAudioUnlock, audioState, DEFAULT_MIX, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
 export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth';
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
@@ -53,6 +53,8 @@ export function startReplayAudio(
   const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
   let sound = readReplaySound(frames, times, cache.musicRows);
   if (!hasSound(sound)) return null;
+  // The first click or key press from here on lets the audio start, even before the replay made its context.
+  armAudioUnlock();
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
   const apply = (p: SoundPrefs) => {
@@ -66,7 +68,9 @@ export function startReplayAudio(
   const ready = bank
     .prefetch(ids, abort.signal)
     .then(async () => {
-      if (ids.tracks.length) await bank.musicLater(ids.tracks[0]);
+      // The track playing at the start first (ready to play the moment sound is on), not the lowest id.
+      const first = sound.music.find((m) => m.track >= 0)?.track ?? ids.tracks[0];
+      if (first != null) await bank.musicLater(first);
     })
     .catch(() => undefined);
   const handle: ReplayAudioHandle = {
