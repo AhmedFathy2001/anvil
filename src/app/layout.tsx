@@ -57,6 +57,7 @@ import { NavProgressProvider } from '@/components/NavProgress';
 import { DialogProvider } from '@/components/Confirm';
 import AccountDeletedNotice from '@/components/AccountDeletedNotice';
 import { UnsavedChangesProvider } from '@/components/UnsavedChanges';
+import ActivityMedia from '@/components/ActivityMedia';
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -319,6 +320,8 @@ export default async function RootLayout({
         {/* The clan prefix, read from the header middleware set and handed to every ClanLink below.
             It cannot be recovered further down: middleware rewrites /c/<slug>/x to /x before Next
             routes it, so by render time the framework's path no longer has it. */}
+        {/* Inside the Discord Activity, uploaded media goes through Discord's proxy (components/ActivityMedia). */}
+        <ActivityMedia base={process.env.S3_PUBLIC_BASE_URL ?? null} />
         <ClanPrefixProvider prefix={prefix}>
         {/* Every page is server-rendered on demand, so a click is a round trip with nothing visible
             happening until it lands. This says something is coming — but only once the wait passes
