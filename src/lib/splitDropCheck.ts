@@ -1,0 +1,129 @@
+// Splits: what a plugin drop is allowed to claim (pure, no database; lib/clanSplitsDb records it).
+//
+// The notify body is the client's word: any item id, any quantity, any source. A split's gp gates
+// ranks, so before a drop becomes "split this?" the site checks it against its own tables:
+//
+//   - the item must be something that drops (the wiki drop tables, raid chests, the collection log);
+//   - when the stated source is one the site knows, that source must drop the item, and the
+//     quantity is held to the most it gives in one kill (a raid or chest unique: one);
+//   - an item no table gives a quantity for counts as one.
+//
+// A drop whose source the site couldn't check (none sent, a casket, a source outside the tables)
+// is still recorded, marked unchecked: it can be split and thanked for, but its gp doesn't count
+// toward a rank's "gp given in splits" (lib/clanSplitsDb splitTotals), the same as a /split value.
+
+import clogData from '@/data/clog.json';
+import droppableData from '@/data/droppableItems.json';
+import npcDrops from '@/data/npcDrops.json';
+import raidRewards from '@/data/raidRewards.json';
+
+type DropRow = { i?: number; q?: number; m?: number; n?: number; r?: number };
+
+/** One source's items → the most of each it gives in one kill. */
+type SourceTable = Map<number, number>;
+
+const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+
+let sources: Map<string, SourceTable> | null = null;
+/** Every item → the most any one source gives in a kill. */
+let anyMax: Map<number, number> | null = null;
+let droppable: Set<number> | null = null;
+
+function rowMax(d: DropRow): number {
+  const each = Math.max(1, d.n ?? d.q ?? 1);
+  return each * Math.max(1, d.r ?? 1);
+}
+
+function put(table: SourceTable, id: number, max: number) {
+  table.set(id, Math.max(table.get(id) ?? 0, max));
+}
+
+function build() {
+  sources = new Map();
+  anyMax = new Map();
+  droppable = new Set();
+  const data = droppableData as { combat?: number[]; other?: number[] };
+  for (const id of [...(data.combat ?? []), ...(data.other ?? [])]) droppable.add(id);
+
+  // Monster drop tables: "Vorkath#Post-quest" answers for "Vorkath".
+  for (const [key, rows] of Object.entries(npcDrops as unknown as Record<string, DropRow[]>)) {
+    const name = norm(key.split('#')[0]);
+    const table = sources.get(name) ?? new Map<number, number>();
+    for (const d of rows) {
+      if (typeof d?.i !== 'number') continue;
+      const max = rowMax(d);
+      put(table, d.i, max);
+      put(anyMax, d.i, max);
+      droppable.add(d.i);
+    }
+    sources.set(name, table);
+  }
+
+  // Raid chests and collection-log activities: uniques, one at a time. Named by the raid ("Chambers
+  // of Xeric"), its label ("… (challenge mode)") and its chest ("Ancient chest").
+  const chest = (name: string, ids: number[]) => {
+    const key = norm(name);
+    if (!key) return;
+    const table = sources!.get(key) ?? new Map<number, number>();
+    for (const id of ids) {
+      if (!table.has(id)) table.set(id, 1);
+      droppable!.add(id);
+    }
+    sources!.set(key, table);
+  };
+  for (const r of Object.values(raidRewards as unknown as Record<string, { label?: string; chest?: string; items?: DropRow[] }>)) {
+    const ids = (r.items ?? []).map((d) => d.i).filter((i): i is number => typeof i === 'number');
+    if (r.label) {
+      chest(r.label, ids);
+      chest(r.label.replace(/\s*\([^)]*\)\s*$/, ''), ids);
+    }
+    if (r.chest) chest(r.chest, ids);
+  }
+  const activities = (clogData as { activities?: Record<string, { id?: number }[]> }).activities ?? {};
+  for (const [name, items] of Object.entries(activities)) {
+    const ids = items.map((it) => it.id).filter((i): i is number => typeof i === 'number');
+    chest(name, ids);
+    // The log's "Barrows Chests" is the game's "Barrows".
+    if (/\schests?$/i.test(name)) chest(name.replace(/\s+chests?$/i, ''), ids);
+  }
+}
+
+function tables() {
+  if (!sources) build();
+  return { sources: sources!, anyMax: anyMax!, droppable: droppable! };
+}
+
+/** The most of an item one source gives in a kill; the noted form (id + 1) counts as the item. */
+function inTable(table: SourceTable, id: number): number | null {
+  return table.get(id) ?? table.get(id + 1) ?? null;
+}
+
+export interface VettedSplitItem {
+  itemId: number;
+  qty: number;
+  /** The stated source is one the site knows, and it drops this item. */
+  checked: boolean;
+}
+
+/**
+ * A plugin drop item as the site will record it, or null when it can't be a real drop: an id that
+ * isn't a positive whole number, an item nothing drops, or a known source that doesn't drop it.
+ */
+export function vetPluginSplitItem(itemId: unknown, qty: unknown, source: unknown): VettedSplitItem | null {
+  if (typeof itemId !== 'number' || !Number.isInteger(itemId) || itemId <= 0) return null;
+  const t = tables();
+  const asked = typeof qty === 'number' && Number.isFinite(qty) && qty >= 1 ? Math.floor(qty) : 1;
+  const from = typeof source === 'string' ? t.sources.get(norm(source)) : undefined;
+  if (from) {
+    const max = inTable(from, itemId);
+    if (max == null) return null;
+    return { itemId, qty: Math.min(asked, max), checked: true };
+  }
+  if (!t.droppable.has(itemId)) return null;
+  const max = inTable(t.anyMax, itemId) ?? 1;
+  return { itemId, qty: Math.min(asked, max), checked: false };
+}
+
+/** The `source` a split row is stored with: only a checked drop's gp counts toward rank needs. */
+export const PLUGIN_SPLIT = 'plugin';
+export const PLUGIN_SPLIT_UNCHECKED = 'plugin_unchecked';

@@ -261,9 +261,12 @@ export async function POST(request: Request) {
       .filter((i) => typeof i.name === 'string' && typeof i.id === 'number')
       .slice(0, 10);
     const seatId = member.clanMemberId;
+    // The id, quantity and source are the client's word: recordPluginDrop checks them against the
+    // site's drop tables and prices them itself (lib/splitDropCheck).
+    const source = (facts as { source?: unknown }).source;
     after(async () => {
       for (const i of items) {
-        await recordPluginDrop(clan.id, seatId, i.name as string, i.id as number, typeof i.qty === 'number' ? i.qty : 1).catch((err) =>
+        await recordPluginDrop(clan.id, seatId, i.name as string, i.id, i.qty, source).catch((err) =>
           log.warn('notify.split-record-failed', { clanId: clan.id }, err),
         );
       }

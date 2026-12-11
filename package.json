@@ -31,7 +31,7 @@
     "test:earnedroles": "npx tsx --test tests/earned-roles.test.ts",
     "test:nickkeep": "npx tsx --test tests/nick-keep.test.ts",
     "test:rankladders": "npx tsx --test tests/rank-ladders.test.ts tests/rank-gear.test.ts",
-    "test:clanpoints": "npx tsx --test tests/clan-points.test.ts",
+    "test:clanpoints": "npx tsx --test tests/clan-points.test.ts tests/split-drop-check.test.ts",
     "test:clanpolls": "npx tsx --test tests/clan-polls.test.ts",
     "test:rolepanels": "npx tsx --test tests/role-panels.test.ts",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",

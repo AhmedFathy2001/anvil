@@ -289,7 +289,7 @@ function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove
                 <span>
                   {s.item} ({gpText(s.value)})
                 </span>
-                <span className="text-xs text-text-muted">{s.source === 'plugin' ? 'seen by the plugin' : 'typed with /split'}</span>
+                <span className="text-xs text-text-muted">{s.source === 'plugin' ? 'seen by the plugin' : s.source === 'plugin_unchecked' ? 'seen by the plugin, source not checked' : 'typed with /split'}</span>
                 <span className="ml-auto text-xs text-text-muted">{day(s.at)}</span>
                 {canRemove && (
                   <button

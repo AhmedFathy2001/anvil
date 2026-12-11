@@ -9,26 +9,36 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'dri
 
 import { db } from '@/db';
 import { getItemPrices } from '@/lib/itemPrices';
+import { itemNameIndex } from '@/lib/notifyDropItems';
+import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, vetPluginSplitItem } from '@/lib/splitDropCheck';
 import { clanRoster, clanSplitShares, clanSplits } from '@/db/schema';
 import { MAX_SPLIT_PEOPLE, shareOf } from '@/lib/clanPoints';
 import { loadPointsConfig } from '@/lib/clanPointsDb';
 
 const OPEN_DAYS = 14;
 
-/** A drop the plugin posted for a clan seat: kept as "split this?" when the clan wants splits and it's worth enough. */
-export async function recordPluginDrop(clanId: number, seatId: number, item: string, itemId: number | null, qty: number, now = Date.now()): Promise<void> {
+/**
+ * A drop the plugin posted for a clan seat: kept as "split this?" when the clan wants splits and it's
+ * worth enough. `source` is the monster or chest the plugin named; lib/splitDropCheck holds the item,
+ * quantity and source to what the game can actually give.
+ */
+export async function recordPluginDrop(clanId: number, seatId: number, item: string, itemId: unknown, qty: unknown, source: unknown, now = Date.now()): Promise<void> {
   const cfg = await loadPointsConfig(clanId);
   if (!cfg.on || !cfg.splits.on) return;
+  // Only an item that really drops (from the named source, when the site knows it), at no more than
+  // one kill gives. Anything else is not a split.
+  const vetted = vetPluginSplitItem(itemId, qty, source);
+  if (!vetted) return;
   // The value is the site's own, from the item's price (lib/itemPrices), never the number the plugin
-  // sent: "gp given in splits" gates ranks, and a client can send anything. No id or no price (an
-  // untradeable, or the price feed down): not a split.
-  if (itemId == null || !Number.isInteger(itemId) || itemId <= 0) return;
-  const count = Number.isInteger(qty) && qty > 0 ? Math.min(qty, 1_000_000) : 1;
-  const price = (await getItemPrices()).get(itemId);
+  // sent: "gp given in splits" gates ranks, and a client can send anything. No price (an untradeable,
+  // or the price feed down): not a split.
+  const price = (await getItemPrices()).get(vetted.itemId);
   if (!price) return;
-  const value = Math.min(price * count, MAX_MANUAL_SPLIT);
+  const value = Math.min(price * vetted.qty, MAX_MANUAL_SPLIT);
   if (!(value >= Math.max(1, cfg.splits.minValue))) return;
-  const name = item.replace(/<[^>]*>/g, '').trim().slice(0, 80);
+  // The item's own name for its id, so a label can't dress a cheap item up as a dear one.
+  const known = (await itemNameIndex()).nameOf(vetted.itemId);
+  const name = (known ?? item).replace(/<[^>]*>/g, '').trim().slice(0, 80);
   if (!name) return;
   // A clan seat (not an event-only one) that is still here.
   if ((await seatsIn(clanId, [seatId])).length === 0) return;
@@ -39,7 +49,17 @@ export async function recordPluginDrop(clanId: number, seatId: number, item: str
     .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.seatId, seatId), eq(clanSplits.item, name), gte(clanSplits.createdAt, new Date(now - 5 * 60_000))))
     .limit(1);
   if (dupe) return;
-  await db.insert(clanSplits).values({ clanId, seatId, item: name, itemId, value: Math.round(value), source: 'plugin', status: 'open' });
+  await db.insert(clanSplits).values({
+    clanId,
+    seatId,
+    item: name,
+    itemId: vetted.itemId,
+    value: Math.round(value),
+    // A drop from a source the site couldn't check is recorded, but its gp counts like a /split
+    // value: not toward "gp given in splits" (splitTotals).
+    source: vetted.checked ? PLUGIN_SPLIT : PLUGIN_SPLIT_UNCHECKED,
+    status: 'open',
+  });
 }
 
 /** Clan seats by id, current and not event seats. */
@@ -203,7 +223,7 @@ export async function sharesToConfirm(clanId: number, seatIds: number[], now = D
 export interface SplitTotals {
   /** Splits given with at least one confirmed share. */
   given: number;
-  /** gp given in confirmed shares of drops the plugin saw (a /split value is the dropper's own word). */
+  /** gp given in confirmed shares of drops the plugin saw from a source the site checked (a /split value is the dropper's own word). */
   givenGp: number;
   /** Confirmed shares received. */
   got: number;
@@ -218,8 +238,9 @@ export async function splitTotals(clanId: number, seatIds: number[], days: numbe
     .select({
       seatId: clanSplits.seatId,
       given: sql<number>`count(distinct ${clanSplits.id})`,
-      // gp only from drops the plugin saw: a /split value is typed by the dropper.
-      gp: sql<number>`coalesce(sum(${clanSplitShares.share}) filter (where ${clanSplits.source} = 'plugin'), 0)`,
+      // gp only from drops the plugin saw from a source the site checked (lib/splitDropCheck): a /split
+      // value is typed by the dropper, and an unchecked plugin drop is only the client's word.
+      gp: sql<number>`coalesce(sum(${clanSplitShares.share}) filter (where ${clanSplits.source} = ${PLUGIN_SPLIT}), 0)`,
     })
     .from(clanSplits)
     .innerJoin(clanSplitShares, eq(clanSplitShares.splitId, clanSplits.id))
