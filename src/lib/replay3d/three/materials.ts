@@ -213,6 +213,13 @@ export interface SceneMaterials {
   locOpaque: THREE.ShaderMaterial;
   locAlpha: THREE.ShaderMaterial;
   /**
+   * Floor decorations drawn apart from the map (animated ones, ones that come mid-play): like `decal`
+   * (never over an actor: the client paints a tile's floor decoration before the actors on it) and
+   * pulled over the floor like `locOpaque`. drawOrder.ts underActors.
+   */
+  locDecal: THREE.ShaderMaterial;
+  locDecalAlpha: THREE.ShaderMaterial;
+  /**
    * Actors (players, NPCs, spot animations): the client draws only the faces that face the camera,
    * so the insides of armour and the backs of capes don't show through each other.
    */
@@ -278,6 +285,8 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     decalAlpha: make(true, false, true),
     locOpaque: overFloor(make(false, false)),
     locAlpha: overFloor(make(true, false)),
+    locDecal: overFloor(make(false, false, true)),
+    locDecalAlpha: overFloor(make(true, false, true)),
     actorOpaque: make(false, true),
     actorAlpha: make(true, true),
     sceneryOpaque: overScenery(overFloor(make(false, false))),

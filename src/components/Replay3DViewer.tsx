@@ -227,6 +227,11 @@ export default function Replay3DViewer({
   useEffect(() => {
     scene?.playback.setPluginOverlays(showPlugins);
   }, [scene, showPlugins]);
+  /** "Smooth animations": frames tweened as RuneLite's Animation Smoothing draws them (on by default). */
+  const [smoothOn, setSmoothOn] = useState(true);
+  useEffect(() => {
+    scene?.playback.setAnimationSmoothing(smoothOn);
+  }, [scene, smoothOn]);
   useEffect(() => {
     if (!scene) return;
     scene.view.renderer.setPaused(idle);
@@ -887,6 +892,9 @@ export default function Replay3DViewer({
                 Plugin overlays
               </Switch>
             )}
+            <Switch checked={smoothOn} onChange={setSmoothOn}>
+              Smooth animations
+            </Switch>
             <button
               type="button"
               onClick={() => {

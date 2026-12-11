@@ -76,13 +76,33 @@ export function seqDurationCycles(t: SeqTiming): number {
   return n;
 }
 
-function frameIn(lengths: number[], from: number, cycles: number): number {
+/** The frame `cycles` into lengths[from..], and how far into it (cycles, fractional). */
+function frameIn(lengths: number[], from: number, cycles: number, out?: FramePos): number {
   let c = cycles;
   for (let i = from; i < lengths.length; i++) {
-    if (c < lengths[i]) return i;
+    if (c < lengths[i]) {
+      if (out) out.into = c;
+      return i;
+    }
     c -= lengths[i];
   }
+  if (out) out.into = lengths[lengths.length - 1] ?? 0;
   return lengths.length - 1;
+}
+
+/**
+ * Where in a seq a moment falls, for tweening (playback.ts): the frame, the frame after it (-1 when
+ * the seq ends there), and the client's frame counter for the frame (`interval`, whole cycles: 0 when
+ * the frame starts the play, else 1 up to the frame's length; the counter moves the frame on once it
+ * is past the length) out of `length`, the frame's length in cycles.
+ */
+export interface FramePos {
+  frame: number;
+  next: number;
+  interval: number;
+  length: number;
+  /** Cycles into the frame (scratch). */
+  into: number;
 }
 
 /**
@@ -95,22 +115,54 @@ function frameIn(lengths: number[], from: number, cycles: number): number {
  * one cycle longer than its length and a whole play lasts one cycle more than the lengths add up to.
  */
 export function seqFrameAt(t: SeqTiming, cycles: number, loop: boolean): number {
+  return seqFramePos(t, cycles, loop, scratchPos).frame;
+}
+
+const scratchPos: FramePos = { frame: -1, next: -1, interval: 0, length: 0, into: 0 };
+
+/** seqFrameAt, with the frame after it and how far the client's counter is through the frame (FramePos). */
+export function seqFramePos(t: SeqTiming, cycles: number, loop: boolean, out: FramePos = { frame: -1, next: -1, interval: 0, length: 0, into: 0 }): FramePos {
+  out.frame = out.next = -1;
+  out.interval = out.length = out.into = 0;
   const n = t.lengths.length;
-  if (n === 0) return -1;
+  if (n === 0) return out;
   const total = seqDurationCycles(t);
-  if (total <= 0) return 0;
+  if (total <= 0) {
+    out.frame = 0;
+    return out;
+  }
   const c = Math.max(0, cycles);
   const play = total + 1;
-  if (c < play) return frameIn(t.lengths, 0, Math.max(0, c - 1));
-  if (loop) return frameIn(t.lengths, 0, Math.max(0, (c % play) - 1));
-  if (t.frameStep <= 0 || t.frameStep > n) return -1;
-  const loopStart = n - t.frameStep;
-  let loopLen = 1;
-  for (let i = loopStart; i < n; i++) loopLen += t.lengths[i];
-  const over = c - play;
-  const loops = Math.floor(over / loopLen) + 1;
-  if (t.looping && loops >= t.maxLoops) return -1;
-  return frameIn(t.lengths, loopStart, Math.max(0, (over % loopLen) - 1));
+  // The counter: 0 through the cycle a play starts (or wraps) on, then 1 more each cycle.
+  let counter: number;
+  // Loops back done so far (a seq without a frameStep has none to do).
+  let loops = 0;
+  if (c < play) {
+    out.frame = frameIn(t.lengths, 0, Math.max(0, c - 1), out);
+    counter = c < 1 ? 0 : out.into + 1;
+  } else if (loop) {
+    const w = c % play;
+    out.frame = frameIn(t.lengths, 0, Math.max(0, w - 1), out);
+    counter = w < 1 ? 0 : out.into + 1;
+  } else {
+    if (t.frameStep <= 0 || t.frameStep > n) return out;
+    const loopStart = n - t.frameStep;
+    let loopLen = 1;
+    for (let i = loopStart; i < n; i++) loopLen += t.lengths[i];
+    const over = c - play;
+    loops = Math.floor(over / loopLen) + 1;
+    if (t.looping && loops >= t.maxLoops) return out;
+    const w = over % loopLen;
+    out.frame = frameIn(t.lengths, loopStart, Math.max(0, w - 1), out);
+    counter = w < 1 ? 0 : out.into + 1;
+  }
+  out.length = t.lengths[out.frame];
+  out.interval = Math.min(out.length, Math.floor(counter));
+  if (out.frame + 1 < n) out.next = out.frame + 1;
+  else if (loop) out.next = 0;
+  // The last frame goes on to the loop's first, unless that loop is one too many (then the seq ends).
+  else if (t.frameStep > 0 && t.frameStep <= n && !(t.looping && loops + 1 >= t.maxLoops)) out.next = n - t.frameStep;
+  return out;
 }
 
 /** Cycles a seq plays before it ends or wraps (the client's stepping: one more than its lengths). */
@@ -612,6 +664,15 @@ export function turnAt(from: number, to: number, dt: number): number {
   return (from + Math.sign(delta) * step + 2048) % 2048;
 }
 
+/** A frame's next frame and the client's counter through it (FramePos). */
+export interface SeqTween {
+  next: number;
+  interval: number;
+  length: number;
+}
+
+const tweenOf = (p: FramePos): SeqTween | undefined => (p.next >= 0 && p.length > 0 ? { next: p.next, interval: p.interval, length: p.length } : undefined);
+
 /** One actor at one moment. `seq`/`frame` are what to pose it in (-1: its resting model). */
 export interface ActorState {
   key: string;
@@ -624,9 +685,17 @@ export interface ActorState {
   plane: number;
   seq: number;
   frame: number;
+  /**
+   * For tweening `frame` toward the frame after it (playback.ts, the client's animation smoothing):
+   * that frame (-1: none, the seq ends), and the client's counter through `frame` (whole cycles) out
+   * of its length. Absent: shown as the keyframe.
+   */
+  tween?: SeqTween;
   /** The pose (idle/walk/run) seq and its frame, also while an action animation plays (interleaving). */
   pose: number;
   poseFrame: number;
+  /** The same for the pose frame. */
+  poseTween?: SeqTween;
   spot: number;
   spotFrame: number;
   hpRatio: number;
@@ -725,24 +794,32 @@ export function actorStateAt(
   }
   let seq = -1;
   let frame = -1;
+  let tween: SeqTween | undefined;
   if (s.anim >= 0 && s.animStart > NO_START) {
     const tm = timing(s.anim);
     if (tm) {
-      const f = seqFrameAt(tm, (ms - s.animStart) / CYCLE_MS, false);
-      if (f >= 0) {
+      const p = seqFramePos(tm, (ms - s.animStart) / CYCLE_MS, false);
+      if (p.frame >= 0) {
         seq = s.anim;
-        frame = f;
+        frame = p.frame;
+        tween = tweenOf(p);
       }
     }
   }
   let poseFrame = -1;
+  let poseTween: SeqTween | undefined;
   if (pose >= 0 && poseStart > NO_START) {
     const tm = timing(pose);
-    if (tm) poseFrame = seqFrameAt(tm, (ms - poseStart) / CYCLE_MS, true);
+    if (tm) {
+      const p = seqFramePos(tm, (ms - poseStart) / CYCLE_MS, true);
+      poseFrame = p.frame;
+      poseTween = tweenOf(p);
+    }
   }
   if (seq < 0 && poseFrame >= 0) {
     seq = pose;
     frame = poseFrame;
+    tween = poseTween;
   }
   let spot = -1;
   let spotFrame = -1;
@@ -777,8 +854,10 @@ export function actorStateAt(
     plane: tl.planes[tick],
     seq,
     frame,
+    tween,
     pose: poseFrame >= 0 ? pose : -1,
     poseFrame,
+    poseTween: poseFrame >= 0 ? poseTween : undefined,
     spot,
     spotFrame,
     hpRatio: s.hpRatio,

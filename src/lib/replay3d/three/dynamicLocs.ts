@@ -14,6 +14,7 @@ import { LocEntity } from '../rs/scene/entity/LocEntity';
 import { parseDynamicLocs, type DynamicLoc, type GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
 import { LEVELLED } from './culling';
+import { underActors } from './drawOrder';
 import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
@@ -206,6 +207,8 @@ export class MapLocAnimator {
       const m = mapLocModel(this.cache, this.built.scene, a.entity, f);
       const out = m ? this.renderer.modelGroup(m.model, true) : null;
       if (out && m) {
+        // A floor decoration under whoever stands on it, as the map's own (drawOrder.ts).
+        if (a.floor) underActors(out, this.renderer.modelResources().mats);
         out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
         out.userData.level = a.level;
         // Placed for good: its matrices are worked out once.
