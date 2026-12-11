@@ -1121,7 +1121,7 @@
       "sailing"
     ]
   },
-  "generatedAt": "2026-12-10T23:04:14.652Z",
+  "generatedAt": "2026-12-04T15:02:26.016Z",
   "skills": {
     "ironman": {
       "agility": [
@@ -1634,8 +1634,8 @@
         {
           "estimated": true,
           "fromLevel": 1,
-          "source": null,
-          "xpPerHour": 16000
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 2000
         },
         {
           "estimated": true,
@@ -1647,7 +1647,7 @@
           "estimated": true,
           "fromLevel": 20,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 24000
+          "xpPerHour": 36000
         },
         {
           "estimated": true,
@@ -1657,9 +1657,15 @@
         },
         {
           "estimated": true,
+          "fromLevel": 30,
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 54000
+        },
+        {
+          "estimated": true,
           "fromLevel": 40,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 48000
+          "xpPerHour": 72000
         },
         {
           "estimated": true,
@@ -1669,33 +1675,39 @@
         },
         {
           "estimated": true,
-          "fromLevel": 57,
+          "fromLevel": 50,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 89000
+          "xpPerHour": 90000
         },
         {
           "estimated": true,
-          "fromLevel": 68,
+          "fromLevel": 60,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 100000
+          "xpPerHour": 108000
         },
         {
           "estimated": true,
-          "fromLevel": 78,
+          "fromLevel": 70,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 106000
+          "xpPerHour": 126000
         },
         {
           "estimated": true,
           "fromLevel": 80,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 120000
+          "xpPerHour": 144000
         },
         {
           "estimated": true,
-          "fromLevel": 86,
+          "fromLevel": 90,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 133000
+          "xpPerHour": 162000
+        },
+        {
+          "estimated": true,
+          "fromLevel": 99,
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 178000
         }
       ],
       "mining": [
@@ -2894,10 +2906,10 @@
       ],
       "magic": [
         {
-          "estimated": true,
+          "estimated": false,
           "fromLevel": 1,
-          "source": null,
-          "xpPerHour": 20000
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 2250
         },
         {
           "estimated": false,
@@ -2909,7 +2921,7 @@
           "estimated": false,
           "fromLevel": 20,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 30000
+          "xpPerHour": 45000
         },
         {
           "estimated": false,
@@ -2919,9 +2931,15 @@
         },
         {
           "estimated": false,
+          "fromLevel": 30,
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 67500
+        },
+        {
+          "estimated": false,
           "fromLevel": 40,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 60000
+          "xpPerHour": 90000
         },
         {
           "estimated": false,
@@ -2931,33 +2949,39 @@
         },
         {
           "estimated": false,
-          "fromLevel": 57,
+          "fromLevel": 50,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 111300
+          "xpPerHour": 112500
         },
         {
           "estimated": false,
-          "fromLevel": 68,
+          "fromLevel": 60,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 124800
+          "xpPerHour": 135000
         },
         {
           "estimated": false,
-          "fromLevel": 78,
+          "fromLevel": 70,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 132000
+          "xpPerHour": 157500
         },
         {
           "estimated": false,
           "fromLevel": 80,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 150000
+          "xpPerHour": 180000
         },
         {
           "estimated": false,
-          "fromLevel": 86,
+          "fromLevel": 90,
           "source": "Pay-to-play Magic training",
-          "xpPerHour": 166000
+          "xpPerHour": 202500
+        },
+        {
+          "estimated": false,
+          "fromLevel": 99,
+          "source": "Pay-to-play Magic training",
+          "xpPerHour": 222750
         }
       ],
       "mining": [
