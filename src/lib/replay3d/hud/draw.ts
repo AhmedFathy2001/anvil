@@ -23,7 +23,7 @@ import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type Hud
 import { interactRegions } from './interact';
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
-import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, modernTabRects, type HudWorld, type ModernLayout } from './modern';
+import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
 import { fitClient } from '../clientFrame';
 import { Surface } from './surface';
 import { cursorSurface } from './cursor';
@@ -702,16 +702,25 @@ export const MISSING_QTY = 2147483647;
 /** How opaque the client draws a placeholder's item. */
 const PLACEHOLDER_ALPHA = 128;
 
-/** `qmode`: when the component writes the quantity (0 never, 1 always, 2 for stackable items), when recorded. */
+/** Whether the client writes an interface item's quantity: mode 1 always, 2 when it stacks or isn't 1, never for -1. */
+export function writesQuantity(qmode: number, qty: number, stackable: () => boolean): boolean {
+  if (qty < 0) return false;
+  return qmode === 1 || (qmode === 2 && (qty !== 1 || stackable()));
+}
+
+/**
+ * `qmode`: when the component writes the quantity, when recorded: 0 never, 1 always, 2 when the item stacks or the
+ * quantity isn't 1 (a storage's vials). A quantity of -1 (a spell tooltip's runes) shows the item alone, no number.
+ */
 function drawItem(sf: Surface, a: HudAssets, it: HudItem, x: number, y: number, qmode?: number): void {
   if (it.id < 0) return;
   // Bank placeholders and slots for items not held: the item faded, no number.
-  if (it.qty >= MISSING_QTY || it.qty <= 0 || a.placeholder(it.id)) {
+  if (it.qty >= MISSING_QTY || it.qty === 0 || a.placeholder(it.id)) {
     sf.pixels(a.icon(it.id, 1), x, y, PLACEHOLDER_ALPHA);
     return;
   }
-  sf.pixels(a.icon(it.id, it.qty), x, y);
-  if (qmode === undefined ? a.showsStack(it.id, it.qty) : qmode === 1 || (qmode === 2 && a.stackable(it.id))) {
+  sf.pixels(a.icon(it.id, Math.max(1, it.qty)), x, y);
+  if (qmode === undefined ? a.showsStack(it.id, it.qty) : writesQuantity(qmode, it.qty, () => a.stackable(it.id))) {
     const f = a.font(FONT.P11);
     const { text, color } = stackText(it.qty);
     f?.draw(sf, text, x, y + 9, color);
@@ -1001,7 +1010,37 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+}
+
+/**
+ * Player Indicators' names on the minimap (PlayerIndicatorsMinimapOverlay, over the interface): each
+ * name's left at the player's minimap spot (Actor.getMinimapLocation: the minimap's centre plus
+ * Perspective.localToMinimap), its baseline there, in the dynamic overlay font with the black shadow.
+ * Newer recordings only (the minimap's recorded place).
+ */
+function minimapNameRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
+  const world = layout.world;
+  const names = world?.names;
+  const ui = frame.state.ui;
+  if (!names?.length || !world?.me || !ui) return [];
+  let map: { x: number; y: number; w: number; h: number } | null = null;
+  for (const items of frame.state.side.values())
+    for (const it of items) if ((it.k === 'engine' && it.content === MINIMAP_CONTENT) || (it.k === 'sprite' && it.sprite === MAP_MASK_SPRITE)) map = 'w' in it ? { x: it.x, y: it.y, w: it.w, h: it.h } : map;
+  const f = layout.assets.font(layout.extras?.settings?.look.font ?? FONT.P11);
+  if (!map || !f) return [];
+  const zoom = ui.mapZoom || 4;
+  const cx = map.x + Math.trunc(map.w / 2);
+  const cy = map.y + Math.trunc(map.h / 2);
+  const out: HudRegion[] = [];
+  for (const n of names.slice(0, 200)) {
+    const [dx, dy] = minimapSpot(n.x - world.me.x, n.y - world.me.y, zoom, world.yaw);
+    const tw = f.width(n.text);
+    const sf = new Surface(tw + 2, f.ascent + 4);
+    f.draw(sf, n.text, 0, f.ascent, n.colour & 0xffffff);
+    out.push({ x: cx + dx, y: cy + dy - f.ascent, surface: sf });
+  }
+  return out;
 }
 
 /** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */

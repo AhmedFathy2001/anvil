@@ -14,7 +14,9 @@ test('in-between camera samples land inside their tick on the timeline, in 2048 
   const m = motionTracks(frames, times);
   assert.deepEqual(m.views.map((s) => s.t), [0, 300, 600]);
   assert.equal(m.views[1].v.yaw, 1050);
-  assert.equal(viewOnTrack(m.views, 150).yaw, 1025, 'halfway between the tick and the sample');
+  // Nothing recorded between: the tick's view until the client frame before the sample (50 ms at most), then over that frame.
+  assert.equal(viewOnTrack(m.views, 150).yaw, 1000, 'held while nothing changed');
+  assert.equal(viewOnTrack(m.views, 275).yaw, 1025, 'halfway over the last frame');
   assert.equal(m.views[1].v.width, 900, 'the window size comes from the tick before');
 });
 
@@ -31,4 +33,15 @@ test('older recordings: clicks without a time sit on their tick; no pointer', ()
   const m = motionTracks([frames[0], [1600, 0, [], [], [], { click: [[0, 5, 6]] }]], times);
   assert.deepEqual(m.clicks, [{ t: 600, x: 5, y: 6, red: false }]);
   assert.equal(m.pointer.length, 0);
+});
+
+test('spam clicks: one cross, restarted at the newest click (the client keeps one)', () => {
+  const clicks = [
+    { t: 100, x: 10, y: 10, red: false },
+    { t: 150, x: 40, y: 40, red: true },
+    { t: 180, x: 70, y: 70, red: false },
+  ];
+  assert.deepEqual(pointerAt([], clicks, 160)!.crosses, [{ x: 40, y: 40, red: true, age: 10 }]);
+  assert.deepEqual(pointerAt([], clicks, 300)!.crosses, [{ x: 70, y: 70, red: false, age: 120 }]);
+  assert.equal(pointerAt([], clicks, 600), null);
 });

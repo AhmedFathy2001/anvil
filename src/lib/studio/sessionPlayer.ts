@@ -10,8 +10,13 @@ import { TRIP_REGIONS } from '@/lib/tripContent';
 
 /** How much of a session one player loads: short enough to build fast, long enough to hand off rarely. */
 export const PLAY_WINDOW_MS = 120_000;
-/** Past this share of the window, the next one is loaded behind the picture. */
-export const PREFETCH_AT = 0.5;
+/**
+ * Past this share of the window, the next one is loaded behind the picture (early: a raid's stretch
+ * takes seconds to fetch and build, and crossing into one not ready yet stops the picture).
+ */
+export const PREFETCH_AT = 0.1;
+/** Stretches kept built at once: the one on screen, the next, and the one before (scrubbing back). */
+export const BUILT_MAX = 3;
 /** The longest in/out stretch the cut and the studio take (lib/replaySessionRules SESSION_WINDOW_MAX_MS). */
 export const CUT_MAX_MS = 5 * 60_000;
 /** Arrow keys move the playhead this far. */
@@ -40,6 +45,44 @@ export function windowIndexAt(ms: number, durationMs: number): number {
 /** Whether to load the window after `w` now that the playhead is at `ms`. */
 export function wantsNext(w: PlayWindow, ms: number): boolean {
   return ms >= w.from + (w.to - w.from) * PREFETCH_AT;
+}
+
+/** Which slot is (or would be) the one holding window `w`. */
+export function slotOf(slots: readonly (PlayWindow | null)[], w: PlayWindow): number {
+  return slots.findIndex((s) => !!s && s.from === w.from && s.to === w.to);
+}
+
+/**
+ * The slot to build window `w` in: never one in `keep` (the one on screen, others still wanted), an
+ * empty one first, else the one holding the window farthest from `w` (the least likely wanted soon).
+ * -1 when every slot is kept.
+ */
+export function slotFor(slots: readonly (PlayWindow | null)[], keep: readonly number[], w: PlayWindow): number {
+  let best = -1;
+  let far = -1;
+  for (let i = 0; i < slots.length; i++) {
+    if (keep.includes(i)) continue;
+    const s = slots[i];
+    const d = s ? Math.abs(s.k - w.k) : Infinity;
+    if (d > far) {
+      far = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * The windows to have built behind window `w` at session time `ms`, most wanted first: the next one
+ * once the playhead is a little way in, and after a seek backwards the one before too.
+ */
+export function windowsAhead(w: PlayWindow, ms: number, durationMs: number, backward: boolean): PlayWindow[] {
+  const out: PlayWindow[] = [];
+  const next = playWindow(w.k + 1, durationMs);
+  if (next && wantsNext(w, ms)) out.push(next);
+  const prev = backward ? playWindow(w.k - 1, durationMs) : null;
+  if (prev) out.push(prev);
+  return out;
 }
 
 /** Where tick `i` begins in the session: its recorded wall-clock ms less the session's start. */
