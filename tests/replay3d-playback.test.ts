@@ -241,9 +241,9 @@ test('new fields: recorded frame places the action, spots rise and wait, overhea
   ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
   const tl = buildTimeline(frames, dur, (id) => dur(id === 7 ? 90 : -1), { timing, spotTiming });
   const p = tl.tracks.get('p')!;
-  // Frame 0 at tick 0: it started half that frame's cycle before.
-  assert.equal(p.samples[0]!.animStart, -10);
-  assert.equal(p.samples[1]!.animStart, -10, 'frame 10 a tick later: the same swing');
+  // Frame 0 at tick 0: the server started it on that tick.
+  assert.equal(p.samples[0]!.animStart, 0);
+  assert.equal(p.samples[1]!.animStart, 0, 'frame 10 a tick later: the same swing');
   assert.equal(p.samples[2]!.animStart, 1200 - seqCyclesTo(timings[2067], 2) * 20, 'frame went back: a new swing');
   const at = (ms: number) => actorStateAt(tl, p, ms, timing, spotTiming)!;
   assert.equal(at(100).spots.length, 0, 'the spot waits its 10-cycle delay');
@@ -254,6 +254,15 @@ test('new fields: recorded frame places the action, spots rise and wait, overhea
   assert.equal(at(100).text, 'Hi');
   assert.equal(at(700).prayer, -1);
   assert.equal(at(700).text, null);
+});
+
+test('an action the server restarts every 3 ticks plays from each restart (picking herbs: a 40-cycle first frame)', () => {
+  const pick = seq([40, 6, 7, 6, 7, 6, 6, 6, 6, 3, 4, 3]);
+  const dur = () => (pick.lengths.reduce((a, b) => a + b, 0) + 1) * 20;
+  const frames = [0, 0, 4, 0, 0, 4, 0].map((fr, i) => [i * 600, 0, [N('p', 0, 0, null, [fr], { anim: 2282 })], [], []]) as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const tl = buildTimeline(frames, dur, undefined, { timing: () => pick });
+  const starts = tl.tracks.get('p')!.samples.map((s) => s!.animStart);
+  assert.deepEqual(starts, [0, 0, 0, 1800, 1800, 1800, 3600]);
 });
 
 test('shots without a source take the attacker on the tile; nobody there, they stay on it', () => {

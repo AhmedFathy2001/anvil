@@ -183,12 +183,17 @@ export interface OwnSample {
  * The player's own position between `ms`'s two nearest client frames, or null where none were
  * recorded close by (older clips; gaps of more than a few frames, a teleport).
  */
+/** The longest gap between two drawn samples that is moved through (longer: held, then the next). */
+const OWN_GAP_MS = 250;
+
 export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   if (own.length < 2 || ms < own[0].t || ms > own[own.length - 1].t) return null;
   const i = sampleAt(own, ms);
   const a = own[i];
   const b = own[Math.min(i + 1, own.length - 1)];
-  if (b.t - a.t > 120 || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
+  // Samples come every client frame or two (~50ms) but the last of one tick's and the first of the
+  // next's can be ~130ms apart: still the same walk, drawn through (a hold there stutters every tick).
+  if (b.t - a.t > OWN_GAP_MS || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
   const k = b.t > a.t ? (ms - a.t) / (b.t - a.t) : 0;
   const turn = ((((b.orientation - a.orientation) % 2048) + 3072) % 2048) - 1024;
   return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame, ...(a.animFrame !== undefined ? { animFrame: a.animFrame } : {}) };

@@ -42,3 +42,8 @@ test('own samples carry the pose drawn, and tick anchors keep the one before', (
   assert.equal(ownAt(own, 25)?.poseFrame, 9);
   assert.equal(own[own.length - 1].pose, 824);
 });
+
+test('a tick boundary between two drawn samples (~130ms apart) is walked through, not held (followers stuttered each tick)', () => {
+  const own = [{ t: 0, x: 0, y: 0, orientation: 0 }, { t: 131, x: 26, y: 0, orientation: 0 }];
+  assert.equal(ownAt(own, 65.5)!.x, 13);
+});
