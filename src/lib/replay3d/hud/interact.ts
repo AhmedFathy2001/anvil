@@ -62,6 +62,16 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
       out.push({ x: ix.selected.x, y: ix.selected.y, surface: sf });
     }
   }
+  // Held, not yet dragged: faded in its slot, as the client draws the item it is about to drag.
+  const h = frame.heldItem;
+  if (h) {
+    const icon = a.icon(h.id, Math.max(1, h.qty));
+    if (icon) {
+      const sf = new Surface(icon.width, icon.height);
+      sf.pixels(icon, 0, 0, DRAG_ALPHA);
+      out.push({ x: h.x, y: h.y, surface: sf });
+    }
+  }
   if (ix.dragged && p && p.x >= 0) {
     const icon = a.icon(ix.dragged.id, 1);
     if (icon) {

@@ -274,3 +274,43 @@ test('a drag carried into the next tick starts where it began', () => {
   assert.equal(hudFrame(tl, 0.7).interactSince, 0.5);
   assert.equal(hudFrame(tl, 1.4).interactSince, 0.5);
 });
+
+test('a piece replaced in its place (the prayer orb at 0, then 1 again) is drawn as it changed, never beside the old one', () => {
+  const text = (v: string) => [1, 707, 97, 20, 10, 494, 0xffffff, 1, 1, 1, v];
+  const drained = (rows: number[]) => [0, 730, 85, 27, 27, 1059, 0, 0, ...rows];
+  const one = [text('1'), drained([85, 110, 0, 900])];
+  const zero = [text('0'), drained([])];
+  const frames = [
+    frame(0, { cv: [100, 100], wo: [160], w160: one }),
+    // Prayer hits 0 at 300 ms (Redemption) and Prayer enhance brings it back to 1 at 500 ms.
+    frame(600, { wf: [[300, { w160: [0, 0, zero] }], [500, { w160: [0, 0, one] }]] }),
+    frame(1200, null),
+  ];
+  const tl = hudTimeline(frames);
+  const at = (t: number) => hudFrame(tl, t).state.side.get(160)!;
+  const drainedParts = (t: number) => at(t).filter((it) => it.k === 'sprite' && it.sprite === 1059).length;
+  const shown = (t: number) => at(t).filter((it) => it.k === 'text').map((it) => it.k === 'text' && it.text);
+  assert.deepEqual(shown(0.6), ['0'], 'a change that lasts is drawn, not held back');
+  assert.equal(drainedParts(0.6), 1, 'the drained part drawn once, as it changed');
+  assert.deepEqual(shown(0.9), ['1']);
+  assert.equal(drainedParts(0.9), 1);
+});
+
+test('an item held but not yet dragged (newer recordings) leaves its slot and shows faded there', async () => {
+  const { HudAssets, renderHudRegions } = await import('../src/lib/replay3d/hud/draw.ts');
+  const ix = parseInteract([0, 1, ['Wield', 'Whip'], 0, 0, 1])!;
+  assert.equal(ix.held, true);
+  assert.equal(parseInteract([0, 1, [], 0, 0])!.held, undefined, 'older recordings: no button');
+  const st = hudTimeline([frame(0, { cv: [100, 100], wo: [149], w149: [[2, 10, 10, 4151, 1], [2, 50, 10, 4153, 1]] })])[0];
+  const assets = new HudAssets({ store: { holds: () => false } } as never);
+  (assets as unknown as { icon: unknown }).icon = () => ({ width: 36, height: 32, pixels: new Int32Array(36 * 32).fill(0xff0000) });
+  const world = { map: null, me: null, yaw: 0, dots: [], pointer: { x: 20, y: 20, crosses: [] } };
+  const layout = { width: 100, height: 100, scale: 1, tab: 'inventory' as const, assets, place: { x: 0, y: 0 }, world };
+  const regions = renderHudRegions({ state: st, xp: [], interact: ix }, layout, 0);
+  const faded = regions.find((r) => r.x === 10 && r.y === 10 && r.surface.width === 36);
+  assert.ok(faded, 'drawn in its slot');
+  assert.equal(faded!.surface.data[3], 128, 'half see-through');
+  // Same pixels drawn again.
+  const again = renderHudRegions({ state: st, xp: [], interact: ix }, layout, 0);
+  assert.deepEqual(again.map((r) => [r.x, r.y, Buffer.from(r.surface.data).toString('base64')]), regions.map((r) => [r.x, r.y, Buffer.from(r.surface.data).toString('base64')]));
+});

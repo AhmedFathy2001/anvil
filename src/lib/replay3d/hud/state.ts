@@ -108,6 +108,8 @@ export interface HudInteract {
   top: readonly [string, string] | null;
   selected: { x: number; y: number; id: number } | null;
   dragged: { x: number; y: number; id: number } | null;
+  /** The mouse button was held (newer recordings): an item pressed and not yet dragged shows faded in its slot. */
+  held?: boolean;
 }
 
 /** `mus`: the track (varp 3883 as recorded), the music, sound effect and area sound volumes, and the master volume (varp 3796). */
@@ -618,6 +620,7 @@ export function parseInteract(v: unknown): HudInteract | null {
     top: !open && pairs.length ? pairs[0] : null,
     selected: spot(v[3]),
     dragged: spot(v[4]),
+    ...(typeof v[5] === 'number' && v[5] !== 0 ? { held: true } : {}),
   };
 }
 
@@ -783,7 +786,11 @@ function sameList(a: readonly SideItem[], b: readonly SideItem[]): boolean {
  */
 function fillGap(before: readonly SideItem[], now: readonly SideItem[], later: ReadonlySet<string>): readonly SideItem[] {
   const has = new Set(now.map(pieceKey));
-  const missing = new Set(before.map(pieceKey).filter((k) => !has.has(k) && later.has(k)));
+  // A piece `now` replaced (another of its kind in its place: the prayer orb's drained part at a new level, its frame
+  // hovered) changed rather than went: never put back beside its replacement.
+  const spot = (it: SideItem) => `${it.k}:${it.x}:${it.y}`;
+  const taken = new Set(now.map(spot));
+  const missing = new Set(before.filter((it) => !taken.has(spot(it))).map(pieceKey).filter((k) => !has.has(k) && later.has(k)));
   if (!missing.size || missing.size > GAP_MAX) return now;
   // Walk `before` in order: a missing piece goes in after the last piece of `now` seen so far.
   const at = new Map(now.map((it, i) => [pieceKey(it), i]));
