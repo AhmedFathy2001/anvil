@@ -33,6 +33,7 @@
  */
 import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
+import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
@@ -230,9 +231,30 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       size: (id) => npcType(id)?.size ?? 1,
     });
   let tl = timelineOf();
+  // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings),
+  // each with when it came (its animation starts then).
+  const locsOf = () => {
+    const out: DynamicLoc[][] = [];
+    let cur: DynamicLoc[] = [];
+    replay.frames.forEach((f, i) => {
+      const ui = f[5] as { dl?: unknown } | null | undefined;
+      if (ui && typeof ui === 'object' && 'dl' in ui) {
+        const was = new Map(cur.map((l) => [dynamicLocKey(l), l.since]));
+        cur = parseDynamicLocs(ui.dl);
+        for (const l of cur) {
+          const k = dynamicLocKey(l);
+          l.since = was.has(k) ? was.get(k) : i > 0 ? tl.times[i] : undefined;
+        }
+      }
+      out[i] = cur;
+    });
+    return out;
+  };
+  let locsByTick = locsOf();
   const shotsOf = () => {
     const out = buildShots(replay.frames as unknown[][], tl.times);
-    attachShots(out, tl);
+    // The Great Olm's leave from his mouth, a loc: never from whoever stands by it.
+    attachShots(out, tl, (sh) => olmMouthShot(sh, locsByTick[tickAt(tl.times, sh.start)] ?? []));
     timeShots(out, tl);
     out.push(
       ...buildTileGfx(replay.frames as unknown[][], tl.times, (id) => {
@@ -373,26 +395,6 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const shotGroup = new THREE.Group();
   renderer.scene.add(shotGroup);
 
-  // Locs that came after the map loaded (fires, opened doors), as recorded each tick (newer recordings),
-  // each with when it came (its animation starts then).
-  const locsOf = () => {
-    const out: DynamicLoc[][] = [];
-    let cur: DynamicLoc[] = [];
-    replay.frames.forEach((f, i) => {
-      const ui = f[5] as { dl?: unknown } | null | undefined;
-      if (ui && typeof ui === 'object' && 'dl' in ui) {
-        const was = new Map(cur.map((l) => [dynamicLocKey(l), l.since]));
-        cur = parseDynamicLocs(ui.dl);
-        for (const l of cur) {
-          const k = dynamicLocKey(l);
-          l.since = was.has(k) ? was.get(k) : i > 0 ? tl.times[i] : undefined;
-        }
-      }
-      out[i] = cur;
-    });
-    return out;
-  };
-  let locsByTick = locsOf();
   // Items on the ground, likewise; rebuilt only when the list changes.
   const itemsOf = () => {
     const out: GroundItem[][] = [];
@@ -427,8 +429,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   locGroup.userData[LEVELLED] = true;
   renderer.scene.add(locGroup);
   const shownLocs = new Map<string, THREE.Group | null>();
-  // The animation frame each animated one was last built in.
-  const locFrames = new Map<string, number>();
+  // The animation and frame each animated one was last built in.
+  const locFrames = new Map<string, string>();
+  // The Great Olm's head and claws: the animations the server gave them (olm.ts), by loc.
+  let olmAnims = olmLocAnims(locsByTick, tl.times, shots);
   const disposeGroup = (g: THREE.Object3D) =>
     g.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
@@ -445,20 +449,33 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         locFrames.delete(k);
       }
     for (const [k, l] of want) {
-      // Animated ones play their animation from when they came, as the client steps a loc's.
-      const anim = dynamicLocAnim(cache, l.id);
-      const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
-      const frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
-      if (shownLocs.has(k) && locFrames.get(k) === frame) continue;
+      // Animated ones play their animation from when they came, as the client steps a loc's; Olm's
+      // parts the one the server gave them then.
+      const given = olmAnims.size ? olmAnims.get(k) : undefined;
+      const seg = given ? locAnimAt(given, ms) : null;
+      let seq: number;
+      let frame: number;
+      if (seg) {
+        const tm = timing(seg.seq);
+        seq = seg.seq;
+        frame = tm ? locFrameAt(tm, (ms - seg.start) / CYCLE_MS) : -1;
+      } else {
+        const anim = dynamicLocAnim(cache, l.id);
+        const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
+        seq = anim.seq;
+        frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
+      }
+      const posed = `${seq}:${frame}`;
+      if (shownLocs.has(k) && locFrames.get(k) === posed) continue;
       const old = shownLocs.get(k);
       if (old) {
         locGroup.remove(old);
         disposeGroup(old);
       }
-      const g = dynamicLocObject(cache, renderer, l, frame);
+      const g = dynamicLocObject(cache, renderer, l, frame, seq);
       if (g) locGroup.add(g);
       shownLocs.set(k, g);
-      locFrames.set(k, frame);
+      locFrames.set(k, posed);
     }
   };
   // The map's own animated locs, drawn moving (built again with the map: an instance or area change).
@@ -895,7 +912,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
-    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness });
+    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, cycle: ms / CYCLE_MS });
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.
@@ -1093,11 +1110,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       const at = tickAt(tl.times, time);
       const into = time - (tl.times[at] ?? 0);
       tl = timelineOf();
+      locsByTick = locsOf();
       shots = shotsOf();
       hits = hitsOf();
       plugins = pluginOverlays(replay.frames as unknown[][]);
       pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
-      locsByTick = locsOf();
+      olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       itemsByTick = itemsOf();
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
