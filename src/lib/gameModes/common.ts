@@ -145,7 +145,8 @@ export type GameModeLogKind =
   | 'shot' | 'hit' | 'sunk' | 'repair' | 'sonar' | 'fleet' | 'fleet-out' | 'call'
   | 'capture' | 'home' | 'area'
   | 'cut' | 'cut-undone' | 'move' | 'round'
-  | 'roll' | 'shortcut' | 'knocked' | 'saved' | 'ring' | 'finish' | 'swap' | 'staff';
+  | 'roll' | 'shortcut' | 'knocked' | 'saved' | 'ring' | 'finish' | 'swap' | 'staff'
+  | 'remind';
 
 export interface GameModeLogEntry {
   kind: GameModeLogKind;

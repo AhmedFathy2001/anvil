@@ -80,6 +80,10 @@ export interface DiscordWebhookPayload {
   // Per-message identity — set from the clan's bot appearance setting (lib/discordIdentity).
   username?: string;
   avatar_url?: string;
+  // Link buttons only (style 5): a webhook can carry non-interactive components when the request
+  // asks for them (`with_components`, set by sendToWebhook). Anything that needs the bot to answer
+  // a press doesn't belong on a webhook post.
+  components?: { type: 1; components: { type: 2; style: 5; label: string; url: string }[] }[];
 }
 
 // General / plugin-updates webhook — clan-roster changes (member joins / leaves / renames / count)
@@ -225,7 +229,7 @@ function asDestination(target: WebhookTarget): WebhookDestination {
 export async function deliverWebhook(
   target: WebhookTarget,
   init: () => RequestInit,
-  opts: { wait?: boolean; messageId?: string } = {},
+  opts: { wait?: boolean; messageId?: string; withComponents?: boolean } = {},
 ): Promise<PoolSendResult> {
   const asked = asDestination(target);
   // Blocked webhooks (lib/sharedWebhooks) leave the pool; the rest carry the post.
@@ -245,7 +249,7 @@ export async function deliverWebhook(
       warn: (event, meta) => log.warn(event, meta),
       onRateLimited: (key) => webhookActivity.noteRateLimit(key),
     },
-    (url) => (opts.wait || opts.messageId ? webhookRequestUrl(url, opts) : url),
+    (url) => (opts.wait || opts.messageId || opts.withComponents ? webhookRequestUrl(url, opts) : url),
   );
 }
 
@@ -269,7 +273,7 @@ async function sendToWebhook(target: WebhookTarget, payload: DiscordWebhookPaylo
   // and record it against the webhook that actually sent it (a pool may pick any of its webhooks).
   const ref = currentPostRef();
   try {
-    const result = await deliverWebhook(target, jsonInit(payload), { wait: !!ref });
+    const result = await deliverWebhook(target, jsonInit(payload), { wait: !!ref, withComponents: !!payload.components?.length });
     if (!result.ok && result.response && result.status !== 429) {
       const text = await result.response.text().catch(() => '');
       log.warn('discord.webhook-fail', { status: result.status, body: text.slice(0, 200) });
@@ -467,12 +471,13 @@ export interface EditableWebhookResult {
   messageId?: string;
 }
 
-function webhookRequestUrl(webhookUrl: string, opts: { messageId?: string; wait?: boolean }): string {
+function webhookRequestUrl(webhookUrl: string, opts: { messageId?: string; wait?: boolean; withComponents?: boolean }): string {
   const url = new URL(webhookUrl);
   if (opts.messageId) {
     url.pathname = `${url.pathname.replace(/\/$/, '')}/messages/${encodeURIComponent(opts.messageId)}`;
   }
   if (opts.wait) url.searchParams.set('wait', 'true');
+  if (opts.withComponents) url.searchParams.set('with_components', 'true');
   return url.toString();
 }
 
@@ -1882,6 +1887,23 @@ async function withClanCrest(clanId: number, embed: DiscordEmbed, eventId?: numb
 
 // Live standings page for an event — the public board doubles as the leaderboard (lib/eventLinks).
 const eventLeaderboardUrl = eventPageUrl;
+
+/**
+ * Whether a clan's event posts have somewhere to go: its bingo channel, or the main one it falls
+ * back to. What "Create and post to Discord" checks before offering itself.
+ */
+export async function bingoChannelReady(clanId: number): Promise<boolean> {
+  return !!(await resolveWebhookTarget(clanId, BINGO_WEBHOOK_KEY, GENERAL_WEBHOOK_KEY));
+}
+
+/**
+ * A new event's announcement (lib/eventAnnounce), with its Join button: "Create and post to Discord"
+ * on the create screens. Post type 'eventAnnounced', so the clan's per-post switch and ping apply.
+ */
+export async function announceNewEvent(clanId: number, eventId: number, payload: { embeds: DiscordEmbed[]; components?: DiscordWebhookPayload['components'] }): Promise<boolean> {
+  const embeds = await Promise.all(payload.embeds.map((e, i) => (i === 0 ? withClanCrest(clanId, e, eventId) : e)));
+  return sendEventBingoWebhook(clanId, eventId, { ...payload, embeds }, { post: 'eventAnnounced' });
+}
 
 /** A tile as the notifiers receive it: icon facts, plus the id when the caller has the row. */
 type LinkedTile = IconableTile & { id?: number | null };
