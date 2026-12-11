@@ -6998,3 +6998,51 @@ export const replayProblemReports = pgTable(
   },
   (t) => [index('replay_problem_reports_created_idx').on(t.createdAt), index('replay_problem_reports_reason_area_idx').on(t.reason, t.area)],
 );
+// Clan polls (lib/clanPolls, lib/clanPollsDb): members vote on the next competition on the site and
+// in a native Discord poll. `options` is JSON [{id, type, metric}]; `pickers`, on a winner's pick,
+// the players choosing the options; `result` what was decided and which competitions it made.
+export const clanPolls = pgTable('clan_polls', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull().default('staff'), // 'staff' | 'winners_pick'
+  status: text('status').notNull().default('open'), // 'picking' | 'open' | 'closed' | 'tied' | 'done' | 'cancelled'
+  question: text('question').notNull(),
+  options: text('options').notNull().default('[]'),
+  multi: boolean('multi').notNull().default(false),
+  closesAt: text('closes_at'),
+  channelId: text('channel_id'),
+  messageId: text('message_id'),
+  resultMode: text('result_mode').notNull().default('winner'), // 'winner' | 'series'
+  topN: integer('top_n').notNull().default(1),
+  make: text('make').notNull().default('auto'), // 'auto' | 'ask'
+  startAt: text('start_at'),
+  startDelayHours: integer('start_delay_hours').notNull().default(0),
+  lengthDays: integer('length_days').notNull().default(7),
+  templateCompetitionId: integer('template_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),
+  rosterOnly: boolean('roster_only').notNull().default(true),
+  // Whether the result may copy prizes and entry fees: only when a treasurer or admin set it up.
+  copyMoney: boolean('copy_money').notNull().default(false),
+  sourceCompetitionId: integer('source_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),
+  pickers: text('pickers'),
+  pickBy: text('pick_by'),
+  maxPicks: integer('max_picks').notNull().default(3),
+  pollHours: integer('poll_hours').notNull().default(48),
+  result: text('result'),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(utcNow).notNull(),
+  decidedAt: text('decided_at'),
+}, (table) => [
+  index('clan_polls_clan_status_idx').on(table.clanId, table.status),
+  uniqueIndex('clan_polls_source_unique').on(table.sourceCompetitionId),
+]);
+
+// One row per person per option. voter_key is 'p:<playerId>' for anyone Anvil knows, else
+// 'd:<discordId>'. Discord rows are re-read from the poll every tick; site rows are the member's own.
+export const clanPollVotes = pgTable('clan_poll_votes', {
+  id: serial('id').primaryKey(),
+  pollId: integer('poll_id').notNull().references(() => clanPolls.id, { onDelete: 'cascade' }),
+  voterKey: text('voter_key').notNull(),
+  optionId: text('option_id').notNull(),
+  source: text('source').notNull(), // 'site' | 'discord' | 'pick'
+  createdAt: text('created_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('clan_poll_votes_unique').on(table.pollId, table.voterKey, table.optionId, table.source)]);
