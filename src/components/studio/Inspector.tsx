@@ -269,11 +269,11 @@ function CameraSection(p: InspectorProps) {
       {p.camera === 'game' && p.freeCamera && p.onOwnView && (
         <div className="flex justify-end">
           <button type="button" onClick={p.onOwnView} className={toolBtn}>
-            Back to your own view
+            Player&apos;s camera
           </button>
         </div>
       )}
-      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 7 pick a shot, C cycles. In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
+      <p className="text-[11px] leading-snug text-text-dim">Keys 1 to 7 pick a shot, C cycles (or, while you steer, goes back to the player&apos;s camera). In the viewport: drag to turn, scroll to zoom, double-click someone to follow them.</p>
     </Section>
   );
 }

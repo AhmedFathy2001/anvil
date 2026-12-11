@@ -48,6 +48,7 @@ import {
   postTypeInfo,
   type DiscordPostType,
   type PingChoice,
+  pingRoleId,
   type PostDecision,
 } from '@/lib/discordPostPolicy';
 import { loadClanPostDefaults, loadEventDiscordPrefs, loadPartnerDiscordPrefs } from '@/lib/eventDiscordPrefs';
@@ -744,7 +745,7 @@ async function stepLinePayload(
 async function pingFor(clanId: number, choice: PingChoice): Promise<Pick<DiscordWebhookPayload, 'content' | 'allowed_mentions'>> {
   if (choice === 'none') return {};
   if (choice === 'members') return memberPing(clanId);
-  const roleId = await getSettingUrl(clanId, PLAYER_ROLE_KEY);
+  const roleId = pingRoleId(choice) ?? (await getSettingUrl(clanId, PLAYER_ROLE_KEY));
   return roleId ? { content: `<@&${roleId}>`, allowed_mentions: { parse: [], roles: [roleId] } } : {};
 }
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { EMPTY_HUD, hudTimeline, MAX_CHANGE_PARTS, MAX_MENU_ENTRIES, parseInteract, parseUiItems, spliceLists as splice, subStates, type SideItem } from '../src/lib/replay3d/hud/state.ts';
-import { drawSegments, hudFrame } from '../src/lib/replay3d/hud/draw.ts';
+import { drawSegments, hudFrame, writesQuantity } from '../src/lib/replay3d/hud/draw.ts';
 import { interactRegions, menuRowAt, menuSize, mouseoverText } from '../src/lib/replay3d/hud/interact.ts';
 
 const box = (x: number) => [3, x, 0, 4, 4, 0xff0000, 0, 1];
@@ -151,4 +151,39 @@ test('old recordings: a fade over the game view moves between its tick shades in
   // Closing counts as clear: it fades back in over the tick.
   assert.equal(shade(1.5), 128);
   assert.equal(shade(2.1), undefined);
+});
+
+test('a frame the client drew mid-rebuild (prayer book parts gone for one frame) keeps the parts either side show', () => {
+  const full = [box(0), box(10), box(20), box(30), box(40)];
+  const frames = [
+    frame(0, { cv: [100, 100], wo: [541], w541: full }),
+    // Late in the tick the book shows only its filter button; the next tick has it whole again.
+    frame(600, { w541: full, wf: [[100, { w541: [0, 0, [box(0), box(10), box(20), box(30), box(41)]] }], [560, { w541: [0, 0, [box(0)]] }]] }),
+    frame(1200, null),
+  ];
+  const tl = hudTimeline(frames);
+  const xs = (t: number) => hudFrame(tl, t).state.side.get(541)!.map((it) => it.x);
+  assert.deepEqual(xs(0.5), [0, 10, 20, 30, 41]);
+  // Held at the frame before, not drawn with one part.
+  assert.deepEqual(xs(0.97), [0, 10, 20, 30, 41]);
+  // A change that lasts is drawn.
+  const kept = hudTimeline([frames[0], frame(600, { w541: [box(0)], wf: [[560, { w541: [0, 0, [box(0)]] }]] }), frame(1200, { w541: [box(0)] })]);
+  assert.deepEqual(hudFrame(kept, 0.97).state.side.get(541)!.map((it) => it.x), [0]);
+});
+
+test('item numbers: mode 2 writes a non-stacking item held more than once (a storage vial); -1 writes none', () => {
+  const no = () => false;
+  assert.equal(writesQuantity(2, 4, no), true);
+  assert.equal(writesQuantity(2, 1, no), false);
+  assert.equal(writesQuantity(2, 1, () => true), true);
+  assert.equal(writesQuantity(1, -1, no), false);
+  assert.equal(writesQuantity(0, 50, () => true), false);
+});
+
+test('the boss bar fades as one: its text takes its box opacity mid-fade', async () => {
+  const { layerFaded } = await import('../src/lib/replay3d/hud/state.ts');
+  const items = parseUiItems([[3, 219, 26, 226, 40, 1643793, 96, 0], [1, 226, 27, 212, 19, 494, 16750623, 1, 1, 1, 'Kephri']]);
+  const t = layerFaded(303, items).find((it) => it.k === 'text')!;
+  assert.equal(t.k === 'text' && t.opacity, 96);
+  assert.equal(layerFaded(149, items), items);
 });

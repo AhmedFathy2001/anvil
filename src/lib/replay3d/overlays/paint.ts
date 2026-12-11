@@ -11,7 +11,8 @@ import * as THREE from 'three';
 import type { InstanceTemplate } from '../instance';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
-import { css, npcHighlight, type Argb, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
+import { css, npcHighlight, type Argb, type PlayerIndicators, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
+import { decorations, nameHeight, nameLayout, sanitizeName, type PlayersTick } from './players';
 import { aggroActive, aggroSegments, instancePoints, radiusStrokes, type Segment } from './radius';
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -43,6 +44,8 @@ export interface OverlayWorld {
   loc(id: number): { sizeX: number; sizeY: number } | null;
   /** A line of text in a game font (fonts prefetched), or null: a plain face stands in. */
   text?(font: number, text: string, rgb: number): TextImage | null;
+  /** A friends chat rank (`fc`, FriendsChatRank value) or clan title icon, 11 x 11, or null. */
+  rankIcon?(kind: 'fc' | 'clan', id: number): HTMLCanvasElement | OffscreenCanvas | null;
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */
@@ -50,9 +53,13 @@ export interface OverlayFrame {
   instance: InstanceTemplate | null;
   monsterHp: ReadonlyMap<string, number> | null;
   hud: { name: string; hp: number; max: number } | null;
+  /** Player Indicators' players this tick (recorded while it was on). */
+  players?: PlayersTick | null;
 }
 
 const TILE = 128;
+/** The largest NPC size drawn as such (the cache stores it in a byte; the biggest in game are about 9). */
+const MAX_NPC_SIZE = 32;
 /** GroundMarkerOverlay.MAX_DRAW_DISTANCE. */
 const GROUND_DRAW_DISTANCE = 32;
 const v = new THREE.Vector3();
@@ -289,7 +296,8 @@ export function paintPluginOverlays(
       if (!hl || !info || !info.interactable) continue;
       if (n.ignoreDead && isDying(a.npcId, info, a.hpRatio, a.hpScale)) continue;
       if (n.ignorePets && info.follower) continue;
-      const size = Math.max(1, Math.min(5, info.size));
+      // NPCComposition.getSize as is: Zebak is 9 tiles across (bounded only against hostile data).
+      const size = Math.max(1, Math.min(MAX_NPC_SIZE, info.size));
       const half = (size * TILE) / 2;
       const width = n.border * scale;
       const s = hl.styles;
@@ -323,6 +331,9 @@ export function paintPluginOverlays(
       }
     }
   }
+  // Player Indicators: each player it colours, its tile (PlayerIndicatorsTileOverlay) then its name
+  // and rank icon (PlayerIndicatorsOverlay), in the dynamic overlay font.
+  if (st.players && frame.players) paintPlayers(c, cam, w, h, scale, st.players, frame.players, actors, plane, world, st.look.font);
   // Monster HP: each NPC it follows, its health at its feet (or above its logical height).
   if (st.monsterHp && st.monsterHp.show && frame.monsterHp) {
     const m = st.monsterHp;
@@ -461,4 +472,43 @@ export function paintOpponentInfo(c: Ctx2D, scale: number, cfg: OpponentInfo | n
     text(label, bx + Math.trunc((inner - textW(label)) / 2), by + Math.trunc((16 - LINE) / 2) + LINE);
   }
   c.restore();
+}
+
+/** RuneLite's font heights less descents for its fonts (getHeight - getMaxDescent), by the game font standing in. */
+const TEXT_HEIGHT: Record<number, number> = { 494: 11, 495: 13, 496: 13 };
+
+function paintPlayers(c: Ctx2D, cam: THREE.Camera, w: number, h: number, scale: number, cfg: PlayerIndicators, pt: PlayersTick, actors: readonly OverlayActor[], plane: number, world: OverlayWorld, font: number): void {
+  const me = pt.players.get('me');
+  const shown: { a: OverlayActor; d: NonNullable<ReturnType<typeof decorations>>; name: string }[] = [];
+  for (const a of actors) {
+    if (a.npcId >= 0 || a.plane !== plane) continue;
+    const p = pt.players.get(a.key);
+    const d = p ? decorations(cfg, a.key === 'me', p, me, pt.pvp) : null;
+    if (p && d) shown.push({ a, d, name: sanitizeName(p.name) });
+  }
+  // Player.getCanvasTilePoly: the tile it is drawn on; OverlayUtil.renderPolygon (2 wide, then black at 50).
+  if (cfg.tiles)
+    for (const { a, d } of shown)
+      borderThenFill(c, areaPoly(world, cam, w, h, a.x - TILE / 2, a.y - TILE / 2, a.x + TILE / 2, a.y + TILE / 2, plane), d.colour, 0x32000000, 2 * scale);
+  for (const { a, d, name } of shown) {
+    const model = cfg.names !== 'DISABLED' ? a.model() : null;
+    const z = model ? nameHeight(cfg.names, Math.round(model.height * TILE)) : null;
+    if (!model || z == null || !name) continue;
+    const p = model.feet.clone();
+    p.y += z / TILE;
+    const at = project(cam, p, w, h);
+    if (!at) continue;
+    // The friends chat rank (unranked: no icon, and no clan icon either), else the clan title.
+    const img = d.rank != null ? (d.rank >= 0 ? (world.rankIcon?.('fc', d.rank) ?? null) : null) : d.title != null ? (world.rankIcon?.('clan', d.title) ?? null) : null;
+    const t = world.text?.(font, name, d.colour & 0xffffff) ?? null;
+    const tw = t ? t.width : name.length * 6;
+    const lay = nameLayout(cfg.names, 0, 0, tw, TEXT_HEIGHT[font] ?? 11, img ? [img.width, img.height] : null);
+    c.save();
+    c.imageSmoothingEnabled = false;
+    if (img && lay.icon) c.drawImage(img, Math.round(at[0] + lay.icon[0] * scale), Math.round(at[1] + lay.icon[1] * scale), img.width * scale, img.height * scale);
+    // renderTextLocation draws its colour opaque.
+    if (t) c.drawImage(t.img, Math.round(at[0] + lay.textX * scale), Math.round(at[1] - t.ascent * scale), t.img.width * scale, t.img.height * scale);
+    c.restore();
+    if (!t) label(c, world, name, at[0] + (lay.textX + tw / 2) * scale, at[1], (d.colour | 0xff000000) >>> 0, scale, font);
+  }
 }

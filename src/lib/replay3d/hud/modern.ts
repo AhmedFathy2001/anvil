@@ -96,6 +96,8 @@ export interface HudWorld {
   icons?: readonly MinimapIcon[];
   /** Where the player is walking to (world, 1/128 tile): the red flag. */
   flag?: { x: number; y: number } | null;
+  /** Player Indicators' names on the minimap (world, 1/128 tile; text; ARGB colour). */
+  names?: readonly { x: number; y: number; text: string; colour: number }[];
 }
 
 /** The flag on the tile the player walks to (sprite group 422). */

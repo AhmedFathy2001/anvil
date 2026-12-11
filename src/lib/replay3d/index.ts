@@ -35,6 +35,8 @@ export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
 export { GameCamera } from './three/gameCamera';
 export { clickSpot, freePointer, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
+export { minimapNames, playersTimeline } from './overlays/players';
+export { pluginTimeline } from './overlays/parse';
 
 /** A v1 scene replay as /api/replays/:id answers it (lib/clipReplay has the field order). */
 export interface Replay3D {
