@@ -10,6 +10,7 @@ import { clanBasePath } from '@/lib/clanScopedPaths';
 import type { Metadata } from 'next';
 import { headers } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
+import ActivityPage from './activity/page';
 import { isFriendsHost } from '@/lib/friendEventRules';
 import { currentClan, isApexHost } from '@/lib/clanContext';
 import LiveStreams from '@/components/live/LiveStreams';
@@ -204,13 +205,13 @@ async function ApexRoot() {
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  // Discord launches the Activity at the root of its URL mapping, with frame_id in the address. A
-  // relative redirect keeps the frame on Discord's proxy origin.
+  // Discord launches the Activity at the root of its URL mapping, with frame_id in the address. It is
+  // served right here, never redirected: Discord's proxy follows a redirect itself, so the frame
+  // keeps the address "/" with /activity's page in it, Next then reloads the frame to match, and
+  // after that reload document.referrer is our own page, not Discord's. The SDK addresses its
+  // handshake to document.referrer, so the browser drops it and the Activity waits forever.
   const sp = await searchParams;
-  if (typeof sp.frame_id === 'string') {
-    const q = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v]] : (v ?? []).map((x) => [k, x]))));
-    redirect(`/activity?${q}`);
-  }
+  if (typeof sp.frame_id === 'string') return <ActivityPage />;
   const clan = await currentClan();
   if (!clan) {
     // No clan resolved. That is the apex if the host IS the apex, and nothing at all otherwise —
