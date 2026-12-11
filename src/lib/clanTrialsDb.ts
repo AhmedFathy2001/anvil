@@ -7,12 +7,25 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanTrials, userNotices } from '@/db/schema';
-import { cleanEntries, cleanGrades, entryProblems, parseSheetSetting, tally, TRIAL_SHEET_KEY, type Grade, type RaidEntry, type TrialSheet } from '@/lib/clanTrials';
+import { cleanEntries, cleanGrades, entryProblems, parseSheetSetting, tally, trialGate, TRIAL_SHEET_KEY, type Grade, type RaidEntry, type TrialGate, type TrialSheet } from '@/lib/clanTrials';
+import { isBannedFromClan } from '@/lib/clanBans';
+import { mayAddressClan } from '@/lib/clanAddress';
 import { mayJoinWith } from '@/lib/characterState';
 import { getSetting, setSetting } from '@/lib/settings';
 
 export async function loadSheet(clanId: number): Promise<TrialSheet> {
   return parseSheetSetting(await getSetting(clanId, TRIAL_SHEET_KEY));
+}
+
+/** May this person read this clan's trial sheet (lib/clanTrials trialGate)? Null ids: signed out. */
+export async function trialGateFor(
+  clan: { id: number; platformHidden: boolean | null },
+  person: { playerId: number | null | undefined; userId: number | null | undefined },
+): Promise<TrialGate> {
+  if (clan.platformHidden) return 'hidden';
+  const mayAddress = await mayAddressClan({ clanId: clan.id, playerId: person.playerId ?? null, userId: person.userId ?? null });
+  const banned = mayAddress ? await isBannedFromClan(clan.id, person.playerId) : false;
+  return trialGate({ platformHidden: false, mayAddress, banned });
 }
 
 export async function saveSheet(clanId: number, sheet: TrialSheet): Promise<void> {

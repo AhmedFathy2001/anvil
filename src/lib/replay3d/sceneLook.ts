@@ -5,6 +5,7 @@
  * with the viewer's soft edge, and the default brightness. Pure.
  */
 import { DRAW_DISTANCE, FOG_TILES } from './three/culling';
+import { DEFAULT_ANISOTROPIC } from './three/materials';
 import { PALETTE_BRIGHTNESS, snapBrightness } from './hud/itemIcon';
 import { pluginTimeline } from './overlays/parse';
 
@@ -15,12 +16,14 @@ export interface SceneLook {
   fog: number;
   /** Palette brightness (0.6 brightest to 0.9 darkest; the scene was built at 0.8). */
   brightness: number;
+  /** Texture filtering: the GPU plugin's anisotropic level (0 nearest, 1 mipmaps, more: anisotropic). */
+  anisotropic: number;
 }
 
 /** The furthest drawn here, whatever the player had (the scene costs grow with its square). */
 export const MAX_DISTANCE = 100;
 
-export const DEFAULT_LOOK: SceneLook = { distance: DRAW_DISTANCE, fog: FOG_TILES, brightness: PALETTE_BRIGHTNESS };
+export const DEFAULT_LOOK: SceneLook = { distance: DRAW_DISTANCE, fog: FOG_TILES, brightness: PALETTE_BRIGHTNESS, anisotropic: DEFAULT_ANISOTROPIC };
 
 export function sceneLooks(frames: readonly (readonly unknown[])[]): SceneLook[] {
   const plugins = pluginTimeline(frames);
@@ -32,6 +35,6 @@ export function sceneLooks(frames: readonly (readonly unknown[])[]): SceneLook[]
     const gpu = plugins?.[i]?.settings.gpu;
     if (!gpu) return brightness === PALETTE_BRIGHTNESS ? DEFAULT_LOOK : { ...DEFAULT_LOOK, brightness };
     const distance = Math.min(MAX_DISTANCE, gpu.drawDistance);
-    return { distance, fog: Math.min(distance, gpu.fogDepth), brightness };
+    return { distance, fog: Math.min(distance, gpu.fogDepth), brightness, anisotropic: gpu.anisotropic };
   });
 }

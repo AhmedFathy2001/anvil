@@ -111,3 +111,18 @@ test('find moments: picks close together share one cut for the video, each still
   assert.equal(g[1].outMs, 37 * 60_000 + 12_000);
   assert.deepEqual(cutGroups([]), []);
 });
+
+test('find moments: rare and valuable loot ranks above kills, a death above all', () => {
+  const list = findMoments(
+    [
+      m(60_000, 'kill', 'Tekton went down'),
+      m(300_000, 'drop', '44 x Grimy torstol (140k)', 139_964),
+      { ...m(600_000, 'drop', 'Clue scroll (elite)'), rare: true },
+      m(900_000, 'death', 'You died'),
+      m(1_200_000, 'drop', 'Twisted bow (1.2b)', 1_200_000_000),
+    ],
+    HOUR,
+  );
+  assert.deepEqual(list.map((p) => p.label), ['You died', 'Clue scroll (elite)', 'Twisted bow (1.2b)', '44 x Grimy torstol (140k)', 'Tekton went down']);
+  assert.ok(momentWeight({ kind: 'drop', amount: 100_000 }) > momentWeight({ kind: 'kill', amount: null }));
+});

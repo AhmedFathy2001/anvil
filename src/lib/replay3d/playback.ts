@@ -34,6 +34,7 @@
 import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
+import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
@@ -47,7 +48,7 @@ import { parseLooks, type PlayerLooks } from './planner';
 import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
-import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
+import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -164,6 +165,9 @@ const DRAW_BIAS_ME = 0.15;
 /** How far apart (tiles, toward the camera) actors' depth slabs are kept, and the most one is pushed back. */
 const ACTOR_LAYER = 0.12;
 const ACTOR_LAYER_MAX = 0.6;
+/** Animated dynamic locs' built frames kept at once, all of them together (each a small mesh). */
+const MAX_LOC_FRAMES = 1500;
+
 /** Tiles around the recording player (each way) within which everyone is drawn, on the built map or not. */
 const NEAR_ME_TILES = 24;
 
@@ -435,29 +439,48 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const locFrames = new Map<string, string>();
   // The Great Olm's head and claws: the animations the server gave them (olm.ts), by loc.
   let olmAnims = olmLocAnims(locsByTick, tl.times, shots);
+  // The animations the server played on them, as newer recordings carry them (`la`, locAnims.ts):
+  // from a loc's first, these rather than the ones worked out above.
+  let recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
   const disposeGroup = (g: THREE.Object3D) =>
     g.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
     });
+  // An animated one's frames, once built, are kept while it stands (a loop comes round again: Olm's
+  // head and hands are locs, each frame built once, not rebuilt and uploaded every frame), up to a bound.
+  const locPosed = new Map<string, Map<string, THREE.Group | null>>();
+  let locPosedCount = 0;
+  const dropLoc = (k: string) => {
+    const g = shownLocs.get(k);
+    const kept = locPosed.get(k);
+    if (g) {
+      locGroup.remove(g);
+      if (kept?.get(locFrames.get(k) ?? '') !== g) disposeGroup(g);
+    }
+    if (kept) {
+      for (const p of kept.values()) if (p) disposeGroup(p);
+      locPosedCount -= kept.size;
+      locPosed.delete(k);
+    }
+    shownLocs.delete(k);
+    locFrames.delete(k);
+  };
   const showLocs = (tick: number, ms: number) => {
     const want = new Map((locsByTick[tick] ?? []).map((l) => [dynamicLocKey(l), l]));
-    for (const [k, g] of shownLocs)
-      if (!want.has(k)) {
-        if (g) {
-          locGroup.remove(g);
-          disposeGroup(g);
-        }
-        shownLocs.delete(k);
-        locFrames.delete(k);
-      }
+    for (const k of [...shownLocs.keys()]) if (!want.has(k)) dropLoc(k);
     for (const [k, l] of want) {
       // Animated ones play their animation from when they came, as the client steps a loc's; Olm's
       // parts the one the server gave them then.
-      const given = olmAnims.size ? olmAnims.get(k) : undefined;
+      const rec = recordedAnims.size ? recordedLocAnimAt(recordedAnims, l, ms) : null;
+      const given = !rec && olmAnims.size ? olmAnims.get(k) : undefined;
       const seg = given ? locAnimAt(given, ms) : null;
       let seq: number;
       let frame: number;
-      if (seg) {
+      if (rec) {
+        const tm = rec.seq >= 0 ? timing(rec.seq) : undefined;
+        seq = rec.seq;
+        frame = tm ? locFrameAt(tm, recordedLocCycles(rec, tm, ms)) : -1;
+      } else if (seg) {
         const tm = timing(seg.seq);
         seq = seg.seq;
         frame = tm ? locFrameAt(tm, (ms - seg.start) / CYCLE_MS) : -1;
@@ -469,12 +492,21 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       }
       const posed = `${seq}:${frame}`;
       if (shownLocs.has(k) && locFrames.get(k) === posed) continue;
+      let kept = locPosed.get(k);
       const old = shownLocs.get(k);
       if (old) {
         locGroup.remove(old);
-        disposeGroup(old);
+        if (kept?.get(locFrames.get(k) ?? '') !== old) disposeGroup(old);
       }
-      const g = dynamicLocObject(cache, renderer, l, frame, seq);
+      let g = kept?.get(posed);
+      if (g === undefined) {
+        g = dynamicLocObject(cache, renderer, l, frame, seq);
+        if (frame >= 0 && locPosedCount < MAX_LOC_FRAMES) {
+          if (!kept) locPosed.set(k, (kept = new Map()));
+          kept.set(posed, g);
+          locPosedCount++;
+        }
+      }
       if (g) locGroup.add(g);
       shownLocs.set(k, g);
       locFrames.set(k, posed);
@@ -549,6 +581,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       a.root.userData.drawBias = s.key === 'me' ? DRAW_BIAS_ME : s.npcId >= 0 && npcType(s.npcId)?.isFollower ? -DRAW_BIAS_ME : 0;
       actors.set(s.key, a);
     }
+    // Its size, for the depth it is drawn at (actorMesh footprintDistance).
+    a.root.userData.drawSize = s.npcId >= 0 ? (npcType(s.npcId)?.size ?? 1) : 1;
     if (a.modelKey !== modelKey) {
       if (a.mesh) {
         a.root.remove(a.mesh.object);
@@ -889,19 +923,40 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const t of texts) t();
     if (withPlugins) paintPanels(c, ms, s);
   };
+  /**
+   * The game's own pixels for this layer when the player's client scaled its interface up smoothly
+   * (GPU plugin, LINEAR): the client draws hitsplats, bars and RuneLite's overlays at its canvas size
+   * and stretches them bilinearly. The size to draw at then (null: draw at the shown size).
+   */
+  const linearSize = (w: number, h: number, ms: number): [number, number] | null => {
+    if (plugins?.at(tickAt(tl.times, ms)).settings.gpu?.uiScaling !== 'LINEAR') return null;
+    const s = viewPixelScale(viewAt(ms), h, w);
+    return s > 1 ? [Math.max(1, Math.round(w / s)), Math.max(1, Math.round(h / s))] : null;
+  };
+  let linearScratch: HTMLCanvasElement | null = null;
   const drawOverlay = (ms: number) => {
     if (!ctx) return;
     const w = glCanvas.clientWidth;
     const h = glCanvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (overlay.width !== Math.round(w * dpr) || overlay.height !== Math.round(h * dpr)) {
-      overlay.width = Math.round(w * dpr);
-      overlay.height = Math.round(h * dpr);
+    // Drawn small and stretched by the page (bilinear), as the client does in LINEAR mode; else sharp at the screen's density.
+    const small = w && h ? linearSize(w, h, ms) : null;
+    const bw = small ? small[0] : Math.round(w * dpr);
+    const bh = small ? small[1] : Math.round(h * dpr);
+    if (overlay.width !== bw || overlay.height !== bh) {
+      overlay.width = bw;
+      overlay.height = bh;
     }
     overlay.style.left = `${glCanvas.offsetLeft}px`;
     overlay.style.top = `${glCanvas.offsetTop}px`;
     overlay.style.width = `${w}px`;
     overlay.style.height = `${h}px`;
+    if (small) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bw, bh);
+      paint(ctx, renderer.camera, bw, bh, ms);
+      return;
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (w && h) paint(ctx, renderer.camera, w, h, ms);
@@ -932,17 +987,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
     const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
-    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, cycle: ms / CYCLE_MS });
+    Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, cycle: ms / CYCLE_MS });
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
       // The map was built somewhere else: what was placed on the old one goes up again on this one.
       bounds = view.map.bounds;
-      for (const g of shownLocs.values()) if (g) {
-        locGroup.remove(g);
-        disposeGroup(g);
-      }
-      shownLocs.clear();
-      locFrames.clear();
+      for (const k of [...shownLocs.keys()]) dropLoc(k);
       shownItems = null;
     }
     meTile = meTileAt(ms, tick);
@@ -1027,7 +1077,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      list.push({ root: a.root, key: rootAt.distanceTo(camAt) - ((a.root.userData.drawBias as number) ?? 0) });
+      list.push({ root: a.root, key: footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt) - ((a.root.userData.drawBias as number) ?? 0) });
     }
     list.sort((p, q) => q.key - p.key);
     let prev = Infinity;
@@ -1136,6 +1186,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins = pluginOverlays(replay.frames as unknown[][]);
       pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
+      recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
@@ -1149,7 +1200,27 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     },
     paintOverlay(c, camera, w, h, o) {
       camera.updateMatrixWorld();
-      paint(c, camera, w, h, appliedMs, o?.plugins ?? pluginsOn);
+      const small = linearSize(w, h, appliedMs);
+      if (!small) {
+        paint(c, camera, w, h, appliedMs, o?.plugins ?? pluginsOn);
+        return;
+      }
+      // At the game's pixels, then stretched bilinearly (as drawOverlay).
+      linearScratch ??= document.createElement('canvas');
+      const sc = linearScratch.getContext('2d');
+      if (!sc) return;
+      if (linearScratch.width !== small[0] || linearScratch.height !== small[1]) {
+        linearScratch.width = small[0];
+        linearScratch.height = small[1];
+      } else sc.clearRect(0, 0, small[0], small[1]);
+      paint(sc, camera, small[0], small[1], appliedMs, o?.plugins ?? pluginsOn);
+      const smoothing = c.imageSmoothingEnabled;
+      const quality = c.imageSmoothingQuality;
+      c.imageSmoothingEnabled = true;
+      c.imageSmoothingQuality = 'low';
+      c.drawImage(linearScratch, 0, 0, small[0], small[1], 0, 0, w, h);
+      c.imageSmoothingEnabled = smoothing;
+      c.imageSmoothingQuality = quality;
     },
     hasPluginOverlays: !!plugins,
     setPluginOverlays(on) {
@@ -1168,8 +1239,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       for (const e of shotEntries.values()) e.mesh?.dispose();
       shotEntries.clear();
       renderer.scene.remove(shotGroup);
-      for (const g of shownLocs.values()) if (g) disposeGroup(g);
-      shownLocs.clear();
+      for (const k of [...shownLocs.keys()]) dropLoc(k);
       renderer.scene.remove(locGroup);
       mapLocs?.dispose();
       mapLocs = null;

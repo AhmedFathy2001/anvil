@@ -37,7 +37,7 @@ import { IndexSkeletalSeqLoader, type SkeletalSeqLoader } from './rs/model/skele
 import { SceneBuilder } from './rs/scene/SceneBuilder';
 import { SpriteTextureLoader } from './rs/texture/SpriteTextureLoader';
 import { decodeWidget, type Widget } from './hud/widgets';
-import { InstanceFiles, type InstanceTemplate } from './instance';
+import { INSTANCE_CHUNKS, InstanceFiles, type InstanceTemplate } from './instance';
 
 /** The map files, with an instance's (instance.ts) answered at its own coordinates while one is set. */
 class InstancedMapFileLoader extends ModernMapFileLoader {
@@ -257,6 +257,9 @@ export class ReplayCache {
     return this.mapFiles.files?.t ?? null;
   }
   setInstance(t: InstanceTemplate | null): void {
+    this.sceneBuilder.instanceChunks = t
+      ? { baseX: t.baseX, baseY: t.baseY, empty: (level, cx, cy) => t.chunks[level][cx * INSTANCE_CHUNKS + cy] === -1 }
+      : null;
     if (!t) {
       this.mapFiles.files = null;
       return;

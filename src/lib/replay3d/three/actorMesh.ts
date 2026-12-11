@@ -80,18 +80,35 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   while (p && !p.userData.drawAnchor) p = p.parent;
   const o: THREE.Object3D = p ?? this;
   anchorAt.setFromMatrixPosition(o.matrixWorld);
-  const d = anchorAt.distanceTo(camPos.setFromMatrixPosition(camera.matrixWorld));
+  camPos.setFromMatrixPosition(camera.matrixWorld);
+  const d = anchorAt.distanceTo(camPos);
   const u = (material as THREE.ShaderMaterial).uniforms?.actorAnchor;
   if (!u) return;
-  // Actors sit a little in front of the ground they stand on (the client draws a tile's floor first).
+  // Drawn at the front of the span the client paints it over, not its middle (footprintDistance).
+  const near = footprintDistance(anchorAt, (o.userData.drawSize as number | undefined) ?? 1, camPos);
   // A layer playback gave it (actors sharing a spot each drawn whole, one over the next), else its own.
   const layer = o.userData.drawLayer as number | undefined;
-  u.value.set(d, Math.max(0.05, d - ACTOR_GROUND_LIFT - ((o.userData.drawBias as number) ?? 0) + (layer ?? 0)));
+  u.value.set(d, Math.max(0.05, near - ((o.userData.drawBias as number) ?? 0) + (layer ?? 0)));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
 }
 
-/** How far (tiles) in front of its own floor an actor is drawn. */
-const ACTOR_GROUND_LIFT = 0.25;
+/**
+ * How far an actor of `size` tiles a side standing at `at` is from the camera for drawing: to the
+ * nearest point of the square the client adds it to the scene over, (size - 1) * 64 + 60 units
+ * (1/128 tile) out from its middle. The client paints an actor after the floor of every tile in
+ * that square, so nothing of the floor under it covers its feet; drawn at its middle's depth, the
+ * floor between its middle and its front covered them: Tekton's lower half, Muttadiles, thralls
+ * and pets sunk into the ground (session 8).
+ */
+export function footprintDistance(at: { x: number; y: number; z: number }, size: number, cam: { x: number; y: number; z: number }): number {
+  const half = (Math.max(1, size) * 64 - 64 + ACTOR_SPAN) / 128;
+  const dx = Math.max(0, Math.abs(cam.x - at.x) - half);
+  const dz = Math.max(0, Math.abs(cam.z - at.z) - half);
+  return Math.hypot(dx, cam.y - at.y, dz);
+}
+
+/** The client's reach of a size-1 actor over the tiles around it (units, 1/128 tile). */
+const ACTOR_SPAN = 60;
 
 export class ActorMesh {
   readonly object = new THREE.Group();

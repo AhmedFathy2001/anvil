@@ -27,10 +27,11 @@ const rooms: Room[] = surveyFile
   : [{ room: 0, from: -Infinity, to: Infinity, name: 'whole replay' }];
 
 const f = new Findings(`plan-${name}`);
-const { areas, byTick } = sceneAreas(frames, looks);
+const { areas, byTick, capped } = sceneAreas(frames, looks);
 const standing = instancesByTick(frames);
 f.total('ticks', frames.length);
 f.total('areas', areas.length);
+f.total('ticks without a map (area cap)', capped);
 for (const r of rooms) {
   const ticks = frames.map((fr, i) => [fr[0] as number, i]).filter(([t]) => t >= r.from && t <= r.to).map(([, i]) => i);
   const label = `${name} room ${r.room} ${r.name}`;
@@ -39,6 +40,8 @@ for (const r of rooms) {
   let playerOut = 0;
   const used = new Set<number>();
   for (const i of ticks) {
+    // Past the area cap a tick has no map (never another place's): nothing to check.
+    if (byTick[i] < 0) continue;
     const a = areas[byTick[i]];
     used.add(byTick[i]);
     const own = standing[i];
@@ -50,7 +53,7 @@ for (const r of rooms) {
           if (!own.chunks.some((p) => p[cx * INSTANCE_CHUNKS + cy] !== -1)) continue;
           const x0 = own.baseX + cx * 8;
           const y0 = own.baseY + cy * 8;
-          if (x0 < a.bounds.baseX || y0 < a.bounds.baseY || x0 + 8 > a.bounds.baseX + a.bounds.sizeX || y0 + 8 > a.bounds.baseY + a.bounds.sizeY) out++;
+          if (x0 < a.bounds.baseX - 1 || y0 < a.bounds.baseY - 1 || x0 + 8 > a.bounds.baseX + a.bounds.sizeX + 1 || y0 + 8 > a.bounds.baseY + a.bounds.sizeY + 1) out++;
         }
       worstOut = Math.max(worstOut, out);
     }

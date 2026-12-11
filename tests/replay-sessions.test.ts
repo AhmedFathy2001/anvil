@@ -332,6 +332,28 @@ test('kills: Chambers of Xeric room bosses count though the cache gives them no 
   assert.ok(MOMENTS_VERSION >= 5);
 });
 
+test('loot: a chunk keeps only loot worth the lowest threshold or rare, named, valued and flagged; the overview carries the flag', () => {
+  const start = NOW;
+  const chat = (lines: string[]) => lines.map((t) => [0, '', t]);
+  const frames = [
+    [start + 600, 0, [actor('me', -1)], [], [], {}],
+    [start + 1200, 0, [actor('me', -1)], [], [], { chat: chat(['Valuable drop: 44 x Grimy torstol (139,964 coins)', 'Valuable drop: Rune dagger (4,000 coins)', 'Untradeable drop: Clue scroll (hard)', 'Untradeable drop: Big banana']) }],
+  ];
+  const s = chunkSummary({ v: 1, frames }, start);
+  assert.ok(typeof s !== 'string');
+  const loot = s.moments.filter((m) => m[1] === 'drop');
+  assert.deepEqual(loot, [
+    [start + 1200, 'drop', '44 x Grimy torstol (140k)', 139_964],
+    [start + 1200, 'drop', 'Clue scroll (hard)', null, 1],
+  ]);
+  assert.deepEqual(sessionMoments([s.moments], start).filter((m) => m.kind === 'drop'), [
+    { at: 1200, kind: 'drop', label: '44 x Grimy torstol (140k)', amount: 139_964 },
+    { at: 1200, kind: 'drop', label: 'Clue scroll (hard)', amount: null, rare: true },
+  ]);
+  // Chunks read before loot was (their "drops" were any item landing) are read again.
+  assert.ok(MOMENTS_VERSION >= 6);
+});
+
 test('raid mode: the ToA level its own interface shows names the session (Entry, Normal, Expert)', () => {
   const level = (n: number) => [1, 50, 31, 68, 16, 495, 16777215, 0, 1, 1, `Level: ${n}`];
   const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [actor('me', -1)], [], [], ui];

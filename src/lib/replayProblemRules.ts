@@ -32,6 +32,7 @@ export const PROBLEM_CLASSES = [
   'load_time',
   'seek_time',
   'hitsplat_fallback',
+  'scene_area_cap',
 ] as const;
 export type ProblemClass = (typeof PROBLEM_CLASSES)[number];
 
@@ -53,6 +54,7 @@ export const PROBLEM_CLASS_LABEL: Record<ProblemClass, string> = {
   load_time: 'Load times',
   seek_time: 'Seek times',
   hitsplat_fallback: 'Hitsplats drawn as plain circles (type or sprites missing)',
+  scene_area_cap: 'Replays with more places than the viewer builds maps for (shown without a map)',
 };
 
 /** Reasons a viewer can pick in "Something looks wrong". */
