@@ -650,6 +650,7 @@ function runEdges(): Findings {
       for (let x = 0; x < T - 1; x++)
         for (let y = 0; y < T - 1; y++) {
           if (empty(l, x >> 3, y >> 3)) continue;
+          if (x + ox < 0 || y + oy < 0 || x + ox >= scene.sizeX || y + oy >= scene.sizeY) continue;
           if (!scene.tileUnderlays[l][x + ox][y + oy] && !scene.tileOverlays[l][x + ox][y + oy]) continue;
           for (const [vx, vy] of [
             [x + 1, y],
@@ -659,7 +660,8 @@ function runEdges(): Findings {
             if (!empty(l, vx >> 3, vy >> 3)) continue;
             f.total('edge vertices checked');
             const want = H[l][vx][vy];
-            const have = scene.tileHeights[l][vx + ox][vy + oy];
+            const have = scene.tileHeights[l][vx + ox]?.[vy + oy];
+            if (have === undefined) continue;
             if (want !== have) {
               const delta = Math.abs(want - have);
               f.add(`edges: floor corner on an empty chunk at the wrong height (plane ${l === 0 ? '0' : '1-3'}, ${delta >= 240 ? '>= a level' : delta >= 64 ? '>= half a tile' : 'small'})`, `${t.key.slice(0, 60)} instance tile ${vx},${vy} plane ${l}`, `client ${want} ours ${have}`, `${t.key.slice(0, 60)} ${l},${x >> 3},${y >> 3}`);

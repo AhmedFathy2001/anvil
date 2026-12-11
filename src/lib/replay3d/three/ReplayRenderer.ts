@@ -160,6 +160,11 @@ export class ReplayRenderer {
     this.replaceMap(built);
   }
 
+  /** Hides the map (a stretch with no map of its own) or shows it again; actors still draw. */
+  setMapShown(shown: boolean): void {
+    this.mapGroup.visible = shown;
+  }
+
   /** Another map in the same place (an instance rebuilt), drawn with the textures and materials set. */
   replaceMap(built: BuiltScene): void {
     if (!this.mats) throw new Error('setMap first');

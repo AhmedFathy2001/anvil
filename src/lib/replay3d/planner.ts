@@ -7,7 +7,7 @@
  *   3. texture sprites, animation frames/keyframes (from the models' textures and the seqs)
  *   4. skeletons (frame bases)                    (from the frames)
  */
-import { INSTANCE_TILES, instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
+import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -403,10 +403,16 @@ export function instanceBounds(t: Pick<InstanceTemplate, 'baseX' | 'baseY'>): Sc
 }
 
 /** The area an instance is drawn as: its own tiles (instanceBounds), on `area`'s plane. Pure. */
-export function instanceArea(t: InstanceTemplate, area: Pick<WorldArea, 'plane'>): WorldArea {
+export function instanceArea(t: InstanceTemplate, area: Pick<WorldArea, 'plane'> & Partial<WorldArea>): WorldArea {
   const b = instanceBounds(t);
   return { x: b.baseX + (b.sizeX >> 1), y: b.baseY + (b.sizeY >> 1), plane: area.plane, radius: b.sizeX >> 1, bounds: b };
 }
+
+/**
+ * Most places one replay builds a map for (a whole raid is a few dozen layouts). Past it, ticks in a
+ * new place get no map (sceneAreas' `capped`): never another place's map.
+ */
+export const SCENE_AREAS_MAX = 64;
 
 /** One place a replay's map is built for: what to fetch for it, its rectangle and the instance per tick there. */
 export interface SceneArea {
@@ -424,16 +430,18 @@ const unionIds = (a: number[], b: number[]) => ids([...a, ...b]);
  * teleport) and wherever the instance in force changes: the client builds a raid's or boss's scene
  * again for each layout it sends (a raid's next room, the same rooms seen from a new base), so each
  * layout is a place of its own, drawn over exactly its own tiles. A place met before is used again:
- * the same layout, or in the open world the same spot on the same plane. No cap: a tick never shows
- * another place's map.
+ * the same layout, or in the open world the same spot on the same plane. A tick never shows another
+ * place's map: past SCENE_AREAS_MAX places (or MAX_INSTANCE_TEMPLATES layouts) its byTick is -1, no
+ * map, and `capped` counts those ticks.
  */
 export function sceneAreas(
   frames: PlannerFrame[],
   looks: Record<string, number[]> | undefined,
   opts: { radius?: number; maxRadius?: number; margin?: number } = {},
-): { areas: SceneArea[]; byTick: number[] } {
+): { areas: SceneArea[]; byTick: number[]; capped: number } {
   const jump = (opts.maxRadius ?? 40) * 2;
   const standing = instancesByTick(frames);
+  let capped = 0;
   // Runs of ticks without a jump or a new instance (ticks without the player join the run they are in).
   const runs: { from: number; to: number }[] = [];
   let px = NaN;
@@ -454,7 +462,15 @@ export function sceneAreas(
   const ownOf: (InstanceTemplate | null)[] = [];
   const byTick = new Array<number>(frames.length).fill(0);
   const centre = (b: SceneBounds) => [b.baseX + b.sizeX / 2, b.baseY + b.sizeY / 2];
+  const noMap = (r: { from: number; to: number }) => {
+    for (let i = r.from; i < r.to; i++) byTick[i] = -1;
+    capped += r.to - r.from;
+  };
   for (const r of runs) {
+    if (standing[r.from] === TOO_MANY_INSTANCES) {
+      noMap(r);
+      continue;
+    }
     const part = frames.slice(r.from, r.to);
     const needs = replayNeedsAll(part, looks, opts);
     // In an instance the client draws the whole instance, not just where the player walks, and
@@ -467,6 +483,10 @@ export function sceneAreas(
     let at = own
       ? ownOf.findIndex((o) => o?.key === own.key)
       : areas.findIndex((a, k) => !ownOf[k] && cx >= a.bounds.baseX && cy >= a.bounds.baseY && cx < a.bounds.baseX + a.bounds.sizeX && cy < a.bounds.baseY + a.bounds.sizeY && a.needs.area.plane === needs.area.plane);
+    if (at < 0 && areas.length >= SCENE_AREAS_MAX) {
+      noMap(r);
+      continue;
+    }
     if (at < 0) {
       areas.push({ needs: { ...needs, instances: own ? [own] : [] }, bounds, instances: [] });
       ownOf.push(own);
@@ -491,8 +511,34 @@ export function sceneAreas(
     a.instances = own ? frames.map(() => own) : sceneInstanceByTick(frames, a.bounds);
     a.needs.instances = [...new Set(a.instances)].filter((x): x is InstanceTemplate => !!x);
   });
-  return { areas, byTick };
+  return { areas, byTick, capped };
 }
 
 /** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
 export { hudNeeds, type HudNeeds } from './hud/plan';
+
+/**
+ * The places in the order to fetch them: the one shown at `tick` first, then by how near (in ticks)
+ * each is next met from there, before or after. Places never met (none) come last.
+ */
+export function areasByNearness(byTick: readonly number[], areaCount: number, tick: number): number[] {
+  const near = new Array<number>(areaCount).fill(Infinity);
+  for (let i = 0; i < byTick.length; i++) {
+    const a = byTick[i];
+    if (a >= 0 && a < areaCount) near[a] = Math.min(near[a], Math.abs(i - tick));
+  }
+  return near.map((d, a) => [d, a] as const).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, a]) => a);
+}
+
+/**
+ * Runs `run` over `items` in order with at most `limit` at once (the next starts as one ends), so a
+ * replay with many places asks for a few maps at a time, nearest first. Stops starting new ones once
+ * `signal` aborts. Resolves when all started have ended; rejects with the first failure.
+ */
+export async function inTurns<T>(items: readonly T[], limit: number, run: (item: T) => Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !signal?.aborted) await run(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+}
