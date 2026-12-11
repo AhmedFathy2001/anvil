@@ -19,7 +19,7 @@ import type { Model } from '../rs/model/Model';
 import type { TextureLoader } from '../rs/texture/TextureLoader';
 import { addModel, newPair, UNITS_PER_TILE } from './geometry';
 import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
-import { RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, type TextureArray } from './materials';
+import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
 import type { BuiltScene } from './sceneMesh';
 
 /** One full turn in the client's angle units. */
@@ -132,6 +132,8 @@ export class ReplayRenderer {
     this.controls.minDistance = 2;
     this.controls.maxDistance = 80;
     this.scene.add(this.mapGroup);
+    // Before every draw (live, studio or export): the texture filtering the recording calls for.
+    this.beforeDraw.add(() => this.applyTextureFiltering());
     this.scene.onBeforeRender = createCuller({
       state: this.culling,
       mapGroup: this.mapGroup,
@@ -155,6 +157,7 @@ export class ReplayRenderer {
   /** The map (terrain + locs) and the textures every later model is drawn with. */
   setMap(built: BuiltScene, tex: TextureArray, textures: TextureLoader): void {
     this.tex = tex;
+    this.filterLevel = DEFAULT_ANISOTROPIC;
     this.textures = textures;
     this.mats = sceneMaterials(tex);
     this.replaceMap(built);
@@ -196,6 +199,12 @@ export class ReplayRenderer {
       }
       this.mapGroup.add(g);
     }
+    // The map never moves: its matrices are worked out once, not again for every object every frame.
+    this.mapGroup.traverse((o) => {
+      o.updateMatrix();
+      o.matrixAutoUpdate = false;
+    });
+    this.mapGroup.matrixWorldNeedsUpdate = true;
   }
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
@@ -306,6 +315,17 @@ export class ReplayRenderer {
     this.controls.target.copy(target);
     this.camera.position.copy(target).add(offset);
     this.controls.update();
+  }
+
+  /** The texture filtering level the texture array was last set to (it starts at the default). */
+  private filterLevel = DEFAULT_ANISOTROPIC;
+
+  /** The player's texture filtering (culling.anisotropic, from their GPU plugin), set when it changes. */
+  private applyTextureFiltering(): void {
+    const level = this.culling.anisotropic ?? DEFAULT_ANISOTROPIC;
+    if (!this.tex || level === this.filterLevel) return;
+    this.filterLevel = level;
+    setTextureFiltering(this.tex.texture, level, this.renderer.capabilities.getMaxAnisotropy());
   }
 
   renderOnce(now = performance.now()): void {

@@ -33,6 +33,8 @@ export interface CullingState {
   fog?: number;
   /** The palette brightness to show the scene in (built at 0.8; sceneLook.ts). */
   brightness?: number;
+  /** The GPU plugin's anisotropic filtering level for textures (materials.ts setTextureFiltering; 1 when unset). */
+  anisotropic?: number;
   /**
    * The recording player (their level, and their scene tile: x east, y north from the scene's south-west
    * corner) and the game's "Hide roofs" setting, for the levels drawn (roofs.ts). Unset: every level.
