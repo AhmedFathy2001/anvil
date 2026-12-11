@@ -22,18 +22,41 @@ const S = 1 / UNITS_PER_TILE;
 /** Where a texture id sits in the texture array (see textures.ts), or -1 when it isn't loaded. */
 export type TextureLayerOf = (textureId: number) => number;
 
-/** Grows flat vertex arrays; one per material pass (opaque, alpha). */
+/**
+ * Grows flat vertex arrays; one per material pass (opaque, alpha). Typed arrays that double when full:
+ * a raid room is a few hundred thousand vertices, and plain arrays of numbers (then copied into the
+ * buffers) made building one take twice as long.
+ */
 export class GeometryBuilder {
-  private pos: number[] = [];
-  private col: number[] = [];
-  private uv: number[] = [];
-  private tex: number[] = [];
-  private alpha: number[] = [];
-  private prio: number[] = [];
-  private cull: number[] = [];
+  private n = 0;
+  private cap = 0;
+  private pos = new Float32Array(0);
+  private col = new Float32Array(0);
+  private uv = new Float32Array(0);
+  private tex = new Float32Array(0);
+  private alpha = new Float32Array(0);
+  private prio = new Float32Array(0);
+  private cull = new Float32Array(0);
 
   get vertexCount(): number {
-    return this.pos.length / 3;
+    return this.n;
+  }
+
+  private grow(): void {
+    const cap = Math.max(1024, this.cap * 2);
+    const more = (a: Float32Array, k: number) => {
+      const b = new Float32Array(cap * k);
+      b.set(a);
+      return b;
+    };
+    this.pos = more(this.pos, 3);
+    this.col = more(this.col, 3);
+    this.uv = more(this.uv, 2);
+    this.tex = more(this.tex, 1);
+    this.alpha = more(this.alpha, 1);
+    this.prio = more(this.prio, 1);
+    this.cull = more(this.cull, 1);
+    this.cap = cap;
   }
 
   /**
@@ -43,31 +66,44 @@ export class GeometryBuilder {
    * does for model faces (terrain is drawn from both sides).
    */
   vertex(x: number, y: number, z: number, hsl: number, alpha: number, u: number, v: number, layer: number, priority = 0, cull = 0): void {
-    this.pos.push(x * S, -y * S, -z * S);
+    if (this.n === this.cap) this.grow();
+    const i = this.n++;
+    const i3 = i * 3;
+    this.pos[i3] = x * S;
+    this.pos[i3 + 1] = -y * S;
+    this.pos[i3 + 2] = -z * S;
     if (layer >= 0) {
       const l = (hsl & 0x7f) / 127;
-      this.col.push(l, l, l);
+      this.col[i3] = l;
+      this.col[i3 + 1] = l;
+      this.col[i3 + 2] = l;
     } else {
       const rgb = HSL_RGB_MAP[hsl & 0xffff];
-      this.col.push(((rgb >> 16) & 0xff) / 255, ((rgb >> 8) & 0xff) / 255, (rgb & 0xff) / 255);
+      this.col[i3] = ((rgb >> 16) & 0xff) / 255;
+      this.col[i3 + 1] = ((rgb >> 8) & 0xff) / 255;
+      this.col[i3 + 2] = (rgb & 0xff) / 255;
     }
-    this.uv.push(u, v);
-    this.tex.push(layer);
-    this.alpha.push(alpha / 255);
-    this.prio.push(priority);
-    this.cull.push(cull);
+    this.uv[i * 2] = u;
+    this.uv[i * 2 + 1] = v;
+    this.tex[i] = layer;
+    this.alpha[i] = alpha / 255;
+    this.prio[i] = priority;
+    this.cull[i] = cull;
   }
 
   build(): THREE.BufferGeometry | null {
-    if (this.pos.length === 0) return null;
+    const n = this.n;
+    if (n === 0) return null;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(this.col, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('texLayer', new THREE.Float32BufferAttribute(this.tex, 1));
-    g.setAttribute('alpha', new THREE.Float32BufferAttribute(this.alpha, 1));
-    g.setAttribute('prio', new THREE.Float32BufferAttribute(this.prio, 1));
-    g.setAttribute('cull', new THREE.Float32BufferAttribute(this.cull, 1));
+    // Trimmed to what was written (a copy, so the spare room is not kept for the map's life).
+    const attr = (a: Float32Array, k: number) => new THREE.BufferAttribute(a.slice(0, n * k), k);
+    g.setAttribute('position', attr(this.pos, 3));
+    g.setAttribute('color', attr(this.col, 3));
+    g.setAttribute('uv', attr(this.uv, 2));
+    g.setAttribute('texLayer', attr(this.tex, 1));
+    g.setAttribute('alpha', attr(this.alpha, 1));
+    g.setAttribute('prio', attr(this.prio, 1));
+    g.setAttribute('cull', attr(this.cull, 1));
     g.computeBoundingSphere();
     return g;
   }

@@ -92,6 +92,7 @@ export default function Replay3DViewer({
   frameAspect,
   idle = false,
   shareKey,
+  startAt,
 }: {
   id: number;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
@@ -123,6 +124,11 @@ export default function Replay3DViewer({
   idle?: boolean;
   /** Viewers with the same key share their fetched game data and replays (the stretches of one session). */
   shareKey?: string;
+  /**
+   * Where it will first be shown (the recorded wall-clock ms of a tick; read once the replay is in): the
+   * map is built for the place and instance there, not the first tick's (a raid's later room built twice).
+   */
+  startAt?: number;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const outer = useRef<HTMLDivElement>(null);
@@ -155,9 +161,11 @@ export default function Replay3DViewer({
   /** Bumped each time a live stream's replay grows, so the interface reads its new ticks. */
   const [grown, setGrown] = useState(0);
   const sceneSink = useRef(onScene);
+  const startRef = useRef(startAt);
   const pointerGate = useRef(pointer);
   useEffect(() => {
     sceneSink.current = onScene;
+    startRef.current = startAt;
     pointerGate.current = pointer;
   });
   const [playing, setPlaying] = useState(false);
@@ -272,7 +280,11 @@ export default function Replay3DViewer({
       // fixed share (roughly its share of the bytes) and fills that share as its groups arrive.
       // Where the recording player goes (a raid's rooms, a teleport): a map for each place, the first built first.
       const places = lib.sceneAreas(replay.frames, replay.looks);
-      const place0 = places.areas[0];
+      const at = startRef.current;
+      let tick0 = 0;
+      if (at != null) while (tick0 + 1 < replay.frames.length && (replay.frames[tick0 + 1][0] as number) <= at) tick0++;
+      const area0 = places.byTick[tick0] ?? 0;
+      const place0 = places.areas[area0];
       const all = lib.replayNeedsAll(replay.frames, replay.looks);
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
       // The game build it was recorded on (and newer ones for anything that build lacks); a session's
@@ -318,7 +330,7 @@ export default function Replay3DViewer({
             show();
           },
         }),
-        ...places.areas.slice(1).map((a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal })),
+        ...places.areas.filter((a) => a !== place0).map((a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal })),
         lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal),
         lib.prefetchOverheads(cache, replay.frames, abort.signal),
         hasHud ? lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks }) : null,
@@ -329,7 +341,7 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[0] ?? null);
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null);
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {
@@ -444,7 +456,7 @@ export default function Replay3DViewer({
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
       // The map was built again (another place, or another instance there): so is the minimap.
-      unfollow = lib.followAreas(view, places, playback, () => {
+      unfollow = lib.followAreas(view, places, playback, area0, () => {
         built = renderer.builtScene;
         mapImages.clear();
         mapIcons.clear();

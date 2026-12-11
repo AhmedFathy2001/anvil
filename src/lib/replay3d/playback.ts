@@ -249,7 +249,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const img = f ? art.text(font, text, rgb) : null;
     return f && img ? { img, ascent: f.ascent, width: f.width(text) } : null;
   };
-  const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
+  const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.baseType(type)?.displayCycles ?? 70) * CYCLE_MS, (type) => art.baseType(type)?.replace ?? -1);
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
   let plugins = pluginOverlays(replay.frames as unknown[][]);
@@ -791,7 +791,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();
     for (const hit of hits) {
-      if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
+      if (hit.start > ms || ms >= hit.end) continue;
       const list = byKey.get(hit.key);
       if (list) list.push(hit);
       else byKey.set(hit.key, [hit]);
