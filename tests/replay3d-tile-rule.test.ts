@@ -46,3 +46,23 @@ test('tile rule: priority npcs before other players, other npcs after; big npcs 
   );
   assert.deepEqual([...hidden].sort(), ['n8', 'p3']);
 });
+
+test('tile rule: positions a hair off whole units (blended) still stand on the centre, so the same actor stays hidden every frame', () => {
+  // Session 8: me and p1277 stood on one tile; our blended position for me read 698431.9999999999 on some
+  // frames, so me let the tile go and p1277 showed, then hid again, many times a second.
+  const tile = (x: number, y: number) => {
+    const hidden = tileHiddenActors(
+      [
+        { key: 'me', npcId: -1, x, y },
+        { key: 'p1277', npcId: -1, x: 1378240, y: 698432 },
+      ],
+      info,
+    );
+    return [...hidden];
+  };
+  assert.deepEqual(tile(1378240, 698432), ['p1277']);
+  assert.deepEqual(tile(1378239.9999999998, 698431.9999999999), ['p1277']);
+  assert.deepEqual(tile(1378240.0000000002, 698432.0000000001), ['p1277']);
+  // Walking (well off the centre): nothing taken.
+  assert.deepEqual(tile(1378240, 698420), []);
+});

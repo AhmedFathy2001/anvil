@@ -49,7 +49,7 @@ import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
-import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
+import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
@@ -96,6 +96,10 @@ export interface Playback {
    * `ms`, so a preset seeks and exports the same way every time.
    */
   actorsAt(ms: number): ActorPoint[];
+  /** Who the recording player was fighting at `ms` (the last NPC they hit, held a while), or null. */
+  opponentAt(ms: number): string | null;
+  /** One actor at replay time `ms`, as actorsAt has it (null when not in the scene then). */
+  actorAt(key: string, ms: number): ActorPoint | null;
   follow(key: string | null): void;
   update(ms?: number): void;
   /**
@@ -249,12 +253,15 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const img = f ? art.text(font, text, rgb) : null;
     return f && img ? { img, ascent: f.ascent, width: f.width(text) } : null;
   };
-  const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.type(type)?.displayCycles ?? 70) * CYCLE_MS);
+  const hitsOf = () => buildHits(replay.frames as unknown[][], tl.times, (type) => (art.baseType(type)?.displayCycles ?? 70) * CYCLE_MS, (type) => art.baseType(type)?.replace ?? -1);
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
   let plugins = pluginOverlays(replay.frames as unknown[][]);
   let pluginTypes = plugins ? overlayTypes(cache) : null;
   let pluginsOn = true;
+  // Player Indicators' friends chat rank and clan title icons (prefetchPlayerIndicators fetched them).
+  const ranks = new RankIcons(cache, (id) => art.sprite(id));
+  const rankIcon: OverlayWorld['rankIcon'] = (kind, id) => ranks.icon(kind, id);
 
   // --- models and poses ----------------------------------------------------------------------------
   const looksOf = new Map<string, PlayerLooks | null>();
@@ -729,7 +736,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins.at(tick),
       tl.planes[tick] ?? view.plane,
       list,
-      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText },
+      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon },
       plugins.frame(tick),
     );
   };
@@ -744,7 +751,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const tick = tickAt(tl.times, ms);
     const pt = plugins.at(tick);
     const look = pt.settings.look;
-    const world = { worldToScene: (x: number, y: number, p: number) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText };
+    const world = { worldToScene: (x: number, y: number, p: number) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon };
     // Opponent Information's opponent, unless the game's boss hud shows it.
     const cfg = pt.settings.opponent;
     let opponent: Opponent | null = null;
@@ -790,7 +797,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const camPos = new THREE.Vector3().setFromMatrixPosition(cam.matrixWorld);
     const byKey = new Map<string, typeof hits>();
     for (const hit of hits) {
-      if (hit.start > ms || ms - hit.start > 300 * CYCLE_MS) continue;
+      if (hit.start > ms || ms >= hit.end) continue;
       const list = byKey.get(hit.key);
       if (list) list.push(hit);
       else byKey.set(hit.key, [hit]);
@@ -1038,6 +1045,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
+    opponentAt: (ms) => opponentAt(hits, ms),
+    actorAt(key, ms) {
+      const track = tl.tracks.get(key);
+      if (!track) return null;
+      const tick = tickAt(tl.times, ms);
+      const shown = meTile;
+      meTile = meTileAt(ms, tick);
+      const st = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
+      const ok = !!st && inBounds(st.x, st.y);
+      meTile = shown;
+      if (!st || !ok) return null;
+      const p = renderer.worldToScene(st.x, st.y, st.plane);
+      return { key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) };
+    },
     actorsAt(ms) {
       // Presets ask for the same few moments many times a frame (smoothing samples, blends).
       const hit = pointsCache.get(ms);

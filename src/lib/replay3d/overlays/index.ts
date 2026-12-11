@@ -8,10 +8,12 @@ import { hpHudTimeline, monsterHpTimeline } from './health';
 import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
+import { playersTimeline } from './players';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
 export { HealthBars, opponentAt, prefetchHealthBars } from './health';
+export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
 export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';
 
@@ -22,7 +24,7 @@ export interface PluginOverlays {
   trueTiles(i: number): ReadonlyMap<string, [number, number]>;
   paint: typeof paintPluginOverlays;
   paintOpponent: typeof paintOpponentInfo;
-  /** The instance, Monster HP's health per NPC and the boss hud on tick `i`. */
+  /** The instance, Monster HP's health per NPC, the boss hud and Player Indicators' players on tick `i`. */
   frame(i: number): OverlayFrame;
   /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
   lastBar(key: string, i: number): [number, number] | null;
@@ -38,6 +40,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let instances: ReturnType<typeof instancesByTick> | null = null;
   let hud: ReturnType<typeof hpHudTimeline> | null = null;
   let hp: ReturnType<typeof monsterHpTimeline> | null = null;
+  let players: ReturnType<typeof playersTimeline> | null = null;
   let pngs: Map<string, string> | null = null;
   const decoded = new Map<string, HTMLImageElement | null>();
   const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
@@ -68,7 +71,8 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       hud ??= hpHudTimeline(frames);
       // Monster HP's per-NPC memory only when a tick asks for it with the plugin on.
       if (!hp && tl[k].settings.monsterHp) hp = monsterHpTimeline(frames);
-      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null };
+      if (!players && tl[k].settings.players) players = playersTimeline(frames);
+      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null };
     },
     lastBar(key, i) {
       for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {

@@ -70,11 +70,18 @@ export function isDiscordPostType(v: unknown): v is DiscordPostType {
   return typeof v === 'string' && BY_KEY.has(v);
 }
 
-/** Who a post @mentions: nobody, the clan's member role, or the clan's event-player role. */
-export type PingChoice = 'none' | 'members' | 'players';
+/**
+ * Who a post @mentions: nobody, the clan's member role, the clan's event-player role, or any other
+ * role in the clan's own server (`role:<id>`).
+ */
+export type PingChoice = 'none' | 'members' | 'players' | `role:${string}`;
 const PINGS = new Set<string>(['none', 'members', 'players']);
 export function isPingChoice(v: unknown): v is PingChoice {
-  return typeof v === 'string' && PINGS.has(v);
+  return typeof v === 'string' && (PINGS.has(v) || /^role:\d{5,25}$/.test(v));
+}
+/** The role id a `role:<id>` ping names, else null. */
+export function pingRoleId(choice: PingChoice): string | null {
+  return choice.startsWith('role:') ? choice.slice(5) : null;
 }
 
 /** A clan's defaults for every event. Missing entries mean "as before": on, with the old ping. */
