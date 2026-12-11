@@ -52,7 +52,9 @@ function fromMode(key: EventMode): LabFormat {
     sizeLabel: m.sizeLabel,
     // The lab may always go down to a single tile on a grid: that is the "test one tile" session.
     min: m.square ? 1 : m.min,
-    max: m.max,
+    // A lab grid stays a small square (its size picker lists every N×N); the real create form is
+    // where a host sets a large or rectangular classic grid (lib/gridDims).
+    max: m.square ? Math.min(m.max, 12) : m.max,
     defaultSize: m.default,
     // A ladder is a personal leaderboard first; everything else starts as one team.
     defaultPlacement: m.format === 'ladder' ? 'solo' : 'team',

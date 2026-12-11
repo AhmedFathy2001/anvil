@@ -1,21 +1,26 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 
 import Input from '@/components/Input';
+import Select from '@/components/Select';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
+import { cutGroups } from '@/lib/studio/findMoments';
+import { formatGp } from '@/lib/itemPrices';
+import { LOOT_MIN_CHOICES, LOOT_MIN_DEFAULT, lootShown } from '@/lib/studio/loot';
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
 import { BUILT_MAX, CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
-import { IconButton, primaryBtn, toolBtn } from './ui';
+import MomentFinder, { type FoundStretch } from './MomentFinder';
+import { IconButton, primaryBtn, selectSm, toolBtn } from './ui';
 import { useSequenceDraft } from './useSequenceDraft';
 
 export interface SessionView {
@@ -27,7 +32,8 @@ export interface SessionView {
   live: boolean;
   expiresAt: string;
   spans: [number, number][];
-  moments: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[];
+  /** Loot's amount is its value in gp; rare loot (a pet, raid unique, log item, clue) shows whatever it is worth. */
+  moments: { at: number; kind: ReplayEventKind; label: string; amount: number | null; rare?: boolean }[];
   /** Where the player stood (lib/replaySession sessionAreas); older pages may not send it. */
   areas?: { at: number; region: number }[];
   /** Stretches already cut from it. */
@@ -44,6 +50,38 @@ export function sessionClock(ms: number): string {
 }
 
 const KINDS: ReplayEventKind[] = ['kill', 'death', 'drop', 'level', 'hit'];
+/** Where the loot threshold is remembered (this browser). */
+const LOOT_MIN_KEY = 'anvil.session.lootMin';
+/** The threshold for this visit when storage is blocked. */
+let lootMinHere: number | null = null;
+const lootMinListeners = new Set<() => void>();
+function readLootMin(): number {
+  if (lootMinHere != null) return lootMinHere;
+  try {
+    const v = Number(localStorage.getItem(LOOT_MIN_KEY));
+    return (LOOT_MIN_CHOICES as readonly number[]).includes(v) ? v : LOOT_MIN_DEFAULT;
+  } catch {
+    return LOOT_MIN_DEFAULT;
+  }
+}
+function onLootMin(cb: () => void): () => void {
+  lootMinListeners.add(cb);
+  window.addEventListener('storage', cb);
+  return () => {
+    lootMinListeners.delete(cb);
+    window.removeEventListener('storage', cb);
+  };
+}
+function chooseLootMin(v: number) {
+  try {
+    localStorage.setItem(LOOT_MIN_KEY, String(v));
+    lootMinHere = null;
+  } catch {
+    // Storage blocked: kept for this visit only.
+    lootMinHere = v;
+  }
+  for (const cb of lootMinListeners) cb();
+}
 const SPEEDS = [0.5, 1, 2, 4] as const;
 /** A live session's overview is asked for again this often (new parts, moments, length). */
 const LIVE_POLL_MS = 20_000;
@@ -52,6 +90,8 @@ const LIVE_LAG_MS = 5_000;
 /** Seeking to within this of the end of a live session is "back to live". */
 const LIVE_NEAR_MS = 15_000;
 /** One-click clips: this much up to the playhead. */
+/** What "Open in studio" takes when nothing is marked. */
+const OPEN_DEFAULT_MS = 60_000;
 const QUICK_CLIPS = [
   { ms: 30_000, label: '30 s' },
   { ms: 60_000, label: '1 min' },
@@ -114,10 +154,15 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [marks, setMarks] = useState<Mark[]>([]);
   const [cuts, setCuts] = useState(initial.cuts ?? []);
   const [kinds, setKinds] = useState<Set<ReplayEventKind>>(() => new Set(['kill', 'death', 'drop', 'level']));
+  /** Loot worth less is left out of the list, the timeline and Find moments (rare loot always shows). */
+  const lootMin = useSyncExternalStore(onLootMin, readLootMin, () => LOOT_MIN_DEFAULT);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [sure, setSure] = useState(false);
+  /** Find moments open in the side panel, and what is picked there (shown on the timeline). */
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<FoundStretch[]>([]);
 
   const scenes = useRef<(ViewerScene | null)[]>(SLOTS.map(() => null));
   /** The last seek went backwards (scrubbing back): the stretch before is built too. */
@@ -362,7 +407,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     return () => window.removeEventListener('keydown', onKey);
   }, [clock, userSeek, togglePlay, markIn, markOut]);
 
-  const moments = useMemo(() => session.moments.filter((m) => kinds.has(m.kind)), [session.moments, kinds]);
+  const shown = useMemo(() => session.moments.filter((m) => m.kind !== 'drop' || lootShown(m.amount, m.rare, lootMin)), [session.moments, lootMin]);
+  const moments = useMemo(() => shown.filter((m) => kinds.has(m.kind)), [shown, kinds]);
   const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? session.name : null), [session.areas, dur, session.raid, session.name]);
 
   const back = () => {
@@ -400,33 +446,68 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     }
   };
 
-  /** Every queued mark cut, then one video of them in the studio (the sequence draft it opens with). */
-  const openAll = async () => {
-    if (!marks.length) return;
+  /**
+   * Stretches cut, then one video of them in the studio (the sequence draft it opens with): the
+   * queued marks (a cut each), or the moments picked in Find moments (`shared`: neighbours share a
+   * cut, lib/studio/findMoments cutGroups, each still its own clip, named by its `label`).
+   */
+  const openStretches = async (list: (Mark & { label?: string })[], shared = false) => {
+    if (!list.length) return;
     setMsg(null);
     setBusy(true);
     const name = title.trim() || null;
+    const groups = shared ? cutGroups(list) : list.map((m) => ({ inMs: m.inMs, outMs: m.outMs, parts: [m] }));
     const ids: number[] = [];
-    for (const [i, m] of marks.entries()) {
-      const id = await cut(m, name ? (marks.length > 1 ? `${name} ${i + 1}` : name) : null);
+    for (const [i, g] of groups.entries()) {
+      if (groups.length > 1) setMsg(`Cutting ${i + 1} of ${groups.length}…`);
+      const id = await cut(g, name ? (groups.length > 1 ? `${name} ${i + 1}` : name) : g.parts.length === 1 ? (g.parts[0].label ?? null) : null);
       if (!id) break;
       ids.push(id);
     }
     setBusy(false);
-    if (ids.length !== marks.length) return;
-    const segments: Segment[] = ids.map((id, i) => ({
+    if (ids.length !== groups.length) return;
+    const parts = groups.flatMap((g, gi) => g.parts.map((m) => ({ m, from: g.inMs, id: ids[gi] })));
+    const segments: Segment[] = parts.map(({ m, from, id }, i) => ({
       replayId: id,
-      inMs: 0,
-      outMs: Math.max(600, marks[i].outMs - marks[i].inMs),
+      inMs: Math.max(0, m.inMs - from),
+      outMs: Math.max(600, m.outMs - from),
       effects: [],
       look: DEFAULT_LOOK,
       camera: 'game',
       hud: true,
       transition: i ? 'fade' : 'cut',
-      label: `${session.name}, ${sessionClock(marks[i].inMs)}`,
+      label: m.label ?? `${session.name}, ${sessionClock(m.inMs)}`,
     }));
     setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null });
     router.push(`/replay/${ids[0]}`);
+  };
+
+  /** Every queued mark cut, then one video of them in the studio; nothing marked, the minute up to the playhead (so the button always does something). */
+  const openAll = () => {
+    const t = clock.get();
+    const take = marks.length ? marks : [clampInOut(t - OPEN_DEFAULT_MS, t, dur, 'out')];
+    if (take[0].outMs <= take[0].inMs) return;
+    return openStretches(take);
+  };
+
+  /** The moments picked in Find moments, each cut as a clip of its own into Clips from this session; the keys cut. */
+  const cutEach = async (list: (Mark & { key: string; label: string })[]): Promise<string[]> => {
+    if (!list.length) return [];
+    setBusy(true);
+    const name = title.trim() || null;
+    const done: string[] = [];
+    for (const [i, m] of list.entries()) {
+      setMsg(`Cutting ${i + 1} of ${list.length}…`);
+      const id = await cut(m, name ? (list.length > 1 ? `${name} ${i + 1}` : name) : m.label);
+      if (!id) break;
+      done.push(m.key);
+    }
+    setBusy(false);
+    if (done.length === list.length) {
+      setMsg(`${done.length === 1 ? 'One clip' : `${done.length} clips`} made. ${done.length === 1 ? 'It is' : 'They are'} in Clips from this session.`);
+      setTitle('');
+    }
+    return done;
   };
 
   const del = async () => {
@@ -497,50 +578,84 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         </main>
 
         <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
-          <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
-            {KINDS.map((k) => {
-              const on = kinds.has(k);
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => setKinds((s) => {
-                    const n = new Set(s);
-                    if (on) n.delete(k);
-                    else n.add(k);
-                    return n;
-                  })}
-                  className={`inline-flex h-6 items-center gap-1.5 rounded border px-1.5 text-[11px] ${on ? 'border-gold/50 text-foreground' : 'border-card-border text-text-dim'}`}
-                >
-                  <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: EVENT_COLOURS[k] }} />
-                  {k === 'hit' ? 'Big hits' : EVENT_LABELS[k]}
+          {finding ? (
+            <MomentFinder
+              moments={shown}
+              durationMs={dur}
+              busy={busy}
+              onSeek={userSeek}
+              onClose={() => setFinding(false)}
+              onPicked={setFound}
+              onOpenTogether={(list) => void openStretches(list, true)}
+              onCutEach={cutEach}
+            />
+          ) : (
+            <>
+              <div className="border-b border-card-border p-2">
+                <button type="button" className={`${toolBtn} w-full`} onClick={() => setFinding(true)} disabled={!session.moments.length} data-testid="session-find" title="Proposes stretches worth clipping from the whole session">
+                  <Icon name="sparkle" size={12} />
+                  Find moments to clip
                 </button>
-              );
-            })}
-          </div>
-          <ol className="min-h-0 flex-1 overflow-y-auto p-1">
-            {chapters.length > 1 &&
-              chapters.map((c, i) => (
-                <li key={`c${i}`}>
-                  <button type="button" onClick={() => userSeek(c.from)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-text-muted hover:bg-white/[0.04]">
-                    <Icon name="bookmark" size={10} className="shrink-0 text-gold/70" />
-                    <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                    <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.from)}</span>
-                  </button>
-                </li>
-              ))}
-            {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The timeline still holds the whole session.</li>}
-            {moments.slice(0, 500).map((m, i) => (
-              <li key={i}>
-                <button type="button" onClick={() => userSeek(m.at - 2_000)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04]">
-                  <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: EVENT_COLOURS[m.kind] }} />
-                  <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                  <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(m.at)}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
+              </div>
+              <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
+                {KINDS.map((k) => {
+                  const on = kinds.has(k);
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => setKinds((s) => {
+                        const n = new Set(s);
+                        if (on) n.delete(k);
+                        else n.add(k);
+                        return n;
+                      })}
+                      className={`inline-flex h-6 items-center gap-1.5 rounded border px-1.5 text-[11px] ${on ? 'border-gold/50 text-foreground' : 'border-card-border text-text-dim'}`}
+                    >
+                      <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: EVENT_COLOURS[k] }} />
+                      {k === 'hit' ? 'Big hits' : EVENT_LABELS[k]}
+                    </button>
+                  );
+                })}
+                {kinds.has('drop') && (
+                  <div className="flex w-full items-center gap-2 pt-1 text-[11px] text-text-dim" title="Pets, raid uniques, collection log items and clue scrolls show whatever they are worth">
+                    <span className="shrink-0">Loot worth at least</span>
+                    <Select
+                      ariaLabel="Loot worth at least"
+                      value={String(lootMin)}
+                      onChange={(v) => chooseLootMin(Number(v))}
+                      options={LOOT_MIN_CHOICES.map((c) => ({ value: String(c), label: `${formatGp(c)} gp` }))}
+                      searchable={false}
+                      className={`${selectSm} min-w-0 flex-1`}
+                    />
+                  </div>
+                )}
+              </div>
+              <ol className="min-h-0 flex-1 overflow-y-auto p-1">
+                {chapters.length > 1 &&
+                  chapters.map((c, i) => (
+                    <li key={`c${i}`}>
+                      <button type="button" onClick={() => userSeek(c.from)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-text-muted hover:bg-white/[0.04]">
+                        <Icon name="bookmark" size={10} className="shrink-0 text-gold/70" />
+                        <span className="min-w-0 flex-1 truncate">{c.label}</span>
+                        <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(c.from)}</span>
+                      </button>
+                    </li>
+                  ))}
+                {moments.length === 0 && <li className="px-2 py-3 text-[11px] text-text-dim">No moments of these kinds. The timeline still holds the whole session.</li>}
+                {moments.slice(0, 500).map((m, i) => (
+                  <li key={i}>
+                    <button type="button" onClick={() => userSeek(m.at - 2_000)} className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-white/[0.04]">
+                      <span aria-hidden className="h-2 w-2 shrink-0 rounded-full" style={{ background: EVENT_COLOURS[m.kind] }} />
+                      <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                      <span className="shrink-0 tabular-nums text-[10px] text-text-dim">{sessionClock(m.at)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
           <section className="max-h-[40%] shrink-0 overflow-y-auto border-t border-card-border p-1" aria-label="Clips from this session" data-testid="session-cuts">
             <h2 className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">Clips from this session</h2>
             {cuts.length === 0 && <p className="px-2 pb-2 text-[11px] text-text-dim">None yet. Clip the last 30 s, 1 or 2 min from the playhead, or mark in and out.</p>}
@@ -563,7 +678,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       </div>
 
       <footer className="shrink-0 border-t border-card-border bg-brown-dark px-3 pb-3 pt-2">
-        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
+        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} found={found} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
@@ -633,9 +748,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </span>
             ))}
             <Input aria-label="Name for the clip" placeholder="Name it (optional)" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} className="h-8 w-40 px-2 py-0 text-xs" />
-            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy || !marks.length} title={marks.length ? undefined : 'Mark in and out first'} data-testid="session-open">
+            <button type="button" className={primaryBtn} onClick={openAll} disabled={busy} title={marks.length ? undefined : 'Opens the last minute; mark in and out to pick a stretch'} data-testid="session-open">
               <Icon name="scissors" size={13} />
-              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : 'Open in studio'}
+              {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : marks.length ? 'Open in studio' : 'Open last minute in studio'}
             </button>
           </div>
         </div>
@@ -674,6 +789,7 @@ function Timeline({
   chapters,
   moments,
   marks,
+  found,
   pendingIn,
   loaded,
   onSeek,
@@ -685,6 +801,8 @@ function Timeline({
   chapters: Chapter[];
   moments: SessionView['moments'];
   marks: Mark[];
+  /** Picked in Find moments. */
+  found: Mark[];
   pendingIn: number | null;
   loaded: Slot[];
   onSeek: (ms: number) => void;
@@ -746,6 +864,9 @@ function Timeline({
       <span aria-hidden className="absolute bottom-4 left-0 top-6 bg-gold/25" style={{ width: pct(t) }} />
       {marks.map((m, i) => (
         <span key={i} aria-hidden className="absolute bottom-0 top-4 border-x-2 border-gold bg-gold/15" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} />
+      ))}
+      {found.map((m, i) => (
+        <span key={`f${i}`} aria-hidden className="absolute bottom-0 top-4 border-x border-dashed border-gold/70 bg-gold/10" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} data-testid="session-found" />
       ))}
       {pendingIn != null && <span aria-hidden className="absolute bottom-0 top-4 w-0.5 bg-gold" style={{ left: pct(pendingIn) }} />}
       {moments.map((m, i) => (

@@ -188,6 +188,7 @@ export default function LabBoardPanel({
           format={event.format}
           tiles={tiles}
           boardSize={event.boardSize}
+          boardCols={event.boardCols}
           completions={shownCompletions}
           teams={team ? [team] : teams}
           activeTeamId={team?.id}

@@ -33,6 +33,7 @@ import EventApiHost from '@/components/EventApiHost';
 import { areEventRostersFinal } from '@/lib/eventReadiness';
 import { withSearchText } from '@/lib/tileSearchText';
 import { startingStatsFor } from '@/lib/startingStats';
+import { loadFleets } from '@/lib/gameModes/battleshipDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -86,7 +87,7 @@ export default async function MyTeamPage({
   // While the draft is live: captains get the live pick board; everyone else waits.
   if (event.draftStatus === 'active' || event.draftStatus === 'paused') {
     return (
-      <div className={membership.isCaptain ? 'max-w-6xl mx-auto' : undefined}>
+      <div>
         {apiHost}
         {/* Asking is a player's action and answering is a manager's, and this team page is the one
           screen both of them already open — so the card carries both halves and renders neither
@@ -166,6 +167,9 @@ export default async function MyTeamPage({
   // Reveal-policy events (lib/eventRules): only revealed tiles ever reach the client, even for
   // staff viewing their own team.
   // A race hiding the tiles past each team's next step (lib/raceHideAhead): this team's view.
+  // Battleship before the start: the team's fleet is the one chore, so the hub says where it stands.
+  const battleship = parseEventRules(event.rules).battleship;
+  const fleetPlaced = battleship && !eventStarted ? (await loadFleets(event.id)).some((f) => f.teamId === tId) : null;
   const eventTiles = boardHidden ? [] : await maskRaceTilesForTeams(event, [tId], visibleTiles(parseEventRules(event.rules), allEventTiles));
   // Attach each player's owner so MyTeamClient can roll a person's accounts into one contributor
   // for MVP + team size when the event is 'per-person' scored (no-op at maxAccounts=1).
@@ -242,6 +246,30 @@ export default async function MyTeamPage({
                 >
                   Open the war room &rarr;
                 </ClanLink>
+              </div>
+            )}
+            {battleship && !eventStarted && (
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gold/30 bg-gold/10 p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-gold">{fleetPlaced ? 'Your fleet is placed' : 'Place your fleet'}</p>
+                  <p className="text-sm text-text-muted">
+                    {battleship.placement === 'random'
+                      ? 'This event places every fleet at random. Nothing to do.'
+                      : membership.isCaptain
+                        ? fleetPlaced
+                          ? 'You can still move it until the event starts. Rivals never see it.'
+                          : 'Hide your ships on the board, or let one tap place them at random. A fleet not placed by the start goes down at random.'
+                        : 'Teammates can drag ships to suggest a layout; the captain locks it in. It locks when the event starts.'}
+                  </p>
+                </div>
+                {battleship.placement !== 'random' && (
+                  <ClanLink
+                    href={`/events/${event.id}#battleship-title`}
+                    className="inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-gold/30 bg-gold/20 px-4 text-sm font-semibold text-gold transition-colors hover:bg-gold/30"
+                  >
+                    {membership.isCaptain && !fleetPlaced ? 'Open placement' : 'See the fleet'}
+                  </ClanLink>
+                )}
               </div>
             )}
             {shape.answered > 0 && (

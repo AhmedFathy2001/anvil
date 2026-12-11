@@ -16,6 +16,7 @@ import { startDueWeeklies } from '@/lib/weeklyStart';
 import { log } from '@/lib/logger';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { rollWeeklySeries } from '@/lib/weeklyRepeat';
+import { pollTick } from '@/lib/clanPollsDb';
 
 const CRON_SECRET = process.env.CRON_SECRET;
 
@@ -109,6 +110,10 @@ export async function GET(request: Request) {
   // After the settle pass, so the results and prizes of the old week land before the new week opens.
   const rolled = await rollWeeklySeries();
   if (rolled > 0) log.info('weekly-cron.repeat', { started: rolled });
+
+  // Clan polls (lib/clanPollsDb): winner's-pick rounds, Discord votes read, due polls decided and
+  // their competitions set up. After the settle pass, so a winner's pick sees the posted results.
+  await pollTick().catch((err) => log.warn('weekly-cron.polls-failed', {}, err));
 
   // Process active competitions
   const activeComps = allComps.filter((c) => c.status === 'active');

@@ -1,3 +1,4 @@
+import { gridCorner, gridDims } from '@/lib/gridDims';
 import { maskRaceTilesForTeams } from '@/lib/raceHideAheadDb';
 import { asc, eq, inArray } from 'drizzle-orm';
 
@@ -34,7 +35,7 @@ function teamColor(raw: string | null | undefined, i: number): string {
   return raw && /^#[0-9a-f]{6}$/i.test(raw.trim()) ? raw.trim() : FALLBACK_TEAM[i % FALLBACK_TEAM.length];
 }
 
-/** The most cells the mini board draws: a 10×10 at most, or the first 25 of a list board. */
+/** The most cells the mini board draws: a grid's top-left 10 by 10 at most, or the first 25 of a list board. */
 const MAX_SQUARE = 10;
 const LIST_CELLS = 25;
 
@@ -96,8 +97,10 @@ async function load(_request: Request, { params }: { params: Promise<{ eventId: 
   }
 
   const square = event.format === 'bingo' && event.scoringMode !== 'points' && event.boardSize > 0;
-  const cols = square ? Math.min(MAX_SQUARE, event.boardSize) : 5;
-  const cellTiles = shown.slice(0, square ? cols * cols : LIST_CELLS);
+  // A grid of any shape (lib/gridDims): its top-left corner, at most 10 by 10, so the rows line up.
+  const corner = square ? gridCorner(shown, gridDims(event), MAX_SQUARE, MAX_SQUARE) : null;
+  const cols = corner ? corner.cols : 5;
+  const cellTiles = corner ? corner.tiles : shown.slice(0, LIST_CELLS);
   const iconBox = cols > 7 ? 40 : 56;
 
   const stage = eventStage(event);

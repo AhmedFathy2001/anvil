@@ -2,7 +2,7 @@
  * Sound effects and music for one replay, out of the split cache: fetches the groups a replay plays
  * (index 4 effects, index 6 tracks, and those indexes' reference tables), then decodes and renders
  * each id once and keeps the result. An id that is missing or won't decode is null (and stays null):
- * the replay plays on without it.
+ * the replay plays on without it. One not fetched yet is null for now and asked for again.
  */
 import { IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
@@ -15,6 +15,10 @@ export const AUDIO_IDX = { EFFECTS: 4, MUSIC: 6 } as const;
 /** Most distinct effects a replay may fetch, and tracks (the rest stay silent). */
 export const BANK_EFFECTS_MAX = 600;
 export const BANK_TRACKS_MAX = 24;
+
+/** Most of a frame's idle time music rendering takes in one go (ms), and the longest it waits for idle time. */
+const MUSIC_SLICE_MS = 4;
+const MUSIC_IDLE_WAIT_MS = 200;
 
 /**
  * Rendered tracks shared by every bank on the page: the session player builds a new cache (and bank)
@@ -110,7 +114,8 @@ export class SoundBank {
     }
     const song = this.song(id);
     const pcm = song && song.events.length ? renderSong(song) : null;
-    this.music.set(id, pcm);
+    // Not fetched yet: asked again later, not remembered as silent.
+    if (pcm || this.cache.store.has(AUDIO_IDX.MUSIC, id)) this.music.set(id, pcm);
     if (pcm) keepShared(id, pcm);
     return pcm;
   }
@@ -131,7 +136,7 @@ export class SoundBank {
       p = other.then((pcm) => (pcm ? pcm : this.renderLater(id)));
       this.pending.set(id, p);
       void p.then((pcm) => {
-        this.music.set(id, pcm);
+        if (pcm || this.cache.store.has(AUDIO_IDX.MUSIC, id)) this.music.set(id, pcm);
         this.pending.delete(id);
       });
       return p;
@@ -146,23 +151,44 @@ export class SoundBank {
     return p;
   }
 
-  /** Renders track `id` a slice at a time between frames, into this bank. */
-  private renderLater(id: number): Promise<MusicPcm | null> {
+  /**
+   * Renders track `id` a slice at a time between frames, into this bank. Its group is fetched first
+   * when it hasn't come yet: the player asks for the track it reaches as soon as sound is on, which
+   * can be before the replay's sounds have arrived (a track asked for then was once kept as silent
+   * for good, so the opening music never played).
+   */
+  private async renderLater(id: number): Promise<MusicPcm | null> {
+    if (!this.cache.store.has(AUDIO_IDX.MUSIC, id)) {
+      try {
+        await this.cache.store.fetchGroups(SoundBank.refs({ effects: [], tracks: [id] }));
+      } catch {
+        // Offline or refused: silent this time, asked again later.
+      }
+      if (!this.cache.store.has(AUDIO_IDX.MUSIC, id)) {
+        this.pending.delete(id);
+        return null;
+      }
+    }
     return new Promise<MusicPcm | null>((resolve) => {
       const song = this.song(id);
       if (!song || !song.events.length) {
         this.music.set(id, null);
+        this.pending.delete(id);
         resolve(null);
         return;
       }
       const job = startRender(song);
-      const tick = () => {
-        if (job.step(8)) {
+      // In the page's idle time between frames, a few ms at a time: back to back 8 ms slices kept the
+      // main thread busy for seconds while a track rendered, and the scene dropped frames meanwhile.
+      const tick = (idle?: IdleDeadline) => {
+        const budget = idle ? Math.max(1, Math.min(MUSIC_SLICE_MS, idle.timeRemaining())) : MUSIC_SLICE_MS;
+        if (job.step(budget)) {
           const pcm = job.result();
           this.music.set(id, pcm);
           this.pending.delete(id);
           resolve(pcm);
-        } else setTimeout(tick, 0);
+        } else if (typeof requestIdleCallback === 'function') requestIdleCallback(tick, { timeout: MUSIC_IDLE_WAIT_MS });
+        else setTimeout(tick, 16);
       };
       tick();
     });

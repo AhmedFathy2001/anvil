@@ -10,12 +10,13 @@ import NumberInput from '@/components/NumberInput';
 import { clanFetch } from '@/lib/clanFetch';
 import { parseEventRules } from '@/lib/eventRules';
 import { DEFAULT_ELIMINATION, type EliminationKnockedOut, type EliminationRules } from '@/lib/gameModes/rules';
-import { ELIMINATION_MAX_ROUNDS, cutPlan, effectiveCuts, eliminationLengthHours, planSentence, teamsPerRound, tilesPerRoundCounts } from '@/lib/gameModes/elimination';
+import { ELIMINATION_MAX_ROUNDS, cutPlan, cutPlanForRounds, effectiveCuts, eliminationLengthHours, planSentence, roundChoices, teamsPerRound, tilesPerRoundCounts } from '@/lib/gameModes/elimination';
 import type { Event } from '@/lib/types';
 
 /**
- * Elimination (rules.elimination, lib/gameModes/elimination). Up front: how long a round is and what
- * happens to knocked-out players. Under More: tiles per round, the cut plan (worked out from the team
+ * Elimination (rules.elimination, lib/gameModes/elimination), the mockup's "Rounds" card. Up front:
+ * how many rounds, how long each is, what happens to knocked-out players, and the cut plan round by
+ * round. Under More: tiles per round, the cut plan (worked out from the team
  * count, editable per round), the draft window and the undo window. The defaults play well untouched.
  *
  * The round length, tiles per round and cut plan are fixed when the event starts (the schedule is
@@ -86,20 +87,35 @@ export default function EliminationSettingsPanel({ event, tiles }: { event: Even
     }
   }
 
+  const autoRounds = cutPlan(teamCount).length + 1;
+  const pickRounds = (n: number) => set({ cuts: n === autoRounds ? [] : cutPlanForRounds(teamCount, n) });
+
   const hourOptions = [6, 8, 12].includes(rules.roundHours) ? [6, 8, 12] : [6, 8, 12, rules.roundHours].sort((a, b) => a - b);
 
   return (
     <SettingsCard
       id="elimination"
-      title="How it plays"
+      title="Rounds"
       description={
         <>
-          Rounds of a few tiles each. At every cut the bottom teams go out; the last round is the final. The plan is worked
-          out from your team count.
+          Rounds of a few tiles each. At every cut the bottom teams go out; the last round is the final. The cut plan is worked
+          out from the team count. Change any round by hand under More.
         </>
       }
       flush
     >
+      {teamCount > 3 && (
+        <SettingRow title="Rounds" hint={rules.cuts.length ? 'Your own plan.' : `${autoRounds} suits ${teamCount} teams.`}>
+          <Segmented
+            label="Rounds"
+            value={String(rounds)}
+            options={(roundChoices(teamCount).includes(rounds) ? roundChoices(teamCount) : [...roundChoices(teamCount), rounds].sort((a, b) => a - b)).map((n) => ({ value: String(n), label: String(n) }))}
+            onChange={(v) => pickRounds(Number(v))}
+            disabled={started}
+            showHint={false}
+          />
+        </SettingRow>
+      )}
       <SettingRow title="Round length" hint={teamCount >= 2 ? `About ${eliminationLengthHours(teamCount, rules)} hours start to finish.` : undefined}>
         <Segmented
           label="Round length"
@@ -124,7 +140,21 @@ export default function EliminationSettingsPanel({ event, tiles }: { event: Even
       </SettingRow>
 
       <div className="border-t border-card-border/70 px-5 py-3">
-        <p className="text-[13px] text-foreground/85">{teamCount >= 2 ? planSentence(teamCount, cuts) : 'The cut plan appears once the event has at least 2 teams.'}</p>
+        <p className="text-[13px] text-foreground/85">{teamCount >= 2 ? `Cut plan for ${planSentence(teamCount, cuts)}` : 'The cut plan appears once the event has at least 2 teams.'}</p>
+        {teamCount >= 2 && (
+          <ol aria-label="Cut plan" className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            {per.map((n, i) => {
+              const last = i === per.length - 1;
+              return (
+                <li key={i} className={`min-w-[4.5rem] flex-1 rounded-md border px-2 py-1.5 text-center text-[11px] leading-snug ${last ? 'border-gold/50 bg-gold/10' : 'border-card-border bg-brown-dark'}`}>
+                  <div className="font-extrabold text-foreground">{last ? 'Final' : `R${i + 1}`}</div>
+                  <div className="text-foreground/85">{n} teams</div>
+                  <div className={last ? 'text-gold' : 'text-[#ff9a85]'}>{last ? 'Winner' : `${cuts[i]} out`}</div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
         <button
           type="button"
           aria-expanded={more}
@@ -144,7 +174,7 @@ export default function EliminationSettingsPanel({ event, tiles }: { event: Even
             <NumberInput value={rules.tilesPerRound} min={1} max={20} onChange={(n) => set({ tilesPerRound: n })} disabled={started} className="w-24" aria-label="Tiles per round" />
           </SettingRow>
           <SettingRow
-            title="Cut plan"
+            title="Change a round by hand"
             hint={custom ? 'Your own plan. Teams out after each round; the last round is the final.' : 'Worked out from the team count: about a quarter go out each round, down to a final of 2.'}
             stack
           >

@@ -1,4 +1,5 @@
 import { modeKeyFor } from '@/lib/eventModes';
+import { gridDims, gridLabel } from '@/lib/gridDims';
 
 export function cn(...classes: (string | false | null | undefined)[]): string {
   return classes.filter(Boolean).join(' ');
@@ -88,20 +89,22 @@ export function isLadderFormat(format: string | null | undefined): boolean {
 
 /**
  * Total tiles for an event, accounting for all three shapes:
- *   • classic bingo (bingo + tiles) → a square N×N grid → N²
+ *   • classic bingo (bingo + tiles) → a grid, cols × rows (lib/gridDims)
  *   • Point Hunt (bingo + points) → an arbitrary task list → N
  *   • tile race (tilerace)           → a linear track       → N
- * `boardSize` is N. Only classic squares it.
+ * `boardSize` is N, or a grid's rows; `boardCols` a grid's columns (null = square).
  */
 export function eventTileCount(
   format: string | null | undefined,
   scoringMode: string | null | undefined,
   boardSize: number,
+  boardCols?: number | null,
 ): number {
   if (isTileRaceFormat(format)) return boardSize;
   if (isLadderFormat(format)) return boardSize; // dynamic task list, like points
   if (isPointsMode(scoringMode)) return boardSize;
-  return boardSize * boardSize;
+  const { cols, rows } = gridDims({ boardSize, boardCols });
+  return cols * rows;
 }
 
 /** Short mode label for badges/headers. Pass the event's rules JSON to name reveal modes. */
@@ -135,13 +138,15 @@ export function eventNoun(format: string | null | undefined): 'bingo' | 'race' |
   return 'bingo';
 }
 
-/** Compact shape badge, e.g. "5×5", "Race of 12", "Leagues of 30", "Showdown of 12". */
+/** Compact shape badge, e.g. "5×5", "7×4" (columns × rows), "Race of 12", "Leagues of 30", "Showdown of 12". */
 export function eventShapeBadge(
   format: string | null | undefined,
   scoringMode: string | null | undefined,
   /** Null on a PUBLIC view of a board the host hasn't revealed: its size is part of what is hidden. */
   boardSize: number | null,
   rules?: string | null,
+  /** A classic grid's columns (events.board_cols); null/absent = square. */
+  boardCols?: number | null,
 ): string {
   const key = modeKeyFor(format, scoringMode, rules);
   if (boardSize == null) {
@@ -149,7 +154,7 @@ export function eventShapeBadge(
     if (key === 'race') return 'Race';
     return eventModeLabel(format, scoringMode, rules);
   }
-  if (key === 'classic') return `${boardSize}×${boardSize}`;
+  if (key === 'classic') return gridLabel(gridDims({ boardSize, boardCols }));
   if (key === 'race') return `Race of ${boardSize}`;
   return `${eventModeLabel(format, scoringMode, rules)} of ${boardSize}`;
 }

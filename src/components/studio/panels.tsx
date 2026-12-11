@@ -21,12 +21,14 @@ export interface CameraChoice {
 
 export function cameraChoices(hasRecorded: boolean, hasPath = false): CameraChoice[] {
   const list: CameraChoice[] = [
-    { value: 'game', label: hasRecorded ? 'Your view' : 'Game camera', hint: hasRecorded ? 'The camera as you had it in game' : 'Turn it yourself in the viewport' },
-    { value: 'follow', label: PRESET_LABELS.follow, hint: 'Close behind you' },
-    { value: 'pullOut', label: PRESET_LABELS.pullOut, hint: 'Starts close, rises away' },
-    { value: 'wide', label: PRESET_LABELS.wide, hint: 'You and everyone near you' },
-    { value: 'pushIn', label: PRESET_LABELS.pushIn, hint: 'Creeps in on you' },
-    { value: 'orbit', label: PRESET_LABELS.orbit, hint: 'Circles round you' },
+    { value: 'game', label: hasRecorded ? 'Your view' : 'Game camera', hint: hasRecorded ? 'The camera as the player had it in game' : 'Turn it yourself in the viewport' },
+    { value: 'follow', label: PRESET_LABELS.follow, hint: 'Behind and above, the fight ahead' },
+    { value: 'shoulder', label: PRESET_LABELS.shoulder, hint: 'Close over the shoulder, looking at who they fight' },
+    { value: 'boss', label: PRESET_LABELS.boss, hint: 'From the side: them and the boss, both whole' },
+    { value: 'wide', label: PRESET_LABELS.wide, hint: 'High on one side: everyone round them' },
+    { value: 'topDown', label: PRESET_LABELS.topDown, hint: 'Straight down, north up: where everyone stands' },
+    { value: 'orbit', label: PRESET_LABELS.orbit, hint: 'Circles slowly round them' },
+    { value: 'low', label: PRESET_LABELS.low, hint: 'Low and close, looking up: dramatic' },
   ];
   if (hasPath) list.push({ value: 'path', label: 'Your camera path', hint: 'The move you recorded with the cinematic camera' });
   return list;

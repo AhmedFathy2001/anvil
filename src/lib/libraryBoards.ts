@@ -248,6 +248,10 @@ export async function publishFromEvent(
   const m = cleanMeta(meta);
   if (!m.title) throw new Error('Give the board a name.');
   const mode = modeKeyFor(event.format, event.scoringMode, event.rules);
+  // The library keeps a classic grid as one side length, so it holds square grids only (lib/gridDims).
+  if (mode === 'classic' && event.boardCols != null && event.boardCols !== event.boardSize) {
+    throw new Error('The board library holds square grids only. Make the board square to share it.');
+  }
   const now = nowIso();
   const [row] = await db
     .insert(libraryBoards)

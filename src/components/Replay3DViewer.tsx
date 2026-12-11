@@ -44,6 +44,8 @@ const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
  */
 let shared: { key: string; store: FlatStore | null; replays: Map<string, Replay3D> } | null = null;
 const SHARED_REPLAYS_MAX = 6;
+/** How many other places' maps are fetched at once while a replay loads (nearest the start first). */
+const AREAS_AT_ONCE = 2;
 const sharedFor = (key: string) => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
 
 /** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
@@ -90,6 +92,7 @@ export default function Replay3DViewer({
   onScene,
   pointer,
   frameAspect,
+  fillFrame = false,
   idle = false,
   shareKey,
   startAt,
@@ -122,6 +125,11 @@ export default function Replay3DViewer({
    * shape would (the studio's 9:16 and 1:1). Default: the whole view.
    */
   frameAspect?: number;
+  /**
+   * Fill that box with the scene instead (the studio's filled 9:16 and 1:1, studio/reel.ts): no client
+   * fitted in it, the page drives the camera.
+   */
+  fillFrame?: boolean;
   /** Built ahead and off screen (the session player's next stretch): drawn once, then not until it is shown. */
   idle?: boolean;
   /** Tries again by itself after a failure that may pass (the connection, the server): this many times, 1 s, 2 s, 4 s… apart. */
@@ -147,6 +155,11 @@ export default function Replay3DViewer({
     if (!el || !shape) return;
     const place = () => {
       const b = boxOfAspect(el.clientWidth, el.clientHeight, frameAspect ?? 0);
+      if (fillFrame) {
+        const r = { x: Math.round(b.x), y: Math.round(b.y), w: Math.max(1, Math.round(b.w)), h: Math.max(1, Math.round(b.h)) };
+        setFrameAt((o) => (o && o.x === r.x && o.y === r.y && o.w === r.w && o.h === r.h ? o : r));
+        return;
+      }
       const f = fitClient(b.w, b.h, shape.client);
       const x = Math.round(b.x + f.x);
       const y = Math.round(b.y + f.y);
@@ -158,7 +171,7 @@ export default function Replay3DViewer({
     const ro = new ResizeObserver(place);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [shape, frameAspect]);
+  }, [shape, frameAspect, fillFrame]);
   const overlayHost = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -311,7 +324,11 @@ export default function Replay3DViewer({
       const at = startRef.current;
       let tick0 = 0;
       if (at != null) while (tick0 + 1 < replay.frames.length && (replay.frames[tick0 + 1][0] as number) <= at) tick0++;
-      const area0 = places.byTick[tick0] ?? 0;
+      // Past the area cap some ticks have no map (never another place's): noted, and if the start is
+      // one of them the nearest place is built first (followAreas hides it there).
+      if (places.capped > 0 && where) problems.reportProblem('scene_area_cap', `over ${lib.SCENE_AREAS_MAX}`, { areas: places.areas.length, ticks: places.capped }, where);
+      const nearest = lib.areasByNearness(places.byTick, places.areas.length, tick0);
+      const area0 = (places.byTick[tick0] ?? 0) >= 0 ? (places.byTick[tick0] ?? 0) : (nearest[0] ?? 0);
       const place0 = places.areas[area0];
       const all = lib.replayNeedsAll(replay.frames, replay.looks);
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
@@ -347,8 +364,8 @@ export default function Replay3DViewer({
       show();
       poll = setInterval(show, 200);
       // Everything is asked for at once: the first place's map (its steps drive the readout), the other
-      // places' maps (most of their models and animations are the first's), the hitsplats, overheads and
-      // the interface. Each is a few round trips that wait on the one before; side by side they overlap
+      // places' maps (most of their models and animations are the first's; a few at a time, nearest the
+      // start first), the hitsplats, overheads and the interface. Each is a few round trips that wait on the one before; side by side they overlap
       // (the store asks for a file once however many want it).
       const [stats] = await Promise.all([
         lib.prefetchScene(cache, needs, {
@@ -358,7 +375,12 @@ export default function Replay3DViewer({
             show();
           },
         }),
-        ...places.areas.filter((a) => a !== place0).map((a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal })),
+        lib.inTurns(
+          nearest.filter((a) => a !== area0).map((a) => places.areas[a]),
+          AREAS_AT_ONCE,
+          (a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal }),
+          abort.signal,
+        ),
         lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal),
         lib.prefetchOverheads(cache, replay.frames, abort.signal),
         hasHud ? lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks }) : null,
@@ -369,7 +391,7 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null);
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {
@@ -628,7 +650,7 @@ export default function Replay3DViewer({
             if (fresh.some((f) => f[5] != null)) {
               // The interface's items, sprites and models: fetched again only when something new shows.
               const hn = hud?.hudNeeds(fresh);
-              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
+              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`, ...(hn.pin ? ['pin'] : [])].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
               if (!fresh2 || fresh2.length) await lib.prefetchHud(cache, fresh, { signal: abort.signal, looks: next.looks });
             }
           }
@@ -712,7 +734,7 @@ export default function Replay3DViewer({
 
   // The client's frame in the view, and its game view in the frame (the whole frame until the replay is in).
   const frameStyle: CSSProperties = frameAt ? { left: frameAt.x, top: frameAt.y, width: frameAt.w, height: frameAt.h } : { inset: 0 };
-  const viewStyle: CSSProperties = shape
+  const viewStyle: CSSProperties = shape && !fillFrame
     ? {
         left: `${(shape.view.x / shape.client[0]) * 100}%`,
         top: `${(shape.view.y / shape.client[1]) * 100}%`,

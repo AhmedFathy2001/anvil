@@ -57,6 +57,26 @@ test('whole interface: drawn as recorded, placed and scaled onto the canvas', ()
   assert.equal(px(1, 1), 255, 'inside the box');
 });
 
+for (const minimapAfter of [false, true])
+test(`an interface model is drawn in its place: what the client draws after it goes over it${minimapAfter ? ' (under the minimap)' : ''}`, () => {
+  // A box, a model, then a box over the model (the raids reward's items over its chest); drawn before the
+  // minimap, the interface is its own layers under it.
+  const w539 = [[3, 0, 0, 4, 4, 0xff0000, 0, 1], [5, 2, 2, 4, 4, 1, 7, -1, 0, 0, 0, 500], [3, 6, 6, 4, 4, 0x00ff00, 0, 1]];
+  const st = applyHudPatch(EMPTY_HUD, (minimapAfter ? { w539, w160: [[0, 12, 12, 4, 4, 1178, 0]], wo: [539, 160], cv: [20, 20] } : { w539, wo: [539], cv: [20, 20] }) as never);
+  const assets = new HudAssets({ store: { holds: () => false } } as never);
+  const pad = 64;
+  const sprite = { width: 4 + 2 * pad, height: 4 + 2 * pad, pixels: new Int32Array((4 + 2 * pad) ** 2).fill(0x0000ff) };
+  (assets as unknown as { widgetModels: unknown }).widgetModels = { sprite: () => sprite };
+  const regions = renderHudRegions({ state: st, xp: [] }, { width: 20, height: 20, scale: 1, tab: 'inventory', assets, place: { x: 0, y: 0 } }, 0);
+  const model = regions.findIndex((r) => r.surface.width === sprite.width);
+  assert.ok(model > 0, 'the model is drawn, after the layer under it');
+  const green = (r: (typeof regions)[number]) => r.surface.data.some((v, i) => i % 4 === 1 && v === 255);
+  const red = (r: (typeof regions)[number]) => r.surface.data.some((v, i) => i % 4 === 0 && v === 255);
+  assert.ok(regions.slice(0, model).some(red), 'the first box under the model');
+  assert.ok(!regions.slice(0, model).some(green), 'the second box not under it');
+  assert.ok(regions.slice(model + 1).some(green), 'the second box over it');
+});
+
 test('a piece the client had not laid out yet (-1, -1) stays where it last drew', () => {
   const bg = [0, 0, 374, 519, 142, 1017, 0];
   let st = applyHudPatch(EMPTY_HUD, { w162: [[3, 5, 5, 0, 0, 0, 0, 0], bg] } as never);

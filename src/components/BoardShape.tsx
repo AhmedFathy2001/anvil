@@ -55,6 +55,7 @@ function Rows({
 export default function BoardShape({
   mode,
   size,
+  cols,
   variant = 'card',
 }: {
   /**
@@ -64,6 +65,8 @@ export default function BoardShape({
    */
   mode: EventMode | 'competition';
   size?: number;
+  /** Classic grid columns when they differ from `size` (the rows). */
+  cols?: number;
   variant?: Variant;
 }) {
   const gap = GAP[variant];
@@ -85,12 +88,18 @@ export default function BoardShape({
   }
 
   if (mode === 'classic') {
-    // Square grid at the real N when it's small enough to read, else a 5x5 stand-in.
-    const n = size && size >= 2 && size <= 6 ? size : 5;
+    // The grid at its real shape when it's small enough to read, else a stand-in of at most 6 a side
+    // that keeps the shape's lean (wide or tall).
+    const rows = size && size >= 2 ? size : 5;
+    const c = cols && cols >= 2 ? cols : rows;
+    const fit = (n: number) => Math.max(2, Math.min(6, n));
+    const scale = Math.max(c, rows) > 6 ? 6 / Math.max(c, rows) : 1;
+    const shownCols = fit(Math.round(c * scale));
+    const shownRows = fit(Math.round(rows * scale));
     return (
-      <div className={`grid ${gap}`} style={{ gridTemplateColumns: `repeat(${n}, min-content)` }}>
-        {Array.from({ length: n * n }, (_, i) => (
-          <Cell key={i} variant={variant} kind={i === 0 || i === n + 1 ? DONE : IDLE} />
+      <div className={`grid ${gap}`} style={{ gridTemplateColumns: `repeat(${shownCols}, min-content)` }}>
+        {Array.from({ length: shownCols * shownRows }, (_, i) => (
+          <Cell key={i} variant={variant} kind={i === 0 || i === shownCols + 1 ? DONE : IDLE} />
         ))}
       </div>
     );

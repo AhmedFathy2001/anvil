@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import AwardMark from '@/components/AwardMark';
 
 import { itemIconUrl } from '@/lib/tileIcons';
 import { formatHours, ordinal, shortNumber, type WrappedPlayer, type WrappedTeam, type WrappedTile } from '@/lib/eventWrappedRules';
@@ -107,12 +108,12 @@ export function PlayerAwards({ p }: { p: WrappedPlayer }) {
     <div className="flex flex-wrap gap-2">
       {p.awards.map((a) => (
         <span key={a.title} className="rounded-full border border-gold/60 bg-gold/10 px-3 py-1 text-sm text-gold">
-          {a.emoji} {a.title} <span className="text-text-muted">· {a.valueLabel}</span>
+          <AwardMark award={a} size={18} className="mr-1 inline-block align-text-bottom" />{a.title}, <span className="text-text-muted">{a.valueLabel}</span>
         </span>
       ))}
       {p.runnerUp.map((a) => (
         <span key={a.title} className="rounded-full border border-card-border px-3 py-1 text-sm text-text-muted">
-          {ordinal(a.place)} for {a.emoji} {a.title} <span className="opacity-70">· {a.valueLabel}</span>
+          {ordinal(a.place)} for <AwardMark award={a} size={18} className="mx-0.5 inline-block align-text-bottom" />{a.title}, <span className="opacity-70">{a.valueLabel}</span>
         </span>
       ))}
     </div>
@@ -205,7 +206,7 @@ export function TeamFacts({ t }: { t: WrappedTeam }) {
         <div className="flex flex-wrap gap-2">
           {t.awards.map((a) => (
             <span key={`${a.title}-${a.winner}`} className="rounded-full border border-gold/60 bg-gold/10 px-3 py-1 text-sm text-gold">
-              {a.emoji} {a.title} <span className="text-text-muted">· {a.winner}</span>
+              <AwardMark award={a} size={18} className="mr-1 inline-block align-text-bottom" />{a.title}, <span className="text-text-muted">{a.winner}</span>
             </span>
           ))}
         </div>

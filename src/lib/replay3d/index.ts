@@ -16,6 +16,7 @@ import type { InstanceTemplate } from './instance';
 import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
 import { ReplayRenderer } from './three/ReplayRenderer';
+import { replacedSlots } from './three/dynamicLocs';
 import { buildSceneGeometry, buildSceneGeometrySteps, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
@@ -28,7 +29,7 @@ export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorS
 export { drawOverheads, hasOverheads, OVERHEAD, prefetchHitsplats, prefetchOverheads } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
 export { parseInstance, type InstanceTemplate } from './instance';
-export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
+export { areasByNearness, inTurns, lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, SCENE_AREAS_MAX, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
@@ -56,6 +57,8 @@ export interface Replay3DView {
   plane: number;
   /** Where each texture sits in the map's texture array (for building the map again). */
   layerOf: Parameters<typeof buildSceneGeometry>[3];
+  /** Map loc slots the replay's own locs take at some tick (kept apart from the map mesh: three/dynamicLocs). */
+  replaced?: ReadonlySet<string>;
 }
 
 /** Every texture whose sprites were fetched (prefetch fetched those the scene and its models use). */
@@ -66,13 +69,22 @@ function fetchedTextureIds(cache: ReplayCache): number[] {
 }
 
 /** Builds the map for `bounds` and a renderer on `canvas` showing it. Call after prefetchScene. */
-export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, needs: SceneNeeds, bounds: SceneBounds, instance: InstanceTemplate | null = null): Replay3DView {
+/** `frames`: the replay's (its locs that come and go replace the map's own: replacedSlots). */
+export function mountReplay3D(
+  canvas: HTMLCanvasElement,
+  cache: ReplayCache,
+  needs: SceneNeeds,
+  bounds: SceneBounds,
+  instance: InstanceTemplate | null = null,
+  frames?: readonly (readonly unknown[])[],
+): Replay3DView {
   const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
   cache.setInstance(instance);
-  const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf);
+  const replaced = frames ? replacedSlots(cache, frames) : undefined;
+  const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf, replaced);
   const renderer = new ReplayRenderer(canvas);
   renderer.setMap(map, tex, cache.textures);
-  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf };
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
 }
 
 /**
@@ -82,7 +94,7 @@ export function mountReplay3D(canvas: HTMLCanvasElement, cache: ReplayCache, nee
 export function showInstance(view: Replay3DView, t: InstanceTemplate | null): boolean {
   if ((view.cache.instance?.key ?? null) === (t?.key ?? null)) return false;
   view.cache.setInstance(t);
-  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf);
+  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf, view.replaced);
   view.renderer.replaceMap(view.map);
   return true;
 }
@@ -133,7 +145,9 @@ export function nextPlaceChange(places: { areas: readonly SceneArea[]; byTick: r
  * map is built there, keeping the actors and textures (every area's groups must have been fetched).
  * The next place's map is built ahead, a few milliseconds a frame, once the recording is within
  * BUILD_AHEAD_TICKS of it, so the change itself only swaps the meshes (a CoX room took about a second
- * of frozen picture to build on the spot). Calls `changed` after each rebuild. Returns the unsubscribe.
+ * of frozen picture to build on the spot). A tick with no place (byTick -1: past the area cap) hides
+ * the map rather than show another place's (the viewer notes `scene_area_cap` when it loads such a
+ * replay), and nothing is built for it. Calls `changed` after each rebuild. Returns the unsubscribe.
  */
 export function followAreas(
   view: Replay3DView,
@@ -154,11 +168,13 @@ export function followAreas(
   const ahead = opts.ahead ?? BUILD_AHEAD_TICKS;
   const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
   const schedule = opts.schedule ?? ((run: () => void) => setTimeout(run, 0));
-  const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf));
+  const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf, view.replaced));
   let shownKey = `${shownFirst}:${cache.instance?.key ?? ''}`;
   let next: { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null } | null = null;
   let stopped = false;
   let pumping = false;
+  /** The map hidden (a tick past the area cap); `shownKey` is still what it holds. */
+  let hidden = false;
 
   /** Steps the map built ahead with its own instance in force, until `until` (ms clock) or done. */
   const step = (n: NonNullable<typeof next>, until: number) => {
@@ -195,7 +211,19 @@ export function followAreas(
 
   const unsub = playback.onTick((tick) => {
     const p = placeAt(places, tick);
-    if (!p) return;
+    if (!p) {
+      if (!hidden) {
+        hidden = true;
+        view.renderer.setMapShown(false);
+        changed();
+      }
+      return;
+    }
+    if (hidden) {
+      hidden = false;
+      view.renderer.setMapShown(true);
+      if (p.key === shownKey) changed();
+    }
     if (p.key !== shownKey) {
       let built: BuiltScene | null = null;
       if (next?.key === p.key) {

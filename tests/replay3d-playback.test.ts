@@ -17,7 +17,7 @@ import {
   WALK_STEP,
   type SeqTiming,
 } from '../src/lib/replay3d/actors.ts';
-import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
+import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, prefetchHitsplats, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
 import { FIXTURE_REPLAY } from '../src/lib/replay3d/fixture.ts';
 import { replayNeedsAll, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { BODY_FIND, BODY_REPLACE, bodyRecolours } from '../src/lib/replay3d/playerColours.ts';
@@ -241,9 +241,9 @@ test('new fields: recorded frame places the action, spots rise and wait, overhea
   ] as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
   const tl = buildTimeline(frames, dur, (id) => dur(id === 7 ? 90 : -1), { timing, spotTiming });
   const p = tl.tracks.get('p')!;
-  // Frame 0 at tick 0: it started half that frame's cycle before.
-  assert.equal(p.samples[0]!.animStart, -10);
-  assert.equal(p.samples[1]!.animStart, -10, 'frame 10 a tick later: the same swing');
+  // Frame 0 at tick 0: the server started it on that tick.
+  assert.equal(p.samples[0]!.animStart, 0);
+  assert.equal(p.samples[1]!.animStart, 0, 'frame 10 a tick later: the same swing');
   assert.equal(p.samples[2]!.animStart, 1200 - seqCyclesTo(timings[2067], 2) * 20, 'frame went back: a new swing');
   const at = (ms: number) => actorStateAt(tl, p, ms, timing, spotTiming)!;
   assert.equal(at(100).spots.length, 0, 'the spot waits its 10-cycle delay');
@@ -254,6 +254,15 @@ test('new fields: recorded frame places the action, spots rise and wait, overhea
   assert.equal(at(100).text, 'Hi');
   assert.equal(at(700).prayer, -1);
   assert.equal(at(700).text, null);
+});
+
+test('an action the server restarts every 3 ticks plays from each restart (picking herbs: a 40-cycle first frame)', () => {
+  const pick = seq([40, 6, 7, 6, 7, 6, 6, 6, 6, 3, 4, 3]);
+  const dur = () => (pick.lengths.reduce((a, b) => a + b, 0) + 1) * 20;
+  const frames = [0, 0, 4, 0, 0, 4, 0].map((fr, i) => [i * 600, 0, [N('p', 0, 0, null, [fr], { anim: 2282 })], [], []]) as unknown as [number, number, ReplayActor[], unknown[], unknown[]][];
+  const tl = buildTimeline(frames, dur, undefined, { timing: () => pick });
+  const starts = tl.tracks.get('p')!.samples.map((s) => s!.animStart);
+  assert.deepEqual(starts, [0, 0, 0, 1800, 1800, 1800, 3600]);
 });
 
 test('shots without a source take the attacker on the tile; nobody there, they stay on it', () => {
@@ -299,7 +308,8 @@ test('hits and shots from frames', () => {
       ['a', 1],
       ['b', 0],
       ['a', 2],
-      ['a', 0],
+      // Slot 2 still shows: the client goes on round to 3, not back to the free 0.
+      ['a', 3],
     ],
   );
   const shots = buildShots(frames, [0, 600, 1200]);
@@ -393,4 +403,51 @@ test('moving through a tick: paced to land on the next recorded spot, never earl
   assert.equal(at(300).seq, 824, 'a run pace runs, though the tick caught it walking');
   // The last move ends the walk: it keeps the client's pace and stands once there.
   assert.equal(at(1200 + 590).y, 13.5 * 128 + 64);
+});
+
+test('hitsplat prefetch asks for the configs reference table with the types (no race with the scene prefetch)', async () => {
+  const asked: string[] = [];
+  const cache = {
+    store: { fetchGroups: async (refs: Iterable<readonly [number, number]>) => void asked.push(...[...refs].map(([i, g]) => `${i}/${g}`)), holds: () => false, has: () => false },
+    configArchive: () => {
+      throw new Error('not fetched');
+    },
+    fontMetrics: () => null,
+  } as unknown as Parameters<typeof prefetchHitsplats>[0];
+  await prefetchHitsplats(cache, [16]);
+  assert.ok(asked.includes('255/2') && asked.includes('2/32'), asked.join(' '));
+});
+
+test("hits: slotted as Actor.addHitSplat slots them (round from the last slot, start over when all are free, full actors by opcode 12)", () => {
+  const at = (n: number) => Array.from({ length: n }, (_, i) => i * 600);
+  // Two at once (slots 0, 1); 0 frees, 1 still busy: the next goes round to 2, not back to 0.
+  let frames: unknown[][] = [
+    [0, 0, [], [['a', 1, 1], ['a', 2, 1]], []],
+    [0, 0, [], [['a', 3, 1]], []],
+  ];
+  const ends = (t: number) => (t === 1 ? 1000 : 2000);
+  // Type 1 shows 1 s; type 2 shows 2 s.
+  frames[0][3] = [['a', 1, 1], ['a', 2, 2]];
+  assert.deepEqual(buildHits(frames, [0, 1200], ends).map((h) => h.slot), [0, 1, 2]);
+  // Five at once: the fifth is dropped by default (-1) ...
+  frames = [[0, 0, [], [1, 2, 3, 4, 5].map((n) => ['a', n, 1]), []]];
+  const five = buildHits(frames, [0], 1000);
+  assert.deepEqual(five.map((h) => h.slot), [0, 1, 2, 3]);
+  // ... takes the soonest gone slot with 0, and that splat goes as it comes ...
+  frames = [
+    [0, 0, [], [1, 2, 3].map((n) => ['a', n, 1]), []],
+    [0, 0, [], [['a', 4, 1], ['a', 5, 1]], []],
+  ];
+  const zero = buildHits(frames, at(2), 1000, () => 0);
+  assert.deepEqual(zero.map((h) => h.slot), [0, 1, 2, 3, 0]);
+  assert.equal(zero[0].end, 600);
+  assert.equal(zero[4].end, 1600);
+  // ... and with 1 the smallest amount, only when the new one is bigger.
+  frames = [[0, 0, [], [['a', 9, 1], ['a', 2, 1], ['a', 7, 1], ['a', 8, 1], ['a', 5, 1], ['a', 1, 1]], []]];
+  assert.deepEqual(buildHits(frames, [0], 1000, () => 1).map((h) => [h.amount, h.slot]), [[9, 0], [2, 1], [7, 2], [8, 3], [5, 1]]);
+});
+
+test('hitsplat types: opcode 12 is the full-actor rule', () => {
+  assert.equal(decodeHitsplat(new Int8Array([0])).replace, -1);
+  assert.equal(decodeHitsplat(new Int8Array([12, 1, 0])).replace, 1);
 });

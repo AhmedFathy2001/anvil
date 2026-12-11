@@ -109,6 +109,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ eve
       endDate: event.endDate,
       forceEndedAt: event.forceEndedAt,
       boardSize: event.boardSize,
+      boardCols: event.boardCols,
       format: event.format,
       scoringMode: event.scoringMode,
       mode,

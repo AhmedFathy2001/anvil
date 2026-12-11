@@ -39,7 +39,7 @@ const REF: Record<string, string | undefined> = { tileComplete: 'tileComplete', 
 /** Posts that name the tile they're about (the rest name none). */
 const NAMES_TILE = new Set(['submissions', 'submissionRemoved', 'tileComplete']);
 /** Kinds that are never progress: start/finish framing, the draft, reveals, sign-ups, staff info. */
-const NOT_PROGRESS = new Set(['boardRevealed', 'eventStart', 'rules', 'startHeld', 'standingsRevealed', 'draftStart', 'draftDone', 'reveals', 'signupApproved', 'payouts']);
+const NOT_PROGRESS = new Set(['eventAnnounced', 'gameMode', 'boardRevealed', 'eventStart', 'rules', 'startHeld', 'standingsRevealed', 'draftStart', 'draftDone', 'reveals', 'signupApproved', 'payouts']);
 
 test('every post kind is either progress (gated) or explicitly not progress', () => {
   for (const k of KINDS) assert.ok(PROGRESS_POST_KINDS.has(k) !== NOT_PROGRESS.has(k), `${k}: decide whether it is progress`);

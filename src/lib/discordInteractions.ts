@@ -42,6 +42,8 @@ export const CALLBACK_TYPE = {
   UPDATE_MESSAGE: 7,
   /** Suggestions for the option the member is typing (docs: Autocomplete). */
   AUTOCOMPLETE_RESULT: 8,
+  /** Open the app's Activity for the person who pressed (lib/discordActivity). */
+  LAUNCH_ACTIVITY: 12,
 } as const;
 
 /** Message flags. EPHEMERAL = only the person who ran the command sees it. */
@@ -51,7 +53,7 @@ export const MESSAGE_FLAGS = { EPHEMERAL: 1 << 6 } as const;
 export const COMPONENT_TYPE = { ACTION_ROW: 1, BUTTON: 2, STRING_SELECT: 3 } as const;
 
 /** Button styles. SECONDARY is the grey one — a share button shouldn't shout. */
-export const BUTTON_STYLE = { PRIMARY: 1, SECONDARY: 2 } as const;
+export const BUTTON_STYLE = { PRIMARY: 1, SECONDARY: 2, SUCCESS: 3 } as const;
 
 /** Option types we declare (docs: Application Command Option Type). */
 export const OPTION_TYPE = {
@@ -93,7 +95,8 @@ export interface Interaction {
   token: string;
   guild_id?: string;
   channel_id?: string;
-  member?: { user: InteractionUser; nick?: string | null };
+  /** `roles`: the member's role ids, as Discord sent them with this interaction. */
+  member?: { user: InteractionUser; nick?: string | null; roles?: string[] };
   user?: InteractionUser;
   /** The invoking member's own client language, e.g. `da`, `pt-BR`. Absent on some payloads. */
   locale?: string;
@@ -283,6 +286,7 @@ export interface InteractionResponse {
     components?: ActionRow[];
     /** AUTOCOMPLETE_RESULT only: the suggestions shown as the member types. */
     choices?: { name: string; value: string }[];
+    allowed_mentions?: { parse: string[] };
   };
 }
 

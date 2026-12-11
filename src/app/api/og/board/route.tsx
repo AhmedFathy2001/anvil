@@ -32,6 +32,7 @@ export async function GET(request: Request) {
     format: event.format,
     scoringMode: event.scoringMode,
     boardSize: event.boardSize,
+    boardCols: event.boardCols,
     tiles: shown,
   });
 }

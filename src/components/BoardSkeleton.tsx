@@ -1,12 +1,16 @@
 'use client';
 
-export function BoardSkeleton({ size = 5 }: { size?: number }) {
+/** `size` is the row count; `cols` the column count when the grid isn't square (lib/gridDims). */
+export function BoardSkeleton({ size = 5, cols }: { size?: number; cols?: number | null }) {
+  // A placeholder only: big boards draw at most 12 by 12 of it.
+  const c = Math.min(12, cols ?? size);
+  const r = Math.min(12, size);
   return (
     <div
       className="grid gap-1.5 w-full max-w-2xl mx-auto"
-      style={{ gridTemplateColumns: `repeat(${size}, 1fr)` }}
+      style={{ gridTemplateColumns: `repeat(${c}, 1fr)` }}
     >
-      {Array.from({ length: size * size }).map((_, i) => (
+      {Array.from({ length: c * r }).map((_, i) => (
         <div
           key={i}
           className="aspect-square rounded-lg bg-card-border/40 animate-pulse"

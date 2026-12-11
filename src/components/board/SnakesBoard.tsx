@@ -1,43 +1,58 @@
 'use client';
 
-// The shortcuts and skulls board (rules.snakes, lib/gameModes/snakes): the road of tiles winding
-// across the board, the jump squares (diamonds: not tiles, they only move you), each team's flag,
-// the viewer's tile with Roll and Swap, the teams, the rules in players' words, and the feed.
+// The shortcuts and skulls board (rules.snakes, lib/gameModes/snakes): the teams up top, the road
+// winding across open ground, the jump squares (diamonds: not tiles, they only move you) each with
+// its sign standing beside the road, each team's flag, then the viewer's turn, their step's tile and
+// the feed.
 //
 // Everything comes from GET /api/events/:id/snakes, which already left out what this viewer may not
 // see (rival teams behind the standings curtain). A new move plays out on the road: the flag walks
-// the roll, rides or teleports up a shortcut, or is knocked back down the road by a skull.
+// the roll, then a teleport opens at both ends, a glider or runner carries it up, or the mob lands on
+// it and its ghost is dragged back down the road.
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import ThingIcon from '@/components/ThingIcon';
 import { clanFetch } from '@/lib/clanFetch';
 import { openBoardTile } from '@/hooks/useUrlTile';
 import { RING_ART, snakesRuleLines } from '@/lib/gameModes/snakes';
-import { jumpArc, roadLayout, slotsPerRow } from '@/lib/gameModes/snakesLayout';
-import type { SnakesView } from '@/lib/gameModes/snakesDb';
+import { jumpArc, roadLayout, signSpots, slotsPerRow, wideLayout, type RoadLayout } from '@/lib/gameModes/snakesLayout';
+import type { SnakesJumpView, SnakesView } from '@/lib/gameModes/snakesDb';
 
 const POLL_MS = 20_000;
+const STEP_MS = 170;
 const GREEN = '#7be08a';
 const RED = '#ff6a52';
 const GOLD = '#ffd35c';
+/** Below this width the road folds into rows (roadLayout); above it, it winds across open ground. */
+const WIDE_MIN = 720;
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
 type Pt = [number, number];
+/** One beat of a move: where the flag is, and the step it lights up on the way (a jump's run). */
+interface Frame {
+  pt: Pt;
+  phase: 'walk' | 'jump' | 'hit' | 'back';
+  lit: number | null;
+}
 interface Playing {
   teamId: number;
-  frames: Pt[];
+  mine: boolean;
+  frames: Frame[];
   at: number;
   tone: 'walk' | 'up' | 'down';
+  jump: SnakesJumpView | null;
+  landed: number;
+  end: number;
   float: { text: string; color: string; pt: Pt } | null;
-  arc: string | null;
 }
 
 function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-2">
       <div className="flex items-center gap-2">
-        <div className="w-1 h-5 bg-gold rounded" />
+        <div className="h-5 w-1 rounded bg-gold" />
         <h3 className="font-semibold text-foreground">{children}</h3>
       </div>
       {aside && <span className="text-xs text-text-muted">{aside}</span>}
@@ -46,14 +61,16 @@ function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: 
 }
 
 function Die({ value, rolling }: { value: number | null; rolling: boolean }) {
-  const on = value ? PIPS[value] ?? [] : [];
+  const on = value && !rolling ? PIPS[value] ?? [] : [];
   return (
     <div
       aria-label={value ? `The die shows ${value}` : 'The die'}
-      className={`grid h-14 w-14 shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-xl border-2 border-[#5fb6e8]/60 bg-[#10202a] p-2 shadow-[0_0_18px_rgba(95,182,232,.25)] ${rolling ? 'snk-roll' : ''}`}
+      role="img"
+      className={`grid h-20 w-20 shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-[14px] border-2 border-[#3d3933] p-[11px] ${rolling ? 'snk-roll' : ''}`}
+      style={{ background: 'linear-gradient(145deg,#8d8577,#5f584d)', boxShadow: 'inset 0 -5px 0 rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.5)' }}
     >
       {Array.from({ length: 9 }, (_, k) => (
-        <span key={k} className="rounded-full" style={{ background: on.includes(k) ? '#7ef0ff' : 'transparent', boxShadow: on.includes(k) ? '0 0 6px #3fd8ff' : 'none' }} />
+        <span key={k} className="h-[13px] w-[13px] self-center justify-self-center rounded-full" style={{ background: on.includes(k) ? '#7ef0ff' : 'transparent', boxShadow: on.includes(k) ? '0 0 8px #3fd8ff' : 'none' }} />
       ))}
     </div>
   );
@@ -61,6 +78,22 @@ function Die({ value, rolling }: { value: number | null; rolling: boolean }) {
 
 function when(ms: number): string {
   return new Date(ms).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function ago(iso: string, nowMs: number): string {
+  const m = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 60_000));
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
+}
+
+/** The jump art, drawn the way it was made: pixel icons stay crisp, wiki pictures stay smooth. */
+function Art({ jump, className, style }: { jump: Pick<SnakesJumpView, 'art' | 'pixel'>; className?: string; style?: React.CSSProperties }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={jump.art} alt="" aria-hidden className={`pointer-events-none object-contain ${className ?? ''}`} style={{ imageRendering: jump.pixel ? 'pixelated' : 'auto', ...style }} />
+  );
 }
 
 export default function SnakesBoard({ eventId }: { eventId: number }) {
@@ -122,7 +155,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     };
   }, [running, load]);
 
-  // The road re-flows to the board's width: fewer steps a row on a phone.
+  // The road re-flows to the board's width: open ground on a wide screen, rows on a phone.
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
@@ -131,7 +164,14 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     return () => ro.disconnect();
   }, [view != null]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const layout = useMemo(() => roadLayout(view?.steps ?? 20, slotsPerRow(width)), [view?.steps, width]);
+  const wide = width >= WIDE_MIN;
+  const steps = view?.steps ?? 20;
+  const layout: RoadLayout = useMemo(() => (wide ? wideLayout(steps) : roadLayout(steps, slotsPerRow(width))), [wide, steps, width]);
+  const jumpSteps = useMemo(() => (view?.road ?? []).filter((x) => x.jump).map((x) => x.step).join(','), [view?.road]);
+  const signs = useMemo(
+    () => (wide && 'dense' in layout ? signSpots(layout as ReturnType<typeof wideLayout>, jumpSteps ? jumpSteps.split(',').map(Number) : []) : new Map<number, Pt>()),
+    [wide, layout, jumpSteps],
+  );
   const u = width / layout.w;
   const at = useCallback((slot: number): Pt => layout.pts[Math.max(0, Math.min(layout.pts.length - 1, slot))], [layout]);
 
@@ -148,46 +188,55 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
       if (firstLoad.current && view.nowMs - Date.parse(t.last.at) > 120_000) continue;
       const from = t.last.from ?? t.step;
       const landed = t.last.landed ?? t.step;
-      const frames: Pt[] = [];
+      const frames: Frame[] = [];
       const dir = landed >= from ? 1 : -1;
-      for (let s = from; s !== landed; s += dir) frames.push(at(s + dir));
+      for (let s = from; s !== landed; s += dir) frames.push({ pt: at(s + dir), phase: 'walk', lit: null });
       let tone: Playing['tone'] = 'walk';
-      let arc: string | null = null;
       let float: Playing['float'] = null;
       const end = t.place != null ? view.steps + 1 : t.step;
+      const jump = t.last.jumpFrom != null ? view.road[t.last.jumpFrom - 1]?.jump ?? null : null;
       if (t.last.jumpFrom != null && end !== landed) {
         if (end > landed) {
           tone = 'up';
-          const a = jumpArc(at(landed), at(end), true);
-          arc = a.d;
-          frames.push(...a.points.slice(1));
+          if (jump?.how === 'tele') {
+            // The ring opens at both ends and a light runs up the road; the flag steps out at the far end.
+            frames.push({ pt: at(landed), phase: 'jump', lit: null }, { pt: at(landed), phase: 'jump', lit: null });
+            for (let s = landed + 1; s <= end; s++) frames.push({ pt: at(landed), phase: 'jump', lit: s });
+          } else {
+            // Ridden: the glider or the runner carries the flag over the skipped steps.
+            const a = jumpArc(at(landed), at(end), true);
+            a.points.slice(1).forEach((p, i, all) => frames.push({ pt: p, phase: 'jump', lit: Math.round(landed + ((end - landed) * (i + 1)) / all.length) }));
+          }
           float = { text: `+${end - landed}`, color: GREEN, pt: at(end) };
         } else {
           tone = 'down';
-          for (let s = landed - 1; s >= end; s--) frames.push(at(s));
+          // The mob lands on the flag, then its ghost is dragged back down the road.
+          for (let i = 0; i < 6; i++) frames.push({ pt: at(landed), phase: 'hit', lit: null });
+          for (let s = landed - 1; s >= end; s--) frames.push({ pt: at(s), phase: 'back', lit: s + 1 });
           float = { text: `-${landed - end}`, color: RED, pt: at(end) };
         }
       } else if (t.last.roll != null) {
         float = { text: t.place != null ? 'Finish!' : `+${t.last.roll}`, color: t.place != null ? GOLD : '#f2e6cf', pt: at(end) };
       }
-      if (frames.length) fresh.push({ teamId: t.id, frames, at: 0, tone, float, arc });
+      if (frames.length) fresh.push({ teamId: t.id, mine: t.mine, frames, at: 0, tone, jump, landed, end, float });
     }
     firstLoad.current = false;
     if (!fresh.length) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- start the animation for the moves just fetched
     setPlaying((p) => [...p.filter((x) => !fresh.some((f) => f.teamId === x.teamId)), ...fresh]);
-    if (fresh.some((f) => f.tone === 'down')) {
-      setJolt(true);
-      setTimeout(() => setJolt(false), 500);
-    }
   }, [view, at]);
 
-  // Step the animations along.
+  // Step the animations along; the board shakes as a mob lands.
   useEffect(() => {
     if (!playing.length) return;
+    if (playing.some((p) => p.frames[p.at]?.phase === 'hit' && p.frames[p.at - 1]?.phase !== 'hit')) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the shake is part of the move playing
+      setJolt(true);
+      setTimeout(() => setJolt(false), 450);
+    }
     const id = setTimeout(() => {
-      setPlaying((p) => p.map((x) => ({ ...x, at: x.at + 1 })).filter((x) => x.at < x.frames.length + 6));
-    }, 170);
+      setPlaying((p) => p.map((x) => ({ ...x, at: x.at + 1 })).filter((x) => x.at < x.frames.length + 8));
+    }, STEP_MS);
     return () => clearTimeout(id);
   }, [playing]);
 
@@ -208,6 +257,12 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     }
   }
 
+  // The tile dialog's Left / Right walk the road step by step, over the tiles (a live shortcut or
+  // skull is a jump, not a tile to open).
+  const nav = useTileNavBoard(
+    view ? view.road.filter((x) => !x.jump || x.jump.state === 'gone' || x.jump.state === 'closed').map((x) => x.tileId) : [],
+  );
+
   if (!view) {
     return failed ? null : <section className="mb-6 rounded-xl border border-card-border bg-card-bg p-5 text-sm text-text-muted">Loading the road…</section>;
   }
@@ -221,9 +276,25 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   const rolling = busy === `roll${me?.teamId}`;
   const lastRoll = myTeam?.last?.roll ?? v.teams.find((t) => t.last?.roll != null)?.last?.roll ?? null;
   const ordered = [...v.teams].sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || b.step - a.step);
-  const animating = new Set(playing.filter((p) => p.at < p.frames.length).map((p) => p.teamId));
-  const liveArcs = playing.filter((p) => p.arc && p.at < p.frames.length + 4);
-  const floats = playing.filter((p) => p.float && p.at >= p.frames.length && p.at < p.frames.length + 6);
+  const stepOf = (n: number) => v.road[n - 1] ?? null;
+
+  // What a playing move shows right now.
+  const live = playing.map((p) => ({ p, f: p.frames[Math.min(p.at, p.frames.length - 1)], done: p.at >= p.frames.length }));
+  const lit = new Map<number, 'g' | 'r'>();
+  for (const { p, done } of live) {
+    if (done) continue;
+    for (let i = 0; i <= p.at && i < p.frames.length; i++) {
+      const l = p.frames[i].lit;
+      if (l != null) lit.set(l, p.tone === 'down' ? 'r' : 'g');
+    }
+  }
+  const using = new Set(live.filter(({ p, f, done }) => !done && p.jump && f.phase !== 'walk').map(({ p }) => p.landed));
+  const portals = live.filter(({ p, f, done }) => !done && p.tone === 'up' && p.jump?.how === 'tele' && f.phase === 'jump');
+  const riders = live.filter(({ p, f, done }) => !done && p.tone === 'up' && p.jump?.how !== 'tele' && f.phase === 'jump');
+  const mobs = live.filter(({ p, f, done }) => !done && p.tone === 'down' && f.phase === 'hit');
+  const graves = live.filter(({ p, f, done }) => !done && p.tone === 'down' && f.phase === 'back');
+  const dead = live.find(({ p, f, done }) => !done && p.mine && p.tone === 'down' && f.phase === 'hit' && p.at >= 2) ?? null;
+  const floats = live.filter(({ p }) => p.float && p.at >= p.frames.length && p.at < p.frames.length + 7);
 
   // Pins: where each team's flag stands now (mid-move while a move plays), fanned out when they share a step.
   const share = new Map<number, number>();
@@ -231,334 +302,555 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     const slot = t.place != null ? v.steps + 1 : t.step;
     const n = share.get(slot) ?? 0;
     share.set(slot, n + 1);
-    const p = playing.find((x) => x.teamId === t.id && x.at < x.frames.length);
-    const pt = p ? p.frames[Math.min(p.at, p.frames.length - 1)] : at(slot);
-    return { t, pt, fan: n, tone: p?.tone ?? null };
+    const lp = live.find((x) => x.p.teamId === t.id && !x.done);
+    const pt = lp ? lp.f.pt : at(slot);
+    const hidden = !!lp && lp.p.jump?.how === 'tele' && lp.f.phase === 'jump';
+    const ghost = !!lp && lp.p.tone === 'down' && lp.f.phase === 'back';
+    const knocked = !!lp && lp.p.tone === 'down' && lp.f.phase === 'hit' && lp.p.at >= 2;
+    return { t, pt, fan: n, hidden, ghost, knocked, fast: !!lp && lp.f.phase !== 'walk' };
   });
 
   // Routes: a jump in reach of your next roll, one you point at, or the one a move is using.
   const routes = v.road
-    .filter((s) => s.jump && s.jump.state !== 'gone' && (inReach(s.step) || hover === s.step))
-    .map((s) => ({ step: s.step, up: s.jump!.up, d: jumpArc(at(s.step), at(s.jump!.to), s.jump!.up).d, dim: s.jump!.state === 'closed' }));
+    .filter((s) => s.jump && (using.has(s.step) || (s.jump.state !== 'gone' && (inReach(s.step) || hover === s.step))))
+    .map((s) => ({ step: s.step, up: s.jump!.up, d: jumpArc(at(s.step), at(s.jump!.to), s.jump!.up).d, dim: s.jump!.state === 'closed', hot: hover === s.step || using.has(s.step) || inReach(s.step) }));
+
+  // Landing marks: the tile a live jump drops you on carries its little picture.
+  const landsHere = new Map<number, SnakesJumpView>();
+  for (const x of v.road) if (x.jump && x.jump.state === 'live') landsHere.set(x.jump.to, x.jump);
 
   const status = !v.started
     ? v.startMs ? `The road opens ${when(v.startMs)}. Every team starts before step 1.` : 'The road opens when the event starts.'
     : v.ended
       ? `${ordered[0]?.name ?? 'The winner'} ${ordered[0]?.place === 1 ? 'crossed the finish first' : 'got furthest'}.`
-      : `${v.steps} steps. First team over the line wins.`;
+      : `${v.steps} steps. Finish your step's tile, roll, walk on. Take a shortcut, try not to die.`;
 
-  let myLine: string | null = null;
+  // The turn card: what the viewer's team does next, in one line and a sentence.
+  let headline = v.ended ? 'The road is closed' : v.started ? `${v.steps} steps to the finish` : 'Before the start';
+  let subline = status;
+  let headTone = '#f0e7d6';
   if (me && v.started && !v.ended) {
-    if (me.finished) myLine = 'Your team is over the line.';
-    else if (me.step === 0) myLine = v.rules.roll === 'auto' ? 'Your first roll is on its way.' : 'Roll to step onto the road.';
-    else if (me.tileDone) myLine = v.rules.roll === 'auto' ? 'Tile done. The die is rolling for you.' : me.decider ? 'Tile done. Roll!' : 'Tile done. Your captain rolls.';
-    else myLine = 'Finish this tile and the die rolls you on.';
+    const roll = myTeam?.last?.roll;
+    if (me.finished) {
+      headline = 'Over the line!';
+      headTone = GOLD;
+      subline = myTeam?.place === 1 ? 'Your team crossed the finish first.' : 'Your team crossed the finish.';
+    } else if (me.step === 0) {
+      headline = 'At the start';
+      subline = v.rules.roll === 'auto' ? 'Your first roll is on its way.' : me.decider ? 'Roll to step onto the road.' : 'Your captain rolls to step onto the road.';
+    } else if (me.tileDone) {
+      headline = v.rules.roll === 'auto' ? 'Tile done. Rolling…' : me.decider ? 'Tile done. Roll!' : 'Tile done';
+      headTone = GOLD;
+      subline = v.rules.roll === 'auto' ? 'The die is rolling for you.' : me.decider ? 'A shortcut or a skull may be in reach.' : 'Your captain rolls.';
+    } else {
+      headline = `Step ${me.step}`;
+      subline = `Finish ${myTile?.label ?? 'this tile'} and the die rolls you on.${roll ? ` Last roll: ${roll}.` : ''}`;
+    }
   }
 
   // Road positions in units (s); sizes grow with the spacing, so a phone's fewer, wider-spaced steps get bigger stones (z).
   const s = (n: number) => n * u;
   const k = layout.k;
   const z = (n: number) => n * u * k;
+  const stone = wide ? 36 : 44;
+  const pad = wide ? 46 : 50;
+
+  const feedArt = (f: SnakesView['feed'][number]): { art: string; pixel: boolean } | null => {
+    if ((f.kind === 'shortcut' || f.kind === 'knocked') && f.step != null) return stepOf(f.step)?.jump ?? null;
+    if (f.kind === 'ring' || f.kind === 'saved') return { art: RING_ART, pixel: true };
+    return null;
+  };
+  const feedTint: Record<string, string> = { roll: '#2a221b', shortcut: '#183020', knocked: '#3a1d18', saved: '#3a3014', ring: '#3a3014', finish: '#4a3a10' };
 
   return (
-    <section className="mb-6 space-y-4" aria-labelledby="snakes-title">
+    <section {...nav} className="mb-6 space-y-3" aria-labelledby="snakes-title">
       <style>{`
-        @keyframes snk-pulse{0%,100%{box-shadow:0 0 0 2px #ffd35c,0 0 10px 2px rgba(255,211,92,.35)}50%{box-shadow:0 0 0 2px #ffd35c,0 0 22px 6px rgba(255,211,92,.6)}}
+        @keyframes snk-pulse{0%,100%{box-shadow:0 0 0 2px #ffd35c,0 0 0 0 rgba(224,170,30,0)}50%{box-shadow:0 0 0 2px #ffd35c,0 0 0 8px rgba(224,170,30,.35)}}
         .snk-mine{animation:snk-pulse 1.6s ease-in-out infinite}
-        @keyframes snk-halo{0%,100%{opacity:.5;transform:rotate(45deg) scale(1)}50%{opacity:.95;transform:rotate(45deg) scale(1.1)}}
+        @keyframes snk-halo{0%,100%{opacity:.55;transform:rotate(45deg) scale(1)}50%{opacity:.95;transform:rotate(45deg) scale(1.12)}}
         .snk-halo{animation:snk-halo 1.8s ease-in-out infinite}
-        @keyframes snk-march{to{stroke-dashoffset:-32}}
-        .snk-march{animation:snk-march .8s linear infinite}
-        @keyframes snk-jolt{0%,100%{transform:translate(0,0)}20%{transform:translate(-5px,2px)}40%{transform:translate(5px,-2px)}60%{transform:translate(-3px,1px)}80%{transform:translate(3px,0)}}
-        .snk-jolt{animation:snk-jolt .45s ease-in-out}
-        @keyframes snk-float{0%{transform:translate(-50%,0);opacity:0}15%{opacity:1}100%{transform:translate(-50%,-46px);opacity:0}}
-        .snk-float{animation:snk-float 1.1s ease-out forwards}
-        @keyframes snk-roll{0%{transform:rotate(0)}25%{transform:rotate(90deg) scale(.9)}50%{transform:rotate(180deg)}75%{transform:rotate(270deg) scale(.9)}100%{transform:rotate(360deg)}}
-        .snk-roll{animation:snk-roll .5s linear infinite}
-        @media (prefers-reduced-motion: reduce){.snk-mine,.snk-halo,.snk-march,.snk-jolt,.snk-float,.snk-roll{animation:none}}
+        @keyframes snk-march{to{stroke-dashoffset:-28}}
+        .snk-march{animation:snk-march 1.1s linear infinite}
+        @keyframes snk-jolt{0%,100%{transform:translate(0,0)}20%{transform:translate(-7px,4px)}40%{transform:translate(6px,-5px)}60%{transform:translate(-4px,3px)}80%{transform:translate(3px,-2px)}}
+        .snk-jolt{animation:snk-jolt .4s linear}
+        @keyframes snk-float{0%{transform:translate(-50%,0) scale(.6);opacity:0}20%{transform:translate(-50%,-14px) scale(1.15);opacity:1}75%{opacity:1}100%{transform:translate(-50%,-46px) scale(1);opacity:0}}
+        .snk-float{animation:snk-float 1.3s ease-out forwards}
+        @keyframes snk-roll{0%{transform:rotate(0)}25%{transform:rotate(-16deg) scale(1.08)}50%{transform:rotate(12deg)}75%{transform:rotate(-6deg)}100%{transform:rotate(0)}}
+        .snk-roll{animation:snk-roll .35s ease-in-out infinite}
+        @keyframes snk-ember{0%{transform:translateY(0);opacity:0}20%{opacity:.9}100%{transform:translateY(-70px);opacity:0}}
+        .snk-ember{animation:snk-ember 3s ease-in infinite}
+        @keyframes snk-portal{0%{transform:scale(0) rotate(-90deg);opacity:0}30%{transform:scale(1.1) rotate(0);opacity:1}100%{transform:scale(1) rotate(40deg);opacity:1}}
+        .snk-portal{animation:snk-portal .6s ease-out forwards}
+        @keyframes snk-slam{0%{transform:translateY(-70px) scale(.4);opacity:0}35%{transform:translateY(6px) scale(1.12);opacity:1}50%{transform:translateY(0) scale(1)}100%{transform:scale(1.05);opacity:1}}
+        .snk-slam{animation:snk-slam .8s ease-out forwards}
+        @keyframes snk-flash{0%{opacity:0}15%{opacity:1}100%{opacity:0}}
+        .snk-flash{animation:snk-flash 1.2s ease-out forwards}
+        @keyframes snk-dead{0%{transform:translate(-50%,-50%) scale(1.5);opacity:0}20%{transform:translate(-50%,-50%) scale(1);opacity:1}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
+        .snk-dead{animation:snk-dead .5s ease-out forwards}
+        @keyframes snk-pop{0%{transform:scale(.7);opacity:0}60%{transform:scale(1.06);opacity:1}100%{transform:scale(1)}}
+        .snk-pop{animation:snk-pop .4s ease-out}
+        @keyframes snk-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+        .snk-bob{animation:snk-bob 2.4s ease-in-out infinite}
+        @keyframes snk-wave{0%,100%{transform:skewY(0)}50%{transform:skewY(-6deg)}}
+        .snk-wave{animation:snk-wave 1.6s ease-in-out infinite;transform-origin:left center}
+        .snk-sign{transition:transform .15s ease,filter .3s ease,opacity .3s ease}
+        .snk-sign:hover,.snk-sign:focus-visible{transform:translateY(-3px) scale(1.06)}
+        @media (prefers-reduced-motion: reduce){.snk-mine,.snk-halo,.snk-march,.snk-jolt,.snk-roll,.snk-ember,.snk-bob,.snk-wave,.snk-pop{animation:none}.snk-float,.snk-portal,.snk-slam,.snk-flash,.snk-dead{animation-duration:.01s}.snk-sign{transition:none}}
       `}</style>
 
-      <div className="rounded-xl border border-card-border bg-card-bg p-4 sm:p-5">
-        <SectionTitle aside={status}>
-          <span id="snakes-title">The road</span>
-        </SectionTitle>
-
-        {me && v.started && !v.ended && (
-          <div className="mt-4 flex flex-wrap items-center gap-4 rounded-xl border border-gold/30 bg-brown-dark/60 p-3 sm:p-4">
-            <Die value={lastRoll} rolling={rolling} />
-            <div className="min-w-0 flex-[1_1_16rem]">
-              <div className="text-xs uppercase tracking-wide text-text-muted">{myTeam?.name ?? 'Your team'}{me.step > 0 && !me.finished ? `, step ${me.step} of ${v.steps}` : ''}</div>
-              {myTile ? (
-                <button type="button" onClick={() => openBoardTile(myTile.tileId)} className="mt-1 flex min-h-11 items-center gap-2 text-left font-semibold text-foreground hover:text-gold">
-                  <ThingIcon src={myTile.icon} alt="" size={28} />
-                  <span className="truncate">{myTile.label}</span>
-                </button>
-              ) : null}
-              <p className="text-sm text-text-muted">{myLine}</p>
-              {me.autoRollAtMs != null && me.tileDone && <p className="text-xs text-text-muted">It rolls by itself at {when(me.autoRollAtMs)}.</p>}
-              {me.swapAtMs != null && !me.canSwap && <p className="text-xs text-text-muted">Stuck? The tile can be swapped from {when(me.swapAtMs)}.</p>}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {me.rings > 0 && (
-                <span className="flex items-center gap-1.5 rounded-lg border border-gold/40 px-2.5 py-1.5 text-xs text-gold" title="Each Ring of life saves your team from one skull">
-                  <ThingIcon src={RING_ART} alt="" size={18} /> {me.rings} Ring{me.rings === 1 ? '' : 's'} of life
-                </span>
-              )}
-              {me.canRoll && v.rules.roll === 'captain' && (
-                <button
-                  type="button"
-                  disabled={busy != null}
-                  onClick={() => void act('roll', me.teamId)}
-                  className="min-h-11 rounded-lg bg-gold px-5 text-sm font-bold text-[#141010] hover:brightness-110 disabled:opacity-60"
-                >
-                  {rolling ? 'Rolling…' : 'Roll'}
-                </button>
-              )}
-              {me.canSwap && (
-                <button
-                  type="button"
-                  disabled={busy != null}
-                  onClick={() => void act('swap', me.teamId)}
-                  className="min-h-11 rounded-lg border border-card-border px-4 text-sm text-foreground hover:border-gold/50 disabled:opacity-60"
-                >
-                  Swap this tile
-                </button>
-              )}
-            </div>
-            {note && <p className={`w-full text-xs ${note.ok ? 'text-accent-green-light' : 'text-red-400'}`}>{note.text}</p>}
+      {/* The teams, furthest along first. */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2.5">
+            <div className="h-5 w-1 rounded bg-gold" />
+            <h3 id="snakes-title" className="text-xs font-semibold uppercase tracking-[0.1em] text-[#b3a48c]">
+              Shortcuts and skulls, {v.teams.length + v.hiddenTeams} team{v.teams.length + v.hiddenTeams === 1 ? '' : 's'}
+            </h3>
           </div>
-        )}
-
-        <div
-          ref={boxRef}
-          className={`relative mt-4 w-full overflow-hidden rounded-xl border border-[#332a22] bg-[#120e0c] ${jolt ? 'snk-jolt' : ''}`}
-          style={{ height: layout.h * u }}
-        >
-          {/* Each shortcut and skull brings its place with it, faintly, behind its stretch of road. */}
-          {v.road.filter((x) => x.jump).map((x) => {
-            const [px, py] = at(x.step);
-            const gone = x.jump!.state === 'gone';
-            return (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={`scene${x.step}`}
-                src={x.jump!.scene}
-                alt=""
-                aria-hidden
-                loading="lazy"
-                className="pointer-events-none absolute object-cover"
-                style={{
-                  left: s(px) - z(150), top: s(py) - z(95), width: z(300), height: z(190),
-                  opacity: gone ? 0.12 : 0.32, filter: gone ? 'grayscale(1)' : 'none',
-                  maskImage: 'radial-gradient(ellipse at center,#000 30%,transparent 70%)', WebkitMaskImage: 'radial-gradient(ellipse at center,#000 30%,transparent 70%)',
-                }}
-              />
-            );
-          })}
-
-          <svg className="absolute inset-0" width="100%" height="100%" viewBox={`0 0 ${layout.w} ${layout.h}`} aria-hidden>
-            <defs>
-              <marker id="snkG" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill={GREEN} /></marker>
-              <marker id="snkR" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill={RED} /></marker>
-            </defs>
-            <path d={layout.d} stroke="#0c0909" strokeWidth={34} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.55} />
-            <path d={layout.d} stroke="#6a5130" strokeWidth={26} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-            <path d={layout.d} stroke="#7d6139" strokeWidth={15} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-            <path d={layout.d} stroke="#94764a" strokeWidth={2} strokeDasharray="3 9" strokeLinecap="round" fill="none" />
-            {routes.map((r) => (
-              <g key={`route${r.step}`} opacity={r.dim ? 0.4 : 1}>
-                <path d={r.d} stroke="#0c0909" strokeWidth={8} strokeLinecap="round" fill="none" opacity={0.75} />
-                <path className="snk-march" d={r.d} stroke={r.up ? GREEN : RED} strokeWidth={4} strokeDasharray="10 6" strokeLinecap="round" fill="none" markerEnd={`url(#${r.up ? 'snkG' : 'snkR'})`} />
-              </g>
-            ))}
-            {liveArcs.map((p) => (
-              <path key={`arc${p.teamId}`} d={p.arc!} stroke={GREEN} strokeWidth={6} strokeLinecap="round" fill="none" opacity={0.85} />
-            ))}
-          </svg>
-
-          {/* The start and the finish. */}
-          {(() => {
-            const [sx, sy] = at(0);
-            const [fx, fy] = at(v.steps + 1);
-            return (
-              <>
-                <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#8f8170] bg-[#1d1814] text-center font-bold text-[#d8cbb4]" style={{ left: s(sx), top: s(sy), width: z(54), height: z(54), fontSize: Math.max(9, z(13)), lineHeight: `${z(50)}px` }}>Start</div>
-                <div className="pointer-events-none absolute" style={{ left: s(fx), top: s(fy) - z(64) }}>
-                  <div style={{ width: 3, height: z(56), background: 'linear-gradient(#f2e6cf,#8f8170)' }} />
-                  <div className="absolute left-[3px] top-0" style={{ width: z(40), height: z(26), background: 'repeating-conic-gradient(#141010 0 25%,#f2e6cf 0 50%) 0 0/' + z(13.4) + 'px ' + z(13) + 'px' }} />
-                  <div className="absolute font-bold" style={{ left: -z(14), top: -z(22), color: GOLD, fontSize: Math.max(10, z(15)), textShadow: '0 2px 4px #000' }}>Finish</div>
-                </div>
-              </>
-            );
-          })()}
-
-          {/* The steps: round stones are tiles; diamonds are shortcuts and skulls, which only move you. */}
-          {v.road.map((x) => {
-            const [px, py] = at(x.step);
-            const mine = me?.step === x.step && !me.finished;
-            const reach = inReach(x.step);
-            const j = x.jump;
-            if (j && j.state !== 'gone') {
-              const edge = j.up ? GREEN : RED;
-              const closed = j.state === 'closed';
-              const title = closed
-                ? `Step ${x.step}: ${j.short}. It no longer works for your team, so it is just a step: ${x.label}.`
-                : j.up
-                  ? `Step ${x.step} is not a tile. Roll onto it and ${j.name} jumps you up to ${j.to}.`
-                  : `Step ${x.step} is not a tile. Roll onto it and ${j.name} knocks you back to ${j.to}.`;
+          <p className="text-sm text-[#b3a48c]">{status}</p>
+        </div>
+        {ordered.length > 0 && (
+          <ol className="flex flex-wrap gap-2.5">
+            {ordered.map((t) => {
+              const tile = t.step > 0 && t.place == null ? stepOf(t.step) : null;
               return (
-                <button
-                  key={x.step}
-                  type="button"
-                  title={title}
-                  aria-label={title}
-                  onMouseEnter={() => setHover(x.step)}
-                  onMouseLeave={() => setHover(null)}
-                  onFocus={() => setHover(x.step)}
-                  onBlur={() => setHover(null)}
-                  onClick={() => (mine || closed ? openBoardTile(x.tileId) : setHover(hover === x.step ? null : x.step))}
-                  className="absolute -translate-x-1/2 -translate-y-1/2"
-                  style={{ left: s(px), top: s(py), width: z(50), height: z(50), opacity: closed ? 0.55 : 1, zIndex: 2 }}
-                >
-                  {!closed && <span className="snk-halo pointer-events-none absolute -inset-1 rounded-lg" style={{ boxShadow: `0 0 ${z(reach ? 22 : 12)}px ${z(reach ? 6 : 3)}px ${j.up ? 'rgba(123,224,138,.55)' : 'rgba(255,80,60,.55)'}` }} />}
-                  <span
-                    className={`absolute inset-0 rounded-lg ${mine ? 'snk-mine' : ''}`}
-                    style={{ transform: 'rotate(45deg)', border: `${Math.max(2, z(3))}px solid ${closed ? '#8f8170' : edge}`, background: j.up ? 'radial-gradient(circle at 50% 40%,#2f6a3a,#12301a)' : 'radial-gradient(circle at 50% 40%,#6a2418,#2a0d08)' }}
-                  />
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={j.art} alt="" className="pointer-events-none absolute inset-[8%] h-[84%] w-[84%] object-contain drop-shadow-[0_2px_2px_#000]" style={{ imageRendering: j.pixel ? 'pixelated' : 'auto', filter: closed ? 'grayscale(1)' : 'none' }} />
-                  <span
-                    className="absolute flex items-center justify-center rounded-full font-black text-[#141010]"
-                    style={{ right: -z(10), top: -z(10), width: z(20), height: z(20), background: closed ? '#8f8170' : edge, fontSize: Math.max(9, z(13)), border: '2px solid #141010' }}
-                  >
-                    {j.up ? '↑' : '↓'}
-                  </span>
-                  <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border bg-[#141010] px-1 font-extrabold" style={{ top: z(44), borderColor: closed ? '#8f8170' : edge, color: closed ? '#8f8170' : edge, fontSize: Math.max(8, z(10)), lineHeight: 1.3 }}>
-                    {x.step}{closed ? '' : `, ${j.up ? `up to ${j.to}` : `back to ${j.to}`}`}
-                  </span>
-                </button>
+                <li key={t.id} className="min-w-[128px] max-w-[160px] rounded-xl border bg-[#1c1714] px-3 py-2" style={{ borderColor: t.mine ? '#e0aa1e' : '#332a22' }}>
+                  <div className="flex items-center gap-1.5 text-xs text-[#b3a48c]">
+                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
+                    <span className="truncate">{t.name}</span>
+                    {t.rings > 0 && <span className="ml-auto flex items-center gap-0.5 text-gold" title="Rings of life"><ThingIcon src={RING_ART} alt="" size={12} />{t.rings}</span>}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {tile && <ThingIcon src={tile.icon} alt="" size={22} />}
+                    <span className="text-lg font-extrabold tabular-nums">
+                      {t.place != null ? (t.place === 1 ? 'Finished first' : `Finished #${t.place}`) : t.step === 0 ? 'Start' : `Step ${t.step}`}
+                    </span>
+                  </div>
+                  {tile && <div className="truncate text-[11px] text-[#8f8170]">{tile.label}</div>}
+                </li>
               );
-            }
+            })}
+          </ol>
+        )}
+      </div>
+
+      <div
+        ref={boxRef}
+        className={`relative w-full overflow-hidden rounded-[14px] border border-[#332a22] bg-[#120e0c] ${jolt ? 'snk-jolt' : ''}`}
+        style={{ height: layout.h * u }}
+      >
+        {/* Each shortcut and skull brings its place with it: mood behind its stretch of road, between its square and its sign. */}
+        {v.road.filter((x) => x.jump).map((x) => {
+          const [tx, ty] = at(x.step);
+          const sign = signs.get(x.step);
+          const [cx, cy] = sign ? [(tx + sign[0]) / 2, (ty + sign[1]) / 2] : [tx, ty];
+          const gone = x.jump!.state === 'gone';
+          return (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`scene${x.step}`}
+              src={x.jump!.scene}
+              alt=""
+              aria-hidden
+              loading="lazy"
+              className="pointer-events-none absolute object-cover"
+              style={{
+                left: s(cx) - z(200), top: s(cy) - z(130), width: z(400), height: z(260),
+                opacity: gone ? 0.22 : 0.6, filter: gone ? 'grayscale(.8)' : 'none', transition: 'opacity .6s ease, filter .6s ease',
+                maskImage: 'radial-gradient(ellipse at center,#000 35%,transparent 72%)', WebkitMaskImage: 'radial-gradient(ellipse at center,#000 35%,transparent 72%)',
+              }}
+            />
+          );
+        })}
+        <div className="pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, rgba(18,14,12,.1) 40%, rgba(18,14,12,.75) 100%)' }} />
+
+        {/* Embers rise over the fight caves while TzTok-Jad or TzKal-Zuk still wait. */}
+        {wide && v.road.filter((x) => x.jump && x.jump.state !== 'gone' && (x.jump.kind === 'jad' || x.jump.kind === 'zuk')).flatMap((x) => {
+          const g = signs.get(x.step) ?? at(x.step);
+          return [[-50, 40], [-20, 60], [10, 30], [40, 55], [60, 20], [-60, -10]].map(([dx, dy], i) => (
+            <span
+              key={`ember${x.step}-${i}`}
+              className="snk-ember pointer-events-none absolute rounded-full"
+              style={{ left: s(g[0] + dx), top: s(g[1] + dy), width: 4, height: 4, background: '#ff8a3a', boxShadow: '0 0 6px #ff6a1a', animationDelay: `${(i * 0.45).toFixed(2)}s` }}
+            />
+          ));
+        })}
+
+        <svg className="absolute inset-0" width="100%" height="100%" viewBox={`0 0 ${layout.w} ${layout.h}`} aria-hidden>
+          <defs>
+            <marker id="snkG" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill={GREEN} /></marker>
+            <marker id="snkR" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill={RED} /></marker>
+          </defs>
+          <path d={layout.d} stroke="#0c0909" strokeWidth={wide ? 32 : 34} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={0.55} />
+          <path d={layout.d} stroke="#6a5130" strokeWidth={wide ? 24 : 26} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d={layout.d} stroke="#7d6139" strokeWidth={wide ? 14 : 15} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path d={layout.d} stroke="#94764a" strokeWidth={2} strokeDasharray="3 9" strokeLinecap="round" fill="none" />
+          {/* Each sign is tied to its square. */}
+          {v.road.filter((x) => x.jump && signs.has(x.step)).map((x) => {
+            const [x1, y1] = at(x.step);
+            const [x2, y2] = signs.get(x.step)!;
+            const gone = x.jump!.state === 'gone';
+            return <line key={`tether${x.step}`} x1={x1} y1={y1} x2={x2} y2={y2} stroke={gone ? '#5a4526' : x.jump!.up ? GREEN : RED} strokeWidth={2} strokeDasharray="2 4" opacity={gone ? 0.4 : 0.8} />;
+          })}
+          {routes.map((r) => (
+            <g key={`route${r.step}`} opacity={r.dim ? 0.4 : r.hot ? 1 : 0.5}>
+              {r.hot && <path d={r.d} stroke={r.up ? GREEN : RED} strokeWidth={14} strokeLinecap="round" fill="none" opacity={0.22} />}
+              <path d={r.d} stroke="#0c0909" strokeWidth={8} strokeLinecap="round" fill="none" opacity={0.75} />
+              <path className="snk-march" d={r.d} stroke={r.up ? GREEN : RED} strokeWidth={4} strokeDasharray="10 6" strokeLinecap="round" fill="none" markerEnd={`url(#${r.up ? 'snkG' : 'snkR'})`} />
+            </g>
+          ))}
+        </svg>
+
+        {/* The start and the finish. */}
+        {(() => {
+          const [sx, sy] = at(0);
+          const [fx, fy] = at(v.steps + 1);
+          return (
+            <>
+              <div className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#8f8170] bg-[#1d1814] text-center font-bold text-[#d8cbb4]" style={{ left: s(sx), top: s(sy), width: z(48), height: z(48), fontSize: Math.max(9, z(12)), lineHeight: `${z(44)}px` }}>Start</div>
+              <div className="pointer-events-none absolute" style={{ left: s(fx), top: s(fy) - z(64) }}>
+                <div style={{ width: 3, height: z(56), background: 'linear-gradient(#f2e6cf,#8f8170)' }} />
+                <div className="snk-wave absolute left-[3px] top-0" style={{ width: z(40), height: z(26), background: 'repeating-conic-gradient(#141010 0 25%,#f2e6cf 0 50%) 0 0/' + z(13.4) + 'px ' + z(13) + 'px', boxShadow: '0 2px 6px rgba(0,0,0,.6)' }} />
+                <div className="absolute font-bold" style={{ left: -z(16), top: -z(22), color: GOLD, fontSize: Math.max(10, z(15)), textShadow: '0 2px 4px #000', fontFamily: 'var(--font-display, Georgia), serif' }}>Finish</div>
+              </div>
+            </>
+          );
+        })()}
+
+        {/* The steps: round stones are tiles; diamonds are shortcuts and skulls, which only move you. */}
+        {v.road.map((x) => {
+          const [px, py] = at(x.step);
+          const mine = me?.step === x.step && !me.finished;
+          const reach = inReach(x.step);
+          const j = x.jump;
+          const lightUp = lit.get(x.step);
+          if (j && (j.state !== 'gone' || using.has(x.step))) {
+            const edge = j.up ? GREEN : RED;
+            const closed = j.state === 'closed';
+            const title = closed
+              ? `Step ${x.step}: ${j.short}. It no longer works for your team, so it is just a step: ${x.label}.`
+              : j.up
+                ? `Step ${x.step} is not a tile. Roll onto it and ${j.name} jumps you up to ${j.to}.`
+                : `Step ${x.step} is not a tile. Roll onto it and ${j.name} knocks you back to ${j.to}.`;
             return (
               <button
                 key={x.step}
                 type="button"
-                title={`Step ${x.step}: ${x.label}${j ? ` (${j.short} was here, used up by ${j.usedBy ?? 'a team'})` : ''}${x.ring ? '. Finish it for a Ring of life.' : ''}`}
-                onClick={() => openBoardTile(x.tileId)}
+                title={title}
+                aria-label={title}
+                onMouseEnter={() => setHover(x.step)}
+                onMouseLeave={() => setHover(null)}
+                onFocus={() => setHover(x.step)}
+                onBlur={() => setHover(null)}
+                onClick={() => (mine || closed ? openBoardTile(x.tileId) : setHover(hover === x.step ? null : x.step))}
                 className="absolute -translate-x-1/2 -translate-y-1/2"
-                style={{ left: s(px), top: s(py), width: z(44), height: z(44), zIndex: 1 }}
+                style={{ left: s(px), top: s(py), width: z(pad), height: z(pad), opacity: closed ? 0.55 : 1, zIndex: 2 }}
               >
+                {!closed && <span className="snk-halo pointer-events-none absolute rounded-xl" style={{ inset: -z(6), boxShadow: `0 0 ${z(18)}px ${z(5)}px ${reach || mine ? (j.up ? 'rgba(123,224,138,.75)' : 'rgba(255,80,60,.75)') : j.up ? 'rgba(123,224,138,.3)' : 'rgba(255,80,60,.3)'}` }} />}
                 <span
-                  className={`absolute inset-0 flex items-center justify-center rounded-full ${mine ? 'snk-mine' : ''}`}
+                  className={`absolute inset-0 rounded-[9px] ${mine ? 'snk-mine' : ''}`}
                   style={{
-                    background: mine ? '#4a3a1c' : reach ? '#3a2f22' : '#211a15',
-                    border: `${Math.max(1.5, z(2))}px solid ${mine ? GOLD : reach ? '#d8cbb4' : '#5a4526'}`,
-                    boxShadow: reach ? '0 0 10px rgba(255,230,180,.35)' : '0 2px 4px rgba(0,0,0,.6)',
-                    opacity: me && x.step < me.step && !mine ? 0.6 : 1,
+                    transform: `rotate(45deg) scale(${reach ? 1.08 : 1})`,
+                    border: `${Math.max(2, z(3))}px solid ${closed ? '#8f8170' : edge}`,
+                    background: j.up ? 'radial-gradient(circle at 50% 40%,#2f6a3a,#12301a)' : 'radial-gradient(circle at 50% 40%,#6a2418,#2a0d08)',
+                    boxShadow: '0 3px 8px rgba(0,0,0,.6)',
+                    transition: 'transform .18s ease',
                   }}
+                />
+                <Art jump={j} className="absolute inset-[4%] h-[92%] w-[92%] drop-shadow-[0_2px_2px_#000]" style={{ filter: closed ? 'grayscale(1)' : undefined }} />
+                <span
+                  className="absolute flex items-center justify-center rounded-full font-black text-[#141010]"
+                  style={{ right: -z(12), top: -z(12), width: z(20), height: z(20), background: closed ? '#8f8170' : edge, fontSize: Math.max(9, z(13)), border: '2px solid #141010', lineHeight: 1 }}
                 >
-                  <ThingIcon src={x.icon} alt="" size={Math.max(12, Math.round(z(30)))} />
+                  {j.up ? '↑' : '↓'}
                 </span>
-                <span className="absolute left-1/2 -translate-x-1/2 rounded-md px-1 font-extrabold tabular-nums" style={{ top: z(34), background: mine ? GOLD : '#141010', color: mine ? '#141010' : '#d8cbb4', fontSize: Math.max(8, z(10)), lineHeight: 1.3 }}>
-                  {x.step}
+                <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border bg-[#141010] px-[5px] font-extrabold" style={{ top: z(pad - 10), borderColor: closed ? '#8f8170' : edge, color: closed ? '#8f8170' : edge, fontSize: Math.max(8, z(9)), lineHeight: 1.4 }}>
+                  {closed ? x.step : wide ? `${x.step}, ${j.up ? 'jump' : 'mob'}` : `${x.step}, ${j.up ? `up to ${j.to}` : `back to ${j.to}`}`}
                 </span>
-                {x.ring && (
-                  <span className="absolute" style={{ left: -z(8), top: -z(8) }} title="Finish this tile for a Ring of life">
-                    <ThingIcon src={RING_ART} alt="Ring of life" size={Math.max(10, Math.round(z(18)))} />
-                  </span>
-                )}
-                {j && <span className="absolute rounded-full bg-[#141010] px-1 text-[#8f8170]" style={{ right: -z(14), top: -z(10), fontSize: Math.max(7, z(9)) }}>{j.up ? 'Closed' : 'Gone'}</span>}
               </button>
             );
-          })}
-
-          {/* The flags. */}
-          {pins.map(({ t, pt, fan, tone }) => (
-            <div
-              key={`pin${t.id}`}
-              title={`${t.name}${t.place != null ? `, finished ${t.place === 1 ? 'first' : `#${t.place}`}` : t.step === 0 ? ', at the start' : `, step ${t.step}`}`}
-              className="pointer-events-none absolute"
-              style={{
-                left: s(pt[0]) + z([-6, 10, -18, 22, -28, 32][fan % 6]),
-                top: s(pt[1]) - z(46 - fan * 3),
-                zIndex: t.mine ? 6 : 5,
-                transition: 'left .16s linear, top .16s linear',
-                filter: tone === 'down' && animating.has(t.id) ? 'drop-shadow(0 0 6px #ff4a2a)' : tone === 'up' && animating.has(t.id) ? 'drop-shadow(0 0 6px #7be08a)' : 'none',
-              }}
+          }
+          const dest = landsHere.get(x.step);
+          return (
+            <button
+              key={x.step}
+              type="button"
+              title={`Step ${x.step}: ${x.label}${j ? ` (${j.short} was here, used up by ${j.usedBy ?? 'a team'})` : ''}${x.ring ? '. Finish it for a Ring of life.' : ''}${dest ? `. ${dest.up ? `${dest.short} lands here` : `${dest.short} sends you back here`}.` : ''}`}
+              onClick={() => openBoardTile(x.tileId)}
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={{ left: s(px), top: s(py), width: z(stone), height: z(stone), zIndex: 1 }}
             >
-              <div style={{ width: 2, height: z(t.mine ? 36 : 30), background: '#e8dcc4' }} />
-              <div
-                className="absolute left-[2px] top-0 flex items-center justify-center font-black text-white"
-                style={{ width: z(t.mine ? 26 : 22), height: z(t.mine ? 18 : 15), background: t.color ?? '#8f8170', clipPath: 'polygon(0 0,100% 0,82% 50%,100% 100%,0 100%)', fontSize: Math.max(7, z(t.mine ? 10 : 9)), textShadow: '0 1px 1px #000' }}
+              <span
+                className={`absolute inset-0 flex items-center justify-center rounded-full ${mine ? 'snk-mine' : ''}`}
+                style={{
+                  background: lightUp === 'g' ? '#2c6a3a' : lightUp === 'r' ? '#7a2418' : mine ? '#4a3a1c' : reach ? '#3a2f22' : '#211a15',
+                  border: `${Math.max(1.5, z(2))}px solid ${lightUp === 'g' ? '#b8ffc2' : lightUp === 'r' ? '#ffb3a3' : mine ? GOLD : reach ? '#d8cbb4' : '#5a4526'}`,
+                  boxShadow: lightUp === 'g' ? '0 0 16px rgba(123,224,138,.9)' : lightUp === 'r' ? '0 0 16px rgba(255,90,60,.9)' : reach ? '0 0 10px rgba(255,230,180,.35)' : '0 2px 4px rgba(0,0,0,.6)',
+                  transform: lightUp ? 'scale(1.15)' : 'none',
+                  opacity: me && x.step < me.step && !mine && !lightUp ? 0.55 : 1,
+                  transition: 'background-color .18s ease, border-color .18s ease, box-shadow .18s ease, transform .18s ease',
+                }}
               >
-                {t.name.slice(0, 1).toUpperCase()}
+                <ThingIcon src={x.icon} alt="" size={Math.max(12, Math.round(z(stone - 8)))} />
+              </span>
+              <span className="absolute left-1/2 -translate-x-1/2 rounded-md px-1 font-extrabold tabular-nums" style={{ top: z(stone - 9), background: mine ? GOLD : '#141010', color: mine ? '#141010' : '#d8cbb4', fontSize: Math.max(8, z(9)), lineHeight: 1.45 }}>
+                {x.step}
+              </span>
+              {x.ring && (
+                <span className="absolute" style={{ left: -z(8), top: -z(8) }} title="Finish this tile for a Ring of life">
+                  <ThingIcon src={RING_ART} alt="Ring of life" size={Math.max(10, Math.round(z(18)))} />
+                </span>
+              )}
+              {dest && (
+                <span className="absolute overflow-hidden rounded-full bg-[#141010]" style={{ right: -z(10), top: -z(10), width: z(20), height: z(20), border: `1.5px solid ${dest.up ? GREEN : RED}` }} aria-hidden>
+                  <Art jump={dest} className="h-full w-full" />
+                </span>
+              )}
+              {j && !dest && <span className="absolute rounded-full bg-[#141010] px-1 text-[#8f8170]" style={{ right: -z(14), top: -z(10), fontSize: Math.max(7, z(9)) }}>{j.up ? 'Closed' : 'Gone'}</span>}
+            </button>
+          );
+        })}
+
+        {/* The signs: what each jump is and where it takes you, standing in open ground beside its square. */}
+        {v.road.filter((x) => x.jump && signs.has(x.step)).map((x) => {
+          const j = x.jump!;
+          const [gx, gy] = signs.get(x.step)!;
+          const used = j.state === 'gone';
+          const closed = j.state === 'closed';
+          const color = used || closed ? '#8f8170' : j.up ? GREEN : RED;
+          const title = used
+            ? `${j.short} at ${x.step}: used by ${j.usedBy ?? 'a team'}, now ${j.up ? 'closed' : 'gone'}.`
+            : j.up
+              ? `${j.short}: roll onto ${x.step} and jump to ${j.to}.`
+              : `${j.short}: roll onto ${x.step} and you are knocked back to ${j.to}.`;
+          return (
+            <button
+              key={`sign${x.step}`}
+              type="button"
+              title={title}
+              aria-label={title}
+              onMouseEnter={() => setHover(x.step)}
+              onMouseLeave={() => setHover(null)}
+              onFocus={() => setHover(x.step)}
+              onBlur={() => setHover(null)}
+              onClick={() => setHover(hover === x.step ? null : x.step)}
+              className="snk-sign absolute flex flex-col items-center gap-0.5"
+              style={{ left: s(gx), top: s(gy), width: z(92), marginLeft: -z(46), marginTop: -z(42), filter: used ? 'grayscale(1) brightness(.7)' : 'none', opacity: used ? 0.6 : 1, zIndex: 3 }}
+            >
+              <Art jump={j} style={{ width: z(58), height: z(58), filter: 'drop-shadow(0 3px 4px rgba(0,0,0,.8))' }} />
+              <span className="whitespace-nowrap rounded-full border px-2 py-0.5 font-extrabold" style={{ borderColor: color, color, fontSize: Math.max(9, z(11)), background: used ? 'rgba(20,16,16,.8)' : j.up ? 'rgba(18,40,22,.92)' : 'rgba(48,14,10,.92)' }}>
+                {used ? (j.up ? 'Closed' : 'Gone') : j.up ? `↑ Up to ${j.to}` : `↓ Back to ${j.to}`}
+              </span>
+            </button>
+          );
+        })}
+
+        {/* A teleport opens at both ends. */}
+        {portals.flatMap(({ p }) => [p.landed, p.end].map((n) => {
+          const [qx, qy] = at(n);
+          return (
+            <div key={`portal${p.teamId}-${n}`} className="snk-portal pointer-events-none absolute" style={{ left: s(qx) - z(48), top: s(qy) - z(60), width: z(96), height: z(96), zIndex: 4, filter: `drop-shadow(0 0 14px ${p.jump!.kind === 'fairy_ring' ? '#c9a0ff' : '#9fe8a0'})` }}>
+              <Art jump={p.jump!} className="h-full w-full" />
+            </div>
+          );
+        }))}
+
+        {/* A glider or a runner carries the flag. */}
+        {riders.map(({ p, f }) => (
+          <div key={`ride${p.teamId}`} className="pointer-events-none absolute" style={{ left: s(f.pt[0]) - z(35), top: s(f.pt[1]) - z(52), width: z(70), height: z(70), zIndex: 6, transition: `left ${STEP_MS}ms linear, top ${STEP_MS}ms linear`, filter: 'drop-shadow(0 8px 6px rgba(0,0,0,.6))' }}>
+            <Art jump={p.jump!} className="h-full w-full" />
+          </div>
+        ))}
+
+        {/* The mob lands on the flag; the grave stays while the ghost is dragged back. */}
+        {mobs.map(({ p }) => {
+          const [mx, my] = at(p.landed);
+          return (
+            <div key={`mob${p.teamId}`} className="snk-slam pointer-events-none absolute" style={{ left: s(mx) - z(60), top: s(my) - z(120), width: z(120), height: z(120), zIndex: 7, filter: 'drop-shadow(0 8px 10px #000)' }}>
+              <Art jump={p.jump!} className="h-full w-full" />
+            </div>
+          );
+        })}
+        {graves.map(({ p }) => {
+          const [gx, gy] = at(p.landed);
+          return (
+            <span key={`grave${p.teamId}`} className="snk-pop pointer-events-none absolute flex items-end justify-center" style={{ left: s(gx) - z(14), top: s(gy) - z(44), width: z(28), height: z(32), zIndex: 4 }} aria-hidden>
+              <span className="block rounded-t-full border-2 border-[#5f584d] bg-[#8d8577]" style={{ width: z(20), height: z(26), boxShadow: '0 2px 3px #000' }} />
+            </span>
+          );
+        })}
+
+        {/* The flags. */}
+        {pins.map(({ t, pt, fan, hidden, ghost, knocked, fast }) => (
+          <div
+            key={`pin${t.id}`}
+            title={`${t.name}${t.place != null ? `, finished ${t.place === 1 ? 'first' : `#${t.place}`}` : t.step === 0 ? ', at the start' : `, step ${t.step}`}`}
+            className="pointer-events-none absolute"
+            style={{
+              left: s(pt[0]) + z([-4, 10, -16, 20, -26, 30][fan % 6]),
+              top: s(pt[1]) - z(44 - fan * 3),
+              zIndex: t.mine ? 6 : 5,
+              opacity: hidden ? 0 : ghost ? 0.45 : 1,
+              filter: ghost ? 'grayscale(1) brightness(1.6)' : 'none',
+              transition: `left ${fast ? 60 : STEP_MS}ms linear, top ${fast ? 60 : STEP_MS}ms linear, opacity .3s ease`,
+            }}
+          >
+            <div style={{ transform: hidden ? 'scale(.1) rotate(200deg)' : knocked ? 'rotate(80deg)' : 'none', transformOrigin: `${z(4)}px ${z(38)}px`, transition: 'transform .3s cubic-bezier(.5,-0.4,.5,1.4)' }}>
+              <div className="snk-bob relative" style={{ width: z(30), height: z(38) }}>
+                <div className="absolute top-0 rounded-[1px]" style={{ left: z(3), width: Math.max(2, z(3)), height: z(38), background: 'linear-gradient(#f2e6cf,#8f8170)' }} />
+                <div
+                  className="absolute flex items-center font-extrabold text-[#141010]"
+                  style={{ left: z(6), top: z(1), width: z(24), height: z(17), paddingLeft: z(5), background: t.color ?? '#8f8170', clipPath: 'polygon(0 0,100% 0,80% 50%,100% 100%,0 100%)', fontSize: Math.max(7, z(10)), boxShadow: 'inset 0 -3px 0 rgba(0,0,0,.25)' }}
+                >
+                  {t.name.slice(0, 1).toUpperCase()}
+                </div>
               </div>
             </div>
-          ))}
+          </div>
+        ))}
 
-          {floats.map((p) => (
-            <div key={`float${p.teamId}`} className="snk-float pointer-events-none absolute font-black" style={{ left: s(p.float!.pt[0]), top: s(p.float!.pt[1]) - z(30), color: p.float!.color, fontSize: Math.max(14, z(24)), textShadow: '0 2px 4px #000', zIndex: 7 }}>
-              {p.float!.text}
+        {floats.map(({ p }) => (
+          <div key={`float${p.teamId}`} className="snk-float pointer-events-none absolute whitespace-nowrap font-bold" style={{ left: s(p.float!.pt[0]), top: s(p.float!.pt[1]) - z(64), color: p.float!.color, fontSize: Math.max(16, z(30)), textShadow: `0 2px 0 #000, 0 0 14px ${p.float!.color}`, zIndex: 8, fontFamily: 'var(--font-display, Georgia), serif' }}>
+            {p.float!.text}
+          </div>
+        ))}
+
+        {dead && (
+          <>
+            <div className="snk-flash pointer-events-none absolute inset-0" style={{ background: 'radial-gradient(ellipse at center, rgba(120,10,10,0) 35%, rgba(150,15,15,.75) 100%)', zIndex: 8 }} />
+            <div className="snk-dead pointer-events-none absolute left-1/2 top-1/2 text-center" style={{ zIndex: 9 }} role="status">
+              <div className="whitespace-nowrap font-bold text-[#ff5a43]" style={{ fontSize: Math.max(24, z(50)), textShadow: '2px 2px 0 #000, 0 0 24px rgba(255,60,40,.6)', fontFamily: 'var(--font-display, Georgia), serif' }}>Oh dear, you are dead!</div>
+              <div className="font-bold text-[#f0e7d6]" style={{ fontSize: Math.max(12, z(16)), textShadow: '1px 1px 0 #000' }}>
+                You rolled onto {dead.p.jump?.name ?? 'a skull'}. Back to step {dead.p.end}.
+              </div>
             </div>
-          ))}
-        </div>
+          </>
+        )}
 
-        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+        {wide && (
+          <div className="absolute bottom-3 left-3.5 z-[3] flex flex-wrap items-center gap-2 rounded-full border border-[#332a22] bg-[rgba(20,16,16,.88)] px-3 py-1.5 text-xs text-[#d8cbb4]">
+            <span className="inline-block h-[11px] w-[11px] rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
+            Diamonds are not tiles, they only move you:
+            <span style={{ color: GREEN }} className="font-extrabold">shortcuts</span> jump you ahead,
+            <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back. Arrows show the ones your next roll can reach.
+          </div>
+        )}
+      </div>
+      {!wide && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
           <span className="inline-block h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
           Diamonds are not tiles, they only move you:
           <span style={{ color: GREEN }} className="font-bold">shortcuts</span> jump you ahead,
-          <span style={{ color: RED }} className="font-bold">skulls</span> knock you back. Arrows show the ones your next roll can reach; point at any other to see where it goes.
+          <span style={{ color: RED }} className="font-bold">skulls</span> knock you back. Arrows show the ones your next roll can reach; tap any other to see where it goes.
         </p>
-      </div>
+      )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-card-border bg-card-bg p-4 sm:p-5">
-          <SectionTitle aside={v.hiddenTeams > 0 ? `${v.hiddenTeams} team${v.hiddenTeams === 1 ? '' : 's'} hidden until the standings open` : undefined}>Teams</SectionTitle>
-          <ol className="mt-3 space-y-2">
-            {ordered.map((t) => (
-              <li key={t.id} className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${t.mine ? 'border-gold/50 bg-gold/5' : 'border-card-border'}`}>
-                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{t.name}</span>
-                {t.rings > 0 && <span className="flex items-center gap-1 text-xs text-gold" title="Rings of life"><ThingIcon src={RING_ART} alt="" size={14} />{t.rings}</span>}
-                <span className="text-sm tabular-nums text-text-muted">{t.place != null ? (t.place === 1 ? 'Finished first' : `Finished #${t.place}`) : t.step === 0 ? 'Start' : `Step ${t.step}`}</span>
-                {v.staff && v.started && (
-                  <span className="flex gap-1">
-                    <button type="button" disabled={busy != null || t.step <= 0} onClick={() => void act('place', t.id, { step: t.step - 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} back one step`}>−1</button>
-                    <button type="button" disabled={busy != null || t.step >= v.steps} onClick={() => void act('place', t.id, { step: t.step + 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} on one step`}>+1</button>
-                  </span>
+      <div className="flex flex-col gap-3.5 lg:flex-row">
+        {/* Your turn: the die, where you stand, and what happens next. */}
+        <div className="flex items-center gap-3.5 rounded-[14px] border border-[#5a4526] bg-[#2a2117] px-4 py-3.5 lg:w-[430px] lg:shrink-0">
+          <Die value={lastRoll} rolling={rolling} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="text-xs text-[#b3a48c]">
+              {myTeam ? `${myTeam.name}${me && me.step > 0 && !me.finished ? `, step ${me.step}` : ''}` : 'The road'}
+            </div>
+            <div key={headline} className="snk-pop text-xl font-bold" style={{ color: headTone, fontFamily: 'var(--font-display, Georgia), serif' }}>{headline}</div>
+            <div className="text-[13px] text-[#d8cbb4]">{subline}</div>
+            {me?.autoRollAtMs != null && me.tileDone && <p className="text-xs text-[#8f8170]">It rolls by itself at {when(me.autoRollAtMs)}.</p>}
+            {me?.swapAtMs != null && !me.canSwap && <p className="text-xs text-[#8f8170]">Stuck? The tile can be swapped from {when(me.swapAtMs)}.</p>}
+            {me && (me.canRoll && v.rules.roll === 'captain' || me.canSwap) && (
+              <div className="mt-1 flex flex-wrap gap-2">
+                {me.canRoll && v.rules.roll === 'captain' && (
+                  <button type="button" disabled={busy != null} onClick={() => void act('roll', me.teamId)} className="min-h-[46px] rounded-[11px] bg-gold px-[22px] text-[15px] font-extrabold text-[#141010] hover:brightness-110 disabled:bg-[#6b5a3a]">
+                    {rolling ? 'Rolling…' : 'Roll'}
+                  </button>
                 )}
-              </li>
-            ))}
-          </ol>
-          {v.staff && v.started && <p className="mt-2 text-xs text-text-muted">Staff: move a team by hand to fix a mistake. No shortcut or skull fires on a hand move, and it is logged.</p>}
-          <div className="mt-4">
-            <SectionTitle>How it plays</SectionTitle>
-            <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-text-muted">
-              {snakesRuleLines(v.rules).map((l) => <li key={l.key}>{l.text}</li>)}
-            </ul>
+                {me.canSwap && (
+                  <button type="button" disabled={busy != null} onClick={() => void act('swap', me.teamId)} className="min-h-[46px] rounded-[11px] border border-card-border px-4 text-sm text-foreground hover:border-gold/50 disabled:opacity-60">
+                    Swap this tile
+                  </button>
+                )}
+              </div>
+            )}
+            {note && <p className={`text-xs ${note.ok ? 'text-accent-green-light' : 'text-red-400'}`}>{note.text}</p>}
           </div>
         </div>
-        <div className="rounded-xl border border-card-border bg-card-bg p-4 sm:p-5">
-          <SectionTitle>On the road</SectionTitle>
+
+        {/* Your step's tile, and how many shortcuts, deaths and rings your team has left. */}
+        {me && (
+          <div className="flex flex-col gap-2 rounded-[14px] border border-[#332a22] bg-[#1c1714] p-3.5 lg:w-[300px] lg:shrink-0">
+            <SectionTitle>Your step&apos;s tile</SectionTitle>
+            {myTile ? (
+              <button type="button" onClick={() => openBoardTile(myTile.tileId)} className="flex items-center gap-3 rounded-[10px] border border-[#332a22] bg-[#141010] px-2.5 py-2 text-left hover:border-gold/50">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-[#e0aa1e] bg-[#2a221b]"><ThingIcon src={myTile.icon} alt="" size={36} /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{myTile.label}</span>
+                  <span className="block text-xs text-[#b3a48c]">Step {myTile.step} of {v.steps}</span>
+                </span>
+              </button>
+            ) : (
+              <p className="rounded-[10px] border border-[#332a22] bg-[#141010] px-2.5 py-3 text-sm text-[#b3a48c]">{me.finished ? 'Over the line. No tile left.' : 'You get a tile when you step onto the road.'}</p>
+            )}
+            <div className="flex justify-between text-xs"><span className="text-[#b3a48c]">Shortcuts taken</span><strong>{v.rules.shortCap > 0 ? `${me.shortcuts} of ${v.rules.shortCap}` : me.shortcuts}</strong></div>
+            <div className="flex justify-between text-xs"><span className="text-[#b3a48c]">Deaths</span><strong>{v.rules.skullCap > 0 ? `${me.knocked} of ${v.rules.skullCap}` : me.knocked}</strong></div>
+            {v.rules.ring !== 'off' && (
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-[#b3a48c]">Ring of life</span>
+                <span className="flex items-center gap-1"><ThingIcon src={RING_ART} alt="" size={22} className={me.rings > 0 ? '' : 'opacity-35'} /><strong style={{ color: me.rings > 0 ? GOLD : '#8f8170' }}>{me.rings}</strong></span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* What happened on the road. */}
+        <div className="flex min-w-0 flex-1 flex-col gap-1 overflow-hidden rounded-[14px] border border-[#332a22] bg-[#1c1714] p-3.5">
+          <SectionTitle aside="Discord gets the big ones">On the road</SectionTitle>
           {v.feed.length === 0 ? (
-            <p className="mt-3 text-sm text-text-muted">Nothing yet. Rolls, shortcuts and skulls show up here.</p>
+            <p className="mt-2 text-sm text-text-muted">Nothing yet. Rolls, shortcuts and skulls show up here.</p>
           ) : (
-            <ul className="mt-3 space-y-2">
-              {v.feed.slice(0, 15).map((f) => (
-                <li key={f.id} className="flex gap-3 text-sm">
-                  <span
-                    className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: f.kind === 'shortcut' ? GREEN : f.kind === 'knocked' ? RED : f.kind === 'saved' || f.kind === 'ring' || f.kind === 'finish' ? GOLD : '#8f8170' }}
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1">{f.text}</span>
-                  <span className="shrink-0 text-xs text-text-muted">{new Date(f.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
-                </li>
-              ))}
+            <ul className="mt-1 max-h-64 overflow-y-auto">
+              {v.feed.slice(0, 15).map((f) => {
+                const art = feedArt(f);
+                return (
+                  <li key={f.id} className="flex items-center gap-2.5 border-b border-[#2a221b] py-1 text-sm">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg text-[11px] font-black text-[#d8cbb4]" style={{ background: feedTint[f.kind] ?? '#2a221b' }} aria-hidden>
+                      {art ? <Art jump={art} className="h-full w-full" /> : f.kind === 'finish' ? <span style={{ color: GOLD }}>★</span> : f.kind === 'roll' ? '⚄' : '•'}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate" title={f.text}>{f.text}</span>
+                    <span className="shrink-0 text-xs text-[#8f8170]">{ago(f.at, v.nowMs)}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
       </div>
+
+      {v.staff && v.started && (
+        <div className="rounded-[14px] border border-card-border bg-card-bg p-3.5">
+          <SectionTitle aside="No shortcut or skull fires on a hand move, and it is logged.">Move a team by hand</SectionTitle>
+          <ol className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {ordered.map((t) => (
+              <li key={t.id} className="flex items-center gap-2 rounded-lg border border-card-border px-3 py-1.5">
+                <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: t.color ?? '#8f8170' }} aria-hidden />
+                <span className="min-w-0 flex-1 truncate text-sm">{t.name}</span>
+                <span className="text-sm tabular-nums text-text-muted">{t.place != null ? 'Finished' : t.step === 0 ? 'Start' : `Step ${t.step}`}</span>
+                <button type="button" disabled={busy != null || t.step <= 0} onClick={() => void act('place', t.id, { step: t.step - 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} back one step`}>−1</button>
+                <button type="button" disabled={busy != null || t.step >= v.steps} onClick={() => void act('place', t.id, { step: t.step + 1 })} className="min-h-11 min-w-11 rounded-md border border-card-border text-xs hover:border-gold/50 disabled:opacity-40" aria-label={`Move ${t.name} on one step`}>+1</button>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      <details className="rounded-[14px] border border-card-border bg-card-bg p-3.5 [&_summary::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 font-semibold">
+          <span className="h-5 w-1 rounded bg-gold" />How it plays
+          {v.hiddenTeams > 0 && <span className="ml-auto text-xs font-normal text-text-muted">{v.hiddenTeams} team{v.hiddenTeams === 1 ? '' : 's'} hidden until the standings open</span>}
+        </summary>
+        <ul className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-text-muted">
+          {snakesRuleLines(v.rules).map((l) => <li key={l.key}>{l.text}</li>)}
+        </ul>
+      </details>
     </section>
   );
 }

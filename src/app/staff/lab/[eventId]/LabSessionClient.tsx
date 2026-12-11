@@ -80,6 +80,7 @@ interface Detail {
     endDate: string | null;
     forceEndedAt: string | null;
     boardSize: number;
+    boardCols?: number | null;
     format: string;
     scoringMode: string;
     mode: string;

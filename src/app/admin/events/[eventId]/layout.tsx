@@ -175,7 +175,7 @@ export default async function EventLayout({
         <AdminSidebar
           scope="event"
           groups={rail}
-          header={{ title: event.name, subtitle: eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules) }}
+          header={{ title: event.name, subtitle: eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols) }}
         />
       )}
       <div className="flex-1 min-w-0">
@@ -223,7 +223,7 @@ export default async function EventLayout({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-2.5 text-sm text-text-muted">
               <span className="bg-gold/15 text-gold px-2 py-0.5 rounded-full text-xs font-medium">
-                {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules)}
+                {eventShapeBadge(event.format, event.scoringMode, event.boardSize, event.rules, event.boardCols)}
               </span>
               {raceFormat && <span className="bg-blue-500/15 text-blue-400 px-2 py-0.5 rounded-full text-xs font-medium">Tile race</span>}
               {pointsMode && <span className="bg-purple-500/15 text-purple-300 px-2 py-0.5 rounded-full text-xs font-medium">Points</span>}

@@ -3,10 +3,12 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import { EVENT_MODES as MODES, GAME_MODES, type EventMode as Mode } from '@/lib/eventModes';
-import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+import { EVENT_MODES as MODES, GAME_MODES, gridSizeHelp, type EventMode as Mode } from '@/lib/eventModes';
+import { MAX_BOARD_TILES, MIN_GRID_SIDE } from '@/lib/gridDims';
+import { TERRITORY_STARTER_WORTH, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { eliminationLengthHours } from '@/lib/gameModes/elimination';
 import { DEFAULT_ELIMINATION } from '@/lib/gameModes/rules';
+import { GAME_MODE_DEFAULTS } from '@/lib/quickCreate';
 import { defaultWeeklyTitle } from '@/lib/weeklyRepeatPlan';
 import { BOSSES, EFFICIENCY_METRICS, RAIDS_ANY_MODE, SKILLS, SKILL_LABELS, metricKeys, weeklyMetricLabel } from '@/lib/constants';
 import { MAX_WEEKLY_METRIC_KEYS, joinWeeklyMetricPicks, weeklyMetricPicks } from '@/lib/weeklyMetricInput';
@@ -24,6 +26,7 @@ import TileLibraryDraw from '@/components/TileLibraryDraw';
 import type { LibraryTask } from '@/lib/tileLibrary';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import Checkbox from '@/components/Checkbox';
+import Switch from '@/components/Switch';
 import HuntFields, { DEFAULT_HUNT, huntPayload, huntPrizesPayload, huntUnchosen, type HuntFormValue } from '@/components/weekly/HuntFields';
 import WeeklyModeFields, { DEFAULT_WEEKLY_MODE, type WeeklyModeValue } from '@/components/weekly/WeeklyModeFields';
 import { useDialog } from '@/components/Confirm';
@@ -74,6 +77,8 @@ interface EventFormProps {
    * never asked. Unset = no HCW coffer.
    */
   prizePots?: { hcwCoffer: boolean; mainAvailable: number; hcwAvailable: number };
+  /** The clan's event channel is set (lib/discord bingoChannelReady): offer to post the new board there. */
+  discordReady?: boolean;
 }
 
 /**
@@ -177,18 +182,7 @@ function activeRunPreset(startIso: string, endIso: string): 'weekend' | 'week' |
   return null;
 }
 
-/** A titled block of related controls — the form is long enough that flat stacking stopped reading. */
-/**
- * What a game mode sets up by itself (lib/gameModes/rules defaults), said once so a host knows there
- * is nothing else to do. Every one of these can change later in Settings, Board & play.
- */
-const GAME_MODE_DEFAULTS: Partial<Record<Mode, string[]>> = {
-  battleship: ['Fleets of 5, 4, 3 and 2', 'Captains place them, or one tap for random', 'Team suggests targets, captain calls 3 at a time', '2 points a hit, 5 more for a sink', 'Ends when one fleet is left'],
-  territory: ['11 regions with a challenge each', 'Homes dealt at random, spread apart', 'Regions change hands the moment they are beaten', '1 point an hour per region, area bonuses on'],
-  snakes: ['Shortcuts and skulls placed along the road for you', 'The die rolls by itself when a tile is done', 'Each shortcut and skull works once, 3 per team at most', 'Some steps hand out a Ring of life', 'First team over the line ends it'],
-  elimination: ['8 hour rounds, 5 tiles each', 'Cut plan worked out from your team count', 'Leave the end blank: it runs exactly its rounds', 'Knocked-out players join the lowest teams', 'Staff can undo a cut for 15 minutes'],
-};
-
+/** What a game mode sets up by itself (lib/quickCreate GAME_MODE_DEFAULTS), said once. */
 function GameModeDefaults({ mode }: { mode: Mode }) {
   const lines = GAME_MODE_DEFAULTS[mode];
   if (!lines) return null;
@@ -205,6 +199,7 @@ function GameModeDefaults({ mode }: { mode: Mode }) {
   );
 }
 
+/** A titled block of related controls — the form is long enough that flat stacking stopped reading. */
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="border border-card-border rounded-xl bg-brown-dark/30 p-4">
@@ -214,7 +209,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-export default function EventForm({ presets = [], suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots }: EventFormProps) {
+export default function EventForm({ presets = [], suggestedName = '', weeklyOnly = false, creator = false, choice, gapPrefill = null, onDirtyChange, guardLeave = false, prizePots, discordReady = false }: EventFormProps) {
   const router = useRouter();
   const chosenWeekly = choice?.weekly ? WEEKLY_KINDS.find((w) => w.type === choice.weekly) ?? null : null;
   const [name, setName] = useState(
@@ -225,6 +220,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [nameTouched, setNameTouched] = useState(false);
   const [mode, setMode] = useState<Mode>(choice?.mode ?? 'classic');
   const [size, setSize] = useState(() => MODES.find((m) => m.key === (choice?.mode ?? 'classic'))?.default ?? 5);
+  // A classic grid's columns when the host sets them apart from the rows (lib/gridDims). Null = square.
+  const [colsPick, setColsPick] = useState<number | null>(null);
   // Reveal-policy config (showdown / lucky draw / bounty modes — see lib/eventRules). Only sent
   // when the chosen mode carries a revealPolicy; the values mirror EventRules' clamps.
   const [intervalMinutes, setIntervalMinutes] = useState(60);
@@ -270,6 +267,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const [presetCsv, setPresetCsv] = useState<{ rows: TileCsvRow[]; labels: string[]; source: string } | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // "Create and post to Discord" (boards only, not weekly competitions): on by default.
+  const [postToDiscord, setPostToDiscord] = useState(true);
   const { confirm } = useDialog();
   // Schedule, set here rather than after the fact. An event created without dates lands in the
   // events list as "no dates yet" — legitimate for a draft, a nuisance when you knew the dates all
@@ -343,7 +342,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   // successful create navigates away on purpose).
   const { dirty: formDirty } = useDirtyForm(
     {
-      name, mode, size, intervalMinutes, batchSize, ladderRotation, windowSize, revealOrder, firstBonus,
+      name, mode, size, colsPick, intervalMinutes, batchSize, ladderRotation, windowSize, revealOrder, firstBonus,
       decayEnabled, decayMode, decayTargetPct, decayHours, lockout, maxAccounts, accountSlotMode, feeMode,
       multiClan, placement, teamCount, teamCap, cashPolicy, coHostSlugs, activePreset, startDate, endDate,
       weeklyType, weeklyMetric, hunt, countsOn, prizeCurrencyPick, ping, includeGuests, hostEntrants, entryFeeText, weeklyMode, repeatWeekly, rotation, startFrom, libraryBoardId,
@@ -362,7 +361,10 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
   // How many tiles this board will actually have — N² for a square grid, N otherwise. The generator
   // draws against this number, and the create API rejects a mismatch.
-  const expectedTiles = meta.square ? size * size : size;
+  // A classic grid is columns × rows (`size` is the rows); battleship stays N×N.
+  const gridCols = mode === 'classic' ? (colsPick ?? size) : size;
+  const expectedTiles = meta.square ? gridCols * size : size;
+  const sizeHelpText = mode === 'classic' ? gridSizeHelp(gridCols, size) : meta.sizeHelp(size);
   // A GAME MODE (lib/gameModes): battleship, territory war, elimination. Its own rules key carries
   // every default, so the form asks only what the board needs and the rest is set for it.
   const gameMode = GAME_MODES.includes(mode);
@@ -472,6 +474,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     const m = MODES.find((x) => x.key === next)!;
     setMode(next);
     setSize(m.default);
+    setColsPick(null);
     setPresetCsv(null);
     setActivePreset(null);
     setPresetLabels(null);
@@ -529,6 +532,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
     setDrawn(null);
     setMode(preset.mode);
     setSize(preset.size);
+    setColsPick(preset.mode === 'classic' && preset.cols ? preset.cols : null);
     setActivePreset(preset.key);
     setError('');
     // A saved template carries full tile config as parsed CSV; a built-in only carries labels.
@@ -666,6 +670,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           name,
           // A battleship is a points board, where boardSize is the tile count: N×N squares (lib/gameModes).
           boardSize: mode === 'battleship' ? size * size : size,
+          // A classic grid that isn't square sends its columns; boardSize is then the rows.
+          ...(mode === 'classic' && gridCols !== size ? { boardCols: gridCols } : {}),
           format: meta.format,
           scoringMode: meta.scoringMode,
           maxAccountsPerPerson: maxAccounts,
@@ -693,7 +699,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
           // A game mode: its rules key with every default (lib/gameModes/rules). An elimination is also
           // a scheduled board underneath: its rounds open the tiles (lib/gameModes/elimination).
           ...(mode === 'battleship' ? { rules: { battleship: {} } } : {}),
-          ...(mode === 'territory' ? { rules: { territory: {} } } : {}),
+          ...(mode === 'territory' ? { rules: { territory: { regionWorth: TERRITORY_STARTER_WORTH } } } : {}),
           ...(mode === 'elimination' ? { rules: { revealPolicy: 'scheduled', elimination: {} } } : {}),
           ...(mode === 'snakes' ? { rules: { snakes: {} } } : {}),
           ...(effectivePolicy && !gameMode
@@ -780,6 +786,11 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       // A multi-clan event lands on Settings → Who can play, where the co-host invites and roll-up
       // live — and where an admin can retry whichever ones did not go out. Carried in the URL rather
       // than shown here, because the board exists either way and this form is done.
+      // The announcement with its Join button (api/events/[id]/announce), last, once the tiles and
+      // invites are in. Never fatal: the board exists either way, and it can be posted again later.
+      if (discordReady && postToDiscord) {
+        await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
+      }
       const failedQs = failed.length > 0 ? `?uninvited=${encodeURIComponent(failed.join(','))}` : '';
       router.push(clanUrl(`/admin/events/${data.id}${useMultiClan ? `/settings${failedQs}` : ''}`));
       router.refresh();
@@ -847,6 +858,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   setLibraryBoardId(b.id);
                   setPresetCsv({ rows: b.tiles, labels: b.tiles.map((r) => r.label ?? ''), source: b.title });
                   setSize(b.mode === 'classic' ? b.boardSize : b.tiles.length);
+                  // Library grids are square.
+                  setColsPick(null);
                   setError('');
                   if (!name.trim() || name === suggestedName) setName(suggestedName);
                 }}
@@ -953,7 +966,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                     }`}
                   >
                     <span className="flex items-center justify-center h-8 mb-2">
-                      <BoardShape mode={m.key} size={active ? size : undefined} />
+                      <BoardShape mode={m.key} size={active ? size : undefined} cols={active ? gridCols : undefined} />
                     </span>
                     <span className={`block text-sm font-medium leading-tight ${active ? 'text-gold' : ''}`}>
                       {m.label}
@@ -1278,6 +1291,53 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
 
           {!weeklyType && mode !== 'territory' && <Section title="Board">
             <div>
+              {mode === 'classic' ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Columns</span>
+                    <NumberInput
+                      value={gridCols}
+                      onChange={(n) => {
+                        setColsPick(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={MIN_GRID_SIDE}
+                      max={Math.max(MIN_GRID_SIDE, Math.min(meta.max, Math.floor(MAX_BOARD_TILES / Math.max(1, size))))}
+                      fallback={size}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Columns"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-sm font-medium text-foreground/70 mb-1.5">Rows</span>
+                    <NumberInput
+                      value={size}
+                      onChange={(n) => {
+                        // Square until the columns are set apart: the columns follow the rows.
+                        setSize(n);
+                        setPresetCsv(null);
+                        setActivePreset(null);
+                        setPresetLabels(null);
+                      }}
+                      min={meta.min}
+                      max={Math.max(meta.min, Math.min(meta.max, colsPick === null ? Math.floor(Math.sqrt(MAX_BOARD_TILES)) : Math.floor(MAX_BOARD_TILES / Math.max(1, colsPick))))}
+                      fallback={meta.default}
+                      required
+                      disabled={!!presetCsv}
+                      aria-label="Rows"
+                      className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-foreground focus:outline-none focus:border-gold disabled:opacity-60"
+                    />
+                  </label>
+                  <span className="pb-2.5 text-sm text-text-muted">
+                    {presetCsv ? `from ${presetCsv.source}` : sizeHelpText}
+                  </span>
+                </div>
+              ) : (
+              <>
               <label className="block text-sm font-medium text-foreground/70 mb-1.5">{meta.sizeLabel}</label>
               <div className="flex items-center gap-2">
                 <NumberInput
@@ -1299,6 +1359,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   {presetCsv ? `from ${presetCsv.source}` : meta.sizeHelp(size)}
                 </span>
               </div>
+              </>
+              )}
             </div>
           </Section>}
 
@@ -1776,11 +1838,11 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             ) : (
               <>
             <div className="flex justify-center py-1 mb-3">
-              <BoardShape mode={mode} size={size} variant="panel" />
+              <BoardShape mode={mode} size={size} cols={gridCols} variant="panel" />
             </div>
             <p className="text-sm font-medium text-gold">{meta.label}</p>
             <p className="text-xs text-text-muted mt-0.5">
-              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : meta.sizeHelp(size)}
+              {presetCsv ? `${presetCsv.labels.length} tiles from ${presetCsv.source}` : sizeHelpText}
             </p>
 
             {/* What this format actually costs you in work — the thing you find out the hard way
@@ -1957,12 +2019,17 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
       </div>
 
       {error && <p className="text-red-400 text-sm">{error}</p>}
+      {!weeklyType && discordReady && (
+        <Switch checked={postToDiscord} onChange={setPostToDiscord} className="min-h-[44px] text-sm">
+          Post it to your clan&rsquo;s Discord with a Join button
+        </Switch>
+      )}
       <button
         type="submit"
         disabled={loading}
-        className="w-full bg-gold hover:bg-gold-light text-brown-dark font-bold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
+        className="w-full min-h-[44px] bg-gold hover:bg-gold-light text-brown-dark font-bold px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50"
       >
-        {loading ? 'Creating…' : weeklyType ? 'Create competition' : 'Create Event'}
+        {loading ? 'Creating…' : weeklyType ? 'Create competition' : discordReady && postToDiscord ? 'Create and post to Discord' : 'Create Event'}
       </button>
       <p className="text-xs text-text-muted text-center">
         {weeklyType

@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import ClanLink from '@/components/ClanLink';
+import ClanLink, { useClanRelativePath } from '@/components/ClanLink';
+import { isActive } from '@/components/shell/RailGroups';
+import type { SidebarItem } from '@/lib/railTypes';
 import LocalTime from '@/components/LocalTime';
 import { feedLineMatches, type CompetitionFeedDay, type CompetitionFeedLine, type FeedFilter, type FeedTag } from '@/lib/competitionFeed';
 import { dateLabel } from './format';
@@ -125,23 +127,60 @@ export function CompetitionLatest({ days, href, limit = 5 }: { days: Competition
  * Standings and Feed: a competition has no rules page and no chat, so these are its only two while
  * it runs. Once it has ended a Recap tab leads, and the page opens on it.
  */
-export function CompetitionTabs({ competitionId, active, recap = false }: { competitionId: number; active: 'recap' | 'standings' | 'feed'; recap?: boolean }) {
+export function CompetitionTabs({
+  competitionId,
+  active,
+  recap = false,
+  staff = null,
+}: {
+  competitionId: number;
+  /** 'staff': one of the staff's pages is open, so none of the players' tabs is. */
+  active: 'recap' | 'standings' | 'feed' | 'staff';
+  recap?: boolean;
+  /** The staff's tabs, after a divider (lib/weeklyStaffTabs). Null for players. */
+  staff?: SidebarItem[] | null;
+}) {
+  const here = useClanRelativePath();
+  const cls = (lit: boolean) =>
+    `inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-4 text-sm transition-colors ${
+      lit ? 'border-gold font-semibold text-gold' : 'border-transparent text-text-muted hover:text-foreground'
+    }`;
   const tab = (key: 'recap' | 'standings' | 'feed', label: string, href: string) => (
-    <ClanLink
-      href={href}
-      aria-current={active === key ? 'page' : undefined}
-      className={`inline-flex min-h-11 items-center border-b-2 px-4 text-sm transition-colors ${
-        active === key ? 'border-gold font-semibold text-gold' : 'border-transparent text-text-muted hover:text-foreground'
-      }`}
-    >
+    <ClanLink href={href} aria-current={active === key ? 'page' : undefined} className={cls(active === key)}>
       {label}
     </ClanLink>
   );
   return (
-    <nav aria-label="Competition sections" className="mb-5 flex flex-wrap gap-1 border-b border-card-border">
+    <nav
+      aria-label="Competition sections"
+      className="mb-5 flex items-stretch gap-1 overflow-x-auto border-b border-card-border [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
       {recap && tab('recap', 'Recap', `/weekly/${competitionId}`)}
       {tab('standings', 'Standings', recap ? `/weekly/${competitionId}?view=standings` : `/weekly/${competitionId}`)}
       {tab('feed', 'Feed', `/weekly/${competitionId}?view=feed`)}
+      {staff && staff.length > 0 && (
+        <>
+          <span aria-hidden className="mx-1.5 my-2.5 w-px shrink-0 bg-card-border" />
+          {staff.map((t) => {
+            const lit = active === 'staff' && isActive(here, t);
+            const badge = t.badge != null && t.badge !== 0 && t.badge !== '' ? t.badge : null;
+            return (
+              <ClanLink key={t.href} href={t.href} aria-current={lit ? 'page' : undefined} className={cls(lit)}>
+                {t.label}
+                {badge != null && (
+                  <span
+                    className={`rounded-full px-1.5 py-px text-[11px] font-semibold tabular-nums ${
+                      t.attn ? 'bg-yellow-500/20 text-yellow-300' : 'bg-white/[0.06] text-text-muted'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </ClanLink>
+            );
+          })}
+        </>
+      )}
     </nav>
   );
 }

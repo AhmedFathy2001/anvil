@@ -663,7 +663,11 @@ export const events = pgTable('events', {
   teamCount: integer('team_count'),
   // Players pick: the most players one team may take. Null = no limit.
   teamCap: integer('team_cap'),
+  // Classic grid: the ROW count (and the column count too while board_cols is null). Other formats:
+  // the tile count. See lib/gridDims.
   boardSize: integer('board_size').notNull(),
+  // Classic grid columns (0349). Null = square (cols = board_size). Read it through lib/gridDims.
+  boardCols: integer('board_cols'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   draftStatus: text('draft_status').default('none').notNull(),
   draftOrder: text('draft_order'),
@@ -2809,6 +2813,41 @@ export const accountOwnershipClaims = pgTable('account_ownership_claims', {
  * ownership claim on their character, its outcome). Shown on /settings/characters#claims; `readAt` once seen.
  * A Discord DM may also go out, but this row is what "the owner was told" means.
  */
+/**
+ * A trial to join a clan (lib/clanTrials): the clan's own checklist, which a staff member grades after
+ * raiding with the applicant or watching their recording. Nothing in it is checked automatically.
+ *
+ * `sheet` is the clan's sheet AS IT WAS when the applicant sent it in, so editing the sheet later
+ * never changes what an applicant was asked or how they were graded.
+ * status: 'draft' (still choosing) | 'submitted' (waiting for staff) | 'passed' | 'failed' | 'withdrawn'.
+ * One live trial (draft or submitted) per account per clan.
+ */
+export const clanTrials = pgTable('clan_trials', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  status: text('status').notNull().default('draft'),
+  sheet: jsonb('sheet'),
+  // { [raidId]: { way: 'staff' | 'recording', links: string[] } }
+  entries: jsonb('entries').notNull().default({}),
+  // From the applicant to staff: when they can raid, anything else.
+  note: text('note'),
+  // { [itemId]: 'done' | 'missed' | 'na' }, and staff notes per room { [sectionId]: text }.
+  grades: jsonb('grades').notNull().default({}),
+  notes: jsonb('notes').notNull().default({}),
+  gradedByUserId: integer('graded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // Staff's words to the applicant with the result.
+  decidedNote: text('decided_note'),
+}, (table) => [
+  uniqueIndex('clan_trials_live_unique').on(table.clanId, table.accountId).where(sql`status in ('draft', 'submitted')`),
+  index('clan_trials_clan_status_idx').on(table.clanId, table.status),
+]);
+
 export const userNotices = pgTable('user_notices', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
@@ -3256,6 +3295,8 @@ export const eventPresets = pgTable('event_presets', {
   format: text('format').notNull(),
   scoringMode: text('scoring_mode').notNull(),
   boardSize: integer('board_size').notNull(),
+  // A classic grid's columns, as events.board_cols (0349): null = square.
+  boardCols: integer('board_cols'),
   tiles: text('tiles'),
   createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
@@ -6957,3 +6998,51 @@ export const replayProblemReports = pgTable(
   },
   (t) => [index('replay_problem_reports_created_idx').on(t.createdAt), index('replay_problem_reports_reason_area_idx').on(t.reason, t.area)],
 );
+// Clan polls (lib/clanPolls, lib/clanPollsDb): members vote on the next competition on the site and
+// in a native Discord poll. `options` is JSON [{id, type, metric}]; `pickers`, on a winner's pick,
+// the players choosing the options; `result` what was decided and which competitions it made.
+export const clanPolls = pgTable('clan_polls', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  kind: text('kind').notNull().default('staff'), // 'staff' | 'winners_pick'
+  status: text('status').notNull().default('open'), // 'picking' | 'open' | 'closed' | 'tied' | 'done' | 'cancelled'
+  question: text('question').notNull(),
+  options: text('options').notNull().default('[]'),
+  multi: boolean('multi').notNull().default(false),
+  closesAt: text('closes_at'),
+  channelId: text('channel_id'),
+  messageId: text('message_id'),
+  resultMode: text('result_mode').notNull().default('winner'), // 'winner' | 'series'
+  topN: integer('top_n').notNull().default(1),
+  make: text('make').notNull().default('auto'), // 'auto' | 'ask'
+  startAt: text('start_at'),
+  startDelayHours: integer('start_delay_hours').notNull().default(0),
+  lengthDays: integer('length_days').notNull().default(7),
+  templateCompetitionId: integer('template_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),
+  rosterOnly: boolean('roster_only').notNull().default(true),
+  // Whether the result may copy prizes and entry fees: only when a treasurer or admin set it up.
+  copyMoney: boolean('copy_money').notNull().default(false),
+  sourceCompetitionId: integer('source_competition_id').references(() => weeklyCompetitions.id, { onDelete: 'set null' }),
+  pickers: text('pickers'),
+  pickBy: text('pick_by'),
+  maxPicks: integer('max_picks').notNull().default(3),
+  pollHours: integer('poll_hours').notNull().default(48),
+  result: text('result'),
+  createdById: integer('created_by_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: text('created_at').default(utcNow).notNull(),
+  decidedAt: text('decided_at'),
+}, (table) => [
+  index('clan_polls_clan_status_idx').on(table.clanId, table.status),
+  uniqueIndex('clan_polls_source_unique').on(table.sourceCompetitionId),
+]);
+
+// One row per person per option. voter_key is 'p:<playerId>' for anyone Anvil knows, else
+// 'd:<discordId>'. Discord rows are re-read from the poll every tick; site rows are the member's own.
+export const clanPollVotes = pgTable('clan_poll_votes', {
+  id: serial('id').primaryKey(),
+  pollId: integer('poll_id').notNull().references(() => clanPolls.id, { onDelete: 'cascade' }),
+  voterKey: text('voter_key').notNull(),
+  optionId: text('option_id').notNull(),
+  source: text('source').notNull(), // 'site' | 'discord' | 'pick'
+  createdAt: text('created_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('clan_poll_votes_unique').on(table.pollId, table.voterKey, table.optionId, table.source)]);

@@ -185,6 +185,7 @@ async function toEventContext(row: typeof events.$inferSelect, now: Date, viewer
     format: row.format,
     scoringMode: row.scoringMode,
     boardSize: row.boardSize,
+    boardCols: row.boardCols,
     rules: row.rules,
     startDate: row.startDate,
     endDate: row.endDate,

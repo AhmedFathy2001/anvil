@@ -93,3 +93,131 @@ export function jumpArc(a: [number, number], b: [number, number], up: boolean): 
   const at = (t: number): [number, number] => [r1((1 - t) ** 2 * a[0] + 2 * (1 - t) * t * cx + t * t * b[0]), r1((1 - t) ** 2 * a[1] + 2 * (1 - t) * t * cy + t * t * b[1])];
   return { d: `M${r1(a[0])} ${r1(a[1])}Q${r1(cx)} ${r1(cy)} ${r1(b[0])} ${r1(b[1])}`, peak: at(0.5), points: Array.from({ length: 13 }, (_, i) => at(i / 12)) };
 }
+
+// ------------------------------------------------------------------------------------------------
+// The wide road: one long winding path across open ground (the board's design), with room beside it
+// for each shortcut's and skull's sign. Phones keep the rows above (roadLayout).
+
+export const WIDE_W = 1376;
+const BAND_H = 580;
+/** One band of road, bottom left to top right, through open ground. About 60 steps. */
+const BAND: [number, number][] = [[80, 500], [240, 470], [370, 518], [520, 460], [610, 360], [470, 280], [310, 295], [170, 220], [270, 120], [470, 90], [680, 140], [800, 255], [740, 380], [860, 485], [1050, 508], [1190, 430], [1110, 310], [1190, 190], [1290, 110]];
+/** Units between two steps on the wide road, as designed. */
+const WIDE_GAP = 50;
+
+export interface WideLayout extends RoadLayout {
+  /** The road's centre line, finely sampled: what a sign must keep clear of. */
+  dense: [number, number][];
+}
+
+function spline(P: [number, number][]): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < P.length - 1; i++) {
+    const p0 = P[Math.max(0, i - 1)], p1 = P[i], p2 = P[i + 1], p3 = P[Math.min(P.length - 1, i + 2)];
+    for (let k = 0; k < 30; k++) {
+      const t = k / 30, t2 = t * t, t3 = t2 * t;
+      const c = (a: number, b: number, c2: number, d: number) => 0.5 * (2 * b + (-a + c2) * t + (2 * a - 5 * b + 4 * c2 - d) * t2 + (-a + 3 * b - 3 * c2 + d) * t3);
+      out.push([c(p0[0], p1[0], p2[0], p3[0]), c(p0[1], p1[1], p2[1], p3[1])]);
+    }
+  }
+  out.push(P[P.length - 1]);
+  return out;
+}
+
+/** The waypoints for `bands` bands, each `v` times the designed height, stacked down the board. */
+function wideWaypoints(bands: number, v: number): [number, number][] {
+  const h = BAND_H * v;
+  const pts: [number, number][] = [];
+  for (let b = 0; b < bands; b++) {
+    // A lone band climbs bottom left to top right, as designed. Stacked bands run downward instead,
+    // each one mirrored, so one band's end sits above the next one's start.
+    for (const [x, y] of BAND) {
+      const down = bands > 1;
+      const yy = down ? BAND_H - y : y;
+      const xx = down && b % 2 === 1 ? WIDE_W - x : x;
+      pts.push([xx, b * h + yy * v]);
+    }
+  }
+  return pts;
+}
+
+function lengthOf(d: [number, number][]): number[] {
+  const cum = [0];
+  for (let i = 1; i < d.length; i++) cum.push(cum[i - 1] + Math.hypot(d[i][0] - d[i - 1][0], d[i][1] - d[i - 1][1]));
+  return cum;
+}
+
+/** The wide road for `n` steps: slot 0 the start, 1..n the steps, n + 1 the finish. */
+export function wideLayout(n: number): WideLayout {
+  const slots = n + 2;
+  const bands = Math.max(1, Math.round(n / 60));
+  // Stretch the bands' height until the road is long enough for its steps at the designed spacing.
+  let lo = 0.6, hi = 1.8;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo + hi) / 2;
+    const cum = lengthOf(spline(wideWaypoints(bands, mid)));
+    if (cum[cum.length - 1] < WIDE_GAP * (slots - 1)) lo = mid;
+    else hi = mid;
+  }
+  const v = hi;
+  const dense = spline(wideWaypoints(bands, v));
+  const cum = lengthOf(dense);
+  const L = cum[cum.length - 1];
+  const pts: [number, number][] = [];
+  let j = 0;
+  for (let s = 0; s < slots; s++) {
+    const target = (L * s) / (slots - 1);
+    while (j < cum.length - 2 && cum[j + 1] < target) j++;
+    const seg = cum[j + 1] - cum[j] || 1;
+    const t = Math.min(1, Math.max(0, (target - cum[j]) / seg));
+    pts.push([r1(dense[j][0] + (dense[j + 1][0] - dense[j][0]) * t), r1(dense[j][1] + (dense[j + 1][1] - dense[j][1]) * t)]);
+  }
+  const d = dense.map((p, i) => `${i ? 'L' : 'M'}${r1(p[0])} ${r1(p[1])}`).join('');
+  // Room under the road for the legend along the bottom edge.
+  const h = (bands > 1 ? Math.max(...dense.map((p) => p[1])) + 80 : BAND_H * v) + 44;
+  return { w: WIDE_W, h: r1(h), pts, d, gap: L / (slots - 1), k: 1, dense: dense.map(([x, y]) => [r1(x), r1(y)]) };
+}
+
+/**
+ * Where each jump's sign stands: in open ground near its square, clear of the road, the steps and
+ * the other signs. Steps placed earlier get first pick, so the same road always gets the same signs.
+ */
+export function signSpots(layout: WideLayout, steps: number[]): Map<number, [number, number]> {
+  const out = new Map<number, [number, number]>();
+  const taken: [number, number][] = [];
+  const far = (p: [number, number], list: [number, number][]) => list.reduce((m, q) => Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1])), Infinity);
+  // A coarse copy of the road is plenty to measure clearance against.
+  const road = layout.dense.filter((_, i) => i % 3 === 0);
+  // A sign is its picture over its pill, about 92 by 84 units: measure clearance at its corners too.
+  const box: [number, number][] = [[0, 0], [0, -32], [-26, -20], [26, -20], [-44, 30], [44, 30], [0, 34]];
+  const stones = layout.pts;
+  const clearance = (p: [number, number]) =>
+    box.reduce((m, [dx, dy]) => {
+      const q: [number, number] = [p[0] + dx, p[1] + dy];
+      return Math.min(m, far(q, road) - 18, far(q, stones) - 20);
+    }, Infinity);
+  for (const step of [...steps].sort((a, b) => a - b)) {
+    const [sx, sy] = layout.pts[step];
+    let best: { p: [number, number]; score: number } | null = null;
+    for (const r of [80, 104, 130, 160, 200]) {
+      for (let a = 0; a < 32; a++) {
+        const ang = (a / 32) * Math.PI * 2;
+        const p: [number, number] = [r1(sx + Math.cos(ang) * r), r1(sy + Math.sin(ang) * r)];
+        // Inside the board, and above the legend along its bottom edge.
+        if (p[0] < 56 || p[0] > layout.w - 56 || p[1] < 50 || p[1] > layout.h - 80) continue;
+        const apart = far(p, taken);
+        if (apart < 110) continue;
+        const clear = clearance(p);
+        // Clear of the road first; then the nearest such spot, so the tether stays short.
+        const score = Math.min(clear, 30) * 3 - r * 0.3 + Math.min(apart, 200) * 0.05;
+        if (clear >= 4 && (!best || score > best.score)) best = { p, score };
+      }
+      if (best) break;
+    }
+    if (best) {
+      out.set(step, best.p);
+      taken.push(best.p);
+    }
+  }
+  return out;
+}

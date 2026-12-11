@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useDialog } from '@/components/Confirm';
-import { blackout, completedLines, lineProgress, nearlyLines, positionsOf } from '@/lib/bingoLines';
+import { blackout, completedLines, lineProgress, nearlyLines, positionsOf, type LineGrid } from '@/lib/bingoLines';
 
 /**
  * What a classic board is actually played for.
@@ -25,7 +25,7 @@ export interface LineWatchTeam {
   owned: Set<number>;
 }
 
-export function computeLineState(size: number, teams: LineWatchTeam[], existingPositions: Set<number>) {
+export function computeLineState(size: LineGrid, teams: LineWatchTeam[], existingPositions: Set<number>) {
   return teams.map((team) => {
     const progress = lineProgress(size, team.owned, existingPositions);
     return {
@@ -50,7 +50,7 @@ export default function LineWatch({
   ownerNamesFor,
   lensTeamId,
 }: {
-  size: number;
+  size: LineGrid;
   teams: LineWatchTeam[];
   existingPositions: Set<number>;
   /** Tile label for a board position. */
@@ -140,12 +140,12 @@ export default function LineWatch({
 }
 
 /** The board positions to outline for the lens team: the lines they've completed. */
-export function completedLinePositions(size: number, owned: Set<number>, existingPositions: Set<number>): Set<number> {
+export function completedLinePositions(size: LineGrid, owned: Set<number>, existingPositions: Set<number>): Set<number> {
   return positionsOf(completedLines(lineProgress(size, owned, existingPositions)));
 }
 
 /** The single tiles that would finish a line for the lens team. */
-export function needyPositions(size: number, owned: Set<number>, existingPositions: Set<number>): Set<number> {
+export function needyPositions(size: LineGrid, owned: Set<number>, existingPositions: Set<number>): Set<number> {
   const out = new Set<number>();
   for (const n of nearlyLines(lineProgress(size, owned, existingPositions))) out.add(n.missing[0]);
   return out;

@@ -5,6 +5,7 @@
 // read: the profile fields the clan wrote about itself, plus a few counts and its recent events to
 // show it's alive. No heavy aggregation; the standings page already owns cross-clan ranking.
 
+import { loadSheet } from '@/lib/clanTrialsDb';
 import { notPractice } from '@/lib/practiceScope';
 import { bannedRosterNames } from '@/lib/clanInsider';
 import { withoutHiddenRows } from '@/lib/rosterVisibility';
@@ -53,6 +54,8 @@ export interface PublicClanHome {
   /** Its picked colour (lib/artPalette), or null for Anvil gold. */
   accent: string | null;
   recruiting: boolean;
+  /** The clan takes trials on Anvil (lib/clanTrials): the recruiting box links to /clans/trial/<slug>. */
+  trials: boolean;
   openToChallenges: boolean;
   guestPolicy: string;
   memberCount: number;
@@ -131,6 +134,7 @@ export async function publicClanHomeView(clanId: number, discordInvite: string |
     bannerPosition: clan.bannerPosition ?? null,
     accent: normalizeHex(clan.accentColor),
     recruiting: clan.recruiting,
+    trials: (await loadSheet(clan.id).catch(() => null))?.on ?? false,
     openToChallenges: clan.openToChallenges,
     guestPolicy: clan.guestPolicy,
     memberCount: memberRow?.n ?? 0,

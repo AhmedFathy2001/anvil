@@ -64,7 +64,7 @@ export default async function MemberProfilePage({
 
   // The one character profile (components/character), in its clan context — shared with /p/ and /profile.
   return (
-    <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+    <main>
       <ClanLink href="/members" className="text-sm text-text-muted hover:text-gold">
         ← All members
       </ClanLink>
