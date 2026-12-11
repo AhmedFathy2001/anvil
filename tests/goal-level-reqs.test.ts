@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { KNOWN_UNLOCKS, checkLevelReqs, goalItemIds, levelReqLine, levelReqsJson, parseLevelReqs, unlockReqsFor } from '../src/lib/goalLevelReqs.ts';
+import { KNOWN_UNLOCKS, checkLevelReqs, goalLevelReqs, goalItemIds, levelReqLine, levelReqsJson, parseLevelReqs, unlockReqsFor } from '../src/lib/goalLevelReqs.ts';
 
 const AUGURY = 21079;
 const RIGOUR = 21034;
@@ -38,8 +38,8 @@ test('item ids from either kind of item goal', () => {
 
 test('hand edits: checked, deduped, cleared with null or an empty list', () => {
   assert.deepEqual(checkLevelReqs([{ skill: 'prayer', level: 84 }, { skill: 'prayer', level: 70 }]), { ok: true, value: '[{"skill":"prayer","level":84}]' });
-  assert.deepEqual(checkLevelReqs(null), { ok: true, value: null });
-  assert.deepEqual(checkLevelReqs([]), { ok: true, value: null });
+  assert.deepEqual(checkLevelReqs(null), { ok: true, value: '[]' }, 'cleared by hand: kept as none');
+  assert.deepEqual(checkLevelReqs([]), { ok: true, value: '[]' });
   assert.equal(checkLevelReqs([{ skill: 'overall', level: 50 }]).ok, false);
   assert.equal(checkLevelReqs([{ skill: 'prayer', level: 100 }]).ok, false);
   assert.equal(checkLevelReqs('prayer').ok, false);
@@ -57,4 +57,11 @@ test('the line as shown', () => {
   assert.equal(levelReqLine({ skill: 'defence', level: 70 }, 72).met, true);
   assert.equal(levelReqLine({ skill: 'prayer', level: 84 }, null).text, 'Prayer — / 84');
   assert.equal(levelReqLine({ skill: 'prayer', level: 84 }, null).met, false);
+});
+
+test('a goal never given lines gets its items\' own, worked out on read; a hand-cleared one stays empty', () => {
+  const tile = { tileType: 'drop', trackedItemIds: JSON.stringify([34679]), itemRequirements: null };
+  assert.deepEqual(goalLevelReqs({ ...tile, goalReqs: null }), [{ skill: 'defence', level: 70 }, { skill: 'prayer', level: 84 }]);
+  assert.deepEqual(goalLevelReqs({ ...tile, goalReqs: '[]' }), []);
+  assert.deepEqual(goalLevelReqs({ ...tile, goalReqs: '[{"skill":"prayer","level":50}]' }), [{ skill: 'prayer', level: 50 }]);
 });
