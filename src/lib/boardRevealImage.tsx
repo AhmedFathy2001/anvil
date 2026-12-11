@@ -4,6 +4,7 @@
 // therefore purpose-signed rather than public-by-id: knowing that event 42 exists is not enough to
 // render it, and the signature cannot be replayed for another event or another image endpoint.
 
+import { gridCorner, gridDims } from '@/lib/gridDims';
 import crypto from 'node:crypto';
 import { ImageResponse } from 'next/og';
 
@@ -83,13 +84,17 @@ export function boardRevealImage(opts: {
   format: string;
   scoringMode: string;
   boardSize: number;
+  /** A classic grid's columns (lib/gridDims); null/absent = square. */
+  boardCols?: number | null;
   tiles: BoardRevealTile[];
 }): ImageResponse {
   const ordered = [...opts.tiles].sort((a, b) => a.position - b.position);
   const square = opts.format === 'bingo' && opts.scoringMode !== 'points' && opts.boardSize > 0;
-  const cap = square ? 144 : 72;
-  const shown = ordered.slice(0, cap);
-  const cols = square ? Math.max(1, Math.min(12, opts.boardSize)) : Math.min(4, Math.max(1, shown.length));
+  // A grid draws its top-left corner, at most 12 by 12, so its rows line up (lib/gridDims); a list its
+  // first 72. The footer counts what's left out.
+  const corner = square ? gridCorner(ordered, gridDims(opts), 12, 12) : null;
+  const shown = corner ? corner.tiles : ordered.slice(0, 72);
+  const cols = corner ? corner.cols : Math.min(4, Math.max(1, shown.length));
   const width = 1400;
   const gap = 10;
   const pad = 34;

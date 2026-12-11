@@ -1161,7 +1161,7 @@ export async function POST(
   // format missions were designed for is the only format that can't have them.
   if (isClassicGrid && !asMission) {
     return NextResponse.json(
-      { error: 'A classic bingo grid is a fixed N×N board — tiles cannot be added individually.' },
+      { error: 'A classic bingo grid has a fixed size, so tiles cannot be added one at a time. Change its columns or rows in Settings instead.' },
       { status: 400 },
     );
   }

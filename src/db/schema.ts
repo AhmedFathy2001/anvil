@@ -663,7 +663,11 @@ export const events = pgTable('events', {
   teamCount: integer('team_count'),
   // Players pick: the most players one team may take. Null = no limit.
   teamCap: integer('team_cap'),
+  // Classic grid: the ROW count (and the column count too while board_cols is null). Other formats:
+  // the tile count. See lib/gridDims.
   boardSize: integer('board_size').notNull(),
+  // Classic grid columns (0349). Null = square (cols = board_size). Read it through lib/gridDims.
+  boardCols: integer('board_cols'),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   draftStatus: text('draft_status').default('none').notNull(),
   draftOrder: text('draft_order'),
@@ -3291,6 +3295,8 @@ export const eventPresets = pgTable('event_presets', {
   format: text('format').notNull(),
   scoringMode: text('scoring_mode').notNull(),
   boardSize: integer('board_size').notNull(),
+  // A classic grid's columns, as events.board_cols (0349): null = square.
+  boardCols: integer('board_cols'),
   tiles: text('tiles'),
   createdByUserId: integer('created_by_user_id').references(() => users.id, { onDelete: 'set null' }),
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),

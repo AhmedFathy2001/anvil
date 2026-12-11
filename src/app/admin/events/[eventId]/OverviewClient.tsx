@@ -1,5 +1,8 @@
 'use client';
 
+import { useTileNeighbours } from '@/hooks/useTileNav';
+import AwardMark from '@/components/AwardMark';
+import { positionOrder } from '@/lib/tileNav';
 import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -34,7 +37,8 @@ import { parseTileParam } from '@/lib/urlTile';
 /** One superlative, flattened for display — see lib/eventRecap. */
 export interface RecapAwardSummary {
   key: string;
-  emoji: string;
+  emoji?: string;
+  icon?: string;
   title: string;
   winner: string;
   value: string;
@@ -201,6 +205,18 @@ export default function OverviewClient({
       window.history.replaceState(null, '', url.toString());
     }
   }, []);
+  // Left / Right in the drawer walk the board the tile was opened from (hooks/useTileNav). A tile
+  // opened through ?tile= (a game mode's board) keeps the address on the tile shown, replacing the entry.
+  const navFallback = useMemo(() => positionOrder(localTiles), [localTiles]);
+  const tileNav = useTileNeighbours(selectedTileId, navFallback);
+  const moveTile = useCallback((id: number) => {
+    setSelectedTileId(id);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('tile')) {
+      url.searchParams.set('tile', String(id));
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, []);
   // Edit tile leaves for the Tiles page: load it while the panel is open, so the editor is not a wait.
   useEffect(() => {
     if (selectedTileId != null) router.prefetch(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTileId}`));
@@ -314,6 +330,7 @@ export default function OverviewClient({
           format={currentEvent.format}
           tiles={localTiles}
           boardSize={currentEvent.boardSize}
+          boardCols={currentEvent.boardCols}
           completions={liveCompletions}
           teams={teams}
           pointsMode={pointsMode}
@@ -338,6 +355,10 @@ export default function OverviewClient({
           pointsMode={pointsMode}
           onEdit={() => router.push(clanUrl(`/admin/events/${event.id}/tiles?tile=${selectedTile.id}`))}
           onClose={closeTile}
+          nav={{
+            onPrev: tileNav.prev != null ? () => moveTile(tileNav.prev!) : undefined,
+            onNext: tileNav.next != null ? () => moveTile(tileNav.next!) : undefined,
+          }}
         />
       )}
     </div>
@@ -804,7 +825,7 @@ function WrapHome({
           <div className="grid gap-2 sm:grid-cols-2">
             {awards.map((a) => (
               <div key={a.key} className="flex items-center gap-3 p-3 rounded-lg border border-card-border bg-black/15">
-                <span aria-hidden className="text-lg flex-shrink-0">{a.emoji}</span>
+                <AwardMark award={a} size={22} className="text-lg flex-shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block text-[11px] uppercase tracking-wider text-text-muted/70">{a.title}</span>
                   <span className="block text-sm font-medium truncate">{a.winner}</span>

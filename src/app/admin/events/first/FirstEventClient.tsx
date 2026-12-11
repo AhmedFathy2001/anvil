@@ -1,27 +1,34 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
-import DateRangeField from '@/components/DateRangeField';
+import ChipsInput from '@/components/ChipsInput';
+import DateTimePicker from '@/components/DateTimePicker';
 import Input from '@/components/Input';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import type { TileCsvRow } from '@/lib/csvTiles';
-import { starterCount } from '@/lib/starterTiles';
+import { territoryStarterRows } from '@/lib/gameModes/territoryStarter';
+import {
+  LENGTHS,
+  clanSlugFrom,
+  nextSaturdayNoon,
+  quickCreateBody,
+  quickFormat,
+  setForYou,
+  type LengthKey,
+  type QuickFormat,
+  type QuickKind,
+  type WhoKey,
+} from '@/lib/quickCreate';
 import EntryGatePicker from '@/components/EntryGatePicker';
+import Switch from '@/components/Switch';
 import type { EntryGates, GateOptions } from '@/lib/entryGates';
 
 /**
- * Three formats, as big cards. Each maps to an existing event mode on its default size; the full
- * wizard (/admin/events/new?format=…) is where every other choice lives.
+ * New event in three questions: what are we playing, when, and who's playing. Everything else is set
+ * for you (lib/quickCreate) and said in plain words before you create it; the full wizard
+ * (/admin/events/new) and the event's own tabs are where every other choice lives.
  */
-const FORMATS = [
-  // Teams are balanced automatically (the API's default for a new team board), so nobody is asked.
-  { key: 'classic', title: 'Team bingo', line: 'A 5×5 grid of tasks. Players are split into teams for you.', format: 'bingo', scoringMode: 'tiles', size: 5, placement: undefined },
-  { key: 'solo', title: 'Solo bingo', line: 'The same grid, every player for themselves. Great on stream.', friendsLine: 'The same grid, every player for themselves. Great for a small group.', format: 'bingo', scoringMode: 'tiles', size: 5, placement: 'solo' },
-  { key: 'race', title: 'Team race', line: 'Tasks in order. The team furthest along wins.', format: 'tilerace', scoringMode: 'tiles', size: 10, placement: undefined },
-] as const;
-
-type FormatKey = (typeof FORMATS)[number]['key'];
 
 interface Starter {
   boardId: number | null;
@@ -29,20 +36,83 @@ interface Starter {
   rows: TileCsvRow[];
 }
 
+type StartKey = 'saturday' | 'pick' | 'later';
+
+function starterUrl(f: QuickFormat): string | null {
+  const s = f.starter;
+  if (!s || s.kind === 'territory') return null;
+  if (s.kind === 'count') return `/api/admin/library/starter?count=${s.count}`;
+  return `/api/admin/library/starter?format=${s.kind === 'race' ? 'tilerace' : 'bingo'}&size=${s.size}`;
+}
+
+function starterNeed(f: QuickFormat): number {
+  const s = f.starter;
+  if (!s) return 0;
+  if (s.kind === 'grid') return s.size * s.size;
+  if (s.kind === 'race') return s.size;
+  if (s.kind === 'count') return s.count;
+  return territoryStarterRows().length;
+}
+
+function Question({ n, title, children }: { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-2.5">
+      <h2 className="flex items-baseline gap-2.5">
+        <span className="display text-2xl font-bold text-gold">{n}</span>
+        <span className="text-base font-extrabold">{title}</span>
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+function Pill({ on, onClick, children, disabled }: { on: boolean; onClick: () => void; children: React.ReactNode; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={disabled}
+      onClick={onClick}
+      className={`min-h-[44px] rounded-lg border px-3.5 text-sm transition-colors disabled:opacity-50 ${
+        on ? 'border-gold bg-gold/10 font-bold text-gold-light' : 'border-card-border hover:border-gold/40'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
 export default function FirstEventClient({
   suggestedName,
   first,
   creator = false,
   friends = null,
+  offered,
+  discordReady = false,
 }: {
   suggestedName: string;
   first: boolean;
-  /** A creator space: offer "Who can join?" (lib/entryGates). */
+  /** A creator space: offer "Who can join?" (lib/entryGates); no clan v clan. */
   creator?: boolean;
   /** A Supporter's friends host (lib/friendEventRules): private, invite link only, capped by their tier. */
   friends?: { playersCap: number; tierName: string } | null;
+  /** The kinds this clan has switched on (Admin, Features), by wizard key. */
+  offered: string[];
+  /** The clan's event channel is set (lib/discord bingoChannelReady): offer "Create and post to Discord". */
+  discordReady?: boolean;
 }) {
-  // "Who can join?" — null is Anyone. Options load only for a creator space.
+  // A friends event is a small private board: the three simple kinds. Everywhere else, the eight a
+  // clan runs most, solo added for a creator space (a stream plays everyone for themselves).
+  const kinds = useMemo(() => {
+    const keep: QuickKind[] = friends
+      ? ['classic', 'solo', 'race']
+      : creator
+        ? ['classic', 'solo', 'leagues', 'race', 'challenge', 'battleship', 'elimination', 'luckydraw']
+        : ['classic', 'leagues', 'race', 'challenge', 'battleship', 'territory', 'elimination', 'luckydraw'];
+    return keep.map(quickFormat).filter((f) => offered.includes(f.wizard));
+  }, [friends, creator, offered]);
+
+  // "Who can join?" for a creator space. Options load only there.
   const [gates, setGates] = useState<EntryGates | null>(null);
   const [gateOpts, setGateOpts] = useState<GateOptions | null>(null);
   const [gateNote, setGateNote] = useState<string | null>(null);
@@ -57,46 +127,82 @@ export default function FirstEventClient({
       live = false;
     };
   }, [creator]);
+
   const [name, setName] = useState(suggestedName);
-  const [startIso, setStartIso] = useState('');
-  const [endIso, setEndIso] = useState('');
-  const [pick, setPick] = useState<FormatKey>('solo');
+  // Until the host types their own, the name follows the kind: "Iron Wolves Battleship #4".
+  const [nameTouched, setNameTouched] = useState(false);
+  const [pick, setPick] = useState<QuickKind>(kinds[0]?.key ?? 'classic');
+  const f = quickFormat(pick);
+  const [startKey, setStartKey] = useState<StartKey>('saturday');
+  const [pickedStart, setPickedStart] = useState('');
+  const [lengthKey, setLengthKey] = useState<LengthKey>(f.lengths[0]);
+  const [who, setWho] = useState<WhoKey>(creator ? 'anyone' : 'clan');
+  const [clanLinks, setClanLinks] = useState<string[]>([]);
+  const [useStarter, setUseStarter] = useState(true);
+  const [starters, setStarters] = useState<Partial<Record<QuickKind, Starter | 'none'>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<number | null>(null);
   const [invitePath, setInvitePath] = useState<string | null>(null);
   const [filled, setFilled] = useState(false);
-  // Whether the event can take sign-ups right now: a sign-up window only exists for an event with a
-  // start date still ahead (lib/signup signupWindowState). Remembered from the form at creation.
   const [takesSignups, setTakesSignups] = useState(false);
+  const [uninvited, setUninvited] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
-  // Ready-made tiles (lib/starterTiles) unless the host asks for a blank board. Keyed by format so
-  // flipping between cards doesn't refetch.
-  const [useStarter, setUseStarter] = useState(true);
-  const [starters, setStarters] = useState<Partial<Record<FormatKey, Starter | 'none'>>>({});
-  const fmt = FORMATS.find((x) => x.key === pick)!;
-  const starter = starters[pick];
+  // "Create and post to Discord": on by default where there is a channel to post to. A friends
+  // event is private (invite link only), so it never posts.
+  const canPost = discordReady && !friends;
+  const [postToDiscord, setPostToDiscord] = useState(true);
+  const [posted, setPosted] = useState<'yes' | string | null>(null);
 
+  // Worked out in the browser, so the day and the time are the host's own (not the server's zone).
+  const [saturday, setSaturday] = useState<Date | null>(null);
   useEffect(() => {
-    if (starters[pick]) return;
+    setSaturday(nextSaturdayNoon(new Date()));
+  }, []);
+  const startIso = startKey === 'saturday' ? saturday?.toISOString() ?? '' : startKey === 'pick' ? pickedStart : '';
+  const lengthHours = startIso ? LENGTHS[lengthKey].hours : null;
+  const starter = f.starter?.kind === 'territory' ? ({ boardId: null, title: null, rows: territoryStarterRows() } as Starter) : starters[pick];
+  const hasStarter = !!f.starter && starter !== 'none';
+  const slugs = clanLinks.map(clanSlugFrom).filter((s): s is string => !!s);
+  const badLinks = clanLinks.filter((l) => !clanSlugFrom(l));
+
+  const choose = (k: QuickKind) => {
+    setPick(k);
+    const next = quickFormat(k);
+    if (!next.lengths.includes(lengthKey)) setLengthKey(next.lengths[0]);
+    if (next.solo && who === 'clans') setWho('clan');
+    if (!nameTouched && /\bBingo\b/.test(suggestedName)) setName(suggestedName.replace(/\bBingo\b/, next.key === 'classic' || next.solo ? 'Bingo' : next.name));
+  };
+
+  // Ready-made tiles for the picked kind, fetched once per kind.
+  useEffect(() => {
+    const url = starterUrl(f);
+    if (!url || starters[pick]) return;
     let live = true;
-    const f = FORMATS.find((x) => x.key === pick)!;
-    clanFetch(`/api/admin/library/starter?format=${f.format}&size=${f.size}`)
+    const need = starterNeed(f);
+    clanFetch(url)
       .then((r) => (r.ok ? r.json() : null))
       .then((d: Starter | null) => {
         if (!live) return;
-        const ok = d && Array.isArray(d.rows) && d.rows.length === starterCount(f.format, f.size);
+        const ok = d && Array.isArray(d.rows) && d.rows.length === need;
         setStarters((m) => ({ ...m, [pick]: ok ? d : 'none' }));
       })
       .catch(() => live && setStarters((m) => ({ ...m, [pick]: 'none' })));
     return () => {
       live = false;
     };
-  }, [pick, starters]);
+  }, [pick, f, starters]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
-    const f = fmt;
+    if (startKey === 'pick' && !pickedStart) {
+      setError('Pick a start date, or choose another start.');
+      return;
+    }
+    if (who === 'clans' && slugs.length === 0) {
+      setError('Paste at least one clan link, or pick another answer to "Who\'s playing?".');
+      return;
+    }
     const tiles = useStarter && starter && starter !== 'none' ? starter : null;
     setBusy(true);
     setError(null);
@@ -104,16 +210,17 @@ export default function FirstEventClient({
       const res = await clanFetch('/api/events', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          boardSize: f.size,
-          format: f.format,
-          scoringMode: f.scoringMode,
-          ...(f.placement ? { teamPlacement: f.placement } : {}),
-          ...(startIso ? { startDate: startIso } : {}),
-          ...(endIso ? { endDate: endIso } : {}),
-          ...(tiles ? { tileLabels: tiles.rows.map((r) => r.label ?? '') } : {}),
-        }),
+        body: JSON.stringify(
+          quickCreateBody({
+            f,
+            name,
+            who: friends || creator ? 'clan' : who,
+            startIso: startIso || null,
+            lengthHours,
+            tileLabels: tiles ? tiles.rows.map((r) => r.label ?? '') : null,
+            friends: !!friends,
+          }),
+        ),
       });
       const data: { id?: number; error?: string; invitePath?: string } = await res.json().catch(() => ({}));
       if (!res.ok || !data.id) {
@@ -136,8 +243,20 @@ export default function FirstEventClient({
           }).catch(() => {});
         }
       }
-      // Who can join rides on its own route (it is checked against the space's Twitch and Discord
-      // there). A refusal still leaves the event made — open to anyone — and says so.
+      // Us against other clans: each pasted clan gets its invite. Never fatal; the ones that didn't go
+      // out are named on the next screen, and Settings, Who can play retries them.
+      const failed: string[] = [];
+      if (who === 'clans' && !friends && !creator) {
+        for (const clanSlug of slugs) {
+          const r = await clanFetch(`/api/events/${data.id}/co-hosts`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ clanSlug }),
+          }).catch(() => null);
+          if (!r?.ok) failed.push(clanSlug);
+        }
+      }
+      // Who can join rides on its own route (checked against the space's Twitch and Discord there).
       if (gates) {
         const g = await clanFetch(`/api/events/${data.id}/gate`, {
           method: 'PUT',
@@ -146,12 +265,20 @@ export default function FirstEventClient({
         }).catch(() => null);
         if (!g?.ok) {
           const d = await g?.json().catch(() => null);
-          setGateNote(`${d?.error ?? 'Who can join wasn’t saved.'} Anyone can join for now — change it in the event’s settings.`);
+          setGateNote(`${d?.error ?? 'Who can join wasn’t saved.'} Anyone can join for now. Change it in the event’s settings.`);
         }
+      }
+      // The announcement goes out last, once the tiles, invites and gates are in. Never fatal: the
+      // event exists either way, and the next screen says what happened.
+      if (canPost && postToDiscord) {
+        const p = await clanFetch(`/api/events/${data.id}/announce`, { method: 'POST' }).catch(() => null);
+        const d = p ? await p.json().catch(() => ({})) : {};
+        setPosted(p?.ok ? 'yes' : (d.error ?? 'The Discord post did not go out. Post it from the event later.'));
       }
       setCreated(data.id);
       setInvitePath(data.invitePath ?? null);
       setFilled(Boolean(tiles));
+      setUninvited(failed);
       setTakesSignups(Boolean(startIso) && new Date(startIso).getTime() > Date.now());
     } finally {
       setBusy(false);
@@ -160,16 +287,15 @@ export default function FirstEventClient({
 
   if (created != null) {
     // THE LINK PEOPLE ARE SENT. A friends event's is its private invite (/f/<token>, on the apex). A
-    // clan event that is still ahead of its start takes sign-ups, so its link is the sign-up page, which
-    // signs people in and carries them straight to the form. A creator space joins from the event page
-    // itself, and an event that has started or has no dates yet takes no sign-ups, so it gets the page.
+    // clan event still ahead of its start takes sign-ups, so its link is the sign-up page. A creator
+    // space joins from the event page itself, and an event with no start ahead gets the page.
     const signupLink = !invitePath && !creator && takesSignups;
     const link = invitePath
       ? `${window.location.origin}${invitePath}`
       : `${window.location.origin}${clanUrl(signupLink ? `/events/${created}/signup` : `/events/${created}`)}`;
     return (
       <div className="mx-auto max-w-xl py-6">
-        <div className="rounded-2xl border border-gold/30 bg-card-bg p-8 text-center">
+        <div className="rounded-2xl border border-gold/30 bg-card-bg p-6 text-center sm:p-8">
           <h1 className="display text-3xl font-semibold">Your event is ready</h1>
           <p className="mt-2 text-text-muted">
             {friends
@@ -180,7 +306,14 @@ export default function FirstEventClient({
                   ? 'Share this link on stream or in Discord.'
                   : 'Sign-ups open once the event has a start date still ahead of it. Until then, this is the page to share.'}
           </p>
+          {posted === 'yes' && <p className="mt-2 text-sm text-accent-green-light">Posted to your clan&rsquo;s Discord with a Join button.</p>}
+          {posted && posted !== 'yes' && <p className="mt-2 text-sm text-accent-red">{posted}</p>}
           {gateNote && <p className="mt-2 text-sm text-accent-red">{gateNote}</p>}
+          {uninvited.length > 0 && (
+            <p className="mt-2 text-sm text-accent-red">
+              These clans weren&rsquo;t invited: {uninvited.join(', ')}. Try again from the event&rsquo;s Settings, Who can play.
+            </p>
+          )}
           <p className="mt-4 break-all rounded-lg bg-brown-dark px-3 py-2 font-mono text-sm text-foreground">{link}</p>
           <button
             type="button"
@@ -192,152 +325,207 @@ export default function FirstEventClient({
                 setCopied(false);
               }
             }}
-            className="mt-5 w-full rounded-xl bg-gold px-6 py-4 text-lg font-semibold text-brown-dark transition-colors hover:bg-gold-light"
+            className="mt-5 min-h-[44px] w-full rounded-xl bg-gold px-6 py-4 text-lg font-semibold text-brown-dark transition-colors hover:bg-gold-light"
           >
             {copied ? 'Copied!' : friends ? 'Copy invite link' : signupLink ? 'Copy the sign-up link' : 'Copy the event link'}
           </button>
         </div>
-        <p className="mt-4 text-center text-[13px] text-text-dim">
-          <ClanLink href={`/admin/events/${created}`} className="hover:text-gold">
-            {filled ? 'Change your tiles' : 'Fill in your tiles'}
-          </ClanLink>
-          {' · '}
-          <ClanLink href={`/events/${created}`} className="hover:text-gold">
+        <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[13px] text-text-dim">
+          <ClanLink href={`/events/${created}`} className="inline-flex min-h-[44px] items-center hover:text-gold">
             Open the event page
           </ClanLink>
-        </p>
+          <ClanLink href={`/admin/events/${created}`} className="inline-flex min-h-[44px] items-center hover:text-gold">
+            {filled ? 'Change your tiles' : 'Fill in your tiles'}
+          </ClanLink>
+        </div>
       </div>
     );
   }
 
+  const chips = setForYou(f, friends || creator ? 'clan' : who, lengthHours);
+  const askWho = !friends;
+  const whoOptions: [WhoKey, string, string][] = creator
+    ? [['anyone', 'Anyone', 'Viewers join with one tap. Set who can join below.']]
+    : [
+        ['clan', 'Our clan', f.solo ? 'Members join with one tap' : 'Members join with one tap, teams split evenly'],
+        ...(f.solo ? [] : [['clans', 'Us against other clans', 'Paste their clan links, one team per clan'] as [WhoKey, string, string]]),
+        ['anyone', 'Anyone', 'Listed publicly, strangers join with one tap'],
+      ];
+
   return (
-    <form onSubmit={create} className="mx-auto max-w-2xl py-2">
-      <h1 className="display text-3xl font-semibold sm:text-4xl">
-        {friends ? 'New friends event' : first ? 'Create your first event' : 'New event'}
-      </h1>
-      {friends && (
-        <p className="mt-2 text-text-muted">
-          Private, by invite link only. As a {friends.tierName} you can have up to {friends.playersCap} players across
-          friends events that run at the same time.
+    <form onSubmit={create} className="mx-auto max-w-5xl space-y-6 py-2">
+      <header className="space-y-1.5">
+        <h1 className="display text-3xl font-semibold sm:text-4xl">
+          {friends ? 'New friends event' : first ? 'Create your first event' : 'New event'}
+        </h1>
+        <p className="text-text-muted">
+          {friends
+            ? `Private, by invite link only. As a ${friends.tierName} you can have up to ${friends.playersCap} players across friends events that run at the same time.`
+            : 'Three questions. Everything else is set for you and can change later.'}
         </p>
-      )}
+      </header>
 
-      <div className="mt-6">
-        <label htmlFor="ev-name" className="mb-1.5 block text-base font-medium">
-          Name
-        </label>
-        <Input
-          id="ev-name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          required
-          maxLength={100}
-          className="rounded-xl px-4 py-3 text-base"
-        />
-      </div>
-
-      <div className="mt-6">
-        <div className="mb-1.5 text-base font-medium">What kind?</div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {FORMATS.map((f) => {
-            const on = pick === f.key;
+      <Question n={1} title="What are we playing?">
+        <div className="grid grid-cols-1 gap-2.5 min-[420px]:grid-cols-2 lg:grid-cols-4">
+          {kinds.map((k) => {
+            const on = pick === k.key;
             return (
               <button
-                key={f.key}
+                key={k.key}
                 type="button"
                 aria-pressed={on}
-                onClick={() => setPick(f.key)}
-                className={`rounded-xl border p-5 text-left transition-colors ${
-                  on ? 'border-gold bg-gold/10' : 'border-card-border bg-card-bg hover:border-gold/40'
+                onClick={() => choose(k.key)}
+                className={`flex min-h-[44px] flex-col gap-1 rounded-xl p-3.5 text-left transition-colors ${
+                  on ? 'border-2 border-gold bg-gold/10' : 'border border-card-border bg-card-bg hover:border-gold/40'
                 }`}
               >
-                <span className={`block text-lg font-semibold ${on ? 'text-gold' : ''}`}>{f.title}</span>
-                {/* A friends event is nobody's stream (lib/friendEventRules): its own words where they differ. */}
-                <span className="mt-1 block text-sm text-text-muted">{friends && 'friendsLine' in f ? f.friendsLine : f.line}</span>
+                <span className="flex items-center justify-between gap-2">
+                  <span className={`text-[15px] font-extrabold ${on ? 'text-gold-light' : ''}`}>{k.name}</span>
+                  {k.isNew && <span className="rounded bg-gold px-1.5 py-px text-[10px] font-extrabold text-brown-dark">NEW</span>}
+                </span>
+                <span className="text-sm leading-snug text-[#d8cbb3]">{k.line}</span>
               </button>
             );
           })}
         </div>
-      </div>
+        {!friends && (
+          <ClanLink href="/admin/events/new" className="inline-flex min-h-[44px] items-center text-sm font-semibold text-gold hover:text-gold-light">
+            See every kind of event
+          </ClanLink>
+        )}
+      </Question>
 
-      <div className="mt-6">
-        <div className="mb-1.5 text-base font-medium">Tiles</div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {([true, false] as const).map((v) => {
-            const on = useStarter === v;
-            const none = v && starter === 'none';
-            return (
-              <button
-                key={String(v)}
-                type="button"
-                aria-pressed={on}
-                disabled={none}
-                onClick={() => setUseStarter(v)}
-                className={`rounded-xl border p-4 text-left transition-colors disabled:opacity-50 ${
-                  on && !none ? 'border-gold bg-gold/10' : 'border-card-border bg-card-bg hover:border-gold/40'
-                }`}
-              >
-                <span className={`block font-semibold ${on && !none ? 'text-gold' : ''}`}>
-                  {v ? 'Ready-made tiles' : 'Blank, I’ll write my own'}
-                </span>
-                <span className="mt-1 block text-sm text-text-muted">
-                  {!v
-                    ? 'Start empty and fill every tile yourself.'
-                    : none
-                      ? 'None ready for this kind yet.'
-                      : 'A ready mix of easy to hard tasks. Change any tile later.'}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        {useStarter && starter && starter !== 'none' && (
-          <p className="mt-2 text-[13px] text-text-dim" title={starter.rows.map((r) => r.label).join(', ')}>
-            {starter.title ? `${starter.title}: ` : ''}
-            {starter.rows
-              .slice(0, 4)
-              .map((r) => r.label)
-              .join(', ')}
-            {starter.rows.length > 4 ? `, and ${starter.rows.length - 4} more` : ''}
-          </p>
+      <div className={`grid gap-6 ${askWho ? 'md:grid-cols-2' : ''}`}>
+        <Question n={2} title="When?">
+          <div className="space-y-3 rounded-xl border border-card-border bg-card-bg p-3.5">
+            <div className="flex flex-wrap gap-2">
+              <Pill on={startKey === 'saturday'} onClick={() => setStartKey('saturday')}>
+                {saturday
+                  ? `Next Saturday, ${saturday.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} ${saturday.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`
+                  : 'Next Saturday 12:00'}
+              </Pill>
+              <Pill on={startKey === 'pick'} onClick={() => setStartKey('pick')}>Pick a date</Pill>
+              <Pill on={startKey === 'later'} onClick={() => setStartKey('later')}>I&rsquo;ll start it myself</Pill>
+            </div>
+            {startKey === 'pick' && (
+              <DateTimePicker value={pickedStart} onChange={setPickedStart} ariaLabel="Start date and time" placeholder="Pick the start" />
+            )}
+            {startKey !== 'later' && (
+              <div className="flex flex-wrap gap-2">
+                {f.lengths.map((l) => (
+                  <Pill key={l} on={lengthKey === l} onClick={() => setLengthKey(l)}>{LENGTHS[l].label}</Pill>
+                ))}
+              </div>
+            )}
+            <p className="text-xs text-text-muted">
+              {startKey === 'later'
+                ? 'No dates yet: start it from the event page when you are ready.'
+                : f.key === 'elimination'
+                  ? 'Elimination runs its rounds: they are sized to fill the length you pick.'
+                  : `Lengths that suit ${f.name.toLowerCase()} come first.`}
+            </p>
+          </div>
+        </Question>
+
+        {askWho && (
+          <Question n={3} title="Who's playing?">
+            <div className="space-y-2 rounded-xl border border-card-border bg-card-bg p-3.5">
+              {whoOptions.map(([key, title, line]) => {
+                const on = who === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => setWho(key)}
+                    className={`block min-h-[44px] w-full rounded-lg border px-3 py-2.5 text-left text-sm ${on ? 'border-gold bg-gold/10' : 'border-card-border hover:border-gold/40'}`}
+                  >
+                    <strong className={on ? 'text-gold-light' : ''}>{title}</strong>
+                    <span className={on ? 'text-[#d8cbb3]' : 'text-text-muted'}> {line}</span>
+                  </button>
+                );
+              })}
+              {who === 'clans' && !creator && (
+                <div className="space-y-1 pt-1">
+                  <ChipsInput value={clanLinks} onChange={setClanLinks} ariaLabel="Clan links" placeholder="Paste a clan link and press Enter" maxTagLength={200} />
+                  <p className="text-xs text-text-muted">
+                    {badLinks.length
+                      ? `Not a clan link: ${badLinks.join(', ')}.`
+                      : 'Each clan gets an invite and fields one team; only invited clans see it. Paste a link like anvilosrs.com/c/their-clan, or the part after /c/.'}
+                  </p>
+                </div>
+              )}
+              {creator && gateOpts && <EntryGatePicker value={gates} onChange={setGates} options={gateOpts} />}
+            </div>
+          </Question>
         )}
       </div>
 
-      {gateOpts && (
-        <div className="mt-6">
-          <div className="mb-1.5 text-base font-medium">Who can join?</div>
-          <EntryGatePicker value={gates} onChange={setGates} options={gateOpts} />
+      <section className="space-y-4 rounded-2xl border border-[#5a4526] bg-card-bg p-4 sm:p-5">
+        <div className="space-y-2">
+          <h2 className="text-[15px] font-extrabold">Set for you</h2>
+          <ul className="flex flex-wrap gap-1.5">
+            {(hasStarter && !useStarter ? [`${starterNeed(f)} blank tiles for you to fill in`, ...chips.slice(1)] : chips).map((c) => (
+              <li key={c} className="rounded-full border border-card-border bg-brown-dark/60 px-2.5 py-1 text-xs text-[#d8cbb3]">{c}</li>
+            ))}
+          </ul>
+          {f.starter && f.starter.kind !== 'territory' && (
+            <p className="text-xs text-text-muted">
+              {starter === undefined
+                ? 'Picking ready-made tiles...'
+                : starter === 'none'
+                  ? 'No ready-made tiles for this one yet, so the board starts blank.'
+                  : useStarter
+                    ? `${starter.title ? `${starter.title}: ` : ''}${starter.rows.slice(0, 3).map((r) => r.label).join(', ')}${starter.rows.length > 3 ? `, and ${starter.rows.length - 3} more` : ''}. `
+                    : 'Blank tiles: you write every one. '}
+              {starter && starter !== 'none' && (
+                <button type="button" onClick={() => setUseStarter(!useStarter)} className="inline-flex min-h-[44px] items-center font-semibold text-gold hover:text-gold-light">
+                  {useStarter ? 'Start blank instead' : 'Use the ready-made tiles'}
+                </button>
+              )}
+            </p>
+          )}
         </div>
-      )}
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="ev-name" className="mb-1 block text-sm font-medium">Name</label>
+            <Input id="ev-name" value={name} onChange={(e) => {
+                setName(e.target.value);
+                setNameTouched(true);
+              }} required maxLength={100} className="min-h-[44px] rounded-xl px-4 text-base" />
+          </div>
+          <button
+            type="submit"
+            disabled={busy || !name.trim() || (useStarter && !!f.starter && starter === undefined)}
+            className="min-h-[48px] rounded-xl bg-gold px-6 text-base font-extrabold text-brown-dark transition-colors hover:bg-gold-light disabled:opacity-50"
+          >
+            {busy ? 'Creating...' : canPost && postToDiscord ? 'Create and post to Discord' : 'Create event'}
+          </button>
+        </div>
+        {canPost ? (
+          <Switch checked={postToDiscord} onChange={setPostToDiscord} className="min-h-[44px] text-sm">
+            Post it to your clan&rsquo;s Discord with a Join button
+          </Switch>
+        ) : (
+          !friends && (
+            <p className="text-xs text-text-muted">
+              Want it posted in Discord with a Join button?{' '}
+              <ClanLink href="/admin/integrations" className="font-semibold text-gold hover:text-gold-light">
+                Connect Discord under Integrations
+              </ClanLink>
+              , then create it here.
+            </p>
+          )
+        )}
+        {error && <p className="text-sm text-accent-red">{error}</p>}
+      </section>
 
-      <div className="mt-6">
-        <div className="mb-1.5 text-base font-medium">When?</div>
-        <DateRangeField
-          startIso={startIso}
-          endIso={endIso}
-          onChange={({ startIso: a, endIso: b }) => {
-            setStartIso(a);
-            setEndIso(b);
-          }}
-          allowOpenEnded
-        />
-        <p className="mt-1.5 text-[13px] text-text-dim">Leave it empty to start it yourself.</p>
-      </div>
-
-      {error && <p className="mt-4 text-sm text-accent-red">{error}</p>}
-
-      <button
-        type="submit"
-        disabled={busy || !name.trim() || (useStarter && starter === undefined)}
-        className="mt-8 w-full rounded-xl bg-gold px-6 py-4 text-lg font-semibold text-brown-dark transition-colors hover:bg-gold-light disabled:opacity-50"
-      >
-        {busy ? 'Creating…' : 'Create event'}
-      </button>
-
-      <p className="mt-4 text-center text-[13px]">
-        <ClanLink href={`/admin/events/new?format=${pick}`} className="text-text-muted hover:text-gold">
-          More options
-        </ClanLink>
+      <p className="text-xs text-text-muted">
+        After creating, you get the link to share. Every admin tab is still there for anyone who wants to tweak, and{' '}
+        <ClanLink href={`/admin/events/new?format=${f.wizard}`} className="font-semibold text-gold hover:text-gold-light">
+          the full form
+        </ClanLink>{' '}
+        has every option up front.
       </p>
     </form>
   );

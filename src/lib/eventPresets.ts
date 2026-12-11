@@ -11,7 +11,10 @@ export interface EventPreset {
   blurb: string;
   emoji: string;
   mode: EventMode;
+  /** Classic grid: the row count (and the column count unless `cols` is set). */
   size: number;
+  /** Classic grid columns when not square (events.board_cols, lib/gridDims). */
+  cols?: number | null;
   /** Optional starter tiles — one blank, auto-named tile per label. */
   tileLabels?: string[];
   /** True for user-saved presets (vs the built-ins below). */

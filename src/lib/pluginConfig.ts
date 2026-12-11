@@ -38,6 +38,8 @@ export interface ScheduleBingo {
   endDate: string | null;
   status: 'active' | 'upcoming';
   boardSize: number | null;
+  /** A classic grid's columns when it isn't square (lib/gridDims). Absent = square or hidden. */
+  boardCols?: number;
   /** Null until the host reveals the board — how big it is is part of what is hidden. */
   tileCount: number | null;
   /**
@@ -336,6 +338,7 @@ export async function buildSchedule(
       endDate: e.endDate ?? null,
       status: e.startDate! > nowIso ? 'upcoming' : 'active',
       boardSize: e.tilesRevealed ? e.boardSize : null,
+      ...(e.tilesRevealed && e.boardCols != null ? { boardCols: e.boardCols } : {}),
       // Hidden until revealed: the board's size is part of what the host is keeping back.
       tileCount: e.tilesRevealed ? tileCountMap.get(e.id) ?? 0 : null,
       yourEntry: entries ? entries.get(e.id) ?? null : undefined,

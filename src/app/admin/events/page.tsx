@@ -124,6 +124,7 @@ export default async function AdminEventsPage() {
     id: e.id,
     name: e.name,
     boardSize: e.boardSize,
+    boardCols: e.boardCols,
     format: e.format,
     scoringMode: e.scoringMode,
     rules: e.rules,
@@ -202,7 +203,7 @@ export default async function AdminEventsPage() {
     getSetupProgress(
       upcomingEventRows.map((e) => ({
         id: e.id,
-        expectedTiles: eventTileCount(e.format, e.scoringMode, e.boardSize),
+        expectedTiles: eventTileCount(e.format, e.scoringMode, e.boardSize, e.boardCols),
         draftStatus: e.draftStatus,
         hasDates: !!e.startDate && !!e.endDate,
         placement: placementOf(e),

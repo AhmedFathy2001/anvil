@@ -69,7 +69,7 @@ export async function listEventIndex(clanId: number): Promise<EventIndexItem[]> 
       kind: 'board',
       id: e.id,
       title: e.name,
-      badge: eventShapeBadge(e.format, e.scoringMode, e.boardSize, e.rules),
+      badge: eventShapeBadge(e.format, e.scoringMode, e.boardSize, e.rules, e.boardCols),
       status: stage === 'wrap' ? 'ended' : stage === 'run' ? 'running' : e.startDate ? 'upcoming' : 'draft',
       startDate: e.startDate,
       endDate: e.endDate,

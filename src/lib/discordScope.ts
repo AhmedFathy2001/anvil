@@ -63,6 +63,8 @@ export interface EventContext {
   format: string;
   scoringMode: string;
   boardSize: number;
+  /** A classic grid's columns; null = square (lib/gridDims). */
+  boardCols?: number | null;
   /** Raw rules JSON — needed for the shape badge, which names reveal modes. */
   rules: string | null;
   startDate: string | null;

@@ -8,6 +8,8 @@ import { pluginGameCounters } from '@/lib/gameCounters';
 import { pluginLevelRules } from '@/lib/levelRulesStore';
 import { snakesPanel, type SnakesPanel } from '@/lib/gameModes/snakesDb';
 import { gameModeOf } from '@/lib/gameModes/rules';
+import { holdingsOf, loadHolds } from '@/lib/gameModes/territoryDb';
+import { territoryWatchTiles } from '@/lib/gameModes/territory';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { resolvePluginClan } from '@/lib/auth';
 import { howItCounts, parseCountMode, parseSetsRequired } from '@/lib/collectionSets';
@@ -315,6 +317,16 @@ export async function buildEnrolledConfig(args: {
   if (raceVisible == null && rules.snakes && gameModeOf(rules) === 'snakes') {
     snakesSummary = await snakesPanel(event, rules.snakes, teamId);
     raceVisible = new Set(snakesSummary.tileId != null ? [snakesSummary.tileId] : []);
+  }
+  // Territory war (lib/gameModes/territory): only the regions this team holds or may attack under the
+  // event's attack rule (a team holding nothing may strike anywhere), plus tiles that decide no region.
+  // A result on a region the team can't reach would never count, so the plugin doesn't watch it. The
+  // body changes when the map does, so the ETag moves with it; older plugins just get fewer tiles.
+  // Before the start (no holds yet) every team may strike anywhere: the whole board.
+  if (raceVisible == null && rules.territory && gameModeOf(rules) === 'territory') {
+    const holdings = holdingsOf(await loadHolds(event.id));
+    const cells = everyEventTile.filter((t) => t.parentTileId == null);
+    raceVisible = territoryWatchTiles(rules.territory, cells, holdings, teamId);
   }
   const onRoute = (t: (typeof fullEventTiles)[number]) =>
     raceVisible == null || isMissionTile(t) || raceVisible.has(t.parentTileId ?? t.id);

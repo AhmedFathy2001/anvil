@@ -37,6 +37,7 @@ import SurveyClient from '../survey/SurveyClient';
 import { placementOf } from '@/lib/teamPlacement';
 import BattleshipSettingsPanel from '../BattleshipSettingsPanel';
 import TerritorySettingsPanel from '../TerritorySettingsPanel';
+import { deriveTileIcon } from '@/lib/tileIcons';
 import EliminationSettingsPanel from '../EliminationSettingsPanel';
 import SnakesSettingsPanel from '../SnakesSettingsPanel';
 import type { boardTiles, loadSettings } from './load';
@@ -79,7 +80,13 @@ export function ModeSection({ s, tiles }: { s: Loaded; tiles: Tiles }) {
   return (
     <div id="game-mode" className="scroll-mt-28 rounded-xl">
       {mode === 'battleship' && <BattleshipSettingsPanel event={event} tiles={squares} />}
-      {mode === 'territory' && <TerritorySettingsPanel event={event} tiles={squares} />}
+      {mode === 'territory' && (
+        <TerritorySettingsPanel
+          event={event}
+          // Each region's row shows its challenge's icon and how it is won (lib/tileIcons, lib/competeRules).
+          tiles={tiles.filter((t) => !t.mission && t.parentTileId == null).map((t) => ({ id: t.id, label: t.label, position: t.position, icon: deriveTileIcon(t), compete: t.compete }))}
+        />
+      )}
       {mode === 'elimination' && <EliminationSettingsPanel event={event} tiles={squares} />}
       {mode === 'snakes' && <SnakesSettingsPanel event={event} tiles={squares} />}
     </div>

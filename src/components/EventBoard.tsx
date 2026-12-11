@@ -47,6 +47,8 @@ interface EventBoardProps {
   format?: string | null;
   tiles: Tile[];
   boardSize: number;
+  /** Classic grid columns (events.board_cols); null/absent = square. See lib/gridDims. */
+  boardCols?: number | null;
   completions: Completion[];
   teams: Team[];
   activeTeamId?: number;
@@ -90,6 +92,7 @@ interface EventBoardProps {
 export default function EventBoard({
   format,
   boardSize,
+  boardCols,
   pointsMode,
   tiles,
   showStatusFilter = true,
@@ -162,7 +165,7 @@ export default function EventBoard({
     // incomplete-first by default, like the plugin's collection-log list.
     <LeaguesBoard tiles={iconedTiles} {...boardRest} statusById={statusById} closestFirst={closestFirst} />
   ) : (
-    <BingoBoard boardSize={boardSize} pointsMode={pointsMode} tiles={iconedTiles} {...boardRest} onTileIntent={onTileIntent} />
+    <BingoBoard boardSize={boardSize} boardCols={boardCols} pointsMode={pointsMode} tiles={iconedTiles} {...boardRest} onTileIntent={onTileIntent} />
   );
 
   // The ✋ corner mark explains itself only on hover, which a phone never does. One visible line under

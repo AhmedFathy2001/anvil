@@ -1,5 +1,6 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
 import { useEffect, useState } from 'react';
 
 /**
@@ -70,9 +71,11 @@ export default function RevealSchedule({
   const hidden = ordered.filter((t) => !t.revealedAt);
   const hiddenPoints = hidden.reduce((s, t) => s + (t.points ?? 0), 0);
   const nextHidden = hidden.find((t) => t.revealAt);
+  // The dialog's Left / Right follow the schedule, over the revealed tiles only (a hidden one has nothing to open).
+  const nav = useTileNavBoard(onTileClick ? ordered.filter((t) => t.revealedAt && t.id > 0).map((t) => t.id) : []);
 
   return (
-    <div className="space-y-2">
+    <div {...nav} className="space-y-2">
       {ordered.map((t) => {
         // A placeholder carries a time and a value and nothing else — there is no tile to open.
         const isHidden = !t.revealedAt;

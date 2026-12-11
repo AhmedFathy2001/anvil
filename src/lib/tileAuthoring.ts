@@ -1,6 +1,8 @@
 // Relative and extension-qualified, not '@/', so the node test runner can load this directly —
 // same reason as lib/eventAxes and lib/eventRules.
 import { eventAxes, taskNoun, type AxesInput, type EventAxes } from './eventAxes.ts';
+import { parseEventRules } from './eventRules.ts';
+import { gameModeOf, type GameModeKey } from './gameModes/rules.ts';
 
 /**
  * What authoring THIS board actually involves.
@@ -21,6 +23,8 @@ import { eventAxes, taskNoun, type AxesInput, type EventAxes } from './eventAxes
 
 /** The authoring surfaces a board can offer. The first in `views` is where the page opens. */
 export type AuthoringView =
+  /** A game mode's own board (the road, the map, the sea): click a tile on it to write it. */
+  | 'mode'
   /** The board itself — a grid to click (bingo). */
   | 'board'
   /** A tile race's map: roads laid out and tiles written on it (lib/raceRoutes). */
@@ -52,6 +56,8 @@ export interface AuthoringModel {
   NounPlural: string;
   /** Views this board offers, in tab order. `views[0]` is the default. */
   views: AuthoringView[];
+  /** The game mode this board plays, if any (lib/gameModes); its own board is the first view. */
+  gameMode: GameModeKey | null;
   ordering: Ordering;
   /** One line naming the job that makes this format what it is. */
   brief: string;
@@ -61,6 +67,8 @@ export interface AuthoringModel {
   drawsFromPool: boolean;
   /** Tasks open and close mid-event, so reveal state is worth bulk-editing. */
   live: boolean;
+  /** An elimination (lib/gameModes/elimination): the start deals the pool into rounds, so no tile needs a time by hand. */
+  dealtByRounds: boolean;
 }
 
 /** Capitalise the first letter, leaving the rest alone. */
@@ -86,6 +94,10 @@ export function authoringModel(event: AxesInput): AuthoringModel {
   const views: AuthoringView[] = axes.shape === 'list' ? ['cards'] : axes.shape === 'track' ? ['routes', 'cards'] : ['board', 'cards'];
   if (schedulesReveals) views.push('schedule');
   if (drawsFromPool) views.push('rotation');
+  // A game mode's tiles mean something only on its board (a step on the road, a region on the map),
+  // so that board is where they are written; the list stays for bulk work.
+  const gameMode = gameModeOf(typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules);
+  if (gameMode) views.unshift('mode');
 
   const ordering: Ordering =
     axes.shape === 'grid'
@@ -96,6 +108,9 @@ export function authoringModel(event: AxesInput): AuthoringModel {
           ? 'draw-order'
           : 'none';
 
+  const rules = typeof event.rules === 'string' || event.rules == null ? parseEventRules(event.rules ?? null) : event.rules;
+  const dealtByRounds = !!rules.elimination;
+
   return {
     axes,
     noun,
@@ -103,8 +118,12 @@ export function authoringModel(event: AxesInput): AuthoringModel {
     Noun: cap(noun),
     NounPlural: cap(nounPlural),
     views,
+    gameMode,
     ordering,
-    brief: brief(axes, noun, nounPlural),
+    brief: dealtByRounds
+      ? `The ${nounPlural} are a pool. Each round opens a few of them, hardest first, and closes them at the cut. Schedule shows which round each ${noun} opens in.`
+      : brief(axes, noun, nounPlural),
+    dealtByRounds,
     schedulesReveals,
     drawsFromPool,
     live: axes.live,
@@ -145,7 +164,7 @@ export function unfinishedFormatJob(
   model: AuthoringModel,
   tasks: { revealAt?: string | null; revealedAt?: string | null }[],
 ): { count: number; message: string; view: AuthoringView } | null {
-  if (!model.schedulesReveals) return null;
+  if (!model.schedulesReveals || model.dealtByRounds) return null;
   // A revealed task doesn't need a plan any more — it already happened.
   const unscheduled = tasks.filter((t) => !t.revealAt && !t.revealedAt).length;
   if (unscheduled === 0) return null;

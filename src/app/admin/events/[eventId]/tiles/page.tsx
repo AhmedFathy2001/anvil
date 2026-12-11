@@ -8,6 +8,11 @@ import { nestParts } from '@/lib/combo';
 import { eq } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
 import TilesClient from './TilesClient';
+import TerritoryRegionsPanel from './TerritoryRegionsPanel';
+import { regionTiles, regionWorth } from '@/lib/gameModes/territory';
+import { REGIONS } from '@/lib/gameModes/territoryMap';
+import { deriveTileIcon } from '@/lib/tileIcons';
+import { COMPETE_LABEL, isCompeteMeasure } from '@/lib/competeRules';
 import TileSuggestionsPanel from './TileSuggestionsPanel';
 import { getTierBands } from '@/lib/pluginConfig';
 import { verifyUser } from '@/lib/auth';
@@ -93,8 +98,31 @@ export default async function EventTilesPage({
     .from(teams)
     .where(eq(teams.eventId, event.id));
 
+  // Territory war: the tiles read as "Regions" (each region's hold challenge), above the editor.
+  const territory = parseEventRules(event.rules).territory;
+  const squares = eventTiles.filter((t) => !t.mission && t.parentTileId == null);
+  const regionRows = territory
+    ? (() => {
+        const byRegion = regionTiles(territory, squares);
+        const byId = new Map(squares.map((t) => [t.id, t]));
+        return REGIONS.map((r) => {
+          const t = byRegion[r.key] != null ? byId.get(byRegion[r.key]!) : undefined;
+          return {
+            key: r.key,
+            name: r.name,
+            tileId: t?.id ?? null,
+            label: t?.label ?? null,
+            icon: t ? deriveTileIcon(t) : null,
+            measure: t && isCompeteMeasure(t.compete) ? COMPETE_LABEL[t.compete] : null,
+            worth: regionWorth(r.key, territory),
+          };
+        });
+      })()
+    : null;
+
   return (
     <>
+    {regionRows && <TerritoryRegionsPanel eventId={event.id} rows={regionRows} />}
     {/* Suggestions come from co-host clans; a creator space has none (lib/coHost coHostKindRefusal),
         and nor does a practice board (it has no co-hosts). */}
     {!isCreatorSpace(clan) && !event.practice && (

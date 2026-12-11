@@ -14,7 +14,8 @@ import { parseEventRules } from '@/lib/eventRules';
 import type { TierBand } from '@/lib/tileFilter';
 import StandingsVisibilityPanel from '../StandingsVisibilityPanel';
 import GameModeWorldsPanel from '../GameModeWorldsPanel';
-import { EVENT_MODES, modeKeyFor, type EventMode } from '@/lib/eventModes';
+import { EVENT_MODES, gridSizeHelp, modeKeyFor, rulesForMode, rulesPatchForMode, rawRules, type EventMode } from '@/lib/eventModes';
+import { MAX_BOARD_TILES, MIN_GRID_SIDE, gridDims, gridLabel } from '@/lib/gridDims';
 import { eventModeLabel, isTileRaceFormat, isPointsMode } from '@/lib/utils';
 import { eventAxes } from '@/lib/eventAxes';
 import { clanFetch, clanUrl } from '@/lib/clanFetch';
@@ -53,6 +54,8 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   const [editType, setEditType] = useState(false);
   const [typeMode, setTypeMode] = useState<EventMode>(() => modeKeyFor(event.format, event.scoringMode, event.rules));
   const [typeSize, setTypeSize] = useState(event.boardSize);
+  // A classic grid's columns; typeSize is its rows (lib/gridDims).
+  const [typeCols, setTypeCols] = useState(() => gridDims(event).cols);
   const [savingType, setSavingType] = useState(false);
   const { confirm, notify } = useDialog();
   const [typeError, setTypeError] = useState('');
@@ -78,6 +81,9 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   const canDelete = !isActive;
 
   const typeMeta = EVENT_MODES.find((m) => m.key === typeMode)!;
+  const classicType = typeMode === 'classic';
+  const currentCols = gridDims(currentEvent).cols;
+  const currentMode = modeKeyFor(currentEvent.format, currentEvent.scoringMode, currentEvent.rules);
 
   // The tab's save bar (SaveBar): each form here registers only while it is open and changed, on
   // the tab that draws it.
@@ -86,7 +92,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   const typeDirty =
     section === 'event' &&
     editType &&
-    (typeMode !== modeKeyFor(currentEvent.format, currentEvent.scoringMode, currentEvent.rules) || typeSize !== currentEvent.boardSize);
+    (typeMode !== currentMode || typeSize !== currentEvent.boardSize || (classicType && typeCols !== currentCols));
   const revealAtDirty = section === 'board' && tilesRevealAt !== (currentEvent.tilesRevealAt ?? '');
   const inBar = useSaveBar(`${section}:schedule`, 'Dates', datesDirty, () => saveDates(), () => {
     setStartDate(currentEvent.startDate ?? '');
@@ -142,6 +148,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
   function startEditType() {
     setTypeMode(modeKeyFor(currentEvent.format, currentEvent.scoringMode, currentEvent.rules));
     setTypeSize(currentEvent.boardSize);
+    setTypeCols(gridDims(currentEvent).cols);
     setTypeError('');
     setEditType(true);
   }
@@ -150,12 +157,22 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
     const m = EVENT_MODES.find((x) => x.key === next)!;
     setTypeMode(next);
     setTypeSize(m.default);
+    setTypeCols(m.default);
     setTypeError('');
   }
 
   async function saveType(): Promise<boolean> {
-    if (typeSize < typeMeta.min || typeSize > typeMeta.max) {
-      setTypeError(`${typeMeta.label} supports ${typeMeta.min}–${typeMeta.max}.`);
+    if (classicType) {
+      if (typeCols < MIN_GRID_SIDE || typeSize < MIN_GRID_SIDE) {
+        setTypeError(`A grid needs at least ${MIN_GRID_SIDE} columns and ${MIN_GRID_SIDE} rows.`);
+        return false;
+      }
+      if (typeCols * typeSize > MAX_BOARD_TILES) {
+        setTypeError(`A board holds up to ${MAX_BOARD_TILES} tiles. ${typeCols}×${typeSize} is ${typeCols * typeSize}.`);
+        return false;
+      }
+    } else if (typeSize < typeMeta.min || typeSize > typeMeta.max) {
+      setTypeError(`${typeMeta.label} supports ${typeMeta.min} to ${typeMeta.max}.`);
       return false;
     }
 
@@ -165,7 +182,8 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
     const sameShape =
       typeMeta.format === currentEvent.format &&
       typeMeta.scoringMode === currentEvent.scoringMode &&
-      typeSize === currentEvent.boardSize;
+      typeSize === currentEvent.boardSize &&
+      (!classicType || typeCols === currentCols);
     if (sameShape) {
       setSavingType(true);
       setTypeError('');
@@ -175,7 +193,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             // Just the policy; the API merges it over the stored rules.
-            rules: { revealPolicy: typeMeta.revealPolicy ?? 'all' },
+            rules: rulesPatchForMode(typeMode, rawRules(currentEvent.rules)),
           }),
         });
         if (res.ok) {
@@ -194,7 +212,32 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
       return false;
     }
 
-    const tileCount = typeMeta.square ? typeSize * typeSize : typeSize;
+    // Same type, new size: resize keeps every tile and its settings (lib/boardResize); only cells that
+    // fall off a smaller board go, and the API refuses if any of those has been written.
+    if (typeMode === currentMode) {
+      setSavingType(true);
+      setTypeError('');
+      try {
+        const res = await clanFetch(`/api/events/${event.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'resize', boardSize: typeSize, ...(classicType ? { boardCols: typeCols } : {}) }),
+        });
+        if (res.ok) {
+          setCurrentEvent(await res.json());
+          setEditType(false);
+          router.refresh();
+          return true;
+        }
+        const data = await res.json().catch(() => ({}));
+        setTypeError(data.error || 'Could not resize the board.');
+        return false;
+      } finally {
+        setSavingType(false);
+      }
+    }
+
+    const tileCount = classicType ? typeCols * typeSize : typeMeta.square ? typeSize * typeSize : typeSize;
     if (
       !(await confirm({
         title: `Change this board to ${typeMeta.label}?`,
@@ -214,8 +257,9 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
           format: typeMeta.format,
           scoringMode: typeMeta.scoringMode,
           boardSize: typeSize,
-          // Reveal-policy modes carry their rules preset; classic modes clear any previous rules.
-          rules: typeMeta.revealPolicy ? { revealPolicy: typeMeta.revealPolicy } : null,
+          ...(classicType ? { boardCols: typeCols } : {}),
+          // The type's rules preset (game modes and challenge included); classic types clear any previous rules.
+          rules: rulesForMode(typeMode),
         }),
       });
       if (res.ok) {
@@ -363,20 +407,60 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
                 </button>
               ))}
             </div>
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
-              {typeMeta.sizeLabel}
-            </label>
-            <div className="flex items-center gap-2 mb-1">
-              <NumberInput
-                value={typeSize}
-                onChange={(n) => setTypeSize(n)}
-                min={typeMeta.min}
-                max={typeMeta.max}
-                fallback={typeMeta.default}
-                className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
-              />
-              <span className="text-xs text-text-muted">{typeMeta.sizeHelp(typeSize)}</span>
-            </div>
+            {classicType ? (
+              <div className="flex flex-wrap items-end gap-3 mb-1">
+                <label className="block">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">Columns</span>
+                  <NumberInput
+                    value={typeCols}
+                    onChange={(n) => setTypeCols(n)}
+                    min={MIN_GRID_SIDE}
+                    max={Math.max(MIN_GRID_SIDE, Math.floor(MAX_BOARD_TILES / Math.max(1, typeSize)))}
+                    fallback={typeSize}
+                    aria-label="Columns"
+                    className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">Rows</span>
+                  <NumberInput
+                    value={typeSize}
+                    onChange={(n) => setTypeSize(n)}
+                    min={MIN_GRID_SIDE}
+                    max={Math.max(MIN_GRID_SIDE, Math.floor(MAX_BOARD_TILES / Math.max(1, typeCols)))}
+                    fallback={typeMeta.default}
+                    aria-label="Rows"
+                    className="w-28 min-h-11 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
+                  />
+                </label>
+                <span className="pb-3 text-xs text-text-muted">
+                  {gridSizeHelp(typeCols, typeSize)}
+                  {typeCols !== typeSize ? '. Diagonals count as lines only on a square board.' : ''}
+                </span>
+              </div>
+            ) : (
+              <>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-text-muted mb-1.5">
+                  {typeMeta.sizeLabel}
+                </label>
+                <div className="flex items-center gap-2 mb-1">
+                  <NumberInput
+                    value={typeSize}
+                    onChange={(n) => setTypeSize(n)}
+                    min={typeMeta.min}
+                    max={typeMeta.max}
+                    fallback={typeMeta.default}
+                    className="w-28 bg-brown-light border border-card-border rounded-lg px-3 py-2 text-sm text-foreground focus:outline-none focus:border-gold"
+                  />
+                  <span className="text-xs text-text-muted">{typeMeta.sizeHelp(typeSize)}</span>
+                </div>
+              </>
+            )}
+            {typeMode === currentMode && (
+              <p className="text-xs text-text-muted leading-relaxed mb-1">
+                Changing only the size keeps every tile and its settings. A smaller board is refused if it would drop a tile you have written.
+              </p>
+            )}
             <p className="text-xs text-text-muted leading-relaxed">{typeMeta.blurb}</p>
             {typeError && <p className="text-red-400 text-xs mt-1">{typeError}</p>}
             <div className="flex gap-2 mt-3">
@@ -397,7 +481,7 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
               <Field label={raceFormat ? 'Track length' : ladderFormat ? 'Tasks' : pointsMode ? 'Tiles' : 'Board size'}>
                 {raceFormat || ladderFormat || pointsMode
                   ? `${currentEvent.boardSize} tiles`
-                  : `${currentEvent.boardSize}×${currentEvent.boardSize}`}
+                  : gridLabel(gridDims(currentEvent))}
               </Field>
             </div>
             {canChangeType ? (
