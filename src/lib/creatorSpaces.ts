@@ -101,6 +101,7 @@ export const CREATOR_ONLY_OFF: readonly FeatureKey[] = ['weekly', 'coffer', 'cla
  */
 export const CREATOR_HIDDEN_ADMIN_PATHS = [
   '/admin/weekly',
+  '/admin/people/ranks',
   '/admin/events/weekly',
   '/admin/clan-events',
   '/admin/coffer',

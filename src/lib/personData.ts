@@ -341,6 +341,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('game_mode_suggestions', 'user_id', 'their suggestions to their team in a game mode event (a shot, a home, a pick)'),
   e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
   actor('clan_polls', 'created_by_id'),
+  actor('rank_marks', 'updated_by_id'),
 ];
 
 /**

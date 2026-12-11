@@ -172,6 +172,14 @@ const PAGES: readonly SettingEntry[] = [
     section: 'People',
   },
   {
+    id: 'rank-ups',
+    label: 'Rank-ups',
+    description: 'Rank ladders, what each rank needs, and the weekly list of who is ready, slipping or due to drop.',
+    keywords: ['ranks', 'promotion', 'promote', 'rank up', 'requirements', 'ladder', 'demote', 'review'],
+    href: '/admin/people/ranks',
+    section: 'People',
+  },
+  {
     id: 'people-review',
     label: 'Needs review',
     description: 'Newcomers waiting to be confirmed, and ownership claims on characters.',

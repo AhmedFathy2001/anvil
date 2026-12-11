@@ -230,8 +230,10 @@ test('the things admins actually ask for land on the right setting', () => {
   assert.ok(adminIds('overlay').some((id) => id.startsWith('event-setting-overlay')));
   assert.ok(adminIds('recruitment post').slice(0, 2).includes('boost-recruitment-post'));
   assert.ok(adminIds('post to discord').slice(0, 2).includes('announce'));
-  const rank = adminIds('rank').slice(0, 3);
-  assert.ok(rank.includes('people-staff') && rank.includes('discord-rank-rules'), rank.join());
+  // "rank" is three things now: staff roles, in-game rank to Discord role, and rank-ups.
+  const rank = adminIds('rank').slice(0, 4);
+  assert.ok(rank.includes('people-staff') && rank.includes('discord-rank-rules') && rank.includes('rank-ups'), rank.join());
+  assert.equal(top('promotion')?.id, 'rank-ups');
   assert.equal(pathOf(top('webhook')!.href), '/admin/integrations');
   assert.equal(pathOf(top('coffer channel')!.href), '/admin/integrations');
   // There is no clan-side "Anvil updates" feed; the honest entry says so and points at the Discord.
