@@ -10,6 +10,7 @@
 import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
+import { recordedLocSeqs } from './locAnims';
 
 /** A world area: a tile and how many tiles around it to draw. */
 export interface WorldArea {
@@ -365,6 +366,8 @@ export function replayNeedsAll(
   // else's from `af`), which the ticks' actor lists may never carry: a run or a weapon's stance seen only
   // between ticks would otherwise be read before it was fetched.
   for (const s of framePoses(frames)) seqIds.push(s);
+  // The animations the server played on locs (`la`, locAnims.ts).
+  seqIds.push(...recordedLocSeqs(frames));
   const me = frames[0]?.[2].find((a) => a[0] === 'me') ?? frames[0]?.[2][0];
   let area: WorldArea;
   if (x0 === Infinity) {
