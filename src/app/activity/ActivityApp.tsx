@@ -4,14 +4,24 @@ import { useEffect, useRef, useState } from 'react';
 
 import { clanFetch } from '@/lib/clanFetch';
 
-interface Home {
-  clan: { name: string; home: string } | null;
+interface Clan {
+  id: number;
+  name: string;
+  home: string;
   boards: { id: number; name: string; path: string }[];
   weeklies: { id: number; title: string; path: string }[];
-  streams: { key: string; rsn: string; note: string; path: string }[];
+}
+
+interface Home {
+  here: Clan | null;
+  mine: Clan[];
+  live: { key: string; rsn: string; clan: string | null; note: string; path: string }[];
   signedIn: boolean;
   open: string | null;
 }
+
+// Discord's minimized window (picture in picture) is short: below 320px high the bar goes and lists
+// get tight. The variant is spelled out in each class, since Tailwind only finds whole class names.
 
 type Sdk = import('@discord/embedded-app-sdk').DiscordSDK;
 type Phase = { at: 'outside' } | { at: 'starting'; step: string } | { at: 'failed'; why: string } | { at: 'ready'; home: Home };
@@ -92,9 +102,11 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   useEffect(() => {
     const sdk = sdkRef.current;
     if (!sdk || phase.at !== 'ready') return;
-    const clan = phase.home.clan?.name;
+    const clan = phase.home.here?.name;
     const details = view ? `Watching ${view.label}` : clan ? `Checking ${clan}` : 'On Anvil';
-    sdk.commands.setActivity({ activity: { type: 0, details: details.slice(0, 120), state: clan ? clan.slice(0, 120) : undefined } }).catch(() => null);
+    sdk.commands
+      .setActivity({ activity: { type: 0, details: details.slice(0, 120), state: clan ? clan.slice(0, 120) : undefined } })
+      .catch((e: unknown) => console.warn('[activity] Discord refused the profile line', e));
   }, [phase, view]);
 
   if (phase.at === 'outside') {
@@ -128,7 +140,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   if (view) {
     return (
       <div className="fixed inset-0 z-[200] flex flex-col bg-background text-foreground">
-        <div className="flex items-center gap-3 border-b border-card-border bg-card-bg px-3 py-2">
+        <div className="flex items-center gap-3 border-b border-card-border bg-card-bg px-3 py-2 [@media(max-height:320px)]:hidden">
           <button type="button" onClick={() => setView(null)} className="rounded-lg border border-card-border px-3 py-1 text-xs hover:border-gold/50">
             ◀ What’s on
           </button>
@@ -139,55 +151,51 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
     );
   }
 
-  const nothing = !home.boards.length && !home.weeklies.length && !home.streams.length;
-  const item = (path: string, label: string, note?: string) => (
+  const nothing = !home.here?.boards.length && !home.here?.weeklies.length && !home.mine.length && !home.live.length;
+  const item = (path: string, label: string, note?: string | null) => (
     <li key={path}>
       <button
         type="button"
         onClick={() => setView({ path, label })}
-        className="flex w-full items-center gap-3 rounded-xl border border-card-border bg-card-bg px-4 py-3 text-left hover:border-gold/50"
+        className="flex w-full items-center gap-3 rounded-xl border border-card-border bg-card-bg px-4 py-3 text-left hover:border-gold/50 [@media(max-height:320px)]:rounded-lg [@media(max-height:320px)]:px-2.5 [@media(max-height:320px)]:py-1.5 [@media(max-height:320px)]:text-sm"
       >
-        <span className="flex-1 font-semibold">{label}</span>
-        {note && <span className="text-xs text-text-muted">{note}</span>}
+        <span className="flex-1 truncate font-semibold">{label}</span>
+        {note && <span className="shrink-0 text-xs text-text-muted">{note}</span>}
       </button>
     </li>
   );
+  const section = (title: React.ReactNode, items: React.ReactNode[]) =>
+    items.length > 0 && (
+      <section className="mt-6 [@media(max-height:320px)]:mt-3">
+        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold [@media(max-height:320px)]:mb-1 [@media(max-height:320px)]:text-xs">{title}</h2>
+        <ul className="space-y-2 [@media(max-height:320px)]:space-y-1">{items}</ul>
+      </section>
+    );
+  const clanItems = (c: Clan) => [...c.boards.map((b) => item(b.path, b.name, 'board')), ...c.weeklies.map((w) => item(w.path, w.title, 'this week'))];
   return (
     <Frame>
-    <main className="mx-auto max-w-2xl px-4 py-6">
-      <h1 className="flex items-center gap-2.5 text-xl font-semibold">
-        <span className="molten h-6 w-1 shrink-0 rounded-sm" />
-        {home.clan ? home.clan.name : 'Anvil'}
-      </h1>
-      {!home.clan && <p className="mt-2 text-sm text-text-muted">This server isn’t a clan on Anvil yet, so there’s nothing of its own to show.</p>}
-      {home.streams.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+      <main className="mx-auto max-w-2xl px-4 py-6 [@media(max-height:320px)]:px-2 [@media(max-height:320px)]:py-2">
+        <h1 className="flex items-center gap-2.5 text-xl font-semibold [@media(max-height:320px)]:text-base">
+          <span className="molten h-6 w-1 shrink-0 rounded-sm" />
+          {home.here ? home.here.name : 'Anvil'}
+        </h1>
+        {section(
+          <>
             <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-accent-red" />
-            Live now
-          </h2>
-          <ul className="space-y-2">{home.streams.map((s) => item(s.path, s.rsn, s.note))}</ul>
-        </section>
-      )}
-      {home.boards.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-2 text-sm font-semibold">Boards running</h2>
-          <ul className="space-y-2">{home.boards.map((b) => item(b.path, b.name))}</ul>
-        </section>
-      )}
-      {home.weeklies.length > 0 && (
-        <section className="mt-6">
-          <h2 className="mb-2 text-sm font-semibold">This week</h2>
-          <ul className="space-y-2">{home.weeklies.map((w) => item(w.path, w.title))}</ul>
-        </section>
-      )}
-      {home.clan && (
-        <section className="mt-6">
-          <ul className="space-y-2">{item(home.clan.home, 'The clan home', 'your rank, polls and more')}</ul>
-        </section>
-      )}
-      {home.clan && nothing && <p className="mt-6 text-sm text-text-muted">Nothing is running right now.</p>}
-    </main>
+            Live on Anvil
+          </>,
+          home.live.map((s) => item(s.path, s.rsn, s.clan ? `${s.clan}, ${s.note.toLowerCase()}` : s.note)),
+        )}
+        {home.here && section('Running here', [...clanItems(home.here), item(home.here.home, 'The clan home', 'ranks, polls and more')])}
+        {home.mine.map((c) => (
+          <div key={c.id}>{section(`In ${c.name}`, clanItems(c))}</div>
+        ))}
+        {nothing && (
+          <p className="mt-6 text-sm text-text-muted [@media(max-height:320px)]:mt-3 [@media(max-height:320px)]:text-xs">
+            {home.signedIn ? 'Nobody is live and nothing is running in your clans right now.' : 'Nobody is live on Anvil right now.'}
+          </p>
+        )}
+      </main>
     </Frame>
   );
 }

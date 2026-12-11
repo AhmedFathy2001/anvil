@@ -18,9 +18,16 @@ test('launch button ids round-trip, and junk is refused', async () => {
   }
   for (const bad of ['act:e:0', 'act:e:-1', 'act:x:1', 'act:l:../../etc', 'act:', 'rp:1:2', 'act:e:1:2']) assert.equal(parseScreen(bad), null, bad);
   assert.equal(isLaunchButton('sp:1'), false);
-  const home = { clan: { name: 'C', home: '/c/afk' }, boards: [{ id: 5, name: 'B', path: '/c/afk/events/5' }], weeklies: [], streams: [] };
+  const here = { id: 1, name: 'C', home: '/c/afk', boards: [{ id: 5, name: 'B', path: '/c/afk/events/5' }], weeklies: [] };
+  const mine = [{ id: 2, name: 'D', home: '/c/dee', boards: [], weeklies: [{ id: 3, title: 'SOTW', path: '/c/dee/weekly/3' }] }];
+  const home = { here, mine, live: [] };
   assert.equal(screenPath({ kind: 'event', id: 5 }, home), '/c/afk/events/5');
   assert.equal(screenPath({ kind: 'weekly', id: 9 }, home), '/c/afk/weekly/9');
   assert.equal(screenPath({ kind: 'live', key: 'k1' }, home), '/live/k1');
   assert.equal(screenPath({ kind: 'home' }, home), null);
+  // A weekly of one of the viewer's own clans, launched from another server, opens in that clan.
+  assert.equal(screenPath({ kind: 'weekly', id: 3 }, home), '/c/dee/weekly/3');
+  // No clan here and nothing matching: nowhere to go but home.
+  assert.equal(screenPath({ kind: 'event', id: 9 }, { here: null, mine: [], live: [] }), null);
+  assert.equal(screenPath({ kind: 'live', key: 'k2' }, { here: null, mine: [], live: [] }), '/live/k2');
 });

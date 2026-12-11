@@ -18,7 +18,8 @@ import { clanPathOf } from '@/lib/clanScopedPaths';
 import { activeWeeklies } from '@/lib/discordClanCommands';
 import { getClanContext, listLiveEvents } from '@/lib/discordContext';
 import { BUTTON_STYLE, COMPONENT_TYPE, type ActionRow } from '@/lib/discordInteractions';
-import { liveNow } from '@/lib/liveStream';
+import { liveNowList } from '@/lib/replayHome';
+import { clansOfPerson } from '@/lib/myClans';
 import { delayLabel } from '@/lib/liveStreamRules';
 
 /** What a launch button can open: the home screen, a board, a weekly, or a live stream. */
@@ -95,56 +96,88 @@ export async function takeScreen(discordId: string, now = Date.now()): Promise<A
   return raw ? parseScreen(raw) : null;
 }
 
-export interface ActivityHome {
-  clan: { name: string; home: string } | null;
+/** One clan's running things: boards and weeklies, with where each lives on the site. */
+export interface ActivityClan {
+  id: number;
+  name: string;
+  home: string;
   boards: { id: number; name: string; path: string }[];
   weeklies: { id: number; title: string; path: string }[];
-  streams: { key: string; rsn: string; note: string; path: string }[];
 }
 
-function streamItem(s: Awaited<ReturnType<typeof liveNow>>[number]): ActivityHome['streams'][number] {
-  const delay = delayLabel(Math.round(s.delayMs / 1000));
-  return { key: s.key, rsn: s.rsn, note: s.visibility === 'clan' ? `Clan only, ${delay.toLowerCase()}` : delay, path: `/live/${s.key}` };
+export interface ActivityHome {
+  /** The clan this server is, when it is one and the viewer may see it. */
+  here: ActivityClan | null;
+  /** The viewer's own clans (not `here`) with something running. Signed in only. */
+  mine: ActivityClan[];
+  /** Everyone live on Anvil the viewer may watch: public streams, and their own clans' clan-only ones. */
+  live: { key: string; rsn: string; clan: string | null; note: string; path: string }[];
 }
 
-/** The clan this server is, and what it has running: the Activity's home screen. */
-export async function activityHome(guildId: string | null, insider: (clanId: number) => Promise<boolean>): Promise<ActivityHome> {
-  const ctx = await getClanContext(guildId);
-  if (!ctx) return { clan: null, boards: [], weeklies: [], streams: [] };
-  const [row] = await db.select({ slug: clans.slug, kind: clans.kind, name: clans.name, visibility: clans.visibility }).from(clans).where(eq(clans.id, ctx.clanId)).limit(1);
-  if (!row) return { clan: null, boards: [], weeklies: [], streams: [] };
+type ClanRow = { id: number; slug: string; kind: string; name: string; visibility: string };
+
+async function clanBlock(row: ClanRow): Promise<ActivityClan> {
   const base = { slug: row.slug, kind: row.kind };
-  const inside = await insider(ctx.clanId).catch(() => false);
-  // The guild id comes from the caller, so it proves nothing: a clan that isn't public (or a hidden
-  // host, friends or goals) shows nothing of its own, not even its name, to someone outside it.
-  const open = inside || (row.visibility === 'public' && (row.kind === 'clan' || row.kind === 'creator'));
-  // Not its streams either: even public ones, listed under it, would say who is in it.
-  if (!open) return { clan: null, boards: [], weeklies: [], streams: [] };
-  const [boards, weeklies, streams] = await Promise.all([
-    listLiveEvents(ctx.clanId).catch(() => []),
-    activeWeeklies(ctx.clanId).catch(() => []),
-    liveNow({ clanId: ctx.clanId }, { clanId: ctx.clanId, insider: inside }).catch(() => []),
-  ]);
+  const [boards, weeklies] = await Promise.all([listLiveEvents(row.id).catch(() => []), activeWeeklies(row.id).catch(() => [])]);
   return {
-    clan: { name: row.name, home: clanPathOf(base) },
+    id: row.id,
+    name: row.name,
+    home: clanPathOf(base),
     boards: boards.map((e) => ({ id: e.id, name: e.name, path: clanPathOf(base, `/events/${e.id}`) })),
     weeklies: weeklies.map((c) => ({ id: c.id, title: c.title, path: clanPathOf(base, `/weekly/${c.id}`) })),
-    streams: streams.map(streamItem),
   };
 }
 
-/** Where a screen lives on the site, for this clan. */
-export function screenPath(s: ActivityScreen, home: ActivityHome): string | null {
-  if (!home.clan) return s.kind === 'live' ? `/live/${s.key}` : null;
-  switch (s.kind) {
-    case 'home':
-      return null;
-    case 'event':
-      return home.boards.find((b) => b.id === s.id)?.path ?? `${home.clan.home}/events/${s.id}`;
-    case 'weekly':
-      return home.weeklies.find((w) => w.id === s.id)?.path ?? `${home.clan.home}/weekly/${s.id}`;
-    case 'live':
-      return `/live/${s.key}`;
+const MAX_MINE = 6;
+
+/**
+ * The Activity's home screen. It works in any server: a clan's own server leads with that clan, and
+ * anywhere (a private server too) the viewer sees their own clans' running things and everyone live
+ * they may watch. A public stream can be watched by anyone, so a server needn't be a clan for that.
+ */
+export async function activityHome(
+  guildId: string | null,
+  viewer: { userId: number; playerId: number | null } | null,
+  insider: (clanId: number) => Promise<boolean>,
+): Promise<ActivityHome> {
+  const ctx = await getClanContext(guildId).catch(() => null);
+  let here: ActivityClan | null = null;
+  if (ctx) {
+    const [row] = await db.select({ id: clans.id, slug: clans.slug, kind: clans.kind, name: clans.name, visibility: clans.visibility }).from(clans).where(eq(clans.id, ctx.clanId)).limit(1);
+    // The guild id comes from the caller, so it proves nothing: a clan that isn't public (or a hidden
+    // host, friends or goals) shows nothing of its own, not even its name, to someone outside it.
+    const open = row && ((await insider(row.id).catch(() => false)) || (row.visibility === 'public' && (row.kind === 'clan' || row.kind === 'creator')));
+    if (row && open) here = await clanBlock(row);
   }
+  const mineRows = viewer ? (await clansOfPerson(viewer.playerId, viewer.userId).catch(() => [])).filter((c) => c.id !== here?.id) : [];
+  const mine = (
+    await Promise.all(
+      mineRows.slice(0, MAX_MINE * 2).map((c) => clanBlock({ id: c.id, slug: c.slug, kind: c.clanKind, name: c.name, visibility: 'member' })),
+    )
+  )
+    .filter((c) => c.boards.length > 0 || c.weeklies.length > 0)
+    .slice(0, MAX_MINE);
+  const rows = await liveNowList(viewer?.userId ?? null, insider).catch(() => []);
+  // This server's clan's streams first, then everyone else's as the live list orders them.
+  const live = rows
+    .map((r) => ({ r, first: here != null && r.clan?.slug != null && here.home.endsWith(`/${r.clan.slug}`) }))
+    .sort((a, b) => Number(b.first) - Number(a.first))
+    .map(({ r }) => {
+      const delay = delayLabel(Math.round(r.delayMs / 1000));
+      return { key: r.key, rsn: r.rsn, clan: r.clan?.name ?? null, note: r.visibility === 'clan' ? `Clan only, ${delay.toLowerCase()}` : delay, path: `/live/${r.key}` };
+    });
+  return { here, mine, live };
 }
 
+/** Where a screen lives on the site. A board or weekly is looked for in this server's clan, then the viewer's. */
+export function screenPath(s: ActivityScreen, home: ActivityHome): string | null {
+  if (s.kind === 'live') return `/live/${s.key}`;
+  if (s.kind === 'home') return null;
+  const all = [...(home.here ? [home.here] : []), ...home.mine];
+  for (const c of all) {
+    const hit = s.kind === 'event' ? c.boards.find((b) => b.id === s.id) : c.weeklies.find((w) => w.id === s.id);
+    if (hit) return hit.path;
+  }
+  if (!home.here) return null;
+  return s.kind === 'event' ? `${home.here.home}/events/${s.id}` : `${home.here.home}/weekly/${s.id}`;
+}

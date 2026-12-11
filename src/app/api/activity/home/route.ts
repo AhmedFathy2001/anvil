@@ -10,14 +10,14 @@ import { activityHome, screenPath, takeScreen } from '@/lib/discordActivity';
 /**
  * GET /api/activity/home?guild=<id>
  *
- * The Activity's home screen: the clan this server is, what it has running (boards, weeklies,
- * live streams the viewer may watch), and, once, the screen a launch button asked for.
+ * The Activity's home screen (lib/discordActivity activityHome): this server's clan if it is one,
+ * the viewer's own clans, everyone live they may watch, and, once, the screen a launch button asked for.
  */
 export async function GET(request: Request) {
   const guild = new URL(request.url).searchParams.get('guild');
   const guildId = guild && /^\d{5,25}$/.test(guild) ? guild : null;
-  const home = await activityHome(guildId, viewerIsClanInsider);
   const session = await verifyUser().catch(() => null);
+  const home = await activityHome(guildId, session ? { userId: session.userId, playerId: session.playerId ?? null } : null, viewerIsClanInsider);
   let open: string | null = null;
   if (session) {
     const [u] = await db.select({ discordId: users.discordId }).from(users).where(eq(users.id, session.userId)).limit(1);
