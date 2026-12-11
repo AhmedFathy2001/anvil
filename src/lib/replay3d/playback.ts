@@ -511,6 +511,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
 
   const failedModels = new Set<string>();
+  // A file the plan missed is fetched on demand (flatStore): when it lands, what failed for want of it
+  // is tried again (failed poses, models, seq timings and spot anims are forgotten, models rebuilt).
+  const stopLate = cache.store.onLate(() => {
+    for (const [k, p] of poses) if (!p) poses.delete(k);
+    for (const [k, t] of timings) if (!t) timings.delete(k);
+    for (const [k, t] of spotTypes) if (!t) spotTypes.delete(k);
+    for (const [k, m] of spotModels) if (!m) spotModels.delete(k);
+    failedModels.clear();
+    for (const a of actors.values()) if (!a.mesh) a.modelKey = '';
+  });
   const showActor = (s: ActorState) => {
     const modelKey = modelKeyOf(s);
     let a = actors.get(s.key);
@@ -1132,6 +1142,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     },
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {
+      stopLate();
       renderer.beforeRender.delete(onRender);
       renderer.afterCamera.delete(onCamera);
       renderer.beforeDraw.delete(layerActors);
