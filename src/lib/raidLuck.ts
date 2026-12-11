@@ -117,7 +117,13 @@ export const DIRECT_RAID_REWARDS: Record<number, Record<string, number>> = {
   25744: { theatreOfBloodHardMode: 150 }, // Sanguine ornament kit
   25746: { theatreOfBloodHardMode: 275 }, // Sanguine dust
   22473: { theatreOfBlood: 650, theatreOfBloodHardMode: 500 }, // Lil' zik
+  // Thread of elidinis: its own roll, never a purple. The wiki gives 1/10 rising to 3/10 by the 15th
+  // raid, then 1/50 once you have one; scored at the first thread's base rate. Filed as a purple share
+  // it read 1 in 350 (35 x 10), and a thread at 2 KC was called mega spooned.
+  27279: { tombsOfAmascut: 10, tombsOfAmascutExpertMode: 10 },
 };
+/** Direct rewards every raider rolls in their own chest, so no team range applies. */
+const PERSONAL_RAID_REWARDS = new Set<number>([27279]);
 const RAID_PARTY_MAX = 5;
 
 /** A tier is bulk supply when it is a crowd the collection log almost entirely ignores. */
@@ -182,7 +188,7 @@ export function raidSourcesByItem(overrides?: unknown): Map<number, LuckRateSour
           denominator,
           rolls: 1,
           bundle: 1,
-          partyMax: RAID_PARTY_MAX,
+          ...(PERSONAL_RAID_REWARDS.has(itemId) ? {} : { partyMax: RAID_PARTY_MAX }),
         })),
     );
   }

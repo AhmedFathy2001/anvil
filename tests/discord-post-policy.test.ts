@@ -14,6 +14,7 @@ import {
   parseClanPostDefaults,
   parseEventDiscordPrefs,
   parsePartnerDiscordPrefs,
+  pingRoleId,
   presetPosts,
 } from '../src/lib/discordPostPolicy.ts';
 
@@ -113,4 +114,16 @@ test('an event channel pool keeps https URLs only, deduped, without the main one
   assert.ok(!p.extraWebhookUrls?.includes(main));
   assert.equal(p.extraWebhookUrls?.length, 9);
   assert.equal(parseEventDiscordPrefs({ extraWebhookUrls: 'x' }).extraWebhookUrls, undefined);
+});
+
+test('a ping can name any role in the server, and stored junk is dropped', () => {
+  const clan = parseClanPostDefaults({ pings: { eventStart: 'role:123456789012345678', eventEnd: 'role:abc', digest: 'role:' } });
+  assert.equal(clan.pings.eventStart, 'role:123456789012345678');
+  assert.equal(clan.pings.eventEnd, undefined);
+  assert.equal(clan.pings.digest, undefined);
+  assert.equal(pingRoleId('role:123456789012345678'), '123456789012345678');
+  assert.equal(pingRoleId('players'), null);
+  assert.equal(parseEventDiscordPrefs({ pings: { halfway: 'role:987654321098765432' } }).pings?.halfway, 'role:987654321098765432');
+  assert.equal(parsePartnerDiscordPrefs({ ping: 'role:987654321098765432' }).ping, 'role:987654321098765432');
+  assert.equal(decideHostPost('eventStart', clan, {}).ping, 'role:123456789012345678');
 });

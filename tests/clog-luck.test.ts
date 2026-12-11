@@ -433,6 +433,16 @@ test('raidSourcesByItem: the two halves multiply, and the assumption is the over
   }
 });
 
+test('Thread of elidinis is its own 1-in-10 roll, not a purple share', () => {
+  // Filed in the ToA chest at 1/10, it used to be multiplied by the purple chance: 1 in 350.
+  const thread = raidSourcesByItem().get(27279) ?? [];
+  assert.ok(thread.length > 0, 'still scored');
+  for (const s of thread) {
+    assert.equal(s.denominator, 10, s.source);
+    assert.equal(s.partyMax, undefined, 'every raider rolls their own thread');
+  }
+});
+
 test('raidUniqueChances: a bad override is ignored rather than trusted', () => {
   const defaults = raidUniqueChances();
   assert.equal(raidUniqueChances({ chambersOfXeric: 'banana' }).chambersOfXeric, defaults.chambersOfXeric);
