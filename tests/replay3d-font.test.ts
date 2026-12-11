@@ -24,3 +24,17 @@ test('markup: <col> colours a run, other tags drop, message codes colour what fo
   ]);
   assert.deepEqual(GlyphFont.runs('@mes_hl_red@Worn off.<img=2>', 0), [{ text: 'Worn off.', colour: 0xef1020 }]);
 });
+
+test("a no-break space (as in player names) takes the space's room, whatever the font's slot 160 holds", () => {
+  const metrics = new Uint8Array(257);
+  metrics[0x20] = 3;
+  metrics[0x41] = 5;
+  metrics[0xa0] = 0;
+  metrics[0xe9] = 6;
+  metrics[256] = 10;
+  const f = new GlyphFont(glyphs, metrics);
+  assert.equal(f.width('A A'), f.width('A A'));
+  assert.equal(f.width('A A'), 13);
+  assert.equal(f.width('é'), 6, 'other Latin-1 letters use their own glyphs');
+  assert.equal(f.taggedWidth('<col=ffffff>A</col> A'), 13);
+});

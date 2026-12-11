@@ -8,6 +8,7 @@ import SectionHeader from '@/components/SectionHeader';
 import { atLeast, holdsModeratorTier } from '@/lib/clanRoles';
 import { pendingClaimRequests } from '@/lib/claimRequests';
 import { isCreatorSpace, streamsEvents } from '@/lib/creatorSpaces';
+import { waitingCount } from '@/lib/clanTrialsDb';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,6 +41,7 @@ export default async function PeopleLayout({ children }: { children: React.React
     pendingClaimRequests(clan.id).then((r) => r.length),
   ]);
   const provisionalCount = provisionalRows + claimRequests;
+  const trialsWaiting = isModerator && !isCreatorSpace(clan) ? await waitingCount(clan.id) : 0;
 
   // A creator space: its players (event guests) and its staff. No roster, nothing provisional to
   // review, and who may join is each event's own entry setting.
@@ -66,6 +68,8 @@ export default async function PeopleLayout({ children }: { children: React.React
           // Viewers who joined a streamed event: never on the roster, so they get their own list.
           { href: '/admin/people/viewers', title: 'Past viewers', blurb: 'Viewers from your stream, by event: their team and how it finished.', show: isModerator && streamsEvents(clan) },
           { href: '/admin/people/needs-review', title: 'Needs review', blurb: 'Newcomers and ownership claims waiting on a yes or no.', badge: provisionalCount },
+          // Trials to join (lib/clanTrials): the clan's checklist, graded by staff after a raid or a recording.
+          { href: '/admin/people/trials', title: 'Trials', blurb: 'Your trial checklist, and applicants waiting to be graded.', show: isModerator, badge: trialsWaiting },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.
           { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
           // Who may see the clan and how outsiders get in — here, next to the people it decides about.

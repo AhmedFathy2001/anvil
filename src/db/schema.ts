@@ -2813,6 +2813,41 @@ export const accountOwnershipClaims = pgTable('account_ownership_claims', {
  * ownership claim on their character, its outcome). Shown on /settings/characters#claims; `readAt` once seen.
  * A Discord DM may also go out, but this row is what "the owner was told" means.
  */
+/**
+ * A trial to join a clan (lib/clanTrials): the clan's own checklist, which a staff member grades after
+ * raiding with the applicant or watching their recording. Nothing in it is checked automatically.
+ *
+ * `sheet` is the clan's sheet AS IT WAS when the applicant sent it in, so editing the sheet later
+ * never changes what an applicant was asked or how they were graded.
+ * status: 'draft' (still choosing) | 'submitted' (waiting for staff) | 'passed' | 'failed' | 'withdrawn'.
+ * One live trial (draft or submitted) per account per clan.
+ */
+export const clanTrials = pgTable('clan_trials', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+  status: text('status').notNull().default('draft'),
+  sheet: jsonb('sheet'),
+  // { [raidId]: { way: 'staff' | 'recording', links: string[] } }
+  entries: jsonb('entries').notNull().default({}),
+  // From the applicant to staff: when they can raid, anything else.
+  note: text('note'),
+  // { [itemId]: 'done' | 'missed' | 'na' }, and staff notes per room { [sectionId]: text }.
+  grades: jsonb('grades').notNull().default({}),
+  notes: jsonb('notes').notNull().default({}),
+  gradedByUserId: integer('graded_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  submittedAt: timestamp('submitted_at', { withTimezone: true }),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  decidedByUserId: integer('decided_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  // Staff's words to the applicant with the result.
+  decidedNote: text('decided_note'),
+}, (table) => [
+  uniqueIndex('clan_trials_live_unique').on(table.clanId, table.accountId).where(sql`status in ('draft', 'submitted')`),
+  index('clan_trials_clan_status_idx').on(table.clanId, table.status),
+]);
+
 export const userNotices = pgTable('user_notices', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),

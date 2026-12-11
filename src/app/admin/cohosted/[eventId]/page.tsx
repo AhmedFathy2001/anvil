@@ -56,7 +56,7 @@ export default async function CohostedEventPage({ params }: { params: Promise<{ 
   const access = parseBoardAccess(seat.boardAccess, seat.staffCanEditBoard);
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div>
         <ClanLink href="/admin/events" className="text-sm text-text-muted hover:text-gold">← All events</ClanLink>
         <h1 className="mt-1 text-2xl font-bold text-gold">{event.name}</h1>

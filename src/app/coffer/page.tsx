@@ -53,7 +53,7 @@ export default async function CofferPage({ searchParams }: { searchParams: Promi
     : [];
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
+    <div>
       <div className="flex flex-wrap items-end justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold mb-1 flex items-center gap-2">

@@ -136,10 +136,10 @@ export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
 /**
  * Gives a shot recorded without its source (or target) the actor standing on or next to that end's
  * tile at the tick it was fired: the one on the tile first, then one whose action started that
- * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. Edits the
- * shots in place.
+ * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. A shot
+ * `fromLoc` says a loc fired keeps its tile. Edits the shots in place.
  */
-export function attachShots(shots: ShotEvent[], tl: Timeline): void {
+export function attachShots(shots: ShotEvent[], tl: Timeline, fromLoc?: (sh: ShotEvent) => boolean): void {
   const pick = (tx: number, ty: number, i: number, other: string | null): string | null => {
     let best: string | null = null;
     let bestScore = Infinity;
@@ -160,7 +160,7 @@ export function attachShots(shots: ShotEvent[], tl: Timeline): void {
   };
   for (const sh of shots) {
     const i = tickAt(tl.times, sh.start);
-    if (!sh.fromKey) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
+    if (!sh.fromKey && !fromLoc?.(sh)) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
     if (!sh.toKey) sh.toKey = pick(sh.toX >> 7, sh.toY >> 7, i, sh.fromKey);
   }
 }

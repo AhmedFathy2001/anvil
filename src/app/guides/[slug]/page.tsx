@@ -61,7 +61,7 @@ export default async function GuideReadPage({ params }: Props) {
     const ids = (view.route?.chapters ?? []).flatMap((c) => c.steps.map((s) => (s.goal.kind === 'item' || s.goal.kind === 'clog' ? s.goal.id : 0))).filter(Boolean);
     const facts = routeFacts(viewer, follow?.manualDone ?? [], equivalentsFor(ids));
     const progress = view.route ? routeProgress(view.route, facts, viewer.account) : null;
-    return (
+    const route = (
       <RouteView
         guide={{ id: g.id, slug: g.slug, title: g.title, summary: g.summary, categoryLabel: cat.label }}
         route={view.route}
@@ -73,6 +73,8 @@ export default async function GuideReadPage({ params }: Props) {
         credit={writtenByLine(view.credits.library)}
       />
     );
+    // Fills the clan column; the apex (no column width) keeps the library's reading width.
+    return clan ? route : <div className="mx-auto max-w-6xl">{route}</div>;
   }
 
   const view = await loadGuideView(g, viewer);
@@ -96,7 +98,7 @@ export default async function GuideReadPage({ params }: Props) {
   const kcLabel = view.kcKey ? BOSSES.find((b) => b.key === view.kcKey)?.label ?? null : null;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className={clan ? undefined : 'mx-auto max-w-6xl'}>
       <GuidePage
         guide={{ id: g.id, slug: g.slug, title: g.title, summary: g.summary, body: g.body, updatedAt: g.updatedAt, staleNote: g.staleNote, categoryLabel: cat.label, editId: g.clanId == null ? g.id : g.followsSource ? g.sourceGuideId : null, library: g.clanId == null }}
         block={view.block}

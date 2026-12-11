@@ -136,8 +136,17 @@ export function rasterWidget(cache: ReplayCache, model: Model, it: Pick<ModelIte
   const w = it.w + 2 * MODEL_PAD;
   const h = it.h + 2 * MODEL_PAD;
   const dst: PixelSprite = { width: w, height: h, pixels: new Int32Array(w * h) };
-  rasterModel(cache, model, { xan2d: it.rotX, yan2d: it.rotY, zan2d: it.rotZ, offsetX2d: 0, offsetY2d: 0 }, it.zoom, dst, MODEL_PAD + (it.w >> 1), MODEL_PAD + (it.h >> 1));
+  rasterModel(cache, model, widgetView(it), it.zoom, dst, MODEL_PAD + (it.w >> 1), MODEL_PAD + (it.h >> 1));
   return dst;
+}
+
+/**
+ * The client view angles of a recorded model widget. The recording carries RuneLite's getRotationX/Y/Z,
+ * and RuneLite names the client's angles differently: its Y is the client's modelAngleZ (roll) and its Z
+ * the client's modelAngleY (yaw). So rotZ turns the model about its upright axis, rotY rolls it.
+ */
+export function widgetView(it: Pick<ModelItem, 'rotX' | 'rotY' | 'rotZ'>): { xan2d: number; yan2d: number; zan2d: number; offsetX2d: number; offsetY2d: number } {
+  return { xan2d: it.rotX, yan2d: it.rotZ, zan2d: it.rotY, offsetX2d: 0, offsetY2d: 0 };
 }
 
 /** Most posed frames kept drawn (a dialogue's head talks through a few dozen). */

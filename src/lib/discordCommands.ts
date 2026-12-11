@@ -18,6 +18,7 @@
 //     what the invoker's site role is — the board is already visible to every member on the web.
 //     Unrevealed boards are the one exception and stay hidden here too.
 
+import { handleRolePanelComponent } from '@/lib/rolePanelsDb';
 import { publicRaceLabels } from '@/lib/raceHideAheadDb';
 import { activityOn, isLaunchButton, launchRow, parseScreen, rememberScreen } from '@/lib/discordActivity';
 import { getSetting } from '@/lib/settings';
@@ -1457,6 +1458,10 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
   const { clan, t, locale: dictLocale } = base;
 
   const customId = interaction.data?.custom_id ?? '';
+
+  // A role panel's button or dropdown (rp:…, lib/rolePanels).
+  const panel = await handleRolePanelComponent(interaction, clan.clanId);
+  if (panel) return panel;
 
   // A clan-command share (cx:…). Reads only — a write sub is dropped to its read view so a button
   // can never move the coffer, however the custom_id was formed.

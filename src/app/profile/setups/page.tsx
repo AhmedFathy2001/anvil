@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { accounts } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
+import { currentClan } from '@/lib/clanContext';
 import { PROFILES } from '@/lib/loadout/profiles';
 import { getItemMapping } from '@/lib/osrsItems';
 import { contentFromKey } from '@/lib/tripContent';
@@ -44,8 +45,10 @@ export default async function MySetupsPage() {
     .sort((a, b) => b.isPrimary - a.isPrimary || a.rsn.localeCompare(b.rsn))
     .map((a) => ({ id: a.id, rsn: a.rsn }));
   const bosses = Object.keys(PROFILES).map((key) => ({ key, name: contentFromKey(key)?.name ?? PROFILES[key].name }));
+  // Fills the clan column; the apex (no column width) keeps a reading width.
+  const clan = await currentClan();
   return (
-    <div className="max-w-5xl mx-auto">
+    <div className={clan ? undefined : 'mx-auto max-w-5xl'}>
       <MySetupsClient setups={cards} characters={chars} names={names} bosses={bosses} />
     </div>
   );

@@ -39,7 +39,7 @@ export default function WritersPage(p: WritersProps) {
     router.refresh();
   }
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
+    <div className="space-y-8">
       <div>
         <ClanLink href="/guides" className="text-xs text-text-muted hover:text-gold">
           ‹ Guides

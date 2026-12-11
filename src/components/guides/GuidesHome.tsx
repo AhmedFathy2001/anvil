@@ -105,7 +105,7 @@ export default function GuidesHome({
   const groups = categories.map((cat) => ({ cat, items: shown.filter((c) => c.category === cat.key) })).filter((g) => g.items.length);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-9">
+    <div className="space-y-9">
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>

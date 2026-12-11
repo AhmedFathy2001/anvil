@@ -87,7 +87,7 @@ export default async function MyTeamPage({
   // While the draft is live: captains get the live pick board; everyone else waits.
   if (event.draftStatus === 'active' || event.draftStatus === 'paused') {
     return (
-      <div className={membership.isCaptain ? 'max-w-6xl mx-auto' : undefined}>
+      <div>
         {apiHost}
         {/* Asking is a player's action and answering is a manager's, and this team page is the one
           screen both of them already open — so the card carries both halves and renders neither
