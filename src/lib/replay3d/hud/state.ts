@@ -87,8 +87,11 @@ export interface HudState {
     changes: readonly { at: number; change: Record<string, unknown> }[];
     tick: number;
     npcOf: (index: number) => number;
-    /** The next tick's interface parts: what the last change before it is held against (steadySide). */
-    nextSide?: ReadonlyMap<number, readonly SideItem[]>;
+    /** The tick's length on the client (ms): when each change came, for holding one-frame dropouts (subStates). */
+    wall: number;
+    /** The whole timeline and this tick's place in it: the changes either side of the tick a dropout is held against. */
+    ticks: readonly HudState[];
+    index: number;
   };
   /** The menu, mouseover text and item selected or dragged over the tick (newer recordings: `ix`), from `at` on. */
   interact?: readonly { at: number; v: HudInteract | null }[];
@@ -646,7 +649,8 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
         if (changes.length && at < changes[changes.length - 1].at) continue;
         changes.push({ at, change: e[1] as Record<string, unknown> });
       }
-      if (changes.length) extra = { between: { lists: new Map(lists), changes, tick: i, npcOf: npcIndexOf(frames[i]), nextSide: out[i + 1]?.side } };
+      // `out` itself: the ticks after this one are filled in (and replaced) as the walk goes on.
+      if (changes.length) extra = { between: { lists: new Map(lists), changes, tick: i, npcOf: npcIndexOf(frames[i]), wall, ticks: out, index: i } };
     }
     const samples: { at: number; v: HudInteract | null }[] = [{ at: 0, v: shown }];
     if (Array.isArray(raw.ix))
@@ -661,40 +665,96 @@ function betweenTicks(frames: readonly (readonly unknown[])[], out: HudState[]):
   }
 }
 
-const built = new Map<HudState, { at: number; state: HudState }[]>();
+type Sample = { at: number; state: HudState };
 
-/**
- * A tick's interface as it stood after each change before the next tick (newer recordings), built on
- * first use and kept for the last few ticks drawn. Each change parses at most MAX_CHANGE_PARTS parts.
- */
-export function subStates(tick: HudState): readonly { at: number; state: HudState }[] {
+/** Ticks whose changes are kept applied (a tick drawn reads the ticks either side too). */
+const RAW_TICKS_KEPT = 3 * SUB_TICKS_KEPT;
+const raw = new Map<HudState, Sample[]>();
+const built = new Map<HudState, Sample[]>();
+
+/** Keeps `m` to its last `n` entries, `k` the newest. */
+function lru<T>(m: Map<HudState, T>, k: HudState, v: T, n: number): T {
+  m.delete(k);
+  m.set(k, v);
+  while (m.size > n) m.delete(m.keys().next().value!);
+  return v;
+}
+
+/** A tick's states after each of its changes, as recorded (not yet held steady). */
+function rawSubs(tick: HudState): Sample[] {
   const b = tick.between;
   if (!b) return [];
-  let subs = built.get(tick);
-  if (subs) {
-    built.delete(tick);
-    built.set(tick, subs);
-    return subs;
-  }
-  subs = [];
+  const had = raw.get(tick);
+  if (had) return lru(raw, tick, had, RAW_TICKS_KEPT);
+  const subs: Sample[] = [];
   const lists = new Map(b.lists);
   let st: HudState = { ...tick, scrollSamples: undefined, between: undefined };
   for (const { at, change } of b.changes) {
     st = { ...applyHudPatch(st, spliceLists(lists, change), b.tick, b.npcOf), xp: tick.xp, sounds: tick.sounds };
     subs.push({ at, state: st });
   }
-  // A frame the client drew mid-rebuild (the prayer book remade as a hit drains prayer: its parts gone for one
-  // frame) holds the parts it lacks that the frames either side both show, as ticks do (steadyRebuilds).
-  let before = tick.side;
-  subs = subs.map((sub, k) => {
-    const after = k + 1 < subs!.length ? subs![k + 1].state.side : b.nextSide;
-    const side = after ? steadySide(before, sub.state.side, after) : null;
-    before = side ?? sub.state.side;
-    return side ? { at: sub.at, state: { ...sub.state, side } } : sub;
-  });
-  built.set(tick, subs);
-  while (built.size > SUB_TICKS_KEPT) built.delete(built.keys().next().value!);
-  return subs;
+  return lru(raw, tick, subs, RAW_TICKS_KEPT);
+}
+
+/**
+ * How long an interface may differ before it reads as a frame the client drew mid-rebuild rather than a
+ * change: a client frame (20 ms) and its jitter. Back as it was within this, the change is not drawn.
+ */
+export const DROPOUT_MS = 35;
+
+/**
+ * A tick's interface as it stood after each change before the next tick (newer recordings), built on
+ * first use and kept for the last few ticks drawn. Each change parses at most MAX_CHANGE_PARTS parts.
+ *
+ * A frame the client drew mid-rebuild (the prayer book remade as a hit drains prayer, the bank's tab row and
+ * layout redone as an item comes out: parts gone or changed for one frame, often right at the tick) is held
+ * as the frames either side show it: an interface that goes back to how it was within DROPOUT_MS keeps how
+ * it was, and parts gone for one frame that the frames either side both show are put back (steadyRebuilds).
+ * The tick's own state is held the same way, against the end of the tick before and the start of this one:
+ * then the list starts with it, at 0.
+ */
+export function subStates(tick: HudState): readonly Sample[] {
+  const b = tick.between;
+  if (!b) return [];
+  const had = built.get(tick);
+  if (had) return lru(built, tick, had, SUB_TICKS_KEPT);
+  // Every state from a little before the tick to a little after the next one starts, in ms from this tick.
+  const seq: { t: number; state: HudState; own?: number }[] = [];
+  const prev = b.ticks[b.index - 1];
+  if (prev) {
+    const pw = prev.between?.wall ?? b.wall;
+    const ps = [{ t: -pw, state: prev }, ...rawSubs(prev).map((s) => ({ t: -pw + s.at * pw, state: s.state }))];
+    // From the last one already showing DROPOUT_MS before the tick (the steady state held against).
+    let k = ps.length - 1;
+    while (k > 0 && ps[k].t > -DROPOUT_MS) k--;
+    seq.push(...ps.slice(k));
+  }
+  const subs = rawSubs(tick);
+  seq.push({ t: 0, state: tick, own: -1 }, ...subs.map((s, k) => ({ t: s.at * b.wall, state: s.state, own: k })));
+  const next = b.ticks[b.index + 1];
+  if (next) {
+    seq.push({ t: b.wall, state: next });
+    if (next.between) for (const s of rawSubs(next)) if (s.at * next.between.wall <= DROPOUT_MS) seq.push({ t: b.wall + s.at * next.between.wall, state: s.state });
+  }
+  const out: Sample[] = subs.slice();
+  let before: HudState | null = null;
+  for (let j = 0; j < seq.length; j++) {
+    const { t, state, own } = seq[j];
+    let now = state;
+    if (before) {
+      // The states that follow within the window (and the very next one, however late: a walk taken only on change).
+      const after: HudState[] = [];
+      for (let m = j + 1; m < seq.length && (m === j + 1 || seq[m].t - t <= DROPOUT_MS); m++) after.push(seq[m].state);
+      const soon = after.filter((_, m) => seq[j + 1 + m].t - t <= DROPOUT_MS);
+      now = heldSteady(before, state, after, soon) ?? state;
+    }
+    if (own !== undefined && now !== state) {
+      if (own < 0) out.unshift({ at: 0, state: now });
+      else out[own + (out.length - subs.length)] = { at: subs[own].at, state: now };
+    }
+    before = now;
+  }
+  return lru(built, tick, out, SUB_TICKS_KEPT);
 }
 
 /** At most this share of an interface's pieces left for one tick reads as the client rebuilding it. */
@@ -703,14 +763,26 @@ const REBUILD_SHARE = 0.5;
 const GAP_MAX = 400;
 
 const pieceKey = (it: SideItem) => JSON.stringify(it);
+const listKeys = new WeakMap<readonly SideItem[], string>();
+
+/** Whether two interface lists hold the same pieces in the same order. */
+function sameList(a: readonly SideItem[], b: readonly SideItem[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  const key = (l: readonly SideItem[]) => {
+    let k = listKeys.get(l);
+    if (k === undefined) listKeys.set(l, (k = l.map(pieceKey).join('\n')));
+    return k;
+  };
+  return key(a) === key(b);
+}
 
 /**
- * `now` with the pieces that `before` and `after` both hold but `now` lacks put back, each after the
+ * `now` with the pieces that `before` and `later` both hold but `now` lacks put back, each after the
  * piece it followed in `before`; `now` itself when none are missing.
  */
-function fillGap(before: readonly SideItem[], now: readonly SideItem[], after: readonly SideItem[]): readonly SideItem[] {
+function fillGap(before: readonly SideItem[], now: readonly SideItem[], later: ReadonlySet<string>): readonly SideItem[] {
   const has = new Set(now.map(pieceKey));
-  const later = new Set(after.map(pieceKey));
   const missing = new Set(before.map(pieceKey).filter((k) => !has.has(k) && later.has(k)));
   if (!missing.size || missing.size > GAP_MAX) return now;
   // Walk `before` in order: a missing piece goes in after the last piece of `now` seen so far.
@@ -736,27 +808,51 @@ function fillGap(before: readonly SideItem[], now: readonly SideItem[], after: r
  */
 export function steadyRebuilds(out: HudState[]): HudState[] {
   for (let i = 1; i + 1 < out.length; i++) {
-    const side = steadySide(out[i - 1].side, out[i].side, out[i + 1].side);
+    const side = steadySide(out[i - 1].side, out[i].side, [out[i + 1].side]);
     if (side) out[i] = { ...out[i], side };
   }
   return out;
+}
+
+/**
+ * `now` held steady against the state before it and those after: `after` the next ones (each a rebuild's
+ * end), `soon` those within DROPOUT_MS (an interface back exactly as it was by then keeps how it was, closed
+ * for the frame or not). Null when nothing changes.
+ */
+function heldSteady(before: HudState, now: HudState, after: readonly HudState[], soon: readonly HudState[]): HudState | null {
+  if (now.side === before.side) return null;
+  let side = steadySide(before.side, now.side, after.map((s) => s.side));
+  let reopened = false;
+  for (const [g, b] of before.side) {
+    const items = (side ?? now.side).get(g);
+    if (items === b || (items && sameList(items, b))) continue;
+    if (!soon.some((s) => { const l = s.side.get(g); return l !== undefined && sameList(l, b); })) continue;
+    (side ??= new Map(now.side)).set(g, b);
+    if (!items) reopened = true;
+  }
+  if (!side) return null;
+  // An interface held open through a frame it was closed on keeps its place in the drawing order.
+  const ui = reopened && now.ui && before.ui ? { ...now.ui, order: before.ui.order } : now.ui;
+  return { ...now, side, ui };
 }
 
 /** `now`'s parts held steady against the states either side (steadyRebuilds), or null when none change. */
 function steadySide(
   before: ReadonlyMap<number, readonly SideItem[]>,
   now: ReadonlyMap<number, readonly SideItem[]>,
-  after: ReadonlyMap<number, readonly SideItem[]>,
+  after: readonly ReadonlyMap<number, readonly SideItem[]>[],
 ): Map<number, readonly SideItem[]> | null {
-  if (now === before) return null;
+  if (now === before || !after.length) return null;
   let side: Map<number, readonly SideItem[]> | null = null;
   for (const [g, items] of now) {
     const b = before.get(g);
-    const a = after.get(g);
+    const a = after[0].get(g);
     if (!b || !a || items === b || a === items) continue;
     if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
     else {
-      const filled = fillGap(b, items, a);
+      const later = new Set<string>();
+      for (const s of after) for (const it of s.get(g) ?? []) later.add(pieceKey(it));
+      const filled = fillGap(b, items, later);
       if (filled !== items) (side ??= new Map(now)).set(g, filled);
     }
   }

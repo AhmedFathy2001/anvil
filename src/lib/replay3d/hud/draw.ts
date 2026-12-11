@@ -531,6 +531,8 @@ export interface HudFrame {
   xp: HudXpEvent[];
   /** The menu, mouseover text and the item selected or dragged (newer recordings), when any shows. */
   interact?: HudInteract | null;
+  /** When the interact state shown began (replay time, ticks): a drag's start, where its item was picked up. */
+  interactSince?: number;
 }
 
 /** XP drops stay up this many ticks. */
@@ -543,8 +545,31 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const tick = timeline[i];
   // The interface as it stood on the client frame (newer recordings), else as at the tick.
   const st = sampleAt(subStates(tick), f)?.state ?? fadeBetween(tick, timeline[i + 1], f);
-  const interact = sampleAt(tick.interact, f)?.v ?? null;
-  return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact };
+  const ix = sampleAt(tick.interact, f);
+  const interact = ix?.v ?? null;
+  return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact, ...(interact?.dragged ? { interactSince: dragStart(timeline, i, ix!.at) } : {}) };
+}
+
+/**
+ * When the drag shown at tick `i`, sample `at`, began (replay time, ticks): the first sample of the run dragging
+ * the same item, back across ticks (a drag held on carries into the next tick's first sample). At most a few ticks back.
+ */
+function dragStart(timeline: readonly HudState[], i: number, at: number): number {
+  const same = (v: HudInteract | null | undefined, d: NonNullable<HudInteract['dragged']>) => v?.dragged?.x === d.x && v.dragged.y === d.y && v.dragged.id === d.id;
+  let list = timeline[i].interact ?? [];
+  let k = list.findIndex((s) => s.at === at);
+  const d = list[k]?.v?.dragged;
+  if (!d) return i + at;
+  for (let back = 0; ; ) {
+    while (k > 0 && same(list[k - 1].v, d)) k--;
+    if (k > 0 || i === 0 || ++back > 16) break;
+    const prev = timeline[i - 1].interact;
+    if (!prev?.length || !same(prev[prev.length - 1].v, d)) break;
+    i--;
+    list = prev;
+    k = prev.length - 1;
+  }
+  return i + list[k].at;
 }
 
 /** The last sample at or before `f` (0-1 of the tick), or undefined. */

@@ -594,6 +594,12 @@ export default function Replay3DViewer({
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
           // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
+          pointerAt: (t: number) => {
+            const i = Math.max(0, Math.min(playback.ticks - 1, Math.floor(t)));
+            const t0 = playback.tickTime(i);
+            const t1 = i + 1 < playback.ticks ? playback.tickTime(i + 1) : playback.duration;
+            return playback.pointer(t0 + (t - i) * (t1 - t0));
+          },
           pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
         };
       };
