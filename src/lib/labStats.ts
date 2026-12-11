@@ -6,6 +6,7 @@
 // of live readings (lib/statsSweep, lib/statTileCredit), which is exactly "these numbers and no
 // others". The real tile engine then runs on them unchanged.
 
+import { statKeyMoved } from '@/lib/statLevels';
 import { and, eq, inArray } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -130,7 +131,7 @@ export async function applyLabStatsPush(eventId: number, accountId: number, push
       (t.statType === 'boss' || t.statType === 'kc' || t.statType === 'skill') &&
       !!t.statGoal &&
       !t.autoTrackDisabled &&
-      statKeys(t.trackedStat).some((k) => keys.has(k)),
+      statKeys(t.trackedStat).some((k) => statKeyMoved(k, keys)),
   );
   if (statTiles.length === 0) return { completed: [] };
   notifyTeamTiles(eventId, p.teamId, statTiles.map((t) => t.id));

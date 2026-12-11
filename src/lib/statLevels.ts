@@ -51,3 +51,16 @@ export function levelValue(snap: HiscoresSnapshot | null | undefined, skill: str
   for (const k of SKILLS) if (k !== 'overall') total += skillLevel(snap, k);
   return total;
 }
+
+/**
+ * Did a push or read that moved these keys move this tile key? A level key moves with its skill's XP,
+ * total level ("level:overall") and overall XP with any skill's.
+ */
+export function statKeyMoved(key: string, moved: ReadonlySet<string>): boolean {
+  if (moved.has(key)) return true;
+  const skill = levelKeySkill(key) ?? (key === 'overall' ? 'overall' : null);
+  if (skill == null) return false;
+  if (skill !== 'overall') return moved.has(skill);
+  for (const k of moved) if (k !== 'overall' && (SKILLS as readonly string[]).includes(k)) return true;
+  return false;
+}
