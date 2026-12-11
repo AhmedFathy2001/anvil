@@ -135,8 +135,8 @@ test('self-approval fails closed: no person and no seat is refused, a seat on th
 
   // A moderator with no person, but a seat carrying their Discord id is named in the split.
   const [p] = await db.insert(s.players).values({ displayName: 'Alt owner' }).returning();
-  const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Discordalt', rsnNormalized: 'discordalt' }).returning();
-  const [altSeat] = await db.insert(s.clanMemberships).values({ clanId: ids.clan, accountId: a.id, kind: 'member', discordId: 'ghost-id' }).returning();
+  const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Discordalt', rsnNormalized: 'discordalt', discordId: 'ghost-id' }).returning();
+  const [altSeat] = await db.insert(s.clanMemberships).values({ clanId: ids.clan, accountId: a.id, kind: 'member' }).returning();
   const id2 = await waitingSplit(altSeat.id);
   assert.deepEqual(await S.decideSplit(ids.clan, id2, 'approved', { userId: ghost.id }), { ok: false, why: 'own' });
 

@@ -435,6 +435,7 @@ export async function decideSplit(
   staff: { userId: number; seatIds?: number[] },
 ): Promise<{ ok: true } | { ok: false; why: StaffCheckRefusal }> {
   const settled = and(eq(clanSplits.clanId, clanId), eq(clanSplits.id, splitId), eq(clanSplits.status, 'split'), eq(clanSplits.staffCheck, 'waiting'));
+  // clan-scope: this clan -- `settled` holds clanSplits.clanId = clanId, and the seat is the split's own.
   const [s] = await db
     .select({ id: clanSplits.id, seatId: clanSplits.seatId, dropperPlayer: clanRoster.playerId })
     .from(clanSplits)
