@@ -52,11 +52,27 @@ export const NOTABLE_NPC_LEVEL = 200;
 export const NOTABLE_NPC_HITPOINTS = 400;
 
 /**
+ * Chambers of Xeric's room bosses (normal and Challenge Mode use the same NPCs). The game scales them
+ * to the party, so the cache gives them no combat level and 1 hitpoint and the strength test above
+ * would drop them all: Vanguards, Vespula and her Abyssal portal (the kill that clears the room),
+ * Tekton (and enraged), Great Olm and his claws, Deathly ranger and mage, Muttadile (small and big),
+ * Vasa Nistirio, Guardians, Lizardman shamans, Ice demon and Skeletal Mystics. Their rooms' crowd
+ * (scavengers, Vasa's crystals, shaman spawn, Vespula's grubs and soldiers) stays off, as ToA's
+ * baboons and scarabs do. 7584, the frozen Ice demon, is left out: its bar empties as it thaws.
+ */
+export const COX_ROOM_BOSSES: ReadonlySet<number> = new Set([
+  7525, 7526, 7527, 7528, 7529, 7530, 7531, 7532, 7533, 7540, 7541, 7542, 7543, 7544, 7545, 7550, 7551, 7552, 7553, 7554, 7555, 7559,
+  7560, 7561, 7562, 7563, 7566, 7567, 7569, 7570, 7571, 7572, 7573, 7574, 7585, 7604, 7605, 7606,
+]);
+
+/**
  * Whether an NPC's fall is worth a session moment: a boss or something as strong, not the dozens of
  * monsters a raid room or a slayer task brings down a minute (those stay on the studio's Kills filter).
- * An NPC the cache can't tell about counts (better a moment too many than a boss missed).
+ * A raid room boss the cache can't measure counts (COX_ROOM_BOSSES, by NPC id); so does an NPC the
+ * cache can't tell about at all (better a moment too many than a boss missed).
  */
-export function notableNpc(info: NpcInfo | null | undefined): boolean {
+export function notableNpc(info: NpcInfo | null | undefined, id?: number | null): boolean {
+  if (id != null && COX_ROOM_BOSSES.has(id)) return true;
   if (!info) return true;
   return info.combatLevel >= NOTABLE_NPC_LEVEL || info.hitpoints >= NOTABLE_NPC_HITPOINTS;
 }
@@ -224,10 +240,12 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
 
 /**
  * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell;
- * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel).
+ * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel); 5 keeps
+ * Chambers of Xeric's room bosses (COX_ROOM_BOSSES) and calls only clan members clanmates, not the
+ * clan channel's guests (lib/studio/deaths).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 4;
+export const MOMENTS_VERSION = 5;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -257,7 +275,7 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
   // A death already showing on the first tick was marked by the chunk before.
   for (const e of replayEvents(r.frames, { npcName: opts.npcName, countOpening: false })) {
     const keep =
-      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc)))) ||
+      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc), e.npc))) ||
       e.kind === 'death' ||
       e.kind === 'drop' ||
       e.kind === 'level' ||

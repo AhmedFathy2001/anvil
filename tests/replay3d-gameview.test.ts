@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, ownAt, viewBetween, viewCut, viewOnTrack, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
+import { cameraDistance, clientCamera, frameCam, gameViews, motionTracks, viewBetween, viewCut, viewOnTrack, FOCAL_HEIGHT } from '../src/lib/replay3d/gameView.ts';
 import { clientSize, viewportIn } from '../src/lib/replay3d/clientFrame.ts';
 
 const frame = (cam: number[] | null) => [0, 0, [], [], [], cam ? { cam } : null];
@@ -85,31 +85,19 @@ test('a snap just before a moment is not smoothed into it (session 6: the camera
   assert.ok(viewOnTrack(views, 550).camX! < 1565800);
 });
 
-test('client frames timed a few ms off, and a tick repeating the frame before it, play at an even pace', () => {
-  // A steady pan of 0.4 units a ms, sampled every ~7 ms with the recorder's timing wobble; the tick
-  // at 600 repeats the last frame's spot, and the next tick's first frame comes 12 ms after it.
-  const wobble = [0, 3, -2, 2, -3, 1, -1];
-  const mv = (from: number, to: number) => {
-    const out: number[][] = [];
-    for (let t = from, k = 0; t < to; t += 7, k++) {
-      const x = 1280 + 0.4 * (t + wobble[k % wobble.length]);
-      out.push([0, 2304, 653, x, 1280, -300, -1, -1, t % 600 || 600, x, 1280, 0]);
-    }
-    return out;
-  };
-  const cam = (x: number) => [0, 2304, 653, 914, 539, x, 1280, -300];
-  const frames = [frame(cam(1280)), [600, 0, [], [], [], { cam: cam(1280 + 0.4 * 593), mv: mv(5, 600) }], [1200, 0, [], [], [], { cam: cam(1280 + 0.4 * 1197), mv: mv(612, 1200) }]];
-  const { views, own } = motionTracks(frames, [0, 600, 1200]);
-  const step = (f: (t: number) => number) => {
-    let worst = 0;
-    for (let t = 100; t < 1100; t += 16) worst = Math.max(worst, Math.abs(f(t + 16) - 2 * f(t) + f(t - 16)));
-    return worst;
-  };
-  // A frame's change of pace at most a fraction of a unit (it was a stop then a catch-up of ~3).
-  assert.ok(step((t) => viewOnTrack(views, t).camX!) < 1, `camera ${step((t) => viewOnTrack(views, t).camX!)}`);
-  assert.ok(step((t) => ownAt(own, t)!.x) < 1);
-  // And it goes on getting there on time.
-  assert.ok(Math.abs(viewOnTrack(views, 900).camX! - (1280 + 0.4 * 900)) < 3);
+test('each client frame is drawn exactly as recorded, straight between frames back to back, held across a still spell', () => {
+  // A pan sampled every ~7 ms (unevenly, as the client drew): no smoothing, each frame exactly where recorded.
+  const at = [7, 13, 22, 28, 37, 43];
+  const mv = at.map((t) => [0, 2304, 653, 1280 + t * 3, 1280, -300, -1, -1, t, 1280, 1280, 0]);
+  // Then still until 400 (nothing recorded), and one frame turned the camera 40 units.
+  mv.push([0, 2304, 653, 1280 + 43 * 3 + 40, 1280, -300, -1, -1, 400, 1280, 1280, 0]);
+  mv.push([0, 2304, 653, 1280 + 43 * 3 + 47, 1280, -300, -1, -1, 407, 1280, 1280, 0]);
+  const { views } = motionTracks([frame([0, 2304, 653, 914, 539, 1280, 1280, -300]), [600, 0, [], [], [], { mv }]], [0, 600]);
+  for (const t of at) assert.equal(viewOnTrack(views, t).camX, 1280 + t * 3, `frame at ${t}`);
+  assert.equal(viewOnTrack(views, 25).camX, 1280 + 25 * 3, 'straight between two frames');
+  // The still spell: the last frame's view until the frame before the turn (one frame's worth, 7 ms).
+  for (const t of [100, 300, 393]) assert.equal(viewOnTrack(views, t).camX, 1280 + 43 * 3, `still at ${t}`);
+  assert.equal(viewOnTrack(views, 400).camX, 1280 + 43 * 3 + 40);
 });
 
 test('a start and a stop keep their time; a cut is not smoothed across', () => {
