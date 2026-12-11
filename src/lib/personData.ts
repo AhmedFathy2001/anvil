@@ -340,6 +340,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   e('clan_trials', 'user_id', 'user', 'detach', 'fk', 'who started a character’s trial; the trial stays with the character'),
   own('game_mode_suggestions', 'user_id', 'their suggestions to their team in a game mode event (a shot, a home, a pick)'),
   e('staff_access_log', 'player_id', 'player', 'delete', 'fk', 'a staff member looking at this person; the record of it goes with them'),
+  actor('clan_polls', 'created_by_id'),
 ];
 
 /**
@@ -354,6 +355,7 @@ export const PERSON_VALUE_COLUMNS: { table: string; column: string; handling: Ha
     handling: 'keep',
     why: 'KEPT BY DESIGN, and written BY the deletion: one row per ban still in force (platform, or one clan), so the ban holds if the same Discord account signs in again. It holds the Discord id, the date and the clan’s own reason text; no name, email, avatar or character. Staff lifting the ban deletes the row; a clan row is also deleted once it has been put back on a returning account.',
   },
+  { table: 'clan_poll_votes', column: 'voter_key', handling: 'delete', why: 'their poll votes, keyed by their person id or Discord id: rows deleted' },
   { table: 'event_discord_members', column: 'discord_id', handling: 'delete', why: 'their Discord id in an event’s Discord server list: row deleted' },
   { table: 'billing_ledger', column: 'buyer_email', handling: 'detach', why: 'the payment line stays for the books; the email on it is cleared' },
   { table: 'unmatched_purchases', column: 'buyer_email', handling: 'detach', why: 'the payment record stays; the email on it is cleared' },
