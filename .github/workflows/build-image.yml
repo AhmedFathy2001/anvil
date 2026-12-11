@@ -39,8 +39,11 @@ permissions: {}
 # OLDER commit finished last, so the box ended up running the stale one. Each job gets its own
 # per-branch concurrency group, with different cancel rules on purpose:
 #
-#   build  — cancel-in-progress: a superseded build is wasted work and nothing on the box depends on
-#            it. A cancelled build fails `needs`, so its deploy never starts.
+#   build  — NOT cancelled either, but queued the same way: one build runs per branch, and a newer
+#            push waiting replaces any older one still waiting. It used to cancel the running build,
+#            and on a busy day (merges every 5-7 minutes, builds taking 8-10) that starved beta: every
+#            build was cancelled by the next push and nothing deployed for over two hours. Now the
+#            running build finishes and deploys, and the newest push builds next.
 #   deploy — NOT cancelled mid-flight. It is an ssh into /opt/anvil/deploy.sh, which pulls, swaps the
 #            blue/green slot and health-gates; killing the ssh client half-way could leave the box
 #            mid-switch. Instead GitHub queues: at most one deploy runs per branch, and a newer one
@@ -54,7 +57,7 @@ jobs:
       packages: write
     concurrency:
       group: build-${{ github.ref }}
-      cancel-in-progress: true
+      cancel-in-progress: false
     outputs:
       reused: ${{ steps.existing.outputs.found }}
     steps:
