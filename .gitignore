@@ -87,5 +87,6 @@ docs/PLUGIN_SUBMISSION.md
 # OSRS cache split for the 3D replay viewer (scripts/osrs-cache/fetch.ts)
 .osrs-cache/
 scripts/replay-sweep/out/
+scripts/replay-game-sweep/out/
 # The update job bundled for the image (Dockerfile)
 /build-jobs/
