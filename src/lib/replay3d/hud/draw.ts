@@ -531,6 +531,10 @@ export interface HudFrame {
   xp: HudXpEvent[];
   /** The menu, mouseover text and the item selected or dragged (newer recordings), when any shows. */
   interact?: HudInteract | null;
+  /** The item the mouse holds, not yet dragged (renderHudRegions): drawn faded in its slot. */
+  heldItem?: { x: number; y: number; id: number; qty: number };
+  /** When the interact state shown began (replay time, ticks): a drag's start, where its item was picked up. */
+  interactSince?: number;
 }
 
 /** XP drops stay up this many ticks. */
@@ -543,8 +547,31 @@ export function hudFrame(timeline: readonly HudState[], t: number): HudFrame {
   const tick = timeline[i];
   // The interface as it stood on the client frame (newer recordings), else as at the tick.
   const st = sampleAt(subStates(tick), f)?.state ?? fadeBetween(tick, timeline[i + 1], f);
-  const interact = sampleAt(tick.interact, f)?.v ?? null;
-  return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact };
+  const ix = sampleAt(tick.interact, f);
+  const interact = ix?.v ?? null;
+  return { state: withoutDragged(scrolledAt(st, f), interact), xp: recentXp(timeline, i, XP_DROP_TICKS), interact, ...(interact?.dragged ? { interactSince: dragStart(timeline, i, ix!.at) } : {}) };
+}
+
+/**
+ * When the drag shown at tick `i`, sample `at`, began (replay time, ticks): the first sample of the run dragging
+ * the same item, back across ticks (a drag held on carries into the next tick's first sample). At most a few ticks back.
+ */
+function dragStart(timeline: readonly HudState[], i: number, at: number): number {
+  const same = (v: HudInteract | null | undefined, d: NonNullable<HudInteract['dragged']>) => v?.dragged?.x === d.x && v.dragged.y === d.y && v.dragged.id === d.id;
+  let list = timeline[i].interact ?? [];
+  let k = list.findIndex((s) => s.at === at);
+  const d = list[k]?.v?.dragged;
+  if (!d) return i + at;
+  for (let back = 0; ; ) {
+    while (k > 0 && same(list[k - 1].v, d)) k--;
+    if (k > 0 || i === 0 || ++back > 16) break;
+    const prev = timeline[i - 1].interact;
+    if (!prev?.length || !same(prev[prev.length - 1].v, d)) break;
+    i--;
+    list = prev;
+    k = prev.length - 1;
+  }
+  return i + list[k].at;
 }
 
 /** The last sample at or before `f` (0-1 of the tick), or undefined. */
@@ -594,6 +621,29 @@ function fadeBetween(tick: HudState, next: HudState | undefined, f: number): Hud
     faded.set(tick, m);
   }
   return out;
+}
+
+const heldMemo = new WeakMap<HudState, { key: string; state: HudState; at: { x: number; y: number; id: number; qty: number } }>();
+
+/**
+ * The mouse held on an item not yet dragged (newer recordings): the client draws it faded in its slot until the drag
+ * starts. Its slot left empty in the state and the item, as `heldItem`, for interactRegions to draw faded there.
+ */
+function withHeld(frame: HudFrame, p: { x: number; y: number } | null): HudFrame {
+  const ix = frame.interact;
+  if (!ix?.held || ix.dragged || ix.menu || !p || p.x < 0) return frame;
+  const st = frame.state;
+  let hit: { g: number; it: Extract<SideItem, { k: 'item' }> } | null = null;
+  for (const g of st.ui?.order ?? []) for (const it of st.side.get(g) ?? []) if (it.k === 'item' && it.id >= 0 && p.x >= it.x && p.x < it.x + 36 && p.y >= it.y && p.y < it.y + 32) hit = { g, it };
+  if (!hit) return frame;
+  const key = `${hit.g}:${hit.it.x}:${hit.it.y}:${hit.it.id}`;
+  let m = heldMemo.get(st);
+  if (m?.key !== key) {
+    const { g, it } = hit;
+    const side = new Map(st.side).set(g, st.side.get(g)!.filter((x) => x !== it));
+    heldMemo.set(st, (m = { key, state: { ...st, side }, at: { x: it.x, y: it.y, id: it.id, qty: it.qty } }));
+  }
+  return { ...frame, state: m.state, heldItem: m.at };
 }
 
 const dragMemo = new WeakMap<HudState, { key: string; state: HudState }>();
@@ -1024,6 +1074,7 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
+  frame = withHeld(frame, layout.world?.pointer ?? null);
   return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
 }
 

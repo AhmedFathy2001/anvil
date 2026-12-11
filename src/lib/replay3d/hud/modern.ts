@@ -90,6 +90,8 @@ export interface HudWorld {
   dots: { x: number; y: number; kind: number }[];
   /** The player's mouse and click crosses now, in the game window's pixels (newer recordings). */
   pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null;
+  /** Where the player's mouse was at replay time `t` (ticks), in the game window's pixels: where a drag picked its item up. */
+  pointerAt?: (t: number) => { x: number; y: number } | null;
   /** The minimap's zoom, screen pixels a tile (the client's default 4). */
   zoom?: number;
   /** The scene's map function icons (banks, altars, shops). */
