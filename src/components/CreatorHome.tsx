@@ -205,7 +205,7 @@ export default function CreatorHome({
   const past = view.events.groups.past;
 
   return (
-    <div className="mx-auto max-w-5xl" style={accentStyle(view.accent)}>
+    <div style={accentStyle(view.accent)}>
       {/* The banner, or the space's colour as a board grid when there is none. */}
       <div className="relative aspect-[3/1] w-full overflow-hidden rounded-3xl border border-card-border bg-[var(--sa-deep)]">
         {view.bannerUrl ? (

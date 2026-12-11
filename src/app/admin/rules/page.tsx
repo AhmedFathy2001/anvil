@@ -17,9 +17,7 @@ export default async function RulesPage() {
   return (
     <div>
       <ClanSettingsHeader />
-      <div className="max-w-3xl">
-        <RulesSettings />
-      </div>
+      <RulesSettings />
     </div>
   );
 }

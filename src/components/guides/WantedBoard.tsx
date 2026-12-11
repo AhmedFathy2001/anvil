@@ -41,7 +41,7 @@ export default function WantedBoard({ open, filled, guides, signedIn, canCurate 
   }
   const label = (w: WantedWire) => [w.tier && TIERS.find((t) => t.key === w.tier)?.label, w.accountType && accountLabel(w.accountType), w.build && buildLabel(w.build)].filter(Boolean).join(' · ') || 'Any setup';
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-extrabold">Wanted</h1>
         <p className="mt-1 text-sm text-text-muted">Gaps players looked for and found nothing. Write one: the first setup that fills a request is marked first to write it, with extra credit.</p>

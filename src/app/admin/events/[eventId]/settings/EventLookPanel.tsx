@@ -137,11 +137,10 @@ export default function EventLookPanel({
         <div>
           <div className="text-sm font-semibold">Banner</div>
           <p className="text-xs text-text-muted mb-2">
-            Wide, 3:1 (e.g. 1500×500). Shown across the top of the event page and in link previews. The
-            frame below is exactly what the event page shows — a 3:1 image fits whole; anything taller is
-            cropped, and the slider picks which part stays.
+            Wide, 3:1 (e.g. 1500×500), across the top of the event page and in link previews. Taller images
+            are cropped: the slider picks which part shows.
           </p>
-          <div className="mb-2 flex items-stretch gap-3">
+          <div className="mb-2 flex max-w-md items-stretch gap-3">
             <div className="aspect-[3/1] min-w-0 flex-1 overflow-hidden rounded-lg border border-card-border bg-gradient-to-r from-gold/15 via-card-bg to-gold/10">
               {banner && (
                 // eslint-disable-next-line @next/next/no-img-element

@@ -279,7 +279,7 @@ export default function SetupWizardClient({ initial, channels, provisioned, chec
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <ClanLink
-                href="/admin/events/first"
+                href="/admin/events/new"
                 className="bg-gold hover:bg-gold-light text-brown-dark font-bold px-5 py-2.5 rounded-lg transition-colors"
               >
                 Create your first event →
