@@ -54,6 +54,8 @@ export function gameViews(frames: readonly (readonly unknown[])[]): GameView[] {
   return raw.map((c) => (v = c ? norm(c) : v));
 }
 
+/** The furthest the client moves an actor between two frames by walking (two tiles): further, it puts them there at once. */
+export const CLIENT_JUMP = 256;
 /** The camera moved further than this between two samples (world units, 16 tiles): it cut (a teleport, a new instance), it didn't travel. */
 const CAMERA_CUT = 16 * 128;
 /**
@@ -140,6 +142,39 @@ export function viewPixelScale(v: GameView, h: number, w?: number): number {
 export interface ViewSample {
   t: number;
   v: GameView;
+  /** A client frame's own camera (newer recordings): when the frame before it was drawn (see markFrames). */
+  from?: number;
+}
+
+/**
+ * Client frames (`mv`) are recorded only when something changed, each exactly as the client had it,
+ * at the time it was read. The replay shows each at that time and goes straight from one to the next
+ * only across one client frame: between two frames recorded back to back (the camera moving), the
+ * whole gap; after a still spell (nothing recorded), only the last frame's worth (the gap to the
+ * frame after it, at most FRAME_MAX_MS), so a camera still for a second and then cut to another room
+ * or turned changes on its frame, never eased across the second. No smoothing: checked against
+ * frames captured from the client (session 6, 525 frames), within 0.4 degrees and 7 units (1/128
+ * tile) of the camera it drew, the middle one exact.
+ */
+export const FRAME_MAX_MS = 50;
+
+/** Marks each client frame of a track (sorted) with when the frame before it was drawn. */
+function markFrames<T extends { t: number; from?: number }>(s: T[]): void {
+  for (let i = 0; i < s.length; i++) {
+    const x = s[i];
+    if (x.from === undefined) continue;
+    const before = i > 0 ? x.t - s[i - 1].t : Infinity;
+    const after = i + 1 < s.length && s[i + 1].from !== undefined ? s[i + 1].t - x.t : Infinity;
+    const frame = before <= FRAME_MAX_MS ? before : Math.min(after, FRAME_MAX_MS);
+    x.from = x.t - frame;
+  }
+}
+
+/** How far from `a` to `b` (0-1) at `ms`: straight from when the frame before `b` was drawn (`b.from`, a client frame), else across the whole gap. */
+function between(a: { t: number }, b: { t: number; from?: number }, ms: number): number {
+  if (ms >= b.t) return 1;
+  const from = Math.max(a.t, b.from ?? a.t);
+  return ms <= from ? 0 : (ms - from) / (b.t - from);
 }
 
 /** Where the mouse was on the game canvas (interface pixels). */
@@ -177,19 +212,30 @@ export interface OwnSample {
   poseFrame?: number;
   /** The action animation's frame (others' samples). */
   animFrame?: number;
+  /** Our own client frame (newer recordings): when the frame before it was drawn (see markFrames). */
+  from?: number;
 }
 
+/** The longest wait between two of the others' samples still drawn as one move (they are taken every 50 ms at most, and only when the actor changed). */
+const OTHERS_GAP_MS = 600;
+
 /**
- * The player's own position between `ms`'s two nearest client frames, or null where none were
- * recorded close by (older clips; gaps of more than a few frames, a teleport).
+ * An actor's position between `ms`'s two nearest client frames, or null where none were recorded
+ * close by (older clips, a long gap). The client never walks anyone more than two tiles (256 units)
+ * in one go: a longer move is a jump (a teleport, a raid's next room) shown on the frame it was
+ * drawn, never slid across.
  */
 export function ownAt(own: readonly OwnSample[], ms: number): OwnSample | null {
   if (own.length < 2 || ms < own[0].t || ms > own[own.length - 1].t) return null;
   const i = sampleAt(own, ms);
   const a = own[i];
   const b = own[Math.min(i + 1, own.length - 1)];
-  if (b.t - a.t > 120 || Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > 256) return ms - a.t <= 120 ? a : null;
-  const k = b.t > a.t ? (ms - a.t) / (b.t - a.t) : 0;
+  const jump = Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) > CLIENT_JUMP;
+  // Our own frames are each one the client drew (held since the last change, markFrames); the
+  // others' are taken every few frames, and a long gap is a hole in the recording.
+  if (b.from === undefined && b.t - a.t > OTHERS_GAP_MS) return ms - a.t <= 120 ? a : null;
+  if (jump) return ms < b.t ? a : b;
+  const k = between(a, b, ms);
   const turn = ((((b.orientation - a.orientation) % 2048) + 3072) % 2048) - 1024;
   return { t: ms, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, orientation: (a.orientation + turn * k + 2048) % 2048, pose: a.pose, poseFrame: a.poseFrame, ...(a.animFrame !== undefined ? { animFrame: a.animFrame } : {}) };
 }
@@ -247,11 +293,11 @@ export function motionTracks(
     if (s[2] > 0) {
       const v: GameView = { yaw: s[0] / k, pitch: s[1] / k, scale: s[2], width: base.width, height: base.height };
       if (s[3] !== 0 || s[4] !== 0) Object.assign(v, { camX: s[3], camY: s[4], camZ: s[5] });
-      views.push({ t, v });
+      views.push({ t, v, from: t });
     }
     if (s[6] >= 0 && s[7] >= 0) pointer.push({ t, x: s[6], y: s[7] });
     if (s.length >= 12 && s[9] >= 0 && s[10] >= 0)
-      own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
+      own.push({ t, x: s[9], y: s[10], orientation: s[11] & 2047, from: t, ...(s.length >= 14 ? { pose: s[12], poseFrame: s[13] } : {}) });
   }
   // The ticks' own recorded spots anchor it too.
   if (own.length)
@@ -264,92 +310,13 @@ export function motionTracks(
   for (let i = 1; i < own.length; i++) if (own[i].pose === undefined && own[i - 1].pose !== undefined) own[i] = { ...own[i], pose: own[i - 1].pose, poseFrame: own[i - 1].poseFrame };
   for (let i = own.length - 2; i >= 0; i--) if (own[i].pose === undefined && own[i + 1].pose !== undefined) own[i] = { ...own[i], pose: own[i + 1].pose, poseFrame: own[i + 1].poseFrame };
   views.sort((a, b) => a.t - b.t);
+  markFrames(own);
+  markFrames(views);
   pointer.sort((a, b) => a.t - b.t);
   clicks.sort((a, b) => a.t - b.t);
-  return { views: rawMv.length ? smoothViews(views) : views, pointer, clicks, own: smoothOwn(own) };
+  return { views, pointer, clicks, own };
 }
 
-/**
- * Client frames come every few ms, but each is timed by when the recorder saw it, not when the
- * client moved: one frame lands a few ms late, the next early, and the tick's own sample repeats the
- * frame before it. Drawn sample to sample, the camera (and the player it follows) stops for a frame
- * and then catches up, most of all at each tick. The game moves them evenly, so each sample is
- * replaced by the straight line fitted through its neighbours within SMOOTH_MS either side (never
- * across a cut, a teleport or a gap): an even pace keeps its pace, a start or stop keeps its time.
- */
-export const SMOOTH_MS = 60;
-
-/** Straight-line fit of each sample's values over its neighbours (triangle-weighted), at its own time. */
-function fitLines<T extends { t: number }>(s: readonly T[], values: (x: T, ref: T) => number[] | null, joined: (a: T, b: T) => boolean, out: (x: T, v: number[]) => T): T[] {
-  return s.map((c, i) => {
-    const vc = values(c, c);
-    if (!vc) return c;
-    let lo = i;
-    while (lo > 0 && c.t - s[lo - 1].t <= SMOOTH_MS && joined(s[lo - 1], s[lo])) lo--;
-    let hi = i;
-    while (hi < s.length - 1 && s[hi + 1].t - c.t <= SMOOTH_MS && joined(s[hi], s[hi + 1])) hi++;
-    if (hi - lo < 2) return c;
-    const n = vc.length;
-    let sw = 0;
-    let st = 0;
-    let stt = 0;
-    const sv = new Array<number>(n).fill(0);
-    const stv = new Array<number>(n).fill(0);
-    for (let j = lo; j <= hi; j++) {
-      const v = values(s[j], c);
-      if (!v) return c;
-      const w = 1 - Math.abs(s[j].t - c.t) / (SMOOTH_MS + 1);
-      const dt = s[j].t - c.t;
-      sw += w;
-      st += w * dt;
-      stt += w * dt * dt;
-      for (let k = 0; k < n; k++) {
-        sv[k] += w * v[k];
-        stv[k] += w * dt * v[k];
-      }
-    }
-    // The line's value at dt = 0: mean - slope * mean dt.
-    const den = sw * stt - st * st;
-    return out(
-      c,
-      sv.map((_, k) => {
-        const mean = sv[k] / sw;
-        if (Math.abs(den) < 1e-9) return mean;
-        const slope = (sw * stv[k] - st * sv[k]) / den;
-        return mean - (slope * st) / sw;
-      }),
-    );
-  });
-}
-
-/** Neighbouring samples the fit may join: close in time, and the camera not cut or teleported between. */
-const SMOOTH_GAP_MS = 150;
-
-function smoothViews(views: readonly ViewSample[]): ViewSample[] {
-  return fitLines(
-    views,
-    ({ v }, { v: ref }) => {
-      // Yaw unwrapped next to the sample being fitted.
-      const yaw = ref.yaw + (((((v.yaw - ref.yaw) % 2048) + 3072) % 2048) - 1024);
-      return v.camX != null ? [yaw, v.pitch, v.scale, v.camX, v.camY!, v.camZ!] : [yaw, v.pitch, v.scale];
-    },
-    (a, b) => b.t - a.t <= SMOOTH_GAP_MS && (a.v.camX != null) === (b.v.camX != null) && !viewCut(a.v, b.v),
-    (x, [yaw, pitch, scale, camX, camY, camZ]) => {
-      const v: GameView = { ...x.v, yaw: ((yaw % 2048) + 2048) % 2048, pitch, scale };
-      if (camX !== undefined) Object.assign(v, { camX, camY, camZ });
-      return { t: x.t, v };
-    },
-  );
-}
-
-function smoothOwn(own: readonly OwnSample[]): OwnSample[] {
-  return fitLines(
-    own,
-    (o) => [o.x, o.y],
-    (a, b) => b.t - a.t <= SMOOTH_GAP_MS && Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y)) <= 256,
-    (o, [x, y]) => ({ ...o, x, y }),
-  );
-}
 
 /** Others' samples kept per frame, and actors per sample (the plugin sends at most 15 and 64). */
 const MAX_AF_SAMPLES = 30;
@@ -421,7 +388,7 @@ export function viewOnTrack(s: readonly ViewSample[], ms: number): GameView {
   const a = s[i];
   const b = s[i + 1];
   if (!b || ms <= a.t) return a.v;
-  return viewBetween(a.v, b.v, b.t > a.t ? Math.min(1, (ms - a.t) / (b.t - a.t)) : 1);
+  return viewBetween(a.v, b.v, between(a, b, ms));
 }
 
 /** The mouse at `ms` (held between samples, as the cursor is) and the click crosses showing then. */
