@@ -11,7 +11,7 @@ import { closeGains, gainAtClose, gainSinceReveal, parseRevealStats } from '@/li
 import { liveStatsForMembers } from '@/lib/liveStats';
 import { raceGraph, rankRaceTeams } from '@/lib/raceRoutes';
 import { eventEndedAtMs, startedAfterEnd } from '@/lib/eventEnd';
-import { countedModes, modeReadingIssues, statGainWithModes, type ModeReadingIssue } from '@/lib/modeStats';
+import { countedModes, modeCurrentValue, modeReadingIssues, statGainWithModes, type ModeReadingIssue } from '@/lib/modeStats';
 import { worldModeDef } from '@/lib/worldModes';
 
 export interface StatStandingPlayer {
@@ -171,10 +171,15 @@ export async function getStatStandings(eventId: number, tileIds?: number[]): Pro
         // captured. That's why a board months from starting shows a current for the one member who
         // runs the plugin and nothing for everyone else — nothing was written to the event at all.
         const plug = (p.clanMemberId != null && memberLive.get(p.clanMemberId)) || {};
-        const current = keys.reduce(
-          (sum, k) => sum + effectiveValue(jsonStatValue(p.cachedStats, tile.statType!, k), plug, k),
-          0,
-        );
+        // A board that counts only its modes (rules.mainGameOff, e.g. a Hardcore Worlds goals board):
+        // the main game's number is another save's, so "33 / 1,500" showed for a 300-total character.
+        // Its own mode readings say where it stands; nothing read yet = nothing to show.
+        const current = modes.mainOff
+          ? modeCurrentValue(p.modeStats, modes, keys, tile.statType!) ?? 0
+          : keys.reduce(
+              (sum, k) => sum + effectiveValue(jsonStatValue(p.cachedStats, tile.statType!, k), plug, k),
+              0,
+            );
         return {
           playerId: p.id,
           name: p.name,

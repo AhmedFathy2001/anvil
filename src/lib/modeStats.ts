@@ -3,6 +3,8 @@ import { getMaxRatePerHour } from '@/lib/gainsValidation';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
 import { isActivityKey, readActivityScore } from '@/lib/hiscoresActivities';
 import { computeGainFromJson, type MilestoneState } from '@/lib/statTracking';
+import { levelKeySkill } from '@/lib/statLevels';
+import { levelFromXp } from '@/lib/xp';
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // KC / XP from a GAME-MODE world (Leagues, Deadman, hardcore, … — lib/worldModes) on a board that
@@ -270,8 +272,50 @@ export interface ModeKeyReading {
   lowStart: boolean;
 }
 
+const STATE_RANK: Record<ModeReadingState, number> = { corroborated: 0, unverified: 1, ahead: 2, contradicted: 3 };
+
+/** A skill's floor level: what a save that never trained it has (10 Hitpoints, 1 else). */
+function floorLevel(skill: string): number {
+  return skill === 'hitpoints' ? 10 : 1;
+}
+
+/**
+ * A LEVEL key ("level:overall", "level:slayer", lib/statLevels) on a mode save. Readings are XP per
+ * skill, so the level is worked out from them: one skill's level from its XP, total level as the sum
+ * over every skill. A skill with no reading sits at its floor (the plugin sends every skill on login,
+ * so on a played save that is one never trained). The table's value counts only when the table was
+ * read; a skill it does not list is taken at its floor there too (never above what it shows).
+ */
+function resolveLevelKey(entry: ModeStatEntry, skill: string): ModeKeyReading | null {
+  const skills = skill === 'overall' ? [...SKILL_KEYS] : [skill];
+  const readings = skills.map((s) => [s, resolveModeKey(entry, s, 'skill')] as const);
+  if (readings.every(([, r]) => r == null)) return null;
+  const tableOk = entry.hs?.status === 'ok';
+  let start = 0, credited = 0, pushed = 0, hiscores = 0;
+  let state: ModeReadingState = 'corroborated';
+  let capped = false, lowStart = false;
+  for (const [s, r] of readings) {
+    const floor = floorLevel(s);
+    if (!r) {
+      start += floor; credited += floor; pushed += floor; hiscores += floor;
+      continue;
+    }
+    start += Math.max(floor, levelFromXp(r.start));
+    credited += Math.max(floor, levelFromXp(r.credited));
+    pushed += Math.max(floor, levelFromXp(r.pushed));
+    hiscores += r.hiscores != null ? Math.max(floor, levelFromXp(r.hiscores)) : floor;
+    if (STATE_RANK[r.state] > STATE_RANK[state]) state = r.state;
+    capped ||= r.capped;
+    lowStart ||= r.lowStart;
+  }
+  if (!tableOk && state === 'corroborated') state = 'unverified';
+  return { start, credited, pushed, hiscores: tableOk ? hiscores : null, state, capped, lowStart };
+}
+
 /** One key on one mode save, checked against that mode's hiscores. Null when it has no readings. */
 export function resolveModeKey(entry: ModeStatEntry, key: string, statType: string): ModeKeyReading | null {
+  const levelSkill = statType === 'skill' ? levelKeySkill(key) : null;
+  if (levelSkill) return resolveLevelKey(entry, levelSkill);
   const first = entry.first[key];
   const pushed = entry.cur[key];
   if (first == null || pushed == null) return null;
@@ -362,6 +406,42 @@ export function statGainWithModes(
     total += Math.max(main, bestModeGain(modes, counted, key, statType));
   }
   return total;
+}
+
+/**
+ * What a row stands at right now on the modes a board counts, for these keys: the best counted mode's
+ * credited values, summed over the keys. Null when no counted mode has a reading for them. A board
+ * that counts only its modes (rules.mainGameOff) shows this, not the main game's number.
+ */
+export function modeCurrentValue(
+  modeStatsJson: string | null | undefined,
+  counted: readonly string[],
+  keys: string[],
+  statType: string,
+): number | null {
+  if (counted.length === 0) return null;
+  const modes = parseModeStats(modeStatsJson);
+  let best: number | null = null;
+  for (const mode of counted) {
+    const entry = modes[mode];
+    if (!entry) continue;
+    let sum = 0;
+    let any = false;
+    for (const key of keys) {
+      if (statType === 'skill' && key === 'overall') {
+        // Overall XP: the sum of every skill read on this save.
+        for (const s of SKILL_KEYS) {
+          const r = resolveModeKey(entry, s, 'skill');
+          if (r) { sum += r.credited; any = true; }
+        }
+        continue;
+      }
+      const r = resolveModeKey(entry, key, statType);
+      if (r) { sum += r.credited; any = true; }
+    }
+    if (any && (best == null || sum > best)) best = sum;
+  }
+  return best;
 }
 
 /**
@@ -555,7 +635,9 @@ export function modeReadingIssues(
   for (const mode of counted) {
     const entry = modes[mode];
     if (!entry) continue;
-    const expanded = statType === 'skill' && keys.includes('overall') ? [...new Set([...keys, ...Object.keys(entry.cur).filter((k) => SKILL_KEYS.has(k))])] : keys;
+    // A level key is read from its skills' XP: their readings are what can be off, so check those.
+    const asRead = statType === 'skill' ? keys.map((k) => levelKeySkill(k) ?? k) : keys;
+    const expanded = statType === 'skill' && asRead.includes('overall') ? [...new Set([...asRead, ...Object.keys(entry.cur).filter((k) => SKILL_KEYS.has(k))])] : asRead;
     for (const key of expanded) {
       if (key === 'overall' && statType === 'skill') continue;
       const r = resolveModeKey(entry, key, statType);

@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { statKeyMoved } from '@/lib/statLevels';
 import { db } from '@/db';
 import { accounts, eventParticipants, events, hiscoresFetches, tiles } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
@@ -233,7 +234,7 @@ export async function drainModeFetches(now: Date = new Date()): Promise<ModeDrai
           (tile.statType === 'boss' || tile.statType === 'kc' || tile.statType === 'skill') &&
           tile.statGoal &&
           !tile.autoTrackDisabled &&
-          statKeys(tile.trackedStat).some((k) => t.keys.has(k) || (k === 'overall' && tile.statType === 'skill')),
+          statKeys(tile.trackedStat).some((k) => t.keys.has(k) || (tile.statType === 'skill' && statKeyMoved(k, t.keys)) || (k === 'overall' && tile.statType === 'skill')),
       );
       if (statTiles.length > 0) await creditStatTilesForTeam({ eventId: t.eventId, teamId: t.teamId, statTiles });
     } catch (e) {
