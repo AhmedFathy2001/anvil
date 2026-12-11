@@ -7,6 +7,7 @@ import Select from '@/components/Select';
 import Slider from '@/components/Slider';
 import Switch from '@/components/Switch';
 import { EFFECT_LABELS, effectSpan, GRADE_PRESETS, GRADES, LETTERBOX_LABELS, LETTERBOXES, type Effect, type EffectKind, type GradeId, type Letterbox, type Look } from '@/lib/studio/effects';
+import type { PathStyle } from '@/lib/studio/campath';
 import { ASPECT_IDS, isBlend, TRANSITION_LABELS, TRANSITION_MS_MAX, TRANSITION_MS_MIN, TRANSITIONS, type AspectId, type SegmentCamera, type Transition } from '@/lib/studio/sequence';
 
 import { REEL_FOCUS_MAX, REEL_ZOOM, REEL_ZOOM_MAX, REEL_ZOOM_MIN, type Reframe } from '@/lib/studio/reel';
@@ -22,17 +23,29 @@ import { PanelHeader, Row, Section, Segmented, selectSm, toolBtn } from './ui';
 export interface CineControls {
   on: boolean;
   onToggle: (v: boolean) => void;
+  /** The clip's path smoothing (or, with no path yet, the one the next recording gets). */
   smoothing: number;
   onSmoothing: (v: number) => void;
   recording: boolean;
   onRecord: () => void;
-  /** Keys in this clip's recorded path (0: none). */
+  /** The replay's speed while recording (the path keeps clip time: it plays back at full speed). */
+  rate: '0.25' | '0.5' | '1';
+  onRate: (r: '0.25' | '0.5' | '1') => void;
+  /** Record over the whole clip, or from the playhead on (the rest of the path stays). */
+  range: 'clip' | 'here';
+  onRange: (r: 'clip' | 'here') => void;
+  onAddKey: () => void;
+  /** Keys in this clip's path (0: none). */
   keys: number;
   usingPath: boolean;
   onUsePath: () => void;
   onClearPath: () => void;
   selectedKey: number | null;
   onDeleteKey: () => void;
+  style: PathStyle;
+  onStyle: (patch: Partial<PathStyle>) => void;
+  /** Who the subject lock keeps centred. */
+  subjectLabel: string;
 }
 
 export interface InspectorProps {
@@ -355,28 +368,72 @@ function PresetRow({ presets, onApply, onDelete }: { presets: InspectorProps['pr
 function CineSection({ c }: { c: CineControls }) {
   return (
     <Section title="Cinematic camera" icon="film">
-      <Row label="Fly the camera">
+      <Row label="Fly the camera" hint={c.on ? 'Esc' : undefined}>
         <Switch checked={c.on} onChange={c.onToggle} />
       </Row>
-      <Row label="Smoothing" hint={`${Math.round(c.smoothing * 100)}%`}>
-        <Slider ariaLabel="Camera smoothing" min={0} max={1} step={0.05} value={c.smoothing} onChange={c.onSmoothing} className="w-full" />
-      </Row>
-      {c.on && <p className="text-[11px] leading-snug text-text-dim">In the viewport: W A S D to fly, Q and E down and up, drag to look, scroll to push in, Shift for faster. The camera eases after your hands like an operator’s.</p>}
-      <div className="flex gap-1.5 pt-1">
-        <button type="button" onClick={c.onRecord} className={`${toolBtn} flex-1 ${c.recording ? 'border-accent-red/70 text-accent-red' : ''}`} data-testid="record-path" title="Plays the clip and records the camera you fly as keys on the Camera lane">
+      {c.on && <p className="text-[11px] leading-snug text-text-dim">W A S D or the arrows fly along the view, Q and E (or Space) go down and up, drag to look, the wheel sets the speed. Hold Shift to go faster, Alt for fine moves. The studio’s shortcuts wait until you stop.</p>}
+
+      <div className="space-y-2 rounded border border-card-border bg-white/[0.015] p-2">
+        <Row label="Record at">
+          <Segmented
+            label="Replay speed while recording"
+            value={c.rate}
+            onChange={c.onRate}
+            options={[
+              { value: '0.25', label: '0.25x', title: 'A quarter speed: the most time to steer' },
+              { value: '0.5', label: '0.5x', title: 'Half speed' },
+              { value: '1', label: '1x', title: 'Full speed' },
+            ]}
+          />
+        </Row>
+        <Row label="Record over">
+          <Segmented
+            label="What a recording replaces"
+            value={c.range}
+            onChange={c.onRange}
+            options={[
+              { value: 'clip', label: 'Whole clip', title: 'From the start of the clip' },
+              { value: 'here', label: 'From here', title: 'From the playhead until you stop: the path before and after stays' },
+            ]}
+          />
+        </Row>
+        <button type="button" onClick={c.onRecord} className={`${toolBtn} w-full ${c.recording ? 'border-accent-red/70 text-accent-red' : ''}`} data-testid="record-path" title="Plays the clip slowed down and records the camera you fly">
           <Icon name={c.recording ? 'stop' : 'record'} size={11} className={c.recording ? '' : 'text-accent-red'} />
-          {c.recording ? 'Stop recording' : 'Record camera path'}
+          {c.recording ? 'Stop recording (Esc)' : 'Record camera path'}
+        </button>
+        <p className="text-[11px] leading-snug text-text-dim">Slow and careful while you record turns into a smooth move at full speed.</p>
+      </div>
+
+      <div className="flex gap-1.5">
+        <button type="button" onClick={c.onAddKey} disabled={c.recording} className={`${toolBtn} flex-1`} data-testid="add-camera-key" title="A keyframe at the playhead where the camera is now (Enter while flying)">
+          <Icon name="plus" size={11} />
+          Add keyframe here
         </button>
       </div>
+
       {c.keys > 0 && (
         <>
-          <Row label="Recorded path">
-            <span className="text-xs tabular-nums text-foreground/85">{c.keys} keys</span>
+          <Row label="Camera path">
+            <span className="text-xs tabular-nums text-foreground/85">
+              {c.keys} {c.keys === 1 ? 'key' : 'keys'}
+            </span>
             {!c.usingPath && (
               <button type="button" className={`${toolBtn} h-6 px-1.5`} onClick={c.onUsePath}>
                 Use it
               </button>
             )}
+          </Row>
+          <Row label="Smoothing" hint={`${Math.round(c.smoothing * 100)}%`}>
+            <Slider ariaLabel="Path smoothing" min={0} max={1} step={0.05} value={c.smoothing} onChange={c.onSmoothing} className="w-full" />
+          </Row>
+          <Row label="Ease in and out">
+            <Switch checked={c.style.ease} onChange={(v) => c.onStyle({ ease: v })} />
+          </Row>
+          <Row label="Even speed">
+            <Switch checked={c.style.even} onChange={(v) => c.onStyle({ even: v })} />
+          </Row>
+          <Row label={`Keep ${c.subjectLabel === 'You' ? 'you' : c.subjectLabel} centred`}>
+            <Switch checked={c.style.lookAt} onChange={(v) => c.onStyle({ lookAt: v })} />
           </Row>
           <div className="flex gap-1.5">
             <button type="button" className={`${toolBtn} flex-1`} disabled={c.selectedKey == null} onClick={c.onDeleteKey} title="Delete the key selected on the Camera lane (Delete)">
@@ -386,8 +443,13 @@ function CineSection({ c }: { c: CineControls }) {
               Clear path
             </button>
           </div>
-          <p className="text-[11px] leading-snug text-text-dim">Keys sit on the Camera lane: drag one to move it in time. The camera glides through them on a smooth curve, here and in the video.</p>
+          <p className="text-[11px] leading-snug text-text-dim">Keys sit on the Camera lane: click one to go to it, drag it to retime it. The camera glides through them on a smooth curve, here and in the video.</p>
         </>
+      )}
+      {!c.keys && (
+        <Row label="Smoothing" hint={`${Math.round(c.smoothing * 100)}%`}>
+          <Slider ariaLabel="Camera smoothing" min={0} max={1} step={0.05} value={c.smoothing} onChange={c.onSmoothing} className="w-full" />
+        </Row>
       )}
     </Section>
   );

@@ -18,7 +18,7 @@ import type { Playback } from '@/lib/replay3d';
 import type { ClientFrame } from '@/lib/replay3d/clientFrame';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
-import { pathPose } from './campath';
+import { actorAim, segmentPathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
 import { reelFills } from './reel';
 import { shotContext } from './shotContext';
@@ -127,9 +127,9 @@ export interface StudioSource {
 }
 
 /** The camera pose for a segment at scene ms `s`, or null for the viewport camera. */
-function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path' | 'subject'>, s: number, aspect: number): CameraPose | null {
+function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path' | 'pathStyle' | 'subject'>, s: number, aspect: number): CameraPose | null {
   if (cam === 'game') return null;
-  if (cam === 'path') return seg.path ? pathPose(seg.path, s) : null;
+  if (cam === 'path') return segmentPathPose(seg, s, actorAim(src.playback, (ms) => src.playback.actorsAt(ms), seg.subject ?? 'me'));
   return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], shotContext(src.playback, src.renderer, seg.subject ?? 'me', aspect), s, cam as PresetId);
 }
 

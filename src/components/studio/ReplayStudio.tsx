@@ -8,7 +8,7 @@ import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type P
 import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
 import type * as ComposeMod from '@/lib/studio/compose';
 import type { StudioSource } from '@/lib/studio/compose';
-import { deleteKey, mergeRecording, moveKey, pathPose, type CamKey } from '@/lib/studio/campath';
+import { actorAim, addKey, anglesOf, deleteKey, mergeRecording, moveKey, RAW_STYLE, segmentPathPose, type CamKey, type PathStyle, type RigState } from '@/lib/studio/campath';
 import { drawCaptions, drawFlash, drawFx, drawLook, drawOutgoing, drawVeil, FOCUS_FEATHER, slidingBar } from '@/lib/studio/draw2d';
 import { buildTimeMap, captionsAt, DEFAULT_LOOK, EFFECT_LABELS, MAX_EFFECTS, focusAt, frameAt, frameMatrix, freezeCrossed, GRADE_PRESETS, newEffect, newEffectId, outAt, rateAt, sceneAt, sortEffects, type Effect, type EffectKind } from '@/lib/studio/effects';
 import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type EffectPreset } from '@/lib/studio/presets';
@@ -76,6 +76,8 @@ const typingIn = (t: EventTarget | null) => {
 };
 
 type NarrowTab = 'media' | Mode;
+type RecRate = '0.25' | '0.5' | '1';
+type RecRange = 'clip' | 'here';
 type Snapshot = Pick<DraftState, 'title' | 'aspect' | 'segments'>;
 
 const newSegment = (replayId: number, outMs: number, label: string, transition: Segment['transition']): Segment => ({
@@ -135,6 +137,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const [cineOn, setCineOn] = useState(false);
   const [smoothing, setSmoothing] = useState(0.55);
   const [recPath, setRecPath] = useState(false);
+  // Record at a slowed rate (the path keeps clip time, so it plays back at full speed), over the
+  // whole clip or from the playhead on.
+  const [recRate, setRecRate] = useState<RecRate>('0.5');
+  const [recRange, setRecRange] = useState<RecRange>('clip');
   const pathSamples = useRef<CamKey[]>([]);
   const [selectedKey, setSelectedKey] = useState<{ i: number; k: number } | null>(null);
   // Effect presets, kept in this browser.
@@ -236,9 +242,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     segs: segs as readonly Segment[],
     lengths: lengths as readonly number[],
     stilling: false,
+    cine: false,
   });
   useEffect(() => {
-    Object.assign(live.current, { seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
+    Object.assign(live.current, { seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths, cine: cineOn && !job });
   });
 
   // ── Stills: clip thumbnails, and each clip's last frame for a blend out of it ─────────────────
@@ -572,9 +579,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       // A recorded camera path plays through its keys; a preset is worked out from the actors.
       let pose: CameraPose | null =
         segCamera === 'path'
-          ? L.seg.path
-            ? pathPose(L.seg.path, ms)
-            : null
+          ? segmentPathPose(L.seg, ms, actorAim(scene.playback, (t) => scene.playback.actorsAt(t), L.seg.subject ?? 'me'))
           : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], shotContext(scene.playback, renderer, L.seg.subject ?? 'me', el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect]), ms, preset);
       if (!pose) return;
       if (from) {
@@ -1044,40 +1049,95 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   // ── Cinematic camera and recorded camera paths ──────────────────────────────────────────────
   const recAi = useRef(0);
   const finishPathRef = useRef<() => void>(() => {});
-  useCinematicCamera(scene, cineOn && !job, smoothing, viewport, recPath, (k) => {
-    // A recording belongs to the clip it started on: playing on into the next one ends it.
-    if (live.current.ai !== recAi.current) {
-      window.setTimeout(() => finishPathRef.current(), 0);
-      return;
-    }
-    pathSamples.current.push(k);
+  /** The speed the transport had before a recording slowed it (restored after). */
+  const speedBeforeRec = useRef<number | null>(null);
+  const startPose = useRef<RigState | null>(null);
+  const lastSample = useRef(-Infinity);
+  const subjectAimOf = (s: Segment) => (scene ? actorAim(scene.playback, (t) => scene.playback.actorsAt(t), withSubject(s).subject ?? 'me') : null);
+  const stopFlying = () => {
+    if (recPath) {
+      pb?.pause();
+      finishPath();
+    } else setCineOn(false);
+  };
+  const cine = useCinematicCamera(scene, {
+    on: cineOn && !job,
+    smoothing,
+    area: viewport,
+    recording: recPath,
+    rate: Number(recRate),
+    startPose,
+    onSample: (k) => {
+      // A recording belongs to the clip it started on: playing on into the next one (or looping back) ends it.
+      if (live.current.ai !== recAi.current || k.t < lastSample.current - 50) {
+        window.setTimeout(() => finishPathRef.current(), 0);
+        return;
+      }
+      lastSample.current = k.t;
+      pathSamples.current.push(k);
+    },
+    onEscape: () => stopFlying(),
+    onKeyframe: () => addKeyframe(),
   });
   const finishPath = useCallback(() => {
     const samples = pathSamples.current;
     pathSamples.current = [];
     setRecPath(false);
-    if (samples.length < 2) return flash('Nothing recorded: play the clip while you fly');
-    patchSeg((s) => ({ path: mergeRecording(s.path, samples), camera: 'path' }), recAi.current);
+    if (speedBeforeRec.current != null) {
+      changeSpeed(speedBeforeRec.current);
+      speedBeforeRec.current = null;
+    }
     // Off with the hands: the recorded move plays straight back.
     setCineOn(false);
-    flash('Camera path recorded: it plays back as you flew it');
-  }, [patchSeg, flash]);
+    if (samples.length < 2) return flash('Nothing recorded: play the clip while you fly');
+    patchSeg((s) => ({ path: mergeRecording(s.path, samples), camera: 'path', pathStyle: s.pathStyle ?? { ...RAW_STYLE, smooth: smoothing, ease: true } }), recAi.current);
+    flash('Camera path recorded: smoothed and played back at full speed');
+  }, [patchSeg, flash, changeSpeed, smoothing]);
   useEffect(() => {
     finishPathRef.current = () => {
       if (recPath) finishPath();
     };
   });
+  /** The camera now, as a rig pose. */
+  const cameraNow = (): RigState | null => {
+    if (!scene) return null;
+    const cam = scene.view.renderer.camera;
+    const a = anglesOf(cam.getWorldDirection(cam.position.clone()));
+    return { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: a.yaw, pitch: a.pitch, fov: cam.fov };
+  };
+  /** The clip's path pose at scene ms t (where flying picks up from, so a re-flown stretch starts on the old path). */
+  const pathRigAt = (s: Segment, t: number): RigState | null => {
+    if (s.camera !== 'path' || !s.path?.length) return null;
+    const p = segmentPathPose(s, t, subjectAimOf(s));
+    if (!p) return null;
+    const a = anglesOf({ x: p.target.x - p.position.x, y: p.target.y - p.position.y, z: p.target.z - p.position.z });
+    return { ...p.position, yaw: a.yaw, pitch: a.pitch, fov: p.fov };
+  };
   const toggleRecordPath = () => {
     if (!pb || !seg) return;
     if (recPath) {
       pb.pause();
       return finishPath();
     }
+    let from = pb.time();
+    if (recRange === 'clip' || from >= seg.outMs - 300 || from < seg.inMs) {
+      from = seg.inMs;
+      seekScene(from);
+    }
     pathSamples.current = [];
+    lastSample.current = -Infinity;
     recAi.current = ai;
+    startPose.current = pathRigAt(seg, from);
+    if (speedBeforeRec.current == null) speedBeforeRec.current = speed;
+    changeSpeed(Number(recRate));
     setCineOn(true);
     setRecPath(true);
     if (!pb.playing()) togglePlay();
+  };
+  const toggleFly = (v: boolean) => {
+    if (!v) return stopFlying();
+    startPose.current = seg && pb ? pathRigAt(seg, pb.time()) : null;
+    setCineOn(true);
   };
   // The clip stopping (its end, a pause, another clip) ends the recording.
   const recRolling = useRef(false);
@@ -1086,6 +1146,23 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     else if (playing) recRolling.current = true;
     else if (recRolling.current) finishPath();
   }, [recPath, playing, finishPath]);
+  /** A keyframe at the playhead where the camera is now (flying or not): the clip then plays its path. */
+  const addKeyframe = () => {
+    if (!pb || !seg || recPath) return;
+    const c = cameraNow();
+    if (!c) return;
+    const t = Math.round(Math.min(seg.outMs, Math.max(seg.inMs, pb.time())));
+    const had = seg.path?.length ?? 0;
+    const path = addKey(seg.path, { t, ...c });
+    patchSeg((s) => ({ path, camera: 'path', pathStyle: s.pathStyle ?? { ...RAW_STYLE, ease: true } }));
+    setSelectedKey({ i: ai, k: path.findIndex((k) => k.t === t) });
+    flash(path.length > had ? `Keyframe ${path.length} added at ${formatClock(t)}` : `Keyframe at ${formatClock(t)} updated`);
+  };
+  const changePathStyle = (patch: Partial<PathStyle>) => patchSeg((s) => ({ pathStyle: { ...(s.pathStyle ?? RAW_STYLE), ...patch } }));
+  const changeSmoothing = (v: number) => {
+    setSmoothing(v);
+    if (seg?.path?.length) changePathStyle({ smooth: v });
+  };
   const moveCamKey = (i: number, k: number, t: number) => {
     const s = segs[i];
     if (!s?.path) return;
@@ -1096,12 +1173,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const s = segs[selectedKey.i];
     if (!s?.path) return;
     const next = deleteKey(s.path, selectedKey.k);
-    if (!next) return flash('A path keeps at least two keys: clear it instead');
+    if (!next) return clearPath();
     patchSeg({ path: next }, selectedKey.i);
     setSelectedKey(null);
   };
   const clearPath = () => {
-    patchSeg((s) => ({ path: undefined, camera: s.camera === 'path' ? 'game' : s.camera }));
+    patchSeg((s) => ({ path: undefined, pathStyle: undefined, camera: s.camera === 'path' ? 'game' : s.camera }));
     setSelectedKey(null);
   };
   const changeEffect = (e: Effect, index = ai) => patchSeg((s) => ({ effects: sortEffects(s.effects.map((x) => (x.id === e.id ? e : x))) }), index);
@@ -1175,6 +1252,8 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const t = e.target as HTMLElement | null;
     if (typingIn(t) || menu) return;
     const k = e.key;
+    // Flying the camera takes the keyboard: no studio shortcut but undo (and that not mid-recording).
+    if (cineOn && (recPath || !(e.ctrlKey || e.metaKey))) return;
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'Z' || k === 'y')) {
       e.preventDefault();
       if (k === 'y' || e.shiftKey) history.redo();
@@ -1261,7 +1340,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     // Space is play and pause wherever focus is. Caught before anything else sees it: a button left
     // focused by a click (Add, a clip in the list) would otherwise take Space as another click, adding
     // the replay again or jumping to that clip instead of playing on from the playhead.
-    const spaceGuard = (e: KeyboardEvent) => e.key === ' ' && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e.target) && !live.current.busy && !(e.target as HTMLElement | null)?.closest?.('[data-studio-menu],[role="dialog"]');
+    const spaceGuard = (e: KeyboardEvent) => e.key === ' ' && !live.current.cine && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e.target) && !live.current.busy && !(e.target as HTMLElement | null)?.closest?.('[data-studio-menu],[role="dialog"]');
     const onSpaceDown = (e: KeyboardEvent) => {
       if (!spaceGuard(e)) return;
       e.preventDefault();
@@ -1408,20 +1487,25 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         ready
           ? {
               on: cineOn,
-              onToggle: (v) => {
-                setCineOn(v);
-                if (v) flash('Fly with W A S D, Q and E; drag to look');
-              },
-              smoothing,
-              onSmoothing: setSmoothing,
+              onToggle: toggleFly,
+              smoothing: seg.path?.length ? (seg.pathStyle?.smooth ?? 0) : smoothing,
+              onSmoothing: changeSmoothing,
               recording: recPath,
               onRecord: toggleRecordPath,
-              keys: seg?.path?.length ?? 0,
-              usingPath: seg?.camera === 'path',
+              rate: recRate,
+              onRate: setRecRate,
+              range: recRange,
+              onRange: setRecRange,
+              onAddKey: addKeyframe,
+              keys: seg.path?.length ?? 0,
+              usingPath: seg.camera === 'path',
               onUsePath: () => patchSeg({ camera: 'path' }),
               onClearPath: clearPath,
               selectedKey: selectedKey && selectedKey.i === ai ? selectedKey.k : null,
               onDeleteKey: deleteCamKey,
+              style: seg.pathStyle ?? RAW_STYLE,
+              onStyle: changePathStyle,
+              subjectLabel: subjectChoices(events).find((x) => x.value === (withSubject(seg).subject ?? 'me'))?.label ?? 'You',
             }
           : null
       }
@@ -1536,6 +1620,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                 {aspect !== '16:9' && <div className="absolute inset-0 shadow-[0_0_0_9999px_rgba(0,0,0,0.72)] outline outline-1 outline-gold/50" />}
               </div>
               {seg && !scene && <div className="absolute inset-0 z-20 flex items-center justify-center bg-black text-xs text-text-muted">Loading {seg.label || `replay ${seg.replayId}`}…</div>}
+              {cineOn && !job && <FlyingHud recording={recPath} rate={recRate} speed={cine.speed} />}
               {toast && (
                 <div role="status" className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2 rounded-sm bg-black/75 px-3 py-1.5 text-xs text-white">
                   {toast}
@@ -1636,7 +1721,11 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
             selectedKey={selectedKey}
             onSelectKey={(k) => {
               setSelectedKey(k);
-              if (k) setSelectedFx(null);
+              if (!k) return;
+              setSelectedFx(null);
+              // To the key's moment: fly there and press Enter to set it again.
+              const t = segs[k.i]?.path?.[k.k]?.t;
+              if (t != null && k.i === ai && !recPath) seekScene(t);
             }}
             onKeyMove={moveCamKey}
             onDropReplay={(rid, index) => {
@@ -1700,5 +1789,39 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       />
       {job && scenes.size > 0 && <RenderDialog job={job} loaded={scenes} fixture={fixture} onClose={() => setJob(null)} />}
     </div>
+  );
+}
+
+/** Over the viewport while flying the camera: what is going on, how to stop, and the keys. */
+function FlyingHud({ recording, rate, speed }: { recording: boolean; rate: RecRate; speed: number }) {
+  return (
+    <>
+      <div aria-hidden className={`pointer-events-none absolute inset-0 z-20 outline outline-2 -outline-offset-2 ${recording ? 'outline-accent-red/80' : 'outline-gold/60'}`} />
+      <div role="status" data-testid="flying-hud" className="pointer-events-none absolute left-3 top-3 z-20 flex items-center gap-2 rounded-sm bg-black/80 px-2.5 py-1.5 text-xs text-white">
+        {recording ? <span className="h-2 w-2 animate-pulse rounded-full bg-accent-red" /> : <span className="h-2 w-2 rounded-full bg-gold" />}
+        <span className="font-semibold">{recording ? `Recording camera${rate === '1' ? '' : ` at ${rate}x`}` : 'Flying the camera'}</span>
+        <span className="text-white/60">{recording ? 'Esc to stop' : 'Enter adds a keyframe, Esc to stop'}</span>
+      </div>
+      <div aria-hidden className="pointer-events-none absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-sm bg-black/70 px-2.5 py-1.5 text-[11px] text-white/75">
+        <span>
+          <b className="font-semibold text-white">W A S D</b> move
+        </span>
+        <span>
+          <b className="font-semibold text-white">Q E</b> down, up
+        </span>
+        <span>
+          <b className="font-semibold text-white">Drag</b> look
+        </span>
+        <span>
+          <b className="font-semibold text-white">Shift</b> fast
+        </span>
+        <span>
+          <b className="font-semibold text-white">Alt</b> slow
+        </span>
+        <span>
+          <b className="font-semibold text-white">Wheel</b> speed {speed}x
+        </span>
+      </div>
+    </>
   );
 }
