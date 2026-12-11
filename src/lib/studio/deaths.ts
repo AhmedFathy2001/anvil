@@ -12,8 +12,11 @@
  * The tape keys players by index, never by name, so names come from the tape too: the chatbox's
  * input line names you, a public chat line names whoever has those words over their head that tick,
  * and a named death line names the unnamed player who fell just before it. Teammates are names on a
- * raid party list (ToA, ToB) or named by a raid death line; clanmates are names on the clan tab,
- * in clan chat or in clan broadcasts. Pure and defensive: the tape is untrusted.
+ * raid party list (ToA, ToB) or named by a raid death line; clanmates are members on the clan tab,
+ * names in clan chat or in a clan broadcast of their own (a level, a drop), or players Player
+ * Indicators marks as clan. A guest in the clan channel is not a clanmate: the clan tab marks them
+ * with the guest icon, Player Indicators doesn't flag them, and "<name> has joined." is broadcast for
+ * guests too, so it proves nothing. Pure and defensive: the tape is untrusted.
  */
 
 /**
@@ -78,8 +81,12 @@ const nameKey = (s: string) => s.toLowerCase().replace(/[\s_-]+/g, ' ').trim();
 
 /** Interface groups listing a raid party's names: ToA's party sidebar, ToB's party overlay. */
 const PARTY_GROUPS = ['w773', 'w28'];
-/** The clan tab's member list (names and worlds). */
+/** The clan tab's member list (names and worlds, each name beside its rank icon). */
 const CLAN_GROUPS = ['w701'];
+/** The clan tab's icon beside a guest in the channel (sprite chat_type_icon,2), where members show their rank's. */
+const CLAN_GUEST_ICON = 3061;
+/** Player Indicators' flag (the tape's pi) for a player in your clan. */
+const PI_CLAN = 4;
 /** Chat types: public and moderator public chat, clan chat, clan broadcasts. */
 const PUBLIC = new Set([1, 2]);
 const CLAN_CHAT = 41;
@@ -96,6 +103,35 @@ function widgetTexts(v: unknown): string[] {
     for (const part of t.split(/<br>/i)) {
       const p = plain(part);
       if (p) out.push(p);
+    }
+  }
+  return out;
+}
+
+/**
+ * The clan tab's names, each with whether it is a guest: a name's row is a text part, its rank icon
+ * the sprite part (type 0) on the same line to its left.
+ */
+export function clanTabNames(v: unknown): { name: string; guest: boolean }[] {
+  if (!Array.isArray(v)) return [];
+  const rows = v.slice(0, 600).filter((r): r is unknown[] => Array.isArray(r) && r.length > 5);
+  const icons = rows.filter((r) => r[0] === 0).map((r) => ({ x: num(r[1]) ?? 0, y: num(r[2]) ?? 0, h: num(r[4]) ?? 0, sprite: num(r[5]) }));
+  const out: { name: string; guest: boolean }[] = [];
+  for (const r of rows) {
+    const t = r[r.length - 1];
+    if (r[0] !== 1 || typeof t !== 'string' || t.length > 400) continue;
+    const x = num(r[1]) ?? 0;
+    const y = num(r[2]) ?? 0;
+    const h = num(r[4]) ?? 0;
+    const mid = y + h / 2;
+    let icon: (typeof icons)[number] | undefined;
+    for (const i of icons) {
+      if (i.h > 20 || i.x >= x || i.x < x - 30 || mid < i.y - 2 || mid > i.y + i.h + 2) continue;
+      if (!icon || Math.abs(i.y + i.h / 2 - mid) < Math.abs(icon.y + icon.h / 2 - mid)) icon = i;
+    }
+    for (const part of t.split(/<br>/i)) {
+      const p = plain(part);
+      if (isPlayerName(p) && !/^W\d+$/.test(p)) out.push({ name: p, guest: icon?.sprite === CLAN_GUEST_ICON });
     }
   }
   return out;
@@ -147,6 +183,8 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
   const names = new Map<string, string>();
   const party = new Set<string>();
   const clan = new Set<string>();
+  // Known not to be clan members: the channel's guests, players Player Indicators doesn't flag as clan.
+  const notClan = new Set<string>();
   const chatDeaths: (ChatDeath & { tick: number })[] = [];
   // NPCs last seen: tick, id, tile, last tick they were hit.
   const npcs = new Map<string, { tick: number; id: number; x: number; y: number; hit: number }>();
@@ -239,7 +277,24 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       if (m && isPlayerName(m[1])) names.set('me', m[1]);
     }
     for (const g of PARTY_GROUPS) for (const t of widgetTexts(ui[g])) if (isPlayerName(t) && !/^(?:Party|No Party)$/i.test(t)) party.add(nameKey(t));
-    for (const g of CLAN_GROUPS) for (const t of widgetTexts(ui[g])) if (isPlayerName(t) && !/^W\d+$/.test(t)) clan.add(nameKey(t));
+    for (const g of CLAN_GROUPS)
+      for (const m of clanTabNames(ui[g])) {
+        if (m.guest) notClan.add(nameKey(m.name));
+        else clan.add(nameKey(m.name));
+      }
+    // Player Indicators (newer tapes): each drawn player's "flags,team,friends chat rank,clan title,name", by actor key.
+    const pi = obj(ui.pi);
+    if (pi)
+      for (const [key, v] of Object.entries(pi).slice(0, 400)) {
+        if (key === 'w' || typeof v !== 'string') continue;
+        const parts = v.split(',');
+        const flags = Number(parts[0]);
+        const who = plain(parts.slice(4).join(','));
+        if (!Number.isInteger(flags) || !isPlayerName(who)) continue;
+        if (key !== 'me') remember(names, key, who);
+        if (flags & PI_CLAN) clan.add(nameKey(who));
+        else notClan.add(nameKey(who));
+      }
 
     for (const l of chat) {
       if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
@@ -247,8 +302,10 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       const sender = typeof l[1] === 'string' ? plain(l[1]) : '';
       if (type === CLAN_CHAT && isPlayerName(sender)) clan.add(nameKey(sender));
       if (type === CLAN_MESSAGE) {
-        // Broadcasts lead with a member's name: "<name> has joined.", "<name> has reached ...".
-        const m = /^(.{1,12}?) has /.exec(plain(l[2]));
+        // Broadcasts lead with a member's name: "<name> has reached ...". Joining and leaving the channel
+        // is told of guests too, so those name no one.
+        const line = plain(l[2]);
+        const m = /^(.{1,12}?) has (?!joined\.?$|left\.?$)/.exec(line);
         if (m && isPlayerName(m[1])) clan.add(nameKey(m[1]));
       }
       // The first tick's lines were already in the chatbox: not news.
@@ -324,7 +381,9 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       }
       const name = me ? (meName ?? null) : (d.name ?? (d.key ? (names.get(d.key) ?? null) : null));
       const k = name ? nameKey(name) : null;
-      const tie: DeathTie | null = me ? null : (k && party.has(k) ? 'party' : null) ?? d.tie ?? (k && clan.has(k) ? 'clan' : null);
+      const guest = k != null && notClan.has(k);
+      const told = d.tie === 'clan' && guest ? null : d.tie;
+      const tie: DeathTie | null = me ? null : (k && party.has(k) ? 'party' : null) ?? told ?? (k && clan.has(k) && !guest ? 'clan' : null);
       return { tick: d.tick, key: d.key, npcId: -1, name, me, tie };
     });
 }

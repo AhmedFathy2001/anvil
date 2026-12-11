@@ -184,6 +184,29 @@ export default function Replay3DViewer({
     if (!scene) return;
     scene.view.renderer.setPaused(idle);
   }, [scene, idle]);
+  /** The camera was steered away from the player's recorded one: offer the way back. */
+  const steered = !!scene?.cam.recorded && !ownView;
+  const playerCamera = useCallback(() => {
+    if (!scene) return;
+    scene.cam.reset();
+    scene.follow(scene.me);
+    scene.cam.useRecorded();
+  }, [scene]);
+  // C goes back to the player's camera while it is steered (wherever focus is, but not while typing).
+  // Caught first, so a page's own C (the studio's next shot) applies only when there is no way back to offer.
+  useEffect(() => {
+    if (!steered || idle) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'c' && e.key !== 'C') return;
+      const el = e.target as HTMLElement | null;
+      if (e.defaultPrevented || e.repeat || e.metaKey || e.ctrlKey || e.altKey || (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable))) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      playerCamera();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [steered, idle, playerCamera]);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -355,6 +378,7 @@ export default function Replay3DViewer({
         },
         onPick: pick,
         onTakeOver: () => setOwnView(false),
+        onRecorded: () => setOwnView(true),
       });
       cam.reset();
       // The player's own camera, as recorded (gameView.ts): from where it stood, or back from the
@@ -458,6 +482,9 @@ export default function Replay3DViewer({
         }
         return teams.get(look)!;
       };
+      let piFor = -1;
+      let piSettings: ReturnType<typeof lib.pluginTimeline> = null;
+      let piPlayers: ReturnType<typeof lib.playersTimeline> | null = null;
       const world = (): HudWorld | null => {
         if (!built || !hud) return null;
         const tick = playback.tickAt(playback.time());
@@ -494,6 +521,22 @@ export default function Replay3DViewer({
           } else dots.push({ ...w, kind: hud.playerDot(row ? teamOf(lib.lookKeyOf(row)) : 0, ourTeam) });
         }
         for (const t of itemTiles[tick] ?? []) if (t.plane === plane) dots.push({ x: t.x * 128 + 64, y: t.y * 128 + 64, kind: hud.DOT.ITEM });
+        // Player Indicators' names on the minimap, as the recorder had the plugin set.
+        if (piFor !== replay.frames.length) {
+          piFor = replay.frames.length;
+          piSettings = lib.pluginTimeline(replay.frames);
+          piPlayers = piSettings?.some((t) => t.settings.players?.minimapNames) ? lib.playersTimeline(replay.frames) : null;
+        }
+        const named: { key: string; x: number; y: number }[] = [];
+        if (piPlayers)
+          for (const key of renderer.actors.keys()) {
+            if (key.startsWith('n')) continue;
+            const p = playback.actorPosition(key);
+            const w = p && toWorld(p);
+            if (w) named.push({ key, ...w });
+          }
+        const feetW = feet ? toWorld(feet) : null;
+        const names = piPlayers ? lib.minimapNames(piSettings?.[Math.min(tick, piSettings.length - 1)]?.settings.players ?? null, piPlayers[tick] ?? null, named, feetW) : [];
         const flag = flags[tick];
         // The minimap turns with the camera on screen (the recorded one, or the viewer's once they steer).
         // Scene x east, z south; the client's yaw faces (-sin, cos) in (east, north), 2048 a turn.
@@ -507,6 +550,7 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
+          names,
           // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
           pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
         };
@@ -674,6 +718,18 @@ export default function Replay3DViewer({
     </div>
   );
 
+  const playerCameraButton = steered && !idle && (
+    <button
+      type="button"
+      onClick={playerCamera}
+      title="Back to the player's own camera (C)"
+      className="absolute left-1/2 top-3 z-10 flex -translate-x-1/2 items-center gap-2 rounded-full border border-gold/60 bg-black/75 px-3 py-1.5 text-sm font-semibold text-gold shadow-lg backdrop-blur hover:border-gold hover:bg-black/90"
+    >
+      Player&apos;s camera
+      <kbd className="rounded border border-card-border bg-black/30 px-1.5 font-mono text-[11px] text-white/70">C</kbd>
+    </button>
+  );
+
   if (bare) {
     return (
       <div ref={outer} className="relative h-full w-full overflow-hidden bg-black">
@@ -683,6 +739,7 @@ export default function Replay3DViewer({
           {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} idle={idle} />}
         </div>
         {loadingVeil}
+        {playerCameraButton}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>
@@ -714,6 +771,7 @@ export default function Replay3DViewer({
             {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} />}
           </div>
           {loadingVeil}
+          {playerCameraButton}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">
@@ -784,17 +842,16 @@ export default function Replay3DViewer({
             <button
               type="button"
               onClick={() => {
-                scene.cam.reset();
-                scene.follow(scene.me);
-                if (scene.cam.recorded) {
-                  scene.cam.useRecorded();
-                  setOwnView(true);
+                if (scene.cam.recorded) playerCamera();
+                else {
+                  scene.cam.reset();
+                  scene.follow(scene.me);
                 }
               }}
               disabled={ownView}
               className="rounded-md border border-card-border px-3 py-1 hover:border-gold disabled:opacity-50"
             >
-              {scene.cam.recorded ? 'Your view' : 'Reset camera'}
+              {scene.cam.recorded ? "Player's camera" : 'Reset camera'}
             </button>
             <span className="ml-auto text-xs text-white/40">Drag to turn, scroll to zoom, right-drag to pan, double-click someone to follow them</span>
           </div>

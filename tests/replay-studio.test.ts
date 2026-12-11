@@ -227,6 +227,33 @@ test('deaths: a clanmate named by their public chat; bar, fall and vanish are on
   assert.deepEqual(deathsOf(other).map((e) => e.label), ['A player died']);
 });
 
+test('deaths: a guest in the clan channel is not a clanmate (guest icon, join broadcasts, Player Indicators)', () => {
+  // The clan tab: each name beside its rank icon; a guest's is the guest icon (sprite 3061).
+  const name = (y: number, n: string) => [1, 725, y, 133, 15, 494, 16777215, 0, 1, 0, n];
+  const icon = (y: number, sprite: number) => [0, 712, y + 1, 13, 13, sprite, 0, 0];
+  const tab = { w701: [[1, 751, 265, 84, 20, 496, 0, 1, 1, 1, 'The Clan (3)'], name(307, 'Bob'), icon(307, 3063), name(322, 'RIP Base'), icon(322, 3061), name(337, 'Carl'), icon(337, 3059)] };
+  const fall = (who: string, ui: Record<string, unknown> | null) => [
+    tick(0, [row('me'), row('p7', { hp: 30 })], ui),
+    tick(1, [row('me'), row('p7', { hp: 30, say: 'hi' })], { chat: [[2, who, 'hi']] }),
+    tick(2, [row('me'), row('p7', { hp: 0 })]),
+  ];
+  assert.deepEqual(deathsOf(fall('RIP Base', tab)).map((e) => e.label), ['RIP Base died']);
+  assert.deepEqual(deathsOf(fall('Bob', tab)).map((e) => e.label), ['Clanmate Bob died']);
+  assert.deepEqual(deathsOf(fall('Carl', tab)).map((e) => e.label), ['Clanmate Carl died']);
+  // "<name> has joined." is broadcast for guests too; a broadcast of their own (a level) is a member's.
+  const joined = { chat: [[43, '', 'RIP Base has joined.']] };
+  assert.deepEqual(deathsOf(fall('RIP Base', joined)).map((e) => e.label), ['RIP Base died']);
+  const levelled = { chat: [[43, '', 'RIP Base has reached Slayer level 84.']] };
+  assert.deepEqual(deathsOf(fall('RIP Base', levelled)).map((e) => e.label), ['Clanmate RIP Base died']);
+  // The guest icon outweighs other words for them; Player Indicators' clan flag (4) decides on newer tapes, and names them.
+  assert.deepEqual(deathsOf(fall('RIP Base', { ...tab, chat: [[43, '', 'RIP Base has reached Slayer level 84.']] })).map((e) => e.label), ['RIP Base died']);
+  const pi = (flags: number) => ({ pi: { w: '0,0', p7: `${flags},0,-1,-1,RIP Base` } });
+  const quiet = (ui: Record<string, unknown>) => [tick(0, [row('me'), row('p7', { hp: 30 })], ui), tick(1, [row('me'), row('p7', { hp: 0 })])];
+  assert.deepEqual(deathsOf(quiet(pi(2))).map((e) => e.label), ['RIP Base died']);
+  assert.deepEqual(deathsOf(quiet(pi(4))).map((e) => e.label), ['Clanmate RIP Base died']);
+  assert.deepEqual(deathsOf(quiet({ ...pi(2), chat: [[41, 'RIP Base', 'hello']] })).map((e) => e.label), ['RIP Base died']);
+});
+
 test('deaths: your own death is one moment (bar, your death animation, the chat line)', () => {
   const frames = [
     tick(0, [row('me', { hp: 30 })], { w162: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'dead person: Press Enter to Chat...']] }),

@@ -309,6 +309,29 @@ test('kills: only notable NPCs (boss-strong) are session moments; deaths always 
   assert.equal(all.moments.filter((x) => x[1] === 'kill').length, 2);
 });
 
+test('kills: Chambers of Xeric room bosses count though the cache gives them no strength; their crowd does not', () => {
+  // The game scales CoX NPCs to the party: the cache says combat level 0, 1 hitpoint.
+  const scaled = (name: string) => ({ name, combatLevel: 0, hitpoints: 1 });
+  assert.equal(notableNpc(scaled('Tekton'), 7540), true);
+  assert.equal(notableNpc(scaled('Vasa Nistirio'), 7566), true);
+  assert.equal(notableNpc(scaled('Skeletal Mystic'), 7605), true);
+  assert.equal(notableNpc(scaled('Scavenger beast'), 7548), false);
+  assert.equal(notableNpc(scaled('Ice demon'), 7584), false, 'the frozen Ice demon only thaws');
+  assert.equal(notableNpc(scaled('Ice demon'), 7585), true);
+  // Not by name: a Lizardman shaman in the canyon is a slayer monster, not a room boss.
+  assert.equal(notableNpc({ name: 'Lizardman shaman', combatLevel: 150, hitpoints: 150 }, 6766), false);
+  const start = NOW;
+  const ids: Record<number, string> = { 7540: 'Tekton', 7573: 'Lizardman shaman', 7548: 'Scavenger beast', 7584: 'Ice demon' };
+  const keys = Object.keys(ids).map(Number);
+  const tick = (ms: number, hp: number) => [ms, 0, [actor('me', -1), ...keys.map((id) => actor(`n${id}`, id, hp))], [], []];
+  const info = (id: number) => (ids[id] ? scaled(ids[id]) : null);
+  const s = chunkSummary({ v: 1, frames: [tick(start + 600, 20), tick(start + 1200, 0)] }, start, { npcName: (id) => info(id)?.name ?? null, npcInfo: info });
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]).sort(), ['Lizardman shaman went down', 'Tekton went down']);
+  // Chunks read before this rule are read again.
+  assert.ok(MOMENTS_VERSION >= 5);
+});
+
 test('raid mode: the ToA level its own interface shows names the session (Entry, Normal, Expert)', () => {
   const level = (n: number) => [1, 50, 31, 68, 16, 495, 16777215, 0, 1, 1, `Level: ${n}`];
   const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [actor('me', -1)], [], [], ui];
