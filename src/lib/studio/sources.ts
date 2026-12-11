@@ -39,16 +39,23 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
     // What RuneLite's plugins drew on the interface: only with the segment's plugin overlays on.
     const extras = lib.hudExtrasTimeline(replay.frames);
     const plugins = pluginTimeline(replay.frames);
-    const cursorAt = (t: number) => plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings.cursor ?? null;
-    // The interface at its recorded places on the client, fitted as the scene is (the live view's layout).
-    const layoutAt = (w: number, h: number, frame: ReturnType<typeof lib.hudFrame>) => ({ ...lib.fitHud(w, h, frame.state.ui?.canvas ?? client), tab: 'inventory' as const, assets });
+    const settingsAt = (t: number) => plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
+    const cursorAt = (t: number) => settingsAt(t)?.cursor ?? null;
+    // The interface at its recorded places on the client, fitted as the scene is (the live view's layout),
+    // scaled up as the player's client scaled it (GPU plugin's UI scaling).
+    const layoutAt = (w: number, h: number, frame: ReturnType<typeof lib.hudFrame>, t: number) => ({
+      ...lib.fitHud(w, h, frame.state.ui?.canvas ?? client),
+      tab: 'inventory' as const,
+      assets,
+      uiScaling: settingsAt(t)?.gpu?.uiScaling,
+    });
     const hudOf = (withExtras: boolean): ClipLayer => (ctx, _cam, w, h, ms) => {
       const t = tickPosition(playback, ms);
       const ex = withExtras && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       const frame = lib.hudFrame(timeline, t);
       // The minimap as the viewer draws it, without the mouse (its own layer).
       const world = scene.world?.() ?? undefined;
-      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame), world: world ? { ...world, pointer: null } : undefined, extras: ex, cursor: cursorAt(t) }, t);
+      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame, t), world: world ? { ...world, pointer: null } : undefined, extras: ex, cursor: cursorAt(t) }, t);
     };
     const withExtras = hudOf(true);
     const noExtras = hudOf(false);
@@ -59,7 +66,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       if (!pointer) return;
       const t = tickPosition(playback, ms);
       const frame = lib.hudFrame(timeline, t);
-      lib.drawPointer(ctx, frame, { ...layoutAt(w, h, frame), world: { map: null, me: null, yaw: 0, dots: [], pointer }, cursor: cursorAt(t) });
+      lib.drawPointer(ctx, frame, { ...layoutAt(w, h, frame, t), world: { map: null, me: null, yaw: 0, dots: [], pointer }, cursor: cursorAt(t) });
     };
   }
   // Hitsplats, health bars and plugin overlays: over the game view, through the camera the scene was drawn with.

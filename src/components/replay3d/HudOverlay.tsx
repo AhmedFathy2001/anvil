@@ -128,7 +128,8 @@ export default function HudOverlay({
       const wv = worldRef.current?.() ?? undefined;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const frame = lib.hud.hudFrame(timeline, t);
-      const cursor = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings.cursor ?? null;
+      const pluginsNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
+      const cursor = pluginsNow?.cursor ?? null;
       const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
@@ -145,6 +146,8 @@ export default function HudOverlay({
         ...(rec ? { recordedModern: modern } : { modern: wv ? modern : undefined, onInterface: (x: number, y: number) => lib.hud.onRecordedInterface(modern ?? null, x, y) }),
         cursor,
         extras: ex,
+        // Scaled up to the window as the player's client scaled it (GPU plugin's UI scaling).
+        uiScaling: pluginsNow?.gpu?.uiScaling,
       };
       const key = `${w}x${h}`;
       // The tab buttons follow whichever layout is drawn.

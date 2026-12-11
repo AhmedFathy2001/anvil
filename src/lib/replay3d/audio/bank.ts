@@ -16,6 +16,10 @@ export const AUDIO_IDX = { EFFECTS: 4, MUSIC: 6 } as const;
 export const BANK_EFFECTS_MAX = 600;
 export const BANK_TRACKS_MAX = 24;
 
+/** Most of a frame's idle time music rendering takes in one go (ms), and the longest it waits for idle time. */
+const MUSIC_SLICE_MS = 4;
+const MUSIC_IDLE_WAIT_MS = 200;
+
 /**
  * Rendered tracks shared by every bank on the page: the session player builds a new cache (and bank)
  * for each stretch it loads, and two at once, while the track is the same bytes. The few most recent,
@@ -156,13 +160,17 @@ export class SoundBank {
         return;
       }
       const job = startRender(song);
-      const tick = () => {
-        if (job.step(8)) {
+      // In the page's idle time between frames, a few ms at a time: back to back 8 ms slices kept the
+      // main thread busy for seconds while a track rendered, and the scene dropped frames meanwhile.
+      const tick = (idle?: IdleDeadline) => {
+        const budget = idle ? Math.max(1, Math.min(MUSIC_SLICE_MS, idle.timeRemaining())) : MUSIC_SLICE_MS;
+        if (job.step(budget)) {
           const pcm = job.result();
           this.music.set(id, pcm);
           this.pending.delete(id);
           resolve(pcm);
-        } else setTimeout(tick, 0);
+        } else if (typeof requestIdleCallback === 'function') requestIdleCallback(tick, { timeout: MUSIC_IDLE_WAIT_MS });
+        else setTimeout(tick, 16);
       };
       tick();
     });

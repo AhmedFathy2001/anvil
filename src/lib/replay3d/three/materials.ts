@@ -52,11 +52,25 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
   texture.format = THREE.RGBAFormat;
   texture.type = THREE.UnsignedByteType;
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.needsUpdate = true;
+  setTextureFiltering(texture, DEFAULT_ANISOTROPIC);
   return { texture, layerOf: (id) => layers.get(id) ?? -1, ids: loaded.map((l) => l.id) };
+}
+
+/** The GPU plugin's default anisotropic filtering level (1: mipmaps, no anisotropy). */
+export const DEFAULT_ANISOTROPIC = 1;
+
+/**
+ * Texture filtering as RuneLite's GPU plugin sets it (TextureManager): texels drawn nearest up close
+ * (the game's crisp pixels, never smeared), mipmaps blended far off from level 1 (level 0: none), and
+ * anisotropic filtering at the player's level above that (capped by the GPU, `maxAnisotropy`).
+ * Re-uploads the array when it changes: call only when the level does.
+ */
+export function setTextureFiltering(texture: THREE.Texture, level: number, maxAnisotropy = 1): void {
+  texture.magFilter = THREE.NearestFilter;
+  texture.minFilter = level > 0 ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
+  texture.anisotropy = Math.max(1, Math.min(level, maxAnisotropy));
+  texture.needsUpdate = true;
 }
 
 /**

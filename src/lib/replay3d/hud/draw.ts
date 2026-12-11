@@ -509,6 +509,8 @@ export interface HudLayout {
   cursor?: CursorStyle | null;
   /** What RuneLite's plugins drew on the interface at this tick (runelite.ts), when recorded and shown. */
   extras?: HudExtras | null;
+  /** How the client scaled its interface up to the window (the GPU plugin's UI scaling mode); HYBRID when unset. */
+  uiScaling?: string;
 }
 
 /** What one drawn frame shows: the state at the tick and the xp drops still floating. */
@@ -1317,18 +1319,27 @@ function renderModern(frame: HudFrame, layout: HudLayout, l: ModernLayout, world
 
 type Canvas2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
-let scratch: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
+/**
+ * Canvases the surfaces drawn once (rebuilt every frame: the minimap, xp drops, the menu) are put
+ * into, taken in turn. Never the same one twice running: writing a canvas the frame has just drawn
+ * from makes the browser finish that draw first (a GPU round trip per surface; reusing one canvas for
+ * every surface cost 5-7 ms a frame, a canvas each under 1 ms).
+ */
+type Ring = { at: number; slots: ({ canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | undefined)[] };
+/** For the surfaces as they are, and (fewer: they are bigger) enlarged for HYBRID scaling. */
+const putRing: Ring = { at: 0, slots: new Array(24) };
+const enlargeRing: Ring = { at: 0, slots: new Array(8) };
 
-function scratchCanvas(w: number, h: number) {
-  if (!scratch) {
-    const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
-    const ctx = canvas.getContext('2d') as Canvas2D | null;
-    if (!ctx) throw new Error('2D canvas unavailable');
-    scratch = { canvas, ctx };
+function ringCanvas(r: Ring, w: number, h: number) {
+  r.at = (r.at + 1) % r.slots.length;
+  let c = r.slots[r.at];
+  if (!c) r.slots[r.at] = c = newCanvas(w, h);
+  // Grown only (a resize clears it anyway); drawn from by source rectangle.
+  if (c.canvas.width < w || c.canvas.height < h) {
+    c.canvas.width = Math.max(c.canvas.width, w);
+    c.canvas.height = Math.max(c.canvas.height, h);
   }
-  if (scratch.canvas.width < w) scratch.canvas.width = w;
-  if (scratch.canvas.height < h) scratch.canvas.height = h;
-  return scratch;
+  return c;
 }
 
 /**
@@ -1336,27 +1347,22 @@ function scratchCanvas(w: number, h: number) {
  * is there. `t` is replay time in ticks; it moves the xp drops between ticks.
  */
 export function drawHud(ctx: Canvas2D, frame: HudFrame, layout: HudLayout, t: number): void {
-  drawRegions(ctx, renderHudRegions(frame, layout, t), layout.scale);
+  drawRegions(ctx, renderHudRegions(frame, layout, t), layout.scale, layout.uiScaling);
 }
 
 /** Only the mouse and click crosses (an export's pointer layer), placed as drawHud places them. */
 export function drawPointer(ctx: Canvas2D, frame: HudFrame, layout: HudLayout): void {
-  drawRegions(ctx, pointerRegions(layout, frame), layout.scale);
+  drawRegions(ctx, pointerRegions(layout, frame), layout.scale, layout.uiScaling);
 }
 
-/** Surfaces drawn more than once (the memoised interface layers), kept enlarged, per whole-number factor. */
-const enlarged = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
-/** Enlarged canvases are kept up to this many pixels each (bigger ones are drawn directly). */
-const ENLARGED_MAX = 1 << 23;
-
-let enlargeShared: { canvas: HTMLCanvasElement | OffscreenCanvas; ctx: Canvas2D } | null = null;
-
-function enlargeScratch(w: number, h: number) {
-  enlargeShared ??= newCanvas(w, h);
-  if (enlargeShared.canvas.width < w) enlargeShared.canvas.width = w;
-  if (enlargeShared.canvas.height < h) enlargeShared.canvas.height = h;
-  return enlargeShared;
-}
+/**
+ * Surfaces drawn more than once (the memoised interface layers), kept as canvases (enlarged, for the
+ * HYBRID mode's whole-number step): drawn from there each frame, never copied in again with
+ * putImageData. A surface drawn once (rebuilt every frame) goes through a shared canvas.
+ */
+const kept = new WeakMap<Surface, { k: number; canvas: HTMLCanvasElement | OffscreenCanvas } | null>();
+/** Kept canvases are up to this many pixels each (bigger ones go through the shared canvas every time). */
+const KEPT_MAX = 1 << 23;
 
 function newCanvas(w: number, h: number) {
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -1376,43 +1382,54 @@ export function enlargeFactor(scale: number): number {
   return Math.ceil(scale);
 }
 
-function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number): void {
+/**
+ * How a surface is scaled onto the canvas, as the client scales its interface to the window (RuneLite's
+ * GPU plugin, uiScalingMode): LINEAR bilinear straight from the game's pixels (smooth), NEAREST
+ * nearest-neighbour, HYBRID (and without the GPU plugin) nearest to a whole-number size, then smoothed
+ * the rest of the way. `k`: the whole-number enlargement first; `smooth`: whether the last step filters.
+ */
+export function uiScalingStep(scale: number, mode: string | undefined): { k: number; smooth: boolean } {
+  if (mode === 'LINEAR') return { k: 1, smooth: scale !== 1 };
+  if (mode === 'NEAREST') return { k: 1, smooth: scale < 1 };
+  const k = enlargeFactor(scale);
+  // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
+  return { k, smooth: k > 1 || scale < 1 };
+}
+
+/** The surface as a canvas enlarged `k` times (kept for a surface drawn again, else the shared one). */
+function surfaceImage(surface: Surface, k: number): HTMLCanvasElement | OffscreenCanvas {
+  const { width: w, height: h, data } = surface;
+  const fits = w * h * k * k <= KEPT_MAX;
+  const have = fits ? kept.get(surface) : null;
+  if (have && have.k === k) return have.canvas;
+  // Kept only for a surface drawn again (seen before); one drawn once uses a shared canvas.
+  const keep = fits && kept.has(surface);
+  const s = k === 1 && keep ? newCanvas(w, h) : ringCanvas(putRing, w, h);
+  // putImageData replaces every pixel of the rectangle (no blending): nothing to clear first.
+  s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
+  const out = k === 1 ? s : keep ? newCanvas(w * k, h * k) : ringCanvas(enlargeRing, w * k, h * k);
+  if (out !== s) {
+    out.ctx.clearRect(0, 0, w * k, h * k);
+    out.ctx.imageSmoothingEnabled = false;
+    out.ctx.drawImage(s.canvas, 0, 0, w, h, 0, 0, w * k, h * k);
+  }
+  if (fits) kept.set(surface, keep ? { k, canvas: out.canvas } : null);
+  return out.canvas;
+}
+
+function drawRegions(ctx: Canvas2D, regions: readonly HudRegion[], scale: number, mode?: string): void {
   if (!regions.length) return;
   const smoothing = ctx.imageSmoothingEnabled;
   const quality = 'imageSmoothingQuality' in ctx ? ctx.imageSmoothingQuality : undefined;
-  const k = enlargeFactor(scale);
+  const { k, smooth } = uiScalingStep(scale, mode);
+  ctx.imageSmoothingEnabled = smooth;
+  // Down from a whole-number enlargement: the best filter; straight up from the game's pixels: bilinear, as the GPU does.
+  if (quality !== undefined) ctx.imageSmoothingQuality = k > 1 || scale < 1 ? 'high' : 'low';
   for (const r of regions) {
-    const { width: w, height: h, data } = r.surface;
-    const dw = Math.round(w * scale);
-    const dh = Math.round(h * scale);
-    const fits = k > 1 && w * h * k * k <= ENLARGED_MAX;
-    let big = fits ? enlarged.get(r.surface) : null;
-    if (fits && (!big || big.k !== k)) {
-      const s = scratchCanvas(w, h);
-      s.ctx.clearRect(0, 0, w, h);
-      s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-      // Kept only for a surface drawn again (seen before); one drawn once uses a shared canvas.
-      const keep = enlarged.has(r.surface);
-      const e = keep ? newCanvas(w * k, h * k) : enlargeScratch(w * k, h * k);
-      e.ctx.clearRect(0, 0, w * k, h * k);
-      e.ctx.imageSmoothingEnabled = false;
-      e.ctx.drawImage(s.canvas, 0, 0, w, h, 0, 0, w * k, h * k);
-      big = { k, canvas: e.canvas };
-      enlarged.set(r.surface, keep ? big : null);
-    }
-    if (big) {
-      // Down from the whole-number enlargement to the size wanted, smoothed.
-      ctx.imageSmoothingEnabled = true;
-      if (quality !== undefined) ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(big.canvas, 0, 0, w * k, h * k, r.x, r.y, dw, dh);
-      continue;
-    }
-    // Below 1x, nearest-neighbour would drop whole rows of text: let the canvas filter instead.
-    ctx.imageSmoothingEnabled = scale < 1;
-    const s = scratchCanvas(w, h);
-    s.ctx.clearRect(0, 0, s.canvas.width, s.canvas.height);
-    s.ctx.putImageData(new ImageData(data as Uint8ClampedArray<ArrayBuffer>, w, h), 0, 0);
-    ctx.drawImage(s.canvas, 0, 0, w, h, r.x, r.y, dw, dh);
+    const { width: w, height: h } = r.surface;
+    if (!w || !h) continue;
+    const img = surfaceImage(r.surface, k);
+    ctx.drawImage(img, 0, 0, w * k, h * k, r.x, r.y, Math.round(w * scale), Math.round(h * scale));
   }
   ctx.imageSmoothingEnabled = smoothing;
   if (quality !== undefined) ctx.imageSmoothingQuality = quality;
