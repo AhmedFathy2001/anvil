@@ -121,7 +121,7 @@ export class SceneBuilder {
                 if (terrainData) {
                     const offsetX = mx * Scene.MAP_SQUARE_SIZE - baseX;
                     const offsetY = my * Scene.MAP_SQUARE_SIZE - baseY;
-                    this.decodeTerrain(scene, terrainData, offsetX, offsetY, baseX, baseY);
+                    yield* this.decodeTerrain(scene, terrainData, offsetX, offsetY, baseX, baseY);
                     yield;
                 } else {
                     emptyTerrainIds.add(getMapSquareId(mx, my));
@@ -156,17 +156,17 @@ export class SceneBuilder {
                 }
                 const offsetX = mx * Scene.MAP_SQUARE_SIZE - baseX;
                 const offsetY = my * Scene.MAP_SQUARE_SIZE - baseY;
-                this.decodeLocs(scene, locData, offsetX, offsetY, locLoadType);
+                yield* this.decodeLocs(scene, locData, offsetX, offsetY, locLoadType);
                 yield;
             }
         }
 
-        this.addTileModels(scene, smoothUnderlays);
+        yield* this.addTileModels(scene, smoothUnderlays);
         scene.setTileMinLevels();
         yield;
 
         if (locLoadType === LocLoadType.MODELS) {
-            scene.light(this.locModelLoader.textureLoader, -50, -10, -50);
+            yield* scene.lightSteps(this.locModelLoader.textureLoader, -50, -10, -50);
         }
 
         return scene;
@@ -252,14 +252,15 @@ export class SceneBuilder {
         }
     }
 
-    decodeTerrain(
+    /** A map square's terrain into the scene, a level at a time (buildSceneSteps yields between them). */
+    *decodeTerrain(
         scene: Scene,
         data: Int8Array,
         offsetX: number,
         offsetY: number,
         baseX: number,
         baseY: number,
-    ): void {
+    ): Generator<void, void, void> {
         const buffer = new ByteBuffer(data);
 
         for (let level = 0; level < Scene.MAX_LEVELS; level++) {
@@ -277,6 +278,7 @@ export class SceneBuilder {
                     );
                 }
             }
+            yield;
         }
 
         for (let level = 0; level < Scene.MAX_LEVELS; level++) {
@@ -380,18 +382,20 @@ export class SceneBuilder {
         }
     }
 
-    decodeLocs(
+    /** A map square's locs into the scene, a loc type at a time (buildSceneSteps yields between them). */
+    *decodeLocs(
         scene: Scene,
         data: Int8Array,
         offsetX: number,
         offsetY: number,
         locLoadType: LocLoadType,
-    ): void {
+    ): Generator<void, void, void> {
         const buffer = new ByteBuffer(data);
 
         let id = -1;
         let idDelta: number;
         while ((idDelta = buffer.readSmart3()) !== 0) {
+            if (id >= 0) yield;
             id += idDelta;
 
             let pos = 0;
@@ -1167,7 +1171,8 @@ export class SceneBuilder {
         return colors;
     }
 
-    addTileModels(scene: Scene, smoothUnderlays: boolean): void {
+    /** The scene's floor tiles, a column at a time (buildSceneSteps yields between them). */
+    *addTileModels(scene: Scene, smoothUnderlays: boolean): Generator<void, void, void> {
         const heights = scene.tileHeights;
         const underlayIds = scene.tileUnderlays;
         const overlayIds = scene.tileOverlays;
@@ -1177,8 +1182,10 @@ export class SceneBuilder {
         for (let level = 0; level < scene.levels; level++) {
             const blendedColors = this.blendUnderlays(scene, level);
             const lights = scene.calculateTileLights(level);
+            yield;
 
             for (let x = 1; x < scene.sizeX - 1; x++) {
+                if (x > 1) yield;
                 for (let y = 1; y < scene.sizeY - 1; y++) {
                     const underlayId = underlayIds[level][x][y] - 1;
 

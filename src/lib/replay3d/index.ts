@@ -156,7 +156,8 @@ export function followAreas(
   const schedule = opts.schedule ?? ((run: () => void) => setTimeout(run, 0));
   const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf));
   let shownKey = `${shownFirst}:${cache.instance?.key ?? ''}`;
-  let next: { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null } | null = null;
+  type Ahead = { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null; onGpu?: boolean };
+  let next: Ahead | null = null;
   let stopped = false;
   let pumping = false;
 
@@ -176,18 +177,33 @@ export function followAreas(
       cache.setInstance(before);
     }
   };
+  /** Lets go of the map built ahead, unshown (its meshes may be on the GPU already). */
+  const drop = () => {
+    if (next?.built) for (const c of next.built.chunks) for (const g of [c.opaque, c.alpha, c.decal, c.decalAlpha]) g?.dispose();
+    next = null;
+  };
   const pump = () => {
     pumping = false;
-    if (stopped || !next || next.built) return;
+    if (stopped || !next || next.onGpu) return;
     try {
-      step(next, performance.now() + sliceMs);
+      const until = performance.now() + sliceMs;
+      // Built, then sent to the GPU (else its first draw on the change uploads it all at once).
+      if (!next.built) step(next, until);
+      else
+        try {
+          next.onGpu = view.renderer.warmMap(next.built, until);
+        } catch (e) {
+          // Uploaded on its first draw instead, as before.
+          console.warn('[replay3d] sending the next place to the GPU ahead failed', e);
+          next.onGpu = true;
+        }
     } catch (e) {
       // Built when it is needed instead (where a failure shows as it always did).
       console.warn('[replay3d] building the next place ahead failed', e);
       next = null;
       return;
     }
-    if (!next.built) {
+    if (!next.onGpu) {
       pumping = true;
       schedule(pump);
     }
@@ -211,7 +227,9 @@ export function followAreas(
         step(now, Infinity);
         built = now.built!;
       }
-      next = null;
+      // Shown now; one built for somewhere else (a seek past it) goes.
+      if (next?.key === p.key) next = null;
+      else drop();
       shownKey = p.key;
       cache.setInstance(p.t);
       view.plane = p.area.needs.area.plane;
@@ -222,6 +240,7 @@ export function followAreas(
     const j = nextPlaceChange(places, tick, ahead);
     const q = j >= 0 ? placeAt(places, j) : null;
     if (q && next?.key !== q.key) {
+      drop();
       next = { key: q.key, t: q.t, steps: build(q.area), built: null };
       if (!pumping) {
         pumping = true;
@@ -231,7 +250,7 @@ export function followAreas(
   });
   return () => {
     stopped = true;
-    next = null;
+    drop();
     unsub();
   };
 }

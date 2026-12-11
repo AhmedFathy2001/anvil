@@ -100,6 +100,10 @@ export class ReplayRenderer {
   private mats: ReturnType<typeof sceneMaterials> | null = null;
   private textures: TextureLoader | null = null;
   private mapGroup = new THREE.Group();
+  /** Of each map being sent to the GPU ahead (warmMap), how many of its chunks are there. */
+  private warmed = new WeakMap<BuiltScene, number>();
+  private warmTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly warmScene = new THREE.Scene();
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
   /** Not drawn while set (a view built ahead, off screen): the loop keeps running but draws nothing. */
@@ -170,27 +174,65 @@ export class ReplayRenderer {
       // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
       g.userData.chunk = { x: c.centerX, z: -c.centerY, level: c.level };
-      if (c.opaque) {
-        const m = new THREE.Mesh(c.opaque, this.mats.opaque);
-        m.renderOrder = RENDER_ORDER_MAP;
-        g.add(m);
-      }
-      if (c.decal) {
-        const m = new THREE.Mesh(c.decal, this.mats.decal);
-        m.renderOrder = RENDER_ORDER_DECAL;
-        g.add(m);
-      }
-      for (const [geo, mat] of [
-        [c.alpha, this.mats.alpha],
-        [c.decalAlpha, this.mats.decalAlpha],
-      ] as const) {
-        if (!geo) continue;
-        const m = new THREE.Mesh(geo, mat);
-        m.renderOrder = 1;
-        g.add(m);
-      }
+      for (const m of this.chunkMeshes(c)) g.add(m);
       this.mapGroup.add(g);
     }
+  }
+
+  private chunkMeshes(c: BuiltScene['chunks'][number]): THREE.Mesh[] {
+    const mats = this.mats!;
+    const out: THREE.Mesh[] = [];
+    const add = (geo: THREE.BufferGeometry | null | undefined, mat: THREE.Material, order: number) => {
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, mat);
+      m.renderOrder = order;
+      out.push(m);
+    };
+    add(c.opaque, mats.opaque, RENDER_ORDER_MAP);
+    add(c.decal, mats.decal, RENDER_ORDER_DECAL);
+    add(c.alpha, mats.alpha, 1);
+    add(c.decalAlpha, mats.decalAlpha, 1);
+    return out;
+  }
+
+  /**
+   * Sends a map's meshes to the GPU before replaceMap shows it, a chunk at a time until `until`
+   * (performance.now()): true once all are there. Each chunk is drawn once with nothing to draw (no
+   * vertices, into a 1x1 target), which is when the renderer uploads its buffers and sets up how they
+   * are read; the meshes replaceMap makes later share the same geometry, so they draw at once.
+   */
+  warmMap(built: BuiltScene, until: number): boolean {
+    if (!this.mats) return true;
+    let i = this.warmed.get(built) ?? 0;
+    if (i >= built.chunks.length) return true;
+    if (!this.warmTarget) {
+      this.warmTarget = new THREE.WebGLRenderTarget(1, 1);
+      // Drawn as for the canvas (a render target's own colour space would make the renderer build other shaders).
+      this.warmTarget.texture.colorSpace = this.renderer.outputColorSpace;
+    }
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.warmTarget);
+    try {
+      do {
+        const meshes = this.chunkMeshes(built.chunks[i++]);
+        const counts = meshes.map((m) => m.geometry.drawRange.count);
+        for (const m of meshes) {
+          m.frustumCulled = false;
+          m.geometry.drawRange.count = 0;
+          this.warmScene.add(m);
+        }
+        try {
+          this.renderer.render(this.warmScene, this.camera);
+        } finally {
+          meshes.forEach((m, k) => (m.geometry.drawRange.count = counts[k]));
+          this.warmScene.clear();
+        }
+      } while (i < built.chunks.length && performance.now() < until);
+    } finally {
+      this.renderer.setRenderTarget(before);
+      this.warmed.set(built, i);
+    }
+    return i >= built.chunks.length;
   }
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
@@ -358,6 +400,7 @@ export class ReplayRenderer {
     this.controls.dispose();
     disposeObject(this.scene);
     this.tex?.texture.dispose();
+    this.warmTarget?.dispose();
     for (const m of Object.values(this.mats ?? {})) m.dispose();
     this.renderer.dispose();
   }
