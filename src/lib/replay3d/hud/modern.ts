@@ -376,28 +376,88 @@ export function drawMinimapBox(a: HudAssets, l: ModernLayout, frame: HudFrame, w
 export function drawMinimapEngine(a: HudAssets, l: ModernLayout, world: HudWorld): HudRegion | null {
   const box = l.rects.get(MINIMAP_BOX);
   if (!box) return null;
-  const sf = new Surface(box.w, box.h);
   const mr = l.rects.get(MAP_MASK);
-  if (mr) drawMinimap(sf, a, mr, box.x, box.y, world);
   const cr = l.rects.get(COMPASS);
-  if (cr) drawCompass(sf, a, cr, l.rects.get(COMPASS_MASK), box.x, box.y, world.yaw);
+  const key = `${mr ? minimapKey(a, mr, world) : '-'}#${world.yaw & 2047}|${idOf(a.sprite(169))}|${idOf(a.sprite(1179))}`;
+  const sf = remembered(a, `e${box.x},${box.y},${box.w},${box.h}`, key, () => {
+    const s = new Surface(box.w, box.h);
+    if (mr) drawMinimap(s, a, mr, box.x, box.y, world);
+    if (cr) drawCompass(s, a, cr, l.rects.get(COMPASS_MASK), box.x, box.y, world.yaw);
+    return s;
+  });
   return { x: box.x, y: box.y, surface: sf };
+}
+
+/** A number for an object (a map image, a sprite), for keys. */
+const ids = new WeakMap<object, number>();
+let nextId = 1;
+const idOf = (o: object | null | undefined): number => {
+  if (!o) return 0;
+  let n = ids.get(o);
+  if (n === undefined) ids.set(o, (n = nextId++));
+  return n;
+};
+
+/**
+ * Everything the minimap at `r` shows, as a key: the map image, the player's whole map pixel, the
+ * camera's turn and zoom, and where each icon, dot and the flag lands (whole minimap pixels). The same
+ * key draws the same pixels, so the last one drawn serves again (standing still, not turning).
+ */
+export function minimapKey(a: HudAssets, r: Rect, world: HudWorld): string {
+  const map = world.map;
+  const me = world.me;
+  if (!map || !me) return `none|${r.x},${r.y},${r.w},${r.h}`;
+  const yaw = world.yaw & 2047;
+  const zoom = world.zoom && world.zoom > 0 ? world.zoom : 4;
+  const parts: (string | number)[] = [r.x, r.y, r.w, r.h, idOf(map), idOf(a.sprite(1178)), idOf(a.frames(300)), idOf(a.sprite(MAP_MARKER)), yaw, zoom];
+  parts.push(Math.trunc((me.x - map.baseX * 128) / 32), Math.trunc((me.y - map.baseY * 128) / 32));
+  const spot = (kind: number | string, wx: number, wy: number) => {
+    const e = ((wx - me.x) / 128) * zoom;
+    const n = ((wy - me.y) / 128) * zoom;
+    if (e * e + n * n > MINIMAP_REACH * MINIMAP_REACH) return;
+    const [x, y] = minimapSpot(wx - me.x, wy - me.y, zoom, yaw);
+    parts.push(`${kind}:${x}:${y}`);
+  };
+  for (const ic of world.icons ?? []) spot(`i${idOf(ic.sprite)}`, ic.x, ic.y);
+  for (const d of world.dots) spot(d.kind, d.x, d.y);
+  if (world.flag) spot('f', world.flag.x, world.flag.y);
+  return parts.join('|');
+}
+
+/** The last minimap and compass drawn at each place, by assets (each replay's own). */
+const engineMemo = new WeakMap<HudAssets, Map<string, { key: string; surface: Surface }>>();
+
+function remembered(a: HudAssets, place: string, key: string, draw: () => Surface): Surface {
+  let m = engineMemo.get(a);
+  if (!m) engineMemo.set(a, (m = new Map()));
+  const hit = m.get(place);
+  if (hit && hit.key === key) return hit.surface;
+  const surface = draw();
+  m.set(place, { key, surface });
+  return surface;
 }
 
 /**
  * The minimap and compass the client draws itself, at the rects the recording says (each its own
- * region, in interface pixels).
+ * region, in interface pixels). Drawn again only when what they show changes (minimapKey); the same
+ * surface otherwise, which the HUD keeps as a canvas (no per-pixel redraw, no upload).
  */
 export function drawEngineParts(a: HudAssets, map: Rect | null, compass: Rect | null, world: HudWorld): HudRegion[] {
   const out: HudRegion[] = [];
   if (map && map.w > 0 && map.h > 0 && map.w <= 512 && map.h <= 512) {
-    const sf = new Surface(map.w, map.h);
-    drawMinimap(sf, a, map, map.x, map.y, world);
+    const sf = remembered(a, `m${map.x},${map.y}`, minimapKey(a, map, world), () => {
+      const s = new Surface(map.w, map.h);
+      drawMinimap(s, a, map, map.x, map.y, world);
+      return s;
+    });
     out.push({ x: map.x, y: map.y, surface: sf });
   }
   if (compass && compass.w > 0 && compass.h > 0 && compass.w <= 256 && compass.h <= 256) {
-    const sf = new Surface(compass.w, compass.h);
-    drawCompass(sf, a, compass, compass, compass.x, compass.y, world.yaw);
+    const sf = remembered(a, `c${compass.x},${compass.y},${compass.w},${compass.h}`, `${world.yaw & 2047}|${idOf(a.sprite(169))}|${idOf(a.sprite(1179))}`, () => {
+      const s = new Surface(compass.w, compass.h);
+      drawCompass(s, a, compass, compass, compass.x, compass.y, world.yaw);
+      return s;
+    });
     out.push({ x: compass.x, y: compass.y, surface: sf });
   }
   return out;
