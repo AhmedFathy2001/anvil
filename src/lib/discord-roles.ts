@@ -29,6 +29,7 @@ import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { log } from '@/lib/logger';
 import { earnedRoleIds, EARNED_ROLES_KEY, parseEarnedRoles } from '@/lib/earnedRoles';
+import { ladderRoleIds, parseLadders, RANK_LADDERS_KEY } from '@/lib/rankLadders';
 import { NICK_KEEP_ALLOWED_KEY, NICK_KEEP_KEY, nickKeepAllowed, parseNickKeep, shouldWriteNick } from '@/lib/nickKeep';
 import { normalizeRsn } from '@/lib/auth';
 import {
@@ -1178,6 +1179,8 @@ export async function anvilManagedRoleIds(
   const playerRole = (await getSetting(clanId, 'discord_bingo_role_id'))?.trim();
   if (playerRole) ids.add(playerRole);
   for (const id of earnedRoleIds(parseEarnedRoles(await getSetting(clanId, EARNED_ROLES_KEY)))) ids.add(id);
+  // Discord rank ladders (lib/rankLadders): each rank's role.
+  for (const id of ladderRoleIds(parseLadders(await getSetting(clanId, RANK_LADDERS_KEY)))) ids.add(id);
   // clan-scope: this clan -- team roles of events this clan hosts (events.clanId = clanId).
   const teamRoles = await db
     .select({ roleId: teams.discordRoleId })
@@ -1456,6 +1459,10 @@ export async function syncRolesForClanMember(
   const { earnedRolePlan } = await import('@/lib/earnedRolesDb');
   const earned = await earnedRolePlan(member.clanId, member.id, discordUserId, safeRoleIds);
   earned.give.forEach((id) => target.add(id));
+  // Discord rank ladders (lib/rankLaddersDb): the role of the highest rank they hold on each.
+  const { ladderRolePlan } = await import('@/lib/rankLaddersDb');
+  const ladder = await ladderRolePlan(member.clanId, discordUserId, safeRoleIds);
+  ladder.give.forEach((id) => target.add(id));
 
   // The set of roles we're allowed to touch on this user. Anything outside this
   // set (moderator role assigned manually, server-booster role, @everyone, …) is
@@ -1466,6 +1473,7 @@ export async function syncRolesForClanMember(
     ...managedRankRoleIds,
     ...ruleManaged,
     ...earned.managed,
+    ...ladder.managed,
   ]);
   // A kept rule role is never taken back, even when another source manages the same role.
   for (const r of cfg.rankRules) if (r.keep && r.roleId && target.has(r.roleId)) managed.delete(r.roleId);

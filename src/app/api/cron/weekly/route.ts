@@ -17,6 +17,9 @@ import { log } from '@/lib/logger';
 import { timingSafeStrEqual } from '@/lib/auth';
 import { rollWeeklySeries } from '@/lib/weeklyRepeat';
 import { pollTick } from '@/lib/clanPollsDb';
+import { runDueReviews } from '@/lib/rankLaddersDb';
+import { sweepAllPoints } from '@/lib/clanPointsDb';
+import { pruneOpenDrops } from '@/lib/clanSplitsDb';
 
 const CRON_SECRET = process.env.CRON_SECRET;
 
@@ -114,6 +117,11 @@ export async function GET(request: Request) {
   // Clan polls (lib/clanPollsDb): winner's-pick rounds, Discord votes read, due polls decided and
   // their competitions set up. After the settle pass, so a winner's pick sees the posted results.
   await pollTick().catch((err) => log.warn('weekly-cron.polls-failed', {}, err));
+  // Rank-up reviews whose day has come (lib/rankLaddersDb): worked out once, frozen for staff.
+  await runDueReviews().catch((err) => log.warn('weekly-cron.rank-reviews-failed', {}, err));
+  // Clan points (lib/clanPointsDb): automatic awards, once each; and split drops nobody answered go.
+  await sweepAllPoints().catch((err) => log.warn('weekly-cron.clan-points-failed', {}, err));
+  await pruneOpenDrops().catch((err) => log.warn('weekly-cron.open-drops-failed', {}, err));
 
   // Process active competitions
   const activeComps = allComps.filter((c) => c.status === 'active');

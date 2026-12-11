@@ -70,6 +70,10 @@ export default async function PeopleLayout({ children }: { children: React.React
           { href: '/admin/people/needs-review', title: 'Needs review', blurb: 'Newcomers and ownership claims waiting on a yes or no.', badge: provisionalCount },
           // Trials to join (lib/clanTrials): the clan's checklist, graded by staff after a raid or a recording.
           { href: '/admin/people/trials', title: 'Trials', blurb: 'Your trial checklist, and applicants waiting to be graded.', show: isModerator, badge: trialsWaiting },
+          // Rank-ups (lib/rankLadders): what each rank needs, and the weekly review. Admins, like the API.
+          { href: '/admin/people/ranks', title: 'Rank-ups', blurb: 'What each rank needs, and who is ready for one.', show: isAdmin },
+          // Clan points and splits (lib/clanPoints): staff give points; admins set how they're earned.
+          { href: '/admin/people/points', title: 'Clan points', blurb: 'Points for turning up and helping, thanks, and drop splits.', show: isModerator },
           // Who can act for the clan. Admin-only: handing out authority is not roster work.
           { href: '/admin/people/staff', title: 'Staff & roles', blurb: 'Who helps run the clan, and what each of them can do.', show: isAdmin },
           // Who may see the clan and how outsiders get in — here, next to the people it decides about.

@@ -19,6 +19,7 @@
 //     Unrevealed boards are the one exception and stay hidden here too.
 
 import { handleRolePanelComponent } from '@/lib/rolePanelsDb';
+import { handlePointsCommand, handleSplitButton, SPLIT_WITH_OPTIONS } from '@/lib/discordPointsCommands';
 import { publicRaceLabels } from '@/lib/raceHideAheadDb';
 import { activityOn, isLaunchButton, launchRow, parseScreen, rememberScreen } from '@/lib/discordActivity';
 import { getSetting } from '@/lib/settings';
@@ -1409,6 +1410,10 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
   // /events — everything running, boards and weeklies alike.
   if (name === EVENTS_COMMAND) return handleEventsCommand(interaction, clan, t);
 
+  // /thanks and /split (lib/discordPointsCommands): clan points and splits, posted in the channel.
+  const points = await handlePointsCommand(interaction, clan, name, readSubcommand(interaction).options);
+  if (points) return points;
+
   // The clan-wide commands — no event needed, just the clan and who is asking.
   const clanHandler = CLAN_COMMANDS[name];
   if (clanHandler) {
@@ -1462,6 +1467,10 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
   // A role panel's button or dropdown (rp:…, lib/rolePanels).
   const panel = await handleRolePanelComponent(interaction, clan.clanId);
   if (panel) return panel;
+
+  // "Got my split" under a /split post (sp:…, lib/discordPointsCommands).
+  const split = await handleSplitButton(interaction, clan);
+  if (split) return split;
 
   // A clan-command share (cx:…). Reads only — a write sub is dropped to its read view so a button
   // can never move the coffer, however the custom_id was formed.
@@ -1534,8 +1543,8 @@ export async function handleAutocomplete(interaction: Interaction): Promise<Inte
     return autocompleteReply(clan ? await suggestGameGuides(clan.clanId, focused.value) : []);
   }
 
-  // /coffer add's donors: anyone on this clan's roster.
-  if (focused.name === 'donor' || focused.name === 'donor2' || focused.name === 'donor3') {
+  // /coffer add's donors, /thanks's who and /split's with: anyone on this clan's roster.
+  if (focused.name === 'donor' || focused.name === 'donor2' || focused.name === 'donor3' || focused.name === 'who' || (SPLIT_WITH_OPTIONS as readonly string[]).includes(focused.name)) {
     const clan = await getClanContext(interaction.guild_id ?? null);
     if (!clan) return autocompleteReply([]);
     const roster = await searchRosterPlayers(focused.value, clan.clanId);

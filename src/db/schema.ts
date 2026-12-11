@@ -7046,3 +7046,75 @@ export const clanPollVotes = pgTable('clan_poll_votes', {
   source: text('source').notNull(), // 'site' | 'discord' | 'pick'
   createdAt: text('created_at').default(utcNow).notNull(),
 }, (table) => [uniqueIndex('clan_poll_votes_unique').on(table.pollId, table.voterKey, table.optionId, table.source)]);
+
+// Rank-ups (lib/rankLadders, lib/rankLaddersDb). Per seat, small facts staff set or the review keeps:
+//   tick:<reqId>        '1'  a staff check ticked
+//   counter:<key>       '<n>' a clan counter
+//   rank:<ladderId>     '<rankId>' the rank held on a Discord ladder
+//   miss:<ladderId>     '<n>' reviews missed in a row on the keep rules
+//   away                '<iso>' on leave until then: keep rules aren't checked
+export const rankMarks = pgTable('rank_marks', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  seatId: integer('seat_id').notNull().references(() => clanMemberships.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  value: text('value').notNull(),
+  updatedById: integer('updated_by_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: text('updated_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('rank_marks_unique').on(table.clanId, table.seatId, table.key)]);
+
+// One review of one ladder, frozen when it ran: `entries` is JSON ReviewEntry[], and staff decisions
+// are written into it. One per ladder per review time.
+export const rankReviews = pgTable('rank_reviews', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  ladderId: text('ladder_id').notNull(),
+  reviewAt: text('review_at').notNull(),
+  entries: text('entries').notNull().default('[]'),
+  createdAt: text('created_at').default(utcNow).notNull(),
+}, (table) => [uniqueIndex('rank_reviews_unique').on(table.clanId, table.ladderId, table.reviewAt)]);
+
+// Clan points (lib/clanPoints, lib/clanPointsDb): one row per award. `ref` makes an automatic award
+// happen once (an event id, a week, a competition id); thanks use giver + week, staff a random id.
+// Ranks count the rows inside the clan's window; the lifetime total is every row.
+export const clanPoints = pgTable('clan_points', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  seatId: integer('seat_id').notNull().references(() => clanMemberships.id, { onDelete: 'cascade' }),
+  source: text('source').notNull(),
+  ref: text('ref').notNull(),
+  points: integer('points').notNull(),
+  giverSeatId: integer('giver_seat_id').references(() => clanMemberships.id, { onDelete: 'set null' }),
+  giverUserId: integer('giver_user_id').references(() => users.id, { onDelete: 'set null' }),
+  reason: text('reason'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('clan_points_once').on(t.clanId, t.seatId, t.source, t.ref),
+  index('clan_points_clan_created_idx').on(t.clanId, t.createdAt),
+  index('clan_points_seat_idx').on(t.seatId),
+]);
+
+// Splits (lib/clanPoints, lib/clanSplitsDb): a drop shared with the people who were there. 'open' is
+// a plugin-posted drop waiting for its dropper to say who shared it (pruned after two weeks), 'split'
+// has shares, 'skipped' the dropper said it wasn't a split. `value` is the whole drop in gp.
+export const clanSplits = pgTable('clan_splits', {
+  id: serial('id').primaryKey(),
+  clanId: integer('clan_id').notNull().references(() => clans.id, { onDelete: 'cascade' }),
+  seatId: integer('seat_id').notNull().references(() => clanMemberships.id, { onDelete: 'cascade' }),
+  item: text('item').notNull(),
+  itemId: integer('item_id'),
+  value: bigint('value', { mode: 'number' }).notNull(),
+  source: text('source').notNull(),
+  status: text('status').notNull().default('open'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  splitAt: timestamp('split_at', { withTimezone: true }),
+}, (t) => [index('clan_splits_clan_status_idx').on(t.clanId, t.status), index('clan_splits_seat_idx').on(t.seatId)]);
+
+// One person's share of a split; it counts once they confirm it.
+export const clanSplitShares = pgTable('clan_split_shares', {
+  id: serial('id').primaryKey(),
+  splitId: integer('split_id').notNull().references(() => clanSplits.id, { onDelete: 'cascade' }),
+  seatId: integer('seat_id').notNull().references(() => clanMemberships.id, { onDelete: 'cascade' }),
+  share: bigint('share', { mode: 'number' }).notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+}, (t) => [uniqueIndex('clan_split_shares_unique').on(t.splitId, t.seatId), index('clan_split_shares_seat_idx').on(t.seatId)]);

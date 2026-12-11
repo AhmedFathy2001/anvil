@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
+import { recordPluginDrop } from '@/lib/clanSplitsDb';
 import { clogSlotPostedRecently } from '@/lib/notifySeen';
 import { duplicateClogSlot, duplicateNotableDrop, itemKey } from '@/lib/notifyDedupe';
 import { claimWindow } from '@/lib/crossProcess';
@@ -251,6 +252,23 @@ export async function POST(request: Request) {
     facts = rest;
   }
   if (kind === 'drop') facts = await withHeldBefore(await withNotableFacts(facts, member?.accountId ?? null), member?.accountId ?? null);
+  // Splits (lib/clanSplitsDb): a drop worth the clan's split value waits on the dropper's "who shared
+  // it?". Only for a seat in THIS clan, on the main game (a Leagues or Deadman drop earns nothing
+  // here, as elsewhere); nothing is posted, and it never holds up the post.
+  if (kind === 'drop' && !mode && member && member.clanId === clan.id && facts && typeof facts === 'object' && Array.isArray((facts as { items?: unknown }).items)) {
+    const items = ((facts as { items: unknown[] }).items)
+      .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
+      .filter((i) => typeof i.name === 'string' && typeof i.id === 'number')
+      .slice(0, 10);
+    const seatId = member.clanMemberId;
+    after(async () => {
+      for (const i of items) {
+        await recordPluginDrop(clan.id, seatId, i.name as string, i.id as number, typeof i.qty === 'number' ? i.qty : 1).catch((err) =>
+          log.warn('notify.split-record-failed', { clanId: clan.id }, err),
+        );
+      }
+    });
+  }
   if (kind === 'pet') facts = await withPetRarity(withPetName(facts));
   // WHO POSTED IS THE TOKEN'S CHARACTER, for every kind: the `rsn` a body names is ignored and replaced
   // by the character the token resolved (its seat's name; else the poster lookup). A body name let a
