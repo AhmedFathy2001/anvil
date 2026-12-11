@@ -80,6 +80,41 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: '2026-12-04-fight-rules',
+    date: '2026-12-04',
+    title: 'Fight rules on tiles',
+    body: 'Tiles can ban food, potions, special attacks, spells or a specific item, or cap your gear’s value. Break a rule mid-fight and the plugin tells you straight away, so you can reset instead of finishing a run that won’t count.',
+    links: [{ label: 'How tiles work', href: '/guide/tiles' }],
+  },
+  {
+    id: '2026-12-04-toa-invocations',
+    date: '2026-12-04',
+    title: 'ToA invocation tiles',
+    body: 'A Tombs of Amascut tile can ask for specific invocations. Open your party’s Invocations tab before you enter and the plugin checks them for you; it reminds you in chat if you forget.',
+    audience: ['pluginUser'],
+  },
+  {
+    id: '2026-12-04-waves-delves',
+    date: '2026-12-04',
+    title: 'Wave and delve tiles',
+    body: 'Doom of Mokhaiotl delves, Fortis Colosseum, Inferno and Fight Caves can be tiles, judged at the depth the tile asks for. Food or a death after that depth doesn’t spoil it.',
+  },
+  {
+    id: '2026-12-04-tile-editor',
+    date: '2026-12-04',
+    title: 'A new tile editor',
+    body: 'One layout for every tile in a large window, with contests like Most and First to finish, and a classic side panel for quick edits.',
+    audience: ['clanStaff'],
+    links: [{ label: 'Your events', href: '/c/{clan}/admin/events', clan: { role: 'staff' } }],
+  },
+  {
+    id: '2026-12-04-streaks-gathering',
+    date: '2026-12-04',
+    title: 'Fairer streaks and gathering tiles',
+    body: 'Kills in a row now end if you leave the boss, not only if you die, and boss drops or raid chest loot no longer count as gathered items.',
+    audience: ['pluginUser'],
+  },
+  {
     id: '2026-11-18-easier-joining',
     date: '2026-11-18',
     title: 'Joining takes one page',
