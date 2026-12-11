@@ -143,6 +143,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
     frameOf,
     reel,
     bulkOf: npcSizes(replay, cache),
+    hasUi,
     layers: (hud, o) => {
       // A filled reel frame: the scene edge to edge, no recorded interface or mouse (they belong to the whole client).
       // Under a studio camera (o.own false) the recorded interface and mouse are left out; the click

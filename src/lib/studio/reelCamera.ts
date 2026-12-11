@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 
-import { cameraDistance, clientCamera, FOCAL_HEIGHT, viewFov, type Playback, type RecordedEye } from '@/lib/replay3d';
+import { cameraDistance, clientCamera, clientFrame, clientSize, FOCAL_HEIGHT, gameViews, viewFov, viewportIn, type Playback, type RecordedEye, type Replay3D } from '@/lib/replay3d';
 import type { CameraPose, Vec3 } from '@/lib/replay3d/camera';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
@@ -77,4 +77,18 @@ export function reelCamera(playback: Playback, renderer: ReplayRenderer): ReelCa
       return f ? reelPose(look(ms, aim), aim, f, aspect, r) : null;
     },
   };
+}
+
+const framing = new WeakMap<Replay3D, { hasUi: boolean; frameOf: (w: number, h: number) => ReturnType<typeof clientFrame> }>();
+
+/** A replay's recorded client fitted into a w×h frame (clientFrame), and whether it recorded the interface: worked out once per replay. */
+export function replayFraming(replay: Replay3D): { hasUi: boolean; frameOf: (w: number, h: number) => ReturnType<typeof clientFrame> } {
+  let f = framing.get(replay);
+  if (!f) {
+    const client = clientSize(replay.frames);
+    const viewport = viewportIn(client, gameViews(replay.frames)[0]);
+    f = { hasUi: replay.frames.some((fr) => fr[5] != null), frameOf: (w, h) => clientFrame(w, h, client, viewport) };
+    framing.set(replay, f);
+  }
+  return f;
 }

@@ -401,7 +401,8 @@ function EffectsSection(p: InspectorProps) {
   return (
     <Section title="Effects" icon="sparkle" aside={p.effects.length ? <span className="text-[11px] tabular-nums text-text-dim">{p.effects.length}</span> : null}>
       <div className="grid grid-cols-4 gap-1" role="group" aria-label="Add an effect at the playhead">
-        {ADD_ORDER.map((k) => (
+        {/* Bars only show on wide videos (studio/draw2d letterboxBar). */}
+        {ADD_ORDER.filter((k) => !(k === 'bars' && p.reel)).map((k) => (
           <button
             key={k}
             type="button"

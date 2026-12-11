@@ -178,12 +178,12 @@ export function reelPose(look: RecordedLook, aim: Vec3, follow: FollowState, asp
 }
 
 /**
- * Where the "Made with Anvil" mark sits for a segment: bottom right, top left while the player's own
- * interface fills the right side, and in a filled reel the corner farthest from the character (where
+ * Where the "Made with Anvil" mark sits for a segment: bottom right; with the player's whole interface
+ * drawn, 'view': the game view's own bottom right corner (above the chatbox, left of the side panel), and in a filled reel the corner farthest from the character (where
  * they are placed), never along the top under the compact interface. Ties keep bottom right.
  */
-export function markCorner(seg: Reframe & { camera: string; hud?: boolean }, aspect: number): MarkCorner {
-  if (!reelFills(seg, aspect)) return seg.camera === 'game' && seg.hud ? 'tl' : 'br';
+export function markCorner(seg: Reframe & { camera: string; hud?: boolean }, aspect: number): MarkCorner | 'view' {
+  if (!reelFills(seg, aspect)) return seg.camera === 'game' && seg.hud ? 'view' : 'br';
   const fx = Math.max(-REEL_FOCUS_MAX, Math.min(REEL_FOCUS_MAX, seg.focusX ?? 0));
   const fy = Math.max(-REEL_FOCUS_MAX, Math.min(REEL_FOCUS_MAX, seg.focusY ?? 0));
   const at = { x: 0.5 + fx, y: 0.5 + fy };
@@ -204,4 +204,11 @@ export function markCorner(seg: Reframe & { camera: string; hud?: boolean }, asp
     }
   }
   return best;
+}
+
+/** The game view's box to put the mark in (its bottom right), or null to leave the mark to the end card (the view is the whole client window, `client`, the interface over it). */
+export function markViewBox(view: { x: number; y: number; w: number; h: number }, client: { x: number; y: number; w: number; h: number }, out?: { w: number; h: number }): { x: number; y: number; w: number; h: number } | 'corner' | null {
+  // Black bars below the client (a tall video showing it whole): the frame's own corner, clear of it.
+  if (out && out.h - (client.y + client.h) > out.h * 0.08) return 'corner';
+  return view.w * view.h < client.w * client.h * 0.8 ? view : null;
 }

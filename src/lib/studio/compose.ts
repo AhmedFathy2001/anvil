@@ -13,14 +13,14 @@ import * as THREE from 'three';
 
 import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
 import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
-import { drawOverlay, outputLength, type Branding, type OverlayFonts } from '@/lib/replay3d/overlay';
+import { drawOverlay, hasEndCard, outputLength, type Branding, type MarkBox, type MarkCorner, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
 import type { ClientFrame } from '@/lib/replay3d/clientFrame';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
 import { pathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
-import { markCorner, reelFills } from './reel';
+import { markCorner, markViewBox, reelFills } from './reel';
 import { shotContext } from './shotContext';
 import type { ReelCamera } from './reelCamera';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
@@ -89,6 +89,21 @@ export function paintSegment(
 }
 
 /**
+ * Where the "Made with Anvil" mark goes over a segment (studio/reel markCorner): beside the player's
+ * whole interface, in the game view's bottom right corner, or left to the end card when the game view
+ * is the whole window (else bottom right after all, small as it is). The preview places it the same.
+ */
+export function markPlace(seg: Segment, src: Pick<StudioSource, 'frameOf' | 'hasUi'>, w: number, h: number, endCard: boolean): { markCorner: MarkCorner; markBox?: MarkBox | null } {
+  const corner = markCorner(seg, w / h);
+  if (corner !== 'view') return { markCorner: corner };
+  if (!src.hasUi) return { markCorner: 'br' };
+  const fr = src.frameOf(w, h);
+  const box = markViewBox(fr.view, fr.frame, { w, h });
+  if (box === 'corner') return { markCorner: 'br' };
+  return box || endCard ? { markCorner: 'br', markBox: box } : { markCorner: 'br' };
+}
+
+/**
  * The 2D half of a segment's picture: the rendered scene (`frame`, w×h) laid on through the frame
  * move and grade, then focus blur, captions, the look, flashes and sliding bars. The live viewport
  * draws the same pieces (the move as a CSS transform, the blur as a backdrop filter, the rest on its
@@ -115,6 +130,8 @@ export interface StudioSource {
   frameOf: (w: number, h: number) => ClientFrame;
   /** The filled reel camera (reel.ts): the player's view centred on their character. */
   reel: ReelCamera;
+  /** Whether the replay recorded the game interface. */
+  hasUi?: boolean;
   /** NPC sizes in tiles by key (big ones are kept from hiding the subject). */
   bulkOf?: (key: string) => number;
   /**
@@ -206,7 +223,7 @@ export function makeComposer(job: ComposeJob): Composer {
       if (blend && fromFrame) drawOutgoing(ctx, w, h, blend.kind, blend.p, fromFrame);
       if (t < body) drawVeil(ctx, w, h, veil.black, veil.white);
       // The branding runs on the whole output: title over the opening, the end card after the body.
-      drawOverlay(ctx, w, h, { t, clipMs: body, inMs: 0, branding: job.branding, fonts: job.fonts, markCorner: markCorner(seg, w / h) });
+      drawOverlay(ctx, w, h, { t, clipMs: body, inMs: 0, branding: job.branding, fonts: job.fonts, ...markPlace(seg, src, w, h, hasEndCard(job.branding)) });
     },
   };
 }

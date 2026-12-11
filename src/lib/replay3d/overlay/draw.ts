@@ -91,13 +91,20 @@ function goldGradient(ctx: Ctx2D, y0: number, y1: number): CanvasGradient {
 
 /** A frame corner: top or bottom, left or right. */
 export type MarkCorner = 'tl' | 'tr' | 'bl' | 'br';
+/** A box (frame pixels) the mark goes in the bottom right of instead (the game view beside the player's interface). */
+export interface MarkBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 
 /**
  * "Made with Anvil", small and see-through, in a corner: bottom right, or top left on tall frames (clear
  * of phone app UI) and when the player's interface fills the right side, unless a corner is given.
  */
-function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts, corner: MarkCorner): void {
-  if (alpha <= 0) return;
+function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts, corner: MarkCorner, box?: MarkBox | null): void {
+  if (alpha <= 0 || box === null) return;
   ctx.save();
   ctx.globalAlpha = alpha * 0.62;
   const pad = 16 * u;
@@ -110,10 +117,10 @@ function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: numb
   const bh = 25 * u;
   const left = corner === 'tl' || corner === 'bl';
   const top = corner === 'tl' || corner === 'tr';
-  const x = left ? pad : w - pad - bw;
-  // Tall frames keep clear of a phone app's own bars at the top and bottom.
+  // Tall frames keep clear of a phone app's own bars at the top and bottom; in a box, its bottom right.
   const edge = h > w ? pad * 2.6 : pad;
-  const y = top ? edge : h - edge - bh;
+  const x = box ? box.x + box.w - pad * 0.6 - bw : left ? pad : w - pad - bw;
+  const y = box ? box.y + box.h - pad * 0.6 - bh : top ? edge : h - edge - bh;
   ctx.fillStyle = 'rgba(16,13,12,0.55)';
   roundRect(ctx, x, y, bw, bh, bh / 2);
   ctx.fill();
@@ -128,8 +135,8 @@ function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: numb
 export const defaultMarkCorner = (w: number, h: number, interfaceShown?: boolean): MarkCorner => (h > w || interfaceShown ? 'tl' : 'br');
 
 /** Just the corner mark, at full strength (the studio's live preview, where no cards are drawn). */
-export function drawMark(ctx: Ctx2D, w: number, h: number, corner: MarkCorner, fonts?: OverlayFonts): void {
-  drawCornerMark(ctx, w, h, Math.min(w, h) / 720, 1, fonts ?? pageFonts(), corner);
+export function drawMark(ctx: Ctx2D, w: number, h: number, corner: MarkCorner, fonts?: OverlayFonts, box?: MarkBox | null): void {
+  drawCornerMark(ctx, w, h, Math.min(w, h) / 720, 1, fonts ?? pageFonts(), corner, box);
 }
 
 function drawTitleCard(ctx: Ctx2D, w: number, h: number, u: number, a: number, b: Branding, fonts: OverlayFonts): void {
@@ -272,6 +279,8 @@ export interface OverlayFrame {
   interfaceShown?: boolean;
   /** Where the corner mark goes (default: defaultMarkCorner). */
   markCorner?: MarkCorner;
+  /** Put the mark in the bottom right of this box instead; null: no mark over the picture (the end card carries it). */
+  markBox?: MarkBox | null;
 }
 
 /** Draws every branding layer for output time `f.t` on a w×h frame. */
@@ -283,7 +292,7 @@ export function drawOverlay(ctx: Ctx2D, w: number, h: number, f: OverlayFrame): 
     const m = momentAt(f.moments, f.inMs + ph.sceneMs);
     if (m) drawMoment(ctx, w, h, u, m.card, m.shown * (1 - ph.end) * (1 - ph.title), fonts);
   }
-  drawCornerMark(ctx, w, h, u, ph.mark, fonts, f.markCorner ?? defaultMarkCorner(w, h, f.interfaceShown));
+  drawCornerMark(ctx, w, h, u, ph.mark, fonts, f.markCorner ?? defaultMarkCorner(w, h, f.interfaceShown), f.markBox);
   drawTitleCard(ctx, w, h, u, ph.title, f.branding, fonts);
   drawEndCard(ctx, w, h, u, ph.end, f.branding, fonts);
 }

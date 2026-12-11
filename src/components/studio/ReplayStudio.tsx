@@ -15,9 +15,9 @@ import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type Effe
 import { thumbKey, thumbMoment, thumbShot, THUMB_H, THUMB_W } from '@/lib/studio/thumbs';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
-import { markCorner, reelFills, type Reframe } from '@/lib/studio/reel';
+import { markCorner, markViewBox, reelFills, type Reframe } from '@/lib/studio/reel';
 import { defaultSubject, subjectChoices } from '@/lib/studio/subjects';
-import { reelCamera, type ReelCamera } from '@/lib/studio/reelCamera';
+import { reelCamera, replayFraming, type ReelCamera } from '@/lib/studio/reelCamera';
 import type { SceneMarks } from '@/lib/studio/sources';
 import { npcSizes, shotContext } from '@/lib/studio/shotContext';
 import { getSoundPrefs } from '@/lib/replay3d/audio/prefs';
@@ -260,9 +260,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     segs: segs as readonly Segment[],
     lengths: lengths as readonly number[],
     stilling: false,
+    endOn: true,
   });
   useEffect(() => {
-    Object.assign(live.current, { seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
+    Object.assign(live.current, { endOn, seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
   });
 
   // ── Stills: clip thumbnails, and each clip's last frame for a blend out of it ─────────────────
@@ -581,7 +582,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           }
           drawVeil(ctx, w, h, m.black, m.white);
           // The corner mark, where the video puts it (studio/reel markCorner).
-          drawMark(ctx, w, h, markCorner(sg, ASPECT_RATIO[L.aspect]), fonts);
+          if (sc) {
+            const c = markCorner(sg, ASPECT_RATIO[L.aspect]);
+            const fr = replayFraming(sc.replay);
+            // As the video does (studio/compose markPlace): beside the whole interface, in the game view's corner (or on the end card only).
+            const cf = c === 'view' && fr.hasUi ? fr.frameOf(w, h) : null;
+            const spot = cf ? markViewBox(cf.view, cf.frame, { w, h }) : undefined;
+            const box = spot === 'corner' || (spot === null && !L.endOn) ? undefined : spot;
+            drawMark(ctx, w, h, c === 'view' ? 'br' : c, fonts, box);
+          }
         }
       }
     });
