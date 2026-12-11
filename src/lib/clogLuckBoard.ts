@@ -4,6 +4,7 @@ import { getSetting } from '@/lib/settings';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import npcDrops from '@/data/npcDrops.json'; // regenerate with `npm run data:drops`
 import { BOSSES } from '@/lib/constants';
+import { isSeparateFight } from '@/lib/separateFights';
 import { clogItemLabels, clogPageIndex, clogPageItems, clogPageNames } from '@/lib/clogDataset';
 import { getItemPrices } from '@/lib/itemPrices';
 import { LUCK_VALUE_FLOOR_SETTING_KEY, luckValueFloor, worthCounting } from '@/lib/luckWorth';
@@ -80,7 +81,13 @@ export function luckCandidates(raidOverrides?: unknown): LuckCandidate[] {
   const cacheKey = JSON.stringify(raidOverrides ?? null);
   if (candidateCache && candidateCacheKey === cacheKey) return candidateCache;
 
-  const drops = npcDrops as unknown as Record<string, DropEntry[]>;
+  // The awakened DT2 fights ("Duke Sucellus (awakened)") are left out. Their kill count is not on
+  // the hiscores this board reads, so as an uncountable route at three times the base rate they
+  // would take every DT2 unique off the board (UNACCOUNTED_RATIO below). The board keeps measuring
+  // DT2 uniques against the ordinary kill count, as it did before the wiki split the fights out.
+  const drops = Object.fromEntries(
+    Object.entries(npcDrops as unknown as Record<string, DropEntry[]>).filter(([source]) => !isSeparateFight(source)),
+  );
   // A drop table's key is a WIKI PAGE, and two of the ways it can differ from a hiscores boss label
   // are not real differences:
   //   "Yama#Contract"  — the same boss under a variant anchor, which the generator files separately

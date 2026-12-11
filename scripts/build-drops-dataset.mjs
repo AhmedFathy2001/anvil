@@ -52,11 +52,19 @@ const RAID_MODES = {
 };
 const CLOG_PATH = resolve(HERE, '../src/data/clog.json');
 
-// Anchors that name a separate, harder fight rather than the same monster somewhere else: its rows
-// are dropped from the kill table instead of merged into the base name (see the loop below).
+// Anchors that name a separate, harder fight rather than the same monster somewhere else. Those
+// rows get a source of their own instead of merging into the base name (see the loop below).
 // "Awakened" is the DT2 bosses' awakened mode; "Echo" covers the Leagues echo bosses, should the
 // wiki ever file them as variants of the regular boss page.
 const SEPARATE_FIGHT_ANCHORS = /^(awakened|echo)\b/i;
+
+// The source key for a separate fight, named the way the game's kill-count line and the site's
+// counters name it (constants COUNTER_TARGETS): "Duke Sucellus (awakened)", "Leviathan (awakened)".
+// The game drops the article there, so the key does too. A plain "(…)" suffix, not "#…": most
+// readers strip "#anchor" to fold a variant into its base, which is exactly what must not happen.
+function separateFightKey(page, anchor) {
+  return `${page.replace(/^the\s+/i, '')} (${anchor.toLowerCase()})`;
+}
 
 const WIKI_API = 'https://oldschool.runescape.wiki/api.php';
 const USER_AGENT = 'anvil-bingo drops dataset builder (contact: clan admin)';
@@ -234,7 +242,7 @@ async function main() {
   const dropTypeCounts = {};
   const raidRewards = {};
   let rateless = 0;
-  const separateFightRows = new Map(); // "Duke Sucellus#Awakened" → rows left out
+  const separateFightRows = new Map(); // "Duke Sucellus#Awakened" → rows filed under their own source
   const mergedVariantRows = new Map(); // "Abyssal demon#Catacombs of Kourend" → rows merged into the base
 
   for (const row of dropRows) {
@@ -302,23 +310,20 @@ async function main() {
     const isVariant = !!anchor && from.split('#')[0].trim() === page;
     // A HARDER FIGHT under the same name is not the same monster with a different address: the
     // Awakened Desert Treasure II bosses roll the same uniques three times as often (Duke Sucellus
-    // 1/720 → 1/240). Merged, the base key listed both rates, and every consumer that sums them or
-    // takes the best read the ordinary kill as far luckier than it is. Nothing asks for those
-    // fights by name (the client reports the plain boss, and awakened kills share its hiscores
-    // counter), so their rows are left out entirely rather than filed under a key: an anchored key
-    // would still fold back into the base for every reader that strips "#…".
-    if (isVariant && SEPARATE_FIGHT_ANCHORS.test(anchor)) {
-      separateFightRows.set(from, (separateFightRows.get(from) ?? 0) + 1);
-      continue;
-    }
-    if (isVariant) mergedVariantRows.set(from, (mergedVariantRows.get(from) ?? 0) + 1);
+    // 1/720 → 1/240) and keep their own kill count. Merged, the base key listed both rates, and
+    // every consumer that sums them or takes the best read the ordinary kill as far luckier than it
+    // is. So those rows are filed under their own source (separateFightKey) and the base keeps
+    // only the ordinary fight's rates.
+    const separate = isVariant && SEPARATE_FIGHT_ANCHORS.test(anchor);
+    if (separate) separateFightRows.set(from, (separateFightRows.get(from) ?? 0) + 1);
+    else if (isVariant) mergedVariantRows.set(from, (mergedVariantRows.get(from) ?? 0) + 1);
     const d = parseRarity(meta.Rarity);
     if (d == null) {
       rateless++;
       continue;
     }
     // A variant's guaranteed line goes to the anchored key alone; everything else to the base.
-    const source = isVariant && d === 1 ? `${page}#${anchor}` : page;
+    const source = separate ? separateFightKey(page, anchor) : isVariant && d === 1 ? `${page}#${anchor}` : page;
     // One entry per drop line, not per item: a monster often lists the same item twice (a common
     // small stack and a rare big one), and the rates differ. `r` (rolls) is only written when the
     // table is rolled more than once per kill, matching the dataset's existing shape.
@@ -376,7 +381,7 @@ async function main() {
   // Printed every run so a new same-name fight the wiki starts tagging shows up in the job log:
   // a new anchor in the merged list that is really a harder fight belongs in SEPARATE_FIGHT_ANCHORS.
   const fmt = (m) => [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => `${k} ×${n}`).join(', ');
-  if (separateFightRows.size) console.log(`Left out separate-fight rows: ${fmt(separateFightRows)}`);
+  if (separateFightRows.size) console.log(`Separate-fight rows under their own source: ${fmt(separateFightRows)}`);
   if (mergedVariantRows.size) console.log(`Merged variant rows into their base: ${fmt(mergedVariantRows)}`);
   if (topUnresolved.length) {
     console.log(`${unresolved.size} item names had no id on the wiki; most frequent:`);

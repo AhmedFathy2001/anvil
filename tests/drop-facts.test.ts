@@ -100,19 +100,31 @@ test('overrides: nothing configured is not an override of everything', () => {
   assert.deepEqual(parseGuaranteedOverrides(''), {});
 });
 
-// The wiki files the Awakened DT2 fights under the plain boss page, at three times the unique rate.
-// The refresh script leaves those rows out; merged, the ordinary kill listed each unique twice and
+// The wiki files the Awakened DT2 fights under the plain boss page, at three times the unique rate,
+// and they keep their own kill count. The refresh files them under their own source, named like the
+// game's count line ("Leviathan (awakened)"); merged, the ordinary kill listed each unique twice and
 // read as far luckier than it is (scripts/build-drops-dataset.mjs, SEPARATE_FIGHT_ANCHORS).
-test('the shipped kill table holds one rate per DT2 unique: the ordinary fight, not the awakened one', async () => {
+test('the shipped kill table keeps the awakened DT2 fights apart from the ordinary ones', async () => {
   const { default: npcDrops } = await import('../src/data/npcDrops.json');
   const drops = npcDrops as unknown as Record<string, { i: number; d: number }[]>;
   const virtus = [26241, 26243, 26245];
-  for (const boss of ['Duke Sucellus', 'The Leviathan', 'The Whisperer', 'Vardorvis']) {
+  const rateOf = (source: string, id: number) => (drops[source] ?? []).filter((e) => e.i === id).map((e) => e.d);
+  for (const [boss, awakened] of [
+    ['Duke Sucellus', 'Duke Sucellus (awakened)'],
+    ['The Leviathan', 'Leviathan (awakened)'],
+    ['The Whisperer', 'Whisperer (awakened)'],
+    ['Vardorvis', 'Vardorvis (awakened)'],
+  ]) {
     assert.ok(!Object.keys(drops).some((k) => k.startsWith(`${boss}#`)), `${boss} has no anchored key`);
     for (const id of virtus) {
-      const rates = (drops[boss] ?? []).filter((e) => e.i === id).map((e) => e.d);
-      assert.equal(rates.length, 1, `${boss} lists item ${id} once, got ${rates.join(', ')}`);
+      const base = rateOf(boss, id);
+      const hard = rateOf(awakened, id);
+      assert.equal(base.length, 1, `${boss} lists item ${id} once, got ${base.join(', ')}`);
+      assert.equal(hard.length, 1, `${awakened} lists item ${id} once, got ${hard.join(', ')}`);
+      assert.ok(Math.abs(base[0] / hard[0] - 3) < 0.01, `${awakened} rolls ${id} three times as often`);
     }
   }
-  assert.deepEqual(drops['Duke Sucellus'].filter((e) => e.i === 26241).map((e) => e.d), [2160]);
+  assert.deepEqual(rateOf('Duke Sucellus', 26241), [2160]);
+  assert.deepEqual(rateOf('Duke Sucellus (awakened)', 26241), [720]);
+  assert.deepEqual(rateOf('Duke Sucellus (awakened)', 28281), [240]); // Magus vestige
 });
