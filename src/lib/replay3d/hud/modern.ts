@@ -424,6 +424,9 @@ export function minimapKey(a: HudAssets, r: Rect, world: HudWorld): string {
   return parts.join('|');
 }
 
+/** Most places the last minimap or compass is kept for (a layout has two or three). */
+export const MAX_ENGINE_PLACES = 8;
+
 /** The last minimap and compass drawn at each place, by assets (each replay's own). */
 const engineMemo = new WeakMap<HudAssets, Map<string, { key: string; surface: Surface }>>();
 
@@ -433,7 +436,10 @@ function remembered(a: HudAssets, place: string, key: string, draw: () => Surfac
   const hit = m.get(place);
   if (hit && hit.key === key) return hit.surface;
   const surface = draw();
+  // One surface a place, and only the last few places (the rects come from the recording).
+  m.delete(place);
   m.set(place, { key, surface });
+  while (m.size > MAX_ENGINE_PLACES) m.delete(m.keys().next().value!);
   return surface;
 }
 

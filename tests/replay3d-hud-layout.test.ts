@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { GlyphFont, glyphCode } from '../src/lib/replay3d/hud/font.ts';
-import { minimapKey } from '../src/lib/replay3d/hud/modern.ts';
+import { drawEngineParts, MAX_ENGINE_PLACES, minimapKey } from '../src/lib/replay3d/hud/modern.ts';
 import { enlargeFactor, uiScalingStep, exactClips, flipFrame, guessMirrored, inScrollArea, inScrollColumns, itemInScrollArea, lineHeight, MISSING_QTY, scrollArea, scrollColumns, tiles } from '../src/lib/replay3d/hud/draw.ts';
 import { applyHudPatch, EMPTY_HUD, parseUiItems, steadyRebuilds, type SideItem } from '../src/lib/replay3d/hud/state.ts';
 import { shrunk } from '../src/lib/replay3d/hud/cursor.ts';
@@ -201,4 +201,14 @@ test('the minimap is drawn again only when what it shows changes', () => {
   const dot = { x: 3222 * 128, y: 3221 * 128, kind: 1 };
   assert.notEqual(at(3220 * 128 + 5, 3220 * 128 + 5, 0, [dot]), here, 'an npc in reach');
   assert.equal(at(3220 * 128 + 5, 3220 * 128 + 5, 0, [{ ...dot, x: 3400 * 128 }]), here, 'one out of reach is not drawn');
+});
+
+test('the remembered minimaps stay bounded however many places a recording gives', () => {
+  const a = { sprite: () => undefined, frames: () => null } as unknown as Parameters<typeof drawEngineParts>[0];
+  const world = { map: null, me: null, yaw: 0, dots: [] };
+  const first = drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface;
+  for (let i = 1; i <= MAX_ENGINE_PLACES * 4; i++) drawEngineParts(a, { x: i, y: 0, w: 4, h: 4 }, null, world);
+  assert.notEqual(drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface, first, 'the oldest place was let go');
+  const again = drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface;
+  assert.equal(drawEngineParts(a, { x: 0, y: 0, w: 4, h: 4 }, null, world)[0].surface, again, 'unchanged: the same surface');
 });
