@@ -8,10 +8,11 @@ import { useClanRelativePath } from '@/components/ClanLink';
 import { clanUrl } from '@/lib/clanFetch';
 import { revealHash } from '@/components/HashReveal';
 import { searchSettings, tabHref, type SettingsKind, type TabInfo } from '@/lib/eventSettingsTabs';
+import { useSettingsTab } from './SettingsTabs';
 
 /**
- * The one Settings page's section strip and search box (lib/eventSettingsTabs). The strip jumps to a
- * section and lights the one on screen. `/` focuses the search anywhere on
+ * The Settings sections list and search box (lib/eventSettingsTabs). The list picks which section
+ * shows (SettingsTabs). `/` focuses the search anywhere on
  * the page; arrows move, Enter opens, Esc closes. Opening a result goes to its tab and brings the
  * setting into view with a brief ring, so "where did it go" has an answer you can see.
  */
@@ -41,19 +42,9 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
   // Arriving with #setting (a search result, or a link from elsewhere) is components/HashReveal's job:
   // the admin layout mounts it, and it waits for the tab to stream in, scrolls and rings the setting.
 
-  // Which section is on screen, for the strip: the last one whose top has passed under the sticky bar.
-  const [current, setCurrent] = useState(tabs[0]?.key);
-  useEffect(() => {
-    const ids = tabs.map((t) => ({ key: t.key, el: document.getElementById(sectionId(eventId, t.key)) }));
-    const onScroll = () => {
-      let at = ids[0]?.key;
-      for (const { key, el } of ids) if (el && el.getBoundingClientRect().top < 260) at = key;
-      setCurrent(at);
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, [tabs, eventId]);
+  // Which section shows (SettingsTabs): the list picks it, a search result or link opens it.
+  const tabsCtx = useSettingsTab();
+  const current = tabsCtx?.active ?? tabs[0]?.key;
 
   function go(href: string) {
     setOpen(false);
@@ -71,9 +62,7 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
   }
 
   function jump(key: TabInfo['key']) {
-    const id = sectionId(eventId, key);
-    window.history.replaceState(null, '', `${window.location.pathname}#${id}`);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    tabsCtx?.select(key);
   }
 
   const searchBox = (wide: boolean) => (
@@ -166,7 +155,7 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
                 e.preventDefault();
                 jump(t.key);
               }}
-              aria-current={active ? 'location' : undefined}
+              aria-current={active ? 'page' : undefined}
               className={`relative whitespace-nowrap px-3 py-2.5 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center text-sm font-medium transition-colors ${active ? 'text-gold' : 'text-text-muted hover:text-foreground'}`}
             >
               {t.label}
@@ -193,7 +182,7 @@ export default function SettingsNav({ eventId, kind, tabs }: { eventId: number; 
                   e.preventDefault();
                   jump(t.key);
                 }}
-                aria-current={active ? 'location' : undefined}
+                aria-current={active ? 'page' : undefined}
                 className={`-ml-px border-l-2 py-1.5 pl-3 text-[13px] transition-colors ${active ? 'border-gold font-medium text-gold' : 'border-transparent text-text-muted hover:text-foreground'}`}
               >
                 {t.label}

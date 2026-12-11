@@ -2,6 +2,7 @@ import { tripEnabled } from '@/lib/serverInfo';
 import { notFound, redirect } from 'next/navigation';
 
 import { verifyUser } from '@/lib/auth';
+import { currentClan } from '@/lib/clanContext';
 import { getItemMapping } from '@/lib/osrsItems';
 import { setupOfUser } from '@/lib/tripSetups';
 import { cardOf } from '../cards';
@@ -25,8 +26,10 @@ export default async function SetupDetailPage({ params }: { params: Promise<{ id
   // Server component: Date.now() runs once per request.
   // eslint-disable-next-line react-hooks/purity
   const card = cardOf(row, byId, names, Date.now());
+  // Fills the clan column; the apex (no column width) keeps a reading width.
+  const clan = await currentClan();
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className={clan ? undefined : 'mx-auto max-w-4xl'}>
       <SetupDetailClient setup={card} names={names} />
     </div>
   );

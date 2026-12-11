@@ -23,7 +23,7 @@ export default async function EventChatModerationPage({ params }: { params: Prom
   if (!access?.staff) notFound();
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div>
       <EventPageHeader event={clientEvent(event)} apiPrefix={null} active="chat" title="Event chat moderation" access={access}>
         The chat players use in the Anvil plugin&apos;s Feed tab. Deleting, timeouts and bans here are the same ones mods use by
         right-clicking a line in the plugin, and every action goes in the clan&apos;s audit log.

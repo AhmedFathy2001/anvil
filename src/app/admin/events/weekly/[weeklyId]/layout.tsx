@@ -10,6 +10,9 @@ import { weeklyRailGroups } from '@/lib/eventRail';
 import AdminSidebar from '@/app/admin/_components/AdminSidebar';
 import { weeklyMetricLabel } from '@/lib/weeklyLabels';
 import ClanLink from '@/components/ClanLink';
+import { CompetitionTabs } from '@/components/weekly/CompetitionFeed';
+import { weeklyStaffTabs } from '@/lib/weeklyStaffTabs';
+import { verifyUser } from '@/lib/auth';
 import { creatorAway } from '@/lib/creatorGuard';
 import { idParam } from '@/lib/routeIds';
 
@@ -58,14 +61,19 @@ export default async function WeeklyLayout({
         : { label: 'Upcoming', cls: 'bg-blue-500/15 text-blue-400 border-blue-500/25' };
 
   const rail = weeklyRailGroups({ weeklyId: id, stage, counts, mode: comp.mode, hunt: hunt ? { hasStat: huntHasStat } : undefined });
+  // ONE TAB BAR, as an event has: the players' Standings and Feed, then the staff's pages
+  // (lib/weeklyStaffTabs). It replaces the workspace's own sidebar and its "Player view" link.
+  const staffTabs = await weeklyStaffTabs(id, await verifyUser());
 
   return (
     <div className="lg:flex lg:gap-6">
-      <AdminSidebar
-        scope="event"
-        groups={rail}
-        header={{ title: comp.title, subtitle: `${weeklyBadge(comp.type, comp.hunt)} · ${weeklyMetricLabel(comp.type, comp.metric)}` }}
-      />
+      {!staffTabs && (
+        <AdminSidebar
+          scope="event"
+          groups={rail}
+          header={{ title: comp.title, subtitle: `${weeklyBadge(comp.type, comp.hunt)}, ${weeklyMetricLabel(comp.type, comp.metric)}` }}
+        />
+      )}
       <div className="flex-1 min-w-0">
       <ClanLink
         href="/admin/events"
@@ -86,10 +94,11 @@ export default async function WeeklyLayout({
         <span className="bg-gold/15 text-gold px-2 py-0.5 rounded-full text-xs font-medium">
           {weeklyMetricLabel(comp.type, comp.metric)}
         </span>
-        <span>{enteredWord(counts.participants)}</span>
-        <span>·</span>
+        <span>{enteredWord(counts.participants)},</span>
         <span>{hunt ? `${counts.moving} with a drop` : `${counts.moving} scored`}</span>
       </div>
+
+      {staffTabs && <CompetitionTabs competitionId={id} active="staff" recap={stage === 'wrap'} staff={staffTabs} />}
 
       <EventLifecycleBar
         steps={steps}
