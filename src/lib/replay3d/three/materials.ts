@@ -16,6 +16,11 @@ export interface TextureArray {
   layerOf: TextureLayerOf;
   /** Texture ids loaded, in layer order (layer 0 is plain white). */
   ids: number[];
+  /**
+   * How far each layer's texture slides a client cycle (u, v; texture widths), as the client animates
+   * flowing textures (lava, water, flames): `animationSpeed` texels a cycle along `animationDirection`.
+   */
+  anims: Float32Array;
 }
 
 /**
@@ -48,6 +53,13 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
       data[o++] = opaque ? 0xff : (argb >>> 24) & 0xff;
     }
   });
+  const anims = new Float32Array((loaded.length + 1) * 2);
+  loaded.forEach(({ id }, i) => {
+    // The direction's unit step times the speed (texels a cycle), as RuneLite's GPU plugin slides it.
+    const [u, v] = textures.getAnimationUv(id);
+    anims[(i + 1) * 2] = u / TEXTURE_SIZE;
+    anims[(i + 1) * 2 + 1] = v / TEXTURE_SIZE;
+  });
   const texture = new THREE.DataArrayTexture(data, TEXTURE_SIZE, TEXTURE_SIZE, loaded.length + 1);
   texture.format = THREE.RGBAFormat;
   texture.type = THREE.UnsignedByteType;
@@ -56,7 +68,7 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.needsUpdate = true;
-  return { texture, layerOf: (id) => layers.get(id) ?? -1, ids: loaded.map((l) => l.id) };
+  return { texture, layerOf: (id) => layers.get(id) ?? -1, ids: loaded.map((l) => l.id), anims };
 }
 
 /**
@@ -85,6 +97,9 @@ const LOC_PRIORITY_DEPTH_STEP = 0.0015;
 
 const vertexShader = /* glsl */ `
   in float texLayer;
+  // Each layer's slide a cycle (TextureArray.anims, one texel a layer), and the client cycle now.
+  uniform sampler2D texAnim;
+  uniform float cycle;
   in float alpha;
   in float prio;
   in float cull;
@@ -101,6 +116,7 @@ const vertexShader = /* glsl */ `
     vWorld = (modelMatrix * vec4(position, 1.0)).xz;
     vColor = color;
     vUv = uv;
+    if (texLayer > 0.5) vUv += fract(texelFetch(texAnim, ivec2(int(texLayer + 0.5), 0), 0).xy * cycle);
     vLayer = texLayer;
     vAlpha = alpha;
     vCull = cull;
@@ -201,6 +217,9 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     fogColor: { value: new THREE.Color(0, 0, 0) },
     // The recorded brightness against the 0.8 the colours were built at (culling.ts sets it).
     gamma: { value: 1.0 },
+    // Flowing textures: each layer's slide a cycle, and the client cycle (CullingState.cycle).
+    texAnim: { value: animTexture(textures.anims) },
+    cycle: { value: 0 },
   };
   const make = (transparent: boolean, actor: boolean, decal = false) => {
     const m = new THREE.ShaderMaterial({
@@ -241,6 +260,19 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     actorOpaque: make(false, true),
     actorAlpha: make(true, true),
   };
+}
+
+/** The layers' slides as a one-row float texture the vertex shader reads (any number of layers). */
+function animTexture(anims: Float32Array): THREE.DataTexture {
+  const n = Math.max(1, anims.length >> 1);
+  const data = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    data[i * 4] = anims[i * 2] ?? 0;
+    data[i * 4 + 1] = anims[i * 2 + 1] ?? 0;
+  }
+  const t = new THREE.DataTexture(data, n, 1, THREE.RGBAFormat, THREE.FloatType);
+  t.needsUpdate = true;
+  return t;
 }
 
 function overFloor(m: THREE.ShaderMaterial): THREE.ShaderMaterial {

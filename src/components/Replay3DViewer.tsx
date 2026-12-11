@@ -363,7 +363,7 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null);
+      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {
@@ -642,7 +642,7 @@ export default function Replay3DViewer({
             if (fresh.some((f) => f[5] != null)) {
               // The interface's items, sprites and models: fetched again only when something new shows.
               const hn = hud?.hudNeeds(fresh);
-              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
+              const fresh2 = hn ? [...hn.objIds.map((id) => `i${id}`), ...hn.spriteIds.map((id) => `p${id}`), `m${JSON.stringify(hn.models)}`, ...(hn.pin ? ['pin'] : [])].filter((k) => !seen.has(k) && (seen.add(k), true)) : null;
               if (!fresh2 || fresh2.length) await lib.prefetchHud(cache, fresh, { signal: abort.signal, looks: next.looks });
             }
           }

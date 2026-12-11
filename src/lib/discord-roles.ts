@@ -28,6 +28,8 @@ import { findRosterSeat, updateAccountOfSeat } from '@/lib/roster';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { and, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { log } from '@/lib/logger';
+import { earnedRoleIds, EARNED_ROLES_KEY, parseEarnedRoles } from '@/lib/earnedRoles';
+import { NICK_KEEP_ALLOWED_KEY, NICK_KEEP_KEY, nickKeepAllowed, parseNickKeep, shouldWriteNick } from '@/lib/nickKeep';
 import { normalizeRsn } from '@/lib/auth';
 import {
   countSeatsNotLinked,
@@ -1175,6 +1177,7 @@ export async function anvilManagedRoleIds(
   for (const r of cfg.rankRules) if (r.roleId) ids.add(r.roleId);
   const playerRole = (await getSetting(clanId, 'discord_bingo_role_id'))?.trim();
   if (playerRole) ids.add(playerRole);
+  for (const id of earnedRoleIds(parseEarnedRoles(await getSetting(clanId, EARNED_ROLES_KEY)))) ids.add(id);
   // clan-scope: this clan -- team roles of events this clan hosts (events.clanId = clanId).
   const teamRoles = await db
     .select({ roleId: teams.discordRoleId })
@@ -1448,6 +1451,12 @@ export async function syncRolesForClanMember(
     }
   }
 
+  // Earned roles (lib/earnedRoles): account type, verified, supporter, streak, recent win. Loaded
+  // lazily: earnedRolesDb reads streaks and supporter state, which this module needs nowhere else.
+  const { earnedRolePlan } = await import('@/lib/earnedRolesDb');
+  const earned = await earnedRolePlan(member.clanId, member.id, discordUserId, safeRoleIds);
+  earned.give.forEach((id) => target.add(id));
+
   // The set of roles we're allowed to touch on this user. Anything outside this
   // set (moderator role assigned manually, server-booster role, @everyone, …) is
   // left untouched.
@@ -1456,6 +1465,7 @@ export async function syncRolesForClanMember(
     ...resolvedGuests,
     ...managedRankRoleIds,
     ...ruleManaged,
+    ...earned.managed,
   ]);
   // A kept rule role is never taken back, even when another source manages the same role.
   for (const r of cfg.rankRules) if (r.keep && r.roleId && target.has(r.roleId)) managed.delete(r.roleId);
@@ -1499,7 +1509,7 @@ export async function syncRolesForClanMember(
   // Discord error (e.g. guild owner / outranked bot).
   let nickSet: string | undefined;
   const currentNick = currentMember.nick?.trim() || '';
-  if (!skipNickname && cfg.setNicknameOnLink && (cfg.overwriteNickname || !currentNick)) {
+  if (!skipNickname && cfg.setNicknameOnLink) {
     // clan-scope: this clan -- the member's own clan (the seat this sync is for).
     const accounts = await db
       .select({ rsn: clanRoster.rsn, isPrimary: clanRoster.isPrimary, kind: clanRoster.kind, clanId: clanRoster.clanId })
@@ -1523,7 +1533,21 @@ export async function syncRolesForClanMember(
     const rsns = orderNicknameAccounts(accounts, member.clanId).map((a) => a.rsn);
     if (rsns.length === 0 && member.rsn) rsns.push(member.rsn);
     const desired = buildLinkedNickname(rsns);
-    if (desired && desired !== currentNick && (await setGuildMemberNick(cfg, discordUserId, desired))) {
+    // A member keeping their own nickname is left alone (lib/nickKeep); a nickname that is only
+    // their names is rewritten even in fill-blanks mode, so a new primary reaches it.
+    const [keepRaw, allowedRaw] = await Promise.all([
+      getSetting(member.clanId, NICK_KEEP_KEY),
+      getSetting(member.clanId, NICK_KEEP_ALLOWED_KEY),
+    ]);
+    const write = shouldWriteNick({
+      current: currentNick,
+      desired,
+      rsns,
+      overwrite: cfg.overwriteNickname,
+      keeping: parseNickKeep(keepRaw).includes(discordUserId),
+      keepAllowed: nickKeepAllowed(allowedRaw),
+    });
+    if (write && desired && (await setGuildMemberNick(cfg, discordUserId, desired))) {
       nickSet = desired;
     }
   }

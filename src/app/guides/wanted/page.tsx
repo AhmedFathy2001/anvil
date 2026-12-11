@@ -12,7 +12,7 @@ export default async function WantedPage() {
   const clan = await currentClan();
   const user = await verifyUser();
   const [open, filled, guides, curate] = await Promise.all([listWanted(), listWanted({ status: 'filled', limit: 10 }), publicGuides(clan?.id ?? null), user ? canCurateUser(user.userId) : Promise.resolve(false)]);
-  return (
+  const board = (
     <WantedBoard
       open={open}
       filled={filled}
@@ -21,4 +21,6 @@ export default async function WantedPage() {
       canCurate={curate}
     />
   );
+  // Fills the clan column; the apex (no column width) keeps a reading width.
+  return clan ? board : <div className="mx-auto max-w-4xl">{board}</div>;
 }

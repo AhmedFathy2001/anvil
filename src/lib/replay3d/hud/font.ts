@@ -17,8 +17,13 @@ const CP1252: Record<number, number> = {
   0x0153: 0x9c, 0x017e: 0x9e, 0x0178: 0x9f,
 };
 
-/** A character's glyph in a font (a dash in a message is the font's dash, not a blank). */
+/**
+ * A character's glyph in a font (a dash in a message is the font's dash, not a blank). A no-break
+ * space (the game puts one in player names, "RIP\u00a0Base") is the space: the fonts' own slot for it
+ * is empty and takes no room, so it would run the words together.
+ */
 export function glyphCode(c: number): number {
+  if (c === 0xa0) return 0x20;
   return c < 256 ? c : (CP1252[c] ?? 0x3f);
 }
 
@@ -65,7 +70,6 @@ export class GlyphFont {
     }
     const space = Math.max(3, this.advances[0x69] + 1 /* 'i' */);
     this.advances[32] = space;
-    this.advances[160] = space;
     const cap = glyphs[0x41]; // 'A'
     return cap && cap.height ? cap.offsetY + cap.height : (glyphs[0]?.canvasHeight ?? 12) - 2;
   }

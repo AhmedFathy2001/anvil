@@ -107,7 +107,19 @@ export async function seedPlatformRoot(userId: number, discordId: string): Promi
 
 export async function completeDiscordLogin(
   discordUser: DiscordUser,
-  opts: { returnTo: string; returnHost?: string; request: Request; clearCookies?: string[]; analyticsSid?: string | null },
+  opts: {
+    returnTo: string;
+    returnHost?: string;
+    request: Request;
+    clearCookies?: string[];
+    analyticsSid?: string | null;
+    /**
+     * Signing in from the Discord Activity (lib/discordActivity): answer with this JSON instead of a
+     * redirect, and set the session for the Activity's own frame (SameSite=None, Partitioned, no
+     * domain), since inside Discord the site is served from Discord's proxy host.
+     */
+    activity?: { body: Record<string, unknown> };
+  },
 ): Promise<NextResponse> {
   const { returnTo, returnHost, request, clearCookies = [] } = opts;
   const nowIso = new Date().toISOString();
@@ -122,6 +134,7 @@ export async function completeDiscordLogin(
   // Same origin and cookie domain as the success path: a cookie set with a domain is only cleared
   // by a delete carrying that same domain, so omitting it here would leave the state cookies behind.
   const refuseBanned = (): NextResponse => {
+    if (opts.activity) return NextResponse.json({ error: 'banned' }, { status: 403 });
     const bannedOrigin = returnHost ? originForHost(returnHost) : publicOrigin(request);
     const bannedDomain = sessionCookieDomain();
     const banned = NextResponse.redirect(new URL('/login?error=banned', bannedOrigin));
@@ -360,6 +373,11 @@ export async function completeDiscordLogin(
 
   // Back to the clan they started from. `returnHost` has already been resolved against the clans
   // table by the caller, so it is a host we produced rather than one a query parameter asked for.
+  if (opts.activity) {
+    const res = NextResponse.json({ ...opts.activity.body, firstLogin: isNewUser });
+    res.cookies.set(SESSION_COOKIE, token, { httpOnly: true, sameSite: 'none', secure: true, partitioned: true, path: '/', maxAge: SESSION_TTL_SECONDS });
+    return res;
+  }
   const origin = returnHost ? originForHost(returnHost) : publicOrigin(request);
   const res = NextResponse.redirect(new URL(destination, origin));
 

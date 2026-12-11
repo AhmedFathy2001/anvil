@@ -30,6 +30,9 @@ import PlainSetting from '@/components/PlainSetting';
 import RoleSetting from '@/components/RoleSetting';
 import DiscordCommandToggles from '@/components/DiscordCommandToggles';
 import RankRulesPanel from '@/components/RankRulesPanel';
+import RolePanelsPanel from '@/components/RolePanelsPanel';
+import EarnedRolesPanel from '@/components/EarnedRolesPanel';
+import NickKeepAdmin from '@/components/NickKeepAdmin';
 import { creatorHidesDiscordSection } from '@/lib/creatorSpaces';
 
 function Field({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
@@ -342,6 +345,7 @@ export default function DiscordSettings({
                 Give linked members their rank and default roles, and optionally set nicknames to their in-game name.
               </Field>
               <DiscordRoleSyncSettings notLinked={notLinkedForRoles} unconfirmedLinks={unconfirmedLinks} />
+              <NickKeepAdmin />
               <div>
                 <p className="font-medium mb-1">Roles the sync gives out</p>
                 <DiscordAssignedRoles />
@@ -356,6 +360,14 @@ export default function DiscordSettings({
             </div>
           </>
         )}
+      </FoldSection>
+
+      <FoldSection id="discord-role-panels" sprite="emblem" title="Role panels" summary="Posts with buttons that let members pick their own roles: pings, region, account type.">
+        <RolePanelsPanel />
+      </FoldSection>
+
+      <FoldSection id="discord-earned-roles" sprite="emblem" title="Earned roles" summary="Roles Anvil gives by itself: account type, verified, supporter, streak, event winner.">
+        <EarnedRolesPanel />
       </FoldSection>
 
       <FoldSection id="discord-team-channels" sprite="emblem" title="Team channels" summary="A private channel for each team during an event.">

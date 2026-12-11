@@ -292,7 +292,7 @@ export default async function ProfilePage({
     : null;
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div>
       <LegacyAnchors />
       <div className="flex items-center gap-3 flex-wrap mb-4">
         <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2.5">

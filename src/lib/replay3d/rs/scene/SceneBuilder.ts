@@ -52,6 +52,11 @@ export class SceneBuilder {
      * (loadEmptyTerrain), after the copied ones, so the floor at its edges meets its neighbours.
      */
     instanceChunks: { baseX: number; baseY: number; empty(level: number, cx: number, cy: number): boolean } | null = null;
+    /**
+     * Locs to keep as entities (not merged models) whatever they are: ones a replay replaces mid-play
+     * (scene tile coordinates). See three/sceneMesh.ts.
+     */
+    keepApart?: (level: number, tileX: number, tileY: number, type: number) => boolean;
 
     constructor(
         readonly cacheInfo: CacheInfo,
@@ -535,7 +540,8 @@ export class SceneBuilder {
         const isEntity =
             seqId !== -1 ||
             locType.transforms !== undefined ||
-            locLoadType === LocLoadType.NO_MODELS;
+            locLoadType === LocLoadType.NO_MODELS ||
+            this.keepApart?.(level, tileX, tileY, type) === true;
 
         if (type === LocModelType.FLOOR_DECORATION) {
             let entity: Entity | undefined;

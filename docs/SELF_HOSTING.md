@@ -218,8 +218,9 @@ open or close, and queued Discord posts never send.
 | `/api/cron/flush-notifications` | every minute | Drains queued Discord webhook posts. |
 | `/api/cron/backup` | daily | Off-box DB backup. No-op (200) unless `S3_BACKUP_BUCKET` is configured. |
 | `/api/cron/discord-commands` | daily and after deploy | Reconcile the bot's slash-command tree with this build. |
+| `/api/cron/role-sync` | daily | Discord role sync for every clan with it on, so roles that run out (event winner, streak) come off. Answers at once and runs in the background. |
 
-All five require `Authorization: Bearer $CRON_SECRET`, and all five **fail with 500 in
+All six require `Authorization: Bearer $CRON_SECRET`, and all six **fail with 500 in
 production if `CRON_SECRET` is unset**.
 
 A plain crontab on the box is fine (`crontab -e`):
@@ -233,6 +234,7 @@ SITE=https://bingo.yourclan.com
 *   * * * * curl -fsS -m 60  -H "Authorization: Bearer $CRON_SECRET" $SITE/api/cron/flush-notifications > /dev/null
 17  4 * * * curl -fsS -m 600 -H "Authorization: Bearer $CRON_SECRET" $SITE/api/cron/backup  > /dev/null
 40  4 * * * curl -fsS -m 60  -H "Authorization: Bearer $CRON_SECRET" $SITE/api/cron/discord-commands > /dev/null
+35  5 * * * curl -fsS -m 60  -H "Authorization: Bearer $CRON_SECRET" $SITE/api/cron/role-sync > /dev/null
 ```
 
 Any scheduler works — systemd timers, GitHub Actions, a Kubernetes CronJob, an uptime

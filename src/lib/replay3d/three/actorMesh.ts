@@ -56,6 +56,10 @@ interface Pass {
   faces: Uint32Array;
   /** The corner's alpha when drawn from the base model (textured faces keep theirs). */
   textured: Uint8Array;
+  /** The see-through pass (blended); the solid one draws a face or leaves it out. */
+  blend: boolean;
+  /** Each corner's alpha as built (what a pose without face alphas goes back to). */
+  base: Float32Array;
 }
 
 export interface ActorMeshResources {
@@ -167,7 +171,8 @@ export class ActorMesh {
       mesh.frustumCulled = false;
       mesh.onBeforeRender = setActorAnchor;
       this.object.add(mesh);
-      this.passes.push({ mesh, verts: Uint32Array.from(p.verts), faces: Uint32Array.from(p.faces), textured: Uint8Array.from(p.textured) });
+      const base = Float32Array.from((g.getAttribute('alpha') as THREE.BufferAttribute).array as Float32Array);
+      this.passes.push({ mesh, verts: Uint32Array.from(p.verts), faces: Uint32Array.from(p.faces), textured: Uint8Array.from(p.textured), blend: order === 1, base });
     }
   }
 
@@ -210,16 +215,32 @@ export class ActorMesh {
         arr[o + 2] = -p.vz[v] * S;
       }
       pos.needsUpdate = true;
-      if (p.faceAlphas && this.seeThrough) {
-        const al = pass.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute;
-        const a = al.array as Float32Array;
-        for (let c = 0; c < verts.length; c++) {
+    }
+    this.fade(p.faceAlphas);
+  }
+
+  /** The face alphas last written (undefined: the model's own). */
+  private alphas: Int8Array | undefined;
+
+  /**
+   * Fades faces as a frame says (an animation that fades its actor out, as a Lizardman shaman's
+   * jump does once it is high up). Spot animations blend every face; an actor's solid faces are
+   * drawn or left out (cleared past half way), its see-through ones blend.
+   */
+  private fade(alphas: Int8Array | undefined): void {
+    if (alphas === this.alphas) return;
+    this.alphas = alphas;
+    for (const pass of this.passes) {
+      const al = pass.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute;
+      const a = al.array as Float32Array;
+      if (!alphas) a.set(pass.base);
+      else
+        for (let c = 0; c < pass.verts.length; c++) {
           if (pass.textured[c]) continue;
-          const t = p.faceAlphas[pass.faces[c]] & 0xff;
-          a[c] = (0xff - t) / 255;
+          const v = (0xff - (alphas[pass.faces[c]] & 0xff)) / 255;
+          a[c] = this.seeThrough || pass.blend ? v : v < 0.5 ? 0 : 1;
         }
-        al.needsUpdate = true;
-      }
+      al.needsUpdate = true;
     }
   }
 

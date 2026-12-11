@@ -11,14 +11,14 @@ import type { ContourGroundInfo } from '../rs/config/loctype/LocModelLoader';
 import { iconModel, iconSpec } from '../hud/itemIcon';
 import { Model } from '../rs/model/Model';
 import { LocEntity } from '../rs/scene/entity/LocEntity';
-import type { DynamicLoc, GroundItem } from '../planner';
+import { parseDynamicLocs, type DynamicLoc, type GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
 import { LEVELLED } from './culling';
-import { mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
+import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
-/** `frame`: the frame of its own animation to pose it in (-1 for its resting model). */
-export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1): THREE.Group | null {
+/** `frame`: the frame of its animation to pose it in (-1 for its resting model); `seq`: that animation, when not its own. */
+export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1, seq?: number): THREE.Group | null {
   const built = renderer.builtScene;
   if (!built) return null;
   const { scene, bounds } = built;
@@ -58,8 +58,9 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   };
   let model;
   try {
-    const seq = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
-    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? seq : -1, frame, contour);
+    const own = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
+    const anim = seq !== undefined && seq >= 0 ? seq : own;
+    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? anim : -1, frame, contour);
   } catch {
     // Its animation's frames not fetched: at rest.
     if (frame >= 0) return dynamicLocObject(cache, renderer, l, -1);
@@ -170,13 +171,17 @@ export class MapLocAnimator {
     this.group.userData[LEVELLED] = true;
   }
 
-  update(ms: number): void {
+  /** `taken`: the slots (locSlotKey) a loc that came mid-play stands in now; the map's loc there is gone. */
+  update(ms: number, taken?: ReadonlySet<string>): void {
     const { animated, bounds } = this.built;
     animated.forEach((a, i) => {
       const e = a.entity;
-      const tm = this.timing(e.seqId);
-      const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
-      const frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
+      let frame = GONE;
+      if (!a.slot || !taken?.has(a.slot)) {
+        const tm = e.seqId >= 0 ? this.timing(e.seqId) : undefined;
+        const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
+        frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
+      }
       const s = this.shown[i];
       if (s.frame === frame) return;
       if (s.g) {
@@ -184,7 +189,7 @@ export class MapLocAnimator {
         if (this.posed.get(`${i},${s.frame}`) !== s.g) disposeGroup(s.g);
       }
       s.frame = frame;
-      s.g = this.pose(a, i, frame);
+      s.g = frame === GONE ? null : this.pose(a, i, frame);
       if (s.g) this.group.add(s.g);
     });
   }
@@ -232,6 +237,43 @@ function disposeGroup(g: THREE.Object3D): void {
   g.traverse((o) => {
     if (o instanceof THREE.Mesh) o.geometry.dispose();
   });
+}
+
+/** MapLocAnimator: a map loc replaced by one that came mid-play, not drawn. */
+const GONE = -3;
+
+/**
+ * The slot (sceneMesh locSlotKey) a recorded loc takes: its south-west tile (locOrigin, by the size
+ * its type gives it), plane and layer.
+ */
+export function dynamicLocSlot(cache: ReplayCache, l: DynamicLoc): string {
+  let sx = 1;
+  let sy = 1;
+  try {
+    const t = cache.locTypes.load(l.id);
+    [sx, sy] = l.rotation === 1 || l.rotation === 3 ? [t.sizeY, t.sizeX] : [t.sizeX, t.sizeY];
+  } catch {
+    // Unknown: as a 1x1.
+  }
+  const [x, y] = locOrigin(l, sx, sy);
+  return locSlotKey(l.plane, x, y, l.type);
+}
+
+/** Every slot the replay's recorded locs take at some tick (what buildSceneGeometry keeps apart). */
+export function replacedSlots(cache: ReplayCache, frames: readonly (readonly unknown[])[]): Set<string> {
+  const seen = new Set<string>();
+  const out = new Set<string>();
+  for (const f of frames) {
+    const ui = f[5] as { dl?: unknown } | null | undefined;
+    if (!ui || typeof ui !== 'object' || !('dl' in ui)) continue;
+    for (const l of parseDynamicLocs(ui.dl)) {
+      const k = dynamicLocKey(l);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.add(dynamicLocSlot(cache, l));
+    }
+  }
+  return out;
 }
 
 /** Posed models MapLocAnimator keeps (beyond it, poses are built again when they come round). */

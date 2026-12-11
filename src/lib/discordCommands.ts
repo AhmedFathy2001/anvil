@@ -18,7 +18,9 @@
 //     what the invoker's site role is — the board is already visible to every member on the web.
 //     Unrevealed boards are the one exception and stay hidden here too.
 
+import { handleRolePanelComponent } from '@/lib/rolePanelsDb';
 import { publicRaceLabels } from '@/lib/raceHideAheadDb';
+import { activityOn, isLaunchButton, launchRow, parseScreen, rememberScreen } from '@/lib/discordActivity';
 import { getSetting } from '@/lib/settings';
 import { COMMANDS_OFF_KEY, parseCommandsOff } from '@/lib/discordCommandToggles';
 import { db } from '@/db';
@@ -1098,6 +1100,9 @@ function eventsCardReply(card: EventsCard, items: readonly ActiveItem[], t: Disc
   const pick = pickRow(items, t.events.pickPlaceholder, card.key);
   if (pick) rows.push(pick);
   if (card.kind === 'e') rows.push(...viewRows(card.key, card.view, viewLabels(t)));
+  // Open the board in the call, for everyone there (lib/discordActivity). Only when the app has Activities on.
+  const picked = parseEventKey(card.key);
+  if (activityOn() && picked && rows.length < 5) rows.push(launchRow(picked.kind === 'e' ? { kind: 'event', id: picked.id } : { kind: 'weekly', id: picked.id }));
   if ('text' in card.result) {
     return { type: CALLBACK_TYPE.CHANNEL_MESSAGE, data: { content: card.result.text, flags: 1 << 6, components: rows } };
   }
@@ -1433,6 +1438,15 @@ export async function handleCommand(interaction: Interaction): Promise<Interacti
  * outcome than Sven reading English for one message.
  */
 export async function handleComponent(interaction: Interaction): Promise<InteractionResponse> {
+  // A launch button (act:…, lib/discordActivity): open the Activity on the screen it names. Only where
+  // the Activity can run: a server, with Activities switched on for the app.
+  const launch = parseScreen(interaction.data?.custom_id ?? '');
+  if (launch && isLaunchButton(interaction.data?.custom_id ?? '')) {
+    const who = invokerId(interaction);
+    if (who) await rememberScreen(who, launch).catch(() => null);
+    return { type: CALLBACK_TYPE.LAUNCH_ACTIVITY };
+  }
+
   // /events' menu and buttons: their own ids, their own language rules.
   const events = await handleEventsComponent(interaction);
   if (events) return events;
@@ -1444,6 +1458,10 @@ export async function handleComponent(interaction: Interaction): Promise<Interac
   const { clan, t, locale: dictLocale } = base;
 
   const customId = interaction.data?.custom_id ?? '';
+
+  // A role panel's button or dropdown (rp:…, lib/rolePanels).
+  const panel = await handleRolePanelComponent(interaction, clan.clanId);
+  if (panel) return panel;
 
   // A clan-command share (cx:…). Reads only — a write sub is dropped to its read view so a button
   // can never move the coffer, however the custom_id was formed.

@@ -38,6 +38,8 @@ export interface CullingState {
    * corner) and the game's "Hide roofs" setting, for the levels drawn (roofs.ts). Unset: every level.
    */
   roofs?: { plane: number; tile: readonly [number, number]; hidden: boolean } | null;
+  /** The client cycle (20 ms) shown, which flowing textures slide by (materials.ts). */
+  cycle?: number;
 }
 
 /** Marks a group whose children carry `userData.level` (their minLevel): hidden above the draw level. */
@@ -92,6 +94,7 @@ export function createCuller(opts: {
     mats.opaque.uniforms.fog.value.set(f.x, f.z, d - Math.max(0.01, opts.state.fog ?? FOG_TILES), d);
     // The client's palette is pow(colour, brightness): the scene's colours, built at 0.8, raised again.
     mats.opaque.uniforms.gamma.value = Math.max(0.6, Math.min(0.9, opts.state.brightness ?? 0.8)) / 0.8;
+    mats.opaque.uniforms.cycle.value = opts.state.cycle ?? 0;
     const bg = scene.background instanceof THREE.Color ? scene.background : null;
     if (bg) mats.opaque.uniforms.fogColor.value.copy(bg);
     const top = levelsDrawn(camera, map, opts.state.roofs);

@@ -49,7 +49,7 @@ export default function FeaturesClient({ initial }: { initial: { key: FeatureKey
   }
 
   return (
-    <div className="max-w-3xl">
+    <div>
       {error && <p className="text-sm text-red-400 mb-4">{error}</p>}
 
       <div className="space-y-5">

@@ -73,11 +73,11 @@ export default async function CreatorDashboard({
   const full = new Set(seatRows ? rows.filter((e) => eventIsFull(clanPlan, seatRows, e.id)).map((e) => e.id) : []);
 
   return (
-    <div className="max-w-4xl">
+    <div>
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <h1 className="display text-3xl font-semibold sm:text-4xl">Your events</h1>
         <ClanLink
-          href="/admin/events/first"
+          href="/admin/events/new"
           className="rounded-xl bg-gold px-5 py-3 text-base font-semibold text-brown-dark transition-colors hover:bg-gold-light"
         >
           + New event
@@ -88,7 +88,7 @@ export default async function CreatorDashboard({
         <div className="rounded-xl border border-card-border bg-card-bg p-8 text-center">
           <p className="text-lg font-semibold">No events yet</p>
           <ClanLink
-            href="/admin/events/first"
+            href="/admin/events/new"
             className="mt-4 inline-block rounded-xl bg-gold px-6 py-3 text-base font-semibold text-brown-dark transition-colors hover:bg-gold-light"
           >
             Create your first event
