@@ -8,7 +8,7 @@
  *   4. skeletons (frame bases)                    (from the frames)
  */
 import { motionTracks, othersTracks } from './gameView';
-import { INSTANCE_CHUNKS, instanceOverlaps, instancesByTick, type InstanceTemplate } from './instance';
+import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 
 /** A world area: a tile and how many tiles around it to draw. */
@@ -19,6 +19,8 @@ export interface WorldArea {
   plane: number;
   /** Tiles drawn on each side of (x, y). */
   radius: number;
+  /** The exact rectangle to build, when it isn't a square round (x, y) (an instance's own tiles). */
+  bounds?: SceneBounds;
 }
 
 /** The scene rectangle (in world tiles) SceneBuilder.buildScene is asked for. */
@@ -36,6 +38,7 @@ export const MAP_SQUARE = 64;
  * neighbours' heights and blending (SceneBuilder blends 5 tiles out).
  */
 export function sceneBoundsFor(area: WorldArea, border = 6): SceneBounds {
+  if (area.bounds) return { ...area.bounds };
   const r = Math.max(1, Math.ceil(area.radius)) + border;
   return { baseX: Math.floor(area.x) - r, baseY: Math.floor(area.y) - r, sizeX: r * 2 + 1, sizeY: r * 2 + 1 };
 }
@@ -406,27 +409,24 @@ export function sceneInstanceByTick(frames: readonly (readonly unknown[])[], bou
 }
 
 /**
- * The area covering `area` and every chunk the instance has (on any plane), as the client loads the
- * instance whole. Pure.
+ * The tiles the client draws of an instance: its 104 x 104 scene less the outermost ring (the
+ * client's tile models start one in, and its scene holds nothing beyond). Pure.
  */
-export function instanceArea(t: InstanceTemplate, area: WorldArea): WorldArea {
-  let x0 = area.x - area.radius;
-  let y0 = area.y - area.radius;
-  let x1 = area.x + area.radius;
-  let y1 = area.y + area.radius;
-  for (let cx = 0; cx < INSTANCE_CHUNKS; cx++)
-    for (let cy = 0; cy < INSTANCE_CHUNKS; cy++) {
-      if (!t.chunks.some((p) => p[cx * INSTANCE_CHUNKS + cy] !== -1)) continue;
-      x0 = Math.min(x0, t.baseX + cx * 8);
-      y0 = Math.min(y0, t.baseY + cy * 8);
-      x1 = Math.max(x1, t.baseX + cx * 8 + 7);
-      y1 = Math.max(y1, t.baseY + cy * 8 + 7);
-    }
-  return { x: Math.floor((x0 + x1) / 2), y: Math.floor((y0 + y1) / 2), plane: area.plane, radius: Math.ceil(Math.max(x1 - x0, y1 - y0) / 2) };
+export function instanceBounds(t: Pick<InstanceTemplate, 'baseX' | 'baseY'>): SceneBounds {
+  return { baseX: t.baseX + 1, baseY: t.baseY + 1, sizeX: INSTANCE_TILES - 2, sizeY: INSTANCE_TILES - 2 };
 }
 
-/** Most places one replay builds a map for (the rest of its ticks show the main one). */
-export const SCENE_AREAS_MAX = 6;
+/** The area an instance is drawn as: its own tiles (instanceBounds), on `area`'s plane. Pure. */
+export function instanceArea(t: InstanceTemplate, area: Pick<WorldArea, 'plane'> & Partial<WorldArea>): WorldArea {
+  const b = instanceBounds(t);
+  return { x: b.baseX + (b.sizeX >> 1), y: b.baseY + (b.sizeY >> 1), plane: area.plane, radius: b.sizeX >> 1, bounds: b };
+}
+
+/**
+ * Most places one replay builds a map for (a whole raid is a few dozen layouts). Past it, ticks in a
+ * new place get no map (sceneAreas' `capped`): never another place's map.
+ */
+export const SCENE_AREAS_MAX = 64;
 
 /** One place a replay's map is built for: what to fetch for it, its rectangle and the instance per tick there. */
 export interface SceneArea {
@@ -436,20 +436,27 @@ export interface SceneArea {
   instances: (InstanceTemplate | null)[];
 }
 
+const unionIds = (a: number[], b: number[]) => ids([...a, ...b]);
+
 /**
  * The places the recording player goes in a replay, each with the map to build there, and per tick
- * the one to show: a new place begins where the player moves further than a scene in one tick (a
- * teleport, a raid's next room, an instance far off); a place already met is used again. The first
- * is the one built first (where the replay begins). At most SCENE_AREAS_MAX; ticks past that show the
- * place they are nearest to.
+ * the one to show. A new place begins where the player moves further than a scene in one tick (a
+ * teleport) and wherever the instance in force changes: the client builds a raid's or boss's scene
+ * again for each layout it sends (a raid's next room, the same rooms seen from a new base), so each
+ * layout is a place of its own, drawn over exactly its own tiles. A place met before is used again:
+ * the same layout, or in the open world the same spot on the same plane. A tick never shows another
+ * place's map: past SCENE_AREAS_MAX places (or MAX_INSTANCE_TEMPLATES layouts) its byTick is -1, no
+ * map, and `capped` counts those ticks.
  */
 export function sceneAreas(
   frames: PlannerFrame[],
   looks: Record<string, number[]> | undefined,
   opts: { radius?: number; maxRadius?: number; margin?: number } = {},
-): { areas: SceneArea[]; byTick: number[] } {
+): { areas: SceneArea[]; byTick: number[]; capped: number } {
   const jump = (opts.maxRadius ?? 40) * 2;
-  // Runs of ticks without a jump (ticks without the player join the run they are in).
+  const standing = instancesByTick(frames);
+  let capped = 0;
+  // Runs of ticks without a jump or a new instance (ticks without the player join the run they are in).
   const runs: { from: number; to: number }[] = [];
   let px = NaN;
   let py = NaN;
@@ -458,48 +465,94 @@ export function sceneAreas(
     const ok = !!me && me[2] >= 0 && me[3] >= 0;
     const x = ok ? me[2] >> 7 : px;
     const y = ok ? me[3] >> 7 : py;
-    if (!runs.length || (ok && !Number.isNaN(px) && Math.max(Math.abs(x - px), Math.abs(y - py)) > jump)) runs.push({ from: i, to: i + 1 });
+    const moved = ok && !Number.isNaN(px) && Math.max(Math.abs(x - px), Math.abs(y - py)) > jump;
+    if (!runs.length || moved || standing[i] !== standing[i - 1]) runs.push({ from: i, to: i + 1 });
     else runs[runs.length - 1].to = i + 1;
     px = x;
     py = y;
   });
-  const standing = instancesByTick(frames);
   const areas: SceneArea[] = [];
+  /** Per area, the instance it is drawn as (null: the open world). */
+  const ownOf: (InstanceTemplate | null)[] = [];
   const byTick = new Array<number>(frames.length).fill(0);
   const centre = (b: SceneBounds) => [b.baseX + b.sizeX / 2, b.baseY + b.sizeY / 2];
+  const noMap = (r: { from: number; to: number }) => {
+    for (let i = r.from; i < r.to; i++) byTick[i] = -1;
+    capped += r.to - r.from;
+  };
   for (const r of runs) {
+    if (standing[r.from] === TOO_MANY_INSTANCES) {
+      noMap(r);
+      continue;
+    }
     const part = frames.slice(r.from, r.to);
     const needs = replayNeedsAll(part, looks, opts);
-    // In an instance the client loads the whole instance, not just where the player walks: the map
-    // reaches every chunk it has, so the room's far side isn't left black.
-    const own = standing.slice(r.from, r.to).find((t) => t && instanceOverlaps(t, sceneBoundsFor(needs.area)));
+    // In an instance the client draws the whole instance, not just where the player walks, and
+    // nothing past it.
+    const t = standing[r.from];
+    const own = t && instanceOverlaps(t, sceneBoundsFor(needs.area)) ? t : null;
     if (own) needs.area = instanceArea(own, needs.area);
     const bounds = sceneBoundsFor(needs.area);
     const [cx, cy] = centre(bounds);
-    // A place met before (back to a room): its map again.
-    let at = areas.findIndex((a) => cx >= a.bounds.baseX && cy >= a.bounds.baseY && cx < a.bounds.baseX + a.bounds.sizeX && cy < a.bounds.baseY + a.bounds.sizeY && a.needs.area.plane === needs.area.plane);
+    let at = own
+      ? ownOf.findIndex((o) => o?.key === own.key)
+      : areas.findIndex((a, k) => !ownOf[k] && cx >= a.bounds.baseX && cy >= a.bounds.baseY && cx < a.bounds.baseX + a.bounds.sizeX && cy < a.bounds.baseY + a.bounds.sizeY && a.needs.area.plane === needs.area.plane);
     if (at < 0 && areas.length >= SCENE_AREAS_MAX) {
-      let best = Infinity;
-      areas.forEach((a, k) => {
-        const [ax, ay] = centre(a.bounds);
-        const d = Math.hypot(ax - cx, ay - cy);
-        if (d < best) [best, at] = [d, k];
-      });
+      noMap(r);
+      continue;
     }
     if (at < 0) {
-      // The instances standing on this run's ticks (frames carry `it` only when it changes).
-      const inst = [...new Set(standing.slice(r.from, r.to))].filter((t): t is InstanceTemplate => !!t && instanceOverlaps(t, bounds));
-      areas.push({ needs: { ...needs, instances: inst }, bounds, instances: [] });
+      areas.push({ needs: { ...needs, instances: own ? [own] : [] }, bounds, instances: [] });
+      ownOf.push(own);
       at = areas.length - 1;
+    } else {
+      // Back in a place: what this stretch shows there is fetched with it too.
+      const n = areas[at].needs;
+      n.npcIds = unionIds(n.npcIds, needs.npcIds);
+      n.seqIds = unionIds(n.seqIds, needs.seqIds);
+      n.spotAnimIds = unionIds(n.spotAnimIds, needs.spotAnimIds);
+      n.locIds = unionIds(n.locIds ?? [], needs.locIds ?? []);
+      n.objIds = unionIds(n.objIds ?? [], needs.objIds ?? []);
+      const seen = new Set(n.looks.map((l) => JSON.stringify(l)));
+      for (const l of needs.looks) if (!seen.has(JSON.stringify(l))) n.looks.push(l);
     }
     for (let i = r.from; i < r.to; i++) byTick[i] = at;
   }
-  for (const a of areas) {
-    a.instances = sceneInstanceByTick(frames, a.bounds);
-    a.needs.instances = [...new Set(a.instances)].filter((t): t is InstanceTemplate => !!t);
-  }
-  return { areas, byTick };
+  areas.forEach((a, k) => {
+    const own = ownOf[k];
+    // An instance's place is always drawn as its own layout; the open world's as whatever instance
+    // reaches it then (none, in the open world proper).
+    a.instances = own ? frames.map(() => own) : sceneInstanceByTick(frames, a.bounds);
+    a.needs.instances = [...new Set(a.instances)].filter((x): x is InstanceTemplate => !!x);
+  });
+  return { areas, byTick, capped };
 }
 
 /** What the interface overlay needs (items held, sprites, fonts): hud/plan.ts, fetched by hud/prefetch.ts. */
 export { hudNeeds, type HudNeeds } from './hud/plan';
+
+/**
+ * The places in the order to fetch them: the one shown at `tick` first, then by how near (in ticks)
+ * each is next met from there, before or after. Places never met (none) come last.
+ */
+export function areasByNearness(byTick: readonly number[], areaCount: number, tick: number): number[] {
+  const near = new Array<number>(areaCount).fill(Infinity);
+  for (let i = 0; i < byTick.length; i++) {
+    const a = byTick[i];
+    if (a >= 0 && a < areaCount) near[a] = Math.min(near[a], Math.abs(i - tick));
+  }
+  return near.map((d, a) => [d, a] as const).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(([, a]) => a);
+}
+
+/**
+ * Runs `run` over `items` in order with at most `limit` at once (the next starts as one ends), so a
+ * replay with many places asks for a few maps at a time, nearest first. Stops starting new ones once
+ * `signal` aborts. Resolves when all started have ended; rejects with the first failure.
+ */
+export async function inTurns<T>(items: readonly T[], limit: number, run: (item: T) => Promise<unknown>, signal?: AbortSignal): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length && !signal?.aborted) await run(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+}

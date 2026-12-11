@@ -61,6 +61,23 @@ export function cameraFocus(camera: THREE.Camera, groundY: number, out = focus):
   return out.addScaledVector(dir, t);
 }
 
+/**
+ * The height (scene units) the camera's look is measured to: the floor under the player, as the
+ * client's camera looks at the player's own tile; without one, the map's middle height. A mean over
+ * the whole plane put a raid room's floor far below where it is (Tekton's plane 3: 7.5 tiles), so the
+ * focus fell past the room and its floor dropped out of the draw distance.
+ */
+export function focusGround(map: Pick<BuiltScene, 'scene' | 'groundY'>, roofs: CullingState['roofs']): number {
+  const sc = map.scene;
+  if (!roofs) return map.groundY;
+  const [tx, ty] = roofs.tile;
+  if (tx < 0 || ty < 0 || tx >= sc.sizeX || ty >= sc.sizeY) return map.groundY;
+  let level = Math.max(0, Math.min(sc.levels - 1, roofs.plane));
+  // A bridge: the tile's level-1 floor is drawn at level 0, so the player stands on the level above.
+  if (level < 3 && (sc.tileRenderFlags[1][tx][ty] & 2) === 2) level++;
+  return -sc.tileHeights[level][tx][ty] / 128;
+}
+
 export function createCuller(opts: {
   state: CullingState;
   mapGroup: THREE.Object3D;
@@ -73,7 +90,7 @@ export function createCuller(opts: {
     const mats = opts.mats();
     if (!map || !mats) return;
     const d = opts.state.distance;
-    const f = cameraFocus(camera, map.groundY);
+    const f = cameraFocus(camera, focusGround(map, opts.state.roofs));
     mats.opaque.uniforms.fog.value.set(f.x, f.z, d - Math.max(0.01, opts.state.fog ?? FOG_TILES), d);
     // The client's palette is pow(colour, brightness): the scene's colours, built at 0.8, raised again.
     mats.opaque.uniforms.gamma.value = Math.max(0.6, Math.min(0.9, opts.state.brightness ?? 0.8)) / 0.8;

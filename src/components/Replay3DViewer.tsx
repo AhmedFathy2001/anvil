@@ -44,6 +44,8 @@ const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
  */
 let shared: { key: string; store: FlatStore | null; replays: Map<string, Replay3D> } | null = null;
 const SHARED_REPLAYS_MAX = 6;
+/** How many other places' maps are fetched at once while a replay loads (nearest the start first). */
+const AREAS_AT_ONCE = 2;
 const sharedFor = (key: string) => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
 
 /** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
@@ -294,7 +296,11 @@ export default function Replay3DViewer({
       const at = startRef.current;
       let tick0 = 0;
       if (at != null) while (tick0 + 1 < replay.frames.length && (replay.frames[tick0 + 1][0] as number) <= at) tick0++;
-      const area0 = places.byTick[tick0] ?? 0;
+      // Past the area cap some ticks have no map (never another place's): noted, and if the start is
+      // one of them the nearest place is built first (followAreas hides it there).
+      if (places.capped > 0 && where) problems.reportProblem('scene_area_cap', `over ${lib.SCENE_AREAS_MAX}`, { areas: places.areas.length, ticks: places.capped }, where);
+      const nearest = lib.areasByNearness(places.byTick, places.areas.length, tick0);
+      const area0 = (places.byTick[tick0] ?? 0) >= 0 ? (places.byTick[tick0] ?? 0) : (nearest[0] ?? 0);
       const place0 = places.areas[area0];
       const all = lib.replayNeedsAll(replay.frames, replay.looks);
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
@@ -330,8 +336,8 @@ export default function Replay3DViewer({
       show();
       poll = setInterval(show, 200);
       // Everything is asked for at once: the first place's map (its steps drive the readout), the other
-      // places' maps (most of their models and animations are the first's), the hitsplats, overheads and
-      // the interface. Each is a few round trips that wait on the one before; side by side they overlap
+      // places' maps (most of their models and animations are the first's; a few at a time, nearest the
+      // start first), the hitsplats, overheads and the interface. Each is a few round trips that wait on the one before; side by side they overlap
       // (the store asks for a file once however many want it).
       const [stats] = await Promise.all([
         lib.prefetchScene(cache, needs, {
@@ -341,7 +347,12 @@ export default function Replay3DViewer({
             show();
           },
         }),
-        ...places.areas.filter((a) => a !== place0).map((a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal })),
+        lib.inTurns(
+          nearest.filter((a) => a !== area0).map((a) => places.areas[a]),
+          AREAS_AT_ONCE,
+          (a) => lib.prefetchScene(cache, a.needs, { signal: abort.signal }),
+          abort.signal,
+        ),
         lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), abort.signal),
         lib.prefetchOverheads(cache, replay.frames, abort.signal),
         hasHud ? lib.prefetchHud(cache, replay.frames, { signal: abort.signal, looks: replay.looks }) : null,

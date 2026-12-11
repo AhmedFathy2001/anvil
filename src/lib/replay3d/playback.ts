@@ -47,7 +47,7 @@ import { parseLooks, type PlayerLooks } from './planner';
 import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
-import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
+import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -549,6 +549,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       a.root.userData.drawBias = s.key === 'me' ? DRAW_BIAS_ME : s.npcId >= 0 && npcType(s.npcId)?.isFollower ? -DRAW_BIAS_ME : 0;
       actors.set(s.key, a);
     }
+    // Its size, for the depth it is drawn at (actorMesh footprintDistance).
+    a.root.userData.drawSize = s.npcId >= 0 ? (npcType(s.npcId)?.size ?? 1) : 1;
     if (a.modelKey !== modelKey) {
       if (a.mesh) {
         a.root.remove(a.mesh.object);
@@ -1027,7 +1029,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      list.push({ root: a.root, key: rootAt.distanceTo(camAt) - ((a.root.userData.drawBias as number) ?? 0) });
+      list.push({ root: a.root, key: footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt) - ((a.root.userData.drawBias as number) ?? 0) });
     }
     list.sort((p, q) => q.key - p.key);
     let prev = Infinity;

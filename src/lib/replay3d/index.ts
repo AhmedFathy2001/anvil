@@ -29,7 +29,7 @@ export { actorStateAt, buildTimeline, seqFrameAt, TICK_MS, CYCLE_MS, type ActorS
 export { drawOverheads, hasOverheads, OVERHEAD, prefetchHitsplats, prefetchOverheads } from './effects';
 export { createPlayback, hitTypesOf, tickPosition, type Playback, type PlaybackOptions, type PlaybackStats } from './playback';
 export { parseInstance, type InstanceTemplate } from './instance';
-export { lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
+export { areasByNearness, inTurns, lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, SCENE_AREAS_MAX, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
@@ -120,7 +120,8 @@ export function followInstances(
  * Keeps the map where the recording player is (planner sceneAreas): when the playback's tick is in
  * another place (a raid's next room, back to the lobby), or the same place as another instance, the
  * map is built there, keeping the actors and textures (every area's groups must have been fetched).
- * Calls `changed` after each rebuild. Returns the unsubscribe.
+ * A tick with no place (byTick -1: past the area cap) hides the map rather than show another place's
+ * (the viewer notes `scene_area_cap` when it loads such a replay). Calls `changed` after each rebuild. Returns the unsubscribe.
  */
 export function followAreas(
   view: Replay3DView,
@@ -131,23 +132,31 @@ export function followAreas(
   changed: () => void,
 ): () => void {
   let shown = shownFirst;
-  return playback.onTick((tick) => {
+  const sync = (tick: number) => {
     const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
     const at = places.byTick[i] ?? 0;
     const area = places.areas[at];
-    if (!area) return;
-    const t = area.instances[i] ?? null;
-    if (at === shown) {
-      if (showInstance(view, t)) changed();
+    if (!area) {
+      if (shown === -1) return;
+      shown = -1;
+      view.renderer.setMapShown(false);
+      changed();
       return;
     }
+    if (at === shown) {
+      if (showInstance(view, area.instances[i] ?? null)) changed();
+      return;
+    }
+    if (shown === -1) view.renderer.setMapShown(true);
     shown = at;
+    const t = area.instances[i] ?? null;
     view.cache.setInstance(t);
     view.plane = area.needs.area.plane;
     view.map = buildSceneGeometry(view.cache, area.bounds, view.plane, view.layerOf, view.replaced);
     view.renderer.replaceMap(view.map);
     changed();
-  });
+  };
+  return playback.onTick(sync);
 }
 
 /**
