@@ -15,6 +15,10 @@ import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type Effe
 import { thumbKey, thumbMoment, thumbShot, THUMB_H, THUMB_W } from '@/lib/studio/thumbs';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
+import { reelFills, type Reframe } from '@/lib/studio/reel';
+import { defaultSubject, subjectChoices } from '@/lib/studio/subjects';
+import { reelCamera, type ReelCamera } from '@/lib/studio/reelCamera';
+import { shotContext } from '@/lib/studio/shotContext';
 import { getSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { VOICE_CLIP_MAX_MS, voicesAt } from '@/lib/studio/voice';
 import { parseSubtitles, placeCues, sequenceCues, SUBTITLE_FILE_MAX, toSrt } from '@/lib/studio/subtitles';
@@ -197,6 +201,8 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   }, [scenes]);
   const eventsOf = useCallback((rid: number) => eventsBy.get(rid) ?? NO_EVENTS, [eventsBy]);
   const events = seg ? eventsOf(seg.replayId) : NO_EVENTS;
+  // Who each segment's shots follow: the one picked, else the one the clip is about (studio/subjects).
+  const withSubject = useCallback((s: Segment): Segment => (s.subject ? s : { ...s, subject: defaultSubject(eventsOf(s.replayId), s.inMs, s.outMs) }), [eventsOf]);
   const counts = useMemo(() => eventCounts(segs.flatMap((s) => (eventsBy.get(s.replayId) ?? []).filter((e) => e.at >= s.inMs && e.at <= s.outMs))), [segs, eventsBy]);
 
   const flash = useCallback((text: string) => {
@@ -232,7 +238,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     stilling: false,
   });
   useEffect(() => {
-    Object.assign(live.current, { seg, ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
+    Object.assign(live.current, { seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
   });
 
   // ── Stills: clip thumbnails, and each clip's last frame for a blend out of it ─────────────────
@@ -569,7 +575,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           ? L.seg.path
             ? pathPose(L.seg.path, ms)
             : null
-          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], { actorsAt: (t) => scene.playback.actorsAt(t), subject: 'me', aspect: el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect] }, ms, preset);
+          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], shotContext(scene.playback, renderer, L.seg.subject ?? 'me', el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect]), ms, preset);
       if (!pose) return;
       if (from) {
         const f = (performance.now() - t0) / CAMERA_BLEND_MS;
@@ -585,6 +591,31 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       if (scene.cam.recorded) scene.cam.useRecorded();
     };
   }, [scene, segCamera, ai, cineOn]);
+
+  // A filled 9:16 or 1:1 frame on the player's own camera: their view, centred on their character
+  // (studio/reel.ts), exactly as the export draws it. Steering by hand takes over until "Player's camera".
+  const fills = !!seg && reelFills(seg, ASPECT_RATIO[aspect]);
+  const reels = useRef(new WeakMap<object, ReelCamera>());
+  useEffect(() => {
+    if (!scene || segCamera !== 'game' || !fills || cineOn) return;
+    const { renderer } = scene.view;
+    let reel = reels.current.get(scene.playback);
+    if (!reel) reels.current.set(scene.playback, (reel = reelCamera(scene.playback, renderer)));
+    const r = reel;
+    const hook = () => {
+      const L = live.current;
+      if (L.busy || !L.seg || scene.cam.free) return;
+      const el = renderer.canvas;
+      const pose = r.pose(L.seg.inMs, scene.playback.time(), el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect], L.seg, L.seg.subject);
+      if (!pose) return;
+      applyPose(renderer.camera, pose);
+      renderer.controls.target.set(pose.target.x, pose.target.y, pose.target.z);
+    };
+    renderer.beforeRender.add(hook);
+    return () => {
+      renderer.beforeRender.delete(hook);
+    };
+  }, [scene, segCamera, fills, cineOn]);
 
   // Fullscreen follows the browser's own state (Escape leaves it too).
   useEffect(() => {
@@ -1113,9 +1144,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     const L = live.current;
     const s = L.seg;
     if (!s || s.replayId !== rid || !L.scene) return false;
+    if (reelFills(s, ASPECT_RATIO[L.aspect])) return false;
     return pointerShown({ mouse: L.mouse, camera: s.camera, recorded: !!L.scene.cam.recorded, free: L.scene.cam.free, zoom: frameAt(s.effects, L.scene.playback.time(), ASPECT_RATIO[L.aspect]).scale });
   }, []);
-  const mouseHiddenBy = !seg ? null : seg.camera !== 'game' ? 'another camera is on' : freeCam ? 'the camera has been turned by hand' : null;
+  const mouseHiddenBy = !seg ? null : fills ? 'the frame is filled with the scene' : seg.camera !== 'game' ? 'a studio shot is on' : freeCam ? 'the camera has been turned by hand' : null;
 
   // ── Output ───────────────────────────────────────────────────────────────────────────────────
 
@@ -1132,7 +1164,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
     if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: what === 'video' ? segs : [{ ...seg, transition: 'cut' }], aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam, game: gameLanes() });
+    setJob({ mode, segments: (what === 'video' ? segs : [{ ...seg, transition: 'cut' as const }]).map(withSubject), aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam, game: gameLanes() });
   };
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
@@ -1203,7 +1235,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       const next = choices[(i + 1) % choices.length];
       patchSeg({ camera: next.value });
       flash(next.label);
-    } else if (/^[1-7]$/.test(k)) {
+    } else if (/^[1-9]$/.test(k)) {
       const c = choices[Number(k) - 1];
       if (c) {
         handled();
@@ -1398,6 +1430,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       hasUi={hasUi}
       hud={seg.hud}
       onHud={(v) => patchSeg({ hud: v })}
+      hudHiddenBy={fills ? 'Off while the frame is filled' : seg.camera !== 'game' ? 'Off under this camera (it shows with the player\'s own)' : null}
+      subject={withSubject(seg).subject ?? 'me'}
+      subjects={subjectChoices(events)}
+      onSubject={(v: string) => patchSeg({ subject: v })}
+      reel={ASPECT_RATIO[aspect] < 1.3 ? { fit: !!seg.fit, zoom: seg.zoom, focusX: seg.focusX, focusY: seg.focusY } : null}
+      onReel={(r: Reframe) => patchSeg(r)}
       hasPlugins={!!scene?.playback.hasPluginOverlays}
       plugins={seg.plugins !== false}
       onPlugins={(v) => patchSeg({ plugins: v })}
@@ -1486,7 +1524,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                   const on = seg ? seg.replayId === rid : rid === id;
                   return (
                     <div key={rid} aria-hidden={!on} className={on ? 'absolute inset-0' : 'pointer-events-none absolute left-[-10000px] top-0 h-[180px] w-[320px]'}>
-                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} frameAspect={ASPECT_RATIO[aspect]} />
+                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud && !fills && seg?.camera === 'game'} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} frameAspect={ASPECT_RATIO[aspect]} fillFrame={on && fills} />
                     </div>
                   );
                 })}

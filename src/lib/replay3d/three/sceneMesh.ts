@@ -69,6 +69,18 @@ export interface MapAnimLoc {
   floor: boolean;
   /** Its tile's minLevel (roofs.ts). */
   level: number;
+  /** Its slot (locSlotKey) when a loc that comes mid-play takes it: hidden while one stands there. */
+  slot?: string;
+}
+
+/**
+ * A loc's slot: a tile holds one loc of each layer (wall, wall decoration, scenery, floor
+ * decoration), and a loc the server adds there replaces the one standing in it (as the client's
+ * loc add does). Keyed by plane, south-west tile and layer.
+ */
+export function locSlotKey(plane: number, x: number, y: number, type: number): string {
+  const layer = type <= 3 ? 0 : type <= 8 ? 1 : type <= 21 ? 2 : 3;
+  return `${plane},${x},${y},${layer}`;
 }
 
 /** Most of the map's animated locs drawn moving; past this the rest stay in their resting pose. */
@@ -79,8 +91,24 @@ export const MAX_ANIMATED_LOCS = 400;
  * the level each tile is drawn from (roofs.ts leaves the ones above the client's draw level out).
  * `plane` is the viewer's level, for the ground height the camera looks at.
  */
-export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plane: number, layerOf: TextureLayerOf): BuiltScene {
-  const scene = cache.sceneBuilder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+export function buildSceneGeometry(
+  cache: ReplayCache,
+  bounds: SceneBounds,
+  plane: number,
+  layerOf: TextureLayerOf,
+  replaced?: ReadonlySet<string>,
+): BuiltScene {
+  // Scenery and floor decorations in slots a replay's locs take (walls stay merged).
+  const slotOf = (level: number, tx: number, ty: number, type: number) =>
+    replaced?.size && type >= 9 ? locSlotKey(level, bounds.baseX + tx, bounds.baseY + ty, type) : null;
+  const builder = cache.sceneBuilder;
+  builder.keepApart = replaced?.size ? (level, tx, ty, type) => replaced.has(slotOf(level, tx, ty, type) ?? '') : undefined;
+  let scene: Scene;
+  try {
+    scene = builder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
+  } finally {
+    builder.keepApart = undefined;
+  }
   const textures = cache.textures;
   const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
   const chunkOf = (tx: number, ty: number, level: number): { world: GeometryPair; decal: GeometryPair } => {
@@ -91,10 +119,14 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
   };
 
   const animated: MapAnimLoc[] = [];
-  // An animated loc goes on the list instead of into the mesh (up to MAX_ANIMATED_LOCS).
+  // An animated loc, or one a replay's loc replaces, goes on the list instead of into the mesh (up to
+  // MAX_ANIMATED_LOCS).
   const held = (entity: Entity | undefined, loc: SceneLoc, floor: boolean, level: number): boolean => {
-    if (!(entity instanceof LocEntity) || entity.seqId < 0 || animated.length >= MAX_ANIMATED_LOCS) return false;
-    animated.push({ entity, x: loc.x, y: loc.y, floor, level });
+    if (!(entity instanceof LocEntity) || animated.length >= MAX_ANIMATED_LOCS) return false;
+    const key = slotOf(entity.level, entity.tileX, entity.tileY, entity.type);
+    const slot = key && replaced?.has(key) ? key : undefined;
+    if (entity.seqId < 0 && !slot) return false;
+    animated.push({ entity, x: loc.x, y: loc.y, floor, level, ...(slot ? { slot } : {}) });
     return true;
   };
   for (let level = 0; level < scene.levels; level++) {

@@ -54,6 +54,15 @@ function failure(scope: 'guild' | 'global', label: string, response: Response | 
   return { ok: false, scope, reason: `${label}-${suffix}`.slice(0, 300) };
 }
 
+/** The entry point command as Discord holds it, reduced to what a PUT may send back. */
+export function keepEntryPoint(c: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const k of ['id', 'name', 'name_localizations', 'description', 'description_localizations', 'type', 'handler', 'integration_types', 'contexts', 'nsfw']) {
+    if (c[k] !== undefined && c[k] !== null) out[k] = c[k];
+  }
+  return out;
+}
+
 /**
  * Reconcile one Discord application. Exported so the network contract can be tested without a DB.
  *
@@ -75,7 +84,16 @@ export async function reconcileDiscordCommands(
   const path = options.guildId
     ? `/applications/${app.id}/guilds/${options.guildId}/commands`
     : `/applications/${app.id}/commands`;
-  const commands = await buildLocalizedCommands();
+  const commands: unknown[] = await buildLocalizedCommands();
+  // The Activity's "Launch" command (type 4, PRIMARY_ENTRY_POINT) is Discord's own once Activities are
+  // on, and a full-set PUT that leaves it out is refused (50240), which would fail every deploy. So the
+  // global set carries whatever entry point Discord already has, unchanged (lib/discordActivity).
+  if (!options.guildId) {
+    const current = await request(fetcher, token, path);
+    const list = current?.ok ? ((await current.json().catch(() => [])) as Record<string, unknown>[]) : [];
+    const entry = Array.isArray(list) ? list.find((c) => c?.type === 4) : undefined;
+    if (entry) commands.push(keepEntryPoint(entry));
+  }
   const registration = await request(fetcher, token, path, {
     method: 'PUT',
     body: JSON.stringify(commands),

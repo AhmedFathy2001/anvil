@@ -31,7 +31,7 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import * as THREE from 'three';
 
@@ -96,6 +96,10 @@ export interface Playback {
    * `ms`, so a preset seeks and exports the same way every time.
    */
   actorsAt(ms: number): ActorPoint[];
+  /** Who the recording player was fighting at `ms` (the last NPC they hit, held a while), or null. */
+  opponentAt(ms: number): string | null;
+  /** One actor at replay time `ms`, as actorsAt has it (null when not in the scene then). */
+  actorAt(key: string, ms: number): ActorPoint | null;
   follow(key: string | null): void;
   update(ms?: number): void;
   /**
@@ -294,10 +298,6 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   /** Whether this moment mixes the action with the walk/run frame (see interleave.ts). */
   const mixes = (s: ActorState): boolean => {
     if (!s.moving || s.seq < 0 || s.seq === s.pose || s.pose < 0 || s.poseFrame < 0) return false;
-    if (s.npcId >= 0) {
-      const t = cache.npcTypes.load(s.npcId);
-      if (t.widthScale !== 128 || t.heightScale !== 128) return false;
-    }
     try {
       return canInterleave(cache.seqTypes.load(s.seq), cache.seqTypes.load(s.pose));
     } catch {
@@ -312,12 +312,18 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     try {
       let m: Model | undefined;
       if (s.seq >= 0 && mixes(s)) {
-        const base = actorModel(s, -1, -1);
-        m = base ? animateInterleaved(cache, base, cache.seqTypes.load(s.seq), s.frame, cache.seqTypes.load(s.pose), s.poseFrame) : undefined;
+        // The legs walk under the action (a mystic casting as it moves); a scaled npc is scaled after.
+        const mix = (base: Model) => animateInterleaved(cache, base, cache.seqTypes.load(s.seq), s.frame, cache.seqTypes.load(s.pose), s.poseFrame);
+        if (s.npcId >= 0) m = cache.npcModels.getModel(cache.npcTypes.load(s.npcId), -1, -1, mix);
+        else {
+          const base = actorModel(s, -1, -1);
+          m = base ? mix(base) : undefined;
+        }
       } else {
         m = actorModel(s, s.seq, s.frame);
       }
-      p = m ? poseOf(m) : null;
+      // With its face alphas: some animations fade their actor (the shaman's jump ends unseen).
+      p = m ? poseOf(m, true) : null;
     } catch (e) {
       p = null;
       noteProblem('model_failed', `${s.npcId >= 0 ? `npc ${s.npcId}` : 'player'} seq ${s.seq}`, e);
@@ -457,9 +463,17 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       locFrames.set(k, frame);
     }
   };
-  // The map's own animated locs, drawn moving (built again with the map: an instance or area change).
+  // The map's own animated locs, drawn moving (built again with the map: an instance or area change),
+  // and the ones a recorded loc replaces, gone while it stands in their slot.
   let mapLocs: MapLocAnimator | null = null;
-  const showMapLocs = (ms: number) => {
+  let takenFor: DynamicLoc[] | null = null;
+  let taken = new Set<string>();
+  const showMapLocs = (ms: number, tick: number) => {
+    const now = locsByTick[tick] ?? [];
+    if (now !== takenFor) {
+      takenFor = now;
+      taken = new Set(now.map((l) => dynamicLocSlot(cache, l)));
+    }
     const built = renderer.builtScene;
     if (!built) return;
     if (mapLocs?.built !== built) {
@@ -467,7 +481,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       mapLocs = new MapLocAnimator(cache, renderer, built, timing);
       renderer.scene.add(mapLocs.group);
     }
-    mapLocs.update(ms);
+    mapLocs.update(ms, taken);
   };
   const states = new Map<string, ActorState>();
 
@@ -497,6 +511,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   };
 
   const failedModels = new Set<string>();
+  // A file the plan missed is fetched on demand (flatStore): when it lands, what failed for want of it
+  // is tried again (failed poses, models, seq timings and spot anims are forgotten, models rebuilt).
+  const stopLate = cache.store.onLate(() => {
+    for (const [k, p] of poses) if (!p) poses.delete(k);
+    for (const [k, t] of timings) if (!t) timings.delete(k);
+    for (const [k, t] of spotTypes) if (!t) spotTypes.delete(k);
+    for (const [k, m] of spotModels) if (!m) spotModels.delete(k);
+    failedModels.clear();
+    for (const a of actors.values()) if (!a.mesh) a.modelKey = '';
+  });
   const showActor = (s: ActorState) => {
     const modelKey = modelKeyOf(s);
     let a = actors.get(s.key);
@@ -927,7 +951,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     }
     showShots(ms, plane);
     showLocs(tick, ms);
-    showMapLocs(ms);
+    showMapLocs(ms, tick);
     showItems(tick);
     if (followKey) {
       const a = actors.get(followKey);
@@ -1039,6 +1063,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
+    opponentAt: (ms) => opponentAt(hits, ms),
+    actorAt(key, ms) {
+      const track = tl.tracks.get(key);
+      if (!track) return null;
+      const tick = tickAt(tl.times, ms);
+      const shown = meTile;
+      meTile = meTileAt(ms, tick);
+      const st = withOwnMotion(actorStateAt(tl, track, ms, timing, spotTiming, tick), ms);
+      const ok = !!st && inBounds(st.x, st.y);
+      meTile = shown;
+      if (!st || !ok) return null;
+      const p = renderer.worldToScene(st.x, st.y, st.plane);
+      return { key: st.key, pos: { x: p.x, y: p.y, z: p.z }, facing: facingVector(st.orientation) };
+    },
     actorsAt(ms) {
       // Presets ask for the same few moments many times a frame (smoothing samples, blends).
       const hit = pointsCache.get(ms);
@@ -1104,6 +1142,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     },
     stats: () => ({ updateMs, fps, posesCached: poses.size, actors: actors.size }),
     dispose() {
+      stopLate();
       renderer.beforeRender.delete(onRender);
       renderer.afterCamera.delete(onCamera);
       renderer.beforeDraw.delete(layerActors);

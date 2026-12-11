@@ -10,9 +10,16 @@ import type { NextConfig } from "next";
 //
 // The CSP here is deliberately narrow — framing, <base> and plugins — because a script policy needs
 // nonces threaded through Next's inline bootstrap, and a wrong one breaks every page at once.
+//
+// The one other framer is Discord itself: the Discord Activity (app/activity, lib/discordActivity) is
+// this site served through Discord's proxy inside the Discord client, and its viewer shows site pages
+// in its own frame ('self'). Only Discord's own app origins are named, never *.discordsays.com: that is
+// every Activity's host, and another app's Activity must not be able to frame ours. X-Frame-Options
+// can't name an origin, so it goes; every browser that matters reads frame-ancestors instead. Outside
+// Discord the session cookie is SameSite=Lax, so a page framed anywhere cross-site is signed out.
+const FRAME_ANCESTORS = "'self' https://discord.com https://ptb.discord.com https://canary.discord.com";
 const SECURITY_HEADERS = [
-  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
-  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Content-Security-Policy', value: `frame-ancestors ${FRAME_ANCESTORS}; base-uri 'self'; object-src 'none'` },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   // The microphone is allowed for the site's OWN pages only (never an embedded frame): the tile
