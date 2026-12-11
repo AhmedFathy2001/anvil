@@ -443,6 +443,18 @@ test('Thread of elidinis is its own 1-in-10 roll, not a purple share', () => {
   }
 });
 
+test('the Keris partisan jewels are their own 1-in-50 roll each, not purple shares', () => {
+  // 511 KC with 8, 7, 11 and 13 of them read "mega spooned" at 1 in 1,750; at 1 in 50 it is on rate.
+  for (const id of [27283, 27285, 27289, 30893]) {
+    const sources = raidSourcesByItem().get(id) ?? [];
+    assert.ok(sources.length > 0, `item ${id} still scored`);
+    for (const s of sources) {
+      assert.equal(s.denominator, 50, `${id} ${s.source}`);
+      assert.equal(s.partyMax, undefined, 'every raider rolls their own');
+    }
+  }
+});
+
 test('raidUniqueChances: a bad override is ignored rather than trusted', () => {
   const defaults = raidUniqueChances();
   assert.equal(raidUniqueChances({ chambersOfXeric: 'banana' }).chambersOfXeric, defaults.chambersOfXeric);
