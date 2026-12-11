@@ -25,6 +25,7 @@ import {
 import type { PartnerReadiness } from '@/lib/partnerDiscordReadiness';
 import { POSTS_LABEL } from '@/lib/partnerReadiness';
 import EventWebhookPool, { type Capacity, type PoolHook } from './EventWebhookPool';
+import PingSelect from '@/components/PingSelect';
 
 interface Channel {
   id: string;
@@ -50,8 +51,6 @@ interface View {
   roles: EventRoleSettings;
   partners: PartnerReadiness[];
 }
-
-const PING_LABEL: Record<PingChoice, string> = { none: 'Nobody', members: '@Members', players: '@Bingo player' };
 
 /** A row of buttons, one pressed — the house pattern for a small set of choices. */
 function Segmented<T extends string>({
@@ -428,18 +427,13 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                         />
                         <label className="flex items-center gap-2 text-[12px] text-text-muted">
                           Ping
-                          <Select
+                          <PingSelect
                             className="w-48"
                             value={prefs.pings?.[t.key] ?? 'default'}
                             onChange={(v) => setPing(t.key, v)}
                             disabled={saving || !d.send}
                             ariaLabel={`Who ${t.label} pings`}
-                            options={[
-                              { value: 'default', label: `Default (${PING_LABEL[clanPing]})` },
-                              { value: 'none', label: 'Nobody' },
-                              { value: 'members', label: '@Members' },
-                              { value: 'players', label: '@Bingo player' },
-                            ]}
+                            inherit={clanPing}
                           />
                         </label>
                       </li>
