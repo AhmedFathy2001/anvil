@@ -145,7 +145,10 @@ export function buildSceneGeometry(cache: ReplayCache, bounds: SceneBounds, plan
   let sum = 0;
   let n = 0;
   const hm = scene.tileHeights[Math.min(plane, scene.levels - 1)];
+  // The floor's middle height, over the tiles that have a floor (not the void round a raid room).
+  const lv = Math.min(plane, scene.levels - 1);
   for (let x = 0; x < scene.sizeX; x++) for (let y = 0; y < scene.sizeY; y++) {
+    if (!scene.tileUnderlays[lv][x][y] && !scene.tileOverlays[lv][x][y]) continue;
     sum += hm[x][y];
     n++;
   }
