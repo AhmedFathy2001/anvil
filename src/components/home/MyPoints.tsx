@@ -21,11 +21,21 @@ interface OpenDrop {
   item: string;
   value: number;
   at: string;
+  proofUrl: string | null;
+  staffCheck: string | null;
 }
 interface ToConfirm {
   splitId: number;
   item: string;
   share: number;
+  from: string;
+  proofUrl: string | null;
+  staffCheck: string | null;
+}
+interface Waiting {
+  splitId: number;
+  item: string;
+  value: number;
   from: string;
 }
 interface LedgerRow {
@@ -46,6 +56,7 @@ interface View {
   ledger: LedgerRow[];
   open: OpenDrop[];
   confirm: ToConfirm[];
+  waiting?: Waiting[];
   roster: { id: number; rsn: string }[];
   maxPeople: number;
 }
@@ -90,6 +101,20 @@ export default function MyPoints() {
           <ul className="space-y-2">
             {view.confirm.map((c) => (
               <ConfirmRow key={c.splitId} c={c} onDone={load} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(view.waiting?.length ?? 0) > 0 && (
+        <div className="mb-3.5 rounded-xl border border-card-border bg-card-bg p-5">
+          <p className="text-sm font-semibold">Waiting for staff (no screenshot)</p>
+          <p className="mb-2 text-xs text-text-muted">There’s no picture of these drops, so a clan moderator checks them before they count.</p>
+          <ul className="space-y-1 text-sm">
+            {view.waiting!.map((w) => (
+              <li key={w.splitId}>
+                <strong>{w.from}</strong>: {w.item} ({gpText(w.value)})
+              </li>
             ))}
           </ul>
         </div>
@@ -162,6 +187,7 @@ function ConfirmRow({ c, onDone }: { c: ToConfirm; onDone: () => void }) {
       <span>
         <strong>{c.from}</strong> split <strong>{c.item}</strong> with you: {gpText(c.share)} each.
       </span>
+      <ProofNote proofUrl={c.proofUrl} staffCheck={c.staffCheck} />
       <button
         type="button"
         disabled={busy}
@@ -177,6 +203,19 @@ function ConfirmRow({ c, onDone }: { c: ToConfirm; onDone: () => void }) {
       </button>
     </li>
   );
+}
+
+/** The drop's screenshot, or that a moderator checks it because there's none. */
+function ProofNote({ proofUrl, staffCheck }: { proofUrl: string | null; staffCheck: string | null }) {
+  if (proofUrl) {
+    return (
+      <a href={proofUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-gold hover:underline">
+        Screenshot
+      </a>
+    );
+  }
+  if (staffCheck === 'waiting') return <span className="text-xs text-text-muted">Waiting for staff (no screenshot)</span>;
+  return null;
 }
 
 function OpenRow({ drop, roster, max, showRsn, onDone }: { drop: OpenDrop; roster: { id: number; rsn: string }[]; max: number; showRsn: boolean; onDone: () => void }) {
@@ -200,7 +239,7 @@ function OpenRow({ drop, roster, max, showRsn, onDone }: { drop: OpenDrop; roste
     <li className="space-y-2 border-t border-card-border pt-3 first:border-0 first:pt-0">
       <p className="text-sm">
         <strong>{drop.item}</strong> ({gpText(drop.value)}), {day(drop.at)}
-        {showRsn ? ` on ${drop.rsn}` : ''}
+        {showRsn ? ` on ${drop.rsn}` : ''} <ProofNote proofUrl={drop.proofUrl} staffCheck={drop.staffCheck} />
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {picked.map((id) => (

@@ -14,6 +14,7 @@ import { LocEntity } from '../rs/scene/entity/LocEntity';
 import { parseDynamicLocs, type DynamicLoc, type GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
 import { LEVELLED } from './culling';
+import { underActors } from './drawOrder';
 import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
@@ -81,12 +82,14 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
 
 /**
  * A recorded loc's south-west tile. The plugin records a loc where RuneLite says it is: for the
- * scenery shapes that take the loc's size (10 and 11), the tile its centre is on (the client keeps
- * their centre, origin + size / 2); every other shape stands on its tile.
+ * scenery shapes that take the loc's size (10 and 11), its middle tile, rounded down on an even
+ * side (origin + (size - 1) / 2: a 3x3 one tile in, a 4x4 one tile in, a 2x2 on its origin; Vasa
+ * Nistirio's 4x4 crystals, recorded one tile in, sit under the 4x4 hitbox the game puts on them,
+ * and the players hitting one stand just south of it, not on it); every other shape stands on its tile.
  */
 export function locOrigin(l: Pick<DynamicLoc, 'x' | 'y' | 'type'>, sizeX: number, sizeY: number): [number, number] {
   if (l.type !== 10 && l.type !== 11) return [l.x, l.y];
-  return [l.x - (sizeX >> 1), l.y - (sizeY >> 1)];
+  return [l.x - ((sizeX - 1) >> 1), l.y - ((sizeY - 1) >> 1)];
 }
 
 /** The animation a loc plays on its own (fires flicker, debris falls), else -1; and whether it starts on a random frame. */
@@ -204,6 +207,8 @@ export class MapLocAnimator {
       const m = mapLocModel(this.cache, this.built.scene, a.entity, f);
       const out = m ? this.renderer.modelGroup(m.model, true) : null;
       if (out && m) {
+        // A floor decoration under whoever stands on it, as the map's own (drawOrder.ts).
+        if (a.floor) underActors(out, this.renderer.modelResources().mats);
         out.position.set(a.x / 128, -m.height / 128, -a.y / 128);
         out.userData.level = a.level;
         // Placed for good: its matrices are worked out once.

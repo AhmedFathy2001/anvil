@@ -307,9 +307,14 @@ export async function forwardPluginNotification(
     attachment?: { bytes: ArrayBuffer; filename: string } | null;
     /** The clan posting — its bot appearance setting names and pictures the post. */
     clanId?: number;
+    /**
+     * Asks Discord for the posted message back (`?wait=true`) when there is an attachment: a split
+     * keeps a link to the drop's screenshot (lib/clanSplitsDb).
+     */
+    onPosted?: (message: PostedWebhookMessage) => void;
   },
 ): Promise<boolean> {
-  const { content, embed, attachment, clanId } = payload;
+  const { content, embed, attachment, clanId, onPosted } = payload;
   const embeds = embed ? [embed as unknown as DiscordEmbed] : undefined;
   // content/embed are plugin-supplied and reach here from anyone holding a plugin token, so neutralize
   // mentions: these clan notifications never legitimately ping, and without this a tampered plugin
@@ -329,15 +334,23 @@ export async function forwardPluginNotification(
       stampEmbeds({ ...(clanId != null ? await webhookIdentity(clanId) : {}), content: content || undefined, embeds, allowed_mentions }),
     );
     // A fresh form per attempt: a failover resends the file to the next webhook in the pool.
-    const result = await deliverWebhook(webhookUrl, () => {
-      const form = new FormData();
-      form.append('payload_json', payloadJson);
-      form.append('files[0]', new Blob([attachment.bytes]), attachment.filename);
-      return { method: 'POST', body: form };
-    });
+    const result = await deliverWebhook(
+      webhookUrl,
+      () => {
+        const form = new FormData();
+        form.append('payload_json', payloadJson);
+        form.append('files[0]', new Blob([attachment.bytes]), attachment.filename);
+        return { method: 'POST', body: form };
+      },
+      onPosted ? { wait: true } : undefined,
+    );
     if (!result.ok && result.response) {
       const text = await result.response.text().catch(() => '');
       log.warn('discord.plugin-notify-fail', { status: result.status, body: text.slice(0, 200) });
+    }
+    if (result.ok && onPosted && result.response) {
+      const message = (await result.response.json().catch(() => null)) as PostedWebhookMessage | null;
+      if (message?.id) onPosted(message);
     }
     return result.ok;
   } catch (error) {

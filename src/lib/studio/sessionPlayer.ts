@@ -21,6 +21,15 @@ export const BUILT_MAX = 3;
 export const CUT_MAX_MS = 5 * 60_000;
 /** Arrow keys move the playhead this far. */
 export const STEP_MS = 5_000;
+/** Comma and full stop move a paused playhead one game tick. */
+export const TICK_STEP_MS = 600;
+/**
+ * A seek to a stretch not built yet starts building it only once the seeks have stopped this long
+ * (rapid clicks, a held key): only the last target is built, never each one passed.
+ */
+export const SEEK_SETTLE_MS = 120;
+/** Stretches whose game data is fetched ahead (lib/studio warm), at most, for one playhead. */
+export const WARM_MAX = 8;
 
 export interface PlayWindow {
   k: number;
@@ -192,3 +201,21 @@ export function chapters(areas: readonly { at: number; region: number }[], durat
 
 /** The chapter at `ms`, if any. */
 export const chapterAt = (list: readonly Chapter[], ms: number): Chapter | null => list.find((c) => ms >= c.from && ms < c.to) ?? list[list.length - 1] ?? null;
+
+/**
+ * The stretches whose game data to fetch ahead of any view built for them, most wanted first: the
+ * next one and the one before (playing on, scrubbing back), then the stretches holding the likely seek
+ * targets (`targets`: chapters, moments, as session ms), nearest the playhead first; each once, never
+ * window `k` itself (it is built already or being built), at most `max`.
+ */
+export function warmOrder(k: number, targets: readonly number[], durationMs: number, max = WARM_MAX): number[] {
+  const out: number[] = [];
+  const add = (j: number) => {
+    if (j !== k && j >= 0 && !out.includes(j) && playWindow(j, durationMs)) out.push(j);
+  };
+  add(k + 1);
+  add(k - 1);
+  const ks = targets.map((ms) => windowIndexAt(ms, durationMs));
+  for (const j of [...new Set(ks)].sort((a, b) => Math.abs(a - k) - Math.abs(b - k) || a - b)) add(j);
+  return out.slice(0, max);
+}

@@ -39,6 +39,30 @@ test('olm: a mouth three tiles ahead of the head, the side it faces from where t
   assert.equal(shotFacing(-13, 1, 1), null);
   assert.equal(shotFacing(-4, -7, 1), null);
   assert.equal(shotFacing(3, 0, 1), null);
+  // A player's, from the row in front of him (session 8: players at 10725 shooting the claw): not his.
+  assert.equal(shotFacing(-4, 3, 1), null);
+  assert.equal(shotFacing(-4, 0, 1), null);
+  assert.equal(shotFacing(5, 0, 3), null);
+});
+
+test('olm: a turn plays whole, the lunge waiting for it when the attack comes sooner', () => {
+  const locs = ticks(Array(30).fill(up()));
+  // Middle at 3 s, then the north side 1.8 s later: no room for the two-tick turn before its lunge.
+  const m = olmLocAnims(locs, times(30), [mouth(0, 3000), mouth(2, 4800)]);
+  const head = m.get(key(at(29881, HEAD_Y)))!;
+  assert.deepEqual(
+    head.map((s) => [s.at, s.seq]),
+    [
+      [-60_000, 7336],
+      [2400, 7345],
+      [3600, 7339],
+      [4800, 7346],
+      [6000, 7337],
+    ],
+  );
+  // Players' shots in front of him don't move his head.
+  const p = olmLocAnims(locs, times(30), [{ fromX: (10725 << 7) + 64, fromY: ((HEAD_Y + 3) << 7) + 64, start: 3000 }]);
+  assert.deepEqual(p.get(key(at(29881, HEAD_Y)))!.map((s) => s.seq), [7336]);
 });
 
 test('olm: parts rise into place, then idle', () => {

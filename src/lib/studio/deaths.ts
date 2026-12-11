@@ -137,6 +137,17 @@ export function clanTabNames(v: unknown): { name: string; guest: boolean }[] {
   return out;
 }
 
+/** Your own name on one tick's interface: the chatbox's input line reads "<name>: Press Enter to Chat...". */
+export function ownNameIn(ui: Record<string, unknown> | null): string | null {
+  if (!ui) return null;
+  let out: string | null = null;
+  for (const t of widgetTexts(ui.w162)) {
+    const m = /^(.{1,12}?): (?:Press Enter to Chat|.*\*$)/.exec(t);
+    if (m && isPlayerName(m[1])) out = m[1];
+  }
+  return out;
+}
+
 /** A death a chat line tells of: whose (null: yours), and whether the line makes them a teammate or clanmate. */
 interface ChatDeath {
   name: string | null;
@@ -271,11 +282,8 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
     }
 
     if (!ui) continue;
-    // Your own name: the chatbox's input line reads "<name>: Press Enter to Chat...".
-    for (const t of widgetTexts(ui.w162)) {
-      const m = /^(.{1,12}?): (?:Press Enter to Chat|.*\*$)/.exec(t);
-      if (m && isPlayerName(m[1])) names.set('me', m[1]);
-    }
+    const own = ownNameIn(ui);
+    if (own) names.set('me', own);
     for (const g of PARTY_GROUPS) for (const t of widgetTexts(ui[g])) if (isPlayerName(t) && !/^(?:Party|No Party)$/i.test(t)) party.add(nameKey(t));
     for (const g of CLAN_GROUPS)
       for (const m of clanTabNames(ui[g])) {

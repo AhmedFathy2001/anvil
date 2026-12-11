@@ -2554,6 +2554,7 @@ const ar: PartialGuideDict = {
         choice: 'اختر من قائمة',
         search: 'اكتب للبحث',
         yesno: 'نعم أو لا',
+        file: 'صورة',
       },
     },
 
@@ -2612,7 +2613,7 @@ const ar: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'لدروب لم يلتقطه البلجن. كل شخص تذكره يضغط Got my split، ولا تُحتسب نحو الرتب إلا الحصص المؤكدة.',
+        tip: 'لدروب لم يلتقطه البلجن. كل شخص تذكره يضغط Got my split، ولا تُحتسب نحو الرتب إلا الحصص المؤكدة. أرفق لقطة شاشة للدروب في image: عندها يُحتسب بمجرد أن يؤكد كل شخص؛ ومن دونها يراجعه أيضًا مشرف في العشيرة.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

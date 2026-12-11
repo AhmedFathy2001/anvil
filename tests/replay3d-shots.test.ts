@@ -114,3 +114,20 @@ test('the model lies along its flight: nose up while it climbs, down as it falls
   const north = nose(shotEuler(projectileAt(0, 0, 0, 1280, 0, 0, 40, 20)));
   assert.ok(north[2] < -0.9);
 });
+
+test("a recorded shot at a tile lands on it, and one dropped from overhead isn't thrown by whoever stands by", () => {
+  // Olm's falling crystal: from beside the player to the player's tile, 1000 units up, no target (a tile).
+  // A player's own bolt, recorded the same way but from where they stand, still leaves from them.
+  const frames = [
+    [0, 0, [A('me', 10, 10), A('p', 20, 20, 426), A('t', 24, 20)], [], [], null, 100],
+    [600, 0, [A('me', 11, 10), A('p', 20, 20, 426), A('t', 24, 20)], [], [[1352, null, null, 10, 9, 10, 10, 60, 130, 190, 10, 1000, 0, 64], [27, null, null, 20, 20, 24, 20, 30, 130, 160, 16, 172, 124, 64]], null, 130],
+    [1200, 0, [A('me', 12, 10), A('p', 20, 20), A('t', 24, 20)], [], [], null, 160],
+  ];
+  const tl = buildTimeline(frames as never, () => 1200);
+  const shots = buildShots(frames as unknown as unknown[][], tl.times);
+  attachShots(shots, tl);
+  assert.equal(shots[0].toKey, null, 'lands on its tile, not on the player walking off it');
+  assert.equal(shots[0].fromKey, null, 'falls from the ceiling, not from the player beside it');
+  assert.equal(shots[1].fromKey, 'p');
+  assert.equal(shots[1].toKey, null, 'its recorded target was a tile');
+});

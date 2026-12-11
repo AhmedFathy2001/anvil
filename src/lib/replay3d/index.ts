@@ -15,7 +15,7 @@ import { PlayerModelLoader } from './playerModel';
 import type { InstanceTemplate } from './instance';
 import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
-import { disposeBuilt, ReplayRenderer } from './three/ReplayRenderer';
+import { disposeBuilt, mergedBlocksSteps, ReplayRenderer } from './three/ReplayRenderer';
 import { replacedSlots } from './three/dynamicLocs';
 import { buildSceneGeometry, buildSceneGeometrySteps, type BuiltScene } from './three/sceneMesh';
 
@@ -84,6 +84,63 @@ export function mountReplay3D(
   const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf, replaced);
   const renderer = new ReplayRenderer(canvas);
   renderer.setMap(map, tex, cache.textures);
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
+}
+
+/**
+ * mountReplay3D a few milliseconds at a time, for a view built behind the one playing (the session
+ * player's next stretch): the map is built and merged in slices of `sliceMs`, the page drawing a frame
+ * between them, then sent to the GPU the same way (ReplayRenderer warmMap), so the stretch on screen
+ * keeps playing while the next one is made. Rejects with the signal's reason once aborted.
+ */
+export async function mountReplay3DSliced(
+  canvas: HTMLCanvasElement,
+  cache: ReplayCache,
+  needs: SceneNeeds,
+  bounds: SceneBounds,
+  instance: InstanceTemplate | null = null,
+  frames?: readonly (readonly unknown[])[],
+  opts: { sliceMs?: number; signal?: AbortSignal; yieldTo?: () => Promise<void> } = {},
+): Promise<Replay3DView> {
+  const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
+  const yieldTo = opts.yieldTo ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
+  const pause = async () => {
+    await yieldTo();
+    opts.signal?.throwIfAborted();
+  };
+  const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
+  await pause();
+  cache.setInstance(instance);
+  const replaced = frames ? replacedSlots(cache, frames) : undefined;
+  const steps = buildSceneGeometrySteps(cache, bounds, needs.area.plane, tex.layerOf, replaced);
+  let map: BuiltScene | null = null;
+  while (!map) {
+    const until = performance.now() + sliceMs;
+    while (!map && performance.now() < until) {
+      const r = steps.next();
+      if (r.done) map = r.value;
+    }
+    if (!map) await pause();
+  }
+  // Merged a block at a time (setMap then finds them merged).
+  const merge = mergedBlocksSteps(map);
+  for (let done = false; !done; ) {
+    const until = performance.now() + sliceMs;
+    while (!done && performance.now() < until) done = !!merge.next().done;
+    if (!done) await pause();
+  }
+  const renderer = new ReplayRenderer(canvas);
+  try {
+    renderer.setMap(map, tex, cache.textures);
+    // Its meshes to the GPU a few at a time (else the first frame drawn uploads them all at once).
+    for (;;) {
+      await pause();
+      if (renderer.warmMap(map, performance.now() + sliceMs)) break;
+    }
+  } catch (e) {
+    renderer.dispose();
+    throw e;
+  }
   return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
 }
 
@@ -162,20 +219,61 @@ export function followAreas(
     schedule?: (run: () => void) => void;
     /** How a place's map is built, a step at a time (tests stand in for the game data). */
     build?: (area: SceneArea) => Generator<void, BuiltScene, void>;
+    /**
+     * Maps of other places kept built (0: none, as before). Each place left, and each built ahead and
+     * passed by, is kept rather than let go of, the farthest in time from the playback let go of past
+     * `keep`; with nothing coming up, the places nearest in time not built yet are built in the
+     * background too. A seek or scrub back and forth between rooms then swaps maps, never builds one.
+     */
+    keep?: number;
   } = {},
 ): () => void {
   const { cache } = view;
   const ahead = opts.ahead ?? BUILD_AHEAD_TICKS;
   const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
+  const keep = Math.max(0, opts.keep ?? 0);
   const schedule = opts.schedule ?? ((run: () => void) => setTimeout(run, 0));
   const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf, view.replaced));
   let shownKey = `${shownFirst}:${cache.instance?.key ?? ''}`;
   type Ahead = { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null; onGpu?: boolean };
   let next: Ahead | null = null;
+  /** Other places' maps kept built (`keep`), by place key. */
+  const kept = new Map<string, BuiltScene>();
+  let at = 0;
   let stopped = false;
   let pumping = false;
   /** The map hidden (a tick past the area cap); `shownKey` is still what it holds. */
   let hidden = false;
+
+  /** How far (ticks) each place is from tick `i`: its nearest tick, for which to build and which to let go of. */
+  const distances = (i: number) => {
+    const out = new Map<string, { d: number; tick: number }>();
+    for (let k = 0; k < places.byTick.length; k++) {
+      const p = placeAt(places, k);
+      if (!p) continue;
+      const d = Math.abs(k - i);
+      const o = out.get(p.key);
+      if (!o || d < o.d) out.set(p.key, { d, tick: k });
+    }
+    return out;
+  };
+  /** Keeps a built map (past `keep`, the farthest from the playback goes). */
+  const keepBuilt = (key: string, b: BuiltScene) => {
+    if (!keep || key === shownKey) {
+      if (key !== shownKey) disposeBuilt(b);
+      return;
+    }
+    kept.delete(key);
+    kept.set(key, b);
+    if (kept.size <= keep) return;
+    const dist = distances(at);
+    let far: string | null = null;
+    for (const k of kept.keys()) if (far == null || (dist.get(k)?.d ?? Infinity) > (dist.get(far)?.d ?? Infinity)) far = k;
+    if (far != null) {
+      disposeBuilt(kept.get(far)!);
+      kept.delete(far);
+    }
+  };
 
   /** Steps the map built ahead with its own instance in force, until `until` (ms clock) or done. */
   const step = (n: NonNullable<typeof next>, until: number) => {
@@ -193,10 +291,27 @@ export function followAreas(
       cache.setInstance(before);
     }
   };
-  /** Lets go of the map built ahead, unshown (its meshes may be on the GPU already). */
+  /** Lets go of the map built ahead, unshown (its meshes may be on the GPU already); kept instead when keeping. */
   const drop = () => {
-    if (next?.built) disposeBuilt(next.built);
+    if (next?.built) keepBuilt(next.key, next.built);
     next = null;
+  };
+  const start = (key: string, t: InstanceTemplate | null, area: SceneArea) => {
+    next = { key, t, steps: build(area), built: null };
+    if (!pumping) {
+      pumping = true;
+      schedule(pump);
+    }
+  };
+  /** With nothing coming up, the nearest place not built yet (keeping only). */
+  const spare = () => {
+    if (!keep || next || stopped) return;
+    const dist = distances(at);
+    const want = [...dist.entries()].filter(([k]) => k !== shownKey && !kept.has(k)).sort((a, b) => a[1].d - b[1].d)[0];
+    // Never one farther than every kept one once full (it would only push a nearer one out).
+    if (!want || (kept.size >= keep && [...kept.keys()].every((k) => (dist.get(k)?.d ?? Infinity) <= want[1].d))) return;
+    const p = placeAt(places, want[1].tick);
+    if (p) start(p.key, p.t, p.area);
   };
   const pump = () => {
     pumping = false;
@@ -222,10 +337,15 @@ export function followAreas(
     if (!next.onGpu) {
       pumping = true;
       schedule(pump);
+    } else if (keep) {
+      // Ready: kept with the others, and the next nearest is built.
+      drop();
+      spare();
     }
   };
 
   const unsub = playback.onTick((tick) => {
+    at = tick;
     const p = placeAt(places, tick);
     if (!p) {
       if (!hidden) {
@@ -241,8 +361,9 @@ export function followAreas(
       if (p.key === shownKey) changed();
     }
     if (p.key !== shownKey) {
-      let built: BuiltScene | null = null;
-      if (next?.key === p.key) {
+      let built: BuiltScene | null = kept.get(p.key) ?? null;
+      if (built) kept.delete(p.key);
+      if (!built && next?.key === p.key) {
         try {
           step(next, Infinity);
           built = next.built;
@@ -255,10 +376,14 @@ export function followAreas(
         step(now, Infinity);
         built = now.built!;
       }
-      // Shown now; one built for somewhere else (a seek past it) goes.
+      // Shown now; one built for somewhere else (a seek past it) goes (or is kept).
       if (next?.key === p.key) next = null;
       else drop();
+      const left = view.map;
+      const leftKey = shownKey;
       shownKey = p.key;
+      // The place left is kept to come back to.
+      if (keep && left && left !== built) keepBuilt(leftKey, left);
       cache.setInstance(p.t);
       view.plane = p.area.needs.area.plane;
       view.map = built;
@@ -267,18 +392,17 @@ export function followAreas(
     }
     const j = nextPlaceChange(places, tick, ahead);
     const q = j >= 0 ? placeAt(places, j) : null;
-    if (q && next?.key !== q.key) {
+    if (q && next?.key !== q.key && !kept.has(q.key)) {
       drop();
-      next = { key: q.key, t: q.t, steps: build(q.area), built: null };
-      if (!pumping) {
-        pumping = true;
-        schedule(pump);
-      }
+      start(q.key, q.t, q.area);
     }
+    spare();
   });
   return () => {
     stopped = true;
     drop();
+    for (const b of kept.values()) disposeBuilt(b);
+    kept.clear();
     unsub();
   };
 }

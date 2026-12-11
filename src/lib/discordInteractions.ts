@@ -62,7 +62,18 @@ export const OPTION_TYPE = {
   INTEGER: 4,
   BOOLEAN: 5,
   USER: 6,
+  /** A file the member uploads with the command (/split's screenshot). Its details arrive in data.resolved. */
+  ATTACHMENT: 11,
 } as const;
+
+/** An uploaded file, as Discord resolves an ATTACHMENT option (docs: Resolved Data → attachments). */
+export interface ResolvedAttachment {
+  id: string;
+  filename?: string;
+  content_type?: string;
+  size?: number;
+  url?: string;
+}
 
 export interface InteractionOption {
   name: string;
@@ -111,6 +122,8 @@ export interface Interaction {
     component_type?: number;
     /** Present on a STRING_SELECT pick: the chosen option values. */
     values?: string[];
+    /** Files an ATTACHMENT option names, keyed by the id the option's value carries. */
+    resolved?: { attachments?: Record<string, ResolvedAttachment> };
   };
 }
 

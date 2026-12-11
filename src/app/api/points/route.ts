@@ -7,13 +7,14 @@ import { verifyUser } from '@/lib/auth';
 import { requireClanFromRequest } from '@/lib/clanContext';
 import { MAX_SPLIT_PEOPLE } from '@/lib/clanPoints';
 import { ledger, loadPointsConfig, seatPointTotals } from '@/lib/clanPointsDb';
-import { confirmShare, openDropsFor, sharesToConfirm, skipOpenDrop, splitOpenDrop, splitTotals } from '@/lib/clanSplitsDb';
+import { confirmShare, openDropsFor, sharesToConfirm, skipOpenDrop, splitOpenDrop, splitsWaitingForStaff, splitTotals } from '@/lib/clanSplitsDb';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
 /**
  * The signed-in member's own clan points and splits (lib/clanPoints), in this clan.
  *   GET   their points (inside the window and lifetime), latest awards, splits given and received,
- *         drops waiting on "who shared it?", and shares waiting on their "Got my split"
+ *         drops waiting on "who shared it?", shares waiting on their "Got my split", and their
+ *         splits waiting for a moderator (no screenshot, lib/splitDropCheck)
  *   POST  { action: 'split', splitId, with: seatIds } | { action: 'skip', splitId } | { action: 'confirm', splitId }
  */
 async function mySeats(clanId: number, playerId: number) {
@@ -32,12 +33,13 @@ export async function GET(request: Request) {
   const seats = await mySeats(clan.id, session.playerId);
   if (!seats.length) return NextResponse.json({ on: false });
   const ids = seats.map((s) => s.id);
-  const [totals, recent, splits, open, confirm] = await Promise.all([
+  const [totals, recent, splits, open, confirm, waiting] = await Promise.all([
     seatPointTotals(clan.id, ids, config.windowDays),
     ledger(clan.id, { seatIds: ids, limit: 15 }),
     splitTotals(clan.id, ids, 0),
     config.splits.on ? openDropsFor(clan.id, ids) : Promise.resolve([]),
     config.splits.on ? sharesToConfirm(clan.id, ids) : Promise.resolve([]),
+    config.splits.on ? splitsWaitingForStaff(clan.id, ids) : Promise.resolve([]),
   ]);
   // Who they could have split with: the roster, only when there's a drop to split.
   const roster = open.length
@@ -59,6 +61,7 @@ export async function GET(request: Request) {
     ledger: recent,
     open,
     confirm,
+    waiting,
     roster: roster.filter((r) => !mine.has(r.id)),
     maxPeople: MAX_SPLIT_PEOPLE,
   });

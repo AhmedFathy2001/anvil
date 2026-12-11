@@ -133,11 +133,20 @@ export function buildShots(frames: unknown[][], times: number[]): ShotEvent[] {
   return out;
 }
 
+/** Start height (units above the ground) from which a shot is taken to fall from overhead rather than leave an actor's hands. */
+export const DROPPED_FROM = 600;
+const droppedFromAbove = (sh: ShotEvent): boolean => (sh.arc?.startHeight ?? 0) >= DROPPED_FROM;
+
 /**
  * Gives a shot recorded without its source (or target) the actor standing on or next to that end's
  * tile at the tick it was fired: the one on the tile first, then one whose action started that
  * tick (the attack that fired it), then any action. Nobody there: it stays on the tile. A shot
  * `fromLoc` says a loc fired keeps its tile. Edits the shots in place.
+ *
+ * A shot recorded with its timing (`timed`, newer recordings) was recorded with the client's own
+ * target: no target there means it flies to a tile (Olm's falling crystals and crystal bombs land on
+ * the tile marked under them), so it is never given one. One that starts high overhead
+ * (DROPPED_FROM) falls from the ceiling: nobody standing by its source tile threw it.
  */
 export function attachShots(shots: ShotEvent[], tl: Timeline, fromLoc?: (sh: ShotEvent) => boolean): void {
   const pick = (tx: number, ty: number, i: number, other: string | null): string | null => {
@@ -160,8 +169,8 @@ export function attachShots(shots: ShotEvent[], tl: Timeline, fromLoc?: (sh: Sho
   };
   for (const sh of shots) {
     const i = tickAt(tl.times, sh.start);
-    if (!sh.fromKey && !fromLoc?.(sh)) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
-    if (!sh.toKey) sh.toKey = pick(sh.toX >> 7, sh.toY >> 7, i, sh.fromKey);
+    if (!sh.fromKey && !fromLoc?.(sh) && !droppedFromAbove(sh)) sh.fromKey = pick(sh.fromX >> 7, sh.fromY >> 7, i, sh.toKey);
+    if (!sh.toKey && !sh.timed) sh.toKey = pick(sh.toX >> 7, sh.toY >> 7, i, sh.fromKey);
   }
 }
 

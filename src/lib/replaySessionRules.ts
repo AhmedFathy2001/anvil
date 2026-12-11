@@ -246,9 +246,11 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
  * Chambers of Xeric's room bosses (COX_ROOM_BOSSES) and calls only clan members clanmates, not the
  * clan channel's guests (lib/studio/deaths); 6 keeps only loot (lib/studio/loot: an NPC's drop or the
  * game's loot lines, worth LOOT_KEEP_MIN or rare, named and valued), never items the player put down.
+ * 7 counts only damage as hits (never a heal, a block or a drain; poison and the like never as
+ * a big hit), each splat once, named by who dealt it and on whom (lib/studio/events).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 6;
+export const MOMENTS_VERSION = 7;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -282,7 +284,7 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
       e.kind === 'death' ||
       (e.kind === 'drop' && lootShown(e.amount, e.rare, LOOT_KEEP_MIN)) ||
       e.kind === 'level' ||
-      (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
+      (e.kind === 'hit' && !e.dot && (e.amount ?? 0) >= BIG_HIT);
     if (!keep) continue;
     moments.push(e.rare ? [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null, 1] : [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;

@@ -2683,6 +2683,7 @@ const ja: PartialGuideDict = {
         choice: 'リストから選ぶ',
         search: '入力して検索',
         yesno: 'はい／いいえ',
+        file: '画像',
       },
     },
 
@@ -2741,7 +2742,7 @@ const ja: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'プラグインが記録しなかったドロップ用です。名前を挙げた各メンバーが Got my split を押し、確認された分け前だけがランクに数えられます。',
+        tip: 'プラグインが記録しなかったドロップ用です。名前を挙げた各メンバーが Got my split を押し、確認された分け前だけがランクに数えられます。image にドロップのスクリーンショットを添付すると、全員が確認した時点でカウントされます。添付がない場合は、クランのモデレーターも確認します。',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

@@ -62,13 +62,26 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
       out.push({ x: ix.selected.x, y: ix.selected.y, surface: sf });
     }
   }
+  // Held, not yet dragged: faded in its slot, as the client draws the item it is about to drag.
+  const h = frame.heldItem;
+  if (h) {
+    const icon = a.icon(h.id, Math.max(1, h.qty));
+    if (icon) {
+      const sf = new Surface(icon.width, icon.height);
+      sf.pixels(icon, 0, 0, DRAG_ALPHA);
+      out.push({ x: h.x, y: h.y, surface: sf });
+    }
+  }
   if (ix.dragged && p && p.x >= 0) {
     const icon = a.icon(ix.dragged.id, 1);
     if (icon) {
       const sf = new Surface(icon.width, icon.height);
       sf.pixels(icon, 0, 0, DRAG_ALPHA);
-      // Where it was picked up within its slot isn't recorded: held by its middle.
-      out.push({ x: p.x - (icon.width >> 1), y: p.y - (icon.height >> 1), surface: sf });
+      // The client moves it with the mouse from where it was picked up: from its slot, as far as the mouse went since
+      // the drag began (within the client's few pixels' dead zone of the press). Unknown, it is held by its middle.
+      const grab = frame.interactSince !== undefined ? layout.world?.pointerAt?.(frame.interactSince) : null;
+      if (grab && grab.x >= 0) out.push({ x: ix.dragged.x + p.x - grab.x, y: ix.dragged.y + p.y - grab.y, surface: sf });
+      else out.push({ x: p.x - (icon.width >> 1), y: p.y - (icon.height >> 1), surface: sf });
     }
   }
   const f = a.font(FONT.B12);

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 
 import Input from '@/components/Input';
 import Select from '@/components/Select';
-import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
+import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
@@ -15,7 +15,9 @@ import { cutGroups } from '@/lib/studio/findMoments';
 import { formatGp } from '@/lib/itemPrices';
 import { LOOT_MIN_CHOICES, LOOT_MIN_DEFAULT, lootShown } from '@/lib/studio/loot';
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
-import { BUILT_MAX, CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
+import type { BufferChunk } from '@/lib/studio/sessionBuffer';
+import { SessionLoader } from '@/lib/studio/sessionLoader';
+import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
@@ -38,6 +40,8 @@ export interface SessionView {
   areas?: { at: number; region: number }[];
   /** Stretches already cut from it. */
   cuts?: { id: number; title: string | null; fromMs: number; toMs: number }[];
+  /** Its stored chunks, [seq, from, to, stored bytes] (lib/replaySession): fetched and held by the page (lib/studio/sessionLoader). Older pages may not send it. */
+  chunks?: [number, number, number, number][];
 }
 
 /** h:mm:ss (or m:ss): a place in a session that may run for hours. */
@@ -150,6 +154,18 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [ownerHeard, setOwnerHeard] = useState(false);
   /** The slot being built to show next (its picture not there yet), for the loading note. */
   const [waiting, setWaiting] = useState<number | null>(0);
+  /** The wait has gone on long enough to say so (a short one shows nothing). */
+  const [slowWait, setSlowWait] = useState(false);
+  useEffect(() => {
+    if (waiting == null) return;
+    const t = setTimeout(() => setSlowWait(true), 300);
+    return () => {
+      clearTimeout(t);
+      setSlowWait(false);
+    };
+  }, [waiting]);
+  /** Scrubbing, for what the page shows (scrubbing.current is what the frame loop reads). */
+  const [scrubUi, setScrubUi] = useState(false);
   const [pendingIn, setPendingIn] = useState<number | null>(null);
   const [marks, setMarks] = useState<Mark[]>([]);
   const [cuts, setCuts] = useState(initial.cuts ?? []);
@@ -176,6 +192,43 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     live.current = { slots, active, playing, speed, dur, startMs, sessionLive: session.live, following };
   });
 
+  // The session's chunks, fetched and decoded by the page and held (lib/studio/sessionLoader): every
+  // stretch is joined from them, so a seek waits on building the scene, never on the network. A page
+  // from before the overview listed its chunks fetches each stretch whole instead.
+  const byChunks = !!initial.chunks?.length;
+  const [loader, setLoader] = useState<SessionLoader | null>(null);
+  const loaderRef = useRef<SessionLoader | null>(null);
+  /** The buffered stretches, for the timeline. */
+  const [buffered, setBuffered] = useState<[number, number][]>([]);
+  /** Bumped when chunks come, so a stretch waiting for them is built. */
+  const [, setHeldTick] = useState(0);
+  useEffect(() => {
+    if (!initial.chunks?.length) return;
+    const l = new SessionLoader(initial.id, bufferChunks(initial.chunks), Math.max(1, initial.durationMs), Date.parse(initial.startedAt));
+    let raf = 0;
+    const off = l.subscribe(() => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        setBuffered(l.ranges());
+        setHeldTick((n) => n + 1);
+      });
+    });
+    l.update(firstAt, 1, playWindow(windowIndexAt(firstAt, initial.durationMs), initial.durationMs));
+    loaderRef.current = l;
+    // Shown from the next frame (its chunks are on their way already).
+    const shown = requestAnimationFrame(() => setLoader(l));
+    return () => {
+      off();
+      cancelAnimationFrame(raf);
+      cancelAnimationFrame(shown);
+      l.dispose();
+      loaderRef.current = null;
+    };
+    // One loader per session page; a live session's new chunks are handed to it as they are listed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial.id]);
+
   const sessionMsOf = useCallback((s: ViewerScene) => {
     const c = clocksOf(s);
     return toSessionMs(c.times, c.frameMs, live.current.startMs, s.playback.time());
@@ -198,12 +251,27 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     setSlots(next);
   }, []);
 
-  /** Moves the playhead to `ms`: within the window on screen, onto one built behind it, or loads the one that holds it. */
+  /** A seek waiting for the seeks to stop before its stretch is built (SEEK_SETTLE_MS). */
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Dragging the playhead or holding an arrow: the picture is held paused, and plays again when it ends. */
+  const scrubbing = useRef(false);
+
+  /**
+   * Moves the playhead to `ms`: within the window on screen, onto one built behind it (both at once),
+   * or, for a stretch not built yet, holds the picture on screen (paused) and builds the one that holds
+   * it once the seeks stop (SEEK_SETTLE_MS): only the latest target is built, in the slot an earlier
+   * target was going to take, and a view built for an older target is never shown for a newer one.
+   */
   const seek = useCallback(
     (raw: number) => {
       const { slots: sl, active: act, playing: on, dur: d } = live.current;
       const ms = Math.max(0, Math.min(d, raw));
+      const run = on && !scrubbing.current;
       clock.set(ms);
+      if (settle.current) {
+        clearTimeout(settle.current);
+        settle.current = null;
+      }
       const w = playWindow(windowIndexAt(ms, d), d);
       if (!w) return;
       const cur = sl[act];
@@ -211,8 +279,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       const here = scenes.current[act];
       if (same(sl[act], w) && (here || want.current?.slot === act)) {
         if (here) {
+          want.current = null;
+          setWaiting(null);
           placeIn(here, ms);
-          if (on) here.playback.play();
+          if (run) here.playback.play();
+          else here.playback.pause();
         } else {
           want.current = { slot: act, ms };
           setWaiting(act);
@@ -225,7 +296,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         here?.playback.pause();
         placeIn(there, ms);
         there.playback.setSpeed(live.current.speed);
-        if (on) there.playback.play();
+        if (run) there.playback.play();
+        else there.playback.pause();
         want.current = null;
         setWaiting(null);
         live.current.active = held;
@@ -234,18 +306,41 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       }
       // Not built yet (or still building): the picture on screen holds (paused) until it is ready.
       here?.playback.pause();
-      const slot = held >= 0 ? held : slotFor(sl, [act], w);
-      fill(slot, w, ms);
+      const pending = want.current;
+      // The slot an earlier target was taking (not shown yet) is reused: one stretch builds, the latest.
+      const slot = held >= 0 ? held : pending && pending.slot !== act && !scenes.current[pending.slot] ? pending.slot : slotFor(sl, [act], w);
       want.current = { slot, ms };
       setWaiting(slot);
-      // One that gave up comes on screen with its failure and Retry button, not behind a held picture.
-      if (!here || failed.current[slot]) {
-        live.current.active = slot;
-        setActive(slot);
-      }
+      const go = () => {
+        settle.current = null;
+        if (want.current?.slot !== slot || want.current.ms !== ms) return;
+        fill(slot, w, ms);
+        // One that gave up comes on screen with its failure and Retry button, not behind a held picture.
+        if (!here || failed.current[slot]) {
+          live.current.active = slot;
+          setActive(slot);
+        }
+      };
+      if (held >= 0 || !here) go();
+      else settle.current = setTimeout(go, SEEK_SETTLE_MS);
     },
     [clock, placeIn, fill],
   );
+
+  /** A drag of the playhead (or a held arrow) begins: the picture pauses and follows it. */
+  const scrubStart = useCallback(() => {
+    if (scrubbing.current) return;
+    scrubbing.current = true;
+    setScrubUi(true);
+    scenes.current[live.current.active]?.playback.pause();
+  }, []);
+  /** It ends: the exact frame where it was let go, playing on if it was playing. */
+  const scrubEnd = useCallback(() => {
+    if (!scrubbing.current) return;
+    scrubbing.current = false;
+    setScrubUi(false);
+    seek(clock.get());
+  }, [clock, seek]);
 
   /** A seek the viewer asked for: leaves Live mode unless it lands near the live end. */
   const userSeek = useCallback(
@@ -272,7 +367,12 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         for (const [k, o] of scenes.current.entries()) if (k !== slot) o?.playback.pause();
         live.current.active = slot;
         setActive(slot);
-        if (live.current.playing) s.playback.play();
+        if (live.current.playing && !scrubbing.current) s.playback.play();
+        else s.playback.pause();
+      } else if (slot === live.current.active && !w) {
+        // The one on screen built again (a retry): on from where the playhead is.
+        placeIn(s, clock.get());
+        if (live.current.playing && !scrubbing.current) s.playback.play();
         else s.playback.pause();
       } else {
         // Built ahead: waits at its first moment for the hand-off.
@@ -281,7 +381,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         s.playback.pause();
       }
     },
-    [placeIn],
+    [placeIn, clock],
   );
   const onScenes = useMemo(() => SLOTS.map((i) => (s: ViewerScene | null) => sceneReady(i, s)), [sceneReady]);
   const onFails = useMemo(() => SLOTS.map((i) => () => void (failed.current[i] = true)), []);
@@ -290,15 +390,23 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   // before) is built behind it once it plays, and swapped in at the end.
   useEffect(() => {
     let raf = 0;
-    const loop = () => {
+    let told = 0;
+    const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
       const { slots: sl, active: act, playing: on, dur: d, sessionLive } = live.current;
+      // The buffer follows the playhead (and fetches the stretch to build next first).
+      if (now - told > 250) {
+        told = now;
+        const wt = want.current;
+        const must = wt ? playWindow(windowIndexAt(wt.ms, d), d) : sl[act];
+        loaderRef.current?.update(clock.get(), live.current.speed, must);
+      }
       const s = scenes.current[act];
       const w = sl[act];
       if (!s || !w || want.current) return;
       const t = Math.min(d, sessionMsOf(s));
       clock.set(t);
-      if (!on) return;
+      if (!on || scrubbing.current) return;
       // One built at a time, and only once the one on screen is drawing (they share the page's time).
       const building = sl.some((x, k) => !!x && k !== act && !scenes.current[k] && !failed.current[k]);
       if (!building) {
@@ -340,6 +448,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       if (!j?.session) return;
       live.current.dur = Math.max(1, j.session.durationMs);
       live.current.sessionLive = j.session.live;
+      if (j.session.chunks?.length) loaderRef.current?.setChunks(bufferChunks(j.session.chunks), live.current.dur);
       setSession(j.session);
       // Live mode keeps up: fallen well behind the newest part (a slow load, a long gap), it jumps to it.
       if (live.current.following && j.session.live && clock.get() < live.current.dur - 60_000) seek(live.current.dur - LIVE_LAG_MS);
@@ -395,21 +504,70 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
       const onCanvas = el?.tagName === 'CANVAS';
+      const arrow = (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !onCanvas;
+      // A held arrow scrubs: the picture follows, paused, and plays on from where it is let go.
+      if (arrow && e.repeat) scrubStart();
       if (e.key === ' ' && (!el || el.tagName !== 'BUTTON')) togglePlay();
       else if (e.key === 'ArrowLeft' && !onCanvas) userSeek(clock.get() - STEP_MS);
       else if (e.key === 'ArrowRight' && !onCanvas) userSeek(clock.get() + STEP_MS);
+      // A game tick back or on, while paused.
+      else if ((e.key === ',' || e.key === '.') && !live.current.playing) userSeek(clock.get() + (e.key === ',' ? -TICK_STEP_MS : TICK_STEP_MS));
       else if (e.key === 'i' || e.key === 'I') markIn();
       else if (e.key === 'o' || e.key === 'O') markOut();
       else return;
       e.preventDefault();
     };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') scrubEnd();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [clock, userSeek, togglePlay, markIn, markOut]);
+    window.addEventListener('keyup', onUp);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onUp);
+    };
+  }, [clock, userSeek, togglePlay, markIn, markOut, scrubStart, scrubEnd]);
 
   const shown = useMemo(() => session.moments.filter((m) => m.kind !== 'drop' || lootShown(m.amount, m.rare, lootMin)), [session.moments, lootMin]);
   const moments = useMemo(() => shown.filter((m) => kinds.has(m.kind)), [shown, kinds]);
   const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? session.name : null), [session.areas, dur, session.raid, session.name]);
+
+  // The likely seek targets: where each chapter (room, place) starts, and the moments shown.
+  const targets = useRef<number[]>([]);
+  useEffect(() => {
+    targets.current = [...chapters.map((c) => c.from), ...moments.map((m) => Math.max(0, m.at - 2_000))];
+  }, [chapters, moments]);
+  // The game data of the stretches ahead, behind and at the likely seek targets is fetched before any
+  // view is made for them (warmSessionStretch), one at a time and never while a view is being built,
+  // so building one later finds it all held.
+  useEffect(() => {
+    if (!loader) return;
+    const ac = new AbortController();
+    const warmed = new Set<number>();
+    let busy = false;
+    const timer = setInterval(() => {
+      if (busy || document.hidden) return;
+      const { slots: sl, active: act, dur: d } = live.current;
+      const w = sl[act];
+      if (!w || !scenes.current[act]) return;
+      if (sl.some((x, k) => !!x && !scenes.current[k] && !failed.current[k])) return;
+      const k = warmOrder(w.k, targets.current, d).find((j) => !warmed.has(j) && !sl.some((x) => x?.k === j));
+      const pw = k == null ? null : playWindow(k, d);
+      const r = pw ? loader.stretch(pw.from, pw.to, false) : null;
+      if (k == null || !r) return;
+      busy = true;
+      warmed.add(k);
+      warmSessionStretch(`session:${session.id}`, r, ac.signal)
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+      ac.abort();
+    };
+  }, [loader, session.id]);
 
   const back = () => {
     if (window.history.length > 1) router.back();
@@ -521,7 +679,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   };
 
   const started = new Date(session.startedAt);
-  const loading = waiting != null;
+  const waitingFor = waiting != null ? slots[waiting] : null;
+  const chunksFailed = !!(loader && waitingFor && loader.failed(waitingFor.from, waitingFor.to));
+  // Only once the stretch has kept the playhead waiting a moment, and never while scrubbing (the
+  // picture held is the answer then): a seek to a built stretch never shows it.
+  const buffering = slowWait && !scrubUi && (ready[active] || (waitingFor != null && byChunks && !loader?.has(waitingFor.from, waitingFor.to)));
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="session-browser">
@@ -550,17 +712,24 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="session-stage">
-          {slots.map((w, i) =>
-            w ? (
+          {slots.map((w, i) => {
+            if (!w) return null;
+            // From the held chunks; not built until they are all in (the buffering note shows meanwhile).
+            // The same replay each time while the slot holds this stretch (the loader keeps the last few
+            // joined, and every render asks for the slots' own), so its view is never built again.
+            const data = byChunks ? (loader?.stretch(w.from, w.to) ?? null) : undefined;
+            if (data === null) return null;
+            return (
               <div key={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
                 <Replay3DViewer
                   key={`${w.from}-${w.to}`}
                   id={0}
                   src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`}
+                  data={data}
                   fixture={false}
                   bare
                   autoplay={false}
-                  idle={i !== active}
+                  idle={i !== active && i !== waiting}
                   shareKey={`session:${session.id}`}
                   startAt={startMs + firstShown[i]}
                   onScene={onScenes[i]}
@@ -568,12 +737,22 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
                   onFailed={onFails[i]}
                 />
               </div>
-            ) : null,
-          )}
-          {loading && ready[active] && (
-            <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="session-loading">
-              Loading this part…
+            );
+          })}
+          {chunksFailed ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center" data-testid="session-failed">
+              <p className="text-sm text-white/80">Couldn’t load this part of the session.</p>
+              <button type="button" className={toolBtn} onClick={() => loader?.retry()}>
+                Try again
+              </button>
             </div>
+          ) : (
+            buffering && (
+              <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-1.5 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="session-loading" role="status">
+                <span aria-hidden className="h-2.5 w-2.5 animate-spin rounded-full border border-white/30 border-t-white/90" />
+                Buffering
+              </div>
+            )
           )}
         </main>
 
@@ -678,7 +857,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       </div>
 
       <footer className="shrink-0 border-t border-card-border bg-brown-dark px-3 pb-3 pt-2">
-        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} found={found} pendingIn={pendingIn} loaded={slots} onSeek={userSeek} />
+        <Timeline clock={clock} dur={dur} startMs={startMs} session={session} chapters={chapters} moments={moments} marks={marks} found={found} pendingIn={pendingIn} loaded={slots} buffered={byChunks ? buffered : null} onSeek={userSeek} onScrubStart={scrubStart} onScrubEnd={scrubEnd} />
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
@@ -766,6 +945,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
 }
 
 /** The first window's slot starts where the player opens (its picture is not there yet). */
+/** The overview's chunk rows as the buffer reads them. */
+function bufferChunks(rows: readonly [number, number, number, number][]): BufferChunk[] {
+  return rows.map(([seq, from, to, bytes]) => ({ seq, from, to, bytes }));
+}
+
 function want0(ms: number) {
   return { slot: 0, ms };
 }
@@ -792,7 +976,10 @@ function Timeline({
   found,
   pendingIn,
   loaded,
+  buffered,
   onSeek,
+  onScrubStart,
+  onScrubEnd,
 }: {
   clock: Clock;
   dur: number;
@@ -804,8 +991,14 @@ function Timeline({
   /** Picked in Find moments. */
   found: Mark[];
   pendingIn: number | null;
+  /** Stretches built to play at once. */
   loaded: Slot[];
+  /** Stretches fetched and held (null: the page fetches each stretch whole, the built ones show instead). */
+  buffered: [number, number][] | null;
   onSeek: (ms: number) => void;
+  /** A press on the bar starts a scrub (the picture follows the drag), letting go ends it. */
+  onScrubStart: () => void;
+  onScrubEnd: () => void;
 }) {
   const t = useClock(clock);
   const bar = useRef<HTMLDivElement>(null);
@@ -836,6 +1029,7 @@ function Timeline({
         if (!p) return;
         drag.current = true;
         e.currentTarget.setPointerCapture(e.pointerId);
+        onScrubStart();
         onSeek(p.ms);
       }}
       onPointerMove={(e) => {
@@ -843,7 +1037,16 @@ function Timeline({
         setHover(p);
         if (drag.current && p) onSeek(p.ms);
       }}
-      onPointerUp={() => (drag.current = false)}
+      onPointerUp={() => {
+        if (!drag.current) return;
+        drag.current = false;
+        onScrubEnd();
+      }}
+      onPointerCancel={() => {
+        if (!drag.current) return;
+        drag.current = false;
+        onScrubEnd();
+      }}
       onPointerLeave={() => setHover(null)}
       className="relative h-14 cursor-pointer touch-none select-none rounded border border-card-border bg-black/40 outline-none focus-visible:border-gold/60"
     >
@@ -860,7 +1063,8 @@ function Timeline({
       {session.spans.map(([f, to], i) => (
         <span key={i} aria-hidden className="absolute bottom-4 top-6 bg-white/[0.08]" style={{ left: pct(f), width: pct(Math.max(to - f, dur / 1000)) }} />
       ))}
-      {loaded.map((w, i) => (w ? <span key={i} aria-hidden className="absolute bottom-0 h-[3px] bg-white/20" style={{ left: pct(w.from), width: pct(w.to - w.from) }} /> : null))}
+      {buffered?.map(([f, to], i) => <span key={`b${i}`} aria-hidden className="absolute bottom-0 h-[3px] bg-white/25" style={{ left: pct(f), width: pct(to - f) }} data-testid="session-buffered" />)}
+      {loaded.map((w, i) => (w ? <span key={i} aria-hidden className={`absolute bottom-0 h-[3px] ${buffered ? 'bg-gold/50' : 'bg-white/20'}`} style={{ left: pct(w.from), width: pct(w.to - w.from) }} /> : null))}
       <span aria-hidden className="absolute bottom-4 left-0 top-6 bg-gold/25" style={{ width: pct(t) }} />
       {marks.map((m, i) => (
         <span key={i} aria-hidden className="absolute bottom-0 top-4 border-x-2 border-gold bg-gold/15" style={{ left: pct(m.inMs), width: pct(m.outMs - m.inMs) }} />

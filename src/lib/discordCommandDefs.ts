@@ -193,6 +193,8 @@ const CLAN_DEFINITIONS = [
       { name: 'with3', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
       { name: 'with4', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
       { name: 'with5', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
+      // The drop's screenshot (lib/splitDropCheck): with one, the split needs no moderator's check.
+      { name: 'image', description: 'A screenshot of the drop, so no moderator has to check it', type: OPTION_TYPE.ATTACHMENT, required: false },
     ],
   },
   { name: 'sotw', description: 'Skill of the Week — live standings', contexts: [0], options: [LANGUAGE_OPTION] },

@@ -42,11 +42,13 @@ test('tile graphics keep the height the client drew them at (0: on the ground)',
   assert.deepEqual(s.map((g) => g.z), [-480, undefined]);
 });
 
-test('a recorded loc stands where RuneLite puts it: the centre tile for sized scenery, its own tile otherwise', () => {
+test('a recorded loc stands where RuneLite puts it: the middle tile (rounded down) for sized scenery, its own tile otherwise', () => {
   // A 3x3 at its centre (the pyramids that fall in the Wardens' fight), a 5x3 turned, a wall.
   assert.deepEqual(locOrigin({ x: 13801, y: 13721, type: 10 }, 3, 3), [13800, 13720]);
   assert.deepEqual(locOrigin({ x: 100, y: 200, type: 11 }, 3, 5), [99, 198]);
-  assert.deepEqual(locOrigin({ x: 100, y: 200, type: 10 }, 2, 2), [99, 199]);
+  assert.deepEqual(locOrigin({ x: 100, y: 200, type: 10 }, 2, 2), [100, 200]);
+  // Vasa Nistirio's 4x4 crystal recorded at (15, 56) of its room covers 14..17 by 55..58, under the hitbox NPC centred on (16, 57).
+  assert.deepEqual(locOrigin({ x: 15, y: 56, type: 10 }, 4, 4), [14, 55]);
   assert.deepEqual(locOrigin({ x: 100, y: 200, type: 0 }, 3, 3), [100, 200]);
   assert.deepEqual(locOrigin({ x: 100, y: 200, type: 22 }, 3, 3), [100, 200]);
 });

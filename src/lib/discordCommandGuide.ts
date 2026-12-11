@@ -7,7 +7,7 @@ import { COMMAND_DEFINITIONS } from '@/lib/discordCommandDefs';
 import { OPTION_TYPE } from '@/lib/discordInteractions';
 
 /** How a member fills an option in, in the terms they see in Discord's picker. */
-export type OptionKind = 'text' | 'number' | 'member' | 'choice' | 'search' | 'yesno';
+export type OptionKind = 'text' | 'number' | 'member' | 'choice' | 'search' | 'yesno' | 'file';
 
 export interface GuideCommandOption {
   name: string;
@@ -47,6 +47,7 @@ interface RawOption {
 function kindOf(o: RawOption): OptionKind {
   if (o.type === OPTION_TYPE.USER) return 'member';
   if (o.type === OPTION_TYPE.BOOLEAN) return 'yesno';
+  if (o.type === OPTION_TYPE.ATTACHMENT) return 'file';
   if (o.autocomplete) return 'search';
   if (o.choices && o.choices.length > 0) return 'choice';
   if (o.type === OPTION_TYPE.INTEGER) return 'number';

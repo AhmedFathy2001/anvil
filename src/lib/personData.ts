@@ -309,7 +309,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
     ['account_change_requests', 'decided_by_user_id'], ['account_ownership_claims', 'decided_by_user_id'], ['accounts', 'discord_id_linked_by_user_id'],
     ['banned_discord_ids', 'banned_by_user_id'], ['blocked_webhooks', 'blocked_by_user_id'],
     ['character_reports', 'reported_by_user_id'], ['character_reports', 'resolved_by_user_id'], ['chat_pattern_overrides', 'updated_by'],
-    ['clan_bans', 'banned_by_user_id'], ['clan_bans', 'lifted_by_user_id'], ['clan_blocks', 'blocked_by_user_id'], ['clan_boost_state', 'gifted_by'],
+    ['clan_splits', 'staff_by'], ['clan_bans', 'banned_by_user_id'], ['clan_bans', 'lifted_by_user_id'], ['clan_blocks', 'blocked_by_user_id'], ['clan_boost_state', 'gifted_by'],
     ['clan_boost_state', 'last_recruit_post_by'], ['clan_event_payouts', 'paid_by_user_id'], ['clan_events', 'created_by_id'],
     ['clan_event_signups', 'collected_by_user_id'], ['clan_event_signups', 'confirmed_by_user_id'], ['clan_join_requests', 'decided_by_user_id'],
     ['clan_kick_channels', 'linked_by_user_id'], ['clan_ownership_transfers', 'decided_by_user_id'], ['clan_ownership_transfers', 'staff_cleared_by_user_id'],

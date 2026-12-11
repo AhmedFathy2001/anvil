@@ -2547,6 +2547,7 @@ const it: PartialGuideDict = {
         choice: 'scegli da un elenco',
         search: 'scrivi per cercare',
         yesno: 'sì o no',
+        file: 'un’immagine',
       },
     },
 
@@ -2605,7 +2606,7 @@ const it: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Per un drop che il plugin non ha registrato. Ogni persona che nomini preme Got my split, e solo le quote confermate contano per i gradi.',
+        tip: 'Per un drop che il plugin non ha registrato. Ogni persona che nomini preme Got my split, e solo le quote confermate contano per i gradi. Allega uno screenshot del drop in image: così conta appena ogni persona conferma; senza, lo controlla anche un moderatore del clan.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

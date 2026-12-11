@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import * as THREE from 'three';
 
-import { DRAW_BIAS_SCENERY, drawPointOf, keepBehindStandersIn, orderWithActors, paintRank, reachOf, type DrawSize, type OrderEntry } from '../src/lib/replay3d/three/drawOrder.ts';
+import { DRAW_BIAS_SCENERY, drawPointOf, keepBehindStandersIn, orderWithActors, paintRank, reachOf, underActors, type DrawSize, type OrderEntry } from '../src/lib/replay3d/three/drawOrder.ts';
 import type { SceneMaterials } from '../src/lib/replay3d/three/materials.ts';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -103,4 +103,20 @@ test('scenery mesh takes its group rank as stencil ref before drawing', () => {
   g.userData.drawRank = 42;
   solid.onBeforeRender(null as never, null as never, null as never, null as never, solid.material as THREE.Material, null as never);
   assert.equal((solid.material as THREE.Material).stencilRef, 42);
+});
+
+test('floor decorations drawn apart from the map go under the actors on their tile, as the map\'s own', () => {
+  const m = (name: string) => Object.assign(new THREE.MeshBasicMaterial(), { name });
+  const mats = { locOpaque: m('locOpaque'), locAlpha: m('locAlpha'), opaque: m('opaque'), alpha: m('alpha'), locDecal: m('locDecal'), locDecalAlpha: m('locDecalAlpha') } as unknown as SceneMaterials;
+  const g = new THREE.Group();
+  const solid = new THREE.Mesh(new THREE.BufferGeometry(), mats.locOpaque);
+  const glass = Object.assign(new THREE.Mesh(new THREE.BufferGeometry(), mats.locAlpha), { renderOrder: 1 });
+  g.add(solid, glass);
+  underActors(g, mats);
+  assert.equal(solid.material, mats.locDecal);
+  assert.equal(glass.material, mats.locDecalAlpha);
+  assert.equal(solid.renderOrder, 0.5, 'drawn after the actors (whose pixels it skips)');
+  assert.equal(glass.renderOrder, 1);
+  underActors(g, mats);
+  assert.equal(solid.material, mats.locDecal, 'twice is the same (posed frames are kept and shown again)');
 });
