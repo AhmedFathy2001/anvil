@@ -90,3 +90,6 @@ scripts/replay-sweep/out/
 scripts/replay-game-sweep/out/
 # The update job bundled for the image (Dockerfile)
 /build-jobs/
+
+# replay-compare tool output (captured frames, session data)
+/scripts/replay-compare/out/

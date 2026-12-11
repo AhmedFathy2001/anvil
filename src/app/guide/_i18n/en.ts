@@ -2732,6 +2732,14 @@ export const en = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'The clan’s efficiency leaderboard and your rank in it. Efficient hours played by default; pick hours bossed for bossing.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'Gives the person clan points, posted in the channel. A few thanks a week, the same person once a week, never yourself or your own other characters.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'For a drop the plugin didn’t catch. Each person you name presses Got my split, and only confirmed shares count toward ranks.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'The coffer’s balance, the top donors, and the latest movements.',

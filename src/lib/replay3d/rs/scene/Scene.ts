@@ -628,6 +628,11 @@ export class Scene {
     }
 
     light(textureLoader: TextureLoader, lightX: number, lightY: number, lightZ: number): void {
+        for (const _ of this.lightSteps(textureLoader, lightX, lightY, lightZ));
+    }
+
+    /** light, a column of tiles at a time (a map built ahead yields between them). */
+    *lightSteps(textureLoader: TextureLoader, lightX: number, lightY: number, lightZ: number): Generator<void, void, void> {
         for (let level = 0; level < this.levels; level++) {
             for (let tileX = 0; tileX < this.sizeX; tileX++) {
                 for (let tileY = 0; tileY < this.sizeY; tileY++) {
@@ -698,6 +703,7 @@ export class Scene {
                         );
                     }
                 }
+                yield;
             }
         }
     }

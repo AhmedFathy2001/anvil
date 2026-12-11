@@ -16,6 +16,7 @@ import { LocEntity } from '../rs/scene/entity/LocEntity';
 import type { Entity } from '../rs/scene/entity/Entity';
 import { Scene } from '../rs/scene/Scene';
 import type { SceneLoc } from '../rs/scene/SceneLoc';
+import type { SceneBuilder } from '../rs/scene/SceneBuilder';
 import { addModel, addTile, newPair, type GeometryPair, type TextureLayerOf } from './geometry';
 
 /** Tiles a side of a map chunk: the unit the draw distance shows or hides. */
@@ -98,16 +99,48 @@ export function buildSceneGeometry(
   layerOf: TextureLayerOf,
   replaced?: ReadonlySet<string>,
 ): BuiltScene {
+  const steps = buildSceneGeometrySteps(cache, bounds, plane, layerOf, replaced);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * buildSceneGeometry in steps: yields after each map square read, the lighting, every few columns of
+ * tiles and every few chunks' buffers, so a map can be built over several frames (followAreas) while
+ * another one is drawn. The cache's instance must be the one being built whenever it is stepped.
+ */
+export function* buildSceneGeometrySteps(
+  cache: ReplayCache,
+  bounds: SceneBounds,
+  plane: number,
+  layerOf: TextureLayerOf,
+  replaced?: ReadonlySet<string>,
+): Generator<void, BuiltScene, void> {
   // Scenery and floor decorations in slots a replay's locs take (walls stay merged).
   const slotOf = (level: number, tx: number, ty: number, type: number) =>
     replaced?.size && type >= 9 ? locSlotKey(level, bounds.baseX + tx, bounds.baseY + ty, type) : null;
   const builder = cache.sceneBuilder;
-  builder.keepApart = replaced?.size ? (level, tx, ty, type) => replaced.has(slotOf(level, tx, ty, type) ?? '') : undefined;
+  const keepApart: SceneBuilder['keepApart'] = replaced?.size ? (level, tx, ty, type) => replaced.has(slotOf(level, tx, ty, type) ?? '') : undefined;
+  // The builder is shared (another map may be built between this one's steps): its keepApart is this
+  // map's only while a step of it runs.
+  const sceneSteps = builder.buildSceneSteps(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
   let scene: Scene;
-  try {
-    scene = builder.buildScene(bounds.baseX, bounds.baseY, bounds.sizeX, bounds.sizeY, true);
-  } finally {
-    builder.keepApart = undefined;
+  for (;;) {
+    const before = builder.keepApart;
+    builder.keepApart = keepApart;
+    let r: IteratorResult<void, Scene>;
+    try {
+      r = sceneSteps.next();
+    } finally {
+      builder.keepApart = before;
+    }
+    if (r.done) {
+      scene = r.value;
+      break;
+    }
+    yield;
   }
   const textures = cache.textures;
   const pairs = new Map<number, { world: GeometryPair; decal: GeometryPair }>();
@@ -153,11 +186,16 @@ export function buildSceneGeometry(
           if (loc.startX !== tx || loc.startY !== ty) continue;
           if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
         }
+        // A tile with models can take milliseconds (a big loc's model): a map built ahead may stop after any.
+        if (fd || wall || wd || tile.locs.length) yield;
       }
+      yield;
     }
   }
   const chunks: MapChunk[] = [];
+  let built = 0;
   for (const [k, p] of pairs) {
+    if (built++) yield;
     const opaque = p.world.opaque.build();
     const alpha = p.world.alpha.build();
     const decal = p.decal.opaque.build();

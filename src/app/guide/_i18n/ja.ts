@@ -2735,6 +2735,14 @@ const ja: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'クランの効率ランキングと、その中でのあなたの順位。既定は プレイ時間で、ボス狩りなら ボス時間 を選びます。',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: '相手にクランポイントを付与し、チャンネルに投稿されます。感謝は週に数回まで、同じ相手には週に1回、自分自身や自分の別キャラクターには使えません。',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'プラグインが記録しなかったドロップ用です。名前を挙げた各メンバーが Got my split を押し、確認された分け前だけがランクに数えられます。',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: '金庫の残高、寄付者ランキング、最近の動き。',

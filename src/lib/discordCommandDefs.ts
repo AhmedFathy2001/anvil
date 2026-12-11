@@ -170,6 +170,31 @@ const CLAN_DEFINITIONS = [
       },
     ],
   },
+  {
+    // Clan points (lib/discordPointsCommands): a member thanks another, a few times a week.
+    name: 'thanks',
+    description: 'Thank a clan member for helping: they get clan points',
+    contexts: [0],
+    options: [
+      { name: 'who', description: 'Who you are thanking (their RSN)', type: OPTION_TYPE.STRING, required: true, autocomplete: true },
+      { name: 'reason', description: 'What for (shown with the thanks)', type: OPTION_TYPE.STRING, required: false, max_length: 200 },
+    ],
+  },
+  {
+    // Splits (lib/discordPointsCommands): a drop shared with the people who were there.
+    name: 'split',
+    description: 'Record a drop you split, so the people you split with can confirm it',
+    contexts: [0],
+    options: [
+      { name: 'item', description: 'What the drop was', type: OPTION_TYPE.STRING, required: true, max_length: 80 },
+      { name: 'value', description: 'The whole drop’s value, e.g. 350m or 1.2b', type: OPTION_TYPE.STRING, required: true },
+      { name: 'with', description: 'Who you split with (their RSN)', type: OPTION_TYPE.STRING, required: true, autocomplete: true },
+      { name: 'with2', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
+      { name: 'with3', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
+      { name: 'with4', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
+      { name: 'with5', description: 'Someone else in the split', type: OPTION_TYPE.STRING, required: false, autocomplete: true },
+    ],
+  },
   { name: 'sotw', description: 'Skill of the Week — live standings', contexts: [0], options: [LANGUAGE_OPTION] },
   { name: 'botw', description: 'Boss of the Week — live standings', contexts: [0], options: [LANGUAGE_OPTION] },
   {

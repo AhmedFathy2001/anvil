@@ -2743,6 +2743,14 @@ const fi: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'Klaanin tehokkuuslista ja sijoituksesi siinä. Oletuksena pelatut tunnit; valitse bossitunnit bossaukseen.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'Antaa henkilölle klaanipisteitä, julkaistaan kanavalla. Muutama kiitos viikossa, sama henkilö kerran viikossa, ei koskaan itsellesi tai omille muille hahmoillesi.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'Dropille, jota plugin ei huomannut. Jokainen nimeämäsi henkilö painaa Got my split, ja vain vahvistetut osuudet lasketaan rankeihin.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'Kassan saldo, suurimmat lahjoittajat ja viimeisimmät liikkeet.',

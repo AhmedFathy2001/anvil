@@ -2611,6 +2611,14 @@ const sv: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: 'Klanens effektivitetstopplista och din placering på den. spelade timmar som standard; välj bosstimmar för bossing.',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: 'Ger personen klanpoäng, postat i kanalen. Några tack i veckan, samma person en gång i veckan, aldrig dig själv eller dina egna andra karaktärer.',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: 'För en drop som pluginet inte fångade. Varje person du nämner trycker Got my split, och bara bekräftade andelar räknas mot ranks.',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: 'Kassans saldo, de största givarna och de senaste rörelserna.',

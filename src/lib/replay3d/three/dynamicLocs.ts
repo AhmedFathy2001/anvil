@@ -74,6 +74,8 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   g.position.copy(at);
   // Hidden with the level its tile is drawn from, as the map's own are (culling.ts, roofs.ts).
   g.userData.level = scene.getTileMinLevel(l.plane, tileX, tileY);
+  // Its footprint (tiles, turned), for drawing scenery in the client's order (drawOrder.ts).
+  g.userData.locSize = [sizeX, sizeY];
   return g;
 }
 

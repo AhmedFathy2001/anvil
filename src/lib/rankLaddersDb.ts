@@ -10,6 +10,8 @@ import { and, eq, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { clanRoster, clans, events, memberClog, playerItemSnapshots, memberClogItems, memberDailyStats, memberPersonalBests, playerEventFacts, rankMarks, rankReviews, settings, users } from '@/db/schema';
 import { streakWeeksFor } from '@/lib/activityStreaks';
+import { loadPointsConfig, seatPointTotals } from '@/lib/clanPointsDb';
+import { splitTotals } from '@/lib/clanSplitsDb';
 import { bossMetricLabel, skillMetricLabel } from '@/lib/constants';
 import { discordRest, getBotCredentials, syncRolesForClanMemberFireAndForget } from '@/lib/discord-roles';
 import { computeEhpEhb } from '@/lib/efficiency';
@@ -210,6 +212,22 @@ export async function clanFacts(clanId: number, ladders: Ladder[], now = Date.no
     const want = `${r.key}|${r.teamSize ?? 0}`;
     const stored = `${r.key!.toLowerCase()}|${r.teamSize ?? 0}`;
     if (want !== stored) for (const f of facts.values()) if (f.pbs[stored] != null) f.pbs[want] = f.pbs[stored];
+  }
+
+  if (uses('points')) {
+    const cfg = await loadPointsConfig(clanId);
+    const totals = await seatPointTotals(clanId, seatIds, cfg.windowDays, now);
+    for (const [seatId, f] of facts) f.points = totals.get(seatId)?.recent ?? 0;
+  }
+  const splitWindows = [...new Set(reqs.filter((r) => r.type === 'splits').map((r) => r.days ?? 0))];
+  for (const days of splitWindows) {
+    const totals = await splitTotals(clanId, seatIds, days, now);
+    for (const [seatId, f] of facts) {
+      const t = totals.get(seatId);
+      f.splits[`given:${days}`] = t?.given ?? 0;
+      f.splits[`gp:${days}`] = t?.givenGp ?? 0;
+      f.splits[`got:${days}`] = t?.got ?? 0;
+    }
   }
 
   const marks = await marksFor(clanId, seatIds);

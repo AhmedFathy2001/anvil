@@ -2731,6 +2731,14 @@ const zhHans: PartialGuideDict = {
         examples: ['/eff', '/eff metric:Hours bossed'],
         tip: '氏族的效率排行榜以及你在其中的名次。默认是 游戏时长；打首领就选 首领时长。',
       },
+      thanks: {
+        examples: ['/thanks who:Iron Kev reason:taught 3 of us ToB tonight'],
+        tip: '给对方加部落积分，并发布到频道中。每周只能感谢几次，同一个人每周一次，不能给自己或自己的其他角色。',
+      },
+      split: {
+        examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
+        tip: '用于插件没有记录到的掉落。你点名的每个人都要按 Got my split，只有确认过的份额才计入等级。',
+      },
       'coffer balance': {
         examples: ['/coffer balance'],
         tip: '金库余额、捐款榜和最近的进出。',
