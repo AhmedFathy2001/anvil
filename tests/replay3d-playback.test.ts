@@ -17,7 +17,7 @@ import {
   WALK_STEP,
   type SeqTiming,
 } from '../src/lib/replay3d/actors.ts';
-import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
+import { attachShots, buildHits, buildShots, decodeHitsplat, hitsplatAlpha, hitsplatText, prefetchHitsplats, projectileAt, PROJECTILE } from '../src/lib/replay3d/effects.ts';
 import { FIXTURE_REPLAY } from '../src/lib/replay3d/fixture.ts';
 import { replayNeedsAll, type ReplayActor } from '../src/lib/replay3d/planner.ts';
 import { BODY_FIND, BODY_REPLACE, bodyRecolours } from '../src/lib/replay3d/playerColours.ts';
@@ -393,4 +393,17 @@ test('moving through a tick: paced to land on the next recorded spot, never earl
   assert.equal(at(300).seq, 824, 'a run pace runs, though the tick caught it walking');
   // The last move ends the walk: it keeps the client's pace and stands once there.
   assert.equal(at(1200 + 590).y, 13.5 * 128 + 64);
+});
+
+test('hitsplat prefetch asks for the configs reference table with the types (no race with the scene prefetch)', async () => {
+  const asked: string[] = [];
+  const cache = {
+    store: { fetchGroups: async (refs: Iterable<readonly [number, number]>) => void asked.push(...[...refs].map(([i, g]) => `${i}/${g}`)), holds: () => false, has: () => false },
+    configArchive: () => {
+      throw new Error('not fetched');
+    },
+    fontMetrics: () => null,
+  } as unknown as Parameters<typeof prefetchHitsplats>[0];
+  await prefetchHitsplats(cache, [16]);
+  assert.ok(asked.includes('255/2') && asked.includes('2/32'), asked.join(' '));
 });

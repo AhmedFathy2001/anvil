@@ -257,7 +257,7 @@ export async function prefetchPlayerIndicators(cache: ReplayCache, frames: reado
         if (p.clan && p.title >= 0) clan.add(p.title);
       }
   if (!fc.size && !clan.size) return;
-  await cache.store.fetchGroups([[IDX.CONFIGS, ENUM_GROUP]], signal);
+  await cache.store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.CONFIGS, ENUM_GROUP]], signal);
   const sprites = new Set<number>();
   for (const [e, keys] of [
     [FRIENDS_CHAT_RANK_ICONS, fc],
