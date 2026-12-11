@@ -7,6 +7,7 @@
  */
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
+import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
 import { toaModeFor } from '@/lib/tileConditions';
 
 /** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
@@ -137,7 +138,8 @@ export interface LooseReplay {
 }
 
 /** [epoch ms, kind, label, amount]: a moment of a chunk, kept for the session's overview. */
-export type SessionMoment = [number, ReplayEventKind, string, number | null];
+/** Loot adds a fifth, 1 when rare (lib/studio/loot): its fourth is then its value in gp. */
+export type SessionMoment = [number, ReplayEventKind, string, number | null] | [number, ReplayEventKind, string, number | null, 1];
 
 /** [epoch ms, 'area', '', map region id or -1]: where the player stood at a chunk's first tick, and at each change. */
 export type AreaMark = [number, 'area', string, number];
@@ -242,10 +244,11 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
  * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell;
  * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel); 5 keeps
  * Chambers of Xeric's room bosses (COX_ROOM_BOSSES) and calls only clan members clanmates, not the
- * clan channel's guests (lib/studio/deaths).
+ * clan channel's guests (lib/studio/deaths); 6 keeps only loot (lib/studio/loot: an NPC's drop or the
+ * game's loot lines, worth LOOT_KEEP_MIN or rare, named and valued), never items the player put down.
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 5;
+export const MOMENTS_VERSION = 6;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -257,7 +260,7 @@ export const momentsCurrent = (moments: unknown): boolean =>
  * (each tick's ms a number, in order) inside the session's 4 hours, and its notable moments
  * (kills, deaths, drops, level-ups, big hits). A string says why it is refused.
  */
-export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOptions, 'npcName'> & { npcInfo?: (id: number) => NpcInfo | null } = {}): ChunkSummary | string {
+export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOptions, 'npcName'> & Pick<LootOptions, 'item' | 'rareName'> & { npcInfo?: (id: number) => NpcInfo | null } = {}): ChunkSummary | string {
   if (!Array.isArray(r.frames) || !r.frames.length) return 'No ticks';
   let prev = -Infinity;
   for (const f of r.frames) {
@@ -273,15 +276,15 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
   if (toMs - fromMs > SESSION_CHUNK_MAX_SPAN_MS) return 'Chunk too long';
   const moments: SessionMoment[] = [];
   // A death already showing on the first tick was marked by the chunk before.
-  for (const e of replayEvents(r.frames, { npcName: opts.npcName, countOpening: false })) {
+  for (const e of replayEvents(r.frames, { npcName: opts.npcName, item: opts.item, rareName: opts.rareName, countOpening: false })) {
     const keep =
       (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc), e.npc))) ||
       e.kind === 'death' ||
-      e.kind === 'drop' ||
+      (e.kind === 'drop' && lootShown(e.amount, e.rare, LOOT_KEEP_MIN)) ||
       e.kind === 'level' ||
       (e.kind === 'hit' && (e.amount ?? 0) >= BIG_HIT);
     if (!keep) continue;
-    moments.push([fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
+    moments.push(e.rare ? [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null, 1] : [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
   }
   const level = chunkToaLevel(r.frames);
@@ -432,15 +435,15 @@ const nameless = (label: string) => label === 'A player died' || label === 'An N
  * kinds kill and death from two chunks a few seconds apart with the same words, or one nameless,
  * are one moment.
  */
-export function sessionMoments(chunkMoments: readonly unknown[], startMs: number, cap = 3000): { at: number; kind: ReplayEventKind; label: string; amount: number | null }[] {
-  type Row = { at: number; kind: ReplayEventKind; label: string; amount: number | null; chunk: number };
+export function sessionMoments(chunkMoments: readonly unknown[], startMs: number, cap = 3000): { at: number; kind: ReplayEventKind; label: string; amount: number | null; rare?: true }[] {
+  type Row = { at: number; kind: ReplayEventKind; label: string; amount: number | null; rare?: true; chunk: number };
   const all: Row[] = [];
   chunkMoments.forEach((list, chunk) => {
     if (!Array.isArray(list)) return;
     for (const m of list) {
       if (!Array.isArray(m) || typeof m[0] !== 'number' || typeof m[1] !== 'string' || typeof m[2] !== 'string') continue;
       if (!MOMENT_KINDS.has(m[1])) continue;
-      all.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null, chunk });
+      all.push({ at: Math.max(0, m[0] - startMs), kind: m[1] as ReplayEventKind, label: m[2], amount: typeof m[3] === 'number' ? m[3] : null, ...(m[4] === 1 ? { rare: true as const } : {}), chunk });
     }
   });
   all.sort((a, b) => a.at - b.at);
@@ -462,7 +465,7 @@ export function sessionMoments(chunkMoments: readonly unknown[], startMs: number
     }
     out.push(m);
   }
-  return out.slice(0, cap).map(({ at, kind, label, amount }) => ({ at, kind, label, amount }));
+  return out.slice(0, cap).map(({ at, kind, label, amount, rare }) => ({ at, kind, label, amount, ...(rare ? { rare } : {}) }));
 }
 
 /** "1 h 12 min", "14 min", "40 s": a session's length in a list. */

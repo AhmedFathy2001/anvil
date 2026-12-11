@@ -2,7 +2,8 @@
  * "Find moments": clip-worthy stretches across a whole recorded session, proposed from its moments
  * feed (lib/replaySessionRules sessionMoments): each moment padded with a lead-in and a lead-out,
  * moments close together joined into one stretch (never past the cut limit), named after the
- * moment that matters most in it and ranked (deaths and kills over level-ups, drops and hits). The
+ * moment that matters most in it and ranked (deaths, then rare or valuable loot, kills, level-ups and
+ * hits; the caller leaves out loot under its threshold, lib/studio/loot lootShown). The
  * session player lists them to tick, nudge, then open as one video or cut as separate clips. Pure.
  */
 import type { ReplayEventKind } from './events';
@@ -14,6 +15,8 @@ export interface SessionMomentLike {
   kind: ReplayEventKind;
   label: string;
   amount: number | null;
+  /** Loot that is a pet, raid unique, collection log item or clue scroll. */
+  rare?: boolean;
 }
 
 export interface Proposal {
@@ -53,8 +56,11 @@ export const FIND_MIN_HIT = 50;
 /** The kinds the finder reads (xp drops and chat are too many to clip). */
 export const FIND_KINDS: readonly ReplayEventKind[] = ['death', 'kill', 'level', 'drop', 'hit'];
 
-/** What a moment weighs: deaths and kills first, then level-ups, drops, and hits by size. */
-export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount'>): number {
+/**
+ * What a moment weighs: deaths first, then rare loot, then loot by its value (above a kill from
+ * 100k up, a 10m drop near a death), kills, level-ups and hits by size.
+ */
+export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount' | 'rare'>): number {
   switch (m.kind) {
     case 'death':
       return 100;
@@ -63,7 +69,10 @@ export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount'>): num
     case 'level':
       return 50 + Math.min(20, Math.max(0, (m.amount ?? 0) - 79));
     case 'drop':
-      return 30 + Math.min(10, m.amount ?? 1);
+      if (m.rare) return 95;
+      // Loot's amount is its value in gp: 100k weighs 82, 1m 88, 10m and more 94.
+      if (m.amount != null && m.amount > 0) return Math.min(94, Math.max(40, 82 + 6 * Math.log10(m.amount / 100_000)));
+      return 40;
     case 'hit':
       // Bigger is better, all below a drop: 10 to 29 over 0 to 200 damage.
       return 10 + 19 * Math.min(1, Math.max(0, m.amount ?? 0) / 200);
