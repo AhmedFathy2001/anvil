@@ -5,8 +5,10 @@
  * frame moves the listed ones, and both move the origin groups. Skeletal seqs aren't mixed (the
  * action plays alone), nor are seqs without an interleave list.
  */
+import type { SeqTween } from './actors';
 import type { ReplayCache } from './cache';
 import { animate } from './playerModel';
+import { tweenFrames, tweenTransforms } from './tween';
 import { Model } from './rs/model/Model';
 import type { SeqType } from './rs/config/seqtype/SeqType';
 import type { SeqBase } from './rs/model/seq/SeqBase';
@@ -22,18 +24,36 @@ function leftToMovement(base: SeqBase, masks: number[]): boolean[] {
   return out;
 }
 
-/** A copy of a lit model posed in an action frame mixed with a movement frame. */
-export function animateInterleaved(cache: ReplayCache, model: Model, action: SeqType, actionFrame: number, move: SeqType, moveFrame: number): Model {
+/**
+ * A copy of a lit model posed in an action frame mixed with a movement frame, each tweened toward its
+ * next frame when given one (tween.ts).
+ */
+export function animateInterleaved(
+  cache: ReplayCache,
+  model: Model,
+  action: SeqType,
+  actionFrame: number,
+  move: SeqType,
+  moveFrame: number,
+  actionTween?: SeqTween,
+  moveTween?: SeqTween,
+): Model {
   if (!canInterleave(action, move) || !model.vertexLabels) return animate(cache, model, action, actionFrame);
   const fa = cache.seqFrames.load(action.frameIds[actionFrame]);
   const fm = cache.seqFrames.load(move.frameIds[moveFrame]);
   if (!fa || !fm) return animate(cache, model, action, actionFrame);
-  const posed = Model.copyAnimated(model, !fa.hasAlphaTransform && !fm.hasAlphaTransform, !fa.hasColorTransform && !fm.hasColorTransform);
+  const na = tweenFrames(cache, action, actionFrame, actionTween)?.b;
+  const nm = tweenFrames(cache, move, moveFrame, moveTween)?.b;
+  const posed = Model.copyAnimated(
+    model,
+    !fa.hasAlphaTransform && !fm.hasAlphaTransform && !na?.hasAlphaTransform && !nm?.hasAlphaTransform,
+    !fa.hasColorTransform && !fm.hasColorTransform && !na?.hasColorTransform && !nm?.hasColorTransform,
+  );
   const masks = action.masks!;
   Model.resetAnimateOrigin();
-  posed.transformInterpolated(fa.base, fa, undefined, leftToMovement(fa.base, masks), false, action.op14, 0xffff);
+  tweenTransforms(posed, fa, na, actionTween?.interval ?? 0, actionTween?.length ?? 0, action.op14, leftToMovement(fa.base, masks), false);
   Model.resetAnimateOrigin();
-  posed.transformInterpolated(fm.base, fm, undefined, leftToMovement(fm.base, masks), true, move.op14, 0xffff);
+  tweenTransforms(posed, fm, nm, moveTween?.interval ?? 0, moveTween?.length ?? 0, move.op14, leftToMovement(fm.base, masks), true);
   posed.postAnimate();
   return posed;
 }

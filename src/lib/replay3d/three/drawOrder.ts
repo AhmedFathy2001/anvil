@@ -16,7 +16,7 @@
  */
 import * as THREE from 'three';
 
-import { RENDER_ORDER_SCENERY, type SceneMaterials } from './materials';
+import { RENDER_ORDER_DECAL, RENDER_ORDER_SCENERY, type SceneMaterials } from './materials';
 
 /** A footprint in tiles: square (an NPC's size) or [x, y] (a loc's, turned). */
 export type DrawSize = number | readonly [number, number];
@@ -132,4 +132,19 @@ export function keepBehindStandersIn(list: OrderEntry[], gap: number): void {
     }
     if (behind > big.key) big.key = behind;
   }
+}
+
+/**
+ * A floor decoration drawn apart from the map (an animated one, one that came mid-play) painted as the
+ * client paints a tile: its floor decoration before the actors on it, so a player standing there
+ * covers it whole (materials.ts locDecal: drawn after the actors, never over their pixels).
+ */
+export function underActors(g: THREE.Object3D, mats: SceneMaterials): void {
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    if (o.material === mats.locOpaque || o.material === mats.opaque) {
+      o.material = mats.locDecal;
+      o.renderOrder = RENDER_ORDER_DECAL;
+    } else if (o.material === mats.locAlpha || o.material === mats.alpha) o.material = mats.locDecalAlpha;
+  });
 }

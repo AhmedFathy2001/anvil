@@ -24,6 +24,7 @@
  *   pb.extend(dropped?)         the replay's ticks changed (a live stream grew): build again, keep the moment
  *   pb.paintOverlay(ctx, cam, w, h)  the same health bars and hitsplats through another camera and size
  *   pb.setPluginOverlays(on)    draw the player's RuneLite plugin overlays (ground markers, NPC and tile indicators)
+ *   pb.setAnimationSmoothing(on)  tween animation frames as RuneLite's Animation Smoothing does (default on)
  *   pb.stats()                  frame time and fps, posed models cached
  *   pb.dispose()
  *
@@ -37,7 +38,7 @@ import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween } from './actors';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, buildTileGfx, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
@@ -46,10 +47,11 @@ import type { Replay3D, Replay3DView } from './index';
 import { animateInterleaved, canInterleave } from './interleave';
 import { parseLooks, type PlayerLooks } from './planner';
 import { animate } from './playerModel';
+import { animateTweened, tweenKey } from './tween';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
-import { keepBehindStandersIn, orderWithActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
+import { keepBehindStandersIn, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -118,6 +120,12 @@ export interface Playback {
   paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number, opts?: { plugins?: boolean }): void;
   /** Whether the replay recorded the player's RuneLite plugin settings (overlays to draw). */
   readonly hasPluginOverlays: boolean;
+  /**
+   * Animation smoothing (RuneLite's plugin): frames drawn part way to the next each client cycle, not
+   * held whole (tween.ts). On by default.
+   */
+  setAnimationSmoothing(on: boolean): void;
+  readonly animationSmoothing: boolean;
   /** Draw those overlays in the live view (default on; an export says per call, paintOverlay). */
   setPluginOverlays(on: boolean): void;
   /** Whether the live view draws them now. */
@@ -146,11 +154,30 @@ export function hitTypesOf(replay: Replay3D): number[] {
 }
 
 const MAX_POSES = 6000;
+/** An actor's meshes of other looks kept at once (playback.ts ActorEntry.kept). */
+const KEPT_MESHES = 3;
+/** Ticks ahead whose looks are built before they are worn. */
+const PREBUILD_TICKS = 3;
+/** Frames a new look may wait for its first pose before it is shown regardless. */
+const MAX_SWAP_WAIT = 30;
 
 interface ActorEntry {
+  /** The model key of the mesh shown (the look it was built from; '' none). */
   modelKey: string;
   mesh: ActorMesh | null;
+  /** The model and pose last asked of the mesh. */
   poseKey: string;
+  /** The mesh shown lacks a part whose file hadn't come (built again once it has). */
+  partial: boolean;
+  /** Set when a file came late: the model is built again (the one shown stays until then). */
+  stale: boolean;
+  /**
+   * Whole meshes of its other looks, by model key, kept to swap back to (a special attack's weapon and
+   * back) and built ahead of a coming change (prebuildLooks). At most KEPT_MESHES.
+   */
+  kept: Map<string, ActorMesh>;
+  /** Frames the new look has waited to be ready. */
+  waits: number;
   /** Spot animations on it, by their place in the actor's list. */
   spots: { id: number; mesh: ActorMesh | null; poseKey: string }[];
   root: THREE.Group;
@@ -306,21 +333,37 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return l;
     }
   };
-  const modelKeyOf = (s: ActorState): string => {
-    if (s.npcId >= 0) return `n${s.npcId}`;
-    const l = looksNow(s);
-    return l ? `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}` : '';
+  // What each model key draws: an npc's type, or a player's look (the model shown can be an earlier
+  // look's while the new one is built, so poses are worked out from the key, not the moment's look).
+  const modelOfKey = new Map<string, { npcId: number } | { looks: PlayerLooks }>();
+  const lookKeyOf = (l: PlayerLooks) => `p${l.gender}:${l.equipment.join(',')}:${l.colours.join(',')}`;
+  const modelKeyFor = (npcId: number, l: PlayerLooks | null): string => {
+    const key = npcId >= 0 ? `n${npcId}` : l ? lookKeyOf(l) : '';
+    if (key && !modelOfKey.has(key)) modelOfKey.set(key, npcId >= 0 ? { npcId } : { looks: l! });
+    return key;
   };
+  const modelKeyOf = (s: ActorState): string => modelKeyFor(s.npcId, s.npcId >= 0 ? null : looksNow(s));
   const poses = new Map<string, Pose | null>();
   const remember = (k: string, p: Pose | null) => {
     poses.set(k, p);
     if (poses.size > MAX_POSES) poses.delete(poses.keys().next().value as string);
     return p;
   };
-  const actorModel = (s: ActorState, seq: number, frame: number): Model | undefined => {
-    if (s.npcId >= 0) return cache.npcModels.getModel(cache.npcTypes.load(s.npcId), seq, frame);
-    const l = looksNow(s);
-    return l ? view.players.getModel(l, seq, frame) : undefined;
+  // Animation smoothing (RuneLite's plugin, tween.ts): on unless the viewer turns it off.
+  let smoothing = true;
+  const actorModel = (modelKey: string, seq: number, frame: number, tw?: SeqTween): Model | undefined => {
+    const what = modelOfKey.get(modelKey);
+    if (!what) return undefined;
+    const tweened = smoothing && seq >= 0 && frame >= 0 && !!tweenKey(tw);
+    if ('npcId' in what) {
+      const type = cache.npcTypes.load(what.npcId);
+      if (!tweened) return cache.npcModels.getModel(type, seq, frame);
+      // Posed by the loader's own hook, so a scaled npc is scaled after (as interleaving does).
+      return cache.npcModels.getModel(type, -1, -1, (base) => animateTweened(cache, base, cache.seqTypes.load(seq), frame, tw));
+    }
+    if (!tweened) return view.players.getModel(what.looks, seq, frame);
+    const base = view.players.getModel(what.looks);
+    return base ? animateTweened(cache, base, cache.seqTypes.load(seq), frame, tw) : undefined;
   };
   /** Whether this moment mixes the action with the walk/run frame (see interleave.ts). */
   const mixes = (s: ActorState): boolean => {
@@ -331,23 +374,37 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return false;
     }
   };
-  const poseKeyOf = (s: ActorState) => (mixes(s) ? `${s.seq}|${s.frame}|${s.pose}|${s.poseFrame}` : `${s.seq}|${s.frame}`);
+  const poseKeyOf = (s: ActorState) => {
+    const tw = smoothing ? tweenKey(s.tween) : '';
+    return mixes(s) ? `${s.seq}|${s.frame}${tw}|${s.pose}|${s.poseFrame}${smoothing ? tweenKey(s.poseTween) : ''}` : `${s.seq}|${s.frame}${tw}`;
+  };
   const actorPose = (s: ActorState, modelKey: string, poseKey: string): Pose | null => {
     const k = `${modelKey}|${poseKey}`;
     if (poses.has(k)) return poses.get(k) ?? null;
     let p: Pose | null = null;
     try {
       let m: Model | undefined;
-      if (s.seq >= 0 && mixes(s)) {
+      const what = modelOfKey.get(modelKey);
+      if (what && s.seq >= 0 && mixes(s)) {
         // The legs walk under the action (a mystic casting as it moves); a scaled npc is scaled after.
-        const mix = (base: Model) => animateInterleaved(cache, base, cache.seqTypes.load(s.seq), s.frame, cache.seqTypes.load(s.pose), s.poseFrame);
-        if (s.npcId >= 0) m = cache.npcModels.getModel(cache.npcTypes.load(s.npcId), -1, -1, mix);
+        const mix = (base: Model) =>
+          animateInterleaved(
+            cache,
+            base,
+            cache.seqTypes.load(s.seq),
+            s.frame,
+            cache.seqTypes.load(s.pose),
+            s.poseFrame,
+            smoothing ? s.tween : undefined,
+            smoothing ? s.poseTween : undefined,
+          );
+        if ('npcId' in what) m = cache.npcModels.getModel(cache.npcTypes.load(what.npcId), -1, -1, mix);
         else {
-          const base = actorModel(s, -1, -1);
+          const base = actorModel(modelKey, -1, -1);
           m = base ? mix(base) : undefined;
         }
       } else {
-        m = actorModel(s, s.seq, s.frame);
+        m = actorModel(modelKey, s.seq, s.frame, s.tween);
       }
       // With its face alphas: some animations fade their actor (the shaman's jump ends unseen).
       p = m ? poseOf(m, true) : null;
@@ -510,6 +567,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       }
       // Scenery (shapes 10 and 11) is painted in order with the actors, as the client paints it.
       if (g && (l.type === 10 || l.type === 11)) orderWithActors(g, renderer.modelResources().mats, g.userData.locSize as [number, number]);
+      // A floor decoration (shape 22) under whoever stands on it, as the map's own.
+      else if (g && l.type === 22) underActors(g, renderer.modelResources().mats);
       if (g) locGroup.add(g);
       shownLocs.set(k, g);
       locFrames.set(k, posed);
@@ -557,12 +616,19 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const a = actors.get(key);
     if (!a) return;
     a.mesh?.dispose();
+    for (const m of a.kept.values()) m.dispose();
+    a.kept.clear();
     for (const sp of a.spots) sp.mesh?.dispose();
     renderer.removeActor(key);
     actors.delete(key);
   };
 
+  // Model keys that could not be built whole (a config or model file not fetched yet), each said once
+  // and not tried again until a late file comes.
   const failedModels = new Set<string>();
+  // Model keys that draw nothing (no parts, an npc type with no models).
+  const emptyModels = new Set<string>();
+  const saidNoModel = new Set<string>();
   // A file the plan missed is fetched on demand (flatStore): when it lands, what failed for want of it
   // is tried again (failed poses, models, seq timings and spot anims are forgotten, models rebuilt).
   const stopLate = cache.store.onLate(() => {
@@ -571,14 +637,147 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const [k, t] of spotTypes) if (!t) spotTypes.delete(k);
     for (const [k, m] of spotModels) if (!m) spotModels.delete(k);
     failedModels.clear();
-    for (const a of actors.values()) if (!a.mesh) a.modelKey = '';
+    emptyModels.clear();
+    for (const a of actors.values()) if (!a.mesh || a.partial) a.stale = true;
   });
+
+  /**
+   * A mesh of a model key: `whole` when every part's file was there; mesh null and whole when the key
+   * draws nothing (a look with no parts, an npc type with no models). Throws when a config isn't there.
+   */
+  const buildMesh = (modelKey: string): { mesh: ActorMesh | null; whole: boolean } => {
+    const what = modelOfKey.get(modelKey);
+    if (!what) return { mesh: null, whole: true };
+    if ('npcId' in what) {
+      const m = cache.npcModels.getModel(cache.npcTypes.load(what.npcId), -1, -1);
+      return { mesh: m ? new ActorMesh(m, res) : null, whole: true };
+    }
+    const { model, whole } = view.players.litModel(what.looks);
+    return { mesh: model ? new ActorMesh(model, res) : null, whole };
+  };
+  /** Keeps a whole mesh of another look on the actor, dropping the oldest past KEPT_MESHES. */
+  const keepMesh = (a: ActorEntry, key: string, mesh: ActorMesh) => {
+    const had = a.kept.get(key);
+    if (had && had !== mesh) had.dispose();
+    a.kept.delete(key);
+    a.kept.set(key, mesh);
+    while (a.kept.size > KEPT_MESHES) {
+      const [k, m] = a.kept.entries().next().value as [string, ActorMesh];
+      a.kept.delete(k);
+      m.dispose();
+    }
+  };
+  const noModel = (s: ActorState, modelKey: string, error?: unknown) => {
+    if (saidNoModel.has(modelKey)) return;
+    // Said once per model, so an actor that never shows has a reason in the console.
+    saidNoModel.add(modelKey);
+    noteProblem('actor_no_model', s.npcId >= 0 ? `npc ${s.npcId}` : modelKey ? `player ${modelKey}` : 'no look recorded', error);
+    console.warn(`replay3d: no model for ${s.key} (${modelKey || 'no look recorded'})`, error ?? '');
+  };
+
+  /**
+   * A new look (gear swapped, an npc changed form): the mesh shown stays until the new one is built
+   * whole and its first pose worked out, then they swap in place on the same actor (the same spot,
+   * turn and animation frame: everything placed is the actor's root, posed from the moment). Never a
+   * frame with no model, the bare body or the unposed model.
+   */
+  const swapModel = (a: ActorEntry, s: ActorState, modelKey: string) => {
+    let next = a.kept.get(modelKey) ?? null;
+    let whole = true;
+    let empty = false;
+    if (!next) {
+      if (emptyModels.has(modelKey)) empty = true;
+      else if (failedModels.has(modelKey)) whole = false;
+      else
+        try {
+          const b = buildMesh(modelKey);
+          next = b.mesh;
+          whole = b.whole;
+          empty = !b.mesh && b.whole;
+          if (empty) emptyModels.add(modelKey);
+          else if (!whole) failedModels.add(modelKey);
+          if (!next) noModel(s, modelKey);
+        } catch (e) {
+          whole = false;
+          failedModels.add(modelKey);
+          noModel(s, modelKey, e);
+        }
+    }
+    const poseKey = poseKeyOf(s);
+    const first = next ? actorPose(s, modelKey, poseKey) : null;
+    const ready = !!next && !!first && whole;
+    // Not ready and something is shown: it stays (posed as before); a whole new mesh waits to be used.
+    // A look that never gets ready (a pose that can't be worked out) is shown anyway after a while.
+    if (!ready && a.mesh && !empty && ++a.waits < MAX_SWAP_WAIT) {
+      if (next && whole) keepMesh(a, modelKey, next);
+      else next?.dispose();
+      return;
+    }
+    if (a.mesh) {
+      a.root.remove(a.mesh.object);
+      if (!a.partial && a.modelKey) keepMesh(a, a.modelKey, a.mesh);
+      else a.mesh.dispose();
+    }
+    a.kept.delete(modelKey);
+    a.mesh = next;
+    a.modelKey = modelKey;
+    a.partial = !!next && !whole;
+    a.stale = false;
+    a.waits = 0;
+    a.poseKey = '';
+    if (next) {
+      a.root.add(next.object);
+      if (first) {
+        next.pose(first);
+        a.poseKey = `${modelKey}|${poseKey}`;
+      }
+    }
+  };
+
+  /**
+   * Builds, ahead of time, the looks actors are about to wear (within PREBUILD_TICKS ticks, the gear
+   * and any special attack's hand items), so a swap costs nothing when it comes. At most one a frame.
+   */
+  const prebuildLooks = (tick: number) => {
+    for (const [key, a] of actors) {
+      const track = tl.tracks.get(key);
+      if (!track || !a.mesh) continue;
+      for (let i = tick + 1; i <= tick + PREBUILD_TICKS && i < track.samples.length; i++) {
+        const smp = track.samples[i];
+        if (!smp) continue;
+        let l: PlayerLooks | null = null;
+        if (smp.npcId < 0) {
+          l = looks(smp.look);
+          if (!l) continue;
+          try {
+            l = view.players.looksDuringSeq(l, smp.anim);
+          } catch {
+            // its seq config isn't here yet: the look as worn
+          }
+        }
+        const k = modelKeyFor(smp.npcId, l);
+        if (!k || k === a.modelKey || a.kept.has(k) || failedModels.has(k) || emptyModels.has(k)) continue;
+        try {
+          const b = buildMesh(k);
+          if (b.mesh && b.whole) keepMesh(a, k, b.mesh);
+          else {
+            b.mesh?.dispose();
+            if (!b.whole) failedModels.add(k);
+          }
+        } catch {
+          failedModels.add(k);
+        }
+        return;
+      }
+    }
+  };
+
   const showActor = (s: ActorState) => {
     const modelKey = modelKeyOf(s);
     let a = actors.get(s.key);
     if (!a) {
       const handle = renderer.setActor(s.key, undefined);
-      a = { modelKey: '', mesh: null, poseKey: '', spots: [], root: handle.root };
+      a = { modelKey: '', mesh: null, poseKey: '', partial: false, stale: false, kept: new Map(), waits: 0, spots: [], root: handle.root };
       // Drawn whole at where it stands; on a shared tile we go over everyone, pets under everyone.
       a.root.userData.drawAnchor = true;
       a.root.userData.drawBias = s.key === 'me' ? DRAW_BIAS_ME : s.npcId >= 0 && npcType(s.npcId)?.isFollower ? -DRAW_BIAS_ME : 0;
@@ -586,38 +785,15 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     }
     // Its size, for the depth it is drawn at (actorMesh footprintDistance).
     a.root.userData.drawSize = s.npcId >= 0 ? (npcType(s.npcId)?.size ?? 1) : 1;
-    if (a.modelKey !== modelKey) {
-      if (a.mesh) {
-        a.root.remove(a.mesh.object);
-        a.mesh.dispose();
-        a.mesh = null;
-      }
-      a.modelKey = modelKey;
-      a.poseKey = '';
-      let base: Model | undefined;
-      let error: unknown;
-      try {
-        base = modelKey ? actorModel(s, -1, -1) : undefined;
-      } catch (e) {
-        base = undefined;
-        error = e;
-      }
-      if (!base && !failedModels.has(modelKey)) {
-        // Said once per model, so an actor that never shows has a reason in the console.
-        failedModels.add(modelKey);
-        noteProblem('actor_no_model', s.npcId >= 0 ? `npc ${s.npcId}` : modelKey ? `player ${modelKey}` : 'no look recorded', error);
-        console.warn(`replay3d: no model for ${s.key} (${modelKey || 'no look recorded'})`, error ?? '');
-      }
-      if (base) {
-        a.mesh = new ActorMesh(base, res);
-        a.root.add(a.mesh.object);
-      }
-    }
-    const poseKey = poseKeyOf(s);
+    // No look recorded this moment: what was shown stays.
+    if ((a.modelKey !== modelKey || a.stale) && (modelKey || !a.mesh)) swapModel(a, s, modelKey);
+    const poseKey = `${a.modelKey}|${poseKeyOf(s)}`;
     if (a.mesh && poseKey !== a.poseKey) {
       a.poseKey = poseKey;
+      const shownKey = a.modelKey;
+      const pk = poseKey.slice(shownKey.length + 1);
       // Worked out only if the actor is drawn this frame (three/culling.ts).
-      a.mesh.pose(() => actorPose(s, modelKey, poseKey));
+      a.mesh.pose(() => actorPose(s, shownKey, pk));
     }
     // Spot animations on the actor, each raised by its height (the client draws it that far up).
     for (let i = 0; i < Math.max(a.spots.length, s.spots.length); i++) {
@@ -774,8 +950,17 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (o.pose === undefined || o.poseFrame === undefined || o.pose < 0 || o.poseFrame >= frameCount(o.pose)) return moved;
     const noAction = s.seq === s.pose && s.frame === s.poseFrame;
     // An action's frame as drawn, while the action the simulation plays is still on (and has that frame).
-    const action = !noAction && s.seq >= 0 && o.animFrame !== undefined && o.animFrame < frameCount(s.seq) ? { frame: o.animFrame } : {};
-    return { ...moved, pose: o.pose, poseFrame: o.poseFrame, ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame } : action) };
+    // A tween is kept only where the frame drawn is the one worked out (its counter is that one's).
+    const action =
+      !noAction && s.seq >= 0 && o.animFrame !== undefined && o.animFrame < frameCount(s.seq) ? { frame: o.animFrame, tween: o.animFrame === s.frame ? s.tween : undefined } : {};
+    const poseTween = o.pose === s.pose && o.poseFrame === s.poseFrame ? s.poseTween : undefined;
+    return {
+      ...moved,
+      pose: o.pose,
+      poseFrame: o.poseFrame,
+      poseTween,
+      ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame, tween: poseTween } : action),
+    };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paintPlugins = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, s: number) => {
@@ -1012,6 +1197,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       : { plane, tile: [-1, -1], hidden: true };
     for (const key of [...actors.keys()]) if (!states.has(key)) dropActor(key);
     for (const s of states.values()) showActor(s);
+    prebuildLooks(tick);
     // One model a tile where several stand still on it, as the client adds them (tileRule.ts); their
     // bars, splats and overheads still draw (the overlay goes by the actor, not its model).
     const tileHidden = tileHiddenActors(states.values(), npcTileInfo);
@@ -1240,6 +1426,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       c.drawImage(linearScratch, 0, 0, small[0], small[1], 0, 0, w, h);
       c.imageSmoothingEnabled = smoothing;
       c.imageSmoothingQuality = quality;
+    },
+    setAnimationSmoothing(on) {
+      if (smoothing === on) return;
+      smoothing = on;
+      // Every actor posed again at the moment (keys with and without tweens differ).
+      for (const a of actors.values()) a.poseKey = '';
+      apply(appliedMs);
+    },
+    get animationSmoothing() {
+      return smoothing;
     },
     hasPluginOverlays: !!plugins,
     setPluginOverlays(on) {

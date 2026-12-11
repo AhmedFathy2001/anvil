@@ -111,6 +111,20 @@ export class PlayerModelLoader {
 
   /** The merged, unlit model of a look, or undefined when no slot has a model. */
   getModelData(looks: PlayerLooks): ModelData | undefined {
+    return this.build(looks).data;
+  }
+
+  /**
+   * The merged, unlit model of a look, and whether every part's model was there: a model file not
+   * fetched yet (flatStore fetches it on demand) leaves its part out, and the model is then not whole.
+   */
+  private build(looks: PlayerLooks): { data: ModelData | undefined; whole: boolean } {
+    let whole = true;
+    const load = (id: number) => {
+      const m = this.cache.models.getModel(id);
+      if (!m) whole = false;
+      return m;
+    };
     const parts: ModelData[] = [];
     const equipment = withHiddenKits(looks.equipment, (id) => {
       const o = this.cache.objTypes.load(id);
@@ -120,7 +134,7 @@ export class PlayerModelLoader {
       if (v >= ITEM_OFFSET) {
         const obj = this.cache.objTypes.load(v - ITEM_OFFSET);
         const subs = objWearModelIds(obj, looks.gender)
-          .map((id) => this.cache.models.getModel(id))
+          .map(load)
           .filter((m): m is ModelData => !!m);
         if (!subs.length) continue;
         // IndexModelLoader decodes afresh on every call, so these are ours to change.
@@ -133,7 +147,7 @@ export class PlayerModelLoader {
       } else if (v >= KIT_OFFSET) {
         const kit = this.cache.idkTypes.load(v - KIT_OFFSET);
         const subs = kitModelIds(kit)
-          .map((id) => this.cache.models.getModel(id))
+          .map(load)
           .filter((m): m is ModelData => !!m);
         if (!subs.length) continue;
         // IndexModelLoader decodes afresh on every call, so these are ours to change.
@@ -143,10 +157,30 @@ export class PlayerModelLoader {
         parts.push(md);
       }
     }
-    if (!parts.length) return undefined;
+    if (!parts.length) return { data: undefined, whole };
     const merged = ModelData.merge(parts, parts.length);
     applyBodyColours(merged, looks.colours);
-    return merged;
+    return { data: merged, whole };
+  }
+
+  /** The key a look's lit model is kept under. */
+  static keyOf(looks: PlayerLooks): string {
+    return `${looks.gender}:${looks.equipment.join(',')}:${looks.colours.join(',')}`;
+  }
+
+  /**
+   * The lit model of a look and whether it is whole (every part's model file was there). Only whole
+   * ones are kept: one missing a part is built again on the next ask, once its file has come.
+   * Throws when a config it needs isn't fetched (MissingGroupError).
+   */
+  litModel(looks: PlayerLooks): { model: Model | undefined; whole: boolean } {
+    const key = PlayerModelLoader.keyOf(looks);
+    const kept = this.lit.get(key);
+    if (kept) return { model: kept, whole: true };
+    const { data, whole } = this.build(looks);
+    const model = data?.light(this.cache.textures, 64, 850, -30, -50, -30);
+    if (model && whole) this.lit.set(key, model);
+    return { model, whole };
   }
 
   /**
@@ -154,14 +188,8 @@ export class PlayerModelLoader {
    * for frame-based seqs, the tick for skeletal ones, as NpcModelLoader takes them).
    */
   getModel(looks: PlayerLooks, seqId = -1, frame = -1): Model | undefined {
-    const key = `${looks.gender}:${looks.equipment.join(',')}:${looks.colours.join(',')}`;
-    let model = this.lit.get(key);
-    if (!model) {
-      const data = this.getModelData(looks);
-      if (!data) return undefined;
-      model = data.light(this.cache.textures, 64, 850, -30, -50, -30);
-      this.lit.set(key, model);
-    }
+    const model = this.litModel(looks).model;
+    if (!model) return undefined;
     if (seqId === -1 || frame === -1) return model;
     return animate(this.cache, model, this.cache.seqTypes.load(seqId), frame);
   }
