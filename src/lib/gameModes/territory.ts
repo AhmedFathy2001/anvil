@@ -80,6 +80,41 @@ export function heldByTeam(holdings: Holdings): Map<number, Set<string>> {
 }
 
 /**
+ * The regions a team can still win or keep right now: the ones it holds, plus (attack 'adjacent')
+ * the ones bordering them. With attack 'any', or holding nothing at all, that is every region.
+ * Same answer canAttack gives the tick, so the plugin watches exactly what could count.
+ */
+export function reachableRegions(teamId: number, holdings: Holdings, attack: TerritoryRules['attack']): Set<RegionKey> {
+  const held = heldByTeam(holdings).get(teamId) ?? new Set<string>();
+  return new Set(REGION_KEYS.filter((key) => canAttack(key, held, attack)));
+}
+
+/**
+ * The board tiles a team's plugin should watch (lib/pluginConfigEnrolled): every tile that decides a
+ * region the team can reach, plus any tile that decides no region at all (a board with more tiles
+ * than regions keeps its extras as plain tiles). `tiles` are the board cells (no combo parts).
+ */
+export function territoryWatchTiles(
+  rules: Pick<TerritoryRules, 'regions' | 'attack'>,
+  tiles: readonly { id: number; position: number }[],
+  holdings: Holdings,
+  teamId: number,
+): Set<number> {
+  const byRegion = regionTiles(rules, tiles);
+  const reach = reachableRegions(teamId, holdings, rules.attack);
+  const regionTileIds = new Set<number>();
+  const out = new Set<number>();
+  for (const key of REGION_KEYS) {
+    const id = byRegion[key];
+    if (id == null) continue;
+    regionTileIds.add(id);
+    if (reach.has(key)) out.add(id);
+  }
+  for (const t of tiles) if (!regionTileIds.has(t.id)) out.add(t.id);
+  return out;
+}
+
+/**
  * Who holds a region after this tick: the best-ranked team allowed to attack it (the holder always
  * is). `ranked` is the tile's standings, best first (lib/competeRules rankCompete). No eligible result
  * leaves the region as it was: held stays held, unclaimed stays unclaimed.

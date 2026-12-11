@@ -31,6 +31,7 @@ import {
   teams,
   tiles,
 } from '@/db/schema';
+import { emitPlayerLines, emitTeamLines, participantUsers } from '@/lib/chatFeed';
 import { eventBoardTiles } from '@/lib/comboSql';
 import { withAdvisoryLock } from '@/lib/crossProcess';
 import { parseStamp } from '@/lib/dbTime';
@@ -471,11 +472,31 @@ async function applyMoves(
     byTeam.set(to, [...(byTeam.get(to) ?? []), p.name]);
   }
   if (!moved.length) return [];
+  void tellMovedPlayers(event.id, players.filter((p) => moved.includes(p.id)).map((p) => ({ id: p.id, name: p.name, to: map.get(p.id)! })), names);
   const lines = [...byTeam.entries()].map(([t, who]) => `${names.get(t) ?? 'A team'} gets ${who.length === 1 ? '1 player' : `${who.length} players`}: ${joinNames(who)}.`);
   await logGameMode(event.id, [...byTeam.entries()].map(([t], i) => ({ kind: 'move' as const, teamId: t, subject: String(r), text: lines[i] })), at);
   captureStartingStatsSoon(event.id, moved);
   syncEventServerMembersFireAndForget(event.id);
   return lines;
+}
+
+/**
+ * In-game lines for a move (lib/chatFeed): each moved player hears "You joined Squad X.", and the
+ * players already on that team hear "Kaz joined your team." The movers are left out of their new
+ * team's line. Fire and forget: a line that can't go out never holds up the cut.
+ */
+async function tellMovedPlayers(eventId: number, moved: { id: number; name: string; to: number }[], names: ReadonlyMap<number, string>): Promise<void> {
+  try {
+    await emitPlayerLines(eventId, moved.map((m) => ({ participantId: m.id, text: `You joined ${names.get(m.to) ?? 'a new team'}.` })));
+    const moverUsers = (await participantUsers(eventId, moved.map((m) => m.id))).map((o) => o.userId);
+    const byTeam = new Map<number, string[]>();
+    for (const m of moved) byTeam.set(m.to, [...(byTeam.get(m.to) ?? []), m.name]);
+    for (const [teamId, who] of byTeam) {
+      await emitTeamLines(eventId, teamId, [who.length > 4 ? `${who.length} players joined your team.` : `${joinNames(who)} joined your team.`], { exceptUserIds: moverUsers });
+    }
+  } catch (err) {
+    log.warn('elimination.move-lines-failed', { eventId, message: (err as Error).message });
+  }
 }
 
 /** The draft's state for one open window: the players still up, and each team's free slots. */

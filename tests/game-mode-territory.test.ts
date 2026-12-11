@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 
 import { AREAS, BORDERS, DISTANCES, REGIONS, REGION_KEYS, neighbours } from '@/lib/gameModes/territoryMap';
 import {
-  HOUR_MS, areasHeld, canAttack, dealHomes, flipDue, heldByTeam, incomePerHour, regionTiles, regionWorth, resolveCaptures, resolveHolder, seedOf, territoryAwards, territoryPoints,
+  HOUR_MS, areasHeld, canAttack, dealHomes, flipDue, heldByTeam, incomePerHour, reachableRegions, regionTiles, regionWorth, resolveCaptures, territoryWatchTiles, resolveHolder, seedOf, territoryAwards, territoryPoints,
 } from '@/lib/gameModes/territory';
 import { TERRITORY_REGION_ORDER, TERRITORY_STARTER_WORTH, territoryStarterRows } from '@/lib/gameModes/territoryStarter';
 import { TIMED_ACTIVITY_SUGGESTIONS } from '@/lib/timedActivities';
@@ -230,4 +230,63 @@ test('territoryAwards: longest hold, most captures (homes excluded), last-minute
   const b = territoryAwards(holds, { startMs: start, endMs: end }, (t) => t === 2);
   assert.equal(b.longestHold?.teamId, 2);
   assert.equal(b.lastSteal?.minutesLeft, 50);
+});
+
+test('reachableRegions: held plus borders on adjacent, everything on any or when holding nothing', () => {
+  const holdings = Object.fromEntries(REGION_KEYS.map((k) => [k, null])) as Record<string, number | null>;
+  holdings.asgarnia = 1;
+  holdings.kourend = 2;
+  assert.deepEqual(
+    [...reachableRegions(1, holdings, 'adjacent')].sort(),
+    ['asgarnia', 'fremennik', 'kandarin', 'karamja', 'misthalin', 'wilderness'],
+  );
+  // A rival's region that borders yours is still reachable: that is how you take it.
+  holdings.misthalin = 2;
+  assert.ok(reachableRegions(1, holdings, 'adjacent').has('misthalin'));
+  assert.equal(reachableRegions(1, holdings, 'any').size, REGION_KEYS.length);
+  // Team 3 holds nothing: it may strike anywhere.
+  assert.equal(reachableRegions(3, holdings, 'adjacent').size, REGION_KEYS.length);
+});
+
+test('territoryWatchTiles: only reachable region tiles, extras kept, map changes move the set', () => {
+  // 13 board cells: the first 11 decide regions in board order, the last two decide none.
+  const tiles = Array.from({ length: 13 }, (_, i) => ({ id: 100 + i, position: i }));
+  const rules = { regions: {}, attack: 'adjacent' as const };
+  const byRegion = regionTiles(rules, tiles);
+  const holdings = Object.fromEntries(REGION_KEYS.map((k) => [k, null])) as Record<string, number | null>;
+
+  // Before the start nobody holds anything: the whole board.
+  assert.equal(territoryWatchTiles(rules, tiles, holdings, 1).size, 13);
+
+  holdings.morytania = 1;
+  const watch = territoryWatchTiles(rules, tiles, holdings, 1);
+  const expect = new Set([byRegion.morytania, byRegion.misthalin, byRegion.desert, 111, 112]);
+  assert.deepEqual([...watch].sort(), [...expect].sort());
+  assert.ok(!watch.has(byRegion.kourend!));
+
+  // The team takes Misthalin: its borders open up.
+  holdings.misthalin = 1;
+  const after = territoryWatchTiles(rules, tiles, holdings, 1);
+  assert.ok(after.has(byRegion.asgarnia!) && after.has(byRegion.wilderness!));
+  assert.ok(!after.has(byRegion.kourend!));
+
+  // Attack 'any': every tile.
+  assert.equal(territoryWatchTiles({ ...rules, attack: 'any' }, tiles, holdings, 1).size, 13);
+
+  // Lose everything: strike anywhere again.
+  holdings.morytania = 2;
+  holdings.misthalin = 2;
+  assert.equal(territoryWatchTiles(rules, tiles, holdings, 1).size, 13);
+});
+
+test('territoryWatchTiles: host-mapped regions follow the rules, not board order', () => {
+  const tiles = Array.from({ length: 11 }, (_, i) => ({ id: 200 + i, position: i }));
+  const rules = { regions: { desert: 200 }, attack: 'adjacent' as const };
+  const holdings = Object.fromEntries(REGION_KEYS.map((k) => [k, null])) as Record<string, number | null>;
+  holdings.desert = 7;
+  const watch = territoryWatchTiles(rules, tiles, holdings, 7);
+  assert.ok(watch.has(200), 'the home region tile');
+  const byRegion = regionTiles(rules, tiles);
+  for (const n of neighbours('desert')) assert.ok(watch.has(byRegion[n]!));
+  assert.equal(watch.size, 1 + neighbours('desert').length);
 });

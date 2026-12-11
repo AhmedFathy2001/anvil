@@ -292,10 +292,11 @@ export async function emitBoardLines(eventId: number, texts: string[]): Promise<
  * Lines for one team on a board (a game mode telling a team its own news: "Your shot on E5 hit…"),
  * to that team's players who want board lines. Untagged, like emitBoardLines. Never throws.
  */
-export async function emitTeamLines(eventId: number, teamId: number, texts: string[]): Promise<number> {
+export async function emitTeamLines(eventId: number, teamId: number, texts: string[], opts: { exceptUserIds?: readonly number[] } = {}): Promise<number> {
   if (!texts.length) return 0;
   try {
-    const people = [...new Set((await boardUsers(eventId)).filter((u) => u.teamId === teamId).map((u) => u.userId))];
+    const skip = new Set(opts.exceptUserIds ?? []);
+    const people = [...new Set((await boardUsers(eventId)).filter((u) => u.teamId === teamId && !skip.has(u.userId)).map((u) => u.userId))];
     if (!people.length) return 0;
     const prefs = await prefsFor(people);
     let reached = 0;
@@ -307,6 +308,42 @@ export async function emitTeamLines(eventId: number, teamId: number, texts: stri
     return reached;
   } catch (err) {
     log.warn('chat-feed.team-lines-failed', { eventId, teamId, message: (err as Error).message });
+    return 0;
+  }
+}
+
+/** The users behind some of a board's entries (a participant row's character → its owner). */
+export async function participantUsers(eventId: number, participantIds: readonly number[]): Promise<{ participantId: number; userId: number }[]> {
+  if (!participantIds.length) return [];
+  return db
+    .selectDistinct({ participantId: eventParticipants.id, userId: users.id })
+    .from(eventParticipants)
+    .innerJoin(accounts, eq(accounts.id, eventParticipants.accountId))
+    .innerJoin(users, eq(users.playerId, accounts.playerId))
+    .where(and(eq(eventParticipants.eventId, eventId), inArray(eventParticipants.id, [...participantIds])));
+}
+
+/**
+ * Lines for single players on a board ("You joined Squad X"), each to the person behind that entry
+ * if they want board lines. Untagged, so the plugin prints a plain "[Anvil]" line. Never throws.
+ */
+export async function emitPlayerLines(eventId: number, lines: readonly { participantId: number; text: string }[]): Promise<number> {
+  if (!lines.length) return 0;
+  try {
+    const owners = await participantUsers(eventId, lines.map((l) => l.participantId));
+    if (!owners.length) return 0;
+    const prefs = await prefsFor([...new Set(owners.map((o) => o.userId))]);
+    let reached = 0;
+    for (const line of lines) {
+      const item: FeedItem = { kind: 'reveal', who: '', text: line.text };
+      const to = [...new Set(owners.filter((o) => o.participantId === line.participantId).map((o) => o.userId))]
+        .filter((u) => wants(prefs.get(u) ?? DEFAULT_PREFS, item))
+        .map((userId) => ({ userId, tag: '' }));
+      if (to.length) reached += await deliver(item, to);
+    }
+    return reached;
+  } catch (err) {
+    log.warn('chat-feed.player-lines-failed', { eventId, message: (err as Error).message });
     return 0;
   }
 }
