@@ -356,7 +356,7 @@ export default async function MyTeamsHubPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto">
+    <div>
       <h1 className="text-2xl sm:text-3xl font-bold text-gold mb-1">My Teams</h1>
       <p className="text-text-muted text-sm mb-8">Your events, teams, sign-ups and fees in one place.</p>
 

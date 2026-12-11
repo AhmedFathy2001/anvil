@@ -202,7 +202,7 @@ async function describeSendError(res: Response): Promise<string> {
  * Is this channel in the clan's own server? The shared bot sits in many servers, so a channel id
  * from somewhere else would otherwise let one clan post into (or edit, or delete in) another's.
  */
-async function channelInGuild(botToken: string, guildId: string, channelId: string): Promise<boolean> {
+export async function channelInGuild(botToken: string, guildId: string, channelId: string): Promise<boolean> {
   if (!/^\d{5,25}$/.test(channelId)) return false;
   const res = await discordRest(botToken, `/channels/${channelId}`);
   if (!res.ok) return false;

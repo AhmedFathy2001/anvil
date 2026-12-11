@@ -1,0 +1,119 @@
+
+Trialist Raid Checklist
+Chambers of Xeric · Theatre of Blood · The Fractured Archive
+ Role   only if you are on that role        Bonus   nice to have
+General Standards
+Minimal DPS loss when running around or gear switching
+Minimal time spent at the shop
+No ragging
+Chambers of Xeric
+Room
+Trialist Checklist
+Tekton
+Start Tekton on the correct tick
+Crabs
+Complete 55-second crabs
+NO stunning south crabs; run up the north side
+Ice Demon
+Run Ice Demons using the correct tiles  Prep 
+Shamans
+ZCB long-range entry on LEFT Shaman; stand next to a wall (no shaman jumping allowed)
+Prep
+Prep efficiently  Prep 
+Vanguards
+Follow proper Vanguards rotation procedure
+Tightrope
+Leave early on Vespula  Chin 
+Pick up pots at Vespula  TG 
+Be on time for TG crystal on the correct spot  TG 
+Manage inventory for pots + crystal  TG 
+Guardians
+Know where to drop pots
+Kill the south Guardian first
+Vasa
+Execute Vasa lure tech properly
+Muttadile
+Tendril skip on Muttadile entry
+2 Bow hits into ZGS/Horn  If on role 
+Great Olm
+Runner / Mage Skip: Start spec on thumb and be on time for instaset
+Olm P3: Start running at crystals (first Olm special) and float if needed
+Brew on 15s
+
+
+
+Theatre of Blood
+Boss
+Trialist Checklist
+Overall
+Enter bosses on the correct tick (Freezer starts all rooms)
+MDPS / RDPS using Spellbook Swap (SBS)
+Always swing on 118
+Maiden
+Proper spec procedure and stay on tick during Maiden
+Share tank between MDPS / RDPS
+Contribute to 70/50 and 50/30 stacks with 30 skip in your respective role
+Heal / Venge mage for skip
+Bloat
+Do not fly-rag the team on 1-tick entry into Bloat room
+ZCB backshots to Bloat
+1st Down: Chally → 4 Scythe swings → Chally
+Pneck + Guthix rest tick-eat Bloat
+2nd Down: Claw spec → Scythe until dead
+Nylo Room
+Know your prefires for your role and play for correct dim settings
+Proper cleanup: do not hit crabs numbered below under wave 28 (use correct Nyloer plugin settings)
+Sotetseg
+Correct spec rotation
+Maze: Left 4 maze tiles, wait 2 ticks, then full send the rest of the maze without waiting (team must keep up)
+Off maze on 3; skip last row when needed
+Take venges off prayer
+Xarpus
+Hold an equilateral triangle for exhumed phase; rotate the triangle as each exhumed pops up (do not camp one corner)
+Proper spec procedure for Xarpus
+Execute 5.33 or 5.0 Xarpus
+Verzik
+112 Verzik Dawnbringer (two Lightbearer users spec first to start spec restore)
+1-tick Verzik tanking
+Make webs every time; start running on the correct tick (1t delay from XP drop if meleeing on web start tick)
+
+
+//
+The Fractured Archive
+Boss / Phase
+Trialist Checklist
+Archive Guardian
+Same tech as standard, but may range during grounded phase
+Load-balance players over west fires and keep tendrils away from others
+2 melee hits before running clockwise (CW)
+2 Kisten specs in final NE corner into final melee hit
+Rag mushroom tiles outside DD zone  Bonus 
+Money runs: Ralos + Surge Pot
+Bork
+Party leader enters first; 2 mauls on Smorks
+Others stay in back for fireball, then DD next to tank after
+Lure firebomb on Bork and lure Bork into cannonball correctly
+Flinch Bork correctly during stun
+Do not over-DPS Smorks; attack Smorks until 25%
+Moia
+Venator center skeleton and handle cough correctly
+Enrage: Leave as many skeletons alive as possible to focus Moia; kill only as needed to survive damage (~25 HP per hit)
+Money runs: Ralos / ZCB + Surge Pot
+Xarth
+Alternate tanks (let Freezer tank most) and handle tank alternation correctly
+Obligator corpses in line with boss, otherwise Venator; handle corpses correctly
+Ocellus P1
+Handle spec order at start correctly
+Miss no rifts while maintaining DPS (Range corners/center; Melee corners/center)
+Money runs: 1 Ralos/ZCB, proc Zaros, ZCB, proc Arma
+Ocellus P2
+No skipping unless you will miss a safespot; miss little to no safespots
+Can skip  Bonus 
+Ocellus P3
+Tank starts edge corner, others start center corner
+First quadrant: tank mauls + 1 other player
+Deal with voids properly (Freezer focuses mage voids; others focus remaining voids)
+Rotate clockwise (CW) on Insolence correctly to maintain 10% DPS buff upkeep
+Free vined players and pray melee timing attack correctly
+Ocellus P4
+Maintain correct walking and attack rhythm

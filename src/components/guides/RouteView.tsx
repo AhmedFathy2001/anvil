@@ -61,7 +61,7 @@ export default function RouteView({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="space-y-6">
       <div className="space-y-4">
         <ClanLink href="/guides" className="text-xs text-text-muted hover:text-gold">
           ‹ Guides / {guide.categoryLabel}

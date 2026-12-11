@@ -45,7 +45,7 @@ export default async function FundPage() {
       : null;
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-10">
+    <div>
       <p className="text-[13px] text-text-muted">{clan.name} · clan fund</p>
       {!view ? (
         <>
@@ -55,7 +55,7 @@ export default async function FundPage() {
       ) : (
         <>
           <h1 className="mt-1 text-3xl font-semibold text-gold">Keep the clan on {view.planName}</h1>
-          <section className="mt-6 flex flex-col gap-4 rounded-xl border border-gold/45 bg-card-bg p-5">
+          <section className="mt-6 flex max-w-2xl flex-col gap-4 rounded-xl border border-gold/45 bg-card-bg p-5">
             <p className="text-[14px] leading-relaxed text-text-muted">
               {view.planName} lets the clan keep more members on Anvil. If you&rsquo;d like to help pay for it, chip in once a year. It&rsquo;s
               optional, and nothing in the clan depends on it.

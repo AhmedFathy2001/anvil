@@ -89,7 +89,7 @@ export default async function GuidesPage() {
   const known = new Set(cats.map((c) => c.key));
   const categories = [...cats, ...[...new Set(all.map((g) => g.guide.category))].filter((k) => !known.has(k)).map((k) => categoryOf(k))].map((c) => ({ key: c.key, label: c.label, icon: c.icon }));
 
-  return (
+  const home = (
     <GuidesHome
       title={clan ? `${clan.name} guides` : 'Guides'}
       intro={`Gear setups for every level, written by ${clan ? 'your clan, the Anvil library' : 'staff'} and tested by the community. Copy any setup straight into RuneLite.`}
@@ -103,4 +103,7 @@ export default async function GuidesPage() {
       canManage={!!editor?.canEdit}
     />
   );
+  // Inside a clan the page fills the shell's column like every other clan page; the apex has no
+  // column width of its own, so the library keeps its reading width there.
+  return clan ? home : <div className="mx-auto max-w-6xl">{home}</div>;
 }

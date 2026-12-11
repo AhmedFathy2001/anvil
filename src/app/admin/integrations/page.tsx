@@ -24,7 +24,7 @@ export default async function AdminDiscordPage() {
   // `unconfirmed`: stored Discord links whose source nobody recorded, shown in the same notice.
   const linkCounts = creator ? { notLinked: 0, unconfirmed: 0 } : await rosterLinkCounts(clan.id);
   return (
-    <div className="max-w-3xl">
+    <div>
       <ClanSettingsHeader />
       <p className="-mt-4 mb-6">
         <GuideLink href="/guide/discord">Discord guide</GuideLink>

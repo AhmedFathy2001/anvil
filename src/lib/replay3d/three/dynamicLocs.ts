@@ -15,8 +15,8 @@ import { LEVELLED } from './culling';
 import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
-/** `frame`: the frame of its own animation to pose it in (-1 for its resting model). */
-export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1): THREE.Group | null {
+/** `frame`: the frame of its animation to pose it in (-1 for its resting model); `seq`: that animation, when not its own. */
+export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l: DynamicLoc, frame = -1, seq?: number): THREE.Group | null {
   const built = renderer.builtScene;
   if (!built) return null;
   const { scene, bounds } = built;
@@ -56,8 +56,9 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   };
   let model;
   try {
-    const seq = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
-    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? seq : -1, frame, contour);
+    const own = locType.seqId >= 0 ? locType.seqId : (locType.randomSeqIds?.[0] ?? -1);
+    const anim = seq !== undefined && seq >= 0 ? seq : own;
+    model = cache.locModels.getModelAnimated(locType, l.type, l.rotation, frame >= 0 ? anim : -1, frame, contour);
   } catch {
     // Its animation's frames not fetched: at rest.
     if (frame >= 0) return dynamicLocObject(cache, renderer, l, -1);

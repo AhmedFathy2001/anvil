@@ -49,7 +49,10 @@ export function revealHash(hash: string, fallback?: string) {
   window.dispatchEvent(new CustomEvent<string>(REVEAL_EVENT, { detail: id }));
   let waited = 0;
   const tick = () => {
-    const el = document.getElementById(id);
+    const found = document.getElementById(id);
+    // In a part of the page that is not showing yet (an event's Settings section, which the reveal
+    // event above is about to open): wait for it, as for one not yet rendered.
+    const el = found && !found.closest('[hidden]') ? found : null;
     if (!el) {
       waited += STEP_MS;
       // Its stand-in has rendered and the target still hasn't after a fair wait: it isn't coming.

@@ -52,7 +52,7 @@ export default function CuratorQueue({ tab, rows, counts }: { tab: 'new' | 'repo
     { key: 'promoted', label: 'Promoted' },
   ];
   return (
-    <div className="mx-auto max-w-4xl overflow-hidden rounded-xl border border-card-border bg-card-bg">
+    <div className="overflow-hidden rounded-xl border border-card-border bg-card-bg">
       <div className="space-y-3 border-b border-card-border px-6 pt-5">
         <div className="flex items-center gap-2.5">
           <span aria-hidden className="h-5 w-1 rounded-full bg-gold" />
