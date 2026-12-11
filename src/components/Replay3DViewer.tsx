@@ -46,7 +46,32 @@ let shared: { key: string; store: FlatStore | null; replays: Map<string, Replay3
 const SHARED_REPLAYS_MAX = 6;
 /** How many other places' maps are fetched at once while a replay loads (nearest the start first). */
 const AREAS_AT_ONCE = 2;
+/** Other places' maps a session's stretch keeps built (lib/replay3d followAreas `keep`). */
+const PLACES_KEPT = 3;
 const sharedFor = (key: string) => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
+
+/**
+ * Fetches the game data a stretch of a session will draw (its places' maps, models, animations,
+ * hitsplats, overheads and interface) into the session's shared store, before any viewer is made for
+ * it (the session player warms the stretches ahead and the likely seek targets): when one is, its
+ * load finds everything held and goes straight to building. Nothing is built or drawn here.
+ */
+export async function warmSessionStretch(shareKey: string, replay: Replay3D, signal: AbortSignal): Promise<void> {
+  const lib = await import('@/lib/replay3d');
+  const sh = sharedFor(shareKey);
+  const cache = await lib.cacheForReplay(replay, signal, { musicLater: true, ...(sh.store ? { store: sh.store } : {}) });
+  if (!sh.store || sh.store !== cache.store) sh.store = cache.store;
+  const places = lib.sceneAreas(replay.frames, replay.looks);
+  const all = lib.replayNeedsAll(replay.frames, replay.looks);
+  const [first, ...rest] = places.areas;
+  await Promise.all([
+    first ? lib.prefetchScene(cache, { ...all, area: first.needs.area, instances: first.needs.instances }, { signal }) : lib.prefetchScene(cache, all, { signal }),
+    lib.inTurns(rest, 1, (a) => lib.prefetchScene(cache, a.needs, { signal }), signal),
+    lib.prefetchHitsplats(cache, lib.hitTypesOf(replay), signal),
+    lib.prefetchOverheads(cache, replay.frames, signal),
+    replay.frames.some((f) => f[5] != null) ? lib.prefetchHud(cache, replay.frames, { signal, looks: replay.looks }) : null,
+  ]);
+}
 
 /** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
 export interface ViewerScene {
@@ -181,10 +206,12 @@ export default function Replay3DViewer({
   const [grown, setGrown] = useState(0);
   const sceneSink = useRef(onScene);
   const startRef = useRef(startAt);
+  const idleRef = useRef(idle);
   const pointerGate = useRef(pointer);
   useEffect(() => {
     sceneSink.current = onScene;
     startRef.current = startAt;
+    idleRef.current = idle;
     pointerGate.current = pointer;
   });
   const [playing, setPlaying] = useState(false);
@@ -396,7 +423,11 @@ export default function Replay3DViewer({
       if (abort.signal.aborted || !canvas.current) return;
 
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
-      const view = lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
+      // Built behind the one playing (idle: the session player's next stretch), a slice at a time so
+      // the picture on screen keeps moving; else all at once, nothing else on screen to keep moving.
+      const view = idleRef.current
+        ? await lib.mountReplay3DSliced(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames, { signal: abort.signal })
+        : lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {
@@ -511,11 +542,19 @@ export default function Replay3DViewer({
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
       // The map was built again (another place, or another instance there): so is the minimap.
-      unfollow = lib.followAreas(view, places, playback, area0, () => {
-        built = renderer.builtScene;
-        mapImages.clear();
-        mapIcons.clear();
-      });
+      // A session's stretch keeps its other rooms built (a scrub back and forth swaps maps, never builds one).
+      unfollow = lib.followAreas(
+        view,
+        places,
+        playback,
+        area0,
+        () => {
+          built = renderer.builtScene;
+          mapImages.clear();
+          mapIcons.clear();
+        },
+        { keep: shareKey ? PLACES_KEPT : 0 },
+      );
       const iconsOf = (plane: number): MinimapIcon[] => {
         if (!mapIcons.has(plane)) {
           mapIcons.set(plane, []);

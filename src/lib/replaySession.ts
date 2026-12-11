@@ -167,6 +167,11 @@ export interface SessionOverview extends MySession {
   areas: ReturnType<typeof sessionAreas>;
   /** Stretches already cut from it (newest first). */
   cuts: SessionCutRow[];
+  /**
+   * Its stored chunks, [seq, from, to, stored bytes] (offsets from the start), in seq order: what the
+   * session player buffers (lib/studio/sessionBuffer, fetched one at a time from sessionChunk).
+   */
+  chunks: [number, number, number, number][];
 }
 
 /** Chunks whose moments were read by an older MOMENTS_VERSION are read again, this many per overview. */
@@ -192,7 +197,7 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
   if (!row) return null;
   const start = row.startedAt.getTime();
   const chunks = await db
-    .select({ seq: replaySessionChunks.seq, fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, moments: replaySessionChunks.moments })
+    .select({ seq: replaySessionChunks.seq, fromMs: replaySessionChunks.fromMs, toMs: replaySessionChunks.toMs, bytes: replaySessionChunks.bytes, moments: replaySessionChunks.moments })
     .from(replaySessionChunks)
     .where(eq(replaySessionChunks.sessionId, id))
     .orderBy(asc(replaySessionChunks.seq));
@@ -237,7 +242,24 @@ export async function sessionOverview(userId: number, id: number): Promise<Sessi
     moments: sessionMoments(chunks.map((c) => c.moments), start),
     areas: sessionAreas(chunks.map((c) => c.moments), start),
     cuts: await sessionCuts(userId, id, start).catch(() => []),
+    chunks: chunks.map((c) => [c.seq, Math.max(0, c.fromMs - start), Math.max(0, c.toMs - start), c.bytes]),
   };
+}
+
+/**
+ * One stored chunk of your session, as stored (gzipped replay JSON): the session player fetches and
+ * decodes these itself (lib/studio/sessionBuffer), joining them into stretches as the server's
+ * sessionWindow does. Null when not yours or not there.
+ */
+export async function sessionChunk(userId: number, id: number, seq: number): Promise<Buffer | null> {
+  const row = await ownSession(userId, id);
+  if (!row) return null;
+  const [c] = await db
+    .select({ data: replaySessionChunks.data })
+    .from(replaySessionChunks)
+    .where(and(eq(replaySessionChunks.sessionId, id), eq(replaySessionChunks.seq, seq)))
+    .limit(1);
+  return c?.data ?? null;
 }
 
 /**
