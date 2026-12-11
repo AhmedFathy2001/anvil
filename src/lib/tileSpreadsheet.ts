@@ -96,7 +96,7 @@ export async function buildTileSpreadsheet(opts: {
   });
   const lastRow = VALIDATION_ROWS + 1;
   for (let r = 2; r <= lastRow; r++) {
-    ws.getCell(`C${r}`).dataValidation = listValidation(['"standard,kills,drop,kill,lap,gain,timed,deathless,diary,ca,lms,value,valuetotal"']);
+    ws.getCell(`C${r}`).dataValidation = listValidation(['"standard,kills,drop,kill,lap,gain,timed,raid,deathless,diary,ca,lms,value,valuetotal"']);
     ws.getCell(`F${r}`).dataValidation = listValidation(['"true,false"']);
     ws.getCell(`I${r}`).dataValidation = listValidation(['"skill,boss"']);
     ws.getCell(`Q${r}`).dataValidation = listValidation(['"any,all"']);
@@ -150,6 +150,12 @@ export async function buildTileSpreadsheet(opts: {
     'Sepulchre: same tile kind. "Hallowed Sepulchre" = any floor (a full 1-5 run ticks it 5x), "Floor N" = that floor, "Grand Hallowed Coffin" = complete runs.');
   example({ label: 'Sub-30 Inferno', type: 'timed', points: 50, category: 'Inferno', timedActivity: 'Inferno', timeThresholdSeconds: 1800 },
     'Timed clear: complete the activity under the cap (1800s = 30:00).');
+  example({ label: 'Fast ToB', type: 'raid', points: 30, category: 'Raids', requiredAmount: 1,
+      conditions: 'tob trio under 15:30 or tob 5 man under 13:45' },
+    'RAID with party sizes: either bar counts. conditions is read like the raid box: "toa 300+ solo under 19:00", "cox cm 5 man", "5 tob hm deathless".');
+  example({ label: 'Delve 8 in 7 minutes', type: 'raid', points: 30, category: 'Doom', requiredAmount: 1,
+      conditions: 'doom delve 8 under 7:00' },
+    'RUN: depth reached in one run, optionally within a time. "doom delve 30", "colosseum wave 12 under 18:00", "inferno under 58:00".');
   example({ label: 'Any Master combat task', type: 'ca', points: 20, category: 'PvM', requiredAmount: 1, targetNpcs: 'Any Master' },
     'Combat Achievement: task names or "Any <Tier>" wildcards, PIPE-separated only (names contain commas).');
   example({ label: 'Kill 3 rival team members', type: 'pvp', points: 15, category: 'Wilderness', requiredAmount: 3, targetNpcs: 'team:other' },
@@ -193,7 +199,7 @@ export async function buildTileSpreadsheet(opts: {
     '  • Only the Tiles tab is imported — the other tabs (Examples, Item list, Stat keys) are helpers.',
     '',
     'COLUMNS',
-    '  • type — one of standard / drop / kill / lap / timed / diary / ca (dropdown; advanced boards',
+    '  • type — one of standard / drop / kill / lap / timed / raid / diary / ca (dropdown; advanced boards',
     '    can also use lms / value / valuetotal). SKILL & BOSS goals are NOT a type:',
     '    leave type = standard and fill trackedStat + statType + statGoal instead.',
     '  • points — score weight (Point Hunt). category — free-text grouping (e.g. Zulrah, GWD, Skilling).',
@@ -212,6 +218,11 @@ export async function buildTileSpreadsheet(opts: {
     '    names or "Any <Tier>" wildcards, PIPE-separated ONLY (task names can contain commas).',
     '    pvp tiles: any (any player), team:other (any rival team member), or rsn:<name> bounty entries.',
     '  • timedActivity / timeThresholdSeconds — timed tiles only; time as mm:ss (30:00), seconds (1800), or 30m.',
+    '  • conditions — raid and run tiles: the raids or runs that count, in words. Raids read like the',
+    '    raid box: "tob trio under 15:30 or tob 5 man under 13:45", "toa 300+ solo", "cox cm 5 man".',
+    '    Runs: "doom delve 8 under 7:00", "colosseum wave 12", "inferno under 58:00". Several are',
+    '    joined with "or" or commas, and any one of them counts. type can stay blank (it becomes raid);',
+    '    requiredAmount = clears needed (blank = 1). Rules words can\'t say come down as JSON: leave them.',
     '  • revealAt — Showdown boards only (scheduled reveals): when this tile goes live, e.g. 2026-08-01 19:00',
     '    (your local time; stored as UTC). Blank = stays hidden until you set a time. Other boards ignore it.',
     '',

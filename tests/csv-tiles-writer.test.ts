@@ -20,7 +20,7 @@ test('csvField quotes commas, quotes and line breaks, and nothing else', () => {
 test('an empty board gets the worked examples, flagged as examples', () => {
   const { text, hasExamples } = tilesToCsvText([]);
   assert.equal(hasExamples, true);
-  assert.equal(text.split('\n').length, 1 + 5);
+  assert.equal(text.split('\n').length, 1 + 6);
 });
 
 test('every example row has exactly one cell per column', () => {
@@ -30,7 +30,7 @@ test('every example row has exactly one cell per column', () => {
 test('the examples land in the right columns and import as what they say', () => {
   const parsed = parseTileCsv(tilesToCsvText([]).text);
   assert.equal(parsed.error, undefined);
-  assert.equal(parsed.rows.length, 5);
+  assert.equal(parsed.rows.length, 6);
   const byLabel = Object.fromEntries(parsed.rows.map((r, i) => [parsed.labels[i], r]));
   assert.equal(byLabel['10M Mining XP'].statType, 'skill');
   assert.equal(byLabel['10M Mining XP'].statGoal, 10_000_000);
@@ -39,6 +39,8 @@ test('the examples land in the right columns and import as what they say', () =>
   assert.equal(byLabel['Kill 100 cows'].requiredAmount, 100);
   assert.equal(byLabel['Sub-30 Inferno'].tileType, 'timed');
   assert.equal(byLabel['Sub-30 Inferno'].timeThresholdSeconds, 1800);
+  assert.equal(byLabel['Fast ToB'].tileType, 'raid');
+  assert.equal(byLabel['Fast ToB'].conditions?.raids?.length, 2);
   // Nothing slid into the effort columns the way the old positional rows did.
   assert.ok(parsed.rows.every((r) => r.points != null && r.points > 0));
 });
