@@ -1,4 +1,5 @@
 import { resolvePluginClan } from '@/lib/auth';
+import { statKeyMoved } from '@/lib/statLevels';
 import { withRequestScope } from '@/lib/requestScope';
 import { noClanForPlugin } from '@/lib/pluginNoClan';
 import { NextResponse } from 'next/server';
@@ -166,7 +167,7 @@ export const POST = withRequestScope(async function POST(request: Request) {
         t.statGoal &&
         // Admin flipped this tile to manual — don't auto-credit from plugin-pushed stats.
         !t.autoTrackDisabled &&
-        statKeys(t.trackedStat).some((k) => updatedKeys.has(k)),
+        statKeys(t.trackedStat).some((k) => statKeyMoved(k, updatedKeys)),
     );
 
     if (statTiles.length > 0) {
@@ -342,7 +343,7 @@ async function modePush(
         (t.statType === 'boss' || t.statType === 'kc' || t.statType === 'skill') &&
         t.statGoal &&
         !t.autoTrackDisabled &&
-        statKeys(t.trackedStat).some((k) => updatedKeys.has(k)),
+        statKeys(t.trackedStat).some((k) => statKeyMoved(k, updatedKeys)),
     );
     if (statTiles.length === 0) continue;
     notifyTeamTiles(row.eventId, row.teamId!, statTiles.map((t) => t.id));
