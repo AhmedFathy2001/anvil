@@ -2693,6 +2693,7 @@ const nl: PartialGuideDict = {
         choice: 'kies uit een lijst',
         search: 'typ om te zoeken',
         yesno: 'ja of nee',
+        file: 'een afbeelding',
       },
     },
 
@@ -2751,7 +2752,7 @@ const nl: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Voor een drop die de plugin niet zag. Iedereen die je noemt drukt op Got my split, en alleen bevestigde delen tellen mee voor ranks.',
+        tip: 'Voor een drop die de plugin niet zag. Iedereen die je noemt drukt op Got my split, en alleen bevestigde delen tellen mee voor ranks. Voeg bij image een screenshot van de drop toe: dan telt hij zodra iedereen bevestigt; zonder screenshot controleert een clanmoderator hem ook.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

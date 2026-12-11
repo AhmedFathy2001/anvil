@@ -57,7 +57,7 @@ export const COMMAND_USES: Record<(typeof TOGGLEABLE_COMMANDS)[number]['name'], 
     { form: '/coffer remove <amount> [note]', sub: 'remove', help: 'Remove gp. Treasurer, admin or owner only' },
   ],
   thanks: [{ form: '/thanks <who> [reason]', sub: null, help: 'Thank a member for helping. A few a week, once a week per person' }],
-  split: [{ form: '/split <item> <value> <with> [with2..with5]', sub: null, help: 'Record a drop you split; each person presses Got my split' }],
+  split: [{ form: '/split <item> <value> <with> [with2..with5] [image]', sub: null, help: 'Record a drop you split; each person presses Got my split. Without a screenshot a moderator checks it too' }],
   guide: [{ form: '/guide <guide>', sub: null, help: 'Post a guide’s summary and link. Start typing its name' }],
   setup: [{ form: '/setup <topic> [step]', sub: null, help: 'A setup guide: the overview, or one step with a link' }],
 };

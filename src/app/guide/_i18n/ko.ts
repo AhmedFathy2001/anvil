@@ -2684,6 +2684,7 @@ const ko: PartialGuideDict = {
         choice: '목록에서 고르기',
         search: '입력해서 검색',
         yesno: '예 또는 아니요',
+        file: '이미지',
       },
     },
 
@@ -2742,7 +2743,7 @@ const ko: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: '플러그인이 잡지 못한 드롭용입니다. 지목한 각 사람이 Got my split를 누르고, 확인된 몫만 랭크에 반영됩니다.',
+        tip: '플러그인이 잡지 못한 드롭용입니다. 지목한 각 사람이 Got my split를 누르고, 확인된 몫만 랭크에 반영됩니다. image에 드롭 스크린샷을 첨부하면 각자가 확인하는 즉시 집계됩니다. 첨부가 없으면 클랜 모더레이터도 확인합니다.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

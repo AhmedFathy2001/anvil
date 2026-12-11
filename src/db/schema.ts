@@ -7111,6 +7111,14 @@ export const clanSplits = pgTable('clan_splits', {
   status: text('status').notNull().default('open'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   splitAt: timestamp('split_at', { withTimezone: true }),
+  // drizzle/0353 (lib/splitDropCheck). The Discord message the plugin's screenshot of the drop was
+  // posted in, in the clan's own channel. Null: no picture.
+  proofUrl: text('proof_url'),
+  /** Null: counts once confirmed. 'waiting' (no picture, or a source the site couldn't check) | 'approved' | 'rejected'. */
+  staffCheck: text('staff_check'),
+  /** The moderator who approved or rejected it, and when. */
+  staffBy: integer('staff_by').references(() => users.id, { onDelete: 'set null' }),
+  staffAt: timestamp('staff_at', { withTimezone: true }),
 }, (t) => [index('clan_splits_clan_status_idx').on(t.clanId, t.status), index('clan_splits_seat_idx').on(t.seatId)]);
 
 // One person's share of a split; it counts once they confirm it.

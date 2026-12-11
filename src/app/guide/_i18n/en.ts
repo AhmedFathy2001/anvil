@@ -2679,6 +2679,7 @@ export const en = {
         choice: 'pick from a list',
         search: 'type to search',
         yesno: 'yes or no',
+        file: 'an image',
       },
     },
 
@@ -2738,7 +2739,7 @@ export const en = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'For a drop the plugin didn’t catch. Each person you name presses Got my split, and only confirmed shares count toward ranks.',
+        tip: 'For a drop the plugin didn’t catch. Each person you name presses Got my split, and only confirmed shares count toward ranks. Add a screenshot of the drop in image: with one it counts once each person confirms; without one, a clan moderator checks it too.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

@@ -2547,6 +2547,7 @@ const ptBr: PartialGuideDict = {
         choice: 'escolha numa lista',
         search: 'digite para buscar',
         yesno: 'sim ou não',
+        file: 'uma imagem',
       },
     },
 
@@ -2605,7 +2606,7 @@ const ptBr: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Para um drop que o plugin não pegou. Cada pessoa citada aperta Got my split, e só as partes confirmadas contam para as patentes.',
+        tip: 'Para um drop que o plugin não pegou. Cada pessoa citada aperta Got my split, e só as partes confirmadas contam para as patentes. Anexe um print do drop em image: assim ele conta assim que cada pessoa confirmar; sem print, um moderador do clã também confere.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],

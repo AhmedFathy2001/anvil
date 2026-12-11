@@ -2565,6 +2565,7 @@ const da: PartialGuideDict = {
         choice: 'vælg fra en liste',
         search: 'skriv for at søge',
         yesno: 'ja eller nej',
+        file: 'et billede',
       },
     },
 
@@ -2623,7 +2624,7 @@ const da: PartialGuideDict = {
       },
       split: {
         examples: ['/split item:Twisted bow value:1.2b with:Iron Kev with2:Tidecaller'],
-        tip: 'Til et drop som pluginet ikke fangede. Hver person du nævner trykker Got my split, og kun bekræftede andele tæller mod ranks.',
+        tip: 'Til et drop som pluginet ikke fangede. Hver person du nævner trykker Got my split, og kun bekræftede andele tæller mod ranks. Vedhæft et skærmbillede af droppet i image: så tæller det, så snart hver person bekræfter; uden et tjekker en klanmoderator det også.',
       },
       'coffer balance': {
         examples: ['/coffer balance'],
