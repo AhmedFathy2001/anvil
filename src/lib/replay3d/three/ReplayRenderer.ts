@@ -25,13 +25,23 @@ import type { BuiltScene } from './sceneMesh';
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
+let webgl2: boolean | null = null;
+
+/**
+ * Whether the browser draws WebGL2. Asked once a page: each ask makes a drawing context, which costs
+ * a GPU process round trip and is never given back (a session page asks once per stretch).
+ */
 export function webgl2Supported(): boolean {
   if (typeof document === 'undefined') return false;
+  if (webgl2 !== null) return webgl2;
   try {
-    return !!document.createElement('canvas').getContext('webgl2');
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    webgl2 = !!gl;
   } catch {
-    return false;
+    webgl2 = false;
   }
+  return webgl2;
 }
 
 /** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */

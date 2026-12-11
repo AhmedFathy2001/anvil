@@ -35,6 +35,8 @@ export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
 export { GameCamera } from './three/gameCamera';
 export { clickSpot, freePointer, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
+export { minimapNames, playersTimeline } from './overlays/players';
+export { pluginTimeline } from './overlays/parse';
 
 /** A v1 scene replay as /api/replays/:id answers it (lib/clipReplay has the field order). */
 export interface Replay3D {
@@ -112,9 +114,11 @@ export function followAreas(
   view: Replay3DView,
   places: { areas: readonly SceneArea[]; byTick: readonly number[] },
   playback: { onTick(cb: (tick: number) => void): () => void },
+  /** The place the map was built for (mountReplay3D). */
+  shownFirst: number,
   changed: () => void,
 ): () => void {
-  let shown = 0;
+  let shown = shownFirst;
   return playback.onTick((tick) => {
     const i = Math.min(Math.max(tick, 0), places.byTick.length - 1);
     const at = places.byTick[i] ?? 0;
