@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { statKeyMoved } from '@/lib/statLevels';
 import { db } from '@/db';
 import { accounts, eventParticipants, events, hiscoresFetches, tiles } from '@/db/schema';
@@ -10,7 +10,7 @@ import { toFetchResult } from '@/lib/forgeFetchResult';
 import { parseHiscoresBody, type HiscoresSnapshot } from '@/lib/hiscores';
 import { log } from '@/lib/logger';
 import { MODE_FETCH_MODES, modeHiscoresTable, type ModeFetchMode } from '@/lib/modeHiscores';
-import { applyModeRead, modeKeyStatType, modeReadDue, modeReadingIssues, parseModeStats } from '@/lib/modeStats';
+import { applyModeRead, foldTableRead, modeKeyStatType, modeReadDue, modeReadingIssues, modeTableReadDue, parseModeStats } from '@/lib/modeStats';
 import { creditStatTilesForTeam } from '@/lib/statTileCredit';
 import { applyWeeklyModeReads, weeklyModeDue } from '@/lib/weeklyModeScores';
 import { statKeys } from '@/lib/tileKinds';
@@ -29,6 +29,13 @@ import { statKeys } from '@/lib/tileKinds';
 // every board that character is on (the queue dedupes per name and table). Starting-line reads go
 // in the competition lane (0), everything else in the filler lane (1); at most MAX_QUEUED_PER_DRAIN
 // are offered per drain, and the queue's partial unique index makes re-offering a waiting one free.
+//
+// BOARDS TRACKED OFF THE TABLE. A board that counts only its modes (rules.mainGameOff, e.g. a
+// Hardcore Worlds goals board) has nothing else to go on when the plugin is off: the main game's sweep
+// skips it. Its rows are read whether or not anything was pushed — urgently once (the starting line),
+// then hourly (lib/modeStats modeTableReadDue) — and each read is folded in AS READINGS
+// (foldTableRead), so levels, XP and kill counts move with the plugin off. About one read an hour per
+// character on such a board, deduped across boards.
 //
 // Only runs where Forge owns the sweep (STATS_SWEEP_OWNER=forge, statsSweep → drainForgeFetches).
 // Under the in-app sweep mode readings simply stay unverified, which lib/modeStats already handles.
@@ -53,9 +60,11 @@ interface LiveRow {
   id: number;
   eventId: number;
   teamId: number;
-  modeStats: string;
+  modeStats: string | null;
   rsn: string;
   counted: string[];
+  /** The board counts only its modes (rules.mainGameOff): tracked off the table, plugin or not. */
+  tableTracked: boolean;
 }
 
 /** Board rows with mode readings on live boards that count a mode with a table. */
@@ -80,7 +89,7 @@ async function liveModeRows(nowMs: number): Promise<LiveRow[]> {
     .leftJoin(accounts, eq(eventParticipants.accountId, accounts.id))
     .where(
       and(
-        isNotNull(eventParticipants.modeStats),
+        or(isNotNull(eventParticipants.modeStats), sql`${events.rules} LIKE '%mainGameOff%'`),
         isNotNull(eventParticipants.teamId),
         isNull(events.forceEndedAt),
         // Cheap pre-filter; parseEventRules below decides.
@@ -92,9 +101,11 @@ async function liveModeRows(nowMs: number): Promise<LiveRow[]> {
     if (!eventHasStarted(r, nowMs)) continue;
     const endMs = parseStamp(r.endDate);
     if (endMs != null && endMs <= nowMs) continue;
-    const counted = parseEventRules(r.rules).worldModes.filter((m) => modeHiscoresTable(m) != null);
+    const rules = parseEventRules(r.rules);
+    const counted = rules.worldModes.filter((m) => modeHiscoresTable(m) != null);
     if (counted.length === 0) continue;
-    out.push({ id: r.id, eventId: r.eventId, teamId: r.teamId!, modeStats: r.modeStats!, rsn: r.accountRsn ?? r.name, counted });
+    if (r.modeStats == null && !rules.mainGameOff) continue;
+    out.push({ id: r.id, eventId: r.eventId, teamId: r.teamId!, modeStats: r.modeStats, rsn: r.accountRsn ?? r.name, counted, tableTracked: rules.mainGameOff });
   }
   return out;
 }
@@ -166,13 +177,13 @@ export async function drainModeFetches(now: Date = new Date()): Promise<ModeDrai
   const touched = new Map<string, { eventId: number; teamId: number; keys: Set<string> }>();
   for (const row of rows) {
     const key = normalizeRsn(row.rsn);
-    const fold = (from: string): string | null => {
-      let json = from;
+    const fold = (from: string | null): string | null => {
+      let json: string | null = from;
       let changed = false;
       for (const mode of row.counted) {
         const read = reads.get(`${key}|${modeHiscoresTable(mode)!}`);
         if (!read) continue;
-        const next = applyModeRead(json, mode, read);
+        const next = row.tableTracked ? foldTableRead(json, mode, read) : applyModeRead(json, mode, read);
         if (next == null) continue;
         json = next;
         changed = true;
@@ -189,7 +200,7 @@ export async function drainModeFetches(now: Date = new Date()): Promise<ModeDrai
       const written = await db
         .update(eventParticipants)
         .set({ modeStats: json })
-        .where(and(eq(eventParticipants.id, row.id), eq(eventParticipants.modeStats, from)))
+        .where(and(eq(eventParticipants.id, row.id), from == null ? isNull(eventParticipants.modeStats) : eq(eventParticipants.modeStats, from)))
         .returning({ id: eventParticipants.id });
       if (written.length > 0) break;
       const [fresh] = await db
@@ -250,8 +261,8 @@ export async function drainModeFetches(now: Date = new Date()): Promise<ModeDrai
     const stats = parseModeStats(row.modeStats);
     for (const mode of row.counted) {
       const entry = stats[mode];
-      if (!entry) continue;
-      const want = modeReadDue(entry, nowMs);
+      if (!entry && !row.tableTracked) continue;
+      const want = row.tableTracked ? modeTableReadDue(entry, nowMs) : modeReadDue(entry!, nowMs);
       if (!want.due) continue;
       const table = modeHiscoresTable(mode)!;
       const k = `${rsnKey}|${table}`;

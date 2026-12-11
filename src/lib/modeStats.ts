@@ -1,7 +1,7 @@
 import { SKILLS } from '@/lib/constants';
 import { getMaxRatePerHour } from '@/lib/gainsValidation';
 import type { HiscoresSnapshot } from '@/lib/hiscores';
-import { isActivityKey, readActivityScore } from '@/lib/hiscoresActivities';
+import { HISCORES_ACTIVITIES, isActivityKey, readActivityScore } from '@/lib/hiscoresActivities';
 import { computeGainFromJson, type MilestoneState } from '@/lib/statTracking';
 import { levelKeySkill } from '@/lib/statLevels';
 import { levelFromXp } from '@/lib/xp';
@@ -104,6 +104,11 @@ export interface ModeStatEntry {
   upv?: Record<string, number>;
   /** Per key, the table value a reading was contradicted at. Sticky until the table catches up. */
   bad?: Record<string, number>;
+  /** A board tracked off the table itself (rules.mainGameOff, lib/modeHiscoresQueue): when the first
+   * read that listed the save was folded in as readings. Its values are the starting line. */
+  tf?: string;
+  /** Keys whose first reading came from the table, not a push (1 = yes): no first-kill slack. */
+  tk?: Record<string, number>;
 }
 export type ModeStats = Record<string, ModeStatEntry>;
 
@@ -164,6 +169,8 @@ export function parseModeStats(json: string | null | undefined): ModeStats {
         up?: unknown;
         upv?: unknown;
         bad?: unknown;
+        tf?: unknown;
+        tk?: unknown;
       };
       const clean: ModeStatEntry = { first: cleanMap(e.first), cur: cleanMap(e.cur) };
       const ft = cleanStamps(e.ft);
@@ -180,6 +187,9 @@ export function parseModeStats(json: string | null | undefined): ModeStats {
       if (up) clean.up = up;
       if (Object.keys(upv).length) clean.upv = upv;
       if (Object.keys(bad).length) clean.bad = bad;
+      if (typeof e.tf === 'string' && Number.isFinite(Date.parse(e.tf))) clean.tf = e.tf;
+      const tk = cleanMap(e.tk);
+      if (Object.keys(tk).length) clean.tk = tk;
       out[mode] = clean;
     }
     return out;
@@ -319,7 +329,7 @@ export function resolveModeKey(entry: ModeStatEntry, key: string, statType: stri
   const first = entry.first[key];
   const pushed = entry.cur[key];
   if (first == null || pushed == null) return null;
-  const slack = statType === 'skill' ? 0 : first > 0 ? KC_SLACK : 0;
+  const slack = statType === 'skill' || entry.tk?.[key] ? 0 : first > 0 ? KC_SLACK : 0;
   const pushedStart = Math.max(0, first - slack);
   const floor = entry.base?.[key];
   const lowStart = floor != null && floor > pushedStart;
@@ -554,9 +564,11 @@ export function applyModeRead(
   for (const [key, first] of Object.entries(entry.first)) {
     const h = v[key];
     const firstAt = ms(entry.ft?.[key]);
-    if (h == null || firstAt == null) continue;
+    // A first reading the table itself gave (foldTableRead) is its own starting line: a key it only
+    // listed after the starting read starts at 0 on purpose, never raised to the table.
+    if (h == null || firstAt == null || entry.tk?.[key]) continue;
     const statType = modeKeyStatType(key);
-    const slack = statType === 'skill' ? 0 : first > 0 ? KC_SLACK : 0;
+    const slack = statType === 'skill' || entry.tk?.[key] ? 0 : first > 0 ? KC_SLACK : 0;
     const floor = h - plausibleRise(key, statType, (readAt - firstAt) / 3_600_000) - slack;
     if (floor > Math.max(0, first - slack) && floor > (base[key] ?? -1)) base[key] = floor;
   }
@@ -606,6 +618,96 @@ export function modeReadDue(entry: ModeStatEntry, nowMs: number): ModeReadDue {
     }
   }
   return { due: false, urgent: false };
+}
+
+/** A board tracked off the table re-reads it this often, whether or not anything was pushed. */
+export const MODE_TABLE_EVERY_MS = 60 * 60_000;
+
+/**
+ * Every key a table read lists, with its value: skill XP, boss kill counts and the counted activities
+ * (clues, minigames). Unlisted (unranked, -1) keys are left out.
+ */
+export function tableReadings(snapshot: HiscoresSnapshot): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of SKILL_KEYS) {
+    const xp = snapshot.skills?.[s]?.xp ?? -1;
+    if (Number.isFinite(xp) && xp > 0) out[s] = Math.floor(xp);
+  }
+  for (const [k, b] of Object.entries(snapshot.bosses ?? {})) {
+    const v = b?.score ?? -1;
+    if (Number.isFinite(v) && v > 0) out[k] = Math.floor(v);
+  }
+  for (const a of HISCORES_ACTIVITIES) {
+    if (a.scale !== 'count' || out[a.key] != null) continue;
+    const v = readActivityScore(snapshot, a.key);
+    if (Number.isFinite(v) && v > 0) out[a.key] = Math.floor(v);
+  }
+  return out;
+}
+
+/**
+ * Fold one table read into a row on a board tracked off the table (rules.mainGameOff): the table's
+ * values become READINGS, as if the plugin had sent them, then the read is applied as a check
+ * (applyModeRead). So a character with the plugin off still has a starting line and progress.
+ *
+ *  - The first read that lists the save is the starting line: every key it lists starts there.
+ *  - A key listed only by a later read was below the table's floor at that first read, so it starts
+ *    at 0 (a boss's first few kills, before the table ranks it, still count).
+ *  - A save the table doesn't list yet sets no starting line: an unranked save's whole history must
+ *    not count as gained the day it ranks.
+ *  - A reading only rises, and a key the plugin already sent keeps the plugin's first reading.
+ * The table's own values can't contradict themselves: each is folded in before it is checked.
+ * Returns the JSON to store, or null when the read is no newer than the one already held.
+ */
+export function foldTableRead(
+  json: string | null | undefined,
+  mode: string,
+  read: { at: string; snapshot: HiscoresSnapshot | null },
+): string | null {
+  const readAt = ms(read.at);
+  if (readAt == null) return null;
+  const all = parseModeStats(json);
+  const entry: ModeStatEntry = all[mode] ?? { first: {}, cur: {} };
+  const heldAt = ms(entry.hs?.at);
+  if (heldAt != null && heldAt >= readAt) return null;
+  if (read.snapshot) {
+    const listed = tableReadings(read.snapshot);
+    const startingRead = entry.tf == null;
+    const ft = { ...(entry.ft ?? {}) };
+    const at = { ...(entry.at ?? {}) };
+    const tk = { ...(entry.tk ?? {}) };
+    for (const [key, v] of Object.entries(listed)) {
+      if (entry.first[key] == null) {
+        entry.first[key] = startingRead ? v : 0;
+        ft[key] = read.at;
+        tk[key] = 1;
+      }
+      if (v > (entry.cur[key] ?? -1)) {
+        entry.cur[key] = v;
+        at[key] = read.at;
+      }
+    }
+    if (startingRead) entry.tf = read.at;
+    if (Object.keys(ft).length) entry.ft = ft;
+    if (Object.keys(at).length) entry.at = at;
+    if (Object.keys(tk).length) entry.tk = tk;
+  }
+  all[mode] = entry;
+  const folded = JSON.stringify(all);
+  return applyModeRead(folded, mode, read) ?? folded;
+}
+
+/**
+ * Does a row on a board tracked off the table want its table read now? Its first read is a starting
+ * line (urgent); after that the table is read every MODE_TABLE_EVERY_MS — a save the table doesn't
+ * list yet every MODE_ABSENT_READ_EVERY_MS — plus whatever the plugin's readings want (modeReadDue).
+ */
+export function modeTableReadDue(entry: ModeStatEntry | undefined, nowMs: number): ModeReadDue {
+  const readAt = ms(entry?.hs?.at);
+  if (!entry || readAt == null) return { due: true, urgent: true };
+  const every = entry.tf == null ? MODE_ABSENT_READ_EVERY_MS : MODE_TABLE_EVERY_MS;
+  if (nowMs - readAt >= every) return { due: true, urgent: false };
+  return modeReadDue(entry, nowMs);
 }
 
 export interface ModeReadingIssue {
