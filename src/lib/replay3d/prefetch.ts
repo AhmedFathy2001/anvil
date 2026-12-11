@@ -23,6 +23,7 @@ import {
 } from './planner';
 import type { LocType } from './rs/config/loctype/LocType';
 import type { NpcType } from './rs/config/npctype/NpcType';
+import { olmLocSeqs } from './olm';
 
 /** The fetch script decrypts map groups, so the loaders never need a key. */
 const NO_KEYS = new Map<number, number[]>();
@@ -107,6 +108,8 @@ export async function prefetchScene(cache: ReplayCache, needs: SceneNeeds, opts:
     const loc = effectiveLoc(cache, cache.locTypes.load(id));
     if (loc?.models) for (const group of loc.models) modelIds.push(...group);
     if (loc && loc.seqId >= 0) seqIds.push(loc.seqId);
+    // The Great Olm's parts are moved by animations the server sends (olm.ts).
+    seqIds.push(...olmLocSeqs(id));
   }
   for (const id of needs.objIds ?? []) modelIds.push(...iconModelIds(cache, id));
   for (const id of needs.npcIds) {

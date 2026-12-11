@@ -113,8 +113,27 @@ async function setPath(downstream: Headers, pathname: string, search: string): P
   downstream.set(PATH_PROOF_HEADER, await pathHeaderProof(pathname, search));
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** This app's Activity host. Unset client id: no discordsays.com page may write at all. */
+function ownActivityOrigin(): string {
+  const id = (process.env.DISCORD_CLIENT_ID ?? '').trim();
+  return /^\d{5,25}$/.test(id) ? `https://${id}.discordsays.com` : 'none';
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ── The Discord Activity's frame (lib/discordActivity) ─────────────────────────────────────
+  // Inside Discord the site is served from <app id>.discordsays.com, and its session cookie there is
+  // SameSite=None (it has to be, to live in Discord's frame). Every other app's Activity is also on
+  // discordsays.com, which browsers count as the same site, so SameSite would not stop one of them
+  // writing to Anvil as the person. A write from a discordsays.com page is only taken from ours.
+  if (!SAFE_METHODS.has(request.method)) {
+    const origin = request.headers.get('origin') ?? '';
+    if (/^https:\/\/[^/]+\.discordsays\.com$/i.test(origin) && origin.toLowerCase() !== ownActivityOrigin()) {
+      return NextResponse.json({ error: 'Not allowed from another app.' }, { status: 403 });
+    }
+  }
 
   // ── Clans are addressed by PATH ────────────────────────────────────────────────────────────
   //

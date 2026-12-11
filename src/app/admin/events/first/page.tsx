@@ -1,3 +1,4 @@
+import { clanHref } from '@/lib/clanPath';
 import { notPractice } from '@/lib/practiceScope';
 import GuidedFlow from '@/components/GuidedFlow';
 import { newEventFlow } from '@/lib/guidedFlows/runEvent';
@@ -18,7 +19,7 @@ import FirstEventClient from './FirstEventClient';
 export const dynamic = 'force-dynamic';
 
 /**
- * The quick event screen — where "Host an event" lands (lib/creatorSpaces). A name, the dates and
+ * The quick event screen, for a friends host only (a clan or creator space is sent to the picker). A name, the dates and
  * one of three big format cards; everything else stays on its default, and the full wizard is one
  * "More options" link away. Works in any clan, but is written for somebody who has never used Anvil.
  */
@@ -31,6 +32,10 @@ export default async function FirstEventPage() {
   // them to /host/friends, which says why and how to come back.
   const friendsTier = isFriendsHost(clan) ? await tierOfFriendsHost(clan.id) : null;
   if (isFriendsHost(clan) && !friendsTier) redirect('/host/friends'); // clan-prefix: platform -- the friends host's home is on the apex
+  // ONE PICKER. A clan or a creator space starts every event from the full picker (/admin/events/new),
+  // which has every format, competition and mode; this one-screen form offered three. Only a friends
+  // host keeps it: its player cap comes from the owner's tier, and the picker does not ask for that.
+  if (!isFriendsHost(clan)) redirect(await clanHref('/admin/events/new'));
   const friends = friendsTier ? { playersCap: FRIENDS_CAPS[friendsTier].playersPerEvent, tierName: SUPPORTER_TIERS[friendsTier].name } : null;
   return (
     <>

@@ -102,3 +102,26 @@ test('a clan-owned bot registers in its guild and never clears that same scope',
   assert.deepEqual(result, { ok: true, scope: 'guild', count: 1, clearedGuilds: 0 });
   assert.equal(calls.length, 2);
 });
+
+test('the Activity entry point command Discord holds is carried into the global PUT', async () => {
+  const { reconcileDiscordCommands } = await import('../src/lib/discordCommandSync.ts');
+  let sent: unknown[] = [];
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.endsWith('/applications/@me')) return response({ id: 'app-1' });
+    if (url.endsWith('/applications/app-1/commands') && method === 'GET') {
+      return response([{ id: '9', application_id: 'app-1', version: '1', name: 'launch', description: '', type: 4, handler: 2, integration_types: [0, 1], contexts: [0, 1, 2] }, { id: '8', name: 'bingo', type: 1 }]);
+    }
+    if (url.endsWith('/applications/app-1/commands') && method === 'PUT') {
+      sent = JSON.parse(String(init?.body));
+      return response(sent);
+    }
+    throw new Error(`unexpected request: ${method} ${url}`);
+  }) as typeof fetch;
+  const result = await reconcileDiscordCommands('token', {}, fetcher);
+  assert.equal(result.ok, true);
+  const entry = sent.find((c) => (c as { type?: number }).type === 4) as Record<string, unknown>;
+  assert.deepEqual(entry, { id: '9', name: 'launch', description: '', type: 4, handler: 2, integration_types: [0, 1], contexts: [0, 1, 2] });
+  assert.equal(sent.filter((c) => (c as { type?: number }).type === 4).length, 1);
+});

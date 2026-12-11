@@ -139,7 +139,7 @@ export default async function AdminPlanPage({ searchParams }: { searchParams: Pr
   const over = cap != null && members > cap;
 
   return (
-    <div className="max-w-4xl">
+    <div>
       <ClanSettingsHeader />
       <p className="-mt-4 mb-6 max-w-[66ch] text-sm text-text-muted">Free for clans up to {freeCap} members.</p>
 

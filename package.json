@@ -3,6 +3,7 @@
   "version": "1.30.43",
   "private": true,
   "scripts": {
+    "test:clantrials": "npx tsx --test tests/clan-trials.test.ts",
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
     "test:joinflow": "npx tsx --test tests/join-flow.test.ts",
     "dev": "next dev",
@@ -26,6 +27,9 @@
     "discord:commands": "tsx scripts/register-discord-commands.mts",
     "db:studio": "drizzle-kit studio",
     "test": "node scripts/test-all.mjs",
+    "test:earnedroles": "npx tsx --test tests/earned-roles.test.ts",
+    "test:nickkeep": "npx tsx --test tests/nick-keep.test.ts",
+    "test:rolepanels": "npx tsx --test tests/role-panels.test.ts",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
     "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",
     "test:clips": "npx tsx --test tests/clips.test.ts",
@@ -80,6 +84,7 @@
     "test:eventdiscordinventory": "npx tsx --test tests/event-discord-inventory.test.ts tests/event-discord-inventory-db.test.ts",
     "test:commandguide": "npx tsx --test tests/discord-command-guide.test.ts",
     "test:commandsync": "npx tsx --test tests/discord-command-sync.test.ts",
+    "test:activity": "npx tsx --test tests/discord-activity.test.ts",
     "test:eventimage": "npx tsx --test tests/event-image.test.ts",
     "test:tilelibrary": "npx tsx --test tests/tile-library-scope.test.ts",
     "test:tileclaims": "npx tsx --test tests/tile-claims.test.ts",
@@ -279,6 +284,7 @@
     "test:studio": "npx tsx --test --test-concurrency=4 tests/replay-studio*.test.ts"
   },
   "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
     "archiver": "^5.3.2",
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",

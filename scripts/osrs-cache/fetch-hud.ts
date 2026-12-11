@@ -1,7 +1,7 @@
 /**
  * Adds what the replay HUD reads beyond the base cache to an existing split cache, one group at a
  * time from the OpenRS2 Archive, without the whole cache download: the interfaces it lays out
- * (cachePaths HUD_INTERFACES, index 3) and the fonts' metrics (HUD_FONT_METRICS, index 13: each
+ * (cachePaths HUD_INTERFACES and PIN_INTERFACES, index 3) and the fonts' metrics (HUD_FONT_METRICS, index 13: each
  * glyph's advance, which the glyph sprites alone don't give).
  *
  *   npx tsx scripts/osrs-cache/fetch-hud.ts [--out .osrs-cache]
@@ -12,7 +12,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, gunzipSync } from 'node:zlib';
-import { HUD_FONT_METRICS, HUD_INTERFACES, OSRS_CACHE_ID } from '../../src/lib/replay3d/cachePaths';
+import { HUD_FONT_METRICS, HUD_INTERFACES, OSRS_CACHE_ID, PIN_INTERFACES } from '../../src/lib/replay3d/cachePaths';
 import { ReferenceTable } from '../../src/lib/replay3d/rs/cache/ref/ReferenceTable';
 import { ByteBuffer } from '../../src/lib/replay3d/rs/io/ByteBuffer';
 import { normaliseContainer } from './container';
@@ -52,7 +52,7 @@ async function fetchIndex(index: number, groups: readonly number[]): Promise<voi
 }
 
 async function main(): Promise<void> {
-  await fetchIndex(3, HUD_INTERFACES);
+  await fetchIndex(3, [...HUD_INTERFACES, ...PIN_INTERFACES]);
   await fetchIndex(13, HUD_FONT_METRICS);
 }
 

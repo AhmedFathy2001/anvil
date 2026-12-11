@@ -17,6 +17,7 @@ import { computeStartReadiness, type StartReadiness } from '@/lib/eventReadiness
 import { autoGeneratePayoutsOnEnd } from '@/lib/payouts';
 import { getEventRecap } from '@/lib/eventRecap';
 import { writePlayerEventFacts } from '@/lib/playerEventFacts';
+import { giveWinnerRolesNow } from '@/lib/earnedRolesDb';
 import { processTileReveals } from '@/lib/revealEngine';
 import { rebaseEfficiencyCompetitions } from '@/lib/efficiencyRebase';
 import { rebuildOldDailyHours } from '@/lib/dailyHoursRebuildDb';
@@ -510,6 +511,10 @@ export async function processEventLifecycleNotifications(): Promise<void> {
       // backfill script can always re-materialize later.
       await writePlayerEventFacts(event.id).catch((err) =>
         log.warn('event-lifecycle.facts-failed', { eventId: event.id, err: String(err) }),
+      );
+      // Winner roles (lib/earnedRoles) go out now rather than on the next daily role sync.
+      await giveWinnerRolesNow(event.clanId, event.id).catch((err) =>
+        log.warn('event-lifecycle.winner-roles-failed', { eventId: event.id, err: String(err) }),
       );
     }
   }
