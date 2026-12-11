@@ -12,15 +12,15 @@
 import * as THREE from 'three';
 
 import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
-import { encodeFrames, EXPORT_FPS, type EncodeAudio, frameCount, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
-import { drawOverlay, outputLength, type Branding, type OverlayFonts } from '@/lib/replay3d/overlay';
+import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
+import { drawOverlay, hasEndCard, outputLength, type Branding, type MarkBox, type MarkCorner, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
 import type { ClientFrame } from '@/lib/replay3d/clientFrame';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
 import { pathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
-import { reelFills } from './reel';
+import { markCorner, markViewBox, reelFills } from './reel';
 import { shotContext } from './shotContext';
 import type { ReelCamera } from './reelCamera';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
@@ -77,14 +77,30 @@ export function paintSegment(
   }
   const gl = renderScene(src.renderer, camera, view.w, view.h);
   sctx.drawImage(gl, 0, 0, view.w, view.h, view.x, view.y, view.w, view.h);
-  // The recorded mouse only lines up with the player's own, un-zoomed view (studio/pointer.ts).
-  const mouse = !fill && !!opts?.mouse && seg.camera === 'game' && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
   // The interface and the mouse belong to the player's own view of their whole window: under a studio
-  // camera (or a filled reel) they are left out. Hitsplats, health bars and the plugins' marks stand on
-  // the world and are drawn through whichever camera this is.
+  // camera (or a filled reel) they are left out, the click crosses drawn where they landed in the world
+  // instead and, when asked, the compact interface. Hitsplats, health bars and the plugins' marks stand
+  // on the world and are drawn through whichever camera this is. Under a punch-in the mouse is hidden
+  // (studio/pointer.ts), as the preview hides it.
   const own = seg.camera === 'game' && !fill;
-  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, mouse, fill })) layer(sctx, camera, w, h, sceneMs);
+  const mouse = !!opts?.mouse && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
+  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, mouse, fill, own, compact: !own && !!seg.compact })) layer(sctx, camera, w, h, sceneMs);
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
+}
+
+/**
+ * Where the "Made with Anvil" mark goes over a segment (studio/reel markCorner): beside the player's
+ * whole interface, in the game view's bottom right corner, or left to the end card when the game view
+ * is the whole window (else bottom right after all, small as it is). The preview places it the same.
+ */
+export function markPlace(seg: Segment, src: Pick<StudioSource, 'frameOf' | 'hasUi'>, w: number, h: number, endCard: boolean): { markCorner: MarkCorner; markBox?: MarkBox | null } {
+  const corner = markCorner(seg, w / h);
+  if (corner !== 'view') return { markCorner: corner };
+  if (!src.hasUi) return { markCorner: 'br' };
+  const fr = src.frameOf(w, h);
+  const box = markViewBox(fr.view, fr.frame, { w, h });
+  if (box === 'corner') return { markCorner: 'br' };
+  return box || endCard ? { markCorner: 'br', markBox: box } : { markCorner: 'br' };
 }
 
 /**
@@ -114,11 +130,15 @@ export interface StudioSource {
   frameOf: (w: number, h: number) => ClientFrame;
   /** The filled reel camera (reel.ts): the player's view centred on their character. */
   reel: ReelCamera;
+  /** Whether the replay recorded the game interface. */
+  hasUi?: boolean;
+  /** NPC sizes in tiles by key (big ones are kept from hiding the subject). */
+  bulkOf?: (key: string) => number;
   /**
    * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
    * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).
    */
-  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean; fill?: boolean }) => readonly ClipLayer[];
+  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean; fill?: boolean; own?: boolean; compact?: boolean }) => readonly ClipLayer[];
   /**
    * Runs the viewer's own camera for the moment last applied (its before-render hooks) and returns
    * that camera: the "viewport camera" choice.
@@ -130,7 +150,7 @@ export interface StudioSource {
 function presetPose(src: StudioSource, cam: SegmentCamera, seg: Pick<Segment, 'inMs' | 'path' | 'subject'>, s: number, aspect: number): CameraPose | null {
   if (cam === 'game') return null;
   if (cam === 'path') return seg.path ? pathPose(seg.path, s) : null;
-  return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], shotContext(src.playback, src.renderer, seg.subject ?? 'me', aspect), s, cam as PresetId);
+  return poseAtTime([{ id: 'seg', at: seg.inMs, preset: cam as PresetId }], shotContext(src.playback, src.renderer, seg.subject ?? 'me', aspect, src.bulkOf), s, cam as PresetId);
 }
 
 export interface ComposeJob {
@@ -203,7 +223,7 @@ export function makeComposer(job: ComposeJob): Composer {
       if (blend && fromFrame) drawOutgoing(ctx, w, h, blend.kind, blend.p, fromFrame);
       if (t < body) drawVeil(ctx, w, h, veil.black, veil.white);
       // The branding runs on the whole output: title over the opening, the end card after the body.
-      drawOverlay(ctx, w, h, { t, clipMs: body, inMs: 0, branding: job.branding, fonts: job.fonts, interfaceShown: seg.hud });
+      drawOverlay(ctx, w, h, { t, clipMs: body, inMs: 0, branding: job.branding, fonts: job.fonts, ...markPlace(seg, src, w, h, hasEndCard(job.branding)) });
     },
   };
 }
@@ -315,12 +335,15 @@ export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
   if (!ctx) throw new Error('No 2D canvas');
   const composer = makeComposer(o.job);
   const fps = EXPORT_FPS;
-  const frames = frameCount(composer.length, fps);
-  const audio = await mixAudio({ voice: o.voice, game: o.game ? { ...o.game, segments: o.job.segments } : undefined }, (frames * 1000) / fps);
+  // Exactly the timeline's length: enough frames to cover it, the last one shown only for what is left,
+  // and the sound mixed to the same length.
+  const frames = Math.max(1, Math.ceil((composer.length * fps) / 1000 - 1e-6));
+  const audio = await mixAudio({ voice: o.voice, game: o.game ? { ...o.game, segments: o.job.segments } : undefined }, composer.length);
   return encodeFrames({
     audio: audio ?? undefined,
     canvas,
     frames,
+    lengthMs: composer.length,
     fps,
     signal: o.signal,
     onProgress: o.onProgress,

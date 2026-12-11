@@ -32,6 +32,11 @@ export interface EncodeOptions {
   /** Skip WebCodecs and use MediaRecorder (tests the fallback). */
   forceFallback?: boolean;
   audio?: EncodeAudio;
+  /**
+   * The video's exact length (ms): the last frame is shown only for what is left of it, so the file
+   * lasts exactly this long rather than a whole number of frames (frames must then be enough to cover it).
+   */
+  lengthMs?: number;
 }
 
 export interface EncodedClip {
@@ -108,10 +113,15 @@ async function pickAudio(a: EncodeAudio | undefined): Promise<AudioChoice | null
 }
 
 /** Encodes the whole mixdown into the muxer's audio track. */
-async function encodeAudio(muxer: Muxer<ArrayBufferTarget>, a: EncodeAudio, choice: AudioChoice, signal?: AbortSignal): Promise<void> {
+async function encodeAudio(muxer: Muxer<ArrayBufferTarget>, a: EncodeAudio, choice: AudioChoice, signal?: AbortSignal, endUs?: number): Promise<void> {
   let failed: Error | null = null;
   const enc = new AudioEncoder({
-    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    // The codec works in whole packets (20 ms or so): one running past the video's end is left out, so
+    // the file is no longer than the video (losing at most that much of the sound's last moment).
+    output: (chunk, meta) => {
+      if (endUs != null && chunk.timestamp + (chunk.duration ?? 0) > endUs + 1000) return;
+      muxer.addAudioChunk(chunk, meta);
+    },
     error: (e) => {
       failed = e instanceof Error ? e : new Error(String(e));
     },
@@ -144,7 +154,8 @@ async function encodeWebCodecs(o: EncodeOptions, choice: CodecChoice, fps: numbe
   const audio = await pickAudio(o.audio);
   const muxer = new Muxer({
     target: new ArrayBufferTarget(),
-    video: { codec: choice.mux, width, height, frameRate: fps },
+    // A frame-rate timescale can't hold a last frame shorter than the rest: the default (finer) one when the length is exact.
+    video: { codec: choice.mux, width, height, ...(o.lengthMs == null ? { frameRate: fps } : {}) },
     ...(audio && o.audio ? { audio: { codec: audio.mux, numberOfChannels: o.audio.channels.length, sampleRate: o.audio.sampleRate } } : {}),
     fastStart: 'in-memory',
     firstTimestampBehavior: 'offset',
@@ -164,7 +175,10 @@ async function encodeWebCodecs(o: EncodeOptions, choice: CodecChoice, fps: numbe
       if (o.signal?.aborted) throw abortError();
       if (failed) throw failed;
       await o.draw(i, frameTime(i, fps));
-      const frame = new VideoFrame(o.canvas, { timestamp: Math.round(i * usPerFrame), duration: Math.round(usPerFrame) });
+      const ts = Math.round(i * usPerFrame);
+      // The last frame lasts to the exact length, when one is given.
+      const dur = i === o.frames - 1 && o.lengthMs != null ? Math.max(1, Math.round(o.lengthMs * 1000) - ts) : Math.round(usPerFrame);
+      const frame = new VideoFrame(o.canvas, { timestamp: ts, duration: dur });
       encoder.encode(frame, { keyFrame: i % keyEvery === 0 });
       frame.close();
       // Backpressure: let the encoder catch up rather than queueing the whole clip in memory.
@@ -176,10 +190,10 @@ async function encodeWebCodecs(o: EncodeOptions, choice: CodecChoice, fps: numbe
   } finally {
     if (encoder.state !== 'closed') encoder.close();
   }
-  if (audio && o.audio) await encodeAudio(muxer, o.audio, audio, o.signal);
+  if (audio && o.audio) await encodeAudio(muxer, o.audio, audio, o.signal, o.lengthMs != null ? Math.round(o.lengthMs * 1000) : undefined);
   muxer.finalize();
   const blob = new Blob([muxer.target.buffer], { type: 'video/mp4' });
-  return { blob, mime: 'video/mp4', container: 'mp4', codec: choice.codec, frames: o.frames, ms: (o.frames * 1000) / fps, audioCodec: audio ? audio.config.codec : null };
+  return { blob, mime: 'video/mp4', container: 'mp4', codec: choice.codec, frames: o.frames, ms: o.lengthMs ?? (o.frames * 1000) / fps, audioCodec: audio ? audio.config.codec : null };
 }
 
 function recorderMime(): string {
@@ -211,6 +225,10 @@ async function encodeMediaRecorder(o: EncodeOptions, fps: number): Promise<Encod
       const wait = t0 + (i + 1) * frameMs - performance.now();
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     }
+    // The recorder times a frame by when the next one comes: the last frame again, so it is kept for its
+    // whole time rather than cut off when recording stops.
+    track.requestFrame?.();
+    await new Promise((r) => setTimeout(r, frameMs));
   } finally {
     rec.stop();
     await stopped;

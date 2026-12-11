@@ -74,4 +74,6 @@ export interface ShotContext {
   blocked?: (from: Vec3, to: Vec3) => boolean;
   /** One object per loaded replay (its playback): the shots keep their worked-out steps on it. */
   memo?: object;
+  /** An NPC's size in tiles (its footprint's side), for big ones standing in the view; absent: none counted. */
+  bulkOf?: (key: string) => number;
 }

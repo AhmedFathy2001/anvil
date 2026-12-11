@@ -210,3 +210,24 @@ test('follow: no swing at the start when the first tick faces south and the rest
   // Behind a subject that faces north (scene -z) is to its south (+z): the first tick's south is ignored.
   assert.ok(p0.z > -10 + 3, String(p0.z));
 });
+
+test('a big NPC between the camera and the subject: the camera rises over it', () => {
+  // A 5-tile NPC standing 3 tiles west of "me" (where Follow's camera looks from, n1 being east).
+  const withBig = (ms: number) => [...actorsAt(ms), { key: 'n9', pos: { x: 7, y: 0, z: -10 }, facing: { x: 1, z: 0 } }];
+  const elev = (p: CameraPose) => Math.atan2(p.position.y - p.target.y, Math.hypot(p.position.x - p.target.x, p.position.z - p.target.z));
+  const plain = presetPose('follow', { ...base, actorsAt: withBig, opponentAt: () => 'n1', t: 500, start: 0 });
+  const seen = presetPose('follow', { ...base, actorsAt: withBig, opponentAt: () => 'n1', bulkOf: (k) => (k === 'n9' ? 5 : 1), t: 500, start: 0 });
+  assert.ok(elev(seen) > elev(plain) + 0.1, `${elev(seen)} ${elev(plain)} ${JSON.stringify(plain)}`);
+});
+
+test('far shots sweep no faster than about half a tile a frame', () => {
+  for (const p of ['wide', 'boss', 'orbit', 'follow'] as const) {
+    let last = presetPose(p, { ...base, t: 0, start: 0 }).position;
+    for (let t = 33; t < 2200; t += 33) {
+      const now = presetPose(p, { ...base, t, start: 0 }).position;
+      const d = Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z);
+      if (!(t > 1150 && t < 1300)) assert.ok(d < 0.55, `${p} at ${t}: ${d.toFixed(2)}`);
+      last = now;
+    }
+  }
+});

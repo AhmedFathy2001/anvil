@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import { applyPose, blendPose, ease, poseAtTime, poseOf, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
-import { outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
+import { drawMark, outputLength, pageFonts, type Branding } from '@/lib/replay3d/overlay';
 import type * as ComposeMod from '@/lib/studio/compose';
 import type { StudioSource } from '@/lib/studio/compose';
 import { deleteKey, mergeRecording, moveKey, pathPose, type CamKey } from '@/lib/studio/campath';
@@ -15,10 +15,11 @@ import { applyPreset, parsePresets, presetOf, PRESETS_KEY, withPreset, type Effe
 import { thumbKey, thumbMoment, thumbShot, THUMB_H, THUMB_W } from '@/lib/studio/thumbs';
 import { EVENT_KINDS, eventCounts, nearestEvent, replayEvents, suggestHighlight, type ReplayEvent, type ReplayEventKind } from '@/lib/studio/events';
 import { pointerShown } from '@/lib/studio/pointer';
-import { reelFills, type Reframe } from '@/lib/studio/reel';
+import { markCorner, markViewBox, reelFills, type Reframe } from '@/lib/studio/reel';
 import { defaultSubject, subjectChoices } from '@/lib/studio/subjects';
-import { reelCamera, type ReelCamera } from '@/lib/studio/reelCamera';
-import { shotContext } from '@/lib/studio/shotContext';
+import { reelCamera, replayFraming, type ReelCamera } from '@/lib/studio/reelCamera';
+import type { SceneMarks } from '@/lib/studio/sources';
+import { npcSizes, shotContext } from '@/lib/studio/shotContext';
 import { getSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { VOICE_CLIP_MAX_MS, voicesAt } from '@/lib/studio/voice';
 import { parseSubtitles, placeCues, sequenceCues, SUBTITLE_FILE_MAX, toSrt } from '@/lib/studio/subtitles';
@@ -161,6 +162,29 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   const crop = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const focusEl = useRef<HTMLDivElement>(null);
+  // Per replay: its reel camera, and the marks drawn under the studio's own cameras (studio/sources marksOf).
+  const reels = useRef(new WeakMap<object, ReelCamera>());
+  const marks = useRef(new WeakMap<object, SceneMarks | null | 'loading'>());
+  const reelOf = useCallback((sc: ViewerScene) => {
+    let reel = reels.current.get(sc.playback);
+    if (!reel) reels.current.set(sc.playback, (reel = reelCamera(sc.playback, sc.view.renderer)));
+    return reel;
+  }, []);
+  const marksFor = useCallback(
+    (sc: ViewerScene): SceneMarks | null => {
+      const m = marks.current.get(sc.playback);
+      if (m === undefined) {
+        marks.current.set(sc.playback, 'loading');
+        void import('@/lib/studio/sources').then((so) => so.marksOf(sc, reelOf(sc))).then(
+          (v) => marks.current.set(sc.playback, v),
+          () => marks.current.set(sc.playback, null),
+        );
+        return null;
+      }
+      return m === 'loading' ? null : m;
+    },
+    [reelOf],
+  );
 
   const segs = draft.segments;
   const ai = Math.min(active, Math.max(0, segs.length - 1));
@@ -236,9 +260,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     segs: segs as readonly Segment[],
     lengths: lengths as readonly number[],
     stilling: false,
+    endOn: true,
   });
   useEffect(() => {
-    Object.assign(live.current, { seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
+    Object.assign(live.current, { endOn, seg: seg && withSubject(seg), ai, n: segs.length, start: starts[ai] ?? 0, len: lengths[ai] ?? 0, map: maps[ai] ?? live.current.map, loop, speed, aspect, mouse, busy: !!job, scene, segs, lengths });
   });
 
   // ── Stills: clip thumbnails, and each clip's last frame for a blend out of it ─────────────────
@@ -532,6 +557,17 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
         const ctx = oc.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, w, h);
+          // Under the studio's own cameras: the clicks where they landed in the world, and the compact
+          // interface, as the export draws them (studio/compose). The player's own view has the recorded ones.
+          const sc = L.scene;
+          const fill = reelFills(sg, ASPECT_RATIO[L.aspect]);
+          if (sc && (sg.camera !== 'game' || fill)) {
+            const mk = marksFor(sc);
+            const at = sc.playback.time();
+            const cam = sc.view.renderer.camera;
+            if (mk && L.mouse && frameAt(sg.effects, at, ASPECT_RATIO[L.aspect]).scale <= 1.001) mk.crosses(fill)(ctx, cam, w, h, at);
+            if (mk && sg.compact) mk.compact(ctx, cam, w, h, at);
+          }
           drawFlash(ctx, w, h, sg.effects, ms);
           drawCaptions(ctx, w, h, captionsAt(sg.effects, ms), fonts, sg.look.letterbox, slidingBar(w, h, sg.effects, ms));
           drawLook(ctx, w, h, sg.look);
@@ -545,11 +581,21 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
             else drawVeil(ctx, w, h, 1 - m.blend.p, 0);
           }
           drawVeil(ctx, w, h, m.black, m.white);
+          // The corner mark, where the video puts it (studio/reel markCorner).
+          if (sc) {
+            const c = markCorner(sg, ASPECT_RATIO[L.aspect]);
+            const fr = replayFraming(sc.replay);
+            // As the video does (studio/compose markPlace): beside the whole interface, in the game view's corner (or on the end card only).
+            const cf = c === 'view' && fr.hasUi ? fr.frameOf(w, h) : null;
+            const spot = cf ? markViewBox(cf.view, cf.frame, { w, h }) : undefined;
+            const box = spot === 'corner' || (spot === null && !L.endOn) ? undefined : spot;
+            drawMark(ctx, w, h, c === 'view' ? 'br' : c, fonts, box);
+          }
         }
       }
     });
     return off;
-  }, [pb, clock]);
+  }, [pb, clock, marksFor]);
 
   // Camera presets drive the scene's camera after the viewer's own (the viewer's comes back on "game").
   // Picking a shot by hand glides into it; moving to another clip cuts, as the video does.
@@ -575,7 +621,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
           ? L.seg.path
             ? pathPose(L.seg.path, ms)
             : null
-          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], shotContext(scene.playback, renderer, L.seg.subject ?? 'me', el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect]), ms, preset);
+          : poseAtTime([{ id: 'live', at: L.seg.inMs, preset }], shotContext(scene.playback, renderer, L.seg.subject ?? 'me', el.clientWidth / Math.max(1, el.clientHeight) || ASPECT_RATIO[L.aspect], npcSizes(scene.replay, scene.cache)), ms, preset);
       if (!pose) return;
       if (from) {
         const f = (performance.now() - t0) / CAMERA_BLEND_MS;
@@ -595,12 +641,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   // A filled 9:16 or 1:1 frame on the player's own camera: their view, centred on their character
   // (studio/reel.ts), exactly as the export draws it. Steering by hand takes over until "Player's camera".
   const fills = !!seg && reelFills(seg, ASPECT_RATIO[aspect]);
-  const reels = useRef(new WeakMap<object, ReelCamera>());
   useEffect(() => {
     if (!scene || segCamera !== 'game' || !fills || cineOn) return;
     const { renderer } = scene.view;
-    let reel = reels.current.get(scene.playback);
-    if (!reel) reels.current.set(scene.playback, (reel = reelCamera(scene.playback, renderer)));
+    const reel = reelOf(scene);
     const r = reel;
     const hook = () => {
       const L = live.current;
@@ -615,7 +659,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     return () => {
       renderer.beforeRender.delete(hook);
     };
-  }, [scene, segCamera, fills, cineOn]);
+  }, [scene, segCamera, fills, cineOn, reelOf]);
 
   // Fullscreen follows the browser's own state (Escape leaves it too).
   useEffect(() => {
@@ -1147,7 +1191,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     if (reelFills(s, ASPECT_RATIO[L.aspect])) return false;
     return pointerShown({ mouse: L.mouse, camera: s.camera, recorded: !!L.scene.cam.recorded, free: L.scene.cam.free, zoom: frameAt(s.effects, L.scene.playback.time(), ASPECT_RATIO[L.aspect]).scale });
   }, []);
-  const mouseHiddenBy = !seg ? null : fills ? 'the frame is filled with the scene' : seg.camera !== 'game' ? 'a studio shot is on' : freeCam ? 'the camera has been turned by hand' : null;
+  const mouseHiddenBy = !seg ? null : fills || seg.camera !== 'game' || freeCam ? `${fills ? 'With the frame filled' : seg.camera !== 'game' ? 'Under this shot' : 'With the camera turned by hand'} the cursor is left out and clicks show where they landed in the world (not while the picture is pushed in).` : null;
 
   // ── Output ───────────────────────────────────────────────────────────────────────────────────
 
@@ -1430,6 +1474,8 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       hasUi={hasUi}
       hud={seg.hud}
       onHud={(v) => patchSeg({ hud: v })}
+      compact={!!seg.compact}
+      onCompact={(v: boolean) => patchSeg({ compact: v })}
       hudHiddenBy={fills ? 'Off while the frame is filled' : seg.camera !== 'game' ? 'Off under this camera (it shows with the player\'s own)' : null}
       subject={withSubject(seg).subject ?? 'me'}
       subjects={subjectChoices(events)}

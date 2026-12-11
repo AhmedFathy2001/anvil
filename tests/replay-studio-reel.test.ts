@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { followTrack, parseReframe, reelFills, reelPose, REEL_ZOOM } from '../src/lib/studio/reel.ts';
+import { followTrack, markCorner, markViewBox, parseReframe, reelFills, reelPose, REEL_ZOOM } from '../src/lib/studio/reel.ts';
 import { defaultSubject, subjectChoices } from '../src/lib/studio/subjects.ts';
 import { parseSegment } from '../src/lib/studio/sequence.ts';
 import type { ReplayEvent } from '../src/lib/studio/events.ts';
@@ -64,4 +64,34 @@ test('a clip about a teammate going down follows them; your own death or a boss 
   assert.equal(defaultSubject(events, 0, 6000), 'me');
   assert.equal(defaultSubject(events, 800, 1000), 'me');
   assert.deepEqual(subjectChoices(events), [{ value: 'me', label: 'You' }, { value: 'p7', label: 'Zezima' }, { value: 'n3', label: 'Great Olm' }]);
+});
+
+test('the Anvil mark: bottom right, top left beside the player interface, away from the character in a filled reel', () => {
+  assert.equal(markCorner({ camera: 'game', hud: false }, 16 / 9), 'br');
+  assert.equal(markCorner({ camera: 'game', hud: true }, 16 / 9), 'view');
+  assert.equal(markCorner({ camera: 'follow', hud: true }, 16 / 9), 'br');
+  // Filled, character centred: bottom right; placed low right: top left, unless the compact interface is there.
+  assert.equal(markCorner({ camera: 'game', hud: true }, 9 / 16), 'br');
+  assert.equal(markCorner({ camera: 'game', focusX: 0.2, focusY: 0.2 }, 9 / 16), 'tl');
+  assert.equal(markCorner({ camera: 'game', focusX: 0.2, focusY: 0.2, compact: true }, 9 / 16), 'bl');
+  assert.equal(markCorner({ camera: 'game', fit: true, hud: true }, 9 / 16), 'view');
+});
+
+test('the compact interface switch is kept with the segment', () => {
+  assert.equal(parseReframe({ compact: true }).compact, true);
+  assert.equal(parseReframe({ compact: 'yes' }).compact, undefined);
+});
+
+test('film letterboxes only bar wide videos: a tall or square one keeps its whole frame', async () => {
+  const { letterboxBar } = await import('../src/lib/studio/draw2d.ts');
+  assert.ok(letterboxBar(1920, 1080, 2.39) > 0);
+  assert.equal(letterboxBar(1080, 1920, 1.85), 0);
+  assert.equal(letterboxBar(1080, 1080, 2.39), 0);
+});
+
+test('beside the whole interface the mark goes in the game view, unless the view is the whole window', () => {
+  assert.deepEqual(markViewBox({ x: 10, y: 0, w: 1000, h: 650 }, { x: 0, y: 0, w: 1920, h: 1080 }), { x: 10, y: 0, w: 1000, h: 650 });
+  assert.equal(markViewBox({ x: 0, y: 0, w: 1900, h: 1070 }, { x: 0, y: 0, w: 1920, h: 1080 }), null);
+  // A tall video with the client whole in a band: the frame's corner below it.
+  assert.equal(markViewBox({ x: 0, y: 656, w: 1080, h: 608 }, { x: 0, y: 656, w: 1080, h: 608 }, { w: 1080, h: 1920 }), 'corner');
 });
