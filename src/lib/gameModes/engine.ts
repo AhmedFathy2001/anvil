@@ -15,6 +15,7 @@ import { log } from '@/lib/logger';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { battleshipBonus, battleshipTick } from '@/lib/gameModes/battleshipDb';
 import { territoryBonus, territoryTick } from '@/lib/gameModes/territoryDb';
+import { maybePostDailyTerritoryMap } from '@/lib/gameModes/territoryMapPostDb';
 import { eliminationEndOrder, eliminationTick } from '@/lib/gameModes/eliminationDb';
 import { snakesEndOrder, snakesTick } from '@/lib/gameModes/snakesDb';
 
@@ -41,8 +42,11 @@ export async function processGameModes(nowMs: number): Promise<void> {
     const rules = parseEventRules(event.rules);
     try {
       if (rules.battleship) await battleshipTick(event, rules.battleship, nowMs);
-      else if (rules.territory) await territoryTick(event, rules.territory, nowMs);
-      else if (rules.elimination) await eliminationTick(event, rules.elimination, nowMs);
+      else if (rules.territory) {
+        await territoryTick(event, rules.territory, nowMs);
+        // The day's map picture in Discord, when one is due (lib/gameModes/territoryMapPost).
+        await maybePostDailyTerritoryMap(event, rules.territory, nowMs);
+      } else if (rules.elimination) await eliminationTick(event, rules.elimination, nowMs);
       else if (rules.snakes) await snakesTick(event, rules.snakes, nowMs);
     } catch (err) {
       log.warn('game-modes.tick-failed', { eventId: event.id, mode: gameModeOf(rules) }, err);

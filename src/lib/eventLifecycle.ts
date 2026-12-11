@@ -58,6 +58,7 @@ import { runClipArchiveRetry } from '@/lib/clipArchive';
 import { runWeeklyDayRanks } from '@/lib/rankMoves';
 import { closeFinishedEventSeats } from '@/lib/eventPlayers';
 import { queueWinnerHighlight } from '@/lib/highlights/store';
+import { postTerritoryMap } from '@/lib/gameModes/territoryMapPostDb';
 
 // The awards worth celebrating in the Discord end post, most-fun-first — we take the first few of
 // these that actually have a winner so the embed stays punchy.
@@ -487,6 +488,13 @@ export async function processEventLifecycleNotifications(): Promise<void> {
         superlatives,
         facts,
       });
+      // Territory war: the final map picture, after the result (lib/gameModes/territoryMapPost). Once,
+      // as this whole block runs once per event (the endNotified flip above).
+      if (rules.territory) {
+        await postTerritoryMap(event, rules.territory, null).catch((err) =>
+          log.warn('event-lifecycle.territory-map-failed', { eventId: event.id }, err),
+        );
+      }
 
       // Close out fees the treasurer already collected, when the clan opted into that. Off by
       // default — it skips the second-pair-of-eyes confirmation, which is a real trade-off — and it
