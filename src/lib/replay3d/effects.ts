@@ -22,6 +22,7 @@ import { prefetchHealthBars } from './overlays/health';
 import { prefetchPlayerIndicators } from './overlays/players';
 import { decodeSprites, type SpriteFrame } from './hud/sprites';
 import { Surface } from './hud/surface';
+import { noteProblem } from './problems';
 
 /** Config group of hitsplat types (index 2). */
 export const HITSPLAT_GROUP = 32;
@@ -484,11 +485,14 @@ export class HitsplatArt {
       const file = this.cache.configArchive(HITSPLAT_GROUP).getFile(id);
       if (file) t = decodeHitsplat(file.data);
       if (t?.multi && depth < 2) {
-        const pick = t.multi.find((v) => v >= 0) ?? -1;
+        // The variant the setting picks isn't recorded: the type's own default (the list's last entry), as
+        // the client falls back to it, else the first variant there is.
+        const pick = (t.multi[t.multi.length - 1] ?? -1) >= 0 ? t.multi[t.multi.length - 1] : (t.multi.find((v) => v >= 0) ?? -1);
         t = pick >= 0 ? this.type(pick, depth + 1) : t;
       }
     } catch {
-      t = null;
+      // Not fetched yet (read too soon): not kept, so it is looked up again once it has come.
+      return null;
     }
     this.types.set(id, t);
     return t;
@@ -513,6 +517,8 @@ export class HitsplatArt {
   private frames(id: number): SpriteFrame[] | null {
     if (id < 0) return null;
     if (!this.groups.has(id)) {
+      // Not fetched yet: asked again later rather than kept as missing.
+      if (!this.cache.store.has(IDX.SPRITES, id)) return null;
       let out: SpriteFrame[] | null = null;
       try {
         if (this.cache.store.holds(IDX.SPRITES, id)) out = decodeSprites(Container.decode(new ByteBuffer(this.cache.store.read(IDX.SPRITES, id))).data);
@@ -532,6 +538,7 @@ export class HitsplatArt {
     const fid = id >= 0 ? id : HITSPLAT_FONT;
     if (!this.fonts.has(fid)) {
       const f = this.frames(fid);
+      if (!f && !this.cache.store.has(IDX.SPRITES, fid)) return null;
       this.fonts.set(fid, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(fid)) : null);
     }
     return this.fonts.get(fid) ?? null;
@@ -592,7 +599,8 @@ export class HitsplatArt {
       c.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
       out = c;
     }
-    this.splats.set(key, out);
+    // Not kept when it couldn't be made: its sprites may still be on the way.
+    if (out) this.splats.set(key, out);
     return out;
   }
 
@@ -707,7 +715,10 @@ export function drawOverheads(
 /** Fetches the hitsplat types and the sprites the replay's hit types draw with. */
 export async function prefetchHitsplats(cache: ReplayCache, hitTypes: number[], signal?: AbortSignal): Promise<void> {
   if (!hitTypes.length) return;
-  await cache.store.fetchGroups([[IDX.CONFIGS, HITSPLAT_GROUP]], signal);
+  // The configs' reference table too: the types can't be read without it, and the scene's prefetch
+  // fetching it alongside may not have landed yet (then no sprites were asked for, and every splat
+  // fell back to a drawn circle).
+  await cache.store.fetchGroups([[IDX.META, IDX.CONFIGS], [IDX.CONFIGS, HITSPLAT_GROUP]], signal);
   const art = new HitsplatArt(cache);
   const spriteIds = new Set<number>();
   for (const id of hitTypes) {
@@ -738,6 +749,8 @@ export function drawHitsplat(ctx: CanvasRenderingContext2D, art: HitsplatArt | n
   const shown = t ?? { ...decodeHitsplat(new Int8Array([0])), format: '%1' };
   const alpha = hitsplatAlpha(shown, c);
   if (alpha <= 0) return;
+  // The game's own splat could not be drawn (its type or sprites missing): a stand-in, and a problem report.
+  if (!t || !art?.splat(t, hitsplatText(t, hit.amount))) noteProblem('hitsplat_fallback', `type ${hit.type}`);
   const u = shown.displayCycles > 0 ? c / shown.displayCycles : 0;
   x += shown.scrollX * u * s;
   y += shown.scrollY * u * s;
