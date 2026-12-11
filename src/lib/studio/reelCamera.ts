@@ -3,7 +3,9 @@
  * moment, and the followed centre for each segment start, kept per playback so the preview and the
  * export of a segment share one track. Client only (the renderer's scene units).
  */
-import { cameraDistance, clientCamera, FOCAL_HEIGHT, viewFov, type Playback } from '@/lib/replay3d';
+import * as THREE from 'three';
+
+import { cameraDistance, clientCamera, FOCAL_HEIGHT, viewFov, type Playback, type RecordedEye } from '@/lib/replay3d';
 import type { CameraPose, Vec3 } from '@/lib/replay3d/camera';
 import type { ReplayRenderer } from '@/lib/replay3d/three/ReplayRenderer';
 
@@ -15,6 +17,8 @@ const ME = 'me';
 export interface ReelCamera {
   /** The filled reel camera for a segment starting at `inMs`, at scene ms `ms`, in a frame of shape `aspect`; null without a character to frame. */
   pose(inMs: number, ms: number, aspect: number, r: Reframe, subject?: string): CameraPose | null;
+  /** The player's own recorded camera at `ms` (where clicks were cast from), or null without a character. */
+  eyeAt(ms: number): RecordedEye | null;
 }
 
 export function reelCamera(playback: Playback, renderer: ReplayRenderer): ReelCamera {
@@ -52,6 +56,12 @@ export function reelCamera(playback: Playback, renderer: ReplayRenderer): ReelCa
   };
   const tracks = new Map<string, (ms: number) => FollowState | null>();
   return {
+    eyeAt(ms) {
+      const aim = aimOf(ME, ms);
+      if (!aim) return null;
+      const l = look(ms, aim);
+      return { position: new THREE.Vector3(l.position.x, l.position.y, l.position.z), forward: new THREE.Vector3(l.forward.x, l.forward.y, l.forward.z), fov: l.fov };
+    },
     pose(inMs, ms, aspect, r, subject = ME) {
       const player = (t: number) => aimOf(subject, t);
       const aim = player(ms);

@@ -1,5 +1,5 @@
 /** Branding for exported replay clips: corner mark, title card, end card, moment lower-thirds. */
-export { drawOverlay, pageFonts, PALETTE, type OverlayFonts, type OverlayFrame } from './draw';
+export { defaultMarkCorner, drawMark, drawOverlay, pageFonts, PALETTE, type MarkCorner, type OverlayFonts, type OverlayFrame } from './draw';
 export {
   CARD_FADE_MS,
   END_CARD_MS,

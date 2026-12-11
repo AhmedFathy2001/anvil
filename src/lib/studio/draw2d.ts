@@ -58,9 +58,12 @@ export function drawLook(ctx: Ctx2D, w: number, h: number, look: Look): void {
   }
 }
 
-/** Height of each letterbox bar for a frame (0 when the frame is already that wide or wider). */
+/** Frames narrower than this (tall and square videos) take no film letterbox: it would leave a thin strip. */
+export const LETTERBOX_MIN_ASPECT = 1.3;
+
+/** Height of each letterbox bar for a frame (0 when the frame is already that wide or wider, or tall or square). */
 export function letterboxBar(w: number, h: number, ratio: number): number {
-  if (!ratio) return 0;
+  if (!ratio || w < h * LETTERBOX_MIN_ASPECT) return 0;
   const inner = w / ratio;
   return inner < h ? Math.round((h - inner) / 2) : 0;
 }

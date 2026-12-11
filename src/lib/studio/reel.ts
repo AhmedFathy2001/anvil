@@ -10,6 +10,7 @@
  * teleport (a raid's next room). When the player is fighting, the one they fight pulls the centre a
  * little their way and the shot widens enough to keep both in.
  */
+import type { MarkCorner } from '@/lib/replay3d/overlay';
 import type { CameraPose, Vec3 } from '@/lib/replay3d/camera';
 
 /** A segment's framing in a reel: fit (the whole client, black round it) or fill, zoomed and with the character placed. */
@@ -21,6 +22,8 @@ export interface Reframe {
   /** Where the character sits across and down the frame, as a share of its width and height from the centre (absent: 0). */
   focusX?: number;
   focusY?: number;
+  /** With the game interface on but the player's own view not shown: the compact interface (orbs, the boss's bar) laid out for the frame. */
+  compact?: boolean;
 }
 
 /** The default zoom: a little wider than the player's own, so what is around them is in. */
@@ -42,6 +45,7 @@ export function reelFills(seg: Reframe, aspect: number): boolean {
 export function parseReframe(o: Record<string, unknown>): Reframe {
   const out: Reframe = {};
   if (o.fit === true) out.fit = true;
+  if (o.compact === true) out.compact = true;
   const num = (v: unknown, lo: number, hi: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined);
   const zoom = num(o.zoom, REEL_ZOOM_MIN, REEL_ZOOM_MAX);
   if (zoom !== undefined) out.zoom = zoom;
@@ -171,4 +175,33 @@ export function reelPose(look: RecordedLook, aim: Vec3, follow: FollowState, asp
   const fy = Math.max(-REEL_FOCUS_MAX, Math.min(REEL_FOCUS_MAX, r.focusY ?? 0));
   const target = addS(addS(follow.centre, right, -fx * 2 * halfW), up, fy * 2 * halfH);
   return { position: addS(target, fwd, -dist), target, fov: look.fov };
+}
+
+/**
+ * Where the "Made with Anvil" mark sits for a segment: bottom right, top left while the player's own
+ * interface fills the right side, and in a filled reel the corner farthest from the character (where
+ * they are placed), never along the top under the compact interface. Ties keep bottom right.
+ */
+export function markCorner(seg: Reframe & { camera: string; hud?: boolean }, aspect: number): MarkCorner {
+  if (!reelFills(seg, aspect)) return seg.camera === 'game' && seg.hud ? 'tl' : 'br';
+  const fx = Math.max(-REEL_FOCUS_MAX, Math.min(REEL_FOCUS_MAX, seg.focusX ?? 0));
+  const fy = Math.max(-REEL_FOCUS_MAX, Math.min(REEL_FOCUS_MAX, seg.focusY ?? 0));
+  const at = { x: 0.5 + fx, y: 0.5 + fy };
+  const corners: [MarkCorner, number, number][] = [
+    ['br', 1, 1],
+    ['bl', 0, 1],
+    ['tr', 1, 0],
+    ['tl', 0, 0],
+  ];
+  let best: MarkCorner = 'br';
+  let far = -1;
+  for (const [c, x, y] of corners) {
+    if ((c === 'tl' || c === 'tr') && seg.compact) continue;
+    const d = Math.hypot((x - at.x) * aspect, y - at.y);
+    if (d > far + 1e-9) {
+      far = d;
+      best = c;
+    }
+  }
+  return best;
 }

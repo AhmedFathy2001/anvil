@@ -82,6 +82,9 @@ export interface InspectorProps {
   hasUi: boolean;
   hud: boolean;
   onHud: (v: boolean) => void;
+  /** The compact interface (under the studio's own cameras). */
+  compact: boolean;
+  onCompact: (v: boolean) => void;
   /** Why the game interface isn't drawn now despite its switch (null: it is). */
   hudHiddenBy: string | null;
   /** A tall or square video's framing of this segment (null in 16:9). */
@@ -451,13 +454,17 @@ function LookSection(p: InspectorProps) {
         <Select ariaLabel="Colour grade" value={look.grade} onChange={(v) => p.onLook({ ...look, grade: v as GradeId })} options={GRADES.map((g) => ({ value: g, label: GRADE_PRESETS[g].label }))} className={selectSm} />
       </Row>
       <Row label="Letterbox">
-        <Select
-          ariaLabel="Letterbox"
-          value={String(look.letterbox)}
-          onChange={(v) => p.onLook({ ...look, letterbox: Number(v) as Letterbox })}
-          options={LETTERBOXES.map((l) => ({ value: String(l), label: LETTERBOX_LABELS[String(l)] }))}
-          className={selectSm}
-        />
+        {p.reel ? (
+          <span className="text-[11px] text-text-dim">{look.letterbox ? 'Off in tall and square videos' : 'Only for wide videos'}</span>
+        ) : (
+          <Select
+            ariaLabel="Letterbox"
+            value={String(look.letterbox)}
+            onChange={(v) => p.onLook({ ...look, letterbox: Number(v) as Letterbox })}
+            options={LETTERBOXES.map((l) => ({ value: String(l), label: LETTERBOX_LABELS[String(l)] }))}
+            className={selectSm}
+          />
+        )}
       </Row>
       <Row label="Vignette">
         <Switch checked={look.vignette} onChange={(v) => p.onLook({ ...look, vignette: v })} />
@@ -470,9 +477,14 @@ function InterfaceSection(p: InspectorProps) {
   return (
     <Section title="Interface" icon="hud">
       <Row label="Game interface">{!p.hasUi ? <span className="text-[11px] text-text-dim">Not recorded</span> : p.hudHiddenBy ? <span className="text-[11px] text-text-dim">{p.hudHiddenBy}</span> : <Switch checked={p.hud} onChange={p.onHud} />}</Row>
+      {p.hasUi && p.hudHiddenBy && (
+        <Row label="Compact interface">
+          <Switch checked={p.compact} onChange={p.onCompact} />
+        </Row>
+      )}
       <Row label="Plugin overlays">{p.hasPlugins ? <Switch checked={p.plugins} onChange={p.onPlugins} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       <Row label="Mouse and clicks">{p.hasPointer ? <Switch checked={p.mouse} onChange={p.onMouse} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
-      {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">The mouse and clicks are hidden now: {p.mouseHiddenBy}. They only line up with the player&apos;s own view of the whole window.</p>}
+      {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">{p.mouseHiddenBy}</p>}
     </Section>
   );
 }
