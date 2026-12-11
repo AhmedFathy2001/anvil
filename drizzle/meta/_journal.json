@@ -1989,6 +1989,13 @@
       "when": 1797013500000,
       "tag": "0355_split_proof",
       "breakpoints": true
+    },
+    {
+      "idx": 350,
+      "version": "7",
+      "when": 1797013600000,
+      "tag": "0356_goal_board_hooks",
+      "breakpoints": true
     }
   ]
 }

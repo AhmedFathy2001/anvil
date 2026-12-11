@@ -1,4 +1,5 @@
 import { goalViewersTick } from '@/lib/goalViewers';
+import { goalHookTick } from '@/lib/goalBoardHook';
 import { NextResponse } from 'next/server';
 import { flushPendingNotifications } from '@/lib/notifications';
 import { processEventLifecycleNotifications } from '@/lib/eventLifecycle';
@@ -51,6 +52,8 @@ export async function GET(request: Request) {
   await takePreStartReads().catch(() => {});
   // Goals boards' viewers: a finished goal settles the calls and DMs the followers (lib/goalViewers).
   await goalViewersTick().catch(() => {});
+  // Then each goals board's own Discord webhook posts what is new (lib/goalBoardHook), calls settled.
+  await goalHookTick().catch(() => {});
   // Weekly competitions: read everybody's starting stats before the start, hold the start for them, then
   // flip to active and post the start (lib/weeklyStart). Every minute, so a start is never 15 late.
   await startDueWeeklies().catch(() => {});
