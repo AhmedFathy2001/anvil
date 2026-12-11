@@ -30,6 +30,7 @@ import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
 
@@ -1010,7 +1011,7 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...interactRegions(frame, layout), ...tooltipRegions(frame, layout)]) : []), ...pointerRegions(layout, frame)];
+  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
 }
 
 /**
@@ -1077,7 +1078,8 @@ export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] 
     sf.sprite(f, 0, 0);
     out.push({ x: c.x - 8, y: c.y - 8, surface: sf });
   }
-  if (p.x >= 0) {
+  // None while the bank PIN is open (the recording leaves the mouse out then).
+  if (p.x >= 0 && !frame.state.pin) {
     const { x, y } = p;
     const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
     const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
@@ -1186,9 +1188,27 @@ export function shownTab(st: HudState): number {
  * order, at its recorded place on the recorded canvas, over the minimap the client draws itself.
  * Regions in the client's interface pixels.
  */
+/** States with the bank PIN drawn in (withPin), per state. */
+const pinned = new WeakMap<HudState, HudState>();
+
+/**
+ * The state with the bank PIN screen in it while the recording says it was open: the interface's own
+ * layout, drawn empty (pinScreen.ts), over the recorded interfaces. Else the state as it is.
+ */
+function withPin(a: HudAssets, st: HudState): HudState {
+  if (!st.pin || !st.ui) return st;
+  let out = pinned.get(st);
+  if (!out) {
+    const items = pinScreen(a.cache, st.ui.order, st.ui.canvas);
+    out = items ? { ...st, side: new Map(st.side).set(PIN_GROUP, items), ui: { ...st.ui, order: [...st.ui.order.filter((g) => g !== PIN_GROUP), PIN_GROUP] } } : st;
+    pinned.set(st, out);
+  }
+  return out;
+}
+
 function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   const a = layout.assets;
-  const st = frame.state;
+  const st = withPin(a, frame.state);
   const ui = st.ui!;
   const out: HudRegion[] = [];
   const engine: HudRegion[] = [];
