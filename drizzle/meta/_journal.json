@@ -1970,10 +1970,10 @@
       "breakpoints": true
     },
     {
-      "idx": 346,
+      "idx": 347,
       "version": "7",
-      "when": 1797012800000,
-      "tag": "0349_clan_points",
+      "when": 1797013300000,
+      "tag": "0352_clan_points",
       "breakpoints": true
     }
   ]
