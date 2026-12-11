@@ -70,11 +70,11 @@ test('a typed /split waits for staff: nothing counts until a moderator approves 
 });
 
 test('a moderator in the split can\'t check it; another one can, and is recorded', async () => {
-  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.dropperUser, playerId: ids.dropperPlayer }), { ok: false, why: 'own' });
-  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.friendUser, playerId: ids.friendPlayer }), { ok: false, why: 'own' });
-  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.modUser, playerId: ids.modPlayer }), { ok: true });
+  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.dropperUser }), { ok: false, why: 'own' });
+  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.friendUser }), { ok: false, why: 'own' });
+  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'approved', { userId: ids.modUser }), { ok: true });
   // Once only.
-  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'rejected', { userId: ids.modUser, playerId: ids.modPlayer }), { ok: false, why: 'gone' });
+  assert.deepEqual(await S.decideSplit(ids.clan, ids.manual, 'rejected', { userId: ids.modUser }), { ok: false, why: 'gone' });
 
   const t = await S.splitTotals(ids.clan, [ids.dropperSeat, ids.friendSeat], 0);
   assert.equal(t.get(ids.dropperSeat)?.given, 1);
@@ -106,7 +106,7 @@ test('a plugin drop with no screenshot waits; rejected it never counts', async (
   await S.confirmShare(ids.clan, id, [ids.friendSeat]);
   const gp = async () => (await S.splitTotals(ids.clan, [ids.dropperSeat], 0)).get(ids.dropperSeat)?.givenGp;
   assert.equal(await gp(), 150_000_000);
-  assert.deepEqual(await S.decideSplit(ids.clan, id, 'rejected', { userId: ids.modUser, playerId: ids.modPlayer }), { ok: true });
+  assert.deepEqual(await S.decideSplit(ids.clan, id, 'rejected', { userId: ids.modUser }), { ok: true });
   assert.equal(await gp(), 150_000_000);
 
   // Approved, its site-priced gp counts.
@@ -114,6 +114,55 @@ test('a plugin drop with no screenshot waits; rejected it never counts', async (
   await S.splitOpenDrop(ids.clan, id2, [ids.dropperSeat], [ids.friendSeat]);
   await S.confirmShare(ids.clan, id2, [ids.friendSeat]);
   assert.equal(await gp(), 150_000_000);
-  await S.decideSplit(ids.clan, id2, 'approved', { userId: ids.modUser, playerId: ids.modPlayer });
+  await S.decideSplit(ids.clan, id2, 'approved', { userId: ids.modUser });
   assert.equal(await gp(), 250_000_000);
+});
+
+// ── Security review (#1001) ──────────────────────────────────────────────────────────────────────
+
+/** A manual split by Dropper with `withSeat`, confirmed: waiting for staff. */
+async function waitingSplit(withSeat: number) {
+  const r = await S.recordManualSplit(ids.clan, ids.dropperSeat, 'Elder maul', 50_000_000, [withSeat], [ids.dropperSeat]);
+  assert.ok(r.ok);
+  return r.id;
+}
+
+test('self-approval fails closed: no person and no seat is refused, a seat on their Discord id is theirs', async () => {
+  // A login with no person behind it and no seat here: nothing to tell it apart from the people in the split.
+  const [ghost] = await db.insert(s.users).values({ displayName: 'Ghost', discordId: 'ghost-id' }).returning();
+  const id = await waitingSplit(ids.friendSeat);
+  assert.deepEqual(await S.decideSplit(ids.clan, id, 'approved', { userId: ghost.id }), { ok: false, why: 'own' });
+
+  // A moderator with no person, but a seat carrying their Discord id is named in the split.
+  const [p] = await db.insert(s.players).values({ displayName: 'Alt owner' }).returning();
+  const [a] = await db.insert(s.accounts).values({ playerId: p.id, rsn: 'Discordalt', rsnNormalized: 'discordalt' }).returning();
+  const [altSeat] = await db.insert(s.clanMemberships).values({ clanId: ids.clan, accountId: a.id, kind: 'member', discordId: 'ghost-id' }).returning();
+  const id2 = await waitingSplit(altSeat.id);
+  assert.deepEqual(await S.decideSplit(ids.clan, id2, 'approved', { userId: ghost.id }), { ok: false, why: 'own' });
+
+  // Discord: the seats resolveInvoker found count as theirs too.
+  const id3 = await waitingSplit(ids.friendSeat);
+  assert.deepEqual(await S.decideSplit(ids.clan, id3, 'approved', { userId: ids.modUser, seatIds: [ids.friendSeat] }), { ok: false, why: 'own' });
+  assert.deepEqual(await S.decideSplit(ids.clan, id3, 'approved', { userId: ids.modUser, seatIds: [] }), { ok: true });
+});
+
+test('only a settled split can be checked, and naming people after a decision resets it', async () => {
+  const open = await pluginDrop(ids.clan, ids.dropperSeat, 100_000_000, 'plugin', null, 'waiting');
+  assert.deepEqual(await S.decideSplit(ids.clan, open, 'approved', { userId: ids.modUser }), { ok: false, why: 'gone' });
+
+  // A row approved while still open (before this check existed): naming people sends it back to waiting.
+  const legacy = await pluginDrop(ids.clan, ids.dropperSeat, 100_000_000, 'plugin', null, 'approved');
+  assert.ok((await S.splitOpenDrop(ids.clan, legacy, [ids.dropperSeat], [ids.friendSeat])).ok);
+  const [row] = await db.select().from(s.clanSplits).where(eq(s.clanSplits.id, legacy));
+  assert.equal(row.staffCheck, 'waiting');
+});
+
+test('an unchecked plugin drop with no check recorded never counts', async () => {
+  const seat = (await member(ids.clan, 'Loner')).seatId;
+  const id = await pluginDrop(ids.clan, seat, 100_000_000, 'plugin_unchecked', LINK, null);
+  await S.splitOpenDrop(ids.clan, id, [seat], [ids.friendSeat]);
+  await S.confirmShare(ids.clan, id, [ids.friendSeat]);
+  const t = await S.splitTotals(ids.clan, [seat], 0);
+  assert.equal(t.get(seat)?.given ?? 0, 0);
+  assert.equal(t.get(seat)?.givenGp ?? 0, 0);
 });

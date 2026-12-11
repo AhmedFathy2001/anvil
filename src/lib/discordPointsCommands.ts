@@ -9,7 +9,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster, clanSplits, users } from '@/db/schema';
+import { clanRoster, clanSplits } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { gpText, parseGp, shareOf } from '@/lib/clanPoints';
 import { giveThanks, loadPointsConfig } from '@/lib/clanPointsDb';
@@ -187,8 +187,7 @@ async function handleStaffButton(interaction: Interaction, clan: ClanContext, sp
   const identity = me ? await resolveInvoker(me, clan.clanId) : null;
   if (!identity?.userId) return textReply('Only clan moderators can approve splits. Sign in on the Anvil site first.');
   if (!holdsModeratorTier(await clanGrant(clan.clanId, identity.userId))) return textReply('Only clan moderators can approve splits.');
-  const [u] = await db.select({ playerId: users.playerId }).from(users).where(eq(users.id, identity.userId)).limit(1);
-  const r = await decideSplit(clan.clanId, splitId, decision, { userId: identity.userId, playerId: u?.playerId ?? null });
+  const r = await decideSplit(clan.clanId, splitId, decision, { userId: identity.userId, seatIds: identity.memberIds });
   if (!r.ok) return textReply(r.why === 'own' ? 'You’re in this split. Another moderator checks it.' : 'That split isn’t waiting for staff any more.');
   return textReply(decision === 'approved' ? 'Approved. It counts for everyone who confirms their share.' : 'Rejected. It won’t count.');
 }
@@ -206,8 +205,8 @@ export async function handleSplitButton(interaction: Interaction, clan: ClanCont
   if (!identity?.memberIds.length) return textReply('Link your Discord to your character on the Anvil site first.');
   const ok = await confirmShare(clan.clanId, splitId, identity.memberIds);
   if (!ok) return textReply('There’s no share of this split waiting for you. It may be confirmed already.');
-  const [row] = await db.select({ staffCheck: clanSplits.staffCheck }).from(clanSplits).where(eq(clanSplits.id, splitId)).limit(1);
+  const [row] = await db.select({ staffCheck: clanSplits.staffCheck, source: clanSplits.source }).from(clanSplits).where(eq(clanSplits.id, splitId)).limit(1);
   return textReply(
-    staffLetsCount(row?.staffCheck) ? 'Thanks, your share counts now.' : 'Thanks. Waiting for staff (no screenshot): it counts once a moderator approves it.',
+    row && staffLetsCount(row.staffCheck, row.source) ? 'Thanks, your share counts now.' : 'Thanks. Waiting for staff (no screenshot): it counts once a moderator approves it.',
   );
 }

@@ -145,8 +145,10 @@ export function staffCheckFor(split: { source: string; proofUrl: string | null }
 }
 
 /** Whether a split counts toward points, split counts and rank needs (confirmed shares aside). */
-export function staffLetsCount(check: string | null | undefined): boolean {
-  return check == null || check === 'approved';
+export function staffLetsCount(check: string | null | undefined, source: string): boolean {
+  if (check === 'approved') return true;
+  // An unchecked plugin source always needs a moderator: no check recorded fails closed.
+  return check == null && source !== PLUGIN_SPLIT_UNCHECKED;
 }
 
 /** Whether a split's gp counts toward "gp given in splits": only a value the site priced itself. */

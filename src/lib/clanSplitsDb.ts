@@ -120,7 +120,13 @@ export async function splitOpenDrop(clanId: number, splitId: number, mySeatIds: 
   const done = await db.transaction(async (tx) => {
     const moved = await tx
       .update(clanSplits)
-      .set({ status: 'split', splitAt: new Date() })
+      // Who's in it is settled now. A decision taken on it before (only possible on rows from before
+      // decideSplit required a settled split) no longer stands: back to waiting.
+      .set({
+        status: 'split',
+        splitAt: new Date(),
+        staffCheck: sql`case when ${clanSplits.staffCheck} is null then null else 'waiting' end`,
+      })
       .where(and(eq(clanSplits.id, s.id), eq(clanSplits.status, 'open')))
       .returning({ id: clanSplits.id });
     if (moved.length === 0) return false;
@@ -287,7 +293,9 @@ export async function splitTotals(clanId: number, seatIds: number[], days: numbe
   const out = new Map<number, SplitTotals>();
   if (seatIds.length === 0) return out;
   const since = days > 0 ? new Date(now - days * 86_400_000) : new Date(0);
-  const staffOk = sql`(${clanSplits.staffCheck} is null or ${clanSplits.staffCheck} = 'approved')`;
+  // Approved, or never needing a check. An unchecked plugin source always needs one: fail closed on
+  // such a row with no check recorded.
+  const staffOk = sql`(${clanSplits.staffCheck} = 'approved' or (${clanSplits.staffCheck} is null and ${clanSplits.source} <> ${PLUGIN_SPLIT_UNCHECKED}))`;
   const given = await db
     .select({
       seatId: clanSplits.seatId,
@@ -396,37 +404,57 @@ export async function splitsWaitingForStaff(clanId: number, seatIds: number[], n
 }
 
 /**
- * A moderator approves or rejects a split waiting on them. Not one they're in (as the dropper or a
- * named person, any of their characters): another moderator checks those. The moderator and the time
- * are kept on the row.
+ * Every seat in this clan that could be the moderator's own: their person's characters and any seat
+ * carrying their Discord id, left seats included. `extraSeatIds`: seats the caller already resolved
+ * (Discord: resolveInvoker's memberIds).
+ */
+async function staffOwnSeats(clanId: number, userId: number, extraSeatIds: number[]): Promise<{ seatIds: Set<number>; playerId: number | null }> {
+  const [u] = await db.select({ playerId: users.playerId, discordId: users.discordId }).from(users).where(eq(users.id, userId)).limit(1);
+  const seatIds = new Set(extraSeatIds);
+  const by = [
+    ...(u?.playerId != null ? [eq(clanRoster.playerId, u.playerId)] : []),
+    ...(u?.discordId ? [eq(clanRoster.discordId, u.discordId)] : []),
+  ];
+  if (by.length) {
+    const rows = await db.select({ id: clanRoster.id }).from(clanRoster).where(and(eq(clanRoster.clanId, clanId), or(...by)));
+    for (const r of rows) seatIds.add(r.id);
+  }
+  return { seatIds, playerId: u?.playerId ?? null };
+}
+
+/**
+ * A moderator approves or rejects a split waiting on them. Only a split whose people are settled
+ * (status 'split'), and not one they're in: the dropper or a named person, by seat (their characters,
+ * a seat on their Discord id) or by person. When neither can be told, it's refused: another moderator
+ * checks it. The moderator and the time are kept on the row.
  */
 export async function decideSplit(
   clanId: number,
   splitId: number,
   decision: StaffDecision,
-  staff: { userId: number; playerId: number | null },
+  staff: { userId: number; seatIds?: number[] },
 ): Promise<{ ok: true } | { ok: false; why: StaffCheckRefusal }> {
+  const settled = and(eq(clanSplits.clanId, clanId), eq(clanSplits.id, splitId), eq(clanSplits.status, 'split'), eq(clanSplits.staffCheck, 'waiting'));
   const [s] = await db
-    .select({ id: clanSplits.id, dropperPlayer: clanRoster.playerId })
+    .select({ id: clanSplits.id, seatId: clanSplits.seatId, dropperPlayer: clanRoster.playerId })
     .from(clanSplits)
     .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
-    .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.id, splitId), eq(clanSplits.staffCheck, 'waiting')))
+    .where(settled)
     .limit(1);
   if (!s) return { ok: false, why: 'gone' };
-  if (staff.playerId != null) {
-    if (s.dropperPlayer === staff.playerId) return { ok: false, why: 'own' };
-    const [mine] = await db
-      .select({ id: clanSplitShares.id })
-      .from(clanSplitShares)
-      .innerJoin(clanRoster, eq(clanRoster.id, clanSplitShares.seatId))
-      .where(and(eq(clanSplitShares.splitId, s.id), eq(clanRoster.clanId, clanId), eq(clanRoster.playerId, staff.playerId)))
-      .limit(1);
-    if (mine) return { ok: false, why: 'own' };
-  }
+  const own = await staffOwnSeats(clanId, staff.userId, staff.seatIds ?? []);
+  if (own.seatIds.size === 0 && own.playerId == null) return { ok: false, why: 'own' };
+  const shares = await db
+    .select({ seatId: clanSplitShares.seatId, playerId: clanRoster.playerId })
+    .from(clanSplitShares)
+    .innerJoin(clanRoster, eq(clanRoster.id, clanSplitShares.seatId))
+    .where(and(eq(clanSplitShares.splitId, s.id), eq(clanRoster.clanId, clanId)));
+  const people = [{ seatId: s.seatId, playerId: s.dropperPlayer }, ...shares];
+  if (people.some((p) => own.seatIds.has(p.seatId) || (own.playerId != null && p.playerId === own.playerId))) return { ok: false, why: 'own' };
   const rows = await db
     .update(clanSplits)
     .set({ staffCheck: decision satisfies StaffCheck, staffBy: staff.userId, staffAt: new Date() })
-    .where(and(eq(clanSplits.id, s.id), eq(clanSplits.staffCheck, 'waiting')))
+    .where(settled)
     .returning({ id: clanSplits.id });
   return rows.length > 0 ? { ok: true } : { ok: false, why: 'gone' };
 }

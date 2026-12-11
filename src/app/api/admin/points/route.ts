@@ -78,7 +78,7 @@ export async function PATCH(request: Request) {
   const b = await request.json().catch(() => null);
   const decision = b?.decision === 'approved' || b?.decision === 'rejected' ? b.decision : null;
   if (!Number.isInteger(b?.splitId) || !decision) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-  const r = await decideSplit(clan.id, b.splitId, decision, { userId: session.userId, playerId: session.playerId ?? null });
+  const r = await decideSplit(clan.id, b.splitId, decision, { userId: session.userId });
   if (!r.ok) {
     return r.why === 'own'
       ? NextResponse.json({ error: 'You’re in this split. Another moderator checks it.' }, { status: 403 })

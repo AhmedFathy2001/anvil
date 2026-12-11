@@ -84,11 +84,13 @@ test('only a checked plugin drop with its screenshot skips the moderator', () =>
 });
 
 test('a split counts only with no check needed, or once approved', () => {
-  assert.equal(staffLetsCount(null), true);
-  assert.equal(staffLetsCount(undefined), true);
-  assert.equal(staffLetsCount('approved'), true);
-  assert.equal(staffLetsCount('waiting'), false);
-  assert.equal(staffLetsCount('rejected'), false);
+  assert.equal(staffLetsCount(null, PLUGIN_SPLIT), true);
+  assert.equal(staffLetsCount(undefined, 'manual'), true);
+  assert.equal(staffLetsCount('approved', PLUGIN_SPLIT_UNCHECKED), true);
+  assert.equal(staffLetsCount('waiting', PLUGIN_SPLIT), false);
+  assert.equal(staffLetsCount('rejected', 'manual'), false);
+  // An unchecked source with no check recorded fails closed.
+  assert.equal(staffLetsCount(null, PLUGIN_SPLIT_UNCHECKED), false);
 });
 
 test('gp counts only for a value the site priced', () => {
