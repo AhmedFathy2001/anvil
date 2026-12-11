@@ -11,8 +11,9 @@ import * as THREE from 'three';
 import type { InstanceTemplate } from '../instance';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
-import { css, npcHighlight, type Argb, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
-import { aggroActive, aggroSegments, radiusStrokes, type Segment } from './radius';
+import { css, npcHighlight, type Argb, type PlayerIndicators, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
+import { decorations, nameHeight, nameLayout, sanitizeName, type PlayersTick } from './players';
+import { aggroActive, aggroSegments, instancePoints, radiusStrokes, type Segment } from './radius';
 
 type Ctx2D = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -43,6 +44,8 @@ export interface OverlayWorld {
   loc(id: number): { sizeX: number; sizeY: number } | null;
   /** A line of text in a game font (fonts prefetched), or null: a plain face stands in. */
   text?(font: number, text: string, rgb: number): TextImage | null;
+  /** A friends chat rank (`fc`, FriendsChatRank value) or clan title icon, 11 x 11, or null. */
+  rankIcon?(kind: 'fc' | 'clan', id: number): HTMLCanvasElement | OffscreenCanvas | null;
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */
@@ -50,9 +53,15 @@ export interface OverlayFrame {
   instance: InstanceTemplate | null;
   monsterHp: ReadonlyMap<string, number> | null;
   hud: { name: string; hp: number; max: number } | null;
+  /** Player Indicators' players this tick (recorded while it was on). */
+  players?: PlayersTick | null;
 }
 
 const TILE = 128;
+/** The largest NPC size drawn as such (the cache stores it in a byte; the biggest in game are about 9). */
+const MAX_NPC_SIZE = 32;
+/** GroundMarkerOverlay.MAX_DRAW_DISTANCE. */
+const GROUND_DRAW_DISTANCE = 32;
 const v = new THREE.Vector3();
 
 function project(cam: THREE.Camera, p: THREE.Vector3, w: number, h: number): [number, number] | null {
@@ -212,7 +221,6 @@ export function paintPluginOverlays(
   const { settings: st } = tick;
   c.save();
   c.lineJoin = 'miter';
-  const texts: (() => void)[] = [];
   const me = actors.find((a) => a.key === 'me');
   const meTile: [number, number] | null = me ? (me.trueTile ?? [Math.floor(me.x / TILE), Math.floor(me.y / TILE)]) : null;
   const npcs = actors.filter((a) => a.npcId >= 0 && a.plane === plane);
@@ -238,35 +246,39 @@ export function paintPluginOverlays(
     }
   }
   // Object markers: the tiles the object stands on (its model's hull isn't separable from the map's).
+  // In an instance, a mark is stored at its template tile and drawn wherever the instance copies it.
   if (st.objects) {
     const o = st.objects;
-    for (const m of st.objects.marks) {
-      if (m.plane !== plane) continue;
-      const size = world.loc(m.id);
-      const sx = Math.max(1, Math.min(5, size?.sizeX ?? 1));
-      const sy = Math.max(1, Math.min(5, size?.sizeY ?? 1));
-      const poly = areaPoly(world, cam, w, h, m.x * TILE, m.y * TILE, (m.x + sx) * TILE, (m.y + sy) * TILE, plane);
-      if (!poly) continue;
-      const border = m.border ?? o.colour;
-      const flags = m.flags || o.flags;
-      const fill = m.fill ?? ((flags & 1) !== 0 ? 0x32000000 : ((Math.floor((border >>> 24) / 12) << 24) | (border & 0xffffff)) >>> 0);
-      strokePoly(c, poly, border, fill, o.border * scale);
-    }
-  }
-  // Ground markers: each marked tile, its fill black at the set opacity, its label in its colour.
-  if (st.ground) {
-    const g = st.ground;
-    for (const m of g.marks) {
-      if (m.plane !== plane) continue;
-      const poly = areaPoly(world, cam, w, h, m.x * TILE, m.y * TILE, (m.x + 1) * TILE, (m.y + 1) * TILE, plane);
-      if (!poly) continue;
-      strokePoly(c, poly, m.colour, (g.fillAlpha << 24) >>> 0, g.border * scale);
-      if (m.label) {
-        const at = project(cam, world.worldToScene(m.x * TILE + 64, m.y * TILE + 64, plane), w, h);
-        const text = m.label;
-        if (at) texts.push(() => label(c, world, text, at[0], at[1], m.colour, scale));
+    for (const m of st.objects.marks)
+      for (const [mx, my, mz] of instancePoints(frame.instance, m.x, m.y, m.plane)) {
+        if (mz !== plane) continue;
+        const size = world.loc(m.id);
+        const sx = Math.max(1, Math.min(5, size?.sizeX ?? 1));
+        const sy = Math.max(1, Math.min(5, size?.sizeY ?? 1));
+        const poly = areaPoly(world, cam, w, h, mx * TILE, my * TILE, (mx + sx) * TILE, (my + sy) * TILE, plane);
+        if (!poly) continue;
+        const border = m.border ?? o.colour;
+        const flags = m.flags || o.flags;
+        const fill = m.fill ?? ((flags & 1) !== 0 ? 0x32000000 : ((Math.floor((border >>> 24) / 12) << 24) | (border & 0xffffff)) >>> 0);
+        strokePoly(c, poly, border, fill, o.border * scale);
       }
-    }
+  }
+  // Ground markers (GroundMarkerOverlay): each marked tile within 32 tiles of the player, its fill black
+  // at the set opacity, then its label in its colour (each label right after its tile, as RuneLite does).
+  // Inside an instance the plugin keeps marks per template region: they show wherever the instance
+  // copies their chunk (WorldPoint.toLocalInstance), on the plane the chunk is copied to.
+  if (st.ground && meTile) {
+    const g = st.ground;
+    for (const m of g.marks)
+      for (const [mx, my, mz] of instancePoints(frame.instance, m.x, m.y, m.plane)) {
+        if (mz !== plane || Math.max(Math.abs(mx - meTile[0]), Math.abs(my - meTile[1])) >= GROUND_DRAW_DISTANCE) continue;
+        const poly = areaPoly(world, cam, w, h, mx * TILE, my * TILE, (mx + 1) * TILE, (my + 1) * TILE, plane);
+        if (poly) strokePoly(c, poly, m.colour, (g.fillAlpha << 24) >>> 0, g.border * scale);
+        if (m.label && world.inBounds(mx * TILE + 64, my * TILE + 64)) {
+          const at = project(cam, world.worldToScene(mx * TILE + 64, my * TILE + 64, plane), w, h);
+          if (at) label(c, world, m.label, at[0], at[1], m.colour, scale, st.look.font);
+        }
+      }
   }
   // Tile indicators: under the mouse, where we walk to, where we truly stand.
   if (st.tiles) {
@@ -284,7 +296,8 @@ export function paintPluginOverlays(
       if (!hl || !info || !info.interactable) continue;
       if (n.ignoreDead && isDying(a.npcId, info, a.hpRatio, a.hpScale)) continue;
       if (n.ignorePets && info.follower) continue;
-      const size = Math.max(1, Math.min(5, info.size));
+      // NPCComposition.getSize as is: Zebak is 9 tiles across (bounded only against hostile data).
+      const size = Math.max(1, Math.min(MAX_NPC_SIZE, info.size));
       const half = (size * TILE) / 2;
       const width = n.border * scale;
       const s = hl.styles;
@@ -314,11 +327,13 @@ export function paintPluginOverlays(
         p.y += model.height + 40 / TILE;
         const at = project(cam, p, w, h);
         const name = info.name.replace(/<[^>]*>/g, '');
-        if (at) label(c, world, name, at[0], at[1], hl.colour, scale);
+        if (at) label(c, world, name, at[0], at[1], hl.colour, scale, st.look.font);
       }
     }
   }
-  for (const t of texts) t();
+  // Player Indicators: each player it colours, its tile (PlayerIndicatorsTileOverlay) then its name
+  // and rank icon (PlayerIndicatorsOverlay), in the dynamic overlay font.
+  if (st.players && frame.players) paintPlayers(c, cam, w, h, scale, st.players, frame.players, actors, plane, world, st.look.font);
   // Monster HP: each NPC it follows, its health at its feet (or above its logical height).
   if (st.monsterHp && st.monsterHp.show && frame.monsterHp) {
     const m = st.monsterHp;
@@ -385,7 +400,7 @@ function monsterHpText(c: Ctx2D, world: OverlayWorld, m: MonsterHp, text: string
 const PANEL_BG = 0x9c463d32;
 const HP_GREEN = 0xe6009236;
 const HP_RED = 0xe6660f10;
-/** OverlayRenderer: a TOP_LEFT overlay's corner in the game view. */
+/** OverlayRenderer: a TOP_LEFT overlay's corner in the game view, with nothing stacked above it. */
 const TOP_LEFT: [number, number] = [5, 20];
 /** The RuneScape font's line height (FontMetrics.getHeight) as RuneLite's panels use it. */
 const LINE = 16;
@@ -398,27 +413,34 @@ export interface Opponent {
   max: number | null;
 }
 
+/** Opponent Information's panel size (at least 129 wide; a 16 px bar under the name when a bar was seen). */
+export function opponentPanelSize(o: Opponent, world: Pick<OverlayWorld, 'text'>): { w: number; h: number } {
+  const textW = (t: string) => world.text?.(FONT_REGULAR, t, 0xffffff)?.width ?? t.length * 7;
+  const hasBar = o.ratio >= 0 && o.scale > 0;
+  return { w: Math.max(129, textW(o.name) + 8), h: 2 + LINE + (hasBar ? 2 + 16 : 0) + 2 };
+}
+
 /**
- * Opponent Information's panel (OpponentInfoOverlay): at the view's top-left corner, at least 129 wide,
- * a 2 px border, the name centred, 2 px, then a 16 px bar: green over dark red with the health
- * centred in white. Drawn above the health bars, as RuneLite draws its panels over the scene.
+ * Opponent Information's panel (OpponentInfoOverlay): at least 129 wide, a 2 px border, the name
+ * centred, 2 px, then a 16 px bar: green over dark red with the health centred in white. `at` is its
+ * top-left in the game view's pixels (placed with the other panels, panels.ts; the view's top-left
+ * corner when not given). Drawn above the health bars, as RuneLite draws its panels over the scene.
  */
-export function paintOpponentInfo(c: Ctx2D, scale: number, cfg: OpponentInfo | null, o: Opponent | null, world: OverlayWorld): void {
+export function paintOpponentInfo(c: Ctx2D, scale: number, cfg: OpponentInfo | null, o: Opponent | null, world: OverlayWorld, at: [number, number] = TOP_LEFT, background: Argb = PANEL_BG): void {
   if (!cfg || !cfg.overlay || !o) return;
   const nameImg = world.text?.(FONT_REGULAR, o.name, 0xffffff) ?? null;
   const textW = (t: string) => world.text?.(FONT_REGULAR, t, 0xffffff)?.width ?? t.length * 7;
-  const width = Math.max(129, textW(o.name) + 8);
+  const { w: width, h: height } = opponentPanelSize(o, world);
   const hasBar = o.ratio >= 0 && o.scale > 0;
-  const height = 2 + LINE + (hasBar ? 2 + 16 : 0) + 2;
-  const [x, y] = TOP_LEFT;
+  const [x, y] = at;
   c.save();
   c.imageSmoothingEnabled = false;
   c.scale(scale, scale);
   // BackgroundComponent: the fill, a darker outside stroke, a lighter inside one.
-  c.fillStyle = css(PANEL_BG);
+  c.fillStyle = css(background);
   c.fillRect(x, y, width, height);
   const ch = (v: number, k: number) => Math.min(255, Math.trunc(v * k));
-  const [r, g, b, al] = [(PANEL_BG >> 16) & 0xff, (PANEL_BG >> 8) & 0xff, PANEL_BG & 0xff, PANEL_BG >>> 24];
+  const [r, g, b, al] = [(background >> 16) & 0xff, (background >> 8) & 0xff, background & 0xff, background >>> 24];
   c.lineWidth = 1;
   c.strokeStyle = `rgba(${ch(r, 0.8)},${ch(g, 0.8)},${ch(b, 0.8)},${ch(al, 1.4) / 255})`;
   c.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
@@ -450,4 +472,43 @@ export function paintOpponentInfo(c: Ctx2D, scale: number, cfg: OpponentInfo | n
     text(label, bx + Math.trunc((inner - textW(label)) / 2), by + Math.trunc((16 - LINE) / 2) + LINE);
   }
   c.restore();
+}
+
+/** RuneLite's font heights less descents for its fonts (getHeight - getMaxDescent), by the game font standing in. */
+const TEXT_HEIGHT: Record<number, number> = { 494: 11, 495: 13, 496: 13 };
+
+function paintPlayers(c: Ctx2D, cam: THREE.Camera, w: number, h: number, scale: number, cfg: PlayerIndicators, pt: PlayersTick, actors: readonly OverlayActor[], plane: number, world: OverlayWorld, font: number): void {
+  const me = pt.players.get('me');
+  const shown: { a: OverlayActor; d: NonNullable<ReturnType<typeof decorations>>; name: string }[] = [];
+  for (const a of actors) {
+    if (a.npcId >= 0 || a.plane !== plane) continue;
+    const p = pt.players.get(a.key);
+    const d = p ? decorations(cfg, a.key === 'me', p, me, pt.pvp) : null;
+    if (p && d) shown.push({ a, d, name: sanitizeName(p.name) });
+  }
+  // Player.getCanvasTilePoly: the tile it is drawn on; OverlayUtil.renderPolygon (2 wide, then black at 50).
+  if (cfg.tiles)
+    for (const { a, d } of shown)
+      borderThenFill(c, areaPoly(world, cam, w, h, a.x - TILE / 2, a.y - TILE / 2, a.x + TILE / 2, a.y + TILE / 2, plane), d.colour, 0x32000000, 2 * scale);
+  for (const { a, d, name } of shown) {
+    const model = cfg.names !== 'DISABLED' ? a.model() : null;
+    const z = model ? nameHeight(cfg.names, Math.round(model.height * TILE)) : null;
+    if (!model || z == null || !name) continue;
+    const p = model.feet.clone();
+    p.y += z / TILE;
+    const at = project(cam, p, w, h);
+    if (!at) continue;
+    // The friends chat rank (unranked: no icon, and no clan icon either), else the clan title.
+    const img = d.rank != null ? (d.rank >= 0 ? (world.rankIcon?.('fc', d.rank) ?? null) : null) : d.title != null ? (world.rankIcon?.('clan', d.title) ?? null) : null;
+    const t = world.text?.(font, name, d.colour & 0xffffff) ?? null;
+    const tw = t ? t.width : name.length * 6;
+    const lay = nameLayout(cfg.names, 0, 0, tw, TEXT_HEIGHT[font] ?? 11, img ? [img.width, img.height] : null);
+    c.save();
+    c.imageSmoothingEnabled = false;
+    if (img && lay.icon) c.drawImage(img, Math.round(at[0] + lay.icon[0] * scale), Math.round(at[1] + lay.icon[1] * scale), img.width * scale, img.height * scale);
+    // renderTextLocation draws its colour opaque.
+    if (t) c.drawImage(t.img, Math.round(at[0] + lay.textX * scale), Math.round(at[1] - t.ascent * scale), t.img.width * scale, t.img.height * scale);
+    c.restore();
+    if (!t) label(c, world, name, at[0] + (lay.textX + tw / 2) * scale, at[1], (d.colour | 0xff000000) >>> 0, scale, font);
+  }
 }

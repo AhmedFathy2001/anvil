@@ -9,6 +9,7 @@ import {
   SESSION_RETENTION_MS,
   SESSION_WINDOW_MAX_MS,
   assembleWindow,
+  WINDOW_CHAT_LINES,
   chunkAllowed,
   chunkAreas,
   chunkSummary,
@@ -129,10 +130,48 @@ test('assemble: the window’s first tick carries the interface built up before 
     r.frames.map((f) => f[0]),
     [2200, 2800],
   );
-  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548] });
+  // The chat lines before the window come along (the chatbox showed them); xp stays with its tick.
+  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548], chat: [[0, '', 'hi']] });
   assert.deepEqual(r.frames[1][5], { orbs: [97] });
   assert.deepEqual(r.looks, { me: [0, 1, 2] });
   assert.equal(assembleWindow([a], 5000, 6000), null);
+});
+
+test('assemble: the chatbox starts with the last lines before the window, each once, then the first tick own', () => {
+  const line = (n: number) => [0, '', `line ${n}`];
+  const a: LooseReplay = {
+    v: 1,
+    frames: [
+      [1000, 0, [], [], [], { chat: Array.from({ length: 40 }, (_, i) => line(i)) }],
+      [1600, 0, [], [], [], { chat: [line(40)] }],
+    ],
+  };
+  // b repeats a's last tick (its lines kept once), then more lines before the window and on its first tick.
+  const b: LooseReplay = {
+    v: 1,
+    frames: [
+      [1600, 0, [], [], [], { chat: [line(40)] }],
+      [2200, 0, [], [], [], { chat: Array.from({ length: 15 }, (_, i) => line(41 + i)) }],
+      [2800, 0, [], [], [], { chat: [line(56)] }],
+      [3400, 0, [], [], [], { chat: [line(57)] }],
+    ],
+  };
+  const r = assembleWindow([a, b], 2500, 4000);
+  assert.ok(r);
+  const chat = (r.frames[0][5] as { chat: unknown[][] }).chat;
+  assert.equal(chat.length, WINDOW_CHAT_LINES);
+  assert.deepEqual(chat.at(-1), line(56), "the first tick's own line last");
+  assert.deepEqual(
+    chat.map((l) => l[2]),
+    Array.from({ length: WINDOW_CHAT_LINES }, (_, i) => `line ${57 - WINDOW_CHAT_LINES + i}`),
+    'in order, none twice',
+  );
+  // Later ticks keep only their own.
+  assert.deepEqual(r.frames[1][5], { chat: [line(57)] });
+  // From the first tick: only its own lines. Nothing said before: no chat added.
+  assert.equal((assembleWindow([a], 0, 5000)!.frames[0][5] as { chat: unknown[] }).chat.length, 40);
+  const quiet: LooseReplay = { v: 1, frames: [[1000, 0, [], [], [], { orbs: [99] }], [1600, 0, [], [], [], { orbs: [98] }]] };
+  assert.deepEqual(assembleWindow([quiet], 1500, 5000)!.frames[0][5], { orbs: [98] });
 });
 
 test('assemble: a look key reused for someone else after a tape restart is renamed, its actors pointing at the new name', () => {
@@ -268,6 +307,29 @@ test('kills: only notable NPCs (boss-strong) are session moments; deaths always 
   const all = chunkSummary({ v: 1, frames }, start, { npcName: name });
   assert.ok(typeof all !== 'string');
   assert.equal(all.moments.filter((x) => x[1] === 'kill').length, 2);
+});
+
+test('kills: Chambers of Xeric room bosses count though the cache gives them no strength; their crowd does not', () => {
+  // The game scales CoX NPCs to the party: the cache says combat level 0, 1 hitpoint.
+  const scaled = (name: string) => ({ name, combatLevel: 0, hitpoints: 1 });
+  assert.equal(notableNpc(scaled('Tekton'), 7540), true);
+  assert.equal(notableNpc(scaled('Vasa Nistirio'), 7566), true);
+  assert.equal(notableNpc(scaled('Skeletal Mystic'), 7605), true);
+  assert.equal(notableNpc(scaled('Scavenger beast'), 7548), false);
+  assert.equal(notableNpc(scaled('Ice demon'), 7584), false, 'the frozen Ice demon only thaws');
+  assert.equal(notableNpc(scaled('Ice demon'), 7585), true);
+  // Not by name: a Lizardman shaman in the canyon is a slayer monster, not a room boss.
+  assert.equal(notableNpc({ name: 'Lizardman shaman', combatLevel: 150, hitpoints: 150 }, 6766), false);
+  const start = NOW;
+  const ids: Record<number, string> = { 7540: 'Tekton', 7573: 'Lizardman shaman', 7548: 'Scavenger beast', 7584: 'Ice demon' };
+  const keys = Object.keys(ids).map(Number);
+  const tick = (ms: number, hp: number) => [ms, 0, [actor('me', -1), ...keys.map((id) => actor(`n${id}`, id, hp))], [], []];
+  const info = (id: number) => (ids[id] ? scaled(ids[id]) : null);
+  const s = chunkSummary({ v: 1, frames: [tick(start + 600, 20), tick(start + 1200, 0)] }, start, { npcName: (id) => info(id)?.name ?? null, npcInfo: info });
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]).sort(), ['Lizardman shaman went down', 'Tekton went down']);
+  // Chunks read before this rule are read again.
+  assert.ok(MOMENTS_VERSION >= 5);
 });
 
 test('raid mode: the ToA level its own interface shows names the session (Entry, Normal, Expert)', () => {

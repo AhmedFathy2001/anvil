@@ -15,6 +15,9 @@ interface RoleSelectProps {
   allowNone?: boolean;
   ariaLabel?: string;
   className?: string;
+  /** Choices listed above the roles (e.g. "Nobody", "@Members"); may depend on the loaded roles. */
+  leadingOptions?: SelectOption[] | ((roles: GuildRole[]) => SelectOption[]);
+  disabled?: boolean;
 }
 
 // Sentinel option value — picking it opens the inline "create a role" form instead of selecting.
@@ -31,6 +34,8 @@ export default function RoleSelect({
   allowNone = true,
   ariaLabel,
   className,
+  leadingOptions,
+  disabled,
 }: RoleSelectProps) {
   const [roles, setRoles] = useState<GuildRole[] | null>(null);
   const [creating, setCreating] = useState(false);
@@ -148,8 +153,11 @@ export default function RoleSelect({
     );
   }
 
+  const leading = typeof leadingOptions === 'function' ? leadingOptions(roles) : (leadingOptions ?? []);
+
   // No roles to list (bot not connected) — keep manual ID entry working, plus a create shortcut.
-  if (roles.length === 0) {
+  // A picker with its own fixed choices keeps those instead of a bare ID box.
+  if (roles.length === 0 && !leading.length) {
     return (
       <div className={className}>
         <Input
@@ -166,7 +174,8 @@ export default function RoleSelect({
   }
 
   const options: SelectOption[] = [
-    ...(allowNone ? [{ value: '', label: noneLabel }] : []),
+    ...leading,
+    ...(allowNone && !leading.length ? [{ value: '', label: noneLabel }] : []),
     ...roles.map((r) => ({
       value: r.id,
       label: `@${r.name}`,
@@ -191,6 +200,7 @@ export default function RoleSelect({
       placeholder={placeholder}
       ariaLabel={ariaLabel}
       className={className}
+      disabled={disabled}
     />
   );
 }

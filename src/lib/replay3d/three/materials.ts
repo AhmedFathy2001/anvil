@@ -175,6 +175,14 @@ export interface SceneMaterials {
   decal: THREE.ShaderMaterial;
   decalAlpha: THREE.ShaderMaterial;
   /**
+   * Locs drawn apart from the map (ones that come and go, animated ones): like `opaque` and `alpha`,
+   * pulled a little towards the camera. The client paints a tile's locs after its floor, so a pressure
+   * plate or glyph lying flat on the floor shows over it; drawn level with the floor here, it would
+   * fight the floor for the same pixels.
+   */
+  locOpaque: THREE.ShaderMaterial;
+  locAlpha: THREE.ShaderMaterial;
+  /**
    * Actors (players, NPCs, spot animations): the client draws only the faces that face the camera,
    * so the insides of armour and the backs of capes don't show through each other.
    */
@@ -228,9 +236,18 @@ export function sceneMaterials(textures: TextureArray): SceneMaterials {
     alpha: make(true, false),
     decal: make(false, false, true),
     decalAlpha: make(true, false, true),
+    locOpaque: overFloor(make(false, false)),
+    locAlpha: overFloor(make(true, false)),
     actorOpaque: make(false, true),
     actorAlpha: make(true, true),
   };
+}
+
+function overFloor(m: THREE.ShaderMaterial): THREE.ShaderMaterial {
+  m.polygonOffset = true;
+  m.polygonOffsetFactor = -1;
+  m.polygonOffsetUnits = -4;
+  return m;
 }
 
 /** The stencil bit actors set where they are drawn (floor decorations skip those pixels). */

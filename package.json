@@ -80,6 +80,7 @@
     "test:eventdiscordinventory": "npx tsx --test tests/event-discord-inventory.test.ts tests/event-discord-inventory-db.test.ts",
     "test:commandguide": "npx tsx --test tests/discord-command-guide.test.ts",
     "test:commandsync": "npx tsx --test tests/discord-command-sync.test.ts",
+    "test:activity": "npx tsx --test tests/discord-activity.test.ts",
     "test:eventimage": "npx tsx --test tests/event-image.test.ts",
     "test:tilelibrary": "npx tsx --test tests/tile-library-scope.test.ts",
     "test:tileclaims": "npx tsx --test tests/tile-claims.test.ts",
@@ -280,6 +281,7 @@
     "test:studio": "npx tsx --test --test-concurrency=4 tests/replay-studio*.test.ts"
   },
   "dependencies": {
+    "@discord/embedded-app-sdk": "^2.5.0",
     "archiver": "^5.3.2",
     "aws4fetch": "^1.0.20",
     "drizzle-orm": "^0.45.4",

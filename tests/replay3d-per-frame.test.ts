@@ -23,8 +23,9 @@ test('others between ticks: placed where the client drew them, the simulation wh
   assert.deepEqual(n4.map((s) => [s.t, s.x]), [[0, 1000], [200, 1080], [300, 1160], [600, 1240]]);
   assert.equal(ownAt(n4, 250)!.x, 1120);
   assert.equal(ownAt(n4, 250)!.pose, 819);
-  // Past the last sample by more than a few frames: back to the simulation.
-  assert.equal(ownAt(n4, 500), null);
+  // On to the tick's own spot (taken as drawn), straight; past the last of them, back to the simulation.
+  assert.ok(Math.abs(ownAt(n4, 500)!.x - (1160 + (80 * 200) / 300)) < 1e-9);
+  assert.equal(ownAt(n4, 700), null);
 });
 
 test('others: bad indexes, the player and samples far from the tick are dropped', () => {

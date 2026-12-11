@@ -161,3 +161,106 @@ test('cursor art: gold arrow by default, picked style, weapon icon', () => {
   assert.deepEqual([...w.data.slice(0, 4)], [255, 0, 0, 255]);
   assert.equal(cursorSurface('EQUIPPED_WEAPON'), gold);
 });
+
+// ── RuneLite's panels, info boxes, mouse tooltips (overlays/panels.ts, tooltip.ts) ──────────────────
+
+import { infoBoxImageSize, infoBoxLayout, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH } from '../src/lib/replay3d/overlays/panels.ts';
+import { mouseTooltipText, tooltipBox } from '../src/lib/replay3d/overlays/tooltip.ts';
+import { awtColour, parseInfoBoxes, partsBounds, runeLiteLook } from '../src/lib/replay3d/overlays/parse.ts';
+import { instancePoints } from '../src/lib/replay3d/overlays/radius.ts';
+
+test('ground markers: a template tile lands where its chunk sits in the instance', () => {
+  // Chunk (tx 3200, ty 3200) plane 0, unrotated, placed at the instance's first chunk.
+  const packed = ((3200 / 8) << 14) | ((3200 / 8) << 3);
+  const chunks = [Array.from({ length: 169 }, (_, i) => (i === 0 ? packed : -1)), [], [], []];
+  const t = { baseX: 6400, baseY: 6400, chunks };
+  assert.deepEqual(instancePoints(t as never, 3203, 3205, 0), [[6403, 6405, 0]]);
+  assert.deepEqual(instancePoints(t as never, 3203, 3205, 1), []);
+  assert.deepEqual(instancePoints(null, 3203, 3205, 1), [[3203, 3205, 1]]);
+});
+
+test('RuneLite look: defaults and the stored places', () => {
+  const d = runeLiteLook(new Map());
+  assert.equal(d.infoBoxSize, 35);
+  assert.equal(d.infoBoxVertical, false);
+  assert.equal(d.background, 0x9c463d32);
+  const m = runeLiteLook(new Map([
+    ['runelite.infoBoxSize', '28'],
+    ['runelite.infoBoxVertical', 'true'],
+    ['runelite.InfoBoxOverlay_preferredLocation', '100:200'],
+    ['runelite.OpponentInfoOverlay_preferredPosition', 'TOP_RIGHT'],
+  ]));
+  assert.equal(m.infoBoxSize, 28);
+  assert.equal(m.infoBoxVertical, true);
+  assert.deepEqual(m.places.get('InfoBoxOverlay')?.location, [100, 200]);
+  assert.equal(m.places.get('OpponentInfoOverlay')?.position, 'TOP_RIGHT');
+});
+
+test('info boxes: parsed as shown, never more than 30, colours from Color.toString', () => {
+  assert.equal(awtColour('java.awt.Color[r=255,g=0,b=0]'), 0xffff0000);
+  assert.equal(awtColour('null'), 0xffffffff);
+  const b = parseInfoBoxes([['Timers.TimerTimer', '1:56', 'java.awt.Color[r=255,g=255,b=255]', '-12345'], ['bad'], ['X', 'old', 'null', 'tooltip', '7']]);
+  assert.equal(b.length, 2);
+  assert.deepEqual(b[0], { name: 'Timers.TimerTimer', text: '1:56', colour: 0xffffffff, image: '-12345' });
+  assert.equal(b[1].image, '7');
+  assert.equal(parseInfoBoxes(Array.from({ length: 50 }, () => ['a', '', 'null', '1'])).length, 30);
+});
+
+test('info box panel: wraps after four, gap 1, the preferred size', () => {
+  const h = infoBoxLayout(6, 35, false, null);
+  assert.deepEqual(h.at.slice(0, 5), [[0, 0], [36, 0], [72, 0], [108, 0], [0, 36]]);
+  assert.equal(h.w, 143);
+  assert.equal(h.h, 71);
+  const v = infoBoxLayout(5, 35, true, null);
+  assert.deepEqual(v.at[4], [36, 0]);
+  assert.equal(v.h, 143);
+  assert.deepEqual(infoBoxLayout(0, 35, false, null), { at: [], w: 0, h: 0 });
+  assert.deepEqual(infoBoxImageSize(20, 30, 35), [20, 30]);
+  assert.deepEqual(infoBoxImageSize(70, 35, 35), [35, 17]);
+});
+
+test('panels: top left stacks under the raid hud, then opponent, then info boxes', () => {
+  assert.deepEqual(partsBounds([[0, 10, 29, 100, 20], [1, 12, 120, 50, 14], [9, 0, 0, 999, 999]]), { x: 10, y: 29, w: 100, h: 105 });
+  const vp = { x: 0, y: 0, w: 765, h: 503 };
+  const overlays = [
+    { name: 'InfoBoxOverlay', position: 'TOP_LEFT' as const, priority: PRIORITY_DEFAULT, w: 71, h: 35 },
+    { name: 'OpponentInfoOverlay', position: 'TOP_LEFT' as const, priority: PRIORITY_HIGH, w: 129, h: 38 },
+  ];
+  const [box, opp] = placeOverlays(vp, [765, 503], true, [{ x: 5, y: 29, w: 120, h: 105 }], overlays, new Map());
+  assert.deepEqual(opp, [5, 136]);
+  assert.deepEqual(box, [5, 176]);
+  // Nothing above: the corner itself; a dragged overlay stays put and moves nothing.
+  const [b2, o2] = placeOverlays(vp, [765, 503], true, [], overlays, new Map([['OpponentInfoOverlay', { position: null, location: [300, 40] as [number, number], size: null }]]));
+  assert.deepEqual(o2, [300, 40]);
+  assert.deepEqual(b2, [5, 20]);
+});
+
+test('mouse tooltips: the top entry, not walking or cancelling, kept on the canvas', () => {
+  const m = { ui: true, chatbox: true, spellbook: true };
+  assert.equal(mouseTooltipText(m, ['Attack', '<col=ffff00>Kephri</col>'], false), 'Attack <col=ffff00>Kephri</col>');
+  assert.equal(mouseTooltipText(m, ['Walk here', ''], false), null);
+  assert.equal(mouseTooltipText(m, ['Attack', 'Kephri'], true), null);
+  assert.equal(mouseTooltipText(null, ['Attack', 'Kephri'], false), null);
+  assert.equal(mouseTooltipText(m, ['Move', 'Sliding piece'], false), null);
+  assert.deepEqual(tooltipBox(100, 1, 300, 100, [765, 503], false), { x: 300, y: 124, w: 108, h: 20 });
+  assert.equal(tooltipBox(100, 1, 700, 100, [765, 503], false).x, 657);
+  assert.equal(tooltipBox(100, 1, 300, 100, [765, 503], true).y, 78);
+});
+
+import { brighter, regenTimeline } from '../src/lib/replay3d/overlays/regen.ts';
+
+test('regeneration meter: counts from the first point regained, hidden when full', () => {
+  const o = (hp: number, spec = 100) => ({ hp, maxHp: 99, prayer: 1, maxPrayer: 1, run: 100, spec });
+  const orbs = [o(50), o(50), o(51), o(51), o(51), o(40), o(99), o(98, 80), o(98, 90), o(98, 90)];
+  const r = regenTimeline(orbs, orbs.map(() => 0));
+  assert.equal(r[1].hp, null);
+  assert.equal(r[2].hp, 0);
+  assert.equal(r[4].hp, 0.02);
+  assert.equal(r[5].hp, 0.03); // a hit doesn't restart the count
+  assert.equal(r[6].hp, null); // full
+  assert.equal(r[8].spec, 0);
+  assert.equal(r[9].spec, 0.02);
+  // Rapid Heal halves the wait.
+  assert.equal(regenTimeline(orbs, orbs.map(() => 1 << 9))[4].hp, 0.04);
+  assert.equal(brighter(0x9b0703), 0xdd0a04);
+});

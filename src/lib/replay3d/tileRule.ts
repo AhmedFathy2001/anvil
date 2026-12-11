@@ -48,9 +48,14 @@ export function tileHiddenActors(actors: Iterable<TileActor>, npc: (id: number) 
   const taken = new Set<number>();
   const hidden = new Set<string>();
   for (const a of [...me, ...npcFirst, ...players, ...npcs]) {
-    if ((a.x & 127) !== 64 || (a.y & 127) !== 64) continue;
+    // The client's positions are whole 1/128 tile units; ours come through blending (frame samples, a tick's
+    // path) and may sit a hair off one (698431.9999999999). Rounded, an actor standing still stays on its
+    // tile's centre every frame instead of flickering in and out of it.
+    const x = Math.round(a.x);
+    const y = Math.round(a.y);
+    if ((x & 127) !== 64 || (y & 127) !== 64) continue;
     if (a.npcId >= 0 && (npc(a.npcId)?.size ?? 1) !== 1) continue;
-    const tile = (a.x >> 7) * 65536 + (a.y >> 7);
+    const tile = (x >> 7) * 65536 + (y >> 7);
     if (taken.has(tile)) hidden.add(a.key);
     else taken.add(tile);
   }

@@ -99,6 +99,15 @@ RuneLite's `WorldView.getInstanceTemplateChunks` and turns tiles within a chunk 
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2017, Adam <Adam@sigterm.info> (same text as above, with
   that copyright line)
 
+## 3D replay viewer: minimap dots
+
+`minimapSpot` in `src/lib/replay3d/hud/modern.ts` places minimap dots with the integer sums of RuneLite's
+`Perspective.localToMinimap` (distance scaled to the zoom and cut to whole pixels, then turned in 16.16).
+
+- **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-api/src/main/java/net/runelite/api/Perspective.java`
+- **Licence:** BSD-2-Clause, Copyright (c) 2017, Adam <Adam@sigterm.info> (same text as above, with
+  that copyright line)
+
 ## 3D replay viewer: plugin overlays and health bars
 
 `src/lib/replay3d/overlays/` draws RuneLite's plugin overlays the way the plugins do, with logic ported
@@ -109,11 +118,24 @@ from their sources:
 - `health.ts`: the health bar config decoder (`HealthBarLoader`), Opponent Information's panel and
   hitpoints text (`OpponentInfoOverlay`, `OpponentInfoPlugin`).
 - `radius.ts`: NPC Aggression Timer's lines (`NpcAggroAreaPlugin`, `NpcAggroAreaOverlay`).
+- `paint.ts`: Ground Markers' tiles and labels (`GroundMarkerOverlay`), placed through an instance as
+  `WorldPoint.toLocalInstance` places them.
+- `panels.ts`: the corner stacking of `OverlayRenderer` and `OverlayUtil` (snap corners, priorities,
+  padding, `WidgetOverlay`'s game interfaces), the info boxes (`InfoBoxOverlay`, `InfoBoxManager`,
+  `ui/overlay/components/InfoBoxComponent`, `PanelComponent`, `BackgroundComponent`).
+- `regen.ts`: Regeneration Meter's arcs (`RegenMeterPlugin`, `RegenMeterOverlay`).
+- `tooltip.ts`: Mouse Tooltips (`MouseHighlightOverlay`) drawn as `TooltipOverlay` and `TooltipComponent` draw them.
+- `players.ts`: Player Indicators' colours, names, rank icons, tiles and minimap names (`PlayerIndicatorsService`,
+  `PlayerIndicatorsOverlay`, `PlayerIndicatorsTileOverlay`, `PlayerIndicatorsMinimapOverlay`), the rank icons as
+  `ChatIconManager` and `ImageUtil` make them, and the enum reader of `EnumLoader`.
 - **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
   (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
-  `plugins/npcunaggroarea`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/HealthBarLoader.java`
+  `plugins/npcunaggroarea`, `plugins/groundmarkers`, `plugins/mousehighlight`, `plugins/regenmeter`,
+  `plugins/playerindicators`, `game/ChatIconManager.java`, `util/ImageUtil.java`, `ui/overlay`,
+  `ui/overlay/infobox`, `ui/overlay/tooltip`, `ui/overlay/components`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/` (`HealthBarLoader.java`, `EnumLoader.java`)
 - **Licence:** BSD-2-Clause, Copyright (c) 2016-2018, Adam <Adam@sigterm.info>; (c) 2018, Jordan Atwood;
-  (c) 2018-2021, Woox; (c) 2020, Trevor; (c) 2022, Jordan Atwood (same text as above, with those
+  (c) 2018-2021, Woox; (c) 2020, Trevor; (c) 2022, Jordan Atwood; (c) 2018, Kamiel; (c) 2018, Tomas Slusny;
+  (c) 2019, Jordan Atwood (same text as above, with those
   copyright lines)
 
 `radius.ts` also ports the marker squares and their colours from the Radius Markers plugin on the

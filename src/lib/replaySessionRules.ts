@@ -52,11 +52,27 @@ export const NOTABLE_NPC_LEVEL = 200;
 export const NOTABLE_NPC_HITPOINTS = 400;
 
 /**
+ * Chambers of Xeric's room bosses (normal and Challenge Mode use the same NPCs). The game scales them
+ * to the party, so the cache gives them no combat level and 1 hitpoint and the strength test above
+ * would drop them all: Vanguards, Vespula and her Abyssal portal (the kill that clears the room),
+ * Tekton (and enraged), Great Olm and his claws, Deathly ranger and mage, Muttadile (small and big),
+ * Vasa Nistirio, Guardians, Lizardman shamans, Ice demon and Skeletal Mystics. Their rooms' crowd
+ * (scavengers, Vasa's crystals, shaman spawn, Vespula's grubs and soldiers) stays off, as ToA's
+ * baboons and scarabs do. 7584, the frozen Ice demon, is left out: its bar empties as it thaws.
+ */
+export const COX_ROOM_BOSSES: ReadonlySet<number> = new Set([
+  7525, 7526, 7527, 7528, 7529, 7530, 7531, 7532, 7533, 7540, 7541, 7542, 7543, 7544, 7545, 7550, 7551, 7552, 7553, 7554, 7555, 7559,
+  7560, 7561, 7562, 7563, 7566, 7567, 7569, 7570, 7571, 7572, 7573, 7574, 7585, 7604, 7605, 7606,
+]);
+
+/**
  * Whether an NPC's fall is worth a session moment: a boss or something as strong, not the dozens of
  * monsters a raid room or a slayer task brings down a minute (those stay on the studio's Kills filter).
- * An NPC the cache can't tell about counts (better a moment too many than a boss missed).
+ * A raid room boss the cache can't measure counts (COX_ROOM_BOSSES, by NPC id); so does an NPC the
+ * cache can't tell about at all (better a moment too many than a boss missed).
  */
-export function notableNpc(info: NpcInfo | null | undefined): boolean {
+export function notableNpc(info: NpcInfo | null | undefined, id?: number | null): boolean {
+  if (id != null && COX_ROOM_BOSSES.has(id)) return true;
   if (!info) return true;
   return info.combatLevel >= NOTABLE_NPC_LEVEL || info.hitpoints >= NOTABLE_NPC_HITPOINTS;
 }
@@ -224,10 +240,12 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
 
 /**
  * How a chunk's moments were read: 2 joins every death signal (lib/studio/deaths) and names who fell;
- * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel).
+ * 3 keeps NPC kills only for notable NPCs (notableNpc); 4 adds the raid mark (chunkToaLevel); 5 keeps
+ * Chambers of Xeric's room bosses (COX_ROOM_BOSSES) and calls only clan members clanmates, not the
+ * clan channel's guests (lib/studio/deaths).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 4;
+export const MOMENTS_VERSION = 5;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -257,7 +275,7 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
   // A death already showing on the first tick was marked by the chunk before.
   for (const e of replayEvents(r.frames, { npcName: opts.npcName, countOpening: false })) {
     const keep =
-      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc)))) ||
+      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc), e.npc))) ||
       e.kind === 'death' ||
       e.kind === 'drop' ||
       e.kind === 'level' ||
@@ -288,8 +306,11 @@ export function clampWindow(from: number, to: number, durationMs: number): { fro
   return t > f ? { from: f, to: t } : null;
 }
 
-/** HUD entries that belong to their own tick only, never carried into a keyframe. */
+/** HUD entries that belong to their own tick only, never carried into a keyframe (chat: only its last lines, below). */
 const TRANSIENT = ['xp', 'chat', 'click', 'mv', 'gfx', 'af', 'sc', 'snd'];
+
+/** Chat lines carried into a window's first tick: what the chatbox held then (the viewer keeps as many). */
+export const WINDOW_CHAT_LINES = 50;
 
 const plainObj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 
@@ -306,6 +327,9 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
   const frames: unknown[][] = [];
   const looks: Record<string, unknown> = {};
   let hud: Record<string, unknown> = {};
+  // The chat lines seen before the window (each tick carries only its new ones), the last few kept.
+  let chat: unknown[] = [];
+  let chatAt = -Infinity;
   let last = -Infinity;
   for (const c of chunks) {
     if (!Array.isArray(c.frames)) continue;
@@ -316,6 +340,11 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       const ui = plainObj(f[5]);
       if (ms < fromMs || ms <= last) {
         if (ui) hud = { ...hud, ...ui };
+        // Before the window (a tick two chunks both hold adds its lines once).
+        if (ms < fromMs && ms > chatAt) {
+          chatAt = ms;
+          if (Array.isArray(ui?.chat)) chat = [...chat, ...ui.chat].slice(-WINDOW_CHAT_LINES);
+        }
         continue;
       }
       if (ms > toMs) break;
@@ -357,6 +386,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
         for (const k of TRANSIENT) delete state[k];
         while (g.length < 6) g.push(null);
         g[5] = { ...state, ...(ui ?? {}) };
+        // The chatbox as it stood: the lines before the window, then the first tick's own.
+        if (chat.length) (g[5] as Record<string, unknown>).chat = [...chat, ...(Array.isArray(ui?.chat) ? ui.chat : [])].slice(-WINDOW_CHAT_LINES);
       }
       frames.push(g);
       last = ms;

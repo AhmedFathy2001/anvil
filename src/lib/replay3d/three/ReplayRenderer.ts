@@ -25,13 +25,23 @@ import type { BuiltScene } from './sceneMesh';
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
+let webgl2: boolean | null = null;
+
+/**
+ * Whether the browser draws WebGL2. Asked once a page: each ask makes a drawing context, which costs
+ * a GPU process round trip and is never given back (a session page asks once per stretch).
+ */
 export function webgl2Supported(): boolean {
   if (typeof document === 'undefined') return false;
+  if (webgl2 !== null) return webgl2;
   try {
-    return !!document.createElement('canvas').getContext('webgl2');
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    webgl2 = !!gl;
   } catch {
-    return false;
+    webgl2 = false;
   }
+  return webgl2;
 }
 
 /** Lit model → an Object3D holding its opaque and see-through meshes, centred on the model origin. */
@@ -52,15 +62,16 @@ export function livePixelRatio(): number {
   return Math.min(typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, LIVE_PIXEL_RATIO_MAX);
 }
 
-export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>): THREE.Group {
+/** `loc`: a loc drawn apart from the map (contoured to the ground, drawn over the floor it lies on). */
+export function modelObject(model: Model, textures: TextureLoader, tex: TextureArray, mats: ReturnType<typeof sceneMaterials>, loc = false): THREE.Group {
   const pair = newPair();
-  addModel(pair, model, textures, tex.layerOf);
+  addModel(pair, model, textures, tex.layerOf, 0, 0, 0, loc);
   const g = new THREE.Group();
   const opaque = pair.opaque.build();
   const alpha = pair.alpha.build();
-  if (opaque) g.add(new THREE.Mesh(opaque, mats.opaque));
+  if (opaque) g.add(new THREE.Mesh(opaque, loc ? mats.locOpaque : mats.opaque));
   if (alpha) {
-    const m = new THREE.Mesh(alpha, mats.alpha);
+    const m = new THREE.Mesh(alpha, loc ? mats.locAlpha : mats.alpha);
     m.renderOrder = 1;
     g.add(m);
   }
@@ -158,7 +169,7 @@ export class ReplayRenderer {
     for (const c of built.chunks) {
       // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
-      g.userData.chunk = { x: c.centerX, z: -c.centerY };
+      g.userData.chunk = { x: c.centerX, z: -c.centerY, level: c.level };
       if (c.opaque) {
         const m = new THREE.Mesh(c.opaque, this.mats.opaque);
         m.renderOrder = RENDER_ORDER_MAP;
@@ -188,15 +199,33 @@ export class ReplayRenderer {
     return { textures: this.textures, tex: this.tex, mats: this.mats };
   }
 
+  /** Where a ray (scene units) first meets the map's ground, walls and objects; null if it misses. */
+  groundHit(origin: THREE.Vector3, direction: THREE.Vector3): THREE.Vector3 | null {
+    const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, 400);
+    const hit = ray.intersectObject(this.mapGroup, true).find((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
+    return hit ? hit.point.clone() : null;
+  }
+
+  /** Whether the map's ground, walls or objects stand between two points (scene units): a camera there would not see the first. */
+  blocked(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
+    const o = new THREE.Vector3(from.x, from.y, from.z);
+    const d = new THREE.Vector3(to.x - from.x, to.y - from.y, to.z - from.z);
+    const len = d.length();
+    if (len < 0.5) return false;
+    // A little short of the camera (it may stand right on a wall's face) and clear of the subject's own spot.
+    const ray = new THREE.Raycaster(o, d.normalize(), 0.4, len + 0.3);
+    return ray.intersectObject(this.mapGroup, true).some((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
+  }
+
   /** The built map (scene heights, bounds). */
   get builtMap(): BuiltScene | null {
     return this.map;
   }
 
-  /** A model as a standalone object with the map's own materials (locs that come and go). */
-  modelGroup(model: Model): THREE.Group | null {
+  /** A model as a standalone object with the map's own materials (`loc`: a loc drawn apart from the map). */
+  modelGroup(model: Model, loc = false): THREE.Group | null {
     if (!this.tex || !this.mats || !this.textures) return null;
-    return modelObject(model, this.textures, this.tex, this.mats);
+    return modelObject(model, this.textures, this.tex, this.mats, loc);
   }
 
   /** The decoded scene and where it lies, once set (for the HUD's minimap). */

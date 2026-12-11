@@ -8,6 +8,7 @@
  * and number is checked and capped. Pure.
  */
 
+import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
@@ -155,6 +156,82 @@ export interface PluginSettings {
   opponent: OpponentInfo | null;
   /** The hub plugin Monster HP Percentage (group "MonsterHP"). */
   monsterHp: MonsterHp | null;
+  /** RuneLite's own settings (group "runelite"): fonts, info boxes, tooltips, overlays the player moved. Defaults when not recorded. */
+  look: RuneLiteLook;
+  /** Mouse Tooltips (group "mousehighlight"). */
+  mouse: MouseTooltips | null;
+  /** Regeneration Meter. */
+  regen: RegenMeter | null;
+  /** Interact Highlight (group "interacthighlight"). */
+  interact: InteractHighlight | null;
+  /** Player Indicators (group "playerindicators"). */
+  players: PlayerIndicators | null;
+}
+
+/** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
+export type HighlightSetting = 'DISABLED' | 'ENABLED' | 'PVP';
+/** Player Indicators' PlayerNameLocation. */
+export type PlayerNameLocation = 'DISABLED' | 'ABOVE_HEAD' | 'MODEL_CENTER' | 'MODEL_RIGHT';
+
+/** Player Indicators (PlayerIndicatorsConfig): who is highlighted in which colour, and how. */
+export interface PlayerIndicators {
+  own: [HighlightSetting, Argb];
+  party: [HighlightSetting, Argb];
+  friends: [HighlightSetting, Argb];
+  friendsChat: [HighlightSetting, Argb];
+  team: [HighlightSetting, Argb];
+  clan: [HighlightSetting, Argb];
+  others: [HighlightSetting, Argb];
+  tiles: boolean;
+  names: PlayerNameLocation;
+  minimapNames: boolean;
+  friendsChatRanks: boolean;
+  clanRanks: boolean;
+}
+
+/** RuneLite's FontType as the game font standing in for it: RuneScape Small, RuneScape (plain) and RuneScape Bold. */
+export const FONT_TYPES = { SMALL: 494, REGULAR: 495, BOLD: 496 } as const;
+export type OverlaySnap = 'TOP_LEFT' | 'TOP_CENTER' | 'TOP_RIGHT' | 'BOTTOM_LEFT' | 'BOTTOM_RIGHT' | 'ABOVE_CHATBOX_RIGHT' | 'CANVAS_TOP_RIGHT';
+const SNAPS: readonly OverlaySnap[] = ['TOP_LEFT', 'TOP_CENTER', 'TOP_RIGHT', 'BOTTOM_LEFT', 'BOTTOM_RIGHT', 'ABOVE_CHATBOX_RIGHT', 'CANVAS_TOP_RIGHT'];
+
+/** Where the player put an overlay (OverlayManager's "<name>_preferred..." keys). */
+export interface OverlayPlace {
+  position: OverlaySnap | null;
+  location: [number, number] | null;
+  size: [number, number] | null;
+}
+
+export interface RuneLiteLook {
+  /** The dynamic overlays' font (scene text: markers' labels, names), as a game font id. */
+  font: number;
+  tooltipFont: number;
+  infoBoxFont: number;
+  /** Tooltips above the cursor rather than under it. */
+  tooltipAbove: boolean;
+  infoBoxVertical: boolean;
+  infoBoxSize: number;
+  infoBoxOutline: boolean;
+  /** Panels' background (overlayBackgroundColor). */
+  background: Argb;
+  /** Overlays the player moved, by overlay name. */
+  places: ReadonlyMap<string, OverlayPlace>;
+}
+
+export interface MouseTooltips {
+  ui: boolean;
+  chatbox: boolean;
+  spellbook: boolean;
+}
+
+export interface InteractHighlight {
+  npcHover: boolean;
+  npcInteract: boolean;
+  hover: Argb;
+  attackHover: Argb;
+  interact: Argb;
+  attack: Argb;
+  border: number;
+  feather: number;
 }
 
 export const ATTACK_TYPES = ['MELEE', 'HALBERD', 'MAGIC', 'RANGED'] as const;
@@ -264,6 +341,11 @@ export const NO_PLUGINS: PluginSettings = {
   aggro: null,
   opponent: null,
   monsterHp: null,
+  look: { font: 494, tooltipFont: 494, infoBoxFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
+  mouse: null,
+  regen: null,
+  interact: null,
+  players: null,
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -536,6 +618,16 @@ export function barAnchor(v: string | undefined): StatusBars['anchor'] {
   return { x, y, w, widget };
 }
 
+function regenMeter(m: Map<string, string>): PluginSettings['regen'] {
+  if (!m.has('regenmeter')) return null;
+  const g = (k: string) => m.get(`regenmeter.${k}`);
+  return {
+    hitpoints: bool(g('showHitpoints'), true),
+    special: bool(g('showSpecial'), true),
+    always: bool(g('showWhenNoChange'), false),
+  };
+}
+
 function statusBars(m: Map<string, string>): StatusBars | null {
   if (!m.has('statusbars')) return null;
   const g = (k: string) => m.get(`statusbars.${k}`);
@@ -571,6 +663,97 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     aggro: aggroArea(m),
     opponent: opponentInfo(m),
     monsterHp: monsterHp(m),
+    look: runeLiteLook(m),
+    mouse: mouseTooltips(m),
+    regen: regenMeter(m),
+    interact: interactHighlight(m),
+    players: playerIndicators(m),
+  };
+}
+
+const HIGHLIGHTS: readonly HighlightSetting[] = ['DISABLED', 'ENABLED', 'PVP'];
+const NAME_PLACES: readonly PlayerNameLocation[] = ['DISABLED', 'ABOVE_HEAD', 'MODEL_CENTER', 'MODEL_RIGHT'];
+
+/** Player Indicators: its settings, RuneLite's defaults for any not stored. */
+function playerIndicators(m: Map<string, string>): PlayerIndicators | null {
+  if (!m.has('playerindicators')) return null;
+  const g = (k: string) => m.get(`playerindicators.${k}`);
+  const hs = (k: string, d: HighlightSetting): HighlightSetting => (HIGHLIGHTS as readonly string[]).includes(g(k) ?? '') ? (g(k) as HighlightSetting) : d;
+  const place = g('playerNamePosition');
+  return {
+    own: [hs('highlightSelf', 'DISABLED'), colourOr(g('ownNameColor'), argb(255, 0, 184, 212))],
+    party: [hs('highlightPartyMembers', 'ENABLED'), colourOr(g('partyMemberNameColor'), argb(255, 234, 123, 91))],
+    friends: [hs('highlightFriends', 'ENABLED'), colourOr(g('friendNameColor'), argb(255, 0, 200, 83))],
+    friendsChat: [hs('highlightFriendsChat', 'ENABLED'), colourOr(g('clanMemberColor'), argb(255, 170, 0, 255))],
+    team: [hs('highlightTeamMembers', 'ENABLED'), colourOr(g('teamMemberColor'), argb(255, 19, 110, 247))],
+    clan: [hs('highlightClanMembers', 'ENABLED'), colourOr(g('clanChatMemberColor'), argb(255, 36, 15, 171))],
+    others: [hs('highlightOthers', 'DISABLED'), colourOr(g('nonClanMemberColor'), argb(255, 255, 0, 0))],
+    tiles: bool(g('drawPlayerTiles'), false),
+    names: (NAME_PLACES as readonly string[]).includes(place ?? '') ? (place as PlayerNameLocation) : 'ABOVE_HEAD',
+    minimapNames: bool(g('drawMinimapNames'), false),
+    friendsChatRanks: bool(g('clanMenuIcons'), true),
+    clanRanks: bool(g('clanchatMenuIcons'), true),
+  };
+}
+
+const MAX_PLACES = 200;
+
+/** A stored "x:y" (Point) or "WxH" (Dimension). */
+function pair(v: string | undefined, sep: string): [number, number] | null {
+  const p = v?.split(sep);
+  if (!p || p.length !== 2 || !p.every((x) => /^-?\d{1,5}$/.test(x.trim()))) return null;
+  return [Number(p[0]), Number(p[1])];
+}
+
+function fontType(v: string | undefined, d: keyof typeof FONT_TYPES): number {
+  return FONT_TYPES[(v && v in FONT_TYPES ? v : d) as keyof typeof FONT_TYPES];
+}
+
+/** RuneLite's own settings (RuneLiteConfig and OverlayManager's places), its defaults for any not stored. */
+export function runeLiteLook(m: Map<string, string>): RuneLiteLook {
+  const g = (k: string) => m.get(`runelite.${k}`);
+  const places = new Map<string, OverlayPlace>();
+  for (const [k, v] of m) {
+    const hit = /^runelite\.([\w$-]{1,60})_preferred(Location|Position|Size)$/.exec(k);
+    if (!hit) continue;
+    if (!places.has(hit[1]) && places.size >= MAX_PLACES) continue;
+    const p = places.get(hit[1]) ?? { position: null, location: null, size: null };
+    if (hit[2] === 'Location') p.location = pair(v, ':');
+    else if (hit[2] === 'Size') p.size = pair(v, 'x');
+    else p.position = (SNAPS as readonly string[]).includes(v) ? (v as OverlaySnap) : null;
+    places.set(hit[1], p);
+  }
+  return {
+    font: fontType(g('fontType'), 'SMALL'),
+    tooltipFont: fontType(g('tooltipFontType'), 'SMALL'),
+    infoBoxFont: fontType(g('infoboxFontType'), 'REGULAR'),
+    tooltipAbove: g('tooltipPosition') === 'ABOVE_CURSOR',
+    infoBoxVertical: bool(g('infoBoxVertical'), false),
+    infoBoxSize: Math.trunc(num(g('infoBoxSize'), 35, 2, 200)),
+    infoBoxOutline: bool(g('infoBoxTextOutline'), false),
+    background: colourOr(g('overlayBackgroundColor'), argb(156, 70, 61, 50)),
+    places,
+  };
+}
+
+function mouseTooltips(m: Map<string, string>): MouseTooltips | null {
+  if (!m.has('mousehighlight')) return null;
+  const g = (k: string) => m.get(`mousehighlight.${k}`);
+  return { ui: bool(g('uiTooltip'), true), chatbox: bool(g('chatboxTooltip'), true), spellbook: !bool(g('disableSpellbooktooltip'), false) };
+}
+
+function interactHighlight(m: Map<string, string>): InteractHighlight | null {
+  if (!m.has('interacthighlight')) return null;
+  const g = (k: string) => m.get(`interacthighlight.${k}`);
+  return {
+    npcHover: bool(g('npcShowHover'), true),
+    npcInteract: bool(g('npcShowInteract'), true),
+    hover: colourOr(g('npcHoverHighlightColor'), 0x90ffff00),
+    attackHover: colourOr(g('npcAttackHoverHighlightColor'), 0x90ffff00),
+    interact: colourOr(g('npcInteractHighlightColor'), 0x90ff0000),
+    attack: colourOr(g('npcAttackHighlightColor'), 0x90ff0000),
+    border: Math.trunc(num(g('borderWidth'), 4, 0, 50)),
+    feather: Math.trunc(num(g('outlineFeather'), 4, 0, 4)),
   };
 }
 
@@ -760,12 +943,78 @@ export function unpackTile(v: unknown): [number, number] | null {
   return x > 0 && y > 0 ? [x, y] : null;
 }
 
+/** One info box as shown (`ib`): its name (plugin and class), text, text colour and image (a key into `ibi`). */
+export interface InfoBoxShown {
+  name: string;
+  text: string;
+  colour: Argb;
+  image: string;
+}
+
+const MAX_BOXES = 30;
+const WHITE = 0xffffffff;
+
+/** A Color.toString() ("java.awt.Color[r=1,g=2,b=3]"; "null": white, InfoBoxComponent's default). */
+export function awtColour(v: unknown): Argb {
+  const m = typeof v === 'string' ? /^java\.awt\.Color\[r=(\d{1,3}),g=(\d{1,3}),b=(\d{1,3})\]$/.exec(v) : null;
+  return m ? argb(255, Math.min(255, +m[1]), Math.min(255, +m[2]), Math.min(255, +m[3])) : WHITE;
+}
+
+/** A tick's `ib`: the info boxes shown, at most 30. */
+export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
+  if (!Array.isArray(v)) return [];
+  const out: InfoBoxShown[] = [];
+  for (const b of v) {
+    if (out.length >= MAX_BOXES) break;
+    if (!Array.isArray(b) || b.length < 4) continue;
+    // [name, text, colour, image]; the first recordings also carried a tooltip before the image.
+    const image = b[b.length - 1];
+    if (typeof image !== 'string' || !/^-?\d{1,11}$/.test(image)) continue;
+    out.push({ name: text(b[0], 80) ?? '', text: typeof b[1] === 'string' ? b[1].slice(0, 40) : '', colour: awtColour(b[2]), image });
+  }
+  return out;
+}
+
+/** The TOP_LEFT game interfaces RuneLite lays out with its own overlays (WidgetOverlay; whole interfaces whose part it moves is TOP_LEFT). */
+export const TOP_LEFT_WIDGETS: ReadonlySet<number> = new Set([513, 406, 407, 235, 308, 637, 668, 413, 437, 687, 773, 481, 746, 836, 834, 382]);
+
+/** A rectangle on the recorded canvas. */
+export interface CanvasRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** What an interface's recorded parts cover (sprites, text, boxes, models): their union, or null when none. */
+export function partsBounds(v: unknown): CanvasRect | null {
+  if (!Array.isArray(v)) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of v.slice(0, 2000)) {
+    if (!Array.isArray(p) || ![0, 1, 3, 5].includes(p[0] as number)) continue;
+    const [, x, y, w, h] = p as number[];
+    if (![x, y, w, h].every((n) => Number.isInteger(n) && Math.abs(n) < 8192) || w <= 0 || h <= 0) continue;
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x + w);
+    y1 = Math.max(y1, y + h);
+  }
+  return x1 > x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 /** What the plugins showed on one tick. */
 export interface PluginTick {
   settings: PluginSettings;
   /** The tile being walked to, and the tile under the mouse (world tiles), when known. */
   destination: [number, number] | null;
   hovered: [number, number] | null;
+  /** The info boxes shown (newer recordings). */
+  boxes: InfoBoxShown[];
+  /** Where the game's TOP_LEFT interfaces RuneLite stacks its overlays under are, by interface. */
+  widgets: ReadonlyMap<number, CanvasRect>;
 }
 
 /**
@@ -774,7 +1023,7 @@ export interface PluginTick {
  */
 export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginTick[] | null {
   let any = false;
-  let cur: PluginTick = { settings: NO_PLUGINS, destination: null, hovered: null };
+  let cur: PluginTick = { settings: NO_PLUGINS, destination: null, hovered: null, boxes: [], widgets: new Map() };
   const out: PluginTick[] = [];
   for (const f of frames) {
     const ui = f[5];
@@ -785,10 +1034,38 @@ export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginT
         cur = { ...cur, settings: parsePluginSettings(u.rl) };
       }
       if ('tl' in u && Array.isArray(u.tl)) cur = { ...cur, destination: unpackTile(u.tl[0]), hovered: unpackTile(u.tl[1]) };
+      if ('ib' in u) cur = { ...cur, boxes: parseInfoBoxes(u.ib) };
+      let widgets: Map<number, CanvasRect> | null = null;
+      for (const g of TOP_LEFT_WIDGETS) {
+        if (!(`w${g}` in u)) continue;
+        widgets ??= new Map(cur.widgets);
+        const b = partsBounds(u[`w${g}`]);
+        if (b) widgets.set(g, b);
+        else widgets.delete(g);
+      }
+      if (widgets) cur = { ...cur, widgets };
     }
     out.push(cur);
   }
   return any ? out : null;
+}
+
+const MAX_IMAGES = 400;
+const MAX_IMAGE = 64_000;
+
+/** The info boxes' images a replay carries (`ibi`: hash -> PNG in base64), each kept from the first time it comes. */
+export function infoBoxImages(frames: readonly (readonly unknown[])[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of frames) {
+    const ui = f[5];
+    const ibi = ui && typeof ui === 'object' && !Array.isArray(ui) ? (ui as Record<string, unknown>).ibi : undefined;
+    if (!ibi || typeof ibi !== 'object' || Array.isArray(ibi)) continue;
+    for (const [k, v] of Object.entries(ibi as Record<string, unknown>)) {
+      if (out.size >= MAX_IMAGES) return out;
+      if (!out.has(k) && /^-?\d{1,11}$/.test(k) && typeof v === 'string' && v.length <= MAX_IMAGE && /^[A-Za-z0-9+/]+=*$/.test(v)) out.set(k, v);
+    }
+  }
+  return out;
 }
 
 /** The style an NPC is drawn in, its colour, or null when the plugin doesn't highlight it. */
