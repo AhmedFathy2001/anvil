@@ -104,7 +104,34 @@ export class FlatStore implements CacheStore<ApiType.SYNC> {
     if (data) return data;
     if (this.absent.has(k)) return new Int8Array(0);
     noteProblem('file_not_prefetched', `${index}/${group}`);
+    this.fetchLate(index, group);
     throw new MissingGroupError(index, group);
+  }
+
+  /** Groups read before they were fetched, now fetched on demand (each once). */
+  private readonly late = new Set<number>();
+  private readonly lateListeners = new Set<() => void>();
+
+  /**
+   * Called each time a group that was read before it was fetched has arrived on demand: what failed for
+   * want of it (a model, a pose) can be built now. Returns the unsubscribe.
+   */
+  onLate(fn: () => void): () => void {
+    this.lateListeners.add(fn);
+    return () => this.lateListeners.delete(fn);
+  }
+
+  /** A group the plan missed: fetched in the background so the next try finds it (the loaders are synchronous). */
+  private fetchLate(index: number, group: number): void {
+    const k = key(index, group);
+    if (this.late.has(k)) return;
+    this.late.add(k);
+    void this.fetchGroups([[index, group]]).then(
+      () => {
+        for (const fn of this.lateListeners) fn();
+      },
+      () => undefined,
+    );
   }
 
   /** Groups a fetchGroups call is fetching now (its fallbacks included): another caller waits for those, not asks again. */

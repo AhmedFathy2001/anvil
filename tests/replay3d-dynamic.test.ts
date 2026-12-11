@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { buildTileGfx } from '../src/lib/replay3d/effects';
 import { parseDynamicLocs, parseGroundItems, replayNeedsAll } from '../src/lib/replay3d/planner';
 import { locCycles, locFrameAt, locOrigin } from '../src/lib/replay3d/three/dynamicLocs';
+import { locSlotKey } from '../src/lib/replay3d/three/sceneMesh';
 
 test('objects that came after the map loaded: parsed from the flat list, bad entries dropped', () => {
   // config 10 = type 10, rotation 0; 0x4a = type 10, rotation 1.
@@ -72,4 +73,12 @@ test('a loc that came mid-play starts its animation then; one there from the sta
   const a = locCycles(tm, 1000, 1000, true, 7);
   assert.ok(a >= 0 && a < 30);
   assert.equal(locCycles(tm, 1000, 1000, true, 7), a);
+});
+
+test('a loc that comes takes the slot of the map loc of its layer on that tile (a herb patch growing)', () => {
+  // Scenery (10, 11, 12..21) shares one slot; a floor decoration (22) and a wall (0..3) have their own.
+  assert.equal(locSlotKey(0, 10796, 5484, 10), locSlotKey(0, 10796, 5484, 11));
+  assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(0, 10796, 5484, 22));
+  assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(0, 10796, 5484, 0));
+  assert.notEqual(locSlotKey(0, 10796, 5484, 10), locSlotKey(1, 10796, 5484, 10));
 });
