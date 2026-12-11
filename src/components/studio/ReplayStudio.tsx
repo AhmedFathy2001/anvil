@@ -1090,7 +1090,15 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     // Off with the hands: the recorded move plays straight back.
     setCineOn(false);
     if (samples.length < 2) return flash('Nothing recorded: play the clip while you fly');
-    patchSeg((s) => ({ path: mergeRecording(s.path, samples), camera: 'path', pathStyle: s.pathStyle ?? { ...RAW_STYLE, smooth: smoothing, ease: true } }), recAi.current);
+    patchSeg(
+      (s) => ({
+        path: mergeRecording(s.path, samples),
+        camera: 'path',
+        // A hand-flown move always gets some smoothing (keyframes alone may have had none).
+        pathStyle: { ...RAW_STYLE, ease: true, ...s.pathStyle, smooth: s.pathStyle?.smooth || smoothing || 0.55 },
+      }),
+      recAi.current,
+    );
     flash('Camera path recorded: smoothed and played back at full speed');
   }, [patchSeg, flash, changeSpeed, smoothing]);
   useEffect(() => {
