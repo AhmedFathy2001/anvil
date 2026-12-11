@@ -99,3 +99,20 @@ test('overrides: nothing configured is not an override of everything', () => {
   assert.deepEqual(parseGuaranteedOverrides(null), {});
   assert.deepEqual(parseGuaranteedOverrides(''), {});
 });
+
+// The wiki files the Awakened DT2 fights under the plain boss page, at three times the unique rate.
+// The refresh script leaves those rows out; merged, the ordinary kill listed each unique twice and
+// read as far luckier than it is (scripts/build-drops-dataset.mjs, SEPARATE_FIGHT_ANCHORS).
+test('the shipped kill table holds one rate per DT2 unique: the ordinary fight, not the awakened one', async () => {
+  const { default: npcDrops } = await import('../src/data/npcDrops.json');
+  const drops = npcDrops as unknown as Record<string, { i: number; d: number }[]>;
+  const virtus = [26241, 26243, 26245];
+  for (const boss of ['Duke Sucellus', 'The Leviathan', 'The Whisperer', 'Vardorvis']) {
+    assert.ok(!Object.keys(drops).some((k) => k.startsWith(`${boss}#`)), `${boss} has no anchored key`);
+    for (const id of virtus) {
+      const rates = (drops[boss] ?? []).filter((e) => e.i === id).map((e) => e.d);
+      assert.equal(rates.length, 1, `${boss} lists item ${id} once, got ${rates.join(', ')}`);
+    }
+  }
+  assert.deepEqual(drops['Duke Sucellus'].filter((e) => e.i === 26241).map((e) => e.d), [2160]);
+});

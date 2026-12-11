@@ -52,6 +52,12 @@ const RAID_MODES = {
 };
 const CLOG_PATH = resolve(HERE, '../src/data/clog.json');
 
+// Anchors that name a separate, harder fight rather than the same monster somewhere else: its rows
+// are dropped from the kill table instead of merged into the base name (see the loop below).
+// "Awakened" is the DT2 bosses' awakened mode; "Echo" covers the Leagues echo bosses, should the
+// wiki ever file them as variants of the regular boss page.
+const SEPARATE_FIGHT_ANCHORS = /^(awakened|echo)\b/i;
+
 const WIKI_API = 'https://oldschool.runescape.wiki/api.php';
 const USER_AGENT = 'anvil-bingo drops dataset builder (contact: clan admin)';
 const PAGE_SIZE = 5000; // the Bucket API caps a single query at 5000 rows.
@@ -228,6 +234,8 @@ async function main() {
   const dropTypeCounts = {};
   const raidRewards = {};
   let rateless = 0;
+  const separateFightRows = new Map(); // "Duke Sucellus#Awakened" → rows left out
+  const mergedVariantRows = new Map(); // "Abyssal demon#Catacombs of Kourend" → rows merged into the base
 
   for (const row of dropRows) {
     let meta;
@@ -292,6 +300,18 @@ async function main() {
     const from = typeof meta['Dropped from'] === 'string' ? meta['Dropped from'] : '';
     const anchor = from.split('#')[1]?.trim();
     const isVariant = !!anchor && from.split('#')[0].trim() === page;
+    // A HARDER FIGHT under the same name is not the same monster with a different address: the
+    // Awakened Desert Treasure II bosses roll the same uniques three times as often (Duke Sucellus
+    // 1/720 → 1/240). Merged, the base key listed both rates, and every consumer that sums them or
+    // takes the best read the ordinary kill as far luckier than it is. Nothing asks for those
+    // fights by name (the client reports the plain boss, and awakened kills share its hiscores
+    // counter), so their rows are left out entirely rather than filed under a key: an anchored key
+    // would still fold back into the base for every reader that strips "#…".
+    if (isVariant && SEPARATE_FIGHT_ANCHORS.test(anchor)) {
+      separateFightRows.set(from, (separateFightRows.get(from) ?? 0) + 1);
+      continue;
+    }
+    if (isVariant) mergedVariantRows.set(from, (mergedVariantRows.get(from) ?? 0) + 1);
     const d = parseRarity(meta.Rarity);
     if (d == null) {
       rateless++;
@@ -353,6 +373,11 @@ async function main() {
   console.log(`Wrote ${NPC_DROPS_PATH}: ${Object.keys(npcDrops).length} sources, ${entryCount} drops.`);
   console.log(`Wrote ${DROPPABLE_PATH}: ${combat.length} combat ids + ${other.length} other-loot ids.`);
   console.log(`Skipped ${rateless} combat rows with a non-numeric rarity (Common/Varies/…).`);
+  // Printed every run so a new same-name fight the wiki starts tagging shows up in the job log:
+  // a new anchor in the merged list that is really a harder fight belongs in SEPARATE_FIGHT_ANCHORS.
+  const fmt = (m) => [...m.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => `${k} ×${n}`).join(', ');
+  if (separateFightRows.size) console.log(`Left out separate-fight rows: ${fmt(separateFightRows)}`);
+  if (mergedVariantRows.size) console.log(`Merged variant rows into their base: ${fmt(mergedVariantRows)}`);
   if (topUnresolved.length) {
     console.log(`${unresolved.size} item names had no id on the wiki; most frequent:`);
     for (const [name, n] of topUnresolved) console.log(`  ${name} ×${n}`);
