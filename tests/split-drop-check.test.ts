@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, vetPluginSplitItem } from '../src/lib/splitDropCheck.ts';
+import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, discordMessageLink, gpCounts, safeProofUrl, staffCheckFor, staffLetsCount, vetPluginSplitItem } from '../src/lib/splitDropCheck.ts';
 
 const TWISTED_BOW = 20997;
 const ABYSSAL_WHIP = 4151;
@@ -68,4 +68,41 @@ test('checked and unchecked drops store different sources', () => {
 test('the game\'s name for a chest finds its collection-log page', () => {
   assert.equal(vetPluginSplitItem(4718, 1, 'Barrows')?.checked, true); // Dharok's greataxe
   assert.equal(vetPluginSplitItem(TWISTED_BOW, 1, 'Barrows'), null);
+});
+
+// ── Staff check ──────────────────────────────────────────────────────────────────────────────────
+
+
+const LINK = 'https://discord.com/channels/111111111111111111/222222222222222222/333333333333333333';
+
+test('only a checked plugin drop with its screenshot skips the moderator', () => {
+  assert.equal(staffCheckFor({ source: PLUGIN_SPLIT, proofUrl: LINK }), null);
+  assert.equal(staffCheckFor({ source: PLUGIN_SPLIT, proofUrl: null }), 'waiting');
+  assert.equal(staffCheckFor({ source: PLUGIN_SPLIT_UNCHECKED, proofUrl: LINK }), 'waiting');
+  // /split takes no picture.
+  assert.equal(staffCheckFor({ source: 'manual', proofUrl: null }), 'waiting');
+});
+
+test('a split counts only with no check needed, or once approved', () => {
+  assert.equal(staffLetsCount(null), true);
+  assert.equal(staffLetsCount(undefined), true);
+  assert.equal(staffLetsCount('approved'), true);
+  assert.equal(staffLetsCount('waiting'), false);
+  assert.equal(staffLetsCount('rejected'), false);
+});
+
+test('gp counts only for a value the site priced', () => {
+  assert.equal(gpCounts(PLUGIN_SPLIT), true);
+  assert.equal(gpCounts(PLUGIN_SPLIT_UNCHECKED), true);
+  assert.equal(gpCounts('manual'), false);
+});
+
+test('a proof link is a Discord message link, nothing else', () => {
+  assert.equal(discordMessageLink('111111111111111111', '222222222222222222', '333333333333333333'), LINK);
+  assert.equal(discordMessageLink('', '222222222222222222', '333333333333333333'), null);
+  assert.equal(discordMessageLink('1/../x', '2', '3'), null);
+  assert.equal(safeProofUrl(LINK), LINK);
+  assert.equal(safeProofUrl('javascript:alert(1)'), null);
+  assert.equal(safeProofUrl('https://evil.example/channels/1/2/3'), null);
+  assert.equal(safeProofUrl(null), null);
 });

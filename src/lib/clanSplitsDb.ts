@@ -3,15 +3,16 @@
 // A drop the plugin posts at or above the clan's value becomes an 'open' split for the dropper ("split
 // this?"). They name who shared it, or say it wasn't a split. /split records one the plugin missed.
 // Each named person confirms "Got my split"; only confirmed shares count, for the dropper (splits
-// given) and for them (splits received).
+// given) and for them (splits received). A split without a picture of the drop (lib/splitDropCheck)
+// also waits for a clan moderator before it counts at all.
 
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { getItemPrices } from '@/lib/itemPrices';
 import { itemNameIndex } from '@/lib/notifyDropItems';
-import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, vetPluginSplitItem } from '@/lib/splitDropCheck';
-import { clanRoster, clanSplitShares, clanSplits } from '@/db/schema';
+import { PLUGIN_SPLIT, PLUGIN_SPLIT_UNCHECKED, safeProofUrl, staffCheckFor, vetPluginSplitItem, type StaffCheck } from '@/lib/splitDropCheck';
+import { clanRoster, clanSplitShares, clanSplits, users } from '@/db/schema';
 import { MAX_SPLIT_PEOPLE, shareOf } from '@/lib/clanPoints';
 import { loadPointsConfig } from '@/lib/clanPointsDb';
 
@@ -20,9 +21,19 @@ const OPEN_DAYS = 14;
 /**
  * A drop the plugin posted for a clan seat: kept as "split this?" when the clan wants splits and it's
  * worth enough. `source` is the monster or chest the plugin named; lib/splitDropCheck holds the item,
- * quantity and source to what the game can actually give.
+ * quantity and source to what the game can actually give. `proofUrl`: the Discord message the drop's
+ * screenshot was posted in, in this clan's channel (null: none).
  */
-export async function recordPluginDrop(clanId: number, seatId: number, item: string, itemId: unknown, qty: unknown, source: unknown, now = Date.now()): Promise<void> {
+export async function recordPluginDrop(
+  clanId: number,
+  seatId: number,
+  item: string,
+  itemId: unknown,
+  qty: unknown,
+  source: unknown,
+  proofUrl: string | null,
+  now = Date.now(),
+): Promise<void> {
   const cfg = await loadPointsConfig(clanId);
   if (!cfg.on || !cfg.splits.on) return;
   // Only an item that really drops (from the named source, when the site knows it), at no more than
@@ -49,16 +60,19 @@ export async function recordPluginDrop(clanId: number, seatId: number, item: str
     .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.seatId, seatId), eq(clanSplits.item, name), gte(clanSplits.createdAt, new Date(now - 5 * 60_000))))
     .limit(1);
   if (dupe) return;
+  // A drop from a source the site couldn't check, or with no screenshot, waits for a moderator too.
+  const splitSource = vetted.checked ? PLUGIN_SPLIT : PLUGIN_SPLIT_UNCHECKED;
+  const proof = safeProofUrl(proofUrl);
   await db.insert(clanSplits).values({
     clanId,
     seatId,
     item: name,
     itemId: vetted.itemId,
     value: Math.round(value),
-    // A drop from a source the site couldn't check is recorded, but its gp counts like a /split
-    // value: not toward "gp given in splits" (splitTotals).
-    source: vetted.checked ? PLUGIN_SPLIT : PLUGIN_SPLIT_UNCHECKED,
+    source: splitSource,
     status: 'open',
+    proofUrl: proof,
+    staffCheck: staffCheckFor({ source: splitSource, proofUrl: proof }),
   });
 }
 
@@ -141,7 +155,18 @@ export async function recordManualSplit(clanId: number, dropperSeatId: number, i
   const id = await db.transaction(async (tx) => {
     const [row] = await tx
       .insert(clanSplits)
-      .values({ clanId, seatId: dropper.id, item: item.trim().slice(0, 80) || 'A drop', itemId: null, value: Math.round(value), source: 'manual', status: 'split', splitAt: new Date() })
+      .values({
+        clanId,
+        seatId: dropper.id,
+        item: item.trim().slice(0, 80) || 'A drop',
+        itemId: null,
+        value: Math.round(value),
+        source: 'manual',
+        status: 'split',
+        splitAt: new Date(),
+        // /split takes no picture: a moderator checks it before it counts.
+        staffCheck: staffCheckFor({ source: 'manual', proofUrl: null }),
+      })
       .returning({ id: clanSplits.id });
     await tx.insert(clanSplitShares).values(shares.ids.map((seatId) => ({ splitId: row.id, seatId, share })));
     return row.id;
@@ -175,13 +200,25 @@ export interface OpenDrop {
   itemId: number | null;
   value: number;
   at: string;
+  proofUrl: string | null;
+  staffCheck: string | null;
 }
 
 /** A member's drops waiting for "who shared it?" (last two weeks). */
 export async function openDropsFor(clanId: number, seatIds: number[], now = Date.now()): Promise<OpenDrop[]> {
   if (seatIds.length === 0) return [];
   const rows = await db
-    .select({ id: clanSplits.id, seatId: clanSplits.seatId, rsn: clanRoster.rsn, item: clanSplits.item, itemId: clanSplits.itemId, value: clanSplits.value, at: clanSplits.createdAt })
+    .select({
+      id: clanSplits.id,
+      seatId: clanSplits.seatId,
+      rsn: clanRoster.rsn,
+      item: clanSplits.item,
+      itemId: clanSplits.itemId,
+      value: clanSplits.value,
+      at: clanSplits.createdAt,
+      proofUrl: clanSplits.proofUrl,
+      staffCheck: clanSplits.staffCheck,
+    })
     .from(clanSplits)
     .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
     .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.status, 'open'), inArray(clanSplits.seatId, seatIds), gte(clanSplits.createdAt, new Date(now - OPEN_DAYS * 86_400_000))))
@@ -196,13 +233,24 @@ export interface ShareToConfirm {
   share: number;
   from: string;
   at: string;
+  /** The screenshot of the drop, so the person confirming can see it. */
+  proofUrl: string | null;
+  staffCheck: string | null;
 }
 
 /** Shares named to a member that they haven't confirmed (last 30 days). */
 export async function sharesToConfirm(clanId: number, seatIds: number[], now = Date.now()): Promise<ShareToConfirm[]> {
   if (seatIds.length === 0) return [];
   const rows = await db
-    .select({ splitId: clanSplits.id, item: clanSplits.item, share: clanSplitShares.share, from: clanRoster.rsn, at: clanSplits.splitAt })
+    .select({
+      splitId: clanSplits.id,
+      item: clanSplits.item,
+      share: clanSplitShares.share,
+      from: clanRoster.rsn,
+      at: clanSplits.splitAt,
+      proofUrl: clanSplits.proofUrl,
+      staffCheck: clanSplits.staffCheck,
+    })
     .from(clanSplitShares)
     .innerJoin(clanSplits, eq(clanSplits.id, clanSplitShares.splitId))
     .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
@@ -212,6 +260,8 @@ export async function sharesToConfirm(clanId: number, seatIds: number[], now = D
         eq(clanSplits.status, 'split'),
         inArray(clanSplitShares.seatId, seatIds),
         isNull(clanSplitShares.confirmedAt),
+        // A split staff turned down waits on nobody.
+        sql`${clanSplits.staffCheck} is distinct from 'rejected'`,
         gte(clanSplits.splitAt, new Date(now - 30 * 86_400_000)),
       ),
     )
@@ -223,34 +273,39 @@ export async function sharesToConfirm(clanId: number, seatIds: number[], now = D
 export interface SplitTotals {
   /** Splits given with at least one confirmed share. */
   given: number;
-  /** gp given in confirmed shares of drops the plugin saw from a source the site checked (a /split value is the dropper's own word). */
+  /** gp given in confirmed shares of drops the plugin saw, priced by the site (a /split value is the dropper's own word). */
   givenGp: number;
   /** Confirmed shares received. */
   got: number;
 }
 
-/** Per seat: splits given and received, confirmed only, over the last `days` days (0 = ever). */
+/**
+ * Per seat: splits given and received, confirmed only, over the last `days` days (0 = ever). A split
+ * waiting on (or turned down by) a moderator doesn't count at all (lib/splitDropCheck).
+ */
 export async function splitTotals(clanId: number, seatIds: number[], days: number, now = Date.now()): Promise<Map<number, SplitTotals>> {
   const out = new Map<number, SplitTotals>();
   if (seatIds.length === 0) return out;
   const since = days > 0 ? new Date(now - days * 86_400_000) : new Date(0);
+  const staffOk = sql`(${clanSplits.staffCheck} is null or ${clanSplits.staffCheck} = 'approved')`;
   const given = await db
     .select({
       seatId: clanSplits.seatId,
       given: sql<number>`count(distinct ${clanSplits.id})`,
-      // gp only from drops the plugin saw from a source the site checked (lib/splitDropCheck): a /split
-      // value is typed by the dropper, and an unchecked plugin drop is only the client's word.
-      gp: sql<number>`coalesce(sum(${clanSplitShares.share}) filter (where ${clanSplits.source} = ${PLUGIN_SPLIT}), 0)`,
+      // gp only from drops the plugin saw, priced by the site (lib/splitDropCheck gpCounts): a /split
+      // value is typed by the dropper. One without a screenshot or from an unchecked source only
+      // reaches here once a moderator approved it (staffOk).
+      gp: sql<number>`coalesce(sum(${clanSplitShares.share}) filter (where ${clanSplits.source} in (${PLUGIN_SPLIT}, ${PLUGIN_SPLIT_UNCHECKED})), 0)`,
     })
     .from(clanSplits)
     .innerJoin(clanSplitShares, eq(clanSplitShares.splitId, clanSplits.id))
-    .where(and(eq(clanSplits.clanId, clanId), inArray(clanSplits.seatId, seatIds), isNotNull(clanSplitShares.confirmedAt), gte(clanSplits.splitAt, since)))
+    .where(and(eq(clanSplits.clanId, clanId), inArray(clanSplits.seatId, seatIds), isNotNull(clanSplitShares.confirmedAt), staffOk, gte(clanSplits.splitAt, since)))
     .groupBy(clanSplits.seatId);
   const got = await db
     .select({ seatId: clanSplitShares.seatId, got: sql<number>`count(*)` })
     .from(clanSplitShares)
     .innerJoin(clanSplits, eq(clanSplits.id, clanSplitShares.splitId))
-    .where(and(eq(clanSplits.clanId, clanId), inArray(clanSplitShares.seatId, seatIds), isNotNull(clanSplitShares.confirmedAt), gte(clanSplits.splitAt, since)))
+    .where(and(eq(clanSplits.clanId, clanId), inArray(clanSplitShares.seatId, seatIds), isNotNull(clanSplitShares.confirmedAt), staffOk, gte(clanSplits.splitAt, since)))
     .groupBy(clanSplitShares.seatId);
   const at = (id: number) => out.get(id) ?? (out.set(id, { given: 0, givenGp: 0, got: 0 }), out.get(id)!);
   for (const r of given) Object.assign(at(r.seatId), { given: Number(r.given), givenGp: Number(r.gp) });
@@ -265,15 +320,32 @@ export interface StaffSplit {
   value: number;
   source: string;
   at: string;
+  proofUrl: string | null;
+  staffCheck: string | null;
+  /** Who approved or rejected it, and when. */
+  staffBy: string | null;
+  staffAt: string | null;
   shares: { rsn: string; share: number; confirmed: boolean }[];
 }
 
 /** The clan's latest splits, with who confirmed. */
 export async function recentSplits(clanId: number, limit = 40): Promise<StaffSplit[]> {
   const splits = await db
-    .select({ id: clanSplits.id, dropper: clanRoster.rsn, item: clanSplits.item, value: clanSplits.value, source: clanSplits.source, at: clanSplits.splitAt })
+    .select({
+      id: clanSplits.id,
+      dropper: clanRoster.rsn,
+      item: clanSplits.item,
+      value: clanSplits.value,
+      source: clanSplits.source,
+      at: clanSplits.splitAt,
+      proofUrl: clanSplits.proofUrl,
+      staffCheck: clanSplits.staffCheck,
+      staffBy: users.displayName,
+      staffAt: clanSplits.staffAt,
+    })
     .from(clanSplits)
     .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
+    .leftJoin(users, eq(users.id, clanSplits.staffBy))
     .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.status, 'split')))
     .orderBy(desc(clanSplits.id))
     .limit(limit);
@@ -286,8 +358,77 @@ export async function recentSplits(clanId: number, limit = 40): Promise<StaffSpl
   return splits.map((s) => ({
     ...s,
     at: (s.at ?? new Date()).toISOString(),
+    staffAt: s.staffAt ? s.staffAt.toISOString() : null,
     shares: shares.filter((x) => x.splitId === s.id).map((x) => ({ rsn: x.rsn, share: x.share, confirmed: !!x.confirmedAt })),
   }));
+}
+
+export type StaffDecision = 'approved' | 'rejected';
+export type StaffCheckRefusal = 'gone' | 'own';
+
+/** Splits waiting for a moderator that a member is in (dropper or named), for "Waiting for staff". */
+export async function splitsWaitingForStaff(clanId: number, seatIds: number[], now = Date.now()): Promise<{ splitId: number; item: string; value: number; from: string }[]> {
+  if (seatIds.length === 0) return [];
+  return db
+    .select({ splitId: clanSplits.id, item: clanSplits.item, value: clanSplits.value, from: clanRoster.rsn })
+    .from(clanSplits)
+    .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
+    .where(
+      and(
+        eq(clanSplits.clanId, clanId),
+        eq(clanSplits.status, 'split'),
+        eq(clanSplits.staffCheck, 'waiting'),
+        gte(clanSplits.splitAt, new Date(now - 30 * 86_400_000)),
+        or(
+          inArray(clanSplits.seatId, seatIds),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(clanSplitShares)
+              // Qualified by hand: a correlated column renders bare inside the subquery.
+              .where(and(sql`${clanSplitShares.splitId} = "clan_splits"."id"`, inArray(clanSplitShares.seatId, seatIds))),
+          ),
+        ),
+      ),
+    )
+    .orderBy(desc(clanSplits.id))
+    .limit(10);
+}
+
+/**
+ * A moderator approves or rejects a split waiting on them. Not one they're in (as the dropper or a
+ * named person, any of their characters): another moderator checks those. The moderator and the time
+ * are kept on the row.
+ */
+export async function decideSplit(
+  clanId: number,
+  splitId: number,
+  decision: StaffDecision,
+  staff: { userId: number; playerId: number | null },
+): Promise<{ ok: true } | { ok: false; why: StaffCheckRefusal }> {
+  const [s] = await db
+    .select({ id: clanSplits.id, dropperPlayer: clanRoster.playerId })
+    .from(clanSplits)
+    .innerJoin(clanRoster, eq(clanRoster.id, clanSplits.seatId))
+    .where(and(eq(clanSplits.clanId, clanId), eq(clanSplits.id, splitId), eq(clanSplits.staffCheck, 'waiting')))
+    .limit(1);
+  if (!s) return { ok: false, why: 'gone' };
+  if (staff.playerId != null) {
+    if (s.dropperPlayer === staff.playerId) return { ok: false, why: 'own' };
+    const [mine] = await db
+      .select({ id: clanSplitShares.id })
+      .from(clanSplitShares)
+      .innerJoin(clanRoster, eq(clanRoster.id, clanSplitShares.seatId))
+      .where(and(eq(clanSplitShares.splitId, s.id), eq(clanRoster.clanId, clanId), eq(clanRoster.playerId, staff.playerId)))
+      .limit(1);
+    if (mine) return { ok: false, why: 'own' };
+  }
+  const rows = await db
+    .update(clanSplits)
+    .set({ staffCheck: decision satisfies StaffCheck, staffBy: staff.userId, staffAt: new Date() })
+    .where(and(eq(clanSplits.id, s.id), eq(clanSplits.staffCheck, 'waiting')))
+    .returning({ id: clanSplits.id });
+  return rows.length > 0 ? { ok: true } : { ok: false, why: 'gone' };
 }
 
 /** Staff remove a split that wasn't real. */

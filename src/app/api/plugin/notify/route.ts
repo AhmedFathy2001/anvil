@@ -1,5 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { recordPluginDrop } from '@/lib/clanSplitsDb';
+import { discordMessageLink } from '@/lib/splitDropCheck';
+import { clanGuildId } from '@/lib/discord-roles';
 import { clogSlotPostedRecently } from '@/lib/notifySeen';
 import { duplicateClogSlot, duplicateNotableDrop, itemKey } from '@/lib/notifyDedupe';
 import { claimWindow } from '@/lib/crossProcess';
@@ -254,7 +256,11 @@ export async function POST(request: Request) {
   if (kind === 'drop') facts = await withHeldBefore(await withNotableFacts(facts, member?.accountId ?? null), member?.accountId ?? null);
   // Splits (lib/clanSplitsDb): a drop worth the clan's split value waits on the dropper's "who shared
   // it?". Only for a seat in THIS clan, on the main game (a Leagues or Deadman drop earns nothing
-  // here, as elsewhere); nothing is posted, and it never holds up the post.
+  // here, as elsewhere); nothing is posted, and it never holds up the post. The screenshot's post in
+  // this clan's own channel is the drop's proof: set by the posting loop below, read once the
+  // response has gone (after()). No screenshot there: the split waits for a moderator too.
+  let splitProof: { channelId: string; messageId: string } | null = null;
+  const wantsSplitProof = kind === 'drop' && !!image;
   if (kind === 'drop' && !mode && member && member.clanId === clan.id && facts && typeof facts === 'object' && Array.isArray((facts as { items?: unknown }).items)) {
     const items = ((facts as { items: unknown[] }).items)
       .map((i) => (i && typeof i === 'object' ? (i as Record<string, unknown>) : {}))
@@ -265,8 +271,10 @@ export async function POST(request: Request) {
     // site's drop tables and prices them itself (lib/splitDropCheck).
     const source = (facts as { source?: unknown }).source;
     after(async () => {
+      const proof = splitProof as { channelId: string; messageId: string } | null;
+      const proofUrl = proof ? discordMessageLink(await clanGuildId(clan.id).catch(() => ''), proof.channelId, proof.messageId) : null;
       for (const i of items) {
-        await recordPluginDrop(clan.id, seatId, i.name as string, i.id, i.qty, source).catch((err) =>
+        await recordPluginDrop(clan.id, seatId, i.name as string, i.id, i.qty, source, proofUrl).catch((err) =>
           log.warn('notify.split-record-failed', { clanId: clan.id }, err),
         );
       }
@@ -544,6 +552,13 @@ export async function POST(request: Request) {
       embed: post.embed ?? null,
       attachment: image,
       clanId,
+      // The addressed clan's own channel: its message is the split's proof (above).
+      onPosted:
+        wantsSplitProof && clanId === clan.id && !splitProof
+          ? (m) => {
+              if (m.id && m.channel_id && m.attachments?.length) splitProof = { channelId: m.channel_id, messageId: m.id };
+            }
+          : undefined,
     });
     anyOk = anyOk || ok;
   }

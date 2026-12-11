@@ -1,4 +1,6 @@
 // /thanks and /split, and the "Got my split" button (lib/clanPoints, lib/clanPointsDb, lib/clanSplitsDb).
+// /split takes no picture, so every typed split also waits for a moderator (lib/splitDropCheck): its
+// post carries staff-only Approve / Reject buttons.
 //
 // Both write, so both answer only in the clan's own server (never a foreign server answering for the
 // invoker's clan), and only for someone whose Discord is linked to a character on this roster. A
@@ -7,11 +9,14 @@
 import { and, eq, isNull } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clanRoster } from '@/db/schema';
+import { clanRoster, clanSplits, users } from '@/db/schema';
 import { normalizeRsn } from '@/lib/auth';
 import { gpText, parseGp, shareOf } from '@/lib/clanPoints';
 import { giveThanks, loadPointsConfig } from '@/lib/clanPointsDb';
-import { confirmShare, recordManualSplit, type SplitRefusal } from '@/lib/clanSplitsDb';
+import { confirmShare, decideSplit, recordManualSplit, type SplitRefusal, type StaffDecision } from '@/lib/clanSplitsDb';
+import { clanGrant } from '@/lib/clanGrants';
+import { holdsModeratorTier } from '@/lib/clanRoles';
+import { staffLetsCount } from '@/lib/splitDropCheck';
 import { getClanContext, resolveInvoker, type ClanContext } from '@/lib/discordContext';
 import { BUTTON_STYLE, COMPONENT_TYPE, CALLBACK_TYPE, invokerId, textReply, type Interaction, type InteractionResponse } from '@/lib/discordInteractions';
 import { rateLimitByKey } from '@/lib/rate-limit';
@@ -22,16 +27,34 @@ export const SPLIT_COMMAND = 'split';
 export const SPLIT_WITH_OPTIONS = ['with', 'with2', 'with3', 'with4', 'with5'] as const;
 
 const SPLIT_PREFIX = 'sp:';
+const APPROVE_PREFIX = 'spok:';
+const REJECT_PREFIX = 'spno:';
 
 /** The button under a posted split. */
 export function splitButtonId(splitId: number): string {
   return `${SPLIT_PREFIX}${splitId}`;
 }
 
-export function parseSplitButtonId(id: string): number | null {
-  if (!id.startsWith(SPLIT_PREFIX)) return null;
-  const n = Number(id.slice(SPLIT_PREFIX.length));
+/** The staff-only buttons under a split with no screenshot. */
+export function splitStaffButtonId(splitId: number, decision: StaffDecision): string {
+  return `${decision === 'approved' ? APPROVE_PREFIX : REJECT_PREFIX}${splitId}`;
+}
+
+const idAfter = (id: string, prefix: string): number | null => {
+  if (!id.startsWith(prefix)) return null;
+  const n = Number(id.slice(prefix.length));
   return Number.isInteger(n) && n > 0 ? n : null;
+};
+
+export function parseSplitButtonId(id: string): number | null {
+  return idAfter(id, SPLIT_PREFIX);
+}
+
+export function parseSplitStaffButtonId(id: string): { splitId: number; decision: StaffDecision } | null {
+  const ok = idAfter(id, APPROVE_PREFIX);
+  if (ok != null) return { splitId: ok, decision: 'approved' };
+  const no = idAfter(id, REJECT_PREFIX);
+  return no != null ? { splitId: no, decision: 'rejected' } : null;
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -132,12 +155,18 @@ async function split(interaction: Interaction, clan: ClanContext, options: Recor
   return {
     type: CALLBACK_TYPE.CHANNEL_MESSAGE,
     data: {
-      content: `**${dropperSeat.rsn}** split **${item}** (${gpText(value)}) with ${seats.map((s) => `**${s.rsn}**`).join(', ')}: ${gpText(each)} each.\n-# Got yours? Press the button so it counts.`,
+      content:
+        `**${dropperSeat.rsn}** split **${item}** (${gpText(value)}) with ${seats.map((s) => `**${s.rsn}**`).join(', ')}: ${gpText(each)} each.\n` +
+        `-# Got yours? Press the button so it counts. Waiting for staff (no screenshot): a moderator approves it too.`,
       allowed_mentions: { parse: [] },
       components: [
         {
           type: COMPONENT_TYPE.ACTION_ROW,
-          components: [{ type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.PRIMARY, label: 'Got my split', custom_id: splitButtonId(r.id) }],
+          components: [
+            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.PRIMARY, label: 'Got my split', custom_id: splitButtonId(r.id) },
+            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SUCCESS, label: 'Approve (staff)', custom_id: splitStaffButtonId(r.id, 'approved') },
+            { type: COMPONENT_TYPE.BUTTON, style: BUTTON_STYLE.SECONDARY, label: 'Reject (staff)', custom_id: splitStaffButtonId(r.id, 'rejected') },
+          ],
         },
       ],
     },
@@ -151,14 +180,34 @@ export async function handlePointsCommand(interaction: Interaction, clan: ClanCo
   return name === THANKS_COMMAND ? thanks(interaction, clan, options) : split(interaction, clan, options);
 }
 
-/** "Got my split". Null when the button isn't one. */
+/** A moderator's Approve / Reject under a split with no screenshot (the same staff as the site's points page). */
+async function handleStaffButton(interaction: Interaction, clan: ClanContext, splitId: number, decision: StaffDecision): Promise<InteractionResponse> {
+  if (!(await ownServer(interaction, clan))) return textReply('Use this in your clan’s own server.');
+  const me = invokerId(interaction);
+  const identity = me ? await resolveInvoker(me, clan.clanId) : null;
+  if (!identity?.userId) return textReply('Only clan moderators can approve splits. Sign in on the Anvil site first.');
+  if (!holdsModeratorTier(await clanGrant(clan.clanId, identity.userId))) return textReply('Only clan moderators can approve splits.');
+  const [u] = await db.select({ playerId: users.playerId }).from(users).where(eq(users.id, identity.userId)).limit(1);
+  const r = await decideSplit(clan.clanId, splitId, decision, { userId: identity.userId, playerId: u?.playerId ?? null });
+  if (!r.ok) return textReply(r.why === 'own' ? 'You’re in this split. Another moderator checks it.' : 'That split isn’t waiting for staff any more.');
+  return textReply(decision === 'approved' ? 'Approved. It counts for everyone who confirms their share.' : 'Rejected. It won’t count.');
+}
+
+/** "Got my split", or a moderator's Approve / Reject. Null when the button isn't one. */
 export async function handleSplitButton(interaction: Interaction, clan: ClanContext): Promise<InteractionResponse | null> {
-  const splitId = parseSplitButtonId(interaction.data?.custom_id ?? '');
+  const customId = interaction.data?.custom_id ?? '';
+  const staff = parseSplitStaffButtonId(customId);
+  if (staff) return handleStaffButton(interaction, clan, staff.splitId, staff.decision);
+  const splitId = parseSplitButtonId(customId);
   if (splitId == null) return null;
   if (!(await ownServer(interaction, clan))) return textReply('Use this in your clan’s own server.');
   const me = invokerId(interaction);
   const identity = me ? await resolveInvoker(me, clan.clanId) : null;
   if (!identity?.memberIds.length) return textReply('Link your Discord to your character on the Anvil site first.');
   const ok = await confirmShare(clan.clanId, splitId, identity.memberIds);
-  return textReply(ok ? 'Thanks, your share counts now.' : 'There’s no share of this split waiting for you. It may be confirmed already.');
+  if (!ok) return textReply('There’s no share of this split waiting for you. It may be confirmed already.');
+  const [row] = await db.select({ staffCheck: clanSplits.staffCheck }).from(clanSplits).where(eq(clanSplits.id, splitId)).limit(1);
+  return textReply(
+    staffLetsCount(row?.staffCheck) ? 'Thanks, your share counts now.' : 'Thanks. Waiting for staff (no screenshot): it counts once a moderator approves it.',
+  );
 }

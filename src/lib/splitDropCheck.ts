@@ -127,3 +127,43 @@ export function vetPluginSplitItem(itemId: unknown, qty: unknown, source: unknow
 /** The `source` a split row is stored with: only a checked drop's gp counts toward rank needs. */
 export const PLUGIN_SPLIT = 'plugin';
 export const PLUGIN_SPLIT_UNCHECKED = 'plugin_unchecked';
+
+// ── Staff check ──────────────────────────────────────────────────────────────────────────────────
+//
+// Clans take a picture of the drop as proof. A plugin drop from a source the site checked, posted
+// with its screenshot to the clan's own channel, counts once each named person confirms (as before).
+// Anything without that picture (a plugin drop with no screenshot or an unchecked source, every typed
+// /split: Discord's /split takes no image) also waits for a clan moderator before it counts at all.
+
+/** clan_splits.staff_check: null = no staff check needed. */
+export type StaffCheck = 'waiting' | 'approved' | 'rejected';
+
+/** What a new split waits on. `proofUrl`: the posted screenshot's Discord message, when there is one. */
+export function staffCheckFor(split: { source: string; proofUrl: string | null }): StaffCheck | null {
+  if (split.source === PLUGIN_SPLIT && split.proofUrl) return null;
+  return 'waiting';
+}
+
+/** Whether a split counts toward points, split counts and rank needs (confirmed shares aside). */
+export function staffLetsCount(check: string | null | undefined): boolean {
+  return check == null || check === 'approved';
+}
+
+/** Whether a split's gp counts toward "gp given in splits": only a value the site priced itself. */
+export function gpCounts(source: string): boolean {
+  return source === PLUGIN_SPLIT || source === PLUGIN_SPLIT_UNCHECKED;
+}
+
+const SNOWFLAKE = /^\d{5,25}$/;
+
+/** A Discord message link, or null when any id isn't one. */
+export function discordMessageLink(guildId: unknown, channelId: unknown, messageId: unknown): string | null {
+  if (typeof guildId !== 'string' || typeof channelId !== 'string' || typeof messageId !== 'string') return null;
+  if (![guildId, channelId, messageId].every((s) => SNOWFLAKE.test(s))) return null;
+  return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;
+}
+
+/** A stored proof link, only when it is one of ours (it's rendered as a link for members and staff). */
+export function safeProofUrl(url: unknown): string | null {
+  return typeof url === 'string' && /^https:\/\/discord\.com\/channels\/\d{5,25}\/\d{5,25}\/\d{5,25}$/.test(url) ? url : null;
+}

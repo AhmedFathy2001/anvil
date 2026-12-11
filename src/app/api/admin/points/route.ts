@@ -7,7 +7,7 @@ import { verifyAdmin, verifyAdminOrModerator } from '@/lib/auth';
 import { requireClanFromRequest } from '@/lib/clanContext';
 import { cleanPointsConfig } from '@/lib/clanPoints';
 import { award, ledger, loadPointsConfig, mutualThanksFlags, savePointsConfig, topHolders } from '@/lib/clanPointsDb';
-import { recentSplits, removeSplit } from '@/lib/clanSplitsDb';
+import { decideSplit, recentSplits, removeSplit } from '@/lib/clanSplitsDb';
 
 /**
  * Clan points and splits, for staff (lib/clanPoints).
@@ -15,6 +15,8 @@ import { recentSplits, removeSplit } from '@/lib/clanSplitsDb';
  *          latest splits, and the roster (to give points to)
  *   PUT    { config }                       admins: the settings
  *   POST   { seatId, points, reason }       staff give (or, negative, take back) points, reason required
+ *   PATCH  { splitId, decision }            staff: approve or reject a split with no screenshot
+ *                                           (lib/splitDropCheck), not one they're in
  *   DELETE { splitId }                      admins: remove a split that wasn't real
  */
 export async function GET(request: Request) {
@@ -66,6 +68,22 @@ export async function POST(request: Request) {
   // Not to yourself (any of your characters): another staff member gives you yours.
   if (seat.playerId != null && seat.playerId === session.playerId) return NextResponse.json({ error: 'Another staff member has to give you points.' }, { status: 403 });
   await award({ clanId: clan.id, seatId: seat.id, source: 'staff', ref: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, points, giverUserId: session.userId, reason });
+  return NextResponse.json({ ok: true });
+}
+
+export async function PATCH(request: Request) {
+  const session = await verifyAdminOrModerator();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  const clan = await requireClanFromRequest(request);
+  const b = await request.json().catch(() => null);
+  const decision = b?.decision === 'approved' || b?.decision === 'rejected' ? b.decision : null;
+  if (!Number.isInteger(b?.splitId) || !decision) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  const r = await decideSplit(clan.id, b.splitId, decision, { userId: session.userId, playerId: session.playerId ?? null });
+  if (!r.ok) {
+    return r.why === 'own'
+      ? NextResponse.json({ error: 'You’re in this split. Another moderator checks it.' }, { status: 403 })
+      : NextResponse.json({ error: 'That split isn’t waiting for staff any more.' }, { status: 409 });
+  }
   return NextResponse.json({ ok: true });
 }
 

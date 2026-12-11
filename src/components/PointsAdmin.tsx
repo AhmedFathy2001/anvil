@@ -25,6 +25,10 @@ interface StaffSplit {
   value: number;
   source: string;
   at: string;
+  proofUrl: string | null;
+  staffCheck: string | null;
+  staffBy: string | null;
+  staffAt: string | null;
   shares: { rsn: string; share: number; confirmed: boolean }[];
 }
 interface View {
@@ -275,9 +279,26 @@ function GivePoints({ roster, max, onDone }: { roster: { id: number; rsn: string
   );
 }
 
+const SOURCE_TEXT: Record<string, string> = {
+  plugin: 'seen by the plugin',
+  plugin_unchecked: 'seen by the plugin, source not checked',
+  manual: 'typed with /split',
+};
+
 function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove: boolean; onDone: () => void }) {
+  const [err, setErr] = useState<string | null>(null);
+  const decide = async (splitId: number, decision: 'approved' | 'rejected') => {
+    setErr(null);
+    const r = await clanFetch('/api/admin/points', json('PATCH', { splitId, decision })).catch(() => null);
+    if (!r?.ok) setErr(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That didn’t work.');
+    onDone();
+  };
   return (
-    <Card title="Splits" note="A split counts for the dropper and for each person once that person confirms it.">
+    <Card
+      title="Splits"
+      note="A split counts for the dropper and for each person once that person confirms it. One without a screenshot of the drop also needs a moderator to approve it."
+    >
+      {err && <p className="mb-2 text-sm text-red-400">{err}</p>}
       {splits.length === 0 ? (
         <p className="text-sm text-text-muted">No splits yet.</p>
       ) : (
@@ -289,7 +310,14 @@ function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove
                 <span>
                   {s.item} ({gpText(s.value)})
                 </span>
-                <span className="text-xs text-text-muted">{s.source === 'plugin' ? 'seen by the plugin' : s.source === 'plugin_unchecked' ? 'seen by the plugin, source not checked' : 'typed with /split'}</span>
+                <span className="text-xs text-text-muted">{SOURCE_TEXT[s.source] ?? s.source}</span>
+                {s.proofUrl ? (
+                  <a href={s.proofUrl} target="_blank" rel="noopener noreferrer" className="text-xs text-gold hover:underline">
+                    Screenshot
+                  </a>
+                ) : (
+                  <span className="text-xs text-text-muted">No screenshot</span>
+                )}
                 <span className="ml-auto text-xs text-text-muted">{day(s.at)}</span>
                 {canRemove && (
                   <button
@@ -304,6 +332,23 @@ function Splits({ splits, canRemove, onDone }: { splits: StaffSplit[]; canRemove
                   </button>
                 )}
               </div>
+              {s.staffCheck === 'waiting' && (
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-gold">Waiting for staff (no screenshot)</span>
+                  <button type="button" onClick={() => decide(s.id, 'approved')} className="rounded-lg bg-gold px-2.5 py-1 text-xs font-semibold text-brown-dark">
+                    Approve
+                  </button>
+                  <button type="button" onClick={() => decide(s.id, 'rejected')} className="rounded-lg border border-card-border px-2.5 py-1 text-xs text-text-muted hover:text-red-400">
+                    Reject
+                  </button>
+                </div>
+              )}
+              {(s.staffCheck === 'approved' || s.staffCheck === 'rejected') && (
+                <p className="mt-1 text-xs text-text-muted">
+                  {s.staffCheck === 'approved' ? 'Approved' : 'Rejected'} by {s.staffBy ?? 'a former staff member'}
+                  {s.staffAt ? ` on ${day(s.staffAt)}` : ''}
+                </p>
+              )}
               <p className="text-xs text-text-muted">
                 {s.shares.map((x, i) => (
                   <span key={i}>
