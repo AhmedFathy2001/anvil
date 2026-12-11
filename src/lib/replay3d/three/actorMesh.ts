@@ -90,6 +90,9 @@ function setActorAnchor(this: THREE.Mesh, _r: THREE.WebGLRenderer, _s: THREE.Sce
   const layer = o.userData.drawLayer as number | undefined;
   u.value.set(d, Math.max(0.05, near - ((o.userData.drawBias as number) ?? 0) + (layer ?? 0)));
   (material as THREE.ShaderMaterial).uniformsNeedUpdate = true;
+  // Its paint rank where it lands, for scenery painted after it (drawOrder.ts, materials.ts sceneryOpaque).
+  const rank = o.userData.drawRank as number | undefined;
+  if (rank !== undefined) material.stencilRef = rank;
 }
 
 /**
