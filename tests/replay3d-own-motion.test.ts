@@ -13,10 +13,10 @@ test('the player between ticks: where the client drew them on each frame', () =>
   ];
   const { own } = motionTracks(frames, [0, 600]);
   assert.deepEqual(own.map((o) => [o.t, o.x]), [[0, 1000], [200, 1080], [300, 1160], [600, 1240]]);
-  assert.equal(ownAt(own, 250)!.x, 1120);
-  assert.equal(ownAt(own, 250)!.orientation, 256);
-  // Frames far apart (the client stalled): it stays where last drawn, briefly.
-  assert.equal(ownAt(own, 350)!.x, 1160);
+  // Frames far apart: it stays where last drawn until the frame before the next (50 ms at most), then moves over it.
+  assert.equal(ownAt(own, 240)!.x, 1080);
+  assert.equal(ownAt(own, 275)!.x, 1120);
+  assert.equal(ownAt(own, 275)!.orientation, 256);
   assert.equal(ownAt(own, 700), null);
 });
 
@@ -43,7 +43,18 @@ test('own samples carry the pose drawn, and tick anchors keep the one before', (
   assert.equal(own[own.length - 1].pose, 824);
 });
 
-test('a tick boundary between two drawn samples (~130ms apart) is walked through, not held (followers stuttered each tick)', () => {
-  const own = [{ t: 0, x: 0, y: 0, orientation: 0 }, { t: 131, x: 26, y: 0, orientation: 0 }];
-  assert.equal(ownAt(own, 65.5)!.x, 13);
+test('a short teleport (a raid room, under 4 tiles) is a cut for everyone, not a slide', () => {
+  // Our own frames: 3 tiles in one frame.
+  const own = [{ t: 0, x: 0, y: 0, orientation: 0, from: 0 }, { t: 7, x: 0, y: 0, orientation: 0, from: 0 }, { t: 14, x: 384, y: 0, orientation: 0, from: 7 }];
+  assert.equal(ownAt(own, 13)!.x, 0);
+  assert.equal(ownAt(own, 14)!.x, 384);
+  // Someone else's samples (every ~50 ms, with a gap): 3 tiles between two is a jump at the second.
+  const other = [{ t: 0, x: 0, y: 0, orientation: 0 }, { t: 120, x: 384, y: 0, orientation: 0 }];
+  assert.equal(ownAt(other, 119)!.x, 0);
+  assert.equal(ownAt(other, 120)!.x, 384);
+});
+
+test('others: a sample after a longer gap than usual still moves on smoothly (no stand then a step)', () => {
+  const other = [{ t: 0, x: 0, y: 0, orientation: 0 }, { t: 122, x: 48, y: 0, orientation: 0 }];
+  assert.equal(ownAt(other, 61)!.x, 24);
 });

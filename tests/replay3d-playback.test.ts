@@ -308,7 +308,8 @@ test('hits and shots from frames', () => {
       ['a', 1],
       ['b', 0],
       ['a', 2],
-      ['a', 0],
+      // Slot 2 still shows: the client goes on round to 3, not back to the free 0.
+      ['a', 3],
     ],
   );
   const shots = buildShots(frames, [0, 600, 1200]);
@@ -402,4 +403,38 @@ test('moving through a tick: paced to land on the next recorded spot, never earl
   assert.equal(at(300).seq, 824, 'a run pace runs, though the tick caught it walking');
   // The last move ends the walk: it keeps the client's pace and stands once there.
   assert.equal(at(1200 + 590).y, 13.5 * 128 + 64);
+});
+
+test("hits: slotted as Actor.addHitSplat slots them (round from the last slot, start over when all are free, full actors by opcode 12)", () => {
+  const at = (n: number) => Array.from({ length: n }, (_, i) => i * 600);
+  // Two at once (slots 0, 1); 0 frees, 1 still busy: the next goes round to 2, not back to 0.
+  let frames: unknown[][] = [
+    [0, 0, [], [['a', 1, 1], ['a', 2, 1]], []],
+    [0, 0, [], [['a', 3, 1]], []],
+  ];
+  const ends = (t: number) => (t === 1 ? 1000 : 2000);
+  // Type 1 shows 1 s; type 2 shows 2 s.
+  frames[0][3] = [['a', 1, 1], ['a', 2, 2]];
+  assert.deepEqual(buildHits(frames, [0, 1200], ends).map((h) => h.slot), [0, 1, 2]);
+  // Five at once: the fifth is dropped by default (-1) ...
+  frames = [[0, 0, [], [1, 2, 3, 4, 5].map((n) => ['a', n, 1]), []]];
+  const five = buildHits(frames, [0], 1000);
+  assert.deepEqual(five.map((h) => h.slot), [0, 1, 2, 3]);
+  // ... takes the soonest gone slot with 0, and that splat goes as it comes ...
+  frames = [
+    [0, 0, [], [1, 2, 3].map((n) => ['a', n, 1]), []],
+    [0, 0, [], [['a', 4, 1], ['a', 5, 1]], []],
+  ];
+  const zero = buildHits(frames, at(2), 1000, () => 0);
+  assert.deepEqual(zero.map((h) => h.slot), [0, 1, 2, 3, 0]);
+  assert.equal(zero[0].end, 600);
+  assert.equal(zero[4].end, 1600);
+  // ... and with 1 the smallest amount, only when the new one is bigger.
+  frames = [[0, 0, [], [['a', 9, 1], ['a', 2, 1], ['a', 7, 1], ['a', 8, 1], ['a', 5, 1], ['a', 1, 1]], []]];
+  assert.deepEqual(buildHits(frames, [0], 1000, () => 1).map((h) => [h.amount, h.slot]), [[9, 0], [2, 1], [7, 2], [8, 3], [5, 1]]);
+});
+
+test('hitsplat types: opcode 12 is the full-actor rule', () => {
+  assert.equal(decodeHitsplat(new Int8Array([0])).replace, -1);
+  assert.equal(decodeHitsplat(new Int8Array([12, 1, 0])).replace, 1);
 });
