@@ -7111,7 +7111,7 @@ export const clanSplits = pgTable('clan_splits', {
   status: text('status').notNull().default('open'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   splitAt: timestamp('split_at', { withTimezone: true }),
-  // drizzle/0353 (lib/splitDropCheck). The Discord message the plugin's screenshot of the drop was
+  // drizzle/0355 (lib/splitDropCheck). The Discord message the plugin's screenshot of the drop was
   // posted in, in the clan's own channel. Null: no picture.
   proofUrl: text('proof_url'),
   /** Null: counts once confirmed. 'waiting' (no picture, or a source the site couldn't check) | 'approved' | 'rejected'. */
