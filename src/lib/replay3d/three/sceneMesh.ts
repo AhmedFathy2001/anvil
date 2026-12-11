@@ -186,14 +186,16 @@ export function* buildSceneGeometrySteps(
           if (loc.startX !== tx || loc.startY !== ty) continue;
           if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
         }
+        // A tile with models can take milliseconds (a big loc's model): a map built ahead may stop after any.
+        if (fd || wall || wd || tile.locs.length) yield;
       }
-      if (tx % 4 === 3) yield;
+      yield;
     }
   }
   const chunks: MapChunk[] = [];
   let built = 0;
   for (const [k, p] of pairs) {
-    if (++built % 16 === 0) yield;
+    if (built++) yield;
     const opaque = p.world.opaque.build();
     const alpha = p.world.alpha.build();
     const decal = p.decal.opaque.build();

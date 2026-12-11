@@ -114,6 +114,19 @@ const blocksOf = new WeakMap<BuiltScene, MapBlock[]>();
 export function mergedBlocks(built: BuiltScene): MapBlock[] {
   const hit = blocksOf.get(built);
   if (hit) return hit;
+  // Finishes a merge already under way (warmMap), else does it all now.
+  const steps = merging.get(built) ?? mergedBlocksSteps(built);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** Merges going on a block at a time (warmMap, a map built ahead), by map. */
+const merging = new WeakMap<BuiltScene, Generator<void, MapBlock[], void>>();
+
+/** mergedBlocks a block at a time: yields after each merge, so a map built ahead is merged over several frames. */
+export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[], void> {
   const groups = new Map<string, { level: number; chunks: BuiltScene['chunks'] }>();
   const span = CHUNK_TILES * MERGE_CHUNKS;
   for (const c of built.chunks) {
@@ -144,6 +157,7 @@ export function mergedBlocks(built: BuiltScene): MapBlock[] {
       opaque: merge(chunks.map((c) => c.opaque)),
       decal: merge(chunks.map((c) => c.decal)),
     });
+    yield;
   }
   // The chunks' own opaque and decal geometry is in the blocks now: let it go (it is never drawn again).
   for (const c of built.chunks) {
@@ -152,7 +166,16 @@ export function mergedBlocks(built: BuiltScene): MapBlock[] {
     c.decal = null;
   }
   blocksOf.set(built, out);
+  merging.delete(built);
   return out;
+}
+
+/** Lets go of a map that will not be shown (built ahead, then passed by): its geometry, merged or not, leaves the GPU. */
+export function disposeBuilt(built: BuiltScene): void {
+  merging.delete(built);
+  for (const b of blocksOf.get(built) ?? []) for (const g of [b.opaque, b.decal]) g?.dispose();
+  blocksOf.delete(built);
+  for (const c of built.chunks) for (const g of [c.opaque, c.alpha, c.decal, c.decalAlpha]) g?.dispose();
 }
 
 export class ReplayRenderer {
@@ -165,6 +188,10 @@ export class ReplayRenderer {
   private mats: ReturnType<typeof sceneMaterials> | null = null;
   private textures: TextureLoader | null = null;
   private mapGroup = new THREE.Group();
+  /** Of each map being sent to the GPU ahead (warmMap), how many of its meshes (blocks, then see-through chunks) are there. */
+  private warmed = new WeakMap<BuiltScene, number>();
+  private warmTarget: THREE.WebGLRenderTarget | null = null;
+  private readonly warmScene = new THREE.Scene();
   readonly actors = new Map<string, ActorHandle>();
   private frame = 0;
   /** Not drawn while set (a view built ahead, off screen): the loop keeps running but draws nothing. */
@@ -244,16 +271,7 @@ export class ReplayRenderer {
     for (const b of mergedBlocks(built)) {
       const g = new THREE.Group();
       g.userData.chunk = { x: b.x, z: b.z, level: b.level, radius: b.radius };
-      if (b.opaque) {
-        const m = new THREE.Mesh(b.opaque, this.mats.opaque);
-        m.renderOrder = RENDER_ORDER_MAP;
-        g.add(m);
-      }
-      if (b.decal) {
-        const m = new THREE.Mesh(b.decal, this.mats.decal);
-        m.renderOrder = RENDER_ORDER_DECAL;
-        g.add(m);
-      }
+      for (const m of this.blockMeshes(b)) g.add(m);
       if (g.children.length) this.mapGroup.add(g);
     }
     for (const c of built.chunks) {
@@ -261,15 +279,7 @@ export class ReplayRenderer {
       // A chunk's meshes sit in one group the draw distance shows or hides (culling.ts).
       const g = new THREE.Group();
       g.userData.chunk = { x: c.centerX, z: -c.centerY, level: c.level };
-      for (const [geo, mat] of [
-        [c.alpha, this.mats.alpha],
-        [c.decalAlpha, this.mats.decalAlpha],
-      ] as const) {
-        if (!geo) continue;
-        const m = new THREE.Mesh(geo, mat);
-        m.renderOrder = 1;
-        g.add(m);
-      }
+      for (const m of this.alphaMeshes(c)) g.add(m);
       this.mapGroup.add(g);
     }
     // The map never moves: its matrices are worked out once, not again for every object every frame.
@@ -278,6 +288,78 @@ export class ReplayRenderer {
       o.matrixAutoUpdate = false;
     });
     this.mapGroup.matrixWorldNeedsUpdate = true;
+  }
+
+  /** A merged block's meshes (opaque, decal), as replaceMap draws them. */
+  private blockMeshes(b: MapBlock): THREE.Mesh[] {
+    const mats = this.mats!;
+    const out: THREE.Mesh[] = [];
+    if (b.opaque) out.push(Object.assign(new THREE.Mesh(b.opaque, mats.opaque), { renderOrder: RENDER_ORDER_MAP }));
+    if (b.decal) out.push(Object.assign(new THREE.Mesh(b.decal, mats.decal), { renderOrder: RENDER_ORDER_DECAL }));
+    return out;
+  }
+
+  /** A chunk's see-through meshes (kept per chunk: they are sorted by distance). */
+  private alphaMeshes(c: BuiltScene['chunks'][number]): THREE.Mesh[] {
+    const mats = this.mats!;
+    const out: THREE.Mesh[] = [];
+    if (c.alpha) out.push(Object.assign(new THREE.Mesh(c.alpha, mats.alpha), { renderOrder: 1 }));
+    if (c.decalAlpha) out.push(Object.assign(new THREE.Mesh(c.decalAlpha, mats.decalAlpha), { renderOrder: 1 }));
+    return out;
+  }
+
+  /**
+   * Readies a map for replaceMap before it is shown, a piece at a time until `until`
+   * (performance.now()): true once it is all done. First its blocks are merged (mergedBlocks, one
+   * block a step), then each mesh replaceMap will draw (the blocks', then each chunk's see-through
+   * ones) goes to the GPU: drawn once with nothing to draw (no vertices, into a 1x1 target), which is
+   * when the renderer uploads its buffers and sets up how they are read. replaceMap's meshes share
+   * that geometry, so they draw at once.
+   */
+  warmMap(built: BuiltScene, until: number): boolean {
+    if (!this.mats) return true;
+    if (!blocksOf.has(built)) {
+      let steps = merging.get(built);
+      if (!steps) merging.set(built, (steps = mergedBlocksSteps(built)));
+      for (;;) {
+        if (steps.next().done) break;
+        if (performance.now() >= until) return false;
+      }
+    }
+    const blocks = blocksOf.get(built)!;
+    const see = built.chunks.filter((c) => c.alpha || c.decalAlpha);
+    const total = blocks.length + see.length;
+    let i = this.warmed.get(built) ?? 0;
+    if (i >= total) return true;
+    if (!this.warmTarget) {
+      this.warmTarget = new THREE.WebGLRenderTarget(1, 1);
+      // Drawn as for the canvas (a render target's own colour space would make the renderer build other shaders).
+      this.warmTarget.texture.colorSpace = this.renderer.outputColorSpace;
+    }
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.warmTarget);
+    try {
+      do {
+        const meshes = i < blocks.length ? this.blockMeshes(blocks[i]) : this.alphaMeshes(see[i - blocks.length]);
+        i++;
+        const counts = meshes.map((m) => m.geometry.drawRange.count);
+        for (const m of meshes) {
+          m.frustumCulled = false;
+          m.geometry.drawRange.count = 0;
+          this.warmScene.add(m);
+        }
+        try {
+          this.renderer.render(this.warmScene, this.camera);
+        } finally {
+          meshes.forEach((m, k) => (m.geometry.drawRange.count = counts[k]));
+          this.warmScene.clear();
+        }
+      } while (i < total && performance.now() < until);
+    } finally {
+      this.renderer.setRenderTarget(before);
+      this.warmed.set(built, i);
+    }
+    return i >= total;
   }
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
@@ -549,6 +631,7 @@ export class ReplayRenderer {
     this.controls.dispose();
     disposeObject(this.scene);
     this.tex?.texture.dispose();
+    this.warmTarget?.dispose();
     for (const m of Object.values(this.mats ?? {})) m.dispose();
     this.renderer.dispose();
   }
