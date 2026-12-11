@@ -63,6 +63,8 @@ type Mark = { inMs: number; outMs: number };
 type Slot = PlayWindow | null;
 const same = (a: Slot, b: Slot) => !!a && !!b && a.from === b.from && a.to === b.to;
 const SLOTS = Array.from({ length: BUILT_MAX }, (_, i) => i);
+/** A stretch that fails to load tries again by itself this many times (1 s, 2 s, 4 s apart) before giving up. */
+const STRETCH_RETRIES = 3;
 
 /** A window's two clocks, read once per loaded scene (lib/studio/sessionPlayer). */
 const clocks = new WeakMap<ViewerScene, { times: number[]; frameMs: number[] }>();
@@ -120,6 +122,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const scenes = useRef<(ViewerScene | null)[]>(SLOTS.map(() => null));
   /** The last seek went backwards (scrubbing back): the stretch before is built too. */
   const backward = useRef(false);
+  /** Slots whose stretch gave up loading (after its own tries): no longer built, so the next one may start. */
+  const failed = useRef<boolean[]>(SLOTS.map(() => false));
   /** A slot still loading: where it should start (session ms). The picture on screen stays until it is ready. */
   const want = useRef<{ slot: number; ms: number } | null>(want0(firstAt));
   const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following });
@@ -141,6 +145,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     const sl = live.current.slots;
     if (same(sl[i], w)) return;
     scenes.current[i] = null;
+    failed.current[i] = false;
     setFirstShown((f) => f.map((x, k) => (k === i ? at : x)));
     setReady((r) => r.map((x, k) => (k === i ? false : x)));
     const next = sl.map((x, k) => (k === i ? w : x));
@@ -188,7 +193,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       fill(slot, w, ms);
       want.current = { slot, ms };
       setWaiting(slot);
-      if (!here) {
+      // One that gave up comes on screen with its failure and Retry button, not behind a held picture.
+      if (!here || failed.current[slot]) {
         live.current.active = slot;
         setActive(slot);
       }
@@ -208,6 +214,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const sceneReady = useCallback(
     (slot: number, s: ViewerScene | null) => {
       scenes.current[slot] = s;
+      if (s) failed.current[slot] = false;
       setReady((r) => r.map((x, k) => (k === slot ? !!s : x)));
       if (!s) return;
       if (s.audio) setOwnerHeard(s.audio.ownerHeard);
@@ -232,6 +239,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     [placeIn],
   );
   const onScenes = useMemo(() => SLOTS.map((i) => (s: ViewerScene | null) => sceneReady(i, s)), [sceneReady]);
+  const onFails = useMemo(() => SLOTS.map((i) => () => void (failed.current[i] = true)), []);
 
   // The frame loop: the playhead follows the picture; the next window (and after a seek back, the one
   // before) is built behind it once it plays, and swapped in at the end.
@@ -247,7 +255,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       clock.set(t);
       if (!on) return;
       // One built at a time, and only once the one on screen is drawing (they share the page's time).
-      const building = sl.some((x, k) => !!x && k !== act && !scenes.current[k]);
+      const building = sl.some((x, k) => !!x && k !== act && !scenes.current[k] && !failed.current[k]);
       if (!building) {
         const wanted = windowsAhead(w, t, d, backward.current);
         const todo = wanted.find((x) => slotOf(sl, x) < 0);
@@ -475,6 +483,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
                   shareKey={`session:${session.id}`}
                   startAt={startMs + firstShown[i]}
                   onScene={onScenes[i]}
+                  retries={STRETCH_RETRIES}
+                  onFailed={onFails[i]}
                 />
               </div>
             ) : null,
