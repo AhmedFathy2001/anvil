@@ -1,6 +1,7 @@
 // The goals page's editor, database half (rules in lib/goalEditorRules): who may edit a board, and
 // the writes themselves. A head-to-head board's goals are fixed once its race has started.
 
+import { checkLevelReqs, goalItemIds, levelReqsJson, unlockReqsFor } from '@/lib/goalLevelReqs';
 import { mergeEventRulesPatch } from '@/lib/eventRules';
 import { isGoalHelper } from '@/lib/goalHelpers';
 import { checkGoalAdd, checkGoalDue, checkGoalEdit, type GoalAddInput, type GoalTileFields } from '@/lib/goalEditorRules';
@@ -42,7 +43,10 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
   const cells = await db.select({ position: tiles.position }).from(tiles).where(and(eq(tiles.eventId, eventId), isNull(tiles.parentTileId)));
   if (cells.length >= MAX_GOALS_PER_BOARD) return `A board holds up to ${MAX_GOALS_PER_BOARD} goals.`;
   const position = cells.reduce((m, c) => Math.max(m, c.position), -1) + 1;
-  await db.insert(tiles).values({ eventId, position, ...tile, statBasis: tile.statBasis ?? 'gain' });
+  // An item that needs levels to use (lib/goalLevelReqs) brings them along, shown under the goal.
+  const { ids, match } = goalItemIds({ tileType: tile.tileType ?? null, trackedItemIds: tile.trackedItemIds ?? null, itemRequirements: tile.itemRequirements ?? null });
+  const goalReqs = levelReqsJson(unlockReqsFor(ids, match));
+  await db.insert(tiles).values({ eventId, position, ...tile, statBasis: tile.statBasis ?? 'gain', goalReqs });
   return null;
 }
 
@@ -54,7 +58,7 @@ export async function addGoal(eventId: number, tile: GoalTileFields): Promise<st
 export async function editGoal(
   eventId: number,
   tileId: number,
-  input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown; due?: unknown; retrack?: unknown },
+  input: { label?: unknown; amount?: unknown; description?: unknown; icon?: unknown; due?: unknown; retrack?: unknown; reqs?: unknown },
 ): Promise<string | null> {
   // clan-scope: global -- one goals board's own cell.
   const [tile] = await db.select().from(tiles).where(and(eq(tiles.id, tileId), eq(tiles.eventId, eventId)));
@@ -83,6 +87,16 @@ export async function editGoal(
     const due = checkGoalDue(input.due);
     if (!due.ok) return due.error;
     set.goalDue = due.value;
+  }
+  // Level lines: what the item needs refills when it counts other items; a hand edit wins over both.
+  if (tracking) {
+    const { ids, match } = goalItemIds({ tileType: tracking.tileType ?? null, trackedItemIds: tracking.trackedItemIds ?? null, itemRequirements: tracking.itemRequirements ?? null });
+    set.goalReqs = levelReqsJson(unlockReqsFor(ids, match));
+  }
+  if (input.reqs !== undefined) {
+    const reqs = checkLevelReqs(input.reqs);
+    if (!reqs.ok) return reqs.error;
+    set.goalReqs = reqs.value;
   }
   if (Object.keys(set).length === 0) return null;
   await db.update(tiles).set(set).where(eq(tiles.id, tileId));

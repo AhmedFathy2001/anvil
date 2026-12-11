@@ -345,7 +345,22 @@ function GoalSlot({
           )}
         </p>
       )}
+      <ReqLines reqs={goal.reqs} />
     </div>
+  );
+}
+
+/** The levels a goal's item needs, each with the character's level (lib/goalLevelReqs). Shown only. */
+function ReqLines({ reqs, className = 'mt-1' }: { reqs: GoalLine['reqs']; className?: string }) {
+  if (reqs.length === 0) return null;
+  return (
+    <ul className={`${className} space-y-0.5 text-[11.5px] tabular-nums`} aria-label="Levels it needs">
+      {reqs.map((r) => (
+        <li key={r.skill} className={r.met ? 'text-accent-green-light' : 'text-text-dim'}>
+          {r.text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -400,6 +415,7 @@ function GoalPanel({
             {goal.done ? (goal.doneOn ? `Done ${goal.doneOn}` : 'Done') : goal.text || 'Not started yet'}
             {goal.dueText && <span className="ml-2">{goal.dueText}</span>}
           </p>
+          <ReqLines reqs={goal.reqs} className="mt-1.5 text-[13px]" />
           {goal.description && <p className="mt-1.5 max-w-[60ch] text-[14px] text-text-muted">{goal.description}</p>}
         </div>
         <button type="button" onClick={onClose} className="text-sm text-text-muted hover:text-gold">
@@ -517,7 +533,7 @@ function EditGoal({
   goal: GoalLine;
   busy: boolean;
   onCancel: () => void;
-  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null; due: string | null; retrack?: object }) => void;
+  onSave: (body: { label: string; amount?: string; description: string; icon?: string | null; due: string | null; retrack?: object; reqs?: { skill: string; level: number }[] | null }) => void;
   onRemove: () => void;
   options: GoalOptions;
 }) {
@@ -538,6 +554,9 @@ function EditGoal({
   // undefined = leave the picture as it is; a URL = the owner's upload; null = back to the item's art.
   const [picture, setPicture] = useState<string | null | undefined>(undefined);
   const [amount, setAmount] = useState(goal.amount ? (goal.amount.unit === 'gp' ? shortGp(goal.amount.amount) : String(goal.amount.amount)) : '');
+  // Level lines (lib/goalLevelReqs): sent only when changed, so a retrack's own fill isn't overwritten.
+  const [reqs, setReqs] = useState(goal.reqs.map((r) => ({ skill: r.skill, level: r.level })));
+  const reqsChanged = reqs.map((r) => `${r.skill}:${r.level}`).join() !== goal.reqs.map((r) => `${r.skill}:${r.level}`).join();
   return (
     <form
       className="mt-6 rounded-xl border border-gold/25 bg-card-bg p-5"
@@ -549,6 +568,7 @@ function EditGoal({
           due: due || null,
           ...(unit ? { amount } : {}),
           ...(picture !== undefined ? { icon: picture } : {}),
+          ...(reqsChanged ? { reqs: reqs.length ? reqs : null } : {}),
           ...(itemsChanged
             ? { retrack: { kind: 'item', itemIds: items.map((i) => i.id), itemNames: items.map((i) => i.name), target: count || '1', match, label: name } }
             : {}),
@@ -618,6 +638,11 @@ function EditGoal({
             </button>
           )}
         </label>
+        <div className="sm:col-span-2">
+          <span className="text-[13px] font-medium">Levels it needs (optional)</span>
+          <p className="text-[12px] text-text-dim">Shown under the goal with your level beside each. The goal still finishes on its own.</p>
+          <ReqEditor reqs={reqs} skills={options.skills} onChange={setReqs} />
+        </div>
         <label className="block sm:col-span-2">
           <span className="text-[13px] font-medium">Description (optional)</span>
           <Textarea className="mt-1" rows={2} maxLength={300} value={about} onChange={(e) => setAbout(e.target.value)} placeholder="Why it matters, or the rules you set yourself" />
@@ -822,6 +847,55 @@ function AddGoal({
 }
 
 /** Pick items by name: the chosen ones as chips (click to drop one), a search below. */
+function ReqEditor({
+  reqs,
+  skills,
+  onChange,
+}: {
+  reqs: { skill: string; level: number }[];
+  skills: string[];
+  onChange: (next: { skill: string; level: number }[]) => void;
+}) {
+  const free = skills.filter((s) => s !== 'overall' && !reqs.some((r) => r.skill === s));
+  const [skill, setSkill] = useState('');
+  const [level, setLevel] = useState('');
+  const n = Number(level);
+  const ok = !!skill && free.includes(skill) && Number.isInteger(n) && n >= 2 && n <= 99;
+  return (
+    <div className="mt-2 space-y-2">
+      {reqs.map((r) => (
+        <div key={r.skill} className="flex items-center gap-3 text-[13px]">
+          <span className="min-w-28">{cap(r.skill)}</span>
+          <span className="tabular-nums text-text-muted">{r.level}</span>
+          <button type="button" onClick={() => onChange(reqs.filter((x) => x.skill !== r.skill))} className="text-[12px] font-semibold text-text-muted hover:text-accent-red">
+            Remove
+          </button>
+        </div>
+      ))}
+      {reqs.length < 6 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-44">
+            <Select value={skill} onChange={setSkill} options={free.map((s) => ({ value: s, label: cap(s) }))} placeholder="Skill" ariaLabel="Skill" />
+          </div>
+          <Input className="w-20" inputMode="numeric" value={level} placeholder="Level" aria-label="Level" onChange={(e) => setLevel(e.target.value.replace(/[^\d]/g, '').slice(0, 2))} />
+          <button
+            type="button"
+            disabled={!ok}
+            onClick={() => {
+              onChange([...reqs, { skill, level: n }]);
+              setSkill('');
+              setLevel('');
+            }}
+            className="rounded-lg border border-card-border px-3 py-1.5 text-[13px] font-semibold hover:border-gold/60 disabled:opacity-50"
+          >
+            Add level
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ItemPicker({ items, onChange }: { items: { id: number; name: string }[]; onChange: (next: { id: number; name: string }[]) => void }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<{ id: number; name: string }[]>([]);
