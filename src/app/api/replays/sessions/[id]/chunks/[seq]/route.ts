@@ -4,7 +4,7 @@ import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { sessionChunk } from '@/lib/replaySession';
 import { SESSION_MAX_CHUNKS } from '@/lib/replaySessionRules';
 
-import { notFound, sessionGate } from '../../../gate';
+import { noStore, notFound, sessionGate } from '../../../gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,9 +12,10 @@ export const dynamic = 'force-dynamic';
  * GET /api/replays/sessions/:id/chunks/:seq — one stored chunk of your session, as stored: gzipped
  * replay JSON sent as plain bytes (not as a Content-Encoding, which the proxies in front rewrite),
  * the owner's sound choice in X-Replay-Sound. The session player (lib/studio/sessionBuffer) fetches
- * the chunks around its playhead and decodes them off the page's thread. A chunk never changes once
- * stored, so the browser may keep it a while. More per minute than the window read: a few seeks fetch
- * a few chunks each.
+ * the chunks around its playhead and decodes them off the page's thread, holding them itself. Not kept
+ * by the browser (as the other session routes): a cached copy would answer without this owner check,
+ * to whoever signs in next on that browser or after the session is deleted. More per minute than the
+ * window read: a few seeks fetch a few chunks each.
  */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string; seq: string }> }) {
   const g = await sessionGate(request, 'sessions-chunk', 240, params);
@@ -27,7 +28,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   return new NextResponse(new Uint8Array(data), {
     headers: {
       'Content-Type': 'application/octet-stream',
-      'Cache-Control': 'private, max-age=3600',
+      ...noStore,
       'X-Replay-Sound': sound,
     },
   });
