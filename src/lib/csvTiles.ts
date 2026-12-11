@@ -113,11 +113,15 @@ export const TILE_CSV_COLUMNS = [
   // letters (lib/tileSpreadsheet), and older sheets keep importing by header either way.
   'setsRequired',
   'countMode',
+  // A raid or run tile's raids, or any tile's play rules (lib/conditionsCell): "tob trio under 15:30
+  // or tob 5 man under 13:45", "doom delve 8 under 7:00", or the stored JSON.
+  'conditions',
 ] as const;
 
 import { parseComboRule, type ComboRule } from '@/lib/combo';
 import { parseCapBy } from '@/lib/tileCaps';
 import { parseConditions, type TileConditions } from '@/lib/tileConditions';
+import { conditionsCell, readConditionsCell } from '@/lib/conditionsCell';
 import type { Tile } from '@/lib/types';
 import { missionClaimCap, parseTileMissionRules, type MissionRules } from '@/lib/eventRules';
 import { parseGpInput } from '@/lib/adminEventsFormat';
@@ -449,6 +453,7 @@ export function parseTileGrid(grid: string[][]): ParsedTileCsv {
     missionExpiryHours: idx('missionexpiryhours'),
     setsRequired: idx('setsrequired'),
     countMode: idx('countmode'),
+    conditions: idx('conditions'),
   };
   if (col.label === -1 && col.description === -1 && col.points === -1) {
     return {
@@ -460,6 +465,7 @@ export function parseTileGrid(grid: string[][]): ParsedTileCsv {
   const get = (cells: string[], i: number) => (i >= 0 && i < cells.length ? cells[i] : '');
   const rows: TileCsvRow[] = [];
   const labels: string[] = [];
+  const cellErrors: string[] = [];
   grid.slice(1).forEach((cells, i) => {
     const row: TileCsvRow = {};
     if (col.label >= 0) row.label = get(cells, col.label).trim();
@@ -578,9 +584,23 @@ export function parseTileGrid(grid: string[][]): ParsedTileCsv {
       if (prizeCell.trim() || pointsCell.trim()) row.mission = true;
       row.missionRules = missionRulesFromCells({ prizeCell, pointsCell, maxClaims, expiry });
     }
+    if (col.conditions >= 0) {
+      // A sheet with the column says what every row's conditions are: blank clears them, as a
+      // download writes every tile's (so a re-upload changes nothing). No column leaves them be.
+      const read = readConditionsCell(get(cells, col.conditions));
+      if (!read.ok) {
+        cellErrors.push(`Row ${i + 1} conditions: ${read.error}`);
+      } else {
+        row.conditions = read.conditions;
+        // Raids named and no kind given: it is a raid tile, and "5 cox cm" says the clears.
+        if (read.conditions?.raids?.length && (!row.tileType || row.tileType === 'standard')) row.tileType = 'raid';
+        if (row.tileType === 'raid' && row.requiredAmount == null) row.requiredAmount = read.clears ?? 1;
+      }
+    }
     rows.push(row);
     labels.push(row.label && row.label.length > 0 ? row.label : `Tile ${i + 1}`);
   });
+  if (cellErrors.length) return { rows: [], labels: [], error: cellErrors.join('\n') };
   return { rows, labels };
 }
 
@@ -809,6 +829,7 @@ export function tileToCsvCells(t: Tile): string[] {
     missionExpiryCell(t),
     t.setsRequired != null && t.setsRequired > 1 ? String(t.setsRequired) : '',
     t.countMode === 'distinct' || t.countMode === 'complete' ? t.countMode : '',
+    conditionsCell(parseConditions(t.conditions)),
   ];
 }
 
@@ -830,6 +851,7 @@ const TEMPLATE_EXAMPLES: Record<string, string>[] = [
   { label: 'Any Bandos unique', type: 'drop', points: '15', category: 'GWD', requiredAmount: '1', items: 'Bandos chestplate; Bandos tassets; Bandos boots' },
   { label: 'Kill 100 cows', type: 'kill', points: '3', category: 'Skilling', requiredAmount: '100', targetNpcs: 'Cow, Cow calf' },
   { label: 'Sub-30 Inferno', type: 'timed', points: '50', category: 'Inferno', timedActivity: 'Inferno', timeThresholdSeconds: '30:00' },
+  { label: 'Fast ToB', type: 'raid', points: '30', category: 'Raids', requiredAmount: '1', conditions: 'tob trio under 15:30 or tob 5 man under 13:45' },
 ];
 
 /** The example rows as cells, in TILE_CSV_COLUMNS order. */

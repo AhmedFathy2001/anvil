@@ -52,7 +52,7 @@ function repairedConfig(seedKey: string | null, raw: TileCsvRow): TileCsvRow {
   const cells = raw as unknown as Record<string, unknown>;
   const config =
     typeof cells.type === 'string' || typeof cells.items === 'string'
-      ? (parseTileGrid([[...TILE_CSV_COLUMNS], TILE_CSV_COLUMNS.map((c) => (cells[c] == null ? '' : String(cells[c])))]).rows[0] ?? raw)
+      ? (parseTileGrid([[...TILE_CSV_COLUMNS], TILE_CSV_COLUMNS.map((c) => (cells[c] == null ? '' : typeof cells[c] === 'object' ? JSON.stringify(cells[c]) : String(cells[c])))]).rows[0] ?? raw)
       : raw;
   const fresh = seedKey ? SEED_BY_KEY.get(seedKey) : undefined;
   if (!fresh) return config;
