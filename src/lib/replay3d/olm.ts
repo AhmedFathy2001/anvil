@@ -102,10 +102,17 @@ export function headLocal(dx: number, dy: number, rotation: number): [number, nu
   return [x + 0, z + 0];
 }
 
-/** Which way the head faced for a shot leaving from (dx, dy) tiles off it, or null when it isn't its mouth's. */
+/**
+ * Which way the head faced for a shot leaving from (dx, dy) tiles off it, or null when it isn't its
+ * mouth's. Its shots leave from the front row of the head's own 5 x 8 footprint, where nobody can
+ * stand; a shot from the row in front of it is a player's (they stand right up against him). The
+ * recorded tile is the footprint's middle as RuneLite takes it (three tiles in from its low edge,
+ * four from its high one: dynamicLocs locOrigin), so the front row is 3 tiles ahead facing south or
+ * west and 4 facing north or east.
+ */
 export function shotFacing(dx: number, dy: number, rotation: number): Facing | null {
   const [x, z] = headLocal(dx, dy, rotation);
-  if (z > -2 || z < -5 || Math.abs(x) > 3) return null;
+  if (z !== (rotation & 2 ? -4 : -3) || Math.abs(x) > 2) return null;
   return x <= -1 ? 1 : x >= 1 ? 2 : 0;
 }
 
@@ -217,16 +224,21 @@ function headMoves(s: Stay, segs: LocAnimSegment[], stays: readonly Stay[], shot
   let free = b;
   let enraged = false;
   for (const a of attacks) {
-    const lunge = Math.max(free, a.start - LUNGE_LEAD_MS);
+    let lunge = Math.max(free, a.start - LUNGE_LEAD_MS);
     if (!enraged && lunge >= enragedAt) {
       enraged = true;
       const t = Math.max(free, enragedAt);
       segs.push({ at: t, seq: HEAD_ENRAGED.idle[facing], start: t });
     }
-    const set = setAt(lunge);
+    let set = setAt(lunge);
     if (a.facing !== facing) {
+      // The whole turn, then the lunge: the server gives the turn and the client plays every frame
+      // of it, never cut short (no room before the lunge: the lunge waits for it).
       const turn = Math.max(free, lunge - MOVE_MS);
-      if (turn < lunge) segs.push({ at: turn, seq: set.turn[facing][a.facing], start: turn });
+      cutFrom(segs, turn);
+      segs.push({ at: turn, seq: setAt(turn).turn[facing][a.facing], start: turn });
+      lunge = turn + MOVE_MS;
+      set = setAt(lunge);
       facing = a.facing;
     }
     segs.push({ at: lunge, seq: set.attack[facing], start: lunge });
