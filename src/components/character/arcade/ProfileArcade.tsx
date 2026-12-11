@@ -391,9 +391,6 @@ function Overview({
         </div>
       </section>
 
-      {/* Their goals boards: what they're chasing, right under what they did this week. */}
-      {goals}
-
       <TrophyShelf profile={profile} collection={collection} trends={trends} killSteps={killSteps} onTab={onTab} />
 
       {clips && clips.count > 0 && (
@@ -427,6 +424,9 @@ function Overview({
           )}
         </section>
       </div>
+
+      {/* Their goals boards: what they're chasing, after what the account has done. */}
+      {goals}
 
       {shape}
 
