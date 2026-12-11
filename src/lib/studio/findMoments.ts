@@ -83,7 +83,11 @@ export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount' | 'rar
 
 /** A moment's words for a proposal: kills, deaths, level-ups and drops as read; a hit by its size. */
 export function momentTitle(m: Pick<SessionMomentLike, 'kind' | 'label' | 'amount'>): string {
-  if (m.kind === 'hit' && m.amount != null) return `Hit ${m.amount}`;
+  if (m.kind === 'hit' && m.amount != null) {
+    // "Zezima hit 75 on Tekton (3 hits)" reads "Zezima hit 75 on Tekton"; words naming no one ("3 hits, biggest 75 on an NPC") read "Hit 75".
+    const words = m.label.replace(/ \(\d+ hits\)$/, '');
+    return / \d+ on (?!an? (?:NPC|player)$)/.test(words) ? words : `Hit ${m.amount}`;
+  }
   return m.label;
 }
 

@@ -126,3 +126,9 @@ test('find moments: rare and valuable loot ranks above kills, a death above all'
   assert.deepEqual(list.map((p) => p.label), ['You died', 'Clue scroll (elite)', 'Twisted bow (1.2b)', '44 x Grimy torstol (140k)', 'Tekton went down']);
   assert.ok(momentWeight({ kind: 'drop', amount: 100_000 }) > momentWeight({ kind: 'kill', amount: null }));
 });
+
+test('find moments: a hit is titled by who hit what when the words say so', () => {
+  assert.equal(momentTitle({ kind: 'hit', label: 'Zezima hit 75 on Tekton (3 hits)', amount: 75 }), 'Zezima hit 75 on Tekton');
+  assert.equal(momentTitle({ kind: 'hit', label: '3 hits, biggest 75 on an NPC', amount: 75 }), 'Hit 75');
+  assert.equal(momentTitle({ kind: 'hit', label: 'Hit 60 on an NPC', amount: 60 }), 'Hit 60');
+});

@@ -354,6 +354,23 @@ test('loot: a chunk keeps only loot worth the lowest threshold or rare, named, v
   assert.ok(MOMENTS_VERSION >= 6);
 });
 
+test('hits: a heal is never a big hit; venom is no big hit however large; each splat once', () => {
+  const start = NOW;
+  const frame = (ms: number, hits: unknown[][]) => [ms, 0, [actor('me', -1), actor('n1', 7563)], hits, []];
+  const frames = [
+    frame(start + 600, []),
+    frame(start + 1200, [['n1', 112, 6, 100, 150]]),
+    frame(start + 1800, [['n1', 112, 6, 130, 180]]),
+    frame(start + 2400, [['n1', 50, 5, 160, 210]]),
+    frame(start + 3000, [['n1', 60, 17, 190, 240]]),
+    frame(start + 3600, [['n1', 60, 17, 190, 240]]),
+  ];
+  const s = chunkSummary({ v: 1, frames }, start, { npcName: () => 'Muttadile' });
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(s.moments.filter((m) => m[1] === 'hit').map((m) => m[2]), ['Hit 60 on Muttadile']);
+  assert.ok(MOMENTS_VERSION >= 7);
+});
+
 test('raid mode: the ToA level its own interface shows names the session (Entry, Normal, Expert)', () => {
   const level = (n: number) => [1, 50, 31, 68, 16, 495, 16777215, 0, 1, 1, `Level: ${n}`];
   const frame = (ms: number, ui: Record<string, unknown> | null) => [ms, 0, [actor('me', -1)], [], [], ui];

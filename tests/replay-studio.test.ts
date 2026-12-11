@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { buildTimeMap, captionsAt, freezeCrossed, outAt, parseEdit, rateAt, sceneAt, zoomAt, zoomRect, type Effect } from '../src/lib/studio/effects.ts';
 import { chatDeath, replayDeaths } from '../src/lib/studio/deaths.ts';
-import { eventCounts, isAnvilLine, nearestEvent, replayEvents, suggestHighlight } from '../src/lib/studio/events.ts';
+import { eventCounts, isAnvilLine, nearestEvent, replayEvents, splatKind, suggestHighlight } from '../src/lib/studio/events.ts';
 import { chatLoot, lootShown, replayLoot } from '../src/lib/studio/loot.ts';
 import { parseSequence, segmentLengths, sequenceAt, sequenceLength, sourcesOf } from '../src/lib/studio/sequence.ts';
 
@@ -47,12 +47,46 @@ test('events: hits, kills, deaths, drops, xp, levels and chat come off the tape'
   assert.deepEqual(kinds, ['hit', 'xp', 'kill', 'drop', 'level', 'chat', 'hit', 'death']);
   assert.equal(ev[0].at, 600);
   assert.equal(ev[0].amount, 25);
-  assert.match(ev[0].label, /2 hits, biggest 25 on an NPC/);
+  assert.equal(ev[0].label, 'Hit 25 on an NPC (2 hits)');
   assert.match(ev[1].label, /\+133 xp Attack, Hitpoints/);
   assert.match(ev[4].label, /Attack level 41/);
   assert.equal(ev[5].label, 'Zezima: gf nice');
   assert.equal(ev[7].label, 'You died');
   assert.equal(eventCounts(ev).hit, 2);
+});
+
+test('events: only damage is a hit; heals, blocks and drains are not; poison never a big hit; who hit what is named', () => {
+  // Session 8, 29:19: Muttadile eating at the meat tree heals 112 three ticks running (type 6, each its own splat),
+  // with a block (13, 0) beside it. None of that is a hit.
+  const mutt = (hp: number) => actor('n52601', 7563, hp);
+  const npcName = (id: number) => (id === 7563 ? 'Muttadile' : null);
+  const heals = [
+    [1000, 0, [actor('me', -1, 30), mutt(20)], [], [], { w162: [[1, 0, 0, 1, 1, 494, 0, 1, 1, 1, 'Zezima: Press Enter to Chat...']] }],
+    [1600, 0, [actor('me', -1, 30), mutt(20)], [['n52601', 0, 12, 201894, 201944], ['n52601', 0, 13, 201894, 201944], ['n52601', 112, 6, 201894, 201944]], [], null],
+    [2200, 0, [actor('me', -1, 30), mutt(25)], [['n52601', 112, 6, 201923, 201973]], [], null],
+    [2800, 0, [actor('me', -1, 30), mutt(30)], [['n52601', 112, 6, 201953, 202003]], [], null],
+  ];
+  assert.deepEqual(replayEvents(heals, { npcName }).filter((e) => e.kind === 'hit'), []);
+  // Your hit (your colour, 16) on it, a teammate's (17), one splat seen on two ticks is one, damage you take, poison.
+  const fight = [
+    heals[0],
+    [1600, 0, [actor('me', -1, 30), mutt(20)], [['n52601', 75, 16, 300, 350], ['n52601', 40, 17, 300, 350]], [], null],
+    [2200, 0, [actor('me', -1, 30), mutt(10)], [['n52601', 75, 16, 300, 350]], [], null],
+    [2800, 0, [actor('me', -1, 25), mutt(10)], [['me', 22, 16, 360, 410]], [], null],
+    [3400, 0, [actor('me', -1, 25), mutt(10)], [['n52601', 6, 65, 390, 440]], [], null],
+  ];
+  const ev = replayEvents(fight, { npcName }).filter((e) => e.kind === 'hit');
+  assert.deepEqual(ev.map((e) => [e.label, e.amount, e.dot ?? false]), [
+    ['Zezima hit 75 on Muttadile (2 hits)', 75, false],
+    ['Hit 22 on you', 22, false],
+    ['Poison 6 on Muttadile', 6, true],
+  ]);
+  assert.equal(splatKind(6), 'none');
+  assert.equal(splatKind(12), 'none');
+  assert.equal(splatKind(60), 'none');
+  assert.equal(splatKind(5), 'dot');
+  assert.equal(splatKind(17), 'damage');
+  assert.equal(splatKind(43), 'damage');
 });
 
 test('events: a kill is marked once, not every tick the bar stays empty; junk is ignored', () => {
