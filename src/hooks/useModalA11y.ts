@@ -23,6 +23,11 @@ interface Options {
 // editor's "Leave without saving?" prompt behind it.
 const openStack: HTMLElement[] = [];
 
+/** Is `el` the newest open modal (nothing opened over it)? Keys meant for it only act when it is. */
+export function isTopModal(el: HTMLElement): boolean {
+  return openStack.length === 0 || openStack[openStack.length - 1] === el;
+}
+
 /**
  * Wires up keyboard and focus accessibility for a modal:
  *   - Escape key closes it

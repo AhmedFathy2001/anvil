@@ -55,6 +55,29 @@ interface Seen {
   me: ActorPoint;
   other: ActorPoint | null;
   group: { centre: Vec3; radius: number };
+  /** Big NPCs about (3 tiles across or more): what may stand between the camera and the subject. */
+  big: { pos: Vec3; size: number }[];
+}
+
+/** NPCs this many tiles across or more count as able to hide the subject (Olm's head, Verzik, Nex...). */
+const BIG_NPC = 3;
+
+/** Whether a big NPC stands across the line from `a` to `b`: within its footprint, below its height. */
+function bulkBetween(big: Seen['big'], a: Vec3, b: Vec3): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const l2 = dx * dx + dz * dz;
+  for (const n of big) {
+    const u = l2 > 1e-9 ? ((n.pos.x - a.x) * dx + (n.pos.z - a.z) * dz) / l2 : 0;
+    if (u <= 0.05 || u >= 1) continue;
+    const px = a.x + dx * u;
+    const pz = a.z + dz * u;
+    const r = n.size * 0.45;
+    if (Math.hypot(n.pos.x - px, n.pos.z - pz) > r) continue;
+    // The line's height there against the model's (about as tall as it is wide).
+    if (a.y + (b.y - a.y) * u < n.pos.y + n.size * 0.9) return true;
+  }
+  return false;
 }
 
 /** Who the subject fights: the one given (the player's last hit), else the nearest NPC within reach facing them. */
@@ -80,7 +103,14 @@ function seenAt(ctx: ShotContext, ms: number): Seen | null {
     }
   }
   if (other && flat(other.pos, me.pos) > FIGHT_REACH) other = null;
-  return { me, other, group: nearGroup(actors, me) };
+  const big: Seen['big'] = [];
+  if (ctx.bulkOf)
+    for (const a of actors) {
+      if (a === me || a.key[0] !== 'n') continue;
+      const size = ctx.bulkOf(a.key);
+      if (size >= BIG_NPC && flat(a.pos, me.pos) < 25) big.push({ pos: a.pos, size });
+    }
+  return { me, other, group: nearGroup(actors, me), big };
 }
 
 /**
@@ -264,6 +294,17 @@ interface State {
 
 const zero = () => ({ target: v(0, 0, 0), yaw: 0, pitch: 0, dist: 0 });
 
+/** The fastest the camera sweeps round or up (tiles a second along its arc), and the fastest its aim and distance move. */
+const ARC_MAX = 7;
+const MOVE_MAX = 7;
+
+/** A spring step's [x, vel] with the speed held to `max` (from x0). */
+function capped(x0: number, x: number, vel: number, max: number, dt: number): [number, number] {
+  if (Math.abs(vel) <= max) return [x, vel];
+  const v1 = Math.sign(vel) * max;
+  return [x0 + v1 * dt, v1];
+}
+
 /** One critically damped spring step of x toward goal (velocity vel): returns [x, vel]. */
 function spring(x: number, vel: number, goal: number, w: number, dt: number): [number, number] {
   const a = w * w * (goal - x) - 2 * w * vel;
@@ -272,17 +313,18 @@ function spring(x: number, vel: number, goal: number, w: number, dt: number): [n
 }
 
 /** Rises (then pulls in) while the map blocks the line from the subject to the camera; settles back when clear. */
-function clearView(ctx: ShotContext, g: Rig, aim: Vec3, st: State): void {
-  if (!ctx.blocked) return;
+function clearView(ctx: ShotContext, s: Seen, g: Rig, aim: Vec3, st: State): void {
+  if (!ctx.blocked && !s.big.length) return;
+  const blocked = (a: Vec3, b: Vec3) => bulkBetween(s.big, a, b) || !!ctx.blocked?.(a, b);
   const pose = rigPose({ ...g, pitch: Math.min(85 * DEG, g.pitch + st.rise), dist: g.dist * (1 - st.pull) });
-  const hit = ctx.blocked(aim, pose.position);
+  const hit = blocked(aim, pose.position);
   if (hit) {
     if (st.rise < RISE_MAX) st.rise = Math.min(RISE_MAX, st.rise + 10 * DEG);
     else st.pull = Math.min(0.6, st.pull + 0.15);
   } else {
     // Back down only when the lower view is clear too.
     const lower = rigPose({ ...g, pitch: Math.min(85 * DEG, g.pitch + Math.max(0, st.rise - 10 * DEG)), dist: g.dist * (1 - Math.max(0, st.pull - 0.15)) });
-    if (!ctx.blocked(aim, lower.position)) {
+    if (!blocked(aim, lower.position)) {
       if (st.pull > 0) st.pull = Math.max(0, st.pull - 0.15);
       else st.rise = Math.max(0, st.rise - 10 * DEG);
     }
@@ -304,7 +346,7 @@ function step(preset: keyof typeof GOALS, ctx: ShotContext, ms: number, prev: St
   const g = GOALS[preset](s, ctx, steer, sec);
   if (Number.isNaN(g.yaw)) g.yaw = prev?.rig.yaw ?? 0;
   const st: State = cut || !prev ? { rig: g, vel: zero(), steer, at, rise: 0, pull: 0 } : { ...prev, steer, at };
-  if (i % Math.round(LOOK_EVERY_MS / STEP_MS) === 0 || cut) clearView(ctx, g, v(at.x, at.y + AIM_HEIGHT, at.z), st);
+  if (i % Math.round(LOOK_EVERY_MS / STEP_MS) === 0 || cut) clearView(ctx, s, g, v(at.x, at.y + AIM_HEIGHT, at.z), st);
   const goal: Rig = { ...g, pitch: Math.min(85 * DEG, g.pitch + st.rise), dist: g.dist * (1 - st.pull) };
   if (cut || !prev) return { ...st, rig: goal };
   const dt = STEP_MS / 1000;
@@ -314,10 +356,16 @@ function step(preset: keyof typeof GOALS, ctx: ShotContext, ms: number, prev: St
   const [ty, vy] = spring(r.target.y, vl.target.y, goal.target.y, W_TARGET, dt);
   const [tz, vz] = spring(r.target.z, vl.target.z, goal.target.z, W_TARGET, dt);
   // The bearing the short way round.
-  const [yaw, vyaw] = spring(r.yaw, vl.yaw, r.yaw + angleTo(r.yaw, goal.yaw), W_YAW, dt);
-  const [pitch, vp] = spring(r.pitch, vl.pitch, goal.pitch, W_PITCH, dt);
-  const [dist, vd] = spring(r.dist, vl.dist, goal.dist, W_DIST, dt);
-  return { ...st, rig: { target: v(tx, ty, tz), yaw, pitch, dist }, vel: { target: v(vx, vy, vz), yaw: vyaw, pitch: vp, dist: vd } };
+  // Turning and tilting are held to an arc speed: a far camera (Wide, Boss) would otherwise sweep tiles a frame.
+  const arc = ARC_MAX / Math.max(1, r.dist);
+  const [yaw, vyaw] = capped(r.yaw, ...spring(r.yaw, vl.yaw, r.yaw + angleTo(r.yaw, goal.yaw), W_YAW, dt), arc, dt);
+  const [pitch, vp] = capped(r.pitch, ...spring(r.pitch, vl.pitch, goal.pitch, W_PITCH, dt), arc, dt);
+  const [dist, vd] = capped(r.dist, ...spring(r.dist, vl.dist, goal.dist, W_DIST, dt), MOVE_MAX, dt);
+  // The aim point too (cuts aside: a teleport cuts above).
+  const tv = Math.hypot(vx, vy, vz);
+  const k = tv > MOVE_MAX ? MOVE_MAX / tv : 1;
+  const target = k < 1 ? v(r.target.x + vx * k * dt, r.target.y + vy * k * dt, r.target.z + vz * k * dt) : v(tx, ty, tz);
+  return { ...st, rig: { target, yaw, pitch, dist }, vel: { target: v(vx * k, vy * k, vz * k), yaw: vyaw, pitch: vp, dist: vd } };
 }
 
 const memos = new WeakMap<object, Map<string, (State | null)[]>>();

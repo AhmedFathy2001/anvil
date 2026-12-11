@@ -71,6 +71,7 @@ export default function BulkQuickAdd({
   onClose,
   onCreated,
   onUploadFile,
+  initialText,
 }: {
   eventId: number;
   pointsMode: boolean;
@@ -81,8 +82,10 @@ export default function BulkQuickAdd({
   onClose: () => void;
   onCreated: (summary: { created: number; applied: number; ignored: number }) => void;
   onUploadFile: () => void;
+  /** A list already typed or dropped on the tiles page, checked straight away. */
+  initialText?: string;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText ?? '');
   // Escape, the x and a click outside all ask first while a list is typed.
   const requestClose = useGuardedClose(text.trim() !== '', onClose);
   const ref = useModalA11y<HTMLDivElement>({ onClose: requestClose });

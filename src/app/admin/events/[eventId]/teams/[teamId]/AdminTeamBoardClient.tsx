@@ -129,6 +129,7 @@ export default function AdminTeamBoardClient({ event, team, tiles, completions: 
         format={event.format}
         tiles={tiles}
         boardSize={event.boardSize}
+        boardCols={event.boardCols}
         completions={completions}
         teams={[team]}
         activeTeamId={team.id}

@@ -10,7 +10,7 @@
  *
  * Pure timing and validation; the drawing is compose.ts and draw2d.ts.
  */
-import { parsePath, type CamKey } from './campath';
+import { parsePath, parsePathStyle, type CamKey, type PathStyle } from './campath';
 import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
 import { parseReframe, type Reframe } from './reel';
 
@@ -59,6 +59,8 @@ export interface Segment extends ClipEdit, Reframe {
   camera: SegmentCamera;
   /** A camera path recorded with the cinematic camera (scene ms keys); used when camera is 'path'. */
   path?: CamKey[];
+  /** How the path plays: smoothing, ease, even speed, the subject lock (absent: as its keys say). */
+  pathStyle?: PathStyle;
   /** The interface drawn over it. */
   hud: boolean;
   /** RuneLite's plugin overlays (ground markers, NPC and tile indicators) drawn over it; absent: on. */
@@ -177,6 +179,8 @@ export function parseSegment(v: unknown): Segment | null {
   const path = parsePath(o.path, MAX_SCENE_MS);
   const out: Segment = { ...edit, replayId, transition, camera: camera === 'path' && !path ? 'game' : camera, hud: o.hud !== false, label };
   if (path) out.path = path;
+  const pathStyle = path ? parsePathStyle(o.pathStyle) : undefined;
+  if (pathStyle) out.pathStyle = pathStyle;
   if (o.plugins === false) out.plugins = false;
   Object.assign(out, parseReframe(o));
   if (typeof o.subject === 'string' && /^[a-z][\w~-]{0,40}$/i.test(o.subject)) out.subject = o.subject;

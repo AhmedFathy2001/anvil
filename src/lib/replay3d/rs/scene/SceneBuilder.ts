@@ -47,6 +47,12 @@ export class SceneBuilder {
     newTerrainFormat: boolean;
     centerLocHeightWithSize: boolean;
     /**
+     * The instance being drawn, if any: where its scene starts (world tiles) and which of its 13 x 13
+     * chunks a plane leaves empty. The client fills each empty chunk as it fills a square with no file
+     * (loadEmptyTerrain), after the copied ones, so the floor at its edges meets its neighbours.
+     */
+    instanceChunks: { baseX: number; baseY: number; empty(level: number, cx: number, cy: number): boolean } | null = null;
+    /**
      * Locs to keep as entities (not merged models) whatever they are: ones a replay replaces mid-play
      * (scene tile coordinates). See three/sceneMesh.ts.
      */
@@ -129,6 +135,21 @@ export class SceneBuilder {
                 const emptySizeY = endY - baseY - tileY;
                 for (let level = 0; level < scene.levels; level++) {
                     this.loadEmptyTerrain(scene, level, tileX, tileY, emptySizeX, emptySizeY);
+                }
+            }
+        }
+
+        const inst = this.instanceChunks;
+        if (inst) {
+            // In the client's order (plane, chunk x, chunk y): a chunk reads the ones before it as filled.
+            for (let level = 0; level < scene.levels; level++) {
+                for (let cx = 0; cx < 13; cx++) {
+                    for (let cy = 0; cy < 13; cy++) {
+                        if (!inst.empty(level, cx, cy)) {
+                            continue;
+                        }
+                        this.loadEmptyTerrain(scene, level, inst.baseX + cx * 8 - baseX, inst.baseY + cy * 8 - baseY, 8, 8);
+                    }
                 }
             }
         }

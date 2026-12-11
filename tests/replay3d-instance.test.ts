@@ -266,19 +266,35 @@ test('instance: the scene follows the player from place to place (the lobby, the
   assert.equal(areas[2].instances[5]?.baseX, 11072);
 });
 
-test('instance: the map covers the whole instance, not just where the player walked', () => {
+test('instance: the map is the instance\'s own scene less its outer ring, as the client draws it', () => {
   // A room of 8 x 8 chunks in the middle of the 13 x 13 (as a raid room is), the player near its east side.
   const raw = rawInstance(12008, 8120, 400, 600, () => 0) as [number, number, number[][]];
   for (const plane of raw[2]) for (let cx = 0; cx < INSTANCE_CHUNKS; cx++) for (let cy = 0; cy < INSTANCE_CHUNKS; cy++) if (cx < 3 || cx > 10 || cy < 1 || cy > 8) plane[cx * INSTANCE_CHUNKS + cy] = -1;
   const t = parseInstance(raw)!;
-  const area = instanceArea(t, { x: 12068, y: 8159, plane: 0, radius: 16 });
-  const b = sceneBoundsFor(area);
-  assert.ok(b.baseX <= 12008 + 24 && b.baseX + b.sizeX >= 12008 + 88, 'every chunk west to east');
-  assert.ok(b.baseY <= 8120 + 8 && b.baseY + b.sizeY >= 8120 + 72, 'and south to north');
-  assert.ok(b.sizeX < 90, 'not the empty chunks around it');
+  const b = sceneBoundsFor(instanceArea(t, { plane: 0 }));
+  assert.deepEqual(b, { baseX: 12009, baseY: 8121, sizeX: 102, sizeY: 102 });
   const A = (x: number, y: number): ReplayActor => ['me', -1, x << 7, y << 7, 0, -1, 808, -1, -1, -1];
   const { areas } = sceneAreas([[0, 0, [A(12068, 8159)], [], [], { it: raw }], [600, 0, [A(12069, 8159)], [], []]] as never, {});
   assert.deepEqual(areas[0].bounds, b);
+});
+
+test('instance: each layout the client sends is a place of its own, however close (a raid\'s rooms), never another\'s map', () => {
+  const A = (x: number, y: number): ReplayActor => ['me', -1, x << 7, y << 7, 0, -1, 808, -1, -1, -1];
+  // Eight layouts 8 to 64 tiles apart (the client builds a raid again as the player goes room to room), then back to the first.
+  const bases = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [10672 + k * 8, 5440 - k * 8] as const);
+  const frames: unknown[] = [];
+  bases.forEach(([bx, by], k) => {
+    frames.push([k * 1200, 1, [A(bx + 52, by + 52)], [], [], { it: rawInstance(bx, by, 400 + k, 600, () => 0) }]);
+    frames.push([k * 1200 + 600, 1, [A(bx + 53, by + 52)], [], []]);
+  });
+  frames.push([10000, 1, [A(bases[0][0] + 52, bases[0][1] + 52)], [], [], { it: rawInstance(bases[0][0], bases[0][1], 400, 600, () => 0) }]);
+  const { areas, byTick } = sceneAreas(frames as never, {});
+  assert.equal(areas.length, 8, 'one per layout, past the old cap of 6');
+  assert.deepEqual(byTick, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 0]);
+  areas.forEach((a, k) => {
+    assert.deepEqual(a.bounds, { baseX: bases[k][0] + 1, baseY: bases[k][1] + 1, sizeX: 102, sizeY: 102 });
+    assert.ok(a.instances.every((t) => t?.baseX === bases[k][0]), 'drawn as its own layout throughout');
+  });
 });
 
 // ── The real map (when the split cache is on disk) ───────────────────────────────────────────────────

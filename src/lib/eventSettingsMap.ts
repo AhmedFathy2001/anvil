@@ -11,6 +11,8 @@ export interface MapFacts {
   /** "Classic bingo", "Tile race"... (lib/eventModes eventModeLabel). */
   formatLabel: string;
   boardSize: number;
+  /** A classic grid's columns when it isn't square (lib/gridDims). */
+  boardCols?: number | null;
   startDate: string | null;
   endDate: string | null;
   tilesRevealed: boolean;
@@ -78,6 +80,7 @@ function valueFor(id: string, f: MapFacts): string | null {
     case 'look':
       return f.name;
     case 'format':
+      if (f.boardSize && f.boardCols != null) return `${f.formatLabel}, ${f.boardCols}x${f.boardSize}`;
       return `${f.formatLabel}${f.boardSize ? `, ${f.boardSize}${f.boardSize <= 12 ? `x${f.boardSize}` : ' tiles'}` : ''}`;
     case 'schedule':
       if (!f.startDate) return 'No dates set';

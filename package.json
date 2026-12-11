@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "test:clantrials": "npx tsx --test tests/clan-trials.test.ts",
+    "test:trialgatecsrf": "npx tsx --test tests/trial-gate-activity-csrf.test.ts",
     "test:proofattachments": "npx tsx --test tests/proof-attachments.test.ts",
     "test:joinflow": "npx tsx --test tests/join-flow.test.ts",
     "dev": "next dev",
@@ -29,6 +30,7 @@
     "test": "node scripts/test-all.mjs",
     "test:earnedroles": "npx tsx --test tests/earned-roles.test.ts",
     "test:nickkeep": "npx tsx --test tests/nick-keep.test.ts",
+    "test:clanpolls": "npx tsx --test tests/clan-polls.test.ts",
     "test:rolepanels": "npx tsx --test tests/role-panels.test.ts",
     "test:storageretry": "npx tsx --test tests/storage-retry.test.ts",
     "test:settilestarted": "npx tsx --test tests/set-tile-started.test.ts",
@@ -211,6 +213,7 @@
     "test:trials": "node --experimental-strip-types --test tests/barracuda-trials.test.ts",
     "test:counters": "npx tsx --test tests/ingame-counters.test.ts tests/game-counters.test.ts",
     "test:boards": "node --experimental-strip-types --test tests/bingo-lines.test.ts",
+    "test:tilenav": "npx tsx --test tests/tile-nav.test.ts",
     "test:ladder": "node --experimental-strip-types --test tests/ladder-insights.test.ts && npx tsx --test tests/member-breakdown.test.ts",
     "test:weeklymetric": "npx tsx --test tests/weekly-metric.test.ts",
     "test:records": "npx tsx --test --test-concurrency=1 tests/records-rules.test.ts tests/records-db.test.ts",

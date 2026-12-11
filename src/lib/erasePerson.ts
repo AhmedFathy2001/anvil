@@ -47,6 +47,7 @@ import {
   clanStaff,
   clans,
   eventDiscordMembers,
+  clanPollVotes,
   eventParticipants,
   eventSignups,
   h2hPrefs,
@@ -294,6 +295,12 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
     // clan-scope: global -- their own event entries, in whichever clan.
     await tx.update(eventParticipants).set({ discord: null, timezone: null, playerToken: null }).where(inArray(eventParticipants.id, ids.participant));
   }
+
+  // Their poll votes (lib/clanPollsDb): a vote names its voter by a key, the person (p:<id>) or,
+  // for a Discord vote from someone without a linked character, the Discord id (d:<id>).
+  const voterKeys = [...ids.player.map((id) => `p:${id}`), ...(isDiscordId(discordId) ? [`d:${discordId}`] : [])];
+  // clan-scope: global -- one person's votes, in whichever clan.
+  if (voterKeys.length > 0) await tx.delete(clanPollVotes).where(inArray(clanPollVotes.voterKey, voterKeys));
 
   // Their Discord id, wherever it was copied to.
   // clan-scope: global -- one person's rows across every event.

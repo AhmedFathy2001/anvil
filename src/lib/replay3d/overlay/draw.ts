@@ -89,36 +89,54 @@ function goldGradient(ctx: Ctx2D, y0: number, y1: number): CanvasGradient {
   return g;
 }
 
+/** A frame corner: top or bottom, left or right. */
+export type MarkCorner = 'tl' | 'tr' | 'bl' | 'br';
+/** A box (frame pixels) the mark goes in the bottom right of instead (the game view beside the player's interface). */
+export interface MarkBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 /**
- * "Made with Anvil" in a corner: bottom right, or top left on tall frames (clear of phone app UI) and
- * when the player's interface fills the right side.
+ * "Made with Anvil", small and see-through, in a corner: bottom right, or top left on tall frames (clear
+ * of phone app UI) and when the player's interface fills the right side, unless a corner is given.
  */
-function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts, topLeft = false): void {
-  if (alpha <= 0) return;
+function drawCornerMark(ctx: Ctx2D, w: number, h: number, u: number, alpha: number, fonts: OverlayFonts, corner: MarkCorner, box?: MarkBox | null): void {
+  if (alpha <= 0 || box === null) return;
   ctx.save();
-  ctx.globalAlpha = alpha * 0.92;
-  const pad = 22 * u;
-  const icon = 22 * u;
-  ctx.font = `600 ${15 * u}px ${fonts.body}`;
-  setSpacing(ctx, 0.4 * u);
+  ctx.globalAlpha = alpha * 0.62;
+  const pad = 16 * u;
+  const icon = 15 * u;
+  ctx.font = `600 ${10.5 * u}px ${fonts.body}`;
+  setSpacing(ctx, 0.3 * u);
   const label = 'Made with Anvil';
   const tw = ctx.measureText(label).width;
-  const bw = icon + 10 * u + tw + 24 * u;
-  const bh = 36 * u;
-  const tall = h > w || topLeft;
-  const x = tall ? pad : w - pad - bw;
-  const y = tall ? pad * 2.2 : h - pad - bh;
-  ctx.fillStyle = 'rgba(16,13,12,0.62)';
+  const bw = icon + 7 * u + tw + 18 * u;
+  const bh = 25 * u;
+  const left = corner === 'tl' || corner === 'bl';
+  const top = corner === 'tl' || corner === 'tr';
+  // Tall frames keep clear of a phone app's own bars at the top and bottom; in a box, its bottom right.
+  const edge = h > w ? pad * 2.6 : pad;
+  const x = box ? box.x + box.w - pad * 0.6 - bw : left ? pad : w - pad - bw;
+  const y = box ? box.y + box.h - pad * 0.6 - bh : top ? edge : h - edge - bh;
+  ctx.fillStyle = 'rgba(16,13,12,0.55)';
   roundRect(ctx, x, y, bw, bh, bh / 2);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(224,170,30,0.35)';
-  ctx.lineWidth = Math.max(1, u);
-  ctx.stroke();
-  drawAnvil(ctx, x + 12 * u, y + (bh - icon) / 2, icon, PALETTE.gold);
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  drawAnvil(ctx, x + 9 * u, y + (bh - icon) / 2, icon, PALETTE.gold);
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
   ctx.textBaseline = 'middle';
-  ctx.fillText(label, x + 12 * u + icon + 10 * u, y + bh / 2 + u);
+  ctx.fillText(label, x + 9 * u + icon + 7 * u, y + bh / 2 + 0.5 * u);
   ctx.restore();
+}
+
+/** The mark's corner by default: see drawCornerMark. */
+export const defaultMarkCorner = (w: number, h: number, interfaceShown?: boolean): MarkCorner => (h > w || interfaceShown ? 'tl' : 'br');
+
+/** Just the corner mark, at full strength (the studio's live preview, where no cards are drawn). */
+export function drawMark(ctx: Ctx2D, w: number, h: number, corner: MarkCorner, fonts?: OverlayFonts, box?: MarkBox | null): void {
+  drawCornerMark(ctx, w, h, Math.min(w, h) / 720, 1, fonts ?? pageFonts(), corner, box);
 }
 
 function drawTitleCard(ctx: Ctx2D, w: number, h: number, u: number, a: number, b: Branding, fonts: OverlayFonts): void {
@@ -259,6 +277,10 @@ export interface OverlayFrame {
   fonts?: OverlayFonts;
   /** The player's interface is drawn on the right: keep the corner mark top left. */
   interfaceShown?: boolean;
+  /** Where the corner mark goes (default: defaultMarkCorner). */
+  markCorner?: MarkCorner;
+  /** Put the mark in the bottom right of this box instead; null: no mark over the picture (the end card carries it). */
+  markBox?: MarkBox | null;
 }
 
 /** Draws every branding layer for output time `f.t` on a w×h frame. */
@@ -270,7 +292,7 @@ export function drawOverlay(ctx: Ctx2D, w: number, h: number, f: OverlayFrame): 
     const m = momentAt(f.moments, f.inMs + ph.sceneMs);
     if (m) drawMoment(ctx, w, h, u, m.card, m.shown * (1 - ph.end) * (1 - ph.title), fonts);
   }
-  drawCornerMark(ctx, w, h, u, ph.mark, fonts, f.interfaceShown);
+  drawCornerMark(ctx, w, h, u, ph.mark, fonts, f.markCorner ?? defaultMarkCorner(w, h, f.interfaceShown), f.markBox);
   drawTitleCard(ctx, w, h, u, ph.title, f.branding, fonts);
   drawEndCard(ctx, w, h, u, ph.end, f.branding, fonts);
 }

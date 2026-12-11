@@ -34,6 +34,7 @@ export default function StaffTileDrawer({
   ended,
   onEdit,
   onClose,
+  nav,
 }: {
   eventId: number;
   tile: Tile;
@@ -48,6 +49,8 @@ export default function StaffTileDrawer({
   /** Open this tile in the tile editor. */
   onEdit?: () => void;
   onClose: () => void;
+  /** Left / Right through the board's tiles (TileDetailModal's nav). */
+  nav?: { onPrev?: () => void; onNext?: () => void };
 }) {
   const [ownSubs, setOwnSubs] = useState<Submission[] | null>(null);
   const [ownCompletions, setOwnCompletions] = useState<Completion[] | null>(null);
@@ -156,6 +159,7 @@ export default function StaffTileDrawer({
       onMarked={refresh}
       teamProgress={Object.keys(teamProgress).length ? teamProgress : undefined}
       onClose={onClose}
+      nav={nav}
       eventId={eventId}
       teamNameById={teamNameById}
       pointsMode={pointsMode}

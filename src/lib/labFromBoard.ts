@@ -42,7 +42,7 @@ export async function labSessionFromEvent(actorUserId: number, source: typeof ev
     // The board's own shape and rules, not the lab format's defaults: those are what is being tested.
     await tx
       .update(events)
-      .set({ boardSize: source.boardSize, format: source.format, scoringMode: source.scoringMode, rules: source.rules, chatFeed: source.chatFeed })
+      .set({ boardSize: source.boardSize, boardCols: source.boardCols, format: source.format, scoringMode: source.scoringMode, rules: source.rules, chatFeed: source.chatFeed })
       .where(eq(events.id, eventId));
   });
   return eventId;

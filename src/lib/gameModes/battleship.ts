@@ -361,7 +361,24 @@ export interface TickInput {
   nowIso: string;
 }
 
+/** One volley a completion fired (a shot or a strike), for the messages: who it hit, what it did. */
+export interface FiredVolley {
+  shooterTeamId: number;
+  tileId: number;
+  /** The square that was finished (a strike also fires at its neighbours). */
+  cell: number;
+  via: 'shot' | 'strike';
+  /** The call this shot used up, when it fired through one. */
+  calledId: number | null;
+  /** Per rival fleet: the best it did there ('sunk' over 'hit' over 'miss'). */
+  results: { targetTeamId: number; result: ShotResult }[];
+  /** Every hit row, with the ship it struck (for "your Frigate was sunk", "repair open"). */
+  hits: { targetTeamId: number; cell: number; result: 'hit' | 'sunk'; shipLen: number }[];
+}
+
 export interface TickPlan {
+  /** Each volley in order, for Discord and the in-game lines. */
+  fired: FiredVolley[];
   newShots: ShotRow[];
   repairs: { id: number; at: string }[];
   resolveCallIds: number[];
@@ -384,13 +401,15 @@ function listNames(names: string[]): string {
  */
 export function planTick(input: TickInput): TickPlan {
   const { n, rules, fleets, shots } = input;
-  const plan: TickPlan = { newShots: [], repairs: [], resolveCallIds: [], logs: [], sinks: [], fleetsOut: [] };
+  const plan: TickPlan = { fired: [], newShots: [], repairs: [], resolveCallIds: [], logs: [], sinks: [], fleetsOut: [] };
   const afloatBefore = new Map<number, number>();
   for (const [teamId, ships] of fleets) afloatBefore.set(teamId, shipsAfloat(ships, n, shots.filter((s) => s.targetTeamId === teamId)));
   const on = (teamId: number) => shots.filter((s) => s.targetTeamId === teamId);
   const callsLeft = [...input.openCalls];
 
-  const fire = (shooter: number, tileId: number, cells: number[], via: 'shot' | 'strike', at: string) => {
+  const fire = (shooter: number, tileId: number, cells: number[], via: 'shot' | 'strike', at: string, centre: number, calledId: number | null) => {
+    const volley: FiredVolley = { shooterTeamId: shooter, tileId, cell: centre, via, calledId, results: [], hits: [] };
+    plan.fired.push(volley);
     const hitNames: string[] = [];
     const sunkNames: string[] = [];
     const missNames: string[] = [];
@@ -407,6 +426,8 @@ export function planTick(input: TickInput): TickPlan {
         shots.push(row);
         plan.newShots.push(row);
         if (result !== 'miss') {
+          const struck = ships.find((s) => shipCells(s, n).includes(cell));
+          volley.hits.push({ targetTeamId: target, cell, result, shipLen: struck?.len ?? 0 });
           plan.logs.push({ kind: 'hit', teamId: shooter, otherTeamId: target, tileId, subject: cellName(cell, n), text: `${input.teamName(shooter)} hit ${input.teamName(target)} at ${cellName(cell, n)}.` });
         }
         if (result === 'sunk') {
@@ -419,6 +440,7 @@ export function planTick(input: TickInput): TickPlan {
         else if (any == null) any = result;
       }
       const name = input.teamName(target);
+      if (any != null) volley.results.push({ targetTeamId: target, result: any });
       if (any === 'sunk') sunkNames.push(name);
       else if (any === 'hit') hitNames.push(name);
       else if (any === 'miss') missNames.push(name);
@@ -456,16 +478,18 @@ export function planTick(input: TickInput): TickPlan {
     // 2. The shot.
     if (!input.done.has(doneKey('shot', c.teamId, c.tileId))) {
       let fired = rules.targeting === 'every';
+      let calledId: number | null = null;
       if (!fired) {
         const i = callsLeft.findIndex((k) => k.teamId === c.teamId && k.subject === String(c.tileId));
         if (i >= 0) {
           fired = true;
+          calledId = callsLeft[i].id;
           plan.resolveCallIds.push(callsLeft[i].id);
           callsLeft.splice(i, 1);
         }
       }
       if (fired) {
-        fire(c.teamId, c.tileId, [cell], 'shot', at);
+        fire(c.teamId, c.tileId, [cell], 'shot', at, cell, calledId);
         input.done.add(doneKey('shot', c.teamId, c.tileId));
       }
     }
@@ -473,7 +497,7 @@ export function planTick(input: TickInput): TickPlan {
     // 3. A power-up on the tile, whether or not it was called.
     const power = rules.powerUps[String(c.tileId)];
     if (power === 'strike' && !input.done.has(doneKey('strike', c.teamId, c.tileId))) {
-      fire(c.teamId, c.tileId, orthogonalNeighbours(cell, n), 'strike', at);
+      fire(c.teamId, c.tileId, orthogonalNeighbours(cell, n), 'strike', at, cell, null);
       input.done.add(doneKey('strike', c.teamId, c.tileId));
     }
     if (power === 'sonar' && !input.done.has(doneKey('sonar', c.teamId, c.tileId))) {
@@ -579,7 +603,7 @@ export interface BattleshipAwards {
   /** Most hits; ties go to the better hit rate, then the lower team id. */
   sharpshooter: { teamId: number; hits: number; shots: number } | null;
   /** The one team still afloat; if several, the most squares undamaged; if none, whose last ship went down last. */
-  lastAfloat: { teamId: number; afloat: number } | null;
+  lastAfloat: { teamId: number; afloat: number; teamsAfloat: number } | null;
 }
 
 export function battleshipAwards(shots: ShotRow[], fleets: Map<number, Ship[]>, n: number): BattleshipAwards {
@@ -596,12 +620,53 @@ export function battleshipAwards(shots: ShotRow[], fleets: Map<number, Ship[]>, 
     return { teamId, afloat: afloat.length, intact, lastSunk };
   });
   const floating = rows.filter((r) => r.afloat > 0).sort((a, b) => b.intact - a.intact || b.afloat - a.afloat || a.teamId - b.teamId);
-  if (floating.length) lastAfloat = { teamId: floating[0].teamId, afloat: floating[0].afloat };
+  if (floating.length) lastAfloat = { teamId: floating[0].teamId, afloat: floating[0].afloat, teamsAfloat: floating.length };
   else if (rows.length) {
     const r = [...rows].sort((a, b) => b.lastSunk.localeCompare(a.lastSunk) || a.teamId - b.teamId)[0];
-    lastAfloat = { teamId: r.teamId, afloat: 0 };
+    lastAfloat = { teamId: r.teamId, afloat: 0, teamsAfloat: 0 };
   }
   return { sharpshooter, lastAfloat };
+}
+
+/** One player's part in the battle, for the recap. */
+export interface BattleshipCredit {
+  /** Hits (and sinks) fired by squares they finished, one per rival fleet struck. */
+  hits: number;
+  /** Squares of their own team's ships they patched by finishing them. */
+  repairs: number;
+}
+
+/**
+ * Credit the battle to whoever finished the square that did it (`finisherOf` keyed `team:tile`):
+ * a hit to the finisher of the shooter's tile, a repair to the finisher of the patched square on the
+ * repairing team. Sonar pings credit nobody. One completion patching a square hit by several rivals
+ * is one repair. Pure.
+ */
+export function battleshipCredits(
+  shots: Pick<ShotRow, 'shooterTeamId' | 'targetTeamId' | 'tileId' | 'cell' | 'result' | 'via' | 'repairedAt'>[],
+  finisherOf: ReadonlyMap<string, number | null>,
+  tileOfCell: ReadonlyMap<number, number>,
+): Map<number, BattleshipCredit> {
+  const out = new Map<number, BattleshipCredit>();
+  const credit = (who: number | null | undefined, f: (c: BattleshipCredit) => void) => {
+    if (who == null) return;
+    const c = out.get(who) ?? { hits: 0, repairs: 0 };
+    f(c);
+    out.set(who, c);
+  };
+  const patched = new Set<string>();
+  for (const s of shots) {
+    if (s.via === 'sonar') continue;
+    if (s.result === 'hit' || s.result === 'sunk') credit(finisherOf.get(`${s.shooterTeamId}:${s.tileId}`), (c) => { c.hits += 1; });
+    if (DAMAGING(s as ShotRow) && s.repairedAt) {
+      const key = `${s.targetTeamId}:${s.cell}:${s.repairedAt}`;
+      if (patched.has(key)) continue;
+      patched.add(key);
+      const tile = tileOfCell.get(s.cell);
+      if (tile != null) credit(finisherOf.get(`${s.targetTeamId}:${tile}`), (c) => { c.repairs += 1; });
+    }
+  }
+  return out;
 }
 
 // ── What a viewer may see ───────────────────────────────────────────────────────────────────────

@@ -1,5 +1,7 @@
 'use client';
 
+import { useTileNeighbours } from '@/hooks/useTileNav';
+import { positionOrder } from '@/lib/tileNav';
 import { parsePlaces } from '@/lib/competeRules';
 import { parsePlacePrize } from '@/lib/challengePrizes';
 import { useLeaveGuard } from '@/components/UnsavedChanges';
@@ -27,7 +29,9 @@ import LibraryTileGenerator from './LibraryTileGenerator';
 import ScheduleView from './ScheduleView';
 import RotationView from './RotationView';
 import RevealRulesPanel from '../RevealRulesPanel';
-import ActionMenu from '@/components/ActionMenu';
+import AddTilesPanel from './AddTilesPanel';
+import BoardSetupStrip from './BoardSetupStrip';
+import EliminationRoundsPlan from './EliminationRoundsPlan';
 import ManualOnlyBadge from '@/components/ManualOnlyBadge';
 import { isManualOnlyDropTile } from '@/lib/clogManual';
 import { tileMatchesSearch } from '@/lib/tileSearch';
@@ -37,6 +41,8 @@ import { useModalA11y } from '@/hooks/useModalA11y';
 import { isPointsMode, isTileRaceFormat } from '@/lib/utils';
 import { parseEventRules, hasRevealPolicy, boardTiles, missionTiles, parseTileMissionRules } from '@/lib/eventRules';
 import EventBoard from '@/components/EventBoard';
+import GameModeBoard from '@/components/board/GameModeBoard';
+import type { GameModeKey } from '@/lib/gameModes/rules';
 import {
   TILE_KIND_FILTERS,
   tileConfigSummary,
@@ -215,6 +221,9 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   };
   const [viewingTileId, setViewingTileId] = useState<number | null>(null);
   const viewingTile = viewingTileId == null ? null : tiles.find((t) => t.id === viewingTileId) ?? null;
+  // Left / Right in the drawer: the board it was opened from, else the tiles in position order (hooks/useTileNav).
+  const navFallback = useMemo(() => positionOrder(tiles), [tiles]);
+  const tileNav = useTileNeighbours(viewingTileId, navFallback);
   const [importing, setImporting] = useState(false);
   const [savingToLibrary, setSavingToLibrary] = useState(false);
   // Which generator dialog the Add tiles menu has open, if any.
@@ -254,6 +263,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   });
   // "Quick add: paste your list" — the matcher-backed bulk add (components/tile-creator).
   const [bulkOpen, setBulkOpen] = useState(false);
+  // A list typed or dropped in the Add tiles panel, handed to Quick add as it opens.
+  const [bulkInitial, setBulkInitial] = useState('');
 
   // Multi-select for bulk edits. Shift-click extends from the last tile you touched, so "these
   // twenty are all worth 5" is one gesture rather than twenty drawers. Only the fields that are
@@ -277,15 +288,37 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
   // panel hands you the misconfigured tile — landing on a 150-tile list and hunting for #48 is the
   // difference between fixing it now and fixing it later.
   const requestedTileId = searchParams.get('tile');
-  const openedFromUrl = useRef(false);
+  // The last ?tile= opened, so a new one (a territory region's "Edit challenge" link on this same
+  // page) opens too, while a re-render with the same one doesn't reopen a drawer you closed.
+  const openedFromUrl = useRef<string | null>(null);
   useEffect(() => {
-    if (openedFromUrl.current || !requestedTileId) return;
+    if (!requestedTileId || openedFromUrl.current === requestedTileId) return;
     const id = parseInt(requestedTileId, 10);
     if (!Number.isFinite(id)) return;
-    openedFromUrl.current = true;
-    setViewMode('cards');
+    openedFromUrl.current = requestedTileId;
+    setViewMode((v) => (v === 'mode' ? v : 'cards'));
     setEditingTileId(id);
   }, [requestedTileId]);
+
+  // The game-mode boards open a tile by pushing ?tile= (hooks/useUrlTile openBoardTile); here that
+  // opens the tile's editor, and the param comes back off so Back doesn't reopen it.
+  const openRef = useRef(openTileGuarded);
+  useEffect(() => {
+    openRef.current = openTileGuarded;
+  });
+  useEffect(() => {
+    if (!model.gameMode) return;
+    const read = () => {
+      const url = new URL(window.location.href);
+      const id = parseInt(url.searchParams.get('tile') ?? '', 10);
+      if (!Number.isFinite(id)) return;
+      url.searchParams.delete('tile');
+      window.history.replaceState(null, '', url.toString());
+      openRef.current(id);
+    };
+    window.addEventListener('popstate', read);
+    return () => window.removeEventListener('popstate', read);
+  }, [model.gameMode]);
 
   const pointsMode = isPointsMode(event.scoringMode);
   // A practice board's tiles never freeze: it runs from the moment it is made (lib/practiceRules).
@@ -530,7 +563,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
       ? 'This event has finished, so editing is locked. Use "Unlock editing" at the top of the page.'
       : eventStarted
         ? 'Tiles are locked once the event has started.'
-        : 'Every square on the board already has a tile.';
+        : 'Every square has a tile. Make the board bigger above, or click a square to replace its tile.';
   /** One tile, explicitly: a new tile on a list board, the next blank square on a grid. */
   function addOneTile() {
     if (dynamicBoard) {
@@ -1216,6 +1249,10 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           setEditingTileId(viewingTile.id);
         }}
         onClose={() => setViewingTileId(null)}
+        nav={{
+          onPrev: tileNav.prev != null ? () => setViewingTileId(tileNav.prev) : undefined,
+          onNext: tileNav.next != null ? () => setViewingTileId(tileNav.next) : undefined,
+        }}
       />
     )}
     {/* Disabled fieldset natively disables every control inside — the locked (finished) event's
@@ -1265,7 +1302,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 a draw board gets Rotation, and neither shows up where it would mean nothing. */}
             <div className="flex items-center rounded-lg border border-card-border overflow-hidden">
               {model.views.map((v) => {
-                const meta = VIEW_LABELS[v](boardShape);
+                const meta = VIEW_LABELS[v](boardShape, model.gameMode);
                 return (
                   <button
                     key={v}
@@ -1307,47 +1344,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
                 + Add one {model.noun}
               </button>
             )}
-            <ActionMenu
-              label={`＋ Add ${model.nounPlural}`}
-              items={[
-                { label: 'Quick add: paste your list…', onClick: () => setBulkOpen(true), disabled: !canAddTiles, disabledReason: addOffReason, variant: 'gold' },
-                { label: 'Draw from task library…', onClick: () => setGenerator('library'), disabled: !canAddTiles, disabledReason: addOffReason },
-                { label: 'From a collection log page…', onClick: () => setGenerator('clog'), disabled: !canAddTiles, disabledReason: addOffReason },
-                { label: 'Skill XP tiles…', onClick: () => setGenerator('skill'), disabled: !canAddTiles, disabledReason: addOffReason },
-                { label: 'Boss KC / kill tiles…', onClick: () => setGenerator('boss'), disabled: !canAddTiles, disabledReason: addOffReason },
-                {
-                  label: importing ? 'Importing…' : 'Upload CSV / Excel…',
-                  onClick: () => fileInputRef.current?.click(),
-                  disabled: importing,
-                  separatorBefore: true,
-                },
-                {
-                  label: 'Download spreadsheet',
-                  onClick: async () => {
-                    const err = await downloadFromApi(`/api/events/${event.id}/tiles/spreadsheet`, 'tiles.xlsx');
-                    if (err) notify(err, 'error');
-                    else notify('Your spreadsheet is downloading. Check your downloads folder.');
-                  },
-                  title: 'Excel workbook with the current tiles, dropdowns, the item list and instructions',
-                },
-                { label: 'Template CSV', onClick: downloadTemplate },
-                {
-                  label: savingToLibrary ? 'Adding…' : 'Add this board to the library',
-                  onClick: addBoardToLibrary,
-                  disabled: savingToLibrary,
-                  separatorBefore: true,
-                },
-                {
-                  label: 'Export as task pack',
-                  onClick: async () => {
-                    const err = await downloadFromApi(`/api/admin/tile-library/export?eventId=${event.id}`, 'tile-seed-pack.json');
-                    if (err) notify(err, 'error');
-                    else notify('Your task pack is downloading. Check your downloads folder.');
-                  },
-                },
-              ]}
-            />
-            {/* Dialogs only — the menu is their trigger. */}
+            {/* Dialogs only: the Add tiles panel below is their trigger. */}
             <ClogGenerator
               eventId={event.id}
               canGrow={canAddTiles}
@@ -1391,9 +1388,45 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           </div>
         </div>
 
-        {addOffReason && (
-          <p className="text-xs text-text-muted mb-3">Adding {model.nounPlural} is off: {addOffReason}</p>
-        )}
+        <div className="mb-4 space-y-3">
+          <BoardSetupStrip
+            event={event}
+            locked={eventStarted || !!event.forceEndedAt}
+            tileCount={boardTiles(localTiles).length}
+            blankCount={blankCount}
+            noun={model.noun}
+          />
+          <AddTilesPanel
+            canAdd={canAddTiles}
+            offReason={addOffReason}
+            noun={model.noun}
+            onList={(text) => leaveGuard(() => { setEditingTileId(null); setBulkInitial(text); setBulkOpen(true); })}
+            onGenerator={(g) => setGenerator(g)}
+            files={[
+              { label: importing ? 'Importing…' : 'Upload CSV or Excel', onClick: () => fileInputRef.current?.click(), disabled: importing },
+              {
+                label: 'Download spreadsheet',
+                onClick: async () => {
+                  const err = await downloadFromApi(`/api/events/${event.id}/tiles/spreadsheet`, 'tiles.xlsx');
+                  if (err) notify(err, 'error');
+                  else notify('Your spreadsheet is downloading. Check your downloads folder.');
+                },
+              },
+              { label: 'Template CSV', onClick: downloadTemplate },
+            ]}
+            library={[
+              { label: savingToLibrary ? 'Adding…' : 'Save this board to the library', onClick: addBoardToLibrary, disabled: savingToLibrary },
+              {
+                label: 'Export as a task pack',
+                onClick: async () => {
+                  const err = await downloadFromApi(`/api/admin/tile-library/export?eventId=${event.id}`, 'tile-seed-pack.json');
+                  if (err) notify(err, 'error');
+                  else notify('Your task pack is downloading. Check your downloads folder.');
+                },
+              },
+            ]}
+          />
+        </div>
 
         {importMsg && (
           <p className={`text-sm mb-3 ${importMsg.type === 'success' ? 'text-accent-green-light' : 'text-red-400'}`}>
@@ -1459,6 +1492,8 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             <RevealRulesPanel event={event} tiles={localTiles} />
           </div>
         )}
+        {/* An elimination's schedule view leads with the round each tile opens in (the start deals them). */}
+        {viewMode === 'schedule' && eventRules.elimination && <EliminationRoundsPlan eventId={event.id} onPick={(id) => openTileGuarded(id)} />}
 
         {viewMode === 'schedule' ? (
           <ScheduleView
@@ -1535,6 +1570,29 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             }}
           />
           )
+        ) : viewMode === 'mode' && model.gameMode ? (
+          <div className="min-w-0">
+            <p className="text-xs text-text-muted mb-3">
+              The board as members see it. Click any {model.noun} on it to write it.
+            </p>
+            {model.gameMode === 'battleship' ? (
+              // Before the start the sea is the fleet-placement screen; the squares themselves are
+              // a plain grid of the same size.
+              <EventBoard
+                format={event.format}
+                tiles={localTiles}
+                boardSize={event.boardSize}
+                completions={[]}
+                teams={[]}
+                pointsMode={false}
+                onTileClick={(tileId) => openTileGuarded(tileId)}
+                showStatusFilter={false}
+                staffOnlyTileIds={hiddenTileIds}
+              />
+            ) : (
+              <GameModeBoard eventId={event.id} mode={model.gameMode} />
+            )}
+          </div>
         ) : viewMode === 'board' ? (
           dock(
           <div className="min-w-0">
@@ -1545,6 +1603,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               format={event.format}
               tiles={localTiles}
               boardSize={event.boardSize}
+              boardCols={event.boardCols}
               completions={[]}
               teams={[]}
               pointsMode={pointsMode}
@@ -2081,10 +2140,12 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
           tierBands={tierBands}
           teamPlay={teamPlay}
           existingLabels={existingLabels}
-          onClose={() => setBulkOpen(false)}
+          initialText={bulkInitial}
+          onClose={() => { setBulkOpen(false); setBulkInitial(''); }}
           onUploadFile={() => { setBulkOpen(false); fileInputRef.current?.click(); }}
           onCreated={async (summary) => {
             setBulkOpen(false);
+            setBulkInitial('');
             setImportMsg({
               type: 'success',
               text: `Added ${summary.created + summary.applied} tile${summary.created + summary.applied === 1 ? '' : 's'} from your list${summary.ignored ? `, ${summary.ignored} skipped (no room left on the board)` : ''}.`,
@@ -2107,7 +2168,10 @@ const PAGE_SIZE = 120;
 
 // What each view is called on the tab strip. The board tab renames itself after the shape it's
 // showing, because "Board" is not what anyone calls a 5×5 square or a race track.
-const VIEW_LABELS: Record<AuthoringView, (shape: 'grid' | 'track' | 'list') => { label: string; title: string }> = {
+const MODE_VIEW: Record<GameModeKey, string> = { battleship: 'The sea', territory: 'The map', elimination: 'The rounds', snakes: 'The road' };
+
+const VIEW_LABELS: Record<AuthoringView, (shape: 'grid' | 'track' | 'list', gameMode?: GameModeKey | null) => { label: string; title: string }> = {
+  mode: (_shape, gameMode) => ({ label: gameMode ? MODE_VIEW[gameMode] : 'Board', title: 'The board as members see it: click a tile to write it' }),
   board: () => ({ label: 'Board', title: 'The board as members see it: click a square to write it' }),
   routes: () => ({ label: 'Map', title: 'The race map: lay out the roads and click a tile to write it' }),
   cards: () => ({ label: 'List', title: 'Every tile in a list: search, drag to reorder, edit several at once' }),
@@ -2116,7 +2180,7 @@ const VIEW_LABELS: Record<AuthoringView, (shape: 'grid' | 'track' | 'list') => {
 };
 
 /** ?view= words, as the event home links to them. */
-const VIEW_PARAM: Record<string, AuthoringView> = { map: 'routes', list: 'cards', board: 'board', schedule: 'schedule', rotation: 'rotation' };
+const VIEW_PARAM: Record<string, AuthoringView> = { mode: 'mode', map: 'routes', list: 'cards', board: 'board', schedule: 'schedule', rotation: 'rotation' };
 
 /** Board + tile panel columns. The panel gets real room (it is where tiles are written): 26rem on a
  *  1280px screen, 34rem once the page has widened past 1536px. */

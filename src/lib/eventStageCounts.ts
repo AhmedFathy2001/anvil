@@ -76,7 +76,7 @@ export const getStageCounts = cache(async (eventId: number): Promise<StageCounts
 
   return {
     tileCount: tileRow.n,
-    expectedTiles: event ? eventTileCount(event.format, event.scoringMode, event.boardSize) : 0,
+    expectedTiles: event ? eventTileCount(event.format, event.scoringMode, event.boardSize, event.boardCols) : 0,
     teamCount: teamRow.n,
     assignedPlayers: assignedRow.n,
     signupCount: approvedRow.n,

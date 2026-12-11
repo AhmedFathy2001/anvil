@@ -1,5 +1,7 @@
 'use client';
 
+import { useTileNavBoard } from '@/hooks/useTileNav';
+import { isRaceHidden } from '@/lib/raceHideAhead';
 import { Fragment } from 'react';
 import { cn, exactTitle, formatNumber } from '@/lib/utils';
 import { isManualTile } from '@/lib/clogManual';
@@ -88,6 +90,10 @@ function LinearRaceBoard({
 }: TileRaceBoardProps) {
   const sortedTiles = [...tiles].sort((a, b) => a.position - b.position);
   const tileIds = new Set(sortedTiles.map((t) => t.id));
+  // The dialog's Left / Right walk the track start to finish, skipping filtered-out and hidden tiles.
+  const nav = useTileNavBoard(
+    onTileClick ? sortedTiles.filter((t) => (!matchedTileIds || matchedTileIds.has(t.id)) && !isRaceHidden(t)).map((t) => t.id) : [],
+  );
 
   // teamId -> set of completed tile ids (restricted to this event's tiles)
   const teamCompleted = new Map<number, Set<number>>();
@@ -154,6 +160,7 @@ function LinearRaceBoard({
 
   return (
     <div
+      {...nav}
       className={cn(
         'w-full mx-auto p-3 sm:p-4 bg-brown-dark/50 rounded-xl border border-card-border space-y-4',
         expanded ? 'max-w-6xl' : 'max-w-4xl',

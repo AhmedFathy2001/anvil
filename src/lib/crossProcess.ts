@@ -75,3 +75,8 @@ export async function claimWindow(scope: string, key: string, ms: number, now = 
     return true;
   }
 }
+
+/** Give a claim back early (the thing it guarded didn't happen), so the next caller may take it. */
+export async function releaseWindow(scope: string, key: string): Promise<void> {
+  await db.execute(sql`delete from rate_limits where key = ${`claim:${scope}:${key}`}`).catch((err) => log.warn('cross-process.release-failed', { scope }, err));
+}

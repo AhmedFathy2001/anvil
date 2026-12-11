@@ -1,9 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 
 import Input from '@/components/Input';
+import Select from '@/components/Select';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
@@ -11,13 +12,15 @@ import { clanFetch } from '@/lib/clanFetch';
 import { DEFAULT_LOOK } from '@/lib/studio/effects';
 import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/events';
 import { cutGroups } from '@/lib/studio/findMoments';
+import { formatGp } from '@/lib/itemPrices';
+import { LOOT_MIN_CHOICES, LOOT_MIN_DEFAULT, lootShown } from '@/lib/studio/loot';
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
 import { BUILT_MAX, CUT_MAX_MS, STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
 import MomentFinder, { type FoundStretch } from './MomentFinder';
-import { IconButton, primaryBtn, toolBtn } from './ui';
+import { IconButton, primaryBtn, selectSm, toolBtn } from './ui';
 import { useSequenceDraft } from './useSequenceDraft';
 
 export interface SessionView {
@@ -29,7 +32,8 @@ export interface SessionView {
   live: boolean;
   expiresAt: string;
   spans: [number, number][];
-  moments: { at: number; kind: ReplayEventKind; label: string; amount: number | null }[];
+  /** Loot's amount is its value in gp; rare loot (a pet, raid unique, log item, clue) shows whatever it is worth. */
+  moments: { at: number; kind: ReplayEventKind; label: string; amount: number | null; rare?: boolean }[];
   /** Where the player stood (lib/replaySession sessionAreas); older pages may not send it. */
   areas?: { at: number; region: number }[];
   /** Stretches already cut from it. */
@@ -46,6 +50,38 @@ export function sessionClock(ms: number): string {
 }
 
 const KINDS: ReplayEventKind[] = ['kill', 'death', 'drop', 'level', 'hit'];
+/** Where the loot threshold is remembered (this browser). */
+const LOOT_MIN_KEY = 'anvil.session.lootMin';
+/** The threshold for this visit when storage is blocked. */
+let lootMinHere: number | null = null;
+const lootMinListeners = new Set<() => void>();
+function readLootMin(): number {
+  if (lootMinHere != null) return lootMinHere;
+  try {
+    const v = Number(localStorage.getItem(LOOT_MIN_KEY));
+    return (LOOT_MIN_CHOICES as readonly number[]).includes(v) ? v : LOOT_MIN_DEFAULT;
+  } catch {
+    return LOOT_MIN_DEFAULT;
+  }
+}
+function onLootMin(cb: () => void): () => void {
+  lootMinListeners.add(cb);
+  window.addEventListener('storage', cb);
+  return () => {
+    lootMinListeners.delete(cb);
+    window.removeEventListener('storage', cb);
+  };
+}
+function chooseLootMin(v: number) {
+  try {
+    localStorage.setItem(LOOT_MIN_KEY, String(v));
+    lootMinHere = null;
+  } catch {
+    // Storage blocked: kept for this visit only.
+    lootMinHere = v;
+  }
+  for (const cb of lootMinListeners) cb();
+}
 const SPEEDS = [0.5, 1, 2, 4] as const;
 /** A live session's overview is asked for again this often (new parts, moments, length). */
 const LIVE_POLL_MS = 20_000;
@@ -116,6 +152,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [marks, setMarks] = useState<Mark[]>([]);
   const [cuts, setCuts] = useState(initial.cuts ?? []);
   const [kinds, setKinds] = useState<Set<ReplayEventKind>>(() => new Set(['kill', 'death', 'drop', 'level']));
+  /** Loot worth less is left out of the list, the timeline and Find moments (rare loot always shows). */
+  const lootMin = useSyncExternalStore(onLootMin, readLootMin, () => LOOT_MIN_DEFAULT);
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
@@ -361,7 +399,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     return () => window.removeEventListener('keydown', onKey);
   }, [clock, userSeek, togglePlay, markIn, markOut]);
 
-  const moments = useMemo(() => session.moments.filter((m) => kinds.has(m.kind)), [session.moments, kinds]);
+  const shown = useMemo(() => session.moments.filter((m) => m.kind !== 'drop' || lootShown(m.amount, m.rare, lootMin)), [session.moments, lootMin]);
+  const moments = useMemo(() => shown.filter((m) => kinds.has(m.kind)), [shown, kinds]);
   const chapters = useMemo(() => chaptersOf(session.areas ?? [], dur, session.raid ? session.name : null), [session.areas, dur, session.raid, session.name]);
 
   const back = () => {
@@ -531,7 +570,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
           {finding ? (
             <MomentFinder
-              moments={session.moments}
+              moments={shown}
               durationMs={dur}
               busy={busy}
               onSeek={userSeek}
@@ -569,6 +608,19 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
                     </button>
                   );
                 })}
+                {kinds.has('drop') && (
+                  <div className="flex w-full items-center gap-2 pt-1 text-[11px] text-text-dim" title="Pets, raid uniques, collection log items and clue scrolls show whatever they are worth">
+                    <span className="shrink-0">Loot worth at least</span>
+                    <Select
+                      ariaLabel="Loot worth at least"
+                      value={String(lootMin)}
+                      onChange={(v) => chooseLootMin(Number(v))}
+                      options={LOOT_MIN_CHOICES.map((c) => ({ value: String(c), label: `${formatGp(c)} gp` }))}
+                      searchable={false}
+                      className={`${selectSm} min-w-0 flex-1`}
+                    />
+                  </div>
+                )}
               </div>
               <ol className="min-h-0 flex-1 overflow-y-auto p-1">
                 {chapters.length > 1 &&

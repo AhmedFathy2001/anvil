@@ -14,6 +14,10 @@ import { parseStamp } from '@/lib/dbTime';
 import { log } from '@/lib/logger';
 import type { BattleshipRules } from '@/lib/gameModes/rules';
 import { logGameMode, makeChoice, postGameMode, suggestionTallies, type GameModeLogEntry } from '@/lib/gameModes/common';
+import { hitPost, sunkPosts, teamLines, type ShotWords } from '@/lib/gameModes/battleshipMessages';
+import { completionFinisher } from '@/lib/panelRows';
+import { emitTeamLines } from '@/lib/chatFeed';
+import { standingsHidden } from '@/lib/standingsVisibility';
 import {
   autoCallPicks,
   cellName,
@@ -23,7 +27,6 @@ import {
   planTick,
   randomFleet,
   seedOf,
-  shipName,
   shipsAfloat,
   shouldEndWhenSunk,
   teamsAfloat,
@@ -146,7 +149,19 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
   }
   await logGameMode(event.id, fallbacks, nowIso);
   if (fleetRows.some((f) => !f.lockedAt) || fallbacks.length) {
-    await db.update(battleshipFleets).set({ lockedAt: nowIso }).where(and(eq(battleshipFleets.eventId, event.id), isNull(battleshipFleets.lockedAt)));
+    const locked = await db
+      .update(battleshipFleets)
+      .set({ lockedAt: nowIso })
+      .where(and(eq(battleshipFleets.eventId, event.id), isNull(battleshipFleets.lockedAt)))
+      .returning({ id: battleshipFleets.id });
+    // Said once, by the tick that locked them (the rows it locked are the proof nobody else did).
+    if (locked.length || fallbacks.length) {
+      const total = have.size + fallbacks.length;
+      postGameMode(event, 'battleship', {
+        title: 'Fleets locked',
+        description: `${total} ${total === 1 ? 'fleet is' : 'fleets are'} on the water${fallbacks.length ? `, ${fallbacks.length} placed at random` : ''}. Finish your team's called squares to open fire.`,
+      });
+    }
   }
   fleetRows = await loadFleets(event.id);
   const fleets = new Map<number, Ship[]>(fleetRows.map((f) => [f.teamId, f.ships]));
@@ -154,7 +169,7 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
   // ── Shots, repairs and power-ups, from completions inside the event window.
   const squareIds = squares.map((t) => t.id);
   const done = await db
-    .select({ teamId: completions.teamId, tileId: completions.tileId, completedAt: completions.completedAt })
+    .select({ teamId: completions.teamId, tileId: completions.tileId, completedAt: completions.completedAt, who: completionFinisher })
     .from(completions)
     .where(inArray(completions.tileId, squareIds));
   const teamIds = new Set(teamRows.map((t) => t.id));
@@ -210,14 +225,41 @@ export async function battleshipTick(event: EventRow, rules: BattleshipRules, no
   }
   await logGameMode(event.id, plan.logs, nowIso);
 
-  for (const s of plan.sinks) {
-    const left = shipsAfloat(fleets.get(s.targetTeamId) ?? [], n, shots.filter((x) => x.targetTeamId === s.targetTeamId));
-    postGameMode(event, 'battleship', {
-      title: `Sunk! ${teamName.get(s.targetTeamId)}'s ${shipName(s.len)} goes down`,
-      description: `${teamName.get(s.shooterTeamId)} finished ${label.get(s.tileId) ?? 'a tile'} on ${cellName(s.cell, n)}, the last plank of the ${shipName(s.len)}.\n${teamName.get(s.targetTeamId)} have ${left} ${left === 1 ? 'ship' : 'ships'} left afloat.`,
-      teamId: s.shooterTeamId,
-      tileId: s.tileId,
-    });
+  // Discord (a hit post, or a sink post per ship) and the in-game lines each team hears.
+  if (plan.fired.length) {
+    const finisher = new Map(done.map((c) => [`${c.teamId}:${c.tileId}`, c.who]));
+    const resolvedNow = new Set(resolve);
+    const openAfter = new Map<number, number>();
+    for (const k of openCalls) if (!resolvedNow.has(k.id)) openAfter.set(k.teamId, (openAfter.get(k.teamId) ?? 0) + 1);
+    const tileOfCell = new Map(squares.map((t, i) => [i, t.id]));
+    const words: ShotWords = {
+      n,
+      teamName: (id) => teamName.get(id) ?? 'A team',
+      tileLabel: (id) => label.get(id) ?? 'a tile',
+      tileOfCell: (cell) => tileOfCell.get(cell) ?? null,
+      finisher: (teamId, tileId) => finisher.get(`${teamId}:${tileId}`) ?? null,
+      targeting: rules.targeting,
+      callsAtOnce: rules.callsAtOnce,
+      openCalls: (teamId) => openAfter.get(teamId) ?? 0,
+      bonus: bonusFromShots(shots, rules),
+      teamIds: teamRows.map((t) => t.id),
+      repairs: rules.repairs,
+      teamDone: (teamId, tileId) => doneByTeam.has(`${teamId}:${tileId}`),
+      afloat: (teamId) => shipsAfloat(fleets.get(teamId) ?? [], n, shots.filter((x) => x.targetTeamId === teamId)),
+      curtain: standingsHidden(event, nowMs),
+    };
+    const lines = new Map<number, string[]>();
+    for (const v of plan.fired) {
+      // While standings are hidden (lib/standingsVisibility) the public hit and sunk posts would give
+      // away who is hitting whom and the rank, so only the teams' own in-game lines go out.
+      if (!words.curtain) {
+        const hit = hitPost(v, words);
+        if (hit) postGameMode(event, 'battleship', { ...hit, teamId: v.shooterTeamId, tileId: v.tileId });
+        for (const p of sunkPosts(v, words)) postGameMode(event, 'battleship', { title: p.title, description: p.description, teamId: v.shooterTeamId, tileId: v.tileId });
+      }
+      for (const l of teamLines(v, words)) lines.set(l.teamId, [...(lines.get(l.teamId) ?? []), l.text]);
+    }
+    for (const [teamId, texts] of lines) void emitTeamLines(event.id, teamId, texts.slice(0, 8));
   }
   for (const t of plan.fleetsOut) {
     postGameMode(event, 'battleship', { title: `${teamName.get(t)}'s fleet is gone`, description: 'Every one of their ships is at the bottom of the sea. Their tiles still score.', teamId: t });

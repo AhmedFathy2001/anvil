@@ -72,6 +72,7 @@ export async function POST(
       format: event.format,
       scoringMode: event.scoringMode,
       boardSize: event.boardSize,
+      boardCols: event.boardCols,
       tiles: eventTiles.length ? tilesToCsv(eventTiles as Tile[]) : null,
       createdByUserId: session.userId > 0 ? session.userId : null,
     })

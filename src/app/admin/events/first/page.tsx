@@ -15,6 +15,9 @@ import { FRIENDS_CAPS, isFriendsHost } from '@/lib/friendEventRules';
 import { tierOfFriendsHost } from '@/lib/friendEvents';
 import { SUPPORTER_TIERS } from '@/lib/supporterTiers';
 import FirstEventClient from './FirstEventClient';
+import { getClanFeatures } from '@/lib/clanFeatures';
+import { FORMAT_CARDS } from '@/lib/formatCatalog';
+import { bingoChannelReady } from '@/lib/discord';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +39,12 @@ export default async function FirstEventPage() {
   // which has every format, competition and mode; this one-screen form offered three. Only a friends
   // host keeps it: its player cap comes from the owner's tier, and the picker does not ask for that.
   if (!isFriendsHost(clan)) redirect(await clanHref('/admin/events/new'));
+  // The kinds behind a switched-off feature (Admin, Features) aren't offered, as on the full picker.
+  const features = await getClanFeatures(clan.id);
+  const offered = FORMAT_CARDS.filter((f) => !f.feature || features.on(f.feature)).map((f) => f.key);
   const friends = friendsTier ? { playersCap: FRIENDS_CAPS[friendsTier].playersPerEvent, tierName: SUPPORTER_TIERS[friendsTier].name } : null;
+  // A friends event is private and never posts; everyone else is offered "Create and post to Discord".
+  const discordReady = friendsTier ? false : await bingoChannelReady(clan.id).catch(() => false);
   return (
     <>
       {/* The same guide strip the event's own pages carry, with its first step open. A friends host
@@ -47,6 +55,8 @@ export default async function FirstEventPage() {
         first={(ec?.c ?? 0) === 0}
         creator={isCreatorSpace(clan)}
         friends={friends}
+        offered={offered}
+        discordReady={discordReady}
       />
     </>
   );

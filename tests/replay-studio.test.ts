@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { buildTimeMap, captionsAt, freezeCrossed, outAt, parseEdit, rateAt, sceneAt, zoomAt, zoomRect, type Effect } from '../src/lib/studio/effects.ts';
 import { chatDeath, replayDeaths } from '../src/lib/studio/deaths.ts';
 import { eventCounts, isAnvilLine, nearestEvent, replayEvents, suggestHighlight } from '../src/lib/studio/events.ts';
+import { chatLoot, lootShown, replayLoot } from '../src/lib/studio/loot.ts';
 import { parseSequence, segmentLengths, sequenceAt, sequenceLength, sourcesOf } from '../src/lib/studio/sequence.ts';
 
 const actor = (key: string, npc: number, hp: number | null = null) => [key, npc, 0, 0, 0, -1, -1, -1, hp, hp == null ? -1 : 30];
@@ -252,6 +253,72 @@ test('deaths: a guest in the clan channel is not a clanmate (guest icon, join br
   assert.deepEqual(deathsOf(quiet(pi(2))).map((e) => e.label), ['RIP Base died']);
   assert.deepEqual(deathsOf(quiet(pi(4))).map((e) => e.label), ['Clanmate RIP Base died']);
   assert.deepEqual(deathsOf(quiet({ ...pi(2), chat: [[41, 'RIP Base', 'hello']] })).map((e) => e.label), ['RIP Base died']);
+});
+
+// Loot: an NPC's drop near where it fell, the game's loot lines; never what the player puts down (session 8 had 61 such "drops").
+const ITEMS: Record<number, { name: string; value: number | null; rare: boolean }> = {
+  4151: { name: 'Abyssal whip', value: 1_500_000, rare: false },
+  536: { name: 'Dragon bones', value: 2_500, rare: false },
+  20997: { name: 'Twisted bow', value: 1_200_000_000, rare: true },
+  12073: { name: 'Clue scroll (elite)', value: null, rare: true },
+  20984: { name: 'Xeric\'s aid (+)(4)', value: null, rare: false },
+};
+const lootOpts = { npcName: () => 'Abyssal demon', item: (id: number) => ITEMS[id] ?? null };
+const lootOf = (frames: unknown[][], opts: Record<string, unknown> = lootOpts) => replayEvents(frames, opts).filter((e) => e.kind === 'drop');
+
+test('loot: an NPC\'s drop where it fell is one moment, named and valued; rare items flagged', () => {
+  const frames = [
+    tick(0, [row('me'), row('n9', { npc: 415, x: 3205, hp: 30 })], { gi: [] }),
+    tick(1, [row('me'), row('n9', { npc: 415, x: 3205, hp: 0 })]),
+    tick(4, [row('me')], { gi: [4151, 1, 3205, 3200, 0, 536, 1, 3205, 3200, 0, 12073, 1, 3206, 3201, 0] }),
+  ];
+  const ev = lootOf(frames);
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].label, 'Clue scroll (elite) and 2 more (1.5m)');
+  assert.equal(ev[0].amount, 1_502_500);
+  assert.equal(ev[0].rare, true);
+  // Without item facts (a clip in the browser): still one moment, by count.
+  assert.deepEqual(lootOf(frames, {}).map((e) => [e.label, e.amount]), [['3 items', undefined]]);
+  // Long after the fall, or far from it: not its drop.
+  const late = [frames[0], frames[1], ...Array.from({ length: 30 }, (_, k) => tick(2 + k, [row('me')])), tick(32, [row('me')], { gi: [4151, 1, 3205, 3200, 0] })];
+  assert.equal(lootOf(late).length, 0);
+  const far = frames.map((f, i) => (i === 2 ? tick(4, [row('me')], { gi: [4151, 1, 3230, 3200, 0] }) : f));
+  assert.equal(lootOf(far).length, 0);
+});
+
+test('loot: items the player puts down, a player\'s death pile and floor spawns are never moments', () => {
+  // You drop your potions next to a demon that just died: the inventory loses them, they land at your feet.
+  const frames = [
+    tick(0, [row('me'), row('n9', { npc: 415, x: 3202, hp: 30 })], { gi: [], inv: [20984, 1, 20984, 1, 4151, 1] }),
+    tick(1, [row('me'), row('n9', { npc: 415, x: 3202, hp: 0 })], { inv: [20984, 1, 4151, 1] }),
+    tick(2, [row('me')], { gi: [20984, 1, 3200, 3200, 0] }),
+    // A teammate dies and their items fall (session 8, chunk 48: RIP Base's pile): no NPC fell there.
+    tick(3, [row('me'), row('p4', { x: 3220, hp: 0 })]),
+    tick(4, [row('me')], { gi: [20984, 1, 3200, 3200, 0, 20984, 1, 3220, 3200, 0, 4151, 1, 3220, 3200, 0] }),
+  ];
+  assert.deepEqual(lootOf(frames), []);
+});
+
+test('loot: the game\'s loot lines; one item told twice is one moment; players typing them do not count', () => {
+  assert.deepEqual(chatLoot(0, 'Valuable drop: 183 x Mahogany plank (335,622 coins)'), { name: 'Mahogany plank', label: '183 x Mahogany plank (336k)', value: 335_622, rare: false });
+  // Every untradeable is told of (ToA's room items each raid): only rare ones are moments.
+  assert.equal(chatLoot(0, 'Untradeable drop: Big banana'), null);
+  assert.deepEqual(chatLoot(0, 'Untradeable drop: Clue scroll (elite)'), { name: 'Clue scroll (elite)', label: 'Clue scroll (elite)', value: null, rare: true });
+  assert.equal(chatLoot(0, 'Untradeable drop: Olmlet', { rareName: (n) => n === 'Olmlet' })?.rare, true);
+  assert.equal(chatLoot(0, "You have a funny feeling like you're being followed.")?.label, 'Pet drop');
+  assert.equal(chatLoot(0, '<col=ef20ff>Zezima found something special: Twisted bow</col>')?.label, 'Zezima found Twisted bow');
+  assert.equal(chatLoot(0, 'New item added to your collection log: Dark relic')?.rare, true);
+  assert.equal(chatLoot(2, 'Valuable drop: Twisted bow (1,200,000,000 coins)'), null);
+  const frames = [
+    tick(0, [row('me')]),
+    tick(1, [row('me')], { chat: [[0, '', 'New item added to your collection log: Twisted bow'], [0, '', 'Valuable drop: Twisted bow (1,200,000,000 coins)']] }),
+  ];
+  assert.deepEqual(replayLoot(frames, []).map((l) => [l.label, l.value, l.rare]), [['Twisted bow (1.2b)', 1_200_000_000, true]]);
+  // The threshold: rare always, else by value.
+  assert.equal(lootShown(50_000, false, 100_000), false);
+  assert.equal(lootShown(150_000, false, 100_000), true);
+  assert.equal(lootShown(null, true, 100_000), true);
+  assert.equal(lootShown(null, false, 0), false);
 });
 
 test('deaths: your own death is one moment (bar, your death animation, the chat line)', () => {

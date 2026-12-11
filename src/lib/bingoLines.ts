@@ -1,4 +1,4 @@
-// Lines on a square bingo board.
+// Lines on a bingo grid (any rectangle; diagonals only on a square one).
 //
 // A classic board is scored by tiles, but it is PLAYED for lines — and the board page never showed
 // them. It couldn't even show who owned what, because every team can complete every tile, so the
@@ -27,37 +27,54 @@ export interface LineProgress {
   missing: number[];
 }
 
+/** A grid's shape: a side length for a square board, or its columns and rows (lib/gridDims). */
+export type LineGrid = number | { cols: number; rows: number };
+
+function dimsOf(grid: LineGrid): { cols: number; rows: number } {
+  return typeof grid === 'number' ? { cols: grid, rows: grid } : grid;
+}
+
 /**
- * Every line on an N×N board: rows, columns, and both diagonals. Boards smaller than 2×2 have none
- * (and a non-square board — leagues, a ladder — isn't played for lines at all).
+ * Every line on a grid: each row and each column, plus both diagonals when the board is square.
+ * A rectangle has no corner-to-corner line of whole tiles, so its diagonals don't count. Boards
+ * smaller than 2 on a side have no lines that way (a single row is still a row when it's 2+ wide).
+ * A non-grid board (leagues, a ladder) isn't played for lines at all.
  */
-export function boardLines(size: number): BoardLine[] {
-  if (!Number.isInteger(size) || size < 2) return [];
+export function boardLines(grid: LineGrid): BoardLine[] {
+  const { cols, rows } = dimsOf(grid);
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 || cols * rows < 2) return [];
   const lines: BoardLine[] = [];
-  for (let r = 0; r < size; r++) {
+  if (cols >= 2) {
+    for (let r = 0; r < rows; r++) {
+      lines.push({
+        key: `row-${r}`,
+        name: `Row ${r + 1}`,
+        positions: Array.from({ length: cols }, (_, c) => r * cols + c),
+      });
+    }
+  }
+  if (rows >= 2) {
+    for (let c = 0; c < cols; c++) {
+      lines.push({
+        key: `col-${c}`,
+        name: `Column ${c + 1}`,
+        positions: Array.from({ length: rows }, (_, r) => r * cols + c),
+      });
+    }
+  }
+  if (cols === rows && cols >= 2) {
+    const size = cols;
     lines.push({
-      key: `row-${r}`,
-      name: `Row ${r + 1}`,
-      positions: Array.from({ length: size }, (_, c) => r * size + c),
+      key: 'diag-down',
+      name: 'Diagonal ↘',
+      positions: Array.from({ length: size }, (_, i) => i * size + i),
+    });
+    lines.push({
+      key: 'diag-up',
+      name: 'Diagonal ↙',
+      positions: Array.from({ length: size }, (_, i) => i * size + (size - 1 - i)),
     });
   }
-  for (let c = 0; c < size; c++) {
-    lines.push({
-      key: `col-${c}`,
-      name: `Column ${c + 1}`,
-      positions: Array.from({ length: size }, (_, r) => r * size + c),
-    });
-  }
-  lines.push({
-    key: 'diag-down',
-    name: 'Diagonal ↘',
-    positions: Array.from({ length: size }, (_, i) => i * size + i),
-  });
-  lines.push({
-    key: 'diag-up',
-    name: 'Diagonal ↙',
-    positions: Array.from({ length: size }, (_, i) => i * size + (size - 1 - i)),
-  });
   return lines;
 }
 
@@ -68,11 +85,11 @@ export function boardLines(size: number): BoardLine[] {
  * (a board authored with gaps) are skipped rather than reported as impossible.
  */
 export function lineProgress(
-  size: number,
+  grid: LineGrid,
   owned: Set<number>,
   existingPositions?: Set<number>,
 ): LineProgress[] {
-  return boardLines(size)
+  return boardLines(grid)
     .filter((line) => !existingPositions || line.positions.every((p) => existingPositions.has(p)))
     .map((line) => {
       const missing = line.positions.filter((p) => !owned.has(p));

@@ -34,6 +34,7 @@
 import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
+import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
 import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming } from './actors';
@@ -47,7 +48,7 @@ import { parseLooks, type PlayerLooks } from './planner';
 import { animate } from './playerModel';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
-import { ActorMesh, poseOf, type Pose } from './three/actorMesh';
+import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { FONT_SMALL } from './overlays/health';
 import { clientSize, viewportIn } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
@@ -438,6 +439,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   const locFrames = new Map<string, string>();
   // The Great Olm's head and claws: the animations the server gave them (olm.ts), by loc.
   let olmAnims = olmLocAnims(locsByTick, tl.times, shots);
+  // The animations the server played on them, as newer recordings carry them (`la`, locAnims.ts):
+  // from a loc's first, these rather than the ones worked out above.
+  let recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
   const disposeGroup = (g: THREE.Object3D) =>
     g.traverse((o) => {
       if (o instanceof THREE.Mesh) o.geometry.dispose();
@@ -467,11 +471,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const [k, l] of want) {
       // Animated ones play their animation from when they came, as the client steps a loc's; Olm's
       // parts the one the server gave them then.
-      const given = olmAnims.size ? olmAnims.get(k) : undefined;
+      const rec = recordedAnims.size ? recordedLocAnimAt(recordedAnims, l, ms) : null;
+      const given = !rec && olmAnims.size ? olmAnims.get(k) : undefined;
       const seg = given ? locAnimAt(given, ms) : null;
       let seq: number;
       let frame: number;
-      if (seg) {
+      if (rec) {
+        const tm = rec.seq >= 0 ? timing(rec.seq) : undefined;
+        seq = rec.seq;
+        frame = tm ? locFrameAt(tm, recordedLocCycles(rec, tm, ms)) : -1;
+      } else if (seg) {
         const tm = timing(seg.seq);
         seq = seg.seq;
         frame = tm ? locFrameAt(tm, (ms - seg.start) / CYCLE_MS) : -1;
@@ -572,6 +581,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       a.root.userData.drawBias = s.key === 'me' ? DRAW_BIAS_ME : s.npcId >= 0 && npcType(s.npcId)?.isFollower ? -DRAW_BIAS_ME : 0;
       actors.set(s.key, a);
     }
+    // Its size, for the depth it is drawn at (actorMesh footprintDistance).
+    a.root.userData.drawSize = s.npcId >= 0 ? (npcType(s.npcId)?.size ?? 1) : 1;
     if (a.modelKey !== modelKey) {
       if (a.mesh) {
         a.root.remove(a.mesh.object);
@@ -1066,7 +1077,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      list.push({ root: a.root, key: rootAt.distanceTo(camAt) - ((a.root.userData.drawBias as number) ?? 0) });
+      list.push({ root: a.root, key: footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt) - ((a.root.userData.drawBias as number) ?? 0) });
     }
     list.sort((p, q) => q.key - p.key);
     let prev = Infinity;
@@ -1175,6 +1186,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins = pluginOverlays(replay.frames as unknown[][]);
       pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
+      recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);

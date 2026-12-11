@@ -19,6 +19,7 @@ import { isCreatorSpace } from '@/lib/creatorSpaces';
 import { parseGapPrefill, type GapPrefill } from '@/lib/gapPrefill';
 import { getSetting } from '@/lib/settings';
 import { getCofferBalance } from '@/lib/coffer';
+import { bingoChannelReady } from '@/lib/discord';
 import { HCW_COFFER_SETTING_KEY } from '@/lib/competitionGame';
 import { FORMAT_CARDS, FORMAT_GROUP_BLURB, findFormat, type FormatCard } from '@/lib/formatCatalog';
 
@@ -94,11 +95,14 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
       emoji: '⭐',
       mode: modeKeyFor(p.format, p.scoringMode),
       size: p.boardSize,
+      cols: p.boardCols,
       custom: true,
       csv,
     };
   });
   const presets = [...customPresets, ...BUILTIN_PRESETS];
+  // "Create and post to Discord" on the form, when the clan has an event channel. Never for a weekly.
+  const discordReady = chosen.choice.weekly ? false : await bingoChannelReady(clan.id).catch(() => false);
 
   return (
     <div>
@@ -131,6 +135,7 @@ export default async function NewEventPage({ searchParams }: { searchParams: Pro
           gapPrefill={gap}
           guardLeave
           prizePots={prizePots}
+          discordReady={discordReady}
         />
       </div>
     </div>
