@@ -362,7 +362,9 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
   if (!tl || !tl.some((t) => hasExtras(t.settings))) return null;
   let last = -Infinity;
   let regen: ReturnType<typeof regenTimeline> | null = null;
-  if (tl.some((t) => t.settings.regen)) {
+  // Custom Vital Bars' rings (overlays/hubx/vitalBars) follow the same regeneration.
+  const wantsRegen = (s: PluginSettings) => !!(s.regen || s.hubx.vitalBars);
+  if (tl.some((t) => wantsRegen(t.settings))) {
     // Each tick's orbs and prayers, carried from the tick they change on.
     let o: HudOrbs | null = null;
     let p = 0;
@@ -380,6 +382,6 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
   return tl.map((t, i) => {
     const hits = frames[i]?.[3];
     if (Array.isArray(hits) && hits.some((h) => Array.isArray(h) && h[0] === 'me')) last = i;
-    return { settings: t.settings, sinceHit: i - last, ...(regen && t.settings.regen ? { regen: regen[i] } : {}) };
+    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}) };
   });
 }

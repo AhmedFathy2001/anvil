@@ -18,7 +18,7 @@ export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, 
 export { HealthBars, opponentAt, prefetchHealthBars } from './health';
 export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
-export { maskSettings, maskTick, normalizePluginIds, PLUGIN_CATALOG, pluginsInRecording, type PluginEntry } from './catalog';
+export { maskSettings, maskTick, normalizePluginIds, pluginCatalog, pluginsInRecording, type PluginEntry } from './catalog';
 export { HUBX_PLUGINS } from './hubx/registry';
 export type { HubxPanel, HubxPlugin, HubxScene } from './hubx/types';
 export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';

@@ -208,6 +208,9 @@ export interface OverlayPlace {
   position: OverlaySnap | null;
   location: [number, number] | null;
   size: [number, number] | null;
+  /** What `location` is measured from (newer clients' `_originX`/`_originY`): the canvas's LEFT/CENTER/RIGHT, TOP/CENTER/BOTTOM. */
+  originX?: string;
+  originY?: string;
 }
 
 export interface RuneLiteLook {
@@ -738,11 +741,13 @@ export function runeLiteLook(m: Map<string, string>): RuneLiteLook {
   const g = (k: string) => m.get(`runelite.${k}`);
   const places = new Map<string, OverlayPlace>();
   for (const [k, v] of m) {
-    const hit = /^runelite\.([\w$-]{1,60})_preferred(Location|Position|Size)$/.exec(k);
+    const hit = /^runelite\.([\w$-]{1,60})_(?:preferred(Location|Position|Size)|origin([XY]))$/.exec(k);
     if (!hit) continue;
     if (!places.has(hit[1]) && places.size >= MAX_PLACES) continue;
     const p = places.get(hit[1]) ?? { position: null, location: null, size: null };
-    if (hit[2] === 'Location') p.location = pair(v, ':');
+    if (hit[3] === 'X') p.originX = v.slice(0, 40);
+    else if (hit[3] === 'Y') p.originY = v.slice(0, 40);
+    else if (hit[2] === 'Location') p.location = pair(v, ':');
     else if (hit[2] === 'Size') p.size = pair(v, 'x');
     else p.position = (SNAPS as readonly string[]).includes(v) ? (v as OverlaySnap) : null;
     places.set(hit[1], p);
@@ -1002,6 +1007,8 @@ export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
 
 /** The TOP_LEFT game interfaces RuneLite lays out with its own overlays (WidgetOverlay; whole interfaces whose part it moves is TOP_LEFT). */
 export const TOP_LEFT_WIDGETS: ReadonlySet<number> = new Set([513, 406, 407, 235, 308, 637, 668, 413, 437, 687, 773, 481, 746, 836, 834, 382]);
+/** The TOP_CENTER ones: the boss health bar (HEALTH_OVERLAY_BAR, 303). */
+export const TOP_CENTER_WIDGETS: ReadonlySet<number> = new Set([303]);
 
 /** A rectangle on the recorded canvas. */
 export interface CanvasRect {
@@ -1038,8 +1045,8 @@ export interface PluginTick {
   hovered: [number, number] | null;
   /** The info boxes shown (newer recordings). */
   boxes: InfoBoxShown[];
-  /** Where the game's TOP_LEFT interfaces RuneLite stacks its overlays under are, by interface. */
-  widgets: ReadonlyMap<number, CanvasRect>;
+  /** Where the game's interfaces RuneLite stacks its overlays under are, by interface (TOP_LEFT unless `position` says). */
+  widgets: ReadonlyMap<number, CanvasRect & { position?: OverlaySnap }>;
 }
 
 /**
@@ -1060,12 +1067,12 @@ export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginT
       }
       if ('tl' in u && Array.isArray(u.tl)) cur = { ...cur, destination: unpackTile(u.tl[0]), hovered: unpackTile(u.tl[1]) };
       if ('ib' in u) cur = { ...cur, boxes: parseInfoBoxes(u.ib) };
-      let widgets: Map<number, CanvasRect> | null = null;
-      for (const g of TOP_LEFT_WIDGETS) {
+      let widgets: Map<number, CanvasRect & { position?: OverlaySnap }> | null = null;
+      for (const g of [...TOP_LEFT_WIDGETS, ...TOP_CENTER_WIDGETS]) {
         if (!(`w${g}` in u)) continue;
         widgets ??= new Map(cur.widgets);
         const b = partsBounds(u[`w${g}`]);
-        if (b) widgets.set(g, b);
+        if (b) widgets.set(g, TOP_CENTER_WIDGETS.has(g) ? { ...b, position: 'TOP_CENTER' } : b);
         else widgets.delete(g);
       }
       if (widgets) cur = { ...cur, widgets };

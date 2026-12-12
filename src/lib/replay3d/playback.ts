@@ -59,6 +59,8 @@ import { infoBoxFallback } from './overlays/infoBoxFallback';
 import { renderItemIcon } from './hud/itemIcon';
 import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
+import { classicSnapView } from './overlays/panels';
+import { classicChatByTick } from './overlays/hubx/chatArea';
 import { HUBX_PLUGINS, type HubxPanel, type HubxScene, type PluginEntry } from './overlays';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
@@ -1123,7 +1125,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     cycle: Math.floor(ms / CYCLE_MS),
     plane: tl.planes[tick] ?? view.plane,
     actors: actorsNow,
-    world: { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes!, text: overlayText, rankIcon },
+    world: { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes!, text: overlayText, rankIcon, sprite: (id) => art.sprite(id) },
     frame: plugins!.frame(tick),
     look: plugins!.at(tick).settings.look,
     frames: replay.frames as unknown[][],
@@ -1134,6 +1136,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
    */
   let clientMemo: { frames: unknown; n: number; sizes: (readonly [number, number])[] } | null = null;
+  // The resizable classic layout's chatbox each tick (RuneLite snaps above it, and lower when it's closed).
+  let chatMemo: { frames: unknown; n: number; chat: ReturnType<typeof classicChatByTick> } | null = null;
   // Info box images the recording never carried: the timer's item or sprite (overlays/infoBoxFallback), kept once made.
   const boxImages = new Map<string, HTMLCanvasElement | null>();
   const boxImage = (key: string, name: string): HTMLCanvasElement | HTMLImageElement | null => {
@@ -1200,13 +1204,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const client = clientMemo.sizes[tick] ?? clientSize(replay.frames as unknown[][]);
     const vp = viewportIn(client, v);
     const resized = vp.w === client[0] && vp.h === client[1];
+    if (!chatMemo || chatMemo.frames !== replay.frames || chatMemo.n !== replay.frames.length) chatMemo = { frames: replay.frames, n: replay.frames.length, chat: classicChatByTick(replay.frames as unknown[][]) };
+    const classic = resized ? chatMemo.chat[tick] : null;
+    const snap = classic ? classicSnapView(client, classic.closed) : null;
     const opp = opponent && cfg?.overlay ? opponentPanelSize(opponent, world) : { w: 0, h: 0 };
     const panel = infoBoxPanelSize(boxes.length, look, look.places.get('InfoBoxOverlay'));
-    const [oppAt, boxAt, ...extraAt] = placeOverlays(vp, client, resized, [...pt.widgets.values()], [
+    const [oppAt, boxAt, ...extraAt] = placeOverlays(snap?.vp ?? vp, client, resized, [...pt.widgets.values()], [
       { name: 'OpponentInfoOverlay', position: 'TOP_LEFT', priority: PRIORITY_HIGH, w: opp.w, h: opp.h },
       { name: 'InfoBoxOverlay', position: 'TOP_LEFT', priority: PRIORITY_DEFAULT, w: panel.w, h: panel.h },
       ...extra,
-    ], look.places);
+    ], look.places, snap?.chat);
     extra.forEach((p, i) => {
       const at = extraAt[i];
       if (!at) return;

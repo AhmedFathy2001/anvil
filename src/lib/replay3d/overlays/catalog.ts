@@ -46,21 +46,28 @@ const HUB_OLD: readonly (readonly [keyof PluginSettings['hub'], string, string])
 /** RuneLite's info boxes (every plugin's timers and counters), listed as one. */
 export const INFO_BOXES = 'infoboxes';
 
-/** Every entry the menu can show, in its order. */
-export const PLUGIN_CATALOG: readonly PluginEntry[] = [
-  ...CORE.map(([, id, label]) => ({ id, label, kind: 'core' as const })),
-  { id: INFO_BOXES, label: 'Info boxes', kind: 'core' },
-  ...HUB_FIELDS.map(([, id, label]) => ({ id, label, kind: 'hub' as const })),
-  ...HUB_OLD.map(([, id, label]) => ({ id, label, kind: 'hub' as const })),
-  ...HUBX_PLUGINS.map((p) => ({ id: p.id, label: p.label, kind: p.hubName == null ? ('core' as const) : ('hub' as const) })),
-];
-const KNOWN = new Set(PLUGIN_CATALOG.map((p) => p.id));
+/**
+ * Every entry the menu can show, in its order. Built on first use: the hub modules import the painters,
+ * which reach back here through the HUD, so the registry may not be set yet while modules load.
+ */
+let catalog: readonly PluginEntry[] | null = null;
+let known: ReadonlySet<string> | null = null;
+export function pluginCatalog(): readonly PluginEntry[] {
+  return (catalog ??= [
+    ...CORE.map(([, id, label]) => ({ id, label, kind: 'core' as const })),
+    { id: INFO_BOXES, label: 'Info boxes', kind: 'core' as const },
+    ...HUB_FIELDS.map(([, id, label]) => ({ id, label, kind: 'hub' as const })),
+    ...HUB_OLD.map(([, id, label]) => ({ id, label, kind: 'hub' as const })),
+    ...HUBX_PLUGINS.map((p) => ({ id: p.id, label: p.label, kind: p.hubName == null ? ('core' as const) : ('hub' as const) })),
+  ]);
+}
+const isKnown = (id: string) => (known ??= new Set(pluginCatalog().map((p) => p.id))).has(id);
 
 /** Only ids the catalog knows, each once, at most all of them (from storage or a saved segment: untrusted). */
 export function normalizePluginIds(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
   const out = new Set<string>();
-  for (const x of v) if (typeof x === 'string' && KNOWN.has(x)) out.add(x);
+  for (const x of v) if (typeof x === 'string' && isKnown(x)) out.add(x);
   return [...out];
 }
 
@@ -91,7 +98,7 @@ export function pluginsInRecording(tl: readonly PluginTick[] | null): PluginEntr
     last = t.settings;
     for (const id of pluginsOnAt(t)) on.add(id);
   }
-  return PLUGIN_CATALOG.filter((p) => on.has(p.id));
+  return pluginCatalog().filter((p) => on.has(p.id));
 }
 
 /** A tick with the hidden plugins off, as though the streamer had switched them off (the same tick when none is). */
