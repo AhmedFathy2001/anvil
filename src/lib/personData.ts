@@ -272,6 +272,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('goal_calls', 'user_id', 'their calls of which goal a streamer finishes next, and whether they were right', ex('goal_calls', 'event_id', 'tile_id', 'created_at', 'correct')),
   own('goal_follows', 'user_id', 'the goals boards they follow for a DM when a goal is done', ex('goal_follows', 'event_id', 'created_at')),
   own('goal_board_helpers', 'user_id', 'the goals boards they help run for a streamer', ex('goal_board_helpers', 'event_id', 'created_at')),
+  actor('goal_board_hooks', 'set_by_user_id'),
   own('goal_cheers', 'user_id', 'their cheers on streamers’ finished goals', ex('goal_cheers', 'event_id', 'tile_id', 'body', 'created_at')),
   own('feedback_votes', 'user_id', 'their “me too” votes on feature requests', ex('feedback_votes', 'feedback_id', 'created_at')),
   own('platform_survey_responses', 'user_id', 'their answers to Anvil’s surveys, with the snapshot of their clans taken when they answered', ex('survey_answers', 'survey_id', 'answers', 'completed_at', 'updated_at')),

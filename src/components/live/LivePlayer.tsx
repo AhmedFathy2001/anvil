@@ -94,7 +94,8 @@ type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean;
  * the live edge. The viewer may scrub back through the last two minutes; "Go to live" returns.
  * A teleport off the map built is a new scene, built hidden and swapped in.
  */
-export default function LivePlayer({ initial }: { initial: StreamState }) {
+/** `onBack`: where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
+export default function LivePlayer({ initial, onBack }: { initial: StreamState; onBack?: () => void }) {
   const key = initial.key;
   const [slots, setSlots] = useState<[Slot | null, Slot | null]>([null, null]);
   const [active, setActive] = useState(0);
@@ -425,10 +426,17 @@ export default function LivePlayer({ initial }: { initial: StreamState }) {
   return (
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player">
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2">
-        <ClanLink href="/live" className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="Live now">
-          <Icon name="back" size={15} />
-          <span className="max-sm:hidden">Live now</span>
-        </ClanLink>
+        {onBack ? (
+          <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
+            <Icon name="back" size={15} />
+            <span className="max-sm:hidden">What’s on</span>
+          </button>
+        ) : (
+          <ClanLink href="/live" className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="Live now">
+            <Icon name="back" size={15} />
+            <span className="max-sm:hidden">Live now</span>
+          </ClanLink>
+        )}
         <span aria-hidden className="h-5 w-px bg-card-border" />
         <h1 className="min-w-0 truncate text-sm font-semibold">{initial.rsn}</h1>
         {!ended && live ? (

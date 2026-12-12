@@ -87,6 +87,15 @@ test("the plugin's other-boards fold finds the board for the character", async (
   assert.deepEqual(boards.map((b) => b.eventId), [ids.event]);
 });
 
+test('its one-player team is not a "My team" for the owner', async () => {
+  const { countLiveTeamInvolvements } = await import('../src/lib/myTeamNav.ts');
+  const [owner] = await db.select().from(s.users).where(eq(s.users.discordId, 'd-oda'));
+  // The board seats the character on a team so it tracks; the nav must not count it.
+  const seated = await db.select({ teamId: s.eventParticipants.teamId }).from(s.eventParticipants).where(eq(s.eventParticipants.eventId, ids.event));
+  assert.ok(seated[0]?.teamId != null, 'the board does seat a team');
+  assert.equal(await countLiveTeamInvolvements(owner.id), 0);
+});
+
 test('it stays out of clan listings', async () => {
   const { notFriendsEvent, isHiddenHost } = await import('../src/lib/friendEventsSql.ts');
   const listed = await db.select({ id: s.events.id }).from(s.events).where(and(eq(s.events.id, ids.event), notFriendsEvent(s.events.clanId)));
