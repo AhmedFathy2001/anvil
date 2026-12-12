@@ -1165,7 +1165,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     // Opponent Information's opponent, unless the game's boss hud shows it.
     const cfg = pt.settings.opponent;
     let opponent: Opponent | null = null;
-    // The recorded target as the plugin follows it; older recordings: who our own hits last landed on.
+    // The recorded interacting target as the plugin follows it; older recordings: who our hits last landed on.
     const tracked = cfg ? plugins.opponent(tick) : undefined;
     const key = cfg ? (tracked !== undefined ? tracked : opponentAt(hits, ms)) : null;
     const st = key ? states.get(key) : undefined;

@@ -1,4 +1,4 @@
-// Run: npx tsx --test tests/replay3d-ground-items.test.ts (pure: no database, no cache, no WebGL).
+// Run: npx tsx --test tests/replay3d-runelite-plugins.test.ts (pure: no database, no cache, no WebGL).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -55,9 +55,10 @@ test('ground items: one entry per tile and id, oldest first, quantities summed',
 import { opponentsByTick } from '../src/lib/replay3d/overlays/health.ts';
 
 test('opponent information: follows the recorded target, kept 5 s after we stop', () => {
-  const f = (ms: number, ui: object | null) => [ms, 0, [], [], [], ui];
-  assert.equal(opponentsByTick([f(0, null), f(600, { gi: [] })]), null, 'not recorded: the hits stand in');
-  const t = opponentsByTick([f(0, { tg: 'n7' }), f(600, { tg: null }), f(1200, null), f(5600, null), f(6000, null), f(6600, { tg: 'n9' }), f(7200, { tg: 'n4' })])!;
+  const me = (tg?: string) => (tg ? ['me', -1, 0, 0, 0, -1, 808, -1, -1, -1, null, 0, 0, null, null, null, tg] : ['me', -1, 0, 0, 0, -1, 808]);
+  const f = (ms: number, tg?: string) => [ms, 0, [me(tg)], [], [], null];
+  assert.equal(opponentsByTick([f(0), f(600)]), null, 'not recorded: the hits stand in');
+  const t = opponentsByTick([f(0, 'n7'), f(600), f(1200), f(5600), f(6000), f(6600, 'n9'), f(7200, 'n4')])!;
   // n7 until a tick finds over 5 s since we stopped (600 + 5000 < 6000).
   assert.deepEqual(t, ['n7', 'n7', 'n7', 'n7', null, 'n9', 'n4']);
 });

@@ -238,27 +238,27 @@ export function runeLiteNpcHealth(): Promise<ReadonlyMap<number, number>> {
 const OPPONENT_WAIT_MS = 5000;
 
 /**
- * Who Opponent Information shows on each tick, from what the local player interacts with (`tg`: the
- * actor key, or null for nothing; newer recordings send it when it changes), as OpponentInfoPlugin
- * follows it: a new target becomes the opponent; once we interact with nothing, the opponent stays
- * until a game tick finds it over 5 s since then. Null when the recording carries no `tg`.
+ * Who Opponent Information shows on each tick, from what the local player interacts with (the "me"
+ * row's interacting actor key, index 16, in newer recordings; any actor row that long marks the
+ * recording as carrying it), as OpponentInfoPlugin follows it: a new target becomes the opponent; once
+ * we interact with nothing, the opponent stays until a game tick finds it over 5 s since then. Null when
+ * the recording doesn't carry it (who our hits land on stands in: opponentAt).
  */
 export function opponentsByTick(frames: readonly (readonly unknown[])[]): (string | null)[] | null {
-  if (!frames.some((f) => f[5] && typeof f[5] === 'object' && 'tg' in (f[5] as object))) return null;
+  if (!frames.some((f) => Array.isArray(f[2]) && (f[2] as unknown[]).some((a) => Array.isArray(a) && a.length > 16))) return null;
   const out: (string | null)[] = [];
   let last: string | null = null;
   let lastTime: number | null = null;
   let interacting: string | null = null;
   for (const f of frames) {
     const ms = typeof f[0] === 'number' ? f[0] : 0;
-    const ui = f[5] as { tg?: unknown } | null | undefined;
-    if (ui && typeof ui === 'object' && 'tg' in ui) {
-      const tg = typeof ui.tg === 'string' && ui.tg.length <= 40 ? ui.tg : null;
-      if (tg !== interacting) {
-        interacting = tg;
-        if (tg == null) lastTime = ms;
-        else last = tg;
-      }
+    const me = Array.isArray(f[2]) ? (f[2] as unknown[]).find((a): a is unknown[] => Array.isArray(a) && a[0] === 'me') : undefined;
+    const t = me?.[16];
+    const tg = typeof t === 'string' && t.length <= 40 ? t : null;
+    if (tg !== interacting) {
+      interacting = tg;
+      if (tg == null) lastTime = ms;
+      else last = tg;
     }
     if (last != null && lastTime != null && interacting == null && ms - lastTime > OPPONENT_WAIT_MS) last = null;
     out.push(last);

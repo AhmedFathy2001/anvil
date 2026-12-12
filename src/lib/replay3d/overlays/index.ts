@@ -29,7 +29,7 @@ export interface PluginOverlays {
   paintOpponent: typeof paintOpponentInfo;
   /** The instance, Monster HP's health per NPC, the boss hud and Player Indicators' players on tick `i`. */
   frame(i: number): OverlayFrame;
-  /** Opponent Information's opponent on tick `i` from the recorded target (`tg`); undefined when not recorded. */
+  /** Opponent Information's opponent on tick `i` from the recorded interacting target; undefined when not recorded. */
   opponent(i: number): string | null | undefined;
   /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
   lastBar(key: string, i: number): [number, number] | null;
