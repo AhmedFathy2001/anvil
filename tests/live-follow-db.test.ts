@@ -191,7 +191,7 @@ test('POST /follow by name: only a streamer this viewer may watch; clan-only and
   const linkOnly = await person({ liveVis: 'link', liveDelay: 0 });
   const inside = await person();
   const outsider = await person();
-  await db.update(s.accounts).set({ verifiedAt: new Date() }).where(inArray(s.accounts.id, [pub.accountId, clanOnly.accountId, linkOnly.accountId]));
+  await db.update(s.accounts).set({ verifiedAt: new Date().toISOString() }).where(inArray(s.accounts.id, [pub.accountId, clanOnly.accountId, linkOnly.accountId]));
   await db.insert(s.clanMemberships).values({ clanId, accountId: inside.accountId, kind: 'member' });
   await stream(pub, null);
   await stream(clanOnly, clanId);
@@ -248,4 +248,25 @@ test('a kept replay narrows with its stream, and a link replay’s code reaches 
   // Second guard: the recording made wider by hand is never offered from the narrower stream.
   await db.update(s.replaySessions).set({ visibility: 'public', shareCode: null }).where(eq(s.replaySessions.id, rec.id));
   assert.equal(await replayFor((await live.streamByKey(key))!, null, async () => false, true), null);
+});
+
+test('chat lines carry their look: a fixed colour per person, the rank icon only for the stream’s own clan', async () => {
+  const { chatState, sendLine } = await import('../src/lib/streamChat.ts');
+  const { nameColour } = await import('../src/lib/liveChatLook.ts');
+  const streamer = await person({ liveVis: 'clan', liveDelay: 0 });
+  const captain = await person();
+  const guest = await person();
+  await db.insert(s.clanMemberships).values({ clanId, accountId: captain.accountId, kind: 'member', rank: 'Captain' });
+  const key = await stream(streamer, clanId);
+  await settle();
+  const st = (await live.streamByKey(key))!;
+  assert.deepEqual(await sendLine(st, captain.userId, 'gz'), { ok: true });
+  assert.deepEqual(await sendLine(st, guest.userId, 'hi @Fol1'), { ok: true });
+  const lines = (await chatState(st, null, null)).lines;
+  const [a, b] = lines.slice(-2);
+  assert.equal(a.look.rankIcon, 'Clan_icon_-_Captain.png');
+  assert.equal(a.look.colour, nameColour(captain.userId));
+  assert.equal(b.look.rankIcon, null);
+  assert.equal(b.look.tier, null);
+  assert.equal(a.userId, null, 'the look never hands out who it is');
 });

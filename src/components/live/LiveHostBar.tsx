@@ -9,6 +9,7 @@ import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
+import PublicReplaySwitch from '@/components/live/PublicReplaySwitch';
 import {
   END_LIVE_CONFIRM,
   HOST_DELAY_MAX_S,
@@ -31,6 +32,8 @@ export interface LiveHost {
   defaultPublic: boolean;
   live: boolean;
   path: string;
+  /** "Keep a public replay" is on (lib/liveReplay); read with the stream on the page. */
+  publicReplay?: boolean;
 }
 
 /** The voice kinds playing on the stream now (what its viewers hear: the player's live voice). */
@@ -164,6 +167,7 @@ export default function LiveHostBar({
         <CopyLinkButton path={host.path} label="Copy link" className="inline-flex h-8 items-center rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold/50 hover:text-gold" />
         {owner && <VoiceControl kinds={voice} />}
         {owner && <EndLive streamKey={streamKey} disabled={!canChange} onEnded={() => setHost((h) => ({ ...h, live: false }))} />}
+        {owner && <PublicReplaySwitch streamKey={streamKey} initial={!!host.publicReplay} visibility={host.visibility} />}
         <p className="ml-auto text-xs text-text-muted" data-testid="live-host-note">
           {owner ? selfViewNote(host.delayS) : 'You’re a mod here. Use a chat line’s Options, or the Moderation tab beside the chat.'}
         </p>

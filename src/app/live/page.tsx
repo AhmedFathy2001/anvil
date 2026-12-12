@@ -6,6 +6,8 @@ import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { delayLabel } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
+import LiveDirectory, { type EndedCard, type LiveCard, type LiveShow } from '@/components/live/LiveDirectory';
+import { liveCardExtras, recentlyEnded, type EndedStream, type LiveCardExtras } from '@/lib/liveViewerMeta';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
 import { sessionLength } from '@/lib/replaySessionRules';
 import { watchingLabel } from '@/lib/replayHomeRules';
@@ -21,21 +23,47 @@ export const metadata: Metadata = {
  * public ones, and their own clans' clan-only ones. Link-only streams are never listed, nor a hidden
  * streamer's. Each opens its watch page (/live/<key>), where the delay is applied again.
  */
-export default async function LiveNowPage() {
+export default async function LiveNowPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
+  const show = (await searchParams).show;
+  const initialShow: LiveShow = show === 'following' || show === 'clan' ? show : 'everyone';
   const session = await verifyUser().catch(() => null);
   const userId = session?.userId ?? null;
   // Server component: the clock is read once per request.
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
   let rows: LiveNowRow[] = [];
+  let extras: LiveCardExtras = { avatars: new Map(), followed: new Set() };
+  let ended: EndedStream[] = [];
   try {
     rows = await liveNowList(userId, viewerIsClanInsider, now);
+    [extras, ended] = await Promise.all([liveCardExtras(rows, userId), recentlyEnded(userId, viewerIsClanInsider, now, 6)]);
   } catch (e) {
     console.error('[live-now] list', e);
   }
+  const cards: LiveCard[] = rows.map((r) => ({
+    key: r.key,
+    path: livePath(r),
+    rsn: r.rsn,
+    clan: r.clan?.name ?? null,
+    clanOnly: r.visibility === 'clan',
+    activity: r.activity,
+    delay: delayLabel(Math.round(r.delayMs / 1000)),
+    liveFor: sessionLength(Math.max(0, now - r.startedAtMs)),
+    watching: watchingLabel(r.viewers),
+    avatar: extras.avatars.get(r.accountId) ?? null,
+    following: extras.followed.has(r.userId),
+  }));
+  const endedCards: EndedCard[] = ended.map((e) => ({
+    path: e.path,
+    rsn: e.rsn,
+    avatar: e.avatar,
+    when: `Ended ${sessionLength(Math.max(0, now - e.endedAtMs))} ago, streamed for ${sessionLength(Math.max(0, e.endedAtMs - e.startedAtMs))}`,
+    clips: e.clips.map((c) => ({ path: c.path, title: c.title })),
+    replay: e.replay,
+  }));
 
   return (
-    <div className="mx-auto w-full max-w-5xl" data-testid="live-now">
+    <div className="mx-auto w-full max-w-6xl" data-testid="live-now">
       <div className="mb-2 flex flex-wrap items-center gap-3">
         <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
           <span className="h-7 w-1 rounded-full bg-gold" />
@@ -43,7 +71,7 @@ export default async function LiveNowPage() {
         </h1>
         <BetaTag />
         {rows.length > 0 && (
-          <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-2 py-0.5 text-xs font-semibold text-accent-red">
+          <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-2 py-0.5 text-xs font-semibold text-[#ee8075]">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
             {rows.length} streaming
           </span>
@@ -58,46 +86,7 @@ export default async function LiveNowPage() {
         Players&rsquo; games rebuilt live from the Anvil plugin, each behind the delay its streamer picked. Public streams show to everyone; a clan&rsquo;s own
         streams show to the people in that clan.
       </p>
-
-      {rows.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-card-border bg-card-bg px-5 py-8 text-center" data-testid="live-now-empty">
-          <p className="font-semibold">Nobody is live right now</p>
-          <p className="mx-auto mt-2 max-w-[56ch] text-sm text-text-muted">
-            Anyone with the Anvil plugin can go live: open the Anvil panel in RuneLite, go to the You tab and press Go live. No streaming software needed.
-          </p>
-          {userId == null && (
-            <ClanLink href="/login?return=%2Flive" className="mt-4 inline-block text-sm text-gold hover:underline">
-              Sign in to see your clan&rsquo;s streams too
-            </ClanLink>
-          )}
-        </div>
-      ) : (
-        <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {rows.map((r) => (
-            <li key={r.key} data-testid="live-now-row">
-              <ClanLink
-                href={livePath(r)}
-                className="group flex h-full flex-col gap-2 rounded-xl border border-card-border bg-card-bg p-4 transition-colors hover:border-gold/50 hover:bg-card-bg-hover"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red">
-                    <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
-                    Live
-                  </span>
-                  {r.visibility === 'clan' && <span className="rounded bg-gold/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">Clan only</span>}
-                  <span className="ml-auto text-xs tabular-nums text-text-muted">{watchingLabel(r.viewers)}</span>
-                </div>
-                <p className="truncate text-lg font-semibold group-hover:text-gold">{r.rsn}</p>
-                <p className="text-sm text-text-muted">{r.activity ?? 'Playing'}</p>
-                <p className="mt-auto text-xs text-text-dim">
-                  {r.clan ? `${r.clan.name}. ` : ''}
-                  {delayLabel(Math.round(r.delayMs / 1000))}, live for {sessionLength(Math.max(0, now - r.startedAtMs))}.
-                </p>
-              </ClanLink>
-            </li>
-          ))}
-        </ul>
-      )}
+      <LiveDirectory cards={cards} ended={endedCards} initialShow={initialShow} signedIn={userId != null} />
     </div>
   );
 }

@@ -96,7 +96,7 @@ test('Live now lists public streams, clan ones to insiders, never link, ended, q
   assert.deepEqual(new Set(stranger.map((r) => r.key)), new Set([pub.key, pubShut.key]));
   const p = stranger.find((r) => r.key === pub.key)!;
   assert.equal(p.viewers, 2);
-  assert.equal(p.activity, 'Theatre of Blood');
+  assert.equal(p.activity, null, 'never the recording’s raid: it runs ahead of the stream’s delay');
   assert.equal(p.clan?.name, 'Open Clan');
   assert.equal(stranger.find((r) => r.key === pubShut.key)!.clan, null, 'a private clan is not named to a stranger');
   assert.equal(stranger[0].key, pub.key, 'most watched first');

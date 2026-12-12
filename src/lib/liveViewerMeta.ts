@@ -2,7 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clanMemberships, clans, clips, clipReplays, players, replayStreams, users } from '@/db/schema';
-import { followState, type FollowState } from '@/lib/liveFollow';
+import { followState, followedStreamerIds, type FollowState } from '@/lib/liveFollow';
 import { replayFor } from '@/lib/liveReplay';
 import { mayWatch, type StreamRow } from '@/lib/liveStream';
 import { LIVE_IDLE_MS, readLiveVisibility } from '@/lib/liveStreamRules';
@@ -93,6 +93,7 @@ export interface EndedStream {
   endedAtMs: number;
   peakViewers: number;
   clan: { name: string; slug: string } | null;
+  avatar: string | null;
   clips: StreamClip[];
   /** The replay this viewer may watch, when the streamer kept one. */
   replay: string | null;
@@ -110,6 +111,7 @@ async function endedView(row: StreamRow, viewerId: number | null, insider: (clan
     endedAtMs: (row.endedAt ?? row.lastSeenAt).getTime(),
     peakViewers: row.peakViewers,
     clan: who.clan,
+    avatar: who.avatar,
     clips: clipsOf,
     replay,
   };
@@ -162,4 +164,28 @@ export async function lastStreamOf(streamerUserId: number, viewerId: number | nu
     if (await mayWatch(row, viewerId, insider)) return endedView(row, viewerId, insider);
   }
   return null;
+}
+
+export interface LiveCardExtras {
+  /** Profile picture stills by character (accountId). */
+  avatars: Map<number, string>;
+  /** Streamers (userId) this viewer follows. */
+  followed: Set<number>;
+}
+
+/** What the Live now cards add to each row: the streamer's picture, and whether this viewer follows them. */
+export async function liveCardExtras(rows: readonly { userId: number; accountId: number }[], viewerId: number | null): Promise<LiveCardExtras> {
+  const ids = [...new Set(rows.map((r) => r.accountId))];
+  const [owners, followed] = await Promise.all([
+    ids.length ? db.select({ id: accounts.id, playerId: accounts.playerId }).from(accounts).where(inArray(accounts.id, ids)) : Promise.resolve([]),
+    viewerId != null ? followedStreamerIds(viewerId).then((l) => new Set(l)) : Promise.resolve(new Set<number>()),
+  ]);
+  const avatars = new Map<number, string>();
+  await Promise.all(
+    owners.map(async (o) => {
+      const m = await mediaForCharacter(o.id, o.playerId ?? null, { still: true });
+      if (m.avatar?.still) avatars.set(o.id, m.avatar.still);
+    }),
+  );
+  return { avatars, followed };
 }

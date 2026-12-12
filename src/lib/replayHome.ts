@@ -31,8 +31,10 @@ export interface LiveNowRow {
   delayMs: number;
   startedAtMs: number;
   viewers: number;
-  /** The raid they are in ("Chambers of Xeric"), when their recording says so. */
+  /** Where they are as the stream shows it (behind its delay), or null (not known, or hidden). */
   activity: string | null;
+  userId: number;
+  accountId: number;
 }
 
 /**
@@ -44,6 +46,7 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
     .select({
       key: replayStreams.key,
       userId: replayStreams.userId,
+      accountId: replayStreams.accountId,
       visibility: replayStreams.visibility,
       clanId: replayStreams.clanId,
       delayMs: replayStreams.delayMs,
@@ -56,7 +59,6 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       clanVisibility: clans.visibility,
       clanPlatformHidden: clans.platformHidden,
       viewers: viewersNow(now),
-      raid: raidAlongside(now),
     })
     .from(replayStreams)
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
@@ -87,7 +89,12 @@ export async function liveNowList(viewerUserId: number | null, insider: (clanId:
       delayMs: r.delayMs,
       startedAtMs: r.startedAt.getTime(),
       viewers: r.viewers,
-      activity: activityOf(r.raid),
+      // Never the recording's raid: it is where they are NOW, ahead of the stream's delay. The line comes
+      // back from the stream's own activity trail read at now minus the delay (#1062 trailAt + liveGate).
+      // TODO(#1062): activityName(trailAt(r.trail, liveGate(now, r.delayMs))).
+      activity: null,
+      userId: r.userId,
+      accountId: r.accountId,
     }));
   return sortLiveNow(shown).slice(0, limit);
 }
