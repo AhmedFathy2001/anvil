@@ -41,6 +41,11 @@ export interface RaidPick {
   under?: number | null;
   /** A run only: it reached at least this delve / wave in one run (RUN_DEPTH's range). */
   depth?: number | null;
+  /**
+   * A run only, instead of a depth: every wave (delve) cleared counts one towards the tile, those from
+   * `from` to `upTo` (lib/runCount). A run to wave 11 on "waves 1 to 8" adds 8.
+   */
+  waves?: WaveRange | null;
   /** CoX CM / ToB HM only: inside the game's challenge time for the party (see challengeSeconds). */
   challenge?: boolean;
   party?: PartyBar | null;
@@ -51,6 +56,34 @@ export interface RaidPick {
    * time. The clear still has to pass the pick's other bars.
    */
   room?: { id: string; under: number } | null;
+}
+
+/** The waves of a run that count: from `from` (1 when absent) to `upTo` (none = no end). */
+export interface WaveRange {
+  from?: number | null;
+  upTo?: number | null;
+}
+
+/** The waves one run reaching `dl` adds inside a range: none past the last that counts, none before the first. */
+export function wavesInRange(dl: number, range: WaveRange): number {
+  const from = Math.max(1, range.from ?? 1);
+  const top = range.upTo != null ? Math.min(dl, range.upTo) : dl;
+  return Math.max(0, Math.floor(top) - from + 1);
+}
+
+/** "waves 1 to 8", "delves 9 and deeper", "every wave". */
+export function waveRangeWords(id: RunId, range: WaveRange): string {
+  const w = RUN_DEPTH[id].word;
+  const from = range.from ?? 1;
+  if (range.upTo != null) return range.upTo === from ? `${w} ${from} only` : `${w}s ${from} to ${range.upTo}`;
+  return from > 1 ? `${w}s ${from} and deeper` : `every ${w}`;
+}
+
+/** What one run adds to a tile: its waves in range for a waves pick, else one. */
+export function runPickCredit(pick: Pick<RaidPick, 'raid' | 'waves'>, run: Pick<RaidRun, 'dl'>): number {
+  // Never past the run's deepest depth: a report claiming wave 900 counts as the last wave there is.
+  const cap = isRunId(pick.raid) ? RUN_DEPTH[pick.raid].max : 0;
+  return pick.waves ? wavesInRange(Math.min(run.dl ?? 0, cap), pick.waves) : 1;
 }
 
 /** A ToA raid level bar. `min` is the level compared against, whatever `op` says. */
@@ -71,7 +104,7 @@ export const RAID_PARTY_MAX: Record<RaidId, number> = { cox: 100, tob: 5, toa: 8
 export const isRunId = (id: string | null | undefined): id is RunId => !!id && Object.prototype.hasOwnProperty.call(RUN_DEPTH, id);
 
 export const RUN_DEPTH: Record<RunId, { word: 'delve' | 'wave'; min: number; max: number; start: number }> = {
-  doom: { word: 'delve', min: 1, max: 50, start: 8 },
+  doom: { word: 'delve', min: 1, max: 300, start: 8 },
   colo: { word: 'wave', min: 1, max: 12, start: 12 },
   inferno: { word: 'wave', min: 1, max: 69, start: 69 },
   caves: { word: 'wave', min: 1, max: 63, start: 63 },
@@ -261,6 +294,10 @@ function runAccepts(pick: RaidPick, run: RaidRun, id: RunId): { ok: true } | Ref
   const word = RUN_DEPTH[id].word;
   const need = pick.depth ?? null;
   if (run.dl == null) return no(`the ${word} reached was not seen`);
+  if (pick.waves) {
+    const from = pick.waves.from ?? 1;
+    return wavesInRange(run.dl, pick.waves) > 0 ? { ok: true } : no(run.dl < 1 ? `no ${word} was cleared` : `reached ${word} ${run.dl}, ${word}s count from ${from}`);
+  }
   if (run.dl < (need ?? 1)) return no(need ? `reached ${word} ${run.dl}, needs ${need}` : `no ${word} was cleared`);
   if (pick.under != null) {
     const sec = runSeconds(pick, run);
@@ -344,7 +381,7 @@ export function judgeRaidRun(c: TileConditions, run: RaidRun): Verdict {
     // A run that reached its depth was deathless up to it: a death ends the run, and `dl` is the
     // last step cleared before it. Only a run with no depth asked is refused for its deaths. A run is
     // solo, so a tile's teammates rule is for its raids (a tile can hold both).
-    const tile = runPassesTileRules(isRunId(run.raid) ? { ...c, mates: null, ...(pick.depth != null ? { noDeaths: false } : {}) } : c, run);
+    const tile = runPassesTileRules(isRunId(run.raid) ? { ...c, mates: null, ...(pick.depth != null || pick.waves ? { noDeaths: false } : {}) } : c, run);
     if (!tile.ok) return tile;
     return { ok: true, pick };
   }
@@ -381,7 +418,8 @@ export function runPickWords(p: RaidPick): string {
   const word = RUN_DEPTH[id].word;
   const place = { doom: 'Doom of Mokhaiotl', colo: 'Fortis Colosseum', inferno: 'Inferno', caves: 'Fight Caves' }[id];
   const parts = [place];
-  if (p.depth != null) parts.push(`${word} ${p.depth}`);
+  if (p.waves) parts.push(`${word}s cleared, ${waveRangeWords(id, p.waves)} count${p.waves.upTo === p.waves.from && p.waves.upTo != null ? 's' : ''}`);
+  else if (p.depth != null) parts.push(`${word} ${p.depth}`);
   if (p.under != null) parts.push(`in ${clockWords(p.under)} or less`);
   return parts.join(', ');
 }

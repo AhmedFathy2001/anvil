@@ -4,6 +4,7 @@
  *
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
+import { checkWaveRange } from '@/lib/runCount';
 import { roomsOf } from '@/lib/raidRooms';
 import { normalizeGearRules, roomsError } from '@/lib/gearRules';
 import { invocationRuleError, normalizeInvocationRule } from '@/lib/toaInvocations';
@@ -86,6 +87,13 @@ function pick(v: unknown): Check<RaidPick> {
     const d = RUN_DEPTH[raid];
     if (!isInt(v.depth, d.min, d.max)) return bad(`${runKindLabel(raid)}, ${opt.label}: the ${d.word} must be a whole number from ${d.min} to ${d.max}.`);
     out.depth = v.depth;
+  }
+  if (v.waves != null) {
+    if (!isRunId(raid)) return bad(`${opt.label}: counting waves is a rule of a run.`);
+    if (out.depth != null || out.under != null) return bad(`${opt.label}: count waves cleared, or ask for a depth to reach, not both.`);
+    const r = checkWaveRange(raid, v.waves as { from?: unknown; upTo?: unknown });
+    if (!r.ok) return bad(`${opt.label}: ${r.error}`);
+    out.waves = r.range;
   }
   // A run is solo: no party rule to keep.
   const party = isRunId(raid) ? ({ ok: true, value: null } as const) : partyBar(v.party, raid);

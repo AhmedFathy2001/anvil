@@ -51,7 +51,7 @@ test('the clears ride along: "5 cox cm"', () => {
 });
 
 test('mistakes are said, not guessed', () => {
-  for (const bad of ['doom wave 3', 'doom delve 99', 'colosseum delve 4', 'inferno under soon', 'doom delve', 'tob 9 man', 'zulrah under 1:00', '{"v":2}']) {
+  for (const bad of ['doom wave 3', 'doom delve 399', 'colosseum delve 4', 'inferno under soon', 'doom delve', 'tob 9 man', 'zulrah under 1:00', '{"v":2}']) {
     const r = readConditionsCell(bad);
     assert.equal(r.ok, false, bad);
   }

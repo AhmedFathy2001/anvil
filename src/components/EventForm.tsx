@@ -33,6 +33,9 @@ import { useDialog } from '@/components/Confirm';
 import { useDirtyForm, useUnsavedChanges } from '@/components/UnsavedChanges';
 import { CountsOnChoice, PrizeCurrencyChoice, countsOnSummary } from '@/components/weekly/CompetitionGameFields';
 import { CompetitionPingFields, type PingValue } from '@/components/weekly/CompetitionPingFields';
+import { DEFAULT_RUN_COUNT, RunCountFields, runCountPayload, runCountSummary, type RunCountValue } from '@/components/weekly/RunCountFields';
+import { runOfMetric } from '@/lib/runCount';
+import { nextPluginPending } from '@/lib/pluginFeatureGate';
 import { MAIN, checkCountsOn, countsHardcore, prizeCurrencyFor, type PrizeCurrency } from '@/lib/competitionGame';
 import { DEFAULT_AUTO_TEAM_COUNT, MAX_AUTO_TEAMS, MIN_AUTO_TEAMS, PLACEMENT_META, TEAM_PLACEMENTS, type TeamPlacement } from '@/lib/teamPlacement';
 
@@ -297,6 +300,11 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const rushOnly = !!choice?.rush;
   const [hunt, setHunt] = useState<HuntFormValue>(rushOnly ? { ...DEFAULT_HUNT, rule: 'rush' } : DEFAULT_HUNT);
   const isHunt = weeklyType === 'hunt';
+  // A run boss on its own (Doom, Sol Heredit, Zuk, Jad) may count waves instead of kills (lib/runCount).
+  const [runCount, setRunCount] = useState<RunCountValue>(DEFAULT_RUN_COUNT);
+  // Run reports come with the next plugin (lib/pluginFeatureGate): until it is out, kills only.
+  const countRun = weeklyType && !nextPluginPending() ? runOfMetric(weeklyType, weeklyMetric) : null;
+  const runCountOn = countRun ? runCountPayload(runCount) : null;
   /** The competition's default name, for the placeholder and for a name nobody typed. */
   const weeklyName = (type: WeeklyType, metric: string, h: HuntFormValue = hunt) => (type === 'hunt' ? huntName(h) : defaultWeeklyTitle(type, metric));
   // Members only by default: guests are visitors on an event seat, and a clan's weekly is its own.
@@ -603,6 +611,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
             // A hunt's metric is written by the server from its targets (lib/itemHunt).
             metric: isHunt ? 'hunt' : weeklyMetric,
             ...(isHunt ? { hunt: huntPayload(hunt) } : {}),
+            ...(runCountOn ? { runCount: runCountOn } : {}),
             // The hunt form's "Top 3 win": the competition's own prize ladder, set as it is created
             // (the server holds it to the treasurer rule, api/admin/weekly).
             ...(isHunt && huntPrizesPayload(hunt) ? { prizes: huntPrizesPayload(hunt) } : {}),
@@ -1162,6 +1171,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   </div>
                 )}
               </div>}
+              {countRun && <RunCountFields run={countRun} value={runCount} onChange={setRunCount} />}
               <div>
                 <label className="block text-sm font-medium text-foreground/70 mb-1.5">Who from your clan {isHunt ? 'hunts' : 'races'}</label>
                 <Select
@@ -1808,7 +1818,7 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
                   <SpecRow label="Tiles to author" value="none — it scores itself" />
                   <SpecRow
                     label="Scoring"
-                    value={isHunt ? (hunt.rule === 'rush' ? 'kills + drop points - deaths' : hunt.rule === 'first' ? 'first to get the drop' : hunt.rule === 'points' ? 'most points by the end' : 'most drops by the end') : weeklyType === 'skill' ? 'xp gained' : weeklyType === 'boss' ? 'kills gained' : 'hours played / hours bossed gained'}
+                    value={isHunt ? (hunt.rule === 'rush' ? 'kills + drop points - deaths' : hunt.rule === 'first' ? 'first to get the drop' : hunt.rule === 'points' ? 'most points by the end' : 'most drops by the end') : weeklyType === 'skill' ? 'xp gained' : weeklyType === 'boss' ? (countRun && runCountSummary(countRun, runCount)?.toLowerCase()) || 'kills gained' : 'hours played / hours bossed gained'}
                   />
                   <SpecRow label="Teams" value="none — one leaderboard" />
                   <SpecRow label="Who's in" value={selectedOnly ? 'only the people you add' : includeGuests ? 'roster + guests' : 'full members only'} />

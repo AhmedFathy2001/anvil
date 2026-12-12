@@ -1,4 +1,5 @@
 import { db } from '@/db';
+import { runCountOf, runCountUnit, runCountWords } from '@/lib/runCount';
 import { clanRoster, clans, memberDailyStats, weeklyCompetitionClans, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { and, count, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import { EFFICIENCY_LABELS, bossMetricLabel, skillMetricLabel } from '@/lib/constants';
@@ -75,6 +76,15 @@ function metricLabel(type: string, metric: string): string {
   return bossMetricLabel(metric) || metric;
 }
 
+// A run boss counting waves (lib/runCount): its own words and unit.
+const runLabel = (c: { type: string; metric: string; runCount?: string | null }) => {
+  const r = runCountOf(c);
+  return r ? `${metricLabel(c.type, c.metric)}, ${runCountWords(r.run, r.rule).toLowerCase()}` : null;
+};
+const runUnit = (c: { type: string; metric: string; runCount?: string | null }) => {
+  const r = runCountOf(c);
+  return r ? runCountUnit(r.run, r.rule) : null;
+};
 const unitFor = (type: string) => (type === 'skill' ? 'XP' : type === 'boss' ? 'KC' : type === 'hunt' ? 'drops' : 'h');
 
 export async function loadWeeklyCards(
@@ -277,13 +287,13 @@ export async function loadWeeklyCards(
       kind: KIND[c.type] ?? 'sotw',
       name: c.title,
       // "Uncut onyx from Zulrah · most by the end": a hunt's card names its rule too.
-      metricLabel: c.type === 'hunt' ? huntLine(hunt, c.metric) : metricLabel(c.type, c.metric),
+      metricLabel: c.type === 'hunt' ? huntLine(hunt, c.metric) : runLabel(c) ?? metricLabel(c.type, c.metric),
       iconUrl: c.type === 'hunt' ? huntIconUrl(hunt) : competitionIconUrl(c.type, c.metric),
       state,
       startDate: c.startDate,
       endDate: c.endDate,
       entrants: unreadable.has(c.id) ? 0 : entrants.get(c.id) ?? 0,
-      unit: unitFor(c.type),
+      unit: runUnit(c) ?? unitFor(c.type),
       top: !unreadable.has(c.id) && leader && leader.gained > 0 ? { rsn: leader.rsn, value: leader.gained, tied: leader.tied } : null,
       days: unreadable.has(c.id) ? [] : shapeFor.get(c.id) ?? [],
       hostName: hosts.get(c.clanId)?.name ?? null,

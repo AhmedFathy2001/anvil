@@ -11,7 +11,7 @@
  *
  * Pure: no database.
  */
-import { RUN_DEPTH, clockWords, isRunId, runKindLabel, type RaidPick, type RunId, type TileConditions } from '@/lib/tileConditions';
+import { RUN_DEPTH, clockWords, isRunId, runKindLabel, waveRangeWords, type RaidPick, type RunId, type TileConditions } from '@/lib/tileConditions';
 import { RAID_OPTIONS, RUN_IDS } from '@/lib/tileCreatorConfig';
 
 export interface RunKind {
@@ -64,6 +64,8 @@ export function runTileSentence(c: TileConditions, amount: number): string {
   if (!p || !isRunId(p.raid)) return '';
   const k = runKind(p.raid);
   const n = Math.max(1, amount);
+  // Counting waves: "Fortis Colosseum, 30 waves cleared, waves 1 to 8 count."
+  if (p.waves) return `${k.place}, ${n} ${k.depth}${n === 1 ? '' : 's'} cleared, ${waveRangeWords(k.id, p.waves)} ${p.waves.upTo != null && p.waves.upTo === (p.waves.from ?? 1) ? 'counts' : 'count'}.`;
   const parts = [k.place];
   if (p.depth != null) parts.push(`${k.depth} ${p.depth}`);
   if (p.under != null) parts.push(`in ${clockWords(p.under)} or less`);

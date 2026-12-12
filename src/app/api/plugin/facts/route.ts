@@ -23,6 +23,7 @@ import { setProvenClan } from '@/lib/requestHeaderProof';
 import { resolvePluginMember } from '@/lib/auth';
 import { creditRushKills } from '@/lib/itemHuntDb';
 import { creditH2hRuns } from '@/lib/h2h';
+import { creditWeeklyRuns } from '@/lib/weeklyRunCredit';
 import { h2hRunChallengeId } from '@/lib/h2hRules';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { worldModeOf } from '@/lib/worldModeRequest';
@@ -177,6 +178,11 @@ export async function POST(request: Request) {
       h2hNotes.push(...(done?.notes ?? []));
       pops.push(...(done?.pops ?? []));
     }
+  }
+  // A boss of the week counted by waves (lib/weeklyRunCredit): each run adds its waves, board or no board.
+  if (facts.some((f) => f.k === 'raid' && f.dl != null)) {
+    const runner = owner ?? (await factOwner(request).catch(() => null));
+    if (runner) h2hNotes.push(...(await creditWeeklyRuns(runner, facts, worldModeOf(request)?.key ?? null)).notes);
   }
   // Only head-to-head runs here: nothing for a board to look at.
   const onlyH2h = facts.every((f) => f.k === 'tile' && h2hRunChallengeId(f.t) != null);

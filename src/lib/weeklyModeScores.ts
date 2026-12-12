@@ -48,6 +48,7 @@ export async function liveWeeklyModeRows(): Promise<WeeklyModeRow[]> {
       type: weeklyCompetitions.type,
       metric: weeklyCompetitions.metric,
       hunt: weeklyCompetitions.hunt,
+      runCount: weeklyCompetitions.runCount,
       startDate: weeklyCompetitions.startDate,
       rsn: weeklyParticipants.rsn,
       hiscoresTable: weeklyParticipants.hiscoresTable,
@@ -70,7 +71,7 @@ export async function liveWeeklyModeRows(): Promise<WeeklyModeRow[]> {
   const out: WeeklyModeRow[] = [];
   for (const r of rows) {
     // What it reads off the hiscores (an item hunt only its shown stat, if it has one).
-    const stat = competitionStat({ type: r.type, metric: r.metric, hunt: r.hunt });
+    const stat = competitionStat({ type: r.type, metric: r.metric, hunt: r.hunt, runCount: r.runCount });
     if (!stat) continue;
     out.push({ ...r, type: stat.type, metric: stat.metric });
   }

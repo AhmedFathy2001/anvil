@@ -584,6 +584,7 @@ export function cleanPick(p: RaidPick): RaidPick {
   }
   // A run (lib/runKinds): its depth, and never a party (solo).
   if (isRunId(p.raid) && p.depth != null) out.depth = p.depth;
+  if (isRunId(p.raid) && p.waves) out.waves = { ...(p.waves.from != null && p.waves.from > 1 ? { from: p.waves.from } : {}), ...(p.waves.upTo != null ? { upTo: p.waves.upTo } : {}) };
   if (p.under != null) out.under = p.under;
   if (p.challenge) out.challenge = true;
   if (p.party && !isRunId(p.raid)) out.party = { op: p.party.op, n: p.party.n };

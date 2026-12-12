@@ -2029,6 +2029,11 @@ export const weeklyCompetitions = pgTable('weekly_competitions', {
    * then holds the targets as words. Null on every other kind.
    */
   hunt: text('hunt'),
+  /**
+   * A run boss (Doom, Sol Heredit, Zuk, Jad) counted by its waves instead of its kills, as JSON
+   * (lib/runCount RunCount). Scored from the plugin's run reports, never the hiscores. Null = kills.
+   */
+  runCount: text('run_count'),
 });
 
 /** A team inside a teams-mode weekly competition. Members are weekly_participants.team_id. */
@@ -2126,6 +2131,12 @@ export const weeklyParticipants = pgTable('weekly_participants', {
   // When the character left the save it was scored on (a Hardcore Worlds death: reset or converted to
   // the main game). It keeps what it gained up to then and scores nothing after.
   stoppedAt: text('stopped_at'),
+  /**
+   * A wave-counted competition (lib/runCount): the game's own lifetime wave counter when this entrant's
+   * first run was credited (`start`), and the waves cleared in the runs credited since (`raw`). At the
+   * end the waves can't add up to more than the counter rose (lib/weeklyRunCheck).
+   */
+  runCheck: jsonb('run_check').$type<{ start?: number; raw: number }>(),
   // A sign-up's entry fee (lib/weeklySignups), in an event fee's states (lib/feeRules):
   // null status = no fee; else 'pending' | 'collected' | 'confirmed'.
   enteredByUserId: integer('entered_by_user_id').references(() => users.id, { onDelete: 'set null' }),

@@ -99,6 +99,8 @@ export async function rollWeeklySeries(now: number = Date.now()): Promise<number
               // A hunt keeps its name and its rules: there is no metric to rotate through.
               title: prev.type === 'hunt' ? prev.title : defaultWeeklyTitle(prev.type, metric),
               hunt: hunt ? serializeHunt({ ...hunt, plannedEnd: null }) : null,
+              // Counting waves carries over while the week is on the same boss; a rotation onto another boss counts kills.
+              runCount: metric === prev.metric ? prev.runCount : null,
               startDate: win.startDate,
               endDate: win.endDate,
               createdById: prev.createdById,
