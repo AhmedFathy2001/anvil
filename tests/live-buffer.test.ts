@@ -16,6 +16,7 @@ import {
   LIVE_SKIP_AHEAD_MS,
   LIVE_TRIM_TO_MS,
   acceptFeed,
+  inLongHole,
   catchUpRate,
   LIVE_CATCH_UP_MAX,
   frameDiff,
@@ -57,23 +58,32 @@ test('jitter: starts at the base, grows a step a stall up to the most, shrinks b
   assert.equal(k.targetMs, JITTER_BASE_MS, 'never under the base');
 });
 
-test('after a dropped batch: nothing added until the next key batch, which starts afresh', () => {
+test('after a dropped batch: the picture plays on across the hole instead of waiting for the next key batch', () => {
   const a = batch(1, NOW);
-  const b = batch(3, NOW + 2400, 2, { gap: true });
+  // Batch 2 never came: 3 starts 1.8 s after 1's last tick, and its first tick's between-ticks samples
+  // (and interface changes) point at ticks we don't have.
+  const b = { ...batch(3, NOW + 2400, 2, { gap: true }) };
+  b.frames = [frame(NOW + 2400, { af: [[100, [0, 1, 1, 0, 808, 0, -1]]], wf: [[50, { wo: [] }]], inv: [1, 1] }), frame(NOW + 3000, { af: [[1, [0, 2, 2, 0, 808, 0, -1]]] })];
   const c = batch(4, NOW + 3600);
-  const k = batch(5, NOW + 4800, 2, { key: true });
-  const d = batch(6, NOW + 6000);
-  let r = acceptFeed([a, b, c], false);
-  assert.deepEqual(r.take.map((x) => x.seq), [1]);
-  assert.equal(r.waitingKey, true);
-  r = acceptFeed([k, d], r.waitingKey);
-  assert.deepEqual(r.take.map((x) => x.seq), [5, 6]);
-  assert.equal(r.restart, true);
-  assert.equal(r.waitingKey, false);
-  // No gap: everything, in order.
-  assert.deepEqual(acceptFeed([a, c], false), { take: [a, c], restart: false, waitingKey: false });
-  // A key batch right after the gap: starts there.
-  assert.deepEqual(acceptFeed([a, { ...k, gap: true }], false).take.map((x) => x.seq), [5]);
+  const r = acceptFeed([a, b, c], NOW - 600);
+  assert.deepEqual(r.take.map((x) => x.seq), [1, 3, 4], 'nothing waits for a key batch');
+  assert.deepEqual(r.holes, [[NOW + 600, NOW + 2400]]);
+  assert.deepEqual(r.take[1].frames[0][5], { inv: [1, 1] }, 'what stands on its own stays');
+  assert.ok((r.take[1].frames[1][5] as { af?: unknown }).af, 'later ticks lean on ticks we have: kept');
+  assert.equal((b.frames[0][5] as { af?: unknown }).af !== undefined, true, 'the batch given is not changed');
+  // No gap: everything, in order, untouched.
+  assert.deepEqual(acceptFeed([a, c], null), { take: [a, c], holes: [] });
+  // Merged, the replay goes on past the hole.
+  const merged = mergeFeed({ v: 1, frames: a.frames, looks: {} }, r.take.slice(1), -Infinity)!;
+  assert.deepEqual(merged.frames.map((f) => (f[0] as number) - NOW), [0, 600, 2400, 3000, 3600, 4200]);
+});
+
+test('"Reconnecting…" only while the picture crosses a hole over 3 s', () => {
+  const holes: [number, number][] = [[NOW, NOW + 1800], [NOW + 10_000, NOW + 14_000]];
+  assert.equal(inLongHole(holes, NOW + 900), false, 'a short hole says nothing');
+  assert.equal(inLongHole(holes, NOW + 12_000), true);
+  assert.equal(inLongHole(holes, NOW + 14_000), false, 'past it');
+  assert.equal(inLongHole([], NOW), false);
 });
 
 test('merge: new ticks after the held ones, repeats once, the cut-back start carries the interface', () => {

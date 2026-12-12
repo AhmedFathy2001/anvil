@@ -19,6 +19,7 @@ import {
   LIVE_POLL_MS,
   LIVE_STALL_NOTICE_MS,
   acceptFeed,
+  inLongHole,
   catchUpRate,
   frameDiff,
   jitterSettle,
@@ -110,7 +111,7 @@ function timeOf(s: ViewerScene, ms: number): number {
 }
 
 type Slot = { n: number; data: Replay3D };
-type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
+type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
 
 /**
  * A live stream on its watch page (/live/<key>): the rebuilt game, a few seconds behind the
@@ -168,7 +169,7 @@ export default function LivePlayer({
   const [over, setOver] = useState(initial.over);
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [ownerHeard, setOwnerHeard] = useState(false);
-  const [ui, setUi] = useState<Ui>({ catching: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
+  const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -176,8 +177,9 @@ export default function LivePlayer({
   const st = useRef({
     held: null as LooseReplay | null,
     cursor: null as FeedCursor | null,
-    waitingKey: false,
     restartPending: false,
+    /** Holes in the feed the picture plays across ([last tick before, first after], epoch ms). */
+    holes: [] as [number, number][],
     jitter: jitterStart(0),
     started: false,
     following: true,
@@ -271,7 +273,7 @@ export default function LivePlayer({
         if (!j.join) return;
         s.held = j.join;
         s.cursor = j.cursor;
-        s.waitingKey = false;
+        s.holes = [];
         s.restartPending = !!s.scenes[s.active];
         s.started = false;
         s.following = true;
@@ -282,16 +284,16 @@ export default function LivePlayer({
       if (j.cursor) s.cursor = j.cursor;
       const batches = (j.batches ?? []) as FeedBatchLike[];
       if (!batches.length) return;
-      const acc = acceptFeed(batches, s.waitingKey);
-      s.waitingKey = acc.waitingKey;
-      if (!acc.take.length) return;
-      const scene = s.scenes[s.active];
       const held = s.held;
       const newest = held?.frames.length ? (held.frames[held.frames.length - 1][0] as number) : 0;
       const first = held?.frames.length ? (held.frames[0][0] as number) : 0;
-      const cut = !acc.restart && scene ? trimFrom(first, newest, playheadOf(scene)) : null;
-      s.held = mergeFeed(held, acc.take, cut ?? -Infinity, acc.restart);
-      if (acc.restart) s.restartPending = true;
+      // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
+      const acc = acceptFeed(batches, held?.frames.length ? newest : null);
+      if (!acc.take.length) return;
+      s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
+      const scene = s.scenes[s.active];
+      const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
+      s.held = mergeFeed(held, acc.take, cut ?? -Infinity);
       void pump();
     };
     const poll = async () => {
@@ -442,7 +444,8 @@ export default function LivePlayer({
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
       const behindS = Math.max(0, Math.round((newest - head - s.jitter.targetMs) / 1000));
       const next: Ui = {
-        catching: !done && (s.waitingKey || s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
+        catching: !done && (s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
+        reconnecting: !done && inLongHole(s.holes, head),
         behind: !s.following && newest - head > s.jitter.targetMs + LIVE_BEHIND_MS,
         playing,
         done,
@@ -836,6 +839,11 @@ export default function LivePlayer({
                     Who else is live
                   </ClanLink>
                 </div>
+              </div>
+            )}
+            {!ended && ui.reconnecting && !ui.catching && (
+              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-reconnecting">
+                Reconnecting…
               </div>
             )}
             {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (

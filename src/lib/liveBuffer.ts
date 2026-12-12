@@ -60,26 +60,49 @@ export interface FeedBatchLike {
   looks?: Record<string, unknown>;
 }
 
+/** A hole in the feed longer than this shows "Reconnecting…" while the picture crosses it. */
+export const LIVE_HOLE_HINT_MS = 3_000;
+
+/** Of a tick's HUD fields, those that only make sense next to the tick before it (lib/replay3d gameView, hud/state). */
+const AFTER_PREVIOUS = ['af', 'wf'];
+
+/** A batch's first tick with what leans on the missing tick before it left out (its actors, HUD and the rest stand on their own). */
+export function bridgeBatch(b: FeedBatchLike): FeedBatchLike {
+  const f = b.frames[0];
+  const ui = f?.[5];
+  if (!ui || typeof ui !== 'object' || Array.isArray(ui) || !AFTER_PREVIOUS.some((k) => k in ui)) return b;
+  const rest = { ...(ui as Record<string, unknown>) };
+  for (const k of AFTER_PREVIOUS) delete rest[k];
+  const first = [...f];
+  first[5] = Object.keys(rest).length ? rest : null;
+  return { ...b, frames: [first, ...b.frames.slice(1)] };
+}
+
 /**
- * Which of a feed answer's batches to add. After a dropped batch the ticks don't follow on and the
- * interface's changes in it are lost, so nothing is added until the next key batch (it carries the
- * whole interface): the picture plays what it has, then starts again from that key batch (`restart`).
+ * Which of a feed answer's batches to add: all of them, in order. A batch the server gave up waiting for
+ * (`gap`: it never came) no longer stops the picture until the next key batch: the ticks after the hole
+ * play on (the replay holds everyone where they were across it, then goes on from the next tick), with
+ * the first tick's between-ticks samples, which point at the missing tick, left out. The interface keeps
+ * what it last had and is whole again at the next key batch (every 30 s). `holes`: each hole's [last tick
+ * before it, first tick after it] (epoch ms; `lastMs` is the newest tick held before this answer).
  */
-export function acceptFeed(batches: readonly FeedBatchLike[], waitingKey: boolean): { take: FeedBatchLike[]; restart: boolean; waitingKey: boolean } {
-  let take: FeedBatchLike[] = [];
-  let restart = false;
-  let waiting = waitingKey;
+export function acceptFeed(batches: readonly FeedBatchLike[], lastMs: number | null): { take: FeedBatchLike[]; holes: [number, number][] } {
+  const take: FeedBatchLike[] = [];
+  const holes: [number, number][] = [];
+  let last = lastMs;
   for (const b of batches) {
-    if (b.gap) waiting = true;
-    if (waiting) {
-      if (!b.key) continue;
-      take = [];
-      restart = true;
-      waiting = false;
-    }
-    take.push(b);
+    if (!b.frames.length) continue;
+    const first = msOf(b.frames[0] as unknown[]);
+    if (b.gap && last != null && first > last) holes.push([last, first]);
+    take.push(b.gap ? bridgeBatch(b) : b);
+    last = msOf(b.frames[b.frames.length - 1] as unknown[]);
   }
-  return { take, restart, waitingKey: waiting };
+  return { take, holes };
+}
+
+/** Whether the picture at `headMs` is crossing a hole long enough to say so ("Reconnecting…"). */
+export function inLongHole(holes: readonly (readonly [number, number])[], headMs: number): boolean {
+  return holes.some(([from, to]) => to - from > LIVE_HOLE_HINT_MS && headMs > from && headMs < to);
 }
 
 const msOf = (f: unknown[]): number => f[0] as number;
