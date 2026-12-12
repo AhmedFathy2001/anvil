@@ -535,6 +535,9 @@ export default function LivePlayer({
 
   // ── Moments and the follow list, from what is held (every 1.5 s, cheap: ~200 ticks) ─────────
   useEffect(() => {
+    // Names Player Indicators drew on screen (loaded apart: it brings the overlay settings parser).
+    let named: ((frames: readonly (readonly unknown[])[]) => Map<string, string>) | null = null;
+    void import('@/lib/replay3d/overlays/drawnNames').then((m) => (named = m.drawnNames)).catch(() => undefined);
     const t = setInterval(() => {
       const s = st.current;
       const held = s.held;
@@ -553,15 +556,24 @@ export default function LivePlayer({
       const headMs = scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
       seenRef.current = { list, n: momentsSeen(list, headMs).length };
       setMoments({ list, firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]), headMs });
-      const deaths = replayDeaths(frames, { npcName, countOpening: false });
+      // Who is on screen now (the picture plays behind what is held), named only as the screen has named
+      // them by then: Player Indicators' names (overlays/drawnNames) and death lines in the chat box.
+      let upTo = frames.length;
+      if (headMs != null) {
+        const after = frames.findIndex((f) => Number(f[0]) > headMs);
+        if (after > 0) upTo = after;
+      }
+      const shown = upTo < frames.length ? frames.slice(0, upTo) : frames;
+      const deaths = replayDeaths(shown, { npcName, countOpening: false });
       const names = new Map<string, string>();
       const dead = new Set<string>();
-      const recent = Number(frames[frames.length - 1][0]) - 20_000;
+      const recent = Number(shown[shown.length - 1][0]) - 20_000;
       for (const d of deaths) {
         if (d.key && d.name && d.npcId === -1) names.set(d.key, d.name);
-        if (d.key && Number(frames[d.tick]?.[0]) >= recent) dead.add(d.key);
+        if (d.key && Number(shown[d.tick]?.[0]) >= recent) dead.add(d.key);
       }
-      const next = followChoices(frames, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
+      if (named) for (const [k, v] of named(shown)) names.set(k, v);
+      const next = followChoices(shown, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
       setFollows((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }, 1_500);
     return () => clearInterval(t);

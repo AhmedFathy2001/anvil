@@ -332,8 +332,9 @@ export const FOLLOW_MAX = 9;
 
 /**
  * Who the camera may follow: the streamer first, then the other players on the newest tick, nearest
- * first. A player named on the tape (a death line, a party list) shows their name, else "Player 2"
- * and on. A player whose death is the last thing heard of them in the held stretch is dimmed, not
+ * first. A player shows a name only where the recording had it on screen (`names`: Player Indicators'
+ * names over them or on the minimap, overlays/drawnNames; a death line in the chat box), else
+ * "Nearby player 1" and on, nearest first. Names are never looked up anywhere else. A player whose death is the last thing heard of them in the held stretch is dimmed, not
  * dropped. `frames`: the held ticks ([ms, plane, actors]); actors are [key, npcId (-1 a player), x, y].
  */
 export function followChoices(
@@ -355,11 +356,11 @@ export function followChoices(
     .filter((p) => p.key !== meKey)
     .sort((a, b) => (self ? Math.hypot(a.x - self.x, a.y - self.y) - Math.hypot(b.x - self.x, b.y - self.y) : a.key.localeCompare(b.key)));
   const out: FollowChoice[] = [{ key: meKey, name: me.name, role: 'Streamer', dead: deadKeys.has(meKey) }];
-  let n = 1;
+  let n = 0;
   for (const p of others) {
     if (out.length >= FOLLOW_MAX) break;
     n += 1;
-    out.push({ key: p.key, name: names.get(p.key) ?? `Player ${n}`, role: '', dead: deadKeys.has(p.key) });
+    out.push({ key: p.key, name: names.get(p.key) ?? `Nearby player ${n}`, role: '', dead: deadKeys.has(p.key) });
   }
   return out;
 }

@@ -242,8 +242,8 @@ test('who to follow: the streamer first, the rest nearest first, names when know
     list.map((c) => [c.key, c.name, c.role, c.dead]),
     [
       ['me', 'Iron Tavi', 'Streamer', false],
-      ['p2', 'Player 2', '', false],
-      ['p4', 'Player 3', '', true],
+      ['p2', 'Nearby player 1', '', false],
+      ['p4', 'Nearby player 2', '', true],
       ['p3', 'Gudrik', '', false],
     ],
   );
