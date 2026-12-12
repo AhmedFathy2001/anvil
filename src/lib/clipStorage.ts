@@ -4,7 +4,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clipStorageState, clips, userNotices, type Clip } from '@/db/schema';
+import { clipStorageState, clips, replayAudioTracks, userNotices, type Clip } from '@/db/schema';
 import { storableClip } from '@/lib/clipFit';
 import {
   clipGraceOver,
@@ -60,6 +60,22 @@ async function usageRows(userIds: number[]): Promise<Map<number, { used: number;
     .where(and(inArray(clips.userId, userIds), isNotNull(clips.videoKey)))
     .groupBy(clips.userId);
   for (const r of rows) out.set(r.userId, { used: Number(r.used), pinned: Number(r.pinned) });
+  // Recorded voice counts too (lib/voice): a session's tracks, and a clip's (pinned with its clip).
+  const voice = await db
+    .select({
+      userId: replayAudioTracks.userId,
+      used: sql<string>`coalesce(sum(${replayAudioTracks.bytes}), 0)`,
+      pinned: sql<string>`coalesce(sum(${replayAudioTracks.bytes}) filter (where ${clips.pinnedAt} is not null), 0)`,
+    })
+    .from(replayAudioTracks)
+    .leftJoin(clips, eq(clips.id, replayAudioTracks.clipId))
+    // clan-scope: global -- a person's own stored voice, like their clip videos above.
+    .where(inArray(replayAudioTracks.userId, userIds))
+    .groupBy(replayAudioTracks.userId);
+  for (const v of voice) {
+    const u = out.get(v.userId) ?? { used: 0, pinned: 0 };
+    out.set(v.userId, { used: u.used + Number(v.used), pinned: u.pinned + Number(v.pinned) });
+  }
   return out;
 }
 

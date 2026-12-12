@@ -44,11 +44,14 @@ export default function Transport(p: {
   overlay?: boolean;
   /** The replays' owner's choice of how they sound (SoundControls). */
   heardDefault?: boolean;
+  /** The per-track sound panel (components/voice/StudioTracks). */
+  tracks?: React.ReactNode;
 }) {
   return (
     <div className={`flex h-10 shrink-0 items-center gap-1 px-2 ${p.overlay ? '' : 'border-t border-card-border bg-brown-dark'}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         <SoundControls lanes heardDefault={p.heardDefault} align="left" />
+        {p.tracks}
         <span className="hidden items-center gap-1.5 truncate rounded-sm border border-card-border px-1.5 py-0.5 text-[11px] text-foreground/85 sm:inline-flex" title="Camera">
           <Icon name="camera" size={11} className="text-gold/80" />
           {p.cameraLabel}

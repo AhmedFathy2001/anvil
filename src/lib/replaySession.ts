@@ -33,6 +33,7 @@ import {
   type LooseReplay,
   type SessionToken,
 } from '@/lib/replaySessionRules';
+import { copyVoiceToClip, deleteSessionVoice } from '@/lib/voice/voiceStore';
 
 /**
  * Recorded sessions, the database half (lib/replaySessionRules has the rules and the joining).
@@ -310,7 +311,7 @@ export async function cutSession(userId: number, id: number, from: number, to: n
   if (gz.length > SESSION_CUT_MAX_BYTES) return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   const fromAbs = w.row.startedAt.getTime() + w.from;
   const text = `${sessionName(w.row.raid)}, ${fmtClock(w.from)} to ${fmtClock(w.to)}`;
-  return db.transaction(async (tx) => {
+  const made: SessionCut = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session-cut'), ${userId})`);
     const [{ n }] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -339,9 +340,14 @@ export async function cutSession(userId: number, id: number, from: number, to: n
     });
     return { ok: true as const, clipId: clip.id };
   });
+  // The stretch's voice goes with it (lib/voice): its own copy, so it outlives the session. Best effort.
+  if (made.ok) await copyVoiceToClip(userId, id, made.clipId, fromAbs, w.row.startedAt.getTime() + w.to).catch((e: unknown) => console.error('[replay-session] voice copy', e));
+  return made;
 }
 
 export async function deleteSession(userId: number, id: number): Promise<boolean> {
+  // Its audio's objects now, not at the next sweep.
+  await deleteSessionVoice(userId, id).catch((e: unknown) => console.error('[replay-session] voice delete', e));
   const gone = await db
     .delete(replaySessions)
     .where(and(eq(replaySessions.id, id), eq(replaySessions.userId, userId)))

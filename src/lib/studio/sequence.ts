@@ -13,6 +13,7 @@
 import { parsePath, parsePathStyle, type CamKey, type PathStyle } from './campath';
 import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
 import { parseReframe, type Reframe } from './reel';
+import { readTrackSettings, type TrackSettings } from '@/lib/voice/voiceRules';
 
 /** Saved sequences hold these strings: add new ones at the end, never rename ('fade' is the dip to black). */
 export const TRANSITIONS = ['cut', 'fade', 'flash', 'crossfade', 'wipeLeft', 'wipeRight', 'slide', 'zoom'] as const;
@@ -78,6 +79,8 @@ export interface SequenceDraft {
   title: string;
   aspect: AspectId;
   segments: Segment[];
+  /** Per-track sound: volume, mute and silenced stretches for each track (game lanes, mic, PC audio). */
+  audio?: TrackSettings;
 }
 
 export const MAX_SEGMENTS = 12;
@@ -205,7 +208,8 @@ export function parseSequence(v: unknown): SequenceParse {
     segments.push(seg);
   }
   if (sourcesOf(segments).length > MAX_SOURCES) return { ok: false, error: `At most ${MAX_SOURCES} different replays in one sequence` };
-  return { ok: true, draft: { title, aspect, segments } };
+  const audio = readTrackSettings(o.audio);
+  return { ok: true, draft: { title, aspect, segments, ...(Object.keys(audio).length ? { audio } : {}) } };
 }
 
 /**

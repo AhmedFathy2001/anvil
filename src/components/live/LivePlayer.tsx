@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import ClanLink from '@/components/ClanLink';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
+import TrackMixer from '@/components/voice/TrackMixer';
+import { useLiveVoice } from '@/components/voice/useVoice';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import {
@@ -451,6 +453,7 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
           {viewers === 1 ? '1 watching' : `${viewers} watching`}
         </span>
         <SoundControls heardDefault={ownerHeard} />
+        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} />
       </header>
 
       <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
@@ -522,5 +525,31 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
         </footer>
       )}
     </div>
+  );
+}
+
+/**
+ * The stream's live voice (lib/voice/liveVoice): played with the picture on screen, behind the same
+ * delay (the push server holds it back), and the track mixer. Apart from the player, which is untouched.
+ */
+function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => ViewerScene | null }) {
+  const voice = useLiveVoice(streamKey, {
+    tapeMs: () => {
+      const s = scene();
+      return s && s.replay.frames.length ? playheadOf(s) : null;
+    },
+    playing: () => !!scene()?.playback.playing(),
+    speed: () => scene()?.playback.speed() ?? 1,
+  });
+  return (
+    <TrackMixer
+      voice={voice.tracks}
+      direction="down"
+      report={voice.tracks.length ? { streamKey } : null}
+      at={() => {
+        const s = scene();
+        return s && s.replay.frames.length ? playheadOf(s) : null;
+      }}
+    />
   );
 }
