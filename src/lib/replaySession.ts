@@ -12,6 +12,7 @@ import { serverLootOptions } from '@/lib/studio/itemFacts';
 import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
+import { scrubPrivate } from '@/lib/replay3d/privacy';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -43,6 +44,7 @@ import {
   type SessionClosed,
   type SessionToken,
 } from '@/lib/replaySessionRules';
+import { copyVoiceToClip, deleteSessionVoice } from '@/lib/voice/voiceStore';
 
 /**
  * Recorded sessions, the database half (lib/replaySessionRules has the rules and the joining).
@@ -95,15 +97,28 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .limit(1);
   if (held) return held.accountId === accountId ? { ok: true, sessionId: held.id, dup: true } : { ok: false, status: 410, error: 'Another character’s session' };
 
+  // Never kept: private messages, and world numbers unless World Hider was seen off (the session keeps what
+  // its chunks last said, for a chunk without the plugin settings) (lib/replay3d/privacy). Done before the
+  // tape goes anywhere, so the bucket only ever holds the scrubbed copy.
+  const [prev] = await db
+    .select({ h: replaySessions.worldHider })
+    .from(replaySessions)
+    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
+    .orderBy(desc(replaySessions.part))
+    .limit(1);
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null);
+  const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+  if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
+
   const store = tapeStore();
   const key = tapeKey(userId, t.startMs, t.seq);
   let onStore = false;
   if (store) {
     try {
-      await store.put(key, gz);
+      await store.put(key, data);
       onStore = true;
     } catch (err) {
-      log.warn('replay-tape.put-fail', { userId, seq: t.seq, bytes: gz.length }, err);
+      log.warn('replay-tape.put-fail', { userId, seq: t.seq, bytes: data.length }, err);
     }
   }
 
@@ -122,6 +137,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       activeMs: replaySessions.activeMs,
       closed: replaySessions.closed,
       chunks: replaySessions.chunks,
+      worldHider: replaySessions.worldHider,
     };
     const parts = await tx
       .select(cols)
@@ -146,6 +162,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
           startedAt: new Date(part === 0 ? t.startMs : sum.fromMs),
           lastMs: sum.toMs,
           activeMs: sum.activeAt,
+          worldHider: scrub.hider,
         })
         .returning(cols);
       return row;
@@ -186,8 +203,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
         toMs: sum.toMs,
         ticks: sum.ticks,
         // What the person's storage counts (lib/clipStorage): the stored gzip, wherever it lives.
-        bytes: gz.length,
-        data: onStore ? null : gz,
+        bytes: data.length,
+        data: onStore ? null : data,
         dataKey: onStore ? key : null,
         moments: sum.moments,
       })
@@ -209,7 +226,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .set({
         chunks: sql`${replaySessions.chunks} + 1`,
         ticks: sql`${replaySessions.ticks} + ${sum.ticks}`,
-        bytes: sql`${replaySessions.bytes} + ${gz.length}`,
+        bytes: sql`${replaySessions.bytes} + ${data.length}`,
+        ...(scrub.hider !== s.worldHider ? { worldHider: scrub.hider } : {}),
         lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
         ...(sum.activeAt != null ? { activeMs: sql`greatest(coalesce(${replaySessions.activeMs}, 0), ${sum.activeAt})` } : {}),
         endSeq: t.end ? t.seq : s.endSeq,
@@ -458,7 +476,7 @@ export async function cutSession(userId: number, id: number, from: number, to: n
   if (gz.length > SESSION_CUT_MAX_BYTES) return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   const fromAbs = w.row.startedAt.getTime() + w.from;
   const text = `${sessionName(w.row.raid)}, ${fmtClock(w.from)} to ${fmtClock(w.to)}`;
-  return db.transaction(async (tx) => {
+  const made: SessionCut = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session-cut'), ${userId})`);
     const [{ n }] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -487,9 +505,14 @@ export async function cutSession(userId: number, id: number, from: number, to: n
     });
     return { ok: true as const, clipId: clip.id };
   });
+  // The stretch's voice goes with it (lib/voice): its own copy, so it outlives the session. Best effort.
+  if (made.ok) await copyVoiceToClip(userId, id, made.clipId, fromAbs, w.row.startedAt.getTime() + w.to).catch((e: unknown) => console.error('[replay-session] voice copy', e));
+  return made;
 }
 
 export async function deleteSession(userId: number, id: number): Promise<boolean> {
+  // Its audio's objects now, not at the next sweep.
+  await deleteSessionVoice(userId, id).catch((e: unknown) => console.error('[replay-session] voice delete', e));
   const { gone, keys } = await db.transaction(async (tx) => {
     const [own] = await tx
       .select({ id: replaySessions.id })

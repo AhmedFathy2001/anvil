@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
-import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
+import Replay3DViewer, { noteSessionStretch, warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import ReplayProblemButton from '@/components/replay3d/ReplayProblemButton';
 import SoundControls from '@/components/replay3d/SoundControls';
 import { clanFetch } from '@/lib/clanFetch';
@@ -18,7 +18,11 @@ import { LOOT_MIN_CHOICES, LOOT_MIN_DEFAULT, lootShown } from '@/lib/studio/loot
 import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
 import type { BufferChunk } from '@/lib/studio/sessionBuffer';
 import { SessionLoader } from '@/lib/studio/sessionLoader';
-import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
+import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, WARM_MAX, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
+
+import TrackMixer from '@/components/voice/TrackMixer';
+import { useRecordedVoice } from '@/components/voice/useVoice';
+import { useDialog } from '@/components/Confirm';
 
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
@@ -399,7 +403,11 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       if (now - told > 250) {
         told = now;
         const wt = want.current;
-        const must = wt ? playWindow(windowIndexAt(wt.ms, d), d) : sl[act];
+        // A seek's target first; else a stretch being built ahead (a long session read as a window
+        // fetches only so far ahead of the playhead: the next stretch's chunks are asked for whole, or it
+        // could only be built once the playhead was nearly there); else the one on screen.
+        const ahead = sl.find((x, k) => !!x && k !== act && !scenes.current[k] && !failed.current[k]) ?? null;
+        const must = wt ? playWindow(windowIndexAt(wt.ms, d), d) : (ahead ?? sl[act]);
         loaderRef.current?.update(clock.get(), live.current.speed, must);
       }
       const s = scenes.current[act];
@@ -545,20 +553,59 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     if (!loader) return;
     const ac = new AbortController();
     const warmed = new Set<number>();
+    const noted = new Set<number>();
     let busy = false;
     const timer = setInterval(() => {
       if (busy || document.hidden) return;
       const { slots: sl, active: act, dur: d } = live.current;
       const w = sl[act];
+      // First, every held stretch's replay loc slots noted (nothing fetched or built: a few ms each),
+      // as soon as the first stretch has loaded, so every map built from then on serves every stretch
+      // (Replay3DViewer noteSessionStretch).
+      const unnoted: { j: number; r: NonNullable<ReturnType<typeof loader.stretch>> }[] = [];
+      if (scenes.current.some((x) => !!x))
+        for (let j = 0; playWindow(j, d); j++) {
+          if (noted.has(j)) continue;
+          const pw = playWindow(j, d)!;
+          const rr = loader.stretch(pw.from, pw.to, false);
+          if (rr) unnoted.push({ j, r: rr });
+          if (unnoted.length >= 12) break;
+        }
+      if (unnoted.length) {
+        busy = true;
+        (async () => {
+          // Once each, noted or not (a stretch its viewer builds notes its own).
+          for (const { j, r: rr } of unnoted) {
+            noted.add(j);
+            await noteSessionStretch(`session:${session.id}`, rr, ac.signal);
+            await new Promise((done) => setTimeout(done, 0));
+          }
+        })()
+          .catch(() => undefined)
+          .finally(() => {
+            busy = false;
+          });
+        return;
+      }
       if (!w || !scenes.current[act]) return;
       if (sl.some((x, k) => !!x && !scenes.current[k] && !failed.current[k])) return;
-      const k = warmOrder(w.k, targets.current, d).find((j) => !warmed.has(j) && !sl.some((x) => x?.k === j));
-      const pw = k == null ? null : playWindow(k, d);
-      const r = pw ? loader.stretch(pw.from, pw.to, false) : null;
+      // Each stretch held (a long session reads only some at a time), once.
+      let k: number | null = null;
+      let r: ReturnType<typeof loader.stretch> = null;
+      for (const j of warmOrder(w.k, targets.current, d, WARM_MAX, true)) {
+        if (warmed.has(j) || sl.some((x) => x?.k === j)) continue;
+        const pw = playWindow(j, d);
+        r = pw ? loader.stretch(pw.from, pw.to, false) : null;
+        if (r) {
+          k = j;
+          break;
+        }
+      }
       if (k == null || !r) return;
       busy = true;
       warmed.add(k);
-      warmSessionStretch(`session:${session.id}`, r, ac.signal)
+      // Its places' maps built too (in slices, kept for every stretch's viewer: lib/replay3d prebuildPlaces).
+      warmSessionStretch(`session:${session.id}`, r, ac.signal, { build: true })
         .catch(() => undefined)
         .finally(() => {
           busy = false;
@@ -682,9 +729,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const started = new Date(session.startedAt);
   const waitingFor = waiting != null ? slots[waiting] : null;
   const chunksFailed = !!(loader && waitingFor && loader.failed(waitingFor.from, waitingFor.to));
-  // Only once the stretch has kept the playhead waiting a moment, and never while scrubbing (the
-  // picture held is the answer then): a seek to a built stretch never shows it.
-  const buffering = slowWait && !scrubUi && (ready[active] || (waitingFor != null && byChunks && !loader?.has(waitingFor.from, waitingFor.to)));
+  // While a stretch is made the last picture stays up with a small spinner on it at once, its word
+  // only once the wait has gone on a moment; never while scrubbing (the picture held is the answer then).
+  const buffering = waiting != null && !scrubUi && (ready[active] || (waitingFor != null && byChunks && !loader?.has(waitingFor.from, waitingFor.to)));
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="session-browser">
@@ -752,7 +799,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             buffering && (
               <div className="pointer-events-none absolute left-1/2 top-3 flex -translate-x-1/2 items-center gap-1.5 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="session-loading" role="status">
                 <span aria-hidden className="h-2.5 w-2.5 animate-spin rounded-full border border-white/30 border-t-white/90" />
-                Buffering
+                {slowWait ? 'Buffering' : <span className="sr-only">Buffering</span>}
               </div>
             )
           )}
@@ -896,6 +943,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             ))}
           </div>
           <SoundControls heardDefault={ownerHeard} />
+          <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />
           <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
             <span className="px-2 text-[11px] text-text-dim">
@@ -1096,4 +1144,20 @@ function Timeline({
       <span aria-hidden className="absolute bottom-0.5 right-1.5 text-[10px] tabular-nums text-text-dim">{sessionClock(dur)}</span>
     </div>
   );
+}
+
+/**
+ * The session's voice (lib/voice): its mic and PC audio tracks played with the picture, and the
+ * track mixer. Kept apart from the player so the player's own work stays untouched.
+ */
+function SessionVoice({ sessionId, startMs, clock, scene, speed }: { sessionId: number; startMs: number; clock: Clock; scene: () => ViewerScene | null; speed: () => number }) {
+  const { confirm } = useDialog();
+  const voice = useRecordedVoice({ sessionId }, { tapeMs: () => startMs + clock.get(), playing: () => !!scene()?.playback.playing(), speed });
+  if (!voice.tracks.length) return <TrackMixer voice={[]} />;
+  const remove = async () => {
+    if (!(await confirm({ title: 'Delete the voice of this recording?', body: 'Its mic and PC audio go for good. The replay stays.', confirmLabel: 'Delete', tone: 'danger' }))) return;
+    await fetch(`/api/replays/sessions/${sessionId}/voice`, { method: 'DELETE' }).catch(() => null);
+    voice.reload();
+  };
+  return <TrackMixer voice={voice.tracks} onDeleteVoice={() => void remove()} />;
 }

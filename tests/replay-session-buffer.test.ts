@@ -151,3 +151,10 @@ test('session buffer: of two chunks under the playhead, the one begun first lead
   // 500 s is in chunks 10 (450-510) and 11 (495-555).
   assert.deepEqual(seqs(wantedChunks(s, 500_000, 1, 20 * 45_000)).slice(0, 3), [10, 11, 12]);
 });
+
+test('session player: idle warming goes on to every other stretch, nearest the playhead first', () => {
+  const dur = PLAY_WINDOW_MS * 6;
+  assert.deepEqual(warmOrder(2, [], dur, WARM_MAX, true), [3, 1, 0, 4, 5]);
+  assert.deepEqual(warmOrder(0, [PLAY_WINDOW_MS * 5], dur, WARM_MAX, true), [1, 5, 2, 3, 4]);
+  assert.deepEqual(warmOrder(2, [], dur), [3, 1]);
+});

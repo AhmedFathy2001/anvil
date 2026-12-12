@@ -14,7 +14,7 @@ import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } fro
 
 export { SoundBank, AUDIO_IDX } from './bank';
 export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
-export { armAudioUnlock, audioState, DEFAULT_MIX, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
+export { armAudioUnlock, audioState, DEFAULT_MIX, laneLevel, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
 export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth';
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
@@ -59,7 +59,7 @@ export function startReplayAudio(
   const engine = new ReplayAudio(sound, bank, clock).attach();
   const apply = (p: SoundPrefs) => {
     sound.heard = resolveHeard(p, ownerHeard);
-    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, music: p.music });
+    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, area: p.area, music: p.music, effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
   };
   apply(getSoundPrefs());
   const unsub = subscribeSoundPrefs(apply);
@@ -93,4 +93,43 @@ export function startReplayAudio(
     },
   };
   return handle;
+}
+
+/**
+ * Fetches a replay's sounds (startReplayAudio's groups) and renders them ahead, into the banks' shared
+ * effects and tracks: started with the replay's own game data, so the sound is ready when the
+ * picture is (else it was fetched only once the scene was up, and the first seconds were silent), and
+ * run for the stretches a session warms ahead. `render`: also synthesise the effects and render the
+ * first track (a slice at a time). Failures are swallowed (those sounds stay silent).
+ */
+export async function prefetchReplaySound(
+  frames: readonly (readonly unknown[])[],
+  cache: ReplayCache & { musicLoaded?: Promise<void> },
+  signal?: AbortSignal,
+  opts: { render?: boolean } = {},
+): Promise<void> {
+  try {
+    await cache.musicLoaded;
+    const t0 = Number(frames[0]?.[0] ?? 0);
+    const sound = readReplaySound(
+      frames,
+      frames.map((f) => Number(f[0]) - t0),
+      cache.musicRows,
+    );
+    if (!hasSound(sound)) return;
+    const bank = new SoundBank(cache);
+    const ids = soundIds(sound);
+    await bank.prefetch(ids, signal);
+    if (!opts.render) return;
+    for (let i = 0; i < ids.effects.length; i++) {
+      signal?.throwIfAborted();
+      bank.effect(ids.effects[i]);
+      // A frame between every few (each is a short synthesis).
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+    }
+    const first = sound.music.find((m) => m.track >= 0)?.track ?? ids.tracks[0];
+    if (first != null) await bank.musicLater(first);
+  } catch {
+    // silent
+  }
 }

@@ -109,7 +109,7 @@ export default async function StaffLayout({ children }: { children: React.ReactN
         { href: '/staff/feedback', label: 'Feedback', icon: '💬', badge: badge['/staff/feedback'], matchPrefix: true, alsoMatch: ['/staff/surveys'] },
         // Characters clans raised (lib/characterReports) and what viewers reported to Anvil
         // (lib/platformReports): two tabs of one line.
-        { href: '/staff/reports', label: 'Reports', icon: '⚑', badge: badge['/staff/reports'], matchPrefix: true, alsoMatch: ['/staff/promotions'] },
+        { href: '/staff/reports', label: 'Reports', icon: '⚑', badge: badge['/staff/reports'], matchPrefix: true, alsoMatch: ['/staff/promotions', '/staff/voice-reports'] },
         // Things asked of the platform: a clan changing hands (lib/ownershipTransfers) and one Discord
         // webhook set up by several clans (lib/sharedWebhooks).
         { href: '/staff/ownership', label: 'Requests', icon: '♛', badge: badge['/staff/ownership'], matchPrefix: true, alsoMatch: ['/staff/webhooks'] },
@@ -149,6 +149,8 @@ export default async function StaffLayout({ children }: { children: React.ReactN
       tabs: [
         { href: '/staff/reports', label: 'Character reports', badge: pending.reports },
         { href: '/staff/promotions', label: 'Viewer reports', badge: pending.promoReports },
+        // What viewers heard on a replay's or a live stream's voice (lib/voice).
+        { href: '/staff/voice-reports', label: 'Voice reports' },
       ],
     },
     {

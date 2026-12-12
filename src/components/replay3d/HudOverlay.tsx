@@ -11,6 +11,7 @@ type HudWorld = import('@/lib/replay3d/hud').HudWorld;
 type ModernLayout = import('@/lib/replay3d/hud').ModernLayout;
 import { clientSize } from '@/lib/replay3d/clientFrame';
 import { pluginTimeline } from '@/lib/replay3d/overlays/parse';
+import { withoutGroups } from '@/lib/replay3d/privacy';
 
 /**
  * The player's own interface drawn over the 3D replay: orbs top-right, the side panel bottom-right
@@ -33,6 +34,7 @@ export default function HudOverlay({
   toggle = true,
   plugins = true,
   grown = 0,
+  hide,
 }: {
   cache: ReplayCache;
   replay: Replay3D;
@@ -48,6 +50,8 @@ export default function HudOverlay({
   toggle?: boolean;
   /** Draw what RuneLite's plugins put on the interface (the viewer's "Plugin overlays" switch). */
   plugins?: boolean;
+  /** Interface groups the viewer chose not to see (lib/replay3d/privacy). */
+  hide?: ReadonlySet<number>;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
@@ -61,13 +65,15 @@ export default function HudOverlay({
   const worldRef = useRef(world);
   const pluginsRef = useRef(plugins);
   const idleRef = useRef(idle);
+  const hideRef = useRef(hide);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
     worldRef.current = world;
     pluginsRef.current = plugins;
     idleRef.current = idle;
-  }, [tick, clock, world, plugins, idle]);
+    hideRef.current = hide;
+  }, [tick, clock, world, plugins, idle, hide]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -88,11 +94,16 @@ export default function HudOverlay({
     if (!lib || !el || !on) return;
     const ctx = el.getContext('2d');
     if (!ctx) return;
-    const timeline = lib.hud.hudTimeline(replay.frames);
+    // A live stream's replay grows by its frames being replaced (Replay3DViewer extend), its clock
+    // moving back by the ticks dropped at once: the timelines are worked out again in the same frame the
+    // clock moved, never read with the shifted clock (which showed the interface of a few seconds
+    // before, then jumped forward once the page caught up).
+    let framesOf = replay.frames;
+    let timeline = lib.hud.hudTimeline(framesOf);
     // The cursor the player had picked in RuneLite, when recorded (else the gold arrow).
-    const plugins = pluginTimeline(replay.frames);
+    let plugins = pluginTimeline(framesOf);
     // What RuneLite's plugins drew on the interface (tags, charges, the rune pouch, status bars), per tick.
-    const extras = lib.hud.hudExtrasTimeline(replay.frames);
+    let extras = lib.hud.hudExtrasTimeline(framesOf);
     // The client's canvas: the interface is drawn at its recorded places on it, fitted whole into this one.
     const client = clientSize(replay.frames);
     const start = performance.now();
@@ -114,9 +125,24 @@ export default function HudOverlay({
       return layouts.get(k)!;
     };
     let shown: HudTab | null = null;
+    let warmed = false;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (idleRef.current) return;
+      // Off screen (a stretch built behind the one playing): drawn once all the same, so its item icons,
+      // sprites and text are made now rather than on the frame it is switched to; then cleared, so
+      // nothing of it flashes up when it is shown later.
+      if (idleRef.current && warmed) {
+        if (el.width) el.width = 0;
+        return;
+      }
+      const warming = idleRef.current;
+      warmed = true;
+      if (replay.frames !== framesOf) {
+        framesOf = replay.frames;
+        timeline = lib.hud.hudTimeline(framesOf);
+        plugins = pluginTimeline(framesOf);
+        extras = lib.hud.hudExtrasTimeline(framesOf);
+      }
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(el.clientWidth * dpr);
       const h = Math.round(el.clientHeight * dpr);
@@ -129,7 +155,8 @@ export default function HudOverlay({
       // Plugin overlays switched off: no Player Indicators names on the minimap either.
       const wv = w0 && !pluginsRef.current && w0.names?.length ? { ...w0, names: undefined } : w0;
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
-      const frame = lib.hud.hudFrame(timeline, t);
+      const whole = lib.hud.hudFrame(timeline, t);
+      const frame = hideRef.current?.size ? { ...whole, state: withoutGroups(whole.state, hideRef.current) } : whole;
       const pluginsNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
       const cursor = pluginsNow?.cursor ?? null;
       const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
@@ -161,6 +188,7 @@ export default function HudOverlay({
       }
       ctx.clearRect(0, 0, w, h);
       lib.hud.drawHud(ctx, frame, layout, t);
+      if (warming) el.width = 0;
     };
     draw();
     return () => cancelAnimationFrame(raf);

@@ -59,6 +59,9 @@ import Transport from './Transport';
 import { useEditHistory } from './useEditHistory';
 import { useSequenceDraft, type DraftState } from './useSequenceDraft';
 import { useVoiceClips } from './useVoiceClips';
+import StudioTracks from '@/components/voice/StudioTracks';
+import { withoutRanges } from '@/lib/voice/voiceRules';
+import { useStudioVoice } from '@/components/voice/useStudioVoice';
 import { useCinematicCamera } from './useCinematicCamera';
 
 const TICK = 600;
@@ -1288,12 +1291,12 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
   /** The game sound's lanes for an export, from the sound mix (components/replay3d/SoundControls). */
   const gameLanes = () => {
     const p = getSoundPrefs();
-    return { effects: p.effects, music: p.music, musicOn: p.musicInExport };
+    return { effects: p.effectsMuted ? 0 : p.effects, area: p.areaMuted ? 0 : p.area, music: p.musicMuted ? 0 : p.music, musicOn: p.musicInExport };
   };
   const openJob = (what: 'video' | 'clip', mode: 'preview' | 'export') => {
     if (!ready || !seg) return;
     pb?.pause();
-    setJob({ mode, segments: (what === 'video' ? segs : [{ ...seg, transition: 'cut' as const }]).map(withSubject), aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam, game: gameLanes() });
+    setJob({ mode, segments: (what === 'video' ? segs : [{ ...seg, transition: 'cut' as const }]).map(withSubject), aspect, quality, branding, name: fileName(projectTitle || replayTitle), voice: what === 'video' && voice.clips.length ? { clips: voice.clips, blobs: voice.blobs } : undefined, mouse: mouse && !freeCam, game: gameLanes(), audio: what === 'video' ? draft.audio : withoutRanges(draft.audio) });
   };
 
   // ── Keyboard ─────────────────────────────────────────────────────────────────────────────────
@@ -1439,6 +1442,9 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
     onPreviewSequence: () => openJob('video', 'preview'),
   };
 
+  // Each track on its own (lib/voice): the replays' recorded voice in the preview, every track at the studio's settings.
+  const voiceKinds = useStudioVoice({ segs, lengths, scenes, clock, playing: playing && !job, speed, settings: draft.audio, enabled: !fixture });
+
   const transport = (overlayed: boolean) => (
     <Transport
       clock={clock}
@@ -1461,6 +1467,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       onFullscreen={toggleFullscreen}
       aspect={aspect}
       overlay={overlayed}
+      tracks={<StudioTracks clock={clock} total={total} settings={draft.audio} onChange={(a) => setDraft((d) => ({ ...d, audio: a }))} voiceKinds={voiceKinds} />}
     />
   );
 
