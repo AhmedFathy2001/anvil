@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, liveFollows, replayStreams, userNotices, users } from '@/db/schema';
+import { accounts, clanMemberships, liveFollows, players, replayStreams, userNotices, users } from '@/db/schema';
 import { isRealDiscordId } from '@/lib/anvilDiscordRoles';
 import { sharedBotToken } from '@/lib/discord-roles';
-import { streamByKey } from '@/lib/liveStream';
+import { mayWatch, streamByKey } from '@/lib/liveStream';
 import { ALERT_BATCH_MAX, ALERT_COOLDOWN_MS, LIVE_FOLLOW_NOTICE_KIND, alertText, mayFollow, shouldAlert } from '@/lib/liveFollowRules';
 import { readLiveVisibility } from '@/lib/liveStreamRules';
 import { livePath } from '@/lib/liveViewerRules';
@@ -199,4 +199,26 @@ export async function streamerByName(name: string): Promise<StreamerRef | null> 
     .orderBy(desc(replayStreams.startedAt))
     .limit(1);
   return row ?? null;
+}
+
+/**
+ * A streamer by name, only for a viewer who may watch one of their listed streams (public, or clan for
+ * the clan's own people; a link stream never counts, its key is its secret). Anyone else gets null, the
+ * same as a name that never streamed, so a clan-only or link-only streamer can't be found by name.
+ */
+export async function watchableStreamerByName(name: string, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<StreamerRef | null> {
+  const ref = await streamerByName(name);
+  if (!ref) return null;
+  const rows = await db
+    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned })
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .where(and(eq(replayStreams.userId, ref.userId), eq(replayStreams.accountId, ref.accountId), inArray(replayStreams.visibility, ['public', 'clan'])))
+    .orderBy(desc(replayStreams.startedAt))
+    .limit(10);
+  for (const r of rows) {
+    if (await mayWatch({ ...r.s, rsn: r.rsn, ownerHidden: !!r.pBanned }, viewerId, insider)) return ref;
+  }
+  return null;
 }

@@ -5,7 +5,7 @@ import { replaySessions, replayStreams } from '@/db/schema';
 import { recordingFor, setRecordingVisibility } from '@/lib/recordingAccess';
 import { readRecordingVisibility, recordingPath } from '@/lib/recordingRules';
 import type { StreamRow } from '@/lib/liveStream';
-import { checkPublicReplay, replayShareFor, unshareOnOff, type PublicReplayChange } from '@/lib/liveReplayRules';
+import { checkPublicReplay, replayCodeFor, replayMatchesStream, replayShareFor, unshareOnOff, type PublicReplayChange } from '@/lib/liveReplayRules';
 import { readLiveVisibility } from '@/lib/liveStreamRules';
 
 /**
@@ -49,14 +49,35 @@ export async function setPublicReplay(s: StreamRow, actorId: number, on: boolean
 }
 
 /**
- * The replay's address for this viewer, when the stream kept one and the recording's own gate lets them
- * watch it (a link replay carries its code: they could watch the stream, so they may have its replay).
+ * The stream's audience changed (POST /api/live/:key/host): a kept replay follows it, on every change.
+ * The recording is shared again with the new audience, or, when it can't be (a clan stream with no
+ * clan, the share refused), put back to private and the switch turned off. Never left wider.
  */
-export async function replayFor(s: StreamRow, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<string | null> {
+export async function followStreamVisibility(s: StreamRow, visibility: string): Promise<void> {
+  if (!s.publicReplay || s.replaySessionId == null) return;
+  const share = replayShareFor({ visibility: readLiveVisibility(visibility), clanId: s.clanId });
+  const w = share ? await setRecordingVisibility(s.userId, s.replaySessionId, share.visibility, share.clanId).catch(() => null) : null;
+  if (share && w?.ok) {
+    await db.update(replayStreams).set({ replayShare: share.visibility }).where(eq(replayStreams.id, s.id));
+    return;
+  }
+  await setRecordingVisibility(s.userId, s.replaySessionId, 'private', null);
+  await db.update(replayStreams).set({ publicReplay: false, replaySessionId: null, replayShare: null }).where(eq(replayStreams.id, s.id));
+}
+
+/**
+ * The replay's address for this viewer, when the stream kept one, the recording is still shared exactly
+ * with the stream's current audience, and the recording's own gate lets them watch it. `viaKey`: they
+ * reached the stream by its key; only then does a link replay's code go with it (lib/liveReplayRules).
+ */
+export async function replayFor(s: StreamRow, viewerId: number | null, insider: (clanId: number) => Promise<boolean>, viaKey = false): Promise<string | null> {
   if (!s.publicReplay || s.replaySessionId == null) return null;
-  const [rec] = await db.select({ code: replaySessions.shareCode }).from(replaySessions).where(eq(replaySessions.id, s.replaySessionId)).limit(1);
+  const [rec] = await db.select({ code: replaySessions.shareCode, vis: replaySessions.visibility, clanId: replaySessions.clanId }).from(replaySessions).where(eq(replaySessions.id, s.replaySessionId)).limit(1);
   if (!rec) return null;
-  const access = await recordingFor(viewerId, s.replaySessionId, rec.code, insider);
+  const share = replayShareFor({ visibility: readLiveVisibility(s.visibility), clanId: s.clanId });
+  if (!replayMatchesStream({ visibility: readRecordingVisibility(rec.vis), clanId: rec.clanId }, share)) return null;
+  const code = replayCodeFor({ replayShare: s.replayShare, visibility: readLiveVisibility(s.visibility) }, viaKey, rec.code);
+  const access = await recordingFor(viewerId, s.replaySessionId, code, insider);
   if (!access?.rights.watch) return null;
-  return recordingPath(s.replaySessionId, access.visibility, rec.code);
+  return recordingPath(s.replaySessionId, access.visibility, code);
 }

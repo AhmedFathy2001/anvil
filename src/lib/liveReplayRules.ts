@@ -45,3 +45,22 @@ export function publicReplayNote(visibility: LiveVisibility): string {
   if (visibility === 'clan') return 'After the stream, your clan can watch your recording of it.';
   return 'After the stream, anyone with the stream’s link can watch your recording of it.';
 }
+
+/**
+ * The stream's page offers the replay only while the recording is shared exactly as the stream's CURRENT
+ * audience would share it: a share wider (or other) than who may watch the stream now is never offered
+ * from it, whatever put it there (a narrowed stream, a hand-made share).
+ */
+export function replayMatchesStream(rec: { visibility: RecordingVisibility; clanId: number | null }, share: ReplayShare | null): boolean {
+  if (!share) return false;
+  return rec.visibility === share.visibility && (share.visibility !== 'clan' || rec.clanId === share.clanId);
+}
+
+/**
+ * The link replay's code is handed only to someone who reached the stream by its key (they hold the
+ * stream's link, so they may hold the replay's), and only when the switch made it a link share. Anyone
+ * else asks the recording's gate with no code.
+ */
+export function replayCodeFor(s: { replayShare: string | null; visibility: LiveVisibility }, viaKey: boolean, code: string | null): string | null {
+  return viaKey && s.replayShare === 'link' && s.visibility === 'link' ? code : null;
+}

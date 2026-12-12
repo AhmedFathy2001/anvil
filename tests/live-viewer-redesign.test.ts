@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { ALERT_COOLDOWN_MS, FOLLOW_MAX, alertText, followersLabel, mayFollow, shouldAlert, type AlertFacts } from '../src/lib/liveFollowRules.ts';
-import { checkPublicReplay, publicReplayNote, replayShareFor, unshareOnOff } from '../src/lib/liveReplayRules.ts';
+import { checkPublicReplay, publicReplayNote, replayCodeFor, replayMatchesStream, replayShareFor, unshareOnOff } from '../src/lib/liveReplayRules.ts';
 import { NAME_COLOURS, chatLook, contrast, mentionsName, nameColour, rankIconFile, splitMentions } from '../src/lib/liveChatLook.ts';
 
 const NOW = 1_800_000_000_000;
@@ -110,4 +110,21 @@ test('mentions', () => {
     { text: '@Gim', mention: true },
     { text: ' gz', mention: false },
   ]);
+});
+
+test('the stream page offers the replay only while it is shared exactly with the stream’s current audience', () => {
+  assert.equal(replayMatchesStream({ visibility: 'public', clanId: null }, { visibility: 'public', clanId: null }), true);
+  assert.equal(replayMatchesStream({ visibility: 'public', clanId: null }, { visibility: 'clan', clanId: 7 }), false, 'stream narrowed to the clan');
+  assert.equal(replayMatchesStream({ visibility: 'public', clanId: null }, { visibility: 'link', clanId: null }), false, 'stream narrowed to link');
+  assert.equal(replayMatchesStream({ visibility: 'clan', clanId: 8 }, { visibility: 'clan', clanId: 7 }), false, 'another clan');
+  assert.equal(replayMatchesStream({ visibility: 'clan', clanId: 7 }, null), false);
+});
+
+test('a link replay’s code goes only to someone who came by the stream’s key, and only for the switch’s link share', () => {
+  const link = { replayShare: 'link', visibility: 'link' as const };
+  assert.equal(replayCodeFor(link, true, 'abc'), 'abc');
+  assert.equal(replayCodeFor(link, false, 'abc'), null, 'by name or from a list');
+  assert.equal(replayCodeFor({ replayShare: 'public', visibility: 'public' }, true, 'abc'), null, 'a public share needs no code');
+  assert.equal(replayCodeFor({ replayShare: 'link', visibility: 'public' }, true, 'abc'), null, 'stream widened since: no code');
+  assert.equal(replayCodeFor({ replayShare: null, visibility: 'link' }, true, 'abc'), null, 'a share the switch didn’t make');
 });
