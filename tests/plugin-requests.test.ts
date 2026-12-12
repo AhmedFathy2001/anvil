@@ -2,7 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { cleanPluginRequest, plainText, pluginKey, pluginRequestStatus, sortPluginRequests } from '../src/lib/pluginRequestRules.ts';
+import { readFileSync } from 'node:fs';
+
+import { PLUGIN_REQUEST_STATUS_ROLE, canSetPluginRequestStatus, cleanPluginRequest, plainText, pluginKey, pluginRequestStatus, sortPluginRequests } from '../src/lib/pluginRequestRules.ts';
 
 const ours = (u: string) => u.startsWith('https://media.example/feedback/');
 
@@ -33,4 +35,20 @@ test('plugin requests: names match loosely; most votes first; closed ones hidden
     { id: 4, votes: 9, status: 'closed' as const, createdAt: '2026-11-30 10:00:00' },
   ];
   assert.deepEqual(sortPluginRequests(rows).map((r) => r.id), [2, 3, 1]);
+});
+
+test('plugin requests: only staff who can write set a status; read-only support and everyone else are refused', () => {
+  assert.equal(PLUGIN_REQUEST_STATUS_ROLE, 'staff', 'the CAN_WRITE level of lib/platformAccess');
+  assert.equal(canSetPluginRequestStatus('support'), false);
+  assert.equal(canSetPluginRequestStatus(null), false);
+  assert.equal(canSetPluginRequestStatus('none'), false);
+  assert.equal(canSetPluginRequestStatus('staff'), true);
+  assert.equal(canSetPluginRequestStatus('root'), true);
+  // The route and the page gate on that level, never on support.
+  const route = readFileSync(new URL('../src/app/api/plugin-requests/[id]/route.ts', import.meta.url), 'utf8');
+  assert.match(route, /requirePlatformApi\(PLUGIN_REQUEST_STATUS_ROLE\)/);
+  assert.doesNotMatch(route, /'support'/);
+  const page = readFileSync(new URL('../src/app/replays/plugins/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /platformActor\(CAN_WRITE\)/);
+  assert.doesNotMatch(page, /platformActor\('support'\)/);
 });

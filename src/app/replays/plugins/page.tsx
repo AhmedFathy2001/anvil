@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
-import { platformActor } from '@/lib/platformAccess';
+import { CAN_WRITE, platformActor } from '@/lib/platformAccess';
 import { listPluginRequests } from '@/lib/pluginRequests';
 
 import PluginRequestsClient from './PluginRequestsClient';
@@ -35,7 +35,8 @@ export default async function PluginRequestsPage() {
       console.error('[plugin-requests] list', e);
       return [];
     }),
-    platformActor('support').catch(() => null),
+    // Only staff who can write set statuses (the PATCH route refuses the rest).
+    platformActor(CAN_WRITE).catch(() => null),
   ]);
   return (
     <div className="mx-auto w-full max-w-3xl" data-testid="plugin-requests">

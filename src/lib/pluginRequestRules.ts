@@ -7,7 +7,16 @@
  * No database here: tested in tests/plugin-requests.
  */
 
+import { hasPlatformRole, type PlatformRole } from '@/lib/clanRoles';
+
 export const PLUGIN_REQUEST_KIND = 'plugin';
+
+/**
+ * Who may mark where a request stands: platform staff who can write (lib/platformAccess CAN_WRITE),
+ * never read-only support.
+ */
+export const PLUGIN_REQUEST_STATUS_ROLE: PlatformRole = 'staff';
+export const canSetPluginRequestStatus = (role: string | null | undefined): boolean => hasPlatformRole(role, PLUGIN_REQUEST_STATUS_ROLE);
 
 /** Where a request stands, as the feedback row's status stores it. */
 export const PLUGIN_REQUEST_STATUSES = ['open', 'planned', 'in_progress', 'resolved', 'closed'] as const;
