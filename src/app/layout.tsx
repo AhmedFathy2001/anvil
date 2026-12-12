@@ -358,11 +358,13 @@ export default async function RootLayout({
               friends={friendsRail}
               liveCount={railLive}
             />
-            {/* The CONTENT COLUMN: page and footer together, beside the rail. One width for every page
-                (the tile editor used to widen itself, which made it the odd one out among the
-                event's tabs). */}
+            {/* The CONTENT COLUMN: page and footer together, beside the rail. One width for every page,
+                clan or platform (the tile editor used to widen itself, which made it the odd one out
+                among the event's tabs). It must not depend on the clan: this layout stays put across
+                page changes, so a width picked from the clan showed a clan page full width first and
+                then snapped it in. Platform pages centre their own narrower box inside it. */}
             <div className="flex min-w-0 flex-1 flex-col">
-              <main className={`w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${clan ? 'mx-auto max-w-7xl' : ''}`}>
+              <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
                 {/* Shown once, on the page someone lands on after deleting their account. */}
                 <AccountDeletedNotice />
                 {clanReadable ? (
