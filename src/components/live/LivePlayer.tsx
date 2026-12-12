@@ -44,7 +44,9 @@ import {
   LIVE_CLIP_LENGTHS,
   LIVE_SHORTCUTS,
   LIVE_STEP_MS,
+  endedAtLogout,
   followChoices,
+  liveEndLine,
   liveKeyAction,
   liveMoments,
   momentAt,
@@ -124,20 +126,25 @@ type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean;
 /** How much new stream (ms) comes between the idle builds of the places it has been. */
 const LIVE_WARM_EVERY_MS = 15_000;
 
-/** `onBack`: where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
-export default function LivePlayer({
-  initial,
-  onBack,
-  signedIn = false,
-  clipCount: initialClips = 0,
-}: {
+interface LivePlayerProps {
   initial: StreamState;
+  /** Where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
   onBack?: () => void;
   /** Signed in: Clip this and chat work (signed out, they say to sign in). */
   signedIn?: boolean;
   /** Clips already cut from this stream (the rail's foot line). */
   clipCount?: number;
-}) {
+}
+
+/**
+ * One player per stream: the same page handed a new stream (the streamer live again, at the same
+ * /live/<name>) starts from nothing, never with the last stream's replay, interface or notices.
+ */
+export default function LivePlayer(props: LivePlayerProps) {
+  return <StreamPlayer key={props.initial.key} {...props} />;
+}
+
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0 }: LivePlayerProps) {
   const key = initial.key;
   const [camera, setCamera] = useState<LiveCamera>('theirs');
   const [followKey, setFollowKey] = useState<string | null>(null);
@@ -168,6 +175,8 @@ export default function LivePlayer({
   const [viewers, setViewers] = useState(initial.viewers);
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
+  /** Over with the logout tab open: the card says they logged out. */
+  const [loggedOut, setLoggedOut] = useState(false);
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [ownerHeard, setOwnerHeard] = useState(false);
   const [ui, setUi] = useState<Ui>({ catching: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
@@ -263,6 +272,7 @@ export default function LivePlayer({
       if (j.over && !s.over) {
         s.over = true;
         setOver(true);
+        setLoggedOut(endedAtLogout((s.held?.frames ?? []) as unknown[][]));
         // The streamer's own recording of it (shown only to them).
         void clanFetch(`/api/live/${key}`, { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
@@ -725,6 +735,12 @@ export default function LivePlayer({
   // Stopped: the picture plays out what it holds first.
   const ended = ui.done || (over && !slots[0] && !slots[1]);
   const delay = delayLabel(Math.round(initial.delayMs / 1000));
+  // Ended: the last picture stays under the card, bare (no interface, plugin overlays or mouse).
+  const endedRef = useRef(ended);
+  useEffect(() => {
+    endedRef.current = ended;
+  }, [ended]);
+  const pointerOn = useCallback(() => !endedRef.current, []);
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
@@ -840,6 +856,9 @@ export default function LivePlayer({
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
                     hide={hideSet}
+                    hud={!ended}
+                    plugins={!ended}
+                    pointer={pointerOn}
                     cameraKey={false}
                   />
                 </div>
@@ -860,11 +879,11 @@ export default function LivePlayer({
                 </button>
               </div>
             )}
-            {toast && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
+            {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center" data-testid="live-over">
-                <p className="text-sm font-semibold text-white">{initial.rsn}&rsquo;s stream has ended.</p>
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-4 text-center" data-testid="live-over">
+                <p className="text-sm font-semibold text-white">{liveEndLine(initial.rsn, loggedOut)}</p>
                 <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {sessionId != null && (

@@ -276,3 +276,21 @@ test('stream chat moderation: the streamer and their mods; a mod never over the 
   assert.equal(mayModerateUser({ userId: 3, owner: false }, { userId: 1, owner: true, mod: false }), false);
   assert.equal(mayModerateUser({ userId: 3, owner: false }, { userId: 3, owner: false, mod: false }), false);
 });
+
+// ── The end of a stream ─────────────────────────────────────────────────────────────────────────
+
+test('endedAtLogout: the newest tabs field with the logout tab open', async () => {
+  const { endedAtLogout, liveEndLine } = await import('../src/lib/liveViewerRules');
+  const f = (ms: number, ui: unknown) => [ms, 0, [], null, null, ui, 0];
+  // Beta stream 5's end: the last frame opens the logout tab, then nothing more comes.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 3] }), f(2, { tk: 1 }), f(3, { tabs: [1, 1, 10], wo: [161, 182] })]), true);
+  // The logout tab opened earlier and left open: still read from the newest tabs field.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 10] }), f(2, { tk: 2 }), f(3, null)]), true);
+  // Opened then closed again: not a logout.
+  assert.equal(endedAtLogout([f(1, { tabs: [1, 1, 10] }), f(2, { tabs: [1, 1, 3] })]), false);
+  // Nothing about tabs, or nothing at all.
+  assert.equal(endedAtLogout([f(1, { tk: 1 })]), false);
+  assert.equal(endedAtLogout([]), false);
+  assert.equal(liveEndLine('dead person', true), 'dead person logged out.');
+  assert.equal(liveEndLine('dead person', false), 'dead person’s stream has ended.');
+});
