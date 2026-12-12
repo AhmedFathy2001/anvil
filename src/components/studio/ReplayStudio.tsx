@@ -73,7 +73,7 @@ const NO_EVENTS: readonly ReplayEvent[] = [];
 /** Quick picks for a transition's length in its menu, ms. */
 const TRANSITION_PICKS = [300, 500, 700, 1000, 1500];
 /** What a clip's held last frame (a blend out of it) depends on. */
-const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.plugins, s.look, s.effects, aspect]);
+const heldKey = (s: Segment, aspect: AspectId) => JSON.stringify([s.replayId, s.inMs, s.outMs, s.camera, s.hud, s.plugins, s.hiddenPlugins, s.clientLook, s.look, s.effects, aspect]);
 const typingIn = (t: EventTarget | null) => {
   const el = t as HTMLElement | null;
   return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -1584,6 +1584,10 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
       hasPlugins={!!scene?.playback.hasPluginOverlays}
       plugins={seg.plugins !== false}
       onPlugins={(v) => patchSeg({ plugins: v })}
+      pluginsPresent={scene?.playback.pluginsPresent ?? []}
+      hiddenPlugins={seg.hiddenPlugins ?? []}
+      clientLook={seg.clientLook ?? 'recorded'}
+      onPluginChoice={(c) => patchSeg({ plugins: c.on ? undefined : false, hiddenPlugins: c.hidden.length ? c.hidden : undefined, clientLook: c.look === 'standard' ? 'standard' : undefined })}
       mouse={mouse}
       onMouse={setMouse}
       hasPointer={hasRecorded}
@@ -1669,7 +1673,7 @@ export default function ReplayStudio({ id, fixture, share, signedIn }: { id: num
                   const on = seg ? seg.replayId === rid : rid === id;
                   return (
                     <div key={rid} aria-hidden={!on} className={on ? 'absolute inset-0' : 'pointer-events-none absolute left-[-10000px] top-0 h-[180px] w-[320px]'}>
-                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud && !fills && seg?.camera === 'game'} plugins={!on || seg?.plugins !== false} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} frameAspect={ASPECT_RATIO[aspect]} fillFrame={on && fills} />
+                      <Replay3DViewer id={rid} fixture={fixture} bare hud={on && !!seg?.hud && !fills && seg?.camera === 'game'} plugins={!on || seg?.plugins !== false} hiddenPlugins={on ? seg?.hiddenPlugins : undefined} look={on ? seg?.clientLook : undefined} autoplay={false} onScene={(s) => onSceneFor(rid, s)} pointer={() => pointerGate(rid)} frameAspect={ASPECT_RATIO[aspect]} fillFrame={on && fills} />
                     </div>
                   );
                 })}

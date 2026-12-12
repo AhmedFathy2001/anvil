@@ -61,8 +61,12 @@ import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { groundItemIds, recordedPrices } from './overlays/groundItems';
 import { runeLiteNpcHealth } from './overlays/health';
+import { classicSnapView } from './overlays/panels';
+import { classicChatByTick } from './overlays/hubx/chatArea';
+import { HUBX_PLUGINS, type HubxPanel, type HubxScene, type PluginEntry } from './overlays';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
+import type { LookChoice } from './pluginPrefs';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
 import { roofsHiddenByTick } from './roofs';
@@ -135,7 +139,18 @@ export interface Playback {
    * Draws the health bars and hitsplats of the moment last applied, seen through `camera`, onto a
    * w×h 2D canvas (for exports and previews that use their own camera and size).
    */
-  paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number, opts?: { plugins?: boolean }): void;
+  paintOverlay(ctx: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number, opts?: { plugins?: boolean; hidden?: ReadonlySet<string> }): void;
+  /** The plugins the recording had on, as the Plugins menu lists them (overlays/catalog). */
+  readonly pluginsPresent: readonly PluginEntry[];
+  /** Plugins the live view draws as though off (a viewer's choice; never shows one the recording had off). */
+  setHiddenPlugins(ids: ReadonlySet<string>): void;
+  readonly hiddenPlugins: ReadonlySet<string>;
+  /**
+   * "As recorded": the player's own draw distance, fog, brightness, anti-aliasing, texture filtering
+   * and interface scaling (GPU plugin, Stretched Mode). "Standard": the game's own defaults.
+   */
+  setLook(look: LookChoice): void;
+  readonly look: LookChoice;
   /** Whether the replay recorded the player's RuneLite plugin settings (overlays to draw). */
   readonly hasPluginOverlays: boolean;
   /**
@@ -155,6 +170,11 @@ export interface Playback {
   stats(): PlaybackStats;
   dispose(): void;
 }
+
+/** How the scene and the plugins' layer are drawn: as the player's client had them, or the game's defaults. */
+export type { LookChoice } from './pluginPrefs';
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 /** Replay time `ms` as a fractional tick index (e.g. 3.5 halfway through tick 3), for tick-based layers like the HUD. */
 export function tickPosition(pb: Pick<Playback, 'ticks' | 'tickAt' | 'tickTime' | 'duration'>, ms: number): number {
@@ -1121,13 +1141,45 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
       { ...plugins.frame(tick), ms },
     );
+    const at = plugins.at(tick);
+    let x: HubxScene | null = null;
+    for (const p of HUBX_PLUGINS) {
+      const cfg = at.settings.hubx[p.id];
+      if (cfg == null || !p.scene) continue;
+      x ??= hubxScene(c, cam, w, h, s, ms, tick, list);
+      c.save();
+      try {
+        p.scene(x, cfg, plugins.hubxState(p.id, tick));
+      } finally {
+        c.restore();
+      }
+    }
   };
+  /** What a redrawn hub plugin's drawing half is given (overlays/hubx/types). */
+  const hubxScene = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, s: number, ms: number, tick: number, actorsNow: readonly OverlayActor[]): HubxScene => ({
+    c,
+    cam,
+    w,
+    h,
+    scale: s,
+    tick,
+    ms,
+    cycle: Math.floor(ms / CYCLE_MS),
+    plane: tl.planes[tick] ?? view.plane,
+    actors: actorsNow,
+    world: { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes!, text: overlayText, rankIcon, pileHeight, sprite: (id) => art.sprite(id) },
+    frame: plugins!.frame(tick),
+    look: plugins!.at(tick).settings.look,
+    frames: replay.frames as unknown[][],
+  });
   /**
    * RuneLite's panels at the view's corners, over the health bars (RuneLite draws its panels above the
    * scene's 2D): Opponent Information and the info boxes, stacked at top left under the game's own
    * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
    */
   let clientMemo: { frames: unknown; n: number; sizes: (readonly [number, number])[] } | null = null;
+  // The resizable classic layout's chatbox each tick (RuneLite snaps above it, and lower when it's closed).
+  let chatMemo: { frames: unknown; n: number; chat: ReturnType<typeof classicChatByTick> } | null = null;
   // Info box images the recording never carried: the timer's item or sprite (overlays/infoBoxFallback), kept once made.
   const boxImages = new Map<string, HTMLCanvasElement | null>();
   const boxImage = (key: string, name: string): HTMLCanvasElement | HTMLImageElement | null => {
@@ -1182,7 +1234,16 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       }
     }
     const boxes = pt.boxes;
-    if (!(opponent && cfg?.overlay) && !boxes.length) return;
+    // The redrawn hub plugins' panels, placed with RuneLite's own.
+    const extra: HubxPanel[] = [];
+    let hx: HubxScene | null = null;
+    for (const p of HUBX_PLUGINS) {
+      const set = pt.settings.hubx[p.id];
+      if (set == null || !p.panels) continue;
+      hx ??= hubxScene(c, renderer.camera, 0, 0, s, ms, tick, []);
+      extra.push(...p.panels(hx, set, plugins.hubxState(p.id, tick)));
+    }
+    if (!(opponent && cfg?.overlay) && !boxes.length && !extra.length) return;
     // The client's canvas and where its game view is on it (client pixels); this layer is the game view.
     const v = viewAt(ms);
     // The canvas at this tick (a window resized mid-recording lays its panels out again).
@@ -1190,12 +1251,28 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     const client = clientMemo.sizes[tick] ?? clientSize(replay.frames as unknown[][]);
     const vp = viewportIn(client, v);
     const resized = vp.w === client[0] && vp.h === client[1];
+    if (!chatMemo || chatMemo.frames !== replay.frames || chatMemo.n !== replay.frames.length) chatMemo = { frames: replay.frames, n: replay.frames.length, chat: classicChatByTick(replay.frames as unknown[][]) };
+    const classic = resized ? chatMemo.chat[tick] : null;
+    const snap = classic ? classicSnapView(client, classic.closed) : null;
     const opp = opponent && cfg?.overlay ? opponentPanelSize(opponent, world) : { w: 0, h: 0 };
     const panel = infoBoxPanelSize(boxes.length, look, look.places.get('InfoBoxOverlay'));
-    const [oppAt, boxAt] = placeOverlays(vp, client, resized, [...pt.widgets.values()], [
+    const [oppAt, boxAt, ...extraAt] = placeOverlays(snap?.vp ?? vp, client, resized, [...pt.widgets.values()], [
       { name: 'OpponentInfoOverlay', position: 'TOP_LEFT', priority: PRIORITY_HIGH, w: opp.w, h: opp.h },
       { name: 'InfoBoxOverlay', position: 'TOP_LEFT', priority: PRIORITY_DEFAULT, w: panel.w, h: panel.h },
-    ], look.places);
+      ...extra,
+    ], look.places, snap?.chat);
+    extra.forEach((p, i) => {
+      const at = extraAt[i];
+      if (!at) return;
+      c.save();
+      c.scale(s, s);
+      c.imageSmoothingEnabled = false;
+      try {
+        p.draw(c, at[0] - vp.x, at[1] - vp.y);
+      } finally {
+        c.restore();
+      }
+    });
     if (boxAt) {
       c.save();
       c.scale(s, s);
@@ -1276,7 +1353,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * and stretches them bilinearly. The size to draw at then (null: draw at the shown size).
    */
   const linearSize = (w: number, h: number, ms: number): [number, number] | null => {
-    if (plugins?.at(tickAt(tl.times, ms)).settings.gpu?.uiScaling !== 'LINEAR') return null;
+    if (lookChoice === 'standard' || plugins?.at(tickAt(tl.times, ms)).settings.gpu?.uiScaling !== 'LINEAR') return null;
     const s = viewPixelScale(viewAt(ms), h, w);
     return s > 1 ? [Math.max(1, Math.round(w / s)), Math.max(1, Math.round(h / s))] : null;
   };
@@ -1309,6 +1386,31 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (w && h) paint(ctx, renderer.camera, w, h, ms);
   };
 
+  const paintOverlayNow = (c: CanvasRenderingContext2D, camera: THREE.Camera, w: number, h: number, withPlugins: boolean | undefined) => {
+    camera.updateMatrixWorld();
+    const small = linearSize(w, h, appliedMs);
+    if (!small) {
+      paint(c, camera, w, h, appliedMs, withPlugins ?? pluginsOn);
+      return;
+    }
+    // At the game's pixels, then stretched bilinearly (as drawOverlay).
+    linearScratch ??= document.createElement('canvas');
+    const sc = linearScratch.getContext('2d');
+    if (!sc) return;
+    if (linearScratch.width !== small[0] || linearScratch.height !== small[1]) {
+      linearScratch.width = small[0];
+      linearScratch.height = small[1];
+    } else sc.clearRect(0, 0, small[0], small[1]);
+    paint(sc, camera, small[0], small[1], appliedMs, withPlugins ?? pluginsOn);
+    const smoothing = c.imageSmoothingEnabled;
+    const quality = c.imageSmoothingQuality;
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'low';
+    c.drawImage(linearScratch, 0, 0, small[0], small[1], 0, 0, w, h);
+    c.imageSmoothingEnabled = smoothing;
+    c.imageSmoothingQuality = quality;
+  };
+
   // --- the clock -----------------------------------------------------------------------------------
   let time = 0;
   let isPlaying = false;
@@ -1327,13 +1429,14 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let appliedMs = 0;
   // Draw distance, fog and brightness as the player's client had them (newer recordings).
   let sceneLookAt = sceneLooks(replay.frames as unknown[][]);
+  let lookChoice: LookChoice = 'recorded';
   // The game's "Hide roofs" setting, tick by tick (roofs.ts).
   let roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
   const apply = (ms: number) => {
     const t0 = performance.now();
     appliedMs = ms;
     const tick = tickAt(tl.times, ms);
-    const look = sceneLookAt[tick] ?? DEFAULT_LOOK;
+    const look = lookChoice === 'standard' ? DEFAULT_LOOK : (sceneLookAt[tick] ?? DEFAULT_LOOK);
     Object.assign(renderer.culling, { distance: look.distance, fog: look.fog, brightness: look.brightness, anisotropic: look.anisotropic, msaa: look.msaa, cycle: ms / CYCLE_MS });
     const plane = tl.planes[tick] ?? view.plane;
     if (view.map.bounds !== bounds) {
@@ -1585,7 +1688,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       locsByTick = locsOf();
       shots = shotsOf();
       hits = hitsOf();
+      const hiddenWas = plugins?.hidden;
       plugins = pluginOverlays(replay.frames as unknown[][]);
+      if (hiddenWas?.size) plugins?.setHidden(hiddenWas);
       pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache, groundPrices)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
@@ -1605,28 +1710,18 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       shownTick = -1;
     },
     paintOverlay(c, camera, w, h, o) {
-      camera.updateMatrixWorld();
-      const small = linearSize(w, h, appliedMs);
-      if (!small) {
-        paint(c, camera, w, h, appliedMs, o?.plugins ?? pluginsOn);
+      // An export's own hidden list for this call only (the live view's is put back after).
+      const was = plugins?.hidden;
+      if (plugins && was && o?.hidden && !sameSet(o.hidden, was)) {
+        plugins.setHidden(o.hidden);
+        try {
+          paintOverlayNow(c, camera, w, h, o.plugins);
+        } finally {
+          plugins.setHidden(was);
+        }
         return;
       }
-      // At the game's pixels, then stretched bilinearly (as drawOverlay).
-      linearScratch ??= document.createElement('canvas');
-      const sc = linearScratch.getContext('2d');
-      if (!sc) return;
-      if (linearScratch.width !== small[0] || linearScratch.height !== small[1]) {
-        linearScratch.width = small[0];
-        linearScratch.height = small[1];
-      } else sc.clearRect(0, 0, small[0], small[1]);
-      paint(sc, camera, small[0], small[1], appliedMs, o?.plugins ?? pluginsOn);
-      const smoothing = c.imageSmoothingEnabled;
-      const quality = c.imageSmoothingQuality;
-      c.imageSmoothingEnabled = true;
-      c.imageSmoothingQuality = 'low';
-      c.drawImage(linearScratch, 0, 0, small[0], small[1], 0, 0, w, h);
-      c.imageSmoothingEnabled = smoothing;
-      c.imageSmoothingQuality = quality;
+      paintOverlayNow(c, camera, w, h, o?.plugins);
     },
     setAnimationSmoothing(on) {
       if (smoothing === on) return;
@@ -1639,6 +1734,22 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       return smoothing;
     },
     hasPluginOverlays: !!plugins,
+    get pluginsPresent() {
+      return plugins?.present ?? [];
+    },
+    setHiddenPlugins(ids) {
+      plugins?.setHidden(ids);
+    },
+    get hiddenPlugins() {
+      return plugins?.hidden ?? new Set<string>();
+    },
+    setLook(l) {
+      lookChoice = l;
+      apply(appliedMs);
+    },
+    get look() {
+      return lookChoice;
+    },
     setPluginOverlays(on) {
       pluginsOn = on;
     },

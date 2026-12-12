@@ -37,6 +37,7 @@ import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../ov
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
+import { hubxAboveWidgets, hubxUnderWidgets } from '../overlays/hubx/hud';
 
 /** The orbs by the minimap (interface 160). */
 const ORBS_GROUP = 160;
@@ -1464,10 +1465,14 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       }
     }
   };
+  // Hub plugins drawn under the interfaces, then over them (overlays/hubx/hud).
+  out.push(...hubxUnderWidgets(a, ex, st, groups, ui.canvas, t));
   emit(a.uiMemo.under ?? []);
   out.push(...engine);
   emit(a.uiMemo.layers);
-  const drops = recordedXpDrops(a, frame, t);
+  out.push(...hubxAboveWidgets(ex, st));
+  // Customizable XP Drops hides the game's drops for its own (overlays/hubx/xpDrops).
+  const drops = (ex?.settings.hubx?.xpDrops as { hidesVanilla?: boolean } | undefined)?.hidesVanilla ? null : recordedXpDrops(a, frame, t);
   if (drops) out.push(drops);
   // The status bars beside the side panel.
   if (ex?.settings.bars?.anchor) {

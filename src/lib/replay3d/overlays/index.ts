@@ -12,17 +12,31 @@ import { playersTimeline } from './players';
 import { builtInPacks, hubTimeline, packTilesOn, type PackTile, type TilePacks } from './hub';
 import { groundEntriesByTick, type GroundItemType } from './groundItems';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
+import { maskTick, pluginsInRecording, type PluginEntry } from './catalog';
+import { HUBX_PLUGINS } from './hubx/registry';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
 export { HealthBars, opponentAt, opponentsByTick, prefetchHealthBars } from './health';
 export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
 export { despawnTimer, groundEntriesByTick, groundItemLabel, groundItemsSettings, ownershipShown, stackSize } from './groundItems';
+export { maskSettings, maskTick, normalizePluginIds, pluginCatalog, pluginsInRecording, type PluginEntry } from './catalog';
+export { HUBX_PLUGINS } from './hubx/registry';
+export type { HubxPanel, HubxPlugin, HubxScene } from './hubx/types';
 export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';
 
 export interface PluginOverlays {
-  /** What the plugins showed on tick `i`. */
+  /** What the plugins showed on tick `i` (without those hidden, setHidden). */
   at(i: number): PluginTick;
+  /** As recorded, nothing hidden. */
+  recordedAt(i: number): PluginTick;
+  /** The plugins the recording had on (the viewer's Plugins menu). */
+  readonly present: readonly PluginEntry[];
+  /** Plugins to draw as though off (catalog ids). */
+  setHidden(ids: ReadonlySet<string>): void;
+  readonly hidden: ReadonlySet<string>;
+  /** What a redrawn hub plugin kept on tick `i` (its timeline, worked out the first time asked). */
+  hubxState(id: string, i: number): unknown;
   /** The actors' true tiles on tick `i` (key -> south-west world tile). */
   trueTiles(i: number): ReadonlyMap<string, [number, number]>;
   paint: typeof paintPluginOverlays;
@@ -71,8 +85,42 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   };
   const decoded = new Map<string, HTMLImageElement | null>();
   const clamp = (i: number) => Math.max(0, Math.min(tl.length - 1, Math.floor(i)));
+  let hidden: ReadonlySet<string> = new Set();
+  // Masked ticks share their settings object while the recorded one is the same (settings change rarely).
+  let masked = new WeakMap<PluginTick['settings'], PluginTick['settings']>();
+  let present: PluginEntry[] | null = null;
+  const hubxTl = new Map<string, readonly unknown[]>();
   return {
-    at: (i) => tl[clamp(i)],
+    at(i) {
+      const t = tl[clamp(i)];
+      if (!hidden.size) return t;
+      let s = masked.get(t.settings);
+      if (!s) {
+        s = maskTick(t, hidden).settings;
+        masked.set(t.settings, s);
+      }
+      return { ...t, settings: s, boxes: hidden.has('infoboxes') ? [] : t.boxes };
+    },
+    recordedAt: (i) => tl[clamp(i)],
+    get present() {
+      return (present ??= pluginsInRecording(tl));
+    },
+    setHidden(ids) {
+      hidden = new Set(ids);
+      masked = new WeakMap();
+    },
+    get hidden() {
+      return hidden;
+    },
+    hubxState(id, i) {
+      let t = hubxTl.get(id);
+      if (!t) {
+        const p = HUBX_PLUGINS.find((x) => x.id === id);
+        t = p?.timeline ? p.timeline(frames, (j) => tl[clamp(j)].settings.hubx[id] ?? null) : [];
+        hubxTl.set(id, t);
+      }
+      return t[clamp(i)];
+    },
     trueTiles(i) {
       const k = clamp(i);
       let m = tiles.get(k);

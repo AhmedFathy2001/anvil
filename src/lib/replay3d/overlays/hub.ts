@@ -199,7 +199,9 @@ export interface Vanguards {
 }
 
 export function vanguards(m: ReadonlyMap<string, string>): Vanguards | null {
-  if (!hubOn(m, 'vanguards', 'cox-additions', 'coxvanguardsplugin')) return null;
+  // Its group may be missing (recordings before hub groups were sent, or Reel's switch check reading
+  // "vanguardsplugin"): installed and not switched off is enough, its defaults standing in.
+  if (m.get('runelite.coxvanguardsplugin') === 'false' || !(m.get('runelite.externalPlugins') ?? '').split(',').some((s) => s.trim() === 'cox-additions')) return null;
   const g = (k: string) => m.get(`vanguards.${k}`);
   return {
     hull: bool(g('highlight'), true),

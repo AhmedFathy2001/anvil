@@ -159,7 +159,7 @@ export default function Director({ view, replay, playback: given, cache, subject
         const t = tickPosition(given, ms);
         // Scaled to the frame's shorter reach so a tall clip keeps the side panel to about a third of its width.
         // RuneLite's plugin extras on the interface, as the playback's own plugin overlays are drawn (its switch).
-        const extras = given.pluginOverlaysOn ? (hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null) : null;
+        const extras = given.pluginOverlaysOn ? hud.lib.maskExtras(hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null, given.hiddenPlugins) : null;
         const frame = hud.lib.hudFrame(hud.timeline, t);
         const layout = { ...hud.lib.fitHud(w, h, frame.state.ui?.canvas ?? clientSize(frames)), tab: 'inventory' as const, assets: hud.assets, extras };
         hud.lib.drawHud(ctx, frame, layout, t);

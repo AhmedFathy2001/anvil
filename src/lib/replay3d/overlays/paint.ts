@@ -10,6 +10,7 @@ import { despawnTimer, groundItemLabel, ownershipShown, MAX_DISTANCE as GROUND_I
 import * as THREE from 'three';
 
 import type { InstanceTemplate } from '../instance';
+import type { SpriteFrame } from '../hud/sprites';
 import { FONT_REGULAR, FONT_SMALL, monsterHpLabel, monsterHpRule, NOT_HUD_BOSSES, opponentHealth } from './health';
 import { convexHull, drawOutline, isDying, MAX_MODEL_SHAPES, projectedTriangles, trianglesHull, type NpcInfo } from './npcs';
 import { css, npcHighlight, type Argb, type PlayerIndicators, type MonsterHp, type OpponentInfo, type PluginTick, type TileStyle } from './parse';
@@ -52,6 +53,8 @@ export interface OverlayWorld {
   obj?(id: number): GroundItemType | null;
   /** An item pile's height (ItemLayer.getHeight: the tallest loc it lies on, 1/128 tile) on a world tile. */
   pileHeight?(x: number, y: number, plane: number): number;
+  /** A game sprite's first frame (trimmed, with its place on the group's canvas), or null until its file is here. */
+  sprite?(id: number): SpriteFrame | null;
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */

@@ -46,6 +46,16 @@ function scratch(st: Stage, w: number, h: number): CanvasRenderingContext2D | nu
  * One segment's finished picture at scene ms `sceneMs` onto ctx (w×h): the scene through its camera,
  * its layers, then the punch-in, grade, captions and look. No veil, no branding.
  */
+/** A segment's hidden plugins as a set, made once per list. */
+const hiddenSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+function hiddenOf(seg: Segment): ReadonlySet<string> | undefined {
+  const l = seg.hiddenPlugins;
+  if (!l?.length) return undefined;
+  let s = hiddenSets.get(l);
+  if (!s) hiddenSets.set(l, (s = new Set(l)));
+  return s;
+}
+
 export function paintSegment(
   ctx: Ctx2D,
   w: number,
@@ -60,6 +70,8 @@ export function paintSegment(
 ): void {
   const sctx = scratch(stage, w, h);
   if (!sctx || !stage.canvas) return;
+  // The segment's Look (the player's client as recorded, or the game's standard) before the scene is drawn.
+  if (src.playback.look !== (seg.clientLook ?? 'recorded')) src.playback.setLook(seg.clientLook ?? 'recorded');
   src.playback.seek(sceneMs);
   src.playback.update();
   // A tall or square video fills the frame with the scene (reel.ts); otherwise the client at its
@@ -86,7 +98,7 @@ export function paintSegment(
   // (studio/pointer.ts), as the preview hides it.
   const own = seg.camera === 'game' && !fill;
   const mouse = !!opts?.mouse && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
-  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, mouse, fill, own, compact: !own && !!seg.compact })) layer(sctx, camera, w, h, sceneMs);
+  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, hidden: hiddenOf(seg), mouse, fill, own, compact: !own && !!seg.compact })) layer(sctx, camera, w, h, sceneMs);
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
 }
 
@@ -140,7 +152,7 @@ export interface StudioSource {
    * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
    * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).
    */
-  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean; fill?: boolean; own?: boolean; compact?: boolean }) => readonly ClipLayer[];
+  layers: (hud: boolean, o?: { plugins?: boolean; hidden?: ReadonlySet<string>; mouse?: boolean; fill?: boolean; own?: boolean; compact?: boolean }) => readonly ClipLayer[];
   /**
    * Runs the viewer's own camera for the moment last applied (its before-render hooks) and returns
    * that camera: the "viewport camera" choice.
