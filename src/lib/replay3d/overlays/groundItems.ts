@@ -5,13 +5,14 @@
  * keeps insertion order); each later entry on a tile is drawn 15 pixels above the one before.
  *
  * The recording carries the items (`gi`). Recordings that carry the plugin's settings use them; ones
- * from before Reel recorded this group get the plugin's defaults (it is on by default). The despawn
- * timers need each item's despawn tick, which recordings don't carry yet, so they aren't drawn.
+ * from before Reel recorded this group get the plugin's defaults (it is on by default). Newer recordings
+ * carry each item's despawn and visible ticks and its ownership: the despawn timers and the ownership
+ * filter work from them (older ones draw neither).
  *
  * Adapted from RuneLite's ground items plugin and QuantityFormatter (BSD-2-Clause, see
  * THIRD_PARTY_NOTICES.md). Pure: no drawing here (paint.ts draws).
  */
-import { parseGroundItems } from '../planner';
+import { frameGroundItems } from '../planner';
 import { parseColour, wildcard, type Argb } from './parse';
 
 export type PriceDisplayMode = 'BOTH' | 'GE' | 'HA' | 'OFF';
@@ -47,6 +48,8 @@ export interface GroundItemsSettings {
   itemColours: ReadonlyMap<number, Argb>;
   ownership: OwnershipFilter;
   outline: boolean;
+  /** DespawnTimerMode (PIE is drawn as nothing here). */
+  timers: 'OFF' | 'PIE' | 'TICKS' | 'SECONDS';
 }
 
 const rgb = (hex: number): Argb => (0xff000000 | hex) >>> 0;
@@ -109,8 +112,9 @@ function pick<T extends string>(v: string | undefined, all: readonly T[], d: T):
  * the recording doesn't carry the group at all (recorded before Reel sent it).
  */
 export function groundItemsSettings(m: ReadonlyMap<string, string>): GroundItemsSettings | null {
-  const on = m.get('grounditems');
-  if (on !== undefined && on !== 'on' && on !== 'true') return null;
+  // On by default: off only when the player switched it off (Reel sends the group only while it is on,
+  // and older recordings never sent it, so the group's absence says nothing).
+  if (m.get('runelite.grounditemsplugin') === 'false') return null;
   const g = (k: string) => m.get(`grounditems.${k}`);
   const colour = (k: string, d: Argb) => {
     const v = g(k);
@@ -155,6 +159,7 @@ export function groundItemsSettings(m: ReadonlyMap<string, string>): GroundItems
     itemColours,
     ownership: pick(g('ownershipFilterMode'), ['ALL', 'TAKEABLE', 'DROPS'] as const, 'ALL'),
     outline: g('textOutline') === 'true',
+    timers: pick(g('groundItemTimers'), ['OFF', 'PIE', 'TICKS', 'SECONDS'] as const, 'OFF'),
   };
 }
 
@@ -192,6 +197,40 @@ export interface GroundEntry {
   x: number;
   y: number;
   plane: number;
+  /** Replay ms it despawns at and shows to others from, as the plugin counts them from when it first saw it (newer recordings). */
+  despawnMs?: number;
+  visibleMs?: number;
+  private?: boolean;
+  ownership?: number;
+}
+
+/** TileItem ownership values. */
+const OWNERSHIP_SELF = 1;
+const OWNERSHIP_GROUP = 3;
+
+/** GroundItemsPlugin.shouldDisplayItem (the account type isn't recorded: taken as a main, who may take anything). */
+export function ownershipShown(mode: OwnershipFilter, ownership: number | undefined): boolean {
+  if (ownership == null) return true;
+  if (mode === 'DROPS') return ownership === OWNERSHIP_SELF || ownership === OWNERSHIP_GROUP;
+  // TAKEABLE: anything but another player's, unless a main (always here).
+  return true;
+}
+
+/** PUBLIC_TIMER_COLOR, PRIVATE_TIMER_COLOR. */
+const TIMER_PUBLIC = 0xffffff00;
+const TIMER_PRIVATE = 0xff00ff00;
+
+/**
+ * GroundItemsOverlay's despawn timer at replay ms `now`: " - 12.3" (seconds) or " - 20" (ticks) and its
+ * colour (green while only its owner sees it, then yellow), or null when there's none to draw.
+ */
+export function despawnTimer(mode: GroundItemsSettings['timers'], e: GroundEntry, now: number): { text: string; colour: Argb } | null {
+  if ((mode !== 'SECONDS' && mode !== 'TICKS') || e.despawnMs == null) return null;
+  const left = e.despawnMs - now;
+  if (left <= 0) return null;
+  const colour = e.private || (e.visibleMs != null && e.visibleMs > now) ? TIMER_PRIVATE : TIMER_PUBLIC;
+  const text = mode === 'SECONDS' ? ` - ${(left / 1000).toFixed(1)}` : ` - ${Math.trunc(left / 600)}`;
+  return { text, colour };
 }
 
 /**
@@ -239,16 +278,32 @@ export function groundEntriesByTick(frames: readonly (readonly unknown[])[]): Gr
   const out: GroundEntry[][] = [];
   let order: string[] = [];
   let cur: GroundEntry[] = [];
+  let tick: number | null = null;
+  // The plugin's timers start when it first sees an item: its ticks left then, counted down in real time.
+  let seen = new Map<string, Pick<GroundEntry, 'despawnMs' | 'visibleMs'>>();
   for (const f of frames) {
-    const ui = f[5] as { gi?: unknown } | null | undefined;
+    const ui = f[5] as { gi?: unknown; tk?: unknown } | null | undefined;
+    const ms = typeof f[0] === 'number' ? f[0] : 0;
+    if (ui && typeof ui === 'object' && typeof ui.tk === 'number') tick = ui.tk;
     if (ui && typeof ui === 'object' && 'gi' in ui) {
       const now = new Map<string, GroundEntry>();
-      for (const g of parseGroundItems(ui.gi)) {
+      const times = new Map<string, Pick<GroundEntry, 'despawnMs' | 'visibleMs'>>();
+      for (const g of frameGroundItems(ui)) {
         const k = `${g.x},${g.y},${g.plane},${g.id}`;
         const e = now.get(k);
-        if (e) e.qty += g.qty;
-        else now.set(k, { id: g.id, qty: g.qty, x: g.x, y: g.y, plane: g.plane });
+        if (e) {
+          e.qty += g.qty;
+          continue;
+        }
+        const entry: GroundEntry = { id: g.id, qty: g.qty, x: g.x, y: g.y, plane: g.plane };
+        if (g.despawnTick != null && tick != null) {
+          const t = seen.get(k) ?? { despawnMs: ms + (g.despawnTick - tick) * 600, visibleMs: ms + ((g.visibleTick ?? 0) - tick) * 600 };
+          times.set(k, t);
+          Object.assign(entry, t, { private: g.private, ownership: g.ownership });
+        }
+        now.set(k, entry);
       }
+      seen = times;
       order = [...order.filter((k) => now.has(k)), ...[...now.keys()].filter((k) => !order.includes(k))];
       cur = order.map((k) => now.get(k)!);
     }
@@ -271,7 +326,15 @@ export function recordedPrices(frames: readonly (readonly unknown[])[]): Map<num
   const out = new Map<number, number>();
   for (const f of frames) {
     const gip = (f[5] as { gip?: unknown } | null | undefined)?.gip;
-    if (!gip || typeof gip !== 'object' || Array.isArray(gip)) continue;
+    // Newer recordings: [id, price] pairs flattened, once per id.
+    if (Array.isArray(gip)) {
+      for (let i = 0; i + 1 < gip.length && out.size < 2000; i += 2) {
+        const [id, v] = [gip[i], gip[i + 1]];
+        if (typeof id === 'number' && Number.isInteger(id) && id >= 0 && typeof v === 'number' && Number.isInteger(v) && v >= 0) out.set(id, v);
+      }
+      continue;
+    }
+    if (!gip || typeof gip !== 'object') continue;
     for (const [k, v] of Object.entries(gip as Record<string, unknown>)) {
       if (out.size >= 2000) return out;
       if (/^\d{1,6}$/.test(k) && typeof v === 'number' && Number.isInteger(v) && v >= 0) out.set(Number(k), v);
@@ -285,7 +348,7 @@ export function groundItemIds(frames: readonly (readonly unknown[])[]): number[]
   const ids = new Set<number>();
   for (const f of frames) {
     const ui = f[5] as { gi?: unknown } | null | undefined;
-    if (ui && typeof ui === 'object' && 'gi' in ui) for (const g of parseGroundItems(ui.gi)) if (ids.size < 400) ids.add(g.id);
+    if (ui && typeof ui === 'object' && 'gi' in ui) for (const g of frameGroundItems(ui)) if (ids.size < 400) ids.add(g.id);
   }
   return [...ids];
 }

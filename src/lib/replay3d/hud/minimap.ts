@@ -17,7 +17,7 @@ import { getIdFromTag } from '../rs/scene/entity/EntityTag';
 import { LocLoadType } from '../rs/scene/SceneBuilder';
 import type { Scene } from '../rs/scene/Scene';
 import { SpriteLoader } from '../rs/sprite/SpriteLoader';
-import { EQUIPMENT_SLOTS, ITEM_OFFSET, mapSquaresFor, parseGroundItems, parseLooks, type SceneBounds } from '../planner';
+import { EQUIPMENT_SLOTS, ITEM_OFFSET, frameGroundItems, mapSquaresFor, parseLooks, type SceneBounds } from '../planner';
 import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
@@ -224,7 +224,7 @@ export function groundItemTilesByTick(frames: readonly (readonly unknown[])[]): 
     if (ui && typeof ui === 'object' && 'gi' in ui) {
       const seen = new Set<string>();
       cur = [];
-      for (const g of parseGroundItems(ui.gi)) {
+      for (const g of frameGroundItems(ui)) {
         const k = `${g.x},${g.y},${g.plane}`;
         if (seen.has(k)) continue;
         seen.add(k);

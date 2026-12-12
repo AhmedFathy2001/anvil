@@ -6,7 +6,7 @@
  * layer under the health bars and hitsplats (RuneLite's ABOVE_SCENE layer), so the live view and an
  * export draw the same.
  */
-import { groundItemLabel, MAX_DISTANCE as GROUND_ITEMS_REACH, OFFSET_Z as GROUND_ITEMS_LIFT, STRING_GAP as GROUND_ITEMS_GAP, type GroundEntry, type GroundItemsSettings, type GroundItemType } from './groundItems';
+import { despawnTimer, groundItemLabel, ownershipShown, MAX_DISTANCE as GROUND_ITEMS_REACH, OFFSET_Z as GROUND_ITEMS_LIFT, STRING_GAP as GROUND_ITEMS_GAP, type GroundEntry, type GroundItemsSettings, type GroundItemType } from './groundItems';
 import * as THREE from 'three';
 
 import type { InstanceTemplate } from '../instance';
@@ -65,6 +65,8 @@ export interface OverlayFrame {
   hub?: HubFrame;
   /** Ground Items' entries this tick (groundItems.ts), oldest first. */
   items?: readonly GroundEntry[] | null;
+  /** Replay ms now (what counts down between ticks: Ground Items' despawn timers). */
+  ms?: number;
 }
 
 const TILE = 128;
@@ -350,7 +352,7 @@ export function paintPluginOverlays(
   if (st.players && frame.players) paintPlayers(c, cam, w, h, scale, st.players, frame.players, actors, plane, world, st.look.font);
   // Ground Items (GroundItemsOverlay): each entry within reach, its text over its pile, a tile's later
   // entries each STRING_GAP higher.
-  if (st.items && st.items.overlay && frame.items?.length && me && world.obj) paintGroundItems(c, cam, w, h, scale, st.items, frame.items, plane, me, world, st.look.font);
+  if (st.items && st.items.overlay && frame.items?.length && me && world.obj) paintGroundItems(c, cam, w, h, scale, st.items, frame.items, plane, me, world, st.look.font, frame.ms ?? 0);
   // Monster HP: each NPC it follows, its health at its feet (or above its logical height).
   if (st.monsterHp && st.monsterHp.show && frame.monsterHp) {
     const m = st.monsterHp;
@@ -395,10 +397,11 @@ function paintGroundItems(
   me: OverlayActor,
   world: OverlayWorld,
   font: number,
+  now: number,
 ): void {
   const offsets = new Map<string, number>();
   for (const e of items) {
-    if (e.plane !== plane) continue;
+    if (e.plane !== plane || !ownershipShown(cfg.ownership, e.ownership)) continue;
     const gx = e.x * TILE + 64;
     const gy = e.y * TILE + 64;
     if (Math.hypot(gx - me.x, gy - me.y) > GROUND_ITEMS_REACH || !world.inBounds(gx, gy)) continue;
@@ -413,7 +416,13 @@ function paintGroundItems(
     const k = `${e.x},${e.y}`;
     const n = offsets.has(k) ? offsets.get(k)! + 1 : 0;
     offsets.set(k, n);
-    label(c, world, lab.text, at[0], at[1] - GROUND_ITEMS_GAP * n * scale, lab.colour, scale, font);
+    const y = at[1] - GROUND_ITEMS_GAP * n * scale;
+    label(c, world, lab.text, at[0], y, lab.colour, scale, font);
+    // The timer after the text, left out of its centring (GroundItemsOverlay draws it on its own).
+    const timer = despawnTimer(cfg.timers, e, now);
+    const tw = timer ? world.text?.(font, lab.text, 0xffffff)?.width : undefined;
+    const sw = timer ? world.text?.(font, timer.text, 0xffffff)?.width : undefined;
+    if (timer && tw != null && sw != null) label(c, world, timer.text, at[0] - Math.trunc(tw / 2) * scale + tw * scale + Math.trunc(sw / 2) * scale, y, timer.colour, scale, font);
   }
 }
 

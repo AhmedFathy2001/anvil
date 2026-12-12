@@ -154,19 +154,44 @@ export interface GroundItem {
   x: number;
   y: number;
   plane: number;
+  /** Newer recordings: the client tick it despawns on and the one it shows to others from (TileItem), absolute. */
+  despawnTick?: number;
+  visibleTick?: number;
+  /** Only its owner sees it (TileItem.isPrivate). */
+  private?: boolean;
+  /** TileItem ownership: 0 none, 1 self, 2 other, 3 group. */
+  ownership?: number;
 }
 
-/** Parses a frame's `gi` list ([id, qty, x, y, plane] flattened), at most 500. */
-export function parseGroundItems(v: unknown): GroundItem[] {
+/**
+ * Parses a frame's `gi` list, at most 500: [id, qty, x, y, plane] flattened, or (newer recordings, whose
+ * frames with items carry the tick count `tk`) [id, qty, x, y, plane, despawn tick, visible tick,
+ * private, ownership]. `wide` says which (the frame's `tk` is a number).
+ */
+export function parseGroundItems(v: unknown, wide = false): GroundItem[] {
   if (!Array.isArray(v)) return [];
+  const n = wide ? 9 : 5;
   const out: GroundItem[] = [];
-  for (let i = 0; i + 4 < v.length && out.length < 500; i += 5) {
-    const [id, qty, x, y, plane] = v.slice(i, i + 5);
-    if (![id, qty, x, y, plane].every((n) => typeof n === 'number' && Number.isInteger(n))) continue;
+  for (let i = 0; i + n - 1 < v.length && out.length < 500; i += n) {
+    const row = v.slice(i, i + n);
+    if (!row.every((x) => typeof x === 'number' && Number.isInteger(x))) continue;
+    const [id, qty, x, y, plane] = row as number[];
     if (id < 0 || plane < 0 || plane > 3) continue;
-    out.push({ id, qty, x, y, plane });
+    const g: GroundItem = { id, qty, x, y, plane };
+    if (wide) {
+      g.despawnTick = row[5];
+      g.visibleTick = row[6];
+      g.private = row[7] === 1;
+      g.ownership = row[8];
+    }
+    out.push(g);
   }
   return out;
+}
+
+/** A frame's ground items, whichever shape it was recorded in (`tk` beside `gi`: the newer one). */
+export function frameGroundItems(ui: { gi?: unknown; tk?: unknown }): GroundItem[] {
+  return parseGroundItems(ui.gi, typeof ui.tk === 'number');
 }
 
 /** A loc that came after the map loaded, as recorded (`dl`): id, world tile, plane, the client's config (type, rotation). */
@@ -345,7 +370,7 @@ export function replayNeedsAll(
     const ui = f[5] as { dl?: unknown; gi?: unknown; gfx?: unknown } | null | undefined;
     if (ui && typeof ui === 'object') {
       for (const l of parseDynamicLocs(ui.dl)) locIds.push(l.id);
-      for (const g of parseGroundItems(ui.gi)) objIds.push(g.id);
+      for (const g of frameGroundItems(ui)) objIds.push(g.id);
       if (Array.isArray(ui.gfx)) for (const g of ui.gfx.slice(0, 100)) if (Array.isArray(g) && typeof g[0] === 'number') spotIds.push(g[0]);
     }
     for (const a of f[2]) {

@@ -17,7 +17,7 @@ export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, 
 export { HealthBars, opponentAt, opponentsByTick, prefetchHealthBars } from './health';
 export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
-export { groundEntriesByTick, groundItemLabel, groundItemsSettings, stackSize } from './groundItems';
+export { despawnTimer, groundEntriesByTick, groundItemLabel, groundItemsSettings, ownershipShown, stackSize } from './groundItems';
 export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';
 
 export interface PluginOverlays {

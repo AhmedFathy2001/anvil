@@ -34,7 +34,7 @@
  */
 import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
-import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
+import { frameGroundItems, parseDynamicLocs, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
@@ -525,7 +525,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     let cur: GroundItem[] = [];
     replay.frames.forEach((f, i) => {
       const ui = f[5] as { gi?: unknown } | null | undefined;
-      if (ui && typeof ui === 'object' && 'gi' in ui) cur = parseGroundItems(ui.gi);
+      if (ui && typeof ui === 'object' && 'gi' in ui) cur = frameGroundItems(ui);
       out[i] = cur;
     });
     return out;
@@ -1119,7 +1119,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       tl.planes[tick] ?? view.plane,
       list,
       { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
-      plugins.frame(tick),
+      { ...plugins.frame(tick), ms },
     );
   };
   /**
