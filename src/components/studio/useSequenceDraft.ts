@@ -8,6 +8,11 @@ import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
 export interface DraftState extends SequenceDraft {
   /** The saved copy it was loaded from or saved as (null: not saved yet). */
   savedId: number | null;
+  /**
+   * A version of this recording (lib/recordingAccess): saved on top of it through its versions route,
+   * by its owner or one of their mods, never over the recording itself. Absent: an ordinary sequence.
+   */
+  sessionId?: number | null;
 }
 
 const KEY = 'anvil:studio:sequence:v1';
@@ -19,7 +24,7 @@ function read(): DraftState {
     if (!raw || !Array.isArray(raw.segments) || !raw.segments.length) return { ...EMPTY_DRAFT, title: typeof raw?.title === 'string' ? raw.title : '' };
     const p = parseSequence(raw);
     if (!p.ok) return EMPTY_DRAFT;
-    return { ...p.draft, savedId: typeof raw.savedId === 'number' ? raw.savedId : null };
+    return { ...p.draft, savedId: typeof raw.savedId === 'number' ? raw.savedId : null, sessionId: typeof raw.sessionId === 'number' ? raw.sessionId : null };
   } catch {
     return EMPTY_DRAFT;
   }

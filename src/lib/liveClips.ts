@@ -58,7 +58,7 @@ export async function modRoleFor(streamerId: number, actorId: number | null): Pr
 }
 
 /** A fresh unused short code (a clash with an existing one, vanishingly rare, tries again). */
-async function newShareCode(length: number): Promise<string> {
+export async function newShareCode(length: number): Promise<string> {
   // A short code space (32^6) fills only slowly, but tries a few more times than a long one needs.
   for (let i = 0; i < 8; i++) {
     const code = shareCodeFrom(randomBytes(length), length);

@@ -1,40 +1,82 @@
 import type { Metadata } from 'next';
 import ClanLink from '@/components/ClanLink';
 
+import type { RecordingView } from '@/components/studio/RecordingBar';
 import SessionBrowser from '@/components/studio/SessionBrowser';
 
-type Params = { params: Promise<{ id: string }> };
+type Params = { params: Promise<{ id: string }>; searchParams: Promise<{ k?: string }> };
 
+export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Recorded session', robots: { index: false } };
 
 const validId = (raw: string) => (/^\d{1,10}$/.test(raw) && Number(raw) > 0 && Number(raw) <= 2_147_483_647 ? Number(raw) : null);
 
 /**
- * One of your recorded sessions (lib/replaySession): pick a stretch, preview it, open it in the
- * studio. Its owner only; anyone else (or nobody signed in) sees that it isn't there.
+ * A recorded session (lib/replaySession), Watch first. Its owner and the mods of their creator space
+ * may switch to Edit and see its versions; anyone it is shared with watches it (lib/recordingRules,
+ * a link share by its ?k= code). Anyone else sees that it isn't there.
  */
-export default async function SessionPage({ params }: Params) {
-  const id = validId((await params).id);
+export default async function SessionPage({ params, searchParams }: Params) {
+  const [{ id: raw }, sp] = await Promise.all([params, searchParams]);
+  const id = validId(raw);
+  const code = typeof sp.k === 'string' ? sp.k : null;
   let session = null;
+  let recording: RecordingView | null = null;
   if (id) {
     try {
-      const [{ verifyUser }, { sessionOverview }] = await Promise.all([import('@/lib/auth'), import('@/lib/replaySession')]);
-      const viewer = await verifyUser();
-      if (viewer?.userId) session = await sessionOverview(viewer.userId, id);
+      const [{ verifyUser }, { sessionOverview }, ra, rules, { viewerIsClanInsider }, { clansOfPerson }] = await Promise.all([
+        import('@/lib/auth'),
+        import('@/lib/replaySession'),
+        import('@/lib/recordingAccess'),
+        import('@/lib/recordingRules'),
+        import('@/lib/clanInsider'),
+        import('@/lib/myClans'),
+      ]);
+      const viewer = await verifyUser().catch(() => null);
+      const viewerId = viewer?.userId ?? null;
+      const access = await ra.recordingFor(viewerId, id, code, viewerIsClanInsider);
+      if (access) {
+        const o = await sessionOverview(access.ownerId, id);
+        if (o) {
+          session = access.rights.edit ? o : { ...o, cuts: [] };
+          const [versions, clans] = await Promise.all([
+            access.rights.edit ? ra.versionsOf(id) : Promise.resolve([]),
+            access.rights.owner ? clansOfPerson(viewer?.playerId ?? null, viewerId).catch(() => []) : Promise.resolve([]),
+          ]);
+          recording = {
+            rights: access.rights,
+            visibility: access.visibility,
+            clanId: access.clanId,
+            path: access.rights.owner && access.visibility !== 'private' ? rules.recordingPath(id, access.visibility, access.shareCode) : null,
+            query: !access.rights.edit && code && access.visibility === 'link' ? `?k=${code}` : '',
+            ownerName: access.rsn,
+            versions: versions.map((v) => ({
+              id: v.id,
+              title: v.title,
+              byline: rules.versionByline(v.madeBy, access.ownerId, viewerId, v.madeByName),
+              when: new Date(v.updatedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
+              firstReplayId: v.firstReplayId,
+              draft: v.draft,
+              mine: rules.mayChangeVersion(access.rights, viewerId, v.madeBy),
+            })),
+            clans: clans.map((c) => ({ id: c.id, name: c.name })),
+          };
+        }
+      }
     } catch (e) {
       console.error('[replay-session] overview', e);
     }
   }
-  if (!session) {
+  if (!session || !recording) {
     return (
       <main className="mx-auto max-w-md px-4 py-20 text-center">
-        <h1 className="text-lg font-semibold">This session isn’t there</h1>
-        <p className="mt-2 text-sm text-text-muted">Recorded sessions are only ever seen by the player who recorded them, and are kept for 90 days. Sign in as them to open it.</p>
+        <h1 className="text-lg font-semibold">This recording isn’t there</h1>
+        <p className="mt-2 text-sm text-text-muted">A recording is seen by the player who made it, their mods, and whoever they share it with. Recordings are kept for 90 days. Sign in if it was shared with your clan.</p>
         <ClanLink href="/" className="mt-6 inline-block text-sm text-gold hover:underline">
           Home
         </ClanLink>
       </main>
     );
   }
-  return <SessionBrowser session={session} />;
+  return <SessionBrowser session={session} recording={recording} />;
 }
