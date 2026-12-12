@@ -188,8 +188,8 @@ export class ActorMesh {
         for (let c = 0; c < n * 3; c++) index.array[c] = c;
         g.setIndex(index);
         const sorter = new FaceSorter(n);
-        mesh.onBeforeRender = function (this: THREE.Mesh, r, sc, camera, geo, material, group) {
-          setActorAnchor.call(this, r, sc, camera, geo, material, group);
+        mesh.onBeforeRender = function (this: THREE.Mesh, r, sc, camera, geo, material) {
+          setActorAnchor.call(this, r, sc, camera, geo, material);
           sorter.sort(this, camera, pass.prios!);
         };
       } else {
