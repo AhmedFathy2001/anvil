@@ -42,6 +42,11 @@ export class NpcType extends Type {
 
     widthScale: number;
     heightScale: number;
+    /**
+     * The npc's set height (opcode 124), or -1: the client hangs its health bar (+15) and hitsplats (half
+     * of it) off this instead of the posed model's height when it is set.
+     */
+    overheadHeight: number;
 
     isVisible: boolean;
 
@@ -98,6 +103,7 @@ export class NpcType extends Type {
         this.stats = [1, 1, 1, 1, 1, 1];
         this.widthScale = 128;
         this.heightScale = 128;
+        this.overheadHeight = -1;
         this.isVisible = false;
         this.ambient = 0;
         this.contrast = 0;
@@ -476,8 +482,8 @@ export class NpcType extends Type {
             buffer.readUnsignedShort();
         } else if (opcode === 124) {
             // Added after rs-map-viewer's last revision (seen in build 243): an unsigned short,
-            // the npc's overhead height. Not used here.
-            buffer.readUnsignedShort();
+            // the npc's height as the client hangs its bar and hitsplats off it (see overheadHeight).
+            this.overheadHeight = buffer.readUnsignedShort();
         } else if (opcode === 249) {
             this.params = Type.readParamsMap(buffer, this.params);
         } else if (opcode === 251) {
