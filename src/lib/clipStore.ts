@@ -84,6 +84,8 @@ export async function resolveClipTarget(userId: number, clanId: number | null, p
 export interface ClipOrder {
   key: string;
   saveAt: number;
+  /** When the moment happened (ms): Reel ignores an order whose moment is older than its expiry (lib docs/PLUGIN_WIRE). */
+  at: number;
   token: string | null;
   /** The anchor moment's caption text without the player's name ("killed Zezima"), for the plugin's "Anvil: clipping: <label>". */
   label: string;
@@ -184,7 +186,7 @@ export async function clipsForPush(opts: {
         .returning({ id: clips.id });
       // Every clip also gets a scene replay (lib/clipReplay): kept here, so it needs no destination.
       const replay = await issueReplayToken(tx, row.id);
-      const order = { key: c.key, saveAt: c.saveAt, label: clipLabel(c.moments), replay };
+      const order = { key: c.key, saveAt: c.saveAt, at: c.moments[0]?.at ?? c.saveAt - CLIP_WAIT_MS, label: clipLabel(c.moments), replay };
       // The replay's window from the member's before/after; an OBS clip keeps its buffer's save time.
       const win = replayWindow(prefs, c.saveAt - CLIP_WAIT_MS, status !== 'replay');
       if (status === 'replay') replays.push({ ...order, saveAt: win.saveAt, back: win.back });
@@ -192,6 +194,33 @@ export async function clipsForPush(opts: {
     }
     return { clips: orders, replays, clipSkips: plan.skips };
   });
+}
+
+/** The longest a missed order may be asked for again (GET /api/plugin/clips/missed). */
+export const MISSED_MAX_MS = 30_000;
+
+/**
+ * Orders Anvil Reel missed while its push socket was down: this character's clips still waiting for a
+ * file, made in the last `windowMs` (at most MISSED_MAX_MS). Only the token's hash is kept, so each gets
+ * a new token (the old one stops working: one upload per clip still).
+ */
+export async function missedClipOrders(userId: number, accountId: number, windowMs: number, now = Date.now()): Promise<ClipOrder[]> {
+  const ms = Math.max(0, Math.min(MISSED_MAX_MS, windowMs));
+  const rows = await db
+    .select({ id: clips.id, saveAt: clips.saveAt, moments: clips.moments })
+    .from(clips)
+    .where(and(eq(clips.userId, userId), eq(clips.accountId, accountId), eq(clips.status, 'pending'), gte(clips.saveAt, new Date(now - ms - CLIP_WAIT_MS))));
+  const out: ClipOrder[] = [];
+  for (const r of rows) {
+    const token = randomBytes(24).toString('base64url');
+    const [kept] = await db.update(clips).set({ tokenHash: hashClipToken(token) }).where(and(eq(clips.id, r.id), eq(clips.status, 'pending'))).returning({ id: clips.id });
+    if (!kept) continue;
+    const moments = (Array.isArray(r.moments) ? r.moments : []) as ClipMoment[];
+    const saveAt = r.saveAt.getTime();
+    // The scene replay went up (or didn't) with the first order: only the video is asked for again.
+    out.push({ key: moments[0]?.key ?? `clip-${r.id}`, saveAt, at: moments[0]?.at ?? saveAt - CLIP_WAIT_MS, token, label: clipLabel(moments), replay: '', back: 0 });
+  }
+  return out;
 }
 
 /** Clips of the same clan (or both clanless): the only ones moments may fold between. */

@@ -114,3 +114,30 @@ test('the same pet a minute apart is two pets', async () => {
   await claims.claimReports(who.accountId, 'anvil', [{ kind: 'pet', key: 'a', at: new Date(t).toISOString() }], t);
   assert.deepEqual(await claims.claimReports(who.accountId, 'reel', [{ kind: 'pet', key: 'b', at: new Date(t + 60_000).toISOString() }], t + 60_000), []);
 });
+
+test('missed orders: only this character’s clips still waiting, inside the window, each with a new token that works once', async () => {
+  const store = await import('../src/lib/clipStore.ts');
+  const { userId, accountId } = await person();
+  const other = await person();
+  const now = Date.now();
+  const clip = (acct: number, ago: number, status: string, key: string) =>
+    db.insert(s.clips).values({ userId, accountId: acct, saveAt: new Date(now - ago), status, tokenHash: store.hashClipToken(`old-${key}`), moments: [{ key, kind: 'pet', text: 'got a pet', at: now - ago - 3000, eventId: null }] }).returning({ id: s.clips.id });
+  await clip(accountId, 2_000, 'pending', 'fresh');
+  await clip(accountId, 60_000, 'pending', 'stale');
+  await clip(accountId, 1_000, 'posted', 'done');
+  await clip(other.accountId, 1_000, 'pending', 'theirs');
+  const missed = await store.missedClipOrders(userId, accountId, 5_000, now);
+  assert.deepEqual(missed.map((m) => m.key), ['fresh']);
+  assert.equal(missed[0].at, now - 5_000, 'the moment’s own time, for Reel’s expiry');
+  const token = missed[0].token!;
+  assert.ok((await store.clipByToken(token, userId, accountId, now)).ok, 'the new token names it');
+  assert.equal((await store.clipByToken('old-fresh', userId, accountId, now)).ok, false, 'the old one no longer does');
+  assert.equal((await store.missedClipOrders(userId, accountId, 999_999, now)).length, 1, 'never more than 30 s back');
+});
+
+test('Reel config says whether live is public', async () => {
+  const { reelConfig } = await import('../src/lib/reelConfig.ts');
+  const { CLIP_DEFAULTS } = await import('../src/lib/clipRules.ts');
+  assert.equal(reelConfig({ ...CLIP_DEFAULTS, liveVis: 'public' }, true).livePublic, true);
+  assert.equal(reelConfig({ ...CLIP_DEFAULTS, liveVis: 'clan' as never }, true).livePublic, false);
+});
