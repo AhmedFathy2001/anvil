@@ -24,7 +24,9 @@ import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/li
  * tape (lib/reelTape): its token is "s<start ms>.<seq>.<end>.<raid>" instead (lib/replaySessionRules),
  * never one the site issued; the plugin user and character it comes from own it. 200 { session, dup,
  * need? } kept (a repeat answers dup; `need` the images and settings to upload, /api/plugin/replay/asset),
- * 409 the session is closed or full, 410 another character's.
+ * 409 the session is closed or full, 410 another character's. X-Replay-Backlog: 1 marks a chunk recorded
+ * earlier on the player's PC: one that doesn't fit is refused 507 { error: 'storage full', room } and nothing
+ * of theirs is deleted to make room (a live recording's chunk deletes their oldest sessions instead).
  *
  * A live stream's batch too (the plugin's "Go live", every 2 ticks), a v2 tape as well: token
  * "l<start ms>.<seq>.<end>.<key>" (lib/liveStreamRules). 200 { live: <watch key>, dup, need? }, 409 ended or Clips off, 410 another character's.
@@ -66,8 +68,12 @@ async function sessionChunk(request: Request, userId: number, token: string) {
   // A session is always of one character: one the plugin user plays.
   const character = await resolvePluginCharacter(request);
   if (!character || character.userId !== userId) return NextResponse.json({ error: 'No character' }, { status: 409 });
-  const r = await storeSessionChunk(t, userId, character.accountId, body);
-  return r.ok ? NextResponse.json({ session: r.sessionId, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
+  // Recorded earlier on the player's PC (Anvil Reel): never deletes their older sessions to fit (lib/replaySession).
+  const backlog = request.headers.get('x-replay-backlog') === '1';
+  const r = await storeSessionChunk(t, userId, character.accountId, body, Date.now(), { backlog });
+  return r.ok
+    ? NextResponse.json({ session: r.sessionId, dup: r.dup, ...needOf(r.need) })
+    : NextResponse.json({ error: r.error, ...(r.room != null ? { room: r.room } : {}) }, { status: r.status });
 }
 
 /**

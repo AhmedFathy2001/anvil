@@ -24,7 +24,7 @@ import { CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES, nextSmallerTarget } from '@/lib/
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { claimClip, claimClipFile, clipByToken, lateObsClip, resolveClipTarget, settleClip } from '@/lib/clipStore';
 import { renderNotNeededForDiscord } from '@/lib/clipRenders';
-import { clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
+import { clipBacklogFits, clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
 import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
 import { clips, events, practiceBoards, type Clip } from '@/db/schema';
@@ -55,6 +55,8 @@ import { clips, events, practiceBoards, type Clip } from '@/db/schema';
  * clip pages play that copy.
  * 200 posted, 410 token unknown/expired/used, 204 nowhere to post (the plugin keeps the file),
  * 507 clip storage full (pinned clips fill it, or over it past the grace; the plugin keeps the file).
+ * A backlog clip (X-Reel-Backlog: 1, recorded earlier on the player's PC) that doesn't fit is refused
+ * 507 { error: 'storage full', room } before its token is spent, never by expiring their older clips.
  */
 
 // Discord's own webhook upload ceiling for a non-boosted guild is 10MB (boosts raise it, but a
@@ -318,6 +320,13 @@ async function postTokenClip(request: Request, userId: number, token: string, fi
     return NextResponse.json({ error: `Clip token ${found.reason}` }, { status: 410 });
   }
   const clip = found.clip;
+  // Recorded earlier and kept on the player's PC (Anvil Reel, X-Reel-Backlog: 1): it fits as it is or
+  // stays there (507 storage full, the bytes free), checked before the token is spent; nothing of theirs
+  // is expired to make room for it.
+  if (request.headers.get('x-reel-backlog') === '1') {
+    const fits = await clipBacklogFits(userId, file.size);
+    if (!fits.ok) return NextResponse.json({ error: 'storage full', room: fits.room }, { status: 507 });
+  }
   // One upload per token, even when two arrive together.
   if (!(await claimClip(clip.id))) return NextResponse.json({ error: 'Clip token used' }, { status: 410 });
   try {
