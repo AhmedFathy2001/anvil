@@ -509,6 +509,8 @@ export default function Replay3DViewer({
         done();
         throw e;
       }
+      // The GPU let go of everything (memory short, a driver reset): the session's other kept maps go too.
+      if (sh) view.renderer.canvas.addEventListener('webglcontextlost', () => lib.shedKeptMaps(cache.store), { signal: abort.signal });
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {

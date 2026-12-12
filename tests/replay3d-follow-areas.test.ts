@@ -178,3 +178,21 @@ test('a kept map is keyed by place and instance, and serves a view whose replay 
   assert.ok(slotsCover(kept, new Set()));
   assert.ok(!slotsCover(kept, new Set(['0,111,210,2'])));
 });
+
+test('the kept maps budget follows the device: less on small memory, a phone at most 128 MB', async () => {
+  const { keptBudgetFor, KEPT_BUDGET_LOW, KEPT_BUDGET_MID, KEPT_BUDGET_MAX, KEPT_BUDGET_PHONE } = await import('../src/lib/replay3d/keptBudget.ts');
+  const MB = 1 << 20;
+  assert.equal(KEPT_BUDGET_LOW, 96 * MB);
+  assert.equal(KEPT_BUDGET_PHONE, 128 * MB);
+  assert.equal(keptBudgetFor({}), KEPT_BUDGET_MAX);
+  assert.equal(keptBudgetFor({ deviceMemory: 8 }), 384 * MB);
+  assert.equal(keptBudgetFor({ deviceMemory: 16, screenShort: 1080 }), KEPT_BUDGET_MAX);
+  assert.equal(keptBudgetFor({ deviceMemory: 4 }), KEPT_BUDGET_LOW);
+  assert.equal(keptBudgetFor({ deviceMemory: 2 }), KEPT_BUDGET_LOW);
+  assert.equal(keptBudgetFor({ deviceMemory: 6 }), KEPT_BUDGET_MID);
+  // A phone: by its pointer or its screen, never above the phone cap (and lower if its memory says so).
+  assert.equal(keptBudgetFor({ deviceMemory: 8, coarsePointer: true }), KEPT_BUDGET_PHONE);
+  assert.equal(keptBudgetFor({ screenShort: 390 }), KEPT_BUDGET_PHONE);
+  assert.equal(keptBudgetFor({ deviceMemory: 4, coarsePointer: true }), KEPT_BUDGET_LOW);
+  assert.equal(keptBudgetFor({ deviceMemory: Number.NaN }), KEPT_BUDGET_MAX);
+});

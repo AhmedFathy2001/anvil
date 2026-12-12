@@ -17,6 +17,7 @@ import { lookKeyOf, parseLooks, sceneAreas, sceneInstanceByTick, type ReplayActo
 import { buildTextureArray } from './three/materials';
 import { builtBytes, disposeBuilt, mergedBlocksSteps, ReplayRenderer, shareBuilt } from './three/ReplayRenderer';
 import type { FlatStore } from './flatStore';
+import { deviceHints, keptBudgetFor } from './keptBudget';
 import { replacedSlots } from './three/dynamicLocs';
 import { buildSceneGeometry, buildSceneGeometrySteps, groundYOf, type BuiltScene } from './three/sceneMesh';
 
@@ -95,11 +96,29 @@ function textureArrayFor(cache: ReplayCache) {
  * same store), by place, plane, instance and the replay's own loc slots there: a seek back into a room
  * built before, or to a stretch whose rooms were built in idle time (prebuildPlaces), shows it without
  * building it again. Each is merged; viewers draw copies sharing its buffers (shareBuilt). The least
- * recently used go past BUILT_KEEP_BYTES.
+ * recently used go past the budget (builtKeepBytes).
  */
 const keptMaps = new WeakMap<FlatStore, Map<string, { built: BuiltScene; layers: number; bytes: number; replaced: ReadonlySet<string> }>>();
-/** Vertex data kept built (a raid room's map is 50 to 110 MB; its GPU copy is made only where it is shown). */
-export const BUILT_KEEP_BYTES = 384 << 20;
+/**
+ * Vertex data kept built (a raid room's map is 50 to 110 MB; its GPU copy is made only where it is
+ * shown): by device (keptBudget.ts), 96 MB on a 4 GB device up to 384 MB on a desktop, 128 MB at most
+ * on a phone. Worked out once.
+ */
+let budget: number | null = null;
+export function builtKeepBytes(): number {
+  return (budget ??= keptBudgetFor(deviceHints()));
+}
+
+/**
+ * Lets go of every kept map but the one used last (a build ran out of memory, or the WebGL context
+ * was lost): the page goes on with what it shows, building again what it needs.
+ */
+export function shedKeptMaps(store: FlatStore): void {
+  const all = keptMaps.get(store);
+  if (!all) return;
+  const last = [...all.keys()].pop();
+  for (const k of [...all.keys()]) if (k !== last) all.delete(k);
+}
 
 /**
  * Where a map built for `bounds` is kept (keptMaps): its place and instance. Not the plane the player
@@ -177,7 +196,7 @@ function keepMap(store: FlatStore, key: string, built: BuiltScene, layers: numbe
   let total = 0;
   for (const k of all.values()) total += k.bytes;
   for (const [k, v] of all) {
-    if (total <= BUILT_KEEP_BYTES || all.size <= 1) break;
+    if (total <= builtKeepBytes() || all.size <= 1) break;
     // Dropped, not disposed: viewers drawing a copy keep its buffers until they let go of it.
     all.delete(k);
     total -= v.bytes;
@@ -205,8 +224,15 @@ export function* builtFor(
   if (hit) return hit;
   const was = keptMaps.get(cache.store)?.get(key);
   const slots = new Set([...want, ...(was?.replaced ?? []), ...slotsInside(bounds, slotsSeen.get(cache.store))]);
-  const built = yield* buildSceneGeometrySteps(cache, bounds, plane, layerOf, slots);
-  yield* mergedBlocksSteps(built);
+  let built: BuiltScene;
+  try {
+    built = yield* buildSceneGeometrySteps(cache, bounds, plane, layerOf, slots);
+    yield* mergedBlocksSteps(built);
+  } catch (e) {
+    // Out of memory (a typed array that couldn't be made): the kept maps go first.
+    if (e instanceof RangeError) shedKeptMaps(cache.store);
+    throw e;
+  }
   keepMap(cache.store, key, built, layers, slots);
   return shareBuilt(built, groundYOf(built.scene, plane));
 }
@@ -616,7 +642,7 @@ export async function prebuildPlaces(
   for (const { area, t } of todo) {
     // Never past the budget: a place built in idle time would only push out one kept for a reason
     // (the stretches nearest the playhead are warmed first).
-    if (keptBytes(cache.store) >= BUILT_KEEP_BYTES) break;
+    if (keptBytes(cache.store) >= builtKeepBytes()) break;
     const steps = builtFor(cache, area.bounds, area.needs.area.plane, t, tex.layerOf, layers, replaced);
     for (let done = false; !done; ) {
       opts.signal?.throwIfAborted();
