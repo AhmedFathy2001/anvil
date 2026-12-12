@@ -11,6 +11,7 @@ import { serverLootOptions } from '@/lib/studio/itemFacts';
 import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
+import { chatShown, filterChatKinds } from '@/lib/chatShowRules';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { keepImages, noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
 import { putSettings, SETTINGS_REFS_MAX, tapeRefs, type TapeRefs } from '@/lib/replayAssetRules';
@@ -120,7 +121,10 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .limit(1);
   // Settings named by reference count as their stored value says, one not held as World Hider on.
   const hiders = await settingsHiders(userId, refs.rl);
-  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null);
+  // Then only the chat the person shows in recordings (lib/chatShowRules), as their switches stand now.
+  const show = chatShown(prefs?.clips.recChat ?? {}, 'rec');
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null, (h) => hiders.get(h) ?? null, show.pm);
+  if (filterChatKinds(parsed.frames as unknown[], show)) scrub.changed = true;
   // What the person's storage counts: this tape as kept. The images and settings it names are not in it
   // (shared images are nobody's; settings are a few small values a person, lib/replayAssets).
   const data = scrub.changed ? writeTape(parsed) : gz;

@@ -49,7 +49,8 @@ import { editClipMessageVideo, postClipMessage } from '@/lib/discord';
 import { clipEmbed } from '@/lib/discordEmbeds';
 import { boostedClanIdsForAccount, withBoosterAuthor } from '@/lib/clanBoosts';
 import { log } from '@/lib/logger';
-import { getNotifyPrefs, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { getNotifyPrefs, recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { filterChatKinds } from '@/lib/chatShowRules';
 import { scrubPrivate } from '@/lib/replay3d/privacy';
 import { apexOrigin } from '@/lib/seo';
 import { clipsBucket, delKeys, getObject, presignedGet, put } from '@/lib/storage';
@@ -187,8 +188,11 @@ export async function renderTape(job: Pick<ClipRender, 'clipId' | 'userId'>): Pr
   if (!replay || replay.userId !== job.userId) return null;
   const parsed = parseReplay(replay.data);
   if (!parsed) return null;
-  scrubPrivate(parsed.frames as unknown[], null);
-  return { ...parsed, sound: await replaySoundModeOf(job.userId) };
+  // Only the chat its owner shows in recordings (lib/chatShowRules); private messages, when shown, World Hider still scrubbed.
+  const [sound, show] = await Promise.all([replaySoundModeOf(job.userId), recChatOf(job.userId)]);
+  scrubPrivate(parsed.frames as unknown[], null, () => null, show.pm);
+  filterChatKinds(parsed.frames as unknown[], show);
+  return { ...parsed, sound };
 }
 
 /**

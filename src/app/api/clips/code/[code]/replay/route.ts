@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 
 import { parseReplay, replayOf } from '@/lib/clipReplay';
-import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { filterChatKinds } from '@/lib/chatShowRules';
+import { recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
 
 import { codeGate, noStore, notFound } from '../gate';
 
@@ -14,5 +15,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   const replay = await replayOf(g.clip.id);
   const parsed = replay ? parseReplay(replay.data) : null;
   if (!parsed) return notFound();
-  return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(g.clip.ownerId) }, { headers: noStore });
+  // Only the chat its owner shows in recordings (lib/chatShowRules).
+  const [sound, show] = await Promise.all([replaySoundModeOf(g.clip.ownerId), recChatOf(g.clip.ownerId)]);
+  filterChatKinds(parsed.frames as unknown[], show);
+  return NextResponse.json({ ...parsed, sound }, { headers: noStore });
 }

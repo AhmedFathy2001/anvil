@@ -18,6 +18,9 @@ export const dynamic = 'force-dynamic';
  *
  * POST /api/reel/config { session: boolean } — Start or Stop in Reel's panel (or its REC box): Record
  * session follows, so /settings and the panel agree.
+ *
+ * POST /api/reel/config { liveClanChat: true } — Reel's old "Clan chat on public live" switch, sent once by
+ * a Reel that had it on: clan chat on live streams turns on here, unless the person has set it on /settings.
  */
 export async function GET(request: Request) {
   acceptPluginClients(request, REEL_ONLY);
@@ -39,7 +42,13 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const rl = await rateLimit(request, `plugin-rec:${user.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
-  const body = (await request.json().catch(() => null)) as { session?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { session?: unknown; liveClanChat?: unknown } | null;
+  if (body?.liveClanChat === true) {
+    const prefs = await getNotifyPrefs(user.userId);
+    const clan = typeof prefs.clips.liveChat.clan === 'boolean' ? prefs.clips.liveChat.clan : true;
+    if (prefs.clips.liveChat.clan !== clan) await setNotifyPrefs(user.userId, { ...prefs, clips: { ...prefs.clips, liveChat: { ...prefs.clips.liveChat, clan } } });
+    return NextResponse.json({ ok: true, liveClanChat: clan });
+  }
   if (typeof body?.session !== 'boolean') return NextResponse.json({ error: 'session (boolean) required' }, { status: 400 });
   const prefs = await getNotifyPrefs(user.userId);
   if (prefs.clips.session !== body.session) await setNotifyPrefs(user.userId, { ...prefs, clips: { ...prefs.clips, session: body.session } });

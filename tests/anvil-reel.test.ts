@@ -159,7 +159,7 @@ test('a ticked Reel kind clips; an unticked one does not', () => {
 
 test("Reel's settings come from the person's Clips settings, and nothing for a character that isn't theirs", () => {
   const prefs = { ...CLIP_DEFAULTS, obs: true, perWindow: true, session: true };
-  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
+  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true, chat: { live: ['public', 'trade', 'game'], rec: ['public', 'clan', 'friends', 'gim', 'trade', 'game'] } });
   const other = reelConfig(prefs, false);
   assert.equal(other.replays || other.obs || other.session, false);
   assert.deepEqual(other.kinds, []);

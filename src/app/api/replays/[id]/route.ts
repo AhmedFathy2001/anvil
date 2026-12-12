@@ -6,7 +6,8 @@ import { publicClipFor } from '@/lib/clipFeed';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
 import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
-import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
+import { filterChatKinds } from '@/lib/chatShowRules';
+import { recChatOf, replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
   const parsed = parseReplay(replay.data);
   if (!parsed) return notFound();
-  return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(replay.userId) }, { headers: { 'Cache-Control': 'private, no-store' } });
+  // Only the chat its owner shows in recordings, as their switches stand now (lib/chatShowRules).
+  const [sound, show] = await Promise.all([replaySoundModeOf(replay.userId), recChatOf(replay.userId)]);
+  filterChatKinds(parsed.frames as unknown[], show);
+  return NextResponse.json({ ...parsed, sound }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 function notFound() {
