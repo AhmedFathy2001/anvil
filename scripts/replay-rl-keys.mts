@@ -6,8 +6,9 @@
  *
  *   npx tsx scripts/replay-rl-keys.mts > ../../Anvil.Reel/src/test/resources/site-rl-keys.json
  *
- * Every group reads as on and every hub plugin as installed; keys read by pattern (tag_<id>,
- * region_<id>, highlightcolor_<id>, ...) come from iterating what is stored, so they are not listed.
+ * Every group reads as on and every hub plugin as installed, once with nothing stored and once with every
+ * setting "true" (to reach keys read behind a switch); keys read by pattern from iterating what is stored
+ * (tag_<id>, region_<id>, highlightcolor_<id>, grounditems highlight_<id>, ...) are not listed.
  */
 import { readFileSync } from 'node:fs';
 import { parsePluginSettings } from '../src/lib/replay3d/overlays/parse';
@@ -24,8 +25,15 @@ Map.prototype.set = function (this: Map<unknown, unknown>, k: unknown, v: unknow
   }
   return set.call(this, k, v);
 };
+// Second pass: every setting not given reads as "true", so keys read only behind a switch (a style's lists
+// and colours once the style is on) are reached too.
+let truthy = false;
 Map.prototype.get = function (this: Map<unknown, unknown>, k: unknown) {
-  if (recording.has(this) && typeof k === 'string') read.add(k);
+  if (recording.has(this) && typeof k === 'string') {
+    read.add(k);
+    const v = get.call(this, k);
+    return v === undefined && truthy && k.includes('.') && !k.startsWith('runelite.') ? 'true' : v;
+  }
   return get.call(this, k);
 };
 Map.prototype.has = function (this: Map<unknown, unknown>, k: unknown) {
@@ -44,6 +52,12 @@ for (const p of HUBX_PLUGINS) input[`runelite.${p.enableKey}`] = 'true';
 for (const x of hubTs.matchAll(/hubOn\(m, '[^']+', '[a-z0-9-]+', '([a-z0-9]+)'/g)) input[`runelite.${x[1]}`] = 'true';
 input['runelite.externalPlugins'] = hub.join(',');
 parsePluginSettings(input);
+truthy = true;
+try {
+  parsePluginSettings(input);
+} catch {
+  // A parser that can't take "true" for some value: the first pass's keys stand.
+}
 Object.assign(Map.prototype, { get, has, set });
 
 const out: Record<string, string[]> = { $hub: hub };
