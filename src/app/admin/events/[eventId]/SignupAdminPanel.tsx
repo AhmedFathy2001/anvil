@@ -522,7 +522,7 @@ export default function SignupAdminPanel({
 
   return (
     <div className="space-y-6">
-      {/* What the event asks and charges is set in Settings, Joining & teams (it was edited here too).
+      {/* What the event asks and charges is set in Settings, Sign-ups (it was edited here too).
           This page is who signed up: the link to hand out, the pot so far, and the list. */}
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-card-border bg-card-bg px-5 py-4">
         <div className="min-w-0">
@@ -539,7 +539,7 @@ export default function SignupAdminPanel({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {event.signupsEnabled !== false && <CopyLinkButton path={`/events/${event.id}/signup`} label="Copy sign-up link" />}
           <ClanLink
-            href={`/admin/events/${event.id}/settings#tab-joining`}
+            href={`/admin/events/${event.id}/settings#tab-signups`}
             className="rounded-lg border border-card-border px-3 py-1.5 text-sm transition-colors hover:border-gold/40 hover:text-gold"
           >
             Fees, dates and the form →

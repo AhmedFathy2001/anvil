@@ -193,7 +193,7 @@ function copyFor(e: RunEventInput, next: NextStep, base: string): Omit<FlowStepC
     case 'dates':
       return {
         sentence:
-          'Set when it starts and ends under Settings, Schedule, so it opens by itself; the sign-up dates and fee are under Settings, Joining & teams.',
+          'Set when it starts and ends under Settings, Schedule, so it opens by itself; the sign-up dates and fee are under Settings, Sign-ups.',
         action,
         guideHref: '/guide/admin#launch',
       };
