@@ -4,6 +4,7 @@ import ClanLink from '@/components/ClanLink';
 import LivePlayer from '@/components/live/LivePlayer';
 import type { StreamState } from '@/lib/liveStream';
 import { isStreamKey } from '@/lib/liveStreamRules';
+import { isNameRef } from '@/lib/liveViewerRules';
 
 type Params = { params: Promise<{ key: string }> };
 
@@ -12,19 +13,26 @@ export const metadata: Metadata = { title: 'Live on Anvil', robots: { index: fal
 
 /**
  * A live stream (lib/liveStream): the streamer's game rebuilt from their plugin's scene data, their
- * delay behind. Who may watch is the stream's visibility (public, their clan, anyone with the link);
+ * delay behind. `key` is the stream's key, or for a public stream the streamer's name (/live/iron-tavi). Who may watch is the stream's visibility (public, their clan, anyone with the link);
  * anyone else, a wrong key and a stream that never was all see the same page.
  */
 export default async function LivePage({ params }: Params) {
   const key = (await params).key;
   let state: StreamState | null = null;
-  if (isStreamKey(key)) {
+  let signedIn = false;
+  let clipCount = 0;
+  if (isStreamKey(key) || isNameRef(key)) {
     try {
-      const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
-      const stream = await streamByKey(key);
+      const [{ verifyUser }, { viewerIsClanInsider }, { mayWatch, streamByKey, streamByName, streamState }] = await Promise.all([import('@/lib/auth'), import('@/lib/clanInsider'), import('@/lib/liveStream')]);
+      // The key first (a 22-character key that is also a name is still the key); a name finds only a public stream.
+      const stream = (isStreamKey(key) ? await streamByKey(key) : null) ?? (isNameRef(key) ? await streamByName(key) : null);
       const viewer = await verifyUser().catch(() => null);
       const userId = viewer?.userId ?? null;
-      if (stream && (await mayWatch(stream, userId, viewerIsClanInsider))) state = await streamState(stream, { viewer: null, own: userId === stream.userId });
+      signedIn = userId != null;
+      if (stream && (await mayWatch(stream, userId, viewerIsClanInsider))) {
+        state = await streamState(stream, { viewer: null, own: userId === stream.userId });
+        clipCount = await (await import('@/lib/liveClips')).clipsFromStream(stream.id).catch(() => 0);
+      }
     } catch (e) {
       console.error('[live] page', e);
     }
@@ -40,5 +48,5 @@ export default async function LivePage({ params }: Params) {
       </main>
     );
   }
-  return <LivePlayer initial={state} />;
+  return <LivePlayer initial={state} signedIn={signedIn} clipCount={clipCount} />;
 }

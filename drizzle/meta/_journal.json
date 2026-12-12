@@ -2052,6 +2052,13 @@
       "when": 1797014400000,
       "tag": "0364_clip_renders",
       "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "7",
+      "when": 1797014500000,
+      "tag": "0365_live_viewer",
+      "breakpoints": true
     }
   ]
 }

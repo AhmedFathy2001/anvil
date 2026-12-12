@@ -6681,12 +6681,25 @@ export const clips = pgTable('clips', {
   /** Its video was expired to bring its owner back under their storage; the card and any replay stay. */
   videoExpiredAt: timestamp('video_expired_at', { withTimezone: true }),
   /**
-   * drizzle/0362. Which video its Discord post carries: 'obs' (the member's own upload) or 'render' (no
+   * drizzle/0364. Which video its Discord post carries: 'obs' (the member's own upload) or 'render' (no
    * OBS clip came in time: the embed posted alone, the replay video attached by an edit, lib/clipRenders).
    * Null: posted before this existed (an OBS clip), or not posted.
    */
   postVia: text('post_via'),
+  // drizzle/0365. Clips cut from a live stream (lib/liveClips): the streamer owns them (user_id); the
+  // viewer who pressed Clip this is credited here and sees it on their own clip board, never edits it.
+  /** The viewer who clipped it off the streamer's live stream; null for any other clip (or they left). */
+  clippedBy: integer('clipped_by').references(() => users.id, { onDelete: 'set null' }),
+  /** The stream it was cut from. */
+  streamId: integer('stream_id').references((): AnyPgColumn => replayStreams.id, { onDelete: 'set null' }),
+  /** Its short address, /clip/<code> (lib/liveViewerRules isShareCode). */
+  shareCode: text('share_code'),
+  /** Who may watch it: 'public' | 'clan' | 'link' (its stream's, lib/liveViewerRules clipRights); null: the older clip rules. */
+  visibility: text('visibility'),
 }, (t) => [
+  uniqueIndex('clips_share_code_unique').on(t.shareCode).where(sql`${t.shareCode} is not null`),
+  index('clips_clipped_by_idx').on(t.clippedBy, t.createdAt).where(sql`${t.clippedBy} is not null`),
+  index('clips_stream_idx').on(t.streamId, t.createdAt).where(sql`${t.streamId} is not null`),
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
   index('clips_user_file_idx').on(t.userId, t.fileHash),
@@ -6946,6 +6959,43 @@ export const replayStreamBatches = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.seq] }), index('replay_stream_batches_span_idx').on(t.streamId, t.fromMs)],
+);
+
+/**
+ * A live stream's chat (lib/streamChat, drizzle/0365): what viewers said beside the picture. A mod's
+ * delete keeps the row (deleted_at) but stops it being served. Goes with the stream's row (30 days).
+ */
+export const replayStreamChat = pgTable(
+  'replay_stream_chat',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Their name when they said it (cleaned like the line). */
+    name: text('name').notNull(),
+    body: text('body').notNull(),
+    /** Said by the streamer or one of their mods. */
+    fromMod: boolean('from_mod').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: integer('deleted_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('replay_stream_chat_stream_idx').on(t.streamId, t.id)],
+);
+
+/** Who may not talk in a streamer's chats (every stream of theirs): a 'timeout' until `until`, or a 'ban'. */
+export const replayStreamChatBans = pgTable(
+  'replay_stream_chat_bans',
+  {
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 'timeout' | 'ban'. */
+    kind: text('kind').notNull().default('ban'),
+    until: timestamp('until', { withTimezone: true }),
+    byUserId: integer('by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamerId, t.userId] })],
 );
 
 /** Who is watching a stream now: one row a browser (a random id it keeps), seen within LIVE_VIEWER_TTL_MS. */

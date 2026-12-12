@@ -183,8 +183,11 @@ export default function Replay3DViewer({
   retries = 0,
   onFailed,
   hide,
+  cameraKey = true,
 }: {
   id: number;
+  /** C takes the camera back to the player's while it is steered; false where the page's own C means something else (the live page's Clip this). */
+  cameraKey?: boolean;
   /** Interfaces not to draw, chosen by the page around a bare view (a live stream's viewer). */
   hide?: ReadonlySet<number>;
   /** Where to load the replay from instead of /api/replays/:id (a stretch of a recorded session). */
@@ -341,7 +344,7 @@ export default function Replay3DViewer({
   // C goes back to the player's camera while it is steered (wherever focus is, but not while typing).
   // Caught first, so a page's own C (the studio's next shot) applies only when there is no way back to offer.
   useEffect(() => {
-    if (!steered || idle) return;
+    if (!steered || idle || !cameraKey) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'c' && e.key !== 'C') return;
       const el = e.target as HTMLElement | null;
@@ -352,7 +355,7 @@ export default function Replay3DViewer({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [steered, idle, playerCamera]);
+  }, [steered, idle, playerCamera, cameraKey]);
 
   useEffect(() => {
     const abort = new AbortController();

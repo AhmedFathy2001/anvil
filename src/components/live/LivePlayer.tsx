@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
@@ -34,6 +34,30 @@ import type { StreamFeed, StreamState } from '@/lib/liveStream';
 import { delayLabel, type FeedCursor } from '@/lib/liveStreamRules';
 import type { Replay3D } from '@/lib/replay3d';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
+import { getSoundPrefs, setSoundPrefs } from '@/lib/replay3d/audio/prefs';
+import { replayDeaths } from '@/lib/studio/deaths';
+import { replayEvents } from '@/lib/studio/events';
+import {
+  LIVE_CAMERA_LABELS,
+  LIVE_CAMERAS,
+  LIVE_CLIP_DEFAULT,
+  LIVE_CLIP_LENGTHS,
+  LIVE_SHORTCUTS,
+  LIVE_STEP_MS,
+  followChoices,
+  liveKeyAction,
+  liveMoments,
+  momentAt,
+  nextCamera,
+  nextFollow,
+  stepMoment,
+  type FollowChoice,
+  type LiveCamera,
+  type LiveClipLength,
+  type LiveMoment,
+} from '@/lib/liveViewerRules';
+
+import LiveRail, { Diamond } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
 function viewerId(): string {
@@ -101,8 +125,35 @@ type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean;
 const LIVE_WARM_EVERY_MS = 15_000;
 
 /** `onBack`: where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
-export default function LivePlayer({ initial, onBack }: { initial: StreamState; onBack?: () => void }) {
+export default function LivePlayer({
+  initial,
+  onBack,
+  signedIn = false,
+  clipCount: initialClips = 0,
+}: {
+  initial: StreamState;
+  onBack?: () => void;
+  /** Signed in: Clip this and chat work (signed out, they say to sign in). */
+  signedIn?: boolean;
+  /** Clips already cut from this stream (the rail's foot line). */
+  clipCount?: number;
+}) {
   const key = initial.key;
+  const [camera, setCamera] = useState<LiveCamera>('theirs');
+  const [followKey, setFollowKey] = useState<string | null>(null);
+  const [followOpen, setFollowOpen] = useState(false);
+  const [follows, setFollows] = useState<FollowChoice[]>([]);
+  const [hasTheirs, setHasTheirs] = useState(true);
+  const [theatre, setTheatre] = useState(false);
+  const [full, setFull] = useState(false);
+  const [help, setHelp] = useState(false);
+  // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
+  // PiP API (Firefox) or canvas capture don't get the button.
+  const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
+  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number }>({ list: [], firstMs: 0, newestMs: 0 });
+  const [toast, setToast] = useState<ClipToast | null>(null);
+  const [clipCount, setClipCount] = useState(initialClips);
+  const [chatOut, setChatOut] = useState(false);
   const [slots, setSlots] = useState<[Slot | null, Slot | null]>([null, null]);
   const [active, setActive] = useState(0);
   /** Interfaces this viewer chose not to see. */
@@ -141,6 +192,8 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
     prevNow: 0,
     prevHead: 0,
     debt: 0,
+    /** The camera preset and who it follows, put back on each new scene. */
+    cam: { camera: 'theirs' as LiveCamera, followKey: null as string | null },
   });
 
   const mount = useCallback((data: LooseReplay) => {
@@ -295,6 +348,8 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
       setActive(slot);
       s.mounting = false;
       s.started = false;
+      setHasTheirs(!!scene.cam.recorded);
+      applyCamera(scene, st.current.cam.camera, st.current.cam.followKey);
       void pump();
     },
     [pump],
@@ -450,14 +505,199 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
     if (!s.userPaused) scene.playback.play();
   };
 
+  // ── Camera: Follow, Their camera, Free; who is followed ──────────────────────────────────────
+  const pickCamera = useCallback((c: LiveCamera, who?: string | null) => {
+    const scene = st.current.scenes[st.current.active];
+    const target = who === undefined ? st.current.cam.followKey : who;
+    st.current.cam = { camera: c, followKey: target };
+    setCamera(c);
+    if (who !== undefined) setFollowKey(who);
+    if (scene) applyCamera(scene, c, target);
+  }, []);
+  const followIndex = (i: number) => {
+    const c = follows[i];
+    if (c) pickCamera('follow', c.key);
+  };
+
+  // ── Moments and the follow list, from what is held (every 1.5 s, cheap: ~200 ticks) ─────────
+  useEffect(() => {
+    const t = setInterval(() => {
+      const s = st.current;
+      const held = s.held;
+      const scene = s.scenes[s.active];
+      if (!held?.frames.length || document.hidden) return;
+      const frames = held.frames as unknown[][];
+      const npcName = (npc: number) => {
+        try {
+          return scene?.cache.npcTypes.load(npc).name ?? null;
+        } catch {
+          return null;
+        }
+      };
+      const events = replayEvents(frames, { npcName, countOpening: false });
+      setMoments({ list: liveMoments(frames, events), firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]) });
+      const deaths = replayDeaths(frames, { npcName, countOpening: false });
+      const names = new Map<string, string>();
+      const dead = new Set<string>();
+      const recent = Number(frames[frames.length - 1][0]) - 20_000;
+      for (const d of deaths) {
+        if (d.key && d.name && d.npcId === -1) names.set(d.key, d.name);
+        if (d.key && Number(frames[d.tick]?.[0]) >= recent) dead.add(d.key);
+      }
+      const next = followChoices(frames, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
+      setFollows((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+    }, 1_500);
+    return () => clearInterval(t);
+  }, [initial.rsn]);
+
+  // ── Seeking ───────────────────────────────────────────────────────────────────────────────────
+  const seekMs = useCallback((ms: number) => {
+    const s = st.current;
+    const scene = s.scenes[s.active];
+    if (!scene || !scene.replay.frames.length) return;
+    const frames = scene.replay.frames;
+    const first = frames[0][0] as number;
+    const newest = frames[frames.length - 1][0] as number;
+    const at = Math.max(first, Math.min(newest, ms));
+    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.stallAt = 0;
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    if (!s.userPaused) scene.playback.play();
+  }, []);
+  const here = () => {
+    const scene = st.current.scenes[st.current.active];
+    return scene && scene.replay.frames.length ? playheadOf(scene) : null;
+  };
+  const step = (delta: number) => {
+    const at = here();
+    if (at != null) seekMs(at + delta);
+  };
+  const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+
+  // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
+  const clipBusy = useRef(false);
+  const clipThis = async () => {
+    if (!signedIn) {
+      setToast({ kind: 'signin' });
+      return;
+    }
+    const at = here();
+    if (at == null || clipBusy.current) return;
+    clipBusy.current = true;
+    try {
+      const r = await clanFetch(`/api/live/${key}/clip`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ at, length: LIVE_CLIP_DEFAULT }) }).catch(() => null);
+      const j = r ? ((await r.json().catch(() => null)) as { clip?: ClipMade; error?: string } | null) : null;
+      if (j?.clip) {
+        setToast({ kind: 'made', clip: j.clip, length: LIVE_CLIP_DEFAULT });
+        setClipCount((n) => n + 1);
+      } else setToast({ kind: 'error', error: j?.error ?? 'Could not clip that. Try again.' });
+    } finally {
+      clipBusy.current = false;
+    }
+  };
+
+  // ── Theatre, full screen, picture in picture ─────────────────────────────────────────────────
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === root.current);
+    document.addEventListener('fullscreenchange', on);
+    // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
+    // PiP API (Firefox) or canvas capture don't get the button.
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
+  const toggleFull = () => {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    else void root.current?.requestFullscreen().catch(() => undefined);
+  };
+  const pipVideo = useRef<HTMLVideoElement>(null);
+  const togglePip = async () => {
+    const v = pipVideo.current;
+    if (!v || !pipOk) return;
+    if (document.pictureInPictureElement) {
+      await document.exitPictureInPicture().catch(() => undefined);
+      return;
+    }
+    const canvas = root.current?.querySelector<HTMLCanvasElement>(`[data-slot="${st.current.active}"] canvas`);
+    if (!canvas) return;
+    v.srcObject = canvas.captureStream(30);
+    await v.play().catch(() => undefined);
+    await v.requestPictureInPicture().catch(() => undefined);
+  };
+  const popOut = () => {
+    const w = window.open(`/live/${key}/chat`, `anvil-live-chat-${key}`, 'popup,width=380,height=640');
+    if (w) setChatOut(true);
+  };
+
+  // ── Keys (wait while typing; the stage keeps its own arrows while it has focus) ───────────────
+  const keysRef = useRef<(e: KeyboardEvent) => void>(() => undefined);
+  const onKeys = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    if (e.defaultPrevented || (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable))) return;
+    const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
+    const a = liveKeyAction(digit ?? e.key, { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey });
+    if (!a) return;
+    if (a.kind === 'seek' && el?.tagName === 'CANVAS') return;
+    e.preventDefault();
+    switch (a.kind) {
+      case 'play':
+        return togglePlay();
+      case 'seek':
+        return step(a.deltaMs);
+      case 'live':
+        return goLive();
+      case 'moment': {
+        const at = here();
+        const m = at != null ? stepMoment(moments.list, at, a.dir) : null;
+        return m ? toMoment(m) : undefined;
+      }
+      case 'clip':
+        return void clipThis();
+      case 'fullscreen':
+        return toggleFull();
+      case 'theatre':
+        return setTheatre((t) => !t);
+      case 'pip':
+        return void togglePip();
+      case 'mute':
+        return setSoundPrefs({ muted: !getSoundPrefs().muted });
+      case 'camera':
+        return a.camera === 'theirs' && !hasTheirs ? undefined : pickCamera(a.camera);
+      case 'nextCamera':
+        return pickCamera(nextCamera(camera, hasTheirs));
+      case 'follow':
+        return followIndex(a.index);
+      case 'nextFollow': {
+        const k = nextFollow(follows, followKey ?? follows[0]?.key ?? null);
+        return k ? pickCamera('follow', k) : undefined;
+      }
+      case 'popout':
+        return popOut();
+      case 'help':
+        return setHelp((h) => !h);
+    }
+  };
+  useEffect(() => {
+    keysRef.current = onKeys;
+  });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keysRef.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
   const started = new Date(initial.startedAt);
   // Stopped: the picture plays out what it holds first.
   const ended = ui.done || (over && !slots[0] && !slots[1]);
   const delay = delayLabel(Math.round(initial.delayMs / 1000));
 
+  const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
+  const showRail = !theatre && !full;
+  const cameraBar = <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />;
+
   return (
-    <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player">
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2">
+    <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
+      {/* Hidden: the stage's picture, streamed in for picture in picture. */}
+      <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
+      <header className={`flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -472,9 +712,6 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
         <span aria-hidden className="h-5 w-px bg-card-border" />
         <h1 className="min-w-0 truncate text-sm font-semibold">{initial.rsn}</h1>
         <BetaTag />
-        <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold lg:inline" title="Ask for a RuneLite plugin to show in replays and streams">
-          Request a plugin
-        </ClanLink>
         {!ended && live ? (
           <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red" data-testid="live-pill">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />
@@ -488,96 +725,204 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
         <span className="hidden text-xs text-text-muted sm:inline" data-testid="live-delay">
           {delay}
         </span>
+        <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold xl:inline" title="Ask for a RuneLite plugin to show in replays and streams">
+          Request a plugin
+        </ClanLink>
         <span className="ml-auto text-xs tabular-nums text-text-muted" data-testid="live-viewers">
           {viewers === 1 ? '1 watching' : `${viewers} watching`}
         </span>
         <SoundControls heardDefault={ownerHeard} />
         <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} />
+        <span aria-hidden className="mx-1 h-5 w-px bg-card-border max-sm:hidden" />
+        <span className="flex items-center gap-1.5 max-sm:hidden">
+          <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
+            <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+              <path d="M3 6h18v12H3zm2 2v8h14V8z" />
+            </svg>
+          </SquareBtn>
+          {pipOk && (
+            <SquareBtn label="Picture in picture (P)" onClick={() => void togglePip()} testid="live-pip">
+              <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+                <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
+              </svg>
+            </SquareBtn>
+          )}
+          <SquareBtn label="Full screen (F)" on={full} onClick={toggleFull} testid="live-full">
+            <Icon name={full ? 'exitFullscreen' : 'fullscreen'} size={15} />
+          </SquareBtn>
+          <SquareBtn label="Keyboard shortcuts (?)" on={help} onClick={() => setHelp((h) => !h)} testid="live-keys">
+            <Icon name="keyboard" size={15} />
+          </SquareBtn>
+        </span>
       </header>
 
-      <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
-        {slots.map((w, i) =>
-          w ? (
-            <div key={w.n} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-              {/* The next scene (where they went) is built behind the one playing, a slice at a time, and
-                  shares its game data and kept maps (a room come back to is not built again). */}
-              <Replay3DViewer
-                id={0}
-                data={w.data}
-                fixture={false}
-                bare
-                autoplay={false}
-                idle={i !== active}
-                shareKey={`live:${key}`}
-                onScene={i === 0 ? onScene0 : onScene1}
-                hide={hideSet}
-              />
-            </div>
-          ) : null,
-        )}
-        {ended && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center" data-testid="live-over">
-            <p className="text-sm font-semibold text-white">{initial.rsn}&rsquo;s stream has ended.</p>
-            <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {sessionId != null && (
-                <ClanLink href={`/replay/session/${sessionId}`} className="rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20">
-                  Watch your recording
-                </ClanLink>
-              )}
-              <ClanLink href="/live" className="rounded border border-card-border px-3 py-1.5 text-xs font-semibold text-white/80 hover:border-gold/50 hover:text-gold">
-                Who else is live
-              </ClanLink>
-            </div>
-          </div>
-        )}
-        {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
-          <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
-            {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
-          </div>
-        )}
-      </main>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
+            {slots.map((w, i) =>
+              w ? (
+                <div key={w.n} data-slot={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
+                  {/* The next scene (where they went) is built behind the one playing, a slice at a time, and
+                      shares its game data and kept maps (a room come back to is not built again). */}
+                  <Replay3DViewer
+                    id={0}
+                    data={w.data}
+                    fixture={false}
+                    bare
+                    autoplay={false}
+                    idle={i !== active}
+                    shareKey={`live:${key}`}
+                    onScene={i === 0 ? onScene0 : onScene1}
+                    hide={hideSet}
+                    cameraKey={false}
+                  />
+                </div>
+              ) : null,
+            )}
+            {!ended && (slots[0] || slots[1]) && (
+              <div className="absolute left-3 top-3 z-10 flex flex-wrap items-start gap-2">
+                {theatre || full ? (
+                  chatOut && (
+                    <span className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/80">
+                      <Icon name="link" size={13} />
+                      Chat is in its own window
+                    </span>
+                  )
+                ) : (
+                  <>
+                    {cameraBar}
+                    <FollowMenu
+                      open={followOpen}
+                      setOpen={setFollowOpen}
+                      list={follows}
+                      current={camera === 'follow' ? following : null}
+                      onPick={(k) => {
+                        pickCamera('follow', k);
+                        setFollowOpen(false);
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+            )}
+            {toast && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
+            {help && <LiveShortcuts onClose={() => setHelp(false)} />}
+            {ended && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center" data-testid="live-over">
+                <p className="text-sm font-semibold text-white">{initial.rsn}&rsquo;s stream has ended.</p>
+                <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {sessionId != null && (
+                    <ClanLink href={`/replay/session/${sessionId}`} className="rounded border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20">
+                      Watch your recording
+                    </ClanLink>
+                  )}
+                  <ClanLink href="/live" className="rounded border border-card-border px-3 py-1.5 text-xs font-semibold text-white/80 hover:border-gold/50 hover:text-gold">
+                    Who else is live
+                  </ClanLink>
+                </div>
+              </div>
+            )}
+            {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
+              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
+                {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
+              </div>
+            )}
+          </main>
 
-      {!ended && (slots[0] || slots[1]) && (
-        <footer className="flex h-11 shrink-0 items-center gap-3 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
-          <button
-            type="button"
-            onClick={togglePlay}
-            className="inline-flex h-7 w-7 items-center justify-center rounded border border-card-border text-white/80 hover:border-gold hover:text-gold"
-            aria-label={ui.playing ? 'Pause' : 'Play'}
-          >
-            <Icon name={ui.playing ? 'pause' : 'play'} size={13} />
-          </button>
-          <div
-            ref={bar}
-            role="slider"
-            aria-label="Position in the last two minutes"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={0}
-            tabIndex={0}
-            className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-white/10"
-            onPointerDown={(e) => {
-              e.currentTarget.setPointerCapture(e.pointerId);
-              seekTo(e.clientX);
-            }}
-            onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
-          >
-            <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
-          </div>
-          {ui.behind ? (
-            <button type="button" onClick={goLive} className="rounded border border-gold/50 bg-gold/10 px-2.5 py-1 text-xs font-semibold text-gold hover:bg-gold/20" data-testid="live-go">
-              Go to live
-            </button>
-          ) : (
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-red">Live</span>
+          {!ended && (slots[0] || slots[1]) && (
+            <footer className="flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-card-border text-white/80 hover:border-gold hover:text-gold"
+                aria-label={ui.playing ? 'Pause' : 'Play'}
+              >
+                <Icon name={ui.playing ? 'pause' : 'play'} size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => step(-LIVE_STEP_MS)}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold hover:text-gold"
+                aria-label="Back 10 seconds"
+                title="Back 10 s (left arrow)"
+                data-testid="live-back10"
+              >
+                <BackTen />
+                10 s
+              </button>
+              <div
+                ref={bar}
+                role="slider"
+                aria-label="Position in the last two minutes"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={0}
+                tabIndex={0}
+                className="relative mx-1 h-1.5 flex-1 cursor-pointer rounded-full bg-white/10"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  seekTo(e.clientX);
+                }}
+                onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
+              >
+                <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
+                {moments.list.map((m) => {
+                  const at = momentAt(m.ms, moments.firstMs, moments.newestMs);
+                  return at == null ? null : (
+                    <button
+                      key={`${m.kind}:${m.ms}:${m.label}`}
+                      type="button"
+                      title={m.label}
+                      aria-label={m.label}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => toMoment(m)}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-[calc(50%+9px)] p-1"
+                      style={{ left: `${at * 100}%` }}
+                      data-testid="live-moment"
+                    >
+                      <Diamond kind={m.kind} size={8} />
+                    </button>
+                  );
+                })}
+              </div>
+              {ui.behind ? (
+                <button type="button" onClick={goLive} className="rounded-md border border-gold/50 bg-gold/10 px-2.5 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20" data-testid="live-go">
+                  Go to live
+                </button>
+              ) : (
+                <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-accent-red">
+                  <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-gold" />
+                  Live
+                </span>
+              )}
+              {ui.behind && <span className="hidden text-xs tabular-nums text-text-muted sm:inline">{ui.behindS} s behind</span>}
+              <button
+                type="button"
+                onClick={() => void clipThis()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-gold px-3 text-xs font-semibold text-brown-dark hover:bg-gold-light"
+                title="Clip the last 30 s (C)"
+                data-testid="live-clip"
+              >
+                <Icon name="scissors" size={13} />
+                Clip this
+              </button>
+              {theatre || full ? (
+                <span className="max-lg:hidden">{cameraBar}</span>
+              ) : (
+                <span className="max-md:hidden">
+                  <HideChips value={hideChoices} onChange={setHideChoices} />
+                </span>
+              )}
+            </footer>
           )}
-          {ui.behind && <span className="hidden text-xs tabular-nums text-text-muted sm:inline">{ui.behindS} s behind</span>}
-          <span className="max-md:hidden">
-            <HideChips value={hideChoices} onChange={setHideChoices} />
-          </span>
-        </footer>
-      )}
+        </div>
+        {showRail && (
+          <div className="hidden w-[330px] shrink-0 lg:block">
+            <LiveRail streamKey={key} moments={moments.list} newestMs={moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -605,5 +950,258 @@ function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => Viewe
         return s && s.replay.frames.length ? playheadOf(s) : null;
       }}
     />
+  );
+}
+
+const noSubscribe = () => () => undefined;
+const pipSupported = () => !!document.pictureInPictureEnabled && typeof HTMLCanvasElement.prototype.captureStream === 'function';
+
+/** Puts a scene's camera where the preset says: the streamer's own view, orbiting behind someone, or left where it is. */
+function applyCamera(scene: ViewerScene, camera: LiveCamera, followKey: string | null) {
+  if (camera === 'theirs' && scene.cam.recorded) {
+    scene.cam.reset();
+    scene.follow(scene.me);
+    scene.cam.useRecorded();
+    return;
+  }
+  scene.cam.free = true;
+  if (camera === 'free') {
+    scene.follow(null);
+    return;
+  }
+  scene.cam.reset();
+  scene.follow(followKey ?? scene.me);
+}
+
+function SquareBtn({ label, on = false, onClick, children, testid }: { label: string; on?: boolean; onClick: () => void; children: React.ReactNode; testid?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={label}
+      aria-label={label}
+      aria-pressed={on}
+      data-testid={testid}
+      className={`inline-flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${on ? 'border-gold/60 text-gold' : 'border-card-border text-text-muted hover:border-gold/50 hover:text-gold'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function BackTen() {
+  return (
+    <svg viewBox="0 0 24 24" width={14} height={14} fill="currentColor" aria-hidden>
+      <path d="M12 4a8 8 0 1 1-7.9 9.3l2-.3A6 6 0 1 0 12 6v3L7 5l5-4z" />
+    </svg>
+  );
+}
+
+function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheirs: boolean; onPick: (c: LiveCamera) => void }) {
+  return (
+    <span className="inline-flex h-8 overflow-hidden rounded-md border border-card-border bg-black/70 text-xs" role="group" aria-label="Camera" data-testid="live-cameras">
+      {LIVE_CAMERAS.map((c, i) => {
+        const disabled = c === 'theirs' && !hasTheirs;
+        return (
+          <button
+            key={c}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(c)}
+            title={`${LIVE_CAMERA_LABELS[c]} (${i + 1})${disabled ? ': this stream recorded no camera' : ''}`}
+            aria-pressed={camera === c}
+            className={`px-3 transition-colors disabled:opacity-40 ${i ? 'border-l border-card-border' : ''} ${camera === c ? 'bg-gold/15 text-gold' : 'text-white/75 hover:text-gold'}`}
+          >
+            {LIVE_CAMERA_LABELS[c]}
+          </button>
+        );
+      })}
+    </span>
+  );
+}
+
+/** "Following Iron Tavi": the Who to follow menu (keys 1 to 9 with shift, Tab for the next). A custom menu, never a native select. */
+function FollowMenu({
+  open,
+  setOpen,
+  list,
+  current,
+  onPick,
+}: {
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  list: readonly FollowChoice[];
+  current: FollowChoice | null;
+  onPick: (key: string) => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [open, setOpen]);
+  if (!list.length) return null;
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/60 hover:border-gold/50"
+        data-testid="live-follow"
+      >
+        {current ? 'Following' : 'Follow someone'}
+        {current && <span className="font-semibold text-foreground">{current.name}</span>}
+        <Icon name="chevronDown" size={13} />
+      </button>
+      {open && (
+        <div role="menu" className="absolute left-0 top-9 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl" data-testid="live-follow-menu">
+          <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to follow</p>
+          {list.map((c, i) => (
+            <button
+              key={c.key}
+              type="button"
+              role="menuitem"
+              onClick={() => onPick(c.key)}
+              className={`flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left text-[13px] hover:bg-white/[0.05] ${current?.key === c.key ? 'bg-gold/[0.08]' : ''} ${c.dead ? 'opacity-50' : ''}`}
+            >
+              <kbd className="inline-flex h-5 w-5 items-center justify-center rounded border border-card-border font-mono text-[10px] text-text-muted">{i + 1}</kbd>
+              <span className="min-w-0 flex-1 truncate">{c.name}</span>
+              <span className={`text-[11px] ${c.dead ? 'text-accent-red' : 'text-gold/80'}`}>{c.dead ? 'Dead' : c.role}</span>
+            </button>
+          ))}
+          <div className="mt-1 flex items-center gap-2.5 border-t border-card-border px-2 pb-1 pt-2 text-[13px] text-text-muted">
+            <kbd className="rounded border border-card-border px-1.5 font-mono text-[10px]">Tab</kbd>
+            Next player
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface ClipMade {
+  id: number;
+  code: string;
+  path: string;
+  lengthS: number;
+  at: string;
+}
+type ClipToast = { kind: 'made'; clip: ClipMade; length: LiveClipLength; busy?: boolean; error?: string; copied?: boolean } | { kind: 'error'; error: string } | { kind: 'signin' };
+
+/** "Clipped the last 30 s": widen it to 45 or 60 s, copy its short link. */
+function ClipToastCard({ toast, rsn, onClose, onChange }: { toast: ClipToast; rsn: string; onClose: () => void; onChange: (t: ClipToast) => void }) {
+  const shell = 'absolute bottom-3 right-3 z-20 w-[330px] rounded-xl border border-card-border bg-card-bg p-3.5 shadow-2xl';
+  if (toast.kind !== 'made') {
+    return (
+      <div className={shell} role="status" data-testid="live-clip-toast">
+        <div className="flex items-start gap-3">
+          <p className="flex-1 text-[13px] text-foreground">
+            {toast.kind === 'signin' ? (
+              <>
+                <ClanLink href={`/login?return=${encodeURIComponent(typeof location !== 'undefined' ? location.pathname : '/live')}`} className="text-gold hover:underline">
+                  Sign in
+                </ClanLink>{' '}
+                to clip this stream.
+              </>
+            ) : (
+              toast.error
+            )}
+          </p>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-text-muted hover:text-foreground">
+            <Icon name="cross" size={13} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+  const url = `${typeof location !== 'undefined' ? location.origin : ''}${toast.clip.path}`;
+  const relength = async (len: LiveClipLength) => {
+    if (len === toast.length || toast.busy) return;
+    onChange({ ...toast, busy: true, error: undefined });
+    const r = await clanFetch(`/api/clips/code/${toast.clip.code}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ length: len }) }).catch(() => null);
+    const j = r ? ((await r.json().catch(() => null)) as { clip?: ClipMade; error?: string } | null) : null;
+    onChange(j?.clip ? { ...toast, clip: j.clip, length: len, busy: false } : { ...toast, busy: false, error: j?.error ?? 'Could not change it.' });
+  };
+  return (
+    <div className={shell} role="status" data-testid="live-clip-toast">
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex h-6 w-6 items-center justify-center rounded border border-accent-green/50 text-accent-green">
+          <Icon name="check" size={14} />
+        </span>
+        <p className="flex-1 text-sm font-semibold">Clipped the last {toast.length} s</p>
+        <button type="button" onClick={onClose} aria-label="Close" className="text-text-muted hover:text-foreground">
+          <Icon name="cross" size={13} />
+        </button>
+      </div>
+      <div className="mt-3 flex items-center gap-2 text-xs text-text-muted">
+        Length
+        <span className="inline-flex overflow-hidden rounded-md border border-card-border" role="group" aria-label="Clip length">
+          {LIVE_CLIP_LENGTHS.map((len, i) => (
+            <button
+              key={len}
+              type="button"
+              disabled={toast.busy}
+              onClick={() => void relength(len)}
+              aria-pressed={toast.length === len}
+              className={`px-2.5 py-1 ${i ? 'border-l border-card-border' : ''} ${toast.length === len ? 'bg-gold/15 text-gold' : 'text-foreground/80 hover:text-gold'}`}
+            >
+              {len} s
+            </button>
+          ))}
+        </span>
+        <span className="ml-auto tabular-nums">{toast.clip.at}</span>
+      </div>
+      <div className="mt-3 flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate rounded-md border border-card-border bg-black/30 px-2.5 py-1.5 font-mono text-[11px] text-foreground/85" data-testid="live-clip-link">
+          {url.replace(/^https?:\/\//, '')}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(url).then(() => onChange({ ...toast, copied: true }));
+          }}
+          className="inline-flex items-center gap-1.5 rounded-md border border-gold/50 px-2.5 py-1.5 text-xs font-semibold text-gold hover:bg-gold/10"
+        >
+          <Icon name="link" size={12} />
+          {toast.copied ? 'Copied' : 'Copy link'}
+        </button>
+      </div>
+      {toast.error && <p className="mt-2 text-xs text-accent-red">{toast.error}</p>}
+      <p className="mt-2.5 text-[11px] leading-relaxed text-text-muted">
+        {rsn} and their mods can trim or edit it. The link plays the clip, not the live stream.{' '}
+        <ClanLink href="/replays#clipped" className="text-gold/80 hover:underline">
+          Your clips
+        </ClanLink>
+      </p>
+    </div>
+  );
+}
+
+/** The ? list: the studio's Keyboard dialog look (components/studio/Shortcuts), the live page's keys. */
+function LiveShortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-xl border border-card-border bg-card-bg p-5 shadow-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Keyboard shortcuts" data-testid="live-shortcuts">
+        <div className="mb-3 flex items-center gap-3">
+          <h2 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-text-muted">Keyboard</h2>
+          <button type="button" aria-label="Close" className="ml-auto text-text-muted hover:text-foreground" onClick={onClose}>
+            <Icon name="cross" size={14} />
+          </button>
+        </div>
+        <dl className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+          {LIVE_SHORTCUTS.map(([k, v]) => (
+            <div key={k} className="grid grid-cols-[6.5rem_1fr] items-center border-b border-card-border/60 py-2 text-[13px]">
+              <dt>
+                <kbd className="rounded border border-card-border bg-black/30 px-1.5 py-0.5 font-mono text-[11px] text-gold">{k}</kbd>
+              </dt>
+              <dd className="text-foreground/85">{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="mt-3 text-[11px] text-text-muted">On the stage: drag to turn, scroll to zoom, double-click someone to follow them. Keys wait while you type in chat.</p>
+      </div>
+    </div>
   );
 }
