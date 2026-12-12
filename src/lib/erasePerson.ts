@@ -33,7 +33,7 @@
 //
 // It never calls the payment provider, Discord, or any streaming service.
 
-import { and, eq, inArray, isNull, ne, or, sql, type SQL, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL, notInArray } from 'drizzle-orm';
 
 import { db } from '@/db';
 import {
@@ -61,6 +61,8 @@ import {
   users,
   clips,
   replayProblemReports,
+  replaySessionChunks,
+  replaySessions,
 } from '@/db/schema';
 import { storedDiscordLink } from '@/lib/discordRoleSafety';
 import { log } from '@/lib/logger';
@@ -200,6 +202,14 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
   for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(or(eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined))) clipKeys.push(...clipVideoKeys(c));
   // Screenshots sent with their "Something looks wrong" replay reports (lib/replayProblems): same private bucket.
   for (const r of await tx.select({ k: replayProblemReports.shotKey }).from(replayProblemReports).where(eq(replayProblemReports.userId, userId))) if (r.k) clipKeys.push(r.k);
+  // Their recorded sessions' tape (lib/replayTape): the same private bucket, the keys their chunk rows name.
+  // By login and by character, as the list deletes the sessions (lib/personData replay_sessions).
+  for (const r of await tx
+    .select({ k: replaySessionChunks.dataKey })
+    .from(replaySessionChunks)
+    .innerJoin(replaySessions, eq(replaySessions.id, replaySessionChunks.sessionId))
+    .where(and(isNotNull(replaySessionChunks.dataKey), or(eq(replaySessions.userId, userId), ids.account.length ? inArray(replaySessions.accountId, ids.account) : undefined))))
+    if (r.k) clipKeys.push(r.k);
   const media = [
     ...(await tx.select().from(profileMedia).where(eq(profileMedia.userId, userId))),
     ...(ids.account.length || playerId != null

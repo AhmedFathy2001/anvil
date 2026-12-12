@@ -265,6 +265,7 @@ async function recState(request: Request, userId: number, asked: RecState['asked
   return {
     clipsOn: prefs.clips.on,
     live,
+    paused: last?.closed === 'idle',
     asked,
     localAt,
     now: Date.now(),

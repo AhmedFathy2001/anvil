@@ -49,8 +49,18 @@ const session = {
 };
 
 const body = sql(
-  `select seq || ':' || encode(data, 'base64') || '|' from replay_session_chunks where session_id = ${sid} order by seq;`,
+  `select seq || ':' || encode(data, 'base64') || '|' from replay_session_chunks where session_id = ${sid} and data is not null order by seq;`,
 );
+// Chunks moved to the private bucket (lib/replayTape, drizzle/0357) have no bytes in the row.
+const inBucket = Number(
+  sql(
+    `select count(*) from replay_session_chunks where session_id = ${sid} and data is null;`,
+  ).trim(),
+);
+if (inBucket > 0)
+  console.warn(
+    `session ${sid}: ${inBucket} chunk(s) live in the private bucket (data_key), not fetched here; load them as the owner through /api/replays/sessions/${sid}/chunks/<seq>`,
+  );
 const chunks = body
   .replace(/\s+/g, "")
   .split("|")

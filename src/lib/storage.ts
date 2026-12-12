@@ -191,11 +191,11 @@ async function s3Del(urls: string[]): Promise<void> {
   );
 }
 
-async function s3Get(key: string): Promise<{ bytes: Buffer; contentType: string | null } | null> {
+async function s3Get(key: string, opts: GetOptions = {}): Promise<{ bytes: Buffer; contentType: string | null } | null> {
   const cfg = s3Config();
-  const target = `${cfg.endpoint}/${cfg.bucket}/${prefixedKey(cfg, key)}`;
+  const target = `${cfg.endpoint}/${opts.bucket ?? cfg.bucket}/${prefixedKey(cfg, key)}`;
   const signed = await cfg.client.sign(target, { method: 'GET' });
-  const res = await fetch(signed.url, { headers: signed.headers, cache: 'no-store', signal: AbortSignal.timeout(5_000) });
+  const res = await fetch(signed.url, { headers: signed.headers, cache: 'no-store', signal: AbortSignal.timeout(opts.timeoutMs ?? 5_000) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`S3 get failed (${res.status}) for ${key}`);
   return { bytes: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') };
@@ -212,13 +212,20 @@ export function s3Enabled(): boolean {
   return !!process.env.S3_BUCKET || explicit === 's3' || explicit === 'r2';
 }
 
+/** Per-get options: another bucket on the same endpoint (clipsBucket), and a longer deadline. */
+export interface GetOptions {
+  bucket?: string;
+  timeoutMs?: number;
+}
+
 /**
  * Read an object back by KEY from the S3 driver. Null when it does not exist; throws on any other
  * failure so a caller can tell "not cached yet" from "bucket unreachable". S3 only — see s3Enabled.
+ * With `opts.bucket` it reads that bucket (a named private bucket is configured, so no s3Enabled check).
  */
-export async function getObject(key: string): Promise<{ bytes: Buffer; contentType: string | null } | null> {
-  if (!s3Enabled()) throw new Error('getObject needs the S3 storage driver');
-  return s3Get(key);
+export async function getObject(key: string, opts: GetOptions = {}): Promise<{ bytes: Buffer; contentType: string | null } | null> {
+  if (!opts.bucket && !s3Enabled()) throw new Error('getObject needs the S3 storage driver');
+  return s3Get(key, opts);
 }
 
 /**

@@ -5,6 +5,7 @@
  * whole interface as it stood, so each chunk plays on its own. The site keeps the chunks in order and
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
+import { BOSSES } from '@/lib/constants';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -12,15 +13,32 @@ import { toaModeFor } from '@/lib/tileConditions';
 
 /** One chunk may not be bigger than a clip's replay. 45 s of a busy raid gzips to about 100 KB. */
 export const SESSION_CHUNK_MAX_BYTES = 512 * 1024;
-/** The longest one session runs; chunks past it are refused. */
-export const SESSION_MAX_MS = 4 * 3_600_000;
-/** 4 hours at one chunk per 45 s is 320; room for shorter chunks (a restart, a raid's edge). */
-export const SESSION_MAX_CHUNKS = 480;
+/**
+ * The longest one recording of the plugin's runs (its token's start to its last chunk), across all the
+ * sessions it rolls into (SESSION_PART_MS); chunks past it are refused. Idle stretches store nothing.
+ */
+export const SESSION_MAX_MS = 48 * 3_600_000;
+/** 48 hours at one chunk per 45 s is 3840; room for shorter chunks (a restart, a raid's edge). */
+export const SESSION_MAX_CHUNKS = 4800;
+/** The longest one session runs before the recording rolls into a new one (nothing is lost). */
+export const SESSION_PART_MS = 6 * 3_600_000;
+/** The same with Long recordings on (Clips settings: clips.longSessions), for long raids and streams. */
+export const SESSION_EXTENDED_MS = 12 * 3_600_000;
+/** No chunk for this long (logged out, or the client closed) and the next one starts a new session. */
+export const SESSION_LOGGED_OUT_MS = 10 * 60_000;
+/** No click, xp drop or step for this long and the session pauses: nothing is stored until you play again. */
+export const SESSION_IDLE_STOP_MS = 25 * 60_000;
+/** Chunks one session may hold: its length at one per 45 s, with room for shorter chunks. */
+export const sessionPartChunks = (capMs: number): number => Math.ceil((capMs / 45_000) * 1.5);
 /** No chunk for this long and the session counts as stopped (the plugin's last word can be lost). */
 export const SESSION_IDLE_MS = 10 * 60_000;
 /** Sessions are deleted this long after they started; clips cut from them are their own and stay. */
 export const SESSION_RETENTION_MS = 90 * 86_400_000;
-/** What one person's sessions may hold together; past it their oldest stopped sessions make room. */
+/**
+ * What one person's sessions hold together when their storage budget can't be read; otherwise their
+ * clip storage budget less their clip videos (lib/clipStorage tapeRoom). Past it their oldest
+ * sessions make room.
+ */
 export const SESSION_USER_MAX_BYTES = 256 * 1024 * 1024;
 /** New sessions one person may start a day (two clients and a raid every few minutes stay far under). */
 export const SESSIONS_PER_DAY = 60;
@@ -76,6 +94,71 @@ export function notableNpc(info: NpcInfo | null | undefined, id?: number | null)
   if (id != null && COX_ROOM_BOSSES.has(id)) return true;
   if (!info) return true;
   return info.combatLevel >= NOTABLE_NPC_LEVEL || info.hitpoints >= NOTABLE_NPC_HITPOINTS;
+}
+
+/**
+ * Bosses by the name the game gives the NPC (lower case): the hiscores' bosses, each raid's room
+ * bosses (Chambers of Xeric's go by id, COX_ROOM_BOSSES) and the few whose NPC name differs from
+ * their hiscores name. Their falls are moments of their own; anything else that goes down is folded
+ * (foldedKills).
+ */
+export const BOSS_NAMES: ReadonlySet<string> = new Set([
+  ...BOSSES.map((b) => b.label.toLowerCase()),
+  // Theatre of Blood.
+  'the maiden of sugadinti', 'pestilent bloat', 'nylocas vasilias', 'nylocas prinkipas', 'sotetseg', 'xarpus', 'verzik vitur',
+  // Tombs of Amascut.
+  'ba-ba', 'kephri', 'zebak', 'akkha', "akkha's shadow", "tumeken's warden", "elidinis' warden", 'obelisk',
+  // Named apart from their hiscores entry.
+  'thermonuclear smoke devil', 'dusk', 'dawn', 'corrupted hunllef', 'crystalline hunllef', 'the nightmare', "phosani's nightmare",
+  'ahrim the blighted', 'dharok the wretched', 'guthan the infested', 'karil the tainted', 'torag the corrupted', 'verac the defiled',
+  'the mimic', 'branda the fire queen', 'eldric the ice king', 'great olm', 'the leviathan', 'the whisperer',
+]);
+
+/** NPCs whose bar empties without a fall: the frozen Ice demon (7584) as it thaws. Never a kill. */
+export const NEVER_FALLS: ReadonlySet<number> = new Set([7584]);
+
+/** Whether a fallen NPC is a boss (by id for Chambers of Xeric's rooms, else by name). */
+export function bossNpc(name: string | null | undefined, id?: number | null): boolean {
+  if (id != null && COX_ROOM_BOSSES.has(id)) return true;
+  return !!name && BOSS_NAMES.has(name.toLowerCase().replace(/ \([^)]*\)$/, '').trim());
+}
+
+/** Folded kills of one kind are joined across chunks this close together (about a minute of a room's crowd). */
+export const FOLD_JOIN_MS = 60_000;
+
+/** "Nylocas Hagios" and "Nylocas Ischyros" fold as "Nylocas": the name they share, else the first word. */
+function foldName(names: readonly string[]): string {
+  if (names.every((n) => n === names[0])) return names[0];
+  const words = names.map((n) => n.split(' '));
+  const shared: string[] = [];
+  for (let i = 0; i < words[0].length && words.every((w) => w[i] === words[0][i]); i++) shared.push(words[0][i]);
+  return shared.join(' ') || names[0].split(' ')[0];
+}
+
+/** The fold's words: "Nylocas Hagios killed", "14 Nylocas killed". */
+export const foldLabel = (name: string, count: number): string => (count === 1 ? `${name} killed` : `${count} ${name} killed`);
+
+/** The name a fold's words count ("14 Nylocas killed" names "Nylocas"). */
+const foldOf = (label: string): string => label.replace(/^\d+ /, '').replace(/ killed$/, '');
+
+/** The first word of a name, how folds of a kind find each other ("Nylocas Hagios", "Nylocas"). */
+const kindOf = (name: string): string => name.split(' ')[0].toLowerCase();
+
+/**
+ * A chunk's falls that aren't bosses, folded: one moment per kind (the first word of the NPC's name)
+ * at its first fall, its amount the count. A room's crowd of Nylocas reads "14 Nylocas killed"
+ * where it read fourteen "went down". Unnamed NPCs fold as "monsters".
+ */
+export function foldedKills(kills: readonly { at: number; name: string | null }[]): { at: number; label: string; count: number }[] {
+  const byKind = new Map<string, { at: number; names: string[] }>();
+  for (const k of kills) {
+    const name = k.name?.trim() || 'monsters';
+    const key = kindOf(name);
+    const g = byKind.get(key);
+    if (g) g.names.push(name);
+    else byKind.set(key, { at: k.at, names: [name] });
+  }
+  return [...byKind.values()].map((g) => ({ at: g.at, label: foldLabel(foldName(g.names), g.names.length), count: g.names.length }));
 }
 
 export const SESSION_RAIDS = {
@@ -195,6 +278,8 @@ export interface ChunkSummary {
   fromMs: number;
   toMs: number;
   ticks: number;
+  /** The last tick the player did something (chunkActiveAt), or null: an idle chunk. */
+  activeAt: number | null;
   /** The overview's moments, then the chunk's area marks, its raid mark and its version mark (kept in the same column). */
   moments: (SessionMoment | AreaMark | RaidMark | MomentsMark)[];
 }
@@ -248,9 +333,12 @@ export const hasAreas = (moments: unknown): boolean => Array.isArray(moments) &&
  * game's loot lines, worth LOOT_KEEP_MIN or rare, named and valued), never items the player put down.
  * 7 counts only damage as hits (never a heal, a block or a drain; poison and the like never as
  * a big hit), each splat once, named by who dealt it and on whom (lib/studio/events).
+ * 8 never counts you twice (your own name read on another player is you: lib/studio/deaths), joins a
+ * chest's loot lines into one moment named by its raid (lib/studio/loot joinChestLines), and folds
+ * the falls of NPCs that aren't bosses into one count per kind (foldedKills; bossNpc keeps bosses).
  * Stored as [fromMs, 'v', '', version] beside the moments; chunks read before it are read again.
  */
-export const MOMENTS_VERSION = 7;
+export const MOMENTS_VERSION = 8;
 export type MomentsMark = [number, 'v', string, number];
 
 /** Whether a stored chunk's moments were read by this MOMENTS_VERSION (and so carry its area marks too). */
@@ -274,13 +362,25 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
   const toMs = prev;
   // A minute of slack before: the tape may hold a tick from just before the switch.
   if (fromMs < startMs - 60_000 || toMs > startMs + SESSION_MAX_MS) return 'Outside the session';
+  const activeAt = chunkActiveAt(r.frames);
   // A chunk is cut every 45 s from a 60 s tape: one claiming a longer stretch isn't one.
   if (toMs - fromMs > SESSION_CHUNK_MAX_SPAN_MS) return 'Chunk too long';
   const moments: SessionMoment[] = [];
+  const level = chunkToaLevel(r.frames);
+  const minor: { at: number; name: string | null }[] = [];
   // A death already showing on the first tick was marked by the chunk before.
-  for (const e of replayEvents(r.frames, { npcName: opts.npcName, item: opts.item, rareName: opts.rareName, countOpening: false })) {
+  for (const e of replayEvents(r.frames, { npcName: opts.npcName, item: opts.item, rareName: opts.rareName, place: level == null ? null : 'Tombs of Amascut', countOpening: false })) {
+    // A boss's fall is its own moment; any other NPC's is counted into its kind's fold.
+    if (e.kind === 'kill' && e.npc != null) {
+      if (NEVER_FALLS.has(e.npc)) continue;
+      const name = opts.npcName?.(e.npc) ?? null;
+      if (!bossNpc(name, e.npc)) {
+        if (minor.length < 400) minor.push({ at: fromMs + e.at, name: name && name !== 'null' ? name.replace(/<[^>]*>/g, '').trim().slice(0, 40) : null });
+        continue;
+      }
+    }
     const keep =
-      (e.kind === 'kill' && (e.npc == null || !opts.npcInfo || notableNpc(opts.npcInfo(e.npc), e.npc))) ||
+      e.kind === 'kill' ||
       e.kind === 'death' ||
       (e.kind === 'drop' && lootShown(e.amount, e.rare, LOOT_KEEP_MIN)) ||
       e.kind === 'level' ||
@@ -289,10 +389,76 @@ export function chunkSummary(r: LooseReplay, startMs: number, opts: Pick<DeathOp
     moments.push(e.rare ? [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null, 1] : [fromMs + e.at, e.kind, e.label.slice(0, 80), e.amount ?? null]);
     if (moments.length >= CHUNK_MOMENTS_MAX) break;
   }
-  const level = chunkToaLevel(r.frames);
+  for (const f of foldedKills(minor)) if (moments.length < CHUNK_MOMENTS_MAX) moments.push([f.at, 'kill', f.label.slice(0, 80), f.count]);
+  moments.sort((a, b) => a[0] - b[0]);
   const raid: RaidMark[] = level == null ? [] : [[fromMs, 'raid', toaRaidOf(level), level]];
-  return { fromMs, toMs, ticks: r.frames.length, moments: [...moments, ...chunkAreas(r.frames), ...raid, [fromMs, 'v', '', MOMENTS_VERSION]] };
+  return { fromMs, toMs, ticks: r.frames.length, activeAt, moments: [...moments, ...chunkAreas(r.frames), ...raid, [fromMs, 'v', '', MOMENTS_VERSION]] };
 }
+
+/** The player's tile on a tick (the 'me' actor), or null. */
+function myTile(f: unknown[]): string | null {
+  const actors = Array.isArray(f[2]) ? (f[2] as unknown[]) : [];
+  const me = actors.find((a) => Array.isArray(a) && a[0] === 'me') as unknown[] | undefined;
+  return me && typeof me[2] === 'number' && typeof me[3] === 'number' ? `${Math.floor(me[2] / 128)},${Math.floor(me[3] / 128)}` : null;
+}
+
+/**
+ * The last tick of a chunk the player did something: clicked, got an xp drop, or stepped to another
+ * tile. Null when they did none of it (AFK, or logged in and away). Camera and mouse moves alone
+ * don't count: a client left open moves neither, and they are too cheap to fake activity with.
+ */
+export function chunkActiveAt(frames: readonly unknown[]): number | null {
+  let last: number | null = null;
+  let tile: string | null = null;
+  for (const f of frames) {
+    if (!Array.isArray(f) || typeof f[0] !== 'number') continue;
+    const t = myTile(f);
+    if (t != null && tile != null && t !== tile) last = f[0];
+    if (t != null) tile = t;
+    const ui = plainObj(f[5]);
+    if (!ui) continue;
+    if (Array.isArray(ui.click) && ui.click.length) last = f[0];
+    if (Array.isArray(ui.xp) && ui.xp.some((v, i) => i % 2 === 1 && typeof v === 'number' && v > 0)) last = f[0];
+  }
+  return last;
+}
+
+/** Why a session stopped taking chunks before the plugin's last word: logged out, too long, or idle. */
+export type SessionClosed = 'logout' | 'cap' | 'idle';
+
+/** The newest session of a recording, as the chunk store reads it. */
+export interface SessionPart {
+  startedMs: number;
+  lastMs: number;
+  /** The last tick the player did something (null: none yet, counted from its start). */
+  activeMs: number | null;
+  closed: SessionClosed | null;
+  chunks: number;
+}
+
+/**
+ * What a new chunk does to the newest session of its recording: joins it, starts the next one (and
+ * why the last one closed), or is refused as idle (and pauses it). In order:
+ *  - a paused session takes nothing more; the first chunk with activity starts a new one;
+ *  - a gap of SESSION_LOGGED_OUT_MS since the last chunk (logged out) starts a new one;
+ *  - so does reaching `capMs` (SESSION_PART_MS, or SESSION_EXTENDED_MS with Long recordings);
+ *  - SESSION_IDLE_STOP_MS without activity pauses it.
+ */
+export function partVerdict(part: SessionPart, chunk: Pick<ChunkSummary, 'fromMs' | 'toMs' | 'activeAt'>, capMs: number): { act: 'join' } | { act: 'roll'; closed: SessionClosed } | { act: 'idle' } {
+  if (part.closed === 'idle') return chunk.activeAt != null ? { act: 'roll', closed: 'idle' } : { act: 'idle' };
+  if (chunk.fromMs - part.lastMs > SESSION_LOGGED_OUT_MS) return { act: 'roll', closed: 'logout' };
+  if (chunk.toMs > part.startedMs + capMs || part.chunks >= sessionPartChunks(capMs)) return { act: 'roll', closed: 'cap' };
+  const active = Math.max(part.activeMs ?? part.startedMs, chunk.activeAt ?? -Infinity);
+  if (chunk.activeAt == null && chunk.toMs - active >= SESSION_IDLE_STOP_MS) return { act: 'idle' };
+  return { act: 'join' };
+}
+
+/** A closed session's words for its list row and the plugin panel. */
+export const SESSION_CLOSED_LABELS: Record<SessionClosed, string> = {
+  logout: 'Ended when you logged out',
+  cap: 'Carried on in the next session',
+  idle: 'Paused: no activity for 25 minutes',
+};
 
 /**
  * Whether chunk `seq` may still be added: inside the chunk count, and not after the plugin's last
@@ -450,7 +616,26 @@ export function sessionMoments(chunkMoments: readonly unknown[], startMs: number
   });
   all.sort((a, b) => a.at - b.at);
   const out: Row[] = [];
+  /** The fold each kind of crowd is adding to (kind of NPC: the row and its first fall's time). */
+  const folds = new Map<string, Row>();
   for (const m of all) {
+    // A fold (a kill with a count): joined into the same kind's fold of the last minute.
+    if (m.kind === 'kill' && m.amount != null) {
+      const name = foldOf(m.label);
+      const key = kindOf(name);
+      const open = folds.get(key);
+      if (open && m.at - open.at <= FOLD_JOIN_MS) {
+        const count = (open.amount ?? 0) + m.amount;
+        const prev = foldOf(open.label);
+        open.amount = count;
+        open.label = foldLabel(prev === name ? name : foldName([prev, name]), count);
+        continue;
+      }
+      const row = { ...m };
+      folds.set(key, row);
+      out.push(row);
+      continue;
+    }
     if (m.kind === 'death' || m.kind === 'kill') {
       let twin: Row | null = null;
       for (let j = out.length - 1; j >= 0 && m.at - out[j].at <= EDGE_DEATH_MS; j--) {
@@ -477,4 +662,15 @@ export function sessionLength(ms: number): string {
   const m = Math.round(s / 60);
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+/**
+ * Where a chunk's tape lives in the PRIVATE clips bucket (lib/replayTape, drizzle/0357): under the
+ * owner, then the plugin's own name for the session (its start, epoch ms, unique per person), then
+ * its seq. Known before the session row exists, so the upload writes the bucket first and a retry of
+ * the same chunk lands on the same key. Voice and clip videos use their own prefixes (`clips/`, ...).
+ */
+export function tapeKey(userId: number, clientKey: number, seq: number): string {
+  if (![userId, clientKey, seq].every((n) => Number.isSafeInteger(n) && n >= 0)) throw new Error('bad tape key part');
+  return `replays/${userId}/${clientKey}/${seq}.gz`;
 }

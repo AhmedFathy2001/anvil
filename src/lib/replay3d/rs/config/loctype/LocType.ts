@@ -612,7 +612,7 @@ export class LocType extends Type {
         // }
     }
 
-    transform(varManager: VarManager, loader: LocTypeLoader): LocType | undefined {
+    transform(varManager: VarManager, loader: LocTypeLoader, exact = false): LocType | undefined {
         if (!this.transforms) {
             return undefined;
         }
@@ -625,10 +625,12 @@ export class LocType extends Type {
         }
 
         let transformId = -1;
+        // `exact`: as the client's getImpostor, where an entry of -1 in range hides the loc; else (the
+        // var's value not known: replay3d/vars.ts) such an entry falls back to the last, as before.
         if (
             transformIndex >= 0 &&
             transformIndex < this.transforms.length - 1 &&
-            this.transforms[transformIndex] !== -1
+            (exact || this.transforms[transformIndex] !== -1)
         ) {
             transformId = this.transforms[transformIndex];
         } else {

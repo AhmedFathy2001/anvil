@@ -181,13 +181,18 @@ export interface ModelItem {
   rotZ: number;
   zoom: number;
   since: number;
+  /**
+   * An item shown as a model (a dialogue's item, older recordings recorded it as an item): turned, offset
+   * and pushed back as the item's own icon is (IF_SETOBJECT copies them; its zoom2d scaled to the widget's width).
+   */
+  objView?: boolean;
 }
 
 /** The model types drawn (RuneLite WidgetModelType); 5, another player's model, is never recorded. */
 export const MODEL_TYPES = new Set([1, 2, 3, 4, 6]);
 
 /** The furthest an interface item may sit or reach (interface pixels): the largest game canvas, 4K. */
-const UI_BOUND = 4096;
+export const UI_BOUND = 4096;
 /** The largest recorded canvas drawn (replays are untrusted: no huge surfaces). */
 export const MAX_CANVAS = [3840, 2160] as const;
 /** The most interfaces kept open at once. */
@@ -235,7 +240,19 @@ function notLaidOut(items: SideItem[], prev: readonly SideItem[] | undefined): S
 const MODELS_PER_GROUP = 8;
 const MODEL_MAX_SIZE = 192;
 
-export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
+/**
+ * Chatbox dialogues whose item is a model component (IF_SETOBJECT on it), by group: its size. The client
+ * draws such an item as a model the component's size and writes no quantity (the dialogue scripts pass a
+ * zoom-like 400 as the quantity). Older recordings carry it as an item (no size), drawn as a model here,
+ * counted against MODELS_PER_GROUP like any other model (a crafted clip can't make thousands).
+ */
+export const DIALOG_ITEM_MODELS: ReadonlyMap<number, number> = new Map([
+  [193, 64], // one item ("A dark power emanates from the relic.")
+  [11, 50], // two items
+]);
+
+/** `itemModel`: the size the group's items draw at as models (DIALOG_ITEM_MODELS), or 0 for plain items. */
+export function parseUiItems(v: unknown, bound = UI_BOUND, itemModel = 0): SideItem[] {
   let models = 0;
   const items: SideItem[] = [];
   if (!Array.isArray(v)) return items;
@@ -257,7 +274,9 @@ export function parseUiItems(v: unknown, bound = UI_BOUND): SideItem[] {
       } else if (k === 1 && typeof e[10] === 'string')
         items.push({ k: 'text', x, y, w: size(e[3]), h: size(e[4]), font: n(e[5]), colour: n(e[6]) & 0xffffff, ...(n(e[6]) >>> 24 ? { opacity: n(e[6]) >>> 24 } : {}), xAlign: n(e[7]), yAlign: n(e[8]), shadow: e[9] === 1, text: e[10].slice(0, 600), ...clip(11) });
       // Old: 5 entries. New: 6 (with the quantity mode), or 10 with the clip.
-      else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
+      else if (k === 2 && itemModel > 0) {
+        if (models++ < MODELS_PER_GROUP) items.push({ k: 'model', x, y, w: itemModel, h: itemModel, type: 4, id: n(e[3]), anim: -1, rotX: 0, rotY: 0, rotZ: 0, zoom: 1, since: 0, objView: true });
+      } else if (k === 2) items.push({ k: 'item', x, y, id: n(e[3]), qty: n(e[4]), ...(e.length >= 6 ? { qmode: n(e[5]), ...clip(6) } : {}) });
       else if (k === 3) items.push({ k: 'box', x, y, w: size(e[3]), h: size(e[4]), colour: n(e[5]), opacity: n(e[6]), filled: e[7] === 1 });
       else if (k === 4) items.push({ k: 'engine', x, y, w: size(e[3]), h: size(e[4]), content: n(e[5]), sprite: n(e[6]) });
       else if (k === 5 && models++ < MODELS_PER_GROUP && MODEL_TYPES.has(n(e[5])) && (n(e[6]) >= 0 || n(e[5]) === 3))
@@ -489,7 +508,7 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
   if (groups.length) {
     const side = new Map(next.side);
     for (const [g, v] of groups) {
-      const items = layerFaded(g, stampModels(notLaidOut(parseUiItems(v), side.get(g)), side.get(g), tick, npcOf));
+      const items = layerFaded(g, stampModels(notLaidOut(parseUiItems(v, UI_BOUND, DIALOG_ITEM_MODELS.get(g) ?? 0), side.get(g)), side.get(g), tick, npcOf));
       if (!items.length) side.delete(g);
       // The client has a few dozen open at most; more is a broken or forged recording.
       else if (side.has(g) || side.size < MAX_UI_GROUPS) side.set(g, items);
@@ -843,6 +862,13 @@ function heldSteady(before: HudState, now: HudState, after: readonly HudState[],
   return { ...now, side, ui };
 }
 
+/** The interfaces a list nests, in order (state.ts SideItem 'nest'). */
+function nestedIn(items: readonly SideItem[]): string {
+  let out = '';
+  for (const it of items) if (it.k === 'nest') out += `${it.group},`;
+  return out;
+}
+
 /** `now`'s parts held steady against the states either side (steadyRebuilds), or null when none change. */
 function steadySide(
   before: ReadonlyMap<number, readonly SideItem[]>,
@@ -855,6 +881,9 @@ function steadySide(
     const b = before.get(g);
     const a = after[0].get(g);
     if (!b || !a || items === b || a === items) continue;
+    // Another interface nested in its place (a dialogue opened in the chatbox, its messages hidden for it): a
+    // change the client made, however short, never a rebuild.
+    if (nestedIn(items) !== nestedIn(b)) continue;
     if (items.length <= b.length * REBUILD_SHARE && items.length <= a.length * REBUILD_SHARE) (side ??= new Map(now)).set(g, b);
     else {
       const later = new Set<string>();

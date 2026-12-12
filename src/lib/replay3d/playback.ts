@@ -32,7 +32,8 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { applyVars, recordedVarKeys, varsByTick } from './vars';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
@@ -51,9 +52,12 @@ import { animateTweened, tweenKey } from './tween';
 import type { Model } from './rs/model/Model';
 import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
-import { keepBehindStandersIn, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
+import { applyTileTies, keepBehindStandersIn, layerSlabs, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type SlabEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
-import { clientSize, viewportIn } from './clientFrame';
+import { infoBoxFallback } from './overlays/infoBoxFallback';
+import { renderItemIcon } from './hud/itemIcon';
+import { Surface } from './hud/surface';
+import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
@@ -471,9 +475,14 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     return out;
   };
   let itemsByTick = itemsOf();
+  // The vars each tick has in force (vars.ts), when the recording carries any.
+  const varsOf = () => (cache.recordedVars.size ? varsByTick(replay.frames as unknown[][]) : null);
+  let varsAt = varsOf();
+  let varsShown: (typeof varsAt & object)[number] | undefined;
   let shownItems: GroundItem[] | null = null;
   let shownItemsKey = '';
   const itemGroup = new THREE.Group();
+  itemGroup.userData[LEVELLED] = true;
   renderer.scene.add(itemGroup);
   const showItems = (tick: number) => {
     const want = itemsByTick[tick] ?? [];
@@ -546,9 +555,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         const anim = dynamicLocAnim(cache, l.id);
         const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
         seq = anim.seq;
-        frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
+        const c = tm ? locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane) : 0;
+        frame = tm ? (groundLocSettled(l.type, tm, c) ? -1 : locFrameAt(tm, c)) : -1;
       }
-      const posed = `${seq}:${frame}`;
+      // A multiloc that follows a recorded var: built again when the vars turn it into another (vars.ts).
+      const posed = `${varsAt ? variantOf(cache, l.id) : ''}:${seq}:${frame}`;
       if (shownLocs.has(k) && locFrames.get(k) === posed) continue;
       let kept = locPosed.get(k);
       const old = shownLocs.get(k);
@@ -1002,7 +1013,35 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * scene's 2D): Opponent Information and the info boxes, stacked at top left under the game's own
    * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
    */
-  let clientMemo: { n: number; size: readonly [number, number] } | null = null;
+  let clientMemo: { frames: unknown; n: number; sizes: (readonly [number, number])[] } | null = null;
+  // Info box images the recording never carried: the timer's item or sprite (overlays/infoBoxFallback), kept once made.
+  const boxImages = new Map<string, HTMLCanvasElement | null>();
+  const boxImage = (key: string, name: string): HTMLCanvasElement | HTMLImageElement | null => {
+    if (!plugins) return null;
+    if (plugins.recorded(key)) return plugins.image(key);
+    if (boxImages.has(name)) return boxImages.get(name) ?? null;
+    const fb = infoBoxFallback(name);
+    let out: HTMLCanvasElement | null = null;
+    try {
+      if (fb?.[0] === 1) out = art.frame(fb[1], 0);
+      else if (fb) {
+        const icon = renderItemIcon(cache, fb[1], 1);
+        if (icon) {
+          const sf = new Surface(icon.width, icon.height);
+          sf.pixels(icon, 0, 0);
+          out = document.createElement('canvas');
+          out.width = sf.width;
+          out.height = sf.height;
+          out.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, sf.width, sf.height), 0, 0);
+        }
+      }
+    } catch {
+      // Its files not here yet (the interface's prefetch brings them): tried again next frame.
+      return null;
+    }
+    boxImages.set(name, out);
+    return out;
+  };
   const paintPanels = (c: CanvasRenderingContext2D, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
@@ -1018,7 +1057,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (key && info) {
       const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
       const hud = plugins.frame(tick).hud;
-      if (!(hud && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
+      if (!(hud && (hud.name === '' || hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
         const bar = plugins.lastBar(key, tick);
         opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints };
       }
@@ -1027,8 +1066,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!(opponent && cfg?.overlay) && !boxes.length) return;
     // The client's canvas and where its game view is on it (client pixels); this layer is the game view.
     const v = viewAt(ms);
-    if (!clientMemo || clientMemo.n !== replay.frames.length) clientMemo = { n: replay.frames.length, size: clientSize(replay.frames as unknown[][]) };
-    const client = clientMemo.size;
+    // The canvas at this tick (a window resized mid-recording lays its panels out again).
+    if (!clientMemo || clientMemo.frames !== replay.frames || clientMemo.n !== replay.frames.length) clientMemo = { frames: replay.frames, n: replay.frames.length, sizes: canvasesByTick(replay.frames as unknown[][]) };
+    const client = clientMemo.sizes[tick] ?? clientSize(replay.frames as unknown[][]);
     const vp = viewportIn(client, v);
     const resized = vp.w === client[0] && vp.h === client[1];
     const opp = opponent && cfg?.overlay ? opponentPanelSize(opponent, world) : { w: 0, h: 0 };
@@ -1040,7 +1080,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (boxAt) {
       c.save();
       c.scale(s, s);
-      drawInfoBoxes(c, boxes, panel.at, boxAt[0] - vp.x, boxAt[1] - vp.y, look, (k) => plugins?.image(k) ?? null, (f, t, rgb) => overlayText(f, t, rgb), FONT_SMALL);
+      drawInfoBoxes(c, boxes, panel.at, boxAt[0] - vp.x, boxAt[1] - vp.y, look, boxImage, (f, t, rgb) => overlayText(f, t, rgb), FONT_SMALL);
       c.restore();
     }
     if (oppAt) plugins.paintOpponent(c, s, cfg, opponent, world, [oppAt[0] - vp.x, oppAt[1] - vp.y], look.background);
@@ -1206,6 +1246,11 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       for (const c of a.root.children) c.visible = show;
     }
     showShots(ms, plane);
+    // The recorded vars in force at this tick, for the multilocs they pick (vars.ts), before the locs.
+    if (varsAt && varsAt[tick] !== varsShown) {
+      varsShown = varsAt[tick];
+      applyVars(cache.varManager, varsShown ?? null);
+    }
     showLocs(tick, ms);
     showMapLocs(ms, tick);
     showItems(tick);
@@ -1254,42 +1299,43 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   // matrices the 3D frame is drawn with, so bars and splats never trail a moving camera.
   // The client draws each actor whole, one after another: where several stand together (a crowd on a
   // tile, a pet under its owner) one is entirely over the next, never parts of each through the other.
-  // Each actor's depth is a thin slab (materials.ts); farthest first, each nearer one is brought
-  // forward far enough not to share a slab with the one behind it (at most ACTOR_LAYER_MAX). Actors are
-  // never pushed back (that sank feet into the ground); a big NPC or scenery is, behind whoever stands
-  // inside its footprint (drawOrder.ts). Worked out for whichever camera draws (live view, studio, export).
+  // Each actor's depth is a thin slab (materials.ts); farthest first, each one is brought forward far
+  // enough not to share a slab with one it overlaps on the ground (at most ACTOR_LAYER_MAX); our own
+  // player goes over, and pets under, only the actors on their own tile (drawOrder.ts applyTileTies,
+  // layerSlabs). Actors are never pushed back (that sank feet into the ground); a big NPC or scenery
+  // is, behind whoever stands inside its footprint (drawOrder.ts). Worked out for whichever camera
+  // draws (live view, studio, export).
   const camAt = new THREE.Vector3();
   const rootAt = new THREE.Vector3();
   const layerActors = (camera: THREE.Camera) => {
     camAt.setFromMatrixPosition(camera.matrixWorld);
-    const list: (OrderEntry & { root: THREE.Object3D; own: number })[] = [];
-    const add = (root: THREE.Object3D, distance: number) => {
-      const key = distance - ((root.userData.drawBias as number) ?? 0);
+    const list: (SlabEntry & { root: THREE.Object3D })[] = [];
+    const add = (root: THREE.Object3D, distance: number, scenery: boolean) => {
+      const bias = (root.userData.drawBias as number) ?? 0;
+      const key = scenery ? distance - bias : distance;
       const size = (root.userData.drawSize as DrawSize | undefined) ?? 1;
       const pos = ((root.userData.drawPos as THREE.Vector3 | undefined) ??= new THREE.Vector3()).copy(rootAt);
-      list.push({ root, key, own: key, pos, size, reach: reachOf(pos, size, camAt) });
+      list.push({ root, key, own: distance, tie: scenery ? 0 : bias, scenery, pos, size, reach: reachOf(pos, size, camAt) });
     };
     for (const a of actors.values()) {
       if (!a.root.visible) continue;
       rootAt.setFromMatrixPosition(a.root.matrixWorld);
-      add(a.root, footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt));
+      add(a.root, footprintDistance(rootAt, (a.root.userData.drawSize as number | undefined) ?? 1, camAt), false);
     }
     // Recorded scenery, ranked with the actors (drawOrder.ts orderWithActors), under whoever stands in it.
     if (locGroup.visible)
       for (const g of locGroup.children) {
         if (!g.visible || !g.userData.drawScenery) continue;
         rootAt.setFromMatrixPosition(g.matrixWorld);
-        add(g, sceneryDistance(rootAt, g.userData.drawSize as DrawSize, camAt));
+        add(g, sceneryDistance(rootAt, g.userData.drawSize as DrawSize, camAt), true);
       }
+    applyTileTies(list);
     keepBehindStandersIn(list, ACTOR_LAYER);
     list.sort((p, q) => q.key - p.key);
-    let prev = Infinity;
+    layerSlabs(list, ACTOR_LAYER, ACTOR_LAYER_MAX);
     list.forEach((e, i) => {
       e.root.userData.drawRank = paintRank(i, list.length);
-      if (e.root.userData.drawScenery) return;
-      const at = Math.max(e.key - ACTOR_LAYER_MAX, Math.min(e.key, prev - ACTOR_LAYER));
-      e.root.userData.drawLayer = at - e.own;
-      prev = at;
+      if (!e.scenery) e.root.userData.drawLayer = (e.at ?? e.key) - e.own;
     });
   };
   const onCamera = () => drawOverlay(appliedMs);
@@ -1393,6 +1439,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();
+      cache.recordedVars = new Set([...cache.recordedVars, ...recordedVarKeys(replay.frames as unknown[][])]);
+      varsAt = varsOf();
+      varsShown = undefined;
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);

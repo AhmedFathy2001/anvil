@@ -192,6 +192,8 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
   const anims = new Map<string, number>();
   const overheads = new Map<string, string>();
   const names = new Map<string, string>();
+  /** Players Player Indicators named (its names are the game's own; a chat line never renames them). */
+  const piNamed = new Set<string>();
   const party = new Set<string>();
   const clan = new Set<string>();
   // Known not to be clan members: the channel's guests, players Player Indicators doesn't flag as clan.
@@ -245,12 +247,21 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
       remember(anims, key, anim);
 
       // The words over a player's head, to name them from the public chat line that put them there.
+      // Only when one speaker said those words that tick ("I'm planking!" said by two is no one's),
+      // never with your own name on someone else, and never over a name Player Indicators gave.
       const over = typeof a[15] === 'string' ? plain(a[15]) : '';
-      if (npcId < 0 && over && overheads.get(key) !== over) {
+      if (npcId < 0 && over && overheads.get(key) !== over && !piNamed.has(key)) {
+        const said = new Set<string>();
         for (const l of chat) {
           if (!Array.isArray(l) || !PUBLIC.has(num(l[0]) ?? -1) || typeof l[1] !== 'string' || typeof l[2] !== 'string') continue;
           const who = plain(l[1]);
-          if (isPlayerName(who) && plain(l[2]) === over) remember(names, key, who);
+          if (isPlayerName(who) && plain(l[2]) === over) said.add(who);
+        }
+        const own = names.get('me');
+        if (said.size === 1) {
+          const who = [...said][0];
+          const mine = own != null && nameKey(own) === nameKey(who);
+          if (key === 'me' ? true : !mine) remember(names, key, who);
         }
       }
       if (npcId < 0) remember(overheads, key, over);
@@ -299,7 +310,13 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
         const flags = Number(parts[0]);
         const who = plain(parts.slice(4).join(','));
         if (!Number.isInteger(flags) || !isPlayerName(who)) continue;
-        if (key !== 'me') remember(names, key, who);
+        if (key === 'me') {
+          if (!names.has('me')) names.set('me', who);
+        } else {
+          remember(names, key, who);
+          if (piNamed.size < MAX_KEYS) piNamed.add(key);
+        }
+        if (key === 'me') continue;
         if (flags & PI_CLAN) clan.add(nameKey(who));
         else notClan.add(nameKey(who));
       }
@@ -379,7 +396,24 @@ export function replayDeaths(frames: readonly (readonly unknown[])[], opts: Deat
     keep({ tick: cd.tick, key: isMe ? 'me' : null, npcId: -1, name: isMe ? null : cd.name, tie: cd.tie, chat: true });
   }
 
-  return deaths
+  // Another actor read as you (your name on them): your own death, told once. Beside your fall it is
+  // that fall; alone it is yours.
+  const meKey = meName ? nameKey(meName) : null;
+  const myTicks = deaths.filter((d) => d.key === 'me').map((d) => d.tick);
+  const mine = (d: Candidate) => {
+    if (meKey == null || d.key === 'me' || d.npcId >= 0) return false;
+    const n = d.name ?? (d.key ? names.get(d.key) : undefined);
+    return n != null && nameKey(n) === meKey;
+  };
+  const kept = deaths.filter((d) => {
+    if (!mine(d)) return true;
+    if (myTicks.some((t) => Math.abs(t - d.tick) <= MERGE_TICKS)) return false;
+    d.key = 'me';
+    myTicks.push(d.tick);
+    return true;
+  });
+
+  return kept
     .sort((a, b) => a.tick - b.tick)
     .map((d) => {
       const me = d.key === 'me';

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
@@ -434,6 +435,10 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
         )}
         <span aria-hidden className="h-5 w-px bg-card-border" />
         <h1 className="min-w-0 truncate text-sm font-semibold">{initial.rsn}</h1>
+        <BetaTag />
+        <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold lg:inline" title="Ask for a RuneLite plugin to show in replays and streams">
+          Request a plugin
+        </ClanLink>
         {!ended && live ? (
           <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent-red" data-testid="live-pill">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />

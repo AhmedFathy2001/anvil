@@ -4,9 +4,11 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { feedback, feedbackVotes } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
+import { PLUGIN_REQUEST_KIND } from '@/lib/pluginRequestRules';
 import { rateLimitByKey } from '@/lib/rate-limit';
 
-// POST /api/feedback/<id>/vote — "me too" on a feature request; sending it again takes the vote back.
+// POST /api/feedback/<id>/vote — "me too" on a feature request or a plugin request (/replays/plugins);
+// sending it again takes the vote back.
 export async function POST(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await verifyUser();
   if (!user) return NextResponse.json({ error: 'Sign in to vote.' }, { status: 401 });
@@ -17,7 +19,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (!Number.isInteger(id)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   // clan-scope: global -- a feature request is about Anvil, whichever clan it came from.
   const row = await db.query.feedback.findFirst({ where: eq(feedback.id, id), columns: { kind: true } });
-  if (!row || row.kind !== 'feature') return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (!row || (row.kind !== 'feature' && row.kind !== PLUGIN_REQUEST_KIND)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
   const removed = await db
     .delete(feedbackVotes)

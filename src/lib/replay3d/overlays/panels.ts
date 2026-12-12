@@ -233,7 +233,8 @@ export function drawInfoBoxes(
   x: number,
   y: number,
   look: RuneLiteLook,
-  image: (key: string) => (CanvasImageSource & { width: number; height: number }) | null,
+  /** A box's image by its key (`ibi`), else what its name falls back to (infoBoxFallback), else null. */
+  image: (key: string, name: string) => (CanvasImageSource & { width: number; height: number }) | null,
   textOf: TextOf,
   smallFont: number,
 ): void {
@@ -246,7 +247,7 @@ export function drawInfoBoxes(
     const bx = x + at[i][0];
     const by = y + at[i][1];
     drawBackground(c, bx, by, size, size, look.background);
-    const img = image(b.image);
+    const img = image(b.image, b.name);
     if (img) {
       const [w, h] = infoBoxImageSize(img.width, img.height, size);
       c.imageSmoothingEnabled = w !== img.width;

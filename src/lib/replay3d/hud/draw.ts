@@ -15,12 +15,14 @@ import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { GlyphFont } from './font';
 import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
-import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
+import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, MOD_ICONS, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { mouseTooltipRegion } from '../overlays/tooltip';
 import { regenArc } from '../overlays/regen';
 
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
-import { interactRegions } from './interact';
+import { interactRegions, onInterfaceAt, shownMouse } from './interact';
+
+export { onInterfaceAt, shownMouse };
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
@@ -29,7 +31,9 @@ import { Surface } from './surface';
 import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
 import type { ModelItem, SideItem } from './state';
-import { MODEL_PAD, WidgetModels } from './modelWidget';
+import { WidgetModels } from './modelWidget';
+import { rankChatIcon } from './chatIcons';
+import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../overlays/players';
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
@@ -245,7 +249,10 @@ export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], 
       unclip(sf);
     }
     else if (it.k === 'engine') continue;
-    else if (it.k === 'model') sf.pixels(a.widgetModels.sprite(it, undefined), x - MODEL_PAD, y - MODEL_PAD);
+    else if (it.k === 'model') {
+      const p = a.widgetModels.sprite(it, undefined);
+      if (p) sf.pixels(p, x + p.left, y + p.top);
+    }
     else if (it.k === 'box') {
       const alpha = 255 - Math.max(0, Math.min(255, it.opacity));
       const rows = scroll && inScrollColumns(it, scroll) ? ([scroll.top, scroll.bottom] as [number, number]) : null;
@@ -393,10 +400,41 @@ export class HudAssets {
     return f;
   }
 
+  private readonly chatIcons = new Map<number, SpriteFrame | null>();
+  private readonly enums = new Map<number, Map<number, number> | null>();
+
+  /** Chat icon `n` (`<img=n>`): a mod icon, else a rank icon RuneLite adds after them (chatIcons.ts). */
+  chatIcon(n: number): SpriteFrame | undefined {
+    const mod = this.frames(MOD_ICONS);
+    if (n < 0 || !mod) return undefined;
+    if (n < mod.length) return mod[n];
+    if (!this.chatIcons.has(n)) {
+      let out: SpriteFrame | null = null;
+      try {
+        const r = rankChatIcon(n, mod.length, (id) => {
+          if (!this.enums.has(id)) {
+            const f = this.cache.configArchive(ENUM_GROUP).getFile(id);
+            this.enums.set(id, f ? decodeIntEnum(f.data) : null);
+          }
+          return this.enums.get(id) ?? null;
+        });
+        const s = r ? this.frames(r.sprite)?.[0] : undefined;
+        if (r && s) out = { canvasWidth: RANK_ICON_SIZE, canvasHeight: RANK_ICON_SIZE, offsetX: 0, offsetY: 0, width: RANK_ICON_SIZE, height: RANK_ICON_SIZE, rgba: rankIconPixels(s.rgba, s.width, s.height, r.outline) };
+      } catch {
+        // The enums or sprites not fetched (prefetchHud fetches them for a replay that uses them).
+        return undefined;
+      }
+      this.chatIcons.set(n, out);
+    }
+    return this.chatIcons.get(n) ?? undefined;
+  }
+
   font(id: number): GlyphFont | null {
     if (!this.fonts.has(id)) {
       const f = this.frames(id);
-      this.fonts.set(id, f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null);
+      const font = f && f.length >= 256 ? new GlyphFont(f, this.cache.fontMetrics(id)) : null;
+      if (font) font.icon = (n) => this.chatIcon(n);
+      this.fonts.set(id, font);
     }
     return this.fonts.get(id) ?? null;
   }
@@ -1074,9 +1112,16 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  frame = withHeld(frame, layout.world?.pointer ?? null);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
+  frame = withHeld(frame, shownMouse(layout, frame));
+  // The click crosses are drawn in the game view, under the interface (as the client draws them); the mouse over everything.
+  return [
+    ...crossRegions(layout),
+    ...interfaceRegions(frame, layout, t),
+    ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []),
+    ...cursorRegions(layout, frame),
+  ];
 }
+
 
 /**
  * Player Indicators' names on the minimap (PlayerIndicatorsMinimapOverlay, over the interface): each
@@ -1114,7 +1159,7 @@ function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
   const ix = frame.interact;
   if (!st?.mouse || !ix || !frame.state.ui) return [];
   const f = layout.assets.font(st.look.tooltipFont);
-  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, layout.world?.pointer ?? null, frame.state.ui.canvas) : null;
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, shownMouse(layout, frame), frame.state.ui.canvas) : null;
   return r ? [r] : [];
 }
 
@@ -1125,34 +1170,43 @@ function toDevice(layout: HudLayout, regions: readonly HudRegion[]): HudRegion[]
 }
 
 /**
- * The cursor and click crosses, over everything: the cross the client draws for 400 ms where a click
- * landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
+ * The cursor and click crosses (an export's pointer layer): the cross the client draws for 400 ms where
+ * a click landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
  */
 export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] {
+  return [...crossRegions(layout), ...cursorRegions(layout, frame)];
+}
+
+/** The click crosses, in device pixels. Recorded points are client pixels: they land where they were on the fitted client. */
+export function crossRegions(layout: HudLayout): HudRegion[] {
   const p = layout.world?.pointer;
   if (!p) return [];
   const out: HudRegion[] = [];
   const crosses = layout.assets.frames(SPRITE_CROSS);
-  // Recorded points are client pixels: they land where they were on the fitted client.
   for (const c of p.crosses) {
-    if (layout.onInterface?.(c.x, c.y)) continue;
+    // Recorded with the player's camera, a click on the interface draws none; reprojected (free), one there lies under it anyway.
+    if (!p.free && layout.onInterface?.(c.x, c.y)) continue;
     const f = crosses?.[(c.red ? 4 : 0) + Math.min(3, Math.floor(c.age / 100))];
     if (!f) continue;
     const sf = new Surface(f.canvasWidth, f.canvasHeight);
     sf.sprite(f, 0, 0);
     out.push({ x: c.x - 8, y: c.y - 8, surface: sf });
   }
-  // None while the bank PIN is open (the recording leaves the mouse out then).
-  if (p.x >= 0 && !frame.state.pin) {
-    const { x, y } = p;
-    const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
-    const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
-    // Stretched mode: the game's canvas showed bigger than it is, the system's cursor did not.
-    const ui = frame.state.ui;
-    const size = ui?.shownWidth ? Math.max(0.2, Math.min(1, ui.canvas[0] / ui.shownWidth)) : 1;
-    out.push({ x, y, surface: cursorSurface(layout.cursor, icon, size) });
-  }
   return toDevice(layout, out);
+}
+
+/** The mouse pointer, in device pixels (shownMouse: none over a scene seen from the viewer's own camera). */
+export function cursorRegions(layout: HudLayout, frame: HudFrame): HudRegion[] {
+  const p = shownMouse(layout, frame);
+  // None while the bank PIN is open (the recording leaves the mouse out then).
+  if (!p || frame.state.pin) return [];
+  const { x, y } = p;
+  const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
+  const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
+  // Stretched mode: the game's canvas showed bigger than it is, the system's cursor did not.
+  const ui = frame.state.ui;
+  const size = ui?.shownWidth ? Math.max(0.2, Math.min(1, ui.canvas[0] / ui.shownWidth)) : 1;
+  return toDevice(layout, [{ x, y, surface: cursorSurface(layout.cursor, icon, size) }]);
 }
 
 /** The click crosses. */
@@ -1421,7 +1475,7 @@ function modelRegion(a: HudAssets, it: ModelItem, t: number, look: string | unde
     sf.pixels(p, 0, 0);
     modelSurfaces.set(p, sf);
   }
-  return { x: it.x - MODEL_PAD, y: it.y - MODEL_PAD, surface: sf };
+  return { x: it.x + p.left, y: it.y + p.top, surface: sf };
 }
 
 /** The resizable-modern regions, in interface pixels of the game window (drawHud scales them). */

@@ -335,11 +335,11 @@ export class InstanceFiles {
           const sy = my * SQUARE + y - t.baseY;
           const c = sx >= 0 && sy >= 0 && sx < INSTANCE_TILES && sy < INSTANCE_TILES ? chunkAt(t, level, sx >> 3, sy >> 3) : null;
           if (!c || !this.copyTile(w, c, level, sx, sy, wide)) {
-            // Nothing there: flat ground, as the scene builder fills squares that have no file.
-            if (level === 0) {
-              w.op(1, wide);
-              w.u8(0);
-            } else w.op(0, wide);
+            // Nothing there: height 0 on every plane, as the client leaves an empty instance chunk
+            // (SceneBuilder loadEmptyInstanceChunk), so a plane copied above reads 0 under it (a level
+            // above the one below made Sotetseg's maze, alone on plane 3, sit 720 units too deep).
+            w.op(1, wide);
+            w.u8(0);
           }
         }
     return w.done();

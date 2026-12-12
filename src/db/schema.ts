@@ -6743,10 +6743,20 @@ export const replaySessions = pgTable(
     bytes: integer('bytes').notNull().default(0),
     /** The plugin said it stopped: its last chunk's number (chunks after it are refused). */
     endSeq: integer('end_seq'),
+    /**
+     * Which session of the plugin's one recording this is (0 the first): a recording rolls into a new
+     * one after a logout, at its length cap, or when play starts again after an idle pause
+     * (lib/replaySessionRules partVerdict).
+     */
+    part: integer('part').notNull().default(0),
+    /** The last tick the player did something (epoch ms; null: none yet). */
+    activeMs: bigint('active_ms', { mode: 'number' }),
+    /** Why it stopped before the plugin's last word: 'logout' | 'cap' | 'idle' (paused). */
+    closed: text('closed'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey), index('replay_sessions_started_idx').on(t.startedAt)],
+  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part), index('replay_sessions_started_idx').on(t.startedAt)],
 );
 
 /** One chunk of a session: gzipped replay JSON whose first tick carries the whole interface (it plays on its own). */
@@ -6759,12 +6769,19 @@ export const replaySessionChunks = pgTable(
     toMs: bigint('to_ms', { mode: 'number' }).notNull(),
     ticks: integer('ticks').notNull(),
     bytes: integer('bytes').notNull(),
-    data: bytea('data').notNull(),
+    /** The gzipped tape itself, for chunks from before drizzle/0357 (or kept here when there is no private bucket). */
+    data: bytea('data'),
+    /** Where the tape lives in the private clips bucket (lib/replayTape, drizzle/0357); null: it is in `data`. */
+    dataKey: text('data_key'),
     /** Its marked moments (lib/replaySessionRules chunkMoments): [[epoch ms, kind, label, amount]]. */
     moments: jsonb('moments').notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.seq] }), index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs)],
+  (t) => [
+    primaryKey({ columns: [t.sessionId, t.seq] }),
+    index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs),
+    check('replay_session_chunks_tape_held', sql`${t.data} IS NOT NULL OR ${t.dataKey} IS NOT NULL`),
+  ],
 );
 
 /**

@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { buildTimeMap, captionsAt, freezeCrossed, outAt, parseEdit, rateAt, sceneAt, zoomAt, zoomRect, type Effect } from '../src/lib/studio/effects.ts';
-import { chatDeath, replayDeaths } from '../src/lib/studio/deaths.ts';
+import { chatDeath, deathLabel as deathLabelOf, replayDeaths } from '../src/lib/studio/deaths.ts';
 import { eventCounts, isAnvilLine, nearestEvent, replayEvents, splatKind, suggestHighlight } from '../src/lib/studio/events.ts';
-import { chatLoot, lootShown, replayLoot } from '../src/lib/studio/loot.ts';
+import { chatLoot, joinChestLines, lootShown, raidNamed, replayLoot } from '../src/lib/studio/loot.ts';
 import { parseSequence, segmentLengths, sequenceAt, sequenceLength, sourcesOf } from '../src/lib/studio/sequence.ts';
 
 const actor = (key: string, npc: number, hp: number | null = null) => [key, npc, 0, 0, 0, -1, -1, -1, hp, hp == null ? -1 : 30];
@@ -414,6 +414,31 @@ test('deaths: an NPC being hit that vanishes near you went down, named from the 
   assert.deepEqual(deathsOf([tick(0, [row('n1', { npc: 5, hp: 10 })]), tick(1, [row('n1', { npc: 5, hp: 0 })])]).map((e) => e.label), ['An NPC went down']);
 });
 
+test('deaths: you are never your own clanmate (two players saying the same words, Player Indicators naming you)', () => {
+  // As a Verzik wipe taped it: Player Indicators names you and Red Prison, both say "I'm planking!",
+  // you both fall the same tick, then the raid's lines tell of both deaths.
+  const pi = { pi: { w: '0,0', me: '6,0,7,-4,dead person', p16: '4,0,-1,-1,Red Prison' } };
+  const frames = [
+    tick(0, [row('me'), row('p16')], pi),
+    tick(1, [row('me', { say: "I'm planking!" }), row('p16', { say: "I'm planking!" })], {
+      chat: [[2, 'Red Prison', "I'm planking!"], [2, 'dead person', "I'm planking!"]],
+    }),
+    tick(2, [row('me', { anim: 836 }), row('p16', { anim: 836 })]),
+    tick(10, [row('me', { anim: 836 }), row('p16', { anim: 836 })], { chat: [[0, '', 'You have died. Death count: 4.'], [0, '', 'Red\u00a0Prison has died. Death count: 5.']] }),
+  ];
+  assert.deepEqual(
+    replayDeaths(frames).map((d) => deathLabelOf(d)),
+    ['You died', 'Teammate Red Prison died'],
+  );
+  // Your own name read on someone else (an old tape's overhead guess) is still you, told once.
+  const guessed = [
+    tick(0, [row('me'), row('p9')], { w162: [[1, 0, 0, 10, 10, 494, 0, 1, 1, 1, 'dead person: Press Enter to Chat...']] }),
+    tick(1, [row('me'), row('p9', { say: 'gg' })], { chat: [[2, 'dead person', 'gg']] }),
+    tick(2, [row('me', { anim: 836 }), row('p9', { anim: 836 })]),
+  ];
+  assert.deepEqual(replayDeaths(guessed).map((d) => deathLabelOf(d)), ['You died', 'A player died']);
+});
+
 test('deaths: one already showing on the first tick counts for a clip, not for a session chunk', () => {
   const frames = [tick(0, [row('me'), row('p1', { hp: 0, anim: 836 })]), tick(1, [row('me'), row('p1', { hp: 0, anim: 836 })])];
   assert.equal(replayDeaths(frames).length, 1);
@@ -438,4 +463,43 @@ test('deaths: a forged tape (50k death lines, 5k players falling) is capped and 
   assert.ok(deaths.length <= 300, `${deaths.length} deaths`);
   assert.ok(ev.filter((e) => e.kind === 'death').length <= 300);
   assert.ok(ms < 2000, `${Math.round(ms)} ms`);
+});
+
+test("loot: a raid chest's lines are one moment, named by the raid, worth what the game says", () => {
+  const frames = [
+    tick(0, [row('me')], { chat: [] }),
+    tick(14, [row('me')], { chat: [[0, '', 'You have unclaimed rewards from the Theatre. They can be collected from the chest near the bank.']] }),
+    tick(29, [row('me')], {
+      chat: [
+        [11, '', 'Your loot is worth around 360,453 coins.'],
+        [0, '', 'Valuable drop: 625 x Blood rune (188,125 coins)'],
+        [0, '', 'Valuable drop: 165 x Adamantite ore (102,795 coins)'],
+      ],
+    }),
+    tick(30, [row('me')], { chat: [[0, '', '[Anvil] Boss Rush: Chambers of Xeric + more: +1 kill']] }),
+  ];
+  assert.deepEqual(replayLoot(frames, []).map((l) => [l.tick, l.label, l.value, l.rare]), [
+    [2, 'Theatre of Blood loot: 360k (625 x Blood rune, 165 x Adamantite ore)', 360_453, false],
+  ]);
+  // The worth line alone, the raid named after it ("You leave the Tombs of Amascut.").
+  const toa = [tick(0, [row('me')]), tick(4, [row('me')], { chat: [[11, '', 'Your loot is worth around 96,382 coins.']] }), tick(9, [row('me')], { chat: [[0, '', 'You leave the Tombs of Amascut.']] })];
+  assert.deepEqual(replayLoot(toa, []).map((l) => l.label), ['Tombs of Amascut loot: 96k']);
+  // Anvil's own lines never name the raid; a player can't type the worth line.
+  assert.equal(raidNamed('[Anvil] Boss Rush: Chambers of Xeric'), null);
+  assert.equal(chatLoot(2, 'Your loot is worth around 1,000,000 coins.'), null);
+  assert.equal(chatLoot(11, 'Valuable drop: Twisted bow (1,200,000,000 coins)'), null);
+});
+
+test('loot: lines far apart stay apart, a rare one stays its own, and a long list is cut short', () => {
+  const line = (tick: number, label: string, value: number | null, rare = false) => ({ tick, label, value, rare, name: label });
+  const joined = joinChestLines([line(1, 'A (10k)', 10_000), line(2, 'B (20k)', 20_000), line(3, 'Twisted bow', null, true), line(30, 'C (5k)', 5_000)], () => null);
+  assert.deepEqual(joined.map((l) => [l.tick, l.label, l.value]), [
+    [1, 'Loot: 30k (A, B)', 30_000],
+    [3, 'Twisted bow', null],
+    [30, 'C (5k)', 5_000],
+  ]);
+  const many = Array.from({ length: 12 }, (_, i) => line(5, `${100 + i} x Some long item name ${i} (1k)`, 1_000));
+  const [one] = joinChestLines(many, () => 'Chambers of Xeric');
+  assert.ok(one.label.length <= 90, one.label);
+  assert.match(one.label, /^Chambers of Xeric loot: 12k \(.+, \d+ more\)$/);
 });

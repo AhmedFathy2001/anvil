@@ -88,8 +88,12 @@ export interface HudWorld {
   yaw: number;
   /** Dots: world position (1/128 tile) and the mapdot frame (0 item, 1 npc, 2 player, 3 friend, 4 team, 5 clan). */
   dots: { x: number; y: number; kind: number }[];
-  /** The player's mouse and click crosses now, in the game window's pixels (newer recordings). */
-  pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[] } | null;
+  /**
+   * The player's mouse and click crosses now, in the game window's pixels (newer recordings). `free`:
+   * the scene is seen from the viewer's own camera, the crosses already moved to where their clicks
+   * landed in it (three/freePointer.ts), the mouse kept only where it is over the interface.
+   */
+  pointer?: { x: number; y: number; crosses: { x: number; y: number; red: boolean; age: number }[]; free?: boolean } | null;
   /** Where the player's mouse was at replay time `t` (ticks), in the game window's pixels: where a drag picked its item up. */
   pointerAt?: (t: number) => { x: number; y: number } | null;
   /** The minimap's zoom, screen pixels a tile (the client's default 4). */

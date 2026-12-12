@@ -125,19 +125,55 @@ export function widgetFrame(timing: SeqTiming | undefined, since: number, t: num
 /**
  * How far past its widget a model may reach (interface pixels a side): the client doesn't cut a model
  * to its widget (a chathead's 32x32 box holds about half the head), only to the interface around it.
+ * A whole backdrop can be one small widget's model (the relic chooser's stone tablet is a 32x32 widget
+ * drawn some 450 pixels wide), so it reaches far; what it draws is cut to the pixels it covers.
  */
-export const MODEL_PAD = 64;
+export const MODEL_PAD = 320;
+
+/** A drawn interface model: its pixels and where its top-left sits from the widget's top-left. */
+export interface WidgetSprite extends PixelSprite {
+  left: number;
+  top: number;
+}
 
 /**
  * Draws a model as the interface does, centred on the widget's centre, turned and pushed back by the
- * widget's view, into a sprite MODEL_PAD bigger on each side (its top-left is the widget's less MODEL_PAD).
+ * widget's view, cut to the pixels it covers (`left`, `top`: their top-left from the widget's).
  */
-export function rasterWidget(cache: ReplayCache, model: Model, it: Pick<ModelItem, 'w' | 'h' | 'rotX' | 'rotY' | 'rotZ' | 'zoom'>): PixelSprite {
+export function rasterWidget(cache: ReplayCache, model: Model, it: Pick<ModelItem, 'w' | 'h' | 'rotX' | 'rotY' | 'rotZ' | 'zoom' | 'objView' | 'type' | 'id'>): WidgetSprite {
   const w = it.w + 2 * MODEL_PAD;
   const h = it.h + 2 * MODEL_PAD;
   const dst: PixelSprite = { width: w, height: h, pixels: new Int32Array(w * h) };
-  rasterModel(cache, model, widgetView(it), it.zoom, dst, MODEL_PAD + (it.w >> 1), MODEL_PAD + (it.h >> 1));
-  return dst;
+  // An item's own view (IF_SETOBJECT): its icon's angles and offsets, its zoom2d scaled to the widget's width.
+  const obj = it.objView && it.type === 4 ? iconSpec(cache, it.id, 1).obj : null;
+  const view = obj ?? widgetView(it);
+  const zoom = obj ? Math.max(1, Math.trunc((obj.zoom2d * 32) / Math.max(1, it.w))) : it.zoom;
+  rasterModel(cache, model, view, zoom, dst, MODEL_PAD + (it.w >> 1), MODEL_PAD + (it.h >> 1));
+  return cropDrawn(dst, -MODEL_PAD, -MODEL_PAD);
+}
+
+/** A sprite cut to its drawn (non-zero) pixels; `left`, `top` move by what was cut. Nothing drawn: 1x1 empty. */
+export function cropDrawn(s: PixelSprite, left: number, top: number): WidgetSprite {
+  let x0 = s.width;
+  let y0 = s.height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < s.height; y++) {
+    const row = y * s.width;
+    for (let x = 0; x < s.width; x++) {
+      if (s.pixels[row + x] === 0) continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+  }
+  if (x1 < 0) return { width: 1, height: 1, pixels: new Int32Array(1), left, top };
+  const cw = x1 - x0 + 1;
+  const ch = y1 - y0 + 1;
+  const pixels = new Int32Array(cw * ch);
+  for (let y = 0; y < ch; y++) pixels.set(s.pixels.subarray((y0 + y) * s.width + x0, (y0 + y) * s.width + x0 + cw), y * cw);
+  return { width: cw, height: ch, pixels, left: left + x0, top: top + y0 };
 }
 
 /**
@@ -161,7 +197,7 @@ const MAX_PIXELS = 8 << 20;
 export class WidgetModels {
   private readonly models = new Map<string, Model | null>();
   private readonly timings = new Map<number, SeqTiming | undefined>();
-  private readonly sprites = new Map<string, PixelSprite | null>();
+  private readonly sprites = new Map<string, WidgetSprite | null>();
   private pixelsHeld = 0;
 
   constructor(
@@ -200,14 +236,14 @@ export class WidgetModels {
   }
 
   /** The item drawn `t` ticks into the replay (undefined: nothing to draw). `t` undefined: unposed. */
-  sprite(it: ModelItem, t: number | undefined, look?: string): PixelSprite | undefined {
+  sprite(it: ModelItem, t: number | undefined, look?: string): WidgetSprite | undefined {
     if (it.w <= 0 || it.h <= 0) return undefined;
     const base = this.model(it, look);
     if (!base) return undefined;
     const frame = t === undefined ? -1 : widgetFrame(this.timing(it.anim), it.since, t);
     const key = `${it.type}:${it.type === 3 ? look : it.id}:${it.anim}:${frame}:${it.rotX},${it.rotY},${it.rotZ},${it.zoom}:${it.w}x${it.h}`;
     if (!this.sprites.has(key)) {
-      let out: PixelSprite | null = null;
+      let out: WidgetSprite | null = null;
       try {
         const posed = frame >= 0 ? animate(this.cache, base, this.cache.seqTypes.load(it.anim), frame) : base;
         out = rasterWidget(this.cache, posed, it);

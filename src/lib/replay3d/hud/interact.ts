@@ -12,6 +12,8 @@ import { FONT } from './plan';
 import { Surface } from './surface';
 import type { GlyphFont } from './font';
 import type { HudInteract } from './state';
+import { onRecordedInterface } from './modern';
+import { CLASSIC_CLIENT, CLASSIC_VIEW } from '../clientFrame';
 
 export const MENU_BACKGROUND = 0x5d5447;
 const TITLE = 'Choose Option';
@@ -46,13 +48,41 @@ export function mouseoverText(ix: HudInteract): string | null {
   return entryText(ix.top) + (ix.count > 2 ? `<col=ffffff> / ${ix.count - 2} more options` : '');
 }
 
+/**
+ * Whether a recorded point (client pixels) is on the interface: the layout's own test, else (a recorded
+ * interface) off the game view (the fixed client's frame) or on the resizable layout's panels, minimap or chat.
+ */
+export function onInterfaceAt(layout: HudLayout, frame: HudFrame, x: number, y: number): boolean {
+  if (layout.onInterface) return layout.onInterface(x, y);
+  const c = frame.state.ui?.canvas;
+  if (c && c[0] === CLASSIC_CLIENT[0] && c[1] === CLASSIC_CLIENT[1]) {
+    const v = CLASSIC_VIEW;
+    return x < v.x || y < v.y || x >= v.x + v.w || y >= v.y + v.h;
+  }
+  return onRecordedInterface(layout.recordedModern ?? null, x, y);
+}
+
+/**
+ * The recorded mouse where it still means something: always with the player's own camera; with the
+ * viewer's own camera (`free`) only over the interface, which looks the same from any camera. Over the
+ * game view the scene under it has moved, so the mouse, and what follows it (the mouseover text, the
+ * tooltip, the item dragged), are left out.
+ */
+export function shownMouse(layout: HudLayout, frame: HudFrame): { x: number; y: number } | null {
+  const p = layout.world?.pointer;
+  if (!p || p.x < 0) return null;
+  return !p.free || onInterfaceAt(layout, frame, p.x, p.y) ? p : null;
+}
+
 /** The regions for the frame's interact state, in interface pixels (drawHud maps them to the canvas). */
 export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
   const ix = frame.interact;
   if (!ix) return [];
   const a = layout.assets;
   const out: HudRegion[] = [];
-  const p = layout.world?.pointer;
+  // The mouse where it means something (shownMouse); with the viewer's own camera what it pointed at in the scene has moved.
+  const p = shownMouse(layout, frame);
+  const free = !!layout.world?.pointer?.free;
   if (ix.selected) {
     const piece = [...frame.state.side.values()].flat().find((it) => it.k === 'item' && it.x === ix.selected!.x && it.y === ix.selected!.y);
     const icon = a.selectedIcon(ix.selected.id, piece && piece.k === 'item' ? piece.qty : 1);
@@ -88,7 +118,8 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
   if (!f) return out;
   // Never bigger than the recorded canvas (replays are untrusted), drawn once per sample (and hovered row).
   const [cw, ch] = frame.state.ui?.canvas ?? [765, 503];
-  const text = mouseoverText(ix);
+  // The mouseover text names what is under the mouse: not shown once the mouse over the scene is left out.
+  const text = free && !p ? null : mouseoverText(ix);
   if (text) {
     let m = drawn.get(ix);
     if (!m || m.hover !== -2) {
@@ -102,6 +133,9 @@ export function interactRegions(frame: HudFrame, layout: HudLayout): HudRegion[]
     const size = menuSize(f, ix.menu.entries);
     const w = Math.min(cw, size.w);
     const h = Math.min(ch, size.h);
+    // The client opens the menu centred across the mouse, its top at it. Opened over the scene, its
+    // options were for what lay under the mouse there: with the viewer's own camera that has moved.
+    if (free && !onInterfaceAt(layout, frame, ix.menu.x + (w >> 1), ix.menu.y)) return out;
     const hover = p ? menuRowAt(ix.menu, w, ix.menu.entries.length, p.x, p.y) : -1;
     const m = drawn.get(ix);
     if (m && m.hover === hover) {

@@ -4,7 +4,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clipStorageState, clips, userNotices, type Clip } from '@/db/schema';
+import { clipStorageState, clips, replaySessions, userNotices, type Clip } from '@/db/schema';
 import { storableClip } from '@/lib/clipFit';
 import {
   clipGraceOver,
@@ -22,7 +22,7 @@ import { log } from '@/lib/logger';
 import { clipsBucket, delKeys, put } from '@/lib/storage';
 import { supporterForUser, supporterForUsers } from '@/lib/supporter';
 
-/** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused). lib/notices links it to the Clips settings. */
+/** user_notices kind for every clip storage notice; ref_id says which (80, 100, 0 expired, -1 refused, -2 old recordings removed). lib/notices links it to the Clips settings. */
 export const CLIP_STORAGE_NOTICE_KIND = 'clip-storage';
 
 /**
@@ -39,11 +39,16 @@ export function clipVideoDeps(): ClipVideoDeps | null {
   };
 }
 
-/** What a person's stored clip videos add up to, and the part of it that is pinned. */
+/**
+ * What a person's stored clip videos add up to, and the part of it that is pinned; and their recorded
+ * sessions' tape (replay_sessions.bytes), which shares the budget but never pushes a video out: tape
+ * only takes the room videos leave (tapeRoom), its oldest sessions going first.
+ */
 export interface ClipStorageUsage {
   used: number;
   pinned: number;
   quota: number;
+  tape: number;
 }
 
 async function usageRows(userIds: number[]): Promise<Map<number, { used: number; pinned: number }>> {
@@ -63,11 +68,57 @@ async function usageRows(userIds: number[]): Promise<Map<number, { used: number;
   return out;
 }
 
+/** One person's recorded tape, in stored bytes. */
+async function tapeBytes(userId: number): Promise<number> {
+  const [r] = await db
+    .select({ n: sql<string>`coalesce(sum(${replaySessions.bytes}), 0)` })
+    .from(replaySessions)
+    .where(eq(replaySessions.userId, userId));
+  return Number(r?.n ?? 0);
+}
+
 /** One person's usage and budget (their own Supporter tier; free when it can't be read). */
 export async function clipStorageUsage(userId: number): Promise<ClipStorageUsage> {
-  const [rows, tier] = await Promise.all([usageRows([userId]), supporterForUser(userId).then((s) => s?.tier.id ?? null).catch(() => null)]);
+  const [rows, tier, tape] = await Promise.all([usageRows([userId]), supporterForUser(userId).then((s) => s?.tier.id ?? null).catch(() => null), tapeBytes(userId).catch(() => 0)]);
   const u = rows.get(userId) ?? { used: 0, pinned: 0 };
-  return { ...u, quota: clipStorageQuota(tier) };
+  return { ...u, quota: clipStorageQuota(tier), tape };
+}
+
+/** Room each person's tape was last given, read again every few minutes (a chunk lands every 45 s). */
+const roomSeen = new Map<number, { at: number; room: number }>();
+const ROOM_FRESH_MS = 5 * 60_000;
+
+/**
+ * The room a person's recorded sessions may take: their storage budget less their clip videos (a
+ * video always wins over tape). Null when it can't be read (the caller keeps its own cap).
+ */
+export async function tapeRoom(userId: number, now = Date.now()): Promise<number | null> {
+  const hit = roomSeen.get(userId);
+  if (hit && now - hit.at < ROOM_FRESH_MS) return hit.room;
+  try {
+    const [rows, tier] = await Promise.all([usageRows([userId]), supporterForUser(userId).then((s) => s?.tier.id ?? null)]);
+    const room = Math.max(0, clipStorageQuota(tier) - (rows.get(userId)?.used ?? 0));
+    if (roomSeen.size > 10_000) roomSeen.clear();
+    roomSeen.set(userId, { at: now, room });
+    return room;
+  } catch {
+    return null;
+  }
+}
+
+/** Tell them once a day at most that old recordings went to make room (ref_id -2). */
+export async function noteTapeTrimmed(userId: number, sessions: number, now = Date.now()): Promise<void> {
+  const [recent] = await db
+    .select({ id: userNotices.id })
+    .from(userNotices)
+    .where(and(eq(userNotices.userId, userId), eq(userNotices.kind, CLIP_STORAGE_NOTICE_KIND), eq(userNotices.refId, -2), gte(userNotices.createdAt, new Date(now - 86_400_000).toISOString())))
+    .limit(1);
+  if (recent) return;
+  const text = clipStorageNoticeText('tape', { used: 0, quota: 0, expired: sessions });
+  await db
+    .insert(userNotices)
+    .values({ userId, kind: CLIP_STORAGE_NOTICE_KIND, refId: -2, title: text.title, body: text.body, createdAt: new Date(now).toISOString() })
+    .catch((e) => log.warn('clip-storage.tape-notice-failed', { userId, error: (e as Error).message }));
 }
 
 async function notify(userId: number, which: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full', facts: Parameters<typeof clipStorageNoticeText>[1]): Promise<void> {
@@ -198,7 +249,7 @@ export async function runClipStorageSweep(now = Date.now(), opts: { dryRun?: boo
     const ids = userIds.slice(i, i + BATCH);
     const [rows, tiers] = await Promise.all([usageRows(ids), supporterForUsers(ids).catch(() => new Map())]);
     for (const userId of ids) {
-      const u = { ...(rows.get(userId) ?? { used: 0, pinned: 0 }), quota: clipStorageQuota(tiers.get(userId)?.tier.id ?? null) };
+      const u = { ...(rows.get(userId) ?? { used: 0, pinned: 0 }), quota: clipStorageQuota(tiers.get(userId)?.tier.id ?? null), tape: 0 };
       try {
         const standing = opts.dryRun ? null : await refreshClipStorage(userId, now, u);
         const overSince = standing ? standing.overSince : (await db.query.clipStorageState.findFirst({ where: eq(clipStorageState.userId, userId) }))?.overSince?.getTime() ?? null;

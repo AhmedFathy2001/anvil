@@ -27,6 +27,7 @@ import { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ArchiveTypeLoader } from './rs/config/TypeLoader';
 import { ArchiveVarBitTypeLoader } from './rs/config/vartype/bit/VarBitTypeLoader';
 import { VarManager } from './rs/config/vartype/VarManager';
+import { isBuildHotspot, type VarKey } from './vars';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { ModernMapFileIndex } from './rs/map/MapFileIndex';
 import { ModernMapFileLoader } from './rs/map/MapFileLoader';
@@ -120,6 +121,13 @@ export class ReplayCache {
    * (cacheForReplay); null: the table bundled with the site (audio/musicTracks).
    */
   musicRows: readonly number[] | null = null;
+  /**
+   * The vars the replay records values for (vars.ts): multilocs picked by one of them are drawn apart
+   * from the merged map and resolved again as the values change; their every variant is fetched.
+   */
+  recordedVars: ReadonlySet<VarKey> = new Set();
+  /** Draw a house's empty hotspots (only when the replay shows building mode: vars.ts isBuildHotspot). */
+  showBuildSpots = false;
   private readonly memo = new Map<string, unknown>();
 
   /** `revision`: the game build `cacheId` is (cacheVersions), which some config decoders depend on. */
@@ -283,7 +291,11 @@ export class ReplayCache {
   get sceneBuilder() {
     return this.once(
       'sceneBuilder',
-      () => new SceneBuilder(this.info, this.mapFiles, this.underlays, this.overlays, this.locTypes, this.locModels, new Map()),
+      () => {
+        const b = new SceneBuilder(this.info, this.mapFiles, this.underlays, this.overlays, this.locTypes, this.locModels, new Map());
+        b.skipLoc = (t) => !this.showBuildSpots && isBuildHotspot(t);
+        return b;
+      },
     );
   }
 }

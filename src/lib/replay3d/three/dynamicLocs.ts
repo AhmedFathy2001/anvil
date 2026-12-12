@@ -15,6 +15,7 @@ import { parseDynamicLocs, type DynamicLoc, type GroundItem } from '../planner';
 import type { ReplayRenderer } from './ReplayRenderer';
 import { LEVELLED } from './culling';
 import { underActors } from './drawOrder';
+import { locVaries } from '../vars';
 import { locSlotKey, mapLocModel, type BuiltScene, type MapAnimLoc } from './sceneMesh';
 
 /** The loc as a placed object in scene units, or null when it can't be built or lies off the map. */
@@ -26,7 +27,7 @@ export function dynamicLocObject(cache: ReplayCache, renderer: ReplayRenderer, l
   let locType;
   try {
     locType = cache.locTypes.load(l.id);
-    if (locType.transforms) locType = locType.transform(cache.varManager, cache.locTypes);
+    if (locType.transforms) locType = locType.transform(cache.varManager, cache.locTypes, locVaries(locType, cache.recordedVars));
   } catch {
     return null;
   }
@@ -137,6 +138,17 @@ export function locFrameAt(t: SeqTiming, cycles: number): number {
 }
 
 /**
+ * Whether a floor decoration (shape 22) that came mid-play has settled into its plain model:
+ * one whose own animation is a single held frame (frameStep 1 or more), past that frame. Its held frame is
+ * how it lands (Xarpus's acid as a gathered drop, an exhumed as a stub), and the real client shows it
+ * spread out (the acid splat, the full exhumed) a tick later: the server moves it on, and recorders
+ * up to now never kept floor decorations' animations (`la` holds scenery and walls only).
+ */
+export function groundLocSettled(type: number, t: SeqTiming, cycles: number): boolean {
+  return type === 22 && t.lengths.length === 1 && t.frameStep >= 1 && cycles + 1 > t.lengths[0];
+}
+
+/**
  * Cycles into its animation a loc is at time `ms`: since it came (`since`, ms; not known: long ago),
  * plus, for a loc the client starts on a random frame, a fixed offset of its own (from `seed`), so
  * a field of them doesn't move in step.
@@ -162,7 +174,7 @@ function hash(n: number): number {
  */
 export class MapLocAnimator {
   readonly group = new THREE.Group();
-  private readonly shown: { g: THREE.Group | null; frame: number }[] = [];
+  private readonly shown: { g: THREE.Group | null; key: string }[] = [];
   private readonly posed = new Map<string, THREE.Group | null>();
 
   constructor(
@@ -171,36 +183,41 @@ export class MapLocAnimator {
     readonly built: BuiltScene,
     private readonly timing: (seq: number) => SeqTiming | undefined,
   ) {
-    for (let i = 0; i < built.animated.length; i++) this.shown.push({ g: null, frame: -2 });
+    for (let i = 0; i < built.animated.length; i++) this.shown.push({ g: null, key: '' });
     // Its children hide with the level they are drawn from (culling.ts, roofs.ts).
     this.group.userData[LEVELLED] = true;
   }
 
-  /** `taken`: the slots (locSlotKey) a loc that came mid-play stands in now; the map's loc there is gone. */
+  /**
+   * `taken`: the slots (locSlotKey) a loc that came mid-play stands in now; the map's loc there is gone.
+   * A multiloc that follows a recorded var shows the variant the vars in force now pick (vars.ts).
+   */
   update(ms: number, taken?: ReadonlySet<string>): void {
     const { animated, bounds } = this.built;
     animated.forEach((a, i) => {
       const e = a.entity;
       let frame = GONE;
-      if (!a.slot || !taken?.has(a.slot)) {
+      const variant = a.varies ? variantOf(this.cache, e.id) : 0;
+      if ((!a.slot || !taken?.has(a.slot)) && variant !== -1) {
         const tm = e.seqId >= 0 ? this.timing(e.seqId) : undefined;
         const seed = (((bounds.baseX + e.tileX) & 0x3fff) << 16) | (((bounds.baseY + e.tileY) & 0x3fff) << 2) | e.level;
         frame = tm ? locFrameAt(tm, locCycles(tm, ms, undefined, e.seqRandomStart, seed)) : -1;
       }
+      const key = frame === GONE ? 'gone' : `${variant}:${frame}`;
       const s = this.shown[i];
-      if (s.frame === frame) return;
+      if (s.key === key) return;
       if (s.g) {
         this.group.remove(s.g);
-        if (this.posed.get(`${i},${s.frame}`) !== s.g) disposeGroup(s.g);
+        if (this.posed.get(`${i},${s.key}`) !== s.g) disposeGroup(s.g);
       }
-      s.frame = frame;
-      s.g = frame === GONE ? null : this.pose(a, i, frame);
+      s.key = key;
+      s.g = frame === GONE ? null : this.pose(a, i, frame, key);
       if (s.g) this.group.add(s.g);
     });
   }
 
-  private pose(a: MapAnimLoc, i: number, frame: number): THREE.Group | null {
-    const k = `${i},${frame}`;
+  private pose(a: MapAnimLoc, i: number, frame: number, key: string): THREE.Group | null {
+    const k = `${i},${key}`;
     if (this.posed.has(k)) return this.posed.get(k) ?? null;
     let g: THREE.Group | null = null;
     const build = (f: number) => {
@@ -253,6 +270,16 @@ function disposeGroup(g: THREE.Object3D): void {
 
 /** MapLocAnimator: a map loc replaced by one that came mid-play, not drawn. */
 const GONE = -3;
+
+/** The type a multiloc turns into with the vars in force now (cache.varManager), or -1 for none. */
+export function variantOf(cache: ReplayCache, id: number): number {
+  try {
+    const t = cache.locTypes.load(id);
+    return t.transforms ? (t.transform(cache.varManager, cache.locTypes, locVaries(t, cache.recordedVars))?.id ?? -1) : id;
+  } catch {
+    return -1;
+  }
+}
 
 /**
  * The slot (sceneMesh locSlotKey) a recorded loc takes: its south-west tile (locOrigin, by the size
@@ -323,6 +350,11 @@ export function groundItemObjects(cache: ReplayCache, renderer: ReplayRenderer, 
       const at = renderer.worldToScene((it.x << 7) + 64, (it.y << 7) + 64, it.plane);
       g.position.copy(at);
       g.position.y += lift / 128;
+      // Hidden with the level its tile is drawn from, as the locs are (culling.ts LEVELLED, roofs.ts):
+      // an item upstairs showed through the floor the roof hiding left.
+      const tx = it.x - built.bounds.baseX;
+      const ty = it.y - built.bounds.baseY;
+      if (tx >= 0 && ty >= 0 && tx < built.scene.sizeX && ty < built.scene.sizeY) g.userData.level = built.scene.getTileMinLevel(it.plane, tx, ty);
       out.set(`${k},${it.id},${it.qty}`, g);
     }
   }

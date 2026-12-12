@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { myStreams } from '@/lib/replayHome';
@@ -64,10 +65,14 @@ export default async function ReplaysPage() {
           <span className="h-7 w-1 rounded-full bg-gold" />
           Your replays
         </h1>
+        <BetaTag />
         <span className="ml-auto flex flex-wrap items-center gap-2">
           <ClanLink href="/live" className={HEAD_BTN}>
             <span aria-hidden className="h-2 w-2 rounded-full bg-accent-red" />
             Live now
+          </ClanLink>
+          <ClanLink href="/replays/plugins" className={HEAD_BTN} title="Ask for a RuneLite plugin to show in replays, and vote for others' requests">
+            Request a plugin
           </ClanLink>
           <ClanLink href="/settings/posts#posts-clips" className={HEAD_BTN} title="Clips, recording, who may watch your streams and their delay">
             Stream and recording settings

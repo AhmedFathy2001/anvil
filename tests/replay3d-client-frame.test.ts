@@ -44,3 +44,12 @@ test('the interface keeps its recorded places on the fitted client: nothing hang
   assert.equal(b.x, 914 - 242);
   assert.equal(b.y, Math.round((914 - 539) / 2 + 539 - (37 + 261 + 37)));
 });
+
+test('the canvas at each tick follows a window resized mid-recording', async () => {
+  const { canvasesByTick } = await import('../src/lib/replay3d/clientFrame.ts');
+  const f = (ui: Record<string, unknown> | null) => [0, 0, [], [], [], ui, 0];
+  const sizes = canvasesByTick([f({ cv: [914, 539, 200, 2287] }), f(null), f({ cv: [457, 270, 200, 1143] }), f({}), f(null)]);
+  assert.deepEqual(sizes, [[914, 539], [914, 539], [457, 270], [457, 270], [457, 270]]);
+  // Before the first recorded canvas: the first.
+  assert.deepEqual(canvasesByTick([f(null), f({ cv: [800, 600] })])[0], [800, 600]);
+});

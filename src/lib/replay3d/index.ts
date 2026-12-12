@@ -34,7 +34,7 @@ export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
 export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
 export { GameCamera } from './three/gameCamera';
-export { clickSpot, freePointer, type RecordedEye } from './three/freePointer';
+export { clickSpot, freePointer, type ClickHit, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
 export { minimapNames, playersTimeline } from './overlays/players';
 export { pluginTimeline } from './overlays/parse';

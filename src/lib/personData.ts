@@ -140,7 +140,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('guide_route_follows', 'user_id', 'progression routes they follow and their ticks'),
   own('guide_setup_votes', 'user_id', 'their "used it" votes on guide setups'),
   own('replay_sequences', 'user_id', 'their saved replay studio sequences'),
-  own('replay_sessions', 'user_id', 'their recorded play sessions (scene replay chunks, kept 90 days)'),
+  own('replay_sessions', 'user_id', 'their recorded play sessions (scene replay chunks, their tape in the private clips bucket deleted with them; kept 90 days)'),
   e('replay_sessions', 'account_id', 'account', 'delete', 'sql', 'the character each recorded session is of'),
   own('replay_streams', 'user_id', 'their live streams (short tick buffer, rows kept 30 days)'),
   e('replay_streams', 'account_id', 'account', 'delete', 'sql', 'the character each live stream is of'),

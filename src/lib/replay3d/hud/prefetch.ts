@@ -8,8 +8,11 @@ import { HUD_FONT_METRICS, HUD_INTERFACES, PIN_INTERFACES } from '../cachePaths'
 import { CONFIG, IDX, type ReplayCache } from '../cache';
 import type { GroupRef } from '../flatStore';
 import { iconModelIds, iconTextureIds } from './itemIcon';
-import { hudNeeds, type HudModelNeeds, type HudNeeds } from './plan';
-import { PIN_GROUP } from './pinScreen';
+import { hudNeeds, MOD_ICONS, type HudModelNeeds, type HudNeeds } from './plan';
+import { PIN_FRAME_SPRITES, PIN_GROUP } from './pinScreen';
+import { chatIconNumbers, rankChatIcon } from './chatIcons';
+import { HudAssets } from './draw';
+import { decodeIntEnum, ENUM_GROUP } from '../overlays/players';
 import { npcHeadModelIds, playerHeadModelIds } from './modelWidget';
 import { prefetchSeqs } from '../prefetch';
 import { lookKeyOf, parseLooks, type PlayerLooks } from '../planner';
@@ -54,6 +57,26 @@ export async function prefetchHud(
       );
       for (const w of cache.interfaceWidgets(PIN_GROUP).values())
         for (const s of [w.sprite, w.font]) if (s >= 0 && !needs.spriteIds.includes(s)) needs.spriteIds.push(s);
+      for (const s of [...Object.values(PIN_FRAME_SPRITES)].flat()) if (!needs.spriteIds.includes(s)) needs.spriteIds.push(s);
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
+  // The chat icons (<img=n> in chat lines and names; plan.ts MOD_ICONS, chatIcons.ts): the mod icons, and the
+  // rank icons RuneLite numbers after them (their enums, then their sprites).
+  if (!needs.spriteIds.includes(MOD_ICONS)) needs.spriteIds.push(MOD_ICONS);
+  const icons = chatIconNumbers(frames);
+  if (icons.some((n) => n >= 32))
+    try {
+      await store.fetchGroups([[IDX.SPRITES, MOD_ICONS], [IDX.META, IDX.CONFIGS], [IDX.CONFIGS, ENUM_GROUP]], opts.signal);
+      const mod = new HudAssets(cache).frames(MOD_ICONS)?.length ?? 0;
+      const enums = (id: number) => {
+        const f = cache.configArchive(ENUM_GROUP).getFile(id);
+        return f ? decodeIntEnum(f.data) : null;
+      };
+      for (const n of icons) {
+        const r = rankChatIcon(n, mod, enums);
+        if (r && !needs.spriteIds.includes(r.sprite)) needs.spriteIds.push(r.sprite);
+      }
     } catch (e) {
       if (opts.signal?.aborted) throw e;
     }

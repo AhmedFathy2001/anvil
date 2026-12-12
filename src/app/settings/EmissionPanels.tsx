@@ -33,7 +33,7 @@ import {
   type ClipPrefs,
 } from '@/lib/clipRules';
 import Slider from '@/components/Slider';
-import { CLIP_EXPIRY_GRACE_MS, clipStorageSummary } from '@/lib/clipStorageRules';
+import { CLIP_EXPIRY_GRACE_MS, clipStorageSummary, formatClipBytes } from '@/lib/clipStorageRules';
 import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { Switch } from './_client';
@@ -863,7 +863,9 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             </>
           )}
         </p>
-        {(p.clips.obs || view.clipStorage.used > 0) && <ClipStorageBar used={view.clipStorage.used} quota={view.clipStorage.quota} topTier={view.clipTier === CLIP_TOP_TIER} />}
+        {(p.clips.obs || view.clipStorage.used > 0 || view.clipStorage.tape > 0) && (
+          <ClipStorageBar used={view.clipStorage.used} tape={view.clipStorage.tape} quota={view.clipStorage.quota} topTier={view.clipTier === CLIP_TOP_TIER} />
+        )}
         <div className="grid gap-2 sm:grid-cols-2">
           {CLIP_KINDS.map((k) => (
             <Checkbox
@@ -890,6 +892,12 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
         </PrefRow>
         <PrefRow title="Record raids" hint="Each ToA, ToB and CoX run records as a session of its own, start to finish.">
           <Switch checked={p.clips.raids} onChange={(v) => saveClips({ raids: v })} disabled={busy || !p.clips.on} label="Record raids" />
+        </PrefRow>
+        <PrefRow
+          title="Long recordings"
+          hint="A recording is split into a new session every 6 hours, so nothing is lost. Turn this on for long raids or streams to keep up to 12 hours in one session. Logging out for 10 minutes always starts a new session, and 25 minutes without playing pauses the recording until you play again."
+        >
+          <Switch checked={p.clips.longSessions} onChange={(v) => saveClips({ longSessions: v })} disabled={busy || !p.clips.on} label="Long recordings" />
         </PrefRow>
         <PrefRow
           title="Who may watch my live streams"
@@ -970,18 +978,21 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
 }
 
 /**
- * Clip video storage (lib/clipStorage): the person's kept OBS videos against their budget, as a bar.
- * Past it, the oldest unpinned videos expire after a grace; the words say so before it happens.
+ * Clip storage (lib/clipStorage): the person's kept OBS videos, then their recorded sessions, against
+ * their budget, as one bar in two parts. Past it, the oldest unpinned videos expire after a grace (the
+ * words say so before it happens); recordings only take the room videos leave, oldest going first.
  */
-function ClipStorageBar({ used, quota, topTier }: { used: number; quota: number; topTier: boolean }) {
+function ClipStorageBar({ used, tape, quota, topTier }: { used: number; tape: number; quota: number; topTier: boolean }) {
   const s = clipStorageSummary(used, quota);
+  const all = clipStorageSummary(used + tape, quota);
+  const tapeFill = quota > 0 ? Math.max(0, Math.min(1 - s.fill, tape / quota)) : 0;
   const graceDays = Math.round(CLIP_EXPIRY_GRACE_MS / 86_400_000);
   const tone = s.level === 100 ? 'bg-red-400' : s.level === 80 ? 'bg-amber-400' : 'bg-gold';
   return (
     <div className="rounded-lg border border-card-border bg-brown-dark/40 p-3">
       <div className="flex items-baseline gap-2">
         <span className="text-[13px] font-semibold text-foreground">Clip storage</span>
-        <span className="ml-auto font-mono text-[12.5px] text-text-muted">{s.text}</span>
+        <span className="ml-auto font-mono text-[12.5px] text-text-muted">{all.text}</span>
       </div>
       <div
         className="mt-2 h-2 overflow-hidden rounded-full bg-card-border/60"
@@ -991,12 +1002,28 @@ function ClipStorageBar({ used, quota, topTier }: { used: number; quota: number;
         aria-valuemax={100}
         aria-valuenow={Math.round(s.fill * 100)}
       >
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${Math.max(s.fill > 0 ? 2 : 0, s.fill * 100)}%` }} />
+        <div className="flex h-full">
+          <div className={`h-full rounded-l-full ${tone}`} style={{ width: `${Math.max(s.fill > 0 ? 2 : 0, s.fill * 100)}%` }} />
+          {tapeFill > 0 && <div className="h-full bg-gold/40" style={{ width: `${Math.max(1, tapeFill * 100)}%` }} />}
+        </div>
       </div>
+      {tape > 0 && (
+        <p className="mt-2 flex items-center gap-3 text-[12px] text-text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`inline-block h-2 w-2 rounded-full ${tone}`} aria-hidden />
+            Clip videos {formatClipBytes(used)}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="inline-block h-2 w-2 rounded-full bg-gold/40" aria-hidden />
+            Recordings {formatClipBytes(tape)}
+          </span>
+        </p>
+      )}
       <p className="mt-2 text-[12px] text-text-muted">
         {s.level === 100
           ? `Full. Your oldest unpinned clip videos expire ${graceDays} days after you went over; their cards and replays stay. Pinned clips are never expired.`
           : 'The site keeps your OBS videos so they play here. Pinned clips are never expired.'}
+        {tape > 0 && ' Recordings use the room your videos leave; when it runs out, your oldest recordings go first.'}
         {!topTier && (
           <>
             {' '}

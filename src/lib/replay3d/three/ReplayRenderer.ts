@@ -375,6 +375,29 @@ export class ReplayRenderer {
     return hit ? hit.point.clone() : null;
   }
 
+  /**
+   * What a click along a ray (scene units) landed on: the nearest drawn actor's model, else the map's
+   * ground, walls and objects. An actor's hit comes with its key and the spot relative to its feet, so a
+   * cross on it can move with it. Null if the ray meets nothing.
+   */
+  clickHit(origin: THREE.Vector3, direction: THREE.Vector3): { at: THREE.Vector3; key?: string; offset?: THREE.Vector3 } | null {
+    const ray = new THREE.Raycaster(origin, direction.clone().normalize(), 0, 400);
+    let best: { at: THREE.Vector3; key?: string; offset?: THREE.Vector3; d: number } | null = null;
+    for (const [key, a] of this.actors) {
+      // The model the playback hangs on the actor (its root's meshes), or one set here (body).
+      if (!a.root.visible || !a.root.children.length) continue;
+      // Posed in place (actorMesh rewrites positions): the bounds three tests the ray against first, as posed now.
+      a.root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.computeBoundingSphere();
+      });
+      const h = ray.intersectObject(a.root, true).find((x) => (x.object as THREE.Mesh).isMesh);
+      if (h && (!best || h.distance < best.d)) best = { at: h.point.clone(), key, offset: h.point.clone().sub(a.root.position), d: h.distance };
+    }
+    const ground = ray.intersectObject(this.mapGroup, true).find((h) => (h.object as THREE.Mesh).material === this.mats?.opaque);
+    if (ground && (!best || ground.distance < best.d)) return { at: ground.point.clone() };
+    return best ? { at: best.at, key: best.key, offset: best.offset } : null;
+  }
+
   /** Whether the map's ground, walls or objects stand between two points (scene units): a camera there would not see the first. */
   blocked(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }): boolean {
     const o = new THREE.Vector3(from.x, from.y, from.z);
@@ -517,7 +540,9 @@ export class ReplayRenderer {
     const h = Math.max(1, this.size.y);
     if (!this.msaa || this.msaa.rt.samples !== samples) {
       this.dropMsaa();
-      const rt = new THREE.WebGLRenderTarget(w, h, { samples, depthBuffer: true, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+      // With a stencil, as the canvas has: floor decorations stay under actors and scenery keeps its
+      // paint order with them by stencil marks (materials.ts), which a target without one would drop.
+      const rt = new THREE.WebGLRenderTarget(w, h, { samples, depthBuffer: true, stencilBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
       const mat = new THREE.ShaderMaterial({
         uniforms: { map: { value: rt.texture } },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
