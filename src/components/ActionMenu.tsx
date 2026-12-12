@@ -142,6 +142,7 @@ export default function ActionMenu({
           <div
             ref={menuRef}
             role="menu"
+            // z-[100]: above the z-[60] dialogs it opens from (the tile editor), or it opens behind them.
             // Only ever ONE of left/right is anchored; leaving the other as `auto` explicitly keeps
             // the panel shrink-to-fit instead of letting it stretch toward the opposite edge.
             style={{
@@ -150,7 +151,7 @@ export default function ActionMenu({
               left: coords.left ?? 'auto',
               right: coords.right ?? 'auto',
             }}
-            className="z-50 w-max min-w-[10rem] max-w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-gold/30 bg-card-bg shadow-2xl shadow-black/50 py-1"
+            className="z-[100] w-max min-w-[10rem] max-w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100dvh-1rem)] overflow-y-auto overscroll-contain rounded-lg border border-gold/30 bg-card-bg shadow-2xl shadow-black/50 py-1"
           >
             {items.map((it, i) => (
               <div key={i} className={it.separatorBefore && i > 0 ? 'border-t border-card-border mt-1 pt-1' : undefined}>

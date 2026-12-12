@@ -25,6 +25,8 @@ export interface TileHoverInput {
   overview?: boolean;
   /** A COMBO's parts, each with its own figures (lib/comboPartView comboPartLines). */
   parts?: { label: string; text: string; done: boolean }[] | null;
+  /** How it's won, short (lib/tileWinWords winChip): "Most wins", "First to finish". */
+  win?: string | null;
 }
 
 export interface TileHoverView {
@@ -38,6 +40,8 @@ export interface TileHoverView {
   points: string | null;
   /** A combo's parts while it is open: "Thieving XP" / "45,210 of 100,000 Thieving XP, 45%". */
   parts: { label: string; text: string; done: boolean }[] | null;
+  /** "Most wins", "First to finish"; null for a pass-or-fail tile. */
+  win: string | null;
 }
 
 const num = (n: number) => n.toLocaleString('en-US');
@@ -69,5 +73,5 @@ export function tileHoverView(i: TileHoverInput): TileHoverView {
   const who = claims.length > 0 && done.length === 0 ? `Going for it: ${claims.map((c) => (c.mine ? 'you' : c.name)).join(', ')}` : null;
   const points = i.points !== undefined ? `${i.points} point${i.points === 1 ? '' : 's'}` : null;
   const parts = done.length === 0 && i.parts?.length ? i.parts : null;
-  return { title: i.label, state, stateLabel, progress, who, points, parts };
+  return { title: i.label, state, stateLabel, progress, who, points, parts, win: i.win ?? null };
 }

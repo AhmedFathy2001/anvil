@@ -3,11 +3,13 @@
 // "Raids and waves", Clears: one picker for CoX, ToB, ToA and TFA and the wave and delve runs (Doom,
 // the Colosseum, Inferno, Fight Caves). Each pick gets its own card with only its own settings: a
 // raid's modes, party, scale and time (and CoX's rooms, TFA's bosses, ToA's invocations); a run's
-// depth and time to it. Stored as a raid tile's `conditions.raids`: raid picks and run picks (with
+// depth and time to it. "+ Another ToA setup" adds a second card for the same raid with its own party,
+// level and time (the shape the spreadsheet's conditions cell writes); any one setup counts. Choices the
+// released plugin can't count yet (lib/pluginFeatureGate) aren't offered, but stay shown when set. Stored as a raid tile's `conditions.raids`: raid picks and run picks (with
 // `depth`) side by side, each judged its own way (lib/tileConditions judgeRaidRun). A tile of runs only
 // still reads as a run tile.
 
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 
 import Input from '@/components/Input';
 import InvocationFields from '@/components/tile-creator/InvocationFields';
@@ -15,11 +17,11 @@ import { RoomRules } from '@/components/tile-creator/CompeteFields';
 import { AddChip, ClockInput, ConditionRow, NumberInput, RaidCard, TileRules } from '@/components/tile-creator/ConditionFields';
 import { ROOMS, type GearRules } from '@/lib/gearRules';
 import { runKind, runTimeNote } from '@/lib/runKinds';
-import { RAID_WAVE_PICKS, togglePick } from '@/lib/tileEditorTypes';
+import { RAID_WAVE_PICKS, anotherSetup, dropPickAt, togglePick } from '@/lib/tileEditorTypes';
 import { isRunId, type RaidPick, type RunId, type TileConditions } from '@/lib/tileConditions';
 import type { InvocationRule } from '@/lib/toaInvocations';
 import type { RaidId } from '@/lib/tileCreatorConfig';
-import { ComingSoonChip, FOCUS, TogglePill } from './parts';
+import { ComingSoonChip, FOCUS, TAP, TogglePill } from './parts';
 
 export interface RaidWaveFieldsProps {
   kind: 'raid' | 'run';
@@ -53,11 +55,34 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
     if (next.gear !== gear) onGear(next.gear);
   };
   const setPick = (i: number, p: RaidPick | null) => {
-    if (!p) return toggle(picks[i].raid);
+    if (!p) {
+      // × on one setup drops that setup only; the raid's other setups stay.
+      const next = dropPickAt(conditions, gear, i);
+      onConditions(next.conditions);
+      if (next.gear !== gear) onGear(next.gear);
+      return;
+    }
     onConditions({ ...conditions, raids: picks.map((x, j) => (j === i ? p : x)) });
   };
   const raids = RAID_WAVE_PICKS.filter((p) => !p.run);
-  const runs = RAID_WAVE_PICKS.filter((p) => p.run);
+  // Waves and delves need the next plugin: not offered until it is out, but one already on the tile
+  // (an import, an older tile) still shows, so it can be seen and removed.
+  const runs = RAID_WAVE_PICKS.filter((p) => p.run && (!runsComingSoon || has(p.id)));
+  // Several setups of one raid ("solo under 19:00 or 4-man under 17:00"): each card is numbered, and
+  // "+ Another … setup" sits on the raid's last card.
+  const countOf = (id: RaidId) => picks.filter((x) => x.raid === id).length;
+  const setupNo = (i: number) => picks.slice(0, i + 1).filter((x) => x.raid === picks[i].raid).length;
+  const isLastOf = (i: number) => !picks.slice(i + 1).some((x) => x.raid === picks[i].raid);
+  const short = (id: RaidId) => RAID_WAVE_PICKS.find((r) => r.id === id)?.label ?? id;
+  const another = (i: number) => (
+    <button
+      type="button"
+      onClick={() => onConditions(anotherSetup(conditions, picks[i].raid))}
+      className={`${TAP} ${FOCUS} w-full rounded-lg border border-dashed border-card-border px-3 text-xs text-foreground/80 hover:border-gold/50 hover:text-foreground`}
+    >
+      + Another {short(picks[i].raid)} setup
+    </button>
+  );
 
   return (
     <fieldset disabled={disabled} className="space-y-3 disabled:opacity-60">
@@ -70,6 +95,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
             </TogglePill>
           ))}
         </div>
+        {runs.length > 0 && (
         <div role="group" aria-label="Waves and delves" className="flex flex-wrap gap-2">
           {runs.map((r) => (
             <TogglePill key={r.id} on={has(r.id)} onClick={() => toggle(r.id)} label={`${r.label} (${r.unit})${runsComingSoon ? ', coming soon' : ''}`}>
@@ -78,7 +104,11 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
             </TogglePill>
           ))}
         </div>
-        <p className="text-xs text-text-muted">Any of them counts: a raid when it is cleared, a wave or delve run when it reaches its depth.</p>
+        )}
+        <p className="text-xs text-text-muted">
+          {runs.length > 0 ? 'Any of them counts: a raid when it is cleared, a wave or delve run when it reaches its depth.' : 'Any of them counts when it is cleared.'}
+          {' '}A raid can have more than one setup, like solo under 19:00 or a 4-man under 17:00: a clear counts when it fits any one.
+        </p>
       </div>
 
       {picks.length === 0 ? (
@@ -87,10 +117,11 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
         <div className={narrow ? 'grid grid-cols-1 gap-3 items-start' : 'grid grid-cols-1 md:grid-cols-2 gap-3 items-start'}>
           {picks.map((p, i) =>
             isRunId(p.raid) ? (
-              <RunCard key={`${p.raid}-${i}`} pick={p} onChange={(next) => setPick(i, next)} comingSoon={runsComingSoon} />
+              <RunCard key={`${p.raid}-${i}`} pick={p} onChange={(next) => setPick(i, next)} comingSoon={runsComingSoon} setup={countOf(p.raid) > 1 ? setupNo(i) : null} footer={isLastOf(i) ? another(i) : null} />
             ) : (
-              <RaidCard key={`${p.raid}-${i}`} raid={p.raid} pick={p} onChange={(next) => setPick(i, next)}>
-                {(p.raid === 'cox' || p.raid === 'tfa') && (
+              <RaidCard key={`${p.raid}-${i}`} raid={p.raid} pick={p} onChange={(next) => setPick(i, next)} setup={countOf(p.raid) > 1 ? setupNo(i) : null} footer={isLastOf(i) ? another(i) : null}>
+                {/* Room and invocation rules are the whole tile's: shown once, on the raid's first setup. */}
+                {setupNo(i) === 1 && (p.raid === 'cox' || p.raid === 'tfa') && (!limitsComingSoon || hasRooms(gear, p.raid)) && (
                   <details className="group rounded-lg border border-card-border/60 p-2" open={hasRooms(gear, p.raid)}>
                     <summary className={`${FOCUS} cursor-pointer list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1.5 min-h-9`}>
                       <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
@@ -102,7 +133,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
                     </div>
                   </details>
                 )}
-                {p.raid === 'toa' && (
+                {setupNo(i) === 1 && p.raid === 'toa' && (!invosComingSoon || !!(toaInvos.need?.length || toaInvos.avoid?.length)) && (
                   <details className="group rounded-lg border border-card-border/60 p-2" open={!!(toaInvos.need?.length || toaInvos.avoid?.length)}>
                     <summary className={`${FOCUS} cursor-pointer list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1.5 min-h-9`}>
                       <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
@@ -147,7 +178,19 @@ function hasRooms(gear: GearRules, raid: 'cox' | 'tfa'): boolean {
 }
 
 /** One wave or delve run: the depth to reach in one go, and an optional time to it. */
-function RunCard({ pick, onChange, comingSoon }: { pick: RaidPick; onChange: (p: RaidPick | null) => void; comingSoon: boolean }) {
+function RunCard({
+  pick,
+  onChange,
+  comingSoon,
+  setup = null,
+  footer = null,
+}: {
+  pick: RaidPick;
+  onChange: (p: RaidPick | null) => void;
+  comingSoon: boolean;
+  setup?: number | null;
+  footer?: ReactNode;
+}) {
   const k = runKind(pick.raid as RunId);
   const set = (patch: Partial<RaidPick>) => {
     const next = { ...pick, ...patch };
@@ -160,6 +203,7 @@ function RunCard({ pick, onChange, comingSoon }: { pick: RaidPick; onChange: (p:
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-semibold flex flex-wrap items-center gap-1.5">
           {k.place}
+          {setup != null && <span className="font-normal text-xs text-text-muted">setup {setup}</span>}
           <span className="font-normal text-xs text-text-muted">counts at the {k.depth}</span>
           {comingSoon && <ComingSoonChip />}
         </span>
@@ -190,6 +234,7 @@ function RunCard({ pick, onChange, comingSoon }: { pick: RaidPick; onChange: (p:
           <p className="text-xs text-text-muted">{runTimeNote(k.id)}</p>
         </div>
       )}
+      {footer}
     </div>
   );
 }
