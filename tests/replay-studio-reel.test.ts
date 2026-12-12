@@ -1,12 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { followTrack, markCorner, markViewBox, parseReframe, reelFills, reelPose, REEL_ZOOM } from '../src/lib/studio/reel.ts';
+import { cropGoal, cropTrack, cropViewOffset, markCorner, markViewBox, onScreen, parseReframe, reelFills, type Crop, type ScreenPoint } from '../src/lib/studio/reel.ts';
 import { defaultSubject, subjectChoices } from '../src/lib/studio/subjects.ts';
 import { parseSegment } from '../src/lib/studio/sequence.ts';
 import type { ReplayEvent } from '../src/lib/studio/events.ts';
 
-const at = (x: number, z = 0) => ({ x, y: 1, z });
 
 test('reels fill tall and square frames unless set to fit; 16:9 always fits', () => {
   assert.equal(reelFills({}, 9 / 16), true);
@@ -15,37 +14,106 @@ test('reels fill tall and square frames unless set to fit; 16:9 always fits', ()
   assert.equal(reelFills({}, 16 / 9), false);
 });
 
-test('the followed centre stays put inside the dead zone, catches up smoothly, and cuts on a teleport', () => {
-  // Shuffling 0.3 tiles back and forth: the centre does not move.
-  const shuffle = followTrack(0, (ms) => at(Math.sin(ms / 300) * 0.3), () => null);
-  for (let t = 0; t < 3000; t += 100) assert.ok(Math.abs(shuffle(t)!.centre.x) < 0.05, `at ${t}`);
-  // Walking 1 tile in 600 ms then a teleport 20 tiles on at 3000.
-  const walk = followTrack(0, (ms) => at(ms < 3000 ? ms / 600 : 40), () => null);
-  let last = walk(0)!.centre.x;
-  for (let t = 33; t < 2990; t += 33) {
-    const x = walk(t)!.centre.x;
-    assert.ok(x >= last - 1e-9 && x - last < 0.2, `even at ${t}`);
-    last = x;
-  }
-  assert.equal(walk(3020)!.centre.x, 40);
-  // Asked out of order, the same answers.
-  const again = followTrack(0, (ms) => at(ms < 3000 ? ms / 600 : 40), () => null);
-  assert.equal(again(2000)!.centre.x, walk(2000)!.centre.x);
+test('an as-recorded video never crops: a frame about the recording\'s own shape shows the whole client', () => {
+  // A tall client recorded about 1:1.1 in a 1:1 frame: shown whole, not cropped.
+  assert.equal(reelFills({}, 1, 1.1), false);
+  assert.equal(reelFills({}, 9 / 16, 1.1), true);
+  assert.equal(reelFills({}, 9 / 16, 16 / 9), true);
+  assert.equal(reelFills({}, 1.69, 1.69), false);
 });
 
-test('a reel shot looks the way the player did, centred on them, and widens for who they fight', () => {
+/** A wide recorded view (16:9) cropped to 9:16. */
+const VA = 16 / 9;
+const TALL = 9 / 16;
+const goal = (player: ScreenPoint, other: ScreenPoint | null = null, r = {}) => cropGoal(VA, TALL, player, other, r);
+
+test('the vertical crop is the player\'s own view at their own zoom, centred on them', () => {
+  const c = goal({ x: 0.1, y: -0.1 });
+  assert.equal(c.s, 1, 'as tall as what the player saw');
+  assert.ok(Math.abs(c.cx - 0.1) < 1e-9);
+  assert.equal(c.cy, 0, 'a full-height crop stays level');
+  // Zoomed in by hand: smaller, and follows the player down too.
+  const close = goal({ x: 0.1, y: -0.1 }, null, { zoom: 2 });
+  assert.equal(close.s, 0.5);
+  assert.ok(Math.abs(close.cy + 0.1) < 1e-9);
+  // Placed right of centre: the crop sits left of them.
+  assert.ok(goal({ x: 0, y: 0 }, null, { focusX: 0.2 }).cx < 0);
+  // Kept across the recorded picture where it can be: near its edge the crop stops at the edge...
+  assert.ok(Math.abs(goal({ x: 1.3, y: 0 }).cx - (VA - TALL)) < 1e-9);
+  // ...but a player at the very edge is never left at the crop's own edge.
+  const edge = goal({ x: 1.75, y: 0 });
+  assert.ok(edge.cx >= VA - TALL);
+  assert.ok(Math.abs(1.75 - edge.cx) < edge.s * TALL - 0.1);
+});
+
+test('the crop shifts, then widens, to keep in who they fight (or their loot)', () => {
+  const me = { x: 0, y: 0 };
+  // Close by: the same height, shifted between the two.
+  const near = goal(me, { x: 0.4, y: 0 });
+  assert.equal(near.s, 1);
+  assert.ok(near.cx > 0 && near.cx < 0.4);
+  const inside = (c: Crop, p: ScreenPoint) => Math.abs(p.x - c.cx) <= c.s * TALL;
+  assert.ok(inside(near, me) && inside(near, { x: 0.4, y: 0 }));
+  // Further: wider than the player's view, both in.
+  const far = goal(me, { x: 1.2, y: 0 });
+  assert.ok(far.s > 1);
+  assert.ok(inside(far, me) && inside(far, { x: 1.2, y: 0 }));
+  // Too far even at the widest: the player stays in.
+  const tooFar = goal(me, { x: 5, y: 0 });
+  assert.ok(tooFar.s <= 1.6 + 1e-9);
+  assert.ok(inside(tooFar, me));
+});
+
+test('the crop holds still while nothing important moves, and never jitters with small steps', () => {
+  // Shuffling about the middle (and the recorded camera swaying a little): the crop does not move.
+  const sway = cropTrack(0, TALL, (ms) => ({ player: { x: Math.sin(ms / 300) * 0.08, y: 0 }, other: null }), (p, o) => goal(p, o));
+  const first = sway(0)!;
+  for (let t = 0; t < 4000; t += 100) assert.equal(sway(t)!.cx, first.cx, `still at ${t}`);
+  // An NPC standing a little to the side the whole time, the player shuffling: still.
+  const fight = cropTrack(0, TALL, (ms) => ({ player: { x: Math.sin(ms / 250) * 0.05, y: 0 }, other: { x: 0.35, y: 0 } }), (p, o) => goal(p, o));
+  const f0 = fight(0)!;
+  for (let t = 0; t < 4000; t += 100) assert.equal(fight(t)!.cx, f0.cx, `still in the fight at ${t}`);
+});
+
+test('the crop eases to a new subject smoothly, cuts on a jump, and gives the same answer however asked', () => {
+  // An NPC appears well to the right at 1 s: the crop eases over, in small even steps, and settles on the pair.
+  const subjects = (ms: number) => ({ player: { x: 0, y: 0 }, other: ms >= 1000 ? { x: 1.0, y: 0 } : null });
+  const track = cropTrack(0, TALL, subjects, (p, o) => goal(p, o));
+  assert.equal(track(900)!.cx, 0);
+  let last = track(1000)!;
+  for (let t = 1033; t < 4000; t += 33) {
+    const c = track(t)!;
+    assert.ok(Math.abs(c.cx - last.cx) < 0.06, `eased at ${t}`);
+    last = c;
+  }
+  const end = track(5000)!;
+  const want = goal({ x: 0, y: 0 }, { x: 1.0, y: 0 });
+  assert.ok(Math.abs(end.cx - want.cx) < 0.02 && Math.abs(end.s - want.s) < 0.02, 'settled on the pair');
+  // Asked out of order: the same.
+  const again = cropTrack(0, TALL, subjects, (p, o) => goal(p, o));
+  assert.equal(again(2500)!.cx, track(2500)!.cx);
+  // The picture jumps (the camera snapped round): a cut, not a long pan.
+  const jump = cropTrack(0, TALL, (ms) => ({ player: { x: ms < 1000 ? -1.5 : 1.5, y: 0 }, other: null }), (p, o) => goal(p, o));
+  assert.ok(Math.abs(jump(1040)!.cx - goal({ x: 1.5, y: 0 }).cx) < 1e-9);
+});
+
+test('a crop is a window on the recorded camera\'s picture: the whole height at its own zoom, off centre when shifted', () => {
+  const whole = cropViewOffset({ cx: 0, cy: 0, s: 1 }, TALL);
+  assert.deepEqual(whole, { fullW: 1000 * TALL, fullH: 1000, x: 0, y: 0, w: 1000 * TALL, h: 1000 });
+  const right = cropViewOffset({ cx: 0.5, cy: 0, s: 1 }, TALL);
+  assert.ok(Math.abs(right.x - 250) < 1e-9 && right.y === 0);
+  const wide = cropViewOffset({ cx: 0, cy: 0, s: 1.5 }, TALL);
+  assert.ok(wide.y < 0 && wide.h === 1500, 'wider than the view runs past its picture');
+});
+
+test('points land on the recorded picture as the game\'s camera sees them', () => {
   const look = { position: { x: 0, y: 10, z: 10 }, forward: { x: 0, y: -Math.SQRT1_2, z: -Math.SQRT1_2 }, fov: 40 };
-  const aim = { x: 0, y: 1, z: 1 };
-  const alone = reelPose(look, aim, { centre: aim, spread: 0 }, 9 / 16, {});
-  const d = (p: typeof alone) => Math.hypot(p.position.x - p.target.x, p.position.y - p.target.y, p.position.z - p.target.z);
-  assert.deepEqual(alone.target, aim);
-  assert.ok(Math.abs(d(alone) - (Math.hypot(0, 9, 9) / REEL_ZOOM)) < 0.01);
-  const fighting = reelPose(look, aim, { centre: aim, spread: 8 }, 9 / 16, {});
-  assert.ok(d(fighting) > d(alone));
-  const closer = reelPose(look, aim, { centre: aim, spread: 0 }, 9 / 16, { zoom: 2 });
-  assert.ok(d(closer) < d(alone));
-  // Placed to the right of centre: the camera's aim moves left.
-  assert.ok(reelPose(look, aim, { centre: aim, spread: 0 }, 9 / 16, { focusX: 0.2 }).target.x < aim.x);
+  const mid = onScreen(look, { x: 0, y: 0, z: 0 })!;
+  assert.ok(Math.abs(mid.x) < 1e-9 && Math.abs(mid.y) < 1e-9);
+  // East is to the right (looking north and down), up is up.
+  assert.ok(onScreen(look, { x: 2, y: 0, z: 0 })!.x > 0);
+  assert.ok(onScreen(look, { x: 0, y: 2, z: 0 })!.y > 0);
+  assert.equal(onScreen(look, { x: 0, y: 20, z: 20 }), null, 'behind the camera');
 });
 
 test('reel settings and the subject are read back from saved segments, clamped', () => {

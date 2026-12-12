@@ -2,7 +2,7 @@
  * Replay videos, the database half (rules: lib/clipRenderRules; drawing: scripts/render-worker).
  *
  * When a clip's scene replay comes in (or its owner asks from the clip board) a job is queued: the
- * stretch around the moment, 720p30. The render worker, a separate process on another box, claims one
+ * stretch around the moment, as the player saw it (the recording's own shape and size, at most 720p worth of pixels, 30 fps, through their own camera). The render worker, a separate process on another box, claims one
  * job at a time with its secret (RENDER_WORKER_SECRET) and gets a claim of its own for that attempt;
  * only that claim reads the job's tape and voice, and only it hands the finished MP4 back. The video is
  * kept in the PRIVATE clips bucket, counted in its owner's clip storage, beside (never instead of) the

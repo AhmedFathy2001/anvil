@@ -8,7 +8,12 @@
 
 import { CLIP_FIT_BYTES } from './clipArchiveRules.ts';
 
-/** 720p30, the studio's own 720p shape (lib/replay3d/export formats outputSize '16:9' '720p'). */
+/**
+ * The most a replay video is drawn at: 1280 x 720 worth of pixels, 30 frames a second. A job keeps these
+ * as its budget; the video itself has the recording's own shape and size (its client canvas, the whole
+ * game window as the player saw it: lib/replay3d/export recordedSize), scaled down only when bigger than
+ * this. No black bars, no vertical crop.
+ */
 export const RENDER_WIDTH = 1280;
 export const RENDER_HEIGHT = 720;
 export const RENDER_FPS = 30;

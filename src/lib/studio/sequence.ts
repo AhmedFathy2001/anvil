@@ -72,8 +72,21 @@ export interface Segment extends ClipEdit, Reframe {
   subject?: string;
 }
 
-export const ASPECT_IDS = ['16:9', '9:16', '1:1'] as const;
+/**
+ * A video's shape. 'source' ("As recorded"): the recording's own, the player's whole game window edge
+ * to edge, as they saw it. The default; a sequence saved before it existed keeps the shape it was
+ * saved with, and one saved with none takes it. '9:16' is the vertical video for Shorts and TikTok (a
+ * crop of the player's view, studio/reel.ts), '1:1' square.
+ */
+export const ASPECT_IDS = ['source', '16:9', '9:16', '1:1'] as const;
 export type AspectId = (typeof ASPECT_IDS)[number];
+export const DEFAULT_ASPECT: AspectId = 'source';
+
+/** A shape's width / height; 'source' is the recording's own (`recorded`, its client's width / height; 16:9 while unknown). */
+export function aspectRatioOf(a: AspectId, recorded?: number | null): number {
+  if (a === 'source') return recorded && recorded > 0 && Number.isFinite(recorded) ? recorded : 16 / 9;
+  return a === '9:16' ? 9 / 16 : a === '1:1' ? 1 : 16 / 9;
+}
 
 export interface SequenceDraft {
   title: string;
@@ -198,7 +211,7 @@ export function parseSequence(v: unknown): SequenceParse {
   if (!v || typeof v !== 'object') return { ok: false, error: 'Not a sequence' };
   const o = v as Record<string, unknown>;
   const title = typeof o.title === 'string' ? o.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, TITLE_MAX) : '';
-  const aspect = (ASPECT_IDS as readonly string[]).includes(o.aspect as string) ? (o.aspect as AspectId) : '16:9';
+  const aspect = (ASPECT_IDS as readonly string[]).includes(o.aspect as string) ? (o.aspect as AspectId) : DEFAULT_ASPECT;
   if (!Array.isArray(o.segments) || !o.segments.length) return { ok: false, error: 'A sequence needs at least one segment' };
   if (o.segments.length > MAX_SEGMENTS) return { ok: false, error: `At most ${MAX_SEGMENTS} segments` };
   const segments: Segment[] = [];

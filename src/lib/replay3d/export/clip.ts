@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
 import { applyPose } from '../camera/three';
 import { poseAtTime } from '../camera/shots';
-import type { ActorsAt, PresetId, Shot } from '../camera/types';
+import type { ActorsAt, CameraPose, PresetId, Shot } from '../camera/types';
 import { drawOverlay, type OverlayFonts } from '../overlay/draw';
 import { outputLength, phaseAt, type Branding, type MomentCard } from '../overlay/timeline';
 import { livePixelRatio, type ReplayRenderer } from '../three/ReplayRenderer';
@@ -109,6 +109,8 @@ export interface ClipSpec {
   interfaceShown?: boolean;
   /** The recorded client fitted into a w×h frame: the scene is drawn into its game view (clientFrame.ts). */
   frame?: (w: number, h: number) => ClientFrame;
+  /** The player's own recorded camera at a moment (the "Your view" preset). */
+  eyeAt?: (ms: number) => CameraPose | null;
 }
 
 /** Output length (trim plus end card), ms. */
@@ -123,7 +125,7 @@ export async function drawClipFrame(spec: ClipSpec, ctx: CanvasRenderingContext2
   // No saved shots: the one preset runs from the in-point.
   const shots = spec.shots.length ? spec.shots : [{ id: 'all', at: spec.inMs, preset: spec.preset }];
   const view = spec.frame?.(w, h).view;
-  const pose = poseAtTime(shots, { actorsAt: spec.actorsAt, subject: spec.subject, aspect: view ? view.w / view.h : w / h }, at, spec.preset);
+  const pose = poseAtTime(shots, { actorsAt: spec.actorsAt, subject: spec.subject, aspect: view ? view.w / view.h : w / h, eyeAt: spec.eyeAt }, at, spec.preset);
   applyPose(camera, pose);
   drawSceneIn(ctx, spec.renderer, camera, w, h, view);
   for (const layer of spec.layers ?? []) layer(ctx, camera, w, h, at);

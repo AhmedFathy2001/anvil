@@ -76,4 +76,6 @@ export interface ShotContext {
   memo?: object;
   /** An NPC's size in tiles (its footprint's side), for big ones standing in the view; absent: none counted. */
   bulkOf?: (key: string) => number;
+  /** The player's own recorded camera at a moment ("Your view"), when the replay has it; absent or null: Your view follows them. */
+  eyeAt?: (ms: number) => CameraPose | null;
 }

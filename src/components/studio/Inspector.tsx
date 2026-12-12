@@ -15,7 +15,7 @@ import { REEL_FOCUS_MAX, REEL_ZOOM, REEL_ZOOM_MAX, REEL_ZOOM_MIN, type Reframe }
 import { formatClock } from './clock';
 import EffectEditor, { ADD_ORDER, EFFECT_HINTS, EFFECT_ICONS, EFFECT_SHORT } from './EffectEditor';
 import { Icon } from './icons';
-import { ASPECT_NAMES, SharePanel, type CameraChoice, type ShareInfo } from './panels';
+import { ASPECT_NAMES, ASPECT_SHORT, SharePanel, type CameraChoice, type ShareInfo } from './panels';
 import type { Mode } from './TopBar';
 import { PanelHeader, Row, Section, Segmented, selectSm, toolBtn } from './ui';
 
@@ -321,7 +321,7 @@ function ReelRows({ p, reel }: { p: InspectorProps; reel: Reframe }) {
           value={filled ? 'fill' : 'fit'}
           onChange={(v) => p.onReel({ fit: v === 'fit' ? true : undefined })}
           options={[
-            { value: 'fill', label: 'Fill', title: 'The scene fills the frame, centred on you' },
+            { value: 'fill', label: 'Crop', title: 'Your own camera, cropped round you and what you fight or loot' },
             { value: 'fit', label: 'Fit', title: 'The whole game window, black above and below' },
           ]}
         />
@@ -556,7 +556,7 @@ function OutputSection(p: InspectorProps) {
   return (
     <Section title="Output" icon="film">
       <Row label="Shape">
-        <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: a, title: ASPECT_NAMES[a] }))} />
+        <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: ASPECT_SHORT[a], title: ASPECT_NAMES[a] }))} />
       </Row>
       <Row label="Quality">
         <Segmented label="Quality" value={p.quality} onChange={p.onQuality} options={(['720p', '1080p'] as const).map((q) => ({ value: q, label: q }))} />

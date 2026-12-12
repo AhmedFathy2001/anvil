@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 
 import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
-import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
+import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, recordedSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
 import { drawOverlay, hasEndCard, outputLength, type Branding, type MarkBox, type MarkCorner, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
 import type { ClientFrame } from '@/lib/replay3d/clientFrame';
@@ -22,7 +22,7 @@ import { actorAim, segmentPathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
 import { markCorner, markViewBox, reelFills } from './reel';
 import { shotContext } from './shotContext';
-import type { ReelCamera } from './reelCamera';
+import { applyCrop, clearCrop, type ReelCamera } from './reelCamera';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
 import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
@@ -62,14 +62,18 @@ export function paintSegment(
   if (!sctx || !stage.canvas) return;
   src.playback.seek(sceneMs);
   src.playback.update();
-  // A tall or square video fills the frame with the scene (reel.ts); otherwise the client at its
-  // recorded size, fitted whole into the frame with black round it (clientFrame.ts).
-  const fill = reelFills(seg, w / h);
+  // A tall or square video is a crop of the player's own view (reel.ts); otherwise the client at its
+  // recorded size, fitted whole into the frame with black round it (clientFrame.ts): no bars at all
+  // when the video has the recording's own shape.
+  const fill = reelFills(seg, w / h, recordedAspect(src));
   const view = fill ? { x: 0, y: 0, w, h } : src.frameOf(w, h).view;
   sctx.fillStyle = '#000';
   sctx.fillRect(0, 0, w, h);
-  const pose = seg.camera === 'game' && fill ? src.reel.pose(seg.inMs, sceneMs, w / h, seg, seg.subject) : presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
-  if (pose) applyPose(camera, pose);
+  clearCrop(camera);
+  const cropped = seg.camera === 'game' && fill ? src.reel.crop(seg.inMs, sceneMs, w / h, seg, seg.subject) : null;
+  const pose = cropped ? null : presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
+  if (cropped) applyCrop(camera, cropped.look, cropped.crop, w / h);
+  else if (pose) applyPose(camera, pose);
   else {
     const vc = src.viewportCamera();
     camera.position.copy(vc.position);
@@ -90,13 +94,19 @@ export function paintSegment(
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
 }
 
+/** The recording's own shape (its client's width / height). */
+export const recordedAspect = (src: Pick<StudioSource, 'frameOf'>): number => {
+  const f = src.frameOf(1000, 1000).frame;
+  return f.w / Math.max(1, f.h);
+};
+
 /**
  * Where the "Made with Anvil" mark goes over a segment (studio/reel markCorner): beside the player's
  * whole interface, in the game view's bottom right corner, or left to the end card when the game view
  * is the whole window (else bottom right after all, small as it is). The preview places it the same.
  */
 export function markPlace(seg: Segment, src: Pick<StudioSource, 'frameOf' | 'hasUi'>, w: number, h: number, endCard: boolean): { markCorner: MarkCorner; markBox?: MarkBox | null } {
-  const corner = markCorner(seg, w / h);
+  const corner = markCorner(seg, w / h, recordedAspect(src));
   if (corner !== 'view') return { markCorner: corner };
   if (!src.hasUi) return { markCorner: 'br' };
   const fr = src.frameOf(w, h);
@@ -130,7 +140,7 @@ export interface StudioSource {
   playback: Playback;
   /** The recorded client fitted whole into a w x h frame, and its game view there (the scene is drawn into that). */
   frameOf: (w: number, h: number) => ClientFrame;
-  /** The filled reel camera (reel.ts): the player's view centred on their character. */
+  /** The vertical crop of the player's own view (reel.ts, reelCamera.ts). */
   reel: ReelCamera;
   /** Whether the replay recorded the game interface. */
   hasUi?: boolean;
@@ -339,15 +349,24 @@ export interface StudioExport {
   recorded?: ReadonlyMap<number, RecordedVoiceSource>;
   /** The studio's per-track settings (saved with the sequence). */
   tracks?: TrackSettings;
-  aspect: Aspect;
+  /** A fixed shape, or 'source': the recording's own (`canvas`, the first clip's client). */
+  aspect: Aspect | 'source';
   quality: Quality;
+  /** The recording's client canvas, for 'source' (absent: 16:9). */
+  canvas?: readonly [number, number];
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
 
+/** An export's pixel size: a fixed shape at its quality, or the recording's own shape with the quality's short side. */
+export function studioOutputSize(aspect: Aspect | 'source', quality: Quality, canvas?: readonly [number, number]): { width: number; height: number } {
+  if (aspect !== 'source') return outputSize(aspect, quality);
+  return canvas ? recordedSize(canvas, { shortSide: quality === '1080p' ? 1080 : 720 }) : outputSize('16:9', quality);
+}
+
 /** Renders and encodes a whole job into a video. Hold every source's live loop around this. */
 export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
-  const { width, height } = outputSize(o.aspect, o.quality);
+  const { width, height } = studioOutputSize(o.aspect, o.quality, o.canvas);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

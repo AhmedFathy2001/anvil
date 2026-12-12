@@ -4,8 +4,10 @@
  * (lib/studio/compose) and encoded by its own exporter (lib/replay3d/export, WebCodecs to MP4), the
  * game's sound and the recorded voice mixed under it as a studio export mixes them.
  *
- *   __rw.render(job)  draws job.fromMs..job.toMs (tape ms: after the replay's first tick stamp) at
- *                     job.width x job.height, POSTs the file to /result, resolves to its facts
+ *   __rw.render(job)  draws job.fromMs..job.toMs (tape ms: after the replay's first tick stamp) as the
+ *                     player saw it: the recording's own shape and size (its client canvas), at most
+ *                     job.width x job.height pixels, through their own camera; POSTs the file to
+ *                     /result, resolves to its facts
  *
  * The page knows no secret and talks only to the worker that served it: /tape.json, /voice and
  * /voice/<track>/<seq> (the worker fetches those from the site), and /api/osrs-cache (game files).
@@ -14,7 +16,8 @@
 import { createRoot } from "react-dom/client";
 
 import Replay3DViewer, { type ViewerScene } from "@/components/Replay3DViewer";
-import { encodeFrames, type EncodeAudio } from "@/lib/replay3d/export";
+import { clientSize } from "@/lib/replay3d/clientFrame";
+import { encodeFrames, recordedSize, type EncodeAudio } from "@/lib/replay3d/export";
 import { brbAt } from "@/lib/replay3d/overlays/hub";
 import { pageFonts } from "@/lib/replay3d/overlay";
 import { makeComposer, mixAudio } from "@/lib/studio/compose";
@@ -28,11 +31,14 @@ import type { RecordedVoiceSource } from "@/lib/voice/studioMix";
 interface Job {
   fromMs: number;
   toMs: number;
+  /** The most pixels to draw (width x height): the recording's own size, scaled down to fit. */
   width: number;
   height: number;
   fps: number;
   /** Measuring only: leave the interface out. */
   hud?: boolean;
+  /** Checking only (worker --local --vertical): the vertical video (9:16, a crop of the player's view) instead. */
+  vertical?: boolean;
 }
 
 const root = createRoot(document.getElementById("root")!);
@@ -84,12 +90,14 @@ function drawBrb(ctx: CanvasRenderingContext2D, w: number, h: number): void {
   ctx.fillText("The player hid their screen for a moment.", w / 2, h / 2 + h / 18);
 }
 
-async function render(job: Job): Promise<{ bytes: number; ms: number; codec: string; audio: string | null; drawMs: number; frames: number }> {
+async function render(job: Job): Promise<{ bytes: number; ms: number; codec: string; audio: string | null; drawMs: number; frames: number; width: number; height: number }> {
   const t0 = performance.now();
   const step = (what: string) => console.debug(`[render] ${what} ${Math.round(performance.now() - t0)}ms`);
   const scene = await loadScene();
   step("scene");
   const src = await sourceOf(scene);
+  // As the player saw it: the client's own shape and size, the whole game window edge to edge.
+  const { width, height } = job.vertical ? recordedSize([9, 16], { maxPixels: job.width * job.height }) : recordedSize(clientSize(scene.replay.frames), { maxPixels: job.width * job.height });
   const { stamps, times } = sceneClock(scene);
   const inMs = sceneAtTape(stamps, times, job.fromMs);
   const outMs = Math.max(inMs + 100, Math.min(scene.playback.duration, sceneAtTape(stamps, times, job.toMs)));
@@ -126,8 +134,8 @@ async function render(job: Job): Promise<{ bytes: number; ms: number; codec: str
     }
 
     const canvas = document.createElement("canvas");
-    canvas.width = job.width;
-    canvas.height = job.height;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d", { alpha: false })!;
     const count = Math.max(1, Math.ceil((composer.length * job.fps) / 1000 - 1e-6));
     step("mixed");
@@ -144,8 +152,8 @@ async function render(job: Job): Promise<{ bytes: number; ms: number; codec: str
       },
       draw: (_i, ms) => {
         const a = performance.now();
-        composer.draw(ctx, job.width, job.height, ms);
-        if (brb(ms)) drawBrb(ctx, job.width, job.height);
+        composer.draw(ctx, width, height, ms);
+        if (brb(ms)) drawBrb(ctx, width, height);
         composeMs += performance.now() - a;
       },
     });
@@ -154,7 +162,7 @@ async function render(job: Job): Promise<{ bytes: number; ms: number; codec: str
     const drawMs = performance.now() - tDraw;
     const res = await fetch("/result", { method: "POST", body: clip.blob, headers: { "Content-Type": clip.mime } });
     if (!res.ok) throw new Error(`result ${res.status}`);
-    return { bytes: clip.blob.size, ms: performance.now() - t0, codec: clip.codec, audio: clip.audioCodec ?? null, drawMs, frames: count };
+    return { bytes: clip.blob.size, ms: performance.now() - t0, codec: clip.codec, audio: clip.audioCodec ?? null, drawMs, frames: count, width, height };
   } finally {
     release();
     root.render(null);
