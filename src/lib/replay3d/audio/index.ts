@@ -94,3 +94,42 @@ export function startReplayAudio(
   };
   return handle;
 }
+
+/**
+ * Fetches a replay's sounds (startReplayAudio's groups) and renders them ahead, into the banks' shared
+ * effects and tracks: started with the replay's own game data, so the sound is ready when the
+ * picture is (else it was fetched only once the scene was up, and the first seconds were silent), and
+ * run for the stretches a session warms ahead. `render`: also synthesise the effects and render the
+ * first track (a slice at a time). Failures are swallowed (those sounds stay silent).
+ */
+export async function prefetchReplaySound(
+  frames: readonly (readonly unknown[])[],
+  cache: ReplayCache & { musicLoaded?: Promise<void> },
+  signal?: AbortSignal,
+  opts: { render?: boolean } = {},
+): Promise<void> {
+  try {
+    await cache.musicLoaded;
+    const t0 = Number(frames[0]?.[0] ?? 0);
+    const sound = readReplaySound(
+      frames,
+      frames.map((f) => Number(f[0]) - t0),
+      cache.musicRows,
+    );
+    if (!hasSound(sound)) return;
+    const bank = new SoundBank(cache);
+    const ids = soundIds(sound);
+    await bank.prefetch(ids, signal);
+    if (!opts.render) return;
+    for (let i = 0; i < ids.effects.length; i++) {
+      signal?.throwIfAborted();
+      bank.effect(ids.effects[i]);
+      // A frame between every few (each is a short synthesis).
+      if (i % 8 === 7) await new Promise((r) => setTimeout(r, 0));
+    }
+    const first = sound.music.find((m) => m.track >= 0)?.track ?? ids.tracks[0];
+    if (first != null) await bank.musicLater(first);
+  } catch {
+    // silent
+  }
+}

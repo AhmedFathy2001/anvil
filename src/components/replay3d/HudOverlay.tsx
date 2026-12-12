@@ -88,11 +88,16 @@ export default function HudOverlay({
     if (!lib || !el || !on) return;
     const ctx = el.getContext('2d');
     if (!ctx) return;
-    const timeline = lib.hud.hudTimeline(replay.frames);
+    // A live stream's replay grows by its frames being replaced (Replay3DViewer extend), its clock
+    // moving back by the ticks dropped at once: the timelines are worked out again in the same frame the
+    // clock moved, never read with the shifted clock (which showed the interface of a few seconds
+    // before, then jumped forward once the page caught up).
+    let framesOf = replay.frames;
+    let timeline = lib.hud.hudTimeline(framesOf);
     // The cursor the player had picked in RuneLite, when recorded (else the gold arrow).
-    const plugins = pluginTimeline(replay.frames);
+    let plugins = pluginTimeline(framesOf);
     // What RuneLite's plugins drew on the interface (tags, charges, the rune pouch, status bars), per tick.
-    const extras = lib.hud.hudExtrasTimeline(replay.frames);
+    let extras = lib.hud.hudExtrasTimeline(framesOf);
     // The client's canvas: the interface is drawn at its recorded places on it, fitted whole into this one.
     const client = clientSize(replay.frames);
     const start = performance.now();
@@ -114,9 +119,24 @@ export default function HudOverlay({
       return layouts.get(k)!;
     };
     let shown: HudTab | null = null;
+    let warmed = false;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (idleRef.current) return;
+      // Off screen (a stretch built behind the one playing): drawn once all the same, so its item icons,
+      // sprites and text are made now rather than on the frame it is switched to; then cleared, so
+      // nothing of it flashes up when it is shown later.
+      if (idleRef.current && warmed) {
+        if (el.width) el.width = 0;
+        return;
+      }
+      const warming = idleRef.current;
+      warmed = true;
+      if (replay.frames !== framesOf) {
+        framesOf = replay.frames;
+        timeline = lib.hud.hudTimeline(framesOf);
+        plugins = pluginTimeline(framesOf);
+        extras = lib.hud.hudExtrasTimeline(framesOf);
+      }
       const dpr = window.devicePixelRatio || 1;
       const w = Math.round(el.clientWidth * dpr);
       const h = Math.round(el.clientHeight * dpr);
@@ -161,6 +181,7 @@ export default function HudOverlay({
       }
       ctx.clearRect(0, 0, w, h);
       lib.hud.drawHud(ctx, frame, layout, t);
+      if (warming) el.width = 0;
     };
     draw();
     return () => cancelAnimationFrame(raf);
