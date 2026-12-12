@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 
 import type { TextureLoader } from '../rs/texture/TextureLoader';
-import type { TextureLayerOf } from './geometry';
+import { MAP_LEVEL_PRIO, type TextureLayerOf } from './geometry';
 import { noteProblem } from '../problems';
 
 const TEXTURE_SIZE = 128;
@@ -114,6 +114,14 @@ const PRIORITY_DEPTH_STEP = 2 / 128;
  */
 export const ACTOR_DEPTH_SQUEEZE = 0.05;
 const LOC_PRIORITY_DEPTH_STEP = 0.0015;
+/**
+ * How much deeper each plane below the top one is drawn (tiles along the view ray), for the map's
+ * geometry (its priority carries the plane: geometry.ts MAP_LEVEL_PRIO). The client paints plane by
+ * plane, so a floor laid at the same height as the one under it covers it; with a depth test the two
+ * fight for the pixels (the Wardens' floor showed the plane below in squares). More than a plane's
+ * largest face-priority pull (11 steps), and more than the depth buffer resolves 100 tiles out.
+ */
+const LEVEL_DEPTH_STEP = 0.025;
 
 const vertexShader = /* glsl */ `
   in float texLayer;
@@ -151,7 +159,10 @@ const vertexShader = /* glsl */ `
         pull = prio * ${PRIORITY_DEPTH_STEP.toFixed(6)};
       }
     } else {
-      pull = prio * ${LOC_PRIORITY_DEPTH_STEP.toFixed(6)};
+      // The map's plane (1 + plane in prio's upper part; 0: not the map) and the face's own priority.
+      float lvl = floor(prio / ${MAP_LEVEL_PRIO.toFixed(1)});
+      pull = (prio - lvl * ${MAP_LEVEL_PRIO.toFixed(1)}) * ${LOC_PRIORITY_DEPTH_STEP.toFixed(6)};
+      if (lvl > 0.5) pull -= (4.0 - lvl) * ${LEVEL_DEPTH_STEP.toFixed(6)};
     }
     float d = length(mv.xyz);
     if (actorMode > 0.5 && actorAnchor.x > 0.0 && d > 0.001) {
@@ -160,7 +171,7 @@ const vertexShader = /* glsl */ `
       float target = actorAnchor.y + (d - actorAnchor.x - pull) * ${ACTOR_DEPTH_SQUEEZE.toFixed(4)};
       vec4 squeezed = projectionMatrix * vec4(mv.xyz * max(0.01, target / d), 1.0);
       gl_Position.z = squeezed.z / squeezed.w * gl_Position.w;
-    } else if (pull > 0.0 && d > 0.001) {
+    } else if (pull != 0.0 && d > 0.001) {
       vec4 pulled = projectionMatrix * vec4(mv.xyz * max(0.05, 1.0 - pull / d), 1.0);
       gl_Position.z = pulled.z / pulled.w * gl_Position.w;
     }

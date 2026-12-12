@@ -130,6 +130,16 @@ export class GeometryBuilder {
   }
 }
 
+/**
+ * The map's geometry carries the plane it is painted on in its priority (MAP_LEVEL_PRIO a plane, plus
+ * one, over the face's own 0 to 11; 0 for anything not in the map). The client paints the scene a plane
+ * at a time, lowest first, so a plane's floor covers the one below even where they lie at the same
+ * height (the Wardens' floor, a ToB platform over its room's own floor): materials.ts pushes each lower
+ * plane a step deeper so the depth test settles it the same way.
+ */
+export const MAP_LEVEL_PRIO = 16;
+export const mapLevelPrio = (level: number | undefined): number => (level !== undefined && level >= 0 ? MAP_LEVEL_PRIO * (Math.min(3, level) + 1) : 0);
+
 /** Both passes of something being built: opaque faces and see-through ones. */
 export interface GeometryPair {
   opaque: GeometryBuilder;
@@ -151,7 +161,9 @@ export function addModel(
   oy = 0,
   oz = 0,
   useContour = false,
+  level?: number,
 ): void {
+  const lp = mapLevelPrio(level);
   const vx = model.verticesX;
   const vy = useContour && model.contourVerticesY ? model.contourVerticesY : model.verticesY;
   const vz = model.verticesZ;
@@ -176,14 +188,15 @@ export function addModel(
     const c = model.indices3[i];
     const t = i * 6;
     const u = (k: number) => (uvs && layer >= 0 ? uvs[t + k] : 0);
-    target.vertex(ox + vx[a], oy + vy[a], oz + vz[a], hslA, face.alpha, u(0), u(1), layer, face.priority, 1);
-    target.vertex(ox + vx[b], oy + vy[b], oz + vz[b], hslB, face.alpha, u(2), u(3), layer, face.priority, 1);
-    target.vertex(ox + vx[c], oy + vy[c], oz + vz[c], hslC, face.alpha, u(4), u(5), layer, face.priority, 1);
+    target.vertex(ox + vx[a], oy + vy[a], oz + vz[a], hslA, face.alpha, u(0), u(1), layer, face.priority + lp, 1);
+    target.vertex(ox + vx[b], oy + vy[b], oz + vz[b], hslB, face.alpha, u(2), u(3), layer, face.priority + lp, 1);
+    target.vertex(ox + vx[c], oy + vy[c], oz + vz[c], hslC, face.alpha, u(4), u(5), layer, face.priority + lp, 1);
   }
 }
 
-/** Appends a terrain tile's faces (already in scene units, absolute within the scene). */
-export function addTile(out: GeometryPair, tile: SceneTileModel, textures: TextureLoader, layerOf: TextureLayerOf): void {
+/** Appends a terrain tile's faces (already in scene units, absolute within the scene), painted on plane `level`. */
+export function addTile(out: GeometryPair, tile: SceneTileModel, textures: TextureLoader, layerOf: TextureLayerOf, level?: number): void {
+  const lp = mapLevelPrio(level);
   for (const face of tile.faces) {
     for (const v of face.vertices) {
       let layer = v.textureId >= 0 ? layerOf(v.textureId) : -1;
@@ -192,7 +205,7 @@ export function addTile(out: GeometryPair, tile: SceneTileModel, textures: Textu
         hsl = (textures.getAverageHsl(v.textureId) & 0xff80) | (hsl & 0x7f);
         layer = -1;
       }
-      out.opaque.vertex(v.x, v.y, v.z, hsl, 0xff, v.u, v.v, layer);
+      out.opaque.vertex(v.x, v.y, v.z, hsl, 0xff, v.u, v.v, layer, lp);
     }
   }
 }
