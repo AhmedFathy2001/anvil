@@ -5,6 +5,7 @@
  * music, that build's music table. Without a builds list (an old server, a network error) it is the
  * pinned build, as before builds were versioned.
  */
+import { buildingModeSeen, recordedVarKeys } from './vars';
 import { parseMusicRows } from './audio/musicRows';
 import { ReplayCache } from './cache';
 import { MUSIC_FILE, OSRS_CACHE_ID, OSRS_CACHE_REVISION, OSRS_CACHE_ROUTE, OSRS_CACHE_TIMESTAMP, VERSIONS_FILE } from './cachePaths';
@@ -60,6 +61,9 @@ export async function cacheForReplay(
   const cache = Object.assign(new ReplayCache({ ...rest, store, cacheId: chain.ids[0], fallbackIds: chain.ids.slice(1), revision: chain.revision }), {
     musicLoaded: Promise.resolve(),
   });
+  // The vars it records (multilocs resolved by them) and whether the house it visits is in building mode.
+  cache.recordedVars = recordedVarKeys(replay.frames);
+  cache.showBuildSpots = buildingModeSeen(replay.frames);
   if (playsMusic(replay.frames)) {
     const f = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     cache.musicLoaded = f(`${base}/${chain.ids[0]}/${MUSIC_FILE}`, { signal })
