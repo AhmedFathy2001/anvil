@@ -6740,6 +6740,8 @@ export const replaySessions = pgTable(
     lastMs: bigint('last_ms', { mode: 'number' }).notNull(),
     chunks: integer('chunks').notNull().default(0),
     ticks: integer('ticks').notNull().default(0),
+    /** World Hider as its chunks last said (lib/replay3d/privacy scrubPrivate); null: not yet seen, world numbers scrubbed. */
+    worldHider: boolean('world_hider'),
     bytes: integer('bytes').notNull().default(0),
     /** The plugin said it stopped: its last chunk's number (chunks after it are refused). */
     endSeq: integer('end_seq'),
@@ -6785,6 +6787,8 @@ export const replayStreams = pgTable(
     clientKey: bigint('client_key', { mode: 'number' }).notNull(),
     /** 'public' | 'clan' | 'link' (lib/liveStreamRules). */
     visibility: text('visibility').notNull(),
+    /** World Hider as its batches last said (lib/replay3d/privacy scrubPrivate); null: not yet seen, world numbers scrubbed. */
+    worldHider: boolean('world_hider'),
     delayMs: integer('delay_ms').notNull(),
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     endedAt: timestamp('ended_at', { withTimezone: true }),

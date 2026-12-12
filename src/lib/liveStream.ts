@@ -55,17 +55,14 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
-  // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the interfaces the streamer
-  // keeps from them closed (read each batch: a change applies at once), no private messages, and no world
-  // number while World Hider was on (lib/replay3d/privacy).
+  // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
-  const data = Array.isArray(parsed.frames) && sanitizeLive(parsed.frames as unknown[], hide) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-stream'), ${userId})`);
     let [s] = await tx
-      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs })
+      .select({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider })
       .from(replayStreams)
       .where(and(eq(replayStreams.userId, userId), eq(replayStreams.clientKey, t.startMs)))
       .limit(1);
@@ -98,11 +95,18 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
           lastMs: sum.toMs,
           lastSeenAt: new Date(now),
         })
-        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs });
+        .returning({ id: replayStreams.id, key: replayStreams.key, accountId: replayStreams.accountId, endedAt: replayStreams.endedAt, delayMs: replayStreams.delayMs, firstMs: replayStreams.firstMs, worldHider: replayStreams.worldHider });
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s stream' };
     // Batches travel on several threads: one sent before the last may land just after it.
     if (s.endedAt && now - s.endedAt.getTime() > 15_000) return { ok: false as const, status: 409, error: 'Stream ended' };
+    // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
+    // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
+    // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider);
+    const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+    if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };
+    if (scrub.hider !== s.worldHider) await tx.update(replayStreams).set({ worldHider: scrub.hider }).where(eq(replayStreams.id, s.id));
     const put = await tx
       .insert(replayStreamBatches)
       .values({ streamId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, key: t.key, bytes: data.length, data })

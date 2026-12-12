@@ -86,7 +86,7 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
       wf: [[5, { w12: [2], w162: [3], wo: [12, 149], zz: 1 }]],
     }],
   ];
-  assert.equal(sanitizeLive(frames, hide), true);
+  assert.equal(sanitizeLive(frames, hide, false).changed, true);
   const served = JSON.stringify(frames);
   for (const gone of ['Bank of Gielinor', 'secret chat', 'bank side', 'secret line', 'zz']) assert.ok(!served.includes(gone), gone);
   const d = (frames[0] as unknown[])[5] as Record<string, unknown>;
@@ -95,7 +95,7 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
   assert.deepEqual(d.wo, [149]);
   assert.deepEqual(d.side, [[149, [1]]]);
   assert.deepEqual(d.wf, [[5, { wo: [149] }]]);
-  assert.equal(sanitizeLive(frames, hide), false, 'nothing more to take');
+  assert.equal(sanitizeLive(frames, hide, false).changed, false, 'nothing more to take');
   const state = { side: new Map([[12, 'bank'], [149, 'inv']]), ui: { order: [12, 149] }, chat: ['hi'] };
   const out = withoutGroups(state, hiddenGroups(['bank', 'chat']));
   assert.deepEqual([...out.side.keys()], [149]);
@@ -116,13 +116,31 @@ test('private messages and (World Hider on) world numbers never leave the server
       wf: [[5, { w163: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'later private']], w701: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'W303']] }]],
     }],
   ];
-  assert.equal(scrubPrivate(frames), true);
+  assert.deepEqual(scrubPrivate(frames), { changed: true, hider: true });
   const served = JSON.stringify(frames);
   for (const gone of ['a private message', 'my reply', 'split private message', 'side private', 'later private', '302', '330', '465', '303']) assert.ok(!served.includes(gone), gone);
   assert.ok(served.includes('come to World XXX'));
   // World Hider off: world numbers stay, private messages still go.
   const off: unknown[] = [[0, 0, [], [], [], { rl: {}, chat: [[3, 'F', 'pm'], [2, 'B', 'World 302']] }]];
-  scrubPrivate(off);
+  assert.equal(scrubPrivate(off).hider, false);
   assert.equal(JSON.stringify(off).includes('World 302'), true);
   assert.equal(JSON.stringify(off).includes('"pm"'), false);
+});
+
+test('World Hider: a batch without the settings goes by the last seen, and unknown fails closed', () => {
+  const batch = () => [[0, 0, [], [], [], { chat: [[2, 'B', 'world 302 or w330']] }]] as unknown[];
+  const unknown = batch();
+  assert.deepEqual(scrubPrivate(unknown, null), { changed: true, hider: null });
+  assert.ok(!JSON.stringify(unknown).match(/302|330/), 'never seen: scrubbed');
+  const on = batch();
+  scrubPrivate(on, true);
+  assert.ok(!JSON.stringify(on).match(/302|330/), 'last seen on: scrubbed');
+  const off = batch();
+  assert.deepEqual(scrubPrivate(off, false), { changed: false, hider: false });
+  assert.ok(JSON.stringify(off).includes('302'), 'seen off: kept');
+  // A batch that turns it on mid-way: from there on.
+  const flip: unknown[] = [[0, 0, [], [], [], { chat: [[2, 'B', 'World 302']] }], [600, 0, [], [], [], { rl: { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' }, chat: [[2, 'B', 'World 330']] }]];
+  assert.equal(scrubPrivate(flip, false).hider, true);
+  const out = JSON.stringify(flip);
+  assert.ok(out.includes('302') && !out.includes('330'));
 });

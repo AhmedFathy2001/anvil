@@ -58,7 +58,7 @@ function worldHiderOn(rl: unknown): boolean | null {
   return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
 }
 
-const scrubWorld = (s: string) => s.replace(/\b(W|World )\d{3}\b/g, '$1XXX');
+const scrubWorld = (s: string) => s.replace(/\b(w|world\s*)\d{3}\b/gi, '$1XXX');
 
 /** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
 function scrubList(v: unknown): boolean {
@@ -87,16 +87,18 @@ function scrubChat(v: unknown, world: boolean): unknown[] | null {
  * What must never leave the server, from any replay kept (a recording's chunk or a live batch), in place:
  * private messages (their chat lines and the split layer), and while the player had World Hider on, every
  * world number (the world switcher, any "World 302" or "W302" in interface text, chat and overhead text).
- * The recorder already leaves these out; this holds for an older or altered plugin too. Returns whether
- * anything changed.
+ * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
+ * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
+ * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
  */
-export function scrubPrivate(frames: unknown[]): boolean {
+export function scrubPrivate(frames: unknown[], hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
   let changed = false;
-  let world = false;
+  let seen = hider;
+  let world = hider !== false;
   const patch = (u: Record<string, unknown>, top: boolean) => {
     if (top) {
       const on = worldHiderOn(u.rl);
-      if (on != null) world = on;
+      if (on != null) world = seen = on;
     }
     for (const k of Object.keys(u)) {
       if (!isGroupKey(k)) continue;
@@ -150,16 +152,16 @@ export function scrubPrivate(frames: unknown[]): boolean {
           }
         }
   }
-  return changed;
+  return { changed, hider: seen };
 }
 
 /**
  * A live batch made fit for viewers, in place: only the HUD fields viewers are sent (LIVE_FIELDS; in an
  * in-between change only interfaces and CHANGE_FIELDS), the streamer's hidden interfaces closed (each
  * `w<group>` empty, gone from `wo`, `side` and the in-between changes; the chat box hidden takes the chat
- * lines with it), then scrubPrivate. Returns whether anything changed.
+ * lines with it), then scrubPrivate (`hider` as there). Returns whether anything changed and World Hider after.
  */
-export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>): boolean {
+export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
   let changed = false;
   const chatHidden = hide.has(162);
   const patch = (u: Record<string, unknown>, top: boolean) => {
@@ -207,5 +209,6 @@ export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>): bool
         if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
       }
   }
-  return scrubPrivate(frames) || changed;
+  const s = scrubPrivate(frames, hider);
+  return { changed: s.changed || changed, hider: s.hider };
 }
