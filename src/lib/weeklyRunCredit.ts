@@ -9,12 +9,12 @@
 import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanRoster, feedItems, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { accounts, clanRoster, feedItems, memberProgress, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
 import { countsWorld } from '@/lib/competitionGame';
 import { log } from '@/lib/logger';
 import { factKey } from '@/lib/pluginFacts/factIds';
 import type { Fact } from '@/lib/pluginFacts/match';
-import { RUN_BOSS_KEYS, parseRunCount, runCountCredit, runCountUnit } from '@/lib/runCount';
+import { RUN_BOSS_KEYS, RUN_COUNTERS, counterStart, parseRunCount, runCountCredit, runCountUnit, runOfMetric } from '@/lib/runCount';
 import { RUN_KINDS } from '@/lib/runKinds';
 import { RUN_DEPTH, isRunId, type RunId } from '@/lib/tileConditions';
 import { weeklyStatus } from '@/lib/weeklyStage';
@@ -22,6 +22,12 @@ import { weeklyStatus } from '@/lib/weeklyStage';
 /** "This run's credit on this competition is in." */
 export function factWeeklyKey(userId: number, id: string, competitionId: number): string {
   return `${factKey(userId, id)}:w${competitionId}`;
+}
+
+/** The game counter's latest reading for this character, or null when the plugin never sent it. */
+async function counterNow(accountId: number, key: string): Promise<number | null> {
+  const row = await db.query.memberProgress.findFirst({ where: and(eq(memberProgress.accountId, accountId), eq(memberProgress.key, key)), columns: { value: true } });
+  return row?.value ?? null;
 }
 
 /** The run a `raid` fact reports, with its deepest wave, or null for a raid or a run with no depth. */
@@ -81,6 +87,7 @@ export async function creditWeeklyRuns(
       const rule = parseRunCount(c.runCount, c.type, c.metric);
       if (!rule) continue;
       let gained = 0;
+      let raw = 0;
       let unit = '';
       for (const r of runs) {
         if (RUN_BOSS_KEYS[r.run] !== c.metric) continue;
@@ -95,9 +102,19 @@ export async function creditWeeklyRuns(
           if (!claimed.length) continue;
         }
         gained += add;
+        raw += r.dl;
         unit = runCountUnit(r.run, rule);
       }
       if (gained <= 0) continue;
+      // The game's own wave counter (lib/runCount RUN_COUNTERS), checked at the end (lib/weeklyRunCheck):
+      // its reading before this entrant's first credited run, kept once, and the waves credited since.
+      const counterKey = RUN_COUNTERS[runOfMetric(c.type, c.metric)!];
+      const counter = counterKey ? await counterNow(who.accountId, counterKey) : null;
+      const start = counter != null ? counterStart(counter, raw) : null;
+      const check = sql`jsonb_build_object('raw', coalesce((${weeklyParticipants.runCheck}->>'raw')::int, 0) + ${raw})
+        || case when ${weeklyParticipants.runCheck} ? 'start' then jsonb_build_object('start', (${weeklyParticipants.runCheck}->>'start')::int)
+                when ${start}::int is not null then jsonb_build_object('start', ${start}::int)
+                else '{}'::jsonb end`;
       // Counted from zero: the start is 0 and every run adds on top, in one statement so two batches can't lose a run.
       await db
         .update(weeklyParticipants)
@@ -106,6 +123,7 @@ export async function creditWeeklyRuns(
           currentValue: sql`coalesce(${weeklyParticipants.currentValue}, 0) + ${gained}`,
           lastUpdated: nowIso,
           gainAt: nowIso,
+          runCheck: check,
         })
         .where(eq(weeklyParticipants.id, p.id));
       out.notes.push(`${c.title}: +${gained} ${gained === 1 ? unit.replace(/s$/, '') : unit}`);

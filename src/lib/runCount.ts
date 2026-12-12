@@ -104,3 +104,24 @@ export function runCountOf(comp: { type: string; metric: string; runCount?: stri
   const rule = run ? parseRunCount(comp.runCount, comp.type, comp.metric) : null;
   return run && rule ? { run, rule } : null;
 }
+
+/**
+ * The game's own lifetime counter of waves cleared, per run (lib/gameValues, stored in member_progress):
+ * every wave or delve cleared adds one, so the waves a competition credits can't add up to more than it
+ * rose. Inferno and the Fight Caves have none, so they go unchecked.
+ */
+export const RUN_COUNTERS: Partial<Record<RunId, string>> = { doom: 'doomDelves', colo: 'colosseumWaves' };
+
+/** The counter's reading before a batch of runs: what it says now, less the batch's waves (it may already hold them). */
+export function counterStart(now: number, batchWaves: number): number {
+  return Math.max(0, now - batchWaves);
+}
+
+/**
+ * A score against the counter: when the credited runs' waves (`raw`) add up to more than the counter
+ * rose (`rose`), the score is cut by the same share. Null when it checks out.
+ */
+export function counterCut(score: number, raw: number, rose: number): { score: number; raw: number; rose: number } | null {
+  if (raw <= 0 || rose >= raw) return null;
+  return { score: Math.floor((score * Math.max(0, rose)) / raw), raw, rose: Math.max(0, rose) };
+}

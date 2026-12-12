@@ -35,6 +35,7 @@ import { CountsOnChoice, PrizeCurrencyChoice, countsOnSummary } from '@/componen
 import { CompetitionPingFields, type PingValue } from '@/components/weekly/CompetitionPingFields';
 import { DEFAULT_RUN_COUNT, RunCountFields, runCountPayload, runCountSummary, type RunCountValue } from '@/components/weekly/RunCountFields';
 import { runOfMetric } from '@/lib/runCount';
+import { nextPluginPending } from '@/lib/pluginFeatureGate';
 import { MAIN, checkCountsOn, countsHardcore, prizeCurrencyFor, type PrizeCurrency } from '@/lib/competitionGame';
 import { DEFAULT_AUTO_TEAM_COUNT, MAX_AUTO_TEAMS, MIN_AUTO_TEAMS, PLACEMENT_META, TEAM_PLACEMENTS, type TeamPlacement } from '@/lib/teamPlacement';
 
@@ -301,7 +302,8 @@ export default function EventForm({ presets = [], suggestedName = '', weeklyOnly
   const isHunt = weeklyType === 'hunt';
   // A run boss on its own (Doom, Sol Heredit, Zuk, Jad) may count waves instead of kills (lib/runCount).
   const [runCount, setRunCount] = useState<RunCountValue>(DEFAULT_RUN_COUNT);
-  const countRun = weeklyType ? runOfMetric(weeklyType, weeklyMetric) : null;
+  // Run reports come with the next plugin (lib/pluginFeatureGate): until it is out, kills only.
+  const countRun = weeklyType && !nextPluginPending() ? runOfMetric(weeklyType, weeklyMetric) : null;
   const runCountOn = countRun ? runCountPayload(runCount) : null;
   /** The competition's default name, for the placeholder and for a name nobody typed. */
   const weeklyName = (type: WeeklyType, metric: string, h: HuntFormValue = hunt) => (type === 'hunt' ? huntName(h) : defaultWeeklyTitle(type, metric));

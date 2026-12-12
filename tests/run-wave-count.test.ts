@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { competitionStat } from '@/lib/weeklyMetric';
-import { parseRunCount, runCountCredit, runCountFromInput, runCountOf, runCountWords, runOfMetric } from '@/lib/runCount';
+import { counterCut, counterStart, parseRunCount, runCountCredit, runCountFromInput, runCountOf, runCountWords, runOfMetric } from '@/lib/runCount';
 import { judgeRaidRun, pickWords, type TileConditions } from '@/lib/tileConditions';
 import { raidKeys, validateConditions } from '@/lib/tileConditionsCheck';
 import { parseFacts } from '@/lib/pluginFacts/parse';
@@ -89,4 +89,13 @@ test('the spreadsheet cell reads and writes a wave range', () => {
   // A depth is still a depth.
   const reach = readConditionsCell('colosseum wave 12');
   assert.equal(reach.ok && reach.conditions!.raids![0].depth, 12);
+});
+
+test('the counter check: a cut only when the waves outrun what the game counted', () => {
+  assert.equal(counterStart(100, 11), 89);
+  assert.equal(counterStart(5, 11), 0);
+  assert.equal(counterCut(8, 11, 22), null);
+  assert.equal(counterCut(8, 11, 11), null);
+  assert.deepEqual(counterCut(24, 36, 12), { score: 8, raw: 36, rose: 12 });
+  assert.deepEqual(counterCut(10, 10, -3), { score: 0, raw: 10, rose: 0 });
 });

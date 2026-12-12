@@ -6,6 +6,7 @@
 // update of the status), so whichever arrives first posts and settles and every other one does
 // nothing. A double click, two overlapping ticks, or the Nth drop racing the button: one post.
 
+import { checkRunCounters, runCheckWaiting } from '@/lib/weeklyRunCheck';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -79,6 +80,8 @@ export async function settleFinished(comp: Comp, nowMs: number = Date.now()): Pr
     log.info('weekly.results-waiting', { competitionId: comp.id, remaining: read.remaining });
     return false;
   }
+  // A wave-counted competition waits a few minutes for the game's wave counters to catch up (lib/weeklyRunCheck).
+  if (runCheckWaiting(comp, nowMs)) return false;
   // clan-scope: global -- one competition by id; claimed so two ticks never post it twice.
   const [mine] = await db
     .update(weeklyCompetitions)
@@ -87,6 +90,8 @@ export async function settleFinished(comp: Comp, nowMs: number = Date.now()): Pr
     .returning({ id: weeklyCompetitions.id });
   if (!mine) return false;
   if (read.remaining > 0) log.warn('weekly.results-settled-unread', { competitionId: comp.id, unread: read.unread.slice(0, 50) });
+  // Waves credited past what the game's own counter rose are cut before anyone is shown a standing.
+  await checkRunCounters(comp).catch((err) => log.warn('weekly.run-check-failed', { competitionId: comp.id }, err));
   try {
     await announceCompetitionResults(comp, await finalStandings(comp));
   } catch (err) {
