@@ -104,7 +104,7 @@ export const RAID_PARTY_MAX: Record<RaidId, number> = { cox: 100, tob: 5, toa: 8
 export const isRunId = (id: string | null | undefined): id is RunId => !!id && Object.prototype.hasOwnProperty.call(RUN_DEPTH, id);
 
 export const RUN_DEPTH: Record<RunId, { word: 'delve' | 'wave'; min: number; max: number; start: number }> = {
-  doom: { word: 'delve', min: 1, max: 50, start: 8 },
+  doom: { word: 'delve', min: 1, max: 300, start: 8 },
   colo: { word: 'wave', min: 1, max: 12, start: 12 },
   inferno: { word: 'wave', min: 1, max: 69, start: 69 },
   caves: { word: 'wave', min: 1, max: 63, start: 63 },

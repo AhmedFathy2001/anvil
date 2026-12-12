@@ -75,7 +75,7 @@ test('tile saves keep the depth in range, only on runs; runs and raids may share
   assert.ok(ok.ok);
   assert.deepEqual(ok.ok && ok.value!.raids![0], { raid: 'doom', modes: ['normal'], under: 1200, depth: 16 });
   assert.ok(!validateConditions({ v: 1, raids: [{ raid: 'doom', modes: ['normal'], depth: 0 }] }).ok);
-  assert.ok(!validateConditions({ v: 1, raids: [{ raid: 'doom', modes: ['normal'], depth: 51 }] }).ok);
+  assert.ok(!validateConditions({ v: 1, raids: [{ raid: 'doom', modes: ['normal'], depth: 301 }] }).ok);
   assert.ok(!validateConditions({ v: 1, raids: [{ raid: 'colo', modes: ['normal'], depth: 13 }] }).ok);
   assert.ok(validateConditions({ v: 1, raids: [{ raid: 'inferno', modes: ['normal'], depth: 69 }] }).ok);
   assert.ok(!validateConditions({ v: 1, raids: [{ raid: 'cox', modes: ['normal'], depth: 8 }] }).ok);
