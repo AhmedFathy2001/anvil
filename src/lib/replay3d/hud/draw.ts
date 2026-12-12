@@ -31,9 +31,10 @@ import { fitClient } from '../clientFrame';
 import { Surface } from './surface';
 import { cursorSurface } from './cursor';
 import type { CursorStyle } from '../overlays/parse';
-import type { HudChatLine, ModelItem, SideItem } from './state';
+import type { ModelItem, SideItem } from './state';
 import { MODEL_PAD, WidgetModels } from './modelWidget';
 import { rankChatIcon } from './chatIcons';
+import { chatboxPieces, DEFAULT_CHATBOX } from './chatbox';
 import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../overlays/players';
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
@@ -144,6 +145,10 @@ const SCROLL_UP_SPRITE = 773;
 const SCROLL_DOWN_SPRITE = 788;
 /** The chatbox (its messages scroll; recordings before text carried its clip don't say which rows show). */
 export const CHATBOX_GROUP = 162;
+/** The chatbox's button row (its stones) and background sprites, and the message area's height above the row. */
+const CHAT_BUTTON_ROW = 1018;
+const CHATBOX_BACKGROUND = 1017;
+const CHAT_AREA_H = 142;
 
 /**
  * The scroll layer beside a scrollbar in `items` (the arrows' column: from the top of the up arrow to
@@ -212,34 +217,25 @@ function unclip(sf: Surface): void {
  * its items, and its text lines too when `chat` (the chatbox's messages).
  */
 /**
- * Newer recordings leave the chatbox's own lines out (chat goes only as its list, private messages taken
- * out): those lines drawn where the chatbox shows them, newest at the bottom above the input line. A
- * recording that still has them (its text holds a recorded line) draws them as recorded instead.
+ * Newer recordings leave the chatbox's message area out (chat goes only as its list, private messages
+ * taken out, nothing typed): its lines, scrollbar and input line drawn as the client draws them
+ * (chatbox.ts), placed by the recorded button row. A recording that still has them, or a chatbox
+ * showing something else (a dialogue, a prompt: text or a model above the buttons), is drawn as
+ * recorded. Closed (no background, and not the transparent chatbox) it shows no lines.
  */
-function chatInBox(sf: Surface, a: HudAssets, items: readonly SideItem[], lines: readonly HudChatLine[], ox: number, oy: number): void {
-  if (!lines.length || items.some((it) => it.k === 'text' && lines.some((l) => l.text && it.text.includes(l.text)))) return;
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let y1 = -Infinity;
-  for (const it of items)
-    if ('h' in it) {
-      x0 = Math.min(x0, it.x);
-      y0 = Math.min(y0, it.y);
-      y1 = Math.max(y1, it.y + it.h);
-    }
+function chatInBox(sf: Surface, a: HudAssets, items: readonly SideItem[], st: HudState, ox: number, oy: number): void {
+  const row = items.find((it) => it.k === 'sprite' && it.sprite === CHAT_BUTTON_ROW);
+  if (!row) return;
+  const left = row.x;
+  const top = row.y - CHAT_AREA_H;
+  if (items.some((it) => it.k === 'nest' || it.k === 'model' || (it.k === 'text' && it.y < row.y))) return;
+  const s = st.chatbox ?? DEFAULT_CHATBOX;
+  const opaque = items.some((it) => it.k === 'sprite' && it.sprite === CHATBOX_BACKGROUND);
+  if (!opaque && s.transparent !== true) return;
   const font = a.font(FONT.P12);
-  if (!font || !Number.isFinite(x0)) return;
-  // The buttons row (23) and the input line (about 20) under the lines.
-  for (let i = lines.length - 1, y = y1 - 23 - 20 - 4; i >= 0 && y > y0 + 12; i--, y -= 14) {
-    const c = lines[i];
-    let x = x0 + 8;
-    if (c.name) {
-      const name = `${c.name}: `;
-      font.draw(sf, name, x + ox, y + oy, 0x000000);
-      x += font.width(name);
-    }
-    font.drawTagged(sf, c.text, x + ox, y + oy, c.name ? 0x0000ff : 0x000000);
-  }
+  if (!font) return;
+  const pieces = chatboxPieces(st.chat, opaque ? { ...s, transparent: false } : s, font, left, top);
+  drawSide(sf, a, pieces, ox, oy);
 }
 
 export function drawSide(sf: Surface, a: HudAssets, items: readonly SideItem[], ox: number, oy: number, budget?: { left: number }, models?: (it: ModelItem) => Surface, scroll?: ScrollArea | null, chat?: boolean, mirrored?: ReadonlySet<SideItem>, hook?: ItemHook): void {
@@ -1446,7 +1442,7 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
         }
         const low = n < cut && lower;
         drawSide(low ? lower! : sf, a, items, -x0, -y0, budget, low ? underModel : overModel, h.scroll, g === CHATBOX_GROUP, h.mirrored, h.hook);
-        if (g === CHATBOX_GROUP && n === segs.findLastIndex((x) => x.g === CHATBOX_GROUP)) chatInBox(low ? lower! : sf, a, st.side.get(g)!, st.chat, -x0, -y0);
+        if (g === CHATBOX_GROUP && n === segs.findLastIndex((x) => x.g === CHATBOX_GROUP)) chatInBox(low ? lower! : sf, a, st.side.get(g)!, st, -x0, -y0);
       }
       if (lower) under.push({ x: x0, y: y0, surface: lower });
       layers.push({ x: x0, y: y0, surface: sf });

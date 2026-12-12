@@ -9,6 +9,7 @@
 
 import { snapBrightness } from './itemIcon';
 import { parseScrollLayers, parseScrollSamples, type ScrollLayer, type ScrollSample } from './scroll';
+import { DEFAULT_CHATBOX, foldChatbox, liveChat, type ChatboxSettings } from './chatbox';
 import { noteProblem } from '../problems';
 
 /** One container slot. `id` -1 is empty. */
@@ -61,6 +62,8 @@ export interface HudState {
   ui: { canvas: readonly [number, number]; order: readonly number[]; mapZoom?: number; shownWidth?: number } | null;
   /** Chat lines shown so far, oldest first (the last CHAT_KEEP): message type, sender (empty for game messages), text. */
   chat: readonly HudChatLine[];
+  /** The chatbox's settings (chatbox.ts: transparency, Chat Timestamps, Key Remapping, the player's name), as recorded so far. */
+  chatbox?: ChatboxSettings;
   /** Whether any `ui` data was seen up to this tick (false: the replay has no interface data). */
   known: boolean;
   /** The `looks` entry the player wore (for the player's own chathead), when known. */
@@ -351,6 +354,8 @@ export interface HudChatLine {
   type: number;
   name: string;
   text: string;
+  /** Epoch ms it arrived (the frame that brought it, or its own when the line carries one): Chat Timestamps' time. */
+  ms?: number;
 }
 
 /** Chat lines kept (the chatbox shows the last few that fit). */
@@ -473,9 +478,14 @@ function sameItems(a: readonly HudItem[], b: readonly HudItem[]): boolean {
 }
 
 /** The state after one tick: `prev` patched by the tick's `ui` (xp replaced, never accumulated). */
-export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick = 0, npcOf?: (index: number) => number): HudState {
+export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick = 0, npcOf?: (index: number) => number, ms?: number): HudState {
+  // Chat Channels' join/leave lines leave the chatbox a few ticks after they came.
+  const chat = ms === undefined ? prev.chat : liveChat(prev.chat, ms, (prev.chatbox ?? DEFAULT_CHATBOX).joinLeaveTicks);
+  if (chat !== prev.chat) prev = { ...prev, chat };
   if (!patch) return prev.xp.length || prev.sounds ? { ...prev, xp: NO_XP, sounds: undefined } : prev;
   const next: HudState = { ...prev, xp: NO_XP, sounds: undefined, known: true };
+  const cb = foldChatbox(prev.chatbox ?? DEFAULT_CHATBOX, patch as Record<string, unknown>);
+  if (cb !== (prev.chatbox ?? DEFAULT_CHATBOX)) next.chatbox = cb;
   if ('sl' in patch) next.scroll = parseScrollLayers(patch.sl);
   if ('mus' in patch) next.music = parseMusic(patch.mus) ?? prev.music;
   if ('snd' in patch) {
@@ -540,7 +550,9 @@ export function applyHudPatch(prev: HudState, patch: HudPatch | undefined, tick 
     const lines: HudChatLine[] = [];
     for (const l of patch.chat) {
       if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
-      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 32) : '', text: l[2].slice(0, 200) });
+      // A line carried from before a live window may bring its own time (a 4th element).
+      const at = typeof l[3] === 'number' && Number.isFinite(l[3]) ? l[3] : ms;
+      lines.push({ type: int(l[0]), name: typeof l[1] === 'string' ? l[1].slice(0, 32) : '', text: l[2].slice(0, 200), ...(at !== undefined ? { ms: at } : {}) });
     }
     if (lines.length) next.chat = [...prev.chat, ...lines].slice(-CHAT_KEEP);
   }
@@ -557,11 +569,14 @@ function withMe(s: HudState, frame: readonly unknown[] | undefined): HudState {
   return look === s.meLook ? s : { ...s, meLook: look };
 }
 
+/** A frame's epoch ms (its first element), when it is one. */
+const frameMs = (f: readonly unknown[] | undefined): number | undefined => (typeof f?.[0] === 'number' && Number.isFinite(f[0]) ? f[0] : undefined);
+
 /** The interface at tick `index` (clamped), folding every frame's patch up to it. */
 export function hudStateAt(frames: readonly (readonly unknown[])[], index: number): HudState {
   let s = EMPTY_HUD;
   const end = Math.min(Math.floor(index), frames.length - 1);
-  for (let i = 0; i <= end; i++) s = withMe(applyHudPatch(s, framePatch(frames[i]), i, npcIndexOf(frames[i])), frames[i]);
+  for (let i = 0; i <= end; i++) s = withMe(applyHudPatch(s, framePatch(frames[i]), i, npcIndexOf(frames[i]), frameMs(frames[i])), frames[i]);
   return s;
 }
 
@@ -569,7 +584,7 @@ export function hudStateAt(frames: readonly (readonly unknown[])[], index: numbe
 export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[] {
   const out: HudState[] = [];
   let s = EMPTY_HUD;
-  frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f)), f))));
+  frames.forEach((f, i) => out.push((s = withMe(applyHudPatch(s, framePatch(f), i, npcIndexOf(f), frameMs(f)), f))));
   steadyRebuilds(out);
   // Scrolling between ticks rides the frame after: kept on the tick it follows.
   for (let i = 0; i + 1 < out.length; i++) {
