@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { dialogItemModels, hudTimeline, parseUiItems } from '../src/lib/replay3d/hud/state.ts';
+import { DIALOG_ITEM_MODELS, hudTimeline, parseUiItems, UI_BOUND } from '../src/lib/replay3d/hud/state.ts';
 import { GlyphFont } from '../src/lib/replay3d/hud/font.ts';
 import { rankChatIcon, chatIconNumbers } from '../src/lib/replay3d/hud/chatIcons.ts';
 import { cropDrawn } from '../src/lib/replay3d/hud/modelWidget.ts';
@@ -15,14 +15,22 @@ const text = (y: number, s: string) => [1, 10, y, 486, 14, 495, 0, 0, 0, 0, s];
 
 test("a dialogue's item is the model the client draws, never an item with a quantity", () => {
   // As recorded: the objbox's item (qty 400 is what the script passes, not a stack).
-  const items = parseUiItems([[2, 36, 413, 21027, 400, 2], text(406, 'A dark power emanates from the relic.')]);
-  const out = dialogItemModels(193, items);
+  const rec = [[2, 36, 413, 21027, 400, 2], text(406, 'A dark power emanates from the relic.')];
+  const as = (g: number) => parseUiItems(rec, UI_BOUND, DIALOG_ITEM_MODELS.get(g) ?? 0);
+  const out = as(193);
   assert.equal(out[0].k, 'model');
   assert.deepEqual(out[0].k === 'model' && [out[0].type, out[0].id, out[0].w, out[0].h, out[0].objView], [4, 21027, 64, 64, true]);
   assert.equal(out[1].k, 'text');
   // Two-item dialogue: 50 x 50; any other interface keeps its items (the inventory's quantities).
-  assert.equal(dialogItemModels(11, items)[0].k === 'model' && (dialogItemModels(11, items)[0] as { w: number }).w, 50);
-  assert.equal(dialogItemModels(149, items), items);
+  assert.equal((as(11)[0] as { w: number }).w, 50);
+  assert.equal(as(149)[0].k, 'item');
+});
+
+test('dialogue items made models count against the per-interface model cap (a crafted clip stays bounded)', () => {
+  const many = Array.from({ length: 3000 }, (_, i) => [2, i % 400, 0, 4151, 1, 0]);
+  const out = parseUiItems(many, UI_BOUND, 64);
+  assert.equal(out.filter((it) => it.k === 'model').length, 8);
+  assert.equal(out.filter((it) => it.k === 'item').length, 0, 'past the cap, dropped rather than drawn as items');
 });
 
 test('a dialogue open for one tick hides the chat messages for that tick, not held as a rebuild', () => {
