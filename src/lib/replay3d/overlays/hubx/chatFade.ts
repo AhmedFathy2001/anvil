@@ -7,6 +7,7 @@
  * (their "On"/"Filtered"/"Off" lines in the recorded chatbox) hide what they hide in the chatbox.
  * Typed text, private messages and chat icons are not on the tape (see the report in chatFadeData).
  */
+import { safeRegexLines, subject } from './safeRegex';
 import type { Argb } from '../parse';
 import { measureWith, type Measure } from './draw';
 import type { HubxPanel, HubxPlugin, HubxScene, TapeFrame } from './types';
@@ -187,20 +188,11 @@ export interface WordFilter {
 
 const csv = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** One case-insensitive regex per line; a line that isn't a valid one is skipped, as the plugin skips it. */
-function regexLines(v: string | undefined, flags = 'i'): RegExp[] {
-  const out: RegExp[] = [];
-  for (const line of (v ?? '').split('\n')) {
-    const t = line.trim();
-    if (!t) continue;
-    try {
-      out.push(new RegExp(t, flags));
-    } catch {
-      // Invalid: ignored.
-    }
-  }
-  return out;
-}
+/**
+ * One case-insensitive regex per line; a line that isn't a valid one is skipped, as the plugin skips it,
+ * and so is one that could hang the viewer (safeRegex: the streamer's patterns run in every browser).
+ */
+const regexLines = (v: string | undefined, flags = 'i'): RegExp[] => safeRegexLines(v, flags);
 
 export const filterActive = (f: WordFilter) => f.words.length > 0 || f.names.length > 0;
 
@@ -212,11 +204,11 @@ export type FilterResult = { outcome: 'pass' } | { outcome: 'block' } | { outcom
 /** MessageFilter.apply: a filtered name censors or removes the whole line; words are starred, or censor or remove it. */
 export function applyFilter(f: WordFilter, sender: string | null, message: string): FilterResult {
   if (!filterActive(f)) return { outcome: 'pass' };
-  if (sender && f.names.some((r) => r.test(standardize(sender)))) {
+  if (sender && f.names.some((r) => r.test(subject(standardize(sender))))) {
     if (f.type === 'REMOVE_MESSAGE') return { outcome: 'block' };
     return { outcome: 'censored', text: f.type === 'CENSOR_MESSAGE' ? CENSORED_MESSAGE : '*'.repeat(message.length) };
   }
-  let plain = message;
+  let plain = subject(message);
   let censored = false;
   for (const r of f.words) {
     const g = new RegExp(r.source, r.flags.includes('g') ? r.flags : r.flags + 'g');
@@ -241,8 +233,8 @@ export function applyFilter(f: WordFilter, sender: string | null, message: strin
 /** MessageFilter.matches: the watch list's test (a name, or any word or regex). */
 export function filterMatches(f: WordFilter, sender: string | null, message: string): boolean {
   if (!filterActive(f)) return false;
-  if (sender && f.names.some((r) => r.test(standardize(sender)))) return true;
-  return f.words.some((r) => r.test(message));
+  if (sender && f.names.some((r) => r.test(subject(standardize(sender))))) return true;
+  return f.words.some((r) => r.test(subject(message)));
 }
 
 const FONTS = { SMALL: 494, REGULAR: 495, BOLD: 496 } as const;
@@ -542,7 +534,7 @@ export function ingest(lines: readonly FadeLine[], c: TapeChat, now: number, s: 
   const player = PLAYER_AUTHORED.has(type);
   const plainAll = displayText(message, !player);
   const lower = plainAll.toLowerCase();
-  if (s.ignoredFragments.some((f) => lower.includes(f)) || s.ignoredRegex.some((r) => r.test(lower))) return lines;
+  if (s.ignoredFragments.some((f) => lower.includes(f)) || s.ignoredRegex.some((r) => r.test(subject(lower)))) return lines;
   const senderIn = name ? name : null;
   const watched = filterActive(s.watch) && filterMatches(s.watch, senderIn, plainAll);
   if (s.allowOnlyMatching && filterActive(s.watch) && !watched) return lines;
