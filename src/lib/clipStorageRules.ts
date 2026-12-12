@@ -166,7 +166,7 @@ export const CLIP_STORAGE_HREF = '/settings/posts#posts-clips';
 
 /** The words of each notice (user_notices kind 'clip-storage'). */
 export function clipStorageNoticeText(
-  kind: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full',
+  kind: 'warn80' | 'warn100' | 'expired' | 'refused' | 'full' | 'tape',
   facts: { used: number; quota: number; graceDays?: number; expired?: number },
 ): { title: string; body: string } {
   const of = `${formatClipBytes(facts.used)} of ${formatClipBytes(facts.quota)}`;
@@ -191,6 +191,13 @@ export function clipStorageNoticeText(
         title: 'A clip wasn’t saved: clip storage full',
         body: `Your clip videos use ${of} and the ${days}-day grace is over. Delete clips, or wait for your oldest unpinned videos to expire, to make room.`,
       };
+    case 'tape': {
+      const n = facts.expired ?? 1;
+      return {
+        title: n === 1 ? 'An old recording was removed' : `${n} old recordings were removed`,
+        body: 'Your recorded sessions share your clip storage, and your clip videos come first. Your oldest recordings went to make room for new ones. Clips you cut from them stay.',
+      };
+    }
     case 'refused':
       return {
         title: 'A clip wasn’t saved: storage full of pinned clips',

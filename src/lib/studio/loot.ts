@@ -32,6 +32,8 @@ export interface LootOptions {
   item?: (id: number) => ItemFacts | null | undefined;
   /** Whether an item named so (from a chat line) is rare; defaults to clue scrolls only. */
   rareName?: (name: string) => boolean;
+  /** The raid a chest's loot is from when the tape's own lines don't say ("Theatre of Blood"). */
+  place?: string | null;
 }
 
 export interface Loot {
@@ -70,10 +72,11 @@ export const isClueName = (name: string) => /^(?:clue scroll|scroll box|clue bot
 export const lootShown = (value: number | null | undefined, rare: boolean | undefined, min: number): boolean => !!rare || (value != null && value >= min);
 
 /** A loot line of the chatbox, or null. */
-export function chatLoot(type: number, text: string, opts: LootOptions = {}): { name: string; label: string; value: number | null; rare: boolean } | null {
-  // Game messages only: a player can type any of these words.
-  if (type !== 0) return null;
+export function chatLoot(type: number, text: string, opts: LootOptions = {}): { name: string; label: string; value: number | null; rare: boolean; worth?: true } | null {
+  // Game messages only: a player can type any of these words. A chest's worth line comes as an engine message (11).
+  if (type !== 0 && type !== 11) return null;
   const t = plain(text);
+  if (type !== 0 && !/^Your loot is worth/i.test(t)) return null;
   const rareName = (n: string) => isClueName(n) || !!opts.rareName?.(n);
   let m = /^Valuable drop: (?:(\d[\d,]*) x )?(.{1,60}?) \((\d[\d,]*) coins\)/i.exec(t);
   if (m) {
@@ -98,12 +101,78 @@ export function chatLoot(type: number, text: string, opts: LootOptions = {}): { 
     const name = (m[2] ?? m[1]).trim();
     return { name, label: m[2] ? `${m[1].trim()} found ${name}` : name, value: null, rare: true };
   }
-  m = /^Your loot is worth (?:approximately )?(\d[\d,]*) coins/i.exec(t);
+  m = /^Your loot is worth (?:approximately |around )?(\d[\d,]*) coins/i.exec(t);
   if (m) {
     const value = Number(m[1].replace(/,/g, ''));
-    return { name: '', label: `Loot worth ${formatGp(value)}`, value, rare: false };
+    return { name: '', label: `Loot worth ${formatGp(value)}`, value, rare: false, worth: true };
   }
   return null;
+}
+
+/** The raids whose names the game's own lines carry ("Your completed Theatre of Blood count is: 87."). */
+const RAID_WORDS: [RegExp, string][] = [
+  [/\bTheatre of Blood\b|\brewards from the Theatre\b/i, 'Theatre of Blood'],
+  [/\bChambers of Xeric\b|^Congratulations - your raid is complete!/i, 'Chambers of Xeric'],
+  [/\bTombs of Amascut\b/i, 'Tombs of Amascut'],
+];
+
+/** The raid a game message names, or null. */
+export function raidNamed(text: string): string | null {
+  const t = plain(text);
+  // Anvil's own lines ("[Anvil] Boss Rush: Chambers of Xeric + ...") name raids that aren't this one.
+  if (/^\[Anvil\b/.test(t)) return null;
+  for (const [re, name] of RAID_WORDS) if (re.test(t)) return name;
+  return null;
+}
+
+/** Ticks apart the lines of one chest (its worth line and each valuable item) may land. */
+const CHEST_TICKS = 2;
+
+/**
+ * Loot lines told together (a raid chest, a barrows chest, one boss's several valuable items) as one
+ * moment: "Theatre of Blood loot: 360k (625 x Blood rune, 165 x Adamantite ore)". Its value is the
+ * game's worth line when there is one, else its items' sum. A rare line stays its own moment.
+ */
+export function joinChestLines<T extends { tick: number; label: string; value: number | null; rare: boolean; name: string; worth?: true }>(lines: readonly T[], place: (tick: number) => string | null): (T | Loot)[] {
+  const out: (T | Loot)[] = [];
+  let group: T[] = [];
+  const flush = () => {
+    if (!group.length) return;
+    const worth = group.find((l) => l.worth);
+    if (group.length === 1 && !worth) {
+      out.push(group[0]);
+    } else {
+      const items = group.filter((l) => !l.worth);
+      const sum = items.reduce((t, l) => t + (l.value ?? 0), 0);
+      const value = worth?.value ?? (items.some((l) => l.value != null) ? sum : null);
+      const where = place(group[0].tick);
+      const head = `${where ? `${where} loot` : worth ? 'Chest loot' : 'Loot'}${value != null ? `: ${formatGp(value)}` : ''}`;
+      const names = items.map((l) => l.label.replace(/ \([^)]*\)$/, ''));
+      let list = '';
+      for (let i = 0; i < names.length; i++) {
+        const left = names.length - i - 1;
+        const next = `${list ? `${list}, ` : ''}${names[i]}`;
+        const tail = left ? `, ${left} more` : '';
+        if (`${head} (${next}${tail})`.length > 80 && list) {
+          list += `, ${names.length - i} more`;
+          break;
+        }
+        list = next;
+      }
+      out.push({ tick: group[0].tick, label: list ? `${head} (${list})` : head, value, rare: false });
+    }
+    group = [];
+  };
+  for (const l of lines) {
+    if (l.rare) {
+      out.push(l);
+      continue;
+    }
+    if (group.length && l.tick - group[group.length - 1].tick > CHEST_TICKS) flush();
+    group.push(l);
+  }
+  flush();
+  return out.sort((a, b) => a.tick - b.tick || Number(a.rare) - Number(b.rare));
 }
 
 /** Ground items of a frame's `gi` list ([id, qty, x, y, plane] flattened, tiles). */
@@ -160,7 +229,9 @@ export function replayLoot(frames: readonly (readonly unknown[])[], deaths: read
 
   type Stack = { tick: number; id: number; qty: number; fall: Death };
   const stacks: Stack[] = [];
-  const chat: (Loot & { name: string })[] = [];
+  const chat: (Loot & { name: string; worth?: true })[] = [];
+  /** The raid the game last named, by tick (a chest's loot comes after its completion lines). */
+  const raidAt: [number, string][] = [];
   let ground: Set<string> | null = null;
   let inv: Map<number, number> | null = null;
   /** Items that left the inventory lately: id -> tick. */
@@ -212,14 +283,17 @@ export function replayLoot(frames: readonly (readonly unknown[])[], deaths: read
     if (i > 0 && Array.isArray(ui.chat)) {
       for (const l of (ui.chat as unknown[]).slice(0, 40)) {
         if (!Array.isArray(l) || typeof l[2] !== 'string') continue;
-        const c = chatLoot(num(l[0]) ?? -1, l[2], opts);
+        const type = num(l[0]) ?? -1;
+        const c = chatLoot(type, l[2], opts);
         if (c && chat.length < MAX_LOOT) chat.push({ tick: i, ...c });
+        const raid = (type === 0 || type === 11) && (typeof l[1] !== 'string' || !l[1]) ? raidNamed(l[2]) : null;
+        if (raid && raidAt.length < MAX_LOOT) raidAt.push([i, raid]);
       }
     }
   }
 
   // Told twice (a collection log line and a valuable drop line of one item): one moment, the richer words kept.
-  const told: (Loot & { name: string })[] = [];
+  const told: (Loot & { name: string; worth?: true })[] = [];
   for (const c of chat) {
     const twin = c.name ? told.find((o) => o.name.toLowerCase() === c.name.toLowerCase() && Math.abs(o.tick - c.tick) <= 15) : null;
     if (!twin) {
@@ -233,8 +307,15 @@ export function replayLoot(frames: readonly (readonly unknown[])[], deaths: read
     }
   }
 
+  // A chest's lines (or one fall's several valuable items) as one moment, named by the raid the game names nearest before it (else after).
+  const place = (tick: number) => {
+    let name: string | null = null;
+    for (const [t, n] of raidAt) if (t <= tick + CHEST_TICKS) name = n;
+    // Else the first named after it ("You leave the Tombs of Amascut.").
+    return name ?? raidAt.find(([t]) => t > tick)?.[1] ?? opts.place ?? null;
+  };
   // Each fall's stacks as one moment, minus those a chat line already tells of.
-  const out: Loot[] = told.map(({ tick, label, value, rare }) => ({ tick, label, value, rare }));
+  const out: Loot[] = joinChestLines(told, place).map(({ tick, label, value, rare }) => ({ tick, label, value, rare }));
   const byFall = new Map<Death, Stack[]>();
   for (const s of stacks) {
     const list = byFall.get(s.fall);

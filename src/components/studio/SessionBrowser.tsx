@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 
+import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
 import Select from '@/components/Select';
 import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
@@ -695,6 +696,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         <span aria-hidden className="h-5 w-px bg-card-border" />
         <span className="ml-1 hidden text-[11px] font-semibold uppercase tracking-[0.12em] text-gold md:inline">Session</span>
         <h1 className="min-w-0 truncate text-sm font-semibold">{session.name}</h1>
+        <BetaTag />
         <span className="hidden text-xs tabular-nums text-text-muted sm:inline">
           {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}, {sessionClock(session.durationMs)}
         </span>

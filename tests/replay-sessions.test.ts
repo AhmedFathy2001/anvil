@@ -4,6 +4,15 @@ import assert from 'node:assert/strict';
 
 import {
   MOMENTS_VERSION,
+  SESSION_EXTENDED_MS,
+  SESSION_IDLE_STOP_MS,
+  SESSION_LOGGED_OUT_MS,
+  SESSION_PART_MS,
+  chunkActiveAt,
+  partVerdict,
+  sessionPartChunks,
+  bossNpc,
+  foldedKills,
   SESSION_MAX_CHUNKS,
   SESSION_MAX_MS,
   SESSION_RETENTION_MS,
@@ -287,7 +296,7 @@ test("deaths: one on a chunk's edge is one moment, the named reading winning; a 
   assert.deepEqual(fresh.moments.filter((x) => x[1] === 'death').map((x) => x[2]), ['A player died']);
 });
 
-test('kills: only notable NPCs (boss-strong) are session moments; deaths always are; unknown NPCs count', () => {
+test('kills: bosses are session moments of their own, the rest fold; deaths always are', () => {
   assert.equal(notableNpc({ name: 'Baboon Brawler', combatLevel: 56, hitpoints: 25 }), false);
   assert.equal(notableNpc({ name: 'Abyssal demon', combatLevel: 124, hitpoints: 150 }), false);
   assert.equal(notableNpc({ name: 'Kephri', combatLevel: 341, hitpoints: 150 }), true);
@@ -301,15 +310,12 @@ test('kills: only notable NPCs (boss-strong) are session moments; deaths always 
   const name = (id: number) => info(id)?.name ?? null;
   const s = chunkSummary({ v: 1, frames }, start, { npcName: name, npcInfo: info });
   assert.ok(typeof s !== 'string');
-  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]), ['Ba-Ba went down']);
+  // The boss stands alone; the baboon is folded (lib/replaySessionRules foldedKills, from version 8).
+  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => [x[2], x[3]]), [['Ba-Ba went down', null], ['Baboon Brawler killed', 1]]);
   assert.equal(s.moments.filter((x) => x[1] === 'death').length, 1);
-  // Without NPC facts (no cache), every kill stays.
-  const all = chunkSummary({ v: 1, frames }, start, { npcName: name });
-  assert.ok(typeof all !== 'string');
-  assert.equal(all.moments.filter((x) => x[1] === 'kill').length, 2);
 });
 
-test('kills: Chambers of Xeric room bosses count though the cache gives them no strength; their crowd does not', () => {
+test('kills: Chambers of Xeric room bosses count though the cache gives them no strength; their crowd folds', () => {
   // The game scales CoX NPCs to the party: the cache says combat level 0, 1 hitpoint.
   const scaled = (name: string) => ({ name, combatLevel: 0, hitpoints: 1 });
   assert.equal(notableNpc(scaled('Tekton'), 7540), true);
@@ -327,7 +333,8 @@ test('kills: Chambers of Xeric room bosses count though the cache gives them no 
   const info = (id: number) => (ids[id] ? scaled(ids[id]) : null);
   const s = chunkSummary({ v: 1, frames: [tick(start + 600, 20), tick(start + 1200, 0)] }, start, { npcName: (id) => info(id)?.name ?? null, npcInfo: info });
   assert.ok(typeof s !== 'string');
-  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]).sort(), ['Lizardman shaman went down', 'Tekton went down']);
+  // The room bosses stand; the scavenger is folded; the frozen Ice demon thawing is no fall at all.
+  assert.deepEqual(s.moments.filter((x) => x[1] === 'kill').map((x) => x[2]).sort(), ['Lizardman shaman went down', 'Scavenger beast killed', 'Tekton went down']);
   // Chunks read before this rule are read again.
   assert.ok(MOMENTS_VERSION >= 5);
 });
@@ -342,12 +349,13 @@ test('loot: a chunk keeps only loot worth the lowest threshold or rare, named, v
   const s = chunkSummary({ v: 1, frames }, start);
   assert.ok(typeof s !== 'string');
   const loot = s.moments.filter((m) => m[1] === 'drop');
+  // One kill's valuable lines are one moment (lib/studio/loot joinChestLines); the clue stays its own.
   assert.deepEqual(loot, [
-    [start + 1200, 'drop', '44 x Grimy torstol (140k)', 139_964],
+    [start + 1200, 'drop', 'Loot: 144k (44 x Grimy torstol, Rune dagger)', 143_964],
     [start + 1200, 'drop', 'Clue scroll (hard)', null, 1],
   ]);
   assert.deepEqual(sessionMoments([s.moments], start).filter((m) => m.kind === 'drop'), [
-    { at: 1200, kind: 'drop', label: '44 x Grimy torstol (140k)', amount: 139_964 },
+    { at: 1200, kind: 'drop', label: 'Loot: 144k (44 x Grimy torstol, Rune dagger)', amount: 143_964 },
     { at: 1200, kind: 'drop', label: 'Clue scroll (hard)', amount: null, rare: true },
   ]);
   // Chunks read before loot was (their "drops" were any item landing) are read again.
@@ -397,4 +405,104 @@ test('raid mode: the ToA level its own interface shows names the session (Entry,
   // Moments and areas leave the raid mark out.
   assert.equal(sessionMoments([s.moments], NOW).length, 0);
   assert.equal(momentsCurrent(s.moments), true);
+});
+
+test('kills: a boss falls as its own moment; a room crowd folds into one count per kind, joined across a minute', () => {
+  assert.equal(MOMENTS_VERSION, 8);
+  assert.equal(bossNpc('Verzik Vitur'), true);
+  assert.equal(bossNpc('Vorkath'), true, 'the hiscores bosses');
+  assert.equal(bossNpc('Great Olm (Left claw)'), true);
+  assert.equal(bossNpc(null, 7554), true, 'a Chambers room boss by id');
+  assert.equal(bossNpc('Nylocas Hagios'), false);
+  assert.equal(bossNpc(null), false);
+  assert.deepEqual(
+    foldedKills([
+      { at: 5, name: 'Nylocas Hagios' },
+      { at: 6, name: 'Nylocas Ischyros' },
+      { at: 7, name: 'Dust devil' },
+      { at: 8, name: 'Nylocas Hagios' },
+    ]),
+    [
+      { at: 5, label: '3 Nylocas killed', count: 3 },
+      { at: 7, label: 'Dust devil killed', count: 1 },
+    ],
+  );
+
+  // On a chunk: the bosses' falls stand, the Nylocas fold.
+  const start = NOW;
+  const frames: unknown[][] = [[start, 0, [actor('me', -1)], [], []]];
+  const npcs = [['n1', 101], ['n2', 102], ['n3', 101], ['n4', 900]] as const;
+  npcs.forEach(([key, id], i) => {
+    frames.push([start + 600 * (2 * i + 1), 0, [actor('me', -1), actor(key, id, 10)], [], []]);
+    frames.push([start + 600 * (2 * i + 2), 0, [actor('me', -1), actor(key, id, 0)], [], []]);
+  });
+  const names: Record<number, string> = { 101: 'Nylocas Hagios', 102: 'Nylocas Toxobolos', 900: 'Verzik Vitur' };
+  const s = chunkSummary({ v: 1, frames }, start, { npcName: (id) => names[id] ?? null });
+  assert.ok(typeof s !== 'string');
+  assert.deepEqual(
+    s.moments.filter((m) => m[1] === 'kill').map((m) => [m[2], m[3]]),
+    [
+      ['3 Nylocas killed', 3],
+      ['Verzik Vitur went down', null],
+    ],
+  );
+
+  // Across chunks: a minute's folds of one kind are one moment; a later one starts anew; bosses untouched.
+  const list = sessionMoments(
+    [
+      [[start + 1_000, 'kill', '3 Nylocas killed', 3]],
+      [[start + 46_000, 'kill', 'Nylocas Ischyros killed', 1], [start + 47_000, 'kill', 'Verzik Vitur went down', null]],
+      [[start + 120_000, 'kill', '2 Nylocas killed', 2]],
+    ],
+    start,
+  );
+  assert.deepEqual(
+    list.map((m) => [m.at, m.label, m.amount]),
+    [
+      [1_000, '4 Nylocas killed', 4],
+      [47_000, 'Verzik Vitur went down', null],
+      [120_000, '2 Nylocas killed', 2],
+    ],
+  );
+});
+
+test('limits: a click, an xp drop or a step is activity; standing still with the camera turning is not', () => {
+  const me = (x: number) => ['me', -1, x * 128, 3200 * 128];
+  const still = [
+    [1000, 0, [me(3200)], [], [], { cam: [1, 2], mv: [1, 2, 3] }],
+    [1600, 0, [me(3200)], [], [], { cam: [3, 4] }],
+  ];
+  assert.equal(chunkActiveAt(still), null);
+  assert.equal(chunkActiveAt([...still, [2200, 0, [me(3201)], [], [], null]]), 2200, 'a step');
+  assert.equal(chunkActiveAt([...still, [2200, 0, [me(3200)], [], [], { click: [[0, 10, 10, 5]] }]]), 2200, 'a click');
+  assert.equal(chunkActiveAt([...still, [2200, 0, [me(3200)], [], [], { xp: [3, 0] }]]), null, 'an xp entry of nothing');
+  assert.equal(chunkActiveAt([...still, [2200, 0, [me(3200)], [], [], { xp: [3, 40] }]]), 2200, 'an xp drop');
+  // chunkSummary carries it for the store.
+  const s = chunkSummary({ v: 1, frames: still }, 1000);
+  assert.ok(typeof s !== 'string');
+  assert.equal(s.activeAt, null);
+});
+
+test('limits: logged out 10 min starts a new session; so does the length cap; 25 min idle pauses until play again', () => {
+  const H = 3_600_000;
+  const part = { startedMs: 0, lastMs: 60_000, activeMs: 30_000, closed: null, chunks: 10 };
+  const chunk = (fromMs: number, activeAt: number | null = fromMs) => ({ fromMs, toMs: fromMs + 45_000, activeAt });
+  assert.deepEqual(partVerdict(part, chunk(105_000), SESSION_PART_MS), { act: 'join' });
+  assert.deepEqual(partVerdict(part, chunk(60_000 + SESSION_LOGGED_OUT_MS + 1), SESSION_PART_MS), { act: 'roll', closed: 'logout' });
+  // A world hop or a short disconnect stays one session.
+  assert.deepEqual(partVerdict(part, chunk(60_000 + 2 * 60_000), SESSION_PART_MS), { act: 'join' });
+  // The cap: 6 hours, or 12 with Long recordings.
+  const long = { ...part, lastMs: 6 * H - 30_000 };
+  assert.deepEqual(partVerdict(long, chunk(6 * H - 20_000), SESSION_PART_MS), { act: 'roll', closed: 'cap' });
+  assert.deepEqual(partVerdict(long, chunk(6 * H - 20_000), SESSION_EXTENDED_MS), { act: 'join' });
+  assert.deepEqual(partVerdict({ ...part, chunks: sessionPartChunks(SESSION_PART_MS) }, chunk(105_000), SESSION_PART_MS), { act: 'roll', closed: 'cap' });
+  // Idle: chunks keep coming but nothing happens in them.
+  const afk = { ...part, lastMs: SESSION_IDLE_STOP_MS };
+  assert.deepEqual(partVerdict(afk, chunk(SESSION_IDLE_STOP_MS - 60_000, null), SESSION_PART_MS), { act: 'join' }, 'not yet 25 minutes');
+  assert.deepEqual(partVerdict(afk, chunk(SESSION_IDLE_STOP_MS + 10_000, null), SESSION_PART_MS), { act: 'idle' });
+  assert.deepEqual(partVerdict(afk, chunk(SESSION_IDLE_STOP_MS + 10_000), SESSION_PART_MS), { act: 'join' }, 'they did something');
+  // Paused: idle chunks are refused; the first with activity starts the next session.
+  const paused = { ...afk, closed: 'idle' as const };
+  assert.deepEqual(partVerdict(paused, chunk(40 * 60_000, null), SESSION_PART_MS), { act: 'idle' });
+  assert.deepEqual(partVerdict(paused, chunk(40 * 60_000), SESSION_PART_MS), { act: 'roll', closed: 'idle' });
 });

@@ -65,7 +65,8 @@ export function momentWeight(m: Pick<SessionMomentLike, 'kind' | 'amount' | 'rar
     case 'death':
       return 100;
     case 'kill':
-      return 80;
+      // A fold of a crowd ("14 Nylocas killed", its amount the count) weighs like a fair hit, not a boss.
+      return m.amount != null ? 25 : 80;
     case 'level':
       return 50 + Math.min(20, Math.max(0, (m.amount ?? 0) - 79));
     case 'drop':

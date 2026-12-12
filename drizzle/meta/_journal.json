@@ -1996,6 +1996,20 @@
       "when": 1797013600000,
       "tag": "0356_goal_board_hooks",
       "breakpoints": true
+    },
+    {
+      "idx": 351,
+      "version": "7",
+      "when": 1797013800000,
+      "tag": "0358_replay_session_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 352,
+      "version": "7",
+      "when": 1797013900000,
+      "tag": "0359_plugin_requests_seed",
+      "breakpoints": true
     }
   ]
 }

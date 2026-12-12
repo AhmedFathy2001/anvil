@@ -6743,10 +6743,20 @@ export const replaySessions = pgTable(
     bytes: integer('bytes').notNull().default(0),
     /** The plugin said it stopped: its last chunk's number (chunks after it are refused). */
     endSeq: integer('end_seq'),
+    /**
+     * Which session of the plugin's one recording this is (0 the first): a recording rolls into a new
+     * one after a logout, at its length cap, or when play starts again after an idle pause
+     * (lib/replaySessionRules partVerdict).
+     */
+    part: integer('part').notNull().default(0),
+    /** The last tick the player did something (epoch ms; null: none yet). */
+    activeMs: bigint('active_ms', { mode: 'number' }),
+    /** Why it stopped before the plugin's last word: 'logout' | 'cap' | 'idle' (paused). */
+    closed: text('closed'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey), index('replay_sessions_started_idx').on(t.startedAt)],
+  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part), index('replay_sessions_started_idx').on(t.startedAt)],
 );
 
 /** One chunk of a session: gzipped replay JSON whose first tick carries the whole interface (it plays on its own). */

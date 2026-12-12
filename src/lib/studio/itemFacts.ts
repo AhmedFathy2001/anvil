@@ -103,7 +103,7 @@ async function cacheLookup(stamp: ReplayStamp): Promise<Lookup> {
  * The loot options for a chunk recorded on `stamp`'s build: each item's name, value (GE, else the
  * cache's) and whether it is rare. Never throws: without the cache or prices items are unknown.
  */
-export async function serverLootOptions(stamp: ReplayStamp = { revision: null, atMs: null }): Promise<Required<LootOptions>> {
+export async function serverLootOptions(stamp: ReplayStamp = { revision: null, atMs: null }): Promise<Required<Pick<LootOptions, 'item' | 'rareName'>>> {
   const [lookup, prices] = await Promise.all([cacheLookup(stamp).catch(() => NONE), getItemPrices().catch(() => new Map<number, number>())]);
   const { ids } = clog();
   const item = (id: number): ItemFacts | null => {

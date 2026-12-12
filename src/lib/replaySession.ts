@@ -7,6 +7,8 @@ import { clipReplays, clips, replaySessionChunks, replaySessions } from '@/db/sc
 import { parseReplay } from '@/lib/clipReplay';
 import { serverNpcInfo } from '@/lib/studio/npcNames';
 import { serverLootOptions } from '@/lib/studio/itemFacts';
+import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
+import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
 import {
   SESSION_CHUNK_MAX_BYTES,
@@ -30,7 +32,12 @@ import {
   sessionName,
   sessionRaidOf,
   sessionsToEvict,
+  partVerdict,
+  SESSION_EXTENDED_MS,
+  SESSION_PART_MS,
+  SESSION_USER_MAX_BYTES,
   type LooseReplay,
+  type SessionClosed,
   type SessionToken,
 } from '@/lib/replaySessionRules';
 
@@ -45,34 +52,87 @@ export type ChunkStore = { ok: true; sessionId: number; dup: boolean } | { ok: f
 
 /**
  * Adds one chunk. The first chunk to land (any seq: they travel on several threads) opens the
- * session; a chunk already held answers ok again (a retry); the plugin's last one closes it.
+ * session; a chunk already held answers ok again (a retry); the plugin's last one closes it. One
+ * recording of the plugin's (its token's start) may roll into several sessions, its parts
+ * (lib/replaySessionRules partVerdict): after a logout, at the length cap (6 h, 12 h with Long
+ * recordings) and when play starts again after an idle pause. An idle chunk past the pause is refused
+ * (409) and stored nowhere.
  */
 export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now()): Promise<ChunkStore> {
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   const parsed = parseReplay(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const stamp = replayStamp(parsed.frames as readonly (readonly unknown[])[]);
-  const [npcInfo, loot] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp)]);
+  const [npcInfo, loot, prefs, room] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp), getNotifyPrefs(userId).catch(() => null), tapeRoom(userId, now)]);
   const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+  const capMs = prefs?.clips.longSessions ? SESSION_EXTENDED_MS : SESSION_PART_MS;
 
-  return db.transaction(async (tx) => {
+  const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
-    let [s] = await tx
-      .select({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid })
+    const cols = {
+      id: replaySessions.id,
+      accountId: replaySessions.accountId,
+      endSeq: replaySessions.endSeq,
+      raid: replaySessions.raid,
+      part: replaySessions.part,
+      startedAt: replaySessions.startedAt,
+      lastMs: replaySessions.lastMs,
+      activeMs: replaySessions.activeMs,
+      closed: replaySessions.closed,
+      chunks: replaySessions.chunks,
+    };
+    const parts = await tx
+      .select(cols)
       .from(replaySessions)
       .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
-      .limit(1);
-    if (!s) {
+      .orderBy(desc(replaySessions.part));
+    const open = async (part: number) => {
       const [{ n }] = await tx
         .select({ n: sql<number>`count(*)::int` })
         .from(replaySessions)
         .where(and(eq(replaySessions.userId, userId), gte(replaySessions.createdAt, new Date(now - 86_400_000))));
-      if (n >= SESSIONS_PER_DAY) return { ok: false as const, status: 429, error: 'Too many sessions today' };
-      [s] = await tx
+      if (n >= SESSIONS_PER_DAY) return null;
+      const [row] = await tx
         .insert(replaySessions)
-        .values({ userId, accountId, clientKey: t.startMs, raid: t.raid, startedAt: new Date(t.startMs), lastMs: sum.toMs })
-        .returning({ id: replaySessions.id, accountId: replaySessions.accountId, endSeq: replaySessions.endSeq, raid: replaySessions.raid });
+        .values({
+          userId,
+          accountId,
+          clientKey: t.startMs,
+          part,
+          raid: t.raid,
+          // The first part starts when the plugin started; a later one at its first tick.
+          startedAt: new Date(part === 0 ? t.startMs : sum.fromMs),
+          lastMs: sum.toMs,
+          activeMs: sum.activeAt,
+        })
+        .returning(cols);
+      return row;
+    };
+    // The part the chunk's time falls in: the newest that started before it (chunks land out of order).
+    const latest = parts[0];
+    let s = parts.find((p) => p.startedAt.getTime() <= sum.fromMs + 60_000) ?? parts[parts.length - 1];
+    if (!s) {
+      const row = await open(0);
+      if (!row) return { ok: false as const, status: 429, error: 'Too many sessions today' };
+      s = row;
+    } else if (s.id === latest.id && s.chunks > 0) {
+      const v = partVerdict({ startedMs: s.startedAt.getTime(), lastMs: s.lastMs, activeMs: s.activeMs, closed: (s.closed as SessionClosed | null) ?? null, chunks: s.chunks }, sum, capMs);
+      if (v.act === 'idle') {
+        // Paused: this chunk and every idle one after it is kept nowhere; the plugin panel says so.
+        if (s.closed !== 'idle') await tx.update(replaySessions).set({ closed: 'idle', updatedAt: new Date(now) }).where(eq(replaySessions.id, s.id));
+        return { ok: false as const, status: 409, error: 'Paused: no activity' };
+      }
+      if (v.act === 'roll') {
+        if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s session' };
+        await tx
+          .update(replaySessions)
+          .set({ closed: s.closed ?? v.closed, endSeq: s.endSeq ?? sql`(select max(${replaySessionChunks.seq}) from ${replaySessionChunks} where ${replaySessionChunks.sessionId} = ${s.id})` })
+          .where(eq(replaySessions.id, s.id));
+        const row = await open(s.part + 1);
+        if (!row) return { ok: false as const, status: 429, error: 'Too many sessions today' };
+        s = row;
+      }
     }
     if (s.accountId !== accountId) return { ok: false as const, status: 410, error: 'Another character’s session' };
     if (!chunkAllowed(t.seq, s.endSeq)) return { ok: false as const, status: 409, error: 'Session closed' };
@@ -81,7 +141,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: gz.length, data: gz, moments: sum.moments })
       .onConflictDoNothing()
       .returning({ seq: replaySessionChunks.seq });
-    if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };
+    if (!put.length) return { ok: true as const, sessionId: s.id, dup: true, trimmed: 0 };
     // The raid as this chunk shows it (ToA's level, set after recording began), else the one the token names when none was.
     const raid = sessionRaidOf(sessionRaidAfter(s.raid, t.raid), [sum.moments]);
     await tx
@@ -91,20 +151,28 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
         ticks: sql`${replaySessions.ticks} + ${sum.ticks}`,
         bytes: sql`${replaySessions.bytes} + ${gz.length}`,
         lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
+        ...(sum.activeAt != null ? { activeMs: sql`greatest(coalesce(${replaySessions.activeMs}, 0), ${sum.activeAt})` } : {}),
         endSeq: t.end ? t.seq : s.endSeq,
         ...(raid !== s.raid ? { raid } : {}),
         updatedAt: new Date(now),
       })
       .where(eq(replaySessions.id, s.id));
-    // Over the person's storage: their oldest sessions make room (never this one).
+    // Over the room their clip storage leaves (lib/clipStorage tapeRoom): their oldest sessions make room (never this one).
     const all = await tx
       .select({ id: replaySessions.id, startedAt: replaySessions.startedAt, bytes: replaySessions.bytes })
       .from(replaySessions)
       .where(eq(replaySessions.userId, userId));
-    const evict = sessionsToEvict(all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })), s.id);
+    const evict = sessionsToEvict(
+      all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })),
+      s.id,
+      room ?? SESSION_USER_MAX_BYTES,
+    );
     if (evict.length) await tx.delete(replaySessions).where(and(eq(replaySessions.userId, userId), inArray(replaySessions.id, evict)));
-    return { ok: true as const, sessionId: s.id, dup: false };
+    return { ok: true as const, sessionId: s.id, dup: false, trimmed: evict.length };
   });
+  if (!out.ok) return out;
+  if (out.trimmed) await noteTapeTrimmed(userId, out.trimmed, now).catch(() => undefined);
+  return { ok: true, sessionId: out.sessionId, dup: out.dup };
 }
 
 export interface MySession {
@@ -118,6 +186,8 @@ export interface MySession {
   live: boolean;
   /** When it is deleted (clips cut from it stay). */
   expiresAt: string;
+  /** Why it stopped before the plugin's last word (lib/replaySessionRules SESSION_CLOSED_LABELS), or null. */
+  closed: SessionClosed | null;
 }
 
 function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
@@ -130,8 +200,9 @@ function toMine(r: typeof replaySessions.$inferSelect, now: number): MySession {
     durationMs: sessionDuration(start, r.lastMs),
     ticks: r.ticks,
     bytes: r.bytes,
-    live: sessionLive(r.endSeq, r.updatedAt.getTime(), now),
+    live: !r.closed && sessionLive(r.endSeq, r.updatedAt.getTime(), now),
     expiresAt: new Date(start + SESSION_RETENTION_MS).toISOString(),
+    closed: r.closed === 'logout' || r.closed === 'cap' || r.closed === 'idle' ? r.closed : null,
   };
 }
 
