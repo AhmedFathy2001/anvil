@@ -5,6 +5,7 @@ import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { delayLabel } from '@/lib/liveStreamRules';
+import { livePath } from '@/lib/liveViewerRules';
 import { liveNowList, type LiveNowRow } from '@/lib/replayHome';
 import { sessionLength } from '@/lib/replaySessionRules';
 import { watchingLabel } from '@/lib/replayHomeRules';
@@ -75,7 +76,7 @@ export default async function LiveNowPage() {
           {rows.map((r) => (
             <li key={r.key} data-testid="live-now-row">
               <ClanLink
-                href={`/live/${r.key}`}
+                href={livePath(r)}
                 className="group flex h-full flex-col gap-2 rounded-xl border border-card-border bg-card-bg p-4 transition-colors hover:border-gold/50 hover:bg-card-bg-hover"
               >
                 <div className="flex items-center gap-2">

@@ -108,6 +108,8 @@ export class ViewHub {
   private readonly rowTeams = new Map<string, Set<PushClient>>();
   /** event → rows-only listeners on the board (web tickets): its room's rows, never its tile views. */
   private readonly rowEvents = new Map<number, Set<PushClient>>();
+  /** character → its Anvil Reel sockets (PushScope.reel): clip orders only (lib/push/reelWire). */
+  private readonly reels = new Map<number, Set<PushClient>>();
   /** event → stream overlays watching it (see the header: they only ever get a nudge). */
   private readonly watchers = new Map<number, Set<Watcher>>();
   /** event → its pending nudge, gathered and spaced like a view build. */
@@ -120,6 +122,17 @@ export class ViewHub {
   /** Subscribe a client to its scope and send it what's current; the returned function unsubscribes. */
   add(client: PushClient): () => void {
     const sc = client.scope;
+    // A Reel socket is in no room but its character's, never a board, team or feed. It is among its
+    // person's clients only for {"t":"me"} (tellPeople; its ticket carries `me` and none of rows, flair, feed or notice).
+    if (sc.reel != null) {
+      const reel = sc.reel;
+      addTo(this.reels, reel, client);
+      addTo(this.people, sc.userId, client);
+      return () => {
+        removeFrom(this.reels, reel, client);
+        removeFrom(this.people, sc.userId, client);
+      };
+    }
     // The team belongs to the first board (the seat's); any other board is watched without one. A web
     // client holds no view at all.
     const keys = sc.web ? [] : sc.eventIds.map((e, n) => teamKey(e, n === 0 ? sc.teamId : null));
@@ -175,6 +188,7 @@ export class ViewHub {
     const all = new Set<PushClient>();
     for (const set of this.events.values()) for (const c of set) all.add(c);
     for (const set of this.people.values()) for (const c of set) all.add(c);
+    for (const set of this.reels.values()) for (const c of set) all.add(c);
     return all.size;
   }
 
@@ -182,6 +196,14 @@ export class ViewHub {
   get watching(): number {
     let n = 0;
     for (const set of this.watchers.values()) n += set.size;
+    return n;
+  }
+
+  /** A character's clip orders (lib/push/reelWire) to its Reel sockets. Returns how many heard it. */
+  deliverReel(accountId: number, m: Record<string, unknown>): number {
+    const text = JSON.stringify(m);
+    let n = 0;
+    for (const c of this.reels.get(accountId) ?? []) (c.send(text), n++);
     return n;
   }
 

@@ -2,21 +2,26 @@ import { NextResponse } from 'next/server';
 
 import { deleteSession, sessionOverview } from '@/lib/replaySession';
 
-import { noStore, notFound, sessionGate } from '../gate';
+import { noStore, notFound, recordingGate } from '../gate';
 
 export const dynamic = 'force-dynamic';
 
-/** GET /api/replays/sessions/:id — your session's overview: length, the stretches held, its marked moments. Not yours answers 404. */
+/**
+ * GET /api/replays/sessions/:id — a recording's overview: length, the stretches held, its marked
+ * moments. Its owner and their mods, or anyone it is shared with (lib/recordingRules); the clips cut
+ * from it only to those who may edit it. Anyone else answers 404.
+ */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const g = await sessionGate(request, 'sessions-read', 60, params);
+  const g = await recordingGate(request, 'sessions-read', 60, params, 'watch');
   if (g instanceof NextResponse) return g;
-  const o = await sessionOverview(g.userId, g.id);
-  return o ? NextResponse.json({ session: o }, { headers: noStore }) : notFound();
+  const o = await sessionOverview(g.ownerId, g.id);
+  if (!o) return notFound();
+  return NextResponse.json({ session: g.access.rights.edit ? o : { ...o, cuts: [] } }, { headers: noStore });
 }
 
-/** DELETE /api/replays/sessions/:id — deletes your session now (clips cut from it stay). */
+/** DELETE /api/replays/sessions/:id — its owner deletes it now (clips cut from it stay). */
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const g = await sessionGate(request, 'sessions-write', 20, params);
+  const g = await recordingGate(request, 'sessions-write', 20, params, 'owner');
   if (g instanceof NextResponse) return g;
-  return (await deleteSession(g.userId, g.id)) ? NextResponse.json({ ok: true }, { headers: noStore }) : notFound();
+  return (await deleteSession(g.ownerId, g.id)) ? NextResponse.json({ ok: true }, { headers: noStore }) : notFound();
 }

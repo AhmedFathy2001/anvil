@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 import { activePracticeBoard } from '@/lib/practice';
 import { requirePluginClan } from '@/lib/auth';
 import { verifyPluginTokenUser } from '@/lib/auth';
@@ -21,11 +22,12 @@ import { ClipBusyError, fitClip, type FittedClip } from '@/lib/clipFit';
 import { archiveClipSoon } from '@/lib/clipArchive';
 import { CLIP_FIT_BYTES, CLIP_SEND_AS_IS_BYTES, nextSmallerTarget } from '@/lib/clipArchiveRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { claimClip, claimClipFile, clipByToken, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { claimClip, claimClipFile, clipByToken, lateObsClip, resolveClipTarget, settleClip } from '@/lib/clipStore';
+import { renderNotNeededForDiscord } from '@/lib/clipRenders';
 import { clipStorageGate, saveClipVideo } from '@/lib/clipStorage';
 import { createHash } from 'node:crypto';
 import { clipCaption, parseClipMoments } from '@/lib/clipRules';
-import { events, practiceBoards, type Clip } from '@/db/schema';
+import { clips, events, practiceBoards, type Clip } from '@/db/schema';
 
 /**
  * Clip relay — the clan's clips channel, without every member pasting a webhook.
@@ -107,6 +109,8 @@ async function posterRsn(request: Request, userId: number): Promise<string | nul
 }
 
 export async function POST(request: Request) {
+  // Uploaded by Anvil Reel, which holds OBS and the recorder, or an Anvil plugin from before it (lib/pluginClient).
+  acceptPluginClients(request, BOTH);
   // Who's asking, before any budget is spent: a stranger can't hold the box's upload budget.
   const clan = await requirePluginClan(request);
   const auth = await verifyPluginTokenUser(request);
@@ -285,11 +289,34 @@ async function clipEventName(eventId: number | null): Promise<string | null> {
   return event?.name ?? null;
 }
 
+/**
+ * The OBS clip for a moment whose Discord post already went out with the replay video (its upload came
+ * after the grace, lib/clipRenderRules OBS_GRACE_MS): never posted (one post per moment), kept on the
+ * site beside the replay video. 200 kept, 507 storage full; null when it isn't such a clip.
+ */
+async function keepLateObsClip(userId: number, token: string, accountId: number | null, file: File): Promise<Response | null> {
+  const bytes = await file.arrayBuffer();
+  const fileHash = createHash('sha256').update(new Uint8Array(bytes)).digest('hex');
+  const clip = await lateObsClip(token, userId, accountId, fileHash, Date.now());
+  if (!clip) return null;
+  const gate = await clipStorageGate(userId, file.size);
+  if (!gate.ok) return NextResponse.json({ error: gate.error }, { status: 507 });
+  await saveClipVideo(clip, bytes);
+  return NextResponse.json({ ok: true, posted: false, kept: true });
+}
+
 /** Token mode: a clip the site picked (lib/clipRules). See the header. */
 async function postTokenClip(request: Request, userId: number, token: string, file: File): Promise<Response> {
   const character = await resolvePluginCharacter(request);
   const found = await clipByToken(token, userId, character?.accountId ?? null, Date.now());
-  if (!found.ok) return NextResponse.json({ error: `Clip token ${found.reason}` }, { status: 410 });
+  if (!found.ok) {
+    // Too late for Discord: the replay video went there for this moment (lib/clipRenders). Kept on the site only.
+    if (found.reason === 'used') {
+      const kept = await keepLateObsClip(userId, token, character?.accountId ?? null, file);
+      if (kept) return kept;
+    }
+    return NextResponse.json({ error: `Clip token ${found.reason}` }, { status: 410 });
+  }
   const clip = found.clip;
   // One upload per token, even when two arrive together.
   if (!(await claimClip(clip.id))) return NextResponse.json({ error: 'Clip token used' }, { status: 410 });
@@ -385,6 +412,9 @@ async function postClaimedClip(request: Request, userId: number, clip: Clip, fil
     messageId: posted.message?.id ?? null,
     filename: posted.message?.attachments?.[0]?.filename ?? filename,
   });
+  // The OBS clip carries this moment's post; its replay video (lib/clipRenders) is for the clip board only.
+  await db.update(clips).set({ postVia: 'obs' }).where(eq(clips.id, clip.id));
+  await renderNotNeededForDiscord(clip.id).catch(() => undefined);
   // The site's own copy (lib/clipStorage): the whole upload remuxed to MP4 with a poster, in object
   // storage, which the site's clip pages then play. Before answering, so the upload's memory budget
   // still covers these bytes. Never fails the post: a clip that can't be kept stays Discord-only.

@@ -1,0 +1,252 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import Input from '@/components/Input';
+import { Icon } from '@/components/studio/icons';
+import { clanFetch } from '@/lib/clanFetch';
+import { LIVE_MOMENT_COLOURS, agoLabel, type LiveMoment } from '@/lib/liveViewerRules';
+import type { ChatState } from '@/lib/streamChat';
+
+const TAB = 'relative h-10 px-1 text-[13px] transition-colors';
+
+/** A moment's mark: the bar's diamond, in the same colour. */
+export function Diamond({ kind, size = 9 }: { kind: LiveMoment['kind']; size?: number }) {
+  return <span aria-hidden className="inline-block shrink-0 rotate-45 rounded-[1px]" style={{ width: size, height: size, background: LIVE_MOMENT_COLOURS[kind] }} />;
+}
+
+/**
+ * The live page's side rail: Feed (the moments of what the stream holds, newest first; click one to
+ * watch it) and Chat (the stream's own chat, lib/streamChat). `popout`: the pop-out window's copy,
+ * which has no Feed to click and no pop-out button of its own.
+ */
+export default function LiveRail({
+  streamKey,
+  moments,
+  newestMs,
+  onMoment,
+  clipCount,
+  popout = false,
+  onPopOut,
+  initialTab = 'feed',
+}: {
+  streamKey: string;
+  moments: readonly LiveMoment[];
+  newestMs: number;
+  onMoment?: (m: LiveMoment) => void;
+  clipCount?: number;
+  popout?: boolean;
+  onPopOut?: () => void;
+  initialTab?: 'feed' | 'chat';
+}) {
+  const [tab, setTab] = useState<'feed' | 'chat'>(popout ? 'chat' : initialTab);
+  const chat = useStreamChat(streamKey);
+  const { markRead, unread: fresh } = chat;
+  const unread = tab === 'chat' ? 0 : fresh;
+  useEffect(() => {
+    if (tab === 'chat' && fresh) markRead();
+  }, [tab, markRead, fresh]);
+  const newestFirst = [...moments].reverse();
+
+  return (
+    <aside className="flex h-full min-h-0 flex-col border-l border-card-border bg-brown-dark" data-testid="live-rail">
+      <div className="flex shrink-0 items-center gap-5 border-b border-card-border px-4">
+        {!popout && (
+          <button type="button" onClick={() => setTab('feed')} className={`${TAB} ${tab === 'feed' ? 'font-semibold text-gold' : 'text-text-muted hover:text-foreground'}`} aria-pressed={tab === 'feed'}>
+            Feed
+            {tab === 'feed' && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}
+          </button>
+        )}
+        <button type="button" onClick={() => setTab('chat')} className={`${TAB} ${tab === 'chat' ? 'font-semibold text-gold' : 'text-text-muted hover:text-foreground'}`} aria-pressed={tab === 'chat'}>
+          Chat
+          {tab === 'chat' && <span aria-hidden className="absolute inset-x-0 -bottom-px h-0.5 bg-gold" />}
+        </button>
+        {unread > 0 && <span className="-ml-3 text-[11px] tabular-nums text-gold/80">{unread}</span>}
+        {onPopOut && (
+          <button type="button" onClick={onPopOut} className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded text-text-muted hover:text-gold" title="Pop out chat (O)" aria-label="Pop out chat">
+            <PopOutIcon />
+          </button>
+        )}
+      </div>
+      {tab === 'feed' ? (
+        <>
+          <p className="shrink-0 px-4 py-2.5 text-xs text-text-muted">Click a moment to watch it. The stream keeps the last 2 minutes.</p>
+          <ol className="min-h-0 flex-1 overflow-y-auto" data-testid="live-feed">
+            {newestFirst.length === 0 && <li className="px-4 py-6 text-center text-xs text-text-muted">Kills, drops, deaths and level-ups show here as they happen.</li>}
+            {newestFirst.map((m, i) => (
+              <li key={`${m.kind}:${m.ms}:${m.label}`}>
+                <button
+                  type="button"
+                  onClick={() => onMoment?.(m)}
+                  className={`grid w-full grid-cols-[3.2rem_auto_1fr] items-start gap-3 border-b border-card-border/60 px-4 py-2.5 text-left transition-colors hover:bg-white/[0.03] ${i === 0 ? 'bg-gold/[0.05]' : ''}`}
+                >
+                  <span className="pt-0.5 font-mono text-[11px] tabular-nums text-text-muted">{agoLabel(m.ms, newestMs)}</span>
+                  <span className="pt-1">
+                    <Diamond kind={m.kind} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-[13px] text-foreground">{m.label}</span>
+                    {m.kind === 'drop' && (m.rare || m.amount) ? <span className="block text-[11px] text-text-muted">{m.rare ? 'Rare' : `${Math.round((m.amount ?? 0) / 1000)}k`}</span> : null}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <ChatPane chat={chat} />
+      )}
+      {!popout && clipCount != null && (
+        <p className="flex shrink-0 items-center gap-2 border-t border-card-border px-4 py-2.5 text-xs text-text-muted" data-testid="live-clip-count">
+          <Icon name="scissors" size={13} />
+          {clipCount === 0 ? 'No clips cut from this stream yet' : clipCount === 1 ? '1 clip cut from this stream so far' : `${clipCount} clips cut from this stream so far`}
+        </p>
+      )}
+    </aside>
+  );
+}
+
+function PopOutIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
+      <path d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14zM5 5h6v2H7v10h10v-4h2v6H5z" />
+    </svg>
+  );
+}
+
+interface ChatHook {
+  state: ChatState | null;
+  unread: number;
+  markRead: () => void;
+  send: (msg: string) => Promise<string | null>;
+  act: (body: Record<string, unknown>) => Promise<string | null>;
+}
+
+/** The stream's chat, polled every 3 s while the tab shows (new lines only after the first load). */
+export function useStreamChat(streamKey: string): ChatHook {
+  const [state, setState] = useState<ChatState | null>(null);
+  const [unread, setUnread] = useState(0);
+  const last = useRef(0);
+  const reload = useRef(false);
+  const poll = useCallback(async () => {
+    const full = reload.current || !last.current;
+    reload.current = false;
+    const r = await clanFetch(`/api/live/${streamKey}/chat${full ? '' : `?after=${last.current}`}`, { cache: 'no-store' }).catch(() => null);
+    const j = r?.ok ? ((await r.json().catch(() => null)) as ChatState | null) : null;
+    if (!j) return;
+    setState((cur) => {
+      const lines = full || !cur ? j.lines : [...cur.lines, ...j.lines].slice(-200);
+      return { ...j, lines };
+    });
+    if (j.lines.length) {
+      if (!full) setUnread((u) => u + j.lines.length);
+      last.current = j.lines[j.lines.length - 1].id;
+    }
+  }, [streamKey]);
+  useEffect(() => {
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    const loop = async () => {
+      if (!document.hidden) await poll();
+      if (!stop) t = setTimeout(loop, 3_000);
+    };
+    void loop();
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [poll]);
+  const act = useCallback(
+    async (body: Record<string, unknown>) => {
+      const r = await clanFetch(`/api/live/${streamKey}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+      if (!r) return 'Could not reach Anvil.';
+      if (!r.ok) return ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? 'That did not work.';
+      // A removal changes lines already shown: load them whole.
+      if (body.action !== 'send') reload.current = true;
+      await poll();
+      return null;
+    },
+    [streamKey, poll],
+  );
+  const send = useCallback((msg: string) => act({ action: 'send', msg }), [act]);
+  const markRead = useCallback(() => setUnread(0), []);
+  return { state, unread, markRead, send, act };
+}
+
+function ChatPane({ chat }: { chat: ChatHook }) {
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [menu, setMenu] = useState<number | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const lines = chat.state?.lines ?? [];
+  useEffect(() => {
+    const el = list.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 120) el.scrollTop = el.scrollHeight;
+  }, [lines.length]);
+  const lock = chat.state?.lock ?? null;
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!msg.trim()) return;
+    const error = await chat.send(msg);
+    setErr(error);
+    if (!error) setMsg('');
+  };
+  const mod = async (body: Record<string, unknown>) => {
+    setMenu(null);
+    setErr(await chat.act(body));
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="live-chat">
+      <ol ref={list} className="min-h-0 flex-1 space-y-1 overflow-y-auto px-4 py-3 text-[13px]">
+        {lines.length === 0 && <li className="py-6 text-center text-xs text-text-muted">No one has said anything yet.</li>}
+        {lines.map((l) => (
+          <li key={l.id} className="group relative leading-snug">
+            <span className={`font-semibold ${l.mod ? 'text-gold' : 'text-foreground/90'}`}>{l.name}</span>
+            <span className="text-text-muted">: </span>
+            <span className="break-words text-foreground/85">{l.body}</span>
+            {(chat.state?.moderator || l.mine) && (
+              <button
+                type="button"
+                onClick={() => setMenu(menu === l.id ? null : l.id)}
+                className="absolute right-0 top-0 hidden h-5 rounded px-1 text-[11px] text-text-muted hover:text-gold group-hover:inline-block"
+                aria-label="Options for this line"
+              >
+                Options
+              </button>
+            )}
+            {menu === l.id && (
+              <div role="menu" className="absolute right-0 top-5 z-10 w-40 rounded-lg border border-card-border bg-card-bg py-1 shadow-xl">
+                <MenuItem onClick={() => mod({ action: 'delete', id: l.id })}>Remove line</MenuItem>
+                {chat.state?.moderator && !l.mine && l.userId != null && (
+                  <>
+                    <MenuItem onClick={() => mod({ action: 'timeout', userId: l.userId, minutes: '5m' })}>Time out 5 minutes</MenuItem>
+                    <MenuItem onClick={() => mod({ action: 'timeout', userId: l.userId, minutes: '1h' })}>Time out an hour</MenuItem>
+                    <MenuItem onClick={() => mod({ action: 'ban', userId: l.userId })} danger>
+                      Ban from your chats
+                    </MenuItem>
+                  </>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+      <form onSubmit={submit} className="shrink-0 border-t border-card-border p-3">
+        {lock ? (
+          <p className="text-xs text-text-muted">{lock}</p>
+        ) : (
+          <Input value={msg} onChange={(e) => setMsg(e.target.value)} maxLength={80} placeholder="Say something" aria-label="Chat message" data-testid="live-chat-input" />
+        )}
+        {err && <p className="mt-1.5 text-xs text-accent-red">{err}</p>}
+      </form>
+    </div>
+  );
+}
+
+function MenuItem({ children, onClick, danger = false }: { children: React.ReactNode; onClick: () => void; danger?: boolean }) {
+  return (
+    <button type="button" role="menuitem" onClick={onClick} className={`block w-full px-3 py-1.5 text-left text-xs hover:bg-white/[0.05] ${danger ? 'text-accent-red' : 'text-foreground'}`}>
+      {children}
+    </button>
+  );
+}

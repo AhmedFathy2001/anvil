@@ -117,11 +117,11 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
     image(key) {
       if (!decoded.has(key)) {
         pngs ??= infoBoxImages(frames);
-        const b64 = pngs.get(key);
+        const src = pngs.get(key);
         let img: HTMLImageElement | null = null;
-        if (b64 && typeof Image !== 'undefined') {
+        if (src && typeof Image !== 'undefined') {
           img = new Image();
-          img.src = `data:image/png;base64,${b64}`;
+          img.src = src;
         }
         decoded.set(key, img);
       }

@@ -7,11 +7,11 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { gzipSync } from 'node:zlib';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 
 import { useTestDatabase, resetDatabase, dropDatabase, loadDb } from './helpers/testDb.ts';
 import { CLIP_DEFAULTS } from '../src/lib/clipRules.ts';
+import { writeTape } from '../src/lib/tapeCodec.ts';
 
 const DB = useTestDatabase('live-stream-db');
 
@@ -33,7 +33,8 @@ async function person(clips: Partial<typeof CLIP_DEFAULTS> = {}): Promise<{ user
 }
 
 const tick = (ms: number, hud: Record<string, unknown> | null = null) => [ms, 0, [['me', -1, 6400, 6400, 0, -1, 808]], [], [], hud, 1];
-const gz = (frames: unknown[]) => gzipSync(Buffer.from(JSON.stringify({ v: 1, frames, looks: {} })));
+// A batch as the recorder sends it: a v2 tape (lib/reelTape).
+const gz = (frames: unknown[]) => writeTape({ v: 1, frames: frames as unknown[][], looks: {} });
 
 before(async () => {
   await resetDatabase(DB);
@@ -235,4 +236,41 @@ test('cleanup: quiet streams end, played-out rings go, rows stay', async () => {
   assert.ok(after.endedAt, 'ended');
   assert.equal((await db.select().from(s.replayStreamBatches).where(eq(s.replayStreamBatches.streamId, row.id))).length, 0);
   assert.equal(await live.myLiveStream(who.userId), null);
+});
+
+test('settings by reference in a live batch: unknown counts as World Hider on (fail closed); a held one goes by its value, put in once', async () => {
+  const { gunzipSync, gzipSync } = await import('node:zlib');
+  const who = await person();
+  const unknown = 'e'.repeat(64);
+  const start = Date.now() - 5_000;
+  const t = (seq: number) => ({ startMs: start, seq, end: false, key: true });
+  const hud = (rl: unknown) => ({ inv: [], rl, chat: [[0, '', 'on w302 now']] });
+  const r = await live.storeLiveBatch(t(0), who.userId, who.accountId, null, gz([tick(start, hud({ $rl: unknown })), tick(start + 600, { rl: { $rl: unknown } })]));
+  assert.ok(r.ok);
+  assert.deepEqual(r.need.rl, [unknown]);
+  const [stream] = await db.select().from(s.replayStreams).where(eq(s.replayStreams.userId, who.userId));
+  assert.equal(stream.worldHider, true, 'kept on the stream as on');
+  const [b] = await db.select().from(s.replayStreamBatches).where(eq(s.replayStreamBatches.streamId, stream.id));
+  const kept = JSON.parse(gunzipSync(b.data).toString()) as { frames: unknown[][] };
+  const ui0 = kept.frames[0][5] as Record<string, unknown>;
+  assert.deepEqual(ui0.chat, [[0, '', 'on wXXX now']], 'world numbers scrubbed');
+  assert.equal('rl' in ui0, false, 'a reference with no value never reaches viewers');
+
+  // A held value with World Hider off: worlds kept, the value put in once even when every tick names it.
+  const off = { 'runelite.someplugin': 'true' };
+  const text = JSON.stringify(off);
+  const hash = (await import('node:crypto')).createHash('sha256').update(text).digest('hex');
+  await db.insert(s.replaySettings).values({ userId: who.userId, hash, value: gzipSync(text), worldHider: false, bytes: 10 });
+  const r2 = await live.storeLiveBatch(t(1), who.userId, who.accountId, null, gz([tick(start + 1200, hud({ $rl: hash })), tick(start + 1800, { rl: { $rl: hash } }), tick(start + 2400, { rl: { $rl: hash } })]));
+  assert.ok(r2.ok);
+  const [b2] = await db.select().from(s.replayStreamBatches).where(and(eq(s.replayStreamBatches.streamId, stream.id), eq(s.replayStreamBatches.seq, 1)));
+  const k2 = JSON.parse(gunzipSync(b2.data).toString()) as { frames: unknown[][] };
+  assert.deepEqual((k2.frames[0][5] as Record<string, unknown>).chat, [[0, '', 'on w302 now']]);
+  assert.deepEqual((k2.frames[0][5] as Record<string, unknown>).rl, off);
+  assert.equal(k2.frames.filter((f) => f[5] && 'rl' in (f[5] as object)).length, 1, 'put in once');
+
+  // More frames naming settings than any recorder sends: refused.
+  const many = Array.from({ length: 17 }, (_, i) => tick(start + 3000 + i * 600, { ...(i === 0 ? { inv: [] } : {}), rl: { $rl: i % 2 ? hash : unknown } }));
+  const r3 = await live.storeLiveBatch(t(2), who.userId, who.accountId, null, gz(many));
+  assert.ok(!r3.ok && r3.status === 400);
 });

@@ -275,7 +275,7 @@ const it: PartialGuideDict = {
       clips: {
         eyebrow: 'Per i giocatori',
         title: 'Clip con OBS',
-        blurb: 'Salva un breve video dei tuoi pet, drop e altri momenti da OBS e pubblicalo su Discord. Configurare OBS, giocare su più client e installare Source Record.',
+        blurb: 'Salva un breve video dei tuoi animali, drop e altri momenti da OBS con Anvil Reel e pubblicalo su Discord. Configurazione di OBS, gioco su più client e installazione di Source Record.',
         minutes: '~4 min',
       },
     },
@@ -5115,8 +5115,12 @@ const it: PartialGuideDict = {
     metaDescription: 'Configura i clip di Anvil: il server WebSocket e il replay buffer di OBS, le impostazioni di RuneLite, giocare su più client con Source Record, installare Source Record su Windows, macOS e Linux, e cosa significa ogni avviso.',
     eyebrow: 'Per i giocatori',
     title: 'Clip con OBS',
-    dek: 'Quando si verifica uno dei momenti che hai scelto, Anvil salva gli ultimi secondi da OBS e pubblica il video su Discord. Questa pagina spiega come configurarlo, su un solo client o su più client.',
+    dek: 'I clip arrivano da Anvil Reel, un secondo plugin di RuneLite. Quando succede uno dei momenti che hai scelto, salva gli ultimi secondi da OBS e pubblica il video su Discord. Questa pagina spiega come configurarlo, su un client o su più client.',
     facts: [
+      {
+        strong: 'Anvil Reel',
+        rest: 'dal Plugin Hub, con l’accesso fatto dal suo pannello laterale',
+      },
       {
         strong: 'OBS 28 o successivo',
         rest: 'ha già tutto integrato',
@@ -5134,7 +5138,9 @@ const it: PartialGuideDict = {
     what: {
       title: 'Cos\'è un clip',
       body: [
-        'OBS può conservare gli ultimi secondi di ciò che registra nel suo **Replay Buffer**. Quando si verifica uno dei momenti che hai scelto (un pet, un drop importante, un livello e così via), oppure premi il tasto rapido per i clip, il plugin Anvil dice a OBS di salvare quel buffer. Anvil pubblica poi il video nel canale clip del tuo clan, oppure nel tuo webhook.',
+        'OBS può conservare gli ultimi secondi di ciò che registra nel suo **Replay Buffer**. Quando succede uno dei momenti che hai scelto (un animale domestico, un drop notevole, un livello e così via), o premi il tuo tasto per il clip, Anvil Reel dice a OBS di salvare quel buffer. Poi Anvil pubblica il video nel canale dei clip del tuo clan, o nel tuo webhook.',
+        '**Installa Anvil Reel.** In RuneLite, apri il Plugin Hub, cerca **Anvil Reel** e premi **Install**. Premi **Sign in with Discord** nel suo pannello laterale. Una volta connesso, prende tutte le impostazioni dei clip dalle tue impostazioni di Anvil, quindi non c’è nulla da incollare. Registra anche le tue sessioni e i raid e li trasmette in diretta su Anvil, con poco traffico e senza bisogno di OBS.',
+        '**Senza accedere**, Anvil Reel fa solo i clip di OBS: incolla un webhook di Discord nelle sue impostazioni **Without signing in** e spunta i momenti da registrare come clip. Salva il clip e lo pubblica da solo su quel webhook. Un clip troppo grande per Discord viene pubblicato senza video, con un avviso per abbassare il bitrate di OBS. Registrazione, diretta e voce richiedono l’accesso.',
         'Attivalo in [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) e spunta i momenti che vuoi. Con **Share my clips with my clan** attivo, i clip vanno al canale clip del tuo clan, se ne ha uno. Altrimenti vanno ai tuoi webhook che accettano clip. Se nessuno dei due c\'è, restano sul tuo computer.',
       ],
     },
@@ -5143,11 +5149,11 @@ const it: PartialGuideDict = {
       intro: 'Ti serve OBS Studio 28 o successivo, sullo stesso computer di RuneLite. Il server WebSocket con cui parla Anvil è già integrato.',
       steps: [
         'In OBS apri **Tools → WebSocket Server Settings**. Spunta **Enable WebSocket server**. Lascia **Server Port** su **4455**, spunta **Enable Authentication** e imposta una password. Premi **OK**.',
-        'In RuneLite apri le impostazioni del plugin Anvil e la sezione **Clips (OBS)**. Inserisci la stessa porta e la stessa password in **OBS port** e **OBS password**. **OBS host** è `localhost` oppure l’indirizzo di rete di questo computer. Non si può usare OBS su un altro computer, perché il plugin deve leggere il file della clip salvata.',
+        'In RuneLite, apri le impostazioni del plugin Anvil Reel e la sezione **OBS**. Inserisci la stessa porta e password in **OBS port** e **OBS password**. **OBS host** è `localhost` o l’indirizzo di rete di questo stesso computer. Non si può usare OBS su un altro computer, perché il plugin deve leggere il file del clip salvato.',
         'Torna in OBS, apri **Settings → Output** e spunta **Enable Replay Buffer** (in modalità avanzata ha una sua scheda **Replay Buffer**). 30 secondi è un buon valore per **Maximum Replay Time**. Premi **OK**.',
         'Assicurati che la tua scena mostri il gioco, per esempio una **Window Capture** o una **Game Capture** di RuneLite.',
       ],
-      outro: 'Fatto. Quando Anvil si collega a OBS, avvia lui il replay buffer. Vuoi anche fare clip a mano? Imposta **Clip hotkey** nella stessa sezione **Clips (OBS)**. Salva gli ultimi secondi ogni volta che Clips è attivo nelle tue impostazioni.',
+      outro: 'Tutto qui. Quando Anvil si connette a OBS, avvia per te il replay buffer. Vuoi fare clip anche a mano? Imposta **Clip hotkey** nella sezione **Hotkeys** di Anvil Reel. Registra gli ultimi secondi ogni volta che Clips è attivo nelle tue impostazioni.',
     },
     clients: {
       title: 'Giocare su più client',
@@ -5174,7 +5180,7 @@ const it: PartialGuideDict = {
         },
         {
           term: 'Dove vengono salvate le clip',
-          body: 'le clip per client finiscono in `.runelite/plugin-data/anvil/clips/<nome personaggio>/` nella tua cartella utente: `C:\\Users\\<tu>\\.runelite\\…` su Windows, `/Users/<tu>/.runelite/…` su macOS e `/home/<tu>/.runelite/…` su Linux. Anvil imposta questo percorso sul filtro **Anvil clips** a ogni connessione, quindi è corretto su ogni computer. Le clip più vecchie di 7 giorni vengono eliminate automaticamente da lì. Con un solo client, le clip vanno nella cartella di registrazione di OBS.',
+          body: 'le clip per client finiscono in `.runelite/plugin-data/anvil-reel/clips/<nome personaggio>/` nella tua cartella utente: `C:\\Users\\<tu>\\.runelite\\…` su Windows, `/Users/<tu>/.runelite/…` su macOS e `/home/<tu>/.runelite/…` su Linux. Anvil imposta questo percorso sul filtro **Anvil clips** a ogni connessione, quindi è corretto su ogni computer. Le clip più vecchie di 7 giorni vengono eliminate automaticamente da lì. Con un solo client, le clip vanno nella cartella di registrazione di OBS.',
         },
         {
           term: 'Senza Source Record',
@@ -5214,12 +5220,12 @@ const it: PartialGuideDict = {
       intro: 'Quando i clip non possono funzionare, il plugin mostra una breve riga nel gioco. Ecco cosa significa ognuna.',
       rows: [
         {
-          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
-          body: '**OBS host** è vuoto nelle impostazioni **Clips (OBS)** del plugin Anvil. Inserisci `localhost` oppure l’indirizzo di rete di questo computer.',
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
+          body: '**OBS host** è vuoto nelle impostazioni **OBS** di Anvil Reel. Inserisci `localhost` o l’indirizzo di rete di questo stesso computer.',
         },
         {
           term: 'Anvil clips: OBS isn\'t reachable',
-          body: 'OBS non è in esecuzione, il suo server WebSocket è spento, oppure la porta in **Clips (OBS)** non corrisponde. Controlla **Tools → WebSocket Server Settings** in OBS.',
+          body: 'OBS non è in esecuzione, il suo server WebSocket è spento oppure la porta nelle impostazioni **OBS** di Anvil Reel non corrisponde. Controlla **Tools → WebSocket Server Settings** in OBS.',
         },
         {
           term: 'Anvil clips: OBS replay buffer is off',
@@ -5234,7 +5240,7 @@ const it: PartialGuideDict = {
           body: 'la password in RuneLite non è quella che ha OBS. **Show Connect Info** nelle impostazioni WebSocket di OBS la mostra, quindi copiala da lì.',
         },
         {
-          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
           body: 'Il server WebSocket di OBS richiede una password e **OBS password** in RuneLite è vuoto. In OBS apri **Tools → WebSocket Server Settings**, premi **Show Connect Info** e copia la password in RuneLite.',
         },
         {

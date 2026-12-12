@@ -273,7 +273,7 @@ const fi: PartialGuideDict = {
       clips: {
         eyebrow: 'Pelaajille',
         title: 'Klipit OBS:llä',
-        blurb: 'Tallenna lyhyt video lemmikeistäsi, dropeista ja muista hetkistä OBS:stä ja julkaise se Discordissa. OBS:n asennus, pelaaminen useammalla clientillä ja Source Recordin asennus.',
+        blurb: 'Tallenna lyhyt video lemmikeistäsi, dropeistasi ja muista hetkistä OBS:stä Anvil Reelillä ja julkaise se Discordiin. OBS:n asennus, pelaaminen useammalla asiakkaalla ja Source Recordin asentaminen.',
         minutes: '~4 min',
       },
     },
@@ -5126,8 +5126,12 @@ const fi: PartialGuideDict = {
     metaDescription: 'Määritä Anvil-klipit: OBS:n WebSocket-palvelin ja replay buffer, RuneLiten asetukset, pelaaminen useammalla clientillä Source Recordin kanssa, Source Recordin asennus Windowsiin, macOS:ään ja Linuxiin sekä mitä kukin varoitus tarkoittaa.',
     eyebrow: 'Pelaajille',
     title: 'Klipit OBS:llä',
-    dek: 'Kun yksi valitsemistasi hetkistä tapahtuu, Anvil tallentaa viimeiset sekunnit OBS:stä ja julkaisee videon Discordiin. Tämä sivu opastaa asennuksen, yhdellä clientillä tai useammalla.',
+    dek: 'Klipit tulevat Anvil Reelistä, RuneLite-pluginista, joka on toinen plugin. Kun jokin valitsemistasi hetkistä tapahtuu, se tallentaa OBS:stä viimeiset sekunnit ja julkaisee videon Discordiin. Tämä sivu opastaa asennuksen, yhdellä asiakkaalla tai useammalla.',
     facts: [
+      {
+        strong: 'Anvil Reel',
+        rest: 'Plugin Hubista, kirjautuneena sen sivupaneelista',
+      },
       {
         strong: 'OBS 28 tai uudempi',
         rest: 'sisältää kaiken valmiina',
@@ -5145,7 +5149,9 @@ const fi: PartialGuideDict = {
     what: {
       title: 'Mikä klippi on',
       body: [
-        'OBS voi säilyttää viimeiset sekunnit tallentamastaan kuvasta **Replay Bufferiinsa**. Kun valitsemasi hetki tapahtuu (lemmikki, arvokas drop, taso ja niin edelleen) tai painat klippi-pikanäppäintäsi, Anvil-plugin pyytää OBS:ää tallentamaan puskurin. Anvil julkaisee sitten videon klaanisi klipit-kanavalle tai omaan webhookiisi.',
+        'OBS voi säilyttää viimeiset sekunnit tallentamastaan **Replay Bufferiin**. Kun jokin valitsemistasi hetkistä tapahtuu (lemmikki, arvokas drop, taso ja niin edelleen) tai painat klippinäppäintäsi, Anvil Reel käskee OBS:ää tallentamaan puskurin. Sen jälkeen Anvil julkaisee videon klaanisi klippikanavalle tai omaan webhookiisi.',
+        '**Asenna Anvil Reel.** Avaa RuneLitessa Plugin Hub, etsi **Anvil Reel** ja paina **Install**. Paina sen sivupaneelissa **Sign in with Discord**. Kirjautuneena se ottaa kaikki klippiasetukset Anvil-asetuksistasi, joten mitään ei tarvitse liittää siihen. Se myös tallentaa sessiosi ja raidisi ja suoratoistaa ne Anvilissa, ja se on kevyt yhteydellesi eikä tarvitse OBS:ää lainkaan.',
+        '**Ilman kirjautumista** Anvil Reel tekee vain OBS-klippejä: liitä yksi Discord-webhook sen **Without signing in** -asetuksiin ja valitse hetket, jotka klipataan. Se tallentaa klipin ja julkaisee sen itse tuohon webhookiin. Discordille liian suuri klippi julkaistaan ilman videota, ja mukana on ohje laskea OBS:n bittinopeutta. Tallennus, suora lähetys ja ääni vaativat kirjautumisen.',
         'Ota se käyttöön kohdassa [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) ja valitse haluamasi hetket. Kun **Share my clips with my clan** on päällä, klipit menevät klaanisi klipit-kanavalle, jos sellainen on. Muuten ne menevät omiin klippejä vastaanottaviin webhookeihisi. Ilman kumpaakaan klipit jäävät tietokoneellesi.',
       ],
     },
@@ -5154,11 +5160,11 @@ const fi: PartialGuideDict = {
       intro: 'Tarvitset OBS Studion 28 tai uudemman version samalle tietokoneelle kuin RuneLite. Anvilin käyttämä WebSocket-palvelin on sisäänrakennettu.',
       steps: [
         'Avaa OBS:ssä **Tools → WebSocket Server Settings**. Valitse **Enable WebSocket server**. Jätä **Server Port** arvoon **4455**, valitse **Enable Authentication** ja aseta salasana. Paina **OK**.',
-        'Avaa RuneLitessa Anvil-pluginin asetukset ja osio **Clips (OBS)**. Kirjoita sama portti ja salasana kenttiin **OBS port** ja **OBS password**. **OBS host** on `localhost` tai tämän tietokoneen oma verkko-osoite. Toisella tietokoneella olevaa OBS:ää ei voi käyttää, koska plugin lukee tallennetun klippitiedoston.',
+        'Avaa RuneLitessa Anvil Reel -pluginin asetukset ja **OBS**-osio. Laita sama portti ja salasana kenttiin **OBS port** ja **OBS password**. **OBS host** on `localhost` tai tämän tietokoneen oma verkko-osoite. OBS:ää ei voi käyttää toisella tietokoneella, koska plugin lukee tallennetun klippitiedoston.',
         'Palaa OBS:ään, avaa **Settings → Output** ja valitse **Enable Replay Buffer** (Advanced-tilassa sillä on oma välilehti **Replay Buffer**). 30 sekuntia on hyvä **Maximum Replay Time**. Paina **OK**.',
         'Varmista, että kohtauksesi näyttää pelin, esimerkiksi RuneLiten **Window Capture** tai **Game Capture**.',
       ],
-      outro: 'Siinä kaikki. Kun Anvil yhdistää OBS:ään, se käynnistää replay bufferin puolestasi. Haluatko leikata klippejä myös käsin? Aseta **Clip hotkey** samassa osiossa **Clips (OBS)**. Se leikkaa viimeiset sekunnit aina, kun Clips on päällä asetuksissasi.',
+      outro: 'Siinä kaikki. Kun Anvil yhdistää OBS:ään, se käynnistää toistopuskurin puolestasi. Haluatko klipata myös käsin? Aseta **Clip hotkey** Anvil Reelin **Hotkeys**-osiossa. Se klipaa viimeiset sekunnit aina, kun Clips on päällä asetuksissasi.',
     },
     clients: {
       title: 'Pelaaminen useammalla clientillä',
@@ -5185,7 +5191,7 @@ const fi: PartialGuideDict = {
         },
         {
           term: 'Minne klipit tallennetaan',
-          body: 'asiakaskohtaiset klipit menevät kansioon `.runelite/plugin-data/anvil/clips/<hahmon nimi>/` käyttäjäkansiossasi: `C:\\Users\\<sinä>\\.runelite\\…` Windowsissa, `/Users/<sinä>/.runelite/…` macOS:ssä ja `/home/<sinä>/.runelite/…` Linuxissa. Anvil asettaa tämän **Anvil clips** -suodattimelle joka kerta kun se yhdistää, joten se on oikein jokaisella tietokoneella. Yli 7 päivää vanhat klipit poistetaan sieltä automaattisesti. Yhdellä asiakkaalla klipit menevät OBS:n omaan tallennuskansioon.',
+          body: 'asiakaskohtaiset klipit menevät kansioon `.runelite/plugin-data/anvil-reel/clips/<hahmon nimi>/` käyttäjäkansiossasi: `C:\\Users\\<sinä>\\.runelite\\…` Windowsissa, `/Users/<sinä>/.runelite/…` macOS:ssä ja `/home/<sinä>/.runelite/…` Linuxissa. Anvil asettaa tämän **Anvil clips** -suodattimelle joka kerta kun se yhdistää, joten se on oikein jokaisella tietokoneella. Yli 7 päivää vanhat klipit poistetaan sieltä automaattisesti. Yhdellä asiakkaalla klipit menevät OBS:n omaan tallennuskansioon.',
         },
         {
           term: 'Ilman Source Recordia',
@@ -5225,12 +5231,12 @@ const fi: PartialGuideDict = {
       intro: 'Kun klipit eivät voi toimia, plugin näyttää pelissä lyhyen rivin. Tässä on, mitä kukin tarkoittaa.',
       rows: [
         {
-          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
-          body: 'Kenttä **OBS host** on tyhjä Anvil-pluginin **Clips (OBS)** -asetuksissa. Kirjoita sinne `localhost` tai tämän tietokoneen oma verkko-osoite.',
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
+          body: '**OBS host** on tyhjä Anvil Reelin **OBS**-asetuksissa. Aseta sinne `localhost` tai tämän tietokoneen oma verkko-osoite.',
         },
         {
           term: 'Anvil clips: OBS isn\'t reachable',
-          body: 'OBS ei ole käynnissä, sen WebSocket-palvelin on pois päältä tai portti kohdassa **Clips (OBS)** ei täsmää. Tarkista **Tools → WebSocket Server Settings** OBS:ssä.',
+          body: 'OBS ei ole käynnissä, sen WebSocket-palvelin on pois päältä tai portti Anvil Reelin **OBS**-asetuksissa ei täsmää. Tarkista OBS:n **Tools → WebSocket Server Settings**.',
         },
         {
           term: 'Anvil clips: OBS replay buffer is off',
@@ -5245,7 +5251,7 @@ const fi: PartialGuideDict = {
           body: 'RuneLitessa oleva salasana ei ole sama kuin OBS:n. OBS:n WebSocket-asetuksissa oleva **Show Connect Info** näyttää sen, joten kopioi se sieltä.',
         },
         {
-          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
           body: 'OBS:n WebSocket-palvelin tarvitsee salasanan, ja kenttä **OBS password** RuneLitessa on tyhjä. Avaa OBS:ssä **Tools → WebSocket Server Settings**, paina **Show Connect Info** ja kopioi salasana RuneLiteen.',
         },
         {

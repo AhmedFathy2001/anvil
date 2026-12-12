@@ -1,5 +1,7 @@
 'use client';
 
+import type { ClippedByMe } from '@/lib/liveClips';
+import { livePath } from '@/lib/liveViewerRules';
 import { useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
@@ -58,7 +60,20 @@ function Row({ children, live = false, stack = false, testid }: { children: Reac
  * The Replays home's lists (app/replays): your streams, recordings and scene-replay clips, each with
  * what you can do to it. Deleting asks first, then drops the row.
  */
-export default function ReplaysHomeClient({ streams, sessions: initialSessions, clips: initialClips, now }: { streams: MyStream[]; sessions: MySession[]; clips: MyReplay[]; now: number }) {
+export default function ReplaysHomeClient({
+  streams,
+  sessions: initialSessions,
+  clips: initialClips,
+  clipped = [],
+  now,
+}: {
+  streams: MyStream[];
+  sessions: MySession[];
+  clips: MyReplay[];
+  /** Clips this person cut from other people's live streams: the streamer's, credited to them. */
+  clipped?: ClippedByMe[];
+  now: number;
+}) {
   const [sessions, setSessions] = useState(initialSessions);
   const [clips, setClips] = useState(initialClips);
   const [busy, setBusy] = useState<string | null>(null);
@@ -105,6 +120,20 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
     }
   };
 
+  const makeVideo = async (c: MyReplay) => {
+    setBusy(`v${c.id}`);
+    try {
+      const res = await fetch(`/api/clips/${c.id}/render`, { method: 'POST' });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || 'That didn’t work, try again.');
+      setClips((cur) => cur.map((x) => (x.id === c.id ? { ...x, video: 'queued' } : x)));
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'That didn’t work, try again.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const liveCount = streams.filter((s) => s.live).length;
 
   return (
@@ -139,11 +168,11 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {s.live && (
-                    <ClanLink href={`/live/${s.key}`} className={BTN_GOLD}>
+                    <ClanLink href={livePath(s)} className={BTN_GOLD}>
                       Watch
                     </ClanLink>
                   )}
-                  {s.live && <CopyLinkButton path={`/live/${s.key}`} className={COPY} />}
+                  {s.live && <CopyLinkButton path={livePath(s)} className={COPY} />}
                   {s.sessionId != null && (
                     <ClanLink href={`/replay/session/${s.sessionId}`} className={BTN}>
                       Your recording
@@ -228,9 +257,53 @@ export default function ReplaysHomeClient({ streams, sessions: initialSessions, 
                     Open in studio
                   </ClanLink>
                   <CopyLinkButton path={`/replay/${c.id}`} className={COPY} />
+                  {c.video === 'done' ? (
+                    <a href={`/api/clips/${c.id}/render?download=1`} rel="noopener" className={BTN}>
+                      Download MP4
+                    </a>
+                  ) : c.video === 'queued' || c.video === 'rendering' ? (
+                    <span className="text-xs text-text-muted">Video on its way</span>
+                  ) : (
+                    <button type="button" onClick={() => void makeVideo(c)} disabled={busy === `v${c.id}`} className={BTN}>
+                      {c.video === 'failed' ? 'Try the video again' : 'Make a video'}
+                    </button>
+                  )}
                   <button type="button" onClick={() => void removeClip(c)} disabled={busy === `c${c.id}`} className={BTN_DANGER}>
                     Delete
                   </button>
+                </div>
+              </Row>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section id="clipped" title="Clipped from streams" aside={clipped.length > 0 ? 'Credited to you' : undefined}>
+        {clipped.length === 0 ? (
+          <Empty>
+            <p className="font-semibold text-foreground">Nothing clipped yet</p>
+            <p className="mt-1">Press Clip this while watching someone live and the clip shows here, credited to you. It is the streamer&rsquo;s clip: you can watch, share and download it, and they and their mods can edit it.</p>
+          </Empty>
+        ) : (
+          <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+            {clipped.map((c) => (
+              <Row key={c.id} stack testid="clipped-by-me">
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 font-semibold">{c.title}</p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    From {c.rsn}&rsquo;s stream, {replayWhen(c.createdAt, now)}
+                    {ticksLength(c.ticks) ? `, ${ticksLength(c.ticks)}` : ''}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ClanLink href={c.path} className={BTN_GOLD}>
+                    Watch
+                  </ClanLink>
+                  <CopyLinkButton path={c.path} className={COPY} />
+                  {/* eslint-disable-next-line clan-scope/clan-prefix -- a file download from a platform API path (lib/clanScopedPaths), never a clan page */}
+                  <a href={`/api/clips/code/${c.code}/download`} className={BTN}>
+                    Download
+                  </a>
                 </div>
               </Row>
             ))}

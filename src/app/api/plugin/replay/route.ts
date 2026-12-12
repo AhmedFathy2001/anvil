@@ -1,30 +1,37 @@
 import { NextResponse } from 'next/server';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 
 import { resolvePluginMember, verifyPluginTokenUser } from '@/lib/auth';
 import { REPLAY_MAX_BYTES, storeReplay } from '@/lib/clipReplay';
+import { afterReplayStored } from '@/lib/clipRenders';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { CLAN_KIND_HEADER, CLAN_SLUG_HEADER } from '@/lib/requestHeaderProof';
 import { storeLiveBatch } from '@/lib/liveStream';
 import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
+import type { AssetNeed } from '@/lib/replayAssets';
 import { storeSessionChunk } from '@/lib/replaySession';
 import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/lib/replaySessionRules';
 
 /**
  * POST /api/plugin/replay: a clip's scene replay (lib/clipReplay), the body its gzipped JSON and the
  * one-use token from the moments reply in X-Replay-Token. 200 { id } stored, 410 token unknown,
- * used or expired, 413 too large, 400 not a replay.
+ * used or expired, 413 too large, 400 not a replay. A stored one queues the clip's replay video
+ * (lib/clipRenders), and posts it to Discord at once when no OBS clip is coming.
  *
- * A session chunk comes the same way (the plugin's "Record session" or "Record raids", every 45 s):
- * its token is "s<start ms>.<seq>.<end>.<raid>" instead (lib/replaySessionRules), never one the site
- * issued; the plugin user and character it comes from own it. 200 { session, dup } kept (a repeat
- * answers dup), 409 the session is closed or full, 410 another character's.
+ * A session chunk comes the same way (the plugin's "Record session" or "Record raids", every 45 s), a v2
+ * tape (lib/reelTape): its token is "s<start ms>.<seq>.<end>.<raid>" instead (lib/replaySessionRules),
+ * never one the site issued; the plugin user and character it comes from own it. 200 { session, dup,
+ * need? } kept (a repeat answers dup; `need` the images and settings to upload, /api/plugin/replay/asset),
+ * 409 the session is closed or full, 410 another character's.
  *
- * A live stream's batch too (the plugin's "Go live", every 2 ticks): token "l<start ms>.<seq>.<end>.<key>"
- * (lib/liveStreamRules). 200 { live: <watch key>, dup }, 409 ended or Clips off, 410 another character's.
+ * A live stream's batch too (the plugin's "Go live", every 2 ticks), a v2 tape as well: token
+ * "l<start ms>.<seq>.<end>.<key>" (lib/liveStreamRules). 200 { live: <watch key>, dup, need? }, 409 ended or Clips off, 410 another character's.
  */
 export async function POST(request: Request) {
+  // Uploaded by Anvil Reel, which holds OBS and the recorder, or an Anvil plugin from before it (lib/pluginClient).
+  acceptPluginClients(request, BOTH);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const foreign = await refuseForeignCharacter(request);
@@ -41,7 +48,10 @@ export async function POST(request: Request) {
   if (!body) return NextResponse.json({ error: 'Replay too large' }, { status: 413 });
   const character = await resolvePluginCharacter(request);
   const r = await storeReplay(token, auth.userId, character?.accountId ?? null, body);
-  return r.ok ? NextResponse.json({ id: r.clipId, ticks: r.ticks }) : NextResponse.json({ error: r.error }, { status: r.status });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  // Its replay video (lib/clipRenders), and with OBS off its Discord post: in the background.
+  afterReplayStored(r.clipId);
+  return NextResponse.json({ id: r.clipId, ticks: r.ticks });
 }
 
 /** A session chunk: up to 6 a minute per person (one client sends one per 45 s). */
@@ -57,7 +67,7 @@ async function sessionChunk(request: Request, userId: number, token: string) {
   const character = await resolvePluginCharacter(request);
   if (!character || character.userId !== userId) return NextResponse.json({ error: 'No character' }, { status: 409 });
   const r = await storeSessionChunk(t, userId, character.accountId, body);
-  return r.ok ? NextResponse.json({ session: r.sessionId, dup: r.dup }) : NextResponse.json({ error: r.error }, { status: r.status });
+  return r.ok ? NextResponse.json({ session: r.sessionId, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
 }
 
 /**
@@ -91,7 +101,12 @@ async function liveBatch(request: Request, userId: number, token: string) {
   const who = await liveCharacter(request, userId);
   if (!who) return NextResponse.json({ error: 'No character' }, { status: 409 });
   const r = await storeLiveBatch(t, userId, who.accountId, who.clanId, body);
-  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup }) : NextResponse.json({ error: r.error }, { status: r.status });
+  return r.ok ? NextResponse.json({ live: r.key, dup: r.dup, ...needOf(r.need) }) : NextResponse.json({ error: r.error }, { status: r.status });
+}
+
+/** What the recorder is asked to upload (POST /api/plugin/replay/asset), only when there is anything. */
+function needOf(need: AssetNeed): { need?: AssetNeed } {
+  return need.img.length || need.rl.length ? { need } : {};
 }
 
 /** The body, or null once it passes `max` bytes (reading stops there). */

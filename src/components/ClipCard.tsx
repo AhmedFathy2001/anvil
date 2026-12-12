@@ -7,7 +7,7 @@ import { useDialog } from '@/components/Confirm';
 import type { FeedClip } from '@/lib/clipFeed';
 import ClipPlayer from '@/components/ClipPlayer';
 import ClipThumb from '@/components/ClipThumb';
-import { ArcadeModal } from '@/components/character/arcade/parts';
+import { ArcadeModal, Segmented } from '@/components/character/arcade/parts';
 import { captionParts, clipAgo } from '@/lib/clipCaptionParts';
 import { CLIP_TITLE_MAX } from '@/lib/clipFeedRules';
 import Input from '@/components/Input';
@@ -52,6 +52,9 @@ export function ClipFigure({
   const [actions, setActions] = useState(clip.actions);
   const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [canRender, setCanRender] = useState(!!clip.canRender);
+  const [which, setWhich] = useState<VideoPick>('obs');
+  const playSrc = videoSrc(clip, which);
   const [head, ...rest] = clip.caption;
   const where = [clip.board, clip.clan].filter(Boolean).join(', ');
 
@@ -113,7 +116,24 @@ export function ClipFigure({
     }
   };
 
+  const askRender = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/clips/${clip.id}/render`, { method: 'POST' });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || 'That didn’t work, try again.');
+      setCanRender(false);
+      notify('Your replay video is being made from this clip’s scene replay. It shows here when it’s ready, usually within 10 minutes.');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'That didn’t work, try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const items: ActionItem[] = [];
+  if (canRender) items.push({ label: 'Make a replay video', onClick: () => void askRender(), disabled: busy });
+  if (clip.renderSrc && look === 'profile') items.push({ label: 'Download the replay video', onClick: () => downloadRender(clip), disabled: busy });
   if (actions?.rename) items.push({ label: title ? 'Rename (or clear the title)' : 'Rename', onClick: () => setRenaming(true), disabled: busy });
   if (actions?.pin) items.push({ label: 'Pin to the top of my profile', onClick: () => void act('pin'), disabled: busy });
   if (actions?.unpin) items.push({ label: 'Unpin', onClick: () => void act('unpin'), disabled: busy });
@@ -218,7 +238,10 @@ export function ClipFigure({
       ) : clip.videoExpired ? (
         <ExpiredVideo replay={clip.replay} className="aspect-video rounded-lg border border-dashed border-card-border" />
       ) : (
-        <ClipThumb src={clip.src} poster={clip.poster} label={head ?? `Clip of ${clip.rsn}`} onGone={leave} />
+        <>
+          <ClipThumb key={playSrc} src={playSrc} poster={clip.poster} label={head ?? `Clip of ${clip.rsn}`} onGone={leave} />
+          <VideoSwitch clip={clip} which={which} onChange={setWhich} className="mt-1.5" />
+        </>
       )}
       <figcaption className={`mt-1.5 flex items-start gap-2 text-text-muted ${compact ? 'text-[12px]' : 'text-[12.5px]'}`}>
         <span className="min-w-0 flex-1">
@@ -243,6 +266,48 @@ export function ClipFigure({
         {!gone && items.length > 0 && <ActionMenu items={items} label="Clip actions" />}
       </figcaption>
     </figure>
+  );
+}
+
+type VideoPick = 'obs' | 'render';
+
+/** The video to play: the member's OBS clip, or the replay video drawn from its scene replay when picked (or when it is the only one). */
+function videoSrc(clip: FeedClip, which: VideoPick): string {
+  return clip.renderSrc && (which === 'render' || clip.obs === false) ? clip.renderSrc : clip.src;
+}
+
+function downloadRender(clip: FeedClip): void {
+  if (!clip.renderSrc) return;
+  const a = document.createElement('a');
+  a.href = `${clip.renderSrc}?download=1`;
+  a.rel = 'noopener';
+  a.click();
+}
+
+/**
+ * Both videos kept (lib/clipRenders): the member's OBS clip and the replay video drawn from the scene
+ * replay. A switch between them, and the replay video's download. Nothing when there is only one.
+ */
+function VideoSwitch({ clip, which, onChange, className = '' }: { clip: FeedClip; which: VideoPick; onChange: (v: VideoPick) => void; className?: string }) {
+  if (!clip.renderSrc) return null;
+  const both = clip.obs !== false;
+  return (
+    <div className={`flex flex-wrap items-center gap-2 ${className}`}>
+      {both && (
+        <Segmented
+          label="Which video"
+          value={which}
+          options={[
+            ['obs', 'OBS'],
+            ['render', 'Replay video'],
+          ]}
+          onChange={onChange}
+        />
+      )}
+      <a href={`${clip.renderSrc}?download=1`} rel="noopener" className="text-[12px] font-semibold text-gold hover:text-gold-light">
+        Download MP4
+      </a>
+    </div>
   );
 }
 
@@ -278,9 +343,12 @@ function clipHeadline(clip: FeedClip) {
 export function ClipDialog({ clip, onClose }: { clip: FeedClip; onClose: () => void }) {
   const { lead, more, headline, kicker } = clipHeadline(clip);
   const where = [clip.board, clip.clan].filter(Boolean).join(', ');
+  const [which, setWhich] = useState<VideoPick>('obs');
+  const src = videoSrc(clip, which);
   return (
     <ArcadeModal label={headline} onClose={onClose} wide>
-      {clip.videoExpired ? <ExpiredVideo replay={clip.replay} /> : <ClipPlayer src={clip.src} label={headline} onError={onClose} />}
+      {clip.videoExpired ? <ExpiredVideo replay={clip.replay} /> : <ClipPlayer key={src} src={src} label={headline} onError={onClose} />}
+      {!clip.videoExpired && <VideoSwitch clip={clip} which={which} onChange={setWhich} className="px-5 pt-4" />}
       <div className="flex items-start gap-4 p-5">
         <span className="mt-1 rounded-md px-2 py-0.5 text-[10.5px] font-black uppercase tracking-[0.12em] text-black" style={{ background: lead.tone }}>
           {lead.kind}

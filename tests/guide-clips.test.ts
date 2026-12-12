@@ -22,14 +22,14 @@ import { CLIPS_GUIDE_HREF, PER_WINDOW_CONFIRM, SOURCE_RECORD_GUIDE_HREF, perWind
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf-8');
 
-/** The plugin's own warnings (Anvil.Plugin ObsClips), as the guide's trouble rows name them. */
+/** The plugin's own warnings (Anvil Reel's ObsClips), as the guide's trouble rows name them. */
 const PLUGIN_WARNINGS = [
-  'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
+  'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
   "Anvil clips: OBS isn't reachable",
   'Anvil clips: OBS replay buffer is off',
   'Anvil clips: turn on Replay Buffer in OBS (Settings, Output)',
   'Anvil clips: OBS refused the password',
-  'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+  'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
   'Anvil clips: install Source Record in OBS for per-client clips',
 ];
 

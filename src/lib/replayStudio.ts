@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clipReplays, clips, replaySequences } from '@/db/schema';
+import { accounts, clans, clipRenders, clipReplays, clips, replaySequences } from '@/db/schema';
+import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseClipMoments } from '@/lib/clipRules';
 import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
@@ -52,7 +53,9 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
     publicClipFor(id, null),
     mine || !viewer ? Promise.resolve(null) : publicClipFor(id, { userId: viewer.userId, playerId: viewer.playerId ?? null }),
   ]);
-  if (!mine && !asViewer && !asStranger) return none;
+  // The owner's mod opening a clip of their recording in the studio (lib/recordingAccess).
+  const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
+  if (!mine && !asViewer && !asStranger && !asMod) return none;
   const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
   return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null };
 }
@@ -78,18 +81,22 @@ export interface MyReplay {
   title: string;
   createdAt: string;
   ticks: number | null;
+  /** Its replay video (lib/clipRenders): 'done' kept, 'queued' or 'rendering' on its way, 'failed', null none asked for. */
+  video: 'done' | 'queued' | 'rendering' | 'failed' | null;
 }
 
 /** Your own clips that have a scene replay, newest first (what a sequence may draw from). */
 export async function myReplays(userId: number, limit = 60): Promise<MyReplay[]> {
   const rows = await db
-    .select({ id: clips.id, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, ticks: clipReplays.ticks })
+    .select({ id: clips.id, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, ticks: clipReplays.ticks, video: clipRenders.status })
     .from(clipReplays)
     .innerJoin(clips, eq(clips.id, clipReplays.clipId))
+    .leftJoin(clipRenders, eq(clipRenders.clipId, clips.id))
     .where(and(eq(clips.userId, userId), isNotNull(clipReplays.uploadedAt), isNull(clips.removedAt)))
     .orderBy(desc(clips.createdAt))
     .limit(limit);
-  return rows.map((r) => ({ id: r.id, title: clipName(r.title, r.moments, r.createdAt), createdAt: r.createdAt.toISOString(), ticks: r.ticks }));
+  const videoOf = (s: string | null): MyReplay['video'] => (s === 'done' || s === 'queued' || s === 'rendering' || s === 'failed' ? s : null);
+  return rows.map((r) => ({ id: r.id, title: clipName(r.title, r.moments, r.createdAt), createdAt: r.createdAt.toISOString(), ticks: r.ticks, video: videoOf(r.video) }));
 }
 
 /** Which of `ids` are this person's own replays (a sequence may only stitch those). */

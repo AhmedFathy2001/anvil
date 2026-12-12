@@ -10,6 +10,7 @@
 
 import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
+import { imageSrc } from '../imageRefs';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
 import { parseHubSettings, type HubSettings } from './hub';
@@ -1057,9 +1058,11 @@ export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginT
 }
 
 const MAX_IMAGES = 400;
-const MAX_IMAGE = 64_000;
 
-/** The info boxes' images a replay carries (`ibi`: hash -> PNG in base64), each kept from the first time it comes. */
+/**
+ * The info boxes' images a replay carries (`ibi`: key -> PNG in base64, or a reference to one stored once,
+ * replay3d/imageRefs), each kept from the first time it comes, as an image source (data URI or URL).
+ */
 export function infoBoxImages(frames: readonly (readonly unknown[])[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const f of frames) {
@@ -1068,7 +1071,9 @@ export function infoBoxImages(frames: readonly (readonly unknown[])[]): Map<stri
     if (!ibi || typeof ibi !== 'object' || Array.isArray(ibi)) continue;
     for (const [k, v] of Object.entries(ibi as Record<string, unknown>)) {
       if (out.size >= MAX_IMAGES) return out;
-      if (!out.has(k) && /^-?\d{1,11}$/.test(k) && typeof v === 'string' && v.length <= MAX_IMAGE && /^[A-Za-z0-9+/]+=*$/.test(v)) out.set(k, v);
+      if (out.has(k) || !/^-?\d{1,11}$/.test(k)) continue;
+      const src = imageSrc(v);
+      if (src) out.set(k, src);
     }
   }
   return out;

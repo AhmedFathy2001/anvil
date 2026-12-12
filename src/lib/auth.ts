@@ -33,6 +33,7 @@ import { isBannedFromClan } from '@/lib/clanBans';
 import { clanSeat, rosterClanSeat, rosterSeatOpensEventSql } from '@/lib/seatScope';
 import { isEventSeat } from '@/lib/seatKinds';
 import { parsePlayerSessionPayload, playerSessionMatchesRow } from '@/lib/playerSession';
+import { pluginClientAllowed, readPluginClient, type PluginClient } from '@/lib/pluginClient';
 
 const ADMIN_SESSION_SECRET = requireSecret('ADMIN_SESSION_SECRET', 'dev-admin-secret');
 const CAPTAIN_SESSION_SECRET = requireSecret('CAPTAIN_SESSION_SECRET', 'dev-captain-secret');
@@ -676,7 +677,7 @@ async function tokenUserId(request: Request): Promise<number | null> {
   if (!header?.startsWith('Bearer ')) return null;
   const token = header.slice(7).trim();
   if (!token) return null;
-  const user = await userByPluginToken(token);
+  const user = await userByPluginToken(token, request);
   return user?.id ?? null;
 }
 
@@ -915,22 +916,42 @@ function playBookkeepingDue(key: string): boolean {
 }
 
 // Memoized per request (lib/requestScope): config, rules and stats each resolved the token 2 to 5 times.
-const userByPluginToken = scopedCache('userByPluginToken', async (token: string) => {
+// The login a token belongs to, and which plugin it was minted for (lib/pluginClient).
+const pluginLogin = scopedCache('pluginLogin', async (token: string) => {
   // By hash only: tokens are never stored in the clear (0138/0166).
   const hash = hashPluginToken(token);
   const direct = await db.query.users.findFirst({ where: eq(users.pluginTokenHash, hash) });
-  if (direct) return (await pluginLoginBarred(direct)) ? undefined : direct;
+  // The older account token predates Reel: always the Anvil plugin's.
+  if (direct) return (await pluginLoginBarred(direct)) ? undefined : { user: direct, client: 'anvil' as PluginClient };
 
   const link = await db.query.pluginLinks.findFirst({
     where: and(eq(pluginLinks.tokenHash, hash), isNull(pluginLinks.revokedAt)),
-    columns: { id: true, userId: true },
+    columns: { id: true, userId: true, client: true },
   });
   if (!link) return undefined;
   const user = await db.query.users.findFirst({ where: eq(users.id, link.userId) });
   if (!user || (await pluginLoginBarred(user))) return undefined;
   touchPluginLink(link.id);
-  return user;
+  return { user, client: readPluginClient(link.client) };
 });
+
+/**
+ * The login behind a plugin token, when the token's plugin may use this route (lib/pluginClient): a
+ * Reel token on an Anvil-only route, or an Anvil token on a Reel-only one, is no login at all.
+ */
+async function userByPluginToken(token: string, request: Request | null) {
+  const login = await pluginLogin(token);
+  return login && pluginClientAllowed(login.client, request) ? login.user : undefined;
+}
+
+/** Which plugin this request's token was minted for, or null with no valid token. Ignores the route's scope. */
+export async function pluginTokenClient(request: Request): Promise<PluginClient | null> {
+  const header = request.headers.get('Authorization');
+  if (!header?.startsWith('Bearer ')) return null;
+  const token = header.slice(7).trim();
+  if (!token) return null;
+  return (await pluginLogin(token))?.client ?? null;
+}
 
 /**
  * The same two bans verifyUser enforces, for the plugin's door. Every plugin route resolves its
@@ -998,7 +1019,7 @@ export async function verifyPluginTokenUser(
   if (!authHeader?.startsWith('Bearer ')) return null;
   const token = authHeader.slice(7).trim();
   if (!token) return null;
-  const user = await userByPluginToken(token);
+  const user = await userByPluginToken(token, request);
   if (user) return { userId: user.id };
   return null;
 }
@@ -2000,7 +2021,7 @@ export async function resolvePluginMember(
   // a later in-game rename stays anchored to the same clan_member. There is none before login.
   const accountHash = hintOnly ? null : request.headers.get('X-Account-Hash')?.trim() || null;
 
-  const user = await userByPluginToken(token);
+  const user = await userByPluginToken(token, request);
   if (!user) return null;
 
   const nowIso = new Date().toISOString();
@@ -2320,13 +2341,14 @@ export async function pluginTokenPerson(request: Request): Promise<{ userId: num
   if (!token) return null;
 
   // Preferred: the per-user account token.
-  const user = await userByPluginToken(token);
+  const user = await userByPluginToken(token, request);
   if (user) return { userId: user.id };
 
   const link = await db.query.pluginLinks.findFirst({
     where: and(eq(pluginLinks.tokenHash, hashPluginToken(token)), isNull(pluginLinks.revokedAt)),
   });
-  if (!link) return null;
+  // A legacy admin link is always the Anvil plugin's; a Reel sign-in never comes in this way.
+  if (!link || !pluginClientAllowed(readPluginClient(link.client), request)) return null;
 
   // The legacy token still has to name a live user; authority is asked for separately below, so a
   // revoked grant stops it just as it stops the account-token path.
@@ -2399,9 +2421,9 @@ export function hashPluginToken(token: string): string {
  * time anyone sees it. Every client gets its own (plugin_links), so adding one never signs another out
  * and each can be revoked on its own.
  */
-export async function mintDeviceToken(userId: number): Promise<string> {
+export async function mintDeviceToken(userId: number, client: PluginClient = 'anvil'): Promise<string> {
   const token = crypto.randomBytes(32).toString('base64url');
-  await db.insert(pluginLinks).values({ userId, tokenHash: hashPluginToken(token) });
+  await db.insert(pluginLinks).values({ userId, tokenHash: hashPluginToken(token), client });
   return token;
 }
 

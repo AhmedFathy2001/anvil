@@ -1,4 +1,5 @@
 import ClanLink from '@/components/ClanLink';
+import { livePath } from '@/lib/liveViewerRules';
 import { liveNow, type LiveNow as LiveNowRow } from '@/lib/liveStream';
 import { delayLabel } from '@/lib/liveStreamRules';
 
@@ -27,7 +28,7 @@ export default async function LiveStreams({ where, place, title = 'Watch live', 
       <ul className="flex flex-wrap gap-2">
         {rows.map((r) => (
           <li key={r.key}>
-            <ClanLink href={`/live/${r.key}`} className="inline-flex items-center gap-2 rounded-lg border border-card-border bg-black/20 px-3 py-1.5 text-sm hover:border-gold/50 hover:text-gold">
+            <ClanLink href={livePath(r)} className="inline-flex items-center gap-2 rounded-lg border border-card-border bg-black/20 px-3 py-1.5 text-sm hover:border-gold/50 hover:text-gold">
               <span className="font-semibold">{r.rsn}</span>
               <span className="text-xs text-text-muted">{r.visibility === 'clan' ? `Clan only, ${delayLabel(Math.round(r.delayMs / 1000)).toLowerCase()}` : delayLabel(Math.round(r.delayMs / 1000))}</span>
             </ClanLink>

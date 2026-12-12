@@ -6,6 +6,7 @@ import { hashDeviceCode } from '@/lib/pluginDeviceAuth';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { track } from '@/lib/analytics';
 import { mintDeviceToken } from '@/lib/auth';
+import { readPluginClient } from '@/lib/pluginClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,8 +82,10 @@ export async function POST(request: Request) {
         .where(and(eq(pluginDeviceCodes.id, row.id), eq(pluginDeviceCodes.status, 'approved')))
         .returning({ id: pluginDeviceCodes.id });
       if (!redeemed) return NextResponse.json({ status: 'expired' });
-      const token = await mintDeviceToken(user.id);
-      track('plugin.linked', { userId: user.id, props: { via: 'device' } });
+      // Minted for the plugin that started the sign-in: Anvil or Anvil Reel (lib/pluginClient).
+      const client = readPluginClient(row.client);
+      const token = await mintDeviceToken(user.id, client);
+      track('plugin.linked', { userId: user.id, props: { via: 'device', client } });
       return NextResponse.json({ status: 'complete', token });
     }
     default:

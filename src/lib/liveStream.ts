@@ -8,6 +8,9 @@ import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
+import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
+import { putSettings, SETTINGS_REFS_MAX, tapeRefs } from '@/lib/replayAssetRules';
+import { readTape } from '@/lib/tapeCodec';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -40,7 +43,7 @@ import {
  * one process's memory. The delay is applied here, on every read.
  */
 
-export type BatchStore = { ok: true; key: string; dup: boolean } | { ok: false; status: number; error: string };
+export type BatchStore = { ok: true; key: string; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string };
 
 const newKey = () => randomBytes(16).toString('base64url');
 
@@ -51,12 +54,21 @@ const newKey = () => randomBytes(16).toString('base64url');
  */
 export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now()): Promise<BatchStore> {
   if (gz.length === 0 || gz.length > LIVE_BATCH_MAX_BYTES) return { ok: false, status: 413, error: 'Batch too large' };
-  const parsed = parseReplay(gz) as LooseReplay | null;
+  // A v2 tape (lib/reelTape). The ring keeps it as frames (v1 JSON): every viewer's read takes ticks out of
+  // it, and it is gone within minutes, so it is never stored as sent.
+  const parsed = readTape(gz) as LooseReplay | null;
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
+  const refs = tapeRefs(parsed.frames);
+  if (refs.rlFrames > SETTINGS_REFS_MAX) return { ok: false, status: 400, error: 'Too many settings references' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
   // The interfaces the streamer keeps from viewers (read each batch: a change applies at once).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
+  // Settings named by reference: the scrub below reads World Hider from the stored ones (one not held counts
+  // as on: fail closed), then the values are put in for viewers (who fetch nothing else), only where they
+  // change; one not held is left out.
+  const settings = await settingsValues(userId, refs.rl);
+  const hiders = await settingsHiders(userId, refs.rl);
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
@@ -103,8 +115,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider);
-    const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null);
+    putSettings(parsed.frames, settings);
+    const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };
     if (scrub.hider !== s.worldHider) await tx.update(replayStreams).set({ worldHider: scrub.hider }).where(eq(replayStreams.id, s.id));
     const put = await tx
@@ -140,7 +153,15 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   });
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
-  return out;
+  if (!out.ok) return out;
+  // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
+  let need: AssetNeed = { img: [], rl: [] };
+  try {
+    need = await noteTapeAssets(userId, refs, now);
+  } catch (err) {
+    log.warn('replay-assets.note-fail', { userId }, err);
+  }
+  return { ...out, need };
 }
 
 export type StreamRow = typeof replayStreams.$inferSelect & { rsn: string; ownerHidden: boolean };
@@ -154,6 +175,37 @@ export async function streamByKey(key: string): Promise<StreamRow | null> {
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
     .where(eq(replayStreams.key, key))
+    .limit(1);
+  return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
+}
+
+/**
+ * A PUBLIC stream by its streamer's character name, the readable address /live/<name>
+ * (lib/liveViewerRules livePath). One namespace only: a character name, and only a verified character
+ * the streamer holds (accounts.rsn_normalized is unique, so a name is one character, never a clan's or
+ * a space's slug that someone else could pick). Only a public stream answers here, never a clan or link
+ * one (those are found by their key alone); that character's newest still running or just ended (it may
+ * be playing out its delay). Null when none.
+ */
+export async function streamByName(name: string, now = Date.now()): Promise<StreamRow | null> {
+  const rsnKey = name.replace(/-/g, ' ').trim().toLowerCase().replace(/[\s_]+/g, ' ');
+  const [row] = await db
+    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    // clan-scope: global -- a streamer's own public streams, by their verified character's name.
+    .where(
+      and(
+        eq(replayStreams.visibility, 'public'),
+        gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS - 10 * 60_000)),
+        eq(accounts.rsnNormalized, rsnKey),
+        isNotNull(accounts.verifiedAt),
+        eq(users.playerId, accounts.playerId),
+      ),
+    )
+    .orderBy(desc(replayStreams.startedAt))
     .limit(1);
   return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
 }

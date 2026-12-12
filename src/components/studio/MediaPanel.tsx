@@ -155,21 +155,26 @@ export default function MediaPanel(p: {
 
   const remove = (i: number) => setDraft((d) => ({ ...d, segments: d.segments.filter((_, j) => j !== i) }));
 
-  const save = async () => {
+  /** Saves the sequence; a recording's version goes to its versions route (`asNew`: a new version beside the one loaded). */
+  const save = async (asNew = false) => {
     setMsg(null);
     setBusy(true);
     const body = JSON.stringify({ title: draft.title, aspect: draft.aspect, segments: draft.segments, audio: draft.audio });
-    const r = await clanFetch(draft.savedId ? `/api/replays/sequences/${draft.savedId}` : '/api/replays/sequences', { method: draft.savedId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
-    const j = (await r?.json().catch(() => null)) as { sequence?: SavedSeq; error?: string } | null;
+    const sid = draft.sessionId ?? null;
+    const over = draft.savedId && !asNew ? draft.savedId : null;
+    const url = sid != null ? `/api/replays/sessions/${sid}/versions${over ? `/${over}` : ''}` : over ? `/api/replays/sequences/${over}` : '/api/replays/sequences';
+    const r = await clanFetch(url, { method: over ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
+    const j = (await r?.json().catch(() => null)) as { sequence?: SavedSeq; version?: { id: number }; error?: string } | null;
     setBusy(false);
-    if (!r?.ok || !j?.sequence) {
+    const savedAs = j?.sequence?.id ?? j?.version?.id ?? null;
+    if (!r?.ok || savedAs == null) {
       setMsg(j?.error ?? 'Couldn’t save it. Try again.');
       return;
     }
-    const s = j.sequence;
-    setDraft((d) => ({ ...d, savedId: s.id }));
+    setDraft((d) => ({ ...d, savedId: savedAs }));
     setSavedKey(key);
-    setSaved((list) => [s, ...list.filter((x) => x.id !== s.id)]);
+    const s = j?.sequence;
+    if (s) setSaved((list) => [s, ...list.filter((x) => x.id !== s.id)]);
   };
 
   const del = async (id: number) => {
@@ -247,10 +252,25 @@ export default function MediaPanel(p: {
         )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5 px-2">
           {p.signedIn && segs.length > 0 && (
-            <button type="button" onClick={save} disabled={busy || state === 'saved'} className={toolBtn}>
+            <button type="button" onClick={() => void save()} disabled={busy || state === 'saved'} className={toolBtn}>
               <Icon name={state === 'saved' ? 'check' : 'download'} size={12} />
-              {state === 'saved' ? 'Saved' : draft.savedId ? 'Save changes' : 'Save'}
+              {state === 'saved' ? 'Saved' : draft.sessionId != null ? (draft.savedId ? 'Save this version' : 'Save as a version') : draft.savedId ? 'Save changes' : 'Save'}
             </button>
+          )}
+          {p.signedIn && segs.length > 0 && draft.sessionId != null && draft.savedId != null && (
+            <button type="button" onClick={() => void save(true)} disabled={busy} className={toolBtn} title="Keeps the version you loaded as it was">
+              <Icon name="plus" size={12} />
+              Save as a new version
+            </button>
+          )}
+          {p.signedIn && draft.sessionId != null && (
+            <>
+              <ClanLink href={`/replay/session/${draft.sessionId}`} className={toolBtn} title="Opens the recording as it was; this version stays saved" data-testid="studio-revert">
+                <Icon name="undo" size={12} />
+                Revert to original
+              </ClanLink>
+              <span className="w-full text-[11px] text-text-dim">Edits never touch the recording. Each version is saved on top of it.</span>
+            </>
           )}
           {msg && (
             <span className="text-[11px] text-accent-red" role="status">

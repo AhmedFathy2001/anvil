@@ -26,6 +26,7 @@ import { FlairGather, ViewHub, parseChange, parseFeed, parseFlair, parseNoticePe
 import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
+import { parseReel } from '../src/lib/push/reelWire.ts';
 import { parseAsk, runAsk, TUNNEL_BODY_MAX } from '../src/lib/push/tunnel.ts';
 import { VoiceHub } from '../src/lib/push/voice.ts';
 import { VOICE_SOCKET_MAX_MS, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
@@ -238,7 +239,8 @@ function attach(
   const join = (sc: PushScope) => {
     const who = sc.relay && !sc.web ? sc.relay : null;
     relayClient = who ? { userId: sc.userId, who, send: sendWs } : null;
-    gainClient = sc.web ? null : { scope: sc, send: sendWs };
+    // A Reel socket only listens: it sends no gains (lib/push/gain).
+    gainClient = sc.web || sc.reel != null ? null : { scope: sc, send: sendWs };
     const unrelay = relayClient ? relay.add(relayClient) : null;
     const ungain = gainClient ? gains.add(gainClient) : null;
     const remove = hub.add({
@@ -662,6 +664,12 @@ async function listen(): Promise<void> {
     if (n.payload.startsWith('{"k":"relay"')) {
       relay.enabled = n.payload.includes('"on":true');
       log('push.relay', { on: relay.enabled });
+      return;
+    }
+    // Clip orders for a character's Anvil Reel (lib/push/reelWire).
+    const reel = parseReel(n.payload);
+    if (reel) {
+      hub.deliverReel(reel.accountId, reel.m);
       return;
     }
     // A notice for these people: their open bells read their count (api/notices/ticket).

@@ -3,7 +3,7 @@
 // in object storage when it has one (lib/clipStorage, drizzle/0335), else from the Discord message it
 // was posted as (clips from before the site kept videos).
 
-import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clans, clips, events, type Clip } from '@/db/schema';
@@ -40,6 +40,7 @@ import { clipCopies, copiesOutcome, FRESH_LINK_MS, type CopyKind, type CopyState
 import { log } from '@/lib/logger';
 import { clipsBucket, presignedGet } from '@/lib/storage';
 import { dropClipVideo } from '@/lib/clipStorage';
+import { renderMedia } from '@/lib/clipRenders';
 import { isHiddenHost } from '@/lib/friendEventsSql';
 import { isHiddenName, type HiddenNames } from '@/lib/rosterVisibility';
 import { standingsHidden } from '@/lib/standingsVisibility';
@@ -74,6 +75,12 @@ export interface FeedClip {
   videoExpired?: boolean;
   /** Its scene replay's page, when it has one: offered in place of an expired video. */
   replay?: string;
+  /** Its replay video (drawn from the scene replay, lib/clipRenders), when one is kept: plays, and downloads with ?download=1. */
+  renderSrc?: string;
+  /** `src` plays the member's own OBS clip (false: the replay video is the clip). */
+  obs?: boolean;
+  /** Its owner may ask for its replay video (it has a scene replay and no replay video yet). */
+  canRender?: boolean;
 }
 
 export interface ClipViewer {
@@ -152,9 +159,13 @@ const CLIP_COLUMNS = {
   videoExpiredAt: clips.videoExpiredAt,
   // Tables named in full: a bare column inside a correlated subquery binds to the inner table.
   hasReplay: sql<boolean>`exists (select 1 from "clip_replays" cr where cr."clip_id" = "clips"."id" and cr."uploaded_at" is not null)`,
+  // Its replay video is drawn and kept (lib/clipRenders).
+  hasRender: sql<boolean>`exists (select 1 from "clip_renders" rr where rr."clip_id" = "clips"."id" and rr."status" = 'done' and rr."video_key" is not null)`,
+  hasVideo: sql<boolean>`"clips"."video_key" is not null`,
+  postVia: clips.postVia,
   rsn: accounts.rsn,
 };
-type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; title: string | null; videoExpiredAt: Date | null; hasReplay: boolean; rsn: string };
+type ClipListRow = { id: number; clanId: number | null; accountId: number; userId: number; hiddenAt: Date | null; clanHiddenAt: Date | null; removedAt: Date | null; status: string; destKind: string | null; messageId: string | null; moments: unknown; saveAt: Date; pinnedAt: Date | null; title: string | null; videoExpiredAt: Date | null; hasReplay: boolean; hasRender: boolean; hasVideo: boolean; postVia: string | null; rsn: string };
 
 /** Rows → FeedClips, for viewers already answered per clan. */
 async function toFeedClips(
@@ -202,9 +213,21 @@ async function toFeedClips(
       ...(mine && vis.hidden ? { hidden: true } : {}),
       ...(mine && vis.clanHidden ? { clanHidden: true } : {}),
       ...(r.videoExpiredAt ? { videoExpired: true, ...(r.hasReplay ? { replay: `/replay/${r.id}` } : {}) } : {}),
+      ...clipVideos(r, mine),
     });
   }
   return out;
+}
+
+/**
+ * The clip's two videos (lib/clipRenders): its replay video's own route when one is kept, and whether
+ * `src` plays the member's OBS clip (else it is the replay video itself, or nothing yet). The card
+ * offers the switch only when both are there.
+ */
+function clipVideos(r: Pick<ClipListRow, 'id' | 'hasRender' | 'hasReplay' | 'hasVideo' | 'postVia' | 'videoExpiredAt'>, mine: boolean): Pick<FeedClip, 'renderSrc' | 'obs' | 'canRender'> {
+  const obs = r.postVia !== 'render' || r.hasVideo;
+  const render = r.hasRender && !r.videoExpiredAt;
+  return { ...(render ? { renderSrc: `/api/clips/${r.id}/render` } : {}), obs, ...(mine && !render && r.hasReplay && obs ? { canRender: true } : {}) };
 }
 
 /**
@@ -493,6 +516,12 @@ export async function clipMedia(
   const stored = await storedClipMedia(clip);
   if (stored === 'expired') return { state: 'expired' };
   if (stored) return { state: 'ok', media: stored };
+  // Posted with its replay video rather than an OBS clip (lib/clipRenders): the site's own copy is the
+  // clip. Not drawn yet (or not kept): try again later, never "gone" (its message may not have it yet).
+  if (clip.postVia === 'render') {
+    const r = await renderMedia(clip.id);
+    return r ? { state: 'ok', media: r } : { state: 'error' };
+  }
   const hit = fresh.get(clip.id);
   if (hit && hit.until > now) {
     fresh.delete(clip.id);
@@ -626,6 +655,8 @@ export async function runClipSweep(nowMs: number = Date.now()): Promise<{ checke
           isNotNull(clips.messageId),
           // The site keeps (or kept) its video: it plays from there, whatever happens on Discord.
           isNull(clips.videoKey),
+          // Posted with its replay video (lib/clipRenders): the site's copy too, and the message may not have it yet.
+          or(isNull(clips.postVia), ne(clips.postVia, 'render')),
           isNull(clips.videoExpiredAt),
           or(isNull(clips.checkedAt), lt(clips.checkedAt, new Date(nowMs - CLIP_RECHECK_MS))),
         ),

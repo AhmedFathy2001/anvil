@@ -4,6 +4,8 @@
  * replay at all (the recorder drops them), nor does a world number while World Hider is on.
  */
 
+import { settingsRef } from './imageRefs';
+
 /** The interface groups each choice covers. */
 export const HIDE_CHOICES = {
   chat: { label: 'Chat box', groups: [162] },
@@ -52,7 +54,7 @@ const PM_GROUP = 163;
 const WORLD_SWITCHER = 69;
 
 /** World Hider installed and on in a recorded settings map (`rl`). */
-function worldHiderOn(rl: unknown): boolean | null {
+export function worldHiderOn(rl: unknown): boolean | null {
   if (!rl || typeof rl !== 'object' || Array.isArray(rl)) return null;
   const m = rl as Record<string, unknown>;
   return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
@@ -90,14 +92,17 @@ function scrubChat(v: unknown, world: boolean): unknown[] | null {
  * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
  * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
  * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
+ * `hiderOf`: World Hider in the stored settings a `{"$rl": hash}` names (null: not held).
  */
-export function scrubPrivate(frames: unknown[], hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
+export function scrubPrivate(frames: unknown[], hider: boolean | null = null, hiderOf: (hash: string) => boolean | null = () => null): { changed: boolean; hider: boolean | null } {
   let changed = false;
   let seen = hider;
   let world = hider !== false;
   const patch = (u: Record<string, unknown>, top: boolean) => {
     if (top) {
-      const on = worldHiderOn(u.rl);
+      // Settings by reference (lib/reelTape): as the stored value says, and one never sent counts as on (fail closed).
+      const ref = settingsRef(u.rl);
+      const on = ref ? (hiderOf(ref) ?? true) : worldHiderOn(u.rl);
       if (on != null) world = seen = on;
     }
     for (const k of Object.keys(u)) {
@@ -161,7 +166,12 @@ export function scrubPrivate(frames: unknown[], hider: boolean | null = null): {
  * `w<group>` empty, gone from `wo`, `side` and the in-between changes; the chat box hidden takes the chat
  * lines with it), then scrubPrivate (`hider` as there). Returns whether anything changed and World Hider after.
  */
-export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
+export function sanitizeLive(
+  frames: unknown[],
+  hide: ReadonlySet<number>,
+  hider: boolean | null = null,
+  hiderOf: (hash: string) => boolean | null = () => null,
+): { changed: boolean; hider: boolean | null } {
   let changed = false;
   const chatHidden = hide.has(162);
   const patch = (u: Record<string, unknown>, top: boolean) => {
@@ -209,6 +219,6 @@ export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider
         if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
       }
   }
-  const s = scrubPrivate(frames, hider);
+  const s = scrubPrivate(frames, hider, hiderOf);
   return { changed: s.changed || changed, hider: s.hider };
 }

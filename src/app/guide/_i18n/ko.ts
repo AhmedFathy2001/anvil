@@ -272,7 +272,7 @@ const ko: PartialGuideDict = {
       clips: {
         eyebrow: '플레이어용',
         title: 'OBS로 클립 만들기',
-        blurb: '펫, 드롭 등 순간을 OBS에서 짧은 영상으로 저장해 Discord에 올리세요. OBS 설정, 여러 클라이언트에서 플레이하기, Source Record 설치를 다룹니다.',
+        blurb: 'OBS에서 펫, 드롭 등 순간의 짧은 영상을 Anvil Reel로 저장해 Discord에 올리세요. OBS 설정, 여러 클라이언트에서 플레이하기, Source Record 설치 안내.',
         minutes: '약 4분',
       },
     },
@@ -5108,8 +5108,12 @@ const ko: PartialGuideDict = {
     metaDescription: 'Anvil 클립 설정: OBS의 WebSocket 서버와 리플레이 버퍼, RuneLite 설정, Source Record로 여러 클라이언트 플레이하기, Windows·macOS·Linux에 Source Record 설치, 각 경고의 의미.',
     eyebrow: '플레이어용',
     title: 'OBS로 클립 만들기',
-    dek: '선택한 순간이 일어나면 Anvil이 OBS에서 마지막 몇 초를 저장하고 영상을 Discord에 올립니다. 이 페이지는 클라이언트가 하나든 여러 개든 설정하는 방법을 안내합니다.',
+    dek: '클립은 두 번째 RuneLite 플러그인인 Anvil Reel에서 옵니다. 선택한 순간이 일어나면 OBS에서 마지막 몇 초를 저장해 영상을 Discord에 올립니다. 이 페이지에서는 한 클라이언트에서든 여러 클라이언트에서든 설정하는 방법을 설명합니다.',
     facts: [
+      {
+        strong: 'Anvil Reel',
+        rest: 'Plugin Hub에서 받고, 사이드 패널에서 로그인',
+      },
       {
         strong: 'OBS 28 이상',
         rest: '필요한 기능이 모두 내장되어 있음',
@@ -5127,7 +5131,9 @@ const ko: PartialGuideDict = {
     what: {
       title: '클립이란',
       body: [
-        'OBS는 녹화 중인 마지막 몇 초를 **Replay Buffer**에 보관할 수 있습니다. 선택한 순간(펫, 주목할 만한 드롭, 레벨 등)이 발생하거나 클립 단축키를 누르면, Anvil 플러그인이 OBS에 그 버퍼를 저장하라고 지시합니다. 그러면 Anvil은 영상을 클랜의 클립 채널이나 내 웹훅에 게시합니다.',
+        'OBS는 기록 중인 화면의 마지막 몇 초를 **Replay Buffer**에 보관할 수 있습니다. 선택한 순간(펫, 주목할 만한 드롭, 레벨 등)이 일어나거나 클립 단축키를 누르면 Anvil Reel이 OBS에 그 버퍼를 저장하라고 알립니다. 그러면 Anvil이 영상을 클랜의 클립 채널이나 개인 웹훅에 올립니다.',
+        '**Anvil Reel 설치.** RuneLite에서 Plugin Hub를 열고 **Anvil Reel**을 검색한 뒤 **Install**을 누릅니다. 사이드 패널에서 **Sign in with Discord**를 누릅니다. 로그인하면 모든 클립 설정을 Anvil 설정에서 가져오므로 따로 붙여넣을 것이 없습니다. 또한 세션과 레이드를 기록하고 Anvil에서 라이브로 방송할 수 있으며, 연결에 부담이 적고 OBS도 필요 없습니다.',
+        '**로그인하지 않으면** Anvil Reel은 OBS 클립만 처리합니다. **Without signing in** 설정에 Discord 웹훅 하나를 붙여넣고 클립으로 만들 순간을 체크하세요. 클립을 저장해 그 웹훅에 직접 올립니다. Discord에 올리기에 너무 큰 클립은 영상 없이 올라가며, OBS 비트레이트를 낮추라는 안내가 함께 표시됩니다. 녹화, 라이브, 음성은 로그인이 필요합니다.',
         '[Settings → Posts & alerts → Clips](/settings/posts#posts-clips)에서 켜고 원하는 순간을 체크하세요. **Share my clips with my clan**을 켜면 클랜에 클립 채널이 있을 때 클립이 그곳으로 갑니다. 없으면 클립을 받는 내 웹훅으로 갑니다. 둘 다 없으면 클립은 내 컴퓨터에만 남습니다.',
       ],
     },
@@ -5136,11 +5142,11 @@ const ko: PartialGuideDict = {
       intro: 'OBS Studio 28 이상이 필요하며, RuneLite와 같은 컴퓨터에 있어야 합니다. Anvil이 연결하는 WebSocket 서버는 이미 내장되어 있습니다.',
       steps: [
         'OBS에서 **Tools → WebSocket Server Settings**를 엽니다. **Enable WebSocket server**를 체크합니다. **Server Port**는 **4455**로 두고, **Enable Authentication**을 체크한 뒤 비밀번호를 설정합니다. **OK**를 누릅니다.',
-        'RuneLite에서 Anvil 플러그인 설정의 **Clips (OBS)** 항목을 여세요. **OBS port**와 **OBS password**에 같은 포트와 비밀번호를 입력하세요. **OBS host**는 `localhost`이거나 이 컴퓨터 자체의 네트워크 주소예요. 플러그인이 저장된 클립 파일을 읽어야 해서, 다른 컴퓨터의 OBS는 사용할 수 없어요.',
+        'RuneLite에서 Anvil Reel 플러그인 설정과 **OBS** 섹션을 엽니다. 같은 포트와 비밀번호를 **OBS port**와 **OBS password**에 입력합니다. **OBS host**는 `localhost` 또는 이 컴퓨터 자체의 네트워크 주소입니다. 플러그인이 저장된 클립 파일을 읽어야 하므로 다른 컴퓨터의 OBS는 사용할 수 없습니다.',
         '다시 OBS에서 **Settings → Output**을 열고 **Enable Replay Buffer**를 체크합니다(고급 모드에서는 별도의 **Replay Buffer** 탭이 있습니다). **Maximum Replay Time**은 30초가 적당합니다. **OK**를 누릅니다.',
         '장면에 게임 화면이 보이는지 확인하세요. 예를 들어 RuneLite의 **Window Capture** 또는 **Game Capture**입니다.',
       ],
-      outro: '이제 끝입니다. Anvil이 OBS에 연결되면 리플레이 버퍼를 자동으로 시작합니다. 직접 클립도 만들고 싶다면 같은 **Clips (OBS)** 섹션에서 **Clip hotkey**를 설정하세요. 설정에서 Clips가 켜져 있으면 언제든 마지막 몇 초를 클립으로 저장합니다.',
+      outro: '이것으로 끝입니다. Anvil이 OBS에 연결되면 리플레이 버퍼를 자동으로 시작합니다. 직접 클립도 만들고 싶다면 Anvil Reel의 **Hotkeys** 섹션에서 **Clip hotkey**를 설정하세요. 설정에서 Clips가 켜져 있으면 마지막 몇 초를 클립합니다.',
     },
     clients: {
       title: '여러 클라이언트에서 플레이하기',
@@ -5167,7 +5173,7 @@ const ko: PartialGuideDict = {
         },
         {
           term: '클립 저장 위치',
-          body: '클라이언트별 클립은 사용자 폴더의 `.runelite/plugin-data/anvil/clips/<캐릭터 이름>/`에 저장됩니다. Windows에서는 `C:\\Users\\<사용자>\\.runelite\\…`, macOS에서는 `/Users/<사용자>/.runelite/…`, Linux에서는 `/home/<사용자>/.runelite/…`입니다. Anvil은 연결할 때마다 **Anvil clips** 필터에 이 위치를 설정하므로 어느 컴퓨터에서든 올바릅니다. 7일이 지난 클립은 자동으로 삭제됩니다. 클라이언트가 하나뿐이면 클립은 OBS 자체 녹화 폴더에 저장됩니다.',
+          body: '클라이언트별 클립은 사용자 폴더의 `.runelite/plugin-data/anvil-reel/clips/<캐릭터 이름>/`에 저장됩니다. Windows에서는 `C:\\Users\\<사용자>\\.runelite\\…`, macOS에서는 `/Users/<사용자>/.runelite/…`, Linux에서는 `/home/<사용자>/.runelite/…`입니다. Anvil은 연결할 때마다 **Anvil clips** 필터에 이 위치를 설정하므로 어느 컴퓨터에서든 올바릅니다. 7일이 지난 클립은 자동으로 삭제됩니다. 클라이언트가 하나뿐이면 클립은 OBS 자체 녹화 폴더에 저장됩니다.',
         },
         {
           term: 'Source Record 없이',
@@ -5207,12 +5213,12 @@ const ko: PartialGuideDict = {
       intro: '클립이 작동할 수 없을 때는 플러그인이 게임 안에 짧은 한 줄을 표시합니다. 각 경고의 의미는 다음과 같습니다.',
       rows: [
         {
-          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
-          body: 'Anvil 플러그인의 **Clips (OBS)** 설정에서 **OBS host**가 비어 있어요. 거기에 `localhost` 또는 이 컴퓨터 자체의 네트워크 주소를 입력하세요.',
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
+          body: 'Anvil Reel의 **OBS** 설정에서 **OBS host**가 비어 있습니다. 여기에 `localhost` 또는 이 컴퓨터 자체의 네트워크 주소를 입력하세요.',
         },
         {
           term: 'Anvil clips: OBS isn\'t reachable',
-          body: 'OBS가 실행 중이 아니거나, WebSocket 서버가 꺼져 있거나, **Clips (OBS)**의 포트가 맞지 않습니다. OBS에서 **Tools → WebSocket Server Settings**를 확인하세요.',
+          body: 'OBS가 실행 중이 아니거나, WebSocket 서버가 꺼져 있거나, Anvil Reel의 **OBS** 설정에 있는 포트가 맞지 않습니다. OBS의 **Tools → WebSocket Server Settings**를 확인하세요.',
         },
         {
           term: 'Anvil clips: OBS replay buffer is off',
@@ -5227,7 +5233,7 @@ const ko: PartialGuideDict = {
           body: 'RuneLite에 입력된 비밀번호가 OBS의 비밀번호와 다릅니다. OBS의 WebSocket 설정에 있는 **Show Connect Info**에서 확인해 그대로 복사하세요.',
         },
         {
-          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
           body: 'OBS의 WebSocket 서버에는 비밀번호가 필요한데, RuneLite의 **OBS password**가 비어 있어요. OBS에서 **Tools → WebSocket Server Settings**를 열고 **Show Connect Info**를 누른 다음, 비밀번호를 RuneLite에 복사하세요.',
         },
         {

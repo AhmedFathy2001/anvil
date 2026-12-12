@@ -60,6 +60,7 @@ import {
   unmatchedPurchases,
   users,
   clips,
+  clipRenders,
   replayProblemReports,
   replaySessionChunks,
   replaySessions,
@@ -200,6 +201,13 @@ async function erasePersonWith(tx: Tx, userId: number, storedImages: string[], c
 
   // ── Stored images and clip videos to delete once this commits ─────────────────────────────────
   for (const c of await tx.select({ videoKey: clips.videoKey, posterKey: clips.posterKey }).from(clips).where(or(eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined))) clipKeys.push(...clipVideoKeys(c));
+  // Their replay videos (lib/clipRenders): the same private bucket, by login and by the clips of their characters.
+  for (const r of await tx
+    .select({ v: clipRenders.videoKey, p: clipRenders.posterKey })
+    .from(clipRenders)
+    .innerJoin(clips, eq(clips.id, clipRenders.clipId))
+    .where(or(eq(clipRenders.userId, userId), eq(clips.userId, userId), ids.account.length ? inArray(clips.accountId, ids.account) : undefined)))
+    for (const k of [r.v, r.p]) if (k) clipKeys.push(k);
   // Screenshots sent with their "Something looks wrong" replay reports (lib/replayProblems): same private bucket.
   for (const r of await tx.select({ k: replayProblemReports.shotKey }).from(replayProblemReports).where(eq(replayProblemReports.userId, userId))) if (r.k) clipKeys.push(r.k);
   // Their recorded sessions' tape (lib/replayTape): the same private bucket, the keys their chunk rows name.

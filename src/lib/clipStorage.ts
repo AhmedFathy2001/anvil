@@ -1,10 +1,10 @@
 // Clip video storage, the database half: what a person uses, their warnings, keeping a new video, and
 // the daily expiry (api/cron/clip-storage). The rules are lib/clipStorageRules; the store is lib/clipVideo.
 
-import { and, desc, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { clipStorageState, clips, replayAudioTracks, replaySessions, userNotices, type Clip } from '@/db/schema';
+import { clipRenders, clipStorageState, clips, replayAudioTracks, replaySessions, userNotices, type Clip } from '@/db/schema';
 import { storableClip } from '@/lib/clipFit';
 import {
   clipGraceOver,
@@ -80,6 +80,22 @@ async function usageRows(userIds: number[]): Promise<Map<number, { used: number;
   for (const v of voice) {
     const u = out.get(v.userId) ?? { used: 0, pinned: 0 };
     out.set(v.userId, { used: u.used + Number(v.used), pinned: u.pinned + Number(v.pinned) });
+  }
+  // Replay videos (lib/clipRenders): kept beside the OBS clip, counted the same (pinned with their clip).
+  const rendered = await db
+    .select({
+      userId: clipRenders.userId,
+      used: sql<string>`coalesce(sum(${clipRenders.videoBytes}), 0)`,
+      pinned: sql<string>`coalesce(sum(${clipRenders.videoBytes}) filter (where ${clips.pinnedAt} is not null), 0)`,
+    })
+    .from(clipRenders)
+    .innerJoin(clips, eq(clips.id, clipRenders.clipId))
+    // clan-scope: global -- a person's own replay videos, like their clip videos above.
+    .where(and(inArray(clipRenders.userId, userIds), isNotNull(clipRenders.videoKey)))
+    .groupBy(clipRenders.userId);
+  for (const r of rendered) {
+    const u = out.get(r.userId) ?? { used: 0, pinned: 0 };
+    out.set(r.userId, { used: u.used + Number(r.used), pinned: u.pinned + Number(r.pinned) });
   }
   return out;
 }
@@ -239,8 +255,13 @@ export async function saveClipVideo(clip: Pick<Clip, 'id' | 'userId'>, upload: A
  * says so); otherwise the owner deleted the clip.
  */
 export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey' | 'posterKey'>, opts: { expired: boolean }, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<void> {
+  // Its replay video (lib/clipRenders) goes with it: one clip, its videos together.
+  const hadRender = await dropClipRender(clip.id, deps);
   const keys = clipVideoKeys(clip);
-  if (keys.length === 0) return;
+  if (keys.length === 0) {
+    if (hadRender && opts.expired) await db.update(clips).set({ videoExpiredAt: new Date() }).where(eq(clips.id, clip.id));
+    return;
+  }
   // No bucket configured any more: the objects can't be reached from here; the row still forgets them.
   if (deps) await deps.del(keys);
   else log.warn('clip-storage.drop-no-bucket', { clipId: clip.id });
@@ -250,13 +271,27 @@ export async function dropClipVideo(clip: Pick<Clip, 'id' | 'userId' | 'videoKey
     .where(eq(clips.id, clip.id));
 }
 
+/** A clip's replay video: its objects deleted, then its row. True when there was one. */
+export async function dropClipRender(clipId: number, deps: ClipVideoDeps | null = clipVideoDeps()): Promise<boolean> {
+  const row = await db.query.clipRenders.findFirst({ where: eq(clipRenders.clipId, clipId), columns: { id: true, videoKey: true, posterKey: true } });
+  if (!row) return false;
+  const keys = [row.videoKey, row.posterKey].filter((k): k is string => !!k);
+  if (keys.length && deps) await deps.del(keys);
+  else if (keys.length) log.warn('clip-storage.drop-render-no-bucket', { clipId });
+  await db.delete(clipRenders).where(eq(clipRenders.id, row.id));
+  return keys.length > 0;
+}
+
 /**
  * The daily pass (api/cron/clip-storage): for everyone holding videos or over their budget, count again
  * (warnings), and for those over it longer than the grace, expire their oldest unpinned videos until
  * they fit. `dryRun` lists what it would expire and changes nothing.
  */
 export async function runClipStorageSweep(now = Date.now(), opts: { dryRun?: boolean } = {}): Promise<{ people: number; expired: { userId: number; clipIds: number[]; bytes: number }[] }> {
-  const holders = await db.selectDistinct({ userId: clips.userId }).from(clips).where(isNotNull(clips.videoKey));
+  const holders = [
+    ...(await db.selectDistinct({ userId: clips.userId }).from(clips).where(isNotNull(clips.videoKey))),
+    ...(await db.selectDistinct({ userId: clipRenders.userId }).from(clipRenders).where(isNotNull(clipRenders.videoKey))),
+  ];
   const flagged = await db.select({ userId: clipStorageState.userId }).from(clipStorageState).where(isNotNull(clipStorageState.overSince));
   const userIds = [...new Set([...holders, ...flagged].map((r) => r.userId))];
   const expired: { userId: number; clipIds: number[]; bytes: number }[] = [];
@@ -270,20 +305,30 @@ export async function runClipStorageSweep(now = Date.now(), opts: { dryRun?: boo
         const standing = opts.dryRun ? null : await refreshClipStorage(userId, now, u);
         const overSince = standing ? standing.overSince : (await db.query.clipStorageState.findFirst({ where: eq(clipStorageState.userId, userId) }))?.overSince?.getTime() ?? null;
         if (u.used <= u.quota || !clipGraceOver(overSince, now)) continue;
+        // A clip's videos weigh together: its OBS copy and its replay video (lib/clipRenders) expire as one.
         const held = await db
-          .select({ id: clips.id, userId: clips.userId, videoKey: clips.videoKey, posterKey: clips.posterKey, bytes: clips.videoBytes, pinnedAt: clips.pinnedAt, storedAt: clips.videoStoredAt })
+          .select({
+            id: clips.id,
+            userId: clips.userId,
+            videoKey: clips.videoKey,
+            posterKey: clips.posterKey,
+            bytes: sql<string>`coalesce(${clips.videoBytes}, 0) + coalesce(${clipRenders.videoBytes}, 0)`,
+            pinnedAt: clips.pinnedAt,
+            storedAt: sql<Date | null>`coalesce(${clips.videoStoredAt}, ${clipRenders.finishedAt})`,
+          })
           .from(clips)
+          .leftJoin(clipRenders, and(eq(clipRenders.clipId, clips.id), isNotNull(clipRenders.videoKey)))
           // clan-scope: global -- one person's own stored clip videos.
-          .where(and(eq(clips.userId, userId), isNotNull(clips.videoKey)));
+          .where(and(eq(clips.userId, userId), or(isNotNull(clips.videoKey), isNotNull(clipRenders.videoKey))));
         const pick = new Set(
           pickClipsToExpire(
-            held.map((c) => ({ id: c.id, bytes: c.bytes ?? 0, pinned: c.pinnedAt != null, storedAt: c.storedAt?.getTime() ?? 0 })),
+            held.map((c) => ({ id: c.id, bytes: Number(c.bytes ?? 0), pinned: c.pinnedAt != null, storedAt: c.storedAt ? new Date(c.storedAt).getTime() : 0 })),
             u.quota,
           ),
         );
         if (pick.size === 0) continue;
         const going = held.filter((c) => pick.has(c.id));
-        const bytes = going.reduce((t, c) => t + (c.bytes ?? 0), 0);
+        const bytes = going.reduce((t, c) => t + Number(c.bytes ?? 0), 0);
         expired.push({ userId, clipIds: going.map((c) => c.id), bytes });
         if (opts.dryRun) continue;
         for (const c of going) await dropClipVideo(c, { expired: true });

@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
+import { and, eq, isNull } from 'drizzle-orm';
 
+import { db } from '@/db';
+import { clips } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { clipForAction, deleteClip, isClipStaff, setClipClanHidden, setClipHidden, setClipPinned, setClipTitle } from '@/lib/clipFeed';
 import { CLIP_PIN_MAX, cleanClipTitle } from '@/lib/clipFeedRules';
@@ -76,7 +79,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   }
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) return notFound();
-  const clip = await clipForAction(id);
+  // A posted clip, or one of their own that never posted (a replay-only clip, a cut from a session):
+  // its stored videos (the replay video too, lib/clipRenders) go with it either way.
+  const clip = (await clipForAction(id)) ?? (await db.query.clips.findFirst({ where: and(eq(clips.id, id), eq(clips.userId, session.userId), isNull(clips.removedAt)) })) ?? null;
   if (!clip || clip.userId !== session.userId) return notFound();
   const result = await deleteClip(clip);
   if (result === 'error') {

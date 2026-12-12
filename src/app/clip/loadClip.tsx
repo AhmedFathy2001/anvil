@@ -1,0 +1,51 @@
+import { headers } from 'next/headers';
+
+import ClanLink from '@/components/ClanLink';
+import type ClipWatch from '@/components/live/ClipWatch';
+import { SHARE_CODE_LOOKUPS_PER_MIN } from '@/lib/liveViewerRules';
+
+export type ClipCard = React.ComponentProps<typeof ClipWatch>['clip'];
+
+/**
+ * A clip page's card by its code, when this viewer may watch it (lib/liveClips rightsFor: a long
+ * code opens a link clip, a short one only a public clip). Lookups count per address against the
+ * same budget as the API's. Null for not there, not theirs, malformed and too many alike.
+ */
+export async function loadClip(code: string): Promise<{ card: ClipCard; rsn: string } | null> {
+  try {
+    const [{ rateLimit }, { verifyUser }, { viewerIsClanInsider }, lc, rules] = await Promise.all([
+      import('@/lib/rate-limit'),
+      import('@/lib/auth'),
+      import('@/lib/clanInsider'),
+      import('@/lib/liveClips'),
+      import('@/lib/liveViewerRules'),
+    ]);
+    if (!rules.isShareCode(code) && !rules.isPublicCode(code)) return null;
+    const req = new Request('https://anvil.local/clip', { headers: await headers() });
+    if (!(await rateLimit(req, 'clip-code', { limit: SHARE_CODE_LOOKUPS_PER_MIN, windowMs: 60_000 })).ok) return null;
+    const clip = await lc.clipByCode(code);
+    if (!clip) return null;
+    const viewer = await verifyUser().catch(() => null);
+    const rights = await lc.rightsFor(clip, viewer?.userId ?? null, code, viewerIsClanInsider);
+    if (!rights.watch) return null;
+    return {
+      rsn: clip.rsn,
+      card: { id: clip.id, code, path: rules.clipPath(code, clip.rsn), title: lc.liveClipName(clip), rsn: clip.rsn, clippedBy: clip.clipperName, createdAt: clip.createdAt.toISOString(), rights },
+    };
+  } catch (e) {
+    console.error('[clip] page', e);
+    return null;
+  }
+}
+
+export function ClipMissing() {
+  return (
+    <main className="mx-auto max-w-md px-4 py-20 text-center">
+      <h1 className="text-lg font-semibold">This clip isn&rsquo;t there</h1>
+      <p className="mt-2 text-sm text-text-muted">It may have been deleted, or it is for the streamer&rsquo;s clan only. Sign in if you&rsquo;re in their clan.</p>
+      <ClanLink href="/live" className="mt-6 inline-block text-sm text-gold hover:underline">
+        Who is live now
+      </ClanLink>
+    </main>
+  );
+}

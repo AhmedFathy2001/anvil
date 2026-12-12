@@ -2031,6 +2031,41 @@
       "when": 1797014100000,
       "tag": "0361_replay_voice",
       "breakpoints": true
+    },
+    {
+      "idx": 356,
+      "version": "7",
+      "when": 1797014200000,
+      "tag": "0362_replay_tape_assets",
+      "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1797014300000,
+      "tag": "0363_anvil_reel",
+      "breakpoints": true
+    },
+    {
+      "idx": 358,
+      "version": "7",
+      "when": 1797014400000,
+      "tag": "0364_clip_renders",
+      "breakpoints": true
+    },
+    {
+      "idx": 359,
+      "version": "7",
+      "when": 1797014500000,
+      "tag": "0365_live_viewer",
+      "breakpoints": true
+    },
+    {
+      "idx": 360,
+      "version": "7",
+      "when": 1797014600000,
+      "tag": "0366_recording_watch_edit",
+      "breakpoints": true
     }
   ]
 }

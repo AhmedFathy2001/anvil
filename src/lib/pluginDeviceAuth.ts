@@ -14,6 +14,7 @@
 import crypto from 'crypto';
 import { and, eq, lt, sql } from 'drizzle-orm';
 import { db } from '@/db';
+import type { PluginClient } from '@/lib/pluginClient';
 import { pluginDeviceCodes } from '@/db/schema';
 
 export const DEVICE_CODE_TTL_S = 600; // 10 minutes to find a browser and click Approve
@@ -48,7 +49,7 @@ export interface MintedDeviceCode {
 
 /** Mint a fresh pending device code. Opportunistically GCs long-dead rows so the short user-code
  * namespace stays roomy; retries the (unlikely) user_code collision against live rows. */
-export async function mintDeviceCode(): Promise<MintedDeviceCode> {
+export async function mintDeviceCode(client: PluginClient = 'anvil'): Promise<MintedDeviceCode> {
   const nowMs = Date.now();
   // GC anything expired over an hour ago — keeps the table tiny with zero scheduling.
   await db
@@ -66,6 +67,7 @@ export async function mintDeviceCode(): Promise<MintedDeviceCode> {
         userCode,
         expiresAt,
         interval: DEVICE_POLL_INTERVAL_S,
+        client,
       });
       return { deviceCode, userCode, interval: DEVICE_POLL_INTERVAL_S, expiresIn: DEVICE_CODE_TTL_S };
     } catch (e) {

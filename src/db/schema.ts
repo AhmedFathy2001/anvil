@@ -1693,6 +1693,8 @@ export const pluginDeviceCodes = pgTable('plugin_device_codes', {
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   expiresAt: text('expires_at').notNull(),
   lastPolledAt: text('last_polled_at'),
+  // drizzle/0363. The plugin that started this sign-in ('anvil' | 'reel'); its token is minted for that plugin.
+  client: text('client').notNull().default('anvil'),
 }, (t) => [
   uniqueIndex('plugin_device_codes_hash_unique').on(t.deviceCodeHash),
   uniqueIndex('plugin_device_codes_user_code_unique').on(t.userCode),
@@ -2980,6 +2982,8 @@ export const pluginLinks = pgTable('plugin_links', {
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
+  // drizzle/0363. Which plugin this sign-in is for: 'anvil' or 'reel' (lib/pluginClient decides what each may call).
+  client: text('client').notNull().default('anvil'),
 }, (table) => [
   uniqueIndex('plugin_links_token_unique').on(table.token),
   uniqueIndex('plugin_links_token_hash_unique').on(table.tokenHash),
@@ -6676,7 +6680,26 @@ export const clips = pgTable('clips', {
   videoStoredAt: timestamp('video_stored_at', { withTimezone: true }),
   /** Its video was expired to bring its owner back under their storage; the card and any replay stay. */
   videoExpiredAt: timestamp('video_expired_at', { withTimezone: true }),
+  /**
+   * drizzle/0364. Which video its Discord post carries: 'obs' (the member's own upload) or 'render' (no
+   * OBS clip came in time: the embed posted alone, the replay video attached by an edit, lib/clipRenders).
+   * Null: posted before this existed (an OBS clip), or not posted.
+   */
+  postVia: text('post_via'),
+  // drizzle/0365. Clips cut from a live stream (lib/liveClips): the streamer owns them (user_id); the
+  // viewer who pressed Clip this is credited here and sees it on their own clip board, never edits it.
+  /** The viewer who clipped it off the streamer's live stream; null for any other clip (or they left). */
+  clippedBy: integer('clipped_by').references(() => users.id, { onDelete: 'set null' }),
+  /** The stream it was cut from. */
+  streamId: integer('stream_id').references((): AnyPgColumn => replayStreams.id, { onDelete: 'set null' }),
+  /** Its short address, /clip/<code> (lib/liveViewerRules isShareCode). */
+  shareCode: text('share_code'),
+  /** Who may watch it: 'public' | 'clan' | 'link' (its stream's, lib/liveViewerRules clipRights); null: the older clip rules. */
+  visibility: text('visibility'),
 }, (t) => [
+  uniqueIndex('clips_share_code_unique').on(t.shareCode).where(sql`${t.shareCode} is not null`),
+  index('clips_clipped_by_idx').on(t.clippedBy, t.createdAt).where(sql`${t.clippedBy} is not null`),
+  index('clips_stream_idx').on(t.streamId, t.createdAt).where(sql`${t.streamId} is not null`),
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
   index('clips_user_file_idx').on(t.userId, t.fileHash),
@@ -6702,6 +6725,51 @@ export const clipReplays = pgTable('clip_replays', {
 });
 
 /**
+ * drizzle/0362. A clip's replay video (lib/clipRenders): an MP4 the render worker draws from the clip's
+ * scene replay, kept in the private clips bucket beside the member's OBS clip. One per clip: the job while
+ * it waits ('queued') or draws ('rendering'), then 'done' with the stored video, or 'failed'.
+ */
+export const clipRenders = pgTable(
+  'clip_renders',
+  {
+    id: serial('id').primaryKey(),
+    clipId: integer('clip_id').notNull().unique().references(() => clips.id, { onDelete: 'cascade' }),
+    /** The clip's owner: whose storage the video counts in. */
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 'queued' | 'rendering' | 'done' | 'failed' (lib/clipRenderRules). */
+    status: text('status').notNull().default('queued'),
+    /** 'moment' (its scene replay came in) | 'request' (its owner asked from the clip board). */
+    reason: text('reason').notNull(),
+    /** Lower first: 0 a Discord post waits on it, 1 the clip board only. */
+    priority: integer('priority').notNull().default(1),
+    /** The stretch of the scene replay drawn, scene ms. */
+    fromMs: integer('from_ms').notNull(),
+    toMs: integer('to_ms').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    /** sha256 of the worker's claim for its current attempt: only that attempt may read the tape or hand in a video. */
+    claimHash: text('claim_hash'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    error: text('error'),
+    /** The stored MP4 and poster (clips/<userId>/<random>.mp4 and .jpg), private bucket. */
+    videoKey: text('video_key'),
+    posterKey: text('poster_key'),
+    /** Video + poster bytes: what counts toward its owner's storage. */
+    videoBytes: bigint('video_bytes', { mode: 'number' }),
+    /** How long the worker took to draw and encode it, ms. */
+    renderMs: integer('render_ms'),
+    /** The clip's Discord message (post_via 'render') got this video by an edit. */
+    attachedAt: timestamp('attached_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('clip_renders_queue_idx').on(t.status, t.priority, t.createdAt), index('clip_renders_user_idx').on(t.userId)],
+);
+export type ClipRender = typeof clipRenders.$inferSelect;
+
+/**
  * A replay studio sequence (lib/studio/sequence, drizzle/0336): someone's stitched run of segments
  * from their own scene replays, each with its trim, effects, camera and transition, kept so it can be
  * opened and exported again. Private to its owner; `segments` is checked by parseSequence on write.
@@ -6716,10 +6784,16 @@ export const replaySequences = pgTable(
     segments: jsonb('segments').notNull().default([]),
     /** Per-track sound settings: volume, mute and silenced stretches per track (lib/voice/voiceRules readTrackSettings, drizzle/0360). */
     audio: jsonb('audio').notNull().default({}),
+    /**
+     * A version of this recording (drizzle/0366): edits saved on top of it, never touching it (lib/recordingAccess).
+     * `user_id` stays the recording's owner; `made_by` who saved it (the owner or one of their mods).
+     */
+    sessionId: integer('session_id').references((): AnyPgColumn => replaySessions.id, { onDelete: 'set null' }),
+    madeBy: integer('made_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt)],
+  (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt), index('replay_sequences_session_idx').on(table.sessionId)],
 );
 
 /**
@@ -6757,10 +6831,21 @@ export const replaySessions = pgTable(
     activeMs: bigint('active_ms', { mode: 'number' }),
     /** Why it stopped before the plugin's last word: 'logout' | 'cap' | 'idle' (paused). */
     closed: text('closed'),
+    /**
+     * Who else may watch it (drizzle/0366, lib/recordingRules): null private (its owner and their mods),
+     * 'public', 'clan' (members of `clan_id`), 'link' (whoever has `share_code`, 16 unguessable letters).
+     */
+    visibility: text('visibility'),
+    shareCode: text('share_code'),
+    clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part), index('replay_sessions_started_idx').on(t.startedAt)],
+  (t) => [
+    uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part),
+    index('replay_sessions_started_idx').on(t.startedAt),
+    uniqueIndex('replay_sessions_share_code_unique').on(t.shareCode).where(sql`share_code is not null`),
+  ],
 );
 
 /** One chunk of a session: gzipped replay JSON whose first tick carries the whole interface (it plays on its own). */
@@ -6786,6 +6871,55 @@ export const replaySessionChunks = pgTable(
     index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs),
     check('replay_session_chunks_tape_held', sql`${t.data} IS NOT NULL OR ${t.dataKey} IS NOT NULL`),
   ],
+);
+
+/**
+ * Info box images v2 tapes name instead of carrying (lib/reelTape, lib/replayAssets, drizzle/0362): one
+ * row and one PNG (private clips bucket, replays/img/<hash>.png, re-encoded by the site) for everybody.
+ * `hash` is sha256 over the pixels (lib/reelTape). `userId` is who first sent it (the daily cap). `kept`:
+ * a cut clip names it, so the sweep never takes it.
+ */
+export const replayImages = pgTable(
+  'replay_images',
+  {
+    hash: text('hash').primaryKey(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'set null' }),
+    bytes: integer('bytes').notNull(),
+    kept: boolean('kept').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_images_user_idx').on(t.userId, t.createdAt), index('replay_images_seen_idx').on(t.lastSeenAt)],
+);
+
+/**
+ * RuneLite plugin settings (`rl`) v2 tapes name by hash instead of carrying (lib/reelTape, drizzle/0362),
+ * once a user: the exact JSON the recorder sent, gzipped. `worldHider` as the value says (the privacy scrub).
+ */
+export const replaySettings = pgTable(
+  'replay_settings',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    hash: text('hash').notNull(),
+    value: bytea('value').notNull(),
+    worldHider: boolean('world_hider'),
+    bytes: integer('bytes').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'replay_settings_pk', columns: [t.userId, t.hash] }), index('replay_settings_seen_idx').on(t.lastSeenAt)],
+);
+
+/** What the site asked a recorder to upload (`kind` 'img' | 'rl'): the only uploads it takes (lib/replayAssets). */
+export const replayAssetWants = pgTable(
+  'replay_asset_wants',
+  {
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').notNull(),
+    hash: text('hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ name: 'replay_asset_wants_pk', columns: [t.userId, t.kind, t.hash] }), index('replay_asset_wants_created_idx').on(t.createdAt)],
 );
 
 /**
@@ -6842,6 +6976,43 @@ export const replayStreamBatches = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.seq] }), index('replay_stream_batches_span_idx').on(t.streamId, t.fromMs)],
+);
+
+/**
+ * A live stream's chat (lib/streamChat, drizzle/0365): what viewers said beside the picture. A mod's
+ * delete keeps the row (deleted_at) but stops it being served. Goes with the stream's row (30 days).
+ */
+export const replayStreamChat = pgTable(
+  'replay_stream_chat',
+  {
+    id: serial('id').primaryKey(),
+    streamId: integer('stream_id').notNull().references(() => replayStreams.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** Their name when they said it (cleaned like the line). */
+    name: text('name').notNull(),
+    body: text('body').notNull(),
+    /** Said by the streamer or one of their mods. */
+    fromMod: boolean('from_mod').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    deletedBy: integer('deleted_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('replay_stream_chat_stream_idx').on(t.streamId, t.id)],
+);
+
+/** Who may not talk in a streamer's chats (every stream of theirs): a 'timeout' until `until`, or a 'ban'. */
+export const replayStreamChatBans = pgTable(
+  'replay_stream_chat_bans',
+  {
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 'timeout' | 'ban'. */
+    kind: text('kind').notNull().default('ban'),
+    until: timestamp('until', { withTimezone: true }),
+    byUserId: integer('by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.streamerId, t.userId] })],
 );
 
 /** Who is watching a stream now: one row a browser (a random id it keeps), seen within LIVE_VIEWER_TTL_MS. */
@@ -7264,3 +7435,22 @@ export const clanSplitShares = pgTable('clan_split_shares', {
   share: bigint('share', { mode: 'number' }).notNull(),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
 }, (t) => [uniqueIndex('clan_split_shares_unique').on(t.splitId, t.seatId), index('clan_split_shares_seat_idx').on(t.seatId)]);
+
+// drizzle/0363. One row per occurrence a plugin reported (POST /api/plugin/event or /moments): how the
+// site sees that Anvil and Reel both reported the same pet, drop or death (lib/eventClaims). Kept a day.
+export const pluginEventClaims = pgTable('plugin_event_claims', {
+  id: serial('id').primaryKey(),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  client: text('client').notNull(),
+  kind: text('kind').notNull(),
+  /** What it was about, normalised: an item id or name, a boss, a skill, a task (lib/eventClaimRules claimSubject). */
+  subject: text('subject').notNull(),
+  /** The reporting plugin's own key for it. */
+  clientKey: text('client_key').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull(),
+  /** The other plugin's later report of the same occurrence has been paired with this one. */
+  matched: boolean('matched').notNull().default(false),
+  /** This report repeats the other plugin's earlier one (that row's id): it is kept once, as that one. */
+  dupOf: integer('dup_of'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('plugin_event_claims_lookup_idx').on(t.accountId, t.kind, t.subject, t.at)]);
