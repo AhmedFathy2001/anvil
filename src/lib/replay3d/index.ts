@@ -38,6 +38,7 @@ export { ReplayRenderer, softwareWebgl, webgl2Supported } from './three/ReplayRe
 export { GameCamera } from './three/gameCamera';
 export { clickSpot, freePointer, type ClickHit, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
+export { healthScalesOf, prefetchHealthBars } from './overlays/health';
 export { minimapNames, playersTimeline } from './overlays/players';
 export { pluginTimeline } from './overlays/parse';
 

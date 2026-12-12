@@ -53,6 +53,26 @@ export interface PluginOverlays {
   recorded(key: string): boolean;
 }
 
+/**
+ * Info box images by source, kept across timelines: a live stream builds its overlays again on every
+ * batch, and an image asked for again then must not start loading over (it would show only once it
+ * loaded between two batches).
+ */
+const images = new Map<string, HTMLImageElement>();
+function loadedImage(src: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined') return null;
+  let img = images.get(src);
+  if (!img) {
+    if (images.size >= 400) images.delete(images.keys().next().value!);
+    const made = new Image();
+    // One not served (yet: the streamer's client uploads it only once the site asks) is asked again a little later.
+    made.onerror = () => setTimeout(() => images.get(src) === made && images.delete(src), 5000);
+    made.src = src;
+    images.set(src, (img = made));
+  }
+  return img;
+}
+
 /** For a replay's frames, or null when it recorded no plugin settings. */
 export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginOverlays | null {
   const tl = pluginTimeline(frames);
@@ -177,12 +197,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       if (!decoded.has(key)) {
         pngs ??= infoBoxImages(frames);
         const src = pngs.get(key);
-        let img: HTMLImageElement | null = null;
-        if (src && typeof Image !== 'undefined') {
-          img = new Image();
-          img.src = src;
-        }
-        decoded.set(key, img);
+        decoded.set(key, src ? loadedImage(src) : null);
       }
       const img = decoded.get(key) ?? null;
       return img && img.complete && img.naturalWidth > 0 ? img : null;

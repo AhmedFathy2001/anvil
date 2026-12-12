@@ -887,6 +887,9 @@ export default function Replay3DViewer({
             }
             const hits = newIds('h', lib.hitTypesOf({ ...next, frames: fresh }));
             if (hits.length) await lib.prefetchHitsplats(cache, hits, abort.signal);
+            // Health bars of a scale not shown before: their types and sprites (the join's window may have had none).
+            const scales = newIds('b', lib.healthScalesOf(fresh));
+            if (scales.length) await lib.prefetchHealthBars(cache, fresh, abort.signal);
             if (!seen.has('overheads') && lib.hasOverheads(fresh)) {
               seen.add('overheads');
               await lib.prefetchOverheads(cache, fresh, abort.signal);

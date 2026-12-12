@@ -1006,6 +1006,14 @@ export function awtColour(v: unknown): Argb {
   return m ? argb(255, Math.min(255, +m[1]), Math.min(255, +m[2]), Math.min(255, +m[3])) : WHITE;
 }
 
+/**
+ * An info box image's key: older tapes named it by a Java hash code (a signed int), v2 tapes (Reel) by
+ * the sha256 of its pixels (lower-case hex, the `ibi` reference's own hash).
+ */
+export function isInfoBoxImageKey(k: unknown): k is string {
+  return typeof k === 'string' && (/^-?\d{1,11}$/.test(k) || /^[0-9a-f]{64}$/.test(k));
+}
+
 /** A tick's `ib`: the info boxes shown, at most 30. */
 export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
   if (!Array.isArray(v)) return [];
@@ -1015,7 +1023,7 @@ export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
     if (!Array.isArray(b) || b.length < 4) continue;
     // [name, text, colour, image]; the first recordings also carried a tooltip before the image.
     const image = b[b.length - 1];
-    if (typeof image !== 'string' || !/^-?\d{1,11}$/.test(image)) continue;
+    if (!isInfoBoxImageKey(image)) continue;
     out.push({ name: text(b[0], 80) ?? '', text: typeof b[1] === 'string' ? b[1].slice(0, 40) : '', colour: awtColour(b[2]), image });
   }
   return out;
@@ -1159,7 +1167,7 @@ export function infoBoxImages(frames: readonly (readonly unknown[])[]): Map<stri
     if (!ibi || typeof ibi !== 'object' || Array.isArray(ibi)) continue;
     for (const [k, v] of Object.entries(ibi as Record<string, unknown>)) {
       if (out.size >= MAX_IMAGES) return out;
-      if (out.has(k) || !/^-?\d{1,11}$/.test(k)) continue;
+      if (out.has(k) || !isInfoBoxImageKey(k)) continue;
       const src = imageSrc(v);
       if (src) out.set(k, src);
     }
