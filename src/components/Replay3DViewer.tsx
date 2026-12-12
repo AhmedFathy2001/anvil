@@ -10,7 +10,7 @@ import type { FlatStore, GameCamera, Playback, Replay3D, Replay3DView, ReplayCac
 import type { ReplayAudioHandle } from '@/lib/replay3d/audio';
 import type { HudWorld, MinimapIcon, MinimapImage } from '@/lib/replay3d/hud';
 import { liveLeavesScene } from '@/lib/liveBuffer';
-import { boxOfAspect, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
+import { boxOfAspect, canvasesByTick, clientSize, fitClient, viewportIn, type Rect } from '@/lib/replay3d/clientFrame';
 import { gameViews } from '@/lib/replay3d/gameView';
 
 // The clip maker (camera direction + video export) loads only when asked for.
@@ -531,7 +531,23 @@ export default function Replay3DViewer({
         if (clock.current) clock.current.textContent = `${(ms / 1000).toFixed(1)}s / ${(playback.duration / 1000).toFixed(1)}s`;
         setPlaying((p) => (p === playback.playing() ? p : playback.playing()));
       });
-      playback.onTick((_, ms) => setTickMs(ms));
+      // The client as it was at the shown tick (a window resized mid-recording): the scene's frame and view
+      // follow its canvas, as the interface does (HudOverlay fits each tick's canvas).
+      let canvases = canvasesByTick(replay.frames);
+      let views = gameViews(replay.frames);
+      let framesSeen = replay.frames;
+      playback.onTick((i, ms) => {
+        setTickMs(ms);
+        if (framesSeen !== replay.frames) {
+          framesSeen = replay.frames;
+          canvases = canvasesByTick(replay.frames);
+          views = gameViews(replay.frames);
+        }
+        const c = canvases[i];
+        if (!c) return;
+        const v = viewportIn(c, views[i]);
+        setShape((o) => (o && o.client[0] === c[0] && o.client[1] === c[1] && o.view.x === v.x && o.view.y === v.y && o.view.w === v.w && o.view.h === v.h ? o : { client: c, view: v }));
+      });
       view.renderer.start();
       if (autoplay) playback.play();
       // The HUD's minimap: the scene drawn the client's way once per plane the player stands on (when its
@@ -571,7 +587,6 @@ export default function Replay3DViewer({
         flags = m.destinationsByTick(replay.frames);
       });
       const clickSpots = new Map<string, ReturnType<typeof lib.clickSpot>>();
-      const clientView = viewportIn(client, gameViews(replay.frames)[0]);
       const toWorld = (p: { x: number; z: number }) => (built ? { x: p.x * 128 + built.bounds.baseX * 128, y: -p.z * 128 + built.bounds.baseY * 128 } : null);
       // Who gets a dot: npcs the client marks (not pets and other unclickable ones), players by team cape.
       const npcDot = new Map<number, boolean>();
@@ -637,14 +652,15 @@ export default function Replay3DViewer({
           dots,
           icons: iconsOf(plane),
           flag: flag ? { x: flag.x * 128 + 64, y: flag.y * 128 + 64 } : null,
-          // Turned away from the player's own camera: no cursor, and click crosses where they landed in the world.
           pointerAt: (t: number) => {
             const i = Math.max(0, Math.min(playback.ticks - 1, Math.floor(t)));
             const t0 = playback.tickTime(i);
             const t1 = i + 1 < playback.ticks ? playback.tickTime(i + 1) : playback.duration;
             return playback.pointer(t0 + (t - i) * (t1 - t0));
           },
-          pointer: pointerGate.current?.() === false ? null : cam.free ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.groundHit(o, d), view: clientView }, clickSpots) : playback.pointer(),
+          // Seen from another camera than the player's (turned by the viewer, or none recorded): click crosses where
+          // they landed in the world, the mouse only over the interface (hud/draw.ts shownMouse).
+          pointer: pointerGate.current?.() === false ? null : cam.free || !cam.recorded ? lib.freePointer(playback.pointer(playback.time()), playback.time(), renderer.camera, { eyeAt: recordedPose, hit: (o, d) => renderer.clickHit(o, d), actorAt: (k) => renderer.actors.get(k)?.root.position ?? null, view: (() => { const i = playback.tickAt(playback.time()); return viewportIn(canvases[i] ?? client, views[i]); })() }, clickSpots) : playback.pointer(),
         };
       };
       // A live stream: new ticks are added to the playing replay (lib/liveBuffer has the rules).

@@ -48,7 +48,7 @@ function buildMarks(scene: SceneLike, reel: ReelCamera, lib: HudLib, assets: Ins
       const p = playback.pointer(ms);
       if (!p?.crosses.length) return;
       const v = full ? { x: 0, y: 0, w, h } : clientFrame(w, h, client, cv).view;
-      const seen = freePointer(p, ms, cam, { eyeAt: (t) => reel.eyeAt(t), hit: (o, d) => r.groundHit(o, d), view: cv }, spots);
+      const seen = freePointer(p, ms, cam, { eyeAt: (t) => reel.eyeAt(t), hit: (o, d) => r.clickHit(o, d), actorAt: (k) => r.actors.get(k)?.root.position ?? null, view: cv }, spots);
       if (!seen?.crosses.length) return;
       // Back from the client's view to this frame's, and drawn about as big as the fitted client would show them.
       const k = Math.max(1, Math.min(v.w / cv.w, v.h / cv.h));

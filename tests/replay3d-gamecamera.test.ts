@@ -68,3 +68,70 @@ test('wheel: tiny deltas still zoom a whole step, big ones as sent', () => {
   for (let i = 0; i < 12; i++) d = clampDistance(d * Math.exp(wheelStep(-100) * 0.0015));
   assert.equal(d, MIN_DISTANCE);
 });
+
+/** A stand-in canvas: records the camera's listeners so a test can send it pointer, wheel and key events. */
+function fakeCanvas() {
+  const on = new Map<string, ((e: unknown) => void)[]>();
+  const el = {
+    tabIndex: -1,
+    style: {} as Record<string, string>,
+    clientHeight: 500,
+    addEventListener: (t: string, f: (e: unknown) => void) => on.set(t, [...(on.get(t) ?? []), f]),
+    removeEventListener: () => undefined,
+    focus: () => undefined,
+    setPointerCapture: () => undefined,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  };
+  const send = (t: string, e: Record<string, unknown>) => {
+    for (const f of on.get(t) ?? []) f({ pointerId: 1, pointerType: 'mouse', button: 0, shiftKey: false, preventDefault: () => undefined, ...e });
+  };
+  return { el: el as unknown as HTMLElement, send };
+}
+
+async function steered() {
+  const THREE = await import('three');
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+  camera.position.set(0, 5, 10);
+  const { GameCamera } = await import('../src/lib/replay3d/three/gameCamera.ts');
+  const { el, send } = fakeCanvas();
+  let tookOver = 0;
+  const cam = new GameCamera(camera, new THREE.Vector3(), el, { onTakeOver: () => tookOver++ });
+  cam.recorded = () => ({ position: new THREE.Vector3(0, 5, 10), forward: new THREE.Vector3(0, 0, -1) });
+  return { cam, send, took: () => tookOver };
+}
+
+test('game camera: a click, or a press that barely moves, never takes the camera from the recording', async () => {
+  const { cam, send, took } = await steered();
+  send('pointerdown', { clientX: 100, clientY: 100 });
+  send('pointerup', { clientX: 100, clientY: 100 });
+  assert.equal(cam.free, false);
+  // A focus click with a little wobble (under the threshold), then a right-click.
+  send('pointerdown', { clientX: 100, clientY: 100 });
+  send('pointermove', { clientX: 102, clientY: 101 });
+  send('pointerup', { clientX: 102, clientY: 101 });
+  send('pointerdown', { clientX: 100, clientY: 100, button: 2 });
+  send('pointerup', { clientX: 100, clientY: 100, button: 2 });
+  send('dblclick', { clientX: 100, clientY: 100 });
+  assert.equal(cam.free, false);
+  assert.equal(took(), 0);
+  // Moving past the threshold: now it is the viewer's camera, and it turned.
+  const yaw = cam.yaw;
+  send('pointerdown', { clientX: 100, clientY: 100 });
+  send('pointermove', { clientX: 120, clientY: 100 });
+  assert.equal(cam.free, true);
+  assert.equal(took(), 1);
+  assert.notEqual(cam.yaw, yaw);
+});
+
+test('game camera: the wheel and the arrow keys take the camera at once', async () => {
+  const a = await steered();
+  a.send('wheel', { deltaY: -100, deltaMode: 0 });
+  assert.equal(a.cam.free, true);
+  const b = await steered();
+  b.send('keydown', { key: 'ArrowLeft' });
+  assert.equal(b.cam.free, true);
+  // Other keys do nothing.
+  const c = await steered();
+  c.send('keydown', { key: 'a' });
+  assert.equal(c.cam.free, false);
+});

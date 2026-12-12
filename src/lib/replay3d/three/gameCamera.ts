@@ -20,6 +20,8 @@ export const DEFAULT_VIEW = { yaw: 0, pitch: 0.6, distance: 14 } as const;
 
 /** Radians per dragged CSS pixel, and per second with an arrow key held. */
 const DRAG_TURN = 0.006;
+/** How far (CSS pixels) a press must move before it turns or pans: a click, or a press that barely moves, never takes the camera. */
+export const DRAG_THRESHOLD = 4;
 const KEY_YAW = 1.6;
 const KEY_PITCH = 0.9;
 
@@ -90,6 +92,8 @@ export class GameCamera {
   private readonly keys = new Set<string>();
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private mode: 'turn' | 'pan' | null = null;
+  /** Where the current press began (client pixels), until it has moved past DRAG_THRESHOLD; then null. */
+  private pressAt: { x: number; y: number } | null = null;
   private pinch = 0;
   private lastNow = -1;
   private lastTap = 0;
@@ -177,7 +181,8 @@ export class GameCamera {
 
   private down(e: PointerEvent): void {
     this.el.focus({ preventScroll: true });
-    this.takeOver();
+    // Not yet a take-over: a click (or a focus click) leaves the recorded camera alone. It starts once the press moves.
+    if (this.pointers.size === 0) this.pressAt = { x: e.clientX, y: e.clientY };
     try {
       this.el.setPointerCapture(e.pointerId);
     } catch {
@@ -188,6 +193,7 @@ export class GameCamera {
       if (this.pointers.size === 2) {
         this.mode = null;
         this.pinch = this.spread();
+        this.pressAt = null;
       } else {
         this.mode = 'turn';
         // A second tap soon after the first is a double-tap: pick.
@@ -204,16 +210,28 @@ export class GameCamera {
   private move(e: PointerEvent): void {
     const p = this.pointers.get(e.pointerId);
     if (!p) return;
+    if (this.pointers.size === 2 && e.pointerType === 'touch') {
+      p.x = e.clientX;
+      p.y = e.clientY;
+      const s = this.spread();
+      if (this.pinch > 0 && s > 0 && s !== this.pinch) {
+        this.takeOver();
+        this.distance = clampDistance((this.distance * this.pinch) / s);
+      }
+      this.pinch = s;
+      return;
+    }
+    if (!this.mode) return;
+    // Still within a click's wobble: nothing moves, the camera stays the player's.
+    if (this.pressAt) {
+      if (Math.hypot(e.clientX - this.pressAt.x, e.clientY - this.pressAt.y) < DRAG_THRESHOLD) return;
+      this.pressAt = null;
+      this.takeOver();
+    }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
     p.x = e.clientX;
     p.y = e.clientY;
-    if (this.pointers.size === 2 && e.pointerType === 'touch') {
-      const s = this.spread();
-      if (this.pinch > 0 && s > 0) this.distance = clampDistance((this.distance * this.pinch) / s);
-      this.pinch = s;
-      return;
-    }
     if (this.mode === 'turn') {
       this.yaw -= dx * DRAG_TURN;
       this.pitch = clampPitch(this.pitch + dy * DRAG_TURN);
@@ -228,7 +246,10 @@ export class GameCamera {
   private up(e: PointerEvent): void {
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = 0;
-    if (this.pointers.size === 0) this.mode = null;
+    if (this.pointers.size === 0) {
+      this.mode = null;
+      this.pressAt = null;
+    }
   }
 
   private wheel(e: WheelEvent): void {
