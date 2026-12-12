@@ -36,6 +36,8 @@ import {
   type LooseReplay,
 } from "@/lib/replaySessionRules";
 
+import { clientFrames } from "@/lib/replay3d/gameView";
+
 import { buildPage } from "./build.mts";
 import {
   compareFrame,
@@ -67,6 +69,10 @@ const chunks: LooseReplay[] = JSON.parse(
 const session: { startMs: number } = JSON.parse(
   fs.readFileSync(path.join(dir, "session.json"), "utf8"),
 );
+/** --probe <file>: a JS expression evaluated in the page after each still (window.__rcAt: scene, renderer, ms), its result logged. */
+const probe = opt("--probe")
+  ? fs.readFileSync(opt("--probe")!, "utf8")
+  : null;
 const PAGES = Math.min(2, Math.max(1, Number(opt("--pages") ?? 1)));
 
 // ── the session's ticks ─────────────────────────────────────────────────────────────────────
@@ -167,22 +173,28 @@ interface MvSample {
   my: number;
 }
 const mv: MvSample[] = [];
+// The tick's client frames, either tape format (flat version 2 or the older list of lists): the site's own reader.
+const fine = frames.some((f) =>
+  clientFrames((f[5] as { mv?: unknown } | null)?.mv).some(
+    ({ s }) => s[0] > 2047 || s[1] > 511,
+  ),
+);
 frames.forEach((f, i) => {
-  const ui = f[5] as { mv?: unknown[] } | null;
-  if (!ui || !Array.isArray(ui.mv) || i === 0) return;
-  for (const s of ui.mv as number[][])
-    if (Array.isArray(s) && s.length >= 9)
-      mv.push({
-        epoch: ms(frames[i - 1]) + s[8],
-        yaw: s[0],
-        pitch: s[1],
-        scale: s[2],
-        camX: s[3],
-        camY: s[4],
-        camZ: s[5],
-        mx: s[6],
-        my: s[7],
-      });
+  const ui = f[5] as { mv?: unknown } | null;
+  if (!ui || i === 0) return;
+  for (const { s } of clientFrames(ui.mv))
+    mv.push({
+      epoch: ms(frames[i - 1]) + s[8],
+      // In the client's 2048 a turn (fine recordings send 1/8 units).
+      yaw: fine ? s[0] / 8 : s[0],
+      pitch: fine ? s[1] / 8 : s[1],
+      scale: s[2],
+      camX: s[3],
+      camY: s[4],
+      camZ: s[5],
+      mx: s[6],
+      my: s[7],
+    });
 });
 mv.sort((a, b) => a.epoch - b.epoch);
 const mvNear = (epoch: number, within: number) =>
@@ -413,7 +425,7 @@ interface Page {
     arg: null,
     o: { timeout: number },
   ): Promise<unknown>;
-  evaluate<R, A>(f: (a: A) => R | Promise<R>, arg: A): Promise<R>;
+  evaluate<R, A>(f: ((a: A) => R | Promise<R>) | string, arg: A): Promise<R>;
   waitForTimeout(ms: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -482,13 +494,14 @@ function cameraCheck(c: Capture) {
     if (!best || Math.abs(s.epoch - e) < Math.abs(best.epoch - e)) best = s;
   if (!best) return null;
   const cam = c.side.camera;
-  const turn = cam.yaw > 2047 || best.yaw > 2047 ? 16384 : 2048;
-  let dyaw = (((best.yaw - cam.yaw) % turn) + turn) % turn;
-  if (dyaw > turn / 2) dyaw -= turn;
+  // The sidecar has the client's own angles: fine (16384 a turn) on newer clients.
+  const k = cam.yaw > 2047 || cam.pitch > 511 ? 8 : 1;
+  let dyaw = (((best.yaw - cam.yaw / k) % 2048) + 2048) % 2048;
+  if (dyaw > 1024) dyaw -= 2048;
   return {
     dtMs: Math.round(best.epoch - e),
-    dYaw: (dyaw / turn) * 360,
-    dPitch: best.pitch - cam.pitch,
+    dYaw: (dyaw / 2048) * 360,
+    dPitch: best.pitch - cam.pitch / k,
     dScale: best.scale - cam.scale,
     dPosTiles:
       cam.worldX != null && cam.worldY != null
@@ -512,7 +525,7 @@ async function compareOne(
     .raw()
     .toBuffer();
   const ours = await sharp(oursPng)
-    .resize(W, H, { fit: "fill" })
+    .resize(W, H, { kernel: "lanczos3", fit: "fill" })
     .removeAlpha()
     .ensureAlpha()
     .raw()
@@ -566,6 +579,8 @@ async function worker(k: number) {
     console.log(`[page ${k}] error`, e.message.slice(0, 200)),
   );
   await page.goto(`http://127.0.0.1:${port}/`);
+  if (probe)
+    await page.evaluate("window.__rcKeep = true", null);
   await page.waitForFunction(
     () => (window as unknown as { __rc?: unknown }).__rc,
     null,
@@ -607,12 +622,16 @@ async function worker(k: number) {
     console.log(
       `[page ${k}] window ${i + 1}/${windows.length} (${w.caps.length} frames, ${((w.to - w.from) / 1000).toFixed(0)} s) loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`,
       JSON.stringify(loaded),
+      // The page's JS heap (Chromium), to see a page wear out over many windows.
+      `heap ${await page.evaluate("Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1048576)", null)} MB`,
     );
     for (const c of w.caps) {
       if (done.has(c.side.epochMs)) continue;
       const sceneMs = sceneMsOf(rep, c);
       if (sceneMs == null || sceneMs < 0) continue;
-      const [cw, ch] = c.side.canvas;
+      // --hires: drawn at the capture's own pixel size (the client draws its scene at the screen's
+      // pixels, then the capture is scaled to the canvas), so both go through the same downscale.
+      const [cw, ch] = argv.includes("--hires") ? c.side.image : c.side.canvas;
       const url = await page.evaluate(
         ([W, H, m]) =>
           (
@@ -629,6 +648,11 @@ async function worker(k: number) {
         [cw, ch, sceneMs],
       );
       if (!url) continue;
+      if (probe)
+        console.log(
+          `[probe ${c.side.epochMs}]`,
+          JSON.stringify(await page.evaluate(probe, null)),
+        );
       const png = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
       fs.writeFileSync(path.join(dir, "ours", `${c.side.epochMs}.png`), png);
       results.push(await compareOne(c, png, sceneMs, i));
