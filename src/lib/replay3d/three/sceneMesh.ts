@@ -174,22 +174,22 @@ export function* buildSceneGeometrySteps(
         if (!tile) continue;
         const from = Math.max(0, Math.min(3, tile.minLevel));
         const { world: out, decal } = chunkOf(tx, ty, from);
-        if (tile.tileModel) addTile(out, tile.tileModel, textures, layerOf);
+        if (tile.tileModel) addTile(out, tile.tileModel, textures, layerOf, level);
         const fd = tile.floorDecoration;
-        if (fd && !held(fd.entity, fd, true, from)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0);
+        if (fd && !held(fd.entity, fd, true, from)) addEntity(decal, cache, layerOf, scene, fd.entity, fd, 0, 0, level);
         const wall = tile.wall;
         if (wall) {
-          addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0);
-          addEntity(out, cache, layerOf, scene, wall.entity1, wall, 0, 0);
+          addEntity(out, cache, layerOf, scene, wall.entity0, wall, 0, 0, level);
+          addEntity(out, cache, layerOf, scene, wall.entity1, wall, 0, 0, level);
         }
         const wd = tile.wallDecoration;
         if (wd) {
-          addEntity(out, cache, layerOf, scene, wd.entity0, wd, wd.offsetX, wd.offsetY);
-          addEntity(out, cache, layerOf, scene, wd.entity1, wd, 0, 0);
+          addEntity(out, cache, layerOf, scene, wd.entity0, wd, wd.offsetX, wd.offsetY, level);
+          addEntity(out, cache, layerOf, scene, wd.entity1, wd, 0, 0, level);
         }
         for (const loc of tile.locs) {
           if (loc.startX !== tx || loc.startY !== ty) continue;
-          if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0);
+          if (!held(loc.entity, loc, false, from)) addEntity(out, cache, layerOf, scene, loc.entity, loc, 0, 0, level);
         }
         // A tile with models can take milliseconds (a big loc's model): a map built ahead may stop after any.
         if (fd || wall || wd || tile.locs.length) yield;
@@ -244,16 +244,17 @@ function addEntity(
   sceneLoc: SceneLoc,
   offX: number,
   offY: number,
+  level: number,
 ): void {
   if (!entity) return;
   const textures = cache.textures;
   if (entity instanceof Model) {
-    addModel(out, entity, textures, layerOf, sceneLoc.x + offX, sceneLoc.height, sceneLoc.y + offY, true);
+    addModel(out, entity, textures, layerOf, sceneLoc.x + offX, sceneLoc.height, sceneLoc.y + offY, true, level);
     return;
   }
   if (!(entity instanceof LocEntity)) return;
   const placed = mapLocModel(cache, scene, entity, -1);
-  if (placed) addModel(out, placed.model, textures, layerOf, sceneLoc.x + offX, placed.height, sceneLoc.y + offY, true);
+  if (placed) addModel(out, placed.model, textures, layerOf, sceneLoc.x + offX, placed.height, sceneLoc.y + offY, true, level);
 }
 
 /**
