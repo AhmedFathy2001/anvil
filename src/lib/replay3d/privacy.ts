@@ -42,10 +42,10 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
 
 /**
  * The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here.
- * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); party: whether the player was in a party
+ * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); py: whether the player was in a party
  * (Party's status numbers draw only then; partyOnly turns an older tape's members into it first).
  */
-const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'party']);
+const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'py']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);
@@ -91,9 +91,9 @@ function scrubChat(v: unknown, world: boolean): unknown[] | null {
 
 /**
  * Party members' synced stats (`pm`: names, hitpoints, prayer, spec, vengeance) never leave the server: only
- * whether the player was in a party (`party`), which is all Party's status overlay needs (it draws the
- * player's own numbers in a party). In place, top-level HUD patches only; returns whether anything changed.
- * Older Reel builds sent `pm`; newer ones send `party` themselves.
+ * whether the player was in a party (`py`: 1 or 0, as newer Reel builds send it themselves), which is all Party's
+ * status overlay needs (it draws the player's own numbers in a party). In place, top-level HUD patches only;
+ * returns whether anything changed.
  */
 export function partyOnly(frames: unknown[]): boolean {
   let changed = false;
@@ -102,7 +102,7 @@ export function partyOnly(frames: unknown[]): boolean {
     const u = f[5];
     if (!u || typeof u !== 'object' || Array.isArray(u) || !('pm' in u)) continue;
     const d = u as Record<string, unknown>;
-    d.party = Array.isArray(d.pm) && d.pm.length > 0;
+    if (!('py' in d)) d.py = Array.isArray(d.pm) && d.pm.length > 0 ? 1 : 0;
     delete d.pm;
     changed = true;
   }

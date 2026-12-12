@@ -96,7 +96,7 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
   assert.deepEqual(d.w12, [], 'closed for viewers');
   assert.deepEqual(d.w149, [1]);
   assert.deepEqual([d.vb, d.tk], [[4702, 1], 100], 'the varbits and tick the overlays read are kept');
-  assert.equal(d.party, true, 'only whether in a party');
+  assert.equal(d.py, 1, 'only whether in a party');
   assert.ok(!('pm' in d) && !served.includes('Bob'), 'no party member reaches a viewer');
   assert.deepEqual(d.wo, [149]);
   assert.deepEqual(d.side, [[149, [1]]]);
@@ -157,11 +157,14 @@ test('party members never leave the server: recordings, live and old tapes keep 
   assert.equal(scrubPrivate(frames, false).changed, true);
   const out = JSON.stringify(frames);
   for (const leak of ['Zezima', 'Lynx Titan', '"pm"', '61', '43']) assert.ok(!out.includes(leak), leak);
-  assert.deepEqual(frames.map((f) => ((f as unknown[])[5] as Record<string, unknown>).party), [true, false, undefined]);
+  assert.deepEqual(frames.map((f) => ((f as unknown[])[5] as Record<string, unknown>).py), [1, 0, undefined]);
   const old: unknown[] = [[0, 0, [], [], [], { pm: members }]];
   assert.equal(partyOnly(old), true);
   assert.ok(!JSON.stringify(old).includes('Zezima'));
   const live: unknown[] = [[0, 0, [], [], [], { pm: members, tk: 1 }]];
   sanitizeLive(live, new Set(), false);
-  assert.deepEqual((live[0] as unknown[])[5], { party: true, tk: 1 });
+  assert.deepEqual((live[0] as unknown[])[5], { py: 1, tk: 1 });
+  const both: unknown[] = [[0, 0, [], [], [], { py: 0, pm: members }]];
+  sanitizeLive(both, new Set(), false);
+  assert.deepEqual((both[0] as unknown[])[5], { py: 0 }, "Reel's own flag kept, a stray pm still stripped");
 });

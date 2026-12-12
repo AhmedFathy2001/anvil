@@ -255,7 +255,7 @@ test('party status: settings, colours, lines and places', () => {
 
 test("party status: the player's own values carried from the tick they change on", () => {
   const f = (ui: unknown) => [0, 0, [], [], 0, ui, 0];
-  const tl = partyStatusTimeline([f({ party: true }), f({ orbs: [89, 89, 91, 99, 100, 100] }), f({}), f({ orbs: [70, 89, 90, 99, 100, 100] })]);
+  const tl = partyStatusTimeline([f({ py: 1 }), f({ orbs: [89, 89, 91, 99, 100, 100] }), f({}), f({ orbs: [70, 89, 90, 99, 100, 100] })]);
   assert.equal(tl[0], null);
   assert.equal(tl[1]?.hp, 89);
   assert.equal(tl[2]?.prayer, 91);
@@ -266,9 +266,11 @@ test('party status: nothing out of a party (no party members recorded, or none l
   const f = (ui: unknown) => [0, 0, [], [], 0, ui, 0];
   const orbs = { orbs: [108, 108, 90, 99, 100, 100] };
   // Out of a party, or a tape that can't tell (no party flag): nothing.
-  assert.deepEqual(partyStatusTimeline([f({ ...orbs, party: false }), f({}), f(orbs)]), [null, null, null]);
+  assert.deepEqual(partyStatusTimeline([f({ ...orbs, py: 0 }), f({}), f(orbs)]), [null, null, null]);
+  assert.deepEqual(partyStatusTimeline([f({ ...orbs, pm: [] })]), [null], 'an older tape: no members, no party');
+  assert.equal(partyStatusTimeline([f({ ...orbs, pm: [['Bob', 50, 99, 40, 99, 100, 0]] })])[0]?.hp, 108, 'an older tape in a party');
   assert.deepEqual(partyStatusTimeline([f(orbs), f({})]), [null, null]);
-  const left = partyStatusTimeline([f({ ...orbs, party: true }), f({ party: false })]);
+  const left = partyStatusTimeline([f({ ...orbs, py: 1 }), f({ py: 0 })]);
   assert.equal(left[0]?.hp, 108);
   assert.equal(left[1], null, 'the party left');
 });

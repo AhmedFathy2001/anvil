@@ -6,8 +6,9 @@
  * on, so with them on the recording player's own numbers show.
  *
  * Only the recording player is drawn (their own values: the orbs), and only while in a party: PartyStatusOverlay
- * draws nothing out of one. The tape's `party` says whether the player was in one (the server turns older tapes'
- * members list into it: lib/replay3d/privacy partyOnly); a tape without it can't tell, so nothing is drawn.
+ * draws nothing out of one. The tape's `py` (1 or 0, on change) says whether the player was in one; an older
+ * tape's members list (`pm`, non-empty: in one) counts too, though the server turns it into `py` before serving
+ * (lib/replay3d/privacy partyOnly). A tape with neither can't tell, so nothing is drawn.
  */
 import { framePatch, parseOrbs } from '../../hud/state';
 import { shadowText } from './draw';
@@ -77,12 +78,13 @@ export function partyStatusTimeline(frames: readonly TapeFrame[]): (PartyStatusT
   let o: PartyStatusTick | null = null;
   let inParty = false;
   return frames.map((f) => {
-    const p = framePatch(f) as { orbs?: unknown; party?: unknown } | undefined;
+    const p = framePatch(f) as { orbs?: unknown; py?: unknown; pm?: unknown } | undefined;
     if (p && 'orbs' in p) {
       const v = parseOrbs(p.orbs);
       if (v) o = { hp: v.hp, maxHp: v.maxHp, prayer: v.prayer, run: v.run, spec: v.spec };
     }
-    if (p && 'party' in p) inParty = p.party === true || p.party === 1;
+    if (p && 'py' in p) inParty = p.py === 1 || p.py === true;
+    else if (p && 'pm' in p) inParty = Array.isArray(p.pm) && p.pm.length > 0;
     return inParty ? o : null;
   });
 }
