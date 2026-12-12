@@ -14,7 +14,7 @@ import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } fro
 
 export { SoundBank, AUDIO_IDX } from './bank';
 export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
-export { armAudioUnlock, audioState, DEFAULT_MIX, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
+export { armAudioUnlock, audioState, DEFAULT_MIX, laneLevel, EFFECT_SPEED_MAX, EFFECT_SPEED_MIN, ReplayAudio, sharedAudioContext, subscribeAudioState, unlockAudio, type AudioClock, type AudioMix } from './engine';
 export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth';
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
@@ -59,7 +59,7 @@ export function startReplayAudio(
   const engine = new ReplayAudio(sound, bank, clock).attach();
   const apply = (p: SoundPrefs) => {
     sound.heard = resolveHeard(p, ownerHeard);
-    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, music: p.music });
+    engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, area: p.area, music: p.music, effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
   };
   apply(getSoundPrefs());
   const unsub = subscribeSoundPrefs(apply);

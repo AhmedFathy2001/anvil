@@ -27,6 +27,8 @@ import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, d
 import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
 import { mixPlan, type VoiceClip } from './voice';
+import { mixRecordedVoiceInto, trackBus, type RecordedVoiceSource } from '@/lib/voice/studioMix';
+import type { TrackKind, TrackSettings } from '@/lib/voice/voiceRules';
 
 type Stage = { canvas: HTMLCanvasElement | null; blur?: HTMLCanvasElement };
 
@@ -300,15 +302,29 @@ async function mixVoiceInto(ctx: BaseAudioContext, v: VoiceTrack, outputMs: numb
 }
 
 /**
- * The export's soundtrack over `outputMs`, as stereo PCM: the voice clips and the game's sound
- * (effects and music, gameAudio.ts) in one mix. Null when there's nothing to hear.
+ * The export's soundtrack over `outputMs`, as stereo PCM: the voice clips, the game's sound (effects,
+ * area sounds and music, gameAudio.ts) and the recorded voice tracks (mic, PC audio, lib/voice/studioMix),
+ * mixed only here. `tracks`: the studio's per-track settings; each track then has its own bus (volume,
+ * mute, silenced stretches). Null when there's nothing to hear.
  */
-export async function mixAudio(parts: { voice?: VoiceTrack; game?: GameMix }, outputMs: number): Promise<EncodeAudio | null> {
-  if (typeof OfflineAudioContext === 'undefined' || (!parts.voice && !parts.game)) return null;
+export async function mixAudio(parts: { voice?: VoiceTrack; game?: GameMix; recorded?: ReadonlyMap<number, RecordedVoiceSource>; tracks?: TrackSettings }, outputMs: number): Promise<EncodeAudio | null> {
+  if (typeof OfflineAudioContext === 'undefined' || (!parts.voice && !parts.game && !parts.recorded?.size)) return null;
   const ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((outputMs / 1000) * MIX_RATE)), MIX_RATE);
   let any = false;
   if (parts.voice && (await mixVoiceInto(ctx, parts.voice, outputMs))) any = true;
-  if (parts.game && (await mixGameInto(ctx, parts.game, outputMs))) any = true;
+  // Per-track buses when the studio set any, or when recorded voice comes in (it always has its own).
+  const busOf = (k: TrackKind, fallback: number) => trackBus(ctx, parts.tracks?.[k] ?? { volume: fallback, muted: false, ranges: [] }, outputMs);
+  const lanes = parts.game?.lanes;
+  const perTrack = !!parts.tracks || !!parts.recorded?.size;
+  const gameDest = perTrack
+    ? { effects: busOf('effects', lanes?.effects ?? 1), area: busOf('area', lanes?.area ?? lanes?.effects ?? 1), music: busOf('music', lanes?.music ?? 0.6) }
+    : undefined;
+  if (parts.game && (await mixGameInto(ctx, parts.game, outputMs, gameDest))) any = true;
+  if (parts.recorded?.size) {
+    const dest = { mic: busOf('mic', 1), pc: busOf('pc', 1) };
+    const segments = parts.game?.segments ?? [];
+    if (segments.length && (await mixRecordedVoiceInto(ctx, segments, parts.recorded, dest, outputMs))) any = true;
+  }
   if (!any) return null;
   const out = await ctx.startRendering();
   return { sampleRate: out.sampleRate, channels: [out.getChannelData(0), out.getChannelData(1)] };
@@ -319,6 +335,10 @@ export interface StudioExport {
   voice?: VoiceTrack;
   /** The game's sound effects and music, per replay (segments are the job's). */
   game?: Omit<GameMix, 'segments'>;
+  /** Each replay's recorded voice tracks (lib/voice/studioMix). */
+  recorded?: ReadonlyMap<number, RecordedVoiceSource>;
+  /** The studio's per-track settings (saved with the sequence). */
+  tracks?: TrackSettings;
   aspect: Aspect;
   quality: Quality;
   signal?: AbortSignal;
@@ -338,7 +358,10 @@ export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
   // Exactly the timeline's length: enough frames to cover it, the last one shown only for what is left,
   // and the sound mixed to the same length.
   const frames = Math.max(1, Math.ceil((composer.length * fps) / 1000 - 1e-6));
-  const audio = await mixAudio({ voice: o.voice, game: o.game ? { ...o.game, segments: o.job.segments } : undefined }, composer.length);
+  const audio = await mixAudio(
+    { voice: o.voice, game: o.game ? { ...o.game, segments: o.job.segments } : { sources: new Map(), lanes: { effects: 1, music: 0.6, musicOn: false }, segments: o.job.segments }, recorded: o.recorded, tracks: o.tracks },
+    composer.length,
+  );
   return encodeFrames({
     audio: audio ?? undefined,
     canvas,

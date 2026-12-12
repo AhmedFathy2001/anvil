@@ -9,6 +9,8 @@ import type { Branding } from '@/lib/replay3d/overlay';
 import type { VoiceTrack } from '@/lib/studio/compose';
 import type { GameAudioSource, GameLanes } from '@/lib/studio/gameAudio';
 import { fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
+import { loadRecordedVoice } from '@/lib/voice/studioVoice';
+import type { TrackSettings } from '@/lib/voice/voiceRules';
 
 import { formatClock } from './clock';
 import { Icon } from './icons';
@@ -27,6 +29,8 @@ export interface RenderJob {
   mouse?: boolean;
   /** The game's sound effects and music, at these lane volumes (the export only). */
   game?: GameLanes;
+  /** Per-track settings (volume, mute, silenced stretches), saved with the sequence; absent: the lanes as set. */
+  audio?: TrackSettings;
 }
 
 type Phase =
@@ -125,12 +129,14 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
       try {
         // The game's sound: every replay's effects and tracks fetched first (they load behind the picture).
         const game = new Map<number, GameAudioSource>();
-        if (job.game && (job.game.effects > 0 || (job.game.musicOn && job.game.music > 0))) {
+        if (job.game && (job.audio || job.game.effects > 0 || (job.game.area ?? 0) > 0 || (job.game.musicOn && job.game.music > 0))) {
           await Promise.all(list.map((s) => s.audio?.ready));
           for (const [rid, s] of scenes) if (s.audio) game.set(rid, { sound: s.audio.sound, bank: s.audio.bank });
         }
+        // Each replay's recorded voice (mic, PC audio), when it was cut from a session with its audio.
+        const recorded = await loadRecordedVoice(scenes);
         if (gone) return;
-        const clip = await exportStudio({ job: composeJob, voice: job.voice, game: job.game && game.size ? { sources: game, lanes: job.game } : undefined, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
+        const clip = await exportStudio({ job: composeJob, voice: job.voice, game: job.game && game.size ? { sources: game, lanes: job.game } : undefined, recorded, tracks: job.audio, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
         if (gone) return;
         const url = URL.createObjectURL(clip.blob);
         const file = `${job.name}.${clip.container}`;

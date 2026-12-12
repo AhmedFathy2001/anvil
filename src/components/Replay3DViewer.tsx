@@ -4,6 +4,7 @@ import { lazy, Suspense, type CSSProperties, useCallback, useEffect, useRef, use
 
 import HudOverlay from '@/components/replay3d/HudOverlay';
 import SoundControls from '@/components/replay3d/SoundControls';
+import ClipVoice from '@/components/voice/ClipVoice';
 import Switch from '@/components/Switch';
 import { clanFetch } from '@/lib/clanFetch';
 import type { FlatStore, GameCamera, Playback, Replay3D, Replay3DView, ReplayCache } from '@/lib/replay3d';
@@ -918,6 +919,7 @@ export default function Replay3DViewer({
             </div>
             <span ref={clock} className="w-24 text-right text-xs tabular-nums text-white/60" />
             {scene?.audio && <SoundControls heardDefault={scene.audio.ownerHeard} />}
+            {scene && !fixture && !src && !data && <ClipVoice clipId={id} scene={scene} />}
           </div>
         )}
         {scene && (

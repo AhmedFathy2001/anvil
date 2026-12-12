@@ -27,6 +27,9 @@ import { GainRelay } from '../src/lib/push/gain.ts';
 import { RelayHub, relayKey } from '../src/lib/push/relay.ts';
 import { internalSecret, ticketKey, verifyTicket, type PushScope } from '../src/lib/push/ticket.ts';
 import { parseAsk, runAsk, TUNNEL_BODY_MAX } from '../src/lib/push/tunnel.ts';
+import { VoiceHub } from '../src/lib/push/voice.ts';
+import { VOICE_SOCKET_MAX_MS, verifyVoiceTicket, voiceTicketKey } from '../src/lib/push/voiceTicket.ts';
+import { VOICE_FRAME_MAX_BYTES } from '../src/lib/push/voiceWire.ts';
 import { edgeClientIp } from '../src/lib/clientIp.ts';
 
 const PATH = '/api/plugin/push/ws';
@@ -42,6 +45,7 @@ if (!dbUrl || !secret) {
   process.exit(1);
 }
 const key = ticketKey(secret);
+const voiceKey = voiceTicketKey(secret);
 const site = (process.env.SITE_INTERNAL_URL || 'http://anvil-site:3000').replace(/\/$/, '');
 const siteSecret = internalSecret(secret);
 
@@ -129,6 +133,9 @@ const hub = new ViewHub({ fetchView, minGapMs: Number(process.env.PUSH_MIN_GAP_M
 const relay = new RelayHub(relayKey(secret));
 /** Live gains (lib/push/gain): each pick to the rest of the team at once, nothing written. */
 const gains = new GainRelay({ tiles: gainTiles });
+/** Live voice rooms (lib/push/voice): a streamer's mic and PC audio, held back by the stream's delay. */
+const voice = new VoiceHub();
+const voicePump = setInterval(() => voice.pump(), 100);
 
 function log(event: string, fields: Record<string, unknown> = {}) {
   console.log(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
@@ -139,7 +146,9 @@ function log(event: string, fields: Record<string, unknown> = {}) {
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 // Direct plugin sockets carry requests too (lib/push/tunnel): a write's body is bigger than a chat line.
 const wssDirect = new WebSocketServer({ noServer: true, maxPayload: TUNNEL_BODY_MAX + 4096 });
-const allSockets = () => [...wss.clients, ...wssDirect.clients];
+// Voice sockets carry binary audio frames (lib/push/voiceWire), a few KB each.
+const wssVoice = new WebSocketServer({ noServer: true, maxPayload: VOICE_FRAME_MAX_BYTES + 1024 });
+const allSockets = () => [...wss.clients, ...wssDirect.clients, ...wssVoice.clients];
 /** Requests made for sockets, all at once and per socket; past either the plugin is told to use HTTP. */
 const TUNNEL_MAX = 256;
 const TUNNEL_PER_SOCKET = 8;
@@ -158,7 +167,7 @@ const server = http.createServer((req, res) => {
   if (req.url === '/healthz') {
     // 503 while draining or stopping: Caddy's active check takes this slot out before its SIGTERM.
     res.writeHead(stopping || existsSync(DRAIN_FILE) ? 503 : 200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, db: listening }));
+    res.end(JSON.stringify({ ok: true, clients: hub.size, overlays: hub.watching, relay: relay.size, gains: gains.size, voice: voice.size, voiceBytes: voice.bytes, db: listening }));
     return;
   }
   res.writeHead(404).end();
@@ -171,6 +180,12 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   const url = new URL(req.url ?? '/', 'http://push');
+  // A live voice socket (a browser: its ticket in the address, under its own key).
+  const voiceTicket = url.searchParams.get('voice');
+  if (url.pathname === PATH && voiceTicket != null) {
+    acceptVoice(req, socket, head, voiceTicket);
+    return;
+  }
   // A plugin that lets this server fetch its ticket (acceptDirect): its Authorization is its token.
   const directPath = req.headers['x-anvil-ticket-path'];
   if (url.pathname === PATH && typeof directPath === 'string') {
@@ -523,6 +538,75 @@ async function acceptOverlay(req: http.IncomingMessage, socket: Duplex, head: Bu
   });
 }
 
+// ── Live voice ───────────────────────────────────────────────────────────────────────────────────
+//
+// The site decides who may send to and hear a stream's voice (api/voice/live/ticket for its streamer,
+// api/live/<key>/voice for a viewer, both under the stream's own rules) and signs a short ticket; this
+// only checks it. Listening sockets are capped per address like overlays. A socket lives at most
+// VOICE_SOCKET_MAX_MS, then reconnects with a fresh ticket, so a stream that turned private or a
+// streamer whose voice staff switched off stops being heard soon even without the NOTIFY.
+
+const VOICE_LISTENERS_PER_IP = 8;
+const VOICE_SOCKETS_MAX = 20_000;
+const voiceByIp = new Map<string, number>();
+
+function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ticket: string) {
+  socket.on('error', () => socket.destroy());
+  const scope = verifyVoiceTicket(ticket, voiceKey, Date.now());
+  if (!scope) {
+    socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  const ip = clientIp(req);
+  const mine = voiceByIp.get(ip) ?? 0;
+  if (wssVoice.clients.size >= VOICE_SOCKETS_MAX || (scope.role === 'listen' && mine >= VOICE_LISTENERS_PER_IP)) {
+    socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+    return;
+  }
+  voiceByIp.set(ip, mine + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const n = (voiceByIp.get(ip) ?? 1) - 1;
+    if (n <= 0) voiceByIp.delete(ip);
+    else voiceByIp.set(ip, n);
+  };
+  socket.once('close', release);
+  wssVoice.handleUpgrade(req, socket, head, (ws) => {
+    alive.add(ws);
+    ws.on('pong', () => alive.add(ws));
+    ws.on('error', () => ws.terminate());
+    const expiry = setTimeout(() => ws.close(4001, 'reconnect'), VOICE_SOCKET_MAX_MS);
+    let leave: (() => void) | null = null;
+    if (scope.role === 'send') {
+      leave = voice.addSender(scope.streamId, scope.delayMs, { close: (code, why) => ws.close(code, why) });
+      ws.on('message', (data, isBinary) => {
+        const ok = isBinary ? voice.receive(scope.streamId, toBytes(data)) : voice.receive(scope.streamId, String(data));
+        // Dropped quietly: a clock far off or a burst after a stall loses a frame, never the socket.
+        if (!ok && !isBinary) log('push.voice-dropped', { stream: scope.streamId });
+      });
+      ws.send(JSON.stringify({ t: 'hello', delayMs: scope.delayMs }));
+    } else {
+      const send = (m: Uint8Array | string) => ws.readyState === ws.OPEN && ws.bufferedAmount < SEND_BUFFER_MAX && ws.send(m);
+      leave = voice.addListener(scope.streamId, scope.delayMs, { send, pc: scope.pc });
+      if (!leave) ws.close(4004, 'full');
+      ws.on('message', () => ws.close(1003, 'listen only'));
+    }
+    ws.on('close', () => {
+      clearTimeout(expiry);
+      leave?.();
+      release();
+    });
+  });
+}
+
+function toBytes(data: unknown): Uint8Array {
+  if (Buffer.isBuffer(data)) return data;
+  if (Array.isArray(data)) return Buffer.concat(data as Buffer[]);
+  return new Uint8Array(data as ArrayBuffer);
+}
+
 function ticketExpiry(ticket: string): number {
   try {
     return JSON.parse(Buffer.from(ticket.split('.')[0], 'base64url').toString('utf8')).x;
@@ -553,6 +637,16 @@ async function listen(): Promise<void> {
   const client = new pg.Client({ connectionString: dbUrl });
   client.on('notification', (n) => {
     if (!n.payload) return;
+    // Staff switched a streamer's live voice off (lib/voice/voiceStore staffBlockVoice).
+    if (n.payload.startsWith('{"k":"voice-off"')) {
+      try {
+        const s = JSON.parse(n.payload).s;
+        if (Array.isArray(s)) for (const id of s) if (Number.isInteger(id)) voice.closeRoom(id);
+      } catch {
+        // Not ours to read.
+      }
+      return;
+    }
     // Staff's relay switch (lib/chatRelay setRelayOn).
     if (n.payload.startsWith('{"k":"relay"')) {
       relay.enabled = n.payload.includes('"on":true');
@@ -655,6 +749,7 @@ function shutdown(spreadMs: number) {
     if (tunnelling > 0 && Date.now() < exitBy && spreadMs) return void setTimeout(finish, 250);
     for (const ws of allSockets()) ws.close(4001, 'reconnect');
     clearInterval(heartbeat);
+    clearInterval(voicePump);
     server.close();
     const client = db;
     db = null;

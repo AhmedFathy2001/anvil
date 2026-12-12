@@ -19,6 +19,10 @@ import type { BufferChunk } from '@/lib/studio/sessionBuffer';
 import { SessionLoader } from '@/lib/studio/sessionLoader';
 import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
 
+import TrackMixer from '@/components/voice/TrackMixer';
+import { useRecordedVoice } from '@/components/voice/useVoice';
+import { useDialog } from '@/components/Confirm';
+
 import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
 import MomentFinder, { type FoundStretch } from './MomentFinder';
@@ -894,6 +898,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             ))}
           </div>
           <SoundControls heardDefault={ownerHeard} />
+          <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />
           <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
             <span className="px-2 text-[11px] text-text-dim">
@@ -1094,4 +1099,20 @@ function Timeline({
       <span aria-hidden className="absolute bottom-0.5 right-1.5 text-[10px] tabular-nums text-text-dim">{sessionClock(dur)}</span>
     </div>
   );
+}
+
+/**
+ * The session's voice (lib/voice): its mic and PC audio tracks played with the picture, and the
+ * track mixer. Kept apart from the player so the player's own work stays untouched.
+ */
+function SessionVoice({ sessionId, startMs, clock, scene, speed }: { sessionId: number; startMs: number; clock: Clock; scene: () => ViewerScene | null; speed: () => number }) {
+  const { confirm } = useDialog();
+  const voice = useRecordedVoice({ sessionId }, { tapeMs: () => startMs + clock.get(), playing: () => !!scene()?.playback.playing(), speed });
+  if (!voice.tracks.length) return <TrackMixer voice={[]} />;
+  const remove = async () => {
+    if (!(await confirm({ title: 'Delete the voice of this recording?', body: 'Its mic and PC audio go for good. The replay stays.', confirmLabel: 'Delete', tone: 'danger' }))) return;
+    await fetch(`/api/replays/sessions/${sessionId}/voice`, { method: 'DELETE' }).catch(() => null);
+    voice.reload();
+  };
+  return <TrackMixer voice={voice.tracks} onDeleteVoice={() => void remove()} />;
 }

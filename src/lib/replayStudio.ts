@@ -112,7 +112,7 @@ export interface SavedSequence extends SequenceDraft {
 export const SEQUENCES_MAX = 50;
 
 function toSaved(r: typeof replaySequences.$inferSelect): SavedSequence | null {
-  const p = parseSequence({ title: r.title, aspect: r.aspect, segments: r.segments });
+  const p = parseSequence({ title: r.title, aspect: r.aspect, segments: r.segments, audio: r.audio });
   return p.ok ? { ...p.draft, id: r.id, updatedAt: r.updatedAt.toISOString() } : null;
 }
 
@@ -131,7 +131,7 @@ export async function saveSequence(userId: number, id: number | null, input: unk
   const wanted = [...new Set(draft.segments.map((s) => s.replayId))];
   const own = await ownReplayIds(userId, wanted);
   if (wanted.some((r) => !own.has(r))) return { ok: false, status: 400, error: 'A sequence can only use your own replays' };
-  const values = { title: draft.title, aspect: draft.aspect, segments: draft.segments, updatedAt: new Date() };
+  const values = { title: draft.title, aspect: draft.aspect, segments: draft.segments, audio: draft.audio ?? {}, updatedAt: new Date() };
   if (id == null) {
     const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(replaySequences).where(eq(replaySequences.userId, userId));
     if (n >= SEQUENCES_MAX) return { ok: false, status: 409, error: `You can keep ${SEQUENCES_MAX} sequences. Delete one first.` };

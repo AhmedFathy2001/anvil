@@ -9,7 +9,8 @@
  *   - Music (when switched on) plays at its own pace over each segment, from where the segment's
  *     first moment puts it in the track, changing track where the replay did. It never slows down
  *     with the picture.
- *   - Per-lane volumes (effects, music) scale it; the recorded volume settings still apply under them.
+ *   - Per-lane volumes (effects, area sounds, music) scale it, or each lane's own bus when the studio
+ *     set per-track settings; the recorded volume settings still apply under them.
  *
  * planGameAudio is pure (tests); mixGameInto renders a plan into an OfflineAudioContext (client).
  */
@@ -28,6 +29,8 @@ const MUSIC_EDGE_S = 0.25;
 export interface GameLanes {
   /** 0..1.5 */
   effects: number;
+  /** Area (ambient) sounds' own lane; absent: as the effects. */
+  area?: number;
   music: number;
   /** Put the music in the video at all. */
   musicOn: boolean;
@@ -144,22 +147,29 @@ export interface GameMix {
   lanes: GameLanes;
 }
 
-/** Lays a job's game sound into `ctx` (an OfflineAudioContext). Resolves to whether anything was added. */
-export async function mixGameInto(ctx: BaseAudioContext, game: GameMix, outputMs: number): Promise<boolean> {
+/**
+ * Lays a job's game sound into `ctx` (an OfflineAudioContext). Resolves to whether anything was added.
+ * `dest`: each lane's own bus (the studio's per-track settings, lib/voice/studioMix trackBus); the
+ * lanes then carry no level of their own. Without it, the lane volumes apply and all goes to the output.
+ */
+export async function mixGameInto(ctx: BaseAudioContext, game: GameMix, outputMs: number, dest?: { effects: AudioNode; area: AudioNode; music: AudioNode }): Promise<boolean> {
   const sounds = new Map([...game.sources].map(([id, s]) => [id, s.sound] as const));
   const plan = planGameAudio(game.segments, sounds, outputMs, game.lanes, (rid, cue) => {
     const pcm = game.sources.get(rid)?.bank.effect(cue.id);
     return pcm ? loopEffect(pcm, cue.loops).length / pcm.rate : null;
   });
   const fx = ctx.createGain();
-  fx.gain.value = game.lanes.effects;
-  fx.connect(ctx.destination);
+  fx.gain.value = dest ? 1 : game.lanes.effects;
+  fx.connect(dest?.effects ?? ctx.destination);
+  const area = ctx.createGain();
+  area.gain.value = dest ? 1 : (game.lanes.area ?? game.lanes.effects);
+  area.connect(dest?.area ?? ctx.destination);
   const mus = ctx.createGain();
-  mus.gain.value = game.lanes.music;
-  mus.connect(ctx.destination);
+  mus.gain.value = dest ? 1 : game.lanes.music;
+  mus.connect(dest?.music ?? ctx.destination);
   let any = false;
   const buffers = new Map<string, AudioBuffer | null>();
-  if (game.lanes.effects > 0)
+  if (dest || game.lanes.effects > 0 || (game.lanes.area ?? 0) > 0)
     for (const e of plan.effects) {
       const key = `${e.replayId}:${e.cue.id}:${e.cue.loops}`;
       if (!buffers.has(key)) {
@@ -179,12 +189,12 @@ export async function mixGameInto(ctx: BaseAudioContext, game: GameMix, outputMs
       src.playbackRate.value = e.rate;
       const g = ctx.createGain();
       g.gain.value = e.gain;
-      src.connect(g).connect(fx);
+      src.connect(g).connect(e.cue.area ? area : fx);
       src.start(e.when, e.offset);
       if (e.stop > e.when) src.stop(e.stop);
       any = true;
     }
-  if (game.lanes.musicOn && game.lanes.music > 0) {
+  if (game.lanes.musicOn && (dest || game.lanes.music > 0)) {
     const tracks = new Map<string, AudioBuffer | null>();
     for (const m of plan.music) {
       const key = `${m.replayId}:${m.track}`;

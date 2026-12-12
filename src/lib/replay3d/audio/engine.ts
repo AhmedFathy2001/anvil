@@ -37,12 +37,20 @@ export interface AudioMix {
   /** 0..1 */
   master: number;
   muted: boolean;
-  /** Lane volumes, 0..1.5. */
+  /** Lane volumes, 0..1.5: sound effects, area (ambient) sounds, music. Each lane is its own track. */
   effects: number;
+  area: number;
   music: number;
+  /** Each lane's own mute (its volume kept for when it comes back). */
+  effectsMuted: boolean;
+  areaMuted: boolean;
+  musicMuted: boolean;
 }
 
-export const DEFAULT_MIX: AudioMix = { master: 0.8, muted: false, effects: 1, music: 0.6 };
+export const DEFAULT_MIX: AudioMix = { master: 0.8, muted: false, effects: 1, area: 1, music: 0.6, effectsMuted: false, areaMuted: false, musicMuted: false };
+
+/** A lane's level with its mute. */
+export const laneLevel = (m: AudioMix, lane: 'effects' | 'area' | 'music'): number => (m[`${lane}Muted`] ? 0 : m[lane]);
 
 /** Sound effects are scheduled this far ahead of the clock (replay ms at 1x). */
 const LOOKAHEAD_MS = 250;
@@ -91,6 +99,8 @@ export class ReplayAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private fxBus: GainNode | null = null;
+  /** Area (ambient) sounds: their own lane, so they can be balanced apart from the effects. */
+  private areaBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private voices: Voice[] = [];
   private next = 0;
@@ -130,8 +140,9 @@ export class ReplayAudio {
     const wasSilent = this.silent();
     this.mix = { ...this.mix, ...m };
     if (this.master) this.master.gain.value = this.mix.muted ? 0 : this.mix.master;
-    if (this.fxBus) this.fxBus.gain.value = this.mix.effects;
-    if (this.musicBus) this.musicBus.gain.value = this.mix.music;
+    if (this.fxBus) this.fxBus.gain.value = laneLevel(this.mix, 'effects');
+    if (this.areaBus) this.areaBus.gain.value = laneLevel(this.mix, 'area');
+    if (this.musicBus) this.musicBus.gain.value = laneLevel(this.mix, 'music');
     if (wasSilent && !this.silent()) this.resync = true;
   }
 
@@ -157,10 +168,13 @@ export class ReplayAudio {
     this.master.gain.value = this.mix.muted ? 0 : this.mix.master;
     this.master.connect(ctx.destination);
     this.fxBus = ctx.createGain();
-    this.fxBus.gain.value = this.mix.effects;
+    this.fxBus.gain.value = laneLevel(this.mix, 'effects');
     this.fxBus.connect(this.master);
+    this.areaBus = ctx.createGain();
+    this.areaBus.gain.value = laneLevel(this.mix, 'area');
+    this.areaBus.connect(this.master);
     this.musicBus = ctx.createGain();
-    this.musicBus.gain.value = this.mix.music;
+    this.musicBus.gain.value = laneLevel(this.mix, 'music');
     this.musicBus.connect(this.master);
     return ctx;
   }
@@ -255,7 +269,7 @@ export class ReplayAudio {
 
   private startVoice(cue: SoundCue, when: number, offsetS: number, speed: number, index: number): void {
     const ctx = this.ctx;
-    if (!ctx || !this.fxBus) return;
+    if (!ctx || !this.fxBus || !this.areaBus) return;
     // The client drops an area sound the player is out of range of when it starts.
     if (cue.area && areaFalloff(cue.area, meAt(this.sound, cue.at)) <= 0) return;
     const buf = this.bufferFor(cue);
@@ -265,7 +279,7 @@ export class ReplayAudio {
     src.playbackRate.value = speed;
     const gain = ctx.createGain();
     gain.gain.value = this.cueGain(cue, Math.max(cue.at, this.lastMs));
-    src.connect(gain).connect(this.fxBus);
+    src.connect(gain).connect(cue.area ? this.areaBus : this.fxBus);
     src.start(when, offsetS);
     const voice: Voice = { cue, src, gain, when, end: when + (buf.duration - offsetS) / speed, index };
     src.onended = () => {

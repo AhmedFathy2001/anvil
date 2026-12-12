@@ -6714,6 +6714,8 @@ export const replaySequences = pgTable(
     title: text('title').notNull().default(''),
     aspect: text('aspect').notNull().default('16:9'),
     segments: jsonb('segments').notNull().default([]),
+    /** Per-track sound settings: volume, mute and silenced stretches per track (lib/voice/voiceRules readTrackSettings, drizzle/0360). */
+    audio: jsonb('audio').notNull().default({}),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -6830,6 +6832,100 @@ export const replayStreamViewers = pgTable(
     seenAt: timestamp('seen_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.streamId, t.viewer] })],
+);
+
+/**
+ * A recorded audio track (lib/voice, drizzle/0360): one source (the streamer's mic, their PC audio)
+ * from one run of the voice page, kept as segment objects in the private bucket. Never pre-mixed:
+ * each source stays its own track so a clip can be balanced later. Belongs to a recorded session
+ * (deleted with it) or, once a stretch is cut, to that clip (its segments copied). A track left with
+ * neither is swept with its objects (lib/voice/voiceStore purgeVoice).
+ */
+export const replayAudioTracks = pgTable(
+  'replay_audio_tracks',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: integer('session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
+    clipId: integer('clip_id').references(() => clips.id, { onDelete: 'set null' }),
+    /** 'mic' | 'pc' (lib/voice/voiceRules VOICE_TRACK_KINDS); more kinds may come. */
+    kind: text('kind').notNull(),
+    label: text('label').notNull(),
+    /** 'opus/webm' as recorded. */
+    codec: text('codec').notNull(),
+    channels: integer('channels').notNull().default(1),
+    /** Tape time (epoch ms) it covers, from its segments. */
+    firstMs: bigint('first_ms', { mode: 'number' }),
+    lastMs: bigint('last_ms', { mode: 'number' }),
+    bytes: integer('bytes').notNull().default(0),
+    segments: integer('segments').notNull().default(0),
+    /** Silenced stretches, tape ms: [[from, to], ...] (the streamer muted it live). */
+    mutes: jsonb('mutes').notNull().default([]),
+    /** Staff muted it after a report: never served to anyone but staff. */
+    staffMutedAt: timestamp('staff_muted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_audio_tracks_session_idx').on(t.sessionId), index('replay_audio_tracks_clip_idx').on(t.clipId), index('replay_audio_tracks_user_idx').on(t.userId)],
+);
+
+/** One stored piece of a track: a self-contained Opus/WebM object of a few minutes, and the clock it was placed by. */
+export const replayAudioSegments = pgTable(
+  'replay_audio_segments',
+  {
+    trackId: integer('track_id').notNull().references(() => replayAudioTracks.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    /** Tape time of its first and last sample (epoch ms). */
+    fromMs: bigint('from_ms', { mode: 'number' }).notNull(),
+    toMs: bigint('to_ms', { mode: 'number' }).notNull(),
+    bytes: integer('bytes').notNull(),
+    /** Object key in the private bucket. */
+    objectKey: text('object_key').notNull(),
+    /** The page's clock samples while it recorded: [[performance ms, epoch ms], ...] (lib/voice/voiceRules). */
+    clock: jsonb('clock').notNull().default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.trackId, t.seq] }), index('replay_audio_segments_span_idx').on(t.trackId, t.fromMs)],
+);
+
+/** A person's voice choices (lib/voice): the one-time PC audio warning, their PC switch, the public mute, staff's block. */
+export const replayVoicePrefs = pgTable('replay_voice_prefs', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  /** They read and accepted the PC audio warning (once, on any device). */
+  pcAckAt: timestamp('pc_ack_at', { withTimezone: true }),
+  /** Their PC audio switch as they last left it. */
+  pcOn: boolean('pc_on').notNull().default(false),
+  /** Keep PC audio off public streams and off replays others watch. */
+  mutePcPublic: boolean('mute_pc_public').notNull().default(true),
+  /** Staff turned their live voice off (a report): the voice page can't go live until lifted. */
+  staffBlockedAt: timestamp('staff_blocked_at', { withTimezone: true }),
+  staffBlockedBy: integer('staff_blocked_by').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** A viewer's report of what they heard: a recorded track, or a live stream's voice (lib/voice/voiceStore). */
+export const replayAudioReports = pgTable(
+  'replay_audio_reports',
+  {
+    id: serial('id').primaryKey(),
+    reporterId: integer('reporter_id').references(() => users.id, { onDelete: 'set null' }),
+    /** Whose voice it is. */
+    ownerId: integer('owner_id').references(() => users.id, { onDelete: 'cascade' }),
+    trackId: integer('track_id').references(() => replayAudioTracks.id, { onDelete: 'set null' }),
+    streamId: integer('stream_id').references(() => replayStreams.id, { onDelete: 'set null' }),
+    /** The track's kind as reported ('mic' | 'pc'). */
+    kind: text('kind').notNull(),
+    /** Tape time it was heard at (epoch ms), when known. */
+    atMs: bigint('at_ms', { mode: 'number' }),
+    reason: text('reason').notNull(),
+    note: text('note'),
+    /** 'muted' | 'deleted' | 'blocked' | 'dismissed' once handled. */
+    outcome: text('outcome'),
+    handledBy: integer('handled_by').references(() => users.id, { onDelete: 'set null' }),
+    handledAt: timestamp('handled_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('replay_audio_reports_open_idx').on(t.handledAt, t.createdAt)],
 );
 
 /**

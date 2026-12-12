@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'r
 import Input from '@/components/Input';
 import { clanFetch } from '@/lib/clanFetch';
 import { sessionLength } from '@/lib/replaySessionRules';
-import { MAX_SEGMENTS, MAX_SOURCES, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
+import { MAX_SEGMENTS, MAX_SOURCES, sourcesOf, type AspectId, type Segment, type SequenceDraft } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
 import { Icon } from './icons';
@@ -34,6 +34,7 @@ interface SavedSeq {
   title: string;
   aspect: AspectId;
   segments: Segment[];
+  audio?: SequenceDraft['audio'];
   updatedAt: string;
 }
 
@@ -157,7 +158,7 @@ export default function MediaPanel(p: {
   const save = async () => {
     setMsg(null);
     setBusy(true);
-    const body = JSON.stringify({ title: draft.title, aspect: draft.aspect, segments: draft.segments });
+    const body = JSON.stringify({ title: draft.title, aspect: draft.aspect, segments: draft.segments, audio: draft.audio });
     const r = await clanFetch(draft.savedId ? `/api/replays/sequences/${draft.savedId}` : '/api/replays/sequences', { method: draft.savedId ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => null);
     const j = (await r?.json().catch(() => null)) as { sequence?: SavedSeq; error?: string } | null;
     setBusy(false);
@@ -180,7 +181,7 @@ export default function MediaPanel(p: {
   };
 
   const open = (s: SavedSeq) => {
-    setDraft({ title: s.title, aspect: s.aspect, segments: s.segments, savedId: s.id });
+    setDraft({ title: s.title, aspect: s.aspect, segments: s.segments, ...(s.audio ? { audio: s.audio } : {}), savedId: s.id });
     setSavedKey(JSON.stringify({ t: s.title, a: s.aspect, s: s.segments }));
   };
 
