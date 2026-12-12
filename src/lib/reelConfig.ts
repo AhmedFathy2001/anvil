@@ -22,6 +22,8 @@ export interface ReelConfig {
   liveWithRec: boolean;
   /** The moment kinds the person clips (lib/clipRules CLIP_KINDS): Reel only reports, the site decides. */
   kinds: string[];
+  /** Live is public: Reel leaves clan, friends chat and GIM lines out of it unless the player turns them on in Reel. */
+  livePublic: boolean;
 }
 
 export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
@@ -35,5 +37,6 @@ export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
     raids: on && clips.raids,
     liveWithRec: on && clips.liveWithRec,
     kinds: on ? [...clips.kinds] : [],
+    livePublic: clips.liveVis === 'public',
   };
 }
