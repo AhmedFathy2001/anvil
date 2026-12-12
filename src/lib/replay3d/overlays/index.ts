@@ -10,12 +10,14 @@ import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
 import { playersTimeline } from './players';
 import { builtInPacks, hubTimeline, packTilesOn, type PackTile, type TilePacks } from './hub';
+import { groundEntriesByTick, type GroundItemType } from './groundItems';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
 export { HealthBars, opponentAt, prefetchHealthBars } from './health';
 export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
+export { groundEntriesByTick, groundItemLabel, groundItemsSettings, stackSize } from './groundItems';
 export { drawInfoBoxes, infoBoxPanelSize, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, type PanelOverlay } from './panels';
 
 export interface PluginOverlays {
@@ -46,6 +48,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let players: ReturnType<typeof playersTimeline> | null = null;
   let pngs: Map<string, string> | null = null;
   let hubTl: ReturnType<typeof hubTimeline> | null = null;
+  let items: ReturnType<typeof groundEntriesByTick> | null = null;
   // Tile Packs' built-in packs, fetched the first time a tick shows any; the tiles on, per settings seen.
   let builtIn: Record<string, { name: string; tiles: PackTile[] }> | null = null;
   let packsAsked = false;
@@ -100,7 +103,8 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
         (j) => tl[clamp(j)].settings.hub.ttt?.multiple ?? false,
       );
       const hubFrame = { ...hubTl[k], packs: packs(hs.packs) };
-      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame };
+      if (!items && tl[k].settings.items) items = groundEntriesByTick(frames);
+      return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame, items: items?.[k] ?? null };
     },
     lastBar(key, i) {
       for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {
@@ -136,11 +140,35 @@ export function cursorStyleAt(o: PluginOverlays | null, i: number): CursorStyle 
   return o ? o.at(i).settings.cursor : null;
 }
 
-/** Cache lookups the painter needs, each kept once. */
-export function overlayTypes(cache: ReplayCache): Pick<OverlayWorld, 'npc' | 'loc'> {
+/** RuneLite's ItemComposition.getHaPrice: the price times HIGH_ALCHEMY_MULTIPLIER (0.6), whole gp. */
+const HIGH_ALCHEMY = 0.6;
+
+/**
+ * Cache lookups the painter needs, each kept once. `prices` are Grand Exchange prices by item id (the
+ * recording's, else the site's), read when an item is first looked up.
+ */
+export function overlayTypes(cache: ReplayCache, prices: ReadonlyMap<number, number> = new Map()): Pick<OverlayWorld, 'npc' | 'loc' | 'obj'> {
   const npcs = new Map<number, NpcInfo | null>();
   const locs = new Map<number, { sizeX: number; sizeY: number } | null>();
+  const objs = new Map<number, GroundItemType | null>();
   return {
+    obj(id) {
+      if (!objs.has(id)) {
+        try {
+          const o = cache.objTypes.load(id);
+          // A note shows as the item it is a note of (ItemComposition after the client's genCert).
+          const base = o.noteTemplate >= 0 && o.note >= 0 ? cache.objTypes.load(o.note) : o;
+          const itemId = base === o ? id : o.note;
+          objs.set(id, { itemId, name: base.name, ha: Math.trunc(base.price * HIGH_ALCHEMY), ge: 0, tradeable: base.stockmarket === true });
+        } catch {
+          // Its config not fetched yet: asked again next frame.
+          return null;
+        }
+      }
+      const t = objs.get(id);
+      // The price as it is now (the site's may come after the item was first looked up).
+      return t ? { ...t, ge: prices.get(t.itemId) ?? 0 } : null;
+    },
     npc(id) {
       if (!npcs.has(id)) {
         try {

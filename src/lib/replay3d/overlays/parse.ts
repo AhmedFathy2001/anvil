@@ -8,6 +8,7 @@
  * and number is checked and capped. Pure.
  */
 
+import { groundItemsSettings, type GroundItemsSettings } from './groundItems';
 import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 import { imageSrc } from '../imageRefs';
@@ -171,6 +172,8 @@ export interface PluginSettings {
   players: PlayerIndicators | null;
   /** Plugin Hub plugins (hub.ts): Target True Tile, Better NPC Highlight, CoX Vanguards, Tile Packs. */
   hub: HubSettings;
+  /** Ground Items (group "grounditems"; its defaults when the recording doesn't carry the group). */
+  items: GroundItemsSettings | null;
 }
 
 /** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
@@ -352,6 +355,7 @@ export const NO_PLUGINS: PluginSettings = {
   interact: null,
   players: null,
   hub: { ttt: null, bnh: null, vanguards: null, packs: null },
+  items: null,
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -675,6 +679,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     interact: interactHighlight(m),
     players: playerIndicators(m),
     hub: parseHubSettings(m),
+    items: groundItemsSettings(m),
   };
 }
 

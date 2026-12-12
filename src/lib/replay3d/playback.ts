@@ -32,7 +32,7 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
@@ -59,6 +59,7 @@ import { infoBoxFallback } from './overlays/infoBoxFallback';
 import { renderItemIcon } from './hud/itemIcon';
 import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
+import { groundItemIds, recordedPrices } from './overlays/groundItems';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
@@ -329,7 +330,44 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
   let plugins = pluginOverlays(replay.frames as unknown[][]);
-  let pluginTypes = plugins ? overlayTypes(cache) : null;
+  // Ground Items' Grand Exchange prices: the recording's, then the site's for the items it lacks
+  // (unnoted ids; untradeable ones have none).
+  const groundPrices = recordedPrices(replay.frames as unknown[][]);
+  const askPrices = () => {
+    if (typeof fetch === 'undefined' || typeof window === 'undefined') return;
+    const want = groundItemIds(replay.frames as unknown[][]).flatMap((id) => {
+      try {
+        const o = cache.objTypes.load(id);
+        return [o.noteTemplate >= 0 && o.note >= 0 ? o.note : id];
+      } catch {
+        return [id];
+      }
+    });
+    const ids = [...new Set(want)].filter((id) => !groundPrices.has(id));
+    if (!ids.length) return;
+    void fetch(`/api/gear/prices?ids=${ids.join(',')}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { prices?: Record<string, unknown> } | null) => {
+        for (const [k, v] of Object.entries(j?.prices ?? {})) if (!groundPrices.has(Number(k)) && typeof v === 'number') groundPrices.set(Number(k), v);
+      })
+      .catch(() => undefined);
+  };
+  if (plugins) askPrices();
+  let pluginTypes = plugins ? overlayTypes(cache, groundPrices) : null;
+  // Ground Items' pile heights (the tallest loc each tile's items lie on), per map built.
+  const piles = new Map<string, number>();
+  let pilesOf: unknown = null;
+  const pileHeight: OverlayWorld['pileHeight'] = (x, y, p) => {
+    const built = renderer.builtScene;
+    if (!built) return 0;
+    if (pilesOf !== built) {
+      piles.clear();
+      pilesOf = built;
+    }
+    const k = `${x},${y},${p}`;
+    if (!piles.has(k)) piles.set(k, tileObjectHeight(cache, built, x, y, p));
+    return piles.get(k)!;
+  };
   let pluginsOn = true;
   // Player Indicators' friends chat rank and clan title icons (prefetchPlayerIndicators fetched them).
   const ranks = new RankIcons(cache, (id) => art.sprite(id));
@@ -1076,7 +1114,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins.at(tick),
       tl.planes[tick] ?? view.plane,
       list,
-      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon },
+      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
       plugins.frame(tick),
     );
   };
@@ -1536,7 +1574,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       shots = shotsOf();
       hits = hitsOf();
       plugins = pluginOverlays(replay.frames as unknown[][]);
-      pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
+      pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache, groundPrices)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();
