@@ -11,6 +11,7 @@
  *        "Wave 'The Final Challenge' (Hard Mode) complete!Duration: 5:01Theatre of Blood completion time: 18:11. …"
  *   ToA  "Challenge complete: Path of Het. Duration: 0:47. Total: 17:04"
  *        "Challenge complete: The Wardens. Duration: 8:50Tombs of Amascut: Expert Mode challenge completion time: …"
+ *   TFA  "Challenge complete: Bork. Duration: 3:01.20. Total: 5:25.20. Personal best: 2:36.60"
  *
  * CoX's Great Olm has no line: its time is the clear's less the last floor's.
  *
@@ -63,6 +64,17 @@ export const RAID_ROOMS: Partial<Record<RaidId, RaidRoom[]>> = {
     { id: 'het', label: 'Het (puzzle)', match: ['het'] },
     { id: 'akkha', label: 'Akkha', match: ['akkha'] },
     { id: 'wardens', label: 'The Wardens', match: ['warden'] },
+  ],
+  // Five a run: the Guardian first, Ocellus last, one of each door pair between.
+  tfa: [
+    { id: 'guardian', label: 'Archive Guardian', match: ['archive guardian'] },
+    { id: 'ezekiel', label: 'Ezekiel', match: ['ezekiel'] },
+    { id: 'bork', label: 'Bork', match: ['bork'] },
+    { id: 'moia', label: 'Moia', match: ['moia'] },
+    { id: 'dreadnoth', label: 'Dreadnoth', match: ['dreadnoth'] },
+    { id: 'dagonhai', label: "The Dagon'hai", match: ['dagon'] },
+    { id: 'xarth', label: 'Xarth', match: ['xarth'] },
+    { id: 'ocellus', label: 'Ocellus', match: ['ocellus'] },
   ],
 };
 
