@@ -601,7 +601,7 @@ read can confirm a drop. It is the colour around the numbers.
 
 ### Anvil Reel (a second plugin)
 
-**`POST /api/reel/status { obs, bufferSec? }`** (Reel tokens): where the person's OBS stands, one of `notRunning`, `noWebsocket`, `badPassword`, `noBuffer`, `badFolder`, `ready` (lib/reelObs), on each change and once a minute. The /reel/obs setup page ticks its steps from it; a report over 2 minutes old means Reel isn't running.
+**`POST /api/reel/status { obs, bufferSec? }`** (Reel tokens): where the person's OBS stands, one of `unreachable`, `badPassword`, `noBuffer`, `badFolder`, `ready` (lib/reelObs), on each change and once a minute. The /reel/obs setup page ticks its steps from it; a report over 2 minutes old means Reel isn't running.
 
 Anvil Reel is a separate RuneLite plugin for replays, live and OBS clips. It shares nothing with the
 Anvil plugin: it signs in on its own and sends its own headers (`X-Anvil-Reel-Version` and no

@@ -8,17 +8,17 @@ const at = (status: string, ago = 0, bufferSec: number | null = 30) => ({ status
 
 test('each state ticks the steps before it, points at its own, and leaves the rest', () => {
   const v = obsView(at('badPassword'), 1_000_000);
-  assert.deepEqual(v.steps.map((s) => s.state), ['done', 'done', 'now', 'todo', 'todo']);
-  assert.match(v.steps[2].fix!, /Show Connect Info/);
+  assert.deepEqual(v.steps.map((s) => s.state), ['done', 'now', 'todo', 'todo']);
+  assert.match(v.steps[1].fix!, /Show Connect Info/);
   assert.equal(v.steps.filter((s) => s.fix).length, 1, 'only the step to do now says what to fix');
-  assert.equal(v.line, v.steps[2].fix);
+  assert.equal(v.line, v.steps[1].fix);
 });
 
 test('every state maps: the first is all to do, ready is all done with the buffer length', () => {
   for (const s of OBS_STATES) assert.ok(isObsState(s));
-  assert.deepEqual(obsView(at('notRunning'), 1_000_000).steps.map((s) => s.state), ['now', 'todo', 'todo', 'todo', 'todo']);
-  assert.match(obsView(at('notRunning'), 1_000_000).line, /OBS isn’t open/);
-  assert.match(obsView(at('noWebsocket'), 1_000_000).line, /Tools, WebSocket Server Settings/);
+  assert.deepEqual(obsView(at('unreachable'), 1_000_000).steps.map((s) => s.state), ['now', 'todo', 'todo', 'todo']);
+  assert.equal(obsView(at('unreachable'), 1_000_000).line, 'Can’t reach OBS: open OBS, then turn on Tools, WebSocket Server Settings, Enable (port 4455).');
+  assert.equal(isObsState('notRunning'), false, 'the old split states are gone');
   assert.match(obsView(at('noBuffer'), 1_000_000).line, /Replay buffer is off/);
   assert.match(obsView(at('badFolder'), 1_000_000).line, /folder Reel can’t use/);
   const ready = obsView(at('ready'), 1_000_000);

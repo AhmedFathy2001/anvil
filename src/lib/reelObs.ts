@@ -3,7 +3,7 @@
 // up to there.
 
 /** What Reel last found. In order: each one means every step before it is done. */
-export const OBS_STATES = ['notRunning', 'noWebsocket', 'badPassword', 'noBuffer', 'badFolder', 'ready'] as const;
+export const OBS_STATES = ['unreachable', 'badPassword', 'noBuffer', 'badFolder', 'ready'] as const;
 export type ObsState = (typeof OBS_STATES)[number];
 export const isObsState = (v: unknown): v is ObsState => typeof v === 'string' && (OBS_STATES as readonly string[]).includes(v);
 
@@ -11,8 +11,7 @@ export const isObsState = (v: unknown): v is ObsState => typeof v === 'string' &
 export const OBS_STATUS_TTL_MS = 2 * 60_000;
 
 export const OBS_STEPS = [
-  { id: 'open', title: 'Open OBS', fix: 'OBS isn’t open. Start OBS Studio on this computer.' },
-  { id: 'websocket', title: 'Turn on the WebSocket server', fix: 'WebSocket server is off. In OBS: Tools, WebSocket Server Settings, tick Enable WebSocket server. Keep the port at 4455.' },
+  { id: 'reach', title: 'Open OBS with its WebSocket server on', fix: 'Can’t reach OBS: open OBS, then turn on Tools, WebSocket Server Settings, Enable (port 4455).' },
   { id: 'password', title: 'Give Reel the password', fix: 'Wrong password. In OBS’s WebSocket Server Settings press Show Connect Info, copy the password and paste it into Reel’s panel.' },
   { id: 'buffer', title: 'Turn on the replay buffer', fix: 'Replay buffer is off. Press Let Reel set it up in Reel’s panel, or in OBS: Settings, Output, Replay Buffer, then Start Replay Buffer.' },
   { id: 'folder', title: 'Save clips to a folder of their own', fix: 'OBS is recording to a folder Reel can’t use, such as a whole drive or your home folder. In OBS: Settings, Output, Recording Path, pick a folder like Videos/OBS.' },
@@ -20,7 +19,7 @@ export const OBS_STEPS = [
 export type ObsStepId = (typeof OBS_STEPS)[number]['id'];
 
 /** The state each step clears: its step is done once Reel is past it. */
-const BLOCKS: Record<ObsStepId, ObsState> = { open: 'notRunning', websocket: 'noWebsocket', password: 'badPassword', buffer: 'noBuffer', folder: 'badFolder' };
+const BLOCKS: Record<ObsStepId, ObsState> = { reach: 'unreachable', password: 'badPassword', buffer: 'noBuffer', folder: 'badFolder' };
 
 export type StepState = 'done' | 'now' | 'todo' | 'unknown';
 

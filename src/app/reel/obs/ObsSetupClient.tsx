@@ -50,7 +50,7 @@ export default function ObsSetupClient({ initial }: { initial: ObsView }) {
         })}
       </ol>
       <p className="text-[12.5px] text-text-muted">
-        Last, press Save a test clip in Reel&rsquo;s panel. It saves a clip and shows where OBS put it.
+        Last, press Save a test clip in Reel&rsquo;s panel. It saves your whole buffer{view.bufferSec ? ` (${view.bufferSec} s)` : ''} and shows where OBS put it.
       </p>
     </div>
   );
