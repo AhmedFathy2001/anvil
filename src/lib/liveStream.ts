@@ -159,10 +159,12 @@ export async function streamByKey(key: string): Promise<StreamRow | null> {
 }
 
 /**
- * A PUBLIC stream by its streamer's name, the readable address /live/<name> (lib/liveViewerRules
- * livePath): their character's name (iron-tavi), or the slug of a creator space they own. Only a
- * public stream answers here, never a clan or link one (those are found by their key alone); the
- * newest still running or just ended (it may be playing out its delay). Null when none.
+ * A PUBLIC stream by its streamer's character name, the readable address /live/<name>
+ * (lib/liveViewerRules livePath). One namespace only: a character name, and only a verified character
+ * the streamer holds (accounts.rsn_normalized is unique, so a name is one character, never a clan's or
+ * a space's slug that someone else could pick). Only a public stream answers here, never a clan or link
+ * one (those are found by their key alone); that character's newest still running or just ended (it may
+ * be playing out its delay). Null when none.
  */
 export async function streamByName(name: string, now = Date.now()): Promise<StreamRow | null> {
   const rsnKey = name.replace(/-/g, ' ').trim().toLowerCase().replace(/[\s_]+/g, ' ');
@@ -172,15 +174,14 @@ export async function streamByName(name: string, now = Date.now()): Promise<Stre
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
-    // clan-scope: global -- a streamer's own public streams, by their name.
+    // clan-scope: global -- a streamer's own public streams, by their verified character's name.
     .where(
       and(
         eq(replayStreams.visibility, 'public'),
         gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS - 10 * 60_000)),
-        or(
-          eq(accounts.rsnNormalized, rsnKey),
-          sql`exists (select 1 from clan_staff o join clans c on c.id = o.clan_id where o.user_id = ${replayStreams.userId} and o.role = 'owner' and c.kind = 'creator' and c.slug = ${name})`,
-        ),
+        eq(accounts.rsnNormalized, rsnKey),
+        isNotNull(accounts.verifiedAt),
+        eq(users.playerId, accounts.playerId),
       ),
     )
     .orderBy(desc(replayStreams.startedAt))

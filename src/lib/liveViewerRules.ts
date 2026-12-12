@@ -81,6 +81,11 @@ export interface ClipParty {
   clippedBy: number | null;
   visibility: ClipVisibility | null;
   removed: boolean;
+  /**
+   * Its streamer is banned or erased, or the clip was hidden (by them or their clan's staff): only the
+   * streamer still sees it, as a live stream whose owner is hidden (lib/liveStreamRules canWatch).
+   */
+  ownerHidden?: boolean;
 }
 
 export interface ClipViewerFacts {
@@ -113,6 +118,7 @@ const NONE: ClipRights = { watch: false, edit: false, remove: false, clipper: fa
 export function clipRights(c: ClipParty, v: ClipViewerFacts): ClipRights {
   if (c.removed) return NONE;
   const owner = v.userId != null && v.userId === c.ownerId;
+  if (c.ownerHidden && !owner) return NONE;
   const mod = !owner && v.userId != null && isModRole(v.modRole);
   const clipper = v.userId != null && c.clippedBy === v.userId && !owner;
   const edit = owner || mod;
@@ -185,7 +191,7 @@ export function nameSlug(name: string): string {
     .slice(0, 32);
 }
 
-/** A name part of an address: what nameSlug makes (a character name, or a creator space's slug). */
+/** A name part of an address: what nameSlug makes of a character name. */
 export const isNameRef = (v: string): boolean => /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(v);
 
 /** The game's own form of a name from its address: iron-tavi back to "iron tavi" (lib/auth normalizeRsn compares). */

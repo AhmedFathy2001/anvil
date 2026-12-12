@@ -3,7 +3,9 @@ import { gzipSync } from 'node:zlib';
 import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanStaff, clans, clipReplays, clips, replayStreams, users } from '@/db/schema';
+import { alias } from 'drizzle-orm/pg-core';
+
+import { accounts, clanStaff, clans, clipReplays, clips, players, replayStreams, users } from '@/db/schema';
 import { parseClipMoments } from '@/lib/clipRules';
 import { REPLAY_MAX_BYTES } from '@/lib/clipReplay';
 import { streamWindow, type StreamRow } from '@/lib/liveStream';
@@ -170,7 +172,11 @@ export interface LiveClipRow {
   rsn: string;
   clipperName: string | null;
   ticks: number | null;
+  /** Its streamer banned or erased, or the clip hidden by them or their clan (lib/liveViewerRules ClipParty). */
+  ownerHidden: boolean;
 }
+
+const streamer = alias(users, 'streamer');
 
 /**
  * A clip by its code, with its streamer's character and the clipper's name. Null when there is none.
@@ -193,16 +199,25 @@ export async function clipByCode(code: string): Promise<LiveClipRow | null> {
       rsn: accounts.rsn,
       clipperName: users.displayName,
       ticks: clipReplays.ticks,
+      pBanned: players.banned,
+      uBanned: streamer.banned,
+      erasedAt: accounts.erasedAt,
+      hiddenAt: clips.hiddenAt,
+      clanHiddenAt: clips.clanHiddenAt,
     })
     .from(clips)
     .innerJoin(accounts, eq(accounts.id, clips.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(streamer, eq(streamer.id, clips.userId))
     .innerJoin(clipReplays, eq(clipReplays.clipId, clips.id))
     .leftJoin(users, eq(users.id, clips.clippedBy))
     // clan-scope: global -- one clip by its unguessable code; who may see it is clipRights.
     .where(and(eq(clips.shareCode, code), isPublicCode(code) ? eq(clips.visibility, 'public') : undefined))
     .limit(1);
   if (!r) return null;
-  return { ...r, removed: r.removedAt != null, code, clipperName: r.clipperName ?? null };
+  const { pBanned, uBanned, erasedAt, hiddenAt, clanHiddenAt, ...row } = r;
+  const ownerHidden = !!pBanned || !!uBanned || erasedAt != null || hiddenAt != null || clanHiddenAt != null;
+  return { ...row, removed: r.removedAt != null, code, clipperName: r.clipperName ?? null, ownerHidden };
 }
 
 /** The clip's id by its row id (for /api/replays/:id), the same fields; null when it is not a stream clip. */
@@ -223,7 +238,7 @@ export async function rightsFor(c: LiveClipRow, viewerId: number | null, code: s
   const needInsider = visibility === 'clan' && c.clanId != null && viewerId != null;
   const inClan = needInsider ? await insider(c.clanId!).catch(() => false) : false;
   const viaCode = code != null && code === c.code && codeUnlocks(code, visibility);
-  return clipRights({ ownerId: c.ownerId, clippedBy: c.clippedBy, visibility, removed: c.removed }, { userId: viewerId, modRole, insider: inClan, viaCode });
+  return clipRights({ ownerId: c.ownerId, clippedBy: c.clippedBy, visibility, removed: c.removed, ownerHidden: c.ownerHidden }, { userId: viewerId, modRole, insider: inClan, viaCode });
 }
 
 /** A stream clip's name: its own title, else its moment's words ("Live, 41:12"). */

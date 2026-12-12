@@ -253,8 +253,11 @@ test('public stream: readable /live/<name>, short readable clip links; a short c
   }
   const [acct] = await db.select({ rsn: s.accounts.rsn }).from(s.accounts).where(eq(s.accounts.id, pub.accountId));
   const slug = acct.rsn.toLowerCase();
-  // By name: the public stream; the link stream's streamer by name: nothing.
+  // An unverified character answers to no name; verified, its public stream does.
+  assert.equal(await live.streamByName(slug), null);
+  await db.update(s.accounts).set({ verifiedAt: new Date().toISOString() }).where(eq(s.accounts.id, pub.accountId));
   assert.equal((await live.streamByName(slug))?.key, pubKey);
+  // The link stream's streamer by name: nothing.
   const [linkAcct] = await db.select({ rsn: s.accounts.rsn }).from(s.accounts).where(eq(s.accounts.id, streamer.accountId));
   assert.equal(await live.streamByName(linkAcct.rsn.toLowerCase()), null);
 
@@ -278,4 +281,51 @@ test('public stream: readable /live/<name>, short readable clip links; a short c
   assert.equal(await lc.clipByCode('zzzzzz'), null);
   const short = await call(null, (r) => C.GET(r, P({ code: 'zzzzzz' })), '/api/clips/code/x', {}, '10.2.0.3');
   assert.equal(short.status, 404);
+});
+
+test('names are one namespace: a creator space named after a streamer never takes their /live/<name>', async () => {
+  const victim = await person({ liveVis: 'public', liveDelay: 0 });
+  const squatter = await person({ liveVis: 'public', liveDelay: 0 });
+  for (const p of [victim, squatter]) await db.update(s.accounts).set({ verifiedAt: new Date().toISOString() }).where(eq(s.accounts.id, p.accountId));
+  const [va] = await db.select({ rsn: s.accounts.rsn }).from(s.accounts).where(eq(s.accounts.id, victim.accountId));
+  const name = va.rsn.toLowerCase();
+  const [space] = await db.insert(s.clans).values({ slug: name, name: 'Squat', kind: 'creator', plan: 'creator_free' }).returning();
+  await db.insert(s.clanStaff).values({ clanId: space.id, userId: squatter.userId, role: 'owner' });
+  const keys: Record<string, string> = {};
+  // The victim streams first, the squatter after: newest-wins across names would hand the squatter the link.
+  for (const [who, p] of [['victim', victim], ['squatter', squatter]] as const) {
+    const t0 = Date.now() - 30_000;
+    const r = await live.storeLiveBatch({ startMs: t0, seq: 0, end: false, key: true }, p.userId, p.accountId, null, gz([tick(t0, { inv: [] })]));
+    assert.ok(r.ok);
+    if (r.ok) keys[who] = r.key;
+  }
+  assert.equal((await live.streamByName(name))?.key, keys.victim);
+  // A character held by someone else (the account not the streamer's own player) answers to nobody.
+  const [sa] = await db.select({ playerId: s.accounts.playerId }).from(s.accounts).where(eq(s.accounts.id, squatter.accountId));
+  await db.update(s.accounts).set({ playerId: sa.playerId }).where(eq(s.accounts.id, victim.accountId));
+  assert.equal(await live.streamByName(name), null);
+});
+
+test('a banned or hidden streamer: their clips open for nobody else, by code or by id', async () => {
+  const lc = await import('../src/lib/liveClips.ts');
+  const st = (await live.streamByKey(key))!;
+  const made = await lc.clipFromStream(st, viewer.userId, Date.now(), 30);
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const C = await import('../src/app/api/clips/code/[code]/route.ts');
+  const R = await import('../src/app/api/replays/[id]/route.ts');
+  const open = async (uid: number | null, ip: string) => [
+    (await call(uid, (r) => C.GET(r, P({ code: made.clip.code })), '/api/clips/code/x', {}, ip)).status,
+    (await call(uid, (r) => R.GET(r, P({ id: String(made.clip.id) })), `/api/replays/${made.clip.id}`, {}, ip)).status,
+  ];
+  assert.deepEqual(await open(viewer.userId, '10.3.0.1'), [200, 200]);
+  await db.update(s.clips).set({ hiddenAt: new Date() }).where(eq(s.clips.id, made.clip.id));
+  assert.deepEqual(await open(viewer.userId, '10.3.0.2'), [404, 404]);
+  assert.deepEqual(await open(mod.userId, '10.3.0.3'), [404, 404]);
+  assert.deepEqual(await open(streamer.userId, '10.3.0.4'), [200, 200]);
+  await db.update(s.clips).set({ hiddenAt: null }).where(eq(s.clips.id, made.clip.id));
+  await db.update(s.players).set({ banned: true }).where(eq(s.players.id, streamer.playerId));
+  assert.deepEqual(await open(viewer.userId, '10.3.0.5'), [404, 404]);
+  assert.deepEqual(await open(null, '10.3.0.6'), [404, 404]);
+  await db.update(s.players).set({ banned: false }).where(eq(s.players.id, streamer.playerId));
 });

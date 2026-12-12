@@ -75,6 +75,15 @@ test('clip quota: per person on a stream, per person a day, per stream an hour',
 const party = (o: Partial<Parameters<typeof clipRights>[0]> = {}) => ({ ownerId: 1, clippedBy: 2, visibility: 'public' as const, removed: false, ...o });
 const who = (o: Partial<Parameters<typeof clipRights>[1]> = {}) => ({ userId: null, modRole: null, insider: false, viaCode: false, ...o });
 
+test('clip rights: a hidden or banned streamer\u2019s clip shows to nobody but the streamer', () => {
+  const hidden = party({ ownerHidden: true });
+  assert.equal(clipRights(hidden, who({ userId: 1 })).watch, true);
+  assert.equal(clipRights(hidden, who({ userId: 2 })).watch, false);
+  assert.deepEqual(clipRights(hidden, who({ userId: 3, modRole: 'admin' })), { watch: false, edit: false, remove: false, clipper: false });
+  assert.equal(clipRights(hidden, who()).watch, false);
+  assert.equal(clipRights(party({ ownerHidden: true, visibility: 'link' }), who({ viaCode: true })).watch, false);
+});
+
 test('clip rights: the streamer owns, their mods edit, the clipper watches, others as the stream could be watched', () => {
   const owner = clipRights(party(), who({ userId: 1 }));
   assert.deepEqual(owner, { watch: true, edit: true, remove: true, clipper: false });
