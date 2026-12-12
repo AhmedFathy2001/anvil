@@ -28,10 +28,15 @@ export function reelNotice(accountId: number, orders: Orders): string | null {
 /** A live chat line's body as sent to Reel: one line, no markup, at most this long. */
 export const REEL_CHAT_MAX = 80;
 
+/** No markup at all: tags out, then every lone `<` or `>` (an unclosed "<col=ff0000" would open one in the game's chat box). One line, capped. */
+export function plainChat(s: string, max: number): string {
+  return s.replace(/<[^>]*>/g, '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+}
+
 /** The NOTIFY payload for a viewer's live chat line, to the streamer's Reel; null when there is nothing to say. */
 export function reelChatNotice(accountId: number, name: string, text: string, at: number): string | null {
-  const body = text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, REEL_CHAT_MAX);
-  const who = name.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 32);
+  const body = plainChat(text, REEL_CHAT_MAX);
+  const who = plainChat(name, 32);
   if (!Number.isInteger(accountId) || !body || !who) return null;
   return JSON.stringify({ k: 'reel', a: accountId, m: { t: 'liveChat', lines: [[who, body, at]] } });
 }

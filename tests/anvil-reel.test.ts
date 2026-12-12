@@ -14,7 +14,7 @@ import { claimSubject, judgeClaim, SAME_OCCURRENCE_MS, type ClaimRow } from '../
 import { clipOnlyMoments, eventAsMoment, fmtTime, readEvents, MAX_EVENTS } from '../src/lib/pluginEventRules.ts';
 import { reelConfig } from '../src/lib/reelConfig.ts';
 import { CLIP_DEFAULTS, planClips } from '../src/lib/clipRules.ts';
-import { REEL_CHAT_MAX, parseReel, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
+import { REEL_CHAT_MAX, parseReel, plainChat, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
 import { signTicket, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
 import { ViewHub } from '../src/lib/push/hub.ts';
 
@@ -261,4 +261,14 @@ test('a live chat line goes to Reel only once posted and kept, never the streame
   const push = send.indexOf('offerChatToReel(');
   assert.ok(push > send.indexOf('blockOf(') && push > send.indexOf('checkBody(') && push > send.indexOf('insert(replayStreamChat)'));
   assert.match(send, /if \(!owner && !u\?\.banned\) await offerChatToReel\(/);
+});
+
+test('no markup reaches the game chat: unclosed tags, <lt>/<gt> literals, <img=', () => {
+  for (const evil of ['<col=ff0000', 'hi <img=12', '<img=1', 'x<lt>col=ff0000<gt>y', '<lt>img=1<gt>', '>><<col=ff0000>>', 'a<', '<']) {
+    const out = plainChat(evil + ' tail', 80);
+    assert.ok(!/[<>]/.test(out), evil);
+    const n = reelChatNotice(42, evil + 'Name', evil + ' body', 1);
+    const [[who, body]] = parseReel(n!)!.m.lines as [string, string, number][];
+    assert.ok(!/[<>]/.test(who) && !/[<>]/.test(body), evil);
+  }
 });
