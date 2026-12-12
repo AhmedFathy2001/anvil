@@ -82,6 +82,14 @@ export class VoiceHub {
     return this.total;
   }
 
+  /** Why the last message was refused (receive said false): logged by the push server. */
+  lastRefused: string | null = null;
+
+  private refuse(why: string): false {
+    this.lastRefused = why;
+    return false;
+  }
+
   private room(streamId: number, delayMs: number): Room {
     let r = this.rooms.get(streamId);
     if (!r) {
@@ -125,23 +133,23 @@ export class VoiceHub {
   /** A text or binary message from the sender. False when it was refused (bad, too fast, too far off). */
   receive(streamId: number, data: Uint8Array | string): boolean {
     const r = this.rooms.get(streamId);
-    if (!r) return false;
+    if (!r) return this.refuse('no room');
     const now = this.now();
     // Text and audio share one rate window: text fans out to every listener too.
     if (now - r.winAt >= 1000) {
       r.winAt = now;
       r.winN = 0;
     }
-    if (++r.winN > VOICE_FRAMES_PER_SEC) return false;
+    if (++r.winN > VOICE_FRAMES_PER_SEC) return this.refuse('rate');
     if (typeof data === 'string') {
-      if (data.length > VOICE_TEXT_MAX_BYTES) return false;
+      if (data.length > VOICE_TEXT_MAX_BYTES) return this.refuse('text size');
       const m = readVoiceText(data);
-      if (!m) return false;
+      if (!m) return this.refuse('text');
       if (m.t === 'tracks') {
         const text = JSON.stringify(m.tracks);
         if (text === r.tracksText) return true;
         // An index keeps the kind it was first given: PC audio can't be relabelled as the mic.
-        if (m.tracks.some((t) => (r.kinds.get(t.i) ?? t.kind) !== t.kind)) return false;
+        if (m.tracks.some((t) => (r.kinds.get(t.i) ?? t.kind) !== t.kind)) return this.refuse('relabel');
         for (const t of m.tracks) r.kinds.set(t.i, t.kind);
         r.tracks = m.tracks;
         r.tracksText = text;
@@ -150,16 +158,16 @@ export class VoiceHub {
         return true;
       }
       const kind = r.kinds.get(m.i);
-      if (!kind || m.at > now + VOICE_FUTURE_MS) return false;
+      if (!kind || m.at > now + VOICE_FUTURE_MS) return this.refuse('mute');
       this.queueItem(r, { at: m.at, data: JSON.stringify(m), track: m.i, pc: kind === 'pc', bytes: 64 });
       return true;
     }
-    if (data.length > VOICE_FRAME_MAX_BYTES) return false;
+    if (data.length > VOICE_FRAME_MAX_BYTES) return this.refuse('size');
     const head = peekVoiceFrame(data);
-    if (!head || !r.tracks.some((t) => t.i === head.track)) return false;
-    if (head.at > now + VOICE_FUTURE_MS) return false;
+    if (!head || !r.tracks.some((t) => t.i === head.track)) return this.refuse('track');
+    if (head.at > now + VOICE_FUTURE_MS) return this.refuse('future');
     // Too old to ever be heard: the delayed edge (and the joiners' window) has already passed it.
-    if (head.at < now - r.delayMs - VOICE_JOIN_BACK_MS) return false;
+    if (head.at < now - r.delayMs - VOICE_JOIN_BACK_MS) return this.refuse('late');
     this.queueItem(r, { at: head.at, data, track: head.track, pc: r.kinds.get(head.track) === 'pc', bytes: data.length });
     return true;
   }

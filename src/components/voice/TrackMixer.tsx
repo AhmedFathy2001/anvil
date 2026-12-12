@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { useDialog } from '@/components/Confirm';
 import Slider from '@/components/Slider';
-import { unlockAudio } from '@/lib/replay3d/audio/context';
+import { gameSoundRebuilt, subscribeAudioState, unlockAudio } from '@/lib/replay3d/audio/context';
 import { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, setSoundPrefs, subscribeSoundPrefs } from '@/lib/replay3d/audio/prefs';
 import { DEFAULT_VOICE_LEVELS, getVoicePrefs, setVoicePrefs, subscribeVoicePrefs } from '@/lib/voice/voicePrefs';
 import { GAME_TRACK_KINDS, TRACK_LABELS, TRACK_VOLUME_MAX, VOICE_REPORT_LABELS, VOICE_REPORT_REASONS, type GameTrackKind, type VoiceTrackKind } from '@/lib/voice/voiceRules';
@@ -20,6 +20,7 @@ export interface MixerVoiceTrack {
 
 const gameServer = () => DEFAULT_PREFS;
 const voiceServer = () => DEFAULT_VOICE_LEVELS;
+const notRebuilt = () => false;
 
 function Row({ label, volume, muted, onVolume, onMute, note, testId }: { label: string; volume: number; muted: boolean; onVolume: (v: number) => void; onMute: (m: boolean) => void; note?: string; testId: string }) {
   return (
@@ -72,6 +73,7 @@ export default function TrackMixer({
 }) {
   const prefs = useSyncExternalStore(subscribeSoundPrefs, getSoundPrefs, gameServer);
   const levels = useSyncExternalStore(subscribeVoicePrefs, getVoicePrefs, voiceServer);
+  const rebuilt = useSyncExternalStore(subscribeAudioState, gameSoundRebuilt, notRebuilt);
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -134,6 +136,11 @@ export default function TrackMixer({
                   onMute={(m) => setSoundPrefs({ [`${k}Muted`]: m })}
                 />
               ))}
+              {rebuilt && (
+                <p className="mt-1 text-[11px] leading-snug text-text-muted" data-testid="game-sound-rebuilt">
+                  The player&rsquo;s game sound is off, so sounds are rebuilt from the game data.
+                </p>
+              )}
             </>
           )}
           {voice.length > 0 && (

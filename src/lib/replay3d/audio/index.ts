@@ -11,6 +11,9 @@ import { SoundBank } from './bank';
 import { hasSound, readReplaySound, soundIds, type ReplaySound } from './cues';
 import { armAudioUnlock, ReplayAudio, type AudioClock } from './engine';
 import { getSoundPrefs, resolveHeard, subscribeSoundPrefs, type SoundPrefs } from './prefs';
+import type { Timeline } from '../actors';
+import { setGameSoundRebuilt } from './context';
+import { deriveSoundCues, gameSoundOff, recordedAnySound, type SeqSounds } from './derive';
 
 export { SoundBank, AUDIO_IDX } from './bank';
 export { areaFalloff, cueGain, hasSound, meAt, musicAt, readReplaySound, readVolume, soundIds, trackStartAt, type MusicSetting, type ReplaySound, type SoundCue } from './cues';
@@ -19,6 +22,7 @@ export { loopEffect, synthesizeEffect, SYNTH_RATE, type SynthPcm } from './synth
 export { parseMidi, trackToMidi, type MidiSong } from './track';
 export { renderSong, type MusicPcm } from './music';
 export { encodeWav, levels } from './wav';
+export { actionPlays, deriveSoundCues, gameSoundOff, recordedAnySound, type ActionPlay, type SeqSounds } from './derive';
 export { DEFAULT_PREFS, getSoundPrefs, LANE_MAX, parsePrefs, resolveHeard, setSoundPrefs, subscribeSoundPrefs, type SoundPrefs } from './prefs';
 
 export interface ReplayAudioHandle {
@@ -27,6 +31,8 @@ export interface ReplayAudioHandle {
   engine: ReplayAudio;
   /** The replay's owner's choice: heard as they heard it (their in-game volumes) by default. */
   ownerHeard: boolean;
+  /** The game's sound was off when it was recorded: the effects are rebuilt from its animations (derive.ts). */
+  rebuilt: boolean;
   /** Settles when the replay's effects and tracks have been fetched (and the first track rendered). */
   ready: Promise<void>;
   /**
@@ -46,19 +52,26 @@ export interface ReplayAudioHandle {
  */
 export function startReplayAudio(
   frames: readonly (readonly unknown[])[],
-  clock: AudioClock & { ticks: number; tickTime(i: number): number },
+  clock: AudioClock & { ticks: number; tickTime(i: number): number; timeline?(): Timeline },
   cache: ReplayCache,
   ownerHeard = false,
 ): ReplayAudioHandle | null {
-  const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
-  let sound = readReplaySound(frames, times, cache.musicRows);
+  const read = (f: readonly (readonly unknown[])[]) => {
+    const times = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
+    const s = readReplaySound(f, times, cache.musicRows);
+    const rebuilt = rebuildSound(f, s, clock, cache);
+    return { sound: s, rebuilt };
+  };
+  let { sound, rebuilt } = read(frames);
   if (!hasSound(sound)) return null;
   // The first click or key press from here on lets the audio start, even before the replay made its context.
   armAudioUnlock();
+  setGameSoundRebuilt(rebuilt);
   const bank = new SoundBank(cache);
   const engine = new ReplayAudio(sound, bank, clock).attach();
   const apply = (p: SoundPrefs) => {
-    sound.heard = resolveHeard(p, ownerHeard);
+    // The player's game was muted: "as they heard it" would be silence, so it plays at full volume.
+    sound.heard = rebuilt ? false : resolveHeard(p, ownerHeard);
     engine.setMix({ master: p.master, muted: p.muted, effects: p.effects, area: p.area, music: p.music, effectsMuted: p.effectsMuted, areaMuted: p.areaMuted, musicMuted: p.musicMuted });
   };
   apply(getSoundPrefs());
@@ -78,11 +91,14 @@ export function startReplayAudio(
     bank,
     engine,
     ownerHeard,
+    rebuilt,
     ready,
     extend(next, shiftMs = 0) {
-      const t = Array.from({ length: clock.ticks }, (_, i) => clock.tickTime(i));
-      sound = readReplaySound(next, t, cache.musicRows);
+      ({ sound, rebuilt } = read(next));
+      handle.rebuilt = rebuilt;
+      setGameSoundRebuilt(rebuilt);
       engine.replaceSound(sound, shiftMs);
+      sound.heard = rebuilt ? false : resolveHeard(getSoundPrefs(), ownerHeard);
       handle.sound = sound;
       void bank.prefetch(soundIds(sound), abort.signal).catch(() => undefined);
     },
@@ -90,9 +106,45 @@ export function startReplayAudio(
       abort.abort();
       unsub();
       engine.dispose();
+      setGameSoundRebuilt(false);
     },
   };
   return handle;
+}
+
+/** A seq's sounds from the cache (null when it has none or can't be read), kept per cache. */
+const seqSoundCache = new WeakMap<object, Map<number, SeqSounds | null>>();
+export function seqSoundsOf(cache: ReplayCache, id: number): SeqSounds | null {
+  let m = seqSoundCache.get(cache);
+  if (!m) seqSoundCache.set(cache, (m = new Map()));
+  if (m.has(id)) return m.get(id)!;
+  let out: SeqSounds | null = null;
+  try {
+    const seq = cache.seqTypes.load(id);
+    if (seq.frameSounds?.size) {
+      const lengths = seq.isSkeletalSeq() ? new Array(Math.max(1, seq.getSkeletalDuration())).fill(1) : (seq.frameLengths ?? []).map((l) => Math.max(1, l));
+      if (lengths.length) out = { timing: { lengths, frameStep: seq.frameStep, maxLoops: seq.maxLoops, looping: seq.looping }, sounds: seq.frameSounds };
+    }
+  } catch {
+    out = null;
+  }
+  m.set(id, out);
+  return out;
+}
+
+/**
+ * When the tape recorded no sound events and the player's game sound was off (or no settings were
+ * recorded), the effects are rebuilt from the animations (derive.ts) into `sound`. True when it was.
+ */
+function rebuildSound(frames: readonly (readonly unknown[])[], sound: ReplaySound, clock: { timeline?(): Timeline }, cache: ReplayCache): boolean {
+  if (!clock.timeline || recordedAnySound(frames)) return false;
+  if (sound.music.length && !gameSoundOff(sound.music)) return false;
+  try {
+    sound.cues = deriveSoundCues(clock.timeline(), (id) => seqSoundsOf(cache, id));
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 /**

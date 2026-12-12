@@ -585,17 +585,22 @@ function acceptVoice(req: http.IncomingMessage, socket: Duplex, head: Buffer, ti
       leave = voice.addSender(scope.streamId, scope.delayMs, { close: (code, why) => ws.close(code, why) });
       let dropped = 0;
       let droppedLogAt = 0;
+      // Why, by reason (late: behind the delay's edge; rate: a burst), for the log.
+      let reasons: Record<string, number> = {};
       ws.on('message', (data, isBinary) => {
         const ok = isBinary ? voice.receive(scope.streamId, toBytes(data)) : voice.receive(scope.streamId, String(data));
         // Dropped quietly: a clock far off or a burst after a stall loses a frame, never the socket.
         // Logged at most once a minute per socket, with the count since.
         if (!ok) {
           dropped++;
+          const why = voice.lastRefused ?? 'other';
+          reasons[why] = (reasons[why] ?? 0) + 1;
           const now = Date.now();
           if (now - droppedLogAt >= 60_000) {
-            log('push.voice-dropped', { stream: scope.streamId, n: dropped });
+            log('push.voice-dropped', { stream: scope.streamId, n: dropped, why: reasons });
             droppedLogAt = now;
             dropped = 0;
+            reasons = {};
           }
         }
       });

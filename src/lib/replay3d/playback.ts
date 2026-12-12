@@ -39,7 +39,7 @@ import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween, type Timeline } from './actors';
 import { actionStartFromClient, clientPhases, poseFromClient } from './clientPhases';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
@@ -116,6 +116,8 @@ export interface Playback {
   onFrame(cb: (ms: number) => void): () => void;
   tickTime(i: number): number;
   tickAt(ms: number): number;
+  /** Every actor over the ticks as worked out now (actors.ts), rebuilt by extend: game sound is placed from it. */
+  timeline(): Timeline;
   actorPosition(key: string): THREE.Vector3 | null;
   /**
    * Every actor at replay time `ms` as the playback draws it (the client's walk/run steps and turn
@@ -1671,6 +1673,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     actorPosition(key) {
       const a = actors.get(key);
       return a ? a.root.position.clone() : null;
+    },
+    timeline() {
+      return tl;
     },
     follow(key) {
       followKey = key;
