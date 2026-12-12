@@ -17,6 +17,7 @@ import { scrollSampleAt, scrollSide } from './scroll';
 import { ICON_H, ICON_W, PALETTE_BRIGHTNESS, snapBrightness, renderItemIcon, iconSpec, placeholderOf, showsStack, stackText, type PixelSprite } from './itemIcon';
 import { BOTTOM_ICONS, EQ_SLOT_ICONS, FONT, MOD_ICONS, PRAYERS, SKILL_ICONS, SPRITE } from './plan';
 import { mouseTooltipRegion } from '../overlays/tooltip';
+import { hoveredItemTooltips } from '../overlays/itemStatsTable';
 import { regenArc } from '../overlays/regen';
 
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
@@ -1190,13 +1191,15 @@ function minimapNameRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
   return out;
 }
 
-/** RuneLite's Mouse Tooltips box (overlays/tooltip.ts), over the interface and under the cursor. */
+/** RuneLite's Mouse Tooltips box (overlays/tooltip.ts) and Item Stats' under it, over the interface and under the cursor. */
 function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
   const st = layout.extras?.settings;
   const ix = frame.interact;
-  if (!st?.mouse || !ix || !frame.state.ui) return [];
+  if (!(st?.mouse || st?.itemStats) || !ix || !frame.state.ui) return [];
+  const s = frame.state;
+  const stats = hoveredItemTooltips(st.itemStats, layout.extras?.itemStat, s.orbs?.run ?? 0, s.eq, s.inv, !!ix.menu);
   const f = layout.assets.font(st.look.tooltipFont);
-  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, shownMouse(layout, frame), frame.state.ui.canvas) : null;
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, shownMouse(layout, frame), frame.state.ui.canvas, stats) : null;
   return r ? [r] : [];
 }
 

@@ -10,6 +10,7 @@
 
 import { groundItemsSettings, type GroundItemsSettings } from './groundItems';
 import type { RegenMeter } from './regen';
+import { ITEM_STAT_DEFAULTS, type ItemStatSettings } from './itemStats';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 import { imageSrc } from '../imageRefs';
 
@@ -166,6 +167,8 @@ export interface PluginSettings {
   look: RuneLiteLook;
   /** Mouse Tooltips (group "mousehighlight"). */
   mouse: MouseTooltips | null;
+  /** Item Stats (group "itemstat"): consumables' stat changes under the mouse tooltip (itemStats.ts). */
+  itemStats?: ItemStatSettings | null;
   /** Regeneration Meter. */
   regen: RegenMeter | null;
   /** Interact Highlight (group "interacthighlight"). */
@@ -696,6 +699,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     monsterHp: monsterHp(m),
     look: runeLiteLook(m),
     mouse: mouseTooltips(m),
+    itemStats: itemStatSettings(m),
     regen: regenMeter(m),
     interact: interactHighlight(m),
     players: playerIndicators(m),
@@ -786,6 +790,21 @@ function mouseTooltips(m: Map<string, string>): MouseTooltips | null {
   if (!m.has('mousehighlight')) return null;
   const g = (k: string) => m.get(`mousehighlight.${k}`);
   return { ui: bool(g('uiTooltip'), true), chatbox: bool(g('chatboxTooltip'), true), spellbook: !bool(g('disableSpellbooktooltip'), false) };
+}
+
+/** Item Stats: the keys the replay follows (RuneLite's defaults for any not stored). */
+function itemStatSettings(m: Map<string, string>): ItemStatSettings | null {
+  if (!m.has('itemstat')) return null;
+  const g = (k: string) => m.get(`itemstat.${k}`);
+  const d = ITEM_STAT_DEFAULTS;
+  const c = d.colours;
+  return {
+    consumable: bool(g('consumableStats'), d.consumable),
+    relative: bool(g('relative'), d.relative),
+    absolute: bool(g('absolute'), d.absolute),
+    theoretical: bool(g('theoretical'), d.theoretical),
+    colours: [colourOr(g('colorWorse'), c[0]), colourOr(g('colorNoChange'), c[1]), colourOr(g('colorBetterCapped'), c[2]), colourOr(g('colorBetterSomecapped'), c[3]), colourOr(g('colorBetterUncapped'), c[4])],
+  };
 }
 
 function interactHighlight(m: Map<string, string>): InteractHighlight | null {
