@@ -574,7 +574,10 @@ export function hudTimeline(frames: readonly (readonly unknown[])[]): HudState[]
   // Scrolling between ticks rides the frame after: kept on the tick it follows.
   for (let i = 0; i + 1 < out.length; i++) {
     if (!out[i].scroll?.length) continue;
-    const samples = parseScrollSamples(framePatch(frames[i + 1])?.sc, Number(frames[i + 1][0]) - Number(frames[i][0]));
+    // The Anvil plugin's scroll samples ([[ms, [id, x, y]..]..]); Reel's `sc` is the scene ([baseX, baseY, w, h]), not these.
+    const sc = framePatch(frames[i + 1])?.sc;
+    if (!Array.isArray(sc) || !sc.every((e) => Array.isArray(e))) continue;
+    const samples = parseScrollSamples(sc, Number(frames[i + 1][0]) - Number(frames[i][0]));
     if (samples.length) out[i] = { ...out[i], scrollSamples: samples };
   }
   betweenTicks(frames, out);
