@@ -274,6 +274,18 @@ export function liveMoments(frames: readonly (readonly unknown[])[], events: rea
   return out.length > max ? out.slice(out.length - max) : out;
 }
 
+/**
+ * The moments the picture has played (`headMs`: the game time on screen; null before it starts). The
+ * page holds the jitter buffer's few seconds beyond the picture: a moment there is not shown (Feed or
+ * bar) until the picture reaches it, or the Feed tells what is about to happen. `list` is in time order.
+ */
+export function momentsSeen<T extends { ms: number }>(list: readonly T[], headMs: number | null): T[] {
+  if (headMs == null) return [];
+  let n = 0;
+  while (n < list.length && list[n].ms <= headMs) n++;
+  return list.slice(0, n);
+}
+
 /** A moment's place on the bar, 0..1 of the held stretch (null: outside it). */
 export function momentAt(ms: number, firstMs: number, newestMs: number): number | null {
   if (newestMs <= firstMs || ms < firstMs || ms > newestMs) return null;

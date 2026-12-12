@@ -28,6 +28,25 @@ test('others between ticks: placed where the client drew them, the simulation wh
   assert.equal(ownAt(n4, 700), null);
 });
 
+test('others: a stop the client frames missed takes the tick’s own pose, never the walk held on in place', () => {
+  // Reel takes 10 samples a tick (the first ~500 ms of it): an NPC that stops later in the tick is next seen
+  // on the tick itself, standing (808), and its samples say nothing more until it moves again.
+  const walk = (key: string, x: number, y: number) => [key, 3, x, y, 0, -1, 819, -1, -1, -1];
+  const frames = [
+    [1000, 0, [actor('me', 0, 0), walk('n4', 1000, 2000)], [], [], null, 100],
+    [1600, 0, [actor('me', 0, 0), actor('n4', 1128, 2000)], [], [], { af: [[100, [1, 1020, 2000, 0, 819, 1, -1]], [400, [1, 1100, 2000, 0, 819, 4, -1]]] }, 130],
+    [2200, 0, [actor('me', 0, 0), actor('n4', 1128, 2000)], [], [], null, 160],
+    [2800, 0, [actor('me', 0, 0), actor('n4', 1128, 2000)], [], [], null, 190],
+  ];
+  const n4 = othersTracks(frames, [0, 600, 1200, 1800]).get('n4')!;
+  assert.equal(ownAt(n4, 450)!.pose, 819, 'walking while it moves');
+  for (const ms of [700, 1300, 1700]) {
+    const o = ownAt(n4, ms)!;
+    assert.equal(o.x, 1128);
+    assert.equal(o.pose, 808, `standing at ${ms}, as the ticks have it`);
+  }
+});
+
 test('others: bad indexes, the player and samples far from the tick are dropped', () => {
   const frames = [
     [1000, 0, [actor('me', 0, 0), actor('n4', 1000, 2000)], [], [], null, 100],

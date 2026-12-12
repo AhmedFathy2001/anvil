@@ -48,6 +48,7 @@ import {
   liveKeyAction,
   liveMoments,
   momentAt,
+  momentsSeen,
   nextCamera,
   nextFollow,
   stepMoment,
@@ -150,7 +151,10 @@ export default function LivePlayer({
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
   // PiP API (Firefox) or canvas capture don't get the button.
   const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
-  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number }>({ list: [], firstMs: 0, newestMs: 0 });
+  // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
+  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
+  // What the rAF loop checks against: the moments held and how many of them were last shown.
+  const seenRef = useRef<{ list: LiveMoment[]; n: number }>({ list: [], n: 0 });
   const [toast, setToast] = useState<ClipToast | null>(null);
   const [clipCount, setClipCount] = useState(initialClips);
   const [chatOut, setChatOut] = useState(false);
@@ -450,6 +454,13 @@ export default function LivePlayer({
         lastUi = k;
         setUi(next);
       }
+      // A held moment the picture just reached shows now, not at the next 1.5 s refresh.
+      const seen = seenRef.current;
+      if (s.started && seen.n < seen.list.length && seen.list[seen.n].ms <= head) {
+        const n = momentsSeen(seen.list, head).length;
+        seenRef.current = { list: seen.list, n };
+        setMoments((m) => (m.list === seen.list ? { ...m, headMs: head } : m));
+      }
       if (fill.current) fill.current.style.width = `${newest > first ? Math.min(100, ((head - first) / (newest - first)) * 100) : 100}%`;
       // For checks: how far behind the game the picture is, the buffer, the stalls so far.
       if (root.current && now - lastAttr > 250) {
@@ -535,7 +546,10 @@ export default function LivePlayer({
         }
       };
       const events = replayEvents(frames, { npcName, countOpening: false });
-      setMoments({ list: liveMoments(frames, events), firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]) });
+      const list = liveMoments(frames, events);
+      const headMs = scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
+      seenRef.current = { list, n: momentsSeen(list, headMs).length };
+      setMoments({ list, firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]), headMs });
       const deaths = replayDeaths(frames, { npcName, countOpening: false });
       const names = new Map<string, string>();
       const dead = new Set<string>();
@@ -573,6 +587,7 @@ export default function LivePlayer({
     if (at != null) seekMs(at + delta);
   };
   const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+  const seenMoments = useMemo(() => momentsSeen(moments.list, moments.headMs), [moments.list, moments.headMs]);
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
   const clipBusy = useRef(false);
@@ -646,7 +661,7 @@ export default function LivePlayer({
         return goLive();
       case 'moment': {
         const at = here();
-        const m = at != null ? stepMoment(moments.list, at, a.dir) : null;
+        const m = at != null ? stepMoment(seenMoments, at, a.dir) : null;
         return m ? toMoment(m) : undefined;
       }
       case 'clip':
@@ -867,7 +882,7 @@ export default function LivePlayer({
                 onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
               >
                 <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
-                {moments.list.map((m) => {
+                {seenMoments.map((m) => {
                   const at = momentAt(m.ms, moments.firstMs, moments.newestMs);
                   return at == null ? null : (
                     <button
@@ -919,7 +934,7 @@ export default function LivePlayer({
         </div>
         {showRail && (
           <div className="hidden w-[330px] shrink-0 lg:block">
-            <LiveRail streamKey={key} moments={moments.list} newestMs={moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
           </div>
         )}
       </div>
