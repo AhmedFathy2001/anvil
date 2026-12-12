@@ -38,7 +38,8 @@ import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
 
-import { actorStateAt, buildTimeline, CYCLE_MS, seqDurationCycles, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween } from './actors';
+import { actorStateAt, buildTimeline, CYCLE_MS, NO_START, seqDurationCycles, seqFramePos, seqPlayCycles, tickAt, type ActorState, type SeqTiming, type SeqTween } from './actors';
+import { actionStartFromClient, clientPhases, poseFromClient } from './clientPhases';
 import { facingVector } from './camera/track';
 import type { ActorPoint } from './camera/types';
 import { attachShots, buildHits, buildShots, buildTileGfx, drawOverheads, drawHitsplat, HITSPLAT_SLOTS, HitsplatArt, projectileAt, shotEuler, timeShots, type ShotEvent } from './effects';
@@ -198,6 +199,8 @@ const MAX_LOC_FRAMES = 1500;
 
 /** Tiles around the recording player (each way) within which everyone is drawn, on the built map or not. */
 const NEAR_ME_TILES = 24;
+/** How far (ms) the client's start of an action may be from where the ticks put it and still be the same play. */
+const CLIENT_START_SLACK = 600;
 
 export function createPlayback(view: Replay3DView, replay: Replay3D, opts: PlaybackOptions = {}): Playback {
   const { cache, renderer } = view;
@@ -938,12 +941,45 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let motion = motionTracks(replay.frames as unknown[][], tl.times);
   // Everyone else as the client drew them between ticks (newer recordings), else the simulation.
   let others = othersTracks(replay.frames as unknown[][], tl.times);
+  // Where the client was in everyone else's animations (clientPhases.ts): stepped on from there.
+  let phases = clientPhases(replay.frames as unknown[][], tl.times);
   const frameCount = (seq: number) => timing(seq)?.lengths.length ?? 0;
+  /**
+   * The action an actor shows at `ms` by the client's samples (its start where they place it), or
+   * undefined when they say nothing of it; null when it isn't showing (not started yet: the
+   * server's delay, when the client shows the pose; or over).
+   */
+  const clientAction = (key: string, ms: number): { seq: number; frame: number; tween?: SeqTween } | null | undefined => {
+    const list = phases.get(key);
+    const track = tl.tracks.get(key);
+    if (!list || !track) return undefined;
+    const tick = tickAt(tl.times, ms);
+    // This tick's action, else the last tick's (a play the client started late runs past its tick).
+    for (const i of [tick, tick - 1]) {
+      const sm = track.samples[i];
+      if (!sm || sm.anim < 0 || sm.animStart <= NO_START) continue;
+      const tm = timing(sm.anim);
+      if (!tm) continue;
+      const play = seqPlayCycles(tm) * CYCLE_MS;
+      const start = actionStartFromClient(list, sm.animStart - CLIENT_START_SLACK, sm.animStart + play, tm);
+      if (start == null || Math.abs(start - sm.animStart) > CLIENT_START_SLACK) continue;
+      if (ms < start) return i === tick ? null : undefined;
+      const p = seqFramePos(tm, (ms - start) / CYCLE_MS, false);
+      if (p.frame < 0) {
+        if (i === tick) return null;
+        continue;
+      }
+      return { seq: sm.anim, frame: p.frame, tween: p.next >= 0 && p.length > 0 ? { next: p.next, interval: p.interval, length: p.length } : undefined };
+    }
+    return undefined;
+  };
   // The player as the client drew them on each frame (newer recordings): their movement exactly.
+  // Everyone else where the client drew them, and in their animations where the client had them.
   const withOwnMotion = (s: ActorState | null, ms: number): ActorState | null => {
     if (!s) return s;
     const track = s.key === 'me' ? motion.own : others.get(s.key);
     const o = track ? ownAt(track, ms) : null;
+    if (s.key !== 'me') return withClientPhases(o ? { ...s, x: o.x, y: o.y, orientation: o.orientation } : s, o?.pose, ms);
     if (!o) return s;
     const moved = { ...s, x: o.x, y: o.y, orientation: o.orientation };
     // The pose exactly as drawn (newer clips): no running on the spot before setting off or after stopping.
@@ -961,6 +997,31 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       poseTween,
       ...(noAction || s.seq < 0 ? { seq: o.pose, frame: o.poseFrame, tween: poseTween } : action),
     };
+  };
+  /**
+   * Someone else's pose and action at `ms` as the client stepped them (clientPhases.ts): the pose
+   * the client last drew (`drawnPose`, else the simulation's) stepped on from its last sample, and
+   * the action from where the samples start it. What they say nothing of stays as worked out.
+   */
+  const withClientPhases = (s: ActorState, drawnPose: number | undefined, ms: number): ActorState => {
+    const list = phases.get(s.key);
+    if (!list) return s;
+    const hadAction = s.seq >= 0 && !(s.seq === s.pose && s.frame === s.poseFrame);
+    let pose = s.pose;
+    let poseFrame = s.poseFrame;
+    let poseTween = s.poseTween;
+    const want = drawnPose !== undefined && drawnPose >= 0 ? drawnPose : s.pose;
+    const tm = want >= 0 ? timing(want) : undefined;
+    const p = tm ? poseFromClient(list, want, ms, tm) : null;
+    if (p && p.frame >= 0) {
+      pose = want;
+      poseFrame = p.frame;
+      poseTween = p.next >= 0 && p.length > 0 ? { next: p.next, interval: p.interval, length: p.length } : undefined;
+    }
+    const act = clientAction(s.key, ms);
+    const action = act === undefined ? (hadAction ? { seq: s.seq, frame: s.frame, tween: s.tween } : null) : act;
+    const shown = action ?? (pose >= 0 && poseFrame >= 0 ? { seq: pose, frame: poseFrame, tween: poseTween } : { seq: -1, frame: -1, tween: undefined });
+    return { ...s, pose: poseFrame >= 0 ? pose : -1, poseFrame, poseTween: poseFrame >= 0 ? poseTween : undefined, ...shown };
   };
   const viewAt = (ms: number) => viewOnTrack(motion.views, ms);
   const paintPlugins = (c: CanvasRenderingContext2D, cam: THREE.Camera, w: number, h: number, ms: number, s: number) => {
@@ -1395,6 +1456,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       itemsByTick = itemsOf();
       motion = motionTracks(replay.frames as unknown[][], tl.times);
       others = othersTracks(replay.frames as unknown[][], tl.times);
+      phases = clientPhases(replay.frames as unknown[][], tl.times);
       sceneLookAt = sceneLooks(replay.frames as unknown[][]);
       roofsHiddenAt = roofsHiddenByTick(replay.frames as unknown[][]);
       looksOf.clear();
