@@ -3,6 +3,7 @@
 import { useTileNavBoard } from '@/hooks/useTileNav';
 import TileCell from './TileCell';
 import { tileComingSoon } from '@/lib/pluginFeatureGate';
+import { winChip } from '@/lib/tileWinWords';
 import { isManualTile } from '@/lib/clogManual';
 import { gridDims } from '@/lib/gridDims';
 
@@ -19,6 +20,10 @@ interface Tile {
   statType?: string | null;
   optional?: number | null;
   points?: number | null;
+  /** How it's won (lib/tileWinWords): the hover card says "Most wins", "First to finish"… */
+  compete?: string | null;
+  firstOnly?: number | boolean | null;
+  mission?: number | null;
 }
 
 interface Completion {
@@ -138,6 +143,7 @@ export default function BingoBoard({
             dimmed={matchedTileIds ? !matchedTileIds.has(tile.id) : false}
             manualOnly={isManualTile(tile)}
             comingSoon={tileComingSoon(tile).length > 0}
+            win={winChip(tile)}
             staffOnly={staffOnlyTileIds?.has(tile.id) ?? false}
             claimedBy={claimedBy?.get(tile.id)}
             markersOnly={!activeTeamId}

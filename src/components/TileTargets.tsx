@@ -6,6 +6,7 @@ import { parseJsonArray } from '@/lib/tileKinds';
 import { AGILITY_COURSES, SEPULCHRE_TARGETS, lapUnitNoun } from '@/lib/constants';
 import { clanFetch } from '@/lib/clanFetch';
 import { howItCounts } from '@/lib/collectionSets';
+import { howItsWon } from '@/lib/tileWinWords';
 import { clogTileLooseSpec, clogTileRule } from '@/lib/clogTileWords';
 import { parseTrialRankTile, trialRankLevel } from '@/lib/barracudaTrials';
 
@@ -29,6 +30,10 @@ export interface TileTargetsLike {
   setsRequired?: number | null;
   countMode?: string | null;
   trackingMode?: string | null;
+  /** How it's won (lib/tileWinWords): a contest measure, first to finish, or neither (pass or fail). */
+  compete?: string | null;
+  firstOnly?: number | boolean | null;
+  mission?: number | boolean | null;
 }
 
 // Member-facing, read-only summary of WHAT a tile tracks — the items/NPCs/raid/caps an admin
@@ -74,7 +79,8 @@ interface Props {
 
 export default function TileTargets({ tile, hideItems }: Props) {
   const trackedIds = parseJsonArray<number>(tile.trackedItemIds);
-  const needsNames = !hideItems && trackedIds.length > 0 && (tile.tileType === 'drop' || tile.tileType === 'gain') && !tile.itemRequirements;
+  // A Most tile on one item names it in its win line, so that one name is fetched even with the list hidden.
+  const needsNames = (!hideItems || (tile.compete === 'most' && trackedIds.length === 1)) && trackedIds.length > 0 && (tile.tileType === 'drop' || tile.tileType === 'gain') && !tile.itemRequirements;
   const [itemNames, setItemNames] = useState<string[] | null>(null);
 
   useEffect(() => {
@@ -127,6 +133,18 @@ export default function TileTargets({ tile, hideItems }: Props) {
         </p>,
       );
     }
+  }
+
+  // How it's won (Most, Fastest, First to finish…), right under the rule: a Most tile isn't "get it
+  // once", so the rule alone would mislead.
+  const oneItem = requirements.length === 1 ? requirements[0].name : trackedIds.length === 1 ? itemNames?.[0] ?? null : null;
+  const win = howItsWon({ tileType: kind, compete: tile.compete, firstOnly: tile.firstOnly, mission: tile.mission }, oneItem);
+  if (win) {
+    rows.push(
+      <p key="win" className="text-xs font-medium text-gold/90 rounded-md bg-gold/10 border border-gold/20 px-2 py-1.5">
+        {win}
+      </p>,
+    );
   }
 
   if ((kind === 'drop' || kind === 'gain') && !hideItems) {

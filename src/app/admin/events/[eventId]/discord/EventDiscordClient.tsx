@@ -27,6 +27,16 @@ import type { PartnerReadiness } from '@/lib/partnerDiscordReadiness';
 import { POSTS_LABEL } from '@/lib/partnerReadiness';
 import EventWebhookPool, { type Capacity, type PoolHook } from './EventWebhookPool';
 import PingSelect from '@/components/PingSelect';
+import DiscordSimpleSwitches, { type SimpleSwitchRow } from '@/components/DiscordSimpleSwitches';
+import {
+  PING_SWITCH,
+  POST_SWITCHES,
+  eventPingState,
+  eventSwitchState,
+  setEventPings,
+  setEventSwitch,
+  type PostSwitchKey,
+} from '@/lib/discordSimpleSwitches';
 
 interface Channel {
   id: string;
@@ -104,7 +114,16 @@ export function Section({ title, children, aside }: { title: string; children: R
  * An event's Discord tab: on top of the clan's defaults, which posts go out, who they ping, where,
  * a pause, what co-hosts may show, and the team-channel and role timing. Every change saves at once.
  */
-export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: number; hasCohosts: boolean }) {
+export default function EventDiscordClient({
+  eventId,
+  hasCohosts,
+  advanced,
+}: {
+  eventId: number;
+  hasCohosts: boolean;
+  /** The page's other Discord panels (what Anvil made, the event server, extra channels): they go under Advanced too. */
+  advanced?: React.ReactNode;
+}) {
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -112,6 +131,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
   const [pasted, setPasted] = useState('');
   const [pauseUntil, setPauseUntil] = useState('');
   const [days, setDays] = useState<number | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const base = `/api/admin/events/${eventId}/discord-settings`;
 
@@ -212,14 +232,93 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
   const clanRoles = view.clanDefaults.roles;
   const onOff = (b: boolean) => (b ? 'on' : 'off');
 
+  const switchRows: SimpleSwitchRow[] = [
+    ...POST_SWITCHES.map((s) => ({ key: s.key, label: s.label, help: s.help, state: eventSwitchState(s.key, clanPosts, prefs) })),
+    { key: 'pings', label: PING_SWITCH.label, help: PING_SWITCH.help, state: eventPingState(clanPosts, prefs) },
+  ];
+  const setSwitch = (key: string, on: boolean) => {
+    if (key === 'pings') void save({ ...prefs, pings: setEventPings(on, clanPosts, prefs) });
+    else void setPosts(setEventSwitch(key as PostSwitchKey, on, clanPosts, prefs));
+  };
+  const showAdvanced = () => {
+    setAdvancedOpen(true);
+    requestAnimationFrame(() => document.getElementById('event-discord-post-list')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
+  const CLAN_CHANNEL = 'clan';
+
   return (
-    <div className="flex flex-wrap items-start gap-6">
-      <div className="min-w-0 flex-[999_1_640px] space-y-6">
-        <div className="space-y-3">
-          <p className="text-[14px] text-text-muted">
-            This event follows your clan&apos;s Discord settings unless you change something here. Changes apply to
-            this event only and save as you make them.
+    <div className="space-y-6">
+      {paused && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-accent-red/40 bg-accent-red/10 px-4 py-3">
+          <p className="min-w-0 flex-1 text-sm">
+            Posting is paused {prefs.pausedUntil === 'indefinite' ? 'until you resume it' : `until ${new Date(prefs.pausedUntil!).toLocaleString()}`}.
+            Posts due meanwhile are skipped.
           </p>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void save({ ...prefs, pausedUntil: null })}
+            className="min-h-11 rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark hover:bg-gold/90 disabled:opacity-50"
+          >
+            Resume posting
+          </button>
+        </div>
+      )}
+
+      {/* The decisive part: where it posts and four plain answers (lib/discordSimpleSwitches). */}
+      <Section title="Discord for this event">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-sm font-medium">Posts go to</span>
+            {view.channels.enabled ? (
+              <Select
+                className="min-w-60 flex-1 sm:max-w-sm [&>button]:min-h-11"
+                value={view.hasOwnChannel ? (ownChannel ? ownChannel.id : '') : CLAN_CHANNEL}
+                onChange={(v) => {
+                  if (v === CLAN_CHANNEL) {
+                    setDestOwn(false);
+                    if (view.hasOwnChannel) void save(prefs, null);
+                  } else void save(prefs, { channelId: v });
+                }}
+                options={[{ value: CLAN_CHANNEL, label: 'Your clan’s bingo channel' }, ...channelOptions]}
+                placeholder="A pasted webhook"
+                ariaLabel="Where this event posts"
+                disabled={saving}
+              />
+            ) : (
+              <span className="text-sm text-gold">{destLabel}</span>
+            )}
+            <button type="button" onClick={showAdvanced} className="min-h-11 text-[13px] text-text-muted underline-offset-2 hover:text-gold hover:underline">
+              {view.channels.enabled ? 'Make a new channel or paste a webhook' : 'Change it'}
+            </button>
+          </div>
+          <DiscordSimpleSwitches rows={switchRows} onSet={setSwitch} onShowAdvanced={showAdvanced} disabled={saving} />
+          <p className="text-[12px] text-text-muted">
+            Changes save as you make them and apply to this event only. Anything you leave alone follows your clan&apos;s Discord settings.
+          </p>
+          {error && <p className="text-[13px] text-accent-red">{error}</p>}
+        </div>
+      </Section>
+
+      <details
+        id="event-discord-advanced"
+        open={advancedOpen}
+        onToggle={(e) => setAdvancedOpen((e.currentTarget as HTMLDetailsElement).open)}
+        className="group scroll-mt-24 rounded-2xl border border-card-border"
+      >
+        <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-5 py-3 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-semibold">Advanced</span>
+            <span className="block text-[12px] text-text-muted">
+              Post by post and who each pings, presets, extra webhooks, co-hosts, team channels and roles, and pausing
+            </span>
+          </span>
+          <span aria-hidden className="text-lg text-text-dim transition-transform group-open:rotate-90">
+            ›
+          </span>
+        </summary>
+      <div className="space-y-6 border-t border-card-border p-4 sm:p-5">
+        <div className="space-y-3">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {PRESETS.map((p) => (
               <button
@@ -237,7 +336,6 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
               </button>
             ))}
           </div>
-          {error && <p className="text-[13px] text-accent-red">{error}</p>}
         </div>
 
         <Section title="Where it posts">
@@ -363,7 +461,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
           </div>
         </Section>
 
-        <section className="space-y-3">
+        <section id="event-discord-post-list" className="scroll-mt-24 space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <h2 className="flex items-center gap-2 text-lg font-semibold">
               <span className="h-5 w-1 rounded-full bg-gold" />
@@ -421,7 +519,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                           value={prefs.posts?.[t.key] ?? 'default'}
                           onChange={(v) => setPost(t.key, v)}
                           options={[
-                            { value: 'default', label: `Default · ${clanOn ? 'on' : 'off'}` },
+                            { value: 'default', label: `Default (${clanOn ? 'on' : 'off'})` },
                             { value: 'on', label: 'On' },
                             { value: 'off', label: 'Off' },
                           ]}
@@ -459,7 +557,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                 value={prefs.teamChannels ?? 'default'}
                 onChange={(v) => void save({ ...prefs, teamChannels: v === 'default' ? undefined : v })}
                 options={[
-                  { value: 'default', label: `Default · ${onOff(view.clanDefaults.teamChannels)}` },
+                  { value: 'default', label: `Default (${onOff(view.clanDefaults.teamChannels)})` },
                   { value: 'on', label: 'On' },
                   { value: 'off', label: 'Off' },
                 ]}
@@ -481,7 +579,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                   })
                 }
                 options={[
-                  { value: 'default', label: `Default · ${clanRoles.cleanup ? cleanupLabel(clanRoles.cleanup) : 'never'}` },
+                  { value: 'default', label: `Default (${clanRoles.cleanup ? cleanupLabel(clanRoles.cleanup) : 'never'})` },
                   { value: 'never', label: 'Never' },
                   { value: 'end', label: 'At the end' },
                   { value: 'after', label: 'After…' },
@@ -515,7 +613,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                 value={prefs.playerRole ?? 'default'}
                 onChange={(v) => void save({ ...prefs, playerRole: v === 'default' ? undefined : v })}
                 options={[
-                  { value: 'default', label: `Default · ${timingLabel(clanRoles.playerRole ?? 'draft')}` },
+                  { value: 'default', label: `Default (${timingLabel(clanRoles.playerRole ?? 'draft')})` },
                   { value: 'approve', label: 'When approved' },
                   { value: 'draft', label: 'After the draft' },
                   { value: 'never', label: 'Never' },
@@ -533,7 +631,7 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
                 value={prefs.removePlayerRoleAtEnd === undefined ? 'default' : prefs.removePlayerRoleAtEnd ? 'yes' : 'no'}
                 onChange={(v) => void save({ ...prefs, removePlayerRoleAtEnd: v === 'default' ? undefined : v === 'yes' })}
                 options={[
-                  { value: 'default', label: `Default · ${clanRoles.removePlayerRoleAtEnd ? 'yes' : 'no'}` },
+                  { value: 'default', label: `Default (${clanRoles.removePlayerRoleAtEnd ? 'yes' : 'no'})` },
                   { value: 'yes', label: 'Yes' },
                   { value: 'no', label: 'No' },
                 ]}
@@ -541,9 +639,9 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
             </div>
           </div>
           <p className="mt-3 text-[12px] text-text-muted">
-            Now: team channels {roles.teamChannels ? 'on' : 'off'} · player role {timingLabel(roles.playerRole).toLowerCase()} ·
+            Now: team channels {roles.teamChannels ? 'on' : 'off'}, player role {timingLabel(roles.playerRole).toLowerCase()},
             cleanup {cleanupLabel(roles.cleanup).toLowerCase()}
-            {roles.removePlayerRoleAtEnd ? ' · player role taken back at the end' : ''}.
+            {roles.removePlayerRoleAtEnd ? ', player role taken back at the end' : ''}.
           </p>
           {/* Making, repairing and tearing down this event's channels and roles: it was only on the old
               Teams page, away from the switch above. */}
@@ -551,10 +649,8 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
             <DiscordTeamProvisioning eventId={eventId} showWhenDisabled />
           </div>
         </Section>
-      </div>
-
-      <aside className="min-w-0 flex-[1_1_300px] space-y-4 lg:sticky lg:top-6">
-        <div className="space-y-4 rounded-2xl border border-card-border bg-card-bg p-5">
+        <Section title="Pause posting">
+        <div className="space-y-4">
           <div className="text-[11px] font-semibold uppercase tracking-wider text-text-muted">This event, at a glance</div>
           <div className="grid grid-cols-3 gap-3">
             <Stat n={paused ? 0 : onCount} label="posting" gold />
@@ -590,7 +686,10 @@ export default function EventDiscordClient({ eventId, hasCohosts }: { eventId: n
             </div>
           )}
         </div>
-      </aside>
+        </Section>
+        {advanced}
+      </div>
+      </details>
     </div>
   );
 }
@@ -647,7 +746,7 @@ function PartnerList({ partners }: { partners: PartnerReadiness[] }) {
               ) : (
                 <span className={`rounded-full border px-2 py-0.5 text-[11px] ${v.cls}`}>{v.label}</span>
               )}
-              {!p.pending && <span className="w-full text-[12px] text-text-muted sm:w-auto">{bits.join(' · ')}</span>}
+              {!p.pending && <span className="w-full text-[12px] text-text-muted sm:w-auto">{bits.join(', ')}</span>}
             </li>
           );
         })}

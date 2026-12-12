@@ -292,15 +292,32 @@ export function runPassesTileRules(c: TileConditions, run: RaidRun): { ok: true 
   return { ok: true };
 }
 
+/** How far a clear got through a pick's checks before one refused it: level or mode, party, scale, then time. */
+function refusalStage(pick: RaidPick, run: RaidRun): number {
+  const levelOk = run.raid === 'toa' ? run.lvl != null && toaLevelAllows(pick.toa ?? { min: 150, entry: false }, run.lvl).ok : (pick.modes ?? []).includes(run.mode);
+  if (!levelOk) return 0;
+  if (pick.party && (run.party == null || !partyOk(pick.party, run.party))) return 1;
+  if (pick.scale && pick.raid === 'cox' && (run.scale == null || run.scale < pick.scale)) return 2;
+  return 3;
+}
+
 /** A raid tile's verdict on one clear: the first pick that takes it, or why none did. */
 export function judgeRaidRun(c: TileConditions, run: RaidRun): Verdict {
   const picks = (c.raids ?? []).filter((p) => p.raid === run.raid);
   if (picks.length === 0) return no('this raid is not on the tile');
+  // Several setups of one raid ("solo under 19:00 or 4-man under 17:00"): when none takes the clear,
+  // the reason given is the one from the setup that got furthest (a 4-man 17:30 is "needs under
+  // 17:00", not "needs solo"). Ties go to the first setup.
   let first: Refusal | null = null;
+  let firstStage = -1;
   for (const pick of picks) {
     const r = pickAccepts(pick, run);
     if (!r.ok) {
-      first ??= r;
+      const stage = refusalStage(pick, run);
+      if (stage > firstStage) {
+        first = r;
+        firstStage = stage;
+      }
       continue;
     }
     // A run that reached its depth was deathless up to it: a death ends the run, and `dl` is the

@@ -20,6 +20,7 @@ import type { TileConditions } from '@/lib/tileConditions';
 import { type CompeteContent, type CompeteKind, type CompeteTemplate, fitRule, inputToRate, presetOf, rateToInput, sampleRuns, templatesFor, tieChoices } from '@/lib/competeEditor';
 import { MAX_SUPPLY_LIMIT, ROOMS, roomsError, type GearRules } from '@/lib/gearRules';
 import { SPELL_FAMILIES } from '@/lib/spellRules';
+import { templateComingSoon } from '@/lib/pluginFeatureGate';
 import { clockWords } from '@/lib/tileConditions';
 import { formatGp } from '@/lib/itemPrices';
 import { pickWords, type RaidPick } from '@/lib/tileConditions';
@@ -489,7 +490,8 @@ export function QuickStart({
   const [said, setSaid] = useState('');
   const sayId = useId();
   const understood = said.trim() ? parseCompeteQuery(said) : null;
-  const templates = run ? [] : templatesFor(tileType);
+  // Starts the released plugin can't count yet (lib/pluginFeatureGate) aren't offered.
+  const templates = run ? [] : templatesFor(tileType).filter((t) => !templateComingSoon(t));
   const applyTemplate = (t: CompeteTemplate) => {
     onUsed?.();
     onCompete(t.measure);

@@ -4,12 +4,13 @@
 //
 // A creator space and a clan are DIFFERENT shapes, not one page with parts hidden:
 //
-//   space   Event, Board & play, Viewers, Joining & teams, Rules, Chat, Stream, More
-//   clan    Event, Board & play, Entry & co-hosts, Joining & teams, Rules, Chat, Staff, (Stream), More
+//   space   Event, Board & play, Viewers, Sign-ups, Teams, Prizes, Rules, Chat, Stream, More
+//   clan    Event, Board & play, Entry & co-hosts, Sign-ups, Teams, Prizes, Rules, Chat, Staff, (Stream), More
 //
-// Joining & teams is the one journey from signing up to playing on a team (lib/joinFlow): the form,
-// the staff OK, the fee, how teams are made and characters per person, which used to be spread over
-// the Sign-ups page, the Teams page and Entry.
+// Sign-ups and Teams are the journey from signing up to playing on a team (lib/joinFlow). They were
+// one "Joining & teams" section, and hosts could not find the sign-up dates, the form or the fee in
+// it, so each is a section named for what people look for. Prizes is a section too: what each place
+// wins is set on the event's Prizes page (one editor), and this section says what is set and opens it.
 //
 // The order is the order a host needs them, matching the guide strip: what the event is and when it
 // runs, how its board opens, who can get in, the rules they play by, how they talk, who helps run it.
@@ -18,7 +19,7 @@
 //
 // The same panels back both where they mean the same thing; the words are the host's.
 
-export type SettingsTab = 'event' | 'mode' | 'board' | 'rules' | 'access' | 'joining' | 'chat' | 'staff' | 'stream' | 'more';
+export type SettingsTab = 'event' | 'mode' | 'board' | 'rules' | 'access' | 'signups' | 'joining' | 'prizes' | 'chat' | 'staff' | 'stream' | 'more';
 
 /** A game mode a board is (lib/gameModes/rules GameModeKey), as a type-only copy: this file stays import-free. */
 export type SettingsGameMode = 'battleship' | 'territory' | 'elimination' | 'snakes';
@@ -57,7 +58,9 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
           : 'The rounds, how many teams go out in each, and where knocked-out players go.',
   board: () => 'When tiles are revealed, how they open, who sees the standings, and which game-mode worlds count.',
   access: (k) => (k.creator ? 'Who can see this event and who can join it, by their channel or role.' : 'Who can see and enter this event, and any clans you co-host it with.'),
-  joining: () => 'How players get onto a team: the sign-up form, the staff OK, the entry fee, how teams are made, and characters per person.',
+  signups: () => 'When sign-ups open and close, the form, who gets in, and the entry fee.',
+  joining: () => 'How teams are made, and how many characters each person brings.',
+  prizes: () => 'What each place wins, and the prize pool it comes from.',
   rules: () => 'The rules your players follow, and posting them to Discord.',
   chat: () => 'The board’s chat in the plugin, who reads team chats, pausing it, and the drops feed in game chat.',
   staff: () => 'The people who help run this event: board editors and treasurers.',
@@ -65,7 +68,7 @@ const BLURB: Record<SettingsTab, (kind: SettingsKind) => string> = {
   more: () => 'Copy this event, save it as a template, share the board, or delete it.',
 };
 
-const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', joining: 'joining', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
+const SLUG: Record<SettingsTab, string> = { event: '', mode: 'mode', board: 'board', rules: 'rules', access: 'access', signups: 'signups', joining: 'joining', prizes: 'prizes', chat: 'chat', staff: 'staff', stream: 'stream', more: 'more' };
 
 export function tabsFor(kind: SettingsKind): TabInfo[] {
   const t = (key: SettingsTab, label: string): TabInfo => ({ key, slug: SLUG[key], label, blurb: BLURB[key](kind) });
@@ -73,14 +76,16 @@ export function tabsFor(kind: SettingsKind): TabInfo[] {
   // A game mode is what the board IS, so its rules come straight after what the event is.
   const mode = kind.mode ? [t('mode', MODE_LABEL[kind.mode])] : [];
   if (kind.creator) {
-    return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), t('joining', 'Joining & teams'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
+    return [t('event', 'Event'), ...mode, t('board', 'Board & play'), t('access', 'Viewers'), t('signups', 'Sign-ups'), t('joining', 'Teams'), t('prizes', 'Prizes'), t('rules', 'Rules'), t('chat', 'Chat'), t('stream', 'Stream'), t('more', 'More')];
   }
   return [
     t('event', 'Event'),
     ...mode,
     t('board', 'Board & play'),
     t('access', 'Entry & co-hosts'),
-    t('joining', 'Joining & teams'),
+    t('signups', 'Sign-ups'),
+    t('joining', 'Teams'),
+    t('prizes', 'Prizes'),
     t('rules', 'Rules'),
     t('chat', 'Chat'),
     t('staff', 'Staff'),
@@ -141,12 +146,24 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'tier-bonus', label: 'Tier bonuses', keywords: ['tier', 'bonus', 'difficulty', 'elite', 'grandmaster', 'clear a tier', 'points'], tab: 'board' },
   { id: 'standings', label: 'Hide standings', keywords: ['leaderboard', 'scores', 'hidden standings', 'curtain', 'ranking'], tab: 'board' },
   { id: 'worlds', label: 'Game-mode worlds', keywords: ['leagues', 'deadman', 'game mode', 'hardcore', 'fresh start', 'worlds'], tab: 'board' },
-  { id: 'join-steps', label: 'How players join', keywords: ['join', 'joining', 'steps', 'journey', 'how to join'], tab: 'joining' },
-  { id: 'who-gets-added', label: 'Sign-up form and who gets added', keywords: ['sign-up', 'signup', 'form', 'auto enrol', 'auto enroll', 'keep adding', 'plugin members', 'add them all'], tab: 'joining' },
-  { id: 'signup-form', label: 'Sign-up questions', keywords: ['questions', 'form', 'ask', 'sign-up form', 'custom questions', 'fields'], tab: 'joining' },
-  { id: 'straight-in', label: 'Staff OK each sign-up', keywords: ['approve', 'approval', 'straight in', 'auto approve', 'pending', 'let in', 'accept'], tab: 'joining' },
-  { id: 'fee', label: 'Entry fee', keywords: ['fee', 'entry fee', 'gp', 'guest fee', 'pay', 'buy-in', 'buy in'], tab: 'joining' },
+  { id: 'join-steps', label: 'How players join', keywords: ['join', 'joining', 'steps', 'journey', 'how to join', 'sign-ups', 'signups'], tab: 'signups' },
+  { id: 'who-gets-added', label: 'Sign-up form and who gets added', keywords: ['sign-up', 'signup', 'sign up', 'form', 'auto enrol', 'auto enroll', 'keep adding', 'plugin members', 'add them all', 'turn on sign-ups'], tab: 'signups' },
+  {
+    id: 'signup-dates',
+    label: 'Sign-up dates',
+    keywords: ['sign-up dates', 'signup dates', 'sign up dates', 'dates', 'opens', 'closes', 'open', 'close', 'deadline', 'sign-up deadline', 'captains deadline', 'when'],
+    tab: 'signups',
+  },
+  { id: 'signup-form', label: 'Sign-up questions', keywords: ['questions', 'form', 'ask', 'sign-up form', 'signup form', 'custom questions', 'fields'], tab: 'signups' },
+  { id: 'straight-in', label: 'Staff OK each sign-up', keywords: ['approve', 'approval', 'straight in', 'auto approve', 'pending', 'let in', 'accept', 'sign-ups'], tab: 'signups' },
+  { id: 'fee', label: 'Entry fee', keywords: ['fee', 'entry fee', 'gp', 'guest fee', 'pay', 'buy-in', 'buy in', 'payment deadline', 'added prize pool'], tab: 'signups' },
   { id: 'placement', label: 'How teams are made', keywords: ['teams', 'draft', 'captains', 'auto-balance', 'balance', 'placement', 'solo', 'pick team', 'smallest team'], tab: 'joining' },
+  {
+    id: 'prizes',
+    label: 'Prizes',
+    keywords: ['prizes', 'prize', 'prize pool', 'pool', 'split', 'places', 'first place', 'winnings', 'rewards', 'coffer', 'gp'],
+    tab: 'prizes',
+  },
   { id: 'accounts', label: 'Characters per person', keywords: ['alts', 'accounts', 'characters', 'multiple accounts', 'per person'], tab: 'joining' },
   { id: 'rulebook', label: 'Rules and Discord announcement', keywords: ['rules', 'rulebook', 'house rules', 'shared accounts', 'post rules', 'discord rules', 'announcement', 'cheating'], tab: 'rules' },
   { id: 'access', label: 'Who can see and enter', keywords: ['visibility', 'who can see', 'invite', 'invited', 'advertise', 'public', 'private', 'entry', 'listed'], tab: 'access' },
@@ -184,7 +201,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { id: 'discord', label: 'Discord channels and pings', keywords: ['discord', 'channels', 'webhook', 'pings', 'roles', 'announcements', 'posts'], tab: 'event', elsewhere: 'discord' },
   { id: 'signups', label: 'Sign-up answers and fee proof', keywords: ['answers', 'applications', 'fee proof', 'paid', 'who signed up'], tab: 'event', elsewhere: 'signups' },
   { id: 'players', label: 'Players & teams', keywords: ['players', 'teams', 'waiting', 'let in', 'pool', 'captains', 'move player'], tab: 'event', elsewhere: 'players' },
-  { id: 'prizes', label: 'Prizes and payouts', keywords: ['prizes', 'payouts', 'coffer', 'gp', 'winnings', 'pool'], tab: 'event', elsewhere: 'payouts' },
+  { id: 'payouts', label: 'Pay the winners', keywords: ['payouts', 'pay out', 'paid', 'winners', 'announce payouts', 'prizes'], tab: 'event', elsewhere: 'payouts' },
   { id: 'tiles', label: 'Tiles and points', keywords: ['tiles', 'tasks', 'points', 'board', 'goals', 'tile kinds'], tab: 'event', elsewhere: 'tiles' },
   { id: 'survey', label: 'Survey after the event', keywords: ['survey', 'feedback', 'questions', 'poll', 'after the event'], tab: 'event', elsewhere: 'survey' },
   { id: 'stats', label: 'Standings, gains and baselines', keywords: ['stats', 'standings', 'gains', 'baselines', 'starting stats'], tab: 'event', elsewhere: 'stats' },
@@ -207,7 +224,7 @@ export interface SearchHit {
   elsewhere: boolean;
 }
 
-const ELSEWHERE_LABEL: Record<string, string> = { discord: 'Discord tab', players: 'Players & teams', signups: 'Sign-ups', teams: 'Teams', payouts: 'Overview', tiles: 'Tiles', survey: 'Overview', stats: 'Overview', proofs: 'Overview' };
+const ELSEWHERE_LABEL: Record<string, string> = { discord: 'Discord tab', players: 'Players & teams', signups: 'Sign-up answers', teams: 'Teams', payouts: 'Prizes page', tiles: 'Tiles', survey: 'Overview', stats: 'Overview', proofs: 'Overview' };
 
 function norm(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();

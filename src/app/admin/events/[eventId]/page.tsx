@@ -4,7 +4,7 @@ import { clientEvent } from '@/lib/clientRows';
 import { db } from '@/db';
 import { requireEventForPage } from '@/lib/eventScope';
 import { requireClan } from '@/lib/clanContext';
-import { events, tiles, teams, completions, eliminationCuts } from '@/db/schema';
+import { events, tiles, teams, completions, eliminationCuts, clans } from '@/db/schema';
 import { nestParts } from '@/lib/combo';
 import { and, eq, isNull } from 'drizzle-orm';
 import { notFound } from 'next/navigation';
@@ -25,6 +25,9 @@ import { getClanFeatures } from '@/lib/clanFeatures';
 import { withSearchText } from '@/lib/tileSearchText';
 import { idParam } from '@/lib/routeIds';
 import { requireAdminPath } from '@/lib/adminGuard';
+import { runEventGuideFor } from '@/lib/runEventGuide';
+import { hasBingoChannel } from '@/lib/discord';
+import { isFriendsHost } from '@/lib/friendEventRules';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,13 +99,21 @@ export default async function EventOverviewPage({
         )
       : undefined;
 
+  // The checklist's top row: the "Run an event" step. A friends event is a smaller job (one invite
+  // link, no sign-ups or prizes) and keeps its own card in the layout.
+  // clan-scope: this clan -- the event's own clan, for its kind.
+  const hostClan = await db.query.clans.findFirst({ where: eq(clans.id, event.clanId), columns: { kind: true } });
+  const guide = isFriendsHost(hostClan) ? null : await runEventGuideFor(event);
+  // Only before the start is there a Discord test to offer.
+  const discordReady = stage === 'build' ? await hasBingoChannel(clan.id).catch(() => false) : false;
+
   const held = stage === 'build' && counts.blockers.length > 0 && event.startHoldNotified === 1;
 
   return (
     <>
       {held && (
         <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-amber-200">
-          <div className="font-semibold">⏸ Start is being held</div>
+          <div className="font-semibold">Start is being held</div>
           <p className="mt-1 text-sm">
             The scheduled start time was reached, but the event is being held back until it&apos;s ready:
           </p>
@@ -128,6 +139,8 @@ export default async function EventOverviewPage({
         surveyOn={surveyOn}
         modeBonus={modeBonus}
         outRounds={outRounds}
+        guide={guide}
+        discordReady={discordReady}
         // Once it's over: the zip, and when its proof images leave storage (lib/eventMediaRetention).
         archive={stage === 'wrap' ? <EventArchiveCard event={clientEvent(event)} now={renderedAt} /> : null}
       />

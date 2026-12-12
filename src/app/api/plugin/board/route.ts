@@ -5,6 +5,7 @@ import { isCompeteMeasure } from '@/lib/competeRules';
 import { isRaceHidden } from '@/lib/raceHideAhead';
 import { easeLiveForTeam, loadEaseContext } from '@/lib/raceEaseDb';
 import { missionTileState } from '@/lib/tileState';
+import { withHowItsWon } from '@/lib/tileWinWords';
 import { parseTileMissionRules } from '@/lib/eventRules';
 import { raceGraph, teamRoute, rankRaceTeams, roadOf } from '@/lib/raceRoutes';
 import { eventRaceOpts, loadRacePicks } from '@/lib/raceRoutePicks';
@@ -694,7 +695,8 @@ export async function buildBoard(
         // A combo says its rule over its parts ("Done when the team does any one of: …").
         howItCounts: isComboTile(t)
           ? `${comboSentence(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).map((p) => p.label), isIndividualMode(t.trackingMode))}${pieces ? ` ${piecesSentence(pieces, t.points ?? 0)}` : ''}`
-          : tileHowItCounts(t),
+          : // First to finish (lib/tileWinWords) said after the rule; a contest has its own `compete.rule`.
+            withHowItsWon(tileHowItCounts(t), { firstOnly: t.firstOnly, mission: t.mission }),
         ...(isComboTile(t)
           ? { comboRule: parseComboRule(t.comboRule).mode, comboLead: comboRuleLead(parseComboRule(t.comboRule), (partsOf.get(t.id) ?? []).length), parts: (partsOf.get(t.id) ?? []).map((p) => {
                 // What the part's count is in ("XP", "kills"), and a mix part's weight: the panel's part rows say both.

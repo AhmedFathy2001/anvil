@@ -32,10 +32,20 @@ export function SettingsTabsProvider({ first, children }: { first: SettingsTab; 
     if (k) setActive(k);
   });
 
+  // NO JUMP ON A TAB CLICK. This used to scroll to the very top of the page (above the event's hero)
+  // on every click, and the page's height changed under it as sections of different lengths swapped.
+  // Now the page stays where it is, anchored to the section list; only when the top of the settings
+  // is above the screen does it come back to meet the list (whose rail is sticky, so it never moves).
+  // The column's min-height (layout) keeps a short section from shrinking the page under the reader.
   const select = useCallback((k: SettingsTab) => {
     setActive(k);
     window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#tab-${k}`);
-    window.scrollTo({ top: 0 });
+    const root = document.querySelector<HTMLElement>('[data-settings-root]');
+    if (!root) return;
+    const top = root.getBoundingClientRect().top;
+    // The phone's sticky section strip sits under the 56px top bar; on a desktop the rail is at top-6.
+    const offset = window.matchMedia('(min-width: 1024px)').matches ? 24 : 72;
+    if (top < 0) window.scrollTo({ top: window.scrollY + top - offset });
   }, []);
 
   return <Ctx.Provider value={{ active, select }}>{children}</Ctx.Provider>;

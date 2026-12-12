@@ -186,6 +186,11 @@ function resolveWebhookTarget(clanId: number, ...keys: string[]): Promise<Webhoo
   return resolveWebhookDestination(clanId, ...keys);
 }
 
+/** Does this clan have a channel bingo posts land in (its bingo webhook, or the general one)? */
+export async function hasBingoChannel(clanId: number): Promise<boolean> {
+  return (await resolveWebhookDestination(clanId, BINGO_WEBHOOK_KEY, GENERAL_WEBHOOK_KEY)) != null;
+}
+
 /** The webhooks of an event's own channel ("A channel just for this event"): its main one, then the pool. */
 export function eventChannelUrls(prefs: { webhookUrl?: string | null; extraWebhookUrls?: string[] }): string[] {
   if (!prefs.webhookUrl) return [];

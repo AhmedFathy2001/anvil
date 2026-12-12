@@ -22,6 +22,8 @@ import { draftToTileConfig } from '@/lib/tileCreatorConfig';
 import ClogGenerator from './ClogGenerator';
 import BoardBalancePanel from './BoardBalancePanel';
 import TileHistoryPanel from './TileHistoryPanel';
+import ActionMenu from '@/components/ActionMenu';
+import { HEADER_BTN, HEADER_BTN_PRIMARY } from './headerButtons';
 import TestInLabButton from '@/components/TestInLabButton';
 import SkillTileGenerator from './SkillTileGenerator';
 import BossTileGenerator from './BossTileGenerator';
@@ -53,12 +55,11 @@ import {
 } from '@/lib/tileKinds';
 import { authoringModel, unfinishedFormatJob, type AuthoringView } from '@/lib/tileAuthoring';
 import { findBoardProblems } from '@/lib/boardMisconfig';
-import { TILE_CSV_COLUMNS, parseTileCsv, tileToCsvRow, tilesToCsvText } from '@/lib/csvTiles';
+import { parseTileCsv, tileToCsvRow, tilesToCsvText } from '@/lib/csvTiles';
 import { tileTierKey, tileCategories, tileHasCategory, tierColor, DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import { clanFetch } from '@/lib/clanFetch';
 import { tilesFrozenByStart } from '@/lib/practiceRules';
 import { downloadFromApi } from '@/lib/downloadFile';
-import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import { MAX_EASE_OPTIONS } from '@/lib/raceEase';
 import RaceRouteEditor from './RaceRouteEditor';
@@ -186,8 +187,6 @@ function useHasRoomForInspector(): boolean {
 export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BANDS, isAdmin = false, editLocked = false, teamPlay = true, missionsAllowed = true, missionsEnabled = true, cofferAvailable = null, prizeCoffer = null, canLab = false, staffHideLocked = false, canChangeStaffHide = false, teams = [] }: Props) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  // The board itself.
-  const boardRef = useRef<HTMLDivElement>(null);
   const [localTiles, setLocalTiles] = useState<Tile[]>([...tiles].sort((a, b) => a.position - b.position));
   const [editingTileId, setEditingTileId] = useState<number | null>(null);
   // Follow a server refresh (a co-host or a suggestion changed the board) when nothing here is being
@@ -549,6 +548,12 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
     waiting: localTiles.filter((t) => !t.revealedAt).length,
     closed: localTiles.filter((t) => t.closedAt).length,
   }), [localTiles]);
+  // A draw pool's state, said on the strip's fill line once the event runs. Before the start every
+  // tile is "waiting" and none "open", which says nothing, so it is left out.
+  const poolLine = revealMode && eventStarted
+    ? `${poolCounts.open} open, ${poolCounts.waiting} waiting to be drawn${poolCounts.closed ? `, ${poolCounts.closed} closed` : ''}.`
+    : null;
+  const shuffleTitle = model.ordering === 'draw-order' ? 'Randomize the order the pool is drawn in' : 'Randomize the board order';
   const dynamicBoard = isTileRaceFormat(event.format) || pointsMode;
   const canEditTileSet = dynamicBoard && !eventStarted;
   // The add-tiles tools fill blank "Tile N" placeholders before they grow anything (api tiles/import),
@@ -1255,76 +1260,106 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         }}
       />
     )}
-    {/* Disabled fieldset natively disables every control inside — the locked (finished) event's
-        tile authoring goes read-only in one place. min-w-0 defeats fieldset's min-content default.
-        data-wide-page: the site's main column widens for this page on big screens (app/layout). */}
-    <fieldset disabled={editLocked} data-wide-page className="space-y-8 block min-w-0 border-0 p-0 m-0">
-      {/* Per-tile configuration */}
-      <div ref={boardRef}>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <div>
-            <h2 className="text-lg font-bold flex items-center gap-2">
-              <span className="w-1 h-5 bg-gold rounded-full" />
-              {model.NounPlural}
-              <span className="text-xs text-text-muted font-normal">({localTiles.length})</span>
-            </h2>
-            {/* What this format wants from you, said once, at the top. */}
-            <p className="text-xs text-text-muted mt-1 max-w-2xl">{model.brief}</p>
-            <p className="mt-1.5">
-              <GuideLink href="/guide/board#kinds">What each tile kind tracks</GuideLink>
-            </p>
-          </div>
-          <div id="add-tiles" className="flex flex-wrap items-center gap-2 scroll-mt-24 rounded-lg">
-            {/* #add-tiles: where the guide strip's "Add tiles" button lands (lib/guidedFlows/runEvent). */}
-            {!eventStarted && localTiles.length > 1 && (
-              <>
-                <button
-                  onClick={handleShuffle}
-                  disabled={reordering}
-                  title={model.ordering === 'draw-order' ? 'Randomize the order the pool is drawn in' : 'Randomize the board order'}
-                  className="text-xs font-medium px-3 py-1.5 rounded-lg border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors disabled:opacity-50"
-                >
-                  🎲 Shuffle
-                </button>
-                {pointsMode && (
-                  <button
-                    onClick={handleSortByDifficulty}
-                    disabled={reordering}
-                    title="Group tiles by difficulty tier — lowest point value first"
-                    className="text-xs font-medium px-3 py-1.5 rounded-lg border border-card-border text-text-muted hover:text-foreground hover:border-gold/40 transition-colors disabled:opacity-50"
-                  >
-                    Sort by difficulty
-                  </button>
-                )}
-              </>
-            )}
-            {/* The views this board actually has, in the model's order — a Showdown gets Schedule,
-                a draw board gets Rotation, and neither shows up where it would mean nothing. */}
-            <div className="flex items-center rounded-lg border border-card-border overflow-hidden">
+    {/* THE HEADER sits outside the locked fieldset below: on a finished board the views, the history
+        and the balance read still work; only the actions that change tiles are switched off. */}
+    <div className="space-y-8 min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold flex items-center gap-2">
+            <span className="w-1 h-5 bg-gold rounded-full" />
+            {model.NounPlural}
+            <span className="text-xs text-text-muted font-normal">({localTiles.length})</span>
+          </h2>
+          {/* What this format wants from you, said once, at the top. */}
+          <p className="text-xs text-text-muted mt-1 max-w-2xl">{model.brief}</p>
+          <p className="mt-1.5">
+            <GuideLink href="/guide/board#kinds">What each tile kind tracks</GuideLink>
+          </p>
+        </div>
+        <div id="add-tiles" className="flex flex-wrap items-center gap-2 scroll-mt-24 rounded-lg">
+          {/* #add-tiles: where the guide strip's "Add tiles" button lands (lib/guidedFlows/runEvent). */}
+          {/* The reference reads: a chip with the balance verdict, and the board's change log. Each
+              opens in a drawer; neither is a section under the board any more. A practice board
+              counts for nothing, so it has no balance to read (its route refuses it). */}
+          {!event.practice && (
+            <BoardBalancePanel
+              eventId={event.id}
+              tiles={localTiles}
+              tilesVersion={tilesVersion}
+              pointsMode={pointsMode}
+              tierBands={tierBands}
+              onApplyAllPoints={applyAllSuggestedPoints}
+              locked={editLocked}
+            />
+          )}
+          <TileHistoryPanel eventId={event.id} />
+          {/* Reordering the whole board: one "Arrange" menu when there is more than one way, a plain
+              button when shuffling is the only one. */}
+          {!eventStarted && !editLocked && localTiles.length > 1 && (
+            pointsMode ? (
+              <ActionMenu
+                label={<>Arrange <ChevronDown /></>}
+                triggerClassName={HEADER_BTN}
+                items={[
+                  { label: 'Shuffle', onClick: () => void handleShuffle(), disabled: reordering, title: shuffleTitle },
+                  { label: 'Sort by difficulty, easiest first', onClick: () => void handleSortByDifficulty(), disabled: reordering },
+                ]}
+              />
+            ) : (
+              <button type="button" onClick={handleShuffle} disabled={reordering} title={shuffleTitle} className={HEADER_BTN}>
+                Shuffle
+              </button>
+            )
+          )}
+          {/* The views this board actually has, in the model's order — a Showdown gets Schedule,
+              a draw board gets Rotation, and neither shows up where it would mean nothing. */}
+          {model.views.length > 1 && (
+            <div role="group" aria-label="View" className="inline-flex min-h-11 items-stretch rounded-lg border border-gold/35 bg-brown-dark p-1 gap-1">
               {model.views.map((v) => {
                 const meta = VIEW_LABELS[v](boardShape, model.gameMode);
+                const on = viewMode === v;
                 return (
                   <button
                     key={v}
+                    type="button"
+                    aria-pressed={on}
                     onClick={() => leaveGuard(() => setViewMode(v), true)}
                     title={meta.title}
-                    className={`text-xs px-3 py-1.5 max-sm:min-h-11 max-sm:px-4 transition-colors ${viewMode === v ? 'bg-gold/20 text-gold' : 'text-text-muted hover:text-foreground'}`}
+                    className={`rounded-md px-3.5 text-sm transition-colors ${on ? 'bg-gold font-semibold text-brown-dark' : 'font-medium text-foreground/80 hover:bg-gold/10 hover:text-foreground'}`}
                   >
                     {meta.label}
                   </button>
                 );
               })}
             </div>
-            {dynamicBoard && viewMode === 'cards' && (
-              <button
-                onClick={handleAddTile}
-                disabled={adding || eventStarted}
-                title={eventStarted ? 'Tiles are locked after the event starts' : undefined}
-                className="shrink-0 text-xs font-semibold px-3 py-1.5 max-sm:min-h-11 rounded-lg bg-gold/15 border border-gold/30 text-gold hover:bg-gold/25 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {adding ? 'Adding…' : `+ Add ${model.noun}`}
-              </button>
-            )}
+          )}
+          {dynamicBoard && viewMode === 'cards' ? (
+            <button
+              type="button"
+              onClick={handleAddTile}
+              disabled={adding || eventStarted || editLocked}
+              title={eventStarted ? 'Tiles are locked after the event starts' : undefined}
+              className={HEADER_BTN_PRIMARY}
+            >
+              {adding ? 'Adding…' : `+ Add ${model.noun}`}
+            </button>
+          ) : canAddTiles && (
+            <button
+              type="button"
+              onClick={addOneTile}
+              disabled={adding || editLocked}
+              className={HEADER_BTN_PRIMARY}
+            >
+              + Add one {model.noun}
+            </button>
+          )}
+        </div>
+      </div>
+
+    {/* Disabled fieldset natively disables every control inside — the locked (finished) event's
+        tile authoring goes read-only in one place. min-w-0 defeats fieldset's min-content default. */}
+    <fieldset disabled={editLocked} className="space-y-8 block min-w-0 border-0 p-0 m-0">
+      <div>
             <input
               ref={fileInputRef}
               type="file"
@@ -1332,18 +1367,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               onChange={handleImportFile}
               className="hidden"
             />
-            {/* Every way to add tiles in bulk lives in one menu: generators first (what people reach
-                for), then the file and library round-trips. */}
-            {canAddTiles && !(dynamicBoard && viewMode === 'cards') && (
-              <button
-                type="button"
-                onClick={addOneTile}
-                disabled={adding}
-                className="shrink-0 text-xs font-semibold px-3 py-1.5 max-sm:min-h-11 rounded-lg bg-gold/15 border border-gold/30 text-gold hover:bg-gold/25 transition-colors disabled:opacity-50"
-              >
-                + Add one {model.noun}
-              </button>
-            )}
             {/* Dialogs only: the Add tiles panel below is their trigger. */}
             <ClogGenerator
               eventId={event.id}
@@ -1385,8 +1408,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               open={generator === 'library'}
               onOpenChange={(v) => setGenerator(v ? 'library' : null)}
             />
-          </div>
-        </div>
 
         <div className="mb-4 space-y-3">
           <BoardSetupStrip
@@ -1395,6 +1416,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
             tileCount={boardTiles(localTiles).length}
             blankCount={blankCount}
             noun={model.noun}
+            poolLine={poolLine}
           />
           <AddTilesPanel
             canAdd={canAddTiles}
@@ -1451,23 +1473,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
               Dismiss
             </button>
           </p>
-        )}
-
-        {revealMode && (
-          <div className="mb-4 flex flex-wrap items-center gap-2 text-xs">
-            <span className="text-text-muted">Pool:</span>
-            <span className="rounded-full border border-accent-green/30 bg-accent-green/10 text-accent-green-light px-2.5 py-1">
-              {poolCounts.open} open
-            </span>
-            <span className="rounded-full border border-gold/30 bg-gold/10 text-gold px-2.5 py-1">
-              {poolCounts.waiting} waiting to be drawn
-            </span>
-            {poolCounts.closed > 0 && (
-              <span className="rounded-full border border-card-border text-text-muted px-2.5 py-1">
-                {poolCounts.closed} closed
-              </span>
-            )}
-          </div>
         )}
 
         {/* The format's own unfinished business — an unscheduled Showdown tile is a tile that never
@@ -2083,51 +2088,6 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         )}
       </div>
 
-      {/* Reference material, under the board rather than stacked on top of it: you come to this
-          page to see tiles, not to read three panels first. */}
-      {/* Live balance read — structural checks recompute client-side; the effort model
-          refetches (debounced) whenever the tile set changes */}
-      {/* A practice board counts for nothing, so it has no balance to read (its route refuses it). */}
-      {!event.practice && (
-        <BoardBalancePanel
-          eventId={event.id}
-          tiles={localTiles}
-          tilesVersion={tilesVersion}
-          pointsMode={pointsMode}
-          tierBands={tierBands}
-          onApplyAllPoints={applyAllSuggestedPoints}
-        />
-      )}
-
-      <TileHistoryPanel eventId={event.id} />
-
-      <details className="border border-card-border rounded-xl bg-card-bg px-5 py-3 group">
-        <summary className="text-sm font-semibold cursor-pointer hover:text-gold select-none">
-          Spreadsheet round-trip
-          <span className="text-xs text-text-muted font-normal"> — draft the board in Excel or Sheets</span>
-        </summary>
-        <div className="text-xs text-text-muted leading-relaxed mt-3 space-y-2">
-          <p>
-            Rows map onto tiles by order (row 1 → tile #1). Columns:{' '}
-            <span className="text-gold">{TILE_CSV_COLUMNS.join(', ')}</span>.
-            {dynamicBoard && !eventStarted
-              ? ' Extra rows beyond the current tiles are added as new tiles (up to 1000).'
-              : ' Extra rows beyond the board size are ignored.'}
-            {eventStarted && ' Event has started — label, type and required amount are locked and will be skipped.'}
-          </p>
-          <p>
-            <span className="text-gold">Download spreadsheet</span> gives an Excel file with the current
-            tiles, dropdowns, the full item list and instructions baked in — draft it, then upload the same
-            file (or a CSV of the <em>Tiles</em> tab) straight back. The round trip is 1:1: re-uploading an
-            unchanged sheet changes nothing.
-          </p>
-          <p>
-            Everything above is also reachable from{' '}
-            <ClanLink href="/admin/tile-library" className="text-gold hover:text-gold-light">your task library</ClanLink>.
-          </p>
-        </div>
-      </details>
-
       {/* The covering drawer: narrow screens (no room for two panes) and the views with no column to
           dock into (schedule, rotation). */}
       {editingTile && (!inspectorDocked || !DOCKING_VIEWS.has(viewMode)) && renderInspector(false)}
@@ -2158,6 +2118,7 @@ export default function TilesClient({ event, tiles, tierBands = DEFAULT_TIER_BAN
         />
       )}
     </fieldset>
+    </div>
     </>
   );
 }
@@ -2175,16 +2136,25 @@ const VIEW_LABELS: Record<AuthoringView, (shape: 'grid' | 'track' | 'list', game
   board: () => ({ label: 'Board', title: 'The board as members see it: click a square to write it' }),
   routes: () => ({ label: 'Map', title: 'The race map: lay out the roads and click a tile to write it' }),
   cards: () => ({ label: 'List', title: 'Every tile in a list: search, drag to reorder, edit several at once' }),
-  schedule: () => ({ label: '🕑 Schedule', title: 'The reveal plan: when each one opens' }),
-  rotation: () => ({ label: '🎲 Rotation', title: 'The draw pool, in the order the engine pulls from it' }),
+  schedule: () => ({ label: 'Schedule', title: 'The reveal plan: when each one opens' }),
+  rotation: () => ({ label: 'Rotation', title: 'The draw pool, in the order the engine pulls from it' }),
 };
 
 /** ?view= words, as the event home links to them. */
 const VIEW_PARAM: Record<string, AuthoringView> = { mode: 'mode', map: 'routes', list: 'cards', board: 'board', schedule: 'schedule', rotation: 'rotation' };
 
-/** Board + tile panel columns. The panel gets real room (it is where tiles are written): 26rem on a
- *  1280px screen, 34rem once the page has widened past 1536px. */
-const DOCKED_GRID = 'xl:grid xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_34rem] xl:gap-5';
+/** Board + tile panel columns. The page keeps the shared event-tab width (every event tab is the same
+ *  width), so the panel takes 26rem on a 1280px screen and 28rem past 1536px, leaving the board ~750px. */
+const DOCKED_GRID = 'xl:grid xl:grid-cols-[minmax(0,1fr)_26rem] 2xl:grid-cols-[minmax(0,1fr)_28rem] xl:gap-5';
+
+/** The Arrange menu's chevron. */
+function ChevronDown() {
+  return (
+    <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden className="opacity-70">
+      <path d="M2 3.5l3 3 3-3" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /** The views with room for the tile panel beside them on a wide screen. */
 const DOCKING_VIEWS = new Set<AuthoringView>(['board', 'routes', 'cards']);

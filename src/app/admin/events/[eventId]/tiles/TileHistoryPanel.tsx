@@ -2,6 +2,8 @@
 
 import { useCallback, useState } from 'react';
 import { clanFetch } from '@/lib/clanFetch';
+import SideDrawer from './SideDrawer';
+import { HEADER_BTN } from './headerButtons';
 
 interface FieldChange {
   field: string;
@@ -105,7 +107,8 @@ function summaryLine(entry: HistoryEntry): string | null {
 }
 
 // Change history for the event's tiles: who created / edited / deleted / imported / reordered a
-// tile, and (for edits) the old→new field diff. Collapsed by default; loads on first open.
+// tile, and (for edits) the old→new field diff. A "History" button in the page header opens it in a
+// drawer (it used to be a section under the board nobody scrolled to); it loads on first open.
 export default function TileHistoryPanel({ eventId }: { eventId: number }) {
   const [entries, setEntries] = useState<HistoryEntry[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -128,32 +131,29 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
     }
   }, [eventId]);
 
-  // Lazy-load the first time the panel is opened; the refresh button re-fetches thereafter.
-  function onToggle(e: React.SyntheticEvent<HTMLDetailsElement>) {
-    if (e.currentTarget.open && !loaded && !loading) load();
+  const [open, setOpen] = useState(false);
+  function show() {
+    setOpen(true);
+    // Fresh every time it opens: the board may have changed since the last look.
+    if (!loading) void load();
   }
 
   const shown = (entries ?? []).filter((e) => filter === 'all' || e.action === filter);
 
   return (
-    <details className="mb-6 border border-card-border rounded-xl bg-card-bg group" onToggle={onToggle}>
-      <summary className="cursor-pointer select-none list-none flex items-center gap-2 p-4">
-        <h2 className="text-lg font-bold flex items-center gap-2">
-          <span className="w-1 h-5 bg-gold rounded-full" />
-          Change history
-        </h2>
-        <span className="text-xs text-text-muted">who changed what, and when</span>
-        <span className="ml-auto text-text-muted transition-transform group-open:rotate-90">▸</span>
-      </summary>
-
-      <div className="px-4 pb-4">
+    <>
+    <button type="button" onClick={show} className={HEADER_BTN}>
+      History
+    </button>
+    <SideDrawer open={open} onClose={() => setOpen(false)} title="Change history" subtitle="Who changed which tile, and when.">
+      <div>
         {/* Filters + refresh */}
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               onClick={() => setFilter(f.key)}
-              className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
+              className={`min-h-11 text-xs px-3 rounded-full border transition-colors ${
                 filter === f.key
                   ? 'bg-gold/15 text-gold border-gold/30'
                   : 'text-text-muted border-card-border hover:text-foreground'
@@ -165,7 +165,7 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
           <button
             onClick={load}
             disabled={loading}
-            className="ml-auto text-xs px-2.5 py-1 rounded-full border border-card-border text-text-muted hover:text-foreground disabled:opacity-50"
+            className="ml-auto min-h-11 text-xs px-3 rounded-full border border-card-border text-text-muted hover:text-foreground disabled:opacity-50"
           >
             {loading ? 'Loading…' : 'Refresh'}
           </button>
@@ -198,7 +198,7 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
                         title="A normally-frozen field was edited on a live event by an admin."
                         className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border bg-amber-500/15 text-amber-300 border-amber-500/30"
                       >
-                        🔓 Live override
+                        Live override
                       </span>
                     )}
                   {entry.action === 'updated' &&
@@ -245,6 +245,7 @@ export default function TileHistoryPanel({ eventId }: { eventId: number }) {
           })}
         </ol>
       </div>
-    </details>
+    </SideDrawer>
+    </>
   );
 }

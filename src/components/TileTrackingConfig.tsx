@@ -75,7 +75,7 @@ import { parsePlaces } from '@/lib/competeRules';
 import { parsePlacePrize, prizeSlots, settledPlaces } from '@/lib/challengePrizes';
 import { competeReadsAs, contentFor } from '@/lib/competeEditor';
 import { gearRulesSentence, normalizeGearRules } from '@/lib/gearRules';
-import { invocationRuleError } from '@/lib/toaInvocations';
+import { hasInvocationRule, invocationRuleError } from '@/lib/toaInvocations';
 import InvocationFields from '@/components/tile-creator/InvocationFields';
 import { raidConditionsTile } from '@/lib/raidQuery';
 import { StartCountField, ToaLevelField } from '@/components/tile-creator/ConditionFields';
@@ -86,7 +86,7 @@ import { needCount, tileNeeds } from '@/lib/tileRequirements';
 import { formatGp } from '@/lib/itemPrices';
 import RaidWaveFields from '@/components/tile-editor/RaidWaveFields';
 import { classicHiddenNote, classicHiddenSettings } from '@/lib/tileEditorClassic';
-import { FightAdvanced, LimitCards, WinRow, fightAdvancedCount } from '@/components/tile-editor/FightRules';
+import { FightAdvanced, LimitCards, WinRow, fightAdvancedCount, limitCardsShown } from '@/components/tile-editor/FightRules';
 import { ComingSoonChip, EditorSection, FOCUS, PillGroup, RailStat, TAP } from '@/components/tile-editor/parts';
 
 interface Props {
@@ -3648,7 +3648,8 @@ function TileTrackingEditor({
   );
   const invosBlock = (
     <>
-      {invosApply && (
+      {/* Not offered while the released plugin can't read invocations; a rule already set still shows. */}
+      {invosApply && (!nextPluginPending() || hasInvocationRule(toaInvos)) && (
         <details className="rounded-lg border border-card-border/60 p-2.5 group" open={!!(toaInvos.need?.length || toaInvos.avoid?.length)}>
           <summary className="cursor-pointer select-none list-none text-xs text-text-muted hover:text-foreground flex items-center gap-1 min-h-9">
             <span className="transition-transform group-open:rotate-90">▸</span>
@@ -4497,13 +4498,13 @@ function TileTrackingEditor({
               </EditorSection>
             )}
 
-            {!asPart && fightKind && (
+            {!asPart && fightKind && limitCardsShown(gearRules, pending) && (
               <EditorSection title="Limits" hint="Apply to the whole tile. Click one to open it.">
                 <LimitCards kind={fightKind} run={kind === 'run'} content={fightContent} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
               </EditorSection>
             )}
 
-            {!asPart && taskLimitsApply(kind) && (
+            {!asPart && taskLimitsApply(kind) && limitCardsShown(gearRules, pending) && (
               <EditorSection title="Limits" hint={TASK_LIMITS_HINT}>
                 <LimitCards kind="kill" run={false} task content={TASK_CONTENT} gear={gearRules} onGear={setGearRules} comingSoon={pending} disabled={locked} />
               </EditorSection>

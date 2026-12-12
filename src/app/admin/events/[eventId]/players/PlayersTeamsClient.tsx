@@ -305,8 +305,8 @@ export default function PlayersTeamsClient({
           </h2>
           <p className="mt-1 text-sm text-text-muted">
             How it goes on this board: {howSentence}.{' '}
-            <ClanLink href={`/admin/events/${event.id}/settings#tab-joining`} className="text-gold hover:underline underline-offset-2">
-              Change how people join
+            <ClanLink href={`/admin/events/${event.id}/settings#tab-signups`} className="text-gold hover:underline underline-offset-2">
+              Sign-up dates and form
             </ClanLink>
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -330,7 +330,7 @@ export default function PlayersTeamsClient({
                 <h3 className="text-sm font-semibold">Sign-ups are off</h3>
                 <p className="text-sm text-text-muted">On this board only staff put people in. Turn the sign-up form on to let players join themselves.</p>
                 <div className="mt-auto pt-1">
-                  <ClanLink href={`/admin/events/${event.id}/settings#tab-joining`} className={btn}>
+                  <ClanLink href={`/admin/events/${event.id}/settings#who-gets-added`} className={btn}>
                     Turn sign-ups on
                   </ClanLink>
                 </div>
@@ -401,8 +401,9 @@ export default function PlayersTeamsClient({
       {/* The other pages about the same people, in plain sight (they were a grey line at the foot). */}
       <nav aria-label="More about players" className="-mt-2 flex flex-wrap gap-2">
         {[
-          { href: `/admin/events/${event.id}/signups`, label: 'Sign-ups & entry fees', hint: 'Every answer and fee, settle and close them' },
-          { href: `/admin/events/${event.id}/settings#tab-joining`, label: 'Sign-up settings', hint: 'The form, fees, dates and how teams are made' },
+          { href: `/admin/events/${event.id}/settings#tab-signups`, label: 'Sign-up dates and form', hint: 'When sign-ups open and close, the form, and the entry fee' },
+          { href: `/admin/events/${event.id}/signups`, label: 'Sign-up answers & fees paid', hint: 'Every answer and fee, settle and close them' },
+          { href: `/admin/events/${event.id}/settings#tab-prizes`, label: 'Prizes', hint: 'What each place wins' },
           { href: `/admin/events/${event.id}/discord`, label: 'Team channels', hint: 'Discord channels and roles for each team' },
         ].map((l) => (
           <ClanLink

@@ -7,7 +7,6 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import Select from '@/components/Select';
-import ActionMenu from '@/components/ActionMenu';
 import {
   RAID_PARTY_MAX,
   challengeSeconds,
@@ -119,7 +118,7 @@ export function AddChip({ onClick, children }: { onClick: () => void; children: 
     <button
       type="button"
       onClick={onClick}
-      className="min-h-9 px-2.5 rounded-full border border-dashed border-card-border text-xs text-foreground/80 hover:border-gold/50 hover:text-foreground"
+      className="min-h-11 sm:min-h-9 px-2.5 rounded-full border border-dashed border-card-border text-xs text-foreground/80 hover:border-gold/50 hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
     >
       {children}
     </button>
@@ -132,7 +131,7 @@ export function ConditionRow({ children, onRemove, removeLabel }: { children: Re
     <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-card-border pl-2 text-xs">
       {children}
       <span className="flex-1" />
-      <button type="button" aria-label={removeLabel} onClick={onRemove} className="w-9 h-9 grid place-items-center text-text-muted hover:text-foreground">
+      <button type="button" aria-label={removeLabel} onClick={onRemove} className="w-11 h-11 sm:w-9 sm:h-9 grid place-items-center text-text-muted hover:text-foreground">
         <span aria-hidden="true">&times;</span>
       </button>
     </div>
@@ -268,13 +267,13 @@ export function StartCountField({
 
 type Offer = 'under' | 'challenge' | 'party' | 'scale';
 
-/** What a raid card's "+ Condition" can add: only what that raid (and its modes) can do, not set yet. */
+/** What a raid card can add ("+ Time limit", "+ Party size"…): only what that raid (and its modes) can do, not set yet. */
 function offersFor(p: RaidPick): { key: Offer; label: string }[] {
   const o = raidOffers(p.raid, p.modes ?? []);
   const out: { key: Offer; label: string }[] = [];
-  if (p.under == null) out.push({ key: 'under', label: 'Under a time' });
-  if (o.challenge && !p.challenge) out.push({ key: 'challenge', label: 'Beat the challenge time' });
   if (!p.party) out.push({ key: 'party', label: 'Party size' });
+  if (p.under == null) out.push({ key: 'under', label: 'Time limit' });
+  if (o.challenge && !p.challenge) out.push({ key: 'challenge', label: 'Beat the challenge time' });
   if (o.scale && p.scale == null) out.push({ key: 'scale', label: 'Scaled to' });
   return out;
 }
@@ -295,12 +294,14 @@ function challengeNote(p: RaidPick): string | null {
   return s ? `${clockWords(s)} for ${size}` : null;
 }
 
-/** One raid's card: its modes (or ToA level), each bar it carries, and "+ Condition". */
+/** One raid's card: its modes (or ToA level), each bar it carries, and a "+" chip for each bar it can add. */
 export function RaidCard({
   raid,
   pick,
   onChange,
   children,
+  setup = null,
+  footer = null,
 }: {
   raid: RaidId;
   /** null = this raid isn't on the tile yet; any mode pressed adds it. */
@@ -308,6 +309,10 @@ export function RaidCard({
   onChange: (p: RaidPick | null) => void;
   /** The raid's own extra rules (its rooms, its invocations), inside its card. */
   children?: ReactNode;
+  /** One of several setups of this raid: its number, shown in the card's title. */
+  setup?: number | null;
+  /** At the card's foot, after everything else ("+ Another ToA setup"). */
+  footer?: ReactNode;
 }) {
   const opt = RAID_OPTIONS.find((r) => r.id === raid)!;
   const p = pick;
@@ -327,9 +332,10 @@ export function RaidCard({
       <div className="flex items-center justify-between gap-2">
         <span className={`text-sm font-semibold ${p ? '' : 'text-foreground/70'}`}>
           {RAID_NAME[raid]} {raid === 'toa' && <span className="font-normal text-text-muted">raid level</span>}
+          {setup != null && <span className="font-normal text-text-muted"> (setup {setup})</span>}
         </span>
         {p && (
-          <button type="button" onClick={() => onChange(null)} aria-label={`Remove ${opt.label}`} className="w-9 h-9 -m-1 grid place-items-center text-text-muted hover:text-foreground">
+          <button type="button" onClick={() => onChange(null)} aria-label={`Remove ${opt.label}${setup != null ? ` setup ${setup}` : ""}`} className="w-11 h-11 sm:w-9 sm:h-9 -m-1 grid place-items-center text-text-muted hover:text-foreground">
             <span aria-hidden="true">&times;</span>
           </button>
         )}
@@ -347,15 +353,16 @@ export function RaidCard({
       )}
       {p && <PickBars pick={p} onChange={onChange} />}
       {p && offers.length > 0 && (
-        <div>
-          <ActionMenu
-            label="+ Condition"
-            align="left"
-            items={offers.map((o) => ({ label: o.label, onClick: () => onChange(addOffer(p, o.key)) }))}
-          />
+        <div role="group" aria-label={`Add to this ${RAID_NAME[raid]} setup`} className="flex flex-wrap gap-1.5">
+          {offers.map((o) => (
+            <AddChip key={o.key} onClick={() => onChange(addOffer(p, o.key))}>
+              + {o.label}
+            </AddChip>
+          ))}
         </div>
       )}
       {p && children}
+      {p && footer}
     </div>
   );
 }

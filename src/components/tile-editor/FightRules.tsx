@@ -80,13 +80,17 @@ export function WinRow({
   const choices = winChoicesFor(kind, { challenge, mission, noFirst });
   // 'food' is the supplies chip with "food only" ticked; a score shows as its own chip.
   const value: string = compete == null ? (firstOnly ? 'first' : 'none') : compete === 'food' ? 'supplies' : compete;
+  // A contest the released plugin can't judge yet (lib/pluginFeatureGate) isn't offered; a tile that
+  // already has one (an import, an older tile) still shows it, marked, so it can be changed.
   const options = [
-    ...choices.map((c) => ({
-      value: c.value as string,
-      label: c.label,
-      extra: c.value !== 'none' && c.value !== 'first' && measureComingSoon(c.value) ? <ComingSoonChip /> : undefined,
-      disabled: streakOn && c.value !== 'none' && c.value !== 'first',
-    })),
+    ...choices
+      .filter((c) => c.value === 'none' || c.value === 'first' || c.value === value || !measureComingSoon(c.value))
+      .map((c) => ({
+        value: c.value as string,
+        label: c.label,
+        extra: c.value !== 'none' && c.value !== 'first' && measureComingSoon(c.value) ? <ComingSoonChip /> : undefined,
+        disabled: streakOn && c.value !== 'none' && c.value !== 'first',
+      })),
     ...(compete === 'score' ? [{ value: 'score', label: 'Score', extra: measureComingSoon('score', scoring) ? <ComingSoonChip /> : undefined, disabled: false }] : []),
   ];
   const pick = (v: string) => {
@@ -170,7 +174,10 @@ export function LimitCards({
   const set = (patch: Partial<GearRules>) => onGear({ ...gear, ...patch });
   // A raid's party size sits on its own card; Team here is a boss's team size, and CoX's extra scale.
   const teamApplies = kind !== 'raid' || content.raid === 'cox';
-  const groups = LIMIT_GROUPS.filter((g) => g.id !== 'team' || teamApplies);
+  // While the released plugin can't judge limits (lib/pluginFeatureGate), only the ones already set
+  // show, so they can be seen and turned off; nothing new is offered.
+  const groups = LIMIT_GROUPS.filter((g) => (g.id !== 'team' || teamApplies) && (!comingSoon || limitGroupOn(gear, g.id)));
+  if (groups.length === 0) return null;
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 gap-2.5">
@@ -309,7 +316,10 @@ export function FightAdvanced({
               { value: 'budget', label: PRESETS.budget.label, extra: <ComingSoonChip /> },
               { value: 'iron', label: PRESETS.iron.label, extra: <ComingSoonChip /> },
               { value: 'custom', label: 'Custom' },
-            ].map((o) => (measureComingSoon('score', o.value === 'custom' ? scoring : PRESETS[o.value].rule) ? o : { ...o, extra: undefined }))}
+            ]
+              // A preset the released plugin can't judge yet isn't offered unless it is the one set.
+              .filter((o) => o.value === 'custom' || o.value === preset || !measureComingSoon('score', PRESETS[o.value].rule))
+              .map((o) => (measureComingSoon('score', o.value === 'custom' ? scoring : PRESETS[o.value].rule) ? o : { ...o, extra: undefined }))}
           />
           <p className="text-xs text-text-muted">{scored ? (preset && PRESETS[preset] ? PRESETS[preset].note : HOW.custom) : 'The lowest score wins: the clear time plus a time cost for each thing you weigh.'}</p>
           {scored && (
@@ -329,4 +339,9 @@ export function FightAdvanced({
 /** How many of FightAdvanced's settings are on (for the "Advanced (N set)" count). */
 export function fightAdvancedCount(compete: CompeteMeasure | null, gear: GearRules): number {
   return (compete === 'score' ? 1 : 0) + (gear.survive ? 1 : 0);
+}
+
+/** Whether LimitCards draws anything: every limit while they count, else only those already set. */
+export function limitCardsShown(gear: GearRules, comingSoon: boolean): boolean {
+  return !comingSoon || LIMIT_GROUPS.some((g) => limitGroupOn(gear, g.id));
 }

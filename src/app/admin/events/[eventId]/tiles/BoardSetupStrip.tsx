@@ -44,6 +44,7 @@ export default function BoardSetupStrip({
   tileCount,
   blankCount,
   noun,
+  poolLine = null,
 }: {
   event: Event;
   /** Started (or force-ended): type and size are fixed. */
@@ -53,6 +54,8 @@ export default function BoardSetupStrip({
   /** Blank "Tile N" placeholders among them. */
   blankCount: number;
   noun: string;
+  /** A draw pool's live state ("4 open, 20 waiting to be drawn."), once the event runs. */
+  poolLine?: string | null;
 }) {
   const router = useRouter();
   const { confirm, notify } = useDialog();
@@ -201,6 +204,7 @@ export default function BoardSetupStrip({
               : blankCount
                 ? `${blankCount} blank ${blankCount === 1 ? noun : `${noun}s`} left to write.`
                 : `Every ${noun} is written.`}
+            {poolLine && ` ${poolLine}`}
           </p>
         </div>
       </div>

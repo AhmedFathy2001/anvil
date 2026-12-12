@@ -63,6 +63,8 @@ export interface FlowStepCopy {
   blocked?: FlowBlocked;
   /** A step that is a few switches, drawn open in place of a button (lib/quickSettings). */
   quick?: QuickSettingsView;
+  /** Nothing needs the person right now (a running event): a page may show it as one quiet line. */
+  idle?: boolean;
 }
 
 export interface FlowStepDef {
