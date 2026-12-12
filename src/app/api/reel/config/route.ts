@@ -6,6 +6,10 @@ import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { acceptPluginClients, REEL_ONLY } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { reelConfig } from '@/lib/reelConfig';
+import { discoverTip } from '@/lib/reelBrowseRules';
+import { db } from '@/db';
+import { pluginLinks } from '@/db/schema';
+import { and, eq, isNull } from 'drizzle-orm';
 import { pushEnabled, pushHost } from '@/lib/serverInfo';
 
 export const dynamic = 'force-dynamic';
@@ -25,10 +29,20 @@ export async function GET(request: Request) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const rl = await rateLimit(request, `reel-config:${user.userId}`, { limit: 30, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
-  const [character, prefs] = await Promise.all([resolvePluginCharacter(request).catch(() => null), getNotifyPrefs(user.userId)]);
+  const [character, prefs, anvil] = await Promise.all([
+    resolvePluginCharacter(request).catch(() => null),
+    getNotifyPrefs(user.userId),
+    // The Discover line: does this person run the Anvil plugin too (a live Anvil sign-in)? The site decides, not Reel.
+    db.select({ id: pluginLinks.id }).from(pluginLinks).where(and(eq(pluginLinks.userId, user.userId), eq(pluginLinks.client, 'anvil'), isNull(pluginLinks.revokedAt))).limit(1),
+  ]);
   const host = pushEnabled() ? pushHost() : null;
   return NextResponse.json(
-    { ...reelConfig(prefs.clips, character != null && character.userId === user.userId), push: pushEnabled(), ...(host ? { pushHost: host } : {}) },
+    {
+      ...reelConfig(prefs.clips, character != null && character.userId === user.userId),
+      push: pushEnabled(),
+      ...(host ? { pushHost: host } : {}),
+      tip: discoverTip(anvil.length > 0, Math.floor(Date.now() / 86_400_000)),
+    },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 }
