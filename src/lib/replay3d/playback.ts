@@ -68,6 +68,11 @@ export interface PlaybackOptions {
   loop?: boolean;
   /** Actor the camera follows from the start (e.g. "me"). */
   follow?: string | null;
+  /**
+   * Don't draw the first moment now: the page builds it a few actors at a time with `prepare` (a view
+   * built behind the one playing, which must never cost the page a long frame).
+   */
+  deferFirstFrame?: boolean;
 }
 
 export interface PlaybackStats {
@@ -89,6 +94,12 @@ export interface Playback {
   play(): void;
   pause(): void;
   seek(ms: number): void;
+  /**
+   * Builds the moment `ms` a few actors at a time (their models and first poses), until `until`
+   * (performance.now()); true once every actor is built and the moment is drawn. For a playback made
+   * with `deferFirstFrame`; call again until it says so.
+   */
+  prepare(ms: number, until: number): boolean;
   setSpeed(x: number): void;
   onTick(cb: (tick: number, ms: number) => void): () => void;
   onFrame(cb: (ms: number) => void): () => void;
@@ -1297,6 +1308,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   renderer.beforeDraw.add(layerActors);
 
   const pointsCache = new Map<number, ActorPoint[]>();
+  /** Actors `prepare` has built already. */
+  const prepared = new Set<string>();
   const pb: Playback = {
     get duration() {
       return tl.duration;
@@ -1319,6 +1332,33 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     seek(ms) {
       time = Math.min(Math.max(0, ms), Math.max(0, tl.duration - 1));
       lastNow = -1;
+    },
+    prepare(ms, until) {
+      const at = Math.min(Math.max(0, ms), Math.max(0, tl.duration - 1));
+      const tick = tickAt(tl.times, at);
+      const shown = meTile;
+      meTile = meTileAt(at, tick);
+      try {
+        for (const track of tl.tracks.values()) {
+          if (prepared.has(track.key)) continue;
+          prepared.add(track.key);
+          const st = withOwnMotion(actorStateAt(tl, track, at, timing, spotTiming, tick), at);
+          if (st && inBounds(st.x, st.y)) {
+            showActor(st);
+            // Its first pose worked out now, not on the first draw (all of them at once then).
+            const a = actors.get(st.key);
+            a?.mesh?.flushPose();
+            for (const sp of a?.spots ?? []) sp.mesh?.flushPose();
+          }
+          if (performance.now() >= until) return false;
+        }
+      } finally {
+        meTile = shown;
+      }
+      // Every actor built: the moment itself (cheap now).
+      time = at;
+      apply(at);
+      return true;
     },
     setSpeed(x) {
       rate = Math.max(0.05, Math.min(8, x));
@@ -1467,7 +1507,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       frameCbs.clear();
     },
   };
-  apply(0);
+  if (!opts.deferFirstFrame) apply(0);
   return pb;
 }
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
-import Replay3DViewer, { type ViewerScene } from '@/components/Replay3DViewer';
+import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
@@ -92,6 +92,9 @@ type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean;
  * the live edge. The viewer may scrub back through the last two minutes; "Go to live" returns.
  * A teleport off the map built is a new scene, built hidden and swapped in.
  */
+/** How much new stream (ms) comes between the idle builds of the places it has been. */
+const LIVE_WARM_EVERY_MS = 15_000;
+
 export default function LivePlayer({ initial }: { initial: StreamState }) {
   const key = initial.key;
   const [slots, setSlots] = useState<[Slot | null, Slot | null]>([null, null]);
@@ -290,6 +293,32 @@ export default function LivePlayer({ initial }: { initial: StreamState }) {
   const onScene0 = useCallback((sc: ViewerScene | null) => sceneReady(0, sc), [sceneReady]);
   const onScene1 = useCallback((sc: ViewerScene | null) => sceneReady(1, sc), [sceneReady]);
 
+  // Every place the stream has been so far built and kept in idle time (Replay3DViewer
+  // warmSessionStretch), never while a scene is being made: going back to one (a raid's lobby, the
+  // bank) swaps the map in rather than building it while it plays.
+  useEffect(() => {
+    const s = st.current;
+    const ac = new AbortController();
+    let busy = false;
+    let warmedAt = 0;
+    const timer = setInterval(() => {
+      if (busy || document.hidden || s.mounting || !s.held || !s.scenes[s.active]) return;
+      const newest = s.held.frames.length ? Number(s.held.frames[s.held.frames.length - 1][0]) : 0;
+      if (newest - warmedAt < LIVE_WARM_EVERY_MS) return;
+      warmedAt = newest;
+      busy = true;
+      warmSessionStretch(`live:${key}`, s.held as unknown as Replay3D, ac.signal, { build: true })
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
+    }, 2_000);
+    return () => {
+      clearInterval(timer);
+      ac.abort();
+    };
+  }, [key]);
+
   // Every frame: follow the live edge (start, wait out a stall, skip ahead), and the readouts.
   useEffect(() => {
     let raf = 0;
@@ -449,7 +478,18 @@ export default function LivePlayer({ initial }: { initial: StreamState }) {
         {slots.map((w, i) =>
           w ? (
             <div key={w.n} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
-              <Replay3DViewer id={0} data={w.data} fixture={false} bare autoplay={false} onScene={i === 0 ? onScene0 : onScene1} />
+              {/* The next scene (where they went) is built behind the one playing, a slice at a time, and
+                  shares its game data and kept maps (a room come back to is not built again). */}
+              <Replay3DViewer
+                id={0}
+                data={w.data}
+                fixture={false}
+                bare
+                autoplay={false}
+                idle={i !== active}
+                shareKey={`live:${key}`}
+                onScene={i === 0 ? onScene0 : onScene1}
+              />
             </div>
           ) : null,
         )}

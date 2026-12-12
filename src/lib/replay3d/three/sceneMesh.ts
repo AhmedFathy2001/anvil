@@ -196,10 +196,11 @@ export function* buildSceneGeometrySteps(
   let built = 0;
   for (const [k, p] of pairs) {
     if (built++) yield;
-    const opaque = p.world.opaque.build();
-    const alpha = p.world.alpha.build();
-    const decal = p.decal.opaque.build();
-    const decalAlpha = p.decal.alpha.build();
+    // Compact (GeometryBuilder build): the map is the bulk of a replay's memory, CPU and GPU.
+    const opaque = p.world.opaque.build(true);
+    const alpha = p.world.alpha.build(true);
+    const decal = p.decal.opaque.build(true);
+    const decalAlpha = p.decal.alpha.build(true);
     if (!opaque && !alpha && !decal && !decalAlpha) continue;
     const c = k >> 2;
     chunks.push({
@@ -212,18 +213,21 @@ export function* buildSceneGeometrySteps(
       decalAlpha,
     });
   }
+  return { scene, bounds, opaque: null, alpha: null, chunks, groundY: groundYOf(scene, plane), animated };
+}
+
+/** The floor's middle height on `plane` (three.js Y), over the tiles that have a floor (not the void round a raid room). */
+export function groundYOf(scene: Scene, plane: number): number {
   let sum = 0;
   let n = 0;
-  const hm = scene.tileHeights[Math.min(plane, scene.levels - 1)];
-  // The floor's middle height, over the tiles that have a floor (not the void round a raid room).
   const lv = Math.min(plane, scene.levels - 1);
+  const hm = scene.tileHeights[lv];
   for (let x = 0; x < scene.sizeX; x++) for (let y = 0; y < scene.sizeY; y++) {
     if (!scene.tileUnderlays[lv][x][y] && !scene.tileOverlays[lv][x][y]) continue;
     sum += hm[x][y];
     n++;
   }
-  const groundY = n ? -sum / n / 128 : 0;
-  return { scene, bounds, opaque: null, alpha: null, chunks, groundY, animated };
+  return n ? -sum / n / 128 : 0;
 }
 
 function addEntity(

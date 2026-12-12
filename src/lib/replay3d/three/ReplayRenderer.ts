@@ -32,6 +32,26 @@ let webgl2: boolean | null = null;
  * Whether the browser draws WebGL2. Asked once a page: each ask makes a drawing context, which costs
  * a GPU process round trip and is never given back (a session page asks once per stretch).
  */
+/**
+ * Whether this browser draws WebGL without the graphics card (hardware acceleration off: Chrome's or
+ * Discord's setting, or a blocked driver), when it says. A replay then plays at a few frames a second.
+ */
+let software: boolean | null = null;
+export function softwareWebgl(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (software !== null) return software;
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const ext = gl?.getExtension('WEBGL_debug_renderer_info');
+    const r = ext ? String(gl!.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+    software = /swiftshader|llvmpipe|softpipe|software|microsoft basic/i.test(r);
+  } catch {
+    software = false;
+  }
+  return software;
+}
+
 export function webgl2Supported(): boolean {
   if (typeof document === 'undefined') return false;
   if (webgl2 !== null) return webgl2;
@@ -77,6 +97,12 @@ export function modelObject(model: Model, textures: TextureLoader, tex: TextureA
     g.add(m);
   }
   return g;
+}
+
+/** Whether `o` is part of the map (under `map`). */
+function isInMap(o: THREE.Object3D, map: THREE.Object3D): boolean {
+  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (p === map) return true;
+  return false;
 }
 
 function disposeObject(o: THREE.Object3D): void {
@@ -147,7 +173,10 @@ export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[
     const merge = (geos: (THREE.BufferGeometry | null)[]) => {
       const list = geos.filter((g): g is THREE.BufferGeometry => !!g);
       if (list.length <= 1) return list[0] ?? null;
-      return mergeGeometries(list, false) ?? null;
+      const g = mergeGeometries(list, false) ?? null;
+      // Its bounds now, a block a step (else the first draw, or each copy made of it, works them all out).
+      g?.computeBoundingSphere();
+      return g;
     };
     out.push({
       x: (x0 + x1) / 2,
@@ -168,6 +197,58 @@ export function* mergedBlocksSteps(built: BuiltScene): Generator<void, MapBlock[
   blocksOf.set(built, out);
   merging.delete(built);
   return out;
+}
+
+/** Another BufferGeometry over the same buffers (a renderer frees only its own uploads when it lets go of it). */
+function sameBuffers(g: THREE.BufferGeometry | null): THREE.BufferGeometry | null {
+  if (!g) return null;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  const w = new THREE.BufferGeometry();
+  w.setIndex(g.index);
+  for (const [n, a] of Object.entries(g.attributes)) w.setAttribute(n, a);
+  for (const gr of g.groups) w.addGroup(gr.start, gr.count, gr.materialIndex);
+  w.setDrawRange(g.drawRange.start, g.drawRange.count);
+  w.boundingSphere = g.boundingSphere;
+  w.boundingBox = g.boundingBox;
+  w.userData = g.userData;
+  return w;
+}
+
+/**
+ * A built map for one more renderer, sharing its vertex buffers (made and merged once, kept for every
+ * stretch of a session: lib/replay3d builtFor). Each viewer has its own WebGL context and so its own
+ * uploads; with its own geometry objects, a viewer letting go of its copy frees only its uploads, never
+ * another's. The map passed in is merged first (if it wasn't) and never drawn itself. `groundY`: the
+ * copy's (the plane it is shown from).
+ */
+export function shareBuilt(built: BuiltScene, groundY = built.groundY): BuiltScene {
+  const blocks = mergedBlocks(built);
+  const copy: BuiltScene = {
+    ...built,
+    groundY,
+    opaque: sameBuffers(built.opaque),
+    alpha: sameBuffers(built.alpha),
+    chunks: built.chunks.map((c) => ({ ...c, opaque: sameBuffers(c.opaque), alpha: sameBuffers(c.alpha), decal: sameBuffers(c.decal), decalAlpha: sameBuffers(c.decalAlpha) })),
+  };
+  blocksOf.set(
+    copy,
+    blocks.map((b) => ({ ...b, opaque: sameBuffers(b.opaque), decal: sameBuffers(b.decal) })),
+  );
+  return copy;
+}
+
+/** Bytes of vertex data a built map holds (merged), what keeping it costs (and, per viewer showing it, its GPU copy). */
+export function builtBytes(built: BuiltScene): number {
+  const of = (g: THREE.BufferGeometry | null) => {
+    if (!g) return 0;
+    let n = g.index?.array.byteLength ?? 0;
+    for (const a of Object.values(g.attributes)) n += (a as THREE.BufferAttribute).array.byteLength;
+    return n;
+  };
+  let n = 0;
+  for (const b of mergedBlocks(built)) n += of(b.opaque) + of(b.decal);
+  for (const c of built.chunks) n += of(c.alpha) + of(c.decalAlpha);
+  return n;
 }
 
 /** Lets go of a map that will not be shown (built ahead, then passed by): its geometry, merged or not, leaves the GPU. */
@@ -213,7 +294,8 @@ export class ReplayRenderer {
   readonly beforeDraw = new Set<(camera: THREE.Camera) => void>();
 
   constructor(readonly canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true });
+    // The fast GPU where there are two (a laptop's, or Discord's app, would otherwise pick the low-power one).
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(livePixelRatio());
     this.scene.background = new THREE.Color(0x0b0d10);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
@@ -361,6 +443,51 @@ export class ReplayRenderer {
     }
     return i >= total;
   }
+
+  /**
+   * Sends everything else in the scene (actors, their spot animations, projectiles, the map's moving
+   * locs) to the GPU ahead, a few meshes at a time until `until` (performance.now()), as warmMap does
+   * for the map: true once all are. For a view built behind the one playing, so its first draw (and
+   * the switch to it) uploads nothing.
+   */
+  warmRest(until: number): boolean {
+    if (!this.mats) return true;
+    const todo: THREE.Mesh[] = [];
+    this.scene.traverse((o) => {
+      if (o === this.mapGroup) return;
+      if (o instanceof THREE.Mesh && !this.warmedGeos.has(o.geometry) && !isInMap(o, this.mapGroup)) todo.push(o);
+    });
+    if (!todo.length) return true;
+    if (!this.warmTarget) {
+      this.warmTarget = new THREE.WebGLRenderTarget(1, 1);
+      this.warmTarget.texture.colorSpace = this.renderer.outputColorSpace;
+    }
+    const before = this.renderer.getRenderTarget();
+    this.renderer.setRenderTarget(this.warmTarget);
+    let i = 0;
+    try {
+      do {
+        const m = todo[i++];
+        this.warmedGeos.add(m.geometry);
+        // Drawn alone with nothing to draw (its buffers upload, its shader compiles), where it is.
+        const stand = new THREE.Mesh(m.geometry, m.material);
+        stand.frustumCulled = false;
+        const count = m.geometry.drawRange.count;
+        m.geometry.drawRange.count = 0;
+        this.warmScene.add(stand);
+        try {
+          this.renderer.render(this.warmScene, this.camera);
+        } finally {
+          m.geometry.drawRange.count = count;
+          this.warmScene.clear();
+        }
+      } while (i < todo.length && performance.now() < until);
+    } finally {
+      this.renderer.setRenderTarget(before);
+    }
+    return i >= todo.length;
+  }
+  private readonly warmedGeos = new WeakSet<THREE.BufferGeometry>();
 
   /** What models are drawn with, for code that builds its own actor meshes (playback's ActorMesh). */
   modelResources(): { textures: TextureLoader; tex: TextureArray; mats: ReturnType<typeof sceneMaterials> } {

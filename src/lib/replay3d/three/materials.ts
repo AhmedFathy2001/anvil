@@ -27,7 +27,12 @@ export interface TextureArray {
  * A texture array of every texture in `ids` whose sprite can be read (prefetch fetched the sprites of
  * the textures a scene uses; the rest stay out and draw in their average colour).
  */
-export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>): TextureArray {
+/**
+ * `everyLayer`: each id keeps its place in the list (layer i + 1) even if it can't be read (a plain
+ * layer then), so maps built against an earlier, shorter list of the same order draw right with this
+ * one (lib/replay3d builtFor shares built maps between a session's viewers).
+ */
+export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>, everyLayer = false): TextureArray {
   const loaded: { id: number; pixels: Int32Array; opaque: boolean }[] = [];
   for (const id of ids) {
     try {
@@ -35,6 +40,7 @@ export function buildTextureArray(textures: TextureLoader, ids: Iterable<number>
     } catch (e) {
       // sprite not fetched or unreadable: falls back to the average colour
       noteProblem('texture_failed', `texture ${id}`, e);
+      if (everyLayer) loaded.push({ id, pixels: new Int32Array(TEXTURE_SIZE * TEXTURE_SIZE).fill(-1), opaque: true });
     }
   }
   const px = TEXTURE_SIZE * TEXTURE_SIZE;

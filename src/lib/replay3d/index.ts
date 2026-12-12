@@ -13,11 +13,12 @@
 import { IDX, type ReplayCache } from './cache';
 import { PlayerModelLoader } from './playerModel';
 import type { InstanceTemplate } from './instance';
-import { lookKeyOf, parseLooks, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
+import { lookKeyOf, parseLooks, sceneAreas, sceneInstanceByTick, type ReplayActor, type SceneArea, type SceneBounds, type SceneNeeds } from './planner';
 import { buildTextureArray } from './three/materials';
-import { disposeBuilt, mergedBlocksSteps, ReplayRenderer } from './three/ReplayRenderer';
+import { builtBytes, disposeBuilt, mergedBlocksSteps, ReplayRenderer, shareBuilt } from './three/ReplayRenderer';
+import type { FlatStore } from './flatStore';
 import { replacedSlots } from './three/dynamicLocs';
-import { buildSceneGeometry, buildSceneGeometrySteps, type BuiltScene } from './three/sceneMesh';
+import { buildSceneGeometry, buildSceneGeometrySteps, groundYOf, type BuiltScene } from './three/sceneMesh';
 
 export { CONFIG, IDX, ReplayCache } from './cache';
 export { OSRS_CACHE_ID, OSRS_CACHE_ROUTE } from './cachePaths';
@@ -32,7 +33,7 @@ export { parseInstance, type InstanceTemplate } from './instance';
 export { areasByNearness, inTurns, lookKeyOf, parseLooks, replayNeeds, replayNeedsAll, SCENE_AREAS_MAX, sceneAreas, sceneBoundsFor, sceneInstanceByTick, type PlayerLooks, type SceneArea, type ReplayActor, type SceneBounds, type SceneNeeds, type WorldArea } from './planner';
 export { prefetchScene, type PrefetchStats } from './prefetch';
 export { prefetchHud, type HudPrefetchStats } from './hud/prefetch';
-export { ReplayRenderer, webgl2Supported } from './three/ReplayRenderer';
+export { ReplayRenderer, softwareWebgl, webgl2Supported } from './three/ReplayRenderer';
 export { GameCamera } from './three/gameCamera';
 export { clickSpot, freePointer, type RecordedEye } from './three/freePointer';
 export { buildSceneGeometry, type BuiltScene } from './three/sceneMesh';
@@ -59,6 +60,8 @@ export interface Replay3DView {
   layerOf: Parameters<typeof buildSceneGeometry>[3];
   /** Map loc slots the replay's own locs take at some tick (kept apart from the map mesh: three/dynamicLocs). */
   replaced?: ReadonlySet<string>;
+  /** Layers in the map's texture array (a kept map built against more can't be drawn with it: builtFor). */
+  layers?: number;
 }
 
 /** Every texture whose sprites were fetched (prefetch fetched those the scene and its models use). */
@@ -66,6 +69,154 @@ function fetchedTextureIds(cache: ReplayCache): number[] {
   const out: number[] = [];
   for (const [id, def] of cache.textures.definitions) if (def.spriteIds.every((s) => cache.store.holds(IDX.SPRITES, s))) out.push(id);
   return out;
+}
+
+/**
+ * The textures fetched into a store, in the order they were first seen (a store's views all build
+ * their texture arrays in this order, only ever longer: a map built by one is drawn right by another
+ * built later, builtFor).
+ */
+const textureOrder = new WeakMap<FlatStore, number[]>();
+function textureOrderFor(cache: ReplayCache): number[] {
+  const order = textureOrder.get(cache.store) ?? [];
+  textureOrder.set(cache.store, order);
+  const have = new Set(order);
+  for (const id of fetchedTextureIds(cache)) if (!have.has(id)) order.push(id);
+  return order;
+}
+function textureArrayFor(cache: ReplayCache) {
+  const order = textureOrderFor(cache);
+  const tex = buildTextureArray(cache.textures, order, true);
+  return { tex, layers: order.length + 1 };
+}
+
+/**
+ * Built maps kept for every view over one store (a session's stretches each make a viewer over the
+ * same store), by place, plane, instance and the replay's own loc slots there: a seek back into a room
+ * built before, or to a stretch whose rooms were built in idle time (prebuildPlaces), shows it without
+ * building it again. Each is merged; viewers draw copies sharing its buffers (shareBuilt). The least
+ * recently used go past BUILT_KEEP_BYTES.
+ */
+const keptMaps = new WeakMap<FlatStore, Map<string, { built: BuiltScene; layers: number; bytes: number; replaced: ReadonlySet<string> }>>();
+/** Vertex data kept built (a raid room's map is 50 to 110 MB; its GPU copy is made only where it is shown). */
+export const BUILT_KEEP_BYTES = 384 << 20;
+
+/**
+ * Where a map built for `bounds` is kept (keptMaps): its place and instance. Not the plane the player
+ * is on (every level is built; only the ground height the camera looks at differs, set on each copy).
+ */
+export function builtKey(bounds: SceneBounds, instance: InstanceTemplate | null): string {
+  return `${bounds.baseX},${bounds.baseY},${bounds.sizeX},${bounds.sizeY}|${instance?.key ?? ''}`;
+}
+
+/** The replay's loc slots inside `bounds` (only those change the map built there). */
+export function slotsInside(bounds: SceneBounds, replaced?: ReadonlySet<string>): Set<string> {
+  const out = new Set<string>();
+  for (const k of replaced ?? []) {
+    const [, x, y] = k.split(',').map(Number);
+    if (x >= bounds.baseX && x < bounds.baseX + bounds.sizeX && y >= bounds.baseY && y < bounds.baseY + bounds.sizeY) out.add(k);
+  }
+  return out;
+}
+
+/**
+ * Whether a map kept with `kept` slots held apart serves a view wanting `want` held apart: every one it
+ * wants must be (a map loc held apart that no replay loc takes is still drawn, by the dynamic locs, so
+ * holding apart more is right too). Each stretch of a session has its own replay locs: a map built for
+ * the slots of every stretch seen so far serves them all.
+ */
+export function slotsCover(kept: ReadonlySet<string>, want: ReadonlySet<string>): boolean {
+  for (const k of want) if (!kept.has(k)) return false;
+  return true;
+}
+
+/** A kept map for this view to draw (its own copy, its ground height for `plane`), or null. */
+function keptMap(store: FlatStore, key: string, layers: number, plane: number, want: ReadonlySet<string>): BuiltScene | null {
+  const all = keptMaps.get(store);
+  const k = all?.get(key);
+  if (!all || !k || k.layers > layers || !slotsCover(k.replaced, want)) return null;
+  all.delete(key);
+  all.set(key, k);
+  return shareBuilt(k.built, groundYOf(k.built.scene, plane));
+}
+
+/**
+ * Every replay loc slot seen in a store's replays so far (a session's stretches each have their own):
+ * maps are built holding apart all of them in their place, so one built for a stretch serves the
+ * others (slotsCover) rather than being built again for each.
+ */
+const slotsSeen = new WeakMap<FlatStore, Set<string>>();
+
+/** Notes the replay loc slots of a replay (a session's stretch) for its store's maps (slotsSeen). */
+export function noteReplacedSlots(cache: ReplayCache, frames: readonly (readonly unknown[])[]): ReadonlySet<string> {
+  const mine = replacedSlots(cache, frames);
+  let all = slotsSeen.get(cache.store);
+  if (!all) slotsSeen.set(cache.store, (all = new Set()));
+  for (const k of mine) all.add(k);
+  return mine;
+}
+
+/** Vertex data kept built for a store's views now. */
+function keptBytes(store: FlatStore): number {
+  let n = 0;
+  for (const k of keptMaps.get(store)?.values() ?? []) n += k.bytes;
+  return n;
+}
+
+/** Whether a map is kept for this key that serves these slots. */
+export function hasBuilt(store: FlatStore, key: string, want: ReadonlySet<string> = new Set()): boolean {
+  const k = keptMaps.get(store)?.get(key);
+  return !!k && slotsCover(k.replaced, want);
+}
+
+function keepMap(store: FlatStore, key: string, built: BuiltScene, layers: number, replaced: ReadonlySet<string>): void {
+  let all = keptMaps.get(store);
+  if (!all) keptMaps.set(store, (all = new Map()));
+  all.delete(key);
+  all.set(key, { built, layers, bytes: builtBytes(built), replaced });
+  let total = 0;
+  for (const k of all.values()) total += k.bytes;
+  for (const [k, v] of all) {
+    if (total <= BUILT_KEEP_BYTES || all.size <= 1) break;
+    // Dropped, not disposed: viewers drawing a copy keep its buffers until they let go of it.
+    all.delete(k);
+    total -= v.bytes;
+  }
+}
+
+/**
+ * A map built (or found kept) a step at a time: the map's own build (buildSceneGeometrySteps) then its
+ * merge, a block a step; then kept for the store's other views. Returns this view's copy. The cache's
+ * instance must be `instance` whenever it is stepped. A map kept for the place that doesn't hold apart
+ * every slot this one wants is built again holding apart both's.
+ */
+export function* builtFor(
+  cache: ReplayCache,
+  bounds: SceneBounds,
+  plane: number,
+  instance: InstanceTemplate | null,
+  layerOf: Parameters<typeof buildSceneGeometry>[3],
+  layers: number,
+  replaced?: ReadonlySet<string>,
+): Generator<void, BuiltScene, void> {
+  const key = builtKey(bounds, instance);
+  const want = slotsInside(bounds, replaced);
+  const hit = keptMap(cache.store, key, layers, plane, want);
+  if (hit) return hit;
+  const was = keptMaps.get(cache.store)?.get(key);
+  const slots = new Set([...want, ...(was?.replaced ?? []), ...slotsInside(bounds, slotsSeen.get(cache.store))]);
+  const built = yield* buildSceneGeometrySteps(cache, bounds, plane, layerOf, slots);
+  yield* mergedBlocksSteps(built);
+  keepMap(cache.store, key, built, layers, slots);
+  return shareBuilt(built, groundYOf(built.scene, plane));
+}
+
+/** Runs a step-at-a-time build to its end. */
+function runSteps<T>(steps: Generator<void, T, void>): T {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
 }
 
 /** Builds the map for `bounds` and a renderer on `canvas` showing it. Call after prefetchScene. */
@@ -78,13 +229,13 @@ export function mountReplay3D(
   instance: InstanceTemplate | null = null,
   frames?: readonly (readonly unknown[])[],
 ): Replay3DView {
-  const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
+  const { tex, layers } = textureArrayFor(cache);
   cache.setInstance(instance);
-  const replaced = frames ? replacedSlots(cache, frames) : undefined;
-  const map = buildSceneGeometry(cache, bounds, needs.area.plane, tex.layerOf, replaced);
+  const replaced = frames ? noteReplacedSlots(cache, frames) : undefined;
+  const map = runSteps(builtFor(cache, bounds, needs.area.plane, instance, tex.layerOf, layers, replaced));
   const renderer = new ReplayRenderer(canvas);
   renderer.setMap(map, tex, cache.textures);
-  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced, layers };
 }
 
 /**
@@ -108,26 +259,21 @@ export async function mountReplay3DSliced(
     await yieldTo();
     opts.signal?.throwIfAborted();
   };
-  const tex = buildTextureArray(cache.textures, fetchedTextureIds(cache));
+  const { tex, layers } = textureArrayFor(cache);
   await pause();
   cache.setInstance(instance);
-  const replaced = frames ? replacedSlots(cache, frames) : undefined;
-  const steps = buildSceneGeometrySteps(cache, bounds, needs.area.plane, tex.layerOf, replaced);
+  const replaced = frames ? noteReplacedSlots(cache, frames) : undefined;
+  // Built and merged a slice at a time (or found kept: builtFor).
+  const steps = builtFor(cache, bounds, needs.area.plane, instance, tex.layerOf, layers, replaced);
   let map: BuiltScene | null = null;
   while (!map) {
     const until = performance.now() + sliceMs;
+    cache.setInstance(instance);
     while (!map && performance.now() < until) {
       const r = steps.next();
       if (r.done) map = r.value;
     }
     if (!map) await pause();
-  }
-  // Merged a block at a time (setMap then finds them merged).
-  const merge = mergedBlocksSteps(map);
-  for (let done = false; !done; ) {
-    const until = performance.now() + sliceMs;
-    while (!done && performance.now() < until) done = !!merge.next().done;
-    if (!done) await pause();
   }
   const renderer = new ReplayRenderer(canvas);
   try {
@@ -141,7 +287,7 @@ export async function mountReplay3DSliced(
     renderer.dispose();
     throw e;
   }
-  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced };
+  return { cache, renderer, map, players: new PlayerModelLoader(cache), plane: needs.area.plane, layerOf: tex.layerOf, replaced, layers };
 }
 
 /**
@@ -151,7 +297,7 @@ export async function mountReplay3DSliced(
 export function showInstance(view: Replay3DView, t: InstanceTemplate | null): boolean {
   if ((view.cache.instance?.key ?? null) === (t?.key ?? null)) return false;
   view.cache.setInstance(t);
-  view.map = buildSceneGeometry(view.cache, view.map.bounds, view.plane, view.layerOf, view.replaced);
+  view.map = runSteps(builtFor(view.cache, view.map.bounds, view.plane, t, view.layerOf, view.layers ?? 0, view.replaced));
   view.renderer.replaceMap(view.map);
   return true;
 }
@@ -218,7 +364,7 @@ export function followAreas(
     sliceMs?: number;
     schedule?: (run: () => void) => void;
     /** How a place's map is built, a step at a time (tests stand in for the game data). */
-    build?: (area: SceneArea) => Generator<void, BuiltScene, void>;
+    build?: (area: SceneArea, t: InstanceTemplate | null) => Generator<void, BuiltScene, void>;
     /**
      * Maps of other places kept built (0: none, as before). Each place left, and each built ahead and
      * passed by, is kept rather than let go of, the farthest in time from the playback let go of past
@@ -233,7 +379,8 @@ export function followAreas(
   const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
   const keep = Math.max(0, opts.keep ?? 0);
   const schedule = opts.schedule ?? ((run: () => void) => setTimeout(run, 0));
-  const build = opts.build ?? ((a: SceneArea) => buildSceneGeometrySteps(cache, a.bounds, a.needs.area.plane, view.layerOf, view.replaced));
+  const build =
+    opts.build ?? ((a: SceneArea, t: InstanceTemplate | null) => builtFor(cache, a.bounds, a.needs.area.plane, t, view.layerOf, view.layers ?? 0, view.replaced));
   let shownKey = `${shownFirst}:${cache.instance?.key ?? ''}`;
   type Ahead = { key: string; t: InstanceTemplate | null; steps: Generator<void, BuiltScene, void>; built: BuiltScene | null; onGpu?: boolean };
   let next: Ahead | null = null;
@@ -297,7 +444,7 @@ export function followAreas(
     next = null;
   };
   const start = (key: string, t: InstanceTemplate | null, area: SceneArea) => {
-    next = { key, t, steps: build(area), built: null };
+    next = { key, t, steps: build(area, t), built: null };
     if (!pumping) {
       pumping = true;
       schedule(pump);
@@ -372,7 +519,7 @@ export function followAreas(
         }
       }
       if (!built) {
-        const now = { key: p.key, t: p.t, steps: build(p.area), built: null };
+        const now = { key: p.key, t: p.t, steps: build(p.area, p.t), built: null };
         step(now, Infinity);
         built = now.built!;
       }
@@ -432,3 +579,60 @@ export function showFrame(view: Replay3DView, replay: Replay3D, index: number): 
 }
 export { FIXED_VIEW, FOCAL_HEIGHT, cameraDistance, clientCamera, frameCam, gameViews, fitFov, viewFov, viewPixelScale, type GameView } from './gameView';
 export { boxOfAspect, CLASSIC_CLIENT, clientFrame, clientSize, fitClient, viewportIn, type ClientFrame, type Rect } from './clientFrame';
+
+/**
+ * Builds every place a stretch visits (planner sceneAreas, each instance it is drawn as) into the
+ * store's kept maps (builtFor), a slice of `sliceMs` at a time with `yieldTo` between, skipping those
+ * kept already: run in idle time, so a seek into one of them only makes its copy. The stretch's game
+ * data must be held (warmSessionStretch). Resolves with how many were built.
+ */
+export async function prebuildPlaces(
+  cache: ReplayCache,
+  frames: Replay3D['frames'],
+  looks: Replay3D['looks'],
+  opts: { signal?: AbortSignal; sliceMs?: number; yieldTo?: () => Promise<void> } = {},
+): Promise<number> {
+  const sliceMs = opts.sliceMs ?? BUILD_SLICE_MS;
+  const yieldTo = opts.yieldTo ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
+  // Only where each texture's layer is (the array itself is made by the viewers that draw).
+  const order = textureOrderFor(cache);
+  const layerAt = new Map(order.map((id, i) => [id, i + 1]));
+  const tex = { layerOf: (id: number) => layerAt.get(id) ?? -1 };
+  const layers = order.length + 1;
+  const replaced = noteReplacedSlots(cache, frames);
+  const places = sceneAreas(frames, looks);
+  const todo: { area: SceneArea; t: InstanceTemplate | null }[] = [];
+  const seen = new Set<string>();
+  for (const area of places.areas) {
+    for (const t of new Set(area.instances)) {
+      const key = builtKey(area.bounds, t ?? null);
+      if (seen.has(key) || hasBuilt(cache.store, key, slotsInside(area.bounds, replaced))) continue;
+      seen.add(key);
+      todo.push({ area, t: t ?? null });
+    }
+  }
+  let built = 0;
+  const before = cache.instance;
+  for (const { area, t } of todo) {
+    // Never past the budget: a place built in idle time would only push out one kept for a reason
+    // (the stretches nearest the playhead are warmed first).
+    if (keptBytes(cache.store) >= BUILT_KEEP_BYTES) break;
+    const steps = builtFor(cache, area.bounds, area.needs.area.plane, t, tex.layerOf, layers, replaced);
+    for (let done = false; !done; ) {
+      opts.signal?.throwIfAborted();
+      const until = performance.now() + sliceMs;
+      const was = cache.instance;
+      cache.setInstance(t);
+      try {
+        while (!done && performance.now() < until) done = !!steps.next().done;
+      } finally {
+        cache.setInstance(was);
+      }
+      if (!done) await yieldTo();
+    }
+    built++;
+    await yieldTo();
+  }
+  cache.setInstance(before);
+  return built;
+}

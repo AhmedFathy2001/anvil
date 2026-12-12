@@ -166,3 +166,15 @@ test('keeping places: past the cap, the place farthest in time from the playback
   // Room A left behind, B kept: one too many, and A (0-9) is farther from 25 than B (10-19).
   assert.deepEqual(r.disposed, ['raid']);
 });
+
+test('a kept map is keyed by place and instance, and serves a view whose replay locs it holds apart', async () => {
+  const { builtKey, slotsCover, slotsInside } = await import('../src/lib/replay3d/index.ts');
+  const bounds = { baseX: 100, baseY: 200, sizeX: 50, sizeY: 50 };
+  assert.equal(builtKey(bounds, tA), builtKey({ ...bounds }, tA));
+  assert.notEqual(builtKey(bounds, tA), builtKey(bounds, tB));
+  assert.deepEqual([...slotsInside(bounds, new Set(['0,110,210,2', '0,900,900,2']))], ['0,110,210,2']);
+  const kept = new Set(['0,110,210,2', '1,120,220,3']);
+  assert.ok(slotsCover(kept, new Set(['0,110,210,2'])));
+  assert.ok(slotsCover(kept, new Set()));
+  assert.ok(!slotsCover(kept, new Set(['0,111,210,2'])));
+});

@@ -34,6 +34,14 @@ const keepShared = (id: number, pcm: MusicPcm | null) => {
   while (sharedMusic.size > SHARED_TRACKS_MAX) sharedMusic.delete(sharedMusic.keys().next().value!);
 };
 
+/**
+ * Rendered effects shared by every bank on the page likewise (each a few KB of PCM, and a stretch's
+ * hundreds take a moment to synthesise): rendered while the stretch is warmed, a new stretch's bank
+ * plays them at once (by id, as the tracks are).
+ */
+const SHARED_EFFECTS_MAX = 1200;
+const sharedEffects = new Map<number, SynthPcm>();
+
 const bytesOf = (f: { data: Int8Array }) => new Uint8Array(f.data.buffer, f.data.byteOffset, f.data.byteLength);
 
 export class SoundBank {
@@ -77,6 +85,11 @@ export class SoundBank {
   /** Effect `id` rendered (memoised), or null. */
   effect(id: number): SynthPcm | null {
     if (this.effects.has(id)) return this.effects.get(id)!;
+    const shared = sharedEffects.get(id);
+    if (shared) {
+      this.effects.set(id, shared);
+      return shared;
+    }
     let pcm: SynthPcm | null = null;
     try {
       const b = this.file(AUDIO_IDX.EFFECTS, id);
@@ -87,6 +100,10 @@ export class SoundBank {
     }
     // Not fetched yet: don't remember the miss, it may arrive.
     if (pcm || this.cache.store.has(AUDIO_IDX.EFFECTS, id)) this.effects.set(id, pcm);
+    if (pcm) {
+      sharedEffects.set(id, pcm);
+      if (sharedEffects.size > SHARED_EFFECTS_MAX) sharedEffects.delete(sharedEffects.keys().next().value!);
+    }
     return pcm;
   }
 

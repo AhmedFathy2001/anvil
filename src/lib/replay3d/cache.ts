@@ -112,6 +112,15 @@ export function osrsCacheInfo(id = OSRS_CACHE_ID, revision = OSRS_CACHE_REVISION
   return { name: `openrs2-${id}`, game: 'oldschool', environment: 'live', revision, timestamp: '', size: 0 };
 }
 
+/**
+ * What every ReplayCache over one store shares: its indexes' reference tables and its config archives,
+ * decoded once (a session's stretches each make a cache over the same store, and decoding the configs
+ * again took a 60 to 130 ms task each time). Both are read-only once decoded; a group is only decoded
+ * once it is all held.
+ */
+const decodedOf = new WeakMap<FlatStore, Map<string, unknown>>();
+const sharedKey = (key: string) => key.startsWith('idx') || key.startsWith('cfg');
+
 export class ReplayCache {
   readonly store: FlatStore;
   readonly info: CacheInfo;
@@ -129,8 +138,13 @@ export class ReplayCache {
   }
 
   private once<T>(key: string, make: () => T): T {
-    if (!this.memo.has(key)) this.memo.set(key, make());
-    return this.memo.get(key) as T;
+    let memo = this.memo;
+    if (sharedKey(key)) {
+      memo = decodedOf.get(this.store) ?? new Map();
+      decodedOf.set(this.store, memo);
+    }
+    if (!memo.has(key)) memo.set(key, make());
+    return memo.get(key) as T;
   }
 
   index(id: number): CacheIndex {

@@ -206,9 +206,10 @@ export const chapterAt = (list: readonly Chapter[], ms: number): Chapter | null 
  * The stretches whose game data to fetch ahead of any view built for them, most wanted first: the
  * next one and the one before (playing on, scrubbing back), then the stretches holding the likely seek
  * targets (`targets`: chapters, moments, as session ms), nearest the playhead first; each once, never
- * window `k` itself (it is built already or being built), at most `max`.
+ * window `k` itself (it is built already or being built), at most `max`; with `everyWindow`, then
+ * every other stretch of the session, nearest first.
  */
-export function warmOrder(k: number, targets: readonly number[], durationMs: number, max = WARM_MAX): number[] {
+export function warmOrder(k: number, targets: readonly number[], durationMs: number, max = WARM_MAX, everyWindow = false): number[] {
   const out: number[] = [];
   const add = (j: number) => {
     if (j !== k && j >= 0 && !out.includes(j) && playWindow(j, durationMs)) out.push(j);
@@ -217,5 +218,10 @@ export function warmOrder(k: number, targets: readonly number[], durationMs: num
   add(k - 1);
   const ks = targets.map((ms) => windowIndexAt(ms, durationMs));
   for (const j of [...new Set(ks)].sort((a, b) => Math.abs(a - k) - Math.abs(b - k) || a - b)) add(j);
-  return out.slice(0, max);
+  const head = out.slice(0, max);
+  if (!everyWindow) return head;
+  // Then every other stretch of the session, nearest the playhead first (idle time warms it all).
+  const rest: number[] = [];
+  for (let j = 0; playWindow(j, durationMs); j++) if (j !== k && !head.includes(j)) rest.push(j);
+  return [...head, ...rest.sort((a, b) => Math.abs(a - k) - Math.abs(b - k) || a - b)];
 }

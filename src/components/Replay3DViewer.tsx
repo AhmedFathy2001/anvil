@@ -37,30 +37,63 @@ const SPEEDS = [0.5, 1, 2];
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
+ * Builds a seek is waiting on (a session stretch shown as soon as it is made) under way now. Work done
+ * in idle time (stretches built behind the one playing, places built ahead: warmSessionStretch) holds
+ * off while there are any, so the one wanted gets the main thread to itself.
+ */
+let awaitedBuilds = 0;
+/** A turn for idle-time work: a frame drawn, then as long as an awaited build runs. */
+const idleTurn = async (stillIdle: () => boolean = () => true) => {
+  await breathe();
+  // At most a few seconds a turn (a build that never said it was done can't hold idle work for good).
+  for (let i = 0; i < 75 && awaitedBuilds > 0 && stillIdle(); i++) await new Promise<void>((r) => setTimeout(r, 40));
+};
+
+/**
  * What the viewers of one recorded session share (their `shareKey`): the game data already fetched
  * (each stretch the session player loads needs much the same files, and they come in batches whose
  * addresses differ, so the browser's own cache rarely has them) and the last few stretches' replays,
  * so a seek back, or to a part seen before, fetches nothing again. One session at a time.
  */
-let shared: { key: string; store: FlatStore | null; replays: Map<string, Replay3D> } | null = null;
+type Shared = { key: string; store: FlatStore | null; making?: Promise<unknown>; replays: Map<string, Replay3D> };
+let shared: Shared | null = null;
 const SHARED_REPLAYS_MAX = 6;
 /** How many other places' maps are fetched at once while a replay loads (nearest the start first). */
 const AREAS_AT_ONCE = 2;
 /** Other places' maps a session's stretch keeps built (lib/replay3d followAreas `keep`). */
 const PLACES_KEPT = 3;
-const sharedFor = (key: string) => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
+/** Main-thread time a slice of a session stretch a seek waits for may take (one behind the playing one takes lib BUILD_SLICE_MS). */
+const SEEK_SLICE_MS = 24;
+const sharedFor = (key: string): Shared => (shared?.key === key ? shared : (shared = { key, store: null, replays: new Map() }));
+
+/**
+ * The cache for a replay over its session's shared store: the first made makes the store, and any
+ * asked for meanwhile wait for it (two stretches loading at once made two stores, so neither found
+ * the other's game data or built maps).
+ */
+async function sharedCache(lib: typeof import('@/lib/replay3d'), sh: ReturnType<typeof sharedFor> | null, replay: Replay3D, signal: AbortSignal) {
+  if (sh && !sh.store && sh.making) await sh.making.catch(() => undefined);
+  const making = lib.cacheForReplay(replay, signal, { musicLater: true, ...(sh?.store ? { store: sh.store } : {}) });
+  if (sh && !sh.store)
+    sh.making = making.then((c) => {
+      sh.store ??= c.store;
+    });
+  const cache = await making;
+  // A session spanning a game update goes on with the newer build's store.
+  if (sh && (!sh.store || sh.store.cacheId !== cache.store.cacheId)) sh.store = cache.store;
+  return cache;
+}
 
 /**
  * Fetches the game data a stretch of a session will draw (its places' maps, models, animations,
  * hitsplats, overheads and interface) into the session's shared store, before any viewer is made for
  * it (the session player warms the stretches ahead and the likely seek targets): when one is, its
- * load finds everything held and goes straight to building. Nothing is built or drawn here.
+ * load finds everything held and goes straight to building. Nothing is drawn here; with `build`, its places' maps are built and kept (lib/replay3d prebuildPlaces).
  */
-export async function warmSessionStretch(shareKey: string, replay: Replay3D, signal: AbortSignal): Promise<void> {
+export async function warmSessionStretch(shareKey: string, replay: Replay3D, signal: AbortSignal, opts: { build?: boolean } = {}): Promise<void> {
   const lib = await import('@/lib/replay3d');
   const sh = sharedFor(shareKey);
-  const cache = await lib.cacheForReplay(replay, signal, { musicLater: true, ...(sh.store ? { store: sh.store } : {}) });
-  if (!sh.store || sh.store !== cache.store) sh.store = cache.store;
+  const cache = await sharedCache(lib, sh, replay, signal);
   const places = lib.sceneAreas(replay.frames, replay.looks);
   const all = lib.replayNeedsAll(replay.frames, replay.looks);
   const [first, ...rest] = places.areas;
@@ -71,6 +104,27 @@ export async function warmSessionStretch(shareKey: string, replay: Replay3D, sig
     lib.prefetchOverheads(cache, replay.frames, signal),
     replay.frames.some((f) => f[5] != null) ? lib.prefetchHud(cache, replay.frames, { signal, looks: replay.looks }) : null,
   ]);
+  // Then every place it visits built and kept (a few milliseconds at a time), so a seek there only
+  // copies the map onto its viewer's GPU.
+  // Its sounds fetched and rendered ahead too (the banks share them), so its viewer plays them at once.
+  await (await import('@/lib/replay3d/audio')).prefetchReplaySound(replay.frames, cache, signal, { render: true });
+  if (opts.build) await lib.prebuildPlaces(cache, replay.frames, replay.looks, { signal, yieldTo: () => idleTurn() });
+}
+
+/**
+ * Notes the replay loc slots of a session's stretch (lib/replay3d noteReplacedSlots) without fetching
+ * or building anything: done for every stretch early, so the first maps built already hold apart what
+ * every stretch needs and serve them all. False until the session's store is there (a viewer made it).
+ */
+export async function noteSessionStretch(shareKey: string, replay: Replay3D, signal: AbortSignal): Promise<boolean> {
+  const sh = sharedFor(shareKey);
+  if (!sh.store) return false;
+  const lib = await import('@/lib/replay3d');
+  const cache = await sharedCache(lib, sh, replay, signal);
+  // The loc configs are in once a stretch has loaded (the slots' layers come from them).
+  if (!cache.store.holds(lib.IDX.CONFIGS, lib.CONFIG.LOC)) return false;
+  lib.noteReplacedSlots(cache, replay.frames);
+  return true;
 }
 
 /** What the viewer hands a page that drives it (the replay studio): the loaded scene and its controls. */
@@ -204,6 +258,8 @@ export default function Replay3DViewer({
   const [scene, setScene] = useState<ViewerScene | null>(null);
   /** Bumped each time a live stream's replay grows, so the interface reads its new ticks. */
   const [grown, setGrown] = useState(0);
+  /** The browser draws WebGL without the graphics card (hardware acceleration off): said, as it plays slowly. */
+  const [softwareGl, setSoftwareGl] = useState(false);
   const sceneSink = useRef(onScene);
   const startRef = useRef(startAt);
   const idleRef = useRef(idle);
@@ -306,6 +362,7 @@ export default function Replay3DViewer({
         });
         return;
       }
+      if (lib.softwareWebgl()) setSoftwareGl(true);
       let replay: Replay3D;
       const sh = shareKey && !fixture ? sharedFor(shareKey) : null;
       // The game builds list, asked for while the replay comes (it is kept for the page).
@@ -366,8 +423,7 @@ export default function Replay3DViewer({
       const needs = place0 ? { ...all, area: place0.needs.area, instances: place0.needs.instances } : all;
       // The game build it was recorded on (and newer ones for anything that build lacks); a session's
       // viewers share what was already fetched from that build.
-      const cache = await lib.cacheForReplay(replay, abort.signal, { musicLater: true, ...(sh?.store ? { store: sh.store } : {}) });
-      if (sh) sh.store = cache.store;
+      const cache = await sharedCache(lib, sh, replay, abort.signal);
       const store = cache.store;
       const hasHud = replay.frames.some((f) => f[5] != null);
       const steps = LOAD_STEPS.filter((st) => st.label !== 'the interface' || hasHud);
@@ -399,6 +455,9 @@ export default function Replay3DViewer({
       // places' maps (most of their models and animations are the first's; a few at a time, nearest the
       // start first), the hitsplats, overheads and the interface. Each is a few round trips that wait on the one before; side by side they overlap
       // (the store asks for a file once however many want it).
+      // The sounds fetched alongside (not waited for: the picture never waits on them), so they are in
+      // when it is.
+      if (!fixture) void audioLib.prefetchReplaySound(replay.frames, cache, abort.signal);
       const [stats] = await Promise.all([
         lib.prefetchScene(cache, needs, {
           signal: abort.signal,
@@ -425,9 +484,31 @@ export default function Replay3DViewer({
       // In an instance (a raid room, a boss), the map is built as the one in force at the shown tick.
       // Built behind the one playing (idle: the session player's next stretch), a slice at a time so
       // the picture on screen keeps moving; else all at once, nothing else on screen to keep moving.
-      const view = idleRef.current
-        ? await lib.mountReplay3DSliced(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames, { signal: abort.signal })
-        : lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
+      // A session's stretch is built in slices even when it is the one awaited (a seek): the last
+      // picture stays up and moving (its spinner turning) rather than the page freezing for the build;
+      // longer slices then, it is the one thing wanted.
+      const sliced = idleRef.current || !!sh;
+      const sliceMs = idleRef.current ? lib.BUILD_SLICE_MS : SEEK_SLICE_MS;
+      // Awaited (not built behind): idle-time work waits for it. Idle: it waits for any awaited one,
+      // unless it becomes the one awaited itself.
+      const awaited = sliced && !idleRef.current;
+      if (awaited) awaitedBuilds++;
+      let counted = awaited;
+      const done = () => {
+        if (counted) awaitedBuilds--;
+        counted = false;
+      };
+      abort.signal.addEventListener('abort', done);
+      const turn = () => idleTurn(() => idleRef.current);
+      let view: Awaited<ReturnType<typeof lib.mountReplay3DSliced>>;
+      try {
+        view = sliced
+          ? await lib.mountReplay3DSliced(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames, { signal: abort.signal, sliceMs, yieldTo: turn })
+          : lib.mountReplay3D(canvas.current, cache, needs, stats.bounds, place0?.instances[tick0] ?? null, replay.frames);
+      } catch (e) {
+        done();
+        throw e;
+      }
       // A stretch built behind the one playing: the page draws a frame between the big steps.
       await breathe();
       if (abort.signal.aborted) {
@@ -436,10 +517,40 @@ export default function Replay3DViewer({
       }
       const me = first[2].find((a) => a[0] === 'me') ?? first[2][0];
       if (me) view.renderer.lookAt(me[2], me[3], first[1]);
+      // Built behind the one playing (or awaited by a seek): its first moment's actors a few at a time,
+      // the page drawing between.
+      const behind = sliced;
       const playback = lib.createPlayback(view, replay, {
         follow: me?.[0] ?? null,
         overlayParent: overlayHost.current,
+        deferFirstFrame: behind,
       });
+      if (behind) {
+        const at = playback.tickTime(tick0);
+        for (;;) {
+          await breathe();
+          if (abort.signal.aborted) {
+            playback.dispose();
+            view.renderer.dispose();
+            return;
+          }
+          if (playback.prepare(at, performance.now() + sliceMs)) break;
+          await turn();
+        }
+        // Its actors' meshes to the GPU too, a few a frame (else its first draw, or the switch to it,
+        // uploads them all at once).
+        for (;;) {
+          await breathe();
+          if (abort.signal.aborted) {
+            playback.dispose();
+            view.renderer.dispose();
+            return;
+          }
+          if (view.renderer.warmRest(performance.now() + sliceMs)) break;
+          await turn();
+        }
+      }
+      done();
       // The game's camera controls (drag/keys turn, wheel/pinch zoom, right- or shift-drag pans and
       // lets go, double-click an actor to follow it). Placed after the playback moved the target.
       const { renderer } = view;
@@ -822,6 +933,12 @@ export default function Replay3DViewer({
     </button>
   );
 
+  const softwareNote = softwareGl && !idle && (
+    <p className="pointer-events-none absolute bottom-2 left-2 z-10 max-w-xs rounded bg-black/75 px-2 py-1 text-[11px] text-white/80" data-testid="replay-software-gl">
+      Your browser is drawing this without the graphics card, so it will play slowly. Turn on hardware acceleration (in Discord: User Settings, then Advanced).
+    </p>
+  );
+
   if (bare) {
     return (
       <div ref={outer} className="relative h-full w-full overflow-hidden bg-black">
@@ -832,6 +949,7 @@ export default function Replay3DViewer({
         </div>
         {loadingVeil}
         {playerCameraButton}
+        {softwareNote}
         {status.kind === 'error' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-8 text-center">
             <p className="max-w-md text-sm text-white/80">{status.text}</p>
@@ -864,6 +982,7 @@ export default function Replay3DViewer({
           </div>
           {loadingVeil}
           {playerCameraButton}
+          {softwareNote}
         </div>
         {pb && (
           <div className="mt-4 flex items-center gap-3">

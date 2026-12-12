@@ -91,19 +91,40 @@ export class GeometryBuilder {
     this.cull[i] = cull;
   }
 
-  build(): THREE.BufferGeometry | null {
+  /**
+   * The geometry written. `compact`: colour, alpha, texture layer, priority and culling in bytes and
+   * shorts rather than floats (28 bytes a vertex, not 48), for geometry that is never changed after
+   * (the map: a raid room is millions of vertices, kept in memory and on the GPU); the shaders read
+   * them as floats all the same. Actors' meshes stay float (their alphas are animated in place).
+   */
+  build(compact = false): THREE.BufferGeometry | null {
     const n = this.n;
     if (n === 0) return null;
     const g = new THREE.BufferGeometry();
     // Trimmed to what was written (a copy, so the spare room is not kept for the map's life).
     const attr = (a: Float32Array, k: number) => new THREE.BufferAttribute(a.slice(0, n * k), k);
     g.setAttribute('position', attr(this.pos, 3));
-    g.setAttribute('color', attr(this.col, 3));
     g.setAttribute('uv', attr(this.uv, 2));
-    g.setAttribute('texLayer', attr(this.tex, 1));
-    g.setAttribute('alpha', attr(this.alpha, 1));
-    g.setAttribute('prio', attr(this.prio, 1));
-    g.setAttribute('cull', attr(this.cull, 1));
+    if (compact) {
+      const bytes = (a: Float32Array, k: number, scale: number) => {
+        const out = new Uint8Array(n * k);
+        for (let i = 0; i < n * k; i++) out[i] = Math.round(a[i] * scale);
+        return out;
+      };
+      const layers = new Int16Array(n);
+      for (let i = 0; i < n; i++) layers[i] = this.tex[i];
+      g.setAttribute('color', new THREE.BufferAttribute(bytes(this.col, 3, 255), 3, true));
+      g.setAttribute('texLayer', new THREE.BufferAttribute(layers, 1));
+      g.setAttribute('alpha', new THREE.BufferAttribute(bytes(this.alpha, 1, 255), 1, true));
+      g.setAttribute('prio', new THREE.BufferAttribute(bytes(this.prio, 1, 1), 1));
+      g.setAttribute('cull', new THREE.BufferAttribute(bytes(this.cull, 1, 1), 1));
+    } else {
+      g.setAttribute('color', attr(this.col, 3));
+      g.setAttribute('texLayer', attr(this.tex, 1));
+      g.setAttribute('alpha', attr(this.alpha, 1));
+      g.setAttribute('prio', attr(this.prio, 1));
+      g.setAttribute('cull', attr(this.cull, 1));
+    }
     g.computeBoundingSphere();
     return g;
   }
