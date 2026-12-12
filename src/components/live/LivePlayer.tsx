@@ -8,10 +8,12 @@ import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/componen
 import SoundControls from '@/components/replay3d/SoundControls';
 import HideChips from '@/components/replay3d/HideChips';
 import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
+import PcPublicNote from '@/components/voice/PcPublicNote';
 import TrackMixer from '@/components/voice/TrackMixer';
 import { useLiveVoice } from '@/components/voice/useVoice';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
+import { liveCaptureHandle } from '@/lib/voice/capture';
 import {
   LIVE_BEHIND_MS,
   LIVE_COUNT_EVERY,
@@ -988,6 +990,15 @@ export default function LivePlayer({
  * delay (the push server holds it back), and the track mixer. Apart from the player, which is untouched.
  */
 function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: () => ViewerScene | null; onKinds?: (kinds: LiveVoiceKind[]) => void }) {
+  // Marks this tab as the stream's watch page, so the voice page can refuse it as "PC audio" (an echo).
+  useEffect(() => {
+    const md = navigator.mediaDevices as (MediaDevices & { setCaptureHandleConfig?: (c: { handle: string; permittedOrigins: string[]; exposeOrigin?: boolean }) => void }) | undefined;
+    try {
+      md?.setCaptureHandleConfig?.({ handle: liveCaptureHandle(streamKey), permittedOrigins: [location.origin], exposeOrigin: false });
+    } catch {
+      // Not supported, or set already.
+    }
+  }, [streamKey]);
   const voice = useLiveVoice(streamKey, {
     tapeMs: () => {
       const s = scene();
@@ -1000,6 +1011,8 @@ function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: ()
   const kinds = [...new Set(voice.tracks.map((t) => t.kind))].filter((k): k is LiveVoiceKind => k === 'mic' || k === 'pc').sort().join(',');
   useEffect(() => onKinds?.(kinds ? (kinds.split(',') as LiveVoiceKind[]) : []), [kinds, onKinds]);
   return (
+    <>
+    <PcPublicNote streamKey={streamKey} />
     <TrackMixer
       voice={voice.tracks}
       direction="down"
@@ -1009,6 +1022,7 @@ function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: ()
         return s && s.replay.frames.length ? playheadOf(s) : null;
       }}
     />
+    </>
   );
 }
 

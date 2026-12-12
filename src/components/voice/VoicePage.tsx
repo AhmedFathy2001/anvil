@@ -6,7 +6,7 @@ import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import Switch from '@/components/Switch';
 import { delayLabel } from '@/lib/liveStreamRules';
-import { canGoLive, canRecord, LiveSender, openMic, openPcAudio, PageClock, SegmentUploader, VoiceSource } from '@/lib/voice/capture';
+import { canGoLive, canRecord, LiveSender, openMic, openPcAudio, PageClock, SegmentUploader, sharedLiveTab, VoiceSource } from '@/lib/voice/capture';
 import type { VoicePrefs, VoiceTarget } from '@/lib/voice/voiceStore';
 import type { VoiceTrackKind } from '@/lib/voice/voiceRules';
 
@@ -249,6 +249,12 @@ export default function VoicePage() {
     }
     if (!s) {
       setPcErr('No sound was shared. In the picker, tick "Share system audio" (or "Share tab audio" for a tab).');
+      return;
+    }
+    if (sharedLiveTab(s)) {
+      // The tab playing a stream: its sound is the stream itself, so viewers would hear it echo.
+      for (const t of s.getTracks()) t.stop();
+      setPcErr('That tab plays your stream, so viewers would hear everything twice. Share the game window, another tab, or your system audio instead.');
       return;
     }
     await addSource('pc', s);

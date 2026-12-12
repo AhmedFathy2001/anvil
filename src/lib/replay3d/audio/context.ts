@@ -53,3 +53,12 @@ export function subscribeAudioState(cb: () => void): () => void {
   stateSubs.add(cb);
   return () => stateSubs.delete(cb);
 }
+
+let rebuilt = false;
+/** The replay playing rebuilt its game sound from the game data (its player had the game muted). */
+export function setGameSoundRebuilt(on: boolean): void {
+  if (on === rebuilt) return;
+  rebuilt = on;
+  tellState();
+}
+export const gameSoundRebuilt = (): boolean => rebuilt;

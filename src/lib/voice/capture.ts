@@ -18,7 +18,7 @@
  */
 import { encodeVoiceFrame, VOICE_PACKET_MS, VOICE_WIRE_INDEX, type VoicePacket } from '@/lib/push/voiceWire';
 
-import { epochAt, VOICE_CLOCK_EVERY_MS, VOICE_ENCODING, VOICE_LIVE_FRAME_MS, VOICE_SEGMENT_MS, type ClockSample, type VoiceTrackKind } from './voiceRules';
+import { epochAt, liveFlushDue, VOICE_CLOCK_EVERY_MS, VOICE_ENCODING, VOICE_LIVE_FRAME_MS, VOICE_SEGMENT_MS, type ClockSample, type VoiceTrackKind } from './voiceRules';
 
 export const sample = (): ClockSample => [performance.now(), Date.now()];
 
@@ -154,6 +154,7 @@ export class VoiceSource {
         this.liveError = (err as Error).message || 'Live voice is not available in this browser';
       }
     } else this.liveError = 'Live voice needs a newer browser (Chrome, Edge or Firefox)';
+    // A fallback for a quiet mic (DTX sends few packets): whatever waits goes out at least this often.
     this.flushTimer = setInterval(() => this.flush(), VOICE_LIVE_FRAME_MS);
   }
 
@@ -168,6 +169,9 @@ export class VoiceSource {
         const data = new Uint8Array(chunk.byteLength);
         chunk.copyTo(data);
         this.packets.push({ at: chunk.timestamp / 1000, data });
+        // Sent as soon as a frame's worth is in, from the encoder's own callback (not the timer: a
+        // background tab's timers are held back to once a minute, and late frames are refused).
+        if (liveFlushDue(this.packets)) this.flush();
       },
       error: (e) => {
         this.liveError = e.message;
@@ -295,6 +299,20 @@ export async function openMic(): Promise<MediaStream> {
  * system's sound; elsewhere only a tab's. The picture is dropped at once; only the sound is kept.
  * Null when nothing with sound was shared.
  */
+/** The capture handle a watch page (/live/<key>) sets, so a voice page sharing it can tell. */
+export const LIVE_CAPTURE_PREFIX = 'anvil-live:';
+export const liveCaptureHandle = (streamKey: string): string => `${LIVE_CAPTURE_PREFIX}${streamKey}`;
+/** The stream key a shared tab's capture handle names, or null when it isn't a watch page. */
+export function liveTabKey(handle: unknown): string | null {
+  return typeof handle === 'string' && handle.startsWith(LIVE_CAPTURE_PREFIX) && handle.length > LIVE_CAPTURE_PREFIX.length ? handle.slice(LIVE_CAPTURE_PREFIX.length) : null;
+}
+const liveTabShares = new WeakMap<MediaStream, string>();
+/**
+ * The stream key when the PC audio shared is a watch page's tab: its sound is the stream itself
+ * (the game, the voice played back), so sending it echoes everything back to the viewers.
+ */
+export const sharedLiveTab = (s: MediaStream): string | null => liveTabShares.get(s) ?? null;
+
 export async function openPcAudio(): Promise<MediaStream | null> {
   const opts = {
     video: true,
@@ -305,6 +323,10 @@ export async function openPcAudio(): Promise<MediaStream | null> {
   } as DisplayMediaStreamOptions;
   const s = await navigator.mediaDevices.getDisplayMedia(opts);
   for (const v of s.getVideoTracks()) {
+    // Read before the picture goes: the shared tab's capture handle (a watch page sets one).
+    const handle = (v as MediaStreamTrack & { getCaptureHandle?: () => { handle?: string } | null }).getCaptureHandle?.()?.handle;
+    const key = liveTabKey(handle);
+    if (key) liveTabShares.set(s, key);
     v.stop();
     s.removeTrack(v);
   }
