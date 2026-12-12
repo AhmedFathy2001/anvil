@@ -49,24 +49,32 @@ export async function saveCallState(instance: string, state: CallState, now = Da
 }
 
 /**
- * Whether this Discord user is in this Activity instance, asked of Discord with the bot's token.
- * Anything short of a clear yes (no token, Discord down, not in it) is a no.
+ * Whether this Discord user is in this Activity instance, asked of Discord with the bot's token:
+ * 'yes', 'no' (Discord answered, and they aren't), or 'unknown' (no token, Discord down or refusing).
  */
-export async function inInstance(instance: string, discordId: string): Promise<boolean> {
+export async function instanceMember(instance: string, discordId: string): Promise<'yes' | 'no' | 'unknown'> {
   const token = process.env.DISCORD_BOT_TOKEN;
   const appId = process.env.DISCORD_CLIENT_ID;
-  if (!token || !appId || !isInstanceId(instance) || !/^\d{5,25}$/.test(discordId)) return false;
+  if (!token || !appId || !isInstanceId(instance) || !/^\d{5,25}$/.test(discordId)) return 'unknown';
   try {
     const res = await fetch(`https://discord.com/api/v10/applications/${appId}/activity-instances/${encodeURIComponent(instance)}`, {
       headers: { Authorization: `Bot ${token}` },
       signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return false;
+    // A call that has ended is gone, so everyone has left it.
+    if (res.status === 404) return 'no';
+    if (!res.ok) return 'unknown';
     const body = (await res.json()) as { users?: unknown };
-    return Array.isArray(body.users) && body.users.some((u) => String(u) === discordId);
+    if (!Array.isArray(body.users)) return 'unknown';
+    return body.users.some((u) => String(u) === discordId) ? 'yes' : 'no';
   } catch {
-    return false;
+    return 'unknown';
   }
+}
+
+/** In this instance, on a clear yes from Discord; anything else is a no. */
+export async function inInstance(instance: string, discordId: string): Promise<boolean> {
+  return (await instanceMember(instance, discordId)) === 'yes';
 }
 
 export interface WatchClip {

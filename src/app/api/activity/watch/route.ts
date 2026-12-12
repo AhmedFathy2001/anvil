@@ -6,7 +6,7 @@ import { users } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { activityHome, takeScreen } from '@/lib/discordActivity';
-import { callState, inInstance, isInstanceId, mayWatchClip, maySwitch, parsePick, saveCallState, watchClips, type WatchPick } from '@/lib/discordActivityCall';
+import { callState, inInstance, instanceMember, isInstanceId, mayWatchClip, maySwitch, parsePick, saveCallState, watchClips, type WatchPick } from '@/lib/discordActivityCall';
 import { isDiscordUserId } from '@/lib/discordActivityCallRules';
 import { mayWatch, streamByKey } from '@/lib/liveStream';
 import { clansOfPerson } from '@/lib/myClans';
@@ -110,7 +110,8 @@ export async function POST(request: Request) {
   if (action === 'host') {
     const to = b?.to;
     if (!isDiscordUserId(to)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-    const hostGone = !state.host || (state.host !== me && !(await inInstance(instance, state.host)));
+    // Taking over only on Discord's clear word that the host has left: an unanswered lookup is not that.
+    const hostGone = !state.host || (state.host !== me && (await instanceMember(instance, state.host)) === 'no');
     if (state.host !== me && !hostGone) return NextResponse.json({ error: 'Only the host can hand over.' }, { status: 403 });
     if (to !== me && !(await inInstance(instance, to))) return NextResponse.json({ error: 'They’re not in this call.' }, { status: 403 });
     await saveCallState(instance, { ...state, host: to });
