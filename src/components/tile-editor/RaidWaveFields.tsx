@@ -153,7 +153,7 @@ export default function RaidWaveFields(props: RaidWaveFieldsProps) {
 
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={amountId} className="text-sm text-text-muted">
-          {kind === 'run' ? 'Runs needed' : picks.some((p) => isRunId(p.raid)) ? 'Clears or runs needed' : 'Clears needed'}
+          {picks.length > 0 && picks.every((p) => p.waves) ? `${picks.every((p) => p.raid === 'doom') ? 'Delves' : picks.some((p) => p.raid === 'doom') ? 'Waves or delves' : 'Waves'} needed` : kind === 'run' ? 'Runs needed' : picks.some((p) => isRunId(p.raid)) ? 'Clears or runs needed' : 'Clears needed'}
         </label>
         <Input
           id={amountId}
@@ -177,7 +177,14 @@ function hasRooms(gear: GearRules, raid: 'cox' | 'tfa'): boolean {
   return keys.some((k) => mine.has(k)) || (raid === 'cox' && !!gear.unsure);
 }
 
-/** One wave or delve run: the depth to reach in one go, and an optional time to it. */
+/** A run pick with its empty fields dropped. */
+function cleanRun(p: RaidPick): RaidPick {
+  const next = { ...p };
+  for (const key of Object.keys(next) as (keyof RaidPick)[]) if (next[key] == null) delete next[key];
+  return next;
+}
+
+/** One wave or delve run: the depth to reach in one go and an optional time to it, or its waves cleared in a range. */
 function RunCard({
   pick,
   onChange,
@@ -198,6 +205,8 @@ function RunCard({
     onChange(next);
   };
   const depth = pick.depth ?? k.depthStart;
+  const waves = pick.waves ?? null;
+  const Unit = k.depth === 'delve' ? 'Delve' : 'Wave';
   return (
     <div className="rounded-xl border border-gold/50 bg-gold/[0.04] p-2.5 flex flex-col gap-2 min-w-0">
       <div className="flex items-center justify-between gap-2">
@@ -211,6 +220,28 @@ function RunCard({
           <span aria-hidden="true">&times;</span>
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={`${k.place}: what counts`}>
+        <TogglePill on={!waves} onClick={() => waves && onChange(cleanRun({ ...pick, waves: null, depth: k.depthStart }))}>
+          Runs reaching a {k.depth}
+        </TogglePill>
+        <TogglePill on={!!waves} onClick={() => !waves && onChange(cleanRun({ ...pick, waves: {}, depth: null, under: null }))}>
+          {Unit}s cleared
+        </TogglePill>
+      </div>
+      {waves ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-sm">
+            <span>{Unit}s</span>
+            <NumberInput value={waves.from ?? 1} onChange={(n) => set({ waves: { ...waves, from: n ?? 1 } })} label={`${k.place}: first ${k.depth} that counts`} min={k.depthMin} max={k.depthMax} className="w-14" />
+            <span>to</span>
+            <NumberInput value={waves.upTo ?? null} onChange={(n) => set({ waves: { ...waves, upTo: n } })} label={`${k.place}: last ${k.depth} that counts (blank: no end)`} min={waves.from ?? 1} max={k.depthMax} className="w-14" />
+            <span className="text-text-muted">count, one each</span>
+          </div>
+          <p className="text-xs text-text-muted">
+            Every {k.depth} cleared in that range adds one to the tile, even in a run that ends in a death. Leave the second box blank to count every {k.depth} from the first.
+          </p>
+        </div>
+      ) : (<>
       <div className="flex flex-wrap items-center gap-1.5 text-sm">
         <span>Reach {k.depth}</span>
         <NumberInput value={depth} onChange={(n) => set({ depth: n ?? k.depthMin })} label={`${k.place}: ${k.depth} to reach`} min={k.depthMin} max={k.depthMax} className="w-14" />
@@ -234,6 +265,7 @@ function RunCard({
           <p className="text-xs text-text-muted">{runTimeNote(k.id)}</p>
         </div>
       )}
+      </>)}
       {footer}
     </div>
   );

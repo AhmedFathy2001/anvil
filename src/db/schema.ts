@@ -2029,6 +2029,11 @@ export const weeklyCompetitions = pgTable('weekly_competitions', {
    * then holds the targets as words. Null on every other kind.
    */
   hunt: text('hunt'),
+  /**
+   * A run boss (Doom, Sol Heredit, Zuk, Jad) counted by its waves instead of its kills, as JSON
+   * (lib/runCount RunCount). Scored from the plugin's run reports, never the hiscores. Null = kills.
+   */
+  runCount: text('run_count'),
 });
 
 /** A team inside a teams-mode weekly competition. Members are weekly_participants.team_id. */

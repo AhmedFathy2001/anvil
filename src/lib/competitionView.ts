@@ -11,6 +11,7 @@ import { collapseMomentRuns } from '@/lib/feedRuns';
 import { rosterClanSeat } from '@/lib/seatScope';
 import { MOMENT_EMOJI, momentSentence } from '@/lib/moments';
 import { EFFICIENCY_SCALE, weeklyMetricLabel as metricLabel } from '@/lib/constants';
+import { runCountOf, runCountUnit, runCountWords } from '@/lib/runCount';
 import {
   activeStreak,
   dailyCoverage,
@@ -360,11 +361,13 @@ export async function buildCompetitionView(
   const onBoard = new Set(entries.map((e) => weeklyRsnKey(e.rsn)));
   const bestDrops = rankBestDrops((await bestDropMoments(competition.id)).filter((m) => onBoard.has(weeklyRsnKey(m.rsn))));
 
+  // A run boss counting waves (lib/runCount) says so, in its own unit.
+  const counted = runCountOf(competition);
   return {
     type,
     metric,
-    metricLabel: metricLabel(type, metric),
-    unit: UNIT[type],
+    metricLabel: counted ? `${metricLabel(type, metric)}, ${runCountWords(counted.run, counted.rule).toLowerCase()}` : metricLabel(type, metric),
+    unit: counted ? runCountUnit(counted.run, counted.rule) : UNIT[type],
     verb: VERB[type],
     days,
     elapsed,

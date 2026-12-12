@@ -6,6 +6,7 @@
 // target (a baseline read for Mining means nothing for Zulrah). Once it has started the target is
 // fixed: gains already counted would stop meaning anything.
 
+import { parseRunCount, runCountFromInput, runOfMetric } from '@/lib/runCount';
 import { eq } from 'drizzle-orm';
 
 import { db } from '@/db';
@@ -59,9 +60,15 @@ export async function retargetCompetition(comp: Competition, input: Record<strin
       if (!checked.ok) return { ok: false, error: checked.error };
       metric = checked.metric;
     }
-    if (type === comp.type && metric === comp.metric) return { ok: true, competition: comp };
+    // Counting waves (lib/runCount): as asked, else as it was while the boss stays the same run boss.
+    const run = runOfMetric(type, metric);
+    const counted = 'runCount' in input ? runCountFromInput(run, input.runCount) : { ok: true as const, value: run ? parseRunCount(comp.runCount, type, metric) : null };
+    if (!counted.ok) return { ok: false, error: counted.error };
+    const runCount = counted.value ? JSON.stringify(counted.value) : null;
+    if (type === comp.type && metric === comp.metric && runCount === (comp.runCount ?? null)) return { ok: true, competition: comp };
     updates.type = type;
     updates.metric = metric;
+    updates.runCount = runCount;
     if (comp.title === defaultWeeklyTitle(comp.type, comp.metric)) updates.title = defaultWeeklyTitle(type, metric);
     was = weeklyMetricLabel(comp.type, comp.metric) || comp.metric;
     now = weeklyMetricLabel(type, metric) || metric;

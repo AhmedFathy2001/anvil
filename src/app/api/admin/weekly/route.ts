@@ -19,6 +19,7 @@ import { setWeeklyPool } from '@/lib/coffer';
 import { track } from '@/lib/analytics';
 import { setWeeklyRepeat } from '@/lib/weeklyRepeat';
 import { refuseForCreatorSpace } from '@/lib/creatorGuard';
+import { runCountFromInput, runOfMetric } from '@/lib/runCount';
 import { huntBountyTotal, huntFromInput, huntTargetsLabel, isRush, killsOfForItems, parseHunt, serializeHunt } from '@/lib/itemHunt';
 import { checkWeeklyMetric } from '@/lib/weeklyMetricInput';
 
@@ -140,6 +141,9 @@ export async function POST(request: Request) {
     if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: 400 });
     metric = checked.metric;
   }
+  // A run boss on its own may count waves instead of kills (lib/runCount); off (absent) = kills.
+  const runCount = runCountFromInput(runOfMetric(type, metric), body.runCount);
+  if (!runCount.ok) return NextResponse.json({ error: runCount.error }, { status: 400 });
   // The same check for every step of a rotation, before anything is written: each step becomes a
   // later week's metric, and a bad one would surface as a dead competition weeks from now.
   let rotation: string[] | null = null;
@@ -205,6 +209,7 @@ export async function POST(request: Request) {
     // On unless it was switched off: a winner who still owes holds the prizes (lib/weeklyPrizeSettle).
     feeGatesPrize: body.feeGatesPrize !== false,
     hunt: huntJson,
+    runCount: runCount.value ? JSON.stringify(runCount.value) : null,
     countsOn: counts.value,
     prizeCurrency,
     // A role to ping on the start and/or results post (lib/discord rolePing); off without a role.

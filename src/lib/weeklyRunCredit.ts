@@ -1,0 +1,116 @@
+/**
+ * A boss of the week counted by waves (lib/runCount): each run the plugin reports adds its waves, or
+ * one for a run deep enough, to the player's score. Only competitions with the setting on are touched;
+ * the rest go on counting kills off the hiscores.
+ *
+ * A run is counted once per competition, by its fact id (kept in feed_items like a tile's credit),
+ * so a re-sent run never adds twice. A run without an id (an old plugin) counts as it comes.
+ */
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+
+import { db } from '@/db';
+import { accounts, clanRoster, feedItems, weeklyCompetitions, weeklyParticipants } from '@/db/schema';
+import { countsWorld } from '@/lib/competitionGame';
+import { log } from '@/lib/logger';
+import { factKey } from '@/lib/pluginFacts/factIds';
+import type { Fact } from '@/lib/pluginFacts/match';
+import { RUN_BOSS_KEYS, parseRunCount, runCountCredit, runCountUnit } from '@/lib/runCount';
+import { RUN_KINDS } from '@/lib/runKinds';
+import { isRunId, type RunId } from '@/lib/tileConditions';
+import { weeklyStatus } from '@/lib/weeklyStage';
+
+/** "This run's credit on this competition is in." */
+export function factWeeklyKey(userId: number, id: string, competitionId: number): string {
+  return `${factKey(userId, id)}:w${competitionId}`;
+}
+
+/** The run a `raid` fact reports, with its deepest wave, or null for a raid or a run with no depth. */
+export function runOfFact(f: Fact): { run: RunId; dl: number; id: string | null } | null {
+  if (f.k !== 'raid' || f.dl == null) return null;
+  const kind = RUN_KINDS.find((k) => k.key === f.key);
+  return kind && isRunId(kind.id) ? { run: kind.id, dl: f.dl, id: f.id ?? null } : null;
+}
+
+export interface WeeklyRunCredit {
+  /** "Boss of the Week: +8 waves". */
+  notes: string[];
+}
+
+/**
+ * Credit a batch's runs to the wave-counted competitions this character is in. Never throws: a
+ * failure is logged, and the board's own credit goes on.
+ */
+export async function creditWeeklyRuns(
+  who: { userId: number; accountId: number },
+  facts: Fact[],
+  modeKey: string | null,
+  now = new Date(),
+): Promise<WeeklyRunCredit> {
+  const out: WeeklyRunCredit = { notes: [] };
+  const runs = facts.map(runOfFact).filter((r): r is NonNullable<ReturnType<typeof runOfFact>> => r != null);
+  if (!runs.length) return out;
+  try {
+    const metrics = [...new Set(runs.map((r) => RUN_BOSS_KEYS[r.run]))];
+    const acct = await db.query.accounts.findFirst({ where: eq(accounts.id, who.accountId), columns: { rsnNormalized: true } });
+    // clan-scope: global -- one character's own seats, in every clan running a wave-counted competition.
+    const seats = await db
+      .select({ p: weeklyParticipants, c: weeklyCompetitions })
+      .from(weeklyParticipants)
+      .innerJoin(weeklyCompetitions, eq(weeklyCompetitions.id, weeklyParticipants.competitionId))
+      .leftJoin(clanRoster, eq(weeklyParticipants.clanMemberId, clanRoster.id))
+      .where(
+        and(
+          eq(weeklyCompetitions.status, 'active'),
+          eq(weeklyCompetitions.type, 'boss'),
+          isNotNull(weeklyCompetitions.runCount),
+          inArray(weeklyCompetitions.metric, metrics),
+          eq(weeklyParticipants.optedOut, false),
+          isNull(weeklyParticipants.stoppedAt),
+          or(
+            and(eq(clanRoster.accountId, who.accountId), eq(clanRoster.status, 'active')),
+            // A guest added by name: their seat is their name.
+            acct ? and(isNull(weeklyParticipants.clanMemberId), eq(weeklyParticipants.rsnNormalized, acct.rsnNormalized)) : sql`false`,
+          ),
+        ),
+      );
+    const nowMs = now.getTime();
+    const nowIso = now.toISOString();
+    for (const { p, c } of seats) {
+      if (weeklyStatus(c, nowMs) !== 'active' || !countsWorld(c.countsOn, modeKey)) continue;
+      const rule = parseRunCount(c.runCount, c.type, c.metric);
+      if (!rule) continue;
+      let gained = 0;
+      let unit = '';
+      for (const r of runs) {
+        if (RUN_BOSS_KEYS[r.run] !== c.metric) continue;
+        const add = runCountCredit(rule, r.dl);
+        if (add <= 0) continue;
+        if (r.id) {
+          const claimed = await db
+            .insert(feedItems)
+            .values({ accountId: who.accountId, dedupKey: factWeeklyKey(who.userId, r.id, c.id) })
+            .onConflictDoNothing()
+            .returning({ id: feedItems.id });
+          if (!claimed.length) continue;
+        }
+        gained += add;
+        unit = runCountUnit(r.run, rule);
+      }
+      if (gained <= 0) continue;
+      // Counted from zero: the start is 0 and every run adds on top, in one statement so two batches can't lose a run.
+      await db
+        .update(weeklyParticipants)
+        .set({
+          baselineValue: sql`coalesce(${weeklyParticipants.baselineValue}, 0)`,
+          currentValue: sql`coalesce(${weeklyParticipants.currentValue}, 0) + ${gained}`,
+          lastUpdated: nowIso,
+          gainAt: nowIso,
+        })
+        .where(eq(weeklyParticipants.id, p.id));
+      out.notes.push(`${c.title}: +${gained} ${gained === 1 ? unit.replace(/s$/, '') : unit}`);
+    }
+  } catch (err) {
+    log.warn('weekly.run-credit-failed', { accountId: who.accountId, message: (err as Error).message });
+  }
+  return out;
+}

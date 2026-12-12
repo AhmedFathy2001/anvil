@@ -18,6 +18,7 @@ import {
   RUN_DEPTH,
   isRunId,
   runSeconds,
+  runPickCredit,
   roomSeconds,
   type RunId,
   judgeRaidRun,
@@ -1001,7 +1002,9 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     }
     const gear = gearPass(r, enc, out, { party: run.party, scale: run.scale });
     if (!gear) continue;
-    r.currentAmount += 1;
+    // A waves pick (lib/runCount): the run's waves in range, one each; anything else counts once.
+    const amount = runPickCredit(verdict.pick, run);
+    r.currentAmount += amount;
     // A run (lib/runKinds): the time is the one at the tile's own depth (delve / wave N cleared), so
     // the proof, the submission's duration and a fastest tile's ranking all carry it, not the whole
     // run's. Each tile reads its own depth, so one deep run can count on a 10 and a 16 tile at once.
@@ -1014,7 +1017,7 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     const runFacts = compete
       ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null && room == null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
       : undefined;
-    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), ...invos, judged: true });
+    out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), ...invos, judged: true });
   }
 }
 

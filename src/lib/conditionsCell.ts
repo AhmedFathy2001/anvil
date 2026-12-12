@@ -5,6 +5,7 @@
 //   toa 300+ solo under 19:00                          ToA by raid level
 //   doom delve 8 under 7:00                            a run: depth reached, within a time
 //   colosseum wave 12, inferno under 58:00             any one of several runs
+//   colosseum waves 1-8, doom delves 9+                every wave cleared counts one, in that range
 //
 // Raids go through the raid box's own reader (lib/raidQuery), so the cell and the box never disagree.
 // Runs (lib/runKinds) are read here: the box is for raids, and teaching it run words would change what
@@ -36,7 +37,7 @@ const RUN_WORDS: [string[], RunId][] = [
 const RUN_PLACE: Record<RunId, string> = { doom: 'doom', colo: 'colosseum', inferno: 'inferno', caves: 'fight caves' };
 const RUN_FILLER = new Set(['a', 'the', 'in', 'to', 'at', 'reach', 'reached', 'clear', 'cleared', 'run', 'one', 'level', 'lvl']);
 
-const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').match(/\d+(?::\d{1,2}){0,2}|[a-z]+/g) ?? [];
+const words = (s: string) => s.toLowerCase().replace(/[’']/g, '').match(/\d+-\d+|\d+\+|\d+(?::\d{1,2}){0,2}|[a-z]+/g) ?? [];
 
 function runAt(ws: string[], i: number): [string[], RunId] | undefined {
   return RUN_WORDS.find(([names]) => names.every((n, k) => ws[i + k] === n));
@@ -68,6 +69,16 @@ function readRun(segment: string): { ok: true; pick: RaidPick } | { ok: false; e
     if (w === 'delve' || w === 'delves' || w === 'wave' || w === 'waves') {
       const unit = w.startsWith('delve') ? 'delve' : 'wave';
       if (unit !== d.word) return { ok: false, error: `${RUN_PLACE[id]} goes by ${d.word}s, not ${unit}s.` };
+      // "waves 1-8", "delves 9+", or "waves" alone: every wave cleared counts one (RaidPick.waves).
+      const range = /^(\d+)(?:-(\d+)|\+)$/.exec(ws[i + 1] ?? '');
+      if (w.endsWith('s') && (range || ws[i + 1] == null || !/^\d/.test(ws[i + 1]))) {
+        const from = range ? parseInt(range[1], 10) : 1;
+        const upTo = range?.[2] != null ? parseInt(range[2], 10) : null;
+        if (from < d.min || from > d.max || (upTo != null && (upTo < from || upTo > d.max))) return { ok: false, error: `${RUN_PLACE[id]} ${d.word}s go from ${d.min} to ${d.max}.` };
+        pick.waves = { from, upTo };
+        i += range ? 2 : 1;
+        continue;
+      }
       let k = i + 1;
       while (ws[k] === 'level' || ws[k] === 'lvl') k++;
       const n = /^\d+$/.test(ws[k] ?? '') ? parseInt(ws[k], 10) : null;
@@ -138,7 +149,10 @@ export function readConditionsCell(cell: string): ConditionsCell {
 function runText(p: RaidPick): string {
   const id = p.raid as RunId;
   const out = [RUN_PLACE[id]];
-  if (p.depth != null) out.push(`${RUN_DEPTH[id].word} ${p.depth}`);
+  if (p.waves) {
+    const from = p.waves.from ?? 1;
+    out.push(`${RUN_DEPTH[id].word}s${p.waves.upTo != null ? ` ${from}-${p.waves.upTo}` : from > 1 ? ` ${from}+` : ''}`);
+  } else if (p.depth != null) out.push(`${RUN_DEPTH[id].word} ${p.depth}`);
   if (p.under != null) out.push(`under ${clockWords(p.under)}`);
   return out.join(' ');
 }
