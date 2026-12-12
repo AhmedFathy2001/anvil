@@ -6,7 +6,8 @@ import { users } from '@/db/schema';
 import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { activityHome, takeScreen } from '@/lib/discordActivity';
-import { callPick, inInstance, isInstanceId, mayWatchClip, parsePick, setCallPick, watchClips, type WatchPick } from '@/lib/discordActivityCall';
+import { callState, inInstance, isInstanceId, mayWatchClip, maySwitch, parsePick, saveCallState, watchClips, type WatchPick } from '@/lib/discordActivityCall';
+import { isDiscordUserId } from '@/lib/discordActivityCallRules';
 import { mayWatch, streamByKey } from '@/lib/liveStream';
 import { clansOfPerson } from '@/lib/myClans';
 import { rateLimitByKey } from '@/lib/rate-limit';
@@ -45,13 +46,19 @@ export async function GET(request: Request) {
   const mine = viewer ? await clansOfPerson(viewer.playerId, viewer.userId).catch(() => []) : [];
   const clips = await watchClips([...(home.here ? [home.here.id] : []), ...mine.map((c) => c.id)], viewer);
   let launch: WatchPick | null = null;
-  if (session) {
-    const discordId = await discordIdOf(session.userId);
-    const screen = discordId ? await takeScreen(discordId) : null;
+  const me = session ? await discordIdOf(session.userId) : null;
+  if (me) {
     // A board or weekly launch (older buttons) has nothing of its own to show here: the list it is.
+    const screen = await takeScreen(me);
     if (screen?.kind === 'live') launch = { kind: 'live', ref: screen.key };
   }
-  const pick = isInstanceId(instance) ? await callPick(instance) : null;
+  let state = isInstanceId(instance) ? await callState(instance) : null;
+  // The first one in the call to open it hosts it (once Discord says they're in the call).
+  if (state && !state.host && me && isInstanceId(instance) && (await inInstance(instance, me))) {
+    state = { ...state, host: me };
+    await saveCallState(instance, state);
+  }
+  const pick = state?.pick ?? null;
   const allowed = pick ? await mayOpen(pick, viewer) : false;
   return NextResponse.json({
     here: home.here ? { name: home.here.name } : null,
@@ -59,29 +66,60 @@ export async function GET(request: Request) {
     clips,
     // What it is (a stream key can be a private link) only to someone who may watch it.
     call: pick ? (allowed ? { ...pick, allowed } : { kind: pick.kind, ref: '', allowed }) : null,
+    host: state?.host ?? null,
+    anyone: state?.anyone ?? false,
+    me,
     launch,
     signedIn: !!session,
   });
 }
 
 /**
- * POST /api/activity/watch { instance, kind, ref }
+ * POST /api/activity/watch { instance, action, ... }
  *
- * Point the whole call at something. Only someone Discord says is in this instance, and only at
- * something they may watch themselves (each follower is still checked on their own when it loads).
+ * - pick { kind, ref }: point the call at something. The host may (the first to pick becomes host when
+ *   there is none), anyone may once the host allows it, and only at something they may watch
+ *   themselves (each follower is still checked on their own when it loads).
+ * - host { to }: hand hosting to someone in the call. The host may; so may anyone in the call once
+ *   the host has left it (taking over).
+ * - anyone { on }: the host lets everyone switch, or takes that back.
+ * Only someone Discord says is in this instance.
  */
 export async function POST(request: Request) {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return NextResponse.json({ error: 'Not allowed from another site.' }, { status: 403 });
   const session = await verifyUser().catch(() => null);
   if (!session) return NextResponse.json({ error: 'Sign in first.' }, { status: 401 });
   const limit = await rateLimitByKey('activity-watch', String(session.userId), { limit: 30, windowMs: 60_000 });
-  if (!limit.ok) return NextResponse.json({ error: 'Too many switches. Wait a moment.' }, { status: 429 });
+  if (!limit.ok) return NextResponse.json({ error: 'Too many changes. Wait a moment.' }, { status: 429 });
   const b = await request.json().catch(() => null);
-  const pick = parsePick(b?.kind, b?.ref);
-  if (!pick || !isInstanceId(b?.instance)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
-  if (!(await mayOpen(pick, { userId: session.userId, playerId: session.playerId ?? null }))) return NextResponse.json({ error: 'You can’t watch that one.' }, { status: 403 });
-  const discordId = await discordIdOf(session.userId);
-  if (!discordId || !(await inInstance(b.instance, discordId))) return NextResponse.json({ error: 'You’re not in this call.' }, { status: 403 });
-  await setCallPick(b.instance, pick);
-  return NextResponse.json({ ok: true });
+  const instance = b?.instance;
+  if (!isInstanceId(instance)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  const me = await discordIdOf(session.userId);
+  if (!me || !(await inInstance(instance, me))) return NextResponse.json({ error: 'You’re not in this call.' }, { status: 403 });
+  const state = await callState(instance);
+  const action = b?.action ?? 'pick';
+
+  if (action === 'pick') {
+    const pick = parsePick(b?.kind, b?.ref);
+    if (!pick) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    if (!maySwitch(state, me)) return NextResponse.json({ error: 'Only the host switches for the call.' }, { status: 403 });
+    if (!(await mayOpen(pick, { userId: session.userId, playerId: session.playerId ?? null }))) return NextResponse.json({ error: 'You can’t watch that one.' }, { status: 403 });
+    await saveCallState(instance, { ...state, pick, host: state.host ?? me });
+    return NextResponse.json({ ok: true });
+  }
+  if (action === 'host') {
+    const to = b?.to;
+    if (!isDiscordUserId(to)) return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    const hostGone = !state.host || (state.host !== me && !(await inInstance(instance, state.host)));
+    if (state.host !== me && !hostGone) return NextResponse.json({ error: 'Only the host can hand over.' }, { status: 403 });
+    if (to !== me && !(await inInstance(instance, to))) return NextResponse.json({ error: 'They’re not in this call.' }, { status: 403 });
+    await saveCallState(instance, { ...state, host: to });
+    return NextResponse.json({ ok: true });
+  }
+  if (action === 'anyone') {
+    if (state.host !== me) return NextResponse.json({ error: 'Only the host can change that.' }, { status: 403 });
+    await saveCallState(instance, { ...state, anyone: b?.on === true });
+    return NextResponse.json({ ok: true });
+  }
+  return NextResponse.json({ error: 'Bad request' }, { status: 400 });
 }

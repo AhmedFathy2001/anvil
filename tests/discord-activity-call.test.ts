@@ -24,3 +24,19 @@ test('instance ids are short and plain', () => {
   assert.equal(isInstanceId(null), false);
   assert.equal(isInstanceId('x'.repeat(81)), false);
 });
+
+test('a call remembers what it watches, its host and who may switch it', async () => {
+  const { encodeCallState, decodeCallState, maySwitch } = await import('../src/lib/discordActivityCallRules.ts');
+  const s = { pick: { kind: 'replay' as const, ref: '42' }, host: '452192923199733781', anyone: false };
+  assert.deepEqual(decodeCallState(encodeCallState(s)), s);
+  const empty = { pick: null, host: null, anyone: false };
+  assert.deepEqual(decodeCallState(encodeCallState(empty)), empty);
+  // Junk in a stored key reads as nothing, not as a pick or a host.
+  assert.deepEqual(decodeCallState('event:5:nobody:1'), { pick: null, host: null, anyone: true });
+
+  // No host yet: the first to pick hosts. Then only the host, unless they let anyone switch.
+  assert.equal(maySwitch(empty, '111111'), true);
+  assert.equal(maySwitch(s, '452192923199733781'), true);
+  assert.equal(maySwitch(s, '111111'), false);
+  assert.equal(maySwitch({ ...s, anyone: true }, '111111'), true);
+});

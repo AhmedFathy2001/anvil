@@ -28,7 +28,16 @@ interface Watch {
   call: (Pick & { allowed: boolean }) | null;
   /** What a launch button asked for, once. */
   launch: Pick | null;
+  /** The call's host (Discord id), whether anyone may switch, and this viewer's own Discord id. */
+  host: string | null;
+  anyone: boolean;
+  me: string | null;
   signedIn: boolean;
+}
+
+interface Person {
+  id: string;
+  name: string;
 }
 
 const same = (a: Pick | null, b: Pick | null) => !!a && !!b && a.kind === b.kind && a.ref === b.ref;
@@ -69,18 +78,27 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   const [own, setOwn] = useState<Pick | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [hostMenu, setHostMenu] = useState(false);
   const sdkRef = useRef<Sdk | null>(null);
 
   const load = useCallback(async (instance: string, guild: string | null) => getJson<Watch>(`/api/activity/watch?instance=${encodeURIComponent(instance)}&guild=${encodeURIComponent(guild ?? '')}`), []);
 
-  /** Point the whole call at something (anyone in it may); if Discord says we're not in it, watch it alone. */
-  const pickForCall = useCallback(async (instance: string, pick: Pick) => {
-    const r = await clanFetch('/api/activity/watch', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instance, ...pick }) }).catch(() => null);
-    if (r?.ok) return true;
-    const why = ((await r?.json().catch(() => null)) as { error?: string } | null)?.error;
-    setNote(why ? `${why} Watching on your own.` : 'Couldn’t switch the call. Watching on your own.');
-    return false;
+  /** Change the call (lib/discordActivityCall); the reason it was refused, if it was. */
+  const post = useCallback(async (instance: string, body: Record<string, unknown>): Promise<string | null> => {
+    const r = await clanFetch('/api/activity/watch', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ instance, ...body }) }).catch(() => null);
+    if (r?.ok) return null;
+    return ((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Couldn’t change the call.';
   }, []);
+  /** Point the whole call at something; when that's refused, watch it alone and say why. */
+  const pickForCall = useCallback(
+    async (instance: string, pick: Pick) => {
+      const why = await post(instance, { action: 'pick', ...pick });
+      if (why) setNote(`${why} Watching on your own.`);
+      return !why;
+    },
+    [post],
+  );
 
   useEffect(() => {
     let live = true;
@@ -116,9 +134,20 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
         const guild = sdk.guildId ?? null;
         let watch = await within(load(instance, guild), 'finding who’s live');
         if (!watch) throw new Error('Anvil couldn’t load who’s live.');
+        // Who's in the call, for the host's hand-over and for taking over when the host leaves.
+        const named = (u: { id: string; username: string; global_name?: string | null; nickname?: string }) => ({ id: u.id, name: u.nickname || u.global_name || u.username });
+        const seen = (list: { id: string; username: string; bot: boolean; global_name?: string | null; nickname?: string }[]) => {
+          if (live) setPeople(list.filter((u) => !u.bot).map(named));
+        };
+        sdk.commands
+          .getInstanceConnectedParticipants()
+          .then((r) => seen(r.participants))
+          .catch(() => null);
+        sdk.subscribe('ACTIVITY_INSTANCE_PARTICIPANTS_UPDATE', (r: { participants: Parameters<typeof seen>[0] }) => seen(r.participants)).catch(() => null);
+        const canSwitch = !watch.host || watch.host === watch.me || watch.anyone;
         // A launch button's pick, or, when the call isn't watching anything yet, the first person live.
         const start: Pick | null = watch.launch ?? (watch.call ? null : watch.live[0] ? { kind: 'live', ref: watch.live[0].key } : null);
-        if (start && !same(start, watch.call) && (await pickForCall(instance, start))) watch = (await load(instance, guild)) ?? watch;
+        if (start && !same(start, watch.call) && canSwitch && (await pickForCall(instance, start))) watch = (await load(instance, guild)) ?? watch;
         else if (start && !same(start, watch.call)) {
           setFollow(false);
           setOwn(start);
@@ -150,6 +179,18 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   }, [ready?.instance, ready?.guild, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const watch = ready?.watch ?? null;
+  const isHost = !!watch?.me && watch.host === watch.me;
+  const canSwitch = !!watch && (!watch.host || isHost || watch.anyone);
+  const nameOf = (id: string | null) => (id && people.find((p) => p.id === id)?.name) || 'The host';
+
+  // The host left the call: whoever has been in it longest (first in Discord's list) takes over.
+  const hostHere = !watch?.host || people.some((p) => p.id === watch.host);
+  useEffect(() => {
+    if (!ready || hostHere || !watch?.me || people[0]?.id !== watch.me) return;
+    post(ready.instance, { action: 'host', to: watch.me }).then((why) => {
+      if (!why) setPhase((p) => (p.at === 'ready' ? { ...p, watch: { ...p.watch, host: p.watch.me } } : p));
+    });
+  }, [hostHere, people, watch?.me]); // eslint-disable-line react-hooks/exhaustive-deps
   const current: Pick | null = follow ? (watch?.call ?? null) : own;
   const blocked = follow && !!watch?.call && !watch.call.allowed;
   const label = (p: Pick | null) => {
@@ -173,6 +214,12 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
     setBrowsing(false);
     setNote(null);
     if (!ready) return;
+    if (follow && !canSwitch) {
+      setNote(`${nameOf(ready.watch.host)} is hosting, so this is just on your screen.`);
+      setFollow(false);
+      setOwn(pick);
+      return;
+    }
     if (follow && (await pickForCall(ready.instance, pick))) {
       setPhase((p) => (p.at === 'ready' ? { ...p, watch: { ...p.watch, call: { ...pick, allowed: true } } } : p));
       return;
@@ -214,12 +261,56 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
   }
 
   const w = phase.watch;
+  const instance = phase.instance;
+  const handOver = async (to: string) => {
+    setHostMenu(false);
+    const why = await post(instance, { action: 'host', to });
+    if (why) setNote(why);
+    else setPhase((p) => (p.at === 'ready' ? { ...p, watch: { ...p.watch, host: to } } : p));
+  };
+  const letAnyone = async (on: boolean) => {
+    const why = await post(instance, { action: 'anyone', on });
+    if (why) setNote(why);
+    else setPhase((p) => (p.at === 'ready' ? { ...p, watch: { ...p.watch, anyone: on } } : p));
+  };
+  const hostChip = w.host && (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => isHost && setHostMenu((o) => !o)}
+        title={isHost ? 'You’re hosting: what you pick, the call watches.' : `${nameOf(w.host)} picks what the call watches.`}
+        className={`rounded-lg border px-2.5 py-1 text-xs ${isHost ? 'border-gold/60 text-gold hover:border-gold' : 'cursor-default border-card-border text-text-muted'}`}
+      >
+        {isHost ? 'You’re hosting' : `Host: ${nameOf(w.host)}`}
+        {w.anyone && ', anyone can switch'}
+      </button>
+      {isHost && hostMenu && (
+        <div className="absolute right-0 top-full z-10 mt-1 w-60 rounded-xl border border-card-border bg-card-bg p-2 text-xs shadow-lg">
+          <button type="button" role="switch" aria-checked={w.anyone} onClick={() => letAnyone(!w.anyone)} className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 hover:bg-white/[0.05]">
+            Anyone can switch
+            <span className={`h-4 w-7 rounded-full p-0.5 transition ${w.anyone ? 'bg-gold' : 'bg-card-border'}`}>
+              <span className={`block h-3 w-3 rounded-full bg-background transition ${w.anyone ? 'translate-x-3' : ''}`} />
+            </span>
+          </button>
+          {people.filter((p) => p.id !== w.me).length > 0 && <p className="mt-2 px-2 text-text-muted">Hand hosting to</p>}
+          {people
+            .filter((p) => p.id !== w.me)
+            .map((p) => (
+              <button key={p.id} type="button" onClick={() => handOver(p.id)} className="block w-full truncate rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.05]">
+                {p.name}
+              </button>
+            ))}
+        </div>
+      )}
+    </div>
+  );
   const bar = (
     <div className="flex shrink-0 items-center gap-2 border-b border-card-border bg-card-bg px-2 py-1.5 [@media(max-height:320px)]:hidden">
       <button type="button" onClick={() => setBrowsing(true)} className="shrink-0 rounded-lg border border-card-border px-2.5 py-1 text-xs hover:border-gold/50">
         What’s on
       </button>
       <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+        {/* Live chips; replays are in What’s on. */}
         {w.live.map((l) => (
           <button
             key={l.key}
@@ -232,6 +323,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           </button>
         ))}
       </div>
+      {hostChip}
       <button
         type="button"
         role="switch"
@@ -297,6 +389,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
             <span className="molten h-6 w-1 shrink-0 rounded-sm" />
             {w.here ? w.here.name : 'Anvil'}
           </h1>
+          {hostChip}
           {current && (
             <button type="button" onClick={() => setBrowsing(false)} className="rounded-lg border border-card-border px-3 py-1 text-xs hover:border-gold/50">
               Back to {label(current)}
@@ -304,7 +397,11 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           )}
         </div>
         <p className="mt-1 text-xs text-text-muted [@media(max-height:320px)]:hidden">
-          {follow ? 'Whatever you pick, everyone following the call switches to it.' : 'You’re watching on your own: picks here only change your screen.'}
+          {!follow
+            ? 'You’re watching on your own: picks here only change your screen.'
+            : canSwitch
+              ? 'Whatever you pick, everyone following the call switches to it.'
+              : `${nameOf(w.host)} is hosting and picks what the call watches. Anything you pick here is just on your screen.`}
         </p>
         {note && <p className="mt-2 text-xs text-text-muted">{note}</p>}
         {section(
@@ -315,13 +412,13 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           w.live.map((s) => item(`live:${s.key}`, { kind: 'live', ref: s.key }, s.rsn, s.clan ? `${s.clan}, ${s.note.toLowerCase()}` : s.note)),
         )}
         {section(
-          'Recent clips',
+          'Replays',
+          // The 3D replay first; a clip's video only when it has no replay.
           w.clips.flatMap((c) => {
             const sub = [c.rsn, c.clan].filter(Boolean).join(', ');
-            const out: React.ReactNode[] = [];
-            if (c.video) out.push(item(`clip:${c.id}`, { kind: 'clip', ref: String(c.id) }, c.label, sub));
-            if (c.replay) out.push(item(`replay:${c.id}`, { kind: 'replay', ref: String(c.id) }, c.video ? `${c.label} (3D replay)` : c.label, c.video ? sub : `${sub}, 3D replay`));
-            return out;
+            if (c.replay) return [item(`replay:${c.id}`, { kind: 'replay', ref: String(c.id) }, c.label, sub)];
+            if (c.video) return [item(`clip:${c.id}`, { kind: 'clip', ref: String(c.id) }, c.label, `${sub}, video`)];
+            return [];
           }),
         )}
         {nothing && (

@@ -2,11 +2,13 @@
 //
 // Each launch of the Activity in a call is one Discord "instance", shared by everyone in that call.
 // The thing it is watching (a live stream, a replay, a clip) is kept per instance, and everyone who
-// is following the call polls it and switches with it. Anyone in the call may change it; Discord is
-// asked, with the bot's token, who is in the instance, so nobody outside the call can steer it.
+// is following the call polls it and switches with it. The first in the call to open it hosts and
+// switches it; the host can hand over or let anyone switch, and if the host leaves the call whoever is
+// still in it takes over. Discord is asked, with the bot's token, who is in the instance, so nobody
+// outside the call can steer it.
 //
 // Kept in the rate_limits table, like the launch notes (lib/discordActivity): one row per instance,
-// the pick spelled into the key, six hours from the last change.
+// the state spelled into the key (lib/discordActivityCallRules encodeCallState), six hours from the last change.
 
 import { and, gt, inArray, isNotNull, like } from 'drizzle-orm';
 
@@ -14,9 +16,9 @@ import { db } from '@/db';
 import { clipReplays, rateLimits } from '@/db/schema';
 import { hiddenNamesForViewer } from '@/lib/clanInsider';
 import { clanFeedClips, publicClipFor, type ClipViewer } from '@/lib/clipFeed';
-import { isInstanceId, parsePick, type WatchPick } from '@/lib/discordActivityCallRules';
+import { decodeCallState, encodeCallState, isInstanceId, type CallState } from '@/lib/discordActivityCallRules';
 
-export { isInstanceId, parsePick, type WatchKind, type WatchPick } from '@/lib/discordActivityCallRules';
+export { isInstanceId, maySwitch, parsePick, type CallState, type WatchKind, type WatchPick } from '@/lib/discordActivityCallRules';
 
 const PREFIX = 'activity-call:';
 const KEEP_MS = 6 * 60 * 60_000;
@@ -25,25 +27,24 @@ const rowPrefix = (instance: string) => `${PREFIX}${instance}:`;
 /** The same prefix as a LIKE pattern: '_' in an instance id would otherwise match any character. */
 const rowPattern = (instance: string) => `${rowPrefix(instance).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-/** What this call is watching, or null. */
-export async function callPick(instance: string, now = Date.now()): Promise<WatchPick | null> {
-  if (!isInstanceId(instance)) return null;
+/** This call's state: what it watches, its host, and who may switch it. */
+export async function callState(instance: string, now = Date.now()): Promise<CallState> {
+  const none: CallState = { pick: null, host: null, anyone: false };
+  if (!isInstanceId(instance)) return none;
   const [row] = await db
     .select({ key: rateLimits.key })
     .from(rateLimits)
     .where(and(like(rateLimits.key, rowPattern(instance)), gt(rateLimits.expiresAt, new Date(now).toISOString())))
     .limit(1);
-  if (!row) return null;
-  const [kind, ref] = row.key.slice(rowPrefix(instance).length).split(':');
-  return parsePick(kind, ref);
+  return row ? decodeCallState(row.key.slice(rowPrefix(instance).length)) : none;
 }
 
-/** Point the call at `pick`, for everyone following it. */
-export async function setCallPick(instance: string, pick: WatchPick, now = Date.now()): Promise<void> {
+/** Store this call's state, for everyone following it; kept six hours from the last change. */
+export async function saveCallState(instance: string, state: CallState, now = Date.now()): Promise<void> {
   const until = new Date(now + KEEP_MS).toISOString();
   await db.transaction(async (tx) => {
     await tx.delete(rateLimits).where(like(rateLimits.key, rowPattern(instance)));
-    await tx.insert(rateLimits).values({ key: `${rowPrefix(instance)}${pick.kind}:${pick.ref}`, count: 1, expiresAt: until });
+    await tx.insert(rateLimits).values({ key: `${rowPrefix(instance)}${encodeCallState(state)}`, count: 1, expiresAt: until });
   });
 }
 
