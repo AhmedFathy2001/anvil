@@ -1,0 +1,214 @@
+/**
+ * Interfaces a streamer keeps from viewers (stripped on the server before a live batch is kept) or a
+ * viewer chooses not to see (left out when the interface is drawn). Private messages never reach a
+ * replay at all (the recorder drops them), nor does a world number while World Hider is on.
+ */
+
+/** The interface groups each choice covers. */
+export const HIDE_CHOICES = {
+  chat: { label: 'Chat box', groups: [162] },
+  social: { label: 'Friends and clan lists', groups: [7, 429, 432, 701, 702, 707] },
+  bank: { label: 'Bank', groups: [12, 15, 192] },
+  trade: { label: 'Trades and the Grand Exchange', groups: [334, 335, 336, 465, 467] },
+} as const;
+
+export type HideChoice = keyof typeof HIDE_CHOICES;
+export const HIDE_KEYS = Object.keys(HIDE_CHOICES) as HideChoice[];
+
+/** Only known choices, each once. */
+export function normalizeHide(v: unknown): HideChoice[] {
+  if (!Array.isArray(v)) return [];
+  return HIDE_KEYS.filter((k) => v.includes(k));
+}
+
+/** The groups a set of choices covers. */
+export function hiddenGroups(choices: readonly HideChoice[]): Set<number> {
+  const out = new Set<number>();
+  for (const c of choices) for (const g of HIDE_CHOICES[c].groups) out.add(g);
+  return out;
+}
+
+/** A HUD state without the hidden interfaces: gone from the groups drawn and from the drawing order. */
+export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui: { order: readonly number[] } | null; chat?: readonly unknown[] }>(state: S, hide: ReadonlySet<number>): S {
+  if (!hide.size) return state;
+  const side = new Map([...state.side].filter(([g]) => !hide.has(g)));
+  const out = { ...state, side, ui: state.ui ? { ...state.ui, order: state.ui.order.filter((g) => !hide.has(g)) } : null };
+  // The chat box hidden: the chat lines drawn without a recorded chat box go too.
+  if (hide.has(162) && state.chat) out.chat = [];
+  return out;
+}
+
+/** The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here. */
+const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side']);
+/** The fields an in-between interface change (`wf`) may carry. */
+const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
+const isGroupKey = (k: string) => /^w\d+$/.test(k);
+
+/** Chat types that are private messages (ChatMessageType 3, 5, 6 and 7, as the recorder drops them). */
+const PM_TYPES = new Set([3, 5, 6, 7]);
+/** The split private-message layer. */
+const PM_GROUP = 163;
+/** The world switcher. */
+const WORLD_SWITCHER = 69;
+
+/** World Hider installed and on in a recorded settings map (`rl`). */
+function worldHiderOn(rl: unknown): boolean | null {
+  if (!rl || typeof rl !== 'object' || Array.isArray(rl)) return null;
+  const m = rl as Record<string, unknown>;
+  return 'worldhider' in m && m['runelite.worldhiderplugin'] !== 'false' && String(m['runelite.externalPlugins'] ?? '').split(',').some((x) => x.trim() === 'world-hider');
+}
+
+const scrubWorld = (s: string) => s.replace(/\b(w|world\s*)\d{3}\b/gi, '$1XXX');
+
+/** Text in an interface list (text parts: [1, x, y, w, h, font, colour, xAlign, yAlign, shadow, text, ...]). */
+function scrubList(v: unknown): boolean {
+  let changed = false;
+  if (Array.isArray(v))
+    for (const it of v)
+      if (Array.isArray(it) && it[0] === 1 && typeof it[10] === 'string') {
+        const t = scrubWorld(it[10]);
+        if (t !== it[10]) {
+          it[10] = t;
+          changed = true;
+        }
+      }
+  return changed;
+}
+
+/** Chat lines without private messages, and (World Hider on) without world numbers. */
+function scrubChat(v: unknown, world: boolean): unknown[] | null {
+  if (!Array.isArray(v)) return null;
+  return v
+    .filter((l) => !(Array.isArray(l) && PM_TYPES.has(l[0] as number)))
+    .map((l) => (world && Array.isArray(l) && typeof l[2] === 'string' ? [l[0], l[1], scrubWorld(l[2]), ...l.slice(3)] : l));
+}
+
+/**
+ * What must never leave the server, from any replay kept (a recording's chunk or a live batch), in place:
+ * private messages (their chat lines and the split layer), and while the player had World Hider on, every
+ * world number (the world switcher, any "World 302" or "W302" in interface text, chat and overhead text).
+ * The recorder already leaves these out; this holds for an older or altered plugin too. `hider`: World
+ * Hider as the replay last said before these frames (null: never said, so world numbers go: fail closed).
+ * Returns whether anything changed and World Hider as the frames leave it, to keep for the next ones.
+ */
+export function scrubPrivate(frames: unknown[], hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
+  let changed = false;
+  let seen = hider;
+  let world = hider !== false;
+  const patch = (u: Record<string, unknown>, top: boolean) => {
+    if (top) {
+      const on = worldHiderOn(u.rl);
+      if (on != null) world = seen = on;
+    }
+    for (const k of Object.keys(u)) {
+      if (!isGroupKey(k)) continue;
+      const g = Number(k.slice(1));
+      if (g === PM_GROUP || (world && g === WORLD_SWITCHER)) {
+        if (top) {
+          if (Array.isArray(u[k]) && !(u[k] as unknown[]).length) continue;
+          u[k] = [];
+        } else delete u[k];
+        changed = true;
+      } else if (world && scrubList(u[k])) changed = true;
+    }
+    if (Array.isArray(u.side))
+      for (const e of u.side as unknown[])
+        if (Array.isArray(e)) {
+          if (e[0] === PM_GROUP || (world && e[0] === WORLD_SWITCHER)) {
+            if (Array.isArray(e[1]) && e[1].length) {
+              e[1] = [];
+              changed = true;
+            }
+          } else if (world && scrubList(e[1])) changed = true;
+        }
+    if ('chat' in u) {
+      const c = scrubChat(u.chat, world);
+      if (c && JSON.stringify(c) !== JSON.stringify(u.chat)) {
+        u.chat = c;
+        changed = true;
+      }
+    }
+  };
+  for (const f of frames) {
+    if (!Array.isArray(f)) continue;
+    const u = f[5];
+    if (u && typeof u === 'object' && !Array.isArray(u)) {
+      const d = u as Record<string, unknown>;
+      patch(d, true);
+      if (Array.isArray(d.wf))
+        for (const e of d.wf as unknown[]) {
+          const c = Array.isArray(e) ? e[1] : null;
+          if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
+        }
+    }
+    // Overhead text (each actor's 16th element).
+    if (world && Array.isArray(f[2]))
+      for (const a of f[2] as unknown[])
+        if (Array.isArray(a) && typeof a[15] === 'string') {
+          const t = scrubWorld(a[15]);
+          if (t !== a[15]) {
+            a[15] = t;
+            changed = true;
+          }
+        }
+  }
+  return { changed, hider: seen };
+}
+
+/**
+ * A live batch made fit for viewers, in place: only the HUD fields viewers are sent (LIVE_FIELDS; in an
+ * in-between change only interfaces and CHANGE_FIELDS), the streamer's hidden interfaces closed (each
+ * `w<group>` empty, gone from `wo`, `side` and the in-between changes; the chat box hidden takes the chat
+ * lines with it), then scrubPrivate (`hider` as there). Returns whether anything changed and World Hider after.
+ */
+export function sanitizeLive(frames: unknown[], hide: ReadonlySet<number>, hider: boolean | null = null): { changed: boolean; hider: boolean | null } {
+  let changed = false;
+  const chatHidden = hide.has(162);
+  const patch = (u: Record<string, unknown>, top: boolean) => {
+    for (const k of Object.keys(u)) {
+      const group = isGroupKey(k) ? Number(k.slice(1)) : null;
+      if (group == null ? !(top ? LIVE_FIELDS : CHANGE_FIELDS).has(k) : false) {
+        delete u[k];
+        changed = true;
+      } else if (group != null && hide.has(group)) {
+        if (top) {
+          if (Array.isArray(u[k]) && !(u[k] as unknown[]).length) continue;
+          u[k] = [];
+        } else delete u[k];
+        changed = true;
+      }
+    }
+    if (Array.isArray(u.wo)) {
+      const wo = (u.wo as unknown[]).filter((g) => !hide.has(g as number));
+      if (wo.length !== u.wo.length) {
+        u.wo = wo;
+        changed = true;
+      }
+    }
+    if (Array.isArray(u.side)) {
+      const side = (u.side as unknown[]).filter((e) => !(Array.isArray(e) && hide.has(e[0] as number)));
+      if (side.length !== u.side.length) {
+        u.side = side;
+        changed = true;
+      }
+    }
+    if (chatHidden && Array.isArray(u.chat) && u.chat.length) {
+      u.chat = [];
+      changed = true;
+    }
+  };
+  for (const f of frames) {
+    if (!Array.isArray(f)) continue;
+    const u = f[5];
+    if (!u || typeof u !== 'object' || Array.isArray(u)) continue;
+    const d = u as Record<string, unknown>;
+    patch(d, true);
+    if (Array.isArray(d.wf))
+      for (const e of d.wf as unknown[]) {
+        const c = Array.isArray(e) ? e[1] : null;
+        if (c && typeof c === 'object' && !Array.isArray(c)) patch(c as Record<string, unknown>, false);
+      }
+  }
+  const s = scrubPrivate(frames, hider);
+  return { changed: s.changed || changed, hider: s.hider };
+}

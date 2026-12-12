@@ -12,6 +12,7 @@ import { serverLootOptions } from '@/lib/studio/itemFacts';
 import { noteTapeTrimmed, tapeRoom } from '@/lib/clipStorage';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
+import { scrubPrivate } from '@/lib/replay3d/privacy';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -95,15 +96,28 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     .limit(1);
   if (held) return held.accountId === accountId ? { ok: true, sessionId: held.id, dup: true } : { ok: false, status: 410, error: 'Another character’s session' };
 
+  // Never kept: private messages, and world numbers unless World Hider was seen off (the session keeps what
+  // its chunks last said, for a chunk without the plugin settings) (lib/replay3d/privacy). Done before the
+  // tape goes anywhere, so the bucket only ever holds the scrubbed copy.
+  const [prev] = await db
+    .select({ h: replaySessions.worldHider })
+    .from(replaySessions)
+    .where(and(eq(replaySessions.userId, userId), eq(replaySessions.clientKey, t.startMs)))
+    .orderBy(desc(replaySessions.part))
+    .limit(1);
+  const scrub = scrubPrivate(parsed.frames as unknown[], prev?.h ?? null);
+  const data = scrub.changed ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+  if (data.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
+
   const store = tapeStore();
   const key = tapeKey(userId, t.startMs, t.seq);
   let onStore = false;
   if (store) {
     try {
-      await store.put(key, gz);
+      await store.put(key, data);
       onStore = true;
     } catch (err) {
-      log.warn('replay-tape.put-fail', { userId, seq: t.seq, bytes: gz.length }, err);
+      log.warn('replay-tape.put-fail', { userId, seq: t.seq, bytes: data.length }, err);
     }
   }
 
@@ -122,6 +136,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       activeMs: replaySessions.activeMs,
       closed: replaySessions.closed,
       chunks: replaySessions.chunks,
+      worldHider: replaySessions.worldHider,
     };
     const parts = await tx
       .select(cols)
@@ -146,6 +161,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
           startedAt: new Date(part === 0 ? t.startMs : sum.fromMs),
           lastMs: sum.toMs,
           activeMs: sum.activeAt,
+          worldHider: scrub.hider,
         })
         .returning(cols);
       return row;
@@ -186,8 +202,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
         toMs: sum.toMs,
         ticks: sum.ticks,
         // What the person's storage counts (lib/clipStorage): the stored gzip, wherever it lives.
-        bytes: gz.length,
-        data: onStore ? null : gz,
+        bytes: data.length,
+        data: onStore ? null : data,
         dataKey: onStore ? key : null,
         moments: sum.moments,
       })
@@ -209,7 +225,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .set({
         chunks: sql`${replaySessions.chunks} + 1`,
         ticks: sql`${replaySessions.ticks} + ${sum.ticks}`,
-        bytes: sql`${replaySessions.bytes} + ${gz.length}`,
+        bytes: sql`${replaySessions.bytes} + ${data.length}`,
+        ...(scrub.hider !== s.worldHider ? { worldHider: scrub.hider } : {}),
         lastMs: sql`greatest(${replaySessions.lastMs}, ${sum.toMs})`,
         ...(sum.activeAt != null ? { activeMs: sql`greatest(coalesce(${replaySessions.activeMs}, 0), ${sum.activeAt})` } : {}),
         endSeq: t.end ? t.seq : s.endSeq,

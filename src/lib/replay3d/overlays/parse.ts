@@ -12,6 +12,8 @@ import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
+import { parseHubSettings, type HubSettings } from './hub';
+
 export type Argb = number;
 
 export interface GroundMark {
@@ -166,6 +168,8 @@ export interface PluginSettings {
   interact: InteractHighlight | null;
   /** Player Indicators (group "playerindicators"). */
   players: PlayerIndicators | null;
+  /** Plugin Hub plugins (hub.ts): Target True Tile, Better NPC Highlight, CoX Vanguards, Tile Packs. */
+  hub: HubSettings;
 }
 
 /** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
@@ -346,6 +350,7 @@ export const NO_PLUGINS: PluginSettings = {
   regen: null,
   interact: null,
   players: null,
+  hub: { ttt: null, bnh: null, vanguards: null, packs: null },
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -668,6 +673,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     regen: regenMeter(m),
     interact: interactHighlight(m),
     players: playerIndicators(m),
+    hub: parseHubSettings(m),
   };
 }
 

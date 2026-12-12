@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import Replay3DViewer, { warmSessionStretch, type ViewerScene } from '@/components/Replay3DViewer';
 import SoundControls from '@/components/replay3d/SoundControls';
+import HideChips from '@/components/replay3d/HideChips';
+import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import {
@@ -101,6 +103,9 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
   const key = initial.key;
   const [slots, setSlots] = useState<[Slot | null, Slot | null]>([null, null]);
   const [active, setActive] = useState(0);
+  /** Interfaces this viewer chose not to see. */
+  const [hideChoices, setHideChoices] = useState<HideChoice[]>([]);
+  const hideSet = useMemo(() => hiddenGroups(hideChoices), [hideChoices]);
   const [viewers, setViewers] = useState(initial.viewers);
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
@@ -502,6 +507,7 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
                 idle={i !== active}
                 shareKey={`live:${key}`}
                 onScene={i === 0 ? onScene0 : onScene1}
+                hide={hideSet}
               />
             </div>
           ) : null,
@@ -564,6 +570,9 @@ export default function LivePlayer({ initial, onBack }: { initial: StreamState; 
             <span className="text-[11px] font-semibold uppercase tracking-wider text-accent-red">Live</span>
           )}
           {ui.behind && <span className="hidden text-xs tabular-nums text-text-muted sm:inline">{ui.behindS} s behind</span>}
+          <span className="max-md:hidden">
+            <HideChips value={hideChoices} onChange={setHideChoices} />
+          </span>
         </footer>
       )}
     </div>

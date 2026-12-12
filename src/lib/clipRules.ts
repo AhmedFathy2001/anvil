@@ -12,6 +12,7 @@
 import { clanDropKind, DEFAULT_CLAN_SCOPE, momentFields, momentSentence, type ClanScope, type Observation } from '@/lib/moments';
 import { LIVE_DELAY_DEFAULT, readLiveDelay, readLiveVisibility, type LiveVisibility } from '@/lib/liveStreamRules';
 import type { SupporterTierId } from '@/lib/supporterTiers';
+import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
 export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
@@ -76,6 +77,8 @@ export interface ClipPrefs {
   liveWithRec: boolean;
   /** Long recordings: a session runs up to 12 hours before carrying on in the next (lib/replaySessionRules SESSION_EXTENDED_MS), not 6. Off by default. */
   longSessions: boolean;
+  /** Interfaces kept from live viewers (lib/replay3d/privacy HIDE_CHOICES): taken out on the server before a batch is kept. None by default. */
+  liveHide: HideChoice[];
 }
 
 /** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
@@ -96,7 +99,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, longSessions: false };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, longSessions: false, liveHide: [] };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -149,6 +152,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveDelay: readLiveDelay(o.liveDelay),
     liveWithRec: o.liveWithRec === true,
     longSessions: o.longSessions === true,
+    liveHide: normalizeHide(o.liveHide),
   };
 }
 
