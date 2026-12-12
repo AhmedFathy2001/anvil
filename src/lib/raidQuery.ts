@@ -270,6 +270,32 @@ export function parseRaidQuery(text: string): RaidQueryResult {
       continue;
     }
 
+    {
+      // "shamans under 2:00", "ice demon under 1:30": one room of the raid under a time (lib/raidRooms).
+      // Before the raid names, so "cox olm under 5:00" is the Great Olm's room, not a second CoX.
+      const two = w(1) != null ? `${t.w} ${w(1)}` : null;
+      const n = two && isRoomWord(two) ? 2 : isRoomWord(t.w) ? 1 : 0;
+      const k = n && (w(n) === 'under' || w(n) === 'sub' || w(n) === 'below') ? n + 1 : 0;
+      const raw = k ? w(k) : undefined;
+      if (group.length > 0 && n && raw && /^\d+(?::\d{1,2}){0,2}$/.test(raw)) {
+        const name = n === 2 ? two! : t.w;
+        const unit = CLOCK_UNITS.has(w(k + 1) ?? '') ? w(k + 1) : undefined;
+        const sec = clockSeconds(raw, unit);
+        const used = k + 1 + (unit ? 1 : 0);
+        const span = toks.slice(i, i + used);
+        if (sec == null || sec <= 0) problem(span[0], span[span.length - 1], 'That is not a time. Try “shamans under 2:00”.');
+        else
+          mod(span, (p) => {
+            const room = roomForWord(p.raid, name);
+            if (!room) return `${RAID_NAME[p.raid]} has no room called “${name}”.`;
+            p.room = { id: room.id, under: sec };
+            return null;
+          });
+        i += used;
+        continue;
+      }
+    }
+
     // ── Raids ──
     const raid = RAID_WORDS.find(([ws]) => seq(...ws));
     if (raid) {
@@ -394,30 +420,6 @@ export function parseRaidQuery(text: string): RaidQueryResult {
     }
 
     // ── Per raid ──
-    {
-      // "shamans under 2:00", "ice demon under 1:30": one room of the raid under a time (lib/raidRooms).
-      const two = w(1) != null ? `${t.w} ${w(1)}` : null;
-      const n = two && isRoomWord(two) ? 2 : isRoomWord(t.w) ? 1 : 0;
-      const k = n && (w(n) === 'under' || w(n) === 'sub' || w(n) === 'below') ? n + 1 : 0;
-      const raw = k ? w(k) : undefined;
-      if (n && raw && /^\d+(?::\d{1,2}){0,2}$/.test(raw)) {
-        const name = n === 2 ? two! : t.w;
-        const unit = CLOCK_UNITS.has(w(k + 1) ?? '') ? w(k + 1) : undefined;
-        const sec = clockSeconds(raw, unit);
-        const used = k + 1 + (unit ? 1 : 0);
-        const span = toks.slice(i, i + used);
-        if (sec == null || sec <= 0) problem(span[0], span[span.length - 1], 'That is not a time. Try “shamans under 2:00”.');
-        else
-          mod(span, (p) => {
-            const room = roomForWord(p.raid, name);
-            if (!room) return `${RAID_NAME[p.raid]} has no room called “${name}”.`;
-            p.room = { id: room.id, under: sec };
-            return null;
-          });
-        i += used;
-        continue;
-      }
-    }
     {
       // "under 25:00", "sub 30", "in under 45 minutes", "faster than 20".
       const k = seq('in', 'under') || seq('faster', 'than') ? 2 : t.w === 'under' || t.w === 'sub' || t.w === 'below' ? 1 : 0;

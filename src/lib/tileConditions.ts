@@ -247,9 +247,9 @@ export function pickAccepts(pick: RaidPick, run: RaidRun): { ok: true } | Refusa
 }
 
 /** The game's time for the pick's room in this clear, or null when the pick has none or it wasn't seen. */
-export function roomSeconds(pick: Pick<RaidPick, 'raid' | 'room'>, run: Pick<RaidRun, 'rm'>): number | null {
+export function roomSeconds(pick: Pick<RaidPick, 'raid' | 'room'>, run: Pick<RaidRun, 'rm' | 'sec'>): number | null {
   if (!pick.room) return null;
-  return roomTimes(pick.raid, run.rm).find((t) => t.room === pick.room!.id)?.sec ?? null;
+  return roomTimes(pick.raid, run.rm, run.sec).find((t) => t.room === pick.room!.id)?.sec ?? null;
 }
 
 /**

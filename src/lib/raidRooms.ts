@@ -3,10 +3,16 @@
  * of a `raid` fact). The plugin only keeps the lines; the names and times are read here, so a
  * reworded line is fixed on the site.
  *
- *   CoX  "Combat room `Shamans` complete! Duration: 2:43 Total: 9:31"
- *        "Puzzle room `Crabs` complete! Duration: 1:02 Total: 3:15"
- *   ToB  "Wave 'The Maiden of Sugadinti' (Normal Mode) complete! Duration: 1:22.80 Total: 1:22.80"
- *   ToA  "Challenge complete: The Wardens. Duration: 7:05. Total: 34:50"
+ *   CoX  "Upper level complete! Duration: 9:51"   the game's own, per floor, the raid's time so far
+ *        "Combat room `Shamans` complete! Duration: 1:31 Total: 6:26"   rooms and puzzles: not the
+ *        "Puzzle `Crabs` complete! Duration: 1:06 Total: 2:14"           game's, the CoX Additions
+ *                                                                        plugin's (only its users have them)
+ *   ToB  "Wave 'The Pestilent Bloat' (Hard Mode) complete!Duration: 1:32 Total: 3:14"
+ *        "Wave 'The Final Challenge' (Hard Mode) complete!Duration: 5:01Theatre of Blood completion time: 18:11. …"
+ *   ToA  "Challenge complete: Path of Het. Duration: 0:47. Total: 17:04"
+ *        "Challenge complete: The Wardens. Duration: 8:50Tombs of Amascut: Expert Mode challenge completion time: …"
+ *
+ * CoX's Great Olm has no line: its time is the clear's less the last floor's.
  *
  * Pure: no database, so the tile editor and tests import it freely.
  */
@@ -22,6 +28,10 @@ export interface RaidRoom {
 /** The rooms a tile can time, per raid, in the order they are met. */
 export const RAID_ROOMS: Partial<Record<RaidId, RaidRoom[]>> = {
   cox: [
+    { id: 'upper', label: 'Upper floor', match: ['upper level'] },
+    { id: 'middle', label: 'Middle floor', match: ['middle level'] },
+    { id: 'lower', label: 'Lower floor', match: ['lower level'] },
+    { id: 'olm', label: 'Great Olm', match: ['olm'] },
     { id: 'tekton', label: 'Tekton', match: ['tekton'] },
     { id: 'muttadiles', label: 'Muttadiles', match: ['muttadile'] },
     { id: 'guardians', label: 'Guardians', match: ['guardian'] },
@@ -92,7 +102,8 @@ const CLOCK = '((?:\\d{1,2}:)?\\d{1,3}:\\d{2}(?:\\.\\d{1,2})?)';
 /** The room name a line is about, or null when it is no room line. */
 function roomName(line: string): string | null {
   const m =
-    /room [`'‘’]([^`'‘’]+)[`'‘’] complete/i.exec(line) ??
+    /^(?:combat room|puzzle(?: room)?) [`'‘’]([^`'‘’]+)[`'‘’] complete/i.exec(line) ??
+    /^((?:upper|middle|lower) level) complete/i.exec(line) ??
     /^wave '([^']+)'.*complete/i.exec(line) ??
     /^challenge complete: (.+?)\.\s*duration/i.exec(line);
   return m ? m[1].toLowerCase() : null;
@@ -106,27 +117,46 @@ export interface RoomTime {
 /**
  * The room times of one raid from the lines sent with its clear. The plugin keeps the last few
  * dozen lines, which can reach back into an earlier raid left unfinished: a running total that goes
- * down starts a new raid, so only the lines after the last such drop are read. A room seen twice
- * keeps its last time.
+ * down (by more than half a minute) starts a new raid, so only the lines after the last such drop are read. A room seen twice
+ * keeps its last time. CoX floors: a floor's line gives the raid's time so far (CoX Additions moves
+ * that to "Total:" and puts the floor's own in "Duration:"), so a floor's time is the gap since the
+ * floor before; the Great Olm's is the clear's `sec` less the lower floor's.
  */
-export function roomTimes(raid: RaidId, lines: readonly string[] | null | undefined): RoomTime[] {
+export function roomTimes(raid: RaidId, lines: readonly string[] | null | undefined, sec?: number | null): RoomTime[] {
   const rooms = roomsOf(raid);
   if (!rooms.length || !lines?.length) return [];
   let out: RoomTime[] = [];
   let lastTotal = -1;
+  let floorAt = 0;
+  let lowerAt: number | null = null;
   for (const line of lines) {
     const name = roomName(line);
     if (!name) continue;
-    const sec = clockToSeconds(new RegExp(`duration:?\\s*${CLOCK}`, 'i').exec(line)?.[1] ?? '');
-    const total = clockToSeconds(new RegExp(`total:?\\s*${CLOCK}`, 'i').exec(line)?.[1] ?? '');
+    const dur = clockToSeconds(new RegExp(`duration:?\\s*${CLOCK}`, 'i').exec(line)?.[1] ?? '');
+    const floor = name.endsWith(' level');
+    let total = clockToSeconds(new RegExp(`total:?\\s*${CLOCK}`, 'i').exec(line)?.[1] ?? '');
+    if (floor) total ??= dur;
     if (total != null) {
-      if (total < lastTotal) out = [];
+      // A new raid starts near 0: a small step back is two clocks (the game's, CoX Additions') disagreeing.
+      if (total < lastTotal - 30) {
+        out = [];
+        floorAt = 0;
+        lowerAt = null;
+      }
       lastTotal = total;
     }
     const room = rooms.find((r) => r.match.some((w) => name.includes(w)));
-    if (!room || sec == null) continue;
-    out = out.filter((t) => t.room !== room.id);
-    out.push({ room: room.id, sec });
+    let t = dur;
+    if (floor) {
+      if (total == null) continue;
+      t = total - floorAt;
+      floorAt = total;
+      if (room?.id === 'lower') lowerAt = total;
+    }
+    if (!room || t == null || t <= 0) continue;
+    out = out.filter((x) => x.room !== room.id);
+    out.push({ room: room.id, sec: t });
   }
+  if (raid === 'cox' && lowerAt != null && sec != null && sec > lowerAt) out.push({ room: 'olm', sec: sec - lowerAt });
   return out;
 }
