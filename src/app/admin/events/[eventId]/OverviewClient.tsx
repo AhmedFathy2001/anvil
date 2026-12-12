@@ -7,16 +7,13 @@ import type { Event, Tile, Team, Completion, Submission } from '@/lib/types';
 import { useState, useCallback, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import EventBoard from '@/components/EventBoard';
-import BoardFilters from '@/components/BoardFilters';
 import StaffTileDrawer from './StaffTileDrawer';
 import MissionAdminPanel from '@/components/MissionAdminPanel';
 import MonthEndPanel from '@/components/MonthEndPanel';
 import StartProofAdminPanel from '@/components/StartProofAdminPanel';
 import CreditIntegrityPanel from '@/components/CreditIntegrityPanel';
-import FinalHourButton from '@/components/FinalHourButton';
 import { useEventStream, EventStreamData } from '@/hooks/useEventStream';
-import { isPointsMode, isLadderFormat, isTileRaceFormat } from '@/lib/utils';
-import { isBranchingRoute, raceGraph } from '@/lib/raceRoutes';
+import { isPointsMode, isLadderFormat } from '@/lib/utils';
 import { eventAxes, supportsMissions } from '@/lib/eventAxes';
 import { DEFAULT_TIER_BANDS, type TierBand } from '@/lib/tileFilter';
 import type { EventStage, StageCounts } from '@/lib/eventStage';
@@ -29,10 +26,11 @@ import { clanFetch, clanUrl } from '@/lib/clanFetch';
 import ClanLink from '@/components/ClanLink';
 import { scoreTeams, type ModeBonus } from '@/lib/boardScoring';
 import { useDialog } from '@/components/Confirm';
-import CopyLinkButton from '@/components/CopyLinkButton';
 import GameModeBoard from '@/components/board/GameModeBoard';
 import { gameModeOf } from '@/lib/gameModes/rules';
 import { parseTileParam } from '@/lib/urlTile';
+import type { FlowView } from '@/lib/guidedFlow';
+import EventChecklist, { type ChecklistIssue } from './EventChecklist';
 
 /** One superlative, flattened for display — see lib/eventRecap. */
 export interface RecapAwardSummary {
@@ -66,6 +64,10 @@ interface Props {
   /** Finished events only: the archive card, shown under the wrap-up rather than after the board,
    *  which grows as it's scrolled and kept pushing the download out of reach. */
   archive?: React.ReactNode;
+  /** The "Run an event" flow (lib/runEventGuide): the top row of the checklist. Null for a friends event. */
+  guide?: FlowView | null;
+  /** The clan has a bingo channel, so the Discord test post is offered. */
+  discordReady?: boolean;
 }
 
 /**
@@ -91,6 +93,8 @@ export default function OverviewClient({
   archive,
   modeBonus = null,
   outRounds,
+  guide = null,
+  discordReady = false,
 }: Props) {
   const router = useRouter();
   const [currentEvent, setCurrentEvent] = useState(event);
@@ -106,7 +110,6 @@ export default function OverviewClient({
   const [localTiles, setLocalTiles] = useState<Tile[]>(tiles);
   const [liveCompletions, setLiveCompletions] = useState<Completion[]>(completions);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [matchedTileIds, setMatchedTileIds] = useState<Set<number> | null>(null);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
 
   const { connected: streamConnected } = useEventStream(event.id, {
@@ -223,19 +226,56 @@ export default function OverviewClient({
   }, [selectedTileId, router, event.id]);
 
 
-  // "What do I do next" is the guide strip above every tab of this event (./EventGuide, drawn by the
-  // layout). It replaced the Next step panel that used to open this page.
+  // Before the start, what is wrong with the tiles is part of the checklist: problems were only
+  // shown once the event was live (LiveFixPanel), by which point a player had already wasted an
+  // evening on a tile that could never complete. Live, LiveFixPanel has them.
+  const issues = useMemo<ChecklistIssue[]>(() => {
+    if (stage !== 'build' || counts.tileCount === 0) return [];
+    const base = `/admin/events/${event.id}/tiles`;
+    const broken = problems.filter((p) => p.severity === 'broken');
+    if (broken.length > 0) {
+      return [
+        {
+          key: 'broken',
+          tone: 'problem',
+          title: `${broken.length} tile${broken.length === 1 ? '' : 's'} can’t complete as set up`,
+          detail: `“${broken[0].label}”: ${broken[0].problem.toLowerCase()}. ${broken[0].fix}`,
+          href: broken.length === 1 ? `${base}?tile=${broken[0].tileId}` : `${base}?view=list`,
+          action: broken.length === 1 ? 'Fix it' : 'Fix tiles',
+        },
+      ];
+    }
+    if (handTiles > 0) {
+      return [
+        {
+          key: 'hand',
+          tone: 'check',
+          title: `${handTiles} tile${handTiles === 1 ? ' is' : 's are'} ticked by hand`,
+          detail: 'Nothing counts them by itself, so a captain marks them done. Fine for screenshot tasks; otherwise open the tile and pick the task.',
+          href: `${base}?view=list`,
+          action: 'Find them',
+        },
+      ];
+    }
+    return [];
+  }, [stage, counts.tileCount, event.id, problems, handTiles]);
+
+  // One checklist opens the page in every stage: the next step, then what is wrong (./EventChecklist).
+  // It replaced the "Run an event" strip the layout drew here and the "Worth checking" card under it.
   return (
     <div className="space-y-8">
-      {stage === 'build' && (
-        <BuildHome
-          event={currentEvent}
-          counts={counts}
-          problems={problems}
-          handTiles={handTiles}
-          tiles={localTiles}
-        />
-      )}
+      <EventChecklist
+        view={guide}
+        event={currentEvent}
+        stage={stage}
+        tileCount={counts.tileCount}
+        issues={issues}
+        discordReady={discordReady}
+        onEventChange={(e) => {
+          setCurrentEvent(e);
+          router.refresh();
+        }}
+      />
 
       {stage === 'run' && (
         <RunHome
@@ -296,50 +336,47 @@ export default function OverviewClient({
           when the board adds up. */}
       {stage !== 'build' && <CreditIntegrityPanel eventId={currentEvent.id} />}
 
-      {/* Board: a game mode previews as the members' own board (the road, the grid, the map), with
-          every tile listed under it; otherwise search, filter, and click any tile to manage every
-          team's submissions in one place. */}
-      {gameMode && (
-        <div className="min-w-0">
-          <SectionTitle
-            sub={
-              stage === 'build'
-                ? 'What members will see. Click a tile to check how it reads.'
-                : 'What members see. Click a tile to see and manage submissions from every team.'
-            }
-          >
-            Board
-          </SectionTitle>
-          <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
-        </div>
-      )}
+      {/* Board: a game mode previews as the members' own board (the road, the grid, the map); otherwise
+          the board itself. Click any tile to see how it reads, or to manage every team's submissions.
+          The search and filters that sat under every board moved out: finding one tile among many is
+          the Edit tiles list's job, one link away. */}
       <div className="min-w-0">
         <SectionTitle
           sub={
-            gameMode
-              ? 'Search, filter and open any tile.'
-              : stage === 'build'
-                ? 'A preview of what members will see. Click a tile to check how it reads.'
-                : 'Click any tile to see and manage submissions from every team.'
+            stage === 'build'
+              ? 'What members will see. Click a tile to check how it reads.'
+              : 'What members see. Click a tile to see and manage submissions from every team.'
+          }
+          aside={
+            counts.tileCount > 0 ? (
+              <ClanLink
+                href={`/admin/events/${event.id}/tiles?view=list`}
+                className="inline-flex min-h-11 items-center text-sm text-gold hover:text-gold-light"
+              >
+                Search every tile
+              </ClanLink>
+            ) : null
           }
         >
-          {gameMode ? 'Every tile' : 'Board'}
+          Board
         </SectionTitle>
-        <BoardFilters tiles={localTiles} tierBands={tierBands} pointsMode={pointsMode} onMatched={setMatchedTileIds} />
-        <EventBoard
-          format={currentEvent.format}
-          tiles={localTiles}
-          boardSize={currentEvent.boardSize}
-          boardCols={currentEvent.boardCols}
-          completions={liveCompletions}
-          teams={teams}
-          pointsMode={pointsMode}
-          onTileClick={setSelectedTileId}
-          matchedTileIds={matchedTileIds}
-          // A race previews as the members' race map (roads, even a single straight one), never
-          // the old numbered snake.
-          raceLayout="full"
-        />
+        {gameMode ? (
+          <GameModeBoard eventId={currentEvent.id} mode={gameMode} />
+        ) : (
+          <EventBoard
+            format={currentEvent.format}
+            tiles={localTiles}
+            boardSize={currentEvent.boardSize}
+            boardCols={currentEvent.boardCols}
+            completions={liveCompletions}
+            teams={teams}
+            pointsMode={pointsMode}
+            onTileClick={setSelectedTileId}
+            // A race previews as the members' race map (roads, even a single straight one), never
+            // the old numbered snake.
+            raceLayout="full"
+          />
+        )}
       </div>
 
       {selectedTile && (
@@ -361,203 +398,6 @@ export default function OverviewClient({
           }}
         />
       )}
-    </div>
-  );
-}
-
-/* -------------------------------------------------------------------------------------------- */
-/* Build — get it to the start line                                                              */
-/* -------------------------------------------------------------------------------------------- */
-
-function BuildHome({
-  event,
-  counts,
-  problems,
-  handTiles,
-  tiles,
-}: {
-  event: Event;
-  counts: StageCounts;
-  problems: BoardProblem[];
-  handTiles: number;
-  tiles: Tile[];
-}) {
-  const [testingReveal, setTestingReveal] = useState(false);
-  const [testRevealStatus, setTestRevealStatus] = useState('');
-
-  const base = `/admin/events/${event.id}`;
-  const race = isTileRaceFormat(event.format);
-  // "5 steps, splits into 2" — the laid-out shape in a few words, or null for the straight road.
-  const roads = useMemo(() => {
-    if (!race || !isBranchingRoute(tiles)) return null;
-    const g = raceGraph(tiles);
-    const widest = Math.max(1, ...g.steps.map((s) => s.length));
-    return `${g.steps.length} steps${widest > 1 ? `, up to ${widest} side by side` : ''}`;
-  }, [race, tiles]);
-
-  // The guide strip above steps through tiles, sign-ups, teams and dates; this is what it doesn't check.
-  const checks: CheckRow[] = [
-    // A race's roads: optional (a straight road is a fine race), but say where they're laid out.
-    ...(race
-      ? [
-          {
-            done: true,
-            title: roads ? `Roads: ${roads}` : 'Roads: one straight road',
-            detail: roads ? 'Change the shape on the race map.' : 'Optional. Split it into roads that fork and meet again.',
-            href: `${base}/tiles?view=map`,
-            action: 'Lay out roads',
-            blocking: false,
-          },
-        ]
-      : []),
-    // How the tiles count. Problems were only shown once the event was live (LiveFixPanel), by which
-    // point a player had already wasted an evening on a tile that could never complete.
-    ...(counts.tileCount > 0
-      ? [
-          (() => {
-            const broken = problems.filter((p) => p.severity === 'broken');
-            if (broken.length > 0) {
-              return {
-                done: false,
-                title: `${broken.length} tile${broken.length === 1 ? '' : 's'} can’t complete as set up`,
-                detail: `“${broken[0].label}”: ${broken[0].problem.toLowerCase()}. ${broken[0].fix}`,
-                href: `${base}/tiles`,
-                action: 'Fix tiles',
-                blocking: false,
-              };
-            }
-            if (handTiles > 0) {
-              return {
-                done: false,
-                title: `${handTiles} tile${handTiles === 1 ? ' is' : 's are'} ticked by hand`,
-                detail:
-                  'Neither the plugin nor the hiscores counts them; a captain marks them done. Fine for screenshot tasks. Otherwise open the tile and pick the task.',
-                href: `${base}/tiles`,
-                action: 'Find them',
-                blocking: false,
-              };
-            }
-            return {
-              done: true,
-              title: 'Every tile counts by itself',
-              detail: 'The plugin or the hiscores credits each one.',
-              href: `${base}/tiles`,
-              action: 'Check tiles',
-              blocking: false,
-            };
-          })(),
-        ]
-      : []),
-    {
-      done: !!event.tilesRevealed,
-      title: event.tilesRevealed ? 'Tiles are visible to members' : 'Tiles are hidden from members',
-      detail: event.tilesRevealed
-        ? 'Members can read the board before it starts.'
-        : 'Fine either way — just decide on purpose before the start.',
-      href: `${base}/settings#reveal`,
-      action: 'Change',
-      blocking: false,
-    },
-  ];
-
-  async function testBoardReveal() {
-    setTestingReveal(true);
-    setTestRevealStatus('');
-    try {
-      const res = await clanFetch(`/api/admin/events/${event.id}/test-board-reveal`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      setTestRevealStatus(
-        res.ok
-          ? 'Preview posted to this clan\'s bingo channel. The real board is still hidden.'
-          : data.error || 'Could not post the board preview.',
-      );
-    } finally {
-      setTestingReveal(false);
-    }
-  }
-
-  return (
-    <section className="border border-gold/30 rounded-xl bg-card-bg overflow-hidden">
-      <div className="p-5 bg-gradient-to-br from-gold/[0.07] to-transparent">
-        <h2 className="text-lg font-semibold flex items-center gap-2.5">
-          <span className="molten-bar" />
-          Worth checking before the start
-        </h2>
-        <div className="mt-4 space-y-2">
-          {checks.map((c) => (
-            <CheckRowView key={c.title} row={c} />
-          ))}
-        </div>
-
-        {/* The "starting soon" heads-up tells every clan to get ready — not something to offer on a
-            board with nothing on it or nobody to play it. */}
-        {event.startDate && counts.tileCount > 0 && counts.teamCount > 0 && (
-          <div className="mt-4 pt-4 border-t border-card-border">
-            <FinalHourButton eventId={event.id} />
-          </div>
-        )}
-      </div>
-
-      <div className="px-5 py-4 border-t border-card-border bg-black/10">
-        <p className="text-[13px] text-text-muted mb-2">Handy before the start</p>
-        <div className="flex flex-wrap gap-2">
-          <QuietLink href={`/events/${event.id}`}>See the player&apos;s view ↗</QuietLink>
-          <CopyLinkButton path={`/events/${event.id}/signup`} label="Copy sign-up link" />
-          <QuietLink href={`/admin/events/${event.id}/tiles`}>Is the board fair? Check the balance</QuietLink>
-          <button
-            type="button"
-            onClick={testBoardReveal}
-            disabled={testingReveal || counts.tileCount === 0}
-            className="px-2.5 py-1 text-xs rounded-lg border border-gold/40 text-gold hover:border-gold hover:bg-gold/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {testingReveal ? 'Posting board…' : 'Test board reveal in Discord'}
-          </button>
-        </div>
-        {testRevealStatus && <p className="text-xs text-text-muted mt-2">{testRevealStatus}</p>}
-      </div>
-    </section>
-  );
-}
-
-interface CheckRow {
-  done: boolean;
-  title: string;
-  detail: string;
-  href: string;
-  action: string;
-  blocking: boolean;
-}
-
-function CheckRowView({ row }: { row: CheckRow }) {
-  return (
-    <div
-      className={`flex items-center gap-3 p-3 rounded-lg border ${
-        row.blocking
-          ? 'border-amber-400/40 bg-amber-400/10'
-          : 'border-card-border bg-black/15'
-      }`}
-    >
-      <span
-        className={`w-6 h-6 rounded-full grid place-items-center text-xs flex-shrink-0 border ${
-          row.done
-            ? 'border-accent-green/50 text-accent-green bg-accent-green/10'
-            : row.blocking
-              ? 'border-amber-400/50 text-amber-300 bg-amber-400/10'
-              : 'border-card-border text-text-muted'
-        }`}
-      >
-        {row.done ? '✓' : row.blocking ? '!' : '·'}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{row.title}</span>
-        <span className={`block text-xs ${row.blocking ? 'text-amber-300/90' : 'text-text-muted'}`}>{row.detail}</span>
-      </span>
-      <ClanLink
-        href={row.href}
-        className="px-2.5 py-1 text-xs rounded-lg border border-card-border hover:border-gold/50 hover:text-gold transition-colors whitespace-nowrap"
-      >
-        {row.action}
-      </ClanLink>
     </div>
   );
 }
@@ -673,7 +513,7 @@ function RunHome({
                   </span>
                   <span className="min-w-0 flex-1 truncate">
                     <span className="font-medium">{tile?.label ?? 'A tile'}</span>
-                    {team && <span className="text-text-muted"> · {team.name}</span>}
+                    {team && <span className="text-text-muted">, {team.name}</span>}
                   </span>
                   <span className="text-[11px] text-text-muted/70 tabular-nums flex-shrink-0" suppressHydrationWarning>
                     {new Date(c.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -992,15 +832,18 @@ function QuietLink({ href, children }: { href: string; children: React.ReactNode
   );
 }
 
-function SectionTitle({ children, sub }: { children: React.ReactNode; sub?: string }) {
+function SectionTitle({ children, sub, aside }: { children: React.ReactNode; sub?: string; aside?: React.ReactNode }) {
   return (
-    <>
-      <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
-        <span className="w-1 h-5 bg-gold rounded-full" />
-        {children}
-      </h2>
-      {sub && <p className="text-sm text-text-muted mb-3">{sub}</p>}
-    </>
+    <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4">
+      <div className="min-w-0">
+        <h2 className="text-lg font-bold mb-1 flex items-center gap-2">
+          <span className="w-1 h-5 bg-gold rounded-full" />
+          {children}
+        </h2>
+        {sub && <p className="text-sm text-text-muted">{sub}</p>}
+      </div>
+      {aside}
+    </div>
   );
 }
 

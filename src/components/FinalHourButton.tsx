@@ -14,7 +14,13 @@ interface Result {
  * "Send final-hour heads-up" (lib/finalHour): a live-countdown post to every clan on the board, and a
  * ping of each team's role in its own channel. Pings everyone, so it asks first.
  */
-export default function FinalHourButton({ eventId }: { eventId: number }) {
+export default function FinalHourButton({
+  eventId,
+  className = 'px-3 py-1.5 rounded-lg text-sm border border-gold/30 text-gold bg-gold/10 hover:bg-gold/20 disabled:opacity-50 transition-colors',
+}: {
+  eventId: number;
+  className?: string;
+}) {
   const { confirm } = useDialog();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -49,9 +55,9 @@ export default function FinalHourButton({ eventId }: { eventId: number }) {
         type="button"
         onClick={send}
         disabled={busy}
-        className="px-3 py-1.5 rounded-lg text-sm border border-gold/30 text-gold bg-gold/10 hover:bg-gold/20 disabled:opacity-50 transition-colors"
+        className={className}
       >
-        {busy ? 'Sending…' : '🔥 Send starting-soon heads-up'}
+        {busy ? 'Sending…' : 'Send starting-soon heads-up'}
       </button>
       {error && <p className="text-xs text-red-400">{error}</p>}
       {result && (
