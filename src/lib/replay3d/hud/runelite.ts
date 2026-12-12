@@ -10,6 +10,7 @@ import { framePatch, parseOrbs } from './state';
 import { FIXED_CHARGES, STORED_CHARGES } from '../overlays/itemCharges';
 import { BAR_ANCHOR_BOTTOM, pluginTimeline, type Argb, type BarMode, type ItemCharges, type PluginSettings, type StatusBars } from '../overlays/parse';
 import { maskSettings } from '../overlays/catalog';
+import { itemStatTimeline, type ItemStatTick } from '../overlays/itemStats';
 import type { PixelSprite } from './itemIcon';
 import { FONT, RUN_ICON, RUNE_ITEMS, SKILL_ICONS, SPRITE } from './plan';
 
@@ -25,6 +26,8 @@ export interface HudExtras {
   sinceHit: number;
   /** Regeneration Meter's arcs (0 to 1), when known. */
   regen?: { hp: number | null; spec: number | null };
+  /** Item Stats: the item under the mouse and the levels (while the plugin is on). */
+  itemStat?: ItemStatTick;
 }
 
 /** The assets the extras draw with (HudAssets has them). */
@@ -338,7 +341,7 @@ export function drawStatusBars(a: ExtrasAssets, ex: HudExtras, st: HudState, mak
 }
 
 /** Whether a tick's settings draw anything on the interface. */
-export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse || s.regen || Object.keys(s.hubx).length);
+export const hasExtras = (s: PluginSettings) => !!(s.tags || s.charges || s.pouch || s.bars || s.mouse || s.itemStats || s.regen || Object.keys(s.hubx).length);
 
 /** A tick's extras with the viewer's hidden plugins off (overlays/catalog), the same object when none is. */
 const maskedExtras = new WeakMap<PluginSettings, { hidden: ReadonlySet<string>; settings: PluginSettings }>();
@@ -379,9 +382,10 @@ export function hudExtrasTimeline(frames: readonly (readonly unknown[])[]): HudE
     }
     regen = regenTimeline(orbs, pray, tl.find((t) => t.settings.regen)?.settings.regen?.always);
   }
+  const stats = tl.some((t) => t.settings.itemStats) ? itemStatTimeline(frames) : null;
   return tl.map((t, i) => {
     const hits = frames[i]?.[3];
     if (Array.isArray(hits) && hits.some((h) => Array.isArray(h) && h[0] === 'me')) last = i;
-    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}) };
+    return { settings: t.settings, sinceHit: i - last, ...(regen && wantsRegen(t.settings) ? { regen: regen[i] } : {}), ...(stats && t.settings.itemStats ? { itemStat: stats[i] } : {}) };
   });
 }

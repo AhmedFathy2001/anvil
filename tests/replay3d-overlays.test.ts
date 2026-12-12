@@ -204,6 +204,11 @@ test('info boxes: parsed as shown, never more than 30, colours from Color.toStri
   assert.deepEqual(b[0], { name: 'Timers.TimerTimer', text: '1:56', colour: 0xffffffff, image: '-12345' });
   assert.equal(b[1].image, '7');
   assert.equal(parseInfoBoxes(Array.from({ length: 50 }, () => ['a', '', 'null', '1'])).length, 30);
+
+  // v2 tapes (Reel) name the image by its pixels' sha256.
+  const hash = '4493a04c2c71fa5dc35e8e1984ee2e6dc6be62caff8ff2e1eb4fe7a770a9eb54';
+  assert.deepEqual(parseInfoBoxes([['NpcAggroAreaPlugin_UncalibratedInfobox', '?', 'java.awt.Color[r=255,g=255,b=255]', hash]]).map((x) => x.image), [hash]);
+  assert.equal(parseInfoBoxes([['X', '', 'null', 'ABCDEF' + hash.slice(6)]]).length, 0);
 });
 
 test('info box panel: wraps after four, gap 1, the preferred size', () => {

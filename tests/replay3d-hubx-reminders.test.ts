@@ -30,6 +30,13 @@ const THRALL = 0;
 test('spell reminder: enable key and defaults (thrall on in red, the rest off; Ahmed’s stored colours read)', () => {
   assert.equal(spellReminder.enableKey, 'thrallhelperplugin');
   assert.equal(installedOn(new Map([['runelite.externalPlugins', 'chat-fade,thrall-helper']]), spellReminder), true);
+  // Reel lists only its own few hub names: for the others the recorded group stands for installed.
+  const reel = 'target-true-tile,better-npc-highlight';
+  assert.equal(installedOn(new Map([['runelite.externalPlugins', reel], ['thrallhelper', 'on']]), spellReminder), true);
+  assert.equal(installedOn(new Map([['runelite.externalPlugins', reel]]), spellReminder), false);
+  assert.equal(installedOn(new Map([['runelite.externalPlugins', reel], ['thrallhelper', 'on'], ['runelite.thrallhelperplugin', 'false']]), spellReminder), false);
+  // A Reel that lists more than its old few: unlisted is not installed.
+  assert.equal(installedOn(new Map([['runelite.externalPlugins', `${reel},chat-fade`], ['thrallhelper', 'on']]), spellReminder), false);
   assert.equal(TRACKERS.length, 10);
   assert.deepEqual(
     defaults.trackers.map((t) => t.enabled),

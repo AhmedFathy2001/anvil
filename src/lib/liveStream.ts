@@ -53,6 +53,25 @@ const newKey = () => randomBytes(16).toString('base64url');
  * person's visibility and delay as they stand; a batch already held answers ok again; the plugin's
  * last one ends it. Opening a stream ends any other of the same character still running.
  */
+/**
+ * Whether one of the streamer's hidden interfaces was open as each recent batch ended (sanitizeLive), by stream
+ * then seq: the next batch starts from it. Only this process's; a batch whose one before it isn't held here
+ * starts as open (fail closed: its hovered item and menu go blank until its `wo` says otherwise).
+ */
+const hiddenOpenBySeq = new Map<number, Map<number, boolean | null>>();
+function hiddenOpenAfter(streamId: number, seq: number): boolean | null {
+  return hiddenOpenBySeq.get(streamId)?.get(seq) ?? null;
+}
+function noteHiddenOpen(streamId: number, seq: number, open: boolean | null): void {
+  let m = hiddenOpenBySeq.get(streamId);
+  if (!m) {
+    if (hiddenOpenBySeq.size > 500) hiddenOpenBySeq.clear();
+    hiddenOpenBySeq.set(streamId, (m = new Map()));
+  }
+  m.set(seq, open);
+  for (const k of m.keys()) if (k < seq - 20) m.delete(k);
+}
+
 export async function storeLiveBatch(t: LiveToken, userId: number, accountId: number, clanId: number | null, gz: Buffer, now = Date.now()): Promise<BatchStore> {
   if (gz.length === 0 || gz.length > LIVE_BATCH_MAX_BYTES) return { ok: false, status: 413, error: 'Batch too large' };
   // A v2 tape (lib/reelTape). The ring keeps it as frames (v1 JSON): every viewer's read takes ticks out of
@@ -116,7 +135,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
     // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the hidden interfaces closed,
     // no private messages, and no world number unless World Hider was seen off (kept on the stream: a batch
     // without the plugin settings goes by the last that had them) (lib/replay3d/privacy).
-    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null);
+    const scrub = sanitizeLive(parsed.frames as unknown[], hide, s.worldHider, (h) => hiders.get(h) ?? null, hide.size ? hiddenOpenAfter(s.id, t.seq - 1) : false);
+    if (hide.size) noteHiddenOpen(s.id, t.seq, scrub.hiddenOpen);
     putSettings(parsed.frames, settings);
     const data = gzipSync(Buffer.from(JSON.stringify(parsed)));
     if (data.length > LIVE_BATCH_MAX_BYTES) return { ok: false as const, status: 413, error: 'Batch too large' };

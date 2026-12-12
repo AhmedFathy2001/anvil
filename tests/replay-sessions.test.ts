@@ -140,7 +140,7 @@ test('assemble: the window’s first tick carries the interface built up before 
     [2200, 2800],
   );
   // The chat lines before the window come along (the chatbox showed them); xp stays with its tick.
-  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548], chat: [[0, '', 'hi']] });
+  assert.deepEqual(r.frames[0][5], { inv: [1, 1], orbs: [98], wo: [548], chat: [[0, '', 'hi', 1000]] }, 'each carried line with the time it came');
   assert.deepEqual(r.frames[1][5], { orbs: [97] });
   assert.deepEqual(r.looks, { me: [0, 1, 2] });
   assert.equal(assembleWindow([a], 5000, 6000), null);

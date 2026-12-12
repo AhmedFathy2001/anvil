@@ -9,7 +9,8 @@
  * scaled onto the canvas by drawHud, as the fixed layout is.
  */
 import { COSINE, SINE } from '../rs/MathConstants';
-import type { HudAssets, HudFrame, HudRegion, HudTab } from './draw';
+import { drawSide, type HudAssets, type HudFrame, type HudRegion, type HudTab } from './draw';
+import { CHAT, chatboxPieces, DEFAULT_CHATBOX } from './chatbox';
 import { FONT, SPRITE } from './plan';
 import { Surface } from './surface';
 import type { SpriteFrame } from './sprites';
@@ -522,10 +523,6 @@ export function modernTabRects(l: ModernLayout): { tab: HudTab; x: number; y: nu
   return out;
 }
 
-/** Chat line colours in the transparent chatbox: game messages white, names white, what people say light blue. */
-const CHAT_GAME = 0xffffff;
-const CHAT_NAME = 0xffffff;
-const CHAT_SAID = 0x9090ff;
 /** Each filter's state line: "On" in green. */
 const FILTER_ON = 0x00ff00;
 
@@ -552,19 +549,10 @@ export function drawChatbox(a: HudAssets, l: ModernLayout, frame: HudFrame): Hud
       }
     }
   }
-  // The lines, newest at the bottom, just above the buttons.
-  const lines = frame.state.chat;
-  let y = (row ? row.y - box.y : box.h) - 4;
-  for (let i = lines.length - 1; i >= 0 && y > 12 && font; i--, y -= 14) {
-    const c = lines[i];
-    let x = 4;
-    if (c.name) {
-      const name = `${c.name}: `;
-      font.draw(sf, name, x, y, CHAT_NAME);
-      x += font.width(name);
-    }
-    font.drawTagged(sf, c.text, x, y, c.name ? CHAT_SAID : CHAT_GAME);
-  }
+  // The message area (lines, scrollbar, input line) as the transparent chatbox lays it out over the buttons.
+  const p12 = a.font(FONT.P12);
+  const st = frame.state.chatbox ?? DEFAULT_CHATBOX;
+  if (p12) drawSide(sf, a, chatboxPieces(frame.state.chat, { ...st, transparent: true }, p12, 0, (row ? row.y - box.y : box.h) - CHAT.rows[1] - 22), 0, 0);
   return { x: box.x, y: box.y, surface: sf };
 }
 

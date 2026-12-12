@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { betterNpcHighlight, bnhColours, bnhList, brbAt, hubTimeline, packTilesOn, parseHubSettings, targetTrueTile, tilePacks, vanguards } from '../src/lib/replay3d/overlays/hub.ts';
-import { hiddenGroups, normalizeHide, sanitizeLive, scrubPrivate, withoutGroups } from '../src/lib/replay3d/privacy.ts';
+import { hiddenGroups, normalizeHide, partyOnly, sanitizeLive, scrubPrivate, withoutGroups } from '../src/lib/replay3d/privacy.ts';
 
 const rl = (o: Record<string, string>) => new Map(Object.entries(o));
 const HUB = 'target-true-tile,better-npc-highlight,cox-additions,tile-packs';
@@ -83,6 +83,9 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
       side: [[12, [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'bank side']]], [149, [1]]],
       chat: [[2, 'Bob', 'secret line']],
       zz: 'a field viewers are not sent',
+      vb: [4702, 1],
+      pm: [['Bob', 50, 99, 40, 99, 100, 0]],
+      tk: 100,
       wf: [[5, { w12: [2], w162: [3], wo: [12, 149], zz: 1 }]],
     }],
   ];
@@ -92,6 +95,9 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
   const d = (frames[0] as unknown[])[5] as Record<string, unknown>;
   assert.deepEqual(d.w12, [], 'closed for viewers');
   assert.deepEqual(d.w149, [1]);
+  assert.deepEqual([d.vb, d.tk], [[4702, 1], 100], 'the varbits and tick the overlays read are kept');
+  assert.equal(d.py, 1, 'only whether in a party');
+  assert.ok(!('pm' in d) && !served.includes('Bob'), 'no party member reaches a viewer');
   assert.deepEqual(d.wo, [149]);
   assert.deepEqual(d.side, [[149, [1]]]);
   assert.deepEqual(d.wf, [[5, { wo: [149] }]]);
@@ -143,4 +149,50 @@ test('World Hider: a batch without the settings goes by the last seen, and unkno
   assert.equal(scrubPrivate(flip, false).hider, true);
   const out = JSON.stringify(flip);
   assert.ok(out.includes('302') && !out.includes('330'));
+});
+
+test('party members never leave the server: recordings, live and old tapes keep only whether in a party', () => {
+  const members = [['Zezima', 61, 99, 43, 99, 75, 1], ['Lynx Titan', 99, 99, 99, 99, 100, 0]];
+  const frames: unknown[] = [[0, 0, [], [], [], { pm: members }], [600, 0, [], [], [], { pm: [] }], [1200, 0, [], [], [], { orbs: [1] }]];
+  assert.equal(scrubPrivate(frames, false).changed, true);
+  const out = JSON.stringify(frames);
+  for (const leak of ['Zezima', 'Lynx Titan', '"pm"', '61', '43']) assert.ok(!out.includes(leak), leak);
+  assert.deepEqual(frames.map((f) => ((f as unknown[])[5] as Record<string, unknown>).py), [1, 0, undefined]);
+  const old: unknown[] = [[0, 0, [], [], [], { pm: members }]];
+  assert.equal(partyOnly(old), true);
+  assert.ok(!JSON.stringify(old).includes('Zezima'));
+  const live: unknown[] = [[0, 0, [], [], [], { pm: members, tk: 1 }]];
+  sanitizeLive(live, new Set(), false);
+  assert.deepEqual((live[0] as unknown[])[5], { py: 1, tk: 1 });
+  const both: unknown[] = [[0, 0, [], [], [], { py: 0, pm: members }]];
+  sanitizeLive(both, new Set(), false);
+  assert.deepEqual((both[0] as unknown[])[5], { py: 0 }, "Reel's own flag kept, a stray pm still stripped");
+});
+
+test('a hidden bank: the item under the mouse and the menu never name what is in it', () => {
+  const hide = hiddenGroups(['bank']);
+  const hover = (wo?: number[]) => ({ ...(wo ? { wo } : {}), hi: 4151, ix: [[10, [0, 3, ['Withdraw-1', '<col=ff9040>Abyssal whip'], 0, 0, 1]]] });
+  const frames: unknown[] = [
+    [0, 0, [], [], [], hover([161, 12, 149])],
+    [600, 0, [], [], [], hover()],
+    [1200, 0, [], [], [], hover([161, 149])],
+  ];
+  const r = sanitizeLive(frames, hide, false, () => null, false);
+  const ui = (i: number) => (frames[i] as unknown[])[5] as Record<string, unknown>;
+  for (const i of [0, 1]) {
+    assert.equal(ui(i).hi, -1);
+    assert.ok(!JSON.stringify(ui(i)).includes('whip') && !JSON.stringify(ui(i)).includes('4151'), `tick ${i}`);
+    assert.deepEqual(ui(i).ix, [[10, [0, 0, [], 0, 0, 1]]], 'the menu as shut, the button kept');
+  }
+  assert.equal(ui(2).hi, 4151, 'the bank shut as the tick ends: the hover shows again');
+  assert.deepEqual(ui(2).ix, [[10, [0, 0, [], 0, 0, 1]]], 'its menu changes came while the bank was open');
+  assert.equal(r.hiddenOpen, false);
+  // Not known whether the bank was open before the batch (no wo yet): blank until it says.
+  const blind: unknown[] = [[0, 0, [], [], [], hover()]];
+  assert.equal(sanitizeLive(blind, hide, false).hiddenOpen, null);
+  assert.ok(!JSON.stringify(blind).includes('4151'));
+  // Nothing hidden: left alone.
+  const plain: unknown[] = [[0, 0, [], [], [], hover()]];
+  sanitizeLive(plain, new Set(), false);
+  assert.equal(((plain[0] as unknown[])[5] as Record<string, unknown>).hi, 4151);
 });

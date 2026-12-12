@@ -49,7 +49,9 @@ import {
   LIVE_CLIP_LENGTHS,
   LIVE_SHORTCUTS,
   LIVE_STEP_MS,
+  endedAtLogout,
   followChoices,
+  liveEndLine,
   liveKeyAction,
   liveMoments,
   momentAt,
@@ -131,15 +133,9 @@ type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: 
 /** How much new stream (ms) comes between the idle builds of the places it has been. */
 const LIVE_WARM_EVERY_MS = 15_000;
 
-/** `onBack`: where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
-export default function LivePlayer({
-  initial,
-  onBack,
-  signedIn = false,
-  clipCount: initialClips = 0,
-  host = null,
-}: {
+interface LivePlayerProps {
   initial: StreamState;
+  /** Where the back button goes when the player sits inside something else (the Discord Activity), in place of the Live now page. */
   onBack?: () => void;
   /** Signed in: Clip this and chat work (signed out, they say to sign in). */
   signedIn?: boolean;
@@ -147,7 +143,17 @@ export default function LivePlayer({
   clipCount?: number;
   /** The streamer or one of their mods (read on the server, lib/liveHost): the host bar shows. */
   host?: LiveHost | null;
-}) {
+}
+
+/**
+ * One player per stream: the same page handed a new stream (the streamer live again, at the same
+ * /live/<name>) starts from nothing, never with the last stream's replay, interface or notices.
+ */
+export default function LivePlayer(props: LivePlayerProps) {
+  return <StreamPlayer key={props.initial.key} {...props} />;
+}
+
+function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialClips = 0, host = null }: LivePlayerProps) {
   const key = initial.key;
   const [camera, setCamera] = useState<LiveCamera>('theirs');
   const [followKey, setFollowKey] = useState<string | null>(null);
@@ -160,6 +166,12 @@ export default function LivePlayer({
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
   // PiP API (Firefox) or canvas capture don't get the button.
   const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
+  /** Picture in picture open: the page covers its own picture (it plays in the little window). */
+  const [pip, setPip] = useState(false);
+  // Where the camera controls sit, always off the game: the header (wide screens), a strip under it
+  // (narrower), the control bar (full screen, where the header folds away).
+  const wide = useMedia('(min-width: 1280px)');
+  const midUp = useMedia('(min-width: 768px)');
   // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
   const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
   // What the rAF loop checks against: the moments held and how many of them were last shown.
@@ -175,6 +187,8 @@ export default function LivePlayer({
   const [viewers, setViewers] = useState(initial.viewers);
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
+  /** Over with the logout tab open: the card says they logged out. */
+  const [loggedOut, setLoggedOut] = useState(false);
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [delayMs, setDelayMs] = useState(initial.delayMs);
   const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
@@ -278,6 +292,7 @@ export default function LivePlayer({
       if (j.over && !s.over) {
         s.over = true;
         setOver(true);
+        setLoggedOut(endedAtLogout((s.held?.frames ?? []) as unknown[][]));
         // The streamer's own recording of it (shown only to them).
         void clanFetch(`/api/live/${key}`, { cache: 'no-store' })
           .then((r) => (r.ok ? r.json() : null))
@@ -659,6 +674,7 @@ export default function LivePlayer({
     else void root.current?.requestFullscreen().catch(() => undefined);
   };
   const pipVideo = useRef<HTMLVideoElement>(null);
+  const pipCanvas = useRef<HTMLCanvasElement | null>(null);
   const togglePip = async () => {
     const v = pipVideo.current;
     if (!v || !pipOk) return;
@@ -666,12 +682,42 @@ export default function LivePlayer({
       await document.exitPictureInPicture().catch(() => undefined);
       return;
     }
-    const canvas = root.current?.querySelector<HTMLCanvasElement>(`[data-slot="${st.current.active}"] canvas`);
-    if (!canvas) return;
-    v.srcObject = canvas.captureStream(30);
+    if (!captureInto(v, st.current.active)) return;
     await v.play().catch(() => undefined);
     await v.requestPictureInPicture().catch(() => undefined);
   };
+  /** Streams the given slot's canvas into the picture-in-picture video; false if it has none yet. */
+  const captureInto = (v: HTMLVideoElement, slot: number) => {
+    const canvas = root.current?.querySelector<HTMLCanvasElement>(`[data-slot="${slot}"] canvas`);
+    if (!canvas) return false;
+    if (pipCanvas.current === canvas && v.srcObject) return true;
+    pipCanvas.current = canvas;
+    v.srcObject = canvas.captureStream(30);
+    return true;
+  };
+  // The little window shows a capture of the stage's own canvas, so that canvas keeps drawing; the
+  // page covers it while the window is open (one picture on screen, drawn once).
+  useEffect(() => {
+    const v = pipVideo.current;
+    if (!v) return;
+    const enter = () => setPip(true);
+    const leave = () => setPip(false);
+    v.addEventListener('enterpictureinpicture', enter);
+    v.addEventListener('leavepictureinpicture', leave);
+    return () => {
+      v.removeEventListener('enterpictureinpicture', enter);
+      v.removeEventListener('leavepictureinpicture', leave);
+    };
+  }, []);
+  // A new scene swapped in (a teleport): the window follows it rather than freezing on the old one.
+  useEffect(() => {
+    const v = pipVideo.current;
+    if (!pip || !v) return;
+    const id = requestAnimationFrame(() => {
+      if (captureInto(v, active)) void v.play().catch(() => undefined);
+    });
+    return () => cancelAnimationFrame(id);
+  }, [pip, active]);
   const popOut = () => {
     const w = window.open(`/live/${key}/chat`, `anvil-live-chat-${key}`, 'popup,width=380,height=640');
     if (w) setChatOut(true);
@@ -738,16 +784,39 @@ export default function LivePlayer({
   // Stopped: the picture plays out what it holds first.
   const ended = ui.done || (over && !slots[0] && !slots[1]);
   const delay = delayLabel(Math.round(delayMs / 1000));
+  // Ended: the last picture stays under the card, bare (no interface, plugin overlays or mouse).
+  const endedRef = useRef(ended);
+  useEffect(() => {
+    endedRef.current = ended;
+  }, [ended]);
+  const pointerOn = useCallback(() => !endedRef.current, []);
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
-  const cameraBar = <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />;
+  const hasStage = !ended && !!(slots[0] || slots[1]);
+  const camPlace: 'header' | 'strip' | 'footer' | null = !hasStage ? null : full ? (midUp ? 'footer' : 'strip') : wide ? 'header' : 'strip';
+  const cameraControls = (up: boolean) => (
+    <>
+      <CameraBar camera={camera} hasTheirs={hasTheirs} onPick={(c) => pickCamera(c)} />
+      <FollowMenu
+        open={followOpen}
+        setOpen={setFollowOpen}
+        list={follows}
+        up={up}
+        current={camera === 'follow' ? following : null}
+        onPick={(k) => {
+          pickCamera('follow', k);
+          setFollowOpen(false);
+        }}
+      />
+    </>
+  );
 
   return (
     <div ref={root} className="fixed inset-0 z-40 flex flex-col bg-background text-foreground" data-testid="live-player" data-theatre={theatre ? '1' : undefined}>
       {/* Hidden: the stage's picture, streamed in for picture in picture. */}
       <video ref={pipVideo} muted playsInline className="hidden" aria-hidden />
-      <header className={`flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
+      <header className={`relative z-30 flex shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2 ${full ? 'h-0 overflow-hidden border-0' : 'h-11'}`}>
         {onBack ? (
           <button type="button" onClick={onBack} className="inline-flex h-8 items-center gap-1.5 rounded px-2 text-xs text-text-muted hover:bg-white/[0.05] hover:text-foreground" title="What’s on">
             <Icon name="back" size={15} />
@@ -779,6 +848,13 @@ export default function LivePlayer({
         <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold xl:inline" title="Ask for a RuneLite plugin to show in replays and streams">
           Request a plugin
         </ClanLink>
+        {camPlace === 'header' && <span className="ml-auto flex items-center gap-2">{cameraControls(false)}</span>}
+        {theatre && chatOut && (
+          <span className="inline-flex items-center gap-1.5 text-xs text-text-muted max-md:hidden">
+            <Icon name="link" size={13} />
+            Chat is in its own window
+          </span>
+        )}
         {/* The host's badge carries the count. */}
         <span className={`ml-auto text-xs tabular-nums text-text-muted ${host ? 'invisible' : ''}`} data-testid="live-viewers">
           {viewers === 1 ? '1 watching' : `${viewers} watching`}
@@ -793,7 +869,7 @@ export default function LivePlayer({
             </svg>
           </SquareBtn>
           {pipOk && (
-            <SquareBtn label="Picture in picture (P)" onClick={() => void togglePip()} testid="live-pip">
+            <SquareBtn label="Picture in picture (P)" on={pip} onClick={() => void togglePip()} testid="live-pip">
               <svg viewBox="0 0 24 24" width={15} height={15} fill="currentColor" aria-hidden>
                 <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
               </svg>
@@ -808,13 +884,18 @@ export default function LivePlayer({
         </span>
       </header>
       {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
+      {camPlace === 'strip' && (
+        <div className="relative z-30 flex h-11 shrink-0 items-center gap-2 border-b border-card-border bg-brown-dark px-2" data-testid="live-camera-strip">
+          {cameraControls(false)}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="relative min-h-[240px] flex-1 overflow-hidden bg-black" data-testid="live-stage">
             {slots.map((w, i) =>
               w ? (
-                <div key={w.n} data-slot={i} className={`absolute inset-0 ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
+                <div key={w.n} data-slot={i} className={`absolute inset-0 isolate ${i === active ? '' : 'pointer-events-none opacity-0'}`} aria-hidden={i !== active}>
                   {/* The next scene (where they went) is built behind the one playing, a slice at a time, and
                       shares its game data and kept maps (a room come back to is not built again). */}
                   <Replay3DViewer
@@ -827,42 +908,34 @@ export default function LivePlayer({
                     shareKey={`live:${key}`}
                     onScene={i === 0 ? onScene0 : onScene1}
                     hide={hideSet}
+                    hud={!ended}
+                    plugins={!ended}
+                    pointer={pointerOn}
                     cameraKey={false}
                   />
                 </div>
               ) : null,
             )}
-            {!ended && (slots[0] || slots[1]) && (
-              <div className="absolute left-3 top-3 z-10 flex flex-wrap items-start gap-2">
-                {theatre || full ? (
-                  chatOut && (
-                    <span className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/80">
-                      <Icon name="link" size={13} />
-                      Chat is in its own window
-                    </span>
-                  )
-                ) : (
-                  <>
-                    {cameraBar}
-                    <FollowMenu
-                      open={followOpen}
-                      setOpen={setFollowOpen}
-                      list={follows}
-                      current={camera === 'follow' ? following : null}
-                      onPick={(k) => {
-                        pickCamera('follow', k);
-                        setFollowOpen(false);
-                      }}
-                    />
-                  </>
-                )}
+            {pip && !ended && (
+              <div className="absolute inset-0 z-[15] flex flex-col items-center justify-center gap-3 bg-black px-4 text-center" data-testid="live-pip-cover">
+                <svg viewBox="0 0 24 24" width={28} height={28} fill="currentColor" aria-hidden className="text-white/40">
+                  <path d="M3 5h18v14H3zm2 2v10h14V7zm6 4h7v5h-7z" />
+                </svg>
+                <p className="text-sm font-semibold text-white">Playing in picture-in-picture</p>
+                <button
+                  type="button"
+                  onClick={() => void document.exitPictureInPicture().catch(() => undefined)}
+                  className="rounded border border-card-border px-3 py-1.5 text-xs font-semibold text-white/80 hover:border-gold/50 hover:text-gold"
+                >
+                  Bring it back here
+                </button>
               </div>
             )}
-            {toast && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
+            {toast && !ended && <ClipToastCard toast={toast} rsn={initial.rsn} onClose={() => setToast(null)} onChange={setToast} />}
             {help && <LiveShortcuts onClose={() => setHelp(false)} />}
             {ended && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/80 px-4 text-center" data-testid="live-over">
-                <p className="text-sm font-semibold text-white">{initial.rsn}&rsquo;s stream has ended.</p>
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 px-4 text-center" data-testid="live-over">
+                <p className="text-sm font-semibold text-white">{liveEndLine(initial.rsn, loggedOut)}</p>
                 <p className="text-xs text-white/60">Started {started.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}.</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {sessionId != null && (
@@ -876,12 +949,12 @@ export default function LivePlayer({
                 </div>
               </div>
             )}
-            {!ended && ui.reconnecting && !ui.catching && (
+            {!ended && !pip && ui.reconnecting && !ui.catching && (
               <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-reconnecting">
                 Reconnecting…
               </div>
             )}
-            {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
+            {!ended && !pip && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
               <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
                 {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
               </div>
@@ -889,7 +962,7 @@ export default function LivePlayer({
           </main>
 
           {!ended && (slots[0] || slots[1]) && (
-            <footer className="flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
+            <footer className="relative z-20 flex h-12 shrink-0 items-center gap-2.5 border-t border-card-border bg-brown-dark px-3" data-testid="live-controls">
               <button
                 type="button"
                 onClick={togglePlay}
@@ -965,12 +1038,14 @@ export default function LivePlayer({
                 <Icon name="scissors" size={13} />
                 Clip this
               </button>
-              {theatre || full ? (
-                <span className="max-lg:hidden">{cameraBar}</span>
+              {camPlace === 'footer' ? (
+                <span className="flex items-center gap-2">{cameraControls(true)}</span>
               ) : (
-                <span className="max-md:hidden">
-                  <HideChips value={hideChoices} onChange={setHideChoices} />
-                </span>
+                !full && (
+                  <span className="max-md:hidden">
+                    <HideChips value={hideChoices} onChange={setHideChoices} />
+                  </span>
+                )
               )}
             </footer>
           )}
@@ -1027,6 +1102,18 @@ function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: ()
 }
 
 const noSubscribe = () => () => undefined;
+/** A media query's answer, kept current (false on the server). */
+function useMedia(query: string): boolean {
+  const sub = useCallback(
+    (on: () => void) => {
+      const m = window.matchMedia(query);
+      m.addEventListener('change', on);
+      return () => m.removeEventListener('change', on);
+    },
+    [query],
+  );
+  return useSyncExternalStore(sub, () => window.matchMedia(query).matches, () => false);
+}
 const pipSupported = () => !!document.pictureInPictureEnabled && typeof HTMLCanvasElement.prototype.captureStream === 'function';
 
 /** Puts a scene's camera where the preset says: the streamer's own view, orbiting behind someone, or left where it is. */
@@ -1072,7 +1159,7 @@ function BackTen() {
 
 function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheirs: boolean; onPick: (c: LiveCamera) => void }) {
   return (
-    <span className="inline-flex h-8 overflow-hidden rounded-md border border-card-border bg-black/70 text-xs" role="group" aria-label="Camera" data-testid="live-cameras">
+    <span className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-card-border text-xs" role="group" aria-label="Camera" data-testid="live-cameras">
       {LIVE_CAMERAS.map((c, i) => {
         const disabled = c === 'theirs' && !hasTheirs;
         return (
@@ -1083,7 +1170,7 @@ function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheir
             onClick={() => onPick(c)}
             title={`${LIVE_CAMERA_LABELS[c]} (${i + 1})${disabled ? ': this stream recorded no camera' : ''}`}
             aria-pressed={camera === c}
-            className={`px-3 transition-colors disabled:opacity-40 ${i ? 'border-l border-card-border' : ''} ${camera === c ? 'bg-gold/15 text-gold' : 'text-white/75 hover:text-gold'}`}
+            className={`px-2.5 transition-colors sm:px-3 disabled:opacity-40 ${i ? 'border-l border-card-border' : ''} ${camera === c ? 'bg-gold/15 text-gold' : 'text-white/75 hover:text-gold'}`}
           >
             {LIVE_CAMERA_LABELS[c]}
           </button>
@@ -1098,12 +1185,15 @@ function FollowMenu({
   open,
   setOpen,
   list,
+  up = false,
   current,
   onPick,
 }: {
   open: boolean;
   setOpen: (v: boolean) => void;
   list: readonly FollowChoice[];
+  /** Opens upward (from the control bar under the stage). */
+  up?: boolean;
   current: FollowChoice | null;
   onPick: (key: string) => void;
 }) {
@@ -1116,20 +1206,20 @@ function FollowMenu({
   }, [open, setOpen]);
   if (!list.length) return null;
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className="relative min-w-0">
       <button
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        className="inline-flex h-8 items-center gap-2 rounded-md border border-card-border bg-black/70 px-2.5 text-xs text-white/60 hover:border-gold/50"
+        className="inline-flex h-8 max-w-full items-center gap-2 rounded-md border border-card-border px-2.5 text-xs text-white/60 hover:border-gold/50"
         data-testid="live-follow"
       >
         {current ? 'Following' : 'Follow someone'}
-        {current && <span className="font-semibold text-foreground">{current.name}</span>}
+        {current && <span className="min-w-0 truncate font-semibold text-foreground">{current.name}</span>}
         <Icon name="chevronDown" size={13} />
       </button>
       {open && (
-        <div role="menu" className="absolute left-0 top-9 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl" data-testid="live-follow-menu">
+        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-follow-menu">
           <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to follow</p>
           {list.map((c, i) => (
             <button

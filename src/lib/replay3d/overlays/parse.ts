@@ -10,6 +10,7 @@
 
 import { groundItemsSettings, type GroundItemsSettings } from './groundItems';
 import type { RegenMeter } from './regen';
+import { ITEM_STAT_DEFAULTS, type ItemStatSettings } from './itemStats';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 import { imageSrc } from '../imageRefs';
 
@@ -166,6 +167,8 @@ export interface PluginSettings {
   look: RuneLiteLook;
   /** Mouse Tooltips (group "mousehighlight"). */
   mouse: MouseTooltips | null;
+  /** Item Stats (group "itemstat"): consumables' stat changes under the mouse tooltip (itemStats.ts). */
+  itemStats?: ItemStatSettings | null;
   /** Regeneration Meter. */
   regen: RegenMeter | null;
   /** Interact Highlight (group "interacthighlight"). */
@@ -696,6 +699,7 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     monsterHp: monsterHp(m),
     look: runeLiteLook(m),
     mouse: mouseTooltips(m),
+    itemStats: itemStatSettings(m),
     regen: regenMeter(m),
     interact: interactHighlight(m),
     players: playerIndicators(m),
@@ -786,6 +790,21 @@ function mouseTooltips(m: Map<string, string>): MouseTooltips | null {
   if (!m.has('mousehighlight')) return null;
   const g = (k: string) => m.get(`mousehighlight.${k}`);
   return { ui: bool(g('uiTooltip'), true), chatbox: bool(g('chatboxTooltip'), true), spellbook: !bool(g('disableSpellbooktooltip'), false) };
+}
+
+/** Item Stats: the keys the replay follows (RuneLite's defaults for any not stored). */
+function itemStatSettings(m: Map<string, string>): ItemStatSettings | null {
+  if (!m.has('itemstat')) return null;
+  const g = (k: string) => m.get(`itemstat.${k}`);
+  const d = ITEM_STAT_DEFAULTS;
+  const c = d.colours;
+  return {
+    consumable: bool(g('consumableStats'), d.consumable),
+    relative: bool(g('relative'), d.relative),
+    absolute: bool(g('absolute'), d.absolute),
+    theoretical: bool(g('theoretical'), d.theoretical),
+    colours: [colourOr(g('colorWorse'), c[0]), colourOr(g('colorNoChange'), c[1]), colourOr(g('colorBetterCapped'), c[2]), colourOr(g('colorBetterSomecapped'), c[3]), colourOr(g('colorBetterUncapped'), c[4])],
+  };
 }
 
 function interactHighlight(m: Map<string, string>): InteractHighlight | null {
@@ -1006,6 +1025,14 @@ export function awtColour(v: unknown): Argb {
   return m ? argb(255, Math.min(255, +m[1]), Math.min(255, +m[2]), Math.min(255, +m[3])) : WHITE;
 }
 
+/**
+ * An info box image's key: older tapes named it by a Java hash code (a signed int), v2 tapes (Reel) by
+ * the sha256 of its pixels (lower-case hex, the `ibi` reference's own hash).
+ */
+export function isInfoBoxImageKey(k: unknown): k is string {
+  return typeof k === 'string' && (/^-?\d{1,11}$/.test(k) || /^[0-9a-f]{64}$/.test(k));
+}
+
 /** A tick's `ib`: the info boxes shown, at most 30. */
 export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
   if (!Array.isArray(v)) return [];
@@ -1015,7 +1042,7 @@ export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
     if (!Array.isArray(b) || b.length < 4) continue;
     // [name, text, colour, image]; the first recordings also carried a tooltip before the image.
     const image = b[b.length - 1];
-    if (typeof image !== 'string' || !/^-?\d{1,11}$/.test(image)) continue;
+    if (!isInfoBoxImageKey(image)) continue;
     out.push({ name: text(b[0], 80) ?? '', text: typeof b[1] === 'string' ? b[1].slice(0, 40) : '', colour: awtColour(b[2]), image });
   }
   return out;
@@ -1159,7 +1186,7 @@ export function infoBoxImages(frames: readonly (readonly unknown[])[]): Map<stri
     if (!ibi || typeof ibi !== 'object' || Array.isArray(ibi)) continue;
     for (const [k, v] of Object.entries(ibi as Record<string, unknown>)) {
       if (out.size >= MAX_IMAGES) return out;
-      if (out.has(k) || !/^-?\d{1,11}$/.test(k)) continue;
+      if (out.has(k) || !isInfoBoxImageKey(k)) continue;
       const src = imageSrc(v);
       if (src) out.set(k, src);
     }

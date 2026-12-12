@@ -20,8 +20,12 @@ export const IMAGE_MAX_SIDE = 64;
 export const SETTINGS_MAX_BYTES = 512 * 1024;
 /** New shared images one person may add a day (a first recording needs ~200; after that nearly all exist). */
 export const NEW_IMAGES_PER_DAY = 500;
-/** New settings values one person may add a day. */
-export const NEW_SETTINGS_PER_DAY = 50;
+/**
+ * New settings values one person may add a day. Each change to any recorded setting is a new value (a marker
+ * set of new map regions, an Item Charges count going down): a long day's play passes 50 (s13: ~58 in 3 h),
+ * and past the cap the overlays keep the last settings the site holds.
+ */
+export const NEW_SETTINGS_PER_DAY = 250;
 /** How long an ask stands: an upload after it is refused. */
 export const ASSET_WANT_MS = 86_400_000;
 /** Unnamed by any tape this long (a session's 90 days and a week) and the sweep takes it. */

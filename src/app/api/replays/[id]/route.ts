@@ -4,6 +4,7 @@ import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
+import { partyOnly } from '@/lib/replay3d/privacy';
 import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
@@ -30,6 +31,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
   const parsed = parseReplay(replay.data);
   if (!parsed) return notFound();
+  // Party members (older tapes) go as the in-party flag only.
+  partyOnly(parsed.frames as unknown[]);
   return NextResponse.json({ ...parsed, sound: await replaySoundModeOf(replay.userId) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }
 

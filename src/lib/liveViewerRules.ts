@@ -372,6 +372,30 @@ export function nextFollow(list: readonly FollowChoice[], cur: string | null): s
   return list[(i + 1) % list.length].key;
 }
 
+// ── The end of a stream ─────────────────────────────────────────────────────────────────────────
+
+/** The logout tab's index in Reel's `tabs` field (its third entry is the side tab open). */
+const LOGOUT_TAB = 10;
+
+/**
+ * Whether a stream stopped with the logout tab open: the streamer logged out (Reel ends its stream at
+ * the login screen and sends nothing more, no marker). Read from the newest `tabs` the frames carry
+ * (a joined window carries the tab open before it in its first frame). False when none says so (idle
+ * timeout, lost connection, the Stop button): then the card just says the stream ended.
+ */
+export function endedAtLogout(frames: readonly (readonly unknown[])[]): boolean {
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const ui = frames[i]?.[5];
+    if (!ui || typeof ui !== 'object' || Array.isArray(ui)) continue;
+    const tabs = (ui as Record<string, unknown>).tabs;
+    if (Array.isArray(tabs) && typeof tabs[2] === 'number') return tabs[2] === LOGOUT_TAB;
+  }
+  return false;
+}
+
+/** The ended card's line. */
+export const liveEndLine = (rsn: string, loggedOut: boolean): string => (loggedOut ? `${rsn} logged out.` : `${rsn}’s stream has ended.`);
+
 // ── Keys ────────────────────────────────────────────────────────────────────────────────────────
 
 export type LiveKeyAction =
