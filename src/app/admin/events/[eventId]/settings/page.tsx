@@ -5,6 +5,8 @@ import { boardTiles, loadSettings } from './load';
 import {
   AccessSection,
   JoiningSection,
+  PrizesSection,
+  SignupsSection,
   BoardSection,
   ChatSection,
   ElsewhereNote,
@@ -46,7 +48,9 @@ export default async function EventSettingsPage({
     board: <BoardSection s={s} tiles={tiles} />,
     rules: <RulesSection s={s} tiles={tiles} />,
     access: <AccessSection s={s} />,
+    signups: <SignupsSection s={s} />,
     joining: <JoiningSection s={s} />,
+    prizes: <PrizesSection s={s} />,
     chat: <ChatSection s={s} />,
     staff: <StaffSection s={s} />,
     stream: <StreamSection s={s} />,

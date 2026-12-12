@@ -95,7 +95,9 @@ export async function eventStaffTabs(event: ScopedEvent, session: UserPayload | 
   // prize is set), and the Survey under More then. A board's treasurer, with no Overview, always gets
   // Sign-ups and Prizes.
   const hasHome = redirectFor(base, access) === null;
-  const showPrizes = !hasHome || stage === 'wrap' || counts.payoutCount > 0;
+  // "As soon as a prize is set" includes the split per place (Settings, Prizes sets it), not only payout rows.
+  const prizeSet = !!event.placementSplitPct || !!event.placementPrizes;
+  const showPrizes = !hasHome || stage === 'wrap' || counts.payoutCount > 0 || prizeSet;
   const tabs = pick([
     base,
     `${base}/tiles`,
