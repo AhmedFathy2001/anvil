@@ -40,8 +40,12 @@ export function withoutGroups<S extends { side: ReadonlyMap<number, unknown>; ui
   return out;
 }
 
-/** The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here. */
-const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec']);
+/**
+ * The HUD fields a live viewer is sent (each frame's 6th element); any other field is dropped, so a new one stays private until added here.
+ * vb: the varbits Reel reads for the redrawn overlays (reminders, xp drops, raids); pm: party members' synced stats (Party's status
+ * numbers draw only while it holds someone: in a party).
+ */
+const LIVE_FIELDS = new Set(['cv', 'cam', 'inv', 'eq', 'pray', 'orbs', 'tabs', 'lv', 'dl', 'gi', 'mus', 'gfx', 'chat', 'click', 'mv', 'af', 'wf', 'ix', 'snd', 'xp', 'la', 'rp', 'it', 'rl', 'brb', 'ib', 'ibi', 'rf', 'tl', 'pi', 'w', 'sl', 'wo', 'pin', 'side', 'gip', 'tk', 'ic', 'ec', 'vb', 'pm']);
 /** The fields an in-between interface change (`wf`) may carry. */
 const CHANGE_FIELDS = new Set(['cv', 'sl', 'wo', 'pin']);
 const isGroupKey = (k: string) => /^w\d+$/.test(k);

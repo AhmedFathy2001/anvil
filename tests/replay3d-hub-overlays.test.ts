@@ -83,6 +83,9 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
       side: [[12, [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'bank side']]], [149, [1]]],
       chat: [[2, 'Bob', 'secret line']],
       zz: 'a field viewers are not sent',
+      vb: [4702, 1],
+      pm: [['Bob', 50, 99, 40, 99, 100, 0]],
+      tk: 100,
       wf: [[5, { w12: [2], w162: [3], wo: [12, 149], zz: 1 }]],
     }],
   ];
@@ -92,6 +95,8 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
   const d = (frames[0] as unknown[])[5] as Record<string, unknown>;
   assert.deepEqual(d.w12, [], 'closed for viewers');
   assert.deepEqual(d.w149, [1]);
+  assert.deepEqual([d.vb, d.tk], [[4702, 1], 100], 'the varbits and tick the overlays read are kept');
+  assert.ok(Array.isArray(d.pm), 'party members kept: Party status draws only in a party');
   assert.deepEqual(d.wo, [149]);
   assert.deepEqual(d.side, [[149, [1]]]);
   assert.deepEqual(d.wf, [[5, { wo: [149] }]]);

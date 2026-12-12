@@ -255,9 +255,20 @@ test('party status: settings, colours, lines and places', () => {
 
 test("party status: the player's own values carried from the tick they change on", () => {
   const f = (ui: unknown) => [0, 0, [], [], 0, ui, 0];
-  const tl = partyStatusTimeline([f(null), f({ orbs: [89, 89, 91, 99, 100, 100] }), f({}), f({ orbs: [70, 89, 90, 99, 100, 100] })]);
+  const tl = partyStatusTimeline([f({ pm: [['Bob', 50, 99, 40, 99, 100, 0]] }), f({ orbs: [89, 89, 91, 99, 100, 100] }), f({}), f({ orbs: [70, 89, 90, 99, 100, 100] })]);
   assert.equal(tl[0], null);
   assert.equal(tl[1]?.hp, 89);
   assert.equal(tl[2]?.prayer, 91);
   assert.equal(tl[3]?.hp, 70);
+});
+
+test('party status: nothing out of a party (no party members recorded, or none left)', () => {
+  const f = (ui: unknown) => [0, 0, [], [], 0, ui, 0];
+  const orbs = { orbs: [108, 108, 90, 99, 100, 100] };
+  // Reel records pm only while Party is on: an empty list is out of a party, and a tape without pm can't tell.
+  assert.deepEqual(partyStatusTimeline([f({ ...orbs, pm: [] }), f({}), f(orbs)]), [null, null, null]);
+  assert.deepEqual(partyStatusTimeline([f(orbs), f({})]), [null, null]);
+  const left = partyStatusTimeline([f({ ...orbs, pm: [['Bob', 50, 99, 40, 99, 100, 0]] }), f({ pm: [] })]);
+  assert.equal(left[0]?.hp, 108);
+  assert.equal(left[1], null, 'the party left');
 });

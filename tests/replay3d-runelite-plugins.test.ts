@@ -85,6 +85,14 @@ test('newer ground items carry despawn ticks: the timer counts down from when th
   assert.equal(despawnTimer('OFF', t[0][0], 0), null);
   assert.equal(despawnTimer('SECONDS', { id: 1, qty: 1, x: 0, y: 0, plane: 0 }, 0), null, 'older recordings: no timer');
   assert.equal(despawnTimer('SECONDS', t[2][1], 1200)?.colour, 0xff00ff00, 'private: green throughout');
+  // Frames carry epoch ms (Reel's, live or kept): the timer counts in replay ms from the first frame, never epoch.
+  const T = 1797112687000;
+  const epoch = groundEntriesByTick([
+    [T, 0, [], [], [], { tk: 311 }],
+    [T + 600, 0, [], [], [], { gi: [995, 44, 2202, 3257, 0, 511, 411, 0, 1], tk: 312 }],
+  ]);
+  assert.equal(epoch[1][0].despawnMs, 600 + 199 * 600);
+  assert.equal(despawnTimer('SECONDS', epoch[1][0], 600)?.text, ' - 119.4');
   assert.equal(ownershipShown('DROPS', 2), false);
   assert.equal(ownershipShown('DROPS', 1), true);
   assert.equal(ownershipShown('ALL', 2), true);
