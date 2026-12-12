@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
+import { clipsIClipped } from '@/lib/liveClips';
+import { livePath } from '@/lib/liveViewerRules';
 import { myStreams } from '@/lib/replayHome';
 import { mySessions } from '@/lib/replaySession';
 import { myReplays } from '@/lib/replayStudio';
@@ -42,7 +44,7 @@ export default async function ReplaysPage() {
   // Server component: the clock is read once per request.
   // eslint-disable-next-line react-hooks/purity
   const now = Date.now();
-  const [streams, sessions, clips] = await Promise.all([
+  const [streams, sessions, clips, clipped] = await Promise.all([
     myStreams(session.userId, now).catch((e: unknown) => {
       console.error('[replays] streams', e);
       return [];
@@ -53,6 +55,10 @@ export default async function ReplaysPage() {
     }),
     myReplays(session.userId).catch((e: unknown) => {
       console.error('[replays] clips', e);
+      return [];
+    }),
+    clipsIClipped(session.userId).catch((e: unknown) => {
+      console.error('[replays] clipped', e);
       return [];
     }),
   ]);
@@ -89,12 +95,12 @@ export default async function ReplaysPage() {
           <span className="text-sm">
             You are live as <span className="font-semibold">{liveNow.rsn}</span>.
           </span>
-          <ClanLink href={`/live/${liveNow.key}`} className="ml-auto rounded-lg border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20">
+          <ClanLink href={livePath(liveNow)} className="ml-auto rounded-lg border border-gold/50 bg-gold/10 px-3 py-1.5 text-xs font-semibold text-gold hover:bg-gold/20">
             Watch your stream
           </ClanLink>
         </div>
       )}
-      <ReplaysHomeClient streams={streams} sessions={sessions} clips={clips} now={now} />
+      <ReplaysHomeClient streams={streams} sessions={sessions} clips={clips} clipped={clipped} now={now} />
     </div>
   );
 }

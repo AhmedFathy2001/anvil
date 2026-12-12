@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 
 import { verifyUser } from '@/lib/auth';
+import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
+import { rightsFor, streamClipById } from '@/lib/liveClips';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
 
@@ -23,7 +25,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const [session, replay] = await Promise.all([verifyUser(), replayOf(id)]);
   if (!replay) return notFound();
   const mine = session?.userId === replay.userId;
-  if (!mine && !(await publicClipFor(id, session ? { playerId: session.playerId, userId: session.userId } : null))) return notFound();
+  if (!mine && !(await mayLoad(id, session ? { playerId: session.playerId, userId: session.userId } : null))) return notFound();
   // Unpacked here: a hand-set Content-Encoding doesn't survive the proxies in front of the site.
   const parsed = parseReplay(replay.data);
   if (!parsed) return notFound();
@@ -32,4 +34,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 function notFound() {
   return NextResponse.json({ error: 'Not found' }, { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+/**
+ * Anyone else: a clip cut from a live stream by its own rights (lib/liveViewerRules clipRights: the
+ * streamer's mods, the viewer who clipped it, its visibility; by id a link clip stays closed, only its
+ * code opens it), any other clip only when it may be seen (lib/clipFeed publicClipFor).
+ */
+async function mayLoad(id: number, viewer: { playerId: number | null; userId: number } | null): Promise<boolean> {
+  const live = await streamClipById(id);
+  if (live) return (await rightsFor(live, viewer?.userId ?? null, null, viewerIsClanInsider)).watch;
+  return !!(await publicClipFor(id, viewer));
 }

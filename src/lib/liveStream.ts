@@ -158,6 +158,36 @@ export async function streamByKey(key: string): Promise<StreamRow | null> {
   return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
 }
 
+/**
+ * A PUBLIC stream by its streamer's name, the readable address /live/<name> (lib/liveViewerRules
+ * livePath): their character's name (iron-tavi), or the slug of a creator space they own. Only a
+ * public stream answers here, never a clan or link one (those are found by their key alone); the
+ * newest still running or just ended (it may be playing out its delay). Null when none.
+ */
+export async function streamByName(name: string, now = Date.now()): Promise<StreamRow | null> {
+  const rsnKey = name.replace(/-/g, ' ').trim().toLowerCase().replace(/[\s_]+/g, ' ');
+  const [row] = await db
+    .select({ s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned })
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    // clan-scope: global -- a streamer's own public streams, by their name.
+    .where(
+      and(
+        eq(replayStreams.visibility, 'public'),
+        gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS - 10 * 60_000)),
+        or(
+          eq(accounts.rsnNormalized, rsnKey),
+          sql`exists (select 1 from clan_staff o join clans c on c.id = o.clan_id where o.user_id = ${replayStreams.userId} and o.role = 'owner' and c.kind = 'creator' and c.slug = ${name})`,
+        ),
+      ),
+    )
+    .orderBy(desc(replayStreams.startedAt))
+    .limit(1);
+  return row ? { ...row.s, rsn: row.rsn, ownerHidden: row.pBanned || row.uBanned } : null;
+}
+
 /** Whether this viewer may watch the stream (lib/liveStreamRules canWatch); `insider` asked only for a clan stream. */
 export async function mayWatch(s: StreamRow, viewerUserId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<boolean> {
   const access = { visibility: readLiveVisibility(s.visibility), clanId: s.clanId, ownerUserId: s.userId, ownerHidden: s.ownerHidden };

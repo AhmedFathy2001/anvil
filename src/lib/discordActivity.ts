@@ -21,6 +21,7 @@ import { BUTTON_STYLE, COMPONENT_TYPE, type ActionRow } from '@/lib/discordInter
 import { liveNowList } from '@/lib/replayHome';
 import { clansOfPerson } from '@/lib/myClans';
 import { delayLabel } from '@/lib/liveStreamRules';
+import { livePath } from '@/lib/liveViewerRules';
 
 /** What a launch button can open: the home screen, a board, a weekly, or a live stream. */
 export type ActivityScreen = { kind: 'home' } | { kind: 'event'; id: number } | { kind: 'weekly'; id: number } | { kind: 'live'; key: string };
@@ -164,7 +165,7 @@ export async function activityHome(
     .sort((a, b) => Number(b.first) - Number(a.first))
     .map(({ r }) => {
       const delay = delayLabel(Math.round(r.delayMs / 1000));
-      return { key: r.key, rsn: r.rsn, clan: r.clan?.name ?? null, note: r.visibility === 'clan' ? `Clan only, ${delay.toLowerCase()}` : delay, path: `/live/${r.key}` };
+      return { key: r.key, rsn: r.rsn, clan: r.clan?.name ?? null, note: r.visibility === 'clan' ? `Clan only, ${delay.toLowerCase()}` : delay, path: livePath(r) };
     });
   return { here, mine, live };
 }

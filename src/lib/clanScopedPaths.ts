@@ -120,6 +120,9 @@ export const PLATFORM_ROOTS = [
   // A person's own replays (recordings, replay clips, streams) and who is streaming: never a clan's.
   '/replays',
   '/live',
+  // A clip's short address (lib/liveViewerRules clipPath): the streamer's, never a clan's.
+  '/clip/',
+  '/api/clips/code',
   // Release notes (lib/releases): Anvil's, not a clan's.
   '/changelog',
   // Its plain-words companion, personal to the reader (lib/whatsNew), still the platform's.
