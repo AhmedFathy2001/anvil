@@ -20,7 +20,8 @@ const raidAlongside = (now: number) =>
   sql<string | null>`(select rs."raid" from "replay_sessions" rs where rs."account_id" = "replay_streams"."account_id" and rs."end_seq" is null and rs."updated_at" >= ${new Date(now - SESSION_IDLE_MS)} order by rs."started_at" desc limit 1)`;
 /** The streamer is barred from the platform, or the character was erased. */
 const ownerHiddenSql = sql<boolean>`(${players.banned} or ${users.banned} or ${accounts.erasedAt} is not null)`;
-const RUNNING = (now: number) => and(isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)));
+/** Running and listed: staff can take a stream out of the directory (lib/liveStaff hide) while it runs. */
+const RUNNING = (now: number) => and(isNull(replayStreams.endedAt), isNull(replayStreams.hiddenAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)));
 
 export interface LiveNowRow {
   key: string;

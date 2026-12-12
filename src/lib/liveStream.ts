@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
+import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayLiveSuspensions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { liveLowLatencyOn } from '@/lib/clipRules';
@@ -36,6 +36,7 @@ import {
   type LiveToken,
   type LiveVisibility,
 } from '@/lib/liveStreamRules';
+import { suspended, suspendedMessage } from '@/lib/liveModRules';
 
 /**
  * Live streams, the database half (lib/liveStreamRules has the rules). Batches come from the plugin
@@ -104,6 +105,9 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
         .from(replayStreams)
         .where(and(eq(replayStreams.userId, userId), gte(replayStreams.createdAt, new Date(now - 86_400_000))));
       if (n >= LIVE_STREAMS_PER_DAY) return { ok: false as const, status: 429, error: 'Too many streams today' };
+      // Platform staff suspended their live (lib/liveStaff): no new stream until it runs out.
+      const [hold] = await tx.select({ until: replayLiveSuspensions.until }).from(replayLiveSuspensions).where(eq(replayLiveSuspensions.userId, userId)).limit(1);
+      if (suspended(hold, now)) return { ok: false as const, status: 403, error: suspendedMessage(hold!.until) };
       const prefs = await getNotifyPrefs(userId);
       if (!prefs.clips.on) return { ok: false as const, status: 409, error: 'Clips are off' };
       // One stream a character at a time: an older one still open is over.
@@ -473,7 +477,7 @@ export async function liveNow(where: { clanId?: number; accountIds?: number[]; e
     .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
     .innerJoin(players, eq(players.id, accounts.playerId))
     .innerJoin(users, eq(users.id, replayStreams.userId))
-    .where(and(scope, isNull(replayStreams.endedAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)), inArray(replayStreams.visibility, ['public', 'clan'])))
+    .where(and(scope, isNull(replayStreams.endedAt), isNull(replayStreams.hiddenAt), gte(replayStreams.lastSeenAt, new Date(now - LIVE_IDLE_MS)), inArray(replayStreams.visibility, ['public', 'clan'])))
     .orderBy(desc(replayStreams.startedAt))
     .limit(limit * 2);
   return rows

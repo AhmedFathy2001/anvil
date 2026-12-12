@@ -3,13 +3,14 @@
 import { useState } from 'react';
 
 import ClanLink from '@/components/ClanLink';
+import { useDialog } from '@/components/Confirm';
 import CopyLinkButton from '@/components/CopyLinkButton';
 import NumberInput from '@/components/NumberInput';
 import Select from '@/components/Select';
 import { Icon } from '@/components/studio/icons';
 import { clanFetch } from '@/lib/clanFetch';
 import {
-  END_LIVE_HINT,
+  END_LIVE_CONFIRM,
   HOST_DELAY_MAX_S,
   HOST_DELAY_PRESETS,
   VOICE_DELAY_NOTE,
@@ -162,19 +163,9 @@ export default function LiveHostBar({
         )}
         <CopyLinkButton path={host.path} label="Copy link" className="inline-flex h-8 items-center rounded-md border border-card-border px-2.5 text-xs text-white/80 hover:border-gold/50 hover:text-gold" />
         {owner && <VoiceControl kinds={voice} />}
-        {owner && (
-          <span title={END_LIVE_HINT} className="inline-flex" data-testid="live-host-end">
-            <button type="button" disabled aria-describedby="live-host-end-hint" className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-md border border-accent-red/30 px-2.5 text-xs text-accent-red/60">
-              <Icon name="stop" size={12} />
-              End live
-            </button>
-            <span id="live-host-end-hint" className="sr-only">
-              {END_LIVE_HINT}
-            </span>
-          </span>
-        )}
+        {owner && <EndLive streamKey={streamKey} disabled={!canChange} onEnded={() => setHost((h) => ({ ...h, live: false }))} />}
         <p className="ml-auto text-xs text-text-muted" data-testid="live-host-note">
-          {owner ? selfViewNote(host.delayS) : 'You’re a mod here. Open a chat line’s Options to remove it, time someone out or ban them.'}
+          {owner ? selfViewNote(host.delayS) : 'You’re a mod here. Use a chat line’s Options, or the Moderation tab beside the chat.'}
         </p>
       </div>
       {owner && (msg || locked.length > 0) && (
@@ -207,6 +198,36 @@ function VoiceControl({ kinds }: { kinds: readonly LiveVoiceKind[] }) {
         <Icon name="mic" size={13} />
         {on.length ? 'Voice' : 'Add voice'}
       </ClanLink>
+    </span>
+  );
+}
+
+/** End live, with a confirm: the stream ends on Anvil now and the streamer's Reel is told to stop (POST /api/live/:key/end). */
+function EndLive({ streamKey, disabled, onEnded }: { streamKey: string; disabled: boolean; onEnded: () => void }) {
+  const { confirm } = useDialog();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const end = async () => {
+    if (!(await confirm({ title: 'End your live stream?', body: END_LIVE_CONFIRM, confirmLabel: 'End live', tone: 'danger' }))) return;
+    setBusy(true);
+    setErr(null);
+    const r = await clanFetch(`/api/live/${streamKey}/end`, { method: 'POST' }).catch(() => null);
+    setBusy(false);
+    if (!r?.ok) setErr(((await r?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Could not reach Anvil.');
+    else onEnded();
+  };
+  return (
+    <span className="inline-flex items-center gap-2" data-testid="live-host-end">
+      <button
+        type="button"
+        onClick={() => void end()}
+        disabled={disabled || busy}
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border border-accent-red/50 px-2.5 text-xs font-semibold text-accent-red hover:bg-accent-red/10 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Icon name="stop" size={12} />
+        {busy ? 'Ending…' : 'End live'}
+      </button>
+      {err && <span className="text-[11px] text-accent-red">{err}</span>}
     </span>
   );
 }
