@@ -20,12 +20,14 @@ export default async function EventSettingsLayout({ children, params }: { childr
   const clan = await requireClan();
   const kind = settingsKindFor(clan, event);
   return (
-    <div className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
+    <div data-settings-root className="lg:grid lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-10">
       <SettingsTabsProvider first={tabsFor(kind)[0]?.key ?? 'event'}>
         <SettingsNav eventId={id} kind={kind} tabs={tabsFor(kind)} />
         {/* One save bar for every section (SaveBar): panels register their unsaved edits with it. */}
         <SaveBarProvider>
-          <div className="min-w-0 space-y-10">{children}</div>
+          {/* A screen tall at least: switching to a short section never shortens the page under the
+              reader, so the browser has no reason to pull the scroll position (SettingsTabs). */}
+          <div className="min-w-0 space-y-10 min-h-[calc(100dvh-1.5rem)]">{children}</div>
         </SaveBarProvider>
       </SettingsTabsProvider>
     </div>

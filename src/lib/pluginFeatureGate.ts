@@ -100,3 +100,9 @@ export const COMING_SOON_NOTE = 'Coming soon: this needs the next Anvil plugin u
 /** The plugin panel row's short line (the row's `take`), text only. */
 export const COMING_SOON_PANEL_LINE = 'Coming soon: needs the next plugin update';
 export const COMING_SOON_EDITOR_NOTE = 'Coming soon: this needs the next Anvil plugin update. It can be set up now, but it won’t count until players have it.';
+
+/** A "How it's won" start (lib/competeEditor TEMPLATES) that sets something the released plugin can't count. */
+export function templateComingSoon(t: { measure?: string | null; scoring?: ScoreRule | null; gear?: GearRules | null }, released: string = RELEASED_PLUGIN): boolean {
+  if (!nextPluginPending(released)) return false;
+  return measureComingSoon(t.measure, t.scoring ?? null, released) || !!normalizeGearRules(t.gear ?? null);
+}

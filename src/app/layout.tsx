@@ -358,10 +358,11 @@ export default async function RootLayout({
               friends={friendsRail}
               liveCount={railLive}
             />
-            {/* The CONTENT COLUMN: page and footer together, beside the rail. A page that marks itself
-                data-wide-page (the tile editor) gets a wider column on big screens. */}
+            {/* The CONTENT COLUMN: page and footer together, beside the rail. One width for every page
+                (the tile editor used to widen itself, which made it the odd one out among the
+                event's tabs). */}
             <div className="flex min-w-0 flex-1 flex-col">
-              <main className={`w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${clan ? 'mx-auto max-w-7xl has-[[data-wide-page]]:max-w-[1720px]' : ''}`}>
+              <main className={`w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${clan ? 'mx-auto max-w-7xl' : ''}`}>
                 {/* Shown once, on the page someone lands on after deleting their account. */}
                 <AccountDeletedNotice />
                 {clanReadable ? (

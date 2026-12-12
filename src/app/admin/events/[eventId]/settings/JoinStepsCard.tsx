@@ -7,7 +7,7 @@ import { joinSentence, joinSteps, type JoinFlowEvent } from '@/lib/joinFlow';
  */
 export default function JoinStepsCard({ eventId, event }: { eventId: number; event: JoinFlowEvent }) {
   const steps = joinSteps(event);
-  const here = `/admin/events/${eventId}/settings/joining`;
+  const here = `/admin/events/${eventId}/settings`;
   const anchor: Record<string, string> = { join: `${here}#who-gets-added`, ok: `${here}#straight-in`, pay: `${here}#fee`, team: `${here}#placement`, play: `/admin/events/${eventId}/settings#schedule` };
   return (
     <section id="join-steps" className="scroll-mt-28 rounded-xl border border-card-border bg-card-bg p-5">

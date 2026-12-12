@@ -12,8 +12,8 @@ const clan = { creator: false, streams: false };
 const streamingClan = { creator: false, streams: true };
 
 test('a space and a clan get their own tab sets', () => {
-  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Board & play', 'Viewers', 'Joining & teams', 'Rules', 'Chat', 'Stream', 'More']);
-  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Joining & teams', 'Rules', 'Chat', 'Staff', 'More']);
+  assert.deepEqual(tabsFor(space).map((t) => t.label), ['Event', 'Board & play', 'Viewers', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Stream', 'More']);
+  assert.deepEqual(tabsFor(clan).map((t) => t.label), ['Event', 'Board & play', 'Entry & co-hosts', 'Sign-ups', 'Teams', 'Prizes', 'Rules', 'Chat', 'Staff', 'More']);
   assert.ok(tabsFor(streamingClan).some((t) => t.key === 'stream'), 'a streaming clan gets the Stream tab');
 });
 
@@ -26,11 +26,18 @@ test('every tab says in one line what is in it', () => {
   }
 });
 
-test('the whole way in sits on one section: form, OK, fee, teams, characters', () => {
-  for (const q of ['entry fee', 'approve', 'draft', 'alts', 'keep adding']) {
+test('sign-ups, teams and prizes each have a section named for what people look for', () => {
+  for (const q of ['entry fee', 'approve', 'keep adding', 'sign-up dates', 'signup deadline', 'sign-up form']) {
     const [top] = searchSettings(q, 7, clan);
-    assert.equal(top.where, 'Joining & teams', q);
+    assert.equal(top.where, 'Sign-ups', q);
   }
+  for (const q of ['draft', 'alts']) assert.equal(searchSettings(q, 7, clan)[0].where, 'Teams', q);
+  for (const kind of [clan, space]) {
+    const [prizes] = searchSettings('prizes', 7, kind);
+    assert.equal(prizes.href, '/admin/events/7/settings#prizes');
+    assert.equal(prizes.where, 'Prizes');
+  }
+  assert.equal(searchSettings('sign-up dates', 7, clan)[0].href, '/admin/events/7/settings#signup-dates');
 });
 
 test('tab links', () => {

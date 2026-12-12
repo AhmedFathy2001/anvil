@@ -508,8 +508,8 @@ export default function SettingsClient({ event, tiles, section, tierBands }: Pro
           <>
             When it starts and ends, in your timezone. Sign-up open and deadline dates, the payment deadline and the
             captains deadline are under{' '}
-            <ClanLink href={`/admin/events/${event.id}/settings#tab-joining`} className="text-gold hover:underline underline-offset-2">
-              Joining &amp; teams
+            <ClanLink href={`/admin/events/${event.id}/settings#signup-dates`} className="text-gold hover:underline underline-offset-2">
+              Sign-ups
             </ClanLink>
             .
           </>

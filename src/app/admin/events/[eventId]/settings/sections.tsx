@@ -32,6 +32,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { eventSignups, surveyQuestions } from '@/db/schema';
 import { toQuestionView } from '@/lib/survey';
+import { getEventPrizePool, parsePlacementSplit, placementAmounts } from '@/lib/payouts';
 import SignupFieldsCard from '../SignupFieldsCard';
 import SurveyClient from '../survey/SurveyClient';
 import { placementOf } from '@/lib/teamPlacement';
@@ -152,16 +153,20 @@ export async function AccessSection({ s }: { s: Loaded }) {
   );
 }
 
+/** Weekly competitions enter the roster as it stands: no sign-ups, no teams, no prize split here. */
+function isWeekly(event: Loaded['event']): boolean {
+  return ['sotw', 'botw', 'eff'].includes(event.format ?? '');
+}
+
 /**
- * Joining & teams: the one way from signing up to playing on a team (lib/joinFlow), in the order a
- * player goes through it. The form and the staff OK, the fee, how teams are made, and how many
- * characters each person brings. These sat on the Sign-ups page, the Teams page and Entry.
+ * Sign-ups: how people ask to play, in the order a player goes through it. When the form opens and
+ * closes, what it asks, whether staff OK each one, and the fee. These were the top half of one
+ * "Joining & teams" section, where hosts could not find the dates.
  */
-export async function JoiningSection({ s }: { s: Loaded }) {
+export async function SignupsSection({ s }: { s: Loaded }) {
   const { id, event, kind } = s;
-  // Weekly competitions enter the roster as it stands: no sign-ups, no teams.
-  if (['sotw', 'botw', 'eff'].includes(event.format ?? '')) {
-    return <p className="text-sm text-text-muted">Weekly competitions enter your roster as it stands, so there is no joining to set up.</p>;
+  if (isWeekly(event)) {
+    return <p className="text-sm text-text-muted">Weekly competitions enter your roster as it stands, so there are no sign-ups to set up.</p>;
   }
   const started = eventHasStarted(event) || !!event.forceEndedAt;
   const waiting = await db
@@ -199,19 +204,24 @@ export async function JoiningSection({ s }: { s: Loaded }) {
         placement={solo || eventAxes(event).competitors === 'individuals' ? 'individual' : 'draft_pool'}
         started={started}
       />
+      {/* The panel carries #signup-dates; with sign-ups off, this note does, so the search still lands. */}
+      {event.signupsEnabled !== false ? (
+        <SignupDatesPanel
+          eventId={id}
+          initial={{ signupOpensAt: event.signupOpensAt, signupDeadline: event.signupDeadline, captainSelectionDeadline: event.captainSelectionDeadline }}
+          drafts={placement === 'draft'}
+        />
+      ) : (
+        <SettingsCard id="signup-dates" title="Sign-up dates" description="When the form opens and closes.">
+          <p className="text-sm text-text-muted">Sign-ups are off on this board, so there are no dates to set. Turn the sign-up form on above to set them.</p>
+        </SettingsCard>
+      )}
       {/* What the form asks, and this board's own questions (they were on the Sign-ups page). */}
       {s.isAdmin && (
         <div id="signup-form" className="scroll-mt-28 space-y-6 rounded-xl">
           <SignupFieldsCard eventId={id} />
           <SurveyClient eventId={id} stage="signup" ended={false} initialQuestions={signupQuestions} responseCount={0} templates={[]} />
         </div>
-      )}
-      {event.signupsEnabled !== false && (
-        <SignupDatesPanel
-          eventId={id}
-          initial={{ signupOpensAt: event.signupOpensAt, signupDeadline: event.signupDeadline, captainSelectionDeadline: event.captainSelectionDeadline }}
-          drafts={placement === 'draft'}
-        />
       )}
       <EntryFeePanel
         eventId={id}
@@ -221,6 +231,21 @@ export async function JoiningSection({ s }: { s: Loaded }) {
         initialPaymentDeadline={event.paymentDeadline}
         creator={kind.creator}
       />
+    </>
+  );
+}
+
+/** Teams: how players are put on teams, and how many characters each person brings. */
+export async function JoiningSection({ s }: { s: Loaded }) {
+  const { id, event } = s;
+  if (isWeekly(event)) {
+    return <p className="text-sm text-text-muted">Weekly competitions enter your roster as it stands, so there are no teams to set up.</p>;
+  }
+  const started = eventHasStarted(event) || !!event.forceEndedAt;
+  const placement = placementOf(event);
+  const solo = placement === 'solo' || event.format === 'individual';
+  return (
+    <>
       <TeamsMadePanel
         eventId={id}
         initial={{ placement, teamCount: event.teamCount, teamCap: event.teamCap, teamChoice: parseEventRules(event.rules).teamChoice }}
@@ -244,6 +269,80 @@ export async function JoiningSection({ s }: { s: Loaded }) {
       </div>
     </>
   );
+}
+
+/**
+ * Prizes: what is set now, and the one place to change it. The split per place is edited on the
+ * event's Prizes page (with the pool, the coffer and paying the winners); a second editor here would
+ * be two places to keep in step, so this says what is set and opens it.
+ */
+export async function PrizesSection({ s }: { s: Loaded }) {
+  const { id, event } = s;
+  if (isWeekly(event)) {
+    return <p className="text-sm text-text-muted">A weekly competition&rsquo;s prizes are set on its own page.</p>;
+  }
+  const pool = await getEventPrizePool(id);
+  const amounts = placementAmounts(event, pool.total);
+  const shares = parsePlacementSplit(event.placementSplitPct);
+  const btn = 'inline-flex min-h-11 items-center rounded-lg bg-gold px-4 text-sm font-semibold text-brown-dark hover:bg-gold-light';
+  return (
+    <>
+      <SettingsCard
+        id="prizes"
+        title="What each place wins"
+        description={
+          shares.length > 0
+            ? 'A share of the prize pool for each place, so prizes grow as more people pay to enter.'
+            : 'Set a prize for each place: a share of the pool, or a fixed amount of gp.'
+        }
+      >
+        {amounts.length > 0 ? (
+          <ol className="mb-4 space-y-1 text-sm">
+            {amounts.map((gp, i) => (
+              <li key={i} className="flex justify-between gap-4">
+                <span>{ordinalPlace(i + 1)}</span>
+                <span className="font-semibold text-gold">
+                  {gp.toLocaleString()} gp{shares[i] != null ? <span className="font-normal text-text-muted"> ({shares[i]}% of the pool)</span> : null}
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mb-4 text-sm text-text-muted">No prizes set yet. Players see the prizes on the event page once you set them.</p>
+        )}
+        <ClanLink href={`/admin/events/${id}/payouts`} className={btn}>
+          {amounts.length > 0 ? 'Change the prizes' : 'Set the prizes'}
+        </ClanLink>
+      </SettingsCard>
+      <SettingsCard
+        id="prize-pool"
+        title="The prize pool"
+        description="What the prizes are paid from: entry fees that are in, gp you add, and the clan coffer."
+      >
+        <p className="text-sm">
+          <span className="font-semibold text-gold">{pool.total.toLocaleString()} gp</span> so far
+          {pool.added > 0 ? `, with ${pool.added.toLocaleString()} gp added by you` : ''}
+          {pool.cofferFunded > 0 ? ` and ${pool.cofferFunded.toLocaleString()} gp from the coffer` : ''}.
+        </p>
+        <p className="mt-2 text-[13px] text-text-muted">
+          The entry fee and gp you add are under{' '}
+          <ClanLink href={`/admin/events/${id}/settings#fee`} className="text-gold hover:underline underline-offset-2">
+            Sign-ups, Entry fee
+          </ClanLink>
+          . Paying the winners is on the{' '}
+          <ClanLink href={`/admin/events/${id}/payouts`} className="text-gold hover:underline underline-offset-2">
+            Prizes page
+          </ClanLink>
+          .
+        </p>
+      </SettingsCard>
+    </>
+  );
+}
+
+function ordinalPlace(n: number): string {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? 'th' : n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th';
+  return `${n}${tail} place`;
 }
 
 /** The board's event chat, team-chat privacy, pausing it and the in-game drops feed. */
@@ -322,8 +421,8 @@ export function ElsewhereNote({ id, creator }: { id: number; creator: boolean })
   );
   return (
     <p className="mt-10 border-t border-card-border pt-4 text-[13px] text-text-muted">
-      Also for this event: {link(`/admin/events/${id}/discord`, 'Discord posts')}, {link(`/admin/events/${id}/payouts`, 'Prizes')} and{' '}
-      {link(`/admin/events/${id}/signups`, 'Sign-ups and fees')}. For every event in the {creator ? 'space' : 'clan'}: {link('/admin/rules', 'Rules & scoring')}
+      Also for this event: {link(`/admin/events/${id}/discord`, 'Discord posts')}, {link(`/admin/events/${id}/payouts`, 'paying the winners')} and{' '}
+      {link(`/admin/events/${id}/signups`, 'sign-up answers and fee proof')}. For every event in the {creator ? 'space' : 'clan'}: {link('/admin/rules', 'Rules & scoring')}
       {!creator && <>, and {link('/admin/integrations#discord-event-posts', 'default event posts')}</>}.
     </p>
   );

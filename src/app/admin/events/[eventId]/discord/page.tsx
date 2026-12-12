@@ -30,15 +30,30 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
     db.select({ id: eventCohosts.id }).from(eventCohosts).where(and(eq(eventCohosts.eventId, id), eq(eventCohosts.status, 'accepted'))),
   ]);
 
-  return (
-    <div className="space-y-8">
-      {/* Ids are the settings search's anchors (lib/adminSettingsIndex). */}
+  // The page leads with the few answers most hosts need (EventDiscordClient); everything else Anvil
+  // does in Discord for this event sits in its one Advanced fold, unchanged.
+  const advanced = (
+    <>
+      {/* Ids are the settings search's anchors (lib/adminSettingsIndex); HashReveal opens the fold. */}
       <div id="event-discord-now" className="scroll-mt-24">
         <EventDiscordInventory eventId={id} />
       </div>
       {/* A creator space never co-hosts (lib/coHost coHostKindRefusal): no co-host posts, no joint server. */}
+      {!creator && (
+        <div id="event-discord-server" className="scroll-mt-24">
+          <EventDiscordServerPanel eventId={id} />
+        </div>
+      )}
+      <div id="event-discord-extra" className="scroll-mt-24">
+        <EventWebhooksPanel eventId={id} teams={eventTeams} />
+      </div>
+    </>
+  );
+
+  return (
+    <div className="space-y-8">
       <div id="event-discord-posts" className="scroll-mt-24">
-        <EventDiscordClient eventId={id} hasCohosts={!creator && cohosts.length > 0} />
+        <EventDiscordClient eventId={id} hasCohosts={!creator && cohosts.length > 0} advanced={advanced} />
       </div>
       {/* The event chat and drops feed moved to Settings › Chat; old #event-chat links land here. */}
       <p id="event-chat" className="scroll-mt-24 text-sm text-text-muted">
@@ -48,14 +63,6 @@ export default async function EventDiscordPage({ params }: { params: Promise<{ e
         </ClanLink>
         .
       </p>
-      {!creator && (
-        <div id="event-discord-server" className="scroll-mt-24">
-          <EventDiscordServerPanel eventId={id} />
-        </div>
-      )}
-      <div id="event-discord-extra" className="scroll-mt-24">
-        <EventWebhooksPanel eventId={id} teams={eventTeams} />
-      </div>
     </div>
   );
 }

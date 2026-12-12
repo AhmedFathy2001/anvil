@@ -1,4 +1,3 @@
-import { placementOf } from '@/lib/teamPlacement';
 import { isGoalsHost } from '@/lib/goalBoardRules';
 import { redirect } from 'next/navigation';
 import { getClanFeatures } from '@/lib/clanFeatures';
@@ -8,12 +7,8 @@ import { isEventEditor, isEventTreasurer } from '@/lib/eventEditors';
 import EventTabNav from './EventTabNav';
 import EventTitle from './EventTitle';
 import EventLockBanner from './EventLockBanner';
-import EventGuide from './EventGuide';
 import { isEventOver, eventEditLocked } from '@/lib/eventLock';
 import { eventStage } from '@/lib/eventStage';
-import { runEventFlow } from '@/lib/guidedFlows/runEvent';
-import { flaggedProofCount } from '@/lib/flaggedProofs';
-import { eventAxes } from '@/lib/eventAxes';
 import { getStageCounts } from '@/lib/eventStageCounts';
 import { eventRailGroups } from '@/lib/eventRail';
 import { authoringModel } from '@/lib/tileAuthoring';
@@ -90,34 +85,6 @@ export default async function EventLayout({
   const stageCounts = await getStageCounts(id);
   // What this board calls its entries, so the lifecycle step and the tab agree with the page.
   const { NounPlural, noun, nounPlural } = authoringModel(event);
-  // The guide strip: the event's whole job as steps, with the next one open. Built from the same
-  // counts and the same next-step function as the rest of this workspace (lib/guidedFlows/runEvent).
-  // A friends event is a smaller job (one invite link, no sign-ups or prizes) and keeps its own card.
-  const showGuide = !isEditor && !isBoardTreasurer && !friendsToken;
-  const guideFacts = showGuide
-    ? {
-        eventId: id,
-        stage: eventStage(event),
-        noun: { one: noun, many: nounPlural },
-        startDate: event.startDate ?? null,
-        endDate: event.endDate ?? null,
-        tileCount: stageCounts.tileCount,
-        expectedTiles: stageCounts.expectedTiles,
-        teamCount: stageCounts.teamCount,
-        assignedPlayers: stageCounts.assignedPlayers,
-        signupCount: stageCounts.signupCount,
-        pendingSignups: stageCounts.pendingSignups,
-        flaggedProofs: await flaggedProofCount(id),
-        payoutCount: stageCounts.payoutCount,
-        unpaidPayouts: stageCounts.unpaidPayouts,
-        blockers: stageCounts.blockers,
-        individual: eventAxes(event).competitors === 'individuals',
-        placement: placementOf(event),
-        race: isTileRaceFormat(event.format),
-        usesSignups: event.signupsEnabled !== false,
-      }
-    : null;
-  const guide = guideFacts ? runEventFlow(guideFacts) : null;
   // The strip as the Teams page draws it (a layout cannot know which tab is open; the client picks).
   const tileCount = { c: stageCounts.tileCount };
   const teamCount = { c: stageCounts.teamCount };
@@ -170,7 +137,7 @@ export default async function EventLayout({
   ]);
 
   return (
-    <div className="lg:flex lg:gap-6">
+    <div data-stable-scroll className="lg:flex lg:gap-6">
       {!staffTabs && (
         <AdminSidebar
           scope="event"
@@ -245,10 +212,8 @@ export default async function EventLayout({
 
       {staffTabs && <EventTabs eventId={id} active="staff" tabs={playerTabs} hasRules staff={staffTabs} />}
 
-      {/* The event's own rail carries navigation; this strip answers the other question: where the
-          event is in its life, and the one thing that moves it forward. On every tab, so the next
-          step is the same wherever the admin is working. */}
-      {guide && <EventGuide view={guide} eventId={id} />}
+      {/* The next step ("Run an event") is the top of the event home's own checklist (OverviewClient),
+          not a strip here: on the home page it stacked over a second card of checks. */}
       {!staffTabs && isEditor && <EventTabNav eventId={id} tilesOnly taskNounPlural={NounPlural} />}
       {!staffTabs && isBoardTreasurer && <EventTabNav eventId={id} moneyOnly taskNounPlural={NounPlural} />}
 

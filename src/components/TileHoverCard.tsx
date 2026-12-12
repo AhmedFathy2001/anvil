@@ -113,6 +113,7 @@ function CardBody({ id, view, rect }: { id: string; view: TileHoverView; rect: {
           ))}
         </ul>
       )}
+      {view.win && <p className="mt-0.5 text-gold/90">{view.win}</p>}
       {view.points && <p className="mt-0.5 text-text-muted">{view.points}</p>}
       {view.who && <p className="mt-0.5 text-text-muted">{view.who}</p>}
     </div>

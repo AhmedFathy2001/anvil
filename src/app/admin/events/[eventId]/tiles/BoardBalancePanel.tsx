@@ -4,7 +4,8 @@ import { useMemo, useState } from 'react';
 import type { Tile } from '@/lib/types';
 import type { TierBand } from '@/lib/tileFilter';
 import { analyzeBoard, type BalanceLevel, type BalanceCheck } from '@/lib/boardBalance';
-import CollapsibleSection from '@/components/CollapsibleSection';
+import SideDrawer from './SideDrawer';
+import { HEADER_BTN, HEADER_BTN_WARN } from './headerButtons';
 import EffortTable from './EffortTable';
 import ClanLink from '@/components/ClanLink';
 
@@ -40,6 +41,7 @@ export default function BoardBalancePanel({
   pointsMode,
   tierBands,
   onApplyAllPoints,
+  locked = false,
 }: {
   eventId: number;
   tiles: Tile[];
@@ -51,7 +53,10 @@ export default function BoardBalancePanel({
     changes: Array<{ tileId: number; points: number }>,
     revision: string,
   ) => Promise<boolean>;
+  /** A finished, locked board: the read stays, its "apply" buttons go inert. */
+  locked?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
   const structural = useMemo(() => analyzeBoard(tiles, { pointsMode, tierBands }), [tiles, pointsMode, tierBands]);
   const [effortChecks, setEffortChecks] = useState<BalanceCheck[]>([]);
   const report = useMemo(() => {
@@ -66,16 +71,24 @@ export default function BoardBalancePanel({
   if (report.tileCount === 0) return null;
 
   const warns = report.checks.filter((c) => c.level === 'warn').length;
-  const summary =
-    warns > 0
-      ? `${warns} warning${warns === 1 ? '' : 's'}, ${Math.round(report.luckShare * 100)}% drop RNG`
-      : `No warnings, ${Math.round(report.luckShare * 100)}% drop RNG`;
+  const rng = `${Math.round(report.luckShare * 100)}% of the board is drop luck`;
 
-  // Collapsed by default: the summary line already says how many warnings there are, and
-  // auto-expanding six of them pushed the actual tiles below the fold.
+  // A chip in the page header, not a section under the board: the count is the part worth seeing at
+  // a glance, the full read opens in a drawer. Its content stays mounted (SideDrawer) so the effort
+  // checks keep the count honest while it is closed.
   return (
-    <CollapsibleSection title="Board balance" summary={summary} defaultOpen={false}>
-      <div className="px-5 pb-5 space-y-4">
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title={rng}
+        className={warns > 0 ? HEADER_BTN_WARN : HEADER_BTN}
+      >
+        Board balance: {warns > 0 ? `${warns} warning${warns === 1 ? '' : 's'}` : 'fine'}
+      </button>
+      <SideDrawer open={open} onClose={() => setOpen(false)} title="Board balance" subtitle={`${warns > 0 ? `${warns} warning${warns === 1 ? '' : 's'}` : 'No warnings'}. ${rng}.`}>
+      <fieldset disabled={locked} className="block min-w-0 border-0 p-0 m-0">
+      <div className="space-y-4">
         {/* WHERE THE NUMBERS COME FROM. Every judgement below is measured against the clan's effort
             model, which lived four clicks away — Clan → Settings → Board — with nothing on this
             panel saying so. Somebody who disagrees with a verdict here is exactly the person who
@@ -160,6 +173,8 @@ export default function BoardBalancePanel({
           Multi-tag tiles count toward each of their tags; optional tiles are excluded everywhere.
         </p>
       </div>
-    </CollapsibleSection>
+      </fieldset>
+      </SideDrawer>
+    </>
   );
 }
