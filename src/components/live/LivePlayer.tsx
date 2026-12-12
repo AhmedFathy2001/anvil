@@ -181,6 +181,8 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
   // (narrower), the control bar (full screen, where the header folds away).
   const wide = useMedia('(min-width: 1280px)');
   const midUp = useMedia('(min-width: 768px)');
+  // Phones: Follow, Share and sound move under the picture (one copy at a time, so sound has one owner).
+  const phone = useMedia('(max-width: 639px)');
   // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
   const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
   // What the rAF loop checks against: the moments held and how many of them were last shown.
@@ -838,7 +840,7 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </ClanLink>
         )}
         <LiveAvatar name={initial.rsn} avatar={who?.avatar} rankIcon={who?.rankIcon} size={34} className="max-sm:hidden" />
-        <div className="min-w-0">
+        <div className="min-w-0 max-sm:flex-1">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="min-w-0 truncate text-[15px] font-semibold leading-tight">{initial.rsn}</h1>
             {!ended && live ? (
@@ -855,18 +857,14 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </div>
           <p className="flex min-w-0 items-center gap-1.5 truncate text-xs leading-tight text-text-muted">
             {who?.clan && (
-              <ClanLink href={`/c/${who.clan.slug}`} className="truncate hover:text-gold" title={`${who.clan.name} on Anvil`}>
+              <ClanLink href={`/c/${who.clan.slug}`} className="shrink-0 hover:text-gold" title={`${who.clan.name} on Anvil`}>
                 {who.clan.name}
+                <span className="max-sm:hidden">,</span>
               </ClanLink>
             )}
-            <span className="shrink-0 max-sm:hidden" data-testid="live-delay">
-              {who?.clan ? `, ${delay.toLowerCase()}` : delay}
+            <span className="truncate max-sm:hidden" data-testid="live-delay">
+              {[who?.clan ? delay.toLowerCase() : delay, host || ended ? null : viewers === 1 ? '1 watching' : `${viewers} watching`].filter(Boolean).join(', ')}
             </span>
-            {!host && (
-              <span className="shrink-0 tabular-nums" data-testid="live-viewers">
-                , {viewers === 1 ? '1 watching' : `${viewers} watching`}
-              </span>
-            )}
           </p>
         </div>
         {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
@@ -878,9 +876,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
-          <ShareButton path={host?.path ?? sharePath} />
-          <SoundControls heardDefault={ownerHeard} />
+          {phone ? null : (
+            <>
+              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact={!midUp} />}
+              <ShareButton path={host?.path ?? sharePath} />
+              <SoundControls heardDefault={ownerHeard} />
+            </>
+          )}
           <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
           <span aria-hidden className="mx-0.5 h-5 w-px bg-card-border max-sm:hidden" />
           <span className="flex items-center gap-1.5 max-sm:hidden">
@@ -1070,6 +1072,13 @@ function StreamPlayer({ initial, onBack, signedIn = false, clipCount: initialCli
                 </span>
               </div>
             </footer>
+          )}
+          {phone && !full && (
+            <div className="flex shrink-0 items-center gap-2 border-t border-card-border bg-brown-dark px-3 py-2" data-testid="live-phone-actions">
+              {who && !who.own && <LiveFollowButton target={{ key }} initial={who.follow} signedIn={signedIn} compact />}
+              <ShareButton path={host?.path ?? sharePath} />
+              <SoundControls heardDefault={ownerHeard} align="left" className="ml-auto" />
+            </div>
           )}
         </div>
         {showRail && (
