@@ -15,7 +15,7 @@ import { EVENT_COLOURS, EVENT_LABELS, type ReplayEventKind } from '@/lib/studio/
 import { cutGroups } from '@/lib/studio/findMoments';
 import { formatGp } from '@/lib/itemPrices';
 import { LOOT_MIN_CHOICES, LOOT_MIN_DEFAULT, lootShown } from '@/lib/studio/loot';
-import { MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
+import { DEFAULT_ASPECT, MAX_SOURCES, type Segment } from '@/lib/studio/sequence';
 import type { BufferChunk } from '@/lib/studio/sessionBuffer';
 import { SessionLoader } from '@/lib/studio/sessionLoader';
 import { BUILT_MAX, CUT_MAX_MS, SEEK_SETTLE_MS, STEP_MS, TICK_STEP_MS, WARM_MAX, chapterAt, chapters as chaptersOf, clampInOut, playWindow, slotFor, slotOf, toPlaybackMs, toSessionMs, wallClock, warmOrder, windowIndexAt, windowsAhead, type Chapter, type PlayWindow } from '@/lib/studio/sessionPlayer';
@@ -697,7 +697,7 @@ export default function SessionBrowser({ session: initial, recording: rec = OWNE
       transition: i ? 'fade' : 'cut',
       label: m.label ?? `${session.name}, ${sessionClock(m.inMs)}`,
     }));
-    setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null, sessionId: session.id });
+    setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: DEFAULT_ASPECT, segments, savedId: null, sessionId: session.id });
     router.push(`/replay/${ids[0]}`);
   };
 

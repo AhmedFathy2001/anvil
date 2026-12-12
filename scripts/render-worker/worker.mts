@@ -12,7 +12,7 @@
  * The page may not reach anything else (every other request is aborted).
  *
  *   npx tsx scripts/render-worker/worker.mts                    the loop (env below)
- *   npx tsx scripts/render-worker/worker.mts --local <tape.json[.gz]> [--from ms] [--to ms] [--out file.mp4]
+ *   npx tsx scripts/render-worker/worker.mts --local <tape.json[.gz]> [--from ms] [--to ms] [--size WxH (most pixels)] [--vertical] [--out file.mp4]
  *                                                               one tape from disk, timed, no site (measuring)
  *
  * Env: RENDER_SITE_URL (https://anvilosrs.com), RENDER_WORKER_SECRET (as the site's), RENDER_CHROMIUM
@@ -221,11 +221,11 @@ let jobsOnBrowser = 0;
 
 interface Drawn {
   file: Buffer;
-  facts: { bytes: number; ms: number; codec: string; audio: string | null; drawMs: number; frames: number };
+  facts: { bytes: number; ms: number; codec: string; audio: string | null; drawMs: number; frames: number; width?: number; height?: number };
 }
 
 /** Draws `cur` in a fresh page: the browser's own file and what the page measured. */
-async function draw(cur: Current, w: { fromMs: number; toMs: number; width: number; height: number; fps: number; hud?: boolean }): Promise<Drawn> {
+async function draw(cur: Current, w: { fromMs: number; toMs: number; width: number; height: number; fps: number; hud?: boolean; vertical?: boolean }): Promise<Drawn> {
   if (!browser || jobsOnBrowser >= JOBS_PER_BROWSER) {
     await browser?.close().catch(() => undefined);
     browser = await launch();
@@ -311,7 +311,7 @@ async function doJob(job: Job): Promise<void> {
   if (done.poster) form.append("poster", new Blob([new Uint8Array(done.poster)], { type: "image/jpeg" }), "poster.jpg");
   form.append("renderMs", String(Date.now() - t0));
   const up = await site(`/api/render/jobs/${job.id}/done`, { method: "POST", body: form, job });
-  say("job.done", { id: job.id, status: up.status, seconds: (Date.now() - t0) / 1000, drawS: drawn.facts.drawMs / 1000, encodeS: done.encodeMs / 1000, bytes: done.video.byteLength, codec: drawn.facts.codec, audio: drawn.facts.audio });
+  say("job.done", { id: job.id, status: up.status, seconds: (Date.now() - t0) / 1000, drawS: drawn.facts.drawMs / 1000, encodeS: done.encodeMs / 1000, bytes: done.video.byteLength, size: `${drawn.facts.width}x${drawn.facts.height}`, codec: drawn.facts.codec, audio: drawn.facts.audio });
 }
 
 async function loop(): Promise<void> {
@@ -350,7 +350,7 @@ async function local(file: string): Promise<void> {
   const tapeMs = frames[frames.length - 1][0] - frames[0][0];
   const win = opt("--from") != null ? { fromMs: Number(opt("--from")), toMs: Number(opt("--to") ?? Number(opt("--from")) + 15_000) } : renderWindow(null, tapeMs);
   const [sw, sh] = (opt("--size") ?? `${RENDER_WIDTH}x${RENDER_HEIGHT}`).split("x").map(Number);
-  const w = { ...win, width: sw, height: sh, fps: Number(opt("--fps") ?? RENDER_FPS), hud: opt("--hud") !== "0" };
+  const w = { ...win, width: sw, height: sh, fps: Number(opt("--fps") ?? RENDER_FPS), hud: opt("--hud") !== "0", vertical: argv.includes("--vertical") };
   const t0 = Date.now();
   const drawn = await draw({ tape, voice: { tracks: [] }, job: null }, w);
   const done = await finalize(drawn.file, (w.toMs - w.fromMs) / 1000);
@@ -365,6 +365,7 @@ async function local(file: string): Promise<void> {
     drawEncodeS: drawn.facts.drawMs / 1000,
     ffmpegS: done.encodeMs / 1000,
     frames: drawn.facts.frames,
+    size: `${drawn.facts.width}x${drawn.facts.height}`,
     browserBytes: drawn.file.byteLength,
     bytes: done.video.byteLength,
     posterBytes: done.poster?.byteLength ?? 0,

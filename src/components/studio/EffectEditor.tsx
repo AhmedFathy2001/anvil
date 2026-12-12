@@ -34,6 +34,7 @@ import type { AspectId } from '@/lib/studio/sequence';
 import { formatClock } from './clock';
 import { Icon, type IconName } from './icons';
 import { Row, Segmented, selectSm, toolBtn } from './ui';
+import { aspectCss } from './panels';
 
 export const EFFECT_ICONS: Record<EffectKind, IconName> = {
   slow: 'slow',
@@ -136,7 +137,7 @@ function AimPad({
         e.preventDefault();
       }}
       className={`relative mx-auto cursor-crosshair touch-none overflow-hidden rounded border border-card-border bg-black/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ${tall ? 'w-24' : 'w-full'}`}
-      style={{ aspectRatio: aspect.replace(':', ' / ') }}
+      style={{ aspectRatio: aspectCss(aspect) }}
     >
       <div aria-hidden className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.07)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.07)_1px,transparent_1px)] bg-[size:33.33%_33.33%]" />
       {end && (

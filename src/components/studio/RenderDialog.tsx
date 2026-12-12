@@ -8,7 +8,7 @@ import type { EncodedClip } from '@/lib/replay3d/export';
 import type { Branding } from '@/lib/replay3d/overlay';
 import type { VoiceTrack } from '@/lib/studio/compose';
 import type { GameAudioSource, GameLanes } from '@/lib/studio/gameAudio';
-import { fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
+import { aspectRatioOf, fitSegments, sourcesOf, type AspectId, type Segment } from '@/lib/studio/sequence';
 import { loadRecordedVoice } from '@/lib/voice/studioVoice';
 import type { TrackSettings } from '@/lib/voice/voiceRules';
 
@@ -19,6 +19,8 @@ export interface RenderJob {
   mode: 'preview' | 'export';
   segments: Segment[];
   aspect: AspectId;
+  /** The recording's client canvas (the first clip's), for the 'source' shape. */
+  canvas?: readonly [number, number];
   quality: '720p' | '1080p';
   branding: Branding;
   /** File name stem and share title. */
@@ -40,7 +42,6 @@ type Phase =
   | { kind: 'done'; url: string; clip: EncodedClip; file: string }
   | { kind: 'error'; text: string };
 
-const ASPECT_CSS: Record<AspectId, string> = { '16:9': '16 / 9', '9:16': '9 / 16', '1:1': '1 / 1' };
 const PREVIEW_LONG = 960;
 
 /** Saves a made-here file (a blob: URL, not a page on the site). */
@@ -59,6 +60,7 @@ function saveFile(url: string, name: string): void {
  */
 export default function RenderDialog({ job, loaded, fixture, onClose }: { job: RenderJob; loaded: ReadonlyMap<number, ViewerScene>; fixture: boolean; onClose: () => void }) {
   const onCloseRef = useRef(onClose);
+  const ratio = aspectRatioOf(job.aspect, job.canvas ? job.canvas[0] / job.canvas[1] : null);
   const ref = useModalA11y<HTMLDivElement>({ onClose: () => onCloseRef.current() });
   // The studio's own scenes are used as they are; any replay it hasn't loaded is loaded here.
   const [initial] = useState(() => new Map([...loaded].filter(([id]) => job.segments.some((s) => s.replayId === id))));
@@ -110,7 +112,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
           const el = preview.current;
           const ctx = el?.getContext('2d');
           if (!el || !ctx) return;
-          const ar = job.aspect === '16:9' ? 16 / 9 : job.aspect === '9:16' ? 9 / 16 : 1;
+          const ar = aspectRatioOf(job.aspect, job.canvas ? job.canvas[0] / job.canvas[1] : null);
           const w = ar >= 1 ? PREVIEW_LONG : Math.round(PREVIEW_LONG * ar);
           const h = Math.round(w / ar);
           if (el.width !== w || el.height !== h) {
@@ -136,7 +138,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
         // Each replay's recorded voice (mic, PC audio), when it was cut from a session with its audio.
         const recorded = await loadRecordedVoice(scenes);
         if (gone) return;
-        const clip = await exportStudio({ job: composeJob, voice: job.voice, game: job.game && game.size ? { sources: game, lanes: job.game } : undefined, recorded, tracks: job.audio, aspect: job.aspect, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
+        const clip = await exportStudio({ job: composeJob, voice: job.voice, game: job.game && game.size ? { sources: game, lanes: job.game } : undefined, recorded, tracks: job.audio, aspect: job.aspect, canvas: job.canvas, quality: job.quality, signal: ac.signal, onProgress: (done, n) => !gone && setPhase({ kind: 'encoding', done, total: n }) });
         if (gone) return;
         const url = URL.createObjectURL(clip.blob);
         const file = `${job.name}.${clip.container}`;
@@ -181,7 +183,7 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
   };
   const canShareFiles = typeof navigator !== 'undefined' && 'canShare' in navigator;
 
-  const tall = job.aspect === '9:16';
+  const tall = ratio < 0.75;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm" onClick={() => onCloseRef.current()}>
       <div
@@ -198,14 +200,14 @@ export default function RenderDialog({ job, loaded, fixture, onClose }: { job: R
           <h2 className="text-base font-semibold">{job.mode === 'preview' ? 'How the video will look' : 'Your video'}</h2>
           <span className="text-xs text-text-muted">
             {job.segments.length > 1 ? `${job.segments.length} segments, ` : ''}
-            {job.aspect}
+            {job.aspect === 'source' ? 'As recorded' : job.aspect}
           </span>
           <button type="button" onClick={() => onCloseRef.current()} aria-label="Close" className="ml-auto rounded-md p-1.5 text-text-muted hover:bg-white/5 hover:text-foreground">
             <Icon name="cross" />
           </button>
         </header>
 
-        <div className={`mx-auto overflow-hidden rounded-lg bg-black ${tall ? 'max-w-[min(100%,20rem)]' : job.aspect === '1:1' ? 'max-w-[min(100%,28rem)]' : ''}`} style={{ aspectRatio: ASPECT_CSS[job.aspect] }}>
+        <div className={`mx-auto overflow-hidden rounded-lg bg-black ${tall ? 'max-w-[min(100%,20rem)]' : ratio < 1.3 ? 'max-w-[min(100%,28rem)]' : ''}`} style={{ aspectRatio: String(ratio) }}>
           {phase.kind === 'done' ? (
             <video src={phase.url} controls autoPlay loop playsInline className="block h-full w-full" data-testid="studio-video" />
           ) : (
