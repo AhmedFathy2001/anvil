@@ -8,11 +8,12 @@ import DateTimePicker from '@/components/DateTimePicker';
 import { useDialog } from '@/components/Confirm';
 import ChallengeButton from './ChallengeButton';
 import HelpersPanel from './HelpersPanel';
+import DiscordPanel from './DiscordPanel';
 import StreamOverlayCard from '@/app/admin/dashboard/StreamOverlayCard';
 
 /**
  * The owner's tools, kept small so the page stays the goals: rename the board or move its end date,
- * the stream overlay, and a head-to-head challenge.
+ * the stream overlay, its Discord channel, and a head-to-head challenge.
  */
 export default function BoardTools({
   boardId,
@@ -39,7 +40,7 @@ export default function BoardTools({
 }) {
   const router = useRouter();
   const { confirm } = useDialog();
-  const [panel, setPanel] = useState<'edit' | 'overlay' | 'helpers' | null>(null);
+  const [panel, setPanel] = useState<'edit' | 'overlay' | 'helpers' | 'discord' | null>(null);
   const owner = role === 'owner';
   const open = panel === 'edit';
   const setOpen = (v: boolean) => setPanel(v ? 'edit' : null);
@@ -102,6 +103,9 @@ export default function BoardTools({
         <button type="button" onClick={() => setPanel(panel === 'overlay' ? null : 'overlay')} className={link} aria-expanded={panel === 'overlay'}>
           Stream overlay
         </button>
+        <button type="button" onClick={() => setPanel(panel === 'discord' ? null : 'discord')} className={link} aria-expanded={panel === 'discord'}>
+          Discord
+        </button>
         {owner && (
           <button type="button" onClick={() => setPanel(panel === 'helpers' ? null : 'helpers')} className={link} aria-expanded={panel === 'helpers'}>
             Helpers
@@ -115,6 +119,11 @@ export default function BoardTools({
       {panel === 'overlay' && (
         <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
           <StreamOverlayCard eventId={boardId} goals defaultOpen embedded api={`/api/goals/boards/${boardId}/overlay`} />
+        </div>
+      )}
+      {panel === 'discord' && (
+        <div className="mt-4 rounded-xl border border-card-border bg-card-bg p-5">
+          <DiscordPanel boardId={boardId} />
         </div>
       )}
       {panel === 'helpers' && (

@@ -6940,6 +6940,24 @@ export const goalFinishSeen = pgTable('goal_finish_seen', {
   seenAt: text('seen_at').default(utcNow).notNull(),
 });
 
+// A goals board's own Discord webhook (lib/goalBoardHook). The host is hidden and never posts to a
+// clan channel; this is the board's one destination, set by its owner or a helper.
+export const goalBoardHooks = pgTable('goal_board_hooks', {
+  eventId: integer('event_id').primaryKey().references(() => events.id, { onDelete: 'cascade' }),
+  url: text('url').notNull(),
+  /** JSON array of post kinds (lib/goalBoardHookRules GOAL_HOOK_KINDS). */
+  kinds: text('kinds').default('[]').notNull(),
+  setByUserId: integer('set_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  updatedAt: text('updated_at').default(utcNow).notNull(),
+});
+
+// Each post a board's webhook made, claimed once by (event, key) before sending.
+export const goalBoardHookPosts = pgTable('goal_board_hook_posts', {
+  eventId: integer('event_id').notNull().references(() => events.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  postedAt: text('posted_at').default(utcNow).notNull(),
+}, (t) => [primaryKey({ columns: [t.eventId, t.key] })]);
+
 // People the owner of a goals board lets run it for them (a streamer's mods): they edit the goals,
 // tick manual ones and hide cheers; only the owner deletes the board or changes who helps.
 export const goalBoardHelpers = pgTable('goal_board_helpers', {
