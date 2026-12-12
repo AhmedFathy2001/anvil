@@ -149,6 +149,6 @@ test('Reel’s OBS status: one row per person, the latest wins, and the page rea
   await store.putObsStatus(userId, 'ready', 45);
   const v = await store.getObsView(userId);
   assert.equal(v.state, 'ready');
-  assert.equal(v.line, 'OBS ready, buffer 45 s');
+  assert.equal(v.line, 'OBS is ready: clips keep the last 45 s');
   assert.equal((await store.getObsView(userId, Date.now() + 10 * 60_000)).state, null, 'stale: Reel isn’t running');
 });

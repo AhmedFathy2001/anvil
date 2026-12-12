@@ -17,14 +17,14 @@ test('each state ticks the steps before it, points at its own, and leaves the re
 test('every state maps: the first is all to do, ready is all done with the buffer length', () => {
   for (const s of OBS_STATES) assert.ok(isObsState(s));
   assert.deepEqual(obsView(at('unreachable'), 1_000_000).steps.map((s) => s.state), ['now', 'todo', 'todo', 'todo']);
-  assert.equal(obsView(at('unreachable'), 1_000_000).line, 'Can’t reach OBS: open OBS, then turn on Tools, WebSocket Server Settings, Enable (port 4455).');
+  assert.equal(obsView(at('unreachable'), 1_000_000).line, 'Open OBS, then let Reel talk to it: in OBS click Tools, WebSocket Server Settings, and tick Enable WebSocket server.');
   assert.equal(isObsState('notRunning'), false, 'the old split states are gone');
-  assert.match(obsView(at('noBuffer'), 1_000_000).line, /Replay buffer is off/);
-  assert.match(obsView(at('badFolder'), 1_000_000).line, /folder Reel can’t use/);
+  assert.match(obsView(at('noBuffer'), 1_000_000).line, /^Press Let Reel set it up/);
+  assert.match(obsView(at('badFolder'), 1_000_000).line, /^Pick a folder just for clips/);
   const ready = obsView(at('ready'), 1_000_000);
   assert.ok(ready.steps.every((s) => s.state === 'done'));
-  assert.equal(ready.line, 'OBS ready, buffer 30 s');
-  assert.equal(obsView(at('ready', 0, null), 1_000_000).line, 'OBS ready');
+  assert.equal(ready.line, 'OBS is ready: clips keep the last 30 s');
+  assert.equal(obsView(at('ready', 0, null), 1_000_000).line, 'OBS is ready');
 });
 
 test('nothing lately, or a state Reel made up: unknown, waiting for Reel', () => {

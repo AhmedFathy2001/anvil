@@ -1,4 +1,4 @@
-// Anvil Reel's OBS setup, as steps (the /reel/obs page and Reel's own panel walk the same five).
+// Anvil Reel's OBS setup, as steps (the /reel/obs page and Reel's own panel walk the same four).
 // Pure: no database. Reel reports where OBS stands (POST /api/reel/status); the page ticks the steps
 // up to there.
 
@@ -11,10 +11,10 @@ export const isObsState = (v: unknown): v is ObsState => typeof v === 'string' &
 export const OBS_STATUS_TTL_MS = 2 * 60_000;
 
 export const OBS_STEPS = [
-  { id: 'reach', title: 'Open OBS with its WebSocket server on', fix: 'Can’t reach OBS: open OBS, then turn on Tools, WebSocket Server Settings, Enable (port 4455).' },
-  { id: 'password', title: 'Give Reel the password', fix: 'Wrong password. In OBS’s WebSocket Server Settings press Show Connect Info, copy the password and paste it into Reel’s panel.' },
-  { id: 'buffer', title: 'Turn on the replay buffer', fix: 'Replay buffer is off. Press Let Reel set it up in Reel’s panel, or in OBS: Settings, Output, Replay Buffer, then Start Replay Buffer.' },
-  { id: 'folder', title: 'Save clips to a folder of their own', fix: 'OBS is recording to a folder Reel can’t use, such as a whole drive or your home folder. In OBS: Settings, Output, Recording Path, pick a folder like Videos/OBS.' },
+  { id: 'reach', title: 'Open OBS', fix: 'Open OBS, then let Reel talk to it: in OBS click Tools, WebSocket Server Settings, and tick Enable WebSocket server.' },
+  { id: 'password', title: 'Let Reel talk to OBS', fix: 'Paste OBS’s password into Reel’s panel. In OBS: Tools, WebSocket Server Settings, Show Connect Info, then copy the password.' },
+  { id: 'buffer', title: 'Turn on OBS’s instant replay', fix: 'Press Let Reel set it up in Reel’s panel. Reel turns on OBS’s instant replay and makes it long enough for clips.' },
+  { id: 'folder', title: 'Choose where clips are saved', fix: 'Pick a folder just for clips in OBS: Settings, Output, Recording Path, for example Videos/OBS. A whole drive or your home folder won’t do.' },
 ] as const;
 export type ObsStepId = (typeof OBS_STEPS)[number]['id'];
 
@@ -28,7 +28,7 @@ export interface ObsView {
   state: ObsState | null;
   bufferSec: number | null;
   steps: { id: ObsStepId; title: string; state: StepState; fix: string | null }[];
-  /** The one line once it's working, e.g. "OBS ready, buffer 30 s". */
+  /** What to do next, or once it's working "OBS is ready: clips keep the last 30 s" (Reel's own words). */
   line: string;
 }
 
@@ -46,7 +46,7 @@ export function obsView(report: { status: string; bufferSec: number | null; upda
     state == null
       ? 'Waiting for Anvil Reel. Open RuneLite and sign in to Reel.'
       : state === 'ready'
-        ? `OBS ready${bufferSec ? `, buffer ${bufferSec} s` : ''}`
+        ? `OBS is ready${bufferSec ? `: clips keep the last ${bufferSec} s` : ''}`
         : OBS_STEPS.find((s) => BLOCKS[s.id] === state)!.fix;
   return { state, bufferSec, steps, line };
 }
