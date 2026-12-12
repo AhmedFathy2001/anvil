@@ -53,7 +53,7 @@ import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { keepBehindStandersIn, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type OrderEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
-import { clientSize, viewportIn } from './clientFrame';
+import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
@@ -1002,7 +1002,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * scene's 2D): Opponent Information and the info boxes, stacked at top left under the game's own
    * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
    */
-  let clientMemo: { n: number; size: readonly [number, number] } | null = null;
+  let clientMemo: { frames: unknown; n: number; sizes: (readonly [number, number])[] } | null = null;
   const paintPanels = (c: CanvasRenderingContext2D, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
@@ -1027,8 +1027,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (!(opponent && cfg?.overlay) && !boxes.length) return;
     // The client's canvas and where its game view is on it (client pixels); this layer is the game view.
     const v = viewAt(ms);
-    if (!clientMemo || clientMemo.n !== replay.frames.length) clientMemo = { n: replay.frames.length, size: clientSize(replay.frames as unknown[][]) };
-    const client = clientMemo.size;
+    // The canvas at this tick (a window resized mid-recording lays its panels out again).
+    if (!clientMemo || clientMemo.frames !== replay.frames || clientMemo.n !== replay.frames.length) clientMemo = { frames: replay.frames, n: replay.frames.length, sizes: canvasesByTick(replay.frames as unknown[][]) };
+    const client = clientMemo.sizes[tick] ?? clientSize(replay.frames as unknown[][]);
     const vp = viewportIn(client, v);
     const resized = vp.w === client[0] && vp.h === client[1];
     const opp = opponent && cfg?.overlay ? opponentPanelSize(opponent, world) : { w: 0, h: 0 };

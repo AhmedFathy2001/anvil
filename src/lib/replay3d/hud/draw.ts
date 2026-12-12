@@ -20,7 +20,9 @@ import { mouseTooltipRegion } from '../overlays/tooltip';
 import { regenArc } from '../overlays/regen';
 
 import { prayerOn, recentXp, subStates, type HudInteract, type HudItem, type HudState, type HudXpEvent } from './state';
-import { interactRegions } from './interact';
+import { interactRegions, onInterfaceAt, shownMouse } from './interact';
+
+export { onInterfaceAt, shownMouse };
 import { BANK_TAG_SPRITES } from './bankTagSprites';
 import { decodeSprites, type SpriteFrame } from './sprites';
 import { drawChatbox, drawEngineParts, drawMinimapBox, drawMinimapEngine, drawModernPanel, minimapSpot, modernTabRects, type HudWorld, type ModernLayout } from './modern';
@@ -1074,9 +1076,16 @@ function recordedXpDrops(a: HudAssets, frame: HudFrame, t: number): HudRegion | 
 export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number): HudRegion[] {
   if (!frame.state.known) return [];
   layout.assets.setBrightness(frame.state.brightness);
-  frame = withHeld(frame, layout.world?.pointer ?? null);
-  return [...interfaceRegions(frame, layout, t), ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []), ...pointerRegions(layout, frame)];
+  frame = withHeld(frame, shownMouse(layout, frame));
+  // The click crosses are drawn in the game view, under the interface (as the client draws them); the mouse over everything.
+  return [
+    ...crossRegions(layout),
+    ...interfaceRegions(frame, layout, t),
+    ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []),
+    ...cursorRegions(layout, frame),
+  ];
 }
+
 
 /**
  * Player Indicators' names on the minimap (PlayerIndicatorsMinimapOverlay, over the interface): each
@@ -1114,7 +1123,7 @@ function tooltipRegions(frame: HudFrame, layout: HudLayout): HudRegion[] {
   const ix = frame.interact;
   if (!st?.mouse || !ix || !frame.state.ui) return [];
   const f = layout.assets.font(st.look.tooltipFont);
-  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, layout.world?.pointer ?? null, frame.state.ui.canvas) : null;
+  const r = f ? mouseTooltipRegion(f, st.mouse, st.look, ix.top, !!ix.menu, shownMouse(layout, frame), frame.state.ui.canvas) : null;
   return r ? [r] : [];
 }
 
@@ -1125,34 +1134,43 @@ function toDevice(layout: HudLayout, regions: readonly HudRegion[]): HudRegion[]
 }
 
 /**
- * The cursor and click crosses, over everything: the cross the client draws for 400 ms where a click
- * landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
+ * The cursor and click crosses (an export's pointer layer): the cross the client draws for 400 ms where
+ * a click landed (sprite 299, frames 0-3 yellow for a walk, 4-7 red for an action), and the mouse pointer.
  */
 export function pointerRegions(layout: HudLayout, frame: HudFrame): HudRegion[] {
+  return [...crossRegions(layout), ...cursorRegions(layout, frame)];
+}
+
+/** The click crosses, in device pixels. Recorded points are client pixels: they land where they were on the fitted client. */
+export function crossRegions(layout: HudLayout): HudRegion[] {
   const p = layout.world?.pointer;
   if (!p) return [];
   const out: HudRegion[] = [];
   const crosses = layout.assets.frames(SPRITE_CROSS);
-  // Recorded points are client pixels: they land where they were on the fitted client.
   for (const c of p.crosses) {
-    if (layout.onInterface?.(c.x, c.y)) continue;
+    // Recorded with the player's camera, a click on the interface draws none; reprojected (free), one there lies under it anyway.
+    if (!p.free && layout.onInterface?.(c.x, c.y)) continue;
     const f = crosses?.[(c.red ? 4 : 0) + Math.min(3, Math.floor(c.age / 100))];
     if (!f) continue;
     const sf = new Surface(f.canvasWidth, f.canvasHeight);
     sf.sprite(f, 0, 0);
     out.push({ x: c.x - 8, y: c.y - 8, surface: sf });
   }
-  // None while the bank PIN is open (the recording leaves the mouse out then).
-  if (p.x >= 0 && !frame.state.pin) {
-    const { x, y } = p;
-    const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
-    const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
-    // Stretched mode: the game's canvas showed bigger than it is, the system's cursor did not.
-    const ui = frame.state.ui;
-    const size = ui?.shownWidth ? Math.max(0.2, Math.min(1, ui.canvas[0] / ui.shownWidth)) : 1;
-    out.push({ x, y, surface: cursorSurface(layout.cursor, icon, size) });
-  }
   return toDevice(layout, out);
+}
+
+/** The mouse pointer, in device pixels (shownMouse: none over a scene seen from the viewer's own camera). */
+export function cursorRegions(layout: HudLayout, frame: HudFrame): HudRegion[] {
+  const p = shownMouse(layout, frame);
+  // None while the bank PIN is open (the recording leaves the mouse out then).
+  if (!p || frame.state.pin) return [];
+  const { x, y } = p;
+  const weapon = layout.cursor === 'EQUIPPED_WEAPON' ? frame.state.eq[3] : undefined;
+  const icon = weapon && weapon.id > 0 ? layout.assets.icon(weapon.id, weapon.qty) : undefined;
+  // Stretched mode: the game's canvas showed bigger than it is, the system's cursor did not.
+  const ui = frame.state.ui;
+  const size = ui?.shownWidth ? Math.max(0.2, Math.min(1, ui.canvas[0] / ui.shownWidth)) : 1;
+  return toDevice(layout, [{ x, y, surface: cursorSurface(layout.cursor, icon, size) }]);
 }
 
 /** The click crosses. */

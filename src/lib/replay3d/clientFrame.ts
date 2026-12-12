@@ -10,6 +10,8 @@ import { FIXED_VIEW, gameViews, type GameView } from './gameView';
 /** The fixed-mode client: its canvas, and where its 512 x 334 game view sits on it. */
 export const CLASSIC_CLIENT: readonly [number, number] = [765, 503];
 const CLASSIC_VIEW_AT: readonly [number, number] = [4, 4];
+/** The fixed client's game view on its canvas. */
+export const CLASSIC_VIEW: Rect = { x: CLASSIC_VIEW_AT[0], y: CLASSIC_VIEW_AT[1], w: 512, h: 334 };
 
 /** Biggest canvas a recording may claim (matches hud/state MAX_CANVAS). */
 const MAX: readonly [number, number] = [3840, 2160];
@@ -46,6 +48,24 @@ export function clientSize(frames: readonly (readonly unknown[])[]): readonly [n
   const v = frames.length ? gameViews(frames)[0] : null;
   if (v && !(v.width === FIXED_VIEW.width && v.height === FIXED_VIEW.height)) return [Math.min(MAX[0], Math.round(v.width)), Math.min(MAX[1], Math.round(v.height))];
   return CLASSIC_CLIENT;
+}
+
+/**
+ * The client's canvas at each tick: the last `cv` recorded on or before it (the player can resize the
+ * window mid-recording), before the first one the first, else clientSize's.
+ */
+export function canvasesByTick(frames: readonly (readonly unknown[])[]): (readonly [number, number])[] {
+  let cur = clientSize(frames);
+  return frames.map((f) => {
+    const ui = f[5];
+    const cv = ui && typeof ui === 'object' ? (ui as { cv?: unknown }).cv : undefined;
+    if (Array.isArray(cv)) {
+      const w = Number(cv[0]);
+      const h = Number(cv[1]);
+      if (Number.isFinite(w) && Number.isFinite(h) && w >= 1 && h >= 1) cur = [Math.min(MAX[0], Math.round(w)), Math.min(MAX[1], Math.round(h))];
+    }
+    return cur;
+  });
 }
 
 /**
