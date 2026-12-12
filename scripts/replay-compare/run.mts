@@ -428,6 +428,9 @@ interface Page {
   evaluate<R, A>(f: ((a: A) => R | Promise<R>) | string, arg: A): Promise<R>;
   waitForTimeout(ms: number): Promise<void>;
   close(): Promise<void>;
+  context(): {
+    newCDPSession(p: Page): Promise<{ send(m: string, a?: object): Promise<unknown> }>;
+  };
 }
 interface Browser {
   newPage(o: { viewport: { width: number; height: number } }): Promise<Page>;
@@ -575,6 +578,12 @@ async function worker(k: number) {
   const page = await browser.newPage({
     viewport: { width: 1000, height: 640 },
   });
+  const cdp = await page.context().newCDPSession(page);
+  const heapMb = async () => {
+    await cdp.send("HeapProfiler.collectGarbage");
+    const h = (await cdp.send("Runtime.getHeapUsage")) as { usedSize: number };
+    return Math.round(h.usedSize / 1048576);
+  };
   page.on("pageerror", (e) =>
     console.log(`[page ${k}] error`, e.message.slice(0, 200)),
   );
@@ -622,8 +631,8 @@ async function worker(k: number) {
     console.log(
       `[page ${k}] window ${i + 1}/${windows.length} (${w.caps.length} frames, ${((w.to - w.from) / 1000).toFixed(0)} s) loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`,
       JSON.stringify(loaded),
-      // The page's JS heap (Chromium), to see a page wear out over many windows.
-      `heap ${await page.evaluate("Math.round((performance.memory?.usedJSHeapSize ?? 0) / 1048576)", null)} MB`,
+      // The page's JS heap (exact, over the devtools protocol), to see a page wear out over many windows.
+      `heap ${await heapMb()} MB`,
     );
     for (const c of w.caps) {
       if (done.has(c.side.epochMs)) continue;
