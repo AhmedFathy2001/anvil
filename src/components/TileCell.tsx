@@ -47,9 +47,11 @@ interface TileCellProps {
   onIntent?: () => void;
   /** Uses a rule the released plugin can't count yet (lib/pluginFeatureGate): a small "Soon" chip. */
   comingSoon?: boolean;
+  /** How it's won, short ("Most wins", "First to finish"; lib/tileWinWords): on the hover card. Null: pass or fail. */
+  win?: string | null;
 }
 
-export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon }: TileCellProps) {
+export default function TileCell({ label, icon, completedBy, interactive, onClick, size, tileType, progress, statProgress, expanded, points, dimmed, manualOnly, staffOnly, markersOnly, inLine, needed, claimedBy, onIntent, comingSoon, win }: TileCellProps) {
   const anyCompleted = completedBy.length > 0;
   // In markers-only mode the tile never takes a team's "completed" fill — the dots carry that info.
   const isCompleted = anyCompleted && !markersOnly;
@@ -76,6 +78,7 @@ export default function TileCell({ label, icon, completedBy, interactive, onClic
       // No one team picked: the count is the furthest team's, so the card says whose it is.
       overview: markersOnly,
       parts: combo ? comboPartLines(combo) : null,
+      win,
     }),
     onIntent,
   );

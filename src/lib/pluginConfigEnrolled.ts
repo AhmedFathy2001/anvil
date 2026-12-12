@@ -13,6 +13,7 @@ import { territoryWatchTiles } from '@/lib/gameModes/territory';
 import { standingsHidden } from '@/lib/standingsVisibility';
 import { resolvePluginClan } from '@/lib/auth';
 import { howItCounts, parseCountMode, parseSetsRequired } from '@/lib/collectionSets';
+import { withHowItsWon } from '@/lib/tileWinWords';
 import { countedLuckCandidates } from '@/lib/clogLuckBoard';
 import { db } from '@/db';
 import { events, tiles, teams, submissions, eventParticipants, completions, clanRoster, eventStartProofs } from '@/db/schema';
@@ -1280,15 +1281,19 @@ export async function buildEnrolledConfig(args: {
           requiredAmount: t.requiredAmount ?? 1,
           currentAmount: countedItems ? countedItems.length : submissionMap[t.id] ?? 0,
           // The one-sentence rule (lib/collectionSets howItCounts) — the sidebar shows it verbatim.
-          howItCounts: howItCounts({
-            tileType: t.tileType,
-            requiredAmount: t.requiredAmount,
-            poolSize: trackedIds.length,
-            countMode: t.countMode,
-            itemRequirements: itemReqs,
-            groupMode: t.groupMode,
-            setsRequired: t.setsRequired,
-          }),
+          // Then how it's won (lib/tileWinWords): a Most tile isn't "get it once".
+          howItCounts: withHowItsWon(
+            howItCounts({
+              tileType: t.tileType,
+              requiredAmount: t.requiredAmount,
+              poolSize: trackedIds.length,
+              countMode: t.countMode,
+              itemRequirements: itemReqs,
+              groupMode: t.groupMode,
+              setsRequired: t.setsRequired,
+            }),
+            { tileType: t.tileType, compete: t.compete, firstOnly: t.firstOnly, mission: t.mission },
+          ),
           ...(countedItems ? { countMode: 'distinct', countedItemIds: countedItems } : {}),
           acceptedSources,
           sourceNpcs,

@@ -18,6 +18,7 @@ import type { Tile, Submission, ItemRequirementProgress } from '@/lib/types';
 import ManualOnlyBadge from './ManualOnlyBadge';
 import ClanLink from '@/components/ClanLink';
 import TileTargets from './TileTargets';
+import { winChip } from '@/lib/tileWinWords';
 import LapCounterTip from './LapCounterTip';
 import TileBeforeYouStart from './TileBeforeYouStart';
 import { outcomeLines } from '@/lib/tileOutcome';
@@ -882,6 +883,10 @@ export default function TileDetailModal({
                       </span>
                     )}
                   </>
+                )}
+                {/* How it's won (lib/tileWinWords): Most, Fastest, First to finish… The sentence is under What counts. */}
+                {winChip(tile) && (
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-gold/20 text-gold font-medium">{winChip(tile)}</span>
                 )}
                 {missionBoost && (
                   <span className="text-xs px-2 py-0.5 rounded-full bg-gold/20 text-gold font-medium">

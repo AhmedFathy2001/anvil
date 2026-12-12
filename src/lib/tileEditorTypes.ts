@@ -7,7 +7,7 @@
  */
 import { competeError, type CompeteMeasure } from '@/lib/competeRules';
 import { normalizeGearRules, ROOMS, type GearRules } from '@/lib/gearRules';
-import { isRunId, type RaidId, type TileConditions } from '@/lib/tileConditions';
+import { isRunId, type RaidId, type RaidPick, type TileConditions } from '@/lib/tileConditions';
 import { newPick } from '@/lib/raidQuery';
 import { newRunPick } from '@/lib/runKinds';
 import type { RunId } from '@/lib/tileCreatorConfig';
@@ -340,4 +340,30 @@ export function togglePick(conditions: TileConditions, gear: GearRules, id: Raid
   }
   const added = isRunId(id) ? newRunPick(id as RunId) : newPick(id);
   return { conditions: { ...conditions, raids: [...picks, added] }, gear };
+}
+
+/**
+ * "+ Another setup": a second (third…) pick of a raid already on the tile, each with its own party,
+ * level and time ("solo under 19:00 or 4-man under 17:00"), the shape the spreadsheet's conditions
+ * cell writes. A copy of that raid's last pick, placed right after it, so only what differs changes.
+ */
+export function anotherSetup(conditions: TileConditions, id: RaidId): TileConditions {
+  const picks = conditions.raids ?? [];
+  let at = -1;
+  picks.forEach((p, i) => {
+    if (p.raid === id) at = i;
+  });
+  const copy: RaidPick = at >= 0 ? structuredClone(picks[at]) : isRunId(id) ? newRunPick(id as RunId) : newPick(id);
+  const raids = at >= 0 ? [...picks.slice(0, at + 1), copy, ...picks.slice(at + 1)] : [...picks, copy];
+  return { ...conditions, raids };
+}
+
+/** Drop one pick (one setup), leaving the raid's other setups; the raid's room rules go with its last. */
+export function dropPickAt(conditions: TileConditions, gear: GearRules, index: number): { conditions: TileConditions; gear: GearRules } {
+  const picks = conditions.raids ?? [];
+  const gone = picks[index];
+  if (!gone) return { conditions, gear };
+  const raids = picks.filter((_, i) => i !== index);
+  const last = !raids.some((p) => p.raid === gone.raid);
+  return { conditions: { ...conditions, raids }, gear: last ? withoutRaidRooms(gear, gone.raid) : gear };
 }
