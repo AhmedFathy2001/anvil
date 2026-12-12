@@ -36,3 +36,14 @@ test('hostile config finishes fast in Chat Fade and the reminders', () => {
   assert.equal(wholeMatch('a.*a.*a.*b')(attack), false);
   assert.ok(performance.now() - t0 < 500, `took ${performance.now() - t0} ms`);
 });
+
+test('large bounded repeats count against the budget', () => {
+  const chain = Array.from({ length: 8 }, () => '\\w{1,10000}\\s?').join('') + '!';
+  assert.equal(safeRegex(chain), null, 'chain of large bounded repeats');
+  assert.equal(safeRegex('a{1,11}b{1,11}c{1,11}d{1,11}'), null, 'four over ten');
+  assert.ok(safeRegex('a{1,10}b{1,10}c{1,10}d{1,10}'), 'small bounded repeats are fine');
+  assert.equal(safeRegex('a?b?c?d?e?f?g?h?i?'), null, 'more than 8 quantifiers');
+  const t0 = performance.now();
+  assert.equal(wholeMatch(chain)('a'.repeat(500)), false);
+  assert.ok(performance.now() - t0 < 100);
+});

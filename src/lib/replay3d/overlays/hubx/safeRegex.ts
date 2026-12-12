@@ -11,17 +11,22 @@ export const MAX_PATTERNS = 20;
 export const MAX_SUBJECT_LENGTH = 500;
 /** Open-ended repeats (*, +, {n,}) allowed in one pattern: each multiplies the worst case by the text's length. */
 const MAX_UNBOUNDED = 3;
+/** Quantifiers of any kind in one pattern. */
+const MAX_QUANTIFIERS = 8;
+/** A bounded repeat above this many counts as open-ended (`\w{1,10000}` backtracks like `\w+`). */
+const LARGE_REPEAT = 10;
 
 /**
  * Whether a pattern's shape is safe to run on short text: no backreferences, no repeated group that
- * contains a repeat or an alternation (`(a+)+`, `(a|aa)*`), no repeat straight after a repeat, and at
- * most a few open-ended repeats. Conservative: it refuses some harmless patterns too.
+ * contains a repeat or an alternation (`(a+)+`, `(a|aa)*`), no repeat straight after a repeat, at most
+ * a few open-ended repeats (large bounded ones count as open-ended) and a few quantifiers in all. Conservative: it refuses some harmless patterns too.
  */
 export function regexShapeSafe(src: string): boolean {
   if (src.length > MAX_PATTERN_LENGTH) return false;
   // Per open group: whether it holds a repeat or an alternation so far.
   const groups: { risky: boolean }[] = [];
   let unbounded = 0;
+  let quantifiers = 0;
   let lastWasQuantifier = false;
   let i = 0;
   const quantAt = (j: number): { len: number; repeats: boolean; open: boolean } | null => {
@@ -32,7 +37,7 @@ export function regexShapeSafe(src: string): boolean {
       const m = /^\{(\d+)(,(\d*))?\}\??/.exec(src.slice(j));
       if (!m) return null;
       const max = m[2] == null ? Number(m[1]) : m[3] === '' ? Infinity : Number(m[3]);
-      return { len: m[0].length, repeats: max > 1, open: max === Infinity };
+      return { len: m[0].length, repeats: max > 1, open: max === Infinity || max > LARGE_REPEAT };
     }
     return null;
   };
@@ -87,6 +92,7 @@ export function regexShapeSafe(src: string): boolean {
       if (q) {
         // A quantifier with nothing to repeat, or straight after another one.
         if (i === 0 || lastWasQuantifier) return false;
+        if (++quantifiers > MAX_QUANTIFIERS) return false;
         if (q.open && ++unbounded > MAX_UNBOUNDED) return false;
         if (q.repeats) markRisky();
         i += q.len;
