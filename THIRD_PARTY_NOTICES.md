@@ -125,11 +125,15 @@ from their sources:
   `ui/overlay/components/InfoBoxComponent`, `PanelComponent`, `BackgroundComponent`).
 - `regen.ts`: Regeneration Meter's arcs (`RegenMeterPlugin`, `RegenMeterOverlay`).
 - `tooltip.ts`: Mouse Tooltips (`MouseHighlightOverlay`) drawn as `TooltipOverlay` and `TooltipComponent` draw them.
+- `groundItems.ts`: Ground Items' entries, lists, value colours and text (`GroundItemsPlugin`, `GroundItemsOverlay`,
+  `GroundItemsConfig`, `ItemThreshold`, `ItemList`) and `QuantityFormatter.quantityToStackSize`.
+- `npcHealthData.json`: the NPC hitpoints RuneLite's `NpcManager` reads (static.runelite.net `npcs/npcs.min.json`,
+  id and hitpoints only), for Opponent Information's hitpoints text.
 - `players.ts`: Player Indicators' colours, names, rank icons, tiles and minimap names (`PlayerIndicatorsService`,
   `PlayerIndicatorsOverlay`, `PlayerIndicatorsTileOverlay`, `PlayerIndicatorsMinimapOverlay`), the rank icons as
   `ChatIconManager` and `ImageUtil` make them, and the enum reader of `EnumLoader`.
 - **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
-  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
+  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`, `plugins/grounditems`, `util/QuantityFormatter.java`,
   `plugins/npcunaggroarea`, `plugins/groundmarkers`, `plugins/mousehighlight`, `plugins/regenmeter`,
   `plugins/playerindicators`, `game/ChatIconManager.java`, `util/ImageUtil.java`, `ui/overlay`,
   `ui/overlay/infobox`, `ui/overlay/tooltip`, `ui/overlay/components`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/` (`HealthBarLoader.java`, `EnumLoader.java`)

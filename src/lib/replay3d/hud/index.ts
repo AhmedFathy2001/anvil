@@ -21,4 +21,4 @@ export type { SideItem, HudItem, HudMusic, HudOrbs, HudPatch, HudState, HudXpDro
 export { parseScrollLayers, parseScrollSamples, scrollSide, type ScrollLayer, type ScrollSample } from './scroll';
 export { Surface } from './surface';
 export { IF_CHAT, IF_MODERN, IF_ORBS, minimapOffset, onRecordedInterface, modernLayout, type HudWorld, type MinimapIcon, type MinimapImage, type ModernLayout } from './modern';
-export { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapImage, playerDot } from './minimap';
+export { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, loadMinimapIcons, lookTeam, mapIconSpots, minimapBounds, minimapImage, playerDot, wideMinimapImage } from './minimap';

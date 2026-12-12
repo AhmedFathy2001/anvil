@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, playerDot } from '../src/lib/replay3d/hud/minimap.ts';
+import { decodeMapElementSprite, destinationsByTick, DOT, groundItemTilesByTick, lookTeam, mapIconSpots, MINIMAP_PAD, minimapBounds, playerDot } from '../src/lib/replay3d/hud/minimap.ts';
 import { minimapOffset, minimapSample, minimapSpot } from '../src/lib/replay3d/hud/modern.ts';
 import { MinimapRenderer } from '../src/lib/replay3d/rs/map/MinimapRenderer.ts';
 import { Rasterizer2D } from '../src/lib/replay3d/rs/graphics/Rasterizer2D.ts';
@@ -237,4 +237,14 @@ test('minimap: dots land on whole pixels the client way (distance cut to pixels,
   assert.deepEqual(minimapSpot(20, 20, 4, 0), [0, 0]);
   // Zoomed in to 8 a tile: twice as far.
   assert.deepEqual(minimapSpot(128, 0, 8, 0), [8, 0]);
+});
+
+test('minimap image: grown past an outdoor scene so the map fills the ring, as the client\'s 104-tile scene does', () => {
+  // An outdoor scene the camera needs (45 tiles): the image reaches MINIMAP_PAD tiles further each way.
+  const b = minimapBounds({ baseX: 1223, baseY: 3537, sizeX: 45, sizeY: 45 })!;
+  assert.deepEqual(b, { baseX: 1223 - MINIMAP_PAD, baseY: 3537 - MINIMAP_PAD, sizeX: 45 + 2 * MINIMAP_PAD, sizeY: 45 + 2 * MINIMAP_PAD });
+  // A player on the old edge still has the ring's corner reach (27 tiles at zoom 4) of map round them.
+  assert.ok(MINIMAP_PAD >= 27);
+  // An instance (102 tiles, the client's whole 13 x 13 chunks less its edge) is all there is.
+  assert.equal(minimapBounds({ baseX: 6401, baseY: 4001, sizeX: 102, sizeY: 102 }), null);
 });

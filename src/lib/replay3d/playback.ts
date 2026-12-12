@@ -32,9 +32,9 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, groundLocSettled, tileObjectHeight, locCycles, locFrameAt, MapLocAnimator, variantOf } from './three/dynamicLocs';
 import { applyVars, recordedVarKeys, varsByTick } from './vars';
-import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
+import { frameGroundItems, parseDynamicLocs, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
 import * as THREE from 'three';
@@ -59,6 +59,8 @@ import { infoBoxFallback } from './overlays/infoBoxFallback';
 import { renderItemIcon } from './hud/itemIcon';
 import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
+import { groundItemIds, recordedPrices } from './overlays/groundItems';
+import { runeLiteNpcHealth } from './overlays/health';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
@@ -329,7 +331,47 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
   let hits = hitsOf();
   // RuneLite's core plugin overlays as the player had them (newer recordings).
   let plugins = pluginOverlays(replay.frames as unknown[][]);
-  let pluginTypes = plugins ? overlayTypes(cache) : null;
+  // Ground Items' Grand Exchange prices: the recording's, then the site's for the items it lacks
+  // (unnoted ids; untradeable ones have none).
+  const groundPrices = recordedPrices(replay.frames as unknown[][]);
+  const askPrices = () => {
+    if (typeof fetch === 'undefined' || typeof window === 'undefined') return;
+    const want = groundItemIds(replay.frames as unknown[][]).flatMap((id) => {
+      try {
+        const o = cache.objTypes.load(id);
+        return [o.noteTemplate >= 0 && o.note >= 0 ? o.note : id];
+      } catch {
+        return [id];
+      }
+    });
+    const ids = [...new Set(want)].filter((id) => !groundPrices.has(id));
+    if (!ids.length) return;
+    void fetch(`/api/gear/prices?ids=${ids.join(',')}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { prices?: Record<string, unknown> } | null) => {
+        for (const [k, v] of Object.entries(j?.prices ?? {})) if (!groundPrices.has(Number(k)) && typeof v === 'number') groundPrices.set(Number(k), v);
+      })
+      .catch(() => undefined);
+  };
+  if (plugins) askPrices();
+  // RuneLite's NPC hitpoints for Opponent Information (the cache's stand in until they're read).
+  let rlHealth: ReadonlyMap<number, number> | null = null;
+  void runeLiteNpcHealth().then((m) => (rlHealth = m), () => undefined);
+  let pluginTypes = plugins ? overlayTypes(cache, groundPrices) : null;
+  // Ground Items' pile heights (the tallest loc each tile's items lie on), per map built.
+  const piles = new Map<string, number>();
+  let pilesOf: unknown = null;
+  const pileHeight: OverlayWorld['pileHeight'] = (x, y, p) => {
+    const built = renderer.builtScene;
+    if (!built) return 0;
+    if (pilesOf !== built) {
+      piles.clear();
+      pilesOf = built;
+    }
+    const k = `${x},${y},${p}`;
+    if (!piles.has(k)) piles.set(k, tileObjectHeight(cache, built, x, y, p));
+    return piles.get(k)!;
+  };
   let pluginsOn = true;
   // Player Indicators' friends chat rank and clan title icons (prefetchPlayerIndicators fetched them).
   const ranks = new RankIcons(cache, (id) => art.sprite(id));
@@ -483,7 +525,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     let cur: GroundItem[] = [];
     replay.frames.forEach((f, i) => {
       const ui = f[5] as { gi?: unknown } | null | undefined;
-      if (ui && typeof ui === 'object' && 'gi' in ui) cur = parseGroundItems(ui.gi);
+      if (ui && typeof ui === 'object' && 'gi' in ui) cur = frameGroundItems(ui);
       out[i] = cur;
     });
     return out;
@@ -1076,8 +1118,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       plugins.at(tick),
       tl.planes[tick] ?? view.plane,
       list,
-      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon },
-      plugins.frame(tick),
+      { worldToScene: (x, y, p) => renderer.worldToScene(x, y, p), inBounds, ...pluginTypes, text: overlayText, rankIcon, pileHeight },
+      { ...plugins.frame(tick), ms },
     );
   };
   /**
@@ -1123,15 +1165,20 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     // Opponent Information's opponent, unless the game's boss hud shows it.
     const cfg = pt.settings.opponent;
     let opponent: Opponent | null = null;
-    const key = cfg ? opponentAt(hits, ms) : null;
+    // The recorded interacting target as the plugin follows it; older recordings: who our hits last landed on.
+    const tracked = cfg ? plugins.opponent(tick) : undefined;
+    const key = cfg ? (tracked !== undefined ? tracked : opponentAt(hits, ms)) : null;
     const st = key ? states.get(key) : undefined;
     const info = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
     if (key && info) {
       const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
       const hud = plugins.frame(tick).hud;
-      if (!(hud && (hud.name === '' || hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
+      // OpponentInfoOverlay.hasHpHud: hidden while the game's health hud (varp HPBAR_HUD_NPC) shows this
+      // NPC. Theatre of Blood's own bar (no name here) isn't that hud: the box shows there.
+      if (!(hud && hud.name !== '' && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
         const bar = plugins.lastBar(key, tick);
-        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints };
+        // NpcManager.getHealth: RuneLite's own list (none: the percentage alone), not the game's stats.
+        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: rlHealth ? (rlHealth.get(st?.npcId ?? -1) ?? null) : info.hitpoints };
       }
     }
     const boxes = pt.boxes;
@@ -1482,7 +1529,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
-    opponentAt: (ms) => opponentAt(hits, ms),
+    opponentAt: (ms) => {
+      const tracked = plugins?.opponent(tickAt(tl.times, ms));
+      return tracked !== undefined ? tracked : opponentAt(hits, ms);
+    },
     actorAt(key, ms) {
       const track = tl.tracks.get(key);
       if (!track) return null;
@@ -1536,7 +1586,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       shots = shotsOf();
       hits = hitsOf();
       plugins = pluginOverlays(replay.frames as unknown[][]);
-      pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache)) : null;
+      pluginTypes = plugins ? (pluginTypes ?? overlayTypes(cache, groundPrices)) : null;
       olmAnims = olmLocAnims(locsByTick, tl.times, shots);
       recordedAnims = recordedLocAnims(replay.frames as unknown[][], tl.times);
       itemsByTick = itemsOf();

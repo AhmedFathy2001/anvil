@@ -6,6 +6,7 @@
  * layer under the health bars and hitsplats (RuneLite's ABOVE_SCENE layer), so the live view and an
  * export draw the same.
  */
+import { despawnTimer, groundItemLabel, ownershipShown, MAX_DISTANCE as GROUND_ITEMS_REACH, OFFSET_Z as GROUND_ITEMS_LIFT, STRING_GAP as GROUND_ITEMS_GAP, type GroundEntry, type GroundItemsSettings, type GroundItemType } from './groundItems';
 import * as THREE from 'three';
 
 import type { InstanceTemplate } from '../instance';
@@ -47,6 +48,10 @@ export interface OverlayWorld {
   text?(font: number, text: string, rgb: number): TextImage | null;
   /** A friends chat rank (`fc`, FriendsChatRank value) or clan title icon, 11 x 11, or null. */
   rankIcon?(kind: 'fc' | 'clan', id: number): HTMLCanvasElement | OffscreenCanvas | null;
+  /** What Ground Items knows of an item type (name, values), or null. */
+  obj?(id: number): GroundItemType | null;
+  /** An item pile's height (ItemLayer.getHeight: the tallest loc it lies on, 1/128 tile) on a world tile. */
+  pileHeight?(x: number, y: number, plane: number): number;
 }
 
 /** What else a frame's overlays need: the instance in force, Monster HP's health per NPC, the boss hud. */
@@ -58,6 +63,10 @@ export interface OverlayFrame {
   players?: PlayersTick | null;
   /** The hub plugins' memory and Tile Packs' tiles this tick (hub.ts). */
   hub?: HubFrame;
+  /** Ground Items' entries this tick (groundItems.ts), oldest first. */
+  items?: readonly GroundEntry[] | null;
+  /** Replay ms now (what counts down between ticks: Ground Items' despawn timers). */
+  ms?: number;
 }
 
 const TILE = 128;
@@ -341,6 +350,9 @@ export function paintPluginOverlays(
   // Player Indicators: each player it colours, its tile (PlayerIndicatorsTileOverlay) then its name
   // and rank icon (PlayerIndicatorsOverlay), in the dynamic overlay font.
   if (st.players && frame.players) paintPlayers(c, cam, w, h, scale, st.players, frame.players, actors, plane, world, st.look.font);
+  // Ground Items (GroundItemsOverlay): each entry within reach, its text over its pile, a tile's later
+  // entries each STRING_GAP higher.
+  if (st.items && st.items.overlay && frame.items?.length && me && world.obj) paintGroundItems(c, cam, w, h, scale, st.items, frame.items, plane, me, world, st.look.font, frame.ms ?? 0);
   // Monster HP: each NPC it follows, its health at its feet (or above its logical height).
   if (st.monsterHp && st.monsterHp.show && frame.monsterHp) {
     const m = st.monsterHp;
@@ -371,6 +383,47 @@ export function paintPluginOverlays(
     }
   }
   c.restore();
+}
+
+function paintGroundItems(
+  c: Ctx2D,
+  cam: THREE.Camera,
+  w: number,
+  h: number,
+  scale: number,
+  cfg: GroundItemsSettings,
+  items: readonly GroundEntry[],
+  plane: number,
+  me: OverlayActor,
+  world: OverlayWorld,
+  font: number,
+  now: number,
+): void {
+  const offsets = new Map<string, number>();
+  for (const e of items) {
+    if (e.plane !== plane || !ownershipShown(cfg.ownership, e.ownership)) continue;
+    const gx = e.x * TILE + 64;
+    const gy = e.y * TILE + 64;
+    if (Math.hypot(gx - me.x, gy - me.y) > GROUND_ITEMS_REACH || !world.inBounds(gx, gy)) continue;
+    const t = world.obj!(e.id);
+    const lab = t ? groundItemLabel(cfg, e, t) : null;
+    if (!lab) continue;
+    if (cfg.highlightTiles) strokePoly(c, areaPoly(world, cam, w, h, e.x * TILE, e.y * TILE, (e.x + 1) * TILE, (e.y + 1) * TILE, plane) ?? [], lab.colour, null, scale);
+    const p = world.worldToScene(gx, gy, plane);
+    p.y += ((world.pileHeight?.(e.x, e.y, plane) ?? 0) + GROUND_ITEMS_LIFT) / TILE;
+    const at = project(cam, p, w, h);
+    if (!at) continue;
+    const k = `${e.x},${e.y}`;
+    const n = offsets.has(k) ? offsets.get(k)! + 1 : 0;
+    offsets.set(k, n);
+    const y = at[1] - GROUND_ITEMS_GAP * n * scale;
+    label(c, world, lab.text, at[0], y, lab.colour, scale, font);
+    // The timer after the text, left out of its centring (GroundItemsOverlay draws it on its own).
+    const timer = despawnTimer(cfg.timers, e, now);
+    const tw = timer ? world.text?.(font, lab.text, 0xffffff)?.width : undefined;
+    const sw = timer ? world.text?.(font, timer.text, 0xffffff)?.width : undefined;
+    if (timer && tw != null && sw != null) label(c, world, timer.text, at[0] - Math.trunc(tw / 2) * scale + tw * scale + Math.trunc(sw / 2) * scale, y, timer.colour, scale, font);
+  }
 }
 
 /** Monster HP's text: a system font when one is set (its shadow or outline), else the game's fonts. */
