@@ -97,7 +97,7 @@ async function render(job: Job): Promise<{ bytes: number; ms: number; codec: str
   step("scene");
   const src = await sourceOf(scene);
   // As the player saw it: the client's own shape and size, the whole game window edge to edge.
-  const { width, height } = job.vertical ? recordedSize([9, 16], { maxPixels: job.width * job.height }) : recordedSize(clientSize(scene.replay.frames), { maxPixels: job.width * job.height });
+  const { width, height } = job.vertical ? recordedSize([9, 16], { shortSide: Math.min(job.width, job.height), maxPixels: job.width * job.height }) : recordedSize(clientSize(scene.replay.frames), { maxPixels: job.width * job.height });
   const { stamps, times } = sceneClock(scene);
   const inMs = sceneAtTape(stamps, times, job.fromMs);
   const outMs = Math.max(inMs + 100, Math.min(scene.playback.duration, sceneAtTape(stamps, times, job.toMs)));
