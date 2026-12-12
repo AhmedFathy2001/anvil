@@ -111,9 +111,11 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       const t = tickPosition(playback, ms);
       const ex = withExtras && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
       const frame = lib.hudFrame(timeline, t);
-      // The minimap as the viewer draws it, without the mouse (its own layer).
+      // The minimap as the viewer draws it. The mouse and click crosses are their own layer; the mouse
+      // still places the menu, RuneLite's mouse tooltip and a dragged item here.
       const world = scene.world?.() ?? undefined;
-      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame, t), world: world ? { ...world, pointer: null } : undefined, extras: ex, cursor: cursorAt(t) }, t);
+      const pointer = playback.pointer(ms);
+      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame, t), world: world ? { ...world, pointer } : undefined, extras: ex, cursor: cursorAt(t), pointerApart: true }, t);
     };
     const withExtras = hudOf(true);
     const noExtras = hudOf(false);

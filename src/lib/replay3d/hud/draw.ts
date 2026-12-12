@@ -588,6 +588,11 @@ export interface HudLayout {
   recordedModern?: ModernLayout;
   /** The cursor the player had (RuneLite's Custom Cursor plugin), when recorded. */
   cursor?: CursorStyle | null;
+  /**
+   * The mouse and click crosses are drawn on a layer of their own (drawPointer: an export's pointer
+   * layer): the world's pointer still places the menu, the mouse tooltip and a dragged item here.
+   */
+  pointerApart?: boolean;
   /** What RuneLite's plugins drew on the interface at this tick (runelite.ts), when recorded and shown. */
   extras?: HudExtras | null;
   /** How the client scaled its interface up to the window (the GPU plugin's UI scaling mode); HYBRID when unset. */
@@ -1146,10 +1151,10 @@ export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number):
   frame = withHeld(frame, shownMouse(layout, frame));
   // The click crosses are drawn in the game view, under the interface (as the client draws them); the mouse over everything.
   return [
-    ...crossRegions(layout),
+    ...(layout.pointerApart ? [] : crossRegions(layout)),
     ...interfaceRegions(frame, layout, t),
     ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []),
-    ...cursorRegions(layout, frame),
+    ...(layout.pointerApart ? [] : cursorRegions(layout, frame)),
   ];
 }
 
