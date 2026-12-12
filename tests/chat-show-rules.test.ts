@@ -86,3 +86,14 @@ test('Reel is told the kinds for a live stream as it would open now and for reco
   assert.deepEqual(reelConfig(normalizeClipPrefs({ liveVis: 'clan' }), true).chat.live, ['public', 'clan', 'trade', 'game']);
   assert.deepEqual(reelConfig(normalizeClipPrefs({}), true).chat.live, ['public', 'trade', 'game']);
 });
+
+test("a clip replay kept at upload: the split PM layer always goes, PM lines only behind the switch, world numbers only where its settings say World Hider", () => {
+  const clip = () => [[1000, 0, [], [], [], { w163: [[1, 0, 0, 10, 10, 0, 0, 0, 0, 0, 'split pm']], chat: [[3, 'Alice', 'on w302'], [2, 'Bob', 'w330 hi']] }]];
+  const off = clip();
+  scrubPrivate(off, false, () => false, false);
+  assert.ok(!lines(off).includes('split pm') && !lines(off).includes('Alice'));
+  assert.ok(lines(off).includes('w330 hi'), 'no World Hider said: world numbers stay');
+  const on = clip();
+  scrubPrivate(on, false, () => false, true);
+  assert.ok(!lines(on).includes('split pm') && lines(on).includes('on w302'));
+});
