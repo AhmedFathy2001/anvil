@@ -19,9 +19,10 @@
 //   purple                                  a raid chest held a unique
 //   region                                  the map region it happened in
 //
-// Planned, not wired yet: Discord posts and tile credit for these events. Until the Anvil plugin moves
-// to this endpoint it posts those itself (/api/plugin/notify, /api/plugin/facts), and Reel's events
-// never post or credit, so a character running both gets one of each.
+// A Reel token's events never grant competition credit (no head-to-head, hunt, streak, tile or seat
+// row): they order clips, add to the player's own replay session and reach the chat feed, nothing else
+// (lib/momentsIngest `credits`). Discord posts from events are planned, not wired: until the Anvil plugin
+// moves to this endpoint it posts itself (/api/plugin/notify, /api/plugin/facts).
 
 import type { ClipKind, ClipMoment } from '@/lib/clipRules';
 

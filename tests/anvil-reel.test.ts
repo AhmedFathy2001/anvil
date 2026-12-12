@@ -201,3 +201,35 @@ test('no orders, no notice; and only a well-formed reel payload is read', () => 
   assert.equal(parseReel('{"k":"feed","u":[1]}'), null);
   assert.equal(reelNotice(42, { clips: [{ x: 'y'.repeat(8_000) }], replays: [] }), null, 'too big for NOTIFY');
 });
+
+test('every route Anvil Reel calls takes its token, and no other plugin route does', () => {
+  const { readFileSync, readdirSync, statSync } = require('node:fs') as typeof import('node:fs');
+  const { join } = require('node:path') as typeof import('node:path');
+  const reel = [
+    'src/app/api/plugin/event/route.ts',
+    'src/app/api/plugin/clip/route.ts',
+    'src/app/api/plugin/replay/route.ts',
+    'src/app/api/plugin/replay/asset/route.ts',
+    'src/app/api/plugin/push/ticket/route.ts',
+    'src/app/api/reel/config/route.ts',
+  ];
+  for (const f of reel) assert.match(readFileSync(f, 'utf8'), /acceptPluginClients\(request, (BOTH|REEL_ONLY)\)/, f);
+  const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));
+  for (const f of walk('src/app/api/plugin').filter((f) => f.endsWith('route.ts') && !reel.includes(f)))
+    assert.doesNotMatch(readFileSync(f, 'utf8'), /acceptPluginClients\(/, `${f} takes a Reel token`);
+});
+
+test('in the ingest, every credit path is the Anvil plugin\'s only', () => {
+  const { readFileSync } = require('node:fs') as typeof import('node:fs');
+  const src = readFileSync('src/lib/momentsIngest.ts', 'utf8');
+  assert.match(src, /const credits = opts\.client === 'anvil';/);
+  assert.match(src, /if \(!mode && credits\) await recordH2hDrops\(/);
+  assert.match(src, /if \(!mode && credits && observations\.some\(\(o\) => o\.kind === 'death'\)\) \{\n\s+await breakStreaksOnDeaths/);
+  // Hunts, unnamed pets, seat and mode moments, panel rows and highlights all come after Reel's own return.
+  const reelReturn = src.indexOf('if (!credits) {');
+  assert.ok(reelReturn > 0);
+  for (const call of ['recordHuntReports(', 'settleUnnamedPets(', 'recordSeatMoments(', 'recordModeMoments(', 'emitMomentRows(', 'queueMomentHighlights(']) {
+    const i = src.indexOf(call, src.indexOf('export async function ingestMoments'));
+    assert.ok(i > reelReturn, `${call} is reached by a Reel event`);
+  }
+});

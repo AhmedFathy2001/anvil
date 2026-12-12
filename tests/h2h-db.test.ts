@@ -392,3 +392,51 @@ test('the daily creation cap holds however the slots free up', async () => {
   assert.equal(over.ok, false);
   assert.equal(over.ok ? 0 : over.status, 429);
 });
+
+test('Anvil Reel: its drop event credits no race, but still gets its clip; the same drop from Anvil does', async () => {
+  const a = await person('ReelA');
+  const b = await person('ReelB');
+  const { CLIP_DEFAULTS } = await import('../src/lib/clipRules.ts');
+  const { mintDeviceToken } = await import('../src/lib/auth.ts');
+  await db
+    .update(s.users)
+    .set({ pluginTokenHash: tokenHash(`tok-${b.rsn}`), notifyPrefs: JSON.stringify({ clips: { ...CLIP_DEFAULTS, on: true, obs: false } }) })
+    .where(eq(s.users.id, b.userId));
+  await db.update(s.accounts).set({ claimedAt: '2026-01-01 00:00:00' }).where(eq(s.accounts.id, b.accountId));
+  const reel = await mintDeviceToken(b.userId, 'reel');
+  const made = await create(a, b, 'drop', new Date());
+  const id = made.ok ? made.id : 0;
+  assert.ok((await H.respondToChallenge({ id, playerId: b.playerId, accept: true, now: new Date() })).ok);
+
+  const { POST: event } = await import('../src/app/api/plugin/event/route.ts');
+  const at = new Date(Date.now() + 1000).toISOString();
+  const res = await event(
+    new Request('https://anvilosrs.com/api/plugin/event', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${reel}`, 'X-RSN': b.rsn, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        events: [
+          { kind: 'drop', itemId: 11920, itemName: 'Dragon pickaxe', quantity: 1, valueGp: 0, key: 'reel-drop-1', at },
+          { kind: 'clip', key: 'reel-clip-1', at },
+        ],
+      }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { stored: number; clips: unknown[]; replays: { key: string }[] };
+  assert.equal(body.stored, 0);
+  assert.equal((await row(id)).status, 'active', 'a Reel event never settles a race');
+  assert.ok([...body.clips, ...body.replays].length > 0, 'its clip is still ordered');
+
+  const { POST: moments } = await import('../src/app/api/plugin/moments/route.ts');
+  const anvil = await moments(
+    new Request('https://anvilosrs.com/api/plugin/moments', {
+      method: 'POST',
+      headers: { Authorization: `Bearer tok-${b.rsn}`, 'X-RSN': b.rsn, 'X-Anvil-Plugin-Version': '1.14.0', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moments: [{ kind: 'drop', itemId: 11920, itemName: 'Dragon pickaxe', quantity: 1, valueGp: 0, key: 'anvil-drop-1', at: new Date(Date.now() + 90_000).toISOString() }] }),
+    }),
+  );
+  assert.equal(anvil.status, 200);
+  assert.equal((await row(id)).status, 'finished', 'the Anvil plugin still credits it');
+  await new Promise((r) => setTimeout(r, 300));
+});

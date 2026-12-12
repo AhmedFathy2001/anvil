@@ -323,12 +323,16 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
     const r = read.pushed[d.index] as Record<string, unknown>;
     return typeof r?.key === 'string' ? [r.key] : [];
   });
+  // Anvil Reel's events never grant competition credit (v1): no head-to-head, hunt, streak, tile or
+  // clan-seat row, and no stream highlight. They make clips, add to the player's own replay session and
+  // other players' chat feed (deduped against Anvil's above), and nothing else (docs/PLUGIN_WIRE.md).
+  const credits = opts.client === 'anvil';
   // A killer the plugin only inferred from the fight is kept when it's a boss, else dropped (lib/deathSource).
   for (const raw of pushed) if (raw && typeof raw === 'object') settleDeathSource(raw as Record<string, unknown>);
 
   // Head-to-head drop races (lib/h2h) read every drop and live log unlock first, seat or no seat:
   // a race is the character's, not a clan's. Never scoring anything else.
-  if (!mode) await recordH2hDrops(character.accountId, h2hDropsFrom(pushed as unknown[], Date.now())).catch(() => 0);
+  if (!mode && credits) await recordH2hDrops(character.accountId, h2hDropsFrom(pushed as unknown[], Date.now())).catch(() => 0);
 
   // Other players' in-game chat reads every report first (lib/chatFeed) — the board, the clan and the
   // competition rules below decide only what is STORED. Off the request's path: nobody waits on it.
@@ -342,7 +346,7 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   const { observations, sent } = observationsOf(pushed, now, fallen);
   // A death breaks the player's kills-in-a-row streaks on a running board (lib/deathlessStreak), seat
   // or no seat. Main game only. Never fails the push.
-  if (!mode && observations.some((o) => o.kind === 'death')) {
+  if (!mode && credits && observations.some((o) => o.kind === 'death')) {
     await breakStreaksOnDeaths(character.accountId, observations.filter((o) => o.kind === 'death'), now);
   }
   // Player kills and hotkey presses are clip-only (lib/clipRules pkCandidates): main game, never stored as moments.
@@ -366,6 +370,12 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // See lib/pluginNoClan: a moment with no clan to tell has nobody to tell.
   const clan = await resolvePluginClan(request);
   if (!clan) return noClanForPlugin();
+  // Anvil Reel: the clips only, judged by the clan's clip rules (its clips channel), nothing stored or credited.
+  if (!credits) {
+    const scopeOnly = await activeScopesFor(member.clanMemberId, clan.id, new Date(now), await pluginParticipantScope(member, { lab: false, practice: false }));
+    const clipped = mode ? NO_CLIPS : await clipReply({ who: member, clanId: clan.id, scope: scopeOnly.clan ?? DEFAULT_CLAN_SCOPE, observations, sent, kills, now });
+    return NextResponse.json({ ok: true, stored: 0, matched: 0, scoped: false, duplicates, ...clipped });
+  }
   // Item hunts (lib/itemHuntDb) read every drop, log line and pet first: a hunt counts its own
   // targets whatever the feed's floors below would keep. From the main game, or from the mode a hunt
   // counts (lib/competitionGame); a character in a hunt is the only one it does anything for. Never

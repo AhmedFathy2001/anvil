@@ -628,8 +628,14 @@ Clips settings: `{ mine, replays, obs, perWindow, session, raids, liveWithRec, k
 ca, level, clog, diary, quest, pk, ally, clip) go through the same pipeline as `moments`. Reel's own
 clip-only kinds (kill, pb, raid, wipe, chest) only make clips. The reply is the `moments` reply, plus
 `duplicates`: the keys of events the other plugin already reported (same character, kind and subject
-within 30 s, `src/lib/eventClaimRules.ts`). One moment is one feed item and one clip, whichever
-plugin reports it first. A retry of the same key is never a duplicate. Discord posts and tile credit
+within 30 s, `src/lib/eventClaimRules.ts`). One moment is one chat-feed line and one clip, whichever
+plugin reports it first. A retry of the same key is never a duplicate.
+
+**A Reel event never grants competition credit.** No head-to-head race, item hunt, kills-in-a-row
+streak, tile, clan-seat moment, panel row or stream highlight comes from a Reel token. A Reel event
+can only order clips (the OBS save and the render queue), add moments to the player's own replay
+session, and reach other players' chat feed, deduped against Anvil's report of the same occurrence.
+Credit stays with the Anvil plugin's reports (`credits` in `src/lib/momentsIngest.ts`). Discord posts
 from events are not wired yet.
 
 **Clip orders over the push socket.** Reel opens `/api/plugin/push/ws` with

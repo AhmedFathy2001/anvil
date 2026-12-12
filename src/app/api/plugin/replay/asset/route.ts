@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { verifyPluginTokenUser } from '@/lib/auth';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { isImageHash } from '@/lib/replay3d/imageRefs';
 import { takeImage, takeSettings } from '@/lib/replayAssets';
@@ -14,6 +15,8 @@ import { IMAGE_MAX_BYTES, SETTINGS_MAX_BYTES } from '@/lib/replayAssetRules';
  * person is refused (409), as is one whose bytes don't match the hash (400). 200 { ok } kept.
  */
 export async function POST(request: Request) {
+  // Anvil Reel uploads what its tapes name too (lib/pluginClient).
+  acceptPluginClients(request, BOTH);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const limit = await rateLimit(request, `plugin-replay-asset:${auth.userId}`, { limit: 600, windowMs: 60_000 });
