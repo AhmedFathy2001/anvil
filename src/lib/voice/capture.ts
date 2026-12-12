@@ -18,6 +18,7 @@
  */
 import { encodeVoiceFrame, VOICE_PACKET_MS, VOICE_WIRE_INDEX, type VoicePacket } from '@/lib/push/voiceWire';
 
+import { pcInputConstraints } from './pcSource';
 import { epochAt, liveFlushDue, VOICE_CLOCK_EVERY_MS, VOICE_ENCODING, VOICE_LIVE_FRAME_MS, VOICE_SEGMENT_MS, type ClockSample, type VoiceTrackKind } from './voiceRules';
 
 export const sample = (): ClockSample => [performance.now(), Date.now()];
@@ -294,11 +295,6 @@ export async function openMic(): Promise<MediaStream> {
   return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false });
 }
 
-/**
- * PC audio: the screen-share picker with sound. Chrome and Edge on Windows can share the whole
- * system's sound; elsewhere only a tab's. The picture is dropped at once; only the sound is kept.
- * Null when nothing with sound was shared.
- */
 /** The capture handle a watch page (/live/<key>) sets, so a voice page sharing it can tell. */
 export const LIVE_CAPTURE_PREFIX = 'anvil-live:';
 export const liveCaptureHandle = (streamKey: string): string => `${LIVE_CAPTURE_PREFIX}${streamKey}`;
@@ -313,11 +309,26 @@ const liveTabShares = new WeakMap<MediaStream, string>();
  */
 export const sharedLiveTab = (s: MediaStream): string | null => liveTabShares.get(s) ?? null;
 
-export async function openPcAudio(): Promise<MediaStream | null> {
+/**
+ * PC audio from an audio input (lib/voice/pcSource): a "Monitor of …" input on Linux, Stereo Mix or
+ * a virtual cable on Windows, a loopback driver on macOS. Echo cancelling, noise suppression and
+ * level control are off: echo cancelling would take out the very sound this track is for.
+ */
+export async function openPcInput(deviceId: string): Promise<MediaStream> {
+  return navigator.mediaDevices.getUserMedia(pcInputConstraints(deviceId));
+}
+
+/**
+ * PC audio through the screen-share picker. 'screen' asks for the entire screen with system sound
+ * ticked (only Chromium on Windows and ChromeOS has it); 'tab' asks for a tab's sound. The picture is
+ * dropped at once; only the sound is kept. Null when nothing with sound was shared.
+ */
+export async function openPcAudio(mode: 'screen' | 'tab'): Promise<MediaStream | null> {
   const opts = {
-    video: true,
-    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 },
-    systemAudio: 'include',
+    video: mode === 'screen' ? { displaySurface: 'monitor' } : { displaySurface: 'browser' },
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2, suppressLocalAudioPlayback: false },
+    systemAudio: mode === 'screen' ? 'include' : 'exclude',
+    monitorTypeSurfaces: 'include',
     selfBrowserSurface: 'exclude',
     surfaceSwitching: 'include',
   } as DisplayMediaStreamOptions;
