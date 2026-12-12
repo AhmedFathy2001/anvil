@@ -93,6 +93,8 @@ export const PLATFORM_ROOTS = [
   '/logout',
   '/guide',
   '/link-device',
+  // Anvil Reel's OBS setup steps (lib/reelObs): about the person's own computer, no clan involved.
+  '/reel/',
   // First run for a PERSON, and it has to be platform: the flow's subject is somebody who has no
   // clan yet, so there is no host that could name one.
   '/welcome',

@@ -213,6 +213,7 @@ test('every route Anvil Reel calls takes its token, and no other plugin route do
     'src/app/api/plugin/push/ticket/route.ts',
     'src/app/api/reel/config/route.ts',
     'src/app/api/plugin/clips/missed/route.ts',
+    'src/app/api/reel/status/route.ts',
   ];
   for (const f of reel) assert.match(readFileSync(f, 'utf8'), /acceptPluginClients\(request, (BOTH|REEL_ONLY)\)/, f);
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));

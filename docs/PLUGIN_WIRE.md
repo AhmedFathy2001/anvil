@@ -604,6 +604,7 @@ read can confirm a drop. It is the colour around the numbers.
 **Clip orders carry the moment's time** (`at`, epoch ms, beside `saveAt`). Reel saves OBS itself the moment it sees one of its own moments; a site order is for what Reel can't see (a tile the site decided), and Reel ignores an order whose moment is older than its expiry (a Reel setting, 5 s by default: OBS's buffer has moved on).
 **`GET /api/plugin/clips/missed?ms=5000`** (Reel tokens): back on its push socket, the orders Reel may have missed for the played character, still waiting for a file, from the last `ms` (at most 30 s), each with a new token. Reel skips one it already saved locally.
 **`GET /api/reel/config`** also says `livePublic`: Reel then leaves clan, friends chat and GIM lines out of live unless the player turns them on in Reel.
+**`POST /api/reel/status { obs, bufferSec? }`** (Reel tokens): where the person's OBS stands, one of `unreachable`, `badPassword`, `noBuffer`, `badFolder`, `ready` (lib/reelObs), on each change and once a minute. The /reel/obs setup page ticks its steps from it; a report over 2 minutes old means Reel isn't running.
 
 Anvil Reel is a separate RuneLite plugin for replays, live and OBS clips. It shares nothing with the
 Anvil plugin: it signs in on its own and sends its own headers (`X-Anvil-Reel-Version` and no
