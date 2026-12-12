@@ -11,6 +11,7 @@ import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { recordedLocSeqs } from './locAnims';
+import { gpuSettingsOf } from './overlays/parse';
 
 /** A world area: a tile and how many tiles around it to draw. */
 export interface WorldArea {
@@ -38,7 +39,10 @@ export const MAP_SQUARE = 64;
  * The rectangle drawn for an area, with a small border so tiles at the edge still get their
  * neighbours' heights and blending (SceneBuilder blends 5 tiles out).
  */
-export function sceneBoundsFor(area: WorldArea, border = 6): SceneBounds {
+/** Tiles sceneBoundsFor adds round an area. */
+export const AREA_BORDER = 6;
+
+export function sceneBoundsFor(area: WorldArea, border = AREA_BORDER): SceneBounds {
   if (area.bounds) return { ...area.bounds };
   const r = Math.max(1, Math.ceil(area.radius)) + border;
   return { baseX: Math.floor(area.x) - r, baseY: Math.floor(area.y) - r, sizeX: r * 2 + 1, sizeY: r * 2 + 1 };
@@ -154,19 +158,44 @@ export interface GroundItem {
   x: number;
   y: number;
   plane: number;
+  /** Newer recordings: the client tick it despawns on and the one it shows to others from (TileItem), absolute. */
+  despawnTick?: number;
+  visibleTick?: number;
+  /** Only its owner sees it (TileItem.isPrivate). */
+  private?: boolean;
+  /** TileItem ownership: 0 none, 1 self, 2 other, 3 group. */
+  ownership?: number;
 }
 
-/** Parses a frame's `gi` list ([id, qty, x, y, plane] flattened), at most 500. */
-export function parseGroundItems(v: unknown): GroundItem[] {
+/**
+ * Parses a frame's `gi` list, at most 500: [id, qty, x, y, plane] flattened, or (newer recordings, whose
+ * frames with items carry the tick count `tk`) [id, qty, x, y, plane, despawn tick, visible tick,
+ * private, ownership]. `wide` says which (the frame's `tk` is a number).
+ */
+export function parseGroundItems(v: unknown, wide = false): GroundItem[] {
   if (!Array.isArray(v)) return [];
+  const n = wide ? 9 : 5;
   const out: GroundItem[] = [];
-  for (let i = 0; i + 4 < v.length && out.length < 500; i += 5) {
-    const [id, qty, x, y, plane] = v.slice(i, i + 5);
-    if (![id, qty, x, y, plane].every((n) => typeof n === 'number' && Number.isInteger(n))) continue;
+  for (let i = 0; i + n - 1 < v.length && out.length < 500; i += n) {
+    const row = v.slice(i, i + n);
+    if (!row.every((x) => typeof x === 'number' && Number.isInteger(x))) continue;
+    const [id, qty, x, y, plane] = row as number[];
     if (id < 0 || plane < 0 || plane > 3) continue;
-    out.push({ id, qty, x, y, plane });
+    const g: GroundItem = { id, qty, x, y, plane };
+    if (wide) {
+      g.despawnTick = row[5];
+      g.visibleTick = row[6];
+      g.private = row[7] === 1;
+      g.ownership = row[8];
+    }
+    out.push(g);
   }
   return out;
+}
+
+/** A frame's ground items, whichever shape it was recorded in (`tk` beside `gi`: the newer one). */
+export function frameGroundItems(ui: { gi?: unknown; tk?: unknown }): GroundItem[] {
+  return parseGroundItems(ui.gi, typeof ui.tk === 'number');
 }
 
 /** A loc that came after the map loaded, as recorded (`dl`): id, world tile, plane, the client's config (type, rotation). */
@@ -345,7 +374,7 @@ export function replayNeedsAll(
     const ui = f[5] as { dl?: unknown; gi?: unknown; gfx?: unknown } | null | undefined;
     if (ui && typeof ui === 'object') {
       for (const l of parseDynamicLocs(ui.dl)) locIds.push(l.id);
-      for (const g of parseGroundItems(ui.gi)) objIds.push(g.id);
+      for (const g of frameGroundItems(ui)) objIds.push(g.id);
       if (Array.isArray(ui.gfx)) for (const g of ui.gfx.slice(0, 100)) if (Array.isArray(g) && typeof g[0] === 'number') spotIds.push(g[0]);
     }
     for (const a of f[2]) {
@@ -431,6 +460,31 @@ export function instanceArea(t: InstanceTemplate, area: Pick<WorldArea, 'plane'>
  */
 export const SCENE_AREAS_MAX = 64;
 
+/** Half the client's scene: it loads 104 x 104 tiles round the player. */
+export const CLIENT_SCENE_HALF = 52;
+/** The client's own draw distance (tiles), without the GPU plugin. */
+export const CLIENT_DRAW_TILES = 25;
+/** The furthest round the player an open-world map is built for a long draw distance (a 184-tile scene). */
+export const MAX_VIEW_REACH = CLIENT_SCENE_HALF + 5 * 8;
+
+/**
+ * Per tick, how far from the player the client showed ground (tiles): its own 25 without the GPU
+ * plugin; with it, the plugin's draw distance, as far as the scene it loaded reaches (104 tiles, plus
+ * the plugin's "Extended map loading" chunks on each side). From the recorded RuneLite settings (`rl`),
+ * held between the ticks that carry them. Pure.
+ */
+export function viewReachByTick(frames: readonly (readonly unknown[])[]): number[] {
+  let reach = CLIENT_DRAW_TILES;
+  return frames.map((f) => {
+    const ui = f[5];
+    if (ui && typeof ui === 'object' && !Array.isArray(ui) && 'rl' in ui) {
+      const gpu = gpuSettingsOf((ui as { rl?: unknown }).rl);
+      reach = gpu ? Math.min(MAX_VIEW_REACH, gpu.drawDistance, CLIENT_SCENE_HALF + gpu.expandedChunks * 8) : CLIENT_DRAW_TILES;
+    }
+    return reach;
+  });
+}
+
 /** One place a replay's map is built for: what to fetch for it, its rectangle and the instance per tick there. */
 export interface SceneArea {
   needs: SceneNeeds;
@@ -458,6 +512,7 @@ export function sceneAreas(
 ): { areas: SceneArea[]; byTick: number[]; capped: number } {
   const jump = (opts.maxRadius ?? 40) * 2;
   const standing = instancesByTick(frames);
+  const reach = viewReachByTick(frames);
   let capped = 0;
   // Runs of ticks without a jump or a new instance (ticks without the player join the run they are in).
   const runs: { from: number; to: number }[] = [];
@@ -495,6 +550,13 @@ export function sceneAreas(
     const t = standing[r.from];
     const own = t && instanceOverlaps(t, sceneBoundsFor(needs.area)) ? t : null;
     if (own) needs.area = instanceArea(own, needs.area);
+    else {
+      // In the open world, as far as the client drew round the player (a long GPU draw distance shows
+      // ground to the horizon): the built square reaches that far from its centre.
+      let far = 0;
+      for (let i = r.from; i < r.to; i++) far = Math.max(far, reach[i]);
+      needs.area.radius = Math.max(needs.area.radius, far - AREA_BORDER);
+    }
     const bounds = sceneBoundsFor(needs.area);
     const [cx, cy] = centre(bounds);
     let at = own

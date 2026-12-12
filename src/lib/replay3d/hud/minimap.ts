@@ -14,8 +14,10 @@ import { Container } from '../rs/cache/Container';
 import { ByteBuffer } from '../rs/io/ByteBuffer';
 import { MinimapRenderer } from '../rs/map/MinimapRenderer';
 import { getIdFromTag } from '../rs/scene/entity/EntityTag';
+import { LocLoadType } from '../rs/scene/SceneBuilder';
+import type { Scene } from '../rs/scene/Scene';
 import { SpriteLoader } from '../rs/sprite/SpriteLoader';
-import { EQUIPMENT_SLOTS, ITEM_OFFSET, parseGroundItems, parseLooks } from '../planner';
+import { EQUIPMENT_SLOTS, ITEM_OFFSET, frameGroundItems, mapSquaresFor, parseLooks, type SceneBounds } from '../planner';
 import type { BuiltScene } from '../three/sceneMesh';
 import type { MinimapIcon, MinimapImage } from './modern';
 import { decodeSprites } from './sprites';
@@ -34,15 +36,81 @@ export const DOT = { ITEM: 0, NPC: 1, PLAYER: 2, FRIEND: 3, TEAM: 4, CLAN: 5 } a
 const CAPE_SLOT = 1;
 
 export function minimapImage(cache: ReplayCache, built: BuiltScene, plane: number): MinimapImage | null {
+  return renderImage(cache, built.scene, built.bounds, plane);
+}
+
+function renderImage(cache: ReplayCache, scene: Scene, bounds: SceneBounds, plane: number): MinimapImage | null {
   try {
     const mapScenes = SpriteLoader.loadIntoIndexedSprites(cache.index(IDX.SPRITES), MAP_SCENES) ?? [];
     const r = new MinimapRenderer(cache.locTypes, mapScenes);
-    const pixels = r.renderMinimap(built.scene, plane);
-    return { pixels, lines: r.lines, width: built.scene.sizeX * 4, height: built.scene.sizeY * 4, baseX: built.bounds.baseX, baseY: built.bounds.baseY };
+    const pixels = r.renderMinimap(scene, plane);
+    return { pixels, lines: r.lines, width: scene.sizeX * 4, height: scene.sizeY * 4, baseX: bounds.baseX, baseY: bounds.baseY };
   } catch (e) {
     console.warn('[replay3d hud] minimap', e);
     noteProblem('minimap_failed', errorKey(e), e);
     return null;
+  }
+}
+
+/** A decoded map and where it lies: a replay's built scene, or the minimap's wider one. */
+export interface MapTiles {
+  scene: Scene;
+  bounds: SceneBounds;
+}
+
+/** The client's scene: 104 tiles a side (13 chunks), which its minimap image always covers. */
+export const CLIENT_SCENE_TILES = 104;
+/**
+ * Tiles the minimap image reaches past the replay's own scene on each side. The replay builds only the
+ * tiles its camera sees (planner sceneBoundsFor: about 45 a side outdoors), but the client's minimap is
+ * drawn from its whole 104-tile scene, and at the default zoom its corners reach 27 tiles from the
+ * player (19 tiles to the ring, times the square root of 2 as it turns).
+ */
+export const MINIMAP_PAD = 30;
+
+/**
+ * The tiles the minimap image is drawn from, for a replay scene `b`: grown by MINIMAP_PAD a side so a
+ * player anywhere in the scene sees map all round, as in the client. Null when the scene already has
+ * the client's size (an instance: its 13 x 13 chunks are all there is).
+ */
+export function minimapBounds(b: SceneBounds): SceneBounds | null {
+  if (b.sizeX >= CLIENT_SCENE_TILES - 2 && b.sizeY >= CLIENT_SCENE_TILES - 2) return null;
+  return { baseX: b.baseX - MINIMAP_PAD, baseY: b.baseY - MINIMAP_PAD, sizeX: b.sizeX + MINIMAP_PAD * 2, sizeY: b.sizeY + MINIMAP_PAD * 2 };
+}
+
+/**
+ * The minimap image of the open world round a replay scene, as wide as the client's (minimapBounds):
+ * its map squares fetched, then a scene of tiles and locs alone (no models, nothing lit) built for it.
+ * Null when the scene needs no more (an instance) or it can't be had; the scene's own image serves then.
+ */
+export async function wideMinimapImage(cache: ReplayCache, built: BuiltScene, plane: number, signal?: AbortSignal): Promise<{ image: MinimapImage; map: MapTiles } | null> {
+  const b = minimapBounds(built.bounds);
+  if (!b) return null;
+  const maps = cache.index(IDX.MAPS);
+  await cache.store.fetchGroups(
+    mapSquaresFor(b)
+      .filter((sq) => maps.archiveExists(sq.group))
+      .map((sq) => [IDX.MAPS, sq.group] as const),
+    signal,
+  );
+  if (signal?.aborted) return null;
+  // The builder is shared with the replay's own (stepped) builds: built here in one go, on the open
+  // world's files, then put back as it was.
+  const builder = cache.sceneBuilder;
+  const inst = cache.instance;
+  const keep = builder.keepApart;
+  try {
+    cache.setInstance(null);
+    builder.keepApart = undefined;
+    const scene = builder.buildScene(b.baseX, b.baseY, b.sizeX, b.sizeY, true, LocLoadType.NO_MODELS);
+    const image = renderImage(cache, scene, b, plane);
+    return image ? { image, map: { scene, bounds: b } } : null;
+  } catch (e) {
+    noteProblem('minimap_failed', errorKey(e), e);
+    return null;
+  } finally {
+    cache.setInstance(inst);
+    builder.keepApart = keep;
   }
 }
 
@@ -108,7 +176,7 @@ export function mapIconSpots(scene: IconScene, plane: number, elementOf: (locId:
  * The map function icons of the loaded scene, with their sprites: fetches the map elements' config
  * and the icons' sprites first. Empty when the scene has none or they can't be read.
  */
-export async function loadMinimapIcons(cache: ReplayCache, built: BuiltScene, plane: number, signal?: AbortSignal): Promise<MinimapIcon[]> {
+export async function loadMinimapIcons(cache: ReplayCache, built: MapTiles, plane: number, signal?: AbortSignal): Promise<MinimapIcon[]> {
   const elementOf = (id: number) => {
     try {
       return cache.locTypes.load(id)?.mapFunctionId ?? -1;
@@ -156,7 +224,7 @@ export function groundItemTilesByTick(frames: readonly (readonly unknown[])[]): 
     if (ui && typeof ui === 'object' && 'gi' in ui) {
       const seen = new Set<string>();
       cur = [];
-      for (const g of parseGroundItems(ui.gi)) {
+      for (const g of frameGroundItems(ui)) {
         const k = `${g.x},${g.y},${g.plane}`;
         if (seen.has(k)) continue;
         seen.add(k);

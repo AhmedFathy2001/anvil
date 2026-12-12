@@ -17,6 +17,8 @@ import { brbAt } from '@/lib/replay3d/overlays/hub';
 import { hiddenGroups, type HideChoice } from '@/lib/replay3d/privacy';
 import BrbCard from '@/components/replay3d/BrbCard';
 import HideChips from '@/components/replay3d/HideChips';
+import PluginsMenu from '@/components/replay3d/PluginsMenu';
+import { DEFAULT_PLUGIN_PREFS, parsePluginPrefs, PLUGIN_PREFS_KEY, serializePluginPrefs, type LookChoice, type PluginPrefs } from '@/lib/replay3d/pluginPrefs';
 
 // The clip maker (camera direction + video export) loads only when asked for.
 const Director = lazy(() => import('./replay3d/Director'));
@@ -172,6 +174,8 @@ export default function Replay3DViewer({
   bare = false,
   hud = true,
   plugins,
+  hiddenPlugins,
+  look,
   autoplay = true,
   onScene,
   pointer,
@@ -201,6 +205,10 @@ export default function Replay3DViewer({
   hud?: boolean;
   /** Draw the player's RuneLite plugin overlays (bare: the page's switch; else the viewer's own, on by default). */
   plugins?: boolean;
+  /** Bare: plugins the page draws as though off (overlays/catalog ids; a studio segment's choice). */
+  hiddenPlugins?: readonly string[];
+  /** Bare: the page's Look (else the viewer's own). */
+  look?: LookChoice;
   /** Start playing once loaded. */
   autoplay?: boolean;
   /** Called once the scene is ready (and with null when it goes away). */
@@ -315,9 +323,34 @@ export default function Replay3DViewer({
   }, [status, retries]);
   /** The actor the camera follows (null: free). */
   const [following, setFollowing] = useState<string | null>(null);
-  /** The viewer's own "Plugin overlays" switch (a bare view follows its page's `plugins`). */
-  const [pluginsOn, setPluginsOn] = useState(true);
-  const showPlugins = bare ? plugins !== false : pluginsOn;
+  /** The viewer's own Plugins menu, kept in this browser (a bare view follows its page's `plugins`, `hiddenPlugins`, `look`). */
+  const [prefs, setPrefs] = useState<PluginPrefs>(DEFAULT_PLUGIN_PREFS);
+  useEffect(() => {
+    try {
+      setPrefs(parsePluginPrefs(localStorage.getItem(PLUGIN_PREFS_KEY)));
+    } catch {
+      // Storage blocked: the defaults for this visit.
+    }
+  }, []);
+  const savePrefs = useCallback((p: PluginPrefs) => {
+    setPrefs(p);
+    try {
+      localStorage.setItem(PLUGIN_PREFS_KEY, serializePluginPrefs(p));
+    } catch {
+      // Storage blocked or full: kept for this visit only.
+    }
+  }, []);
+  const showPlugins = bare ? plugins !== false : prefs.on;
+  const hiddenList = bare ? hiddenPlugins : prefs.hidden;
+  const hiddenKey = (hiddenList ?? []).join(',');
+  const hiddenIds = useMemo(() => new Set(hiddenKey ? hiddenKey.split(',') : []), [hiddenKey]);
+  const lookNow: LookChoice = bare ? (look ?? 'recorded') : prefs.look;
+  useEffect(() => {
+    scene?.playback.setHiddenPlugins(hiddenIds);
+  }, [scene, hiddenIds]);
+  useEffect(() => {
+    scene?.playback.setLook(lookNow);
+  }, [scene, lookNow]);
   /** Interfaces this viewer chose not to see (lib/replay3d/privacy). */
   const [hideChoices, setHideChoices] = useState<HideChoice[]>([]);
   const hideSet = useMemo(() => hiddenGroups(hideChoices), [hideChoices]);
@@ -684,6 +717,8 @@ export default function Replay3DViewer({
       let built = renderer.builtScene;
       const mapImages = new Map<number, MinimapImage | null>();
       const mapIcons = new Map<number, MinimapIcon[]>();
+      // Planes whose icons came from the minimap's wider map (the scene's own, if later, don't replace them).
+      const wideIcons = new Set<number>();
       // The map was built again (another place, or another instance there): so is the minimap.
       // A session's stretch keeps its other rooms built (a scrub back and forth swaps maps, never builds one).
       unfollow = lib.followAreas(
@@ -695,13 +730,14 @@ export default function Replay3DViewer({
           built = renderer.builtScene;
           mapImages.clear();
           mapIcons.clear();
+          wideIcons.clear();
         },
         { keep: shareKey ? PLACES_KEPT : 0 },
       );
       const iconsOf = (plane: number): MinimapIcon[] => {
         if (!mapIcons.has(plane)) {
           mapIcons.set(plane, []);
-          if (built && hud) void hud.loadMinimapIcons(cache, built, plane, abort.signal).then((icons) => mapIcons.set(plane, icons), () => undefined);
+          if (built && hud) void hud.loadMinimapIcons(cache, built, plane, abort.signal).then((icons) => !wideIcons.has(plane) && mapIcons.set(plane, icons), () => undefined);
         }
         return mapIcons.get(plane)!;
       };
@@ -737,6 +773,21 @@ export default function Replay3DViewer({
         if (!mapImages.has(plane)) {
           if (!cache.store.holds(lib.IDX.SPRITES, 317)) return null;
           mapImages.set(plane, hud.minimapImage(cache, built, plane));
+          // Then the client's wider image (the scene's own is only as big as the camera needs) once its
+          // map squares are in, unless the map was built again meanwhile.
+          const b = built;
+          void hud.wideMinimapImage(cache, b, plane, abort.signal).then(
+            async (wide) => {
+              if (!wide || built !== b) return;
+              mapImages.set(plane, wide.image);
+              // Its map function icons too: the wider image shows banks and shops the scene's own misses.
+              const icons = await hud!.loadMinimapIcons(cache, wide.map, plane, abort.signal);
+              if (built !== b) return;
+              mapIcons.set(plane, icons);
+              wideIcons.add(plane);
+            },
+            () => undefined,
+          );
         }
         const feet = me ? playback.actorPosition(me[0]) : null;
         const rows = new Map<string, unknown[]>();
@@ -866,6 +917,7 @@ export default function Replay3DViewer({
             built = renderer.builtScene;
             mapImages.clear();
             mapIcons.clear();
+            wideIcons.clear();
           });
           setGrown((g) => g + 1);
           return true;
@@ -979,7 +1031,7 @@ export default function Replay3DViewer({
         <div className="absolute" style={frameStyle}>
           <canvas ref={canvas} className="absolute block" style={viewStyle} />
           <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} idle={idle} hide={hide} />}
+          {scene && hud && <HudOverlay cache={scene.cache} replay={scene.replay} grown={grown} clock={hudClock} world={scene.world} toggle={false} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} idle={idle} hide={hide} />}
           {brb && <BrbCard />}
         </div>
         {loadingVeil}
@@ -1013,7 +1065,7 @@ export default function Replay3DViewer({
           <div className="absolute" style={frameStyle}>
             <canvas ref={canvas} className="absolute block" style={viewStyle} />
             <div ref={overlayHost} className="pointer-events-none absolute inset-0" />
-            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hide={hideSet} />}
+            {scene && !directing && hud && <HudOverlay cache={scene.cache} replay={scene.replay} clock={hudClock} world={scene.world} plugins={showPlugins} hiddenPlugins={hiddenIds} look={lookNow} hide={hideSet} />}
             {brb && <BrbCard />}
           </div>
           {loadingVeil}
@@ -1082,11 +1134,7 @@ export default function Replay3DViewer({
               Follow me
             </Switch>
             {following && following !== scene.me && <span className="text-white/60">Following the actor you picked</span>}
-            {scene.playback.hasPluginOverlays && (
-              <Switch checked={pluginsOn} onChange={setPluginsOn}>
-                Plugin overlays
-              </Switch>
-            )}
+            <PluginsMenu present={scene.playback.pluginsPresent} value={prefs} onChange={savePrefs} />
             <Switch checked={smoothOn} onChange={setSmoothOn}>
               Smooth animations
             </Switch>

@@ -11,7 +11,16 @@ import { formatClock } from './clock';
 import { Icon } from './icons';
 import { toolBtn } from './ui';
 
-export const ASPECT_NAMES: Record<AspectId, string> = { '16:9': 'Wide', '9:16': 'Vertical', '1:1': 'Square' };
+export const ASPECT_NAMES: Record<AspectId, string> = {
+  source: 'As recorded: the whole game window, its own shape, the player\'s own camera',
+  '16:9': 'Wide 16:9',
+  '9:16': 'Vertical (Shorts/TikTok): the player\'s own camera, cropped round them and what they fight',
+  '1:1': 'Square: the player\'s own camera, cropped round them',
+};
+/** The shapes' short names on their buttons. */
+export const ASPECT_SHORT: Record<AspectId, string> = { source: 'As recorded', '16:9': '16:9', '9:16': 'Vertical', '1:1': '1:1' };
+/** A shape as CSS aspect-ratio (as recorded: about 16:9 until the recording is known). */
+export const aspectCss = (a: AspectId) => (a === 'source' ? '16 / 9' : a.replace(':', ' / '));
 
 export interface CameraChoice {
   value: SegmentCamera;

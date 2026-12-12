@@ -409,6 +409,9 @@ export const FALLBACK_POSE: CameraPose = { position: v(10, 12, 14), target: v(0,
 /** The pose of one preset at ctx.t. Never undefined: falls back to follow, then a fixed view. */
 export function presetPose(preset: PresetId, ctx: ShotContext): CameraPose {
   if (preset === 'free' && ctx.freePose) return ctx.freePose;
+  // Your view: exactly the player's own camera, as recorded.
+  const eye = preset === 'yourView' ? ctx.eyeAt?.(ctx.t) : null;
+  if (eye) return eye;
   const id = preset === 'free' || preset === 'yourView' ? 'follow' : preset;
   const rig = rigAt(id, ctx);
   return rig ? rigPose(rig) : (ctx.freePose ?? FALLBACK_POSE);

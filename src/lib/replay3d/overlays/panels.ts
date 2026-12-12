@@ -35,22 +35,50 @@ export interface PanelOverlay {
   h: number;
 }
 
-/** The snap corners for a viewport on the canvas (OverlayRenderer.buildSnapCorners; the chatbox taken as shown). */
-export function snapCorners(vp: CanvasRect, canvasW: number, resized: boolean): Record<OverlaySnap, [number, number]> {
+/** The chatbox's message area (InterfaceID.Chatbox.CHATAREA, 162:34) on the canvas, and whether it is hidden (closed). */
+export interface ChatArea extends CanvasRect {
+  hidden: boolean;
+}
+
+/**
+ * The snap corners for a viewport on the canvas (OverlayRenderer.buildSnapCorners). Resizable, with the
+ * chat area known: ABOVE_CHATBOX_RIGHT is at the chat area's right edge, and with the chatbox closed
+ * it and BOTTOM_LEFT drop by the chat area's height. Without it the chatbox is taken as shown, and
+ * ABOVE_CHATBOX_RIGHT as BOTTOM_RIGHT.
+ */
+export function snapCorners(vp: CanvasRect, canvasW: number, resized: boolean, chat?: ChatArea): Record<OverlaySnap, [number, number]> {
   const topLeft: [number, number] = [vp.x + BORDER, vp.y + BORDER_TOP];
   const topCenter: [number, number] = [vp.x + Math.trunc(vp.w / 2), vp.y + BORDER];
   const topRight: [number, number] = [vp.x + vp.w - BORDER, topCenter[1]];
   const bottomLeft: [number, number] = [topLeft[0], vp.y + vp.h - BORDER];
   const bottomRight: [number, number] = [topRight[0], bottomLeft[1]];
+  if (resized && chat?.hidden) bottomLeft[1] += chat.h;
   return {
     TOP_LEFT: topLeft,
     TOP_CENTER: topCenter,
     TOP_RIGHT: topRight,
     BOTTOM_LEFT: bottomLeft,
     BOTTOM_RIGHT: bottomRight,
-    ABOVE_CHATBOX_RIGHT: bottomRight,
+    ABOVE_CHATBOX_RIGHT: resized && chat ? [vp.x + chat.w - BORDER, bottomLeft[1]] : [...bottomRight],
     CANVAS_TOP_RIGHT: resized ? [canvasW, 0] : topRight,
   };
+}
+
+/** Resizable classic (interface 161): its side panel's width and its chatbox's height (tab buttons included), and the chat area's size. */
+const CLASSIC_SIDE_W = 250;
+const CLASSIC_CHATBOX_H = 165;
+const CHAT_AREA_W = 519;
+const CHAT_AREA_H = 142;
+
+/**
+ * Where RuneLite snaps overlays in the resizable classic layout: its viewport layer (HUD_CONTAINER_FRONT)
+ * is the game view left of the side panel and above the chatbox, and the chat area sits at the bottom
+ * left over the chatbox's tab buttons.
+ */
+export function classicSnapView(canvas: readonly [number, number], chatHidden: boolean): { vp: CanvasRect; chat: ChatArea } {
+  const [w, h] = canvas;
+  const vp = { x: 0, y: 0, w: Math.max(0, w - CLASSIC_SIDE_W), h: Math.max(0, h - CLASSIC_CHATBOX_H) };
+  return { vp, chat: { x: 0, y: vp.h, w: CHAT_AREA_W, h: CHAT_AREA_H, hidden: chatHidden } };
 }
 
 /** OverlayUtil.transformPosition: the overlay's corner from the snap corner. */
@@ -89,6 +117,16 @@ function shift(p: OverlaySnap, corner: [number, number], b: CanvasRect): void {
 }
 
 /**
+ * A moved overlay's place on the canvas (OverlayManager.convertOriginToAbsolute) when measured from the
+ * canvas's sides or centre; from the HUD container or chatbox (not recorded) it is taken as it stands.
+ */
+function fromOrigin(loc: readonly [number, number], p: { originX?: string; originY?: string }, canvas: readonly [number, number]): [number, number] {
+  const x = p.originX === 'RIGHT' ? canvas[0] + loc[0] : p.originX === 'CENTER' ? Math.trunc(canvas[0] / 2) + loc[0] : loc[0];
+  const y = p.originY === 'BOTTOM' ? canvas[1] + loc[1] : p.originY === 'CENTER' ? Math.trunc(canvas[1] / 2) + loc[1] : loc[1];
+  return [x, y];
+}
+
+/**
  * Where each overlay's top-left lands (null for one with no size). `widgets` are the TOP_LEFT game
  * interfaces as drawn (priority highest, never moved here); `canvas` clamps what would fall off it.
  */
@@ -99,19 +137,25 @@ export function placeOverlays(
   widgets: readonly CanvasRect[],
   overlays: readonly PanelOverlay[],
   places: ReadonlyMap<string, OverlayPlace>,
+  /** The chat area (resizable), for ABOVE_CHATBOX_RIGHT and a closed chatbox. */
+  chat?: ChatArea,
 ): ([number, number] | null)[] {
-  const corners = snapCorners(vp, canvas[0], resized);
+  const corners = snapCorners(vp, canvas[0], resized, chat);
   // Copies: overlays move them as they are placed.
   const at = new Map<OverlaySnap, [number, number]>();
   const corner = (p: OverlaySnap) => at.get(p) ?? (at.set(p, [...corners[p]] as [number, number]), at.get(p)!);
-  for (const w of widgets) if (w.w + w.h > 0) shift('TOP_LEFT', corner('TOP_LEFT'), w);
+  for (const w of widgets) {
+    const p = (w as { position?: OverlaySnap }).position ?? 'TOP_LEFT';
+    if (w.w + w.h > 0) shift(p, corner(p), w);
+  }
   // Higher priority first, ties in the order given (OverlayManager's sort is stable).
   const order = overlays.map((o, i) => ({ o, i, pos: places.get(o.name)?.position ?? o.position })).sort((a, b) => b.o.priority - a.o.priority || a.i - b.i);
   const out: ([number, number] | null)[] = overlays.map(() => null);
   const clamp = (x: number, y: number, w: number, h: number): [number, number] => [Math.max(0, Math.min(x, canvas[0] - w)), Math.max(0, Math.min(y, canvas[1] - h))];
   for (const { o, i, pos } of order) {
     if (o.w <= 0 || o.h <= 0) continue;
-    const loc = places.get(o.name)?.location;
+    const place = places.get(o.name);
+    const loc = place?.location ? fromOrigin(place.location, place, canvas) : null;
     if (loc) {
       out[i] = clamp(loc[0], loc[1], o.w, o.h);
       continue;

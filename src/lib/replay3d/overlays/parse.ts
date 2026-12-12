@@ -8,12 +8,15 @@
  * and number is checked and capped. Pure.
  */
 
+import { groundItemsSettings, type GroundItemsSettings } from './groundItems';
 import type { RegenMeter } from './regen';
 import { CHARGE_TYPES, STORED_KEYS } from './itemCharges';
 import { imageSrc } from '../imageRefs';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
 import { parseHubSettings, type HubSettings } from './hub';
+import { HUBX_PLUGINS } from './hubx/registry';
+import { installedOn } from './hubx/types';
 
 export type Argb = number;
 
@@ -171,6 +174,10 @@ export interface PluginSettings {
   players: PlayerIndicators | null;
   /** Plugin Hub plugins (hub.ts): Target True Tile, Better NPC Highlight, CoX Vanguards, Tile Packs. */
   hub: HubSettings;
+  /** Ground Items (group "grounditems"; its defaults when the recording doesn't carry the group). */
+  items: GroundItemsSettings | null;
+  /** The hub plugins redrawn from their behaviour (hubx/registry): each one's settings, by id, while it is on. */
+  hubx: Readonly<Record<string, unknown>>;
 }
 
 /** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
@@ -204,6 +211,9 @@ export interface OverlayPlace {
   position: OverlaySnap | null;
   location: [number, number] | null;
   size: [number, number] | null;
+  /** What `location` is measured from (newer clients' `_originX`/`_originY`): the canvas's LEFT/CENTER/RIGHT, TOP/CENTER/BOTTOM. */
+  originX?: string;
+  originY?: string;
 }
 
 export interface RuneLiteLook {
@@ -211,6 +221,8 @@ export interface RuneLiteLook {
   font: number;
   tooltipFont: number;
   infoBoxFont: number;
+  /** Panels' font (interfaceFontType): what a snapped overlay writes with unless it sets its own. */
+  interfaceFont: number;
   /** Tooltips above the cursor rather than under it. */
   tooltipAbove: boolean;
   infoBoxVertical: boolean;
@@ -329,6 +341,11 @@ export interface GpuSettings {
   smoothBanding: boolean;
   brightTextures: boolean;
   colourBlind: string;
+  /**
+   * Chunks (8 tiles) the client loads past its usual 104-tile scene on each side ("Extended map loading"),
+   * so a long draw distance has ground to draw out to the horizon.
+   */
+  expandedChunks: number;
 }
 
 export const NO_PLUGINS: PluginSettings = {
@@ -346,12 +363,14 @@ export const NO_PLUGINS: PluginSettings = {
   aggro: null,
   opponent: null,
   monsterHp: null,
-  look: { font: 494, tooltipFont: 494, infoBoxFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
+  look: { font: 494, tooltipFont: 494, infoBoxFont: 495, interfaceFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
   mouse: null,
   regen: null,
   interact: null,
   players: null,
   hub: { ttt: null, bnh: null, vanguards: null, packs: null },
+  items: null,
+  hubx: {},
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -369,7 +388,13 @@ function gpuSettings(m: Map<string, string>): GpuSettings | null {
     smoothBanding: bool(g('smoothBanding'), true),
     brightTextures: bool(g('brightTextures'), false),
     colourBlind: word(g('colorBlindMode'), 'NONE'),
+    expandedChunks: Math.trunc(num(g('expandedMapLoadingChunks'), 3, 0, 5)),
   };
+}
+
+/** The GPU plugin's settings from one `rl` value alone (null: the plugin off, or none recorded). */
+export function gpuSettingsOf(v: unknown): GpuSettings | null {
+  return gpuSettings(settingsMap(v));
 }
 
 /** Enough for every plugin's settings plus a few thousand item tags. */
@@ -675,7 +700,18 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     interact: interactHighlight(m),
     players: playerIndicators(m),
     hub: parseHubSettings(m),
+    items: groundItemsSettings(m),
+    hubx: hubxSettings(m),
   };
+}
+
+/** Each redrawn hub plugin's settings while it is installed and on (hubx/types installedOn). */
+function hubxSettings(m: Map<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  // No RuneLite settings at all (an old recording): nothing known to be on.
+  if (![...m.keys()].some((k) => k.startsWith('runelite.'))) return out;
+  for (const p of HUBX_PLUGINS) if (installedOn(m, p)) out[p.id] = p.settings(m);
+  return out;
 }
 
 const HIGHLIGHTS: readonly HighlightSetting[] = ['DISABLED', 'ENABLED', 'PVP'];
@@ -721,11 +757,13 @@ export function runeLiteLook(m: Map<string, string>): RuneLiteLook {
   const g = (k: string) => m.get(`runelite.${k}`);
   const places = new Map<string, OverlayPlace>();
   for (const [k, v] of m) {
-    const hit = /^runelite\.([\w$-]{1,60})_preferred(Location|Position|Size)$/.exec(k);
+    const hit = /^runelite\.([\w$-]{1,60})_(?:preferred(Location|Position|Size)|origin([XY]))$/.exec(k);
     if (!hit) continue;
     if (!places.has(hit[1]) && places.size >= MAX_PLACES) continue;
     const p = places.get(hit[1]) ?? { position: null, location: null, size: null };
-    if (hit[2] === 'Location') p.location = pair(v, ':');
+    if (hit[3] === 'X') p.originX = v.slice(0, 40);
+    else if (hit[3] === 'Y') p.originY = v.slice(0, 40);
+    else if (hit[2] === 'Location') p.location = pair(v, ':');
     else if (hit[2] === 'Size') p.size = pair(v, 'x');
     else p.position = (SNAPS as readonly string[]).includes(v) ? (v as OverlaySnap) : null;
     places.set(hit[1], p);
@@ -734,6 +772,7 @@ export function runeLiteLook(m: Map<string, string>): RuneLiteLook {
     font: fontType(g('fontType'), 'SMALL'),
     tooltipFont: fontType(g('tooltipFontType'), 'SMALL'),
     infoBoxFont: fontType(g('infoboxFontType'), 'REGULAR'),
+    interfaceFont: fontType(g('interfaceFontType'), 'REGULAR'),
     tooltipAbove: g('tooltipPosition') === 'ABOVE_CURSOR',
     infoBoxVertical: bool(g('infoBoxVertical'), false),
     infoBoxSize: Math.trunc(num(g('infoBoxSize'), 35, 2, 200)),
@@ -982,8 +1021,18 @@ export function parseInfoBoxes(v: unknown): InfoBoxShown[] {
   return out;
 }
 
-/** The TOP_LEFT game interfaces RuneLite lays out with its own overlays (WidgetOverlay; whole interfaces whose part it moves is TOP_LEFT). */
-export const TOP_LEFT_WIDGETS: ReadonlySet<number> = new Set([513, 406, 407, 235, 308, 637, 668, 413, 437, 687, 773, 481, 746, 836, 834, 382]);
+/**
+ * The TOP_LEFT game interfaces RuneLite lays out with its own overlays (WidgetOverlay; whole interfaces whose part it moves is TOP_LEFT).
+ * 28 is the Theatre of Blood hud: its names column and party stats are TOP_LEFT (TOB_PARTY_INTERFACE,
+ * TOB_PARTY_STATS), its boss bar TOP_CENTER, so only its top-left cluster counts (TOP_LEFT_CLUSTER).
+ */
+export const TOP_LEFT_WIDGETS: ReadonlySet<number> = new Set([28, 513, 406, 407, 235, 308, 637, 668, 413, 437, 687, 773, 481, 746, 836, 834, 382]);
+/** TOP_LEFT interfaces that also draw elsewhere: only the parts gathered round their top-left one count. */
+export const TOP_LEFT_CLUSTER: ReadonlySet<number> = new Set([28]);
+/** How far apart (canvas pixels) two parts of one cluster may be. */
+const CLUSTER_GAP = 8;
+/** The TOP_CENTER ones: the boss health bar (HEALTH_OVERLAY_BAR, 303). */
+export const TOP_CENTER_WIDGETS: ReadonlySet<number> = new Set([303]);
 
 /** A rectangle on the recorded canvas. */
 export interface CanvasRect {
@@ -994,20 +1043,59 @@ export interface CanvasRect {
 }
 
 /** What an interface's recorded parts cover (sprites, text, boxes, models): their union, or null when none. */
-export function partsBounds(v: unknown): CanvasRect | null {
+export function partsBounds(v: unknown, cluster = false): CanvasRect | null {
   if (!Array.isArray(v)) return null;
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
+  const rects: CanvasRect[] = [];
   for (const p of v.slice(0, 2000)) {
     if (!Array.isArray(p) || ![0, 1, 3, 5].includes(p[0] as number)) continue;
     const [, x, y, w, h] = p as number[];
     if (![x, y, w, h].every((n) => Number.isInteger(n) && Math.abs(n) < 8192) || w <= 0 || h <= 0) continue;
-    x0 = Math.min(x0, x);
-    y0 = Math.min(y0, y);
-    x1 = Math.max(x1, x + w);
-    y1 = Math.max(y1, y + h);
+    // A part a layer cuts (hud/state parseSide: a sprite's clip after its flags, a text's after the
+    // string; rows [top, bottom) then columns [left, right)) covers only what is left of it.
+    const at = p[0] === 0 && p.length >= 12 && p.length % 2 === 0 ? 8 : p[0] === 0 && p.length === 9 ? 7 : p[0] === 1 && p.length >= 13 ? 11 : -1;
+    let r = { x, y, w, h };
+    if (at > 0) {
+      const c = (p as unknown[]).slice(at, at + 4) as number[];
+      if (!c.every((n) => Number.isInteger(n))) continue;
+      const [top, bottom] = c;
+      const [left, right] = c.length === 4 ? [c[2], c[3]] : [x, x + w];
+      const x0 = Math.max(x, left);
+      const y0 = Math.max(y, top);
+      r = { x: x0, y: y0, w: Math.min(x + w, right) - x0, h: Math.min(y + h, bottom) - y0 };
+      if (r.w <= 0 || r.h <= 0) continue;
+    }
+    rects.push(r);
+  }
+  if (!rects.length) return null;
+  let left = rects;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const take = (r: CanvasRect) => {
+    x0 = Math.min(x0, r.x);
+    y0 = Math.min(y0, r.y);
+    x1 = Math.max(x1, r.x + r.w);
+    y1 = Math.max(y1, r.y + r.h);
+  };
+  if (!cluster) {
+    rects.forEach(take);
+  } else {
+    // From the part nearest the top-left, every part within CLUSTER_GAP of what is gathered so far.
+    const first = rects.reduce((a, b) => (b.x + b.y < a.x + a.y ? b : a));
+    take(first);
+    left = rects.filter((r) => r !== first);
+    for (let grew = true; grew; ) {
+      grew = false;
+      left = left.filter((r) => {
+        const near = r.x <= x1 + CLUSTER_GAP && r.x + r.w >= x0 - CLUSTER_GAP && r.y <= y1 + CLUSTER_GAP && r.y + r.h >= y0 - CLUSTER_GAP;
+        if (near) {
+          take(r);
+          grew = true;
+        }
+        return !near;
+      });
+    }
   }
   return x1 > x0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
@@ -1020,8 +1108,8 @@ export interface PluginTick {
   hovered: [number, number] | null;
   /** The info boxes shown (newer recordings). */
   boxes: InfoBoxShown[];
-  /** Where the game's TOP_LEFT interfaces RuneLite stacks its overlays under are, by interface. */
-  widgets: ReadonlyMap<number, CanvasRect>;
+  /** Where the game's interfaces RuneLite stacks its overlays under are, by interface (TOP_LEFT unless `position` says). */
+  widgets: ReadonlyMap<number, CanvasRect & { position?: OverlaySnap }>;
 }
 
 /**
@@ -1042,12 +1130,12 @@ export function pluginTimeline(frames: readonly (readonly unknown[])[]): PluginT
       }
       if ('tl' in u && Array.isArray(u.tl)) cur = { ...cur, destination: unpackTile(u.tl[0]), hovered: unpackTile(u.tl[1]) };
       if ('ib' in u) cur = { ...cur, boxes: parseInfoBoxes(u.ib) };
-      let widgets: Map<number, CanvasRect> | null = null;
-      for (const g of TOP_LEFT_WIDGETS) {
+      let widgets: Map<number, CanvasRect & { position?: OverlaySnap }> | null = null;
+      for (const g of [...TOP_LEFT_WIDGETS, ...TOP_CENTER_WIDGETS]) {
         if (!(`w${g}` in u)) continue;
         widgets ??= new Map(cur.widgets);
-        const b = partsBounds(u[`w${g}`]);
-        if (b) widgets.set(g, b);
+        const b = partsBounds(u[`w${g}`], TOP_LEFT_CLUSTER.has(g));
+        if (b) widgets.set(g, TOP_CENTER_WIDGETS.has(g) ? { ...b, position: 'TOP_CENTER' } : b);
         else widgets.delete(g);
       }
       if (widgets) cur = { ...cur, widgets };

@@ -264,6 +264,12 @@ export interface IngestOpts {
   bucket: string;
   /** The parsed body → its reports (as /api/plugin/moments names them) and its own clip-only moments, or why it's refused. */
   read: (body: unknown) => { pushed: unknown[]; clipOnly?: (pushed: unknown[]) => ClipMoment[] } | { error: string };
+  /**
+   * Anvil Reel's backlog: moments it clipped while signed out, sent once the player signs in, for their
+   * clips only. Never other players' chat (it's old news) and never a claim against the other plugin's
+   * live reports (it happened before either could pair it).
+   */
+  backlog?: boolean;
 }
 
 /**
@@ -316,7 +322,7 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   }
   // The other plugin reported some of these already (Anvil and Anvil Reel on one character): each is
   // dropped here, before the feed, the chat feed or a clip sees it (lib/eventClaims).
-  const dups = await claimReports(character.accountId, opts.client, read.pushed);
+  const dups = opts.backlog ? [] : await claimReports(character.accountId, opts.client, read.pushed);
   const dupAt = new Set(dups.map((d) => d.index));
   const pushed: unknown[] = dupAt.size ? read.pushed.filter((_, i) => !dupAt.has(i)) : read.pushed;
   const duplicates = dups.flatMap((d) => {
@@ -340,7 +346,7 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // competition rules below decide only what is STORED. Off the request's path: nobody waits on it.
   // An unnamed pet (the duplicate line names none) takes its name from the kill's loot in the same
   // push (lib/petName), so other players' chat says "got a pet: Skotos" rather than nothing.
-  if (!mode) {
+  if (!mode && !opts.backlog) {
     const fills = unnamedPetFills(pushed.map((r) => rawSighting(r, Date.now())));
     void feedFrom(character, fills.size ? pushed.map((r, i) => (fills.has(i) ? { ...(r as object), ...fills.get(i) } : r)) : (pushed as unknown[]));
   }

@@ -425,3 +425,41 @@ test('v2 amplification: a tape can’t name settings on too many frames, and a w
   assert.ok(w && w !== 'too-big');
   assert.equal(w.replay.frames.filter((f) => f[5] && 'rl' in (f[5] as object)).length, 1);
 });
+
+test('backlog: a chunk from the player’s PC at the cap deletes nothing and is told storage full; a live chunk still makes room', async () => {
+  const { userId: u, accountId: a } = await person('Backlogger');
+  const room = rules.SESSION_USER_MAX_BYTES;
+  // tapeRoom: their quota less their clip videos (none here); held sessions near it, the oldest first.
+  const cs = await import('../src/lib/clipStorage.ts');
+  const cap = (await cs.tapeRoom(u, NOW)) ?? room;
+  // Held sessions filling all but 10 bytes of it (a row holds at most 2 GB), the oldest first.
+  const held: number[] = [];
+  for (let left = cap - 10, i = 0; left > 0; i++) {
+    const bytes = Math.min(left, 2_000_000_000);
+    const at = NOW - (20 - i) * 86_400_000;
+    const [r] = await db
+      .insert(s.replaySessions)
+      .values({ userId: u, accountId: a, clientKey: at, startedAt: new Date(at), lastMs: at + 45_000, chunks: 1, bytes })
+      .returning({ id: s.replaySessions.id });
+    held.push(r.id);
+    left -= bytes;
+  }
+  const start = NOW - 5 * 86_400_000;
+
+  const full = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, u, a, chunk(start, 0), NOW, { backlog: true });
+  assert.equal(full.ok, false);
+  assert.ok(!full.ok && full.status === 507 && full.error === rs.STORAGE_FULL && full.room === 10);
+  const ids = async () => (await db.select({ id: s.replaySessions.id }).from(s.replaySessions).where(eq(s.replaySessions.userId, u))).map((r) => r.id).sort((x, y) => x - y);
+  assert.deepEqual(await ids(), held, 'nothing deleted, no session opened');
+  assert.equal([...objects.keys()].filter((k) => k.startsWith(`replays/${u}/`)).length, 0, 'no stray object kept');
+
+  // The same chunk from a live recording: the oldest session goes to make room.
+  const live = await rs.storeSessionChunk({ startMs: start, seq: 0, end: false, raid: null }, u, a, chunk(start, 0), NOW);
+  assert.ok(live.ok);
+  assert.deepEqual(await ids(), [...held.slice(1), live.ok ? live.sessionId : -1], 'the oldest went');
+
+  // With room, a backlog chunk is kept like any other.
+  const start2 = NOW - 4 * 86_400_000;
+  const fits = await rs.storeSessionChunk({ startMs: start2, seq: 0, end: true, raid: null }, u, a, chunk(start2, 0), NOW, { backlog: true });
+  assert.ok(fits.ok);
+});

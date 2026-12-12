@@ -1,5 +1,8 @@
 'use client';
 
+import PluginsMenu from '@/components/replay3d/PluginsMenu';
+import type { PluginEntry } from '@/lib/replay3d/overlays/catalog';
+import type { LookChoice, PluginPrefs } from '@/lib/replay3d/pluginPrefs';
 import { useState } from 'react';
 
 import Input from '@/components/Input';
@@ -15,7 +18,7 @@ import { REEL_FOCUS_MAX, REEL_ZOOM, REEL_ZOOM_MAX, REEL_ZOOM_MIN, type Reframe }
 import { formatClock } from './clock';
 import EffectEditor, { ADD_ORDER, EFFECT_HINTS, EFFECT_ICONS, EFFECT_SHORT } from './EffectEditor';
 import { Icon } from './icons';
-import { ASPECT_NAMES, SharePanel, type CameraChoice, type ShareInfo } from './panels';
+import { ASPECT_NAMES, ASPECT_SHORT, SharePanel, type CameraChoice, type ShareInfo } from './panels';
 import type { Mode } from './TopBar';
 import { PanelHeader, Row, Section, Segmented, selectSm, toolBtn } from './ui';
 
@@ -107,6 +110,11 @@ export interface InspectorProps {
   hasPlugins: boolean;
   plugins: boolean;
   onPlugins: (v: boolean) => void;
+  /** The plugins the replay had on, and those this segment hides, and its Look (the export follows them). */
+  pluginsPresent: readonly PluginEntry[];
+  hiddenPlugins: readonly string[];
+  clientLook: LookChoice;
+  onPluginChoice: (p: PluginPrefs) => void;
   mouse: boolean;
   onMouse: (v: boolean) => void;
   hasPointer: boolean;
@@ -321,7 +329,7 @@ function ReelRows({ p, reel }: { p: InspectorProps; reel: Reframe }) {
           value={filled ? 'fill' : 'fit'}
           onChange={(v) => p.onReel({ fit: v === 'fit' ? true : undefined })}
           options={[
-            { value: 'fill', label: 'Fill', title: 'The scene fills the frame, centred on you' },
+            { value: 'fill', label: 'Crop', title: 'Your own camera, cropped round you and what you fight or loot' },
             { value: 'fit', label: 'Fit', title: 'The whole game window, black above and below' },
           ]}
         />
@@ -545,7 +553,9 @@ function InterfaceSection(p: InspectorProps) {
           <Switch checked={p.compact} onChange={p.onCompact} />
         </Row>
       )}
-      <Row label="Plugin overlays">{p.hasPlugins ? <Switch checked={p.plugins} onChange={p.onPlugins} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
+      <Row label="Plugins and look">
+        <PluginsMenu label="Choose" present={p.hasPlugins ? p.pluginsPresent : []} value={{ on: p.plugins, hidden: [...p.hiddenPlugins], look: p.clientLook }} onChange={p.onPluginChoice} />
+      </Row>
       <Row label="Mouse and clicks">{p.hasPointer ? <Switch checked={p.mouse} onChange={p.onMouse} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">{p.mouseHiddenBy}</p>}
     </Section>
@@ -556,7 +566,7 @@ function OutputSection(p: InspectorProps) {
   return (
     <Section title="Output" icon="film">
       <Row label="Shape">
-        <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: a, title: ASPECT_NAMES[a] }))} />
+        <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: ASPECT_SHORT[a], title: ASPECT_NAMES[a] }))} />
       </Row>
       <Row label="Quality">
         <Segmented label="Quality" value={p.quality} onChange={p.onQuality} options={(['720p', '1080p'] as const).map((q) => ({ value: q, label: q }))} />

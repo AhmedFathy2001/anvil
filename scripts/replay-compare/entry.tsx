@@ -104,6 +104,7 @@ async function still(w: number, h: number, ms: number): Promise<string | null> {
   const ctx = out.getContext("2d")!;
   const keep = scene.playback.time();
   const undo = holdLiveLoop(src.renderer);
+  const camera = new THREE.PerspectiveCamera(45, w / h, 0.1, 500);
   lastActors = [];
   try {
     ctx.fillStyle = "#000";
@@ -116,7 +117,7 @@ async function still(w: number, h: number, ms: number): Promise<string | null> {
       src,
       ms,
       pageFonts(),
-      new THREE.PerspectiveCamera(45, w / h, 0.1, 500),
+      camera,
       { canvas: null },
       { mouse: true },
     );
@@ -131,9 +132,14 @@ async function still(w: number, h: number, ms: number): Promise<string | null> {
       });
       lastActors.push([key, model, shown]);
     }
+    // What a --probe script (run.mts) reads: the scene and renderer as drawn at this still.
+    (window as unknown as { __rcAt: unknown }).__rcAt = { scene, renderer: src.renderer, ms, camera, THREE };
   } finally {
-    scene.playback.seek(keep);
-    scene.playback.update();
+    // Left at the still's moment while a --probe reads it (run.mts sets __rcKeep).
+    if (!(window as unknown as { __rcKeep?: boolean }).__rcKeep) {
+      scene.playback.seek(keep);
+      scene.playback.update();
+    }
     undo();
   }
   return out.toDataURL("image/png");

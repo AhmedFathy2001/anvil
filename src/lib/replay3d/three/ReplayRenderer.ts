@@ -23,6 +23,9 @@ import { createCuller, DRAW_DISTANCE, type CullingState } from './culling';
 import { DEFAULT_ANISOTROPIC, RENDER_ORDER_DECAL, RENDER_ORDER_MAP, sceneMaterials, setTextureFiltering, type TextureArray } from './materials';
 import { CHUNK_TILES, type BuiltScene } from './sceneMesh';
 
+/** What the client clears its game view to (pure black), so the void round a raid room and past the draw distance shows it. */
+export const VOID_COLOUR = 0x000000;
+
 /** One full turn in the client's angle units. */
 const ANGLE_UNITS = 2048;
 
@@ -297,7 +300,8 @@ export class ReplayRenderer {
     // The fast GPU where there are two (a laptop's, or Discord's app, would otherwise pick the low-power one).
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, stencil: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(livePixelRatio());
-    this.scene.background = new THREE.Color(0x0b0d10);
+    // The client clears the game view to black: every void (round a raid room, past the draw distance) is black.
+    this.scene.background = new THREE.Color(VOID_COLOUR);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
     this.camera.position.set(10, 12, 14);
     this.controls = new OrbitControls(this.camera, canvas);

@@ -166,7 +166,7 @@ test('cursor art: gold arrow by default, picked style, weapon icon', () => {
 
 import { infoBoxImageSize, infoBoxLayout, placeOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH } from '../src/lib/replay3d/overlays/panels.ts';
 import { mouseTooltipText, tooltipBox } from '../src/lib/replay3d/overlays/tooltip.ts';
-import { awtColour, parseInfoBoxes, partsBounds, runeLiteLook } from '../src/lib/replay3d/overlays/parse.ts';
+import { awtColour, parseInfoBoxes, partsBounds, runeLiteLook, TOP_LEFT_CLUSTER, TOP_LEFT_WIDGETS } from '../src/lib/replay3d/overlays/parse.ts';
 import { instancePoints } from '../src/lib/replay3d/overlays/radius.ts';
 
 test('ground markers: a template tile lands where its chunk sits in the instance', () => {
@@ -221,6 +221,13 @@ test('info box panel: wraps after four, gap 1, the preferred size', () => {
 
 test('panels: top left stacks under the raid hud, then opponent, then info boxes', () => {
   assert.deepEqual(partsBounds([[0, 10, 29, 100, 20], [1, 12, 120, 50, 14], [9, 0, 0, 999, 999]]), { x: 10, y: 29, w: 100, h: 105 });
+  // The ToB hud (28): its names column is TOP_LEFT, its boss bar (far right) TOP_CENTER and left out.
+  const tob = [[0, 4, 27, 34, 34], [1, 4, 62, 34, 34], [0, 4, 97, 34, 34], [0, 4, 132, 34, 34], [0, 4, 167, 34, 34], [3, 142, 25, 379, 16], [1, 144, 27, 375, 12]];
+  assert.deepEqual(partsBounds(tob, true), { x: 4, y: 27, w: 34, h: 174 });
+  assert.deepEqual(partsBounds(tob), { x: 4, y: 25, w: 517, h: 176 });
+  assert.ok(TOP_LEFT_WIDGETS.has(28) && TOP_LEFT_CLUSTER.has(28));
+  // The ToB party panel's frame corners poke past its layer, which cuts them (rows 27..133, columns 4..124).
+  assert.deepEqual(partsBounds([[0, 4, 27, 120, 106, 297, 100, 1], [0, 20, 113, 88, 32, 989, 0, 1, 27, 133, 4, 124], [0, -10, 43, 32, 74, 988, 0, 1, 27, 133, 4, 124]], true), { x: 4, y: 27, w: 120, h: 106 });
   const vp = { x: 0, y: 0, w: 765, h: 503 };
   const overlays = [
     { name: 'InfoBoxOverlay', position: 'TOP_LEFT' as const, priority: PRIORITY_DEFAULT, w: 71, h: 35 },

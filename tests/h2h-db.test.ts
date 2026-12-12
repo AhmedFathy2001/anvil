@@ -501,3 +501,43 @@ test('Reel reports a drop first, Anvil the same drop second: Anvil still credits
   assert.ok(!feed.some((k) => k.includes('anvil-')), 'nothing of the duplicate in the feed');
   // Discord: neither route posts (Anvil posts through /api/plugin/notify, Reel never does), so nothing here can post twice.
 });
+
+test('Reel backlog: clipped while signed out, sent later; clips only, no chat-feed line, no claim against a live report', async () => {
+  const b = await person('BacklogB');
+  const { CLIP_DEFAULTS } = await import('../src/lib/clipRules.ts');
+  const { mintDeviceToken } = await import('../src/lib/auth.ts');
+  await db
+    .update(s.users)
+    .set({ pluginTokenHash: tokenHash(`tok-${b.rsn}`), notifyPrefs: JSON.stringify({ clips: { ...CLIP_DEFAULTS, on: true, obs: false } }) })
+    .where(eq(s.users.id, b.userId));
+  await db.update(s.accounts).set({ claimedAt: '2026-01-01 00:00:00' }).where(eq(s.accounts.id, b.accountId));
+  const reel = await mintDeviceToken(b.userId, 'reel');
+  const t = Date.now() + 1000;
+  const pet = (key: string) => ({ kind: 'pet', itemName: 'Pet snakeling', npc: 'Zulrah', source: 'Zulrah', key, at: new Date(t).toISOString() });
+  const { POST: event } = await import('../src/app/api/plugin/event/route.ts');
+  const res = await event(
+    new Request('https://anvilosrs.com/api/plugin/event', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${reel}`, 'X-RSN': b.rsn, 'X-Reel-Backlog': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [pet('backlog-pet')] }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  const r = (await res.json()) as { clips: { key?: string }[]; replays: { key?: string }[]; duplicates: string[] };
+  assert.ok([...r.clips, ...r.replays].some((c) => c.key === 'backlog-pet'), 'its clip is ordered');
+  await new Promise((r2) => setTimeout(r2, 400));
+  const feed = (await db.select().from(s.feedItems).where(eq(s.feedItems.accountId, b.accountId))).map((f) => f.dedupKey);
+  assert.equal(feed.filter((k) => k.includes('pet')).length, 0, 'old news reaches no one’s chat');
+  const claimed = await db.select().from(s.pluginEventClaims).where(eq(s.pluginEventClaims.accountId, b.accountId));
+  assert.equal(claimed.length, 0, 'nothing claimed against a live report');
+});
+
+test('Reel backlog clip: fits whole or is refused with the bytes free, never by expiring older clips', async () => {
+  const b = await person('BacklogClip');
+  const { clipBacklogFits, clipStorageUsage } = await import('../src/lib/clipStorage.ts');
+  const quota = (await clipStorageUsage(b.userId)).quota;
+  await db.insert(s.clips).values({ userId: b.userId, accountId: b.accountId, saveAt: new Date(), tokenHash: `backlog-${b.userId}`, videoKey: 'clips/x.mp4', videoBytes: quota - 1000 });
+  assert.deepEqual(await clipBacklogFits(b.userId, 500), { ok: true });
+  assert.deepEqual(await clipBacklogFits(b.userId, 5000), { ok: false, room: 1000 });
+  assert.equal((await db.select().from(s.clips).where(eq(s.clips.userId, b.userId))).length, 1, 'nothing expired');
+});

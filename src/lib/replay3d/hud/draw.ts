@@ -37,6 +37,7 @@ import { decodeIntEnum, ENUM_GROUP, RANK_ICON_SIZE, rankIconPixels } from '../ov
 import { PIN_GROUP, pinScreen } from './pinScreen';
 import { parseLooks } from '../planner';
 import { drawItemExtras, drawStatusBars, EQUIPMENT_GROUP, type HudExtras } from './runelite';
+import { hubxAboveWidgets, hubxUnderWidgets } from '../overlays/hubx/hud';
 
 /** The orbs by the minimap (interface 160). */
 const ORBS_GROUP = 160;
@@ -588,6 +589,11 @@ export interface HudLayout {
   recordedModern?: ModernLayout;
   /** The cursor the player had (RuneLite's Custom Cursor plugin), when recorded. */
   cursor?: CursorStyle | null;
+  /**
+   * The mouse and click crosses are drawn on a layer of their own (drawPointer: an export's pointer
+   * layer): the world's pointer still places the menu, the mouse tooltip and a dragged item here.
+   */
+  pointerApart?: boolean;
   /** What RuneLite's plugins drew on the interface at this tick (runelite.ts), when recorded and shown. */
   extras?: HudExtras | null;
   /** How the client scaled its interface up to the window (the GPU plugin's UI scaling mode); HYBRID when unset. */
@@ -1146,10 +1152,10 @@ export function renderHudRegions(frame: HudFrame, layout: HudLayout, t: number):
   frame = withHeld(frame, shownMouse(layout, frame));
   // The click crosses are drawn in the game view, under the interface (as the client draws them); the mouse over everything.
   return [
-    ...crossRegions(layout),
+    ...(layout.pointerApart ? [] : crossRegions(layout)),
     ...interfaceRegions(frame, layout, t),
     ...(frame.state.ui ? toDevice(layout, [...minimapNameRegions(frame, layout), ...(frame.state.pin ? [] : [...interactRegions(frame, layout), ...tooltipRegions(frame, layout)])]) : []),
-    ...cursorRegions(layout, frame),
+    ...(layout.pointerApart ? [] : cursorRegions(layout, frame)),
   ];
 }
 
@@ -1459,10 +1465,14 @@ function renderRecorded(frame: HudFrame, layout: HudLayout, t: number): HudRegio
       }
     }
   };
+  // Hub plugins drawn under the interfaces, then over them (overlays/hubx/hud).
+  out.push(...hubxUnderWidgets(a, ex, st, groups, ui.canvas, t));
   emit(a.uiMemo.under ?? []);
   out.push(...engine);
   emit(a.uiMemo.layers);
-  const drops = recordedXpDrops(a, frame, t);
+  out.push(...hubxAboveWidgets(ex, st));
+  // Customizable XP Drops hides the game's drops for its own (overlays/hubx/xpDrops).
+  const drops = (ex?.settings.hubx?.xpDrops as { hidesVanilla?: boolean } | undefined)?.hidesVanilla ? null : recordedXpDrops(a, frame, t);
   if (drops) out.push(drops);
   // The status bars beside the side panel.
   if (ex?.settings.bars?.anchor) {

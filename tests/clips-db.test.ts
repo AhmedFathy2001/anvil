@@ -56,7 +56,7 @@ test('clanless: a clip with nowhere to post is kept local; a retried push orders
 
   // The same push again: the key is on a clip already.
   const again = await store.clipsForPush({ ...who, clanId: null, prefs: ON, candidates: [moment('p1', now - 1000)], now: now + 500 });
-  assert.deepEqual(again, { clips: [], clipSkips: [{ key: 'p1', why: 'joined' }] });
+  assert.deepEqual(again, { clips: [], replays: [], clipSkips: [{ key: 'p1', why: 'joined' }] });
   assert.equal((await db.select().from(s.clips).where(eq(s.clips.userId, who.userId))).length, 1);
 });
 

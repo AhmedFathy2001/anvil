@@ -159,7 +159,7 @@ test('a ticked Reel kind clips; an unticked one does not', () => {
 
 test("Reel's settings come from the person's Clips settings, and nothing for a character that isn't theirs", () => {
   const prefs = { ...CLIP_DEFAULTS, obs: true, perWindow: true, session: true };
-  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds });
+  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
   const other = reelConfig(prefs, false);
   assert.equal(other.replays || other.obs || other.session, false);
   assert.deepEqual(other.kinds, []);
@@ -212,6 +212,7 @@ test('every route Anvil Reel calls takes its token, and no other plugin route do
     'src/app/api/plugin/replay/asset/route.ts',
     'src/app/api/plugin/push/ticket/route.ts',
     'src/app/api/reel/config/route.ts',
+    'src/app/api/plugin/clips/missed/route.ts',
   ];
   for (const f of reel) assert.match(readFileSync(f, 'utf8'), /acceptPluginClients\(request, (BOTH|REEL_ONLY)\)/, f);
   const walk = (d: string): string[] => readdirSync(d).flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : [join(d, n)]));

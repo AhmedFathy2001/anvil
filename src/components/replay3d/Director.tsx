@@ -45,6 +45,8 @@ import {
 import type { HudAssets, HudExtras, HudState } from '@/lib/replay3d/hud';
 import { drawOverlay, END_CARD_MS, pageFonts, type Branding, type MomentCard } from '@/lib/replay3d/overlay';
 
+import { reelCamera } from '@/lib/studio/reelCamera';
+
 import Timeline, { formatClock } from './Timeline';
 
 export interface DirectorProps {
@@ -71,6 +73,8 @@ type ExportState =
 
 /** Longest side of the preview's drawing buffer (the export renders at full size separately). */
 const PREVIEW_LONG = 960;
+/** Your view (the player's own camera) first: the rest are styles to pick. */
+const DIRECTOR_PRESETS: readonly PresetId[] = ['yourView', ...PRESETS.filter((p) => p !== 'yourView')];
 
 let shotSeq = 0;
 
@@ -130,7 +134,16 @@ export default function Director({ view, replay, playback: given, cache, subject
   const [playing, setPlaying] = useState(false);
   const [inMs, setIn] = useState(0);
   const [outMs, setOut] = useState(duration);
-  const [preset, setPreset] = useState<PresetId>('follow');
+  // The player's own camera by default (exactly as recorded); the other shots are there to pick.
+  const eyeAt = useMemo(() => {
+    if (!given) return undefined;
+    const reel = reelCamera(given, view.renderer);
+    return (ms: number): CameraPose | null => {
+      const e = reel.eyeAt(ms);
+      return e ? { position: { x: e.position.x, y: e.position.y, z: e.position.z }, target: { x: e.position.x + e.forward.x * 10, y: e.position.y + e.forward.y * 10, z: e.position.z + e.forward.z * 10 }, fov: e.fov } : null;
+    };
+  }, [given, view]);
+  const [preset, setPreset] = useState<PresetId>('yourView');
   const [shots, setShots] = useState<Shot[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [aspect, setAspect] = useState<Aspect>('16:9');
@@ -159,7 +172,7 @@ export default function Director({ view, replay, playback: given, cache, subject
         const t = tickPosition(given, ms);
         // Scaled to the frame's shorter reach so a tall clip keeps the side panel to about a third of its width.
         // RuneLite's plugin extras on the interface, as the playback's own plugin overlays are drawn (its switch).
-        const extras = given.pluginOverlaysOn ? (hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null) : null;
+        const extras = given.pluginOverlaysOn ? hud.lib.maskExtras(hud.extras?.[Math.max(0, Math.min(hud.extras.length - 1, Math.floor(t)))] ?? null, given.hiddenPlugins) : null;
         const frame = hud.lib.hudFrame(hud.timeline, t);
         const layout = { ...hud.lib.fitHud(w, h, frame.state.ui?.canvas ?? clientSize(frames)), tab: 'inventory' as const, assets: hud.assets, extras };
         hud.lib.drawHud(ctx, frame, layout, t);
@@ -236,7 +249,7 @@ export default function Director({ view, replay, playback: given, cache, subject
       }
       const t = L.time;
       const sceneView = frameOf(w, h).view;
-      const base = { actorsAt, subject, aspect: sceneView.w / sceneView.h };
+      const base = { actorsAt, subject, aspect: sceneView.w / sceneView.h, eyeAt };
       let pose: CameraPose;
       if (L.preset === 'free') {
         controls.current?.update();
@@ -270,7 +283,7 @@ export default function Director({ view, replay, playback: given, cache, subject
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [actorsAt, camera, fonts, moments, playback, subject, view, frameOf]);
+  }, [actorsAt, camera, fonts, moments, playback, subject, view, frameOf, eyeAt]);
 
   const seek = useCallback(
     (ms: number) => {
@@ -326,7 +339,7 @@ export default function Director({ view, replay, playback: given, cache, subject
     setExp({ kind: 'running', done: 0, total: 1 });
     try {
       const clip = await exportClip(
-        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers, interfaceShown: !!hud && uiOn, frame: frameOf },
+        { renderer: view.renderer, playback, actorsAt, subject, shots: exportShots, preset, inMs, outMs, aspect, quality, branding: brand, moments, fonts, layers, interfaceShown: !!hud && uiOn, frame: frameOf, eyeAt },
         { signal: ac.signal, onProgress: (done, total) => setExp({ kind: 'running', done, total }) },
       );
       const url = URL.createObjectURL(clip.blob);
@@ -431,8 +444,8 @@ export default function Director({ view, replay, playback: given, cache, subject
       <div className="mt-5 grid gap-5 md:grid-cols-2">
         <div>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">{selected ? 'Camera for this shot' : 'Camera'}</h3>
-          <PillGroup size="sm" label="Camera" value={preset} onChange={pickPreset} options={PRESETS.map((p) => ({ value: p, label: PRESET_LABELS[p], disabled: busy }))} />
-          {preset === 'yourView' && <p className="mt-2 text-xs text-text-muted">Your own in-game camera isn’t in replays yet, so this follows you for now.</p>}
+          <PillGroup size="sm" label="Camera" value={preset} onChange={pickPreset} options={DIRECTOR_PRESETS.map((p) => ({ value: p, label: PRESET_LABELS[p], disabled: busy }))} />
+          {preset === 'yourView' && !eyeAt && <p className="mt-2 text-xs text-text-muted">This replay has no camera of its own, so Your view follows you.</p>}
           {shots.length > 0 && (
             <ul className="mt-3 flex flex-wrap gap-2" aria-label="Saved shots">
               {shots.map((s) => (

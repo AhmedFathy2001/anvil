@@ -12,7 +12,7 @@
 import * as THREE from 'three';
 
 import { applyPose, poseAtTime, type CameraPose, type PresetId } from '@/lib/replay3d/camera';
-import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
+import { encodeFrames, EXPORT_FPS, type EncodeAudio, holdLiveLoop, outputSize, recordedSize, renderScene, type Aspect, type ClipLayer, type EncodedClip, type Quality } from '@/lib/replay3d/export';
 import { drawOverlay, hasEndCard, outputLength, type Branding, type MarkBox, type MarkCorner, type OverlayFonts } from '@/lib/replay3d/overlay';
 import type { Playback } from '@/lib/replay3d';
 import type { ClientFrame } from '@/lib/replay3d/clientFrame';
@@ -22,7 +22,7 @@ import { actorAim, segmentPathPose } from './campath';
 import { mixGameInto, type GameMix } from './gameAudio';
 import { markCorner, markViewBox, reelFills } from './reel';
 import { shotContext } from './shotContext';
-import type { ReelCamera } from './reelCamera';
+import { applyCrop, clearCrop, type ReelCamera } from './reelCamera';
 import { drawCaptions, drawFlash, drawFocusBlur, drawFx, drawGraded, drawLook, drawOutgoing, drawVeil, slidingBar } from './draw2d';
 import { buildTimeMap, captionsAt, focusAt, frameAt, sceneAt, type TimeMap } from './effects';
 import { segmentLengths, sequenceAt, sequenceLength, type Segment, type SegmentCamera } from './sequence';
@@ -46,6 +46,16 @@ function scratch(st: Stage, w: number, h: number): CanvasRenderingContext2D | nu
  * One segment's finished picture at scene ms `sceneMs` onto ctx (w×h): the scene through its camera,
  * its layers, then the punch-in, grade, captions and look. No veil, no branding.
  */
+/** A segment's hidden plugins as a set, made once per list. */
+const hiddenSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+function hiddenOf(seg: Segment): ReadonlySet<string> | undefined {
+  const l = seg.hiddenPlugins;
+  if (!l?.length) return undefined;
+  let s = hiddenSets.get(l);
+  if (!s) hiddenSets.set(l, (s = new Set(l)));
+  return s;
+}
+
 export function paintSegment(
   ctx: Ctx2D,
   w: number,
@@ -60,16 +70,22 @@ export function paintSegment(
 ): void {
   const sctx = scratch(stage, w, h);
   if (!sctx || !stage.canvas) return;
+  // The segment's Look (the player's client as recorded, or the game's standard) before the scene is drawn.
+  if (src.playback.look !== (seg.clientLook ?? 'recorded')) src.playback.setLook(seg.clientLook ?? 'recorded');
   src.playback.seek(sceneMs);
   src.playback.update();
-  // A tall or square video fills the frame with the scene (reel.ts); otherwise the client at its
-  // recorded size, fitted whole into the frame with black round it (clientFrame.ts).
-  const fill = reelFills(seg, w / h);
+  // A tall or square video is a crop of the player's own view (reel.ts); otherwise the client at its
+  // recorded size, fitted whole into the frame with black round it (clientFrame.ts): no bars at all
+  // when the video has the recording's own shape.
+  const fill = reelFills(seg, w / h, recordedAspect(src));
   const view = fill ? { x: 0, y: 0, w, h } : src.frameOf(w, h).view;
   sctx.fillStyle = '#000';
   sctx.fillRect(0, 0, w, h);
-  const pose = seg.camera === 'game' && fill ? src.reel.pose(seg.inMs, sceneMs, w / h, seg, seg.subject) : presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
-  if (pose) applyPose(camera, pose);
+  clearCrop(camera);
+  const cropped = seg.camera === 'game' && fill ? src.reel.crop(seg.inMs, sceneMs, w / h, seg, seg.subject) : null;
+  const pose = cropped ? null : presetPose(src, seg.camera, seg, sceneMs, view.w / view.h);
+  if (cropped) applyCrop(camera, cropped.look, cropped.crop, w / h);
+  else if (pose) applyPose(camera, pose);
   else {
     const vc = src.viewportCamera();
     camera.position.copy(vc.position);
@@ -86,9 +102,15 @@ export function paintSegment(
   // (studio/pointer.ts), as the preview hides it.
   const own = seg.camera === 'game' && !fill;
   const mouse = !!opts?.mouse && frameAt(seg.effects, sceneMs, w / h).scale <= 1.001;
-  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, mouse, fill, own, compact: !own && !!seg.compact })) layer(sctx, camera, w, h, sceneMs);
+  for (const layer of src.layers(seg.hud && own, { plugins: seg.plugins !== false, hidden: hiddenOf(seg), mouse, fill, own, compact: !own && !!seg.compact })) layer(sctx, camera, w, h, sceneMs);
   paintOver(ctx, w, h, seg, sceneMs, fonts, stage.canvas, stage);
 }
+
+/** The recording's own shape (its client's width / height). */
+export const recordedAspect = (src: Pick<StudioSource, 'frameOf'>): number => {
+  const f = src.frameOf(1000, 1000).frame;
+  return f.w / Math.max(1, f.h);
+};
 
 /**
  * Where the "Made with Anvil" mark goes over a segment (studio/reel markCorner): beside the player's
@@ -96,7 +118,7 @@ export function paintSegment(
  * is the whole window (else bottom right after all, small as it is). The preview places it the same.
  */
 export function markPlace(seg: Segment, src: Pick<StudioSource, 'frameOf' | 'hasUi'>, w: number, h: number, endCard: boolean): { markCorner: MarkCorner; markBox?: MarkBox | null } {
-  const corner = markCorner(seg, w / h);
+  const corner = markCorner(seg, w / h, recordedAspect(src));
   if (corner !== 'view') return { markCorner: corner };
   if (!src.hasUi) return { markCorner: 'br' };
   const fr = src.frameOf(w, h);
@@ -130,7 +152,7 @@ export interface StudioSource {
   playback: Playback;
   /** The recorded client fitted whole into a w x h frame, and its game view there (the scene is drawn into that). */
   frameOf: (w: number, h: number) => ClientFrame;
-  /** The filled reel camera (reel.ts): the player's view centred on their character. */
+  /** The vertical crop of the player's own view (reel.ts, reelCamera.ts). */
   reel: ReelCamera;
   /** Whether the replay recorded the game interface. */
   hasUi?: boolean;
@@ -140,7 +162,7 @@ export interface StudioSource {
    * Plugin overlays (unless `plugins` is false), hitsplats and health bars, then the interface when
    * `hud`, and over it the recorded mouse when `mouse` too (built by the studio).
    */
-  layers: (hud: boolean, o?: { plugins?: boolean; mouse?: boolean; fill?: boolean; own?: boolean; compact?: boolean }) => readonly ClipLayer[];
+  layers: (hud: boolean, o?: { plugins?: boolean; hidden?: ReadonlySet<string>; mouse?: boolean; fill?: boolean; own?: boolean; compact?: boolean }) => readonly ClipLayer[];
   /**
    * Runs the viewer's own camera for the moment last applied (its before-render hooks) and returns
    * that camera: the "viewport camera" choice.
@@ -339,15 +361,24 @@ export interface StudioExport {
   recorded?: ReadonlyMap<number, RecordedVoiceSource>;
   /** The studio's per-track settings (saved with the sequence). */
   tracks?: TrackSettings;
-  aspect: Aspect;
+  /** A fixed shape, or 'source': the recording's own (`canvas`, the first clip's client). */
+  aspect: Aspect | 'source';
   quality: Quality;
+  /** The recording's client canvas, for 'source' (absent: 16:9). */
+  canvas?: readonly [number, number];
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
 }
 
+/** An export's pixel size: a fixed shape at its quality, or the recording's own shape with the quality's short side. */
+export function studioOutputSize(aspect: Aspect | 'source', quality: Quality, canvas?: readonly [number, number]): { width: number; height: number } {
+  if (aspect !== 'source') return outputSize(aspect, quality);
+  return canvas ? recordedSize(canvas, { shortSide: quality === '1080p' ? 1080 : 720 }) : outputSize('16:9', quality);
+}
+
 /** Renders and encodes a whole job into a video. Hold every source's live loop around this. */
 export async function exportStudio(o: StudioExport): Promise<EncodedClip> {
-  const { width, height } = outputSize(o.aspect, o.quality);
+  const { width, height } = studioOutputSize(o.aspect, o.quality, o.canvas);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;

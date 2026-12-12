@@ -125,11 +125,15 @@ from their sources:
   `ui/overlay/components/InfoBoxComponent`, `PanelComponent`, `BackgroundComponent`).
 - `regen.ts`: Regeneration Meter's arcs (`RegenMeterPlugin`, `RegenMeterOverlay`).
 - `tooltip.ts`: Mouse Tooltips (`MouseHighlightOverlay`) drawn as `TooltipOverlay` and `TooltipComponent` draw them.
+- `groundItems.ts`: Ground Items' entries, lists, value colours and text (`GroundItemsPlugin`, `GroundItemsOverlay`,
+  `GroundItemsConfig`, `ItemThreshold`, `ItemList`) and `QuantityFormatter.quantityToStackSize`.
+- `npcHealthData.json`: the NPC hitpoints RuneLite's `NpcManager` reads (static.runelite.net `npcs/npcs.min.json`,
+  id and hitpoints only), for Opponent Information's hitpoints text.
 - `players.ts`: Player Indicators' colours, names, rank icons, tiles and minimap names (`PlayerIndicatorsService`,
   `PlayerIndicatorsOverlay`, `PlayerIndicatorsTileOverlay`, `PlayerIndicatorsMinimapOverlay`), the rank icons as
   `ChatIconManager` and `ImageUtil` make them, and the enum reader of `EnumLoader`.
 - **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/java/net/runelite/client/`
-  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`,
+  (`game/npcoverlay`, `game/NpcUtil.java`, `ui/overlay/outline`, `plugins/opponentinfo`, `plugins/grounditems`, `util/QuantityFormatter.java`,
   `plugins/npcunaggroarea`, `plugins/groundmarkers`, `plugins/mousehighlight`, `plugins/regenmeter`,
   `plugins/playerindicators`, `game/ChatIconManager.java`, `util/ImageUtil.java`, `ui/overlay`,
   `ui/overlay/infobox`, `ui/overlay/tooltip`, `ui/overlay/components`) and `cache/src/main/java/net/runelite/cache/definitions/loaders/` (`HealthBarLoader.java`, `EnumLoader.java`)
@@ -294,3 +298,45 @@ open one marked, as RuneLite drew them.
 - **Source:** RuneLite — <https://github.com/runelite/runelite>, `runelite-client/src/main/resources/net/runelite/client/plugins/banktags/tabs/` and `runelite-client/src/main/java/net/runelite/client/plugins/banktags/tabs/TabSprites.java`
 - **Licence:** BSD-2-Clause, copyright the RuneLite contributors named in those files (same text as above,
   with those copyright lines)
+
+---
+
+## 3D replay viewer: Plugin Hub overlays redrawn
+
+The modules in `src/lib/replay3d/overlays/hubx/` redraw Plugin Hub plugins from their behaviour and settings.
+Where a module follows a plugin's code closely (its tables, formulae, layout constants or rules), that
+plugin is listed here. Each is BSD-2-Clause, with the same text as RuneLite's above and its own copyright line.
+
+- **Customizable XP Drops** by l2- (<https://github.com/l2-/customizable-xp-drops>, hub repository
+  <https://github.com/l2-/template-plugin>): `xpDrops.ts` (skill order, drop layout), `xpHit.ts` (the
+  predicted-hit rules from XpDropDamageCalculator and NPCStats, and the Tombs of Amascut NPC stats and
+  scaling, which the plugin credits to Koekepan), `xpBonus.ts` (its `npcs.min.json` xp-bonus table,
+  repacked). Copyright (c) 2021, l2-
+- **Chat Fade** by Danky (<https://github.com/internetter/chat-fade>): `chatFade.ts` (colour tables,
+  defaults, wrapping, filters). Copyright (c) 2026, Danky
+- **Tombs of Amascut** (<https://github.com/LlemonDuck/tombs-of-amascut>): `toaQol.ts` (Path of Het
+  solutions, tile scoring, premove arrows, beam timer). Copyright (c) 2022, LlemonDuck; Copyright (c) 2022,
+  TheStonedTurtle
+- **ToB QoL** by Damen (hub "tobqol"): `tobQol.ts` (Maiden crab hitpoints table and hitsplat rules).
+  Copyright (c) 2022, Damen
+- **ToB Utilities** by NCG-RS (<https://github.com/NCG-RS/TobUtilities>): `tobUtilities.ts`,
+  `tobMetronome.ts` (Bloat floor bounds and object ids, metronome size). Copyright (c) 2025, NCG-RS
+- **Crab Solver** by TheStonedTurtle (<https://github.com/TheStonedTurtle/CrabSolver>): `crabSolver.ts`
+  (crab tiles, also credited to TrevorMDev). Copyright (c) 2020, TheStonedTurtle
+- **CoX Additions** by dey0 (<https://github.com/dey0/pluginhub-plugins>): `coxAdditions.ts` (CoX
+  Thieving chest data and rules; not drawn yet). Copyright (c) 2021, dey0
+- **CoX QoL** by Buchus (<https://github.com/MoreBuchus/buchus-plugins>): `coxQol.ts` (behaviour, colours
+  and defaults). Copyright (c) 2022, Buchus
+- **Custom Vital Bars** (<https://github.com/qt31415926535-femboy/custom-vital-bars>): `vitalBars.ts`
+  (bar geometry, ring, label offsets, default colours). Copyright (c) 2024, neur0tox1n_; Copyright (c)
+  2019, Jos; Copyright (c) 2019, Rheon; Copyright (c) 2024, Seung
+- **Thrall Helper / Spell Reminder** by PortAGuy (<https://github.com/PortAGuy/thrall-helper>):
+  `spellReminder.ts` (trackers, texts, defaults, box sizing). Copyright (c) 2021, PortAGuy
+- **Vengeance Helper** (<https://github.com/Th3mike/Vengeance-Helper>): `vengeanceHelper.ts` (rules,
+  colours, defaults). Copyright (c) 2022, Marcio Lacerda de Oliveira
+- **Unpotted Reminder** by Ankou (<https://github.com/AnkouOSRS/unpotted-reminder>): `unpottedReminder.ts`
+  (rules and potion id lists). Copyright (c) 2022, Ankou
+- **RuneLite** (<https://github.com/runelite/runelite>): `partyStatus.ts` (PartyStatusOverlay placement and
+  colours, Copyright (c) 2022, LlemonDuck), `xpGlobes.ts` (XP Globes sizes and skill colours),
+  `tobUtilities.ts` (JagexColor.rgbToHSL), `cox.ts` (embedded `skill_icons_small` attack, magic and ranged
+  icons). Copyright (c) the RuneLite authors

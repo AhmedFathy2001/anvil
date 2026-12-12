@@ -55,7 +55,10 @@ import { copyVoiceToClip, deleteSessionVoice } from '@/lib/voice/voiceStore';
  * by the owner's user id: nobody else ever reads a session.
  */
 
-export type ChunkStore = { ok: true; sessionId: number; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string };
+export type ChunkStore = { ok: true; sessionId: number; dup: boolean; need: AssetNeed } | { ok: false; status: number; error: string; room?: number };
+
+/** A backlog chunk that doesn't fit: refused whole (507), what fits said, nothing of theirs deleted. */
+export const STORAGE_FULL = 'storage full';
 
 /** The tape keys of these sessions' chunks (read before the rows go, deleted after the commit). */
 async function tapeKeysOf(q: Pick<typeof db, 'select'>, sessionIds: number[]): Promise<string[]> {
@@ -79,8 +82,12 @@ async function tapeKeysOf(q: Pick<typeof db, 'select'>, sessionIds: number[]): P
  * the same chunk), then the row is written naming it. A chunk the store refuses is kept in the row's
  * own `data` instead (scripts/replay-tape-to-r2.mjs moves it later), so an outage loses no tape. An
  * object written for a chunk that is then refused, or that was already held in `data`, is deleted.
+ *
+ * `backlog`: a chunk recorded earlier and kept on the player's PC (Anvil Reel, not signed in then). It
+ * never makes room by deleting their older sessions as a live recording does: over the room it is
+ * refused (507 storage full, with the bytes still free) and stays on their PC.
  */
-export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now()): Promise<ChunkStore> {
+export async function storeSessionChunk(t: SessionToken, userId: number, accountId: number, gz: Buffer, now = Date.now(), opts: { backlog?: boolean } = {}): Promise<ChunkStore> {
   if (gz.length === 0 || gz.length > SESSION_CHUNK_MAX_BYTES) return { ok: false, status: 413, error: 'Chunk too large' };
   // A v2 tape (lib/reelTape), read as frames for the summary and the scrub; kept as it came unless the scrub changes it.
   const parsed = readTape(gz) as LooseReplay | null;
@@ -135,6 +142,14 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   let heldKey: string | null = null;
   const out = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
+    if (opts.backlog) {
+      const [{ used }] = await tx
+        .select({ used: sql<number>`coalesce(sum(${replaySessions.bytes}), 0)::bigint` })
+        .from(replaySessions)
+        .where(eq(replaySessions.userId, userId));
+      const cap = room ?? SESSION_USER_MAX_BYTES;
+      if (Number(used) + data.length > cap) return { ok: false as const, status: 507, error: STORAGE_FULL, room: Math.max(0, cap - Number(used)) };
+    }
     const cols = {
       id: replaySessions.id,
       accountId: replaySessions.accountId,
@@ -249,11 +264,14 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
       .select({ id: replaySessions.id, startedAt: replaySessions.startedAt, bytes: replaySessions.bytes })
       .from(replaySessions)
       .where(eq(replaySessions.userId, userId));
-    const evict = sessionsToEvict(
-      all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })),
-      s.id,
-      room ?? SESSION_USER_MAX_BYTES,
-    );
+    // A backlog chunk was checked to fit above: it never deletes anything of theirs.
+    const evict = opts.backlog
+      ? []
+      : sessionsToEvict(
+          all.map((r) => ({ id: r.id, startedAt: r.startedAt.getTime(), bytes: r.bytes })),
+          s.id,
+          room ?? SESSION_USER_MAX_BYTES,
+        );
     if (evict.length) {
       evictedKeys.push(...(await tapeKeysOf(tx, evict)));
       await tx.delete(replaySessions).where(and(eq(replaySessions.userId, userId), inArray(replaySessions.id, evict)));

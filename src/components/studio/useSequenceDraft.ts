@@ -2,7 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 
-import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
+import { DEFAULT_ASPECT, parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
 
 /** The sequence being built, kept in this browser so you can add clips from several replay pages. */
 export interface DraftState extends SequenceDraft {
@@ -16,7 +16,7 @@ export interface DraftState extends SequenceDraft {
 }
 
 const KEY = 'anvil:studio:sequence:v1';
-export const EMPTY_DRAFT: DraftState = { title: '', aspect: '16:9', segments: [], savedId: null };
+export const EMPTY_DRAFT: DraftState = { title: '', aspect: DEFAULT_ASPECT, segments: [], savedId: null };
 
 function read(): DraftState {
   try {

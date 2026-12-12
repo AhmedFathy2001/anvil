@@ -9,7 +9,7 @@ import { ASPECT_IDS, type AspectId } from '@/lib/studio/sequence';
 
 import { formatClock } from './clock';
 import { Icon } from './icons';
-import { ASPECT_NAMES } from './panels';
+import { ASPECT_NAMES, ASPECT_SHORT } from './panels';
 import { IconButton, Segmented } from './ui';
 
 export type Mode = 'edit' | 'camera' | 'export';
@@ -127,7 +127,7 @@ function ExportMenu(p: {
           <div className="space-y-2 border-b border-card-border px-1 pb-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-text-muted">Shape</span>
-              <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: a, title: ASPECT_NAMES[a] }))} />
+              <Segmented label="Shape" value={p.aspect} onChange={p.onAspect} options={ASPECT_IDS.map((a) => ({ value: a, label: ASPECT_SHORT[a], title: ASPECT_NAMES[a] }))} />
             </div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] text-text-muted">Quality</span>

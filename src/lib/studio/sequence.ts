@@ -14,6 +14,7 @@ import { parsePath, parsePathStyle, type CamKey, type PathStyle } from './campat
 import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
 import { parseReframe, type Reframe } from './reel';
 import { readTrackSettings, type TrackSettings } from '@/lib/voice/voiceRules';
+import { normalizePluginIds } from '@/lib/replay3d/overlays/catalog';
 
 /** Saved sequences hold these strings: add new ones at the end, never rename ('fade' is the dip to black). */
 export const TRANSITIONS = ['cut', 'fade', 'flash', 'crossfade', 'wipeLeft', 'wipeRight', 'slide', 'zoom'] as const;
@@ -66,14 +67,31 @@ export interface Segment extends ClipEdit, Reframe {
   hud: boolean;
   /** RuneLite's plugin overlays (ground markers, NPC and tile indicators) drawn over it; absent: on. */
   plugins?: boolean;
+  /** Plugins drawn as though off in it (overlays/catalog ids; only ever hides what was recorded). */
+  hiddenPlugins?: string[];
+  /** The client's look: 'standard' draws the game's defaults, not the player's GPU and Stretched Mode settings; absent: as recorded. */
+  clientLook?: 'standard';
   /** Your own words for it in the list. */
   label: string;
   /** Who the camera shots follow (an actor's key; absent: you). */
   subject?: string;
 }
 
-export const ASPECT_IDS = ['16:9', '9:16', '1:1'] as const;
+/**
+ * A video's shape. 'source' ("As recorded"): the recording's own, the player's whole game window edge
+ * to edge, as they saw it. The default; a sequence saved before it existed keeps the shape it was
+ * saved with, and one saved with none takes it. '9:16' is the vertical video for Shorts and TikTok (a
+ * crop of the player's view, studio/reel.ts), '1:1' square.
+ */
+export const ASPECT_IDS = ['source', '16:9', '9:16', '1:1'] as const;
 export type AspectId = (typeof ASPECT_IDS)[number];
+export const DEFAULT_ASPECT: AspectId = 'source';
+
+/** A shape's width / height; 'source' is the recording's own (`recorded`, its client's width / height; 16:9 while unknown). */
+export function aspectRatioOf(a: AspectId, recorded?: number | null): number {
+  if (a === 'source') return recorded && recorded > 0 && Number.isFinite(recorded) ? recorded : 16 / 9;
+  return a === '9:16' ? 9 / 16 : a === '1:1' ? 1 : 16 / 9;
+}
 
 export interface SequenceDraft {
   title: string;
@@ -185,6 +203,9 @@ export function parseSegment(v: unknown): Segment | null {
   const pathStyle = path ? parsePathStyle(o.pathStyle) : undefined;
   if (pathStyle) out.pathStyle = pathStyle;
   if (o.plugins === false) out.plugins = false;
+  const hiddenPlugins = normalizePluginIds(o.hiddenPlugins);
+  if (hiddenPlugins.length) out.hiddenPlugins = hiddenPlugins;
+  if (o.clientLook === 'standard') out.clientLook = 'standard';
   Object.assign(out, parseReframe(o));
   if (typeof o.subject === 'string' && /^[a-z][\w~-]{0,40}$/i.test(o.subject)) out.subject = o.subject;
   if (typeof o.transitionMs === 'number' && Number.isFinite(o.transitionMs)) out.transitionMs = clampTransitionMs(o.transitionMs);
@@ -198,7 +219,7 @@ export function parseSequence(v: unknown): SequenceParse {
   if (!v || typeof v !== 'object') return { ok: false, error: 'Not a sequence' };
   const o = v as Record<string, unknown>;
   const title = typeof o.title === 'string' ? o.title.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, TITLE_MAX) : '';
-  const aspect = (ASPECT_IDS as readonly string[]).includes(o.aspect as string) ? (o.aspect as AspectId) : '16:9';
+  const aspect = (ASPECT_IDS as readonly string[]).includes(o.aspect as string) ? (o.aspect as AspectId) : DEFAULT_ASPECT;
   if (!Array.isArray(o.segments) || !o.segments.length) return { ok: false, error: 'A sequence needs at least one segment' };
   if (o.segments.length > MAX_SEGMENTS) return { ok: false, error: `At most ${MAX_SEGMENTS} segments` };
   const segments: Segment[] = [];
