@@ -14,6 +14,8 @@ import { imageSrc } from '../imageRefs';
 
 /** ARGB, as java.awt.Color.getRGB() (unsigned here). */
 import { parseHubSettings, type HubSettings } from './hub';
+import { HUBX_PLUGINS } from './hubx/registry';
+import { installedOn } from './hubx/types';
 
 export type Argb = number;
 
@@ -171,6 +173,8 @@ export interface PluginSettings {
   players: PlayerIndicators | null;
   /** Plugin Hub plugins (hub.ts): Target True Tile, Better NPC Highlight, CoX Vanguards, Tile Packs. */
   hub: HubSettings;
+  /** The hub plugins redrawn from their behaviour (hubx/registry): each one's settings, by id, while it is on. */
+  hubx: Readonly<Record<string, unknown>>;
 }
 
 /** Player Indicators' HighlightSetting: off, on, or only in the Wilderness or a PvP area. */
@@ -211,6 +215,8 @@ export interface RuneLiteLook {
   font: number;
   tooltipFont: number;
   infoBoxFont: number;
+  /** Panels' font (interfaceFontType): what a snapped overlay writes with unless it sets its own. */
+  interfaceFont: number;
   /** Tooltips above the cursor rather than under it. */
   tooltipAbove: boolean;
   infoBoxVertical: boolean;
@@ -346,12 +352,13 @@ export const NO_PLUGINS: PluginSettings = {
   aggro: null,
   opponent: null,
   monsterHp: null,
-  look: { font: 494, tooltipFont: 494, infoBoxFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
+  look: { font: 494, tooltipFont: 494, infoBoxFont: 495, interfaceFont: 495, tooltipAbove: false, infoBoxVertical: false, infoBoxSize: 35, infoBoxOutline: false, background: 0x9c463d32, places: new Map() },
   mouse: null,
   regen: null,
   interact: null,
   players: null,
   hub: { ttt: null, bnh: null, vanguards: null, packs: null },
+  hubx: {},
 };
 
 const word = (v: string | undefined, d: string) => (v && /^[A-Z0-9_]{1,24}$/.test(v) ? v : d);
@@ -675,7 +682,17 @@ export function parsePluginSettings(v: unknown): PluginSettings {
     interact: interactHighlight(m),
     players: playerIndicators(m),
     hub: parseHubSettings(m),
+    hubx: hubxSettings(m),
   };
+}
+
+/** Each redrawn hub plugin's settings while it is installed and on (hubx/types installedOn). */
+function hubxSettings(m: Map<string, string>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  // No RuneLite settings at all (an old recording): nothing known to be on.
+  if (![...m.keys()].some((k) => k.startsWith('runelite.'))) return out;
+  for (const p of HUBX_PLUGINS) if (installedOn(m, p)) out[p.id] = p.settings(m);
+  return out;
 }
 
 const HIGHLIGHTS: readonly HighlightSetting[] = ['DISABLED', 'ENABLED', 'PVP'];
@@ -734,6 +751,7 @@ export function runeLiteLook(m: Map<string, string>): RuneLiteLook {
     font: fontType(g('fontType'), 'SMALL'),
     tooltipFont: fontType(g('tooltipFontType'), 'SMALL'),
     infoBoxFont: fontType(g('infoboxFontType'), 'REGULAR'),
+    interfaceFont: fontType(g('interfaceFontType'), 'REGULAR'),
     tooltipAbove: g('tooltipPosition') === 'ABOVE_CURSOR',
     infoBoxVertical: bool(g('infoBoxVertical'), false),
     infoBoxSize: Math.trunc(num(g('infoBoxSize'), 35, 2, 200)),
