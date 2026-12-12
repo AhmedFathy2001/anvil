@@ -761,11 +761,9 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
         )}
 
         {wide && (
-          <div className="absolute bottom-3 left-3.5 z-[3] flex flex-wrap items-center gap-2 rounded-full border border-[#332a22] bg-[rgba(20,16,16,.88)] px-3 py-1.5 text-xs text-[#d8cbb4]">
-            <span className="inline-block h-[11px] w-[11px] rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
-            Diamonds are not tiles, they only move you:
-            <span style={{ color: GREEN }} className="font-extrabold">shortcuts</span> jump you ahead,
-            <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back, to the step on their pill. Point at one to see its route.
+          <div className="absolute bottom-3 left-3.5 z-[3] max-w-[calc(100%-1.75rem)] rounded-full border border-[#332a22] bg-[rgba(20,16,16,.88)] px-3 py-1.5 text-xs text-[#d8cbb4]">
+            <span className="mr-2 inline-block h-[11px] w-[11px] rotate-45 rounded-[2px] border-2 border-[#d8cbb4] align-[-1px]" aria-hidden />
+            Diamonds are not tiles: <span style={{ color: GREEN }} className="font-extrabold">shortcuts</span> jump you ahead, <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back, to the step on their pill.
           </div>
         )}
       </div>
