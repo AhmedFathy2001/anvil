@@ -20,6 +20,8 @@ export interface ChatLine {
   name: string;
   body: string;
   mod: boolean;
+  /** Said by the streamer (the host tag). */
+  host: boolean;
   mine: boolean;
   userId: number | null;
   at: string;
@@ -64,7 +66,7 @@ export async function chatState(s: StreamRow, viewerId: number | null, afterId: 
   else if (!streamLive(s.endedAt?.getTime() ?? null, s.lastSeenAt.getTime(), now)) lock = 'The stream has ended.';
   else if (viewerId !== s.userId) lock = await blockOf(s.userId, viewerId, now);
   return {
-    lines: rows.reverse().map((r) => ({ id: r.id, name: r.name, body: r.body, mod: r.mod, mine: r.userId === viewerId, userId: moderator ? r.userId : null, at: r.at.toISOString() })),
+    lines: rows.reverse().map((r) => ({ id: r.id, name: r.name, body: r.body, mod: r.mod, host: r.userId === s.userId, mine: r.userId === viewerId, userId: moderator ? r.userId : null, at: r.at.toISOString() })),
     signedIn: viewerId != null,
     moderator,
     lock,

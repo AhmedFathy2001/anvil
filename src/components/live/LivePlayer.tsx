@@ -57,6 +57,7 @@ import {
   type LiveMoment,
 } from '@/lib/liveViewerRules';
 
+import LiveHostBar, { LiveHostBadge, type LiveHost, type LiveVoiceKind } from './LiveHostBar';
 import LiveRail, { Diamond } from './LiveRail';
 
 /** A random id this browser keeps for the stream, only so the viewer count counts it once. */
@@ -130,6 +131,7 @@ export default function LivePlayer({
   onBack,
   signedIn = false,
   clipCount: initialClips = 0,
+  host = null,
 }: {
   initial: StreamState;
   onBack?: () => void;
@@ -137,6 +139,8 @@ export default function LivePlayer({
   signedIn?: boolean;
   /** Clips already cut from this stream (the rail's foot line). */
   clipCount?: number;
+  /** The streamer or one of their mods (read on the server, lib/liveHost): the host bar shows. */
+  host?: LiveHost | null;
 }) {
   const key = initial.key;
   const [camera, setCamera] = useState<LiveCamera>('theirs');
@@ -163,6 +167,8 @@ export default function LivePlayer({
   const [live, setLive] = useState(initial.live);
   const [over, setOver] = useState(initial.over);
   const [sessionId, setSessionId] = useState(initial.sessionId);
+  const [delayMs, setDelayMs] = useState(initial.delayMs);
+  const [voiceKinds, setVoiceKinds] = useState<LiveVoiceKind[]>([]);
   const [ownerHeard, setOwnerHeard] = useState(false);
   const [ui, setUi] = useState<Ui>({ catching: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
@@ -254,6 +260,7 @@ export default function LivePlayer({
     const onFeed = (j: StreamFeed) => {
       if (j.viewers != null) setViewers(j.viewers);
       setLive(j.live);
+      setDelayMs(j.delayMs);
       if (j.over && !s.over) {
         s.over = true;
         setOver(true);
@@ -687,7 +694,7 @@ export default function LivePlayer({
   const started = new Date(initial.startedAt);
   // Stopped: the picture plays out what it holds first.
   const ended = ui.done || (over && !slots[0] && !slots[1]);
-  const delay = delayLabel(Math.round(initial.delayMs / 1000));
+  const delay = delayLabel(Math.round(delayMs / 1000));
 
   const following = follows.find((c) => c.key === (followKey ?? follows[0]?.key)) ?? null;
   const showRail = !theatre && !full;
@@ -722,17 +729,19 @@ export default function LivePlayer({
             {ended ? 'Ended' : 'Ending'}
           </span>
         )}
+        {host && <LiveHostBadge role={host.role} live={!ended && live} viewers={viewers} />}
         <span className="hidden text-xs text-text-muted sm:inline" data-testid="live-delay">
           {delay}
         </span>
         <ClanLink href="/replays/plugins" className="hidden text-xs text-text-muted hover:text-gold xl:inline" title="Ask for a RuneLite plugin to show in replays and streams">
           Request a plugin
         </ClanLink>
-        <span className="ml-auto text-xs tabular-nums text-text-muted" data-testid="live-viewers">
+        {/* The host's badge carries the count. */}
+        <span className={`ml-auto text-xs tabular-nums text-text-muted ${host ? 'invisible' : ''}`} data-testid="live-viewers">
           {viewers === 1 ? '1 watching' : `${viewers} watching`}
         </span>
         <SoundControls heardDefault={ownerHeard} />
-        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} />
+        <LiveVoice streamKey={key} scene={() => st.current.scenes[st.current.active]} onKinds={host?.role === 'owner' ? setVoiceKinds : undefined} />
         <span aria-hidden className="mx-1 h-5 w-px bg-card-border max-sm:hidden" />
         <span className="flex items-center gap-1.5 max-sm:hidden">
           <SquareBtn label="Theatre (T)" on={theatre} onClick={() => setTheatre((t) => !t)} testid="live-theatre">
@@ -755,6 +764,7 @@ export default function LivePlayer({
           </SquareBtn>
         </span>
       </header>
+      {host && !full && <LiveHostBar streamKey={key} host={host} ended={ended} voice={voiceKinds} onDelay={setDelayMs} />}
 
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -931,7 +941,7 @@ export default function LivePlayer({
  * The stream's live voice (lib/voice/liveVoice): played with the picture on screen, behind the same
  * delay (the push server holds it back), and the track mixer. Apart from the player, which is untouched.
  */
-function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => ViewerScene | null }) {
+function LiveVoice({ streamKey, scene, onKinds }: { streamKey: string; scene: () => ViewerScene | null; onKinds?: (kinds: LiveVoiceKind[]) => void }) {
   const voice = useLiveVoice(streamKey, {
     tapeMs: () => {
       const s = scene();
@@ -940,6 +950,9 @@ function LiveVoice({ streamKey, scene }: { streamKey: string; scene: () => Viewe
     playing: () => !!scene()?.playback.playing(),
     speed: () => scene()?.playback.speed() ?? 1,
   });
+  // The voice kinds playing now, for the host bar's "Mic on" and "PC audio on".
+  const kinds = [...new Set(voice.tracks.map((t) => t.kind))].filter((k): k is LiveVoiceKind => k === 'mic' || k === 'pc').sort().join(',');
+  useEffect(() => onKinds?.(kinds ? (kinds.split(',') as LiveVoiceKind[]) : []), [kinds, onKinds]);
   return (
     <TrackMixer
       voice={voice.tracks}
