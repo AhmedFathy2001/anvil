@@ -1,5 +1,8 @@
 'use client';
 
+import PluginsMenu from '@/components/replay3d/PluginsMenu';
+import type { PluginEntry } from '@/lib/replay3d/overlays/catalog';
+import type { LookChoice, PluginPrefs } from '@/lib/replay3d/pluginPrefs';
 import { useState } from 'react';
 
 import Input from '@/components/Input';
@@ -107,6 +110,11 @@ export interface InspectorProps {
   hasPlugins: boolean;
   plugins: boolean;
   onPlugins: (v: boolean) => void;
+  /** The plugins the replay had on, and those this segment hides, and its Look (the export follows them). */
+  pluginsPresent: readonly PluginEntry[];
+  hiddenPlugins: readonly string[];
+  clientLook: LookChoice;
+  onPluginChoice: (p: PluginPrefs) => void;
   mouse: boolean;
   onMouse: (v: boolean) => void;
   hasPointer: boolean;
@@ -545,7 +553,9 @@ function InterfaceSection(p: InspectorProps) {
           <Switch checked={p.compact} onChange={p.onCompact} />
         </Row>
       )}
-      <Row label="Plugin overlays">{p.hasPlugins ? <Switch checked={p.plugins} onChange={p.onPlugins} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
+      <Row label="Plugins and look">
+        <PluginsMenu label="Choose" present={p.hasPlugins ? p.pluginsPresent : []} value={{ on: p.plugins, hidden: [...p.hiddenPlugins], look: p.clientLook }} onChange={p.onPluginChoice} />
+      </Row>
       <Row label="Mouse and clicks">{p.hasPointer ? <Switch checked={p.mouse} onChange={p.onMouse} /> : <span className="text-[11px] text-text-dim">Not recorded</span>}</Row>
       {p.hasPointer && p.mouse && p.mouseHiddenBy && <p className="text-[11px] leading-snug text-text-dim">{p.mouseHiddenBy}</p>}
     </Section>

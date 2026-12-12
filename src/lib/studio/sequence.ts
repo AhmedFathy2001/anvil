@@ -14,6 +14,7 @@ import { parsePath, parsePathStyle, type CamKey, type PathStyle } from './campat
 import { buildTimeMap, MAX_SCENE_MS, newEffectId, parseEdit, type ClipEdit, type Effect } from './effects';
 import { parseReframe, type Reframe } from './reel';
 import { readTrackSettings, type TrackSettings } from '@/lib/voice/voiceRules';
+import { normalizePluginIds } from '@/lib/replay3d/overlays/catalog';
 
 /** Saved sequences hold these strings: add new ones at the end, never rename ('fade' is the dip to black). */
 export const TRANSITIONS = ['cut', 'fade', 'flash', 'crossfade', 'wipeLeft', 'wipeRight', 'slide', 'zoom'] as const;
@@ -66,6 +67,10 @@ export interface Segment extends ClipEdit, Reframe {
   hud: boolean;
   /** RuneLite's plugin overlays (ground markers, NPC and tile indicators) drawn over it; absent: on. */
   plugins?: boolean;
+  /** Plugins drawn as though off in it (overlays/catalog ids; only ever hides what was recorded). */
+  hiddenPlugins?: string[];
+  /** The client's look: 'standard' draws the game's defaults, not the player's GPU and Stretched Mode settings; absent: as recorded. */
+  clientLook?: 'standard';
   /** Your own words for it in the list. */
   label: string;
   /** Who the camera shots follow (an actor's key; absent: you). */
@@ -185,6 +190,9 @@ export function parseSegment(v: unknown): Segment | null {
   const pathStyle = path ? parsePathStyle(o.pathStyle) : undefined;
   if (pathStyle) out.pathStyle = pathStyle;
   if (o.plugins === false) out.plugins = false;
+  const hiddenPlugins = normalizePluginIds(o.hiddenPlugins);
+  if (hiddenPlugins.length) out.hiddenPlugins = hiddenPlugins;
+  if (o.clientLook === 'standard') out.clientLook = 'standard';
   Object.assign(out, parseReframe(o));
   if (typeof o.subject === 'string' && /^[a-z][\w~-]{0,40}$/i.test(o.subject)) out.subject = o.subject;
   if (typeof o.transitionMs === 'number' && Number.isFinite(o.transitionMs)) out.transitionMs = clampTransitionMs(o.transitionMs);

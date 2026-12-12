@@ -33,6 +33,8 @@ export default function HudOverlay({
   world,
   toggle = true,
   plugins = true,
+  hiddenPlugins,
+  look = 'recorded',
   grown = 0,
   hide,
 }: {
@@ -52,6 +54,10 @@ export default function HudOverlay({
   plugins?: boolean;
   /** Interface groups the viewer chose not to see (lib/replay3d/privacy). */
   hide?: ReadonlySet<number>;
+  /** Plugins drawn as though off (overlays/catalog ids). */
+  hiddenPlugins?: ReadonlySet<string>;
+  /** "standard": the interface at the game's own scaling, not the player's GPU plugin's. */
+  look?: 'recorded' | 'standard';
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [lib, setLib] = useState<{ hud: HudLib; assets: InstanceType<HudLib['HudAssets']> } | null>(null);
@@ -66,6 +72,8 @@ export default function HudOverlay({
   const pluginsRef = useRef(plugins);
   const idleRef = useRef(idle);
   const hideRef = useRef(hide);
+  const hiddenPluginsRef = useRef(hiddenPlugins);
+  const lookRef = useRef(look);
   useEffect(() => {
     tickRef.current = tick;
     clockRef.current = clock;
@@ -73,7 +81,9 @@ export default function HudOverlay({
     pluginsRef.current = plugins;
     idleRef.current = idle;
     hideRef.current = hide;
-  }, [tick, clock, world, plugins, idle, hide]);
+    hiddenPluginsRef.current = hiddenPlugins;
+    lookRef.current = look;
+  }, [tick, clock, world, plugins, idle, hide, hiddenPlugins, look]);
   const hasUi = replay.frames.some((f) => f[5] != null);
 
   useEffect(() => {
@@ -157,9 +167,11 @@ export default function HudOverlay({
       const t = clockRef.current?.() ?? tickRef.current ?? ((performance.now() - start) / 600) % Math.max(1, timeline.length);
       const whole = lib.hud.hudFrame(timeline, t);
       const frame = hideRef.current?.size ? { ...whole, state: withoutGroups(whole.state, hideRef.current) } : whole;
-      const pluginsNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
-      const cursor = pluginsNow?.cursor ?? null;
-      const ex = pluginsRef.current && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
+      const hiddenNow = hiddenPluginsRef.current;
+      const recordedNow = plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
+      const pluginsNow = recordedNow && hiddenNow?.size ? lib.hud.maskSettings(recordedNow, hiddenNow) : recordedNow;
+      const cursor = pluginsRef.current ? (pluginsNow?.cursor ?? null) : null;
+      const ex = pluginsRef.current && extras ? lib.hud.maskExtras(extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))], hiddenNow) : null;
       const open = tab ?? lib.hud.TAB_BY_INDEX[frame.state.openTab] ?? 'inventory';
       if (open !== shown) setShownTab((shown = open));
       // The recorded interface when there is one (drawn as the client drew it), else the game's own layout.
@@ -176,7 +188,7 @@ export default function HudOverlay({
         cursor,
         extras: ex,
         // Scaled up to the window as the player's client scaled it (GPU plugin's UI scaling).
-        uiScaling: pluginsNow?.gpu?.uiScaling,
+        uiScaling: lookRef.current === 'standard' ? undefined : pluginsNow?.gpu?.uiScaling,
       };
       const key = `${w}x${h}`;
       // The tab buttons follow whichever layout is drawn.

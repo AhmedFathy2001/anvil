@@ -87,7 +87,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
   const frameOf = (w: number, h: number) => clientFrame(w, h, client, viewport);
   const reel = reelCamera(playback, r);
   let marks: SceneMarks | null = null;
-  let hudLayer: ((plugins: boolean) => ClipLayer) | null = null;
+  let hudLayer: ((plugins: boolean, hidden: ReadonlySet<string> | undefined) => ClipLayer) | null = null;
   let pointerLayer: ClipLayer | null = null;
   if (hasUi) {
     const lib = await import('@/lib/replay3d/hud');
@@ -98,7 +98,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
     const extras = lib.hudExtrasTimeline(replay.frames);
     const plugins = pluginTimeline(replay.frames);
     const settingsAt = (t: number) => plugins?.[Math.max(0, Math.min(plugins.length - 1, Math.floor(t)))]?.settings;
-    const cursorAt = (t: number) => settingsAt(t)?.cursor ?? null;
+    const cursorAt = (t: number, hidden?: ReadonlySet<string>) => (hidden?.has('customcursor') ? null : (settingsAt(t)?.cursor ?? null));
     // The interface at its recorded places on the client, fitted as the scene is (the live view's layout),
     // scaled up as the player's client scaled it (GPU plugin's UI scaling).
     const layoutAt = (w: number, h: number, frame: ReturnType<typeof lib.hudFrame>, t: number) => ({
@@ -107,17 +107,17 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       assets,
       uiScaling: settingsAt(t)?.gpu?.uiScaling,
     });
-    const hudOf = (withExtras: boolean): ClipLayer => (ctx, _cam, w, h, ms) => {
+    const hudOf = (withExtras: boolean, hidden?: ReadonlySet<string>): ClipLayer => (ctx, _cam, w, h, ms) => {
       const t = tickPosition(playback, ms);
-      const ex = withExtras && extras ? extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))] : null;
+      const ex = withExtras && extras ? lib.maskExtras(extras[Math.max(0, Math.min(extras.length - 1, Math.floor(t)))], hidden) : null;
       const frame = lib.hudFrame(timeline, t);
       // The minimap as the viewer draws it, without the mouse (its own layer).
       const world = scene.world?.() ?? undefined;
-      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame, t), world: world ? { ...world, pointer: null } : undefined, extras: ex, cursor: cursorAt(t) }, t);
+      lib.drawHud(ctx, frame, { ...layoutAt(w, h, frame, t), world: world ? { ...world, pointer: null } : undefined, extras: ex, cursor: cursorAt(t, hidden) }, t);
     };
     const withExtras = hudOf(true);
     const noExtras = hudOf(false);
-    hudLayer = (on) => (on ? withExtras : noExtras);
+    hudLayer = (on, hidden) => (!on ? noExtras : hidden?.size ? hudOf(true, hidden) : withExtras);
     // The recorded mouse and click crosses, on the fitted client where the live view puts them, in the cursor the player had picked.
     pointerLayer = (ctx, _cam, w, h, ms) => {
       const pointer = playback.pointer(ms);
@@ -129,7 +129,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
   }
   // Hitsplats, health bars and plugin overlays: over the game view, through the camera the scene was drawn with.
   const splats =
-    (plugins: boolean, full: boolean): ClipLayer =>
+    (plugins: boolean, full: boolean, hidden?: ReadonlySet<string>): ClipLayer =>
     (ctx, cam, w, h) => {
       const v = full ? { x: 0, y: 0, w, h } : frameOf(w, h).view;
       ctx.save();
@@ -137,7 +137,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       ctx.rect(v.x, v.y, v.w, v.h);
       ctx.clip();
       ctx.translate(v.x, v.y);
-      playback.paintOverlay(ctx, cam, v.w, v.h, { plugins });
+      playback.paintOverlay(ctx, cam, v.w, v.h, { plugins, hidden: hidden ?? new Set() });
       ctx.restore();
     };
   const withPlugins = splats(true, false);
@@ -155,6 +155,20 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
       // A filled reel frame: the scene edge to edge, no recorded interface or mouse (they belong to the whole client).
       // Under a studio camera (o.own false) the recorded interface and mouse are left out; the click
       // crosses stand where they landed in the world and the compact interface is laid out for the frame.
+      // A segment's hidden plugins: its own layers for them (the common case, none hidden, shares the built ones).
+      const hid = o?.hidden?.size ? o.hidden : undefined;
+      if (hid && o?.plugins !== false) {
+        const full = !!o?.fill;
+        const out = [splats(true, full, hid)];
+        if (o?.fill || o?.own === false) {
+          if (o?.mouse && marks) out.push(marks.crosses(!!o.fill));
+          if (o?.compact && marks) out.push(marks.compact);
+          return out;
+        }
+        if (hud && hudLayer) out.push(hudLayer(true, hid));
+        if (hud && o?.mouse && pointerLayer) out.push(pointerLayer);
+        return out;
+      }
       if (o?.fill || o?.own === false) {
         const out = [o?.fill ? (o.plugins === false ? noPluginsFull : withPluginsFull) : o?.plugins === false ? noPlugins : withPlugins];
         if (o?.mouse && marks) out.push(marks.crosses(!!o.fill));
@@ -162,7 +176,7 @@ export async function sourceOf(scene: SceneLike): Promise<StudioSource> {
         return out;
       }
       const out = [o?.plugins === false ? noPlugins : withPlugins];
-      if (hud && hudLayer) out.push(hudLayer(o?.plugins !== false));
+      if (hud && hudLayer) out.push(hudLayer(o?.plugins !== false, undefined));
       if (hud && o?.mouse && pointerLayer) out.push(pointerLayer);
       return out;
     },

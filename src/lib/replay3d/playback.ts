@@ -62,6 +62,7 @@ import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { HUBX_PLUGINS, type HubxPanel, type HubxScene, type PluginEntry } from './overlays';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
+import type { LookChoice } from './pluginPrefs';
 import { noteProblem } from './problems';
 import { tileHiddenActors } from './tileRule';
 import { roofsHiddenByTick } from './roofs';
@@ -167,7 +168,7 @@ export interface Playback {
 }
 
 /** How the scene and the plugins' layer are drawn: as the player's client had them, or the game's defaults. */
-export type LookChoice = 'recorded' | 'standard';
+export type { LookChoice } from './pluginPrefs';
 
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
