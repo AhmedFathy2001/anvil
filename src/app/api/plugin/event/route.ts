@@ -19,6 +19,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   return ingestMoments(request, {
     client,
     bucket: 'events',
+    // Anvil Reel sending what it clipped while signed out (lib/momentsIngest backlog).
+    backlog: client === 'reel' && request.headers.get('x-reel-backlog') === '1',
     read: (body) => {
       const r = readEvents(body);
       if ('error' in r) return r;

@@ -184,6 +184,16 @@ export async function refreshClipStorage(userId: number, now = Date.now(), usage
  * May a new video of `incoming` bytes be kept (lib/clipStorageRules clipUploadVerdict)? Counted per
  * login across all their characters. A refusal tells them once a day at most.
  */
+/**
+ * A backlog clip (recorded earlier, kept on the player's PC by Anvil Reel) fits whole or not at all: it
+ * never starts the grace that expires their older clips to make room. `room`: the bytes still free.
+ */
+export async function clipBacklogFits(userId: number, incoming: number): Promise<{ ok: true } | { ok: false; room: number }> {
+  if (!clipsBucket()) return { ok: true };
+  const usage = await clipStorageUsage(userId);
+  return usage.used + Math.max(0, incoming) <= usage.quota ? { ok: true } : { ok: false, room: Math.max(0, usage.quota - usage.used) };
+}
+
 export async function clipStorageGate(userId: number, incoming: number, now = Date.now()): Promise<{ ok: true } | { ok: false; error: string; usage: ClipStorageUsage }> {
   // No clips bucket: nothing is kept, so nothing to refuse for.
   if (!clipsBucket()) return { ok: true };
