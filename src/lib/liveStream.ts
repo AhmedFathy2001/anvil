@@ -179,6 +179,8 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   // A stream starting tidies the rest (the daily cron does too): quiet streams end, played-out rings go.
   if (opened) void purgeStreams(new Date(now)).catch((e: unknown) => log.warn('live-stream.purge-failed', { message: (e as Error).message }));
   if (!out.ok) return out;
+  // A stream that just opened tells its followers (lib/liveFollow): after the reply, never holding it up.
+  if (opened) void import('@/lib/liveFollow').then((m) => m.alertFollowers(out.key, now)).catch((e: unknown) => log.warn('live-follow.alert-failed', { message: (e as Error).message }));
   // Only now, the batch kept: what it names is marked seen, and what the site lacks is asked for.
   let need: AssetNeed = { img: [], rl: [] };
   try {

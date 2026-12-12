@@ -1904,6 +1904,8 @@ export const users = pgTable('users', {
   // Their answer to "DM me important updates?" (lib/welcomeDm): 'yes' | 'no', NULL = never asked or
   // not answered, which counts as no. Only 'yes' ever gets a notice by DM.
   anvilDms: text('anvil_dms'),
+  /** Alerts when someone this person follows goes live (lib/liveFollow). On unless they turn it off. */
+  liveAlerts: boolean('live_alerts').notNull().default(true),
   // Play a sound when a new notice lands while the site is open (lib/notices). Off by default.
   noticeSound: boolean('notice_sound').notNull().default(false),
   // The newest What's new entry (lib/whatsNew, by id) this person has seen, for the bell (lib/notices).
@@ -6978,6 +6980,14 @@ export const replayStreams = pgTable(
     /** Platform staff took it out of Live now (lib/liveStaff); it keeps running for anyone with the link. */
     hiddenAt: timestamp('hidden_at', { withTimezone: true }),
     hiddenBy: integer('hidden_by').references(() => users.id, { onDelete: 'set null' }),
+    /**
+     * "Keep a public replay" (lib/liveReplay): the streamer shares their recording of this stream with the
+     * stream's own audience. `replaySessionId` is the recording it shared, `replayShare` how ('public' |
+     * 'clan' | 'link'), so turning it off unshares only what the switch shared.
+     */
+    publicReplay: boolean('public_replay').notNull().default(false),
+    replaySessionId: integer('replay_session_id').references(() => replaySessions.id, { onDelete: 'set null' }),
+    replayShare: text('replay_share'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -7557,3 +7567,21 @@ export const pluginEventClaims = pgTable('plugin_event_claims', {
   dupOf: integer('dup_of'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('plugin_event_claims_lookup_idx').on(t.accountId, t.kind, t.subject, t.at)]);
+
+/**
+ * Following a streamer (lib/liveFollow): the follower hears when they go live (a Discord DM and the site's
+ * Live now), and Reel's Live tab has a Following scope. `alerts` off keeps the follow without the alert;
+ * `lastAlertAt` holds the cooldown (lib/liveFollowRules ALERT_COOLDOWN_MS).
+ */
+export const liveFollows = pgTable(
+  'live_follows',
+  {
+    followerId: integer('follower_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    streamerId: integer('streamer_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    alerts: boolean('alerts').notNull().default(true),
+    lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.followerId, t.streamerId] }), index('live_follows_streamer_idx').on(t.streamerId)],
+);
+export type LiveFollow = typeof liveFollows.$inferSelect;

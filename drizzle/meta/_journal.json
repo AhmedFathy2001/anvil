@@ -2086,6 +2086,13 @@
       "version": "7",
       "when": 1797015600000,
       "tag": "0372_live_admin",
+        "breakpoints": true
+    },
+    {
+      "idx": 367,
+      "version": "7",
+      "when": 1797015700000,
+      "tag": "0373_live_viewer",
       "breakpoints": true
     }
   ]

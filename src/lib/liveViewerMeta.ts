@@ -1,0 +1,165 @@
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+
+import { db } from '@/db';
+import { accounts, clanMemberships, clans, clips, clipReplays, players, replayStreams, users } from '@/db/schema';
+import { followState, type FollowState } from '@/lib/liveFollow';
+import { replayFor } from '@/lib/liveReplay';
+import { mayWatch, type StreamRow } from '@/lib/liveStream';
+import { LIVE_IDLE_MS, readLiveVisibility } from '@/lib/liveStreamRules';
+import { clipPath, livePath } from '@/lib/liveViewerRules';
+import { liveClipName } from '@/lib/liveClips';
+import { rankIconFile } from '@/lib/liveChatLook';
+import { mediaForCharacter } from '@/lib/profileMedia';
+import { clanNamedOnList } from '@/lib/replayHomeRules';
+
+/**
+ * What the watch page, the Live now cards and a streamer's offline page say about who is streaming
+ * (components/live): their picture, clan and rank, the follow button, and a finished stream's clips and
+ * replay. Read on the server, for one viewer: a clan's name only where the Live now list would show it.
+ */
+
+export interface LiveWho {
+  rsn: string;
+  /** Profile picture (a still), else their rank icon in their clan (a wiki file), else the initial. */
+  avatar: string | null;
+  rankIcon: string | null;
+  clan: { name: string; slug: string } | null;
+  /** Null signed out (the button asks them to sign in); absent on their own stream. */
+  follow: FollowState | null;
+  own: boolean;
+}
+
+/** The facts about a streamer's character, for one viewer. */
+export async function liveWho(s: Pick<StreamRow, 'userId' | 'accountId' | 'clanId' | 'rsn'>, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<LiveWho> {
+  const [[acct], seat, clan] = await Promise.all([
+    db.select({ playerId: accounts.playerId }).from(accounts).where(eq(accounts.id, s.accountId)).limit(1),
+    s.clanId != null
+      ? db
+          .select({ rank: clanMemberships.rank })
+          .from(clanMemberships)
+          .where(and(eq(clanMemberships.clanId, s.clanId), eq(clanMemberships.accountId, s.accountId), isNull(clanMemberships.leftAt)))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+    s.clanId != null
+      ? db
+          .select({ id: clans.id, name: clans.name, slug: clans.slug, kind: clans.kind, visibility: clans.visibility, hidden: clans.platformHidden })
+          .from(clans)
+          .where(eq(clans.id, s.clanId))
+          .limit(1)
+          .then((r) => r[0] ?? null)
+      : Promise.resolve(null),
+  ]);
+  const media = await mediaForCharacter(s.accountId, acct?.playerId ?? null, { still: true });
+  const listed = !!clan && clan.visibility === 'public' && !clan.hidden && clan.kind === 'clan';
+  const inside = clan && !listed && viewerId != null ? await insider(clan.id).catch(() => false) : false;
+  const own = viewerId != null && viewerId === s.userId;
+  return {
+    rsn: s.rsn,
+    avatar: media.avatar?.still ?? null,
+    rankIcon: rankIconFile(seat?.rank),
+    clan: clan && clanNamedOnList({ id: clan.id, listed }, inside ? new Set([clan.id]) : new Set()) ? { name: clan.name, slug: clan.slug } : null,
+    follow: viewerId == null || own ? null : await followState(viewerId, s.userId),
+    own,
+  };
+}
+
+export interface StreamClip {
+  path: string;
+  title: string;
+  lengthS: number | null;
+  by: string | null;
+}
+
+/** Clips cut from a stream the viewer may watch (clips share its audience), newest first. */
+export async function streamClips(streamId: number, limit = 8): Promise<StreamClip[]> {
+  const rows = await db
+    .select({ code: clips.shareCode, title: clips.title, moments: clips.moments, rsn: accounts.rsn, by: users.displayName, ticks: clipReplays.ticks })
+    .from(clips)
+    .innerJoin(accounts, eq(accounts.id, clips.accountId))
+    .innerJoin(clipReplays, eq(clipReplays.clipId, clips.id))
+    .leftJoin(users, eq(users.id, clips.clippedBy))
+    .where(and(eq(clips.streamId, streamId), isNull(clips.removedAt), isNull(clips.hiddenAt), isNull(clips.clanHiddenAt), isNotNull(clips.shareCode)))
+    .orderBy(desc(clips.createdAt))
+    .limit(limit);
+  return rows.map((r) => ({ path: clipPath(r.code!, r.rsn), title: liveClipName(r), lengthS: r.ticks ? Math.round(r.ticks * 0.6) : null, by: r.by ?? null }));
+}
+
+export interface EndedStream {
+  key: string;
+  rsn: string;
+  path: string;
+  startedAtMs: number;
+  endedAtMs: number;
+  peakViewers: number;
+  clan: { name: string; slug: string } | null;
+  clips: StreamClip[];
+  /** The replay this viewer may watch, when the streamer kept one. */
+  replay: string | null;
+}
+
+const streamCols = { s: replayStreams, rsn: accounts.rsn, pBanned: players.banned, uBanned: users.banned } as const;
+
+async function endedView(row: StreamRow, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<EndedStream> {
+  const [clipsOf, replay, who] = await Promise.all([streamClips(row.id, 4), replayFor(row, viewerId, insider), liveWho(row, viewerId, insider)]);
+  return {
+    key: row.key,
+    rsn: row.rsn,
+    path: livePath({ key: row.key, visibility: row.visibility, rsn: row.rsn }),
+    startedAtMs: row.startedAt.getTime(),
+    endedAtMs: (row.endedAt ?? row.lastSeenAt).getTime(),
+    peakViewers: row.peakViewers,
+    clan: who.clan,
+    clips: clipsOf,
+    replay,
+  };
+}
+
+/** Streams that ended in the last day that this viewer could have watched (link streams never), newest first. */
+export async function recentlyEnded(viewerId: number | null, insider: (clanId: number) => Promise<boolean>, now = Date.now(), limit = 6): Promise<EndedStream[]> {
+  const rows = await db
+    .select(streamCols)
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    .where(
+      and(
+        inArray(replayStreams.visibility, ['public', 'clan']),
+        sql`${replayStreams.lastSeenAt} >= ${new Date(now - 24 * 60 * 60_000)}`,
+        sql`(${replayStreams.endedAt} is not null or ${replayStreams.lastSeenAt} < ${new Date(now - LIVE_IDLE_MS)})`,
+        eq(players.banned, false),
+        eq(users.banned, false),
+        isNull(accounts.erasedAt),
+      ),
+    )
+    .orderBy(desc(replayStreams.lastSeenAt))
+    .limit(limit * 3);
+  const out: EndedStream[] = [];
+  for (const r of rows) {
+    if (out.length >= limit) break;
+    const row: StreamRow = { ...r.s, rsn: r.rsn, ownerHidden: r.pBanned || r.uBanned };
+    // Only ones this viewer could list (a clan's own only to its people), as on Live now.
+    if (readLiveVisibility(row.visibility) === 'clan' && !(await mayWatch(row, viewerId, insider))) continue;
+    out.push(await endedView(row, viewerId, insider));
+  }
+  return out;
+}
+
+/** A streamer's most recent stream this viewer may watch, ended (their offline page). */
+export async function lastStreamOf(streamerUserId: number, viewerId: number | null, insider: (clanId: number) => Promise<boolean>): Promise<EndedStream | null> {
+  const rows = await db
+    .select(streamCols)
+    .from(replayStreams)
+    .innerJoin(accounts, eq(accounts.id, replayStreams.accountId))
+    .innerJoin(players, eq(players.id, accounts.playerId))
+    .innerJoin(users, eq(users.id, replayStreams.userId))
+    .where(and(eq(replayStreams.userId, streamerUserId), inArray(replayStreams.visibility, ['public', 'clan'])))
+    .orderBy(desc(replayStreams.startedAt))
+    .limit(5);
+  for (const r of rows) {
+    const row: StreamRow = { ...r.s, rsn: r.rsn, ownerHidden: r.pBanned || r.uBanned };
+    if (await mayWatch(row, viewerId, insider)) return endedView(row, viewerId, insider);
+  }
+  return null;
+}
