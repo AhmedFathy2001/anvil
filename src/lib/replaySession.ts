@@ -8,6 +8,7 @@ import { parseReplay } from '@/lib/clipReplay';
 import { serverNpcInfo } from '@/lib/studio/npcNames';
 import { serverLootOptions } from '@/lib/studio/itemFacts';
 import { replayStamp } from '@/lib/replay3d/cacheVersions';
+import { scrubPrivate } from '@/lib/replay3d/privacy';
 import {
   SESSION_CHUNK_MAX_BYTES,
   SESSION_CUT_MAX_BYTES,
@@ -55,6 +56,8 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
   const [npcInfo, loot] = await Promise.all([serverNpcInfo(stamp), serverLootOptions(stamp)]);
   const sum = chunkSummary(parsed, t.startMs, { npcName: (id) => npcInfo(id)?.name ?? null, npcInfo, ...loot });
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
+  // Never kept: private messages, and world numbers while World Hider was on (an older or altered plugin's too).
+  const data = Array.isArray(parsed.frames) && scrubPrivate(parsed.frames as unknown[]) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
 
   return db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('replay-session'), ${userId})`);
@@ -78,7 +81,7 @@ export async function storeSessionChunk(t: SessionToken, userId: number, account
     if (!chunkAllowed(t.seq, s.endSeq)) return { ok: false as const, status: 409, error: 'Session closed' };
     const put = await tx
       .insert(replaySessionChunks)
-      .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: gz.length, data: gz, moments: sum.moments })
+      .values({ sessionId: s.id, seq: t.seq, fromMs: sum.fromMs, toMs: sum.toMs, ticks: sum.ticks, bytes: data.length, data, moments: sum.moments })
       .onConflictDoNothing()
       .returning({ seq: replaySessionChunks.seq });
     if (!put.length) return { ok: true as const, sessionId: s.id, dup: true };

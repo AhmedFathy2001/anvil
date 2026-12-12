@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { betterNpcHighlight, bnhColours, bnhList, brbAt, hubTimeline, packTilesOn, parseHubSettings, targetTrueTile, tilePacks, vanguards } from '../src/lib/replay3d/overlays/hub.ts';
-import { hiddenGroups, normalizeHide, stripGroups, withoutGroups } from '../src/lib/replay3d/privacy.ts';
+import { hiddenGroups, normalizeHide, sanitizeLive, scrubPrivate, withoutGroups } from '../src/lib/replay3d/privacy.ts';
 
 const rl = (o: Record<string, string>) => new Map(Object.entries(o));
 const HUB = 'target-true-tile,better-npc-highlight,cox-additions,tile-packs';
@@ -71,19 +71,58 @@ test('Be right back: only on the tick that says so', () => {
   assert.equal(brbAt([0, 0, [], [], [], null]), false);
 });
 
-test('interfaces kept from viewers: chosen, stripped on the server, left out when drawn', () => {
+test('interfaces kept from viewers: absent from the served batch, left out when drawn', () => {
   assert.deepEqual(normalizeHide(['bank', 'nope', 'chat', 'bank']), ['chat', 'bank']);
-  const hide = hiddenGroups(['bank']);
-  const frames: unknown[] = [[0, 0, [], [], [], { w12: [[1, 0, 0, 1, 1]], w149: [1], wo: [12, 149], wf: [[5, { w12: [2] }]] }]];
-  assert.equal(stripGroups(frames, hide), true);
+  const hide = hiddenGroups(['bank', 'chat']);
+  const frames: unknown[] = [
+    [0, 0, [], [], [], {
+      w12: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'Bank of Gielinor']],
+      w162: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'secret chat']],
+      w149: [1],
+      wo: [12, 162, 149],
+      side: [[12, [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'bank side']]], [149, [1]]],
+      chat: [[2, 'Bob', 'secret line']],
+      zz: 'a field viewers are not sent',
+      wf: [[5, { w12: [2], w162: [3], wo: [12, 149], zz: 1 }]],
+    }],
+  ];
+  assert.equal(sanitizeLive(frames, hide), true);
+  const served = JSON.stringify(frames);
+  for (const gone of ['Bank of Gielinor', 'secret chat', 'bank side', 'secret line', 'zz']) assert.ok(!served.includes(gone), gone);
   const d = (frames[0] as unknown[])[5] as Record<string, unknown>;
   assert.deepEqual(d.w12, [], 'closed for viewers');
   assert.deepEqual(d.w149, [1]);
-  assert.deepEqual(d.wf, [[5, {}]]);
-  assert.equal(stripGroups(frames, hide), false, 'nothing more to take');
+  assert.deepEqual(d.wo, [149]);
+  assert.deepEqual(d.side, [[149, [1]]]);
+  assert.deepEqual(d.wf, [[5, { wo: [149] }]]);
+  assert.equal(sanitizeLive(frames, hide), false, 'nothing more to take');
   const state = { side: new Map([[12, 'bank'], [149, 'inv']]), ui: { order: [12, 149] }, chat: ['hi'] };
   const out = withoutGroups(state, hiddenGroups(['bank', 'chat']));
   assert.deepEqual([...out.side.keys()], [149]);
   assert.deepEqual(out.ui!.order, [149]);
   assert.deepEqual(out.chat, []);
+});
+
+test('private messages and (World Hider on) world numbers never leave the server', () => {
+  const rl = { worldhider: 'on', 'runelite.externalPlugins': 'world-hider' };
+  const frames: unknown[] = [
+    [0, 0, [['p1', -1, 0, 0, 0, -1, -1, -1, -1, -1, 0, 0, 0, null, null, 'hop to W302']], [], [], {
+      rl,
+      chat: [[3, 'Friend', 'a private message'], [6, 'Me', 'my reply'], [2, 'Bob', 'come to World 302']],
+      w163: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'split private message']],
+      w69: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'World 330']],
+      w701: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'W465']],
+      side: [[163, [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'side private']]]],
+      wf: [[5, { w163: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'later private']], w701: [[1, 0, 0, 1, 1, 495, 0, 0, 0, 0, 'W303']] }]],
+    }],
+  ];
+  assert.equal(scrubPrivate(frames), true);
+  const served = JSON.stringify(frames);
+  for (const gone of ['a private message', 'my reply', 'split private message', 'side private', 'later private', '302', '330', '465', '303']) assert.ok(!served.includes(gone), gone);
+  assert.ok(served.includes('come to World XXX'));
+  // World Hider off: world numbers stay, private messages still go.
+  const off: unknown[] = [[0, 0, [], [], [], { rl: {}, chat: [[3, 'F', 'pm'], [2, 'B', 'World 302']] }]];
+  scrubPrivate(off);
+  assert.equal(JSON.stringify(off).includes('World 302'), true);
+  assert.equal(JSON.stringify(off).includes('"pm"'), false);
 });

@@ -7,7 +7,7 @@ import { accounts, clanMemberships, eventParticipants, players, replaySessions, 
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
-import { hiddenGroups, stripGroups } from '@/lib/replay3d/privacy';
+import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { assembleWindow, type LooseReplay } from '@/lib/replaySessionRules';
 import {
   LIVE_BATCH_MAX_BYTES,
@@ -55,10 +55,11 @@ export async function storeLiveBatch(t: LiveToken, userId: number, accountId: nu
   if (!parsed) return { ok: false, status: 400, error: 'Not a replay' };
   const sum = batchSummary(parsed.frames, t, now);
   if (typeof sum === 'string') return { ok: false, status: 400, error: sum };
-  // The interfaces the streamer keeps from viewers leave here, before the batch is kept (read each batch:
-  // a change applies at once). Everything else stays exactly as the plugin sent it.
+  // Made fit for viewers before it is kept: only the HUD fields viewers are sent, the interfaces the streamer
+  // keeps from them closed (read each batch: a change applies at once), no private messages, and no world
+  // number while World Hider was on (lib/replay3d/privacy).
   const hide = hiddenGroups((await getNotifyPrefs(userId)).clips.liveHide);
-  const data = hide.size && Array.isArray(parsed.frames) && stripGroups(parsed.frames as unknown[], hide) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
+  const data = Array.isArray(parsed.frames) && sanitizeLive(parsed.frames as unknown[], hide) ? gzipSync(Buffer.from(JSON.stringify(parsed))) : gz;
 
   let opened = false;
   const out = await db.transaction(async (tx) => {
