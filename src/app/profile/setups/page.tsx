@@ -48,7 +48,7 @@ export default async function MySetupsPage() {
   // Fills the clan column; the apex (no column width) keeps a reading width.
   const clan = await currentClan();
   return (
-    <div className={clan ? undefined : 'mx-auto max-w-5xl'}>
+    <div>
       <MySetupsClient setups={cards} characters={chars} names={names} bosses={bosses} />
     </div>
   );

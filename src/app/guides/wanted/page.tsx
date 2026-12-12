@@ -22,5 +22,5 @@ export default async function WantedPage() {
     />
   );
   // Fills the clan column; the apex (no column width) keeps a reading width.
-  return clan ? board : <div className="mx-auto max-w-4xl">{board}</div>;
+  return board;
 }

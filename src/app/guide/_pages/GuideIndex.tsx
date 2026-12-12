@@ -120,7 +120,7 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
               <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-gold" />
               {t.index.groups[group.key]}
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {group.pages.map((page) => {
                 const card = t.index.cards[CARD_KEY[page]];
                 return (
@@ -177,7 +177,7 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
                     <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-gold" />
                     {cat.label}
                   </h2>
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {group.cards.map((card) => (
                       <ClanLink
                         key={card.page}
@@ -203,11 +203,14 @@ export default async function GuideIndex({ lang, tab = 'anvil' }: { lang: string
   );
 
   return (
-    <div className="max-w-3xl" lang={locale.code} dir={locale.dir}>
-      <LanguageBar current={locale.code} page="" label={t.common.language} />
-
+    <div lang={locale.code} dir={locale.dir}>
       <header className="mb-6">
-        <h1 className="text-2xl font-bold text-gold sm:text-3xl">{t.index.title}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-2xl font-bold text-gold sm:text-3xl">{t.index.title}</h1>
+          <div className="[&>div]:mb-0">
+            <LanguageBar current={locale.code} page="" label={t.common.language} />
+          </div>
+        </div>
         <p className="mt-1 text-sm text-text-muted">{rt(t.index.dek)}</p>
         <p className="mt-2 text-[13px] text-text-muted">
           <ClanLink href="/whats-new" className="text-gold hover:text-gold-light">

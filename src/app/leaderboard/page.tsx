@@ -179,7 +179,7 @@ export default async function LeaderboardPage({
   const windowWord = window === '7d' ? 'this week' : window === '30d' ? 'in the last 30 days' : 'of all time';
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="w-full">
       {/* The page's whole content is an ordering, so it says so: an ItemList is what lets a search
           engine read this as a ranking rather than as a table of links to clans. */}
       <JsonLd data={leaderboardLd(clans.map((c) => ({ name: c.name, slug: c.slug })))} />

@@ -35,7 +35,7 @@ export default async function LiveNowPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl" data-testid="live-now">
+    <div className="w-full" data-testid="live-now">
       <div className="mb-2 flex flex-wrap items-center gap-3">
         <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
           <span className="h-7 w-1 rounded-full bg-gold" />

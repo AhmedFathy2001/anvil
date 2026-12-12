@@ -161,7 +161,7 @@ export default async function ProfilePage({
       <>
         <LegacyAnchors />
         {startGuide && (
-          <div className="max-w-6xl mx-auto">
+          <div>
             <GuidedFlow view={startGuide} />
           </div>
         )}

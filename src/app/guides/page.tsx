@@ -105,5 +105,5 @@ export default async function GuidesPage() {
   );
   // Inside a clan the page fills the shell's column like every other clan page; the apex has no
   // column width of its own, so the library keeps its reading width there.
-  return clan ? home : <div className="mx-auto max-w-6xl">{home}</div>;
+  return home;
 }

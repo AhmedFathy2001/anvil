@@ -74,7 +74,7 @@ export default async function GuideReadPage({ params }: Props) {
       />
     );
     // Fills the clan column; the apex (no column width) keeps the library's reading width.
-    return clan ? route : <div className="mx-auto max-w-6xl">{route}</div>;
+    return route;
   }
 
   const view = await loadGuideView(g, viewer);
@@ -98,7 +98,7 @@ export default async function GuideReadPage({ params }: Props) {
   const kcLabel = view.kcKey ? BOSSES.find((b) => b.key === view.kcKey)?.label ?? null : null;
 
   return (
-    <div className={clan ? undefined : 'mx-auto max-w-6xl'}>
+    <div>
       <GuidePage
         guide={{ id: g.id, slug: g.slug, title: g.title, summary: g.summary, body: g.body, updatedAt: g.updatedAt, staleNote: g.staleNote, categoryLabel: cat.label, editId: g.clanId == null ? g.id : g.followsSource ? g.sourceGuideId : null, library: g.clanId == null }}
         block={view.block}

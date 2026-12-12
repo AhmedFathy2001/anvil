@@ -65,7 +65,7 @@ export default async function ReplaysPage() {
   const liveNow = streams.find((s) => s.live) ?? null;
 
   return (
-    <div className="mx-auto w-full max-w-5xl" data-testid="replays-home">
+    <div className="w-full" data-testid="replays-home">
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <h1 className="flex items-center gap-2.5 text-3xl font-bold tracking-tight">
           <span className="h-7 w-1 rounded-full bg-gold" />

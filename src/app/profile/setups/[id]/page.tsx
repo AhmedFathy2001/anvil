@@ -29,7 +29,7 @@ export default async function SetupDetailPage({ params }: { params: Promise<{ id
   // Fills the clan column; the apex (no column width) keeps a reading width.
   const clan = await currentClan();
   return (
-    <div className={clan ? undefined : 'mx-auto max-w-4xl'}>
+    <div>
       <SetupDetailClient setup={card} names={names} />
     </div>
   );

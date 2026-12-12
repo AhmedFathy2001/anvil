@@ -63,7 +63,7 @@ export default async function ChallengesPage({ searchParams }: { searchParams: P
   ]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-10">
+    <div className="w-full">
       <ChallengesClient
         initial={{ challenges, record, cap, open, prefs, characters }}
         presetOpponent={vs}

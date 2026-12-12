@@ -84,7 +84,7 @@ export default function ApexHome({
     runningTotal === 0 && needsYou.length === 0 && view.openSignups.length === 0 && view.clans.length > 0;
 
   return (
-    <div className="mx-auto w-full max-w-5xl">
+    <div className="w-full">
       <header className="relative mb-9 overflow-hidden">
         <AnvilMark
           size={190}

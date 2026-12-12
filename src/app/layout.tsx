@@ -288,8 +288,9 @@ export default async function RootLayout({
     ? await Promise.all([
         clansWithSomethingLive(myClans.map((c) => c.id)),
         myProfileHref(session.playerId),
-        // Their friends events (lib/friendEvents): a Supporter perk with its own rail group.
-        clan ? Promise.resolve(null) : friendsRailEntry(session.userId).catch(() => null),
+        // Their friends events (lib/friendEvents): a Supporter perk with its own rail group, on every
+        // page so the rail keeps its shape going in and out of a clan.
+        friendsRailEntry(session.userId).catch(() => null),
         // What they run here: the staff group of the rail (lib/staffNav).
         staffNavFor(session, clan),
       ])
@@ -361,7 +362,7 @@ export default async function RootLayout({
             {/* The CONTENT COLUMN: page and footer together, beside the rail. A page that marks itself
                 data-wide-page (the tile editor) gets a wider column on big screens. */}
             <div className="flex min-w-0 flex-1 flex-col">
-              <main className={`w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 ${clan ? 'mx-auto max-w-7xl has-[[data-wide-page]]:max-w-[1720px]' : ''}`}>
+              <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8 has-[[data-wide-page]]:max-w-[1720px] has-[[data-full-page]]:max-w-none">
                 {/* Shown once, on the page someone lands on after deleting their account. */}
                 <AccountDeletedNotice />
                 {clanReadable ? (
