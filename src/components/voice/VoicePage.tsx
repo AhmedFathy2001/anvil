@@ -6,11 +6,13 @@ import ClanLink from '@/components/ClanLink';
 import { useDialog } from '@/components/Confirm';
 import Switch from '@/components/Switch';
 import { delayLabel } from '@/lib/liveStreamRules';
-import { canGoLive, canRecord, LiveSender, openMic, openPcAudio, PageClock, SegmentUploader, sharedLiveTab, VoiceSource } from '@/lib/voice/capture';
+import { canGoLive, canRecord, LiveSender, openMic, openPcAudio, openPcInput, PageClock, SegmentUploader, sharedLiveTab, VoiceSource } from '@/lib/voice/capture';
+import { detectPlatform, inputGone, inputOptions, parseSavedPcSource, pcModes, PC_SOURCE_KEY, pickInput, pickMode, type AudioInputInfo, type PcMode, type SavedPcSource, type VoicePlatform } from '@/lib/voice/pcSource';
 import type { VoicePrefs, VoiceTarget } from '@/lib/voice/voiceStore';
 import type { VoiceTrackKind } from '@/lib/voice/voiceRules';
 
 import BetaTag from './BetaTag';
+import PcSourcePicker from './PcSourcePicker';
 
 type State = VoiceTarget & { prefs: VoicePrefs; push: boolean; storage: boolean };
 
@@ -32,6 +34,16 @@ export default function VoicePage() {
   const [micErr, setMicErr] = useState<string | null>(null);
   const [pcErr, setPcErr] = useState<string | null>(null);
   const [ctxHeld, setCtxHeld] = useState(false);
+  // Where PC audio comes from (lib/voice/pcSource): read after mount (the server can't know the browser).
+  const [platform, setPlatform] = useState<VoicePlatform | null>(null);
+  const [hasDisplayMedia, setHasDisplayMedia] = useState(true);
+  const [devices, setDevices] = useState<AudioInputInfo[]>([]);
+  const [saved, setSaved] = useState<SavedPcSource | null>(null);
+  const [pcMode, setPcMode] = useState<PcMode>('device');
+  const [pcDevice, setPcDevice] = useState<string | null>(null);
+  const [pcWarn, setPcWarn] = useState<string | null>(null);
+  // The PC source in use: its way in and, for an input, which one (for the device-gone check).
+  const pcInUse = useRef<{ mode: PcMode; deviceId: string | null; label: string | null } | null>(null);
   // What the render shows of the rig (read from it whenever it changes; the rig itself stays in a ref).
   const [view, setView] = useState<{ sender: LiveSender['status'] | null; up: { pending: number; sent: number; failed: number } | null; sources: VoiceTrackKind[] }>({ sender: null, up: null, sources: [] });
 
@@ -130,8 +142,12 @@ export default function VoicePage() {
           if (r.sources[kind] === src) {
             src.stop();
             delete r.sources[kind];
-            if (kind === 'pc') setPcOn(false);
-            else setMicOn(false);
+            if (kind === 'pc') {
+              setPcOn(false);
+              const used = pcInUse.current;
+              pcInUse.current = null;
+              if (used?.mode === 'device') setPcWarn(`${used.label ?? 'The PC sound input'} stopped (unplugged or turned off). PC audio is off; your mic keeps going.`);
+            } else setMicOn(false);
             tracksChanged();
           }
         },
@@ -158,6 +174,65 @@ export default function VoicePage() {
     [tracksChanged],
   );
 
+  // The audio inputs, read now, once the mic is allowed, and whenever one comes or goes. An input in
+  // use for PC audio that is gone turns PC audio off with a warning; the mic keeps going.
+  const refreshDevices = useCallback(async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    const all = await navigator.mediaDevices.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+    const list = all.filter((d) => d.kind === 'audioinput').map((d) => ({ deviceId: d.deviceId, label: d.label, groupId: d.groupId }));
+    setDevices(list);
+    const used = pcInUse.current;
+    if (used?.mode === 'device' && used.deviceId && list.length && inputGone(list, used.deviceId)) {
+      pcInUse.current = null;
+      removeSource('pc');
+      setPcOn(false);
+      setPcWarn(`${used.label ?? 'The PC sound input'} went away. PC audio is off; your mic keeps going. Pick another input and turn it on again.`);
+    }
+  }, [removeSource]);
+
+  useEffect(() => {
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string; brands?: { brand: string }[] } };
+    // Read once on mount: the browser is only known here, never on the server. The way in starts on
+    // what this browser used last, if it is still offered.
+    const plat = detectPlatform({ userAgent: nav.userAgent, uaPlatform: nav.userAgentData?.platform, brands: nav.userAgentData?.brands });
+    const dm = typeof nav.mediaDevices?.getDisplayMedia === 'function';
+    let s: SavedPcSource | null = null;
+    try {
+      s = parseSavedPcSource(JSON.parse(localStorage.getItem(PC_SOURCE_KEY) ?? 'null'));
+    } catch {
+      s = null;
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPlatform(plat);
+    setHasDisplayMedia(dm);
+    setSaved(s);
+    setPcMode(pickMode(pcModes(plat, dm), s?.mode));
+    void refreshDevices();
+    const onChange = () => void refreshDevices();
+    nav.mediaDevices?.addEventListener?.('devicechange', onChange);
+    return () => nav.mediaDevices?.removeEventListener?.('devicechange', onChange);
+  }, [refreshDevices]);
+
+  const modes = platform ? pcModes(platform, hasDisplayMedia) : [];
+  const inputs = inputOptions(devices);
+  // The input starts on what this browser used last (or the first system-sound one), and follows the list.
+  const inputKey = inputs.map((o) => `${o.value}:${o.label}`).join('|');
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPcDevice((cur) => (cur && inputs.some((o) => o.value === cur) ? cur : pickInput(inputs, saved)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inputKey, saved]);
+
+  const remember = (mode: PcMode, deviceId: string | null) => {
+    const label = inputs.find((o) => o.value === deviceId)?.label ?? null;
+    const next: SavedPcSource = { mode, deviceId, label };
+    try {
+      localStorage.setItem(PC_SOURCE_KEY, JSON.stringify(next));
+    } catch {
+      // Private mode: just not remembered.
+    }
+  };
+
   // The mic, on from the start (and whenever its switch is turned back on).
   useEffect(() => {
     if (!micOn) {
@@ -172,6 +247,8 @@ export default function VoicePage() {
         if (gone) return s.getTracks().forEach((t) => t.stop());
         setMicErr(null);
         void addSource('mic', s);
+        // Inputs only have names once the mic is allowed.
+        void refreshDevices();
       })
       .catch((e: Error) => {
         if (gone) return;
@@ -181,7 +258,7 @@ export default function VoicePage() {
     return () => {
       gone = true;
     };
-  }, [micOn, addSource, removeSource]);
+  }, [micOn, addSource, removeSource, refreshDevices]);
 
   // Recording follows the session the plugin records: a new session gets new tracks.
   const sessionId = state?.storage ? (state.session?.id ?? null) : null;
@@ -222,9 +299,71 @@ export default function VoicePage() {
     }
   };
 
+  /** Opens PC audio the chosen way; null (with the reason shown) when it didn't work. */
+  const openPc = async (mode: PcMode, deviceId: string | null): Promise<MediaStream | null> => {
+    setPcErr(null);
+    setPcWarn(null);
+    if (mode === 'device') {
+      if (!deviceId) {
+        setPcErr('Choose an input first.');
+        return null;
+      }
+      try {
+        const s = await openPcInput(deviceId);
+        pcInUse.current = { mode, deviceId, label: inputs.find((o) => o.value === deviceId)?.label ?? null };
+        return s;
+      } catch (e) {
+        const n = (e as Error).name;
+        setPcErr(n === 'NotAllowedError' ? 'The browser was not allowed to use that input. Allow the mic in the address bar and try again.' : n === 'NotFoundError' || n === 'OverconstrainedError' ? 'That input is gone. Choose another.' : 'That input could not be opened.');
+        void refreshDevices();
+        return null;
+      }
+    }
+    let s: MediaStream | null = null;
+    try {
+      s = await openPcAudio(mode);
+    } catch (e) {
+      setPcErr((e as Error).name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'This browser could not share its sound.');
+      return null;
+    }
+    if (!s) {
+      setPcErr(mode === 'screen' ? 'No sound was shared. Share your entire screen and keep "Share system audio" ticked.' : 'No sound was shared. Pick a tab and keep "Share tab audio" ticked.');
+      return null;
+    }
+    if (sharedLiveTab(s)) {
+      // The tab playing a stream: its sound is the stream itself, so viewers would hear it echo.
+      for (const t of s.getTracks()) t.stop();
+      setPcErr('That tab plays your stream, so viewers would hear everything twice. Share the game window, another tab, or your system audio instead.');
+      return null;
+    }
+    pcInUse.current = { mode, deviceId: null, label: null };
+    return s;
+  };
+
+  /** A new way in or input: remembered, and if PC audio is on through an input, switched at once. */
+  const choosePc = async (mode: PcMode, deviceId: string | null) => {
+    setPcMode(mode);
+    setPcDevice(deviceId);
+    remember(mode, deviceId);
+    setPcWarn(null);
+    if (!pcOn) return;
+    const used = pcInUse.current;
+    if (used && used.mode === mode && used.deviceId === deviceId) return;
+    if (mode !== 'device' || !deviceId) {
+      // The share picker needs a press of its own: stop, and let them turn it on again.
+      pcInUse.current = null;
+      removeSource('pc');
+      setPcOn(false);
+      return;
+    }
+    const s = await openPc(mode, deviceId);
+    if (s) await addSource('pc', s);
+  };
+
   const turnPc = async (on: boolean) => {
     setPcErr(null);
     if (!on) {
+      pcInUse.current = null;
       removeSource('pc');
       setPcOn(false);
       void savePrefs({ pcOn: false });
@@ -240,25 +379,11 @@ export default function VoicePage() {
       });
       if (!ok) return;
     }
-    let s: MediaStream | null = null;
-    try {
-      s = await openPcAudio();
-    } catch (e) {
-      setPcErr((e as Error).name === 'NotAllowedError' ? 'Sharing was cancelled.' : 'This browser could not share its sound.');
-      return;
-    }
-    if (!s) {
-      setPcErr('No sound was shared. In the picker, tick "Share system audio" (or "Share tab audio" for a tab).');
-      return;
-    }
-    if (sharedLiveTab(s)) {
-      // The tab playing a stream: its sound is the stream itself, so viewers would hear it echo.
-      for (const t of s.getTracks()) t.stop();
-      setPcErr('That tab plays your stream, so viewers would hear everything twice. Share the game window, another tab, or your system audio instead.');
-      return;
-    }
+    const s = await openPc(pcMode, pcDevice);
+    if (!s) return;
     await addSource('pc', s);
     setPcOn(true);
+    remember(pcMode, pcMode === 'device' ? pcDevice : null);
     void savePrefs(state?.prefs.pcAck ? { pcOn: true } : { pcAck: true, pcOn: true });
   };
 
@@ -345,9 +470,20 @@ export default function VoicePage() {
           <p>Echo cancelling, noise suppression and level control are on. Mute silences it for viewers and in the recording.</p>
         </TrackCard>
         <TrackCard kind="pc" title="PC audio" on={pcOn} onOn={(v) => void turnPc(v)} live={view.sources.includes('pc')} muted={muted.pc} onMute={() => toggleMute('pc')} error={pcErr}>
-            <p>Game sound from the client, music, your Discord call: whatever your computer plays. Off unless you turn it on.</p>
-            <p className="mt-1 text-xs text-text-dim">Chrome and Edge on Windows can share your whole system&rsquo;s sound. Other browsers and systems can only share one tab&rsquo;s sound.</p>
-            {!pcOn && state?.prefs.pcOn && <p className="mt-2 text-xs text-gold">PC audio was on last time. Turn it on to share it again (the browser asks each time).</p>}
+            <p>Music, your Discord call, whatever your computer plays. Off unless you turn it on. Echo cancelling and noise suppression stay off on this track, so they can&rsquo;t eat the sound it&rsquo;s for.</p>
+            {!pcOn && state?.prefs.pcOn && <p className="mt-2 text-xs text-gold">PC audio was on last time. Turn it on to use it again{pcMode === 'device' ? '' : ' (the browser asks each time)'}.</p>}
+            {platform && (
+              <PcSourcePicker
+                platform={platform}
+                modes={modes}
+                mode={pcMode}
+                onMode={(m) => void choosePc(m, pcDevice)}
+                inputs={inputs}
+                deviceId={pcDevice}
+                onDevice={(id) => void choosePc('device', id)}
+                warning={pcWarn}
+              />
+            )}
             {state?.prefs.pcAck && (
               <div className="mt-3">
                 <Switch checked={state.prefs.mutePcPublic} onChange={(v) => void savePrefs({ mutePcPublic: v })}>
