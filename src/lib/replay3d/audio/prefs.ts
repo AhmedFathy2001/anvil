@@ -26,7 +26,11 @@ export function parsePrefs(raw: unknown): SoundPrefs {
     master: num(o.master, 0, 1, DEFAULT_PREFS.master),
     muted: typeof o.muted === 'boolean' ? o.muted : DEFAULT_PREFS.muted,
     effects: num(o.effects, 0, LANE_MAX, DEFAULT_PREFS.effects),
+    area: num(o.area, 0, LANE_MAX, DEFAULT_PREFS.area),
     music: num(o.music, 0, LANE_MAX, DEFAULT_PREFS.music),
+    effectsMuted: o.effectsMuted === true,
+    areaMuted: o.areaMuted === true,
+    musicMuted: o.musicMuted === true,
     musicInExport: typeof o.musicInExport === 'boolean' ? o.musicInExport : DEFAULT_PREFS.musicInExport,
     heard: typeof o.heard === 'boolean' ? o.heard : null,
   };

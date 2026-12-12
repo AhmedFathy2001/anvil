@@ -6,6 +6,7 @@ import { huntsDueForPurge, huntsNeedingNotice, purgeHuntMedia, sendHuntPurgeNoti
 import { log } from '@/lib/logger';
 import { purgeStreams } from '@/lib/liveStream';
 import { purgeOldSessions } from '@/lib/replaySession';
+import { purgeVoice } from '@/lib/voice/voiceStore';
 import { pruneReplayProblems } from '@/lib/replayProblems';
 
 // Daily: remind clans ahead of deletion (lib/eventMediaNotice), then delete the proof images of
@@ -50,6 +51,11 @@ export async function GET(request: Request) {
   }
   const sessions = await purgeOldSessions(now, { dryRun });
   const streams = await purgeStreams(now, { dryRun });
+  // Voice tracks left without a session or clip (deleted, or the session's 90 days ran out), with their objects.
+  const voice = await purgeVoice(now, { dryRun }).catch((e: unknown) => {
+    log.warn('media-retention.voice-failed', {}, e);
+    return null;
+  });
   // Replay rendering problems and viewers' reports of them (with screenshots): 30 days (lib/replayProblems).
   const replayProblems = await pruneReplayProblems(now, { dryRun }).catch((e: unknown) => {
     log.warn('media-retention.replay-problems-failed', {}, e);
@@ -57,5 +63,5 @@ export async function GET(request: Request) {
   });
   const files = results.reduce((t, r) => t + r.files, 0) + hunts.reduce((t, r) => t + r.files, 0);
   log.info('media-retention.tick', { dryRun, notices: notices.length + huntNotices.length, events: results.length, hunts: hunts.length, files, sessions: sessions.sessions, streamBatches: streams.batches });
-  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions, streams, replayProblems });
+  return NextResponse.json({ success: true, dryRun, notices, huntNotices, events: results.length, hunts, files, results, sessions, streams, voice, replayProblems });
 }
