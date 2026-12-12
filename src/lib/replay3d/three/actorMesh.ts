@@ -60,6 +60,10 @@ interface Pass {
   blend: boolean;
   /** Each corner's alpha as built (what a pose without face alphas goes back to). */
   base: Float32Array;
+  /** For the solid pass: the see-through copy of it that draws its faces a frame leaves part way faded. */
+  fadeCopy?: Pass;
+  /** This pass is such a copy. */
+  isFadeCopy?: boolean;
 }
 
 export interface ActorMeshResources {
@@ -113,6 +117,9 @@ export function footprintDistance(at: { x: number; y: number; z: number }, size:
 /** The client's reach of a size-1 actor over the tiles around it (units, 1/128 tile). */
 const ACTOR_SPAN = 60;
 
+/** Face alphas within this of fully clear or fully solid count as that (a fade's ends). */
+const FADE_EDGE = 0.04;
+
 export class ActorMesh {
   readonly object = new THREE.Group();
   private readonly passes: Pass[] = [];
@@ -122,12 +129,15 @@ export class ActorMesh {
   private posedHeight: number;
   private readonly seeThrough: boolean;
 
+  private readonly fadeMat: THREE.Material;
+
   /**
    * `allSeeThrough` puts every face in the see-through pass, so faces an animation fades in from
    * nothing still have a place (spot animations and projectiles).
    */
   constructor(model: Model, res: ActorMeshResources, allSeeThrough = false) {
     this.seeThrough = allSeeThrough;
+    this.fadeMat = res.mats.actorAlpha;
     this.object.userData.flushPose = () => this.flushPose();
     const opaque = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
     const alpha = { b: new GeometryBuilder(), verts: [] as number[], faces: [] as number[], textured: [] as number[] };
@@ -227,24 +237,61 @@ export class ActorMesh {
 
   /**
    * Fades faces as a frame says (an animation that fades its actor out, as a Lizardman shaman's
-   * jump does once it is high up). Spot animations blend every face; an actor's solid faces are
-   * drawn or left out (cleared past half way), its see-through ones blend.
+   * jump does once it is high up, or in, as a Muttadile rising out of the water). Spot animations
+   * blend every face and an actor's see-through faces blend. Its solid faces are drawn whole or left
+   * out, except those a frame leaves part way: the client draws them see-through, so they fade over
+   * the frames instead of popping in at half. Those go to a see-through copy of the solid pass
+   * (made the first time a frame needs it), the rest stay solid.
    */
   private fade(alphas: Int8Array | undefined): void {
     if (alphas === this.alphas) return;
     this.alphas = alphas;
-    for (const pass of this.passes) {
+    for (const pass of [...this.passes]) {
+      if (pass.isFadeCopy) continue;
       const al = pass.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute;
       const a = al.array as Float32Array;
-      if (!alphas) a.set(pass.base);
-      else
+      if (!alphas) {
+        a.set(pass.base);
+        if (pass.fadeCopy) pass.fadeCopy.mesh.visible = false;
+      } else if (this.seeThrough || pass.blend) {
+        for (let c = 0; c < pass.verts.length; c++) if (!pass.textured[c]) a[c] = (0xff - (alphas[pass.faces[c]] & 0xff)) / 255;
+      } else {
+        let partway = false;
         for (let c = 0; c < pass.verts.length; c++) {
           if (pass.textured[c]) continue;
           const v = (0xff - (alphas[pass.faces[c]] & 0xff)) / 255;
-          a[c] = this.seeThrough || pass.blend ? v : v < 0.5 ? 0 : 1;
+          if (v > FADE_EDGE && v < 1 - FADE_EDGE) partway = true;
         }
+        const copy = partway ? this.fadeCopyOf(pass) : pass.fadeCopy;
+        const ca = copy ? ((copy.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute).array as Float32Array) : null;
+        for (let c = 0; c < pass.verts.length; c++) {
+          if (pass.textured[c]) continue;
+          const v = (0xff - (alphas[pass.faces[c]] & 0xff)) / 255;
+          const mid = v > FADE_EDGE && v < 1 - FADE_EDGE;
+          a[c] = mid || v < 0.5 ? 0 : 1;
+          if (ca) ca[c] = mid ? v : 0;
+        }
+        if (copy) {
+          copy.mesh.visible = partway;
+          (copy.mesh.geometry.getAttribute('alpha') as THREE.BufferAttribute).needsUpdate = true;
+        }
+      }
       al.needsUpdate = true;
     }
+  }
+
+  /** The solid pass's see-through copy (same corners, posed with it), made on first use. */
+  private fadeCopyOf(pass: Pass): Pass {
+    if (pass.fadeCopy) return pass.fadeCopy;
+    const mesh = new THREE.Mesh(pass.mesh.geometry.clone(), this.fadeMat);
+    mesh.renderOrder = 1;
+    mesh.frustumCulled = false;
+    mesh.onBeforeRender = setActorAnchor;
+    this.object.add(mesh);
+    const copy: Pass = { mesh, verts: pass.verts, faces: pass.faces, textured: pass.textured, blend: true, base: pass.base, isFadeCopy: true };
+    pass.fadeCopy = copy;
+    this.passes.push(copy);
+    return copy;
   }
 
   dispose(): void {
