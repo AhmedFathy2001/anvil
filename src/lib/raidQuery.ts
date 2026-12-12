@@ -24,6 +24,7 @@ import {
   type ToaBar,
 } from '@/lib/tileConditions';
 import { normalizeGearRules } from '@/lib/gearRules';
+import { isRoomWord, roomForWord, roomLabel, roomWord } from '@/lib/raidRooms';
 import { normalizeInvocationRule } from '@/lib/toaInvocations';
 import { ANY_RAID_IDS, RAID_OPTIONS, defaultRaidSelection, raidModeKey, raidTileConfig, type RaidSelection } from '@/lib/tileCreatorConfig';
 import type { TileConfig } from '@/lib/types';
@@ -394,6 +395,30 @@ export function parseRaidQuery(text: string): RaidQueryResult {
 
     // ── Per raid ──
     {
+      // "shamans under 2:00", "ice demon under 1:30": one room of the raid under a time (lib/raidRooms).
+      const two = w(1) != null ? `${t.w} ${w(1)}` : null;
+      const n = two && isRoomWord(two) ? 2 : isRoomWord(t.w) ? 1 : 0;
+      const k = n && (w(n) === 'under' || w(n) === 'sub' || w(n) === 'below') ? n + 1 : 0;
+      const raw = k ? w(k) : undefined;
+      if (n && raw && /^\d+(?::\d{1,2}){0,2}$/.test(raw)) {
+        const name = n === 2 ? two! : t.w;
+        const unit = CLOCK_UNITS.has(w(k + 1) ?? '') ? w(k + 1) : undefined;
+        const sec = clockSeconds(raw, unit);
+        const used = k + 1 + (unit ? 1 : 0);
+        const span = toks.slice(i, i + used);
+        if (sec == null || sec <= 0) problem(span[0], span[span.length - 1], 'That is not a time. Try “shamans under 2:00”.');
+        else
+          mod(span, (p) => {
+            const room = roomForWord(p.raid, name);
+            if (!room) return `${RAID_NAME[p.raid]} has no room called “${name}”.`;
+            p.room = { id: room.id, under: sec };
+            return null;
+          });
+        i += used;
+        continue;
+      }
+    }
+    {
       // "under 25:00", "sub 30", "in under 45 minutes", "faster than 20".
       const k = seq('in', 'under') || seq('faster', 'than') ? 2 : t.w === 'under' || t.w === 'sub' || t.w === 'below' ? 1 : 0;
       const raw = k ? w(k) : undefined;
@@ -561,6 +586,7 @@ export function cleanPick(p: RaidPick): RaidPick {
   if (p.challenge) out.challenge = true;
   if (p.party && !isRunId(p.raid)) out.party = { op: p.party.op, n: p.party.n };
   if (p.scale != null && p.raid === 'cox') out.scale = p.scale;
+  if (p.room && roomForWord(p.raid, p.room.id)) out.room = { id: p.room.id, under: p.room.under };
   return out;
 }
 
@@ -601,6 +627,8 @@ export function pickQueryText(p: RaidPick): string {
   if (p.scale != null && p.raid === 'cox') out.push(`scaled ${p.scale}`);
   if (p.under != null) out.push(`under ${clockWords(p.under)}`);
   if (p.challenge) out.push('challenge time');
+  const room = p.room ? roomForWord(p.raid, p.room.id) : null;
+  if (room) out.push(`${roomWord(room)} under ${clockWords(p.room!.under)}`);
   return out.join(' ');
 }
 
@@ -625,7 +653,7 @@ function startCountText(s: StartCount): string {
 
 // ─── Words for the pills ─────────────────────────────────────────────────────────────────────
 
-export type PillKey = 'modes' | 'party' | 'scale' | 'under' | 'challenge';
+export type PillKey = 'modes' | 'party' | 'scale' | 'under' | 'challenge' | 'room';
 
 /** One raid's pills: its mode / level first, then each bar it carries. */
 export function pickPills(p: RaidPick): { key: PillKey; label: string; removable: boolean }[] {
@@ -647,6 +675,7 @@ export function pickPills(p: RaidPick): { key: PillKey; label: string; removable
   if (p.scale != null && p.raid === 'cox') out.push({ key: 'scale', label: `scaled to ${p.scale}+`, removable: true });
   if (p.under != null) out.push({ key: 'under', label: `under ${clockWords(p.under)}`, removable: true });
   if (p.challenge) out.push({ key: 'challenge', label: 'in the challenge time', removable: true });
+  if (p.room) out.push({ key: 'room', label: `${roomLabel(p.raid, p.room.id)} under ${clockWords(p.room.under)}`, removable: true });
   return out;
 }
 
@@ -792,7 +821,7 @@ export function isPlainRaidTile(c: TileConditions): boolean {
   const { v: _v, raids, ...rest } = c;
   void _v;
   if (Object.values(rest).some((x) => x != null && x !== false && x !== 'each')) return false;
-  return (raids ?? []).every((p) => p.under == null && !p.challenge && !p.party && p.scale == null && pickSelection(p) != null);
+  return (raids ?? []).every((p) => p.under == null && !p.challenge && !p.party && p.scale == null && !p.room && pickSelection(p) != null);
 }
 
 export interface RaidConditionsTile {

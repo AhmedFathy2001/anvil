@@ -497,7 +497,7 @@
     },
     {
       "key": "timed.raid_subtime",
-      "description": "ToA per-room/per-challenge sub-times that must NOT count as a raid clear. Runs on the LOWERCASED line.",
+      "description": "Raid per-room/per-challenge sub-times (ToA challenges, CoX rooms, ToB waves) that must NOT count as a raid clear. Runs on the LOWERCASED line.",
       "types": [
         "GAMEMESSAGE",
         "SPAM",
@@ -506,7 +506,7 @@
       ],
       "input": "lowercase",
       "match": "find",
-      "regex": "challenge complete|challenge time:|challenge completion time",
+      "regex": "challenge complete|challenge time:|challenge completion time|^(?:combat|puzzle) room |^wave '",
       "groups": [],
       "samples": [
         {
@@ -603,6 +603,31 @@
             "level": "8",
             "deep": "9"
           }
+        }
+      ]
+    },
+    {
+      "key": "raid.room",
+      "description": "A raid room's time line (CoX combat/puzzle room, ToB wave, ToA challenge). Kept as printed and sent with the raid clear; the site reads the room and its time.",
+      "types": [
+        "GAMEMESSAGE"
+      ],
+      "input": "plain",
+      "match": "find",
+      "regex": "^(?:(?:Combat|Puzzle) room |Wave '|Challenge complete: ).*[Dd]uration",
+      "groups": [],
+      "samples": [
+        {
+          "line": "Combat room `Shamans` complete! Duration: 2:43 Total: 9:31",
+          "expect": {}
+        },
+        {
+          "line": "Wave 'The Maiden of Sugadinti' (Normal Mode) complete! Duration: 1:22.80 Total: 1:22.80",
+          "expect": {}
+        },
+        {
+          "line": "Challenge complete: The Wardens. Duration: 7:05. Total: 34:50",
+          "expect": {}
         }
       ]
     },

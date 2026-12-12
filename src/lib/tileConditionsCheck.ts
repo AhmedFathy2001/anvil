@@ -4,6 +4,7 @@
  *
  * Pure: no database, so the tiles route, the config builder, the facts judging and the tests share it.
  */
+import { roomsOf } from '@/lib/raidRooms';
 import { normalizeGearRules, roomsError } from '@/lib/gearRules';
 import { invocationRuleError, normalizeInvocationRule } from '@/lib/toaInvocations';
 import { normalizeStreak } from '@/lib/deathlessStreak';
@@ -99,6 +100,13 @@ function pick(v: unknown): Check<RaidPick> {
     if (!offers.scale) return bad('Only Chambers of Xeric scales to a team size.');
     if (!isInt(v.scale, 1, 100)) return bad('The scaled team size must be 1 to 100.');
     out.scale = v.scale;
+  }
+  if (v.room != null) {
+    if (!offers.room) return bad(`${opt.label}: only CoX, ToB and ToA rooms have their own times.`);
+    const r = v.room;
+    if (!obj(r) || typeof r.id !== 'string' || !roomsOf(raid).some((x) => x.id === r.id)) return bad(`${opt.label}: pick one of its rooms.`);
+    if (!isInt(r.under, 1, MAX_SECONDS)) return bad(`${opt.label}: the room time must be between 1 second and 6 hours.`);
+    out.room = { id: r.id, under: r.under };
   }
   return { ok: true, value: out };
 }

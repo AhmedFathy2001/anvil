@@ -18,6 +18,7 @@ import {
   RUN_DEPTH,
   isRunId,
   runSeconds,
+  roomSeconds,
   type RunId,
   judgeRaidRun,
   startCountAllows,
@@ -231,6 +232,8 @@ export interface RaidFact {
   all?: true;
   /** The raid's count line ("Your completed … count is: N"). */
   kc?: number;
+  /** CoX, ToB, ToA: the game's room lines this raid printed (lib/raidRooms). */
+  rm?: string[];
   /** A run (lib/runKinds): the deepest delve / wave cleared. */
   dl?: number;
   /** A run: seconds after each delve / wave cleared, added up (index 0 = after the first). */
@@ -954,6 +957,7 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     allMates: fact.all ?? null,
     dl: fact.dl ?? null,
     sp: fact.sp ?? null,
+    rm: fact.rm ?? null,
   };
   for (const r of t.trackedRaids ?? []) {
     if (skip?.has(r.tileId) || r.completed || done.has(r.tileId)) continue;
@@ -1002,11 +1006,13 @@ export function matchRaid(fact: RaidFact, t: Tracked, out: MatchResult, skip?: S
     // the proof, the submission's duration and a fastest tile's ranking all carry it, not the whole
     // run's. Each tile reads its own depth, so one deep run can count on a 10 and a 16 tile at once.
     const isRun = isRunId(run.raid);
-    const sec = isRun ? runSeconds(verdict.pick, run) : run.sec;
-    const raid = isRun ? { ...fact, sec: sec ?? undefined, ...(verdict.pick.depth != null ? { to: verdict.pick.depth } : {}) } : fact;
+    // A room tile's time is the room's own, the same way.
+    const room = !isRun && verdict.pick.room ? roomSeconds(verdict.pick, run) : null;
+    const sec = isRun ? runSeconds(verdict.pick, run) : room != null ? Math.ceil(room) : run.sec;
+    const raid = isRun ? { ...fact, sec: sec ?? undefined, ...(verdict.pick.depth != null ? { to: verdict.pick.depth } : {}) } : room != null ? { ...fact, sec: sec ?? undefined } : fact;
     // A competitive raid's run: what a custom score can weigh (lib/competeScore).
     const runFacts = compete
-      ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
+      ? factsOf(gear, out, { sec, deaths: isRun && verdict.pick.depth != null ? 0 : run.deaths, lvl: run.lvl, party: run.party, scale: run.scale, target: sec != null && room == null ? challengeSeconds(run.raid, run.mode, run.scale ?? run.party ?? 1) : null })
       : undefined;
     out.credits.push({ kind: 'raid', tileId: r.tileId, label: r.label, amount: 1, have: r.currentAmount, of: r.requiredAmount, board: r.board, raid, tileKind: 'raid', ...gear, ...(compete ? { compete: true as const } : {}), ...(runFacts ? { runFacts } : {}), ...invos, judged: true });
   }
