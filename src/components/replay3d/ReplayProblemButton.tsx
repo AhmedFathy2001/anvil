@@ -3,6 +3,7 @@
 import { useCallback, useState } from 'react';
 
 import Checkbox from '@/components/Checkbox';
+import ClanLink from '@/components/ClanLink';
 import Radio from '@/components/Radio';
 import Textarea from '@/components/Textarea';
 import type { ViewerScene } from '@/components/Replay3DViewer';
@@ -244,6 +245,13 @@ function ProblemDialog({
                 </label>
               ))}
             </fieldset>
+            <p className="mt-2 text-xs text-text-muted">
+              A RuneLite plugin&rsquo;s overlay missing?{' '}
+              <ClanLink href="/replays/plugins" target="_blank" className="text-gold hover:underline">
+                Request a plugin
+              </ClanLink>{' '}
+              and vote for the ones you want next.
+            </p>
             <label htmlFor="replay-problem-note" className="mt-3 block text-xs text-text-muted">
               What did you expect to see? (optional)
             </label>

@@ -18,6 +18,8 @@ export interface RecState {
   clipsOn: boolean;
   /** The newest session still taking parts (lib/replaySessionRules sessionLive), if any. */
   live: { id: number; startedAtMs: number } | null;
+  /** The newest session paused for no activity (lib/replaySessionRules SESSION_IDLE_STOP_MS): nothing is kept until they play again. */
+  paused?: boolean;
   /** Just pressed in this panel: what the plugin was told, ahead of the site seeing it. */
   asked: 'on' | 'off' | null;
   /** The plugin's own recording: when it started (ms), 0 when none; null from a plugin that doesn't say. */
@@ -64,7 +66,10 @@ export function recCard(s: RecState): Node {
   const rec = recordingNow(s);
   const st = s.stream ? streamNow(s.stream, s.now) : null;
   const lines: Node[] = [];
-  if (rec.on) lines.push(runningRow(chip('Recording', 'coral'), recRunning(s.now - rec.since), rec.open, 'This recording on Anvil', stopRec()));
+  if (rec.on && s.paused && s.asked !== 'on') {
+    lines.push(row(row(chip('Paused', 'gold'), undefined, text('no activity for 25 min', 'muted', { font: 'small' }), { gap: 6 }), undefined, stopRec(), { gap: 6 }));
+    lines.push(muted('Nothing is saved while you are away. Recording carries on as soon as you play again.', { font: 'small' }));
+  } else if (rec.on) lines.push(runningRow(chip('Recording', 'coral'), recRunning(s.now - rec.since), rec.open, 'This recording on Anvil', stopRec()));
   if (st?.on) {
     const watching = st.viewers != null ? `, ${st.viewers} watching` : '';
     lines.push(runningRow(chip('Live', 'purple'), `${recRunning(s.now - st.since)}${watching}`, st.watch, 'Your stream on Anvil, as viewers see it', endLive()));

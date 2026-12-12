@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
+import BetaTag from '@/components/BetaTag';
 import Input from '@/components/Input';
 import { ASPECT_IDS, type AspectId } from '@/lib/studio/sequence';
 
@@ -192,6 +193,7 @@ export default function TopBar(p: {
       <span aria-hidden className="h-5 w-px bg-card-border" />
       <span className="ml-1 hidden text-[11px] font-semibold uppercase tracking-[0.12em] text-gold md:inline">Studio</span>
       <InlineTitle value={p.title} placeholder={p.titlePlaceholder} onChange={p.onTitle} />
+      <BetaTag />
 
       <nav role="tablist" aria-label="Studio mode" className="mx-auto hidden h-full items-stretch sm:flex">
         {MODES.map((m) => (

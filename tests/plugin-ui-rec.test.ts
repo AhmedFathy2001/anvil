@@ -50,3 +50,13 @@ test('rec card: running times', () => {
   assert.equal(recRunning(65 * 60_000), '1 h 5 min');
   assert.equal(recRunning(120 * 60_000), '2 h');
 });
+
+test('rec card: a recording paused for no activity says so, keeps Stop, and shows Recording again once asked', () => {
+  const s = json(recCard({ ...base, localAt: 60_000, paused: true }));
+  assert.match(s, /Paused/);
+  assert.match(s, /no activity for 25 min/);
+  assert.match(s, /"label":"Stop"/);
+  assert.doesNotMatch(s, /"Recording"/);
+  assert.doesNotMatch(json(recCard({ ...base, localAt: 60_000, paused: true, asked: 'on' })), /Paused/);
+  assert.doesNotMatch(json(recCard({ ...base, localAt: 0, paused: true })), /Paused/, 'not recording: nothing to pause');
+});

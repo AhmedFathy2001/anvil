@@ -74,6 +74,8 @@ export interface ClipPrefs {
   liveDelay: number;
   /** Also go live when I record: starting a recording starts a stream too, and stopping it ends that stream. Off by default. */
   liveWithRec: boolean;
+  /** Long recordings: a session runs up to 12 hours before carrying on in the next (lib/replaySessionRules SESSION_EXTENDED_MS), not 6. Off by default. */
+  longSessions: boolean;
 }
 
 /** 'full': every recorded sound at the viewer's volume. 'heard': the recorded in-game volumes applied, as the player heard it. */
@@ -94,7 +96,7 @@ export function replayWindow(prefs: Pick<ClipPrefs, 'before' | 'after'>, momentA
   return { saveAt, back: saveAt - (momentAt - prefs.before * 1000) };
 }
 
-export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false };
+export const CLIP_DEFAULTS: ClipPrefs = { on: true, obs: false, voice: false, kinds: ['pet', 'drop', 'clog', 'ca'], share: true, perWindow: false, before: 25, after: 5, session: false, raids: false, sound: 'full', liveVis: 'public', liveDelay: LIVE_DELAY_DEFAULT, liveWithRec: false, longSessions: false };
 
 /** The public guide for clips (/guide/clips), and its Source Record install section. */
 export const CLIPS_GUIDE_HREF = '/guide/clips';
@@ -146,6 +148,7 @@ export function normalizeClipPrefs(raw: unknown): ClipPrefs {
     liveVis: readLiveVisibility(o.liveVis),
     liveDelay: readLiveDelay(o.liveDelay),
     liveWithRec: o.liveWithRec === true,
+    longSessions: o.longSessions === true,
   };
 }
 

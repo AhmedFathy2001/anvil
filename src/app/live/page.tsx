@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import BetaTag from '@/components/BetaTag';
 import ClanLink from '@/components/ClanLink';
 import { verifyUser } from '@/lib/auth';
 import { viewerIsClanInsider } from '@/lib/clanInsider';
@@ -39,6 +40,7 @@ export default async function LiveNowPage() {
           <span className="h-7 w-1 rounded-full bg-gold" />
           Live now
         </h1>
+        <BetaTag />
         {rows.length > 0 && (
           <span className="inline-flex items-center gap-1.5 rounded bg-accent-red/15 px-2 py-0.5 text-xs font-semibold text-accent-red">
             <span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent-red" />

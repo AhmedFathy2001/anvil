@@ -3,6 +3,7 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import BetaTag from '@/components/BetaTag';
 import ClipPlayer from '@/components/ClipPlayer';
 import { clanFetch } from '@/lib/clanFetch';
 import type { StreamState } from '@/lib/liveStream';
@@ -323,6 +324,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
           </button>
         ))}
       </div>
+      <BetaTag />
       {hostChip}
       <button
         type="button"
@@ -389,6 +391,7 @@ export default function ActivityApp({ clientId }: { clientId: string | null }) {
             <span className="molten h-6 w-1 shrink-0 rounded-sm" />
             {w.here ? w.here.name : 'Anvil'}
           </h1>
+          <BetaTag />
           {hostChip}
           {current && (
             <button type="button" onClick={() => setBrowsing(false)} className="rounded-lg border border-card-border px-3 py-1 text-xs hover:border-gold/50">

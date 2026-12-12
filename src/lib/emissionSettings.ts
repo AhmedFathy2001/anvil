@@ -89,8 +89,8 @@ export interface EmissionSettingsView {
   clanKinds: ClanKinds;
   /** The person's own Supporter tier, for their clip allowance (lib/clipRules clipLimitsFor); null = free. */
   clipTier: SupporterTierId | null;
-  /** Their stored clip videos against their budget (lib/clipStorage), for the Clips panel's bar. */
-  clipStorage: { used: number; quota: number };
+  /** Their stored clip videos and recorded tape against their budget (lib/clipStorage), for the Clips panel's bar. */
+  clipStorage: { used: number; quota: number; tape: number };
 }
 
 export async function emissionSettingsView(userId: number, playerId: number): Promise<EmissionSettingsView> {
@@ -214,8 +214,8 @@ export async function emissionSettingsView(userId: number, playerId: number): Pr
       .then((s) => s?.tier.id ?? null)
       .catch(() => null),
     clipStorage: await clipStorageUsage(userId)
-      .then((u) => ({ used: u.used, quota: u.quota }))
-      .catch(() => ({ used: 0, quota: clipStorageQuota(null) })),
+      .then((u) => ({ used: u.used, quota: u.quota, tape: u.tape }))
+      .catch(() => ({ used: 0, quota: clipStorageQuota(null), tape: 0 })),
     dropDefaults: await Promise.all(
       accountRows
         .slice()

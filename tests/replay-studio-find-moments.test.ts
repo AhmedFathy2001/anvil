@@ -56,6 +56,8 @@ test('find moments: ranked deaths and kills over level-ups, drops and hits; hits
   );
   assert.equal(list.find((p) => p.kind === 'hit')!.label, 'Hit 75', 'a hit is named by its size');
   assert.ok(momentWeight({ kind: 'hit', amount: 90 }) > momentWeight({ kind: 'hit', amount: 50 }));
+  // A fold of a crowd ("14 Nylocas killed": a kill with a count) weighs well below a boss's fall.
+  assert.ok(momentWeight({ kind: 'kill', amount: 14 }) < momentWeight({ kind: 'kill', amount: null }));
   assert.equal(momentTitle({ kind: 'kill', label: 'Vasa Nistirio went down', amount: null }), 'Vasa Nistirio went down');
 });
 
