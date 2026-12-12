@@ -4,7 +4,7 @@
  */
 import type { ReplayCache } from '../cache';
 import { instancesByTick } from '../instance';
-import { hpHudTimeline, monsterHpTimeline } from './health';
+import { hpHudTimeline, monsterHpTimeline, opponentsByTick } from './health';
 import type { NpcInfo } from './npcs';
 import { PARAM_DEATH_HIDER_EXCLUDE } from './npcs';
 import { paintOpponentInfo, paintPluginOverlays, type OverlayActor, type OverlayFrame, type OverlayWorld } from './paint';
@@ -14,7 +14,7 @@ import { groundEntriesByTick, type GroundItemType } from './groundItems';
 import { infoBoxImages, pluginTimeline, unpackTile, type CursorStyle, type PluginTick } from './parse';
 
 export { convexHull, opponentPanelSize, paintOpponentInfo, paintPluginOverlays, type Opponent, type OverlayActor, type OverlayFrame, type OverlayWorld, type TextImage } from './paint';
-export { HealthBars, opponentAt, prefetchHealthBars } from './health';
+export { HealthBars, opponentAt, opponentsByTick, prefetchHealthBars } from './health';
 export { minimapNames, prefetchPlayerIndicators, RankIcons, type MinimapName } from './players';
 export * from './parse';
 export { groundEntriesByTick, groundItemLabel, groundItemsSettings, stackSize } from './groundItems';
@@ -29,6 +29,8 @@ export interface PluginOverlays {
   paintOpponent: typeof paintOpponentInfo;
   /** The instance, Monster HP's health per NPC, the boss hud and Player Indicators' players on tick `i`. */
   frame(i: number): OverlayFrame;
+  /** Opponent Information's opponent on tick `i` from the recorded target (`tg`); undefined when not recorded. */
+  opponent(i: number): string | null | undefined;
   /** An actor's last health bar seen on or before tick `i` (ratio, scale), as Opponent Information keeps it. */
   lastBar(key: string, i: number): [number, number] | null;
   /** An info box image (`ibi`) decoded, or null while it isn't (or isn't recorded, or there is no DOM). */
@@ -49,6 +51,7 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
   let pngs: Map<string, string> | null = null;
   let hubTl: ReturnType<typeof hubTimeline> | null = null;
   let items: ReturnType<typeof groundEntriesByTick> | null = null;
+  let opponents: (string | null)[] | null = null;
   // Tile Packs' built-in packs, fetched the first time a tick shows any; the tiles on, per settings seen.
   let builtIn: Record<string, { name: string; tiles: PackTile[] }> | null = null;
   let packsAsked = false;
@@ -105,6 +108,10 @@ export function pluginOverlays(frames: readonly (readonly unknown[])[]): PluginO
       const hubFrame = { ...hubTl[k], packs: packs(hs.packs) };
       if (!items && tl[k].settings.items) items = groundEntriesByTick(frames);
       return { instance: instances[k] ?? null, monsterHp: hp?.[k] ?? null, hud: hud[k] ?? null, players: players?.[k] ?? null, hub: hubFrame, items: items?.[k] ?? null };
+    },
+    opponent(i) {
+      opponents ??= opponentsByTick(frames) ?? [];
+      return opponents.length ? (opponents[clamp(i)] ?? null) : undefined;
     },
     lastBar(key, i) {
       for (let k = clamp(i), n = 0; k >= 0 && n < 500; k--, n++) {

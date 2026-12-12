@@ -220,6 +220,38 @@ export function opponentAt(hits: readonly { key: string; type: number; start: nu
   return best && ms - best.start <= OPPONENT_HOLD_MS ? best.key : null;
 }
 
+/** OpponentInfoPlugin.WAIT: how long the last opponent stays after we stop interacting. */
+const OPPONENT_WAIT_MS = 5000;
+
+/**
+ * Who Opponent Information shows on each tick, from what the local player interacts with (`tg`: the
+ * actor key, or null for nothing; newer recordings send it when it changes), as OpponentInfoPlugin
+ * follows it: a new target becomes the opponent; once we interact with nothing, the opponent stays
+ * until a game tick finds it over 5 s since then. Null when the recording carries no `tg`.
+ */
+export function opponentsByTick(frames: readonly (readonly unknown[])[]): (string | null)[] | null {
+  if (!frames.some((f) => f[5] && typeof f[5] === 'object' && 'tg' in (f[5] as object))) return null;
+  const out: (string | null)[] = [];
+  let last: string | null = null;
+  let lastTime: number | null = null;
+  let interacting: string | null = null;
+  for (const f of frames) {
+    const ms = typeof f[0] === 'number' ? f[0] : 0;
+    const ui = f[5] as { tg?: unknown } | null | undefined;
+    if (ui && typeof ui === 'object' && 'tg' in ui) {
+      const tg = typeof ui.tg === 'string' && ui.tg.length <= 40 ? ui.tg : null;
+      if (tg !== interacting) {
+        interacting = tg;
+        if (tg == null) lastTime = ms;
+        else last = tg;
+      }
+    }
+    if (last != null && lastTime != null && interacting == null && ms - lastTime > OPPONENT_WAIT_MS) last = null;
+    out.push(last);
+  }
+  return out;
+}
+
 /**
  * The hitpoints the plugin shows from a ratio: the server's ratio = 1 + (scale - 1) * hp / max (0 at
  * 0 hp), turned back into the middle of the hitpoints it can stand for (OpponentInfoOverlay).

@@ -51,3 +51,13 @@ test('ground items: one entry per tile and id, oldest first, quantities summed',
   assert.equal(t[2], t[1]);
   assert.equal(recordedPrices(frames).get(4151), 1500000);
 });
+
+import { opponentsByTick } from '../src/lib/replay3d/overlays/health.ts';
+
+test('opponent information: follows the recorded target, kept 5 s after we stop', () => {
+  const f = (ms: number, ui: object | null) => [ms, 0, [], [], [], ui];
+  assert.equal(opponentsByTick([f(0, null), f(600, { gi: [] })]), null, 'not recorded: the hits stand in');
+  const t = opponentsByTick([f(0, { tg: 'n7' }), f(600, { tg: null }), f(1200, null), f(5600, null), f(6000, null), f(6600, { tg: 'n9' }), f(7200, { tg: 'n4' })])!;
+  // n7 until a tick finds over 5 s since we stopped (600 + 5000 < 6000).
+  assert.deepEqual(t, ['n7', 'n7', 'n7', 'n7', null, 'n9', 'n4']);
+});

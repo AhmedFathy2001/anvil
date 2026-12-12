@@ -1161,7 +1161,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     // Opponent Information's opponent, unless the game's boss hud shows it.
     const cfg = pt.settings.opponent;
     let opponent: Opponent | null = null;
-    const key = cfg ? opponentAt(hits, ms) : null;
+    // The recorded target as the plugin follows it; older recordings: who our own hits last landed on.
+    const tracked = cfg ? plugins.opponent(tick) : undefined;
+    const key = cfg ? (tracked !== undefined ? tracked : opponentAt(hits, ms)) : null;
     const st = key ? states.get(key) : undefined;
     const info = st && st.npcId >= 0 ? pluginTypes.npc(st.npcId) : null;
     if (key && info) {
@@ -1520,7 +1522,10 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     pointer: (ms) => pointerAt(motion.pointer, motion.clicks, ms ?? appliedMs),
     tickTime: (i) => tl.times[Math.max(0, Math.min(tl.times.length - 1, i))] ?? 0,
     tickAt: (ms) => tickAt(tl.times, ms),
-    opponentAt: (ms) => opponentAt(hits, ms),
+    opponentAt: (ms) => {
+      const tracked = plugins?.opponent(tickAt(tl.times, ms));
+      return tracked !== undefined ? tracked : opponentAt(hits, ms);
+    },
     actorAt(key, ms) {
       const track = tl.tracks.get(key);
       if (!track) return null;
