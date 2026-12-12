@@ -32,7 +32,7 @@
  * whose positions are rewritten when its frame changes (three/actorMesh.ts), so playing never builds
  * geometry after the first sight of a model.
  */
-import { dynamicLocAnim, dynamicLocKey, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
+import { dynamicLocAnim, dynamicLocKey, groundLocSettled, dynamicLocObject, dynamicLocSlot, groundItemObjects, locCycles, locFrameAt, MapLocAnimator } from './three/dynamicLocs';
 import { parseDynamicLocs, parseGroundItems, type DynamicLoc, type GroundItem } from './planner';
 import { locAnimAt, olmLocAnims, olmMouthShot } from './olm';
 import { recordedLocAnimAt, recordedLocAnims, recordedLocCycles } from './locAnims';
@@ -546,7 +546,8 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
         const anim = dynamicLocAnim(cache, l.id);
         const tm = anim.seq >= 0 ? timing(anim.seq) : undefined;
         seq = anim.seq;
-        frame = tm ? locFrameAt(tm, locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane)) : -1;
+        const c = tm ? locCycles(tm, ms, l.since, anim.random, (l.x << 16) ^ (l.y << 2) ^ l.plane) : 0;
+        frame = tm ? (groundLocSettled(l.type, tm, c) ? -1 : locFrameAt(tm, c)) : -1;
       }
       const posed = `${seq}:${frame}`;
       if (shownLocs.has(k) && locFrames.get(k) === posed) continue;
