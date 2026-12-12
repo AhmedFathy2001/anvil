@@ -19,8 +19,8 @@
 export const MAX_PATTERN_LENGTH = 200;
 export const MAX_SUBJECT_LENGTH = 500;
 const MAX_VARIABLE = 3;
-/** The text a pattern with k variable quantifiers runs on (`\w*\w*\w*!` costs 19 s on 500, ~6 ms on 80). */
-const SUBJECT_BY_VARIABLE = [MAX_SUBJECT_LENGTH, MAX_SUBJECT_LENGTH, 250, 80] as const;
+/** The text a pattern with k variable quantifiers runs on (`\w*\w*\w*!` costs 19 s on 500, a few ms on 60). */
+const SUBJECT_BY_VARIABLE = [MAX_SUBJECT_LENGTH, MAX_SUBJECT_LENGTH, 200, 60] as const;
 /** Repeat counts above this are refused (`a{1000000}`). */
 const MAX_COUNT = 100;
 
