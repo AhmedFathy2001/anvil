@@ -7,12 +7,12 @@ import type { MomentCard } from '@/lib/replay3d/overlay';
 
 const TICK = 600;
 
-/** m:ss.t */
+/** m:ss.t, and h:mm:ss.t from an hour (a 3-digit minute count is hard to read). */
 export function formatClock(ms: number): string {
   const s = Math.max(0, ms) / 1000;
   const m = Math.floor(s / 60);
-  const rest = s - m * 60;
-  return `${m}:${rest.toFixed(1).padStart(4, '0')}`;
+  const rest = (s - m * 60).toFixed(1).padStart(4, '0');
+  return m < 60 ? `${m}:${rest}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${rest}`;
 }
 
 type Drag = 'seek' | 'in' | 'out' | null;

@@ -54,6 +54,9 @@ import type { SpotAnimType } from './rs/config/spotanimtype/SpotAnimType';
 import { ActorMesh, footprintDistance, poseOf, type Pose } from './three/actorMesh';
 import { applyTileTies, keepBehindStandersIn, layerSlabs, orderWithActors, underActors, paintRank, reachOf, sceneryDistance, type DrawSize, type SlabEntry } from './three/drawOrder';
 import { FONT_SMALL } from './overlays/health';
+import { infoBoxFallback } from './overlays/infoBoxFallback';
+import { renderItemIcon } from './hud/itemIcon';
+import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
@@ -1011,6 +1014,34 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
    * raid huds as OverlayRenderer stacks them (overlays/panels.ts).
    */
   let clientMemo: { frames: unknown; n: number; sizes: (readonly [number, number])[] } | null = null;
+  // Info box images the recording never carried: the timer's item or sprite (overlays/infoBoxFallback), kept once made.
+  const boxImages = new Map<string, HTMLCanvasElement | null>();
+  const boxImage = (key: string, name: string): HTMLCanvasElement | HTMLImageElement | null => {
+    if (!plugins) return null;
+    if (plugins.recorded(key)) return plugins.image(key);
+    if (boxImages.has(name)) return boxImages.get(name) ?? null;
+    const fb = infoBoxFallback(name);
+    let out: HTMLCanvasElement | null = null;
+    try {
+      if (fb?.[0] === 1) out = art.frame(fb[1], 0);
+      else if (fb) {
+        const icon = renderItemIcon(cache, fb[1], 1);
+        if (icon) {
+          const sf = new Surface(icon.width, icon.height);
+          sf.pixels(icon, 0, 0);
+          out = document.createElement('canvas');
+          out.width = sf.width;
+          out.height = sf.height;
+          out.getContext('2d')?.putImageData(new ImageData(sf.data as Uint8ClampedArray<ArrayBuffer>, sf.width, sf.height), 0, 0);
+        }
+      }
+    } catch {
+      // Its files not here yet (the interface's prefetch brings them): tried again next frame.
+      return null;
+    }
+    boxImages.set(name, out);
+    return out;
+  };
   const paintPanels = (c: CanvasRenderingContext2D, ms: number, s: number) => {
     if (!plugins || !pluginTypes) return;
     const tick = tickAt(tl.times, ms);
@@ -1026,7 +1057,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (key && info) {
       const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
       const hud = plugins.frame(tick).hud;
-      if (!(hud && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
+      if (!(hud && (hud.name === '' || hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
         const bar = plugins.lastBar(key, tick);
         opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints };
       }
@@ -1049,7 +1080,7 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (boxAt) {
       c.save();
       c.scale(s, s);
-      drawInfoBoxes(c, boxes, panel.at, boxAt[0] - vp.x, boxAt[1] - vp.y, look, (k) => plugins?.image(k) ?? null, (f, t, rgb) => overlayText(f, t, rgb), FONT_SMALL);
+      drawInfoBoxes(c, boxes, panel.at, boxAt[0] - vp.x, boxAt[1] - vp.y, look, boxImage, (f, t, rgb) => overlayText(f, t, rgb), FONT_SMALL);
       c.restore();
     }
     if (oppAt) plugins.paintOpponent(c, s, cfg, opponent, world, [oppAt[0] - vp.x, oppAt[1] - vp.y], look.background);

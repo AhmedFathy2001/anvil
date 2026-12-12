@@ -17,12 +17,15 @@ test("fonts space glyphs by the cache's metrics when given, else by glyph width"
   assert.equal(new GlyphFont(glyphs).width('11'), 6, 'estimated: bearing + width');
 });
 
-test('markup: <col> colours a run, other tags drop, message codes colour what follows', () => {
+test('markup: <col> colours a run, <img> is its own run, other tags drop, message codes colour what follows', () => {
   assert.deepEqual(GlyphFont.runs('<col=ffafaf>Expired!</col> ok', 0xffff00), [
     { text: 'Expired!', colour: 0xffafaf },
     { text: ' ok', colour: 0xffff00 },
   ]);
-  assert.deepEqual(GlyphFont.runs('@mes_hl_red@Worn off.<img=2>', 0), [{ text: 'Worn off.', colour: 0xef1020 }]);
+  assert.deepEqual(GlyphFont.runs('@mes_hl_red@Worn off.<img=2>', 0), [
+    { text: 'Worn off.', colour: 0xef1020 },
+    { text: '', colour: 0xef1020, img: 2 },
+  ]);
 });
 
 test("a no-break space (as in player names) takes the space's room, whatever the font's slot 160 holds", () => {

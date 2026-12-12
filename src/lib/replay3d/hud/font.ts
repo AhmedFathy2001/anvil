@@ -40,6 +40,11 @@ export class GlyphFont {
   /** The most any glyph reaches above the baseline, and below it (the client's maxAscent and maxDescent). */
   readonly maxAscent: number;
   readonly maxDescent: number;
+  /**
+   * The chat icons `<img=n>` draws (the client's mod icons: the cache's mod_icons sprites, MOD_ICONS), when
+   * the font has them; an icon it lacks (RuneLite adds its own past the cache's) takes no room and draws nothing.
+   */
+  icon?: (n: number) => SpriteFrame | undefined;
 
   constructor(
     readonly glyphs: SpriteFrame[],
@@ -93,19 +98,20 @@ export class GlyphFont {
   }
 
   /**
-   * Text with the client's markup: <col=rrggbb> ... </col> colours a run; other tags (<img=n>, <u>,
-   * <br>) are dropped; the game's message codes (@mes_hl_red@ and the like) colour what follows.
+   * Text with the client's markup: <col=rrggbb> ... </col> colours a run; <img=n> is an icon run (`img`);
+   * other tags (<u>, <br>) are dropped; the game's message codes (@mes_hl_red@ and the like) colour what follows.
    */
-  static runs(text: string, colour: number): { text: string; colour: number }[] {
-    const out: { text: string; colour: number }[] = [];
+  static runs(text: string, colour: number): { text: string; colour: number; img?: number }[] {
+    const out: { text: string; colour: number; img?: number }[] = [];
     let c = colour;
     let last = 0;
-    const re = /<col=([0-9a-fA-F]{1,6})>|<\/col>|<[^>]*>|@([a-z_]+)@/g;
+    const re = /<col=([0-9a-fA-F]{1,6})>|<\/col>|<img=(\d{1,4})>|<[^>]*>|@([a-z_]+)@/g;
     for (let m = re.exec(text); m; m = re.exec(text)) {
       if (m.index > last) out.push({ text: text.slice(last, m.index), colour: c });
       if (m[1]) c = parseInt(m[1], 16);
       else if (m[0] === '</col>') c = colour;
-      else if (m[2]) c = MESSAGE_CODES[m[2]] ?? c;
+      else if (m[2]) out.push({ text: '', colour: c, img: Number(m[2]) });
+      else if (m[3]) c = MESSAGE_CODES[m[3]] ?? c;
       last = m.index + m[0].length;
     }
     if (last < text.length) out.push({ text: text.slice(last), colour: c });
@@ -140,12 +146,21 @@ export class GlyphFont {
 
   /** Width of markup text (tags take no room). */
   taggedWidth(text: string): number {
-    return GlyphFont.runs(text, 0).reduce((w, r) => w + this.width(r.text), 0);
+    return GlyphFont.runs(text, 0).reduce((w, r) => w + (r.img === undefined ? this.width(r.text) : (this.icon?.(r.img)?.canvasWidth ?? 0)), 0);
   }
 
   /** Draws markup text (runs) from x with its baseline at y, each run in its colour, with the shadow. */
   drawTagged(s: Surface, text: string, x: number, y: number, rgb: number, shadow = 0x000000, alpha = 255): void {
     for (const r of GlyphFont.runs(text, rgb)) {
+      if (r.img !== undefined) {
+        // As the client draws a chat icon: its bottom on the baseline, no shadow.
+        const ic = this.icon?.(r.img);
+        if (ic) {
+          s.sprite(ic, x, y - ic.canvasHeight, alpha);
+          x += ic.canvasWidth;
+        }
+        continue;
+      }
       this.draw(s, r.text, x, y, r.colour, shadow, alpha);
       x += this.width(r.text);
     }

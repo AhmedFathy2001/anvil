@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { HudAssets, renderHudRegions } from '../src/lib/replay3d/hud/draw.ts';
 import { hudShowsPin } from '../src/lib/replay3d/hud/plan.ts';
-import { modalRect, PIN_GROUP, pinItems, pinScreen } from '../src/lib/replay3d/hud/pinScreen.ts';
+import { modalRect, PIN_FRAME_SPRITES, PIN_GROUP, pinItems, pinScreen } from '../src/lib/replay3d/hud/pinScreen.ts';
 import { applyHudPatch, EMPTY_HUD, spliceLists } from '../src/lib/replay3d/hud/state.ts';
 import type { Widget } from '../src/lib/replay3d/hud/widgets.ts';
 
@@ -63,7 +63,9 @@ test('the main modal is where the top level lays its 512x334 layer', () => {
 test('the PIN draws from its own layout: sprites and static text, never a digit, nothing hidden', () => {
   const items = pinItems(PIN, { x: 93, y: 20, w: 512, h: 334 });
   // The root centred in the modal: 93 + (512 - 488) / 2, 20 + (334 - 305) / 2.
-  const sprite = items.find((i) => i.k === 'sprite')!;
+  // The steelborder frame (the layout's script draws it) comes first, then the layout's own sprites.
+  const frame: number[] = Object.values(PIN_FRAME_SPRITES).flat();
+  const sprite = items.find((i) => i.k === 'sprite' && !frame.includes((i as { sprite: number }).sprite))!;
   assert.deepEqual([sprite.x, sprite.y], [93 + 12 + 20, 20 + 14 + 80]);
   const texts = items.filter((i) => i.k === 'text').map((i) => (i as { text: string }).text);
   assert.deepEqual(texts, ['Exit']);

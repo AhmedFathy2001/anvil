@@ -23,6 +23,33 @@ export function modalRect(widgets: ReadonlyMap<number, Widget>, canvas: readonly
   return null;
 }
 
+/**
+ * The stone frame the PIN's script builds round its main layer (the same steelborder the bank records): the
+ * tiled backing, the edges, the corners and the close button. What it builds is never in the cache's layout.
+ */
+export const PIN_FRAME_SPRITES = { back: 297, corners: [310, 311, 312, 313], left: 172, right: 315, top: 314, bottom: 173, close: 535 } as const;
+
+/** The frame's pieces round `r`, cut to it, as the bank's recording places them. */
+export function pinFrame(r: Rect): SideItem[] {
+  const f = PIN_FRAME_SPRITES;
+  const rows: [number, number] = [r.y, r.y + r.h];
+  const cols: [number, number] = [r.x, r.x + r.w];
+  const cut = { rows, cols, tiled: true, opacity: 0 };
+  const [tl, tr, bl, br] = f.corners;
+  return [
+    { k: 'sprite', x: r.x + 1, y: r.y + 1, w: r.w - 2, h: r.h - 2, sprite: f.back, ...cut },
+    { k: 'sprite', x: r.x, y: r.y, w: 25, h: 30, sprite: tl, opacity: 0, tiled: true },
+    { k: 'sprite', x: r.x + r.w - 25, y: r.y, w: 25, h: 30, sprite: tr, opacity: 0, tiled: true },
+    { k: 'sprite', x: r.x, y: r.y + r.h - 30, w: 25, h: 30, sprite: bl, opacity: 0, tiled: true },
+    { k: 'sprite', x: r.x + r.w - 25, y: r.y + r.h - 30, w: 25, h: 30, sprite: br, opacity: 0, tiled: true },
+    { k: 'sprite', x: r.x - 15, y: r.y + 30, w: 36, h: r.h - 60, sprite: f.left, ...cut },
+    { k: 'sprite', x: r.x + r.w - 21, y: r.y + 30, w: 36, h: r.h - 60, sprite: f.right, ...cut },
+    { k: 'sprite', x: r.x + 25, y: r.y - 15, w: r.w - 50, h: 36, sprite: f.top, ...cut },
+    { k: 'sprite', x: r.x + 25, y: r.y + r.h - 21, w: r.w - 50, h: 36, sprite: f.bottom, ...cut },
+    { k: 'sprite', x: r.x + r.w - 29, y: r.y + 6, w: 26, h: 23, sprite: f.close, opacity: 0, tiled: false },
+  ];
+}
+
 /** A digit a script writes on a button: left out. */
 const DIGIT = /^\s*\d\s*$/;
 
@@ -37,6 +64,10 @@ export function pinItems(widgets: ReadonlyMap<number, Widget>, modal: Rect): Sid
     return false;
   };
   const out: SideItem[] = [];
+  // The frame round the main layer (component 0) first: everything else sits on it.
+  const main = [...widgets.values()].find((w) => (w.id & 0xffff) === 0);
+  const mr = main && rects.get(main.id);
+  if (mr && mr.w > 60 && mr.h > 60) out.push(...pinFrame(mr));
   for (const w of widgets.values()) {
     const r = rects.get(w.id);
     if (!r || hidden(w)) continue;
