@@ -5,6 +5,7 @@ import { viewerIsClanInsider } from '@/lib/clanInsider';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseReplay, replayOf } from '@/lib/clipReplay';
 import { rightsFor, streamClipById } from '@/lib/liveClips';
+import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { replaySoundModeOf } from '@/lib/notifyPrefsStore';
 import { rateLimit } from '@/lib/rate-limit';
 
@@ -39,10 +40,12 @@ function notFound() {
 /**
  * Anyone else: a clip cut from a live stream by its own rights (lib/liveViewerRules clipRights: the
  * streamer's mods, the viewer who clipped it, its visibility; by id a link clip stays closed, only its
- * code opens it), any other clip only when it may be seen (lib/clipFeed publicClipFor).
+ * code opens it), a clip cut from a recording to the owner's mods (lib/recordingAccess mayEditSessionClip,
+ * for the studio), any other clip only when it may be seen (lib/clipFeed publicClipFor).
  */
 async function mayLoad(id: number, viewer: { playerId: number | null; userId: number } | null): Promise<boolean> {
   const live = await streamClipById(id);
   if (live) return (await rightsFor(live, viewer?.userId ?? null, null, viewerIsClanInsider)).watch;
+  if (viewer && (await mayEditSessionClip(id, viewer.userId))) return true;
   return !!(await publicClipFor(id, viewer));
 }

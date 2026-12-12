@@ -28,6 +28,7 @@ import { makeClock, useClock, type Clock } from './clock';
 import { Icon } from './icons';
 import MomentFinder, { type FoundStretch } from './MomentFinder';
 import { IconButton, primaryBtn, selectSm, toolBtn } from './ui';
+import RecordingBar, { type RecordingView } from './RecordingBar';
 import { useSequenceDraft } from './useSequenceDraft';
 
 export interface SessionView {
@@ -136,7 +137,19 @@ function clocksOf(s: ViewerScene) {
  * and swapped in at its end. Clip the last 30 s, 1 or 2 min in one click, or queue in/out marks and
  * open them all in the studio as one video.
  */
-export default function SessionBrowser({ session: initial }: { session: SessionView }) {
+/** Its owner's own view: watch, edit, every version tool (what the page passes when no other is given). */
+const OWNER_VIEW: RecordingView = { rights: { watch: true, edit: true, owner: true }, visibility: 'private', clanId: null, path: null, query: '', ownerName: '', versions: [], clans: [] };
+
+/**
+ * A recording (lib/replaySession, lib/recordingAccess). Watch is the default: the player, the timeline,
+ * its moments. Edit (its owner and their mods only) brings the clip tools: clip the last stretch, mark
+ * in and out to split it into clips, find moments, open clips in the studio. Its original is never
+ * changed: clips and versions are made on top of it.
+ */
+export default function SessionBrowser({ session: initial, recording: rec = OWNER_VIEW }: { session: SessionView; recording?: RecordingView }) {
+  const [mode, setMode] = useState<'watch' | 'edit'>('watch');
+  const editing = mode === 'edit' && rec.rights.edit;
+  const q = rec.query;
   const router = useRouter();
   const [, setDraft] = useSequenceDraft();
   const [session, setSession] = useState(initial);
@@ -192,9 +205,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const failed = useRef<boolean[]>(SLOTS.map(() => false));
   /** A slot still loading: where it should start (session ms). The picture on screen stays until it is ready. */
   const want = useRef<{ slot: number; ms: number } | null>(want0(firstAt));
-  const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following });
+  const live = useRef({ slots, active, playing, speed, dur, startMs, sessionLive: session.live, following, editing });
   useEffect(() => {
-    live.current = { slots, active, playing, speed, dur, startMs, sessionLive: session.live, following };
+    live.current = { slots, active, playing, speed, dur, startMs, sessionLive: session.live, following, editing };
   });
 
   // The session's chunks, fetched and decoded by the page and held (lib/studio/sessionLoader): every
@@ -209,7 +222,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
   const [, setHeldTick] = useState(0);
   useEffect(() => {
     if (!initial.chunks?.length) return;
-    const l = new SessionLoader(initial.id, bufferChunks(initial.chunks), Math.max(1, initial.durationMs), Date.parse(initial.startedAt));
+    const l = new SessionLoader(initial.id, bufferChunks(initial.chunks), Math.max(1, initial.durationMs), Date.parse(initial.startedAt), { url: (seq) => `/api/replays/sessions/${initial.id}/chunks/${seq}${q}` });
     let raf = 0;
     const off = l.subscribe(() => {
       if (raf) return;
@@ -452,7 +465,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
     if (!session.live) return;
     const timer = setInterval(async () => {
       if (document.hidden) return;
-      const r = await clanFetch(`/api/replays/sessions/${session.id}`).catch(() => null);
+      const r = await clanFetch(`/api/replays/sessions/${session.id}${q}`).catch(() => null);
       const j = (await r?.json().catch(() => null)) as { session?: SessionView } | null;
       if (!j?.session) return;
       live.current.dur = Math.max(1, j.session.durationMs);
@@ -463,7 +476,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       if (live.current.following && j.session.live && clock.get() < live.current.dur - 60_000) seek(live.current.dur - LIVE_LAG_MS);
     }, LIVE_POLL_MS);
     return () => clearInterval(timer);
-  }, [session.id, session.live, clock, seek]);
+  }, [session.id, session.live, clock, seek, q]);
 
   const play = useCallback(() => {
     live.current.playing = true;
@@ -521,8 +534,8 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       else if (e.key === 'ArrowRight' && !onCanvas) userSeek(clock.get() + STEP_MS);
       // A game tick back or on, while paused.
       else if ((e.key === ',' || e.key === '.') && !live.current.playing) userSeek(clock.get() + (e.key === ',' ? -TICK_STEP_MS : TICK_STEP_MS));
-      else if (e.key === 'i' || e.key === 'I') markIn();
-      else if (e.key === 'o' || e.key === 'O') markOut();
+      else if (live.current.editing && (e.key === 'i' || e.key === 'I')) markIn();
+      else if (live.current.editing && (e.key === 'o' || e.key === 'O')) markOut();
       else return;
       e.preventDefault();
     };
@@ -684,7 +697,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       transition: i ? 'fade' : 'cut',
       label: m.label ?? `${session.name}, ${sessionClock(m.inMs)}`,
     }));
-    setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null });
+    setDraft({ title: name ?? `${session.name}, ${started.toLocaleDateString(undefined, { dateStyle: 'medium' })}`, aspect: '16:9', segments, savedId: null, sessionId: session.id });
     router.push(`/replay/${ids[0]}`);
   };
 
@@ -714,6 +727,14 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
       setTitle('');
     }
     return done;
+  };
+
+  /** Every marked stretch cut as a clip of its own (Edit's split), the marks cleared once all are kept. */
+  const splitMarks = async () => {
+    if (!marks.length) return;
+    const list = marks.map((m, i) => ({ ...m, key: String(i), label: `${session.name}, ${sessionClock(m.inMs)} to ${sessionClock(m.outMs)}` }));
+    const done = await cutEach(list);
+    if (done.length === list.length) setMarks([]);
   };
 
   const del = async () => {
@@ -753,10 +774,13 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             Recording
           </span>
         )}
-        <button type="button" onClick={del} onBlur={() => setSure(false)} className={`${toolBtn} ml-auto ${sure ? 'border-accent-red/60 text-accent-red' : ''}`}>
-          <Icon name="cross" size={11} />
-          {sure ? 'Delete the whole session?' : 'Delete'}
-        </button>
+        <RecordingBar sessionId={session.id} rec={rec} mode={mode} onMode={setMode} />
+        {editing && rec.rights.owner && (
+          <button type="button" onClick={del} onBlur={() => setSure(false)} className={`${toolBtn} ${sure ? 'border-accent-red/60 text-accent-red' : ''}`}>
+            <Icon name="cross" size={11} />
+            {sure ? 'Delete the whole session?' : 'Delete'}
+          </button>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
@@ -773,7 +797,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
                 <Replay3DViewer
                   key={`${w.from}-${w.to}`}
                   id={0}
-                  src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}`}
+                  src={`/api/replays/sessions/${session.id}/replay?from=${w.from}&to=${w.to}${q ? `&${q.slice(1)}` : ''}`}
                   data={data}
                   fixture={false}
                   bare
@@ -806,7 +830,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
         </main>
 
         <aside className="flex max-h-[45vh] w-full shrink-0 flex-col border-t border-card-border bg-brown-dark lg:max-h-none lg:w-72 lg:border-l lg:border-t-0" aria-label="Moments and clips">
-          {finding ? (
+          {finding && editing ? (
             <MomentFinder
               moments={shown}
               durationMs={dur}
@@ -819,12 +843,14 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             />
           ) : (
             <>
+              {editing && (
               <div className="border-b border-card-border p-2">
                 <button type="button" className={`${toolBtn} w-full`} onClick={() => setFinding(true)} disabled={!session.moments.length} data-testid="session-find" title="Proposes stretches worth clipping from the whole session">
                   <Icon name="sparkle" size={12} />
                   Find moments to clip
                 </button>
               </div>
+              )}
               <div className="flex flex-wrap gap-1 border-b border-card-border p-2">
                 {KINDS.map((k) => {
                   const on = kinds.has(k);
@@ -846,7 +872,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
                     </button>
                   );
                 })}
-                {kinds.has('drop') && (
+                {editing && kinds.has('drop') && (
                   <div className="flex w-full items-center gap-2 pt-1 text-[11px] text-text-dim" title="Pets, raid uniques, collection log items and clue scrolls show whatever they are worth">
                     <span className="shrink-0">Loot worth at least</span>
                     <Select
@@ -884,6 +910,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </ol>
             </>
           )}
+          {rec.rights.edit && (
           <section className="max-h-[40%] shrink-0 overflow-y-auto border-t border-card-border p-1" aria-label="Clips from this session" data-testid="session-cuts">
             <h2 className="px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-dim">Clips from this session</h2>
             {cuts.length === 0 && <p className="px-2 pb-2 text-[11px] text-text-dim">None yet. Clip the last 30 s, 1 or 2 min from the playhead, or mark in and out.</p>}
@@ -902,6 +929,7 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               ))}
             </ul>
           </section>
+          )}
         </aside>
       </div>
 
@@ -943,8 +971,9 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
             ))}
           </div>
           <SoundControls heardDefault={ownerHeard} />
-          <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />
+          {rec.rights.owner && <SessionVoice sessionId={session.id} startMs={startMs} clock={clock} scene={() => scenes.current[live.current.active] ?? null} speed={() => live.current.speed} />}
           <ReplayProblemButton scene={() => scenes.current[live.current.active] ?? null} sessionId={session.id} at={sessionMsOf} surface="session" />
+          {editing && (
           <div role="group" aria-label="Clip the last" className="inline-flex items-center overflow-hidden rounded border border-card-border">
             <span className="px-2 text-[11px] text-text-dim">
               <Icon name="scissors" size={11} className="mr-1 inline" />
@@ -956,8 +985,10 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               </button>
             ))}
           </div>
+          )}
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          {editing && (
+          <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="session-edit-tools">
             <button type="button" className={toolBtn} onClick={markIn} title="Mark in at the playhead (I)">
               <Icon name="inPoint" size={12} />
               {pendingIn == null ? 'Mark in' : `In ${sessionClock(pendingIn)}`}
@@ -981,10 +1012,17 @@ export default function SessionBrowser({ session: initial }: { session: SessionV
               <Icon name="scissors" size={13} />
               {busy ? 'Keeping it…' : marks.length > 1 ? `Open all ${marks.length} in studio` : marks.length ? 'Open in studio' : 'Open last minute in studio'}
             </button>
+            {marks.length > 0 && (
+              <button type="button" className={toolBtn} onClick={() => void splitMarks()} disabled={busy} title="Each marked stretch becomes a clip of its own, in Clips from this session" data-testid="session-split">
+                <Icon name="scissors" size={12} />
+                {marks.length > 1 ? `Split into ${marks.length} clips` : 'Keep as a clip'}
+              </button>
+            )}
           </div>
+          )}
         </div>
         <p className="mt-1.5 text-[11px] text-text-dim" role="status">
-          {msg ??
+          {!editing ? (msg ?? (rec.rights.edit ? 'Watching. Switch to Edit to cut clips from it; the recording itself is never changed.' : `Recorded by ${rec.ownerName}.`)) : msg ??
             (marks.length
               ? `${marks.length} of ${MAX_SOURCES} stretches marked. They open in the studio as one video, each kept as your own replay.`
               : `Mark in and out (each up to ${CUT_MAX_MS / 60_000} min, ${MAX_SOURCES} at most) to cut stretches. Kept until ${new Date(session.expiresAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}; what you cut stays after that.`)}

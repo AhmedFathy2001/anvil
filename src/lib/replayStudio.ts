@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
 import { accounts, clans, clipRenders, clipReplays, clips, replaySequences } from '@/db/schema';
+import { mayEditSessionClip } from '@/lib/recordingAccess';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseClipMoments } from '@/lib/clipRules';
 import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
@@ -52,7 +53,9 @@ export async function replayShareInfo(id: number, viewer: { userId: number; play
     publicClipFor(id, null),
     mine || !viewer ? Promise.resolve(null) : publicClipFor(id, { userId: viewer.userId, playerId: viewer.playerId ?? null }),
   ]);
-  if (!mine && !asViewer && !asStranger) return none;
+  // The owner's mod opening a clip of their recording in the studio (lib/recordingAccess).
+  const asMod = !mine && !asViewer && !asStranger && viewer ? await mayEditSessionClip(id, viewer.userId) : false;
+  if (!mine && !asViewer && !asStranger && !asMod) return none;
   const [clan] = row.clanId != null ? await db.select({ name: clans.name }).from(clans).where(eq(clans.id, row.clanId)).limit(1) : [];
   return { mine, anyone: !!asStranger, clanName: clan?.name ?? null, title: clipName(row.title, row.moments, row.createdAt), rsn: row.rsn ?? null };
 }

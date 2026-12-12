@@ -507,7 +507,7 @@ const fmtClock = (ms: number) => {
  * Cuts a stretch of one of your sessions into a replay of its own: a private clip row with its scene
  * replay, so the studio opens it, sequences use it and it outlives the session. Never posted anywhere.
  */
-export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null): Promise<SessionCut> {
+export async function cutSession(userId: number, id: number, from: number, to: number, title: string | null, madeBy: number | null = null): Promise<SessionCut> {
   const w = await sessionWindow(userId, id, from, to);
   if (w === 'too-big') return { ok: false, status: 413, error: 'That stretch is too busy to keep whole. Try a shorter one.' };
   if (!w) return { ok: false, status: 404, error: 'Nothing recorded there' };
@@ -534,6 +534,8 @@ export async function cutSession(userId: number, id: number, from: number, to: n
         saveAt: new Date(w.row.startedAt.getTime() + w.to),
         status: 'session',
         title: title?.trim().slice(0, 80) || null,
+        // A mod's cut is the owner's clip, credited to the mod (lib/recordingRules).
+        clippedBy: madeBy != null && madeBy !== userId ? madeBy : null,
       })
       .returning({ id: clips.id });
     await tx.insert(clipReplays).values({
@@ -593,4 +595,18 @@ export async function purgeOldSessions(now: Date, opts: { dryRun?: boolean; batc
     await deleteTape(keys);
   }
   return { sessions: due.length, bytes };
+}
+
+/**
+ * Every stored chunk of one session in order, unpacked (for the owner's download of the original,
+ * lib/recordingAccess). One at a time, so a 4-hour session never sits in memory whole. Its owner's id.
+ */
+export async function* sessionChunksInOrder(ownerId: number, id: number): AsyncGenerator<{ seq: number; bytes: Buffer }> {
+  const row = await ownSession(ownerId, id);
+  if (!row) return;
+  const seqs = await db.select({ seq: replaySessionChunks.seq }).from(replaySessionChunks).where(eq(replaySessionChunks.sessionId, id)).orderBy(asc(replaySessionChunks.seq));
+  for (const { seq } of seqs) {
+    const b = await sessionChunk(ownerId, id, seq);
+    if (b) yield { seq, bytes: b };
+  }
 }

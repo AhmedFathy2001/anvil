@@ -6784,10 +6784,16 @@ export const replaySequences = pgTable(
     segments: jsonb('segments').notNull().default([]),
     /** Per-track sound settings: volume, mute and silenced stretches per track (lib/voice/voiceRules readTrackSettings, drizzle/0360). */
     audio: jsonb('audio').notNull().default({}),
+    /**
+     * A version of this recording (drizzle/0366): edits saved on top of it, never touching it (lib/recordingAccess).
+     * `user_id` stays the recording's owner; `made_by` who saved it (the owner or one of their mods).
+     */
+    sessionId: integer('session_id').references((): AnyPgColumn => replaySessions.id, { onDelete: 'set null' }),
+    madeBy: integer('made_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt)],
+  (table) => [index('replay_sequences_user_idx').on(table.userId, table.updatedAt), index('replay_sequences_session_idx').on(table.sessionId)],
 );
 
 /**
@@ -6825,10 +6831,21 @@ export const replaySessions = pgTable(
     activeMs: bigint('active_ms', { mode: 'number' }),
     /** Why it stopped before the plugin's last word: 'logout' | 'cap' | 'idle' (paused). */
     closed: text('closed'),
+    /**
+     * Who else may watch it (drizzle/0366, lib/recordingRules): null private (its owner and their mods),
+     * 'public', 'clan' (members of `clan_id`), 'link' (whoever has `share_code`, 16 unguessable letters).
+     */
+    visibility: text('visibility'),
+    shareCode: text('share_code'),
+    clanId: integer('clan_id').references(() => clans.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part), index('replay_sessions_started_idx').on(t.startedAt)],
+  (t) => [
+    uniqueIndex('replay_sessions_user_key_unique').on(t.userId, t.clientKey, t.part),
+    index('replay_sessions_started_idx').on(t.startedAt),
+    uniqueIndex('replay_sessions_share_code_unique').on(t.shareCode).where(sql`share_code is not null`),
+  ],
 );
 
 /** One chunk of a session: gzipped replay JSON whose first tick carries the whole interface (it plays on its own). */
