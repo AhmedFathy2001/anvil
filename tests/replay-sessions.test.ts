@@ -398,3 +398,11 @@ test('raid mode: the ToA level its own interface shows names the session (Entry,
   assert.equal(sessionMoments([s.moments], NOW).length, 0);
   assert.equal(momentsCurrent(s.moments), true);
 });
+
+test('tape key: under the owner and the plugin’s own session key, one per seq; nothing else gets through', async () => {
+  const { tapeKey } = await import('../src/lib/replaySessionRules.ts');
+  assert.equal(tapeKey(12, 1_800_000_000_000, 3), 'replays/12/1800000000000/3.gz');
+  assert.throws(() => tapeKey(12, 1.5, 3));
+  assert.throws(() => tapeKey(-1, 1, 3));
+  assert.throws(() => tapeKey(12, 1, Number.NaN));
+});

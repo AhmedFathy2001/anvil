@@ -6759,12 +6759,19 @@ export const replaySessionChunks = pgTable(
     toMs: bigint('to_ms', { mode: 'number' }).notNull(),
     ticks: integer('ticks').notNull(),
     bytes: integer('bytes').notNull(),
-    data: bytea('data').notNull(),
+    /** The gzipped tape itself, for chunks from before drizzle/0357 (or kept here when there is no private bucket). */
+    data: bytea('data'),
+    /** Where the tape lives in the private clips bucket (lib/replayTape, drizzle/0357); null: it is in `data`. */
+    dataKey: text('data_key'),
     /** Its marked moments (lib/replaySessionRules chunkMoments): [[epoch ms, kind, label, amount]]. */
     moments: jsonb('moments').notNull().default([]),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.sessionId, t.seq] }), index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs)],
+  (t) => [
+    primaryKey({ columns: [t.sessionId, t.seq] }),
+    index('replay_session_chunks_span_idx').on(t.sessionId, t.fromMs),
+    check('replay_session_chunks_tape_held', sql`${t.data} IS NOT NULL OR ${t.dataKey} IS NOT NULL`),
+  ],
 );
 
 /**

@@ -478,3 +478,14 @@ export function sessionLength(ms: number): string {
   if (m < 60) return `${m} min`;
   return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
 }
+
+/**
+ * Where a chunk's tape lives in the PRIVATE clips bucket (lib/replayTape, drizzle/0357): under the
+ * owner, then the plugin's own name for the session (its start, epoch ms, unique per person), then
+ * its seq. Known before the session row exists, so the upload writes the bucket first and a retry of
+ * the same chunk lands on the same key. Voice and clip videos use their own prefixes (`clips/`, ...).
+ */
+export function tapeKey(userId: number, clientKey: number, seq: number): string {
+  if (![userId, clientKey, seq].every((n) => Number.isSafeInteger(n) && n >= 0)) throw new Error('bad tape key part');
+  return `replays/${userId}/${clientKey}/${seq}.gz`;
+}
