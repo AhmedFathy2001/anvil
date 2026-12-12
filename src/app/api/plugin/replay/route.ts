@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 
 import { resolvePluginMember, verifyPluginTokenUser } from '@/lib/auth';
 import { REPLAY_MAX_BYTES, storeReplay } from '@/lib/clipReplay';
+import { afterReplayStored } from '@/lib/clipRenders';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
 import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
@@ -14,7 +15,8 @@ import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/li
 /**
  * POST /api/plugin/replay: a clip's scene replay (lib/clipReplay), the body its gzipped JSON and the
  * one-use token from the moments reply in X-Replay-Token. 200 { id } stored, 410 token unknown,
- * used or expired, 413 too large, 400 not a replay.
+ * used or expired, 413 too large, 400 not a replay. A stored one queues the clip's replay video
+ * (lib/clipRenders), and posts it to Discord at once when no OBS clip is coming.
  *
  * A session chunk comes the same way (the plugin's "Record session" or "Record raids", every 45 s):
  * its token is "s<start ms>.<seq>.<end>.<raid>" instead (lib/replaySessionRules), never one the site
@@ -41,7 +43,10 @@ export async function POST(request: Request) {
   if (!body) return NextResponse.json({ error: 'Replay too large' }, { status: 413 });
   const character = await resolvePluginCharacter(request);
   const r = await storeReplay(token, auth.userId, character?.accountId ?? null, body);
-  return r.ok ? NextResponse.json({ id: r.clipId, ticks: r.ticks }) : NextResponse.json({ error: r.error }, { status: r.status });
+  if (!r.ok) return NextResponse.json({ error: r.error }, { status: r.status });
+  // Its replay video (lib/clipRenders), and with OBS off its Discord post: in the background.
+  afterReplayStored(r.clipId);
+  return NextResponse.json({ id: r.clipId, ticks: r.ticks });
 }
 
 /** A session chunk: up to 6 a minute per person (one client sends one per 45 s). */

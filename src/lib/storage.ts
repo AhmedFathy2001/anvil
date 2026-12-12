@@ -242,10 +242,12 @@ export async function put(key: string, body: StorageBody, contentType?: string, 
  * `expiresSec` seconds from now, straight from the bucket's endpoint (no CDN copy to outlive it). The
  * Range header isn't signed, so a player can still seek. Ask only after the viewer's check.
  */
-export async function presignedGet(key: string, expiresSec = 600, bucket?: string): Promise<string> {
+export async function presignedGet(key: string, expiresSec = 600, bucket?: string, opts?: { download?: string }): Promise<string> {
   const cfg = s3Config();
   const target = new URL(`${cfg.endpoint}/${bucket ?? cfg.bucket}/${prefixedKey(cfg, key)}`);
   target.searchParams.set('X-Amz-Expires', String(Math.max(1, Math.min(604_800, Math.round(expiresSec)))));
+  // A download link: the store answers with Content-Disposition: attachment under this (filename-safe) name.
+  if (opts?.download) target.searchParams.set('response-content-disposition', `attachment; filename="${opts.download.replace(/[^\w.-]+/g, '_').slice(0, 100)}"`);
   const signed = await cfg.client.sign(target.toString(), { method: 'GET', aws: { signQuery: true } });
   return signed.url;
 }

@@ -6676,6 +6676,12 @@ export const clips = pgTable('clips', {
   videoStoredAt: timestamp('video_stored_at', { withTimezone: true }),
   /** Its video was expired to bring its owner back under their storage; the card and any replay stay. */
   videoExpiredAt: timestamp('video_expired_at', { withTimezone: true }),
+  /**
+   * drizzle/0362. Which video its Discord post carries: 'obs' (the member's own upload) or 'render' (no
+   * OBS clip came in time: the embed posted alone, the replay video attached by an edit, lib/clipRenders).
+   * Null: posted before this existed (an OBS clip), or not posted.
+   */
+  postVia: text('post_via'),
 }, (t) => [
   index('clips_account_save_idx').on(t.accountId, t.saveAt),
   index('clips_user_posted_idx').on(t.userId, t.postedAt),
@@ -6700,6 +6706,51 @@ export const clipReplays = pgTable('clip_replays', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   uploadedAt: timestamp('uploaded_at', { withTimezone: true }),
 });
+
+/**
+ * drizzle/0362. A clip's replay video (lib/clipRenders): an MP4 the render worker draws from the clip's
+ * scene replay, kept in the private clips bucket beside the member's OBS clip. One per clip: the job while
+ * it waits ('queued') or draws ('rendering'), then 'done' with the stored video, or 'failed'.
+ */
+export const clipRenders = pgTable(
+  'clip_renders',
+  {
+    id: serial('id').primaryKey(),
+    clipId: integer('clip_id').notNull().unique().references(() => clips.id, { onDelete: 'cascade' }),
+    /** The clip's owner: whose storage the video counts in. */
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    /** 'queued' | 'rendering' | 'done' | 'failed' (lib/clipRenderRules). */
+    status: text('status').notNull().default('queued'),
+    /** 'moment' (its scene replay came in) | 'request' (its owner asked from the clip board). */
+    reason: text('reason').notNull(),
+    /** Lower first: 0 a Discord post waits on it, 1 the clip board only. */
+    priority: integer('priority').notNull().default(1),
+    /** The stretch of the scene replay drawn, scene ms. */
+    fromMs: integer('from_ms').notNull(),
+    toMs: integer('to_ms').notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    attempts: integer('attempts').notNull().default(0),
+    /** sha256 of the worker's claim for its current attempt: only that attempt may read the tape or hand in a video. */
+    claimHash: text('claim_hash'),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    error: text('error'),
+    /** The stored MP4 and poster (clips/<userId>/<random>.mp4 and .jpg), private bucket. */
+    videoKey: text('video_key'),
+    posterKey: text('poster_key'),
+    /** Video + poster bytes: what counts toward its owner's storage. */
+    videoBytes: bigint('video_bytes', { mode: 'number' }),
+    /** How long the worker took to draw and encode it, ms. */
+    renderMs: integer('render_ms'),
+    /** The clip's Discord message (post_via 'render') got this video by an edit. */
+    attachedAt: timestamp('attached_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('clip_renders_queue_idx').on(t.status, t.priority, t.createdAt), index('clip_renders_user_idx').on(t.userId)],
+);
+export type ClipRender = typeof clipRenders.$inferSelect;
 
 /**
  * A replay studio sequence (lib/studio/sequence, drizzle/0336): someone's stitched run of segments

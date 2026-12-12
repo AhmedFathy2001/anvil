@@ -30,6 +30,7 @@ Jagex hiscores. One call is the whole point.
 | `discord-commands` | the shared bot's global slash-command set — awaited at boot, required after each production deploy, and reconciled daily; also removes old guild-scoped copies that shadow the global set |
 | `billing` | paying clans whose renewal date went by (or was never recorded) — asks Gumroad, and drops to free the ones it no longer runs |
 | `role-sync` | every clan with Discord role sync on: each member's roles, so expired winner and streak roles come off |
+| `clip-renders` | clips whose OBS clip didn't come within the grace (post with the replay video), finished replay videos still to edit into their posts, render jobs to give up |
 
 ## The game cache (`osrs-cache-update.sh`)
 

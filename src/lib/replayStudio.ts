@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 
 import { db } from '@/db';
-import { accounts, clans, clipReplays, clips, replaySequences } from '@/db/schema';
+import { accounts, clans, clipRenders, clipReplays, clips, replaySequences } from '@/db/schema';
 import { publicClipFor } from '@/lib/clipFeed';
 import { parseClipMoments } from '@/lib/clipRules';
 import { parseSequence, type SequenceDraft } from '@/lib/studio/sequence';
@@ -78,18 +78,22 @@ export interface MyReplay {
   title: string;
   createdAt: string;
   ticks: number | null;
+  /** Its replay video (lib/clipRenders): 'done' kept, 'queued' or 'rendering' on its way, 'failed', null none asked for. */
+  video: 'done' | 'queued' | 'rendering' | 'failed' | null;
 }
 
 /** Your own clips that have a scene replay, newest first (what a sequence may draw from). */
 export async function myReplays(userId: number, limit = 60): Promise<MyReplay[]> {
   const rows = await db
-    .select({ id: clips.id, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, ticks: clipReplays.ticks })
+    .select({ id: clips.id, title: clips.title, moments: clips.moments, createdAt: clips.createdAt, ticks: clipReplays.ticks, video: clipRenders.status })
     .from(clipReplays)
     .innerJoin(clips, eq(clips.id, clipReplays.clipId))
+    .leftJoin(clipRenders, eq(clipRenders.clipId, clips.id))
     .where(and(eq(clips.userId, userId), isNotNull(clipReplays.uploadedAt), isNull(clips.removedAt)))
     .orderBy(desc(clips.createdAt))
     .limit(limit);
-  return rows.map((r) => ({ id: r.id, title: clipName(r.title, r.moments, r.createdAt), createdAt: r.createdAt.toISOString(), ticks: r.ticks }));
+  const videoOf = (s: string | null): MyReplay['video'] => (s === 'done' || s === 'queued' || s === 'rendering' || s === 'failed' ? s : null);
+  return rows.map((r) => ({ id: r.id, title: clipName(r.title, r.moments, r.createdAt), createdAt: r.createdAt.toISOString(), ticks: r.ticks, video: videoOf(r.video) }));
 }
 
 /** Which of `ids` are this person's own replays (a sequence may only stitch those). */

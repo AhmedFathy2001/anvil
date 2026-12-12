@@ -261,6 +261,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('clips', 'user_id', 'their OBS clips: where Discord has each one, and the video kept in private storage', ex('clips', 'status', 'moments', 'save_at', 'dest_kind', 'posted_at', 'video_bytes', 'video_stored_at', 'video_expired_at')),
   own('clip_storage_state', 'user_id', 'how full their clip storage is and which warnings they got'),
   e('clips', 'account_id', 'account', 'delete', 'sql', 'the character each clip is of'),
+  own('clip_renders', 'user_id', 'replay videos drawn from their clips’ scene replays (the MP4 and poster in the private clips bucket deleted with them)', ex('clip_replay_videos', 'clip_id', 'status', 'reason', 'video_bytes', 'created_at', 'finished_at')),
   own('user_webhooks', 'user_id', 'their personal Discord webhooks', ex('webhooks', 'label', 'kinds', 'created_at')),
   own('user_youtube_links', 'user_id', 'linked YouTube channel', ex('linked_accounts', 'youtube_title', 'linked_at')),
   own('user_youtube_proofs', 'user_id', 'YouTube membership checks'),
