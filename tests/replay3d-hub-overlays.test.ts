@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { betterNpcHighlight, bnhColours, bnhList, brbAt, hubTimeline, packTilesOn, parseHubSettings, targetTrueTile, tilePacks, vanguards } from '../src/lib/replay3d/overlays/hub.ts';
-import { hiddenGroups, normalizeHide, sanitizeLive, scrubPrivate, withoutGroups } from '../src/lib/replay3d/privacy.ts';
+import { hiddenGroups, normalizeHide, partyOnly, sanitizeLive, scrubPrivate, withoutGroups } from '../src/lib/replay3d/privacy.ts';
 
 const rl = (o: Record<string, string>) => new Map(Object.entries(o));
 const HUB = 'target-true-tile,better-npc-highlight,cox-additions,tile-packs';
@@ -96,7 +96,8 @@ test('interfaces kept from viewers: absent from the served batch, left out when 
   assert.deepEqual(d.w12, [], 'closed for viewers');
   assert.deepEqual(d.w149, [1]);
   assert.deepEqual([d.vb, d.tk], [[4702, 1], 100], 'the varbits and tick the overlays read are kept');
-  assert.ok(Array.isArray(d.pm), 'party members kept: Party status draws only in a party');
+  assert.equal(d.party, true, 'only whether in a party');
+  assert.ok(!('pm' in d) && !served.includes('Bob'), 'no party member reaches a viewer');
   assert.deepEqual(d.wo, [149]);
   assert.deepEqual(d.side, [[149, [1]]]);
   assert.deepEqual(d.wf, [[5, { wo: [149] }]]);
@@ -148,4 +149,19 @@ test('World Hider: a batch without the settings goes by the last seen, and unkno
   assert.equal(scrubPrivate(flip, false).hider, true);
   const out = JSON.stringify(flip);
   assert.ok(out.includes('302') && !out.includes('330'));
+});
+
+test('party members never leave the server: recordings, live and old tapes keep only whether in a party', () => {
+  const members = [['Zezima', 61, 99, 43, 99, 75, 1], ['Lynx Titan', 99, 99, 99, 99, 100, 0]];
+  const frames: unknown[] = [[0, 0, [], [], [], { pm: members }], [600, 0, [], [], [], { pm: [] }], [1200, 0, [], [], [], { orbs: [1] }]];
+  assert.equal(scrubPrivate(frames, false).changed, true);
+  const out = JSON.stringify(frames);
+  for (const leak of ['Zezima', 'Lynx Titan', '"pm"', '61', '43']) assert.ok(!out.includes(leak), leak);
+  assert.deepEqual(frames.map((f) => ((f as unknown[])[5] as Record<string, unknown>).party), [true, false, undefined]);
+  const old: unknown[] = [[0, 0, [], [], [], { pm: members }]];
+  assert.equal(partyOnly(old), true);
+  assert.ok(!JSON.stringify(old).includes('Zezima'));
+  const live: unknown[] = [[0, 0, [], [], [], { pm: members, tk: 1 }]];
+  sanitizeLive(live, new Set(), false);
+  assert.deepEqual((live[0] as unknown[])[5], { party: true, tk: 1 });
 });

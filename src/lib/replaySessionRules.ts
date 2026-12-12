@@ -6,6 +6,7 @@
  * joins any stretch of them back into one replay. No database here: tested in tests/replay-sessions.
  */
 import { BOSSES } from '@/lib/constants';
+import { partyOnly } from '@/lib/replay3d/privacy';
 import type { DeathOptions } from '@/lib/studio/deaths';
 import { replayEvents, type ReplayEventKind } from '@/lib/studio/events';
 import { LOOT_KEEP_MIN, lootShown, type LootOptions } from '@/lib/studio/loot';
@@ -564,6 +565,8 @@ export function assembleWindow(chunks: readonly LooseReplay[], fromMs: number, t
       last = ms;
     }
   }
+  // Kept before party members were turned into a flag (lib/replay3d/privacy partyOnly): never served.
+  partyOnly(frames);
   return frames.length ? { v: 1, frames, looks } : null;
 }
 
