@@ -5,6 +5,7 @@ import { db } from '@/db';
 import { clans, events, teams, eventParticipants, clanRoster, eventSignups, signupFees, eventStartProofs, teamStaff, tiles, completions } from '@/db/schema';
 import { and, eq, inArray, isNull, isNotNull, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { notGoalsEvent } from '@/lib/friendEventsSql';
 
 // The clan a board belongs to, named on every card so a team from another clan is legible as one —
 // and so its link can cross to the right address rather than resolving against the page's prefix.
@@ -149,7 +150,7 @@ export default async function MyTeamsHubPage() {
       .innerJoin(events, eq(eventParticipants.eventId, events.id))
       .innerJoin(hostClan, eq(hostClan.id, events.clanId))
       .leftJoin(teamClan, eq(teamClan.id, teams.clanId))
-      .where(and(inArray(eventParticipants.clanMemberId, memberIds), isNotNull(eventParticipants.teamId), notPractice()));
+      .where(and(inArray(eventParticipants.clanMemberId, memberIds), isNotNull(eventParticipants.teamId), notPractice(), notGoalsEvent(events.clanId)));
     for (const r of playerRows) add(r, 'player');
     myPlayerRows = playerRows;
   }
@@ -174,7 +175,7 @@ export default async function MyTeamsHubPage() {
     .innerJoin(events, eq(teams.eventId, events.id))
     .innerJoin(hostClan, eq(hostClan.id, events.clanId))
     .leftJoin(teamClan, eq(teamClan.id, teams.clanId))
-    .where(eq(teams.captainUserId, user.userId));
+    .where(and(eq(teams.captainUserId, user.userId), notGoalsEvent(events.clanId)));
   for (const r of captainRows) add(r, 'captain');
 
   // Teams this user was given a staff seat on — typically a moderator from the other clan in a
@@ -200,7 +201,7 @@ export default async function MyTeamsHubPage() {
     .innerJoin(events, eq(teams.eventId, events.id))
     .innerJoin(hostClan, eq(hostClan.id, events.clanId))
     .leftJoin(teamClan, eq(teamClan.id, teams.clanId))
-    .where(eq(teamStaff.userId, user.userId));
+    .where(and(eq(teamStaff.userId, user.userId), notGoalsEvent(events.clanId)));
   for (const r of staffRows) add(r, 'staff');
 
   const now = new Date().toISOString();

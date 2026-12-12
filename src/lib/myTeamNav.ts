@@ -1,4 +1,5 @@
 import { notPractice } from '@/lib/practiceScope';
+import { notGoalsEvent } from '@/lib/friendEventsSql';
 import { db } from '@/db';
 import { seatsOwnedByAnywhere } from '@/lib/roster';
 import { clanRoster, eventSignups, events, eventParticipants, teams, teamStaff } from '@/db/schema';
@@ -39,7 +40,8 @@ export async function countLiveTeamInvolvements(
     onlyClanId != null ? eq(events.clanId, onlyClanId) : undefined,
   );
   // Never a practice board (lib/practice): it has its own page, reached from the clan's Events.
-  const notForceEnded = and(isNull(events.forceEndedAt), notPractice())!;
+  // Nor a goals board (lib/goalBoards): its one-player team is how it tracks, not a team you are on.
+  const notForceEnded = and(isNull(events.forceEndedAt), notPractice(), notGoalsEvent(events.clanId))!;
 
   const [captainRows, staffRows, playerRows, signupRows] = await Promise.all([
     // clan-scope: global -- this nav count follows the signed-in person across every clan by design.
