@@ -328,11 +328,13 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // other players' chat feed (deduped against Anvil's above), and nothing else (docs/PLUGIN_WIRE.md).
   const credits = opts.client === 'anvil';
   // A killer the plugin only inferred from the fight is kept when it's a boss, else dropped (lib/deathSource).
-  for (const raw of pushed) if (raw && typeof raw === 'object') settleDeathSource(raw as Record<string, unknown>);
+  for (const raw of read.pushed) if (raw && typeof raw === 'object') settleDeathSource(raw as Record<string, unknown>);
 
   // Head-to-head drop races (lib/h2h) read every drop and live log unlock first, seat or no seat:
   // a race is the character's, not a clan's. Never scoring anything else.
-  if (!mode && credits) await recordH2hDrops(character.accountId, h2hDropsFrom(pushed as unknown[], Date.now())).catch(() => 0);
+  // Credit reads every report Anvil sent, the ones Reel claimed first included: the dedupe is the fan-out's
+  // (feed, clips), never credit's, so a Reel report can't take an Anvil report's credit away.
+  if (!mode && credits) await recordH2hDrops(character.accountId, h2hDropsFrom(read.pushed as unknown[], Date.now())).catch(() => 0);
 
   // Other players' in-game chat reads every report first (lib/chatFeed) — the board, the clan and the
   // competition rules below decide only what is STORED. Off the request's path: nobody waits on it.
@@ -343,7 +345,9 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
     void feedFrom(character, fills.size ? pushed.map((r, i) => (fills.has(i) ? { ...(r as object), ...fills.get(i) } : r)) : (pushed as unknown[]));
   }
   const now = Date.now();
-  const { observations, sent } = observationsOf(pushed, now, fallen);
+  // `observations`: every report, for credit (Anvil only). `fan`: less the duplicates, for clips.
+  const { observations, sent } = observationsOf(read.pushed, now, fallen);
+  const fan = dupAt.size ? observationsOf(pushed, now, fallen) : { observations, sent };
   // A death breaks the player's kills-in-a-row streaks on a running board (lib/deathlessStreak), seat
   // or no seat. Main game only. Never fails the push.
   if (!mode && credits && observations.some((o) => o.kind === 'death')) {
@@ -354,11 +358,11 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // No seat anywhere: nothing is stored, but the player's own clips still are, judged by the site's
   // defaults and posted only to their own webhooks (no clan). Main game only.
   if (!member) {
-    if (!mode && observations.some((o) => o.kind === 'pet')) {
-      const fills = unnamedPetFills(observations.map((o) => ({ ...o, at: Date.parse(o.occurredAt) })));
-      for (const [i, fill] of fills) Object.assign(observations[i], fill);
+    if (!mode && fan.observations.some((o) => o.kind === 'pet')) {
+      const fills = unnamedPetFills(fan.observations.map((o) => ({ ...o, at: Date.parse(o.occurredAt) })));
+      for (const [i, fill] of fills) Object.assign(fan.observations[i], fill);
     }
-    const clipped = mode ? NO_CLIPS : await clipReply({ who: character, clanId: null, scope: DEFAULT_CLAN_SCOPE, observations, sent, kills, now });
+    const clipped = mode ? NO_CLIPS : await clipReply({ who: character, clanId: null, scope: DEFAULT_CLAN_SCOPE, observations: fan.observations, sent: fan.sent, kills, now });
     if (opts.client === 'anvil') await offerClipsToReel(character.accountId, clipped);
     return NextResponse.json({ ok: true, stored: 0, matched: 0, scoped: false, duplicates, ...clipped });
   }
@@ -373,7 +377,7 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // Anvil Reel: the clips only, judged by the clan's clip rules (its clips channel), nothing stored or credited.
   if (!credits) {
     const scopeOnly = await activeScopesFor(member.clanMemberId, clan.id, new Date(now), await pluginParticipantScope(member, { lab: false, practice: false }));
-    const clipped = mode ? NO_CLIPS : await clipReply({ who: member, clanId: clan.id, scope: scopeOnly.clan ?? DEFAULT_CLAN_SCOPE, observations, sent, kills, now });
+    const clipped = mode ? NO_CLIPS : await clipReply({ who: member, clanId: clan.id, scope: scopeOnly.clan ?? DEFAULT_CLAN_SCOPE, observations: fan.observations, sent: fan.sent, kills, now });
     return NextResponse.json({ ok: true, stored: 0, matched: 0, scoped: false, duplicates, ...clipped });
   }
   // Item hunts (lib/itemHuntDb) read every drop, log line and pet first: a hunt counts its own
@@ -427,7 +431,7 @@ export async function ingestMoments(request: Request, opts: IngestOpts): Promise
   // ticked kind clips whatever the clan's floors and an idle clan still clips. Main game only.
   const clipped = mode
     ? NO_CLIPS
-    : await clipReply({ who: member, clanId: clan.id, scope: found.clan ?? DEFAULT_CLAN_SCOPE, observations, sent, kills, boards: clipBoardsOf(inserted, sent), now });
+    : await clipReply({ who: member, clanId: clan.id, scope: found.clan ?? DEFAULT_CLAN_SCOPE, observations: fan.observations, sent: fan.sent, kills, boards: clipBoardsOf(inserted, sent), now });
   if (opts.client === 'anvil') await offerClipsToReel(member.accountId, clipped);
   return NextResponse.json({ ok: true, ...result, scoped: !idle, duplicates, ...huntProofs, ...clipped });
 }

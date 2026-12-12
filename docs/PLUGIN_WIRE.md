@@ -635,7 +635,9 @@ plugin reports it first. A retry of the same key is never a duplicate.
 streak, tile, clan-seat moment, panel row or stream highlight comes from a Reel token. A Reel event
 can only order clips (the OBS save and the render queue), add moments to the player's own replay
 session, and reach other players' chat feed, deduped against Anvil's report of the same occurrence.
-Credit stays with the Anvil plugin's reports (`credits` in `src/lib/momentsIngest.ts`). Discord posts
+Credit stays with the Anvil plugin's reports (`credits` in `src/lib/momentsIngest.ts`), every one of
+them: the cross-plugin dedupe drops only the fan-out (chat feed, clips), so an Anvil report Reel beat
+to it still credits. Discord posts
 from events are not wired yet.
 
 **Clip orders over the push socket.** Reel opens `/api/plugin/push/ws` with

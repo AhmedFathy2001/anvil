@@ -440,3 +440,64 @@ test('Anvil Reel: its drop event credits no race, but still gets its clip; the s
   assert.equal((await row(id)).status, 'finished', 'the Anvil plugin still credits it');
   await new Promise((r) => setTimeout(r, 300));
 });
+
+test('Reel reports a drop first, Anvil the same drop second: Anvil still credits it, and the feed and clips happen once', async () => {
+  const a = await person('FirstA');
+  const b = await person('FirstB');
+  const { CLIP_DEFAULTS } = await import('../src/lib/clipRules.ts');
+  const { mintDeviceToken } = await import('../src/lib/auth.ts');
+  await db
+    .update(s.users)
+    .set({ pluginTokenHash: tokenHash(`tok-${b.rsn}`), notifyPrefs: JSON.stringify({ clips: { ...CLIP_DEFAULTS, on: true, obs: false } }) })
+    .where(eq(s.users.id, b.userId));
+  await db.update(s.accounts).set({ claimedAt: '2026-01-01 00:00:00' }).where(eq(s.accounts.id, b.accountId));
+  const reel = await mintDeviceToken(b.userId, 'reel');
+  const made = await create(a, b, 'drop', new Date());
+  const id = made.ok ? made.id : 0;
+  assert.ok((await H.respondToChallenge({ id, playerId: b.playerId, accept: true, now: new Date() })).ok);
+
+  const t = Date.now() + 1000;
+  const drop = (key: string, ms: number) => ({ kind: 'drop', itemId: 11920, itemName: 'Dragon pickaxe', quantity: 1, valueGp: 0, key, at: new Date(ms).toISOString() });
+  const pet = (key: string, ms: number) => ({ kind: 'pet', itemName: 'Pet snakeling', npc: 'Zulrah', source: 'Zulrah', key, at: new Date(ms).toISOString() });
+  type Reply = { clips: { key?: string }[]; replays: { key?: string }[]; duplicates: string[] };
+  const keysOf = (r: Reply) => [...r.clips, ...r.replays].map((c) => c.key);
+
+  // 1. Reel first.
+  const { POST: event } = await import('../src/app/api/plugin/event/route.ts');
+  const first = await event(
+    new Request('https://anvilosrs.com/api/plugin/event', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${reel}`, 'X-RSN': b.rsn, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ events: [drop('reel-drop', t), pet('reel-pet', t)] }),
+    }),
+  );
+  assert.equal(first.status, 200);
+  const r1 = (await first.json()) as Reply;
+  assert.deepEqual(r1.duplicates, []);
+  assert.ok(keysOf(r1).some((k) => k === 'reel-drop' || k === 'reel-pet'), 'Reel got the clips');
+  assert.equal((await row(id)).status, 'active', 'Reel credits nothing');
+
+  // 2. Anvil, the same drop and pet a few seconds later.
+  const { POST: moments } = await import('../src/app/api/plugin/moments/route.ts');
+  const second = await moments(
+    new Request('https://anvilosrs.com/api/plugin/moments', {
+      method: 'POST',
+      headers: { Authorization: `Bearer tok-${b.rsn}`, 'X-RSN': b.rsn, 'X-Anvil-Plugin-Version': '1.14.0', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ moments: [drop('anvil-drop', t + 4000), pet('anvil-pet', t + 4000)] }),
+    }),
+  );
+  assert.equal(second.status, 200);
+  const r2 = (await second.json()) as Reply;
+  assert.deepEqual([...r2.duplicates].sort(), ['anvil-drop', 'anvil-pet'], 'both seen as what Reel already reported');
+  // Credit: Anvil's report settles the race though Reel's claim came first.
+  const done = await row(id);
+  assert.equal(done.status, 'finished', "a Reel claim never takes an Anvil report's credit");
+  assert.equal(done.result, 'opponent');
+  // Fan-out once: no second clip, and one chat-feed line for the pet (Reel's).
+  assert.ok(!keysOf(r2).some((k) => k === 'anvil-drop' || k === 'anvil-pet'), 'no second clip');
+  await new Promise((r) => setTimeout(r, 400));
+  const feed = (await db.select().from(s.feedItems).where(eq(s.feedItems.accountId, b.accountId))).map((f) => f.dedupKey);
+  assert.equal(feed.filter((k) => k.includes('pet')).length, 1, `one pet line in the feed: ${feed.join(', ')}`);
+  assert.ok(!feed.some((k) => k.includes('anvil-')), 'nothing of the duplicate in the feed');
+  // Discord: neither route posts (Anvil posts through /api/plugin/notify, Reel never does), so nothing here can post twice.
+});
