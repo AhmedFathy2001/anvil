@@ -517,7 +517,9 @@ export class ReplayRenderer {
     const h = Math.max(1, this.size.y);
     if (!this.msaa || this.msaa.rt.samples !== samples) {
       this.dropMsaa();
-      const rt = new THREE.WebGLRenderTarget(w, h, { samples, depthBuffer: true, stencilBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+      // With a stencil, as the canvas has: floor decorations stay under actors and scenery keeps its
+      // paint order with them by stencil marks (materials.ts), which a target without one would drop.
+      const rt = new THREE.WebGLRenderTarget(w, h, { samples, depthBuffer: true, stencilBuffer: true, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
       const mat = new THREE.ShaderMaterial({
         uniforms: { map: { value: rt.texture } },
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
