@@ -146,3 +146,11 @@ test('suspensions: periods end when they say; until lifted never ends; a reason 
   assert.equal(readStaffReason(' slurs  on stream '), 'slurs on stream');
   assert.equal(readStaffReason('x'.repeat(301)), null);
 });
+
+test('End live on the push wire: Reel hears {"t":"endLive","by"} for the stream’s character only', async () => {
+  const { parseReel, reelEndNotice } = await import('../src/lib/push/reelWire.ts');
+  const n = reelEndNotice(42, 'staff')!;
+  assert.deepEqual(parseReel(n), { accountId: 42, m: { t: 'endLive', by: 'staff' } });
+  assert.equal(reelEndNotice(1.5, 'streamer'), null);
+  assert.equal(parseReel(JSON.stringify({ k: 'reel', a: 42, m: { t: 'nope' } })), null);
+});
