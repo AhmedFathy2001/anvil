@@ -204,7 +204,7 @@ export type FilterResult = { outcome: 'pass' } | { outcome: 'block' } | { outcom
 /** MessageFilter.apply: a filtered name censors or removes the whole line; words are starred, or censor or remove it. */
 export function applyFilter(f: WordFilter, sender: string | null, message: string): FilterResult {
   if (!filterActive(f)) return { outcome: 'pass' };
-  if (sender && f.names.some((r) => r.test(subject(standardize(sender))))) {
+  if (sender && f.names.some((r) => r.test(subject(standardize(sender), r)))) {
     if (f.type === 'REMOVE_MESSAGE') return { outcome: 'block' };
     return { outcome: 'censored', text: f.type === 'CENSOR_MESSAGE' ? CENSORED_MESSAGE : '*'.repeat(message.length) };
   }
@@ -212,20 +212,23 @@ export function applyFilter(f: WordFilter, sender: string | null, message: strin
   let censored = false;
   for (const r of f.words) {
     const g = new RegExp(r.source, r.flags.includes('g') ? r.flags : r.flags + 'g');
+    // Run only on as much text as the pattern is allowed (safeRegex); the rest is kept as it is.
+    const head = subject(plain, r);
+    const rest = plain.slice(head.length);
     let out = '';
     let idx = 0;
-    for (let m = g.exec(plain); m; m = g.exec(plain)) {
+    for (let m = g.exec(head); m; m = g.exec(head)) {
       if (m[0].length === 0) {
         g.lastIndex++;
         continue;
       }
       if (f.type === 'CENSOR_MESSAGE') return { outcome: 'censored', text: CENSORED_MESSAGE };
       if (f.type === 'REMOVE_MESSAGE') return { outcome: 'block' };
-      out += plain.slice(idx, m.index) + '*'.repeat(m[0].length);
+      out += head.slice(idx, m.index) + '*'.repeat(m[0].length);
       idx = m.index + m[0].length;
       censored = true;
     }
-    plain = out + plain.slice(idx);
+    plain = out + head.slice(idx) + rest;
   }
   return censored ? { outcome: 'censored', text: plain } : { outcome: 'pass' };
 }
@@ -233,8 +236,8 @@ export function applyFilter(f: WordFilter, sender: string | null, message: strin
 /** MessageFilter.matches: the watch list's test (a name, or any word or regex). */
 export function filterMatches(f: WordFilter, sender: string | null, message: string): boolean {
   if (!filterActive(f)) return false;
-  if (sender && f.names.some((r) => r.test(subject(standardize(sender))))) return true;
-  return f.words.some((r) => r.test(subject(message)));
+  if (sender && f.names.some((r) => r.test(subject(standardize(sender), r)))) return true;
+  return f.words.some((r) => r.test(subject(message, r)));
 }
 
 const FONTS = { SMALL: 494, REGULAR: 495, BOLD: 496 } as const;
@@ -534,7 +537,7 @@ export function ingest(lines: readonly FadeLine[], c: TapeChat, now: number, s: 
   const player = PLAYER_AUTHORED.has(type);
   const plainAll = displayText(message, !player);
   const lower = plainAll.toLowerCase();
-  if (s.ignoredFragments.some((f) => lower.includes(f)) || s.ignoredRegex.some((r) => r.test(subject(lower)))) return lines;
+  if (s.ignoredFragments.some((f) => lower.includes(f)) || s.ignoredRegex.some((r) => r.test(subject(lower, r)))) return lines;
   const senderIn = name ? name : null;
   const watched = filterActive(s.watch) && filterMatches(s.watch, senderIn, plainAll);
   if (s.allowOnlyMatching && filterActive(s.watch) && !watched) return lines;

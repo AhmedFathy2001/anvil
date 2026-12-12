@@ -2,9 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import '../src/lib/replay3d/overlays/catalog.ts';
-import { MAX_PATTERNS, regexShapeSafe, safeRegex, safeRegexLines, subject } from '../src/lib/replay3d/overlays/hubx/safeRegex.ts';
+import { MAX_PATTERNS, regexShapeSafe, safeRegex, safeRegexLines, subject, subjectLimit } from '../src/lib/replay3d/overlays/hubx/safeRegex.ts';
 import { wholeMatch } from '../src/lib/replay3d/overlays/hubx/reminderTape.ts';
-import { chatFadeSettings, filterMatches } from '../src/lib/replay3d/overlays/hubx/chatFade.ts';
+import { applyFilter, chatFadeSettings, filterMatches } from '../src/lib/replay3d/overlays/hubx/chatFade.ts';
 
 const EVIL = ['(a+)+$', '(a*)*b', '(a|aa)+$', '(a|a?)+$', '(.*a){12}', '(\\w+\\s?)+$', '^(([a-z])+.)+[A-Z]([a-z])+$', '(x+x+)+y', '(a+){2,}', '(?:a+)+$', '(?<n>a+)+$', '(a)\\1', '\\w*\\w*\\w*\\w*$', 'a+*'];
 
@@ -37,13 +37,37 @@ test('hostile config finishes fast in Chat Fade and the reminders', () => {
   assert.ok(performance.now() - t0 < 500, `took ${performance.now() - t0} ms`);
 });
 
-test('large bounded repeats count against the budget', () => {
-  const chain = Array.from({ length: 8 }, () => '\\w{1,10000}\\s?').join('') + '!';
-  assert.equal(safeRegex(chain), null, 'chain of large bounded repeats');
-  assert.equal(safeRegex('a{1,11}b{1,11}c{1,11}d{1,11}'), null, 'four over ten');
-  assert.ok(safeRegex('a{1,10}b{1,10}c{1,10}d{1,10}'), 'small bounded repeats are fine');
-  assert.equal(safeRegex('a?b?c?d?e?f?g?h?i?'), null, 'more than 8 quantifiers');
+test('at most 3 variable-width quantifiers, bounded or not', () => {
+  const chain = (n: number) => Array.from({ length: n }, () => '\\w{1,9}\\s?').join('') + '!';
+  assert.equal(safeRegex(chain(3)), null, '\\w{1,9}\\s? x3: six variable quantifiers');
+  assert.equal(safeRegex(Array.from({ length: 8 }, () => '\\w{1,10000}\\s?').join('')), null);
+  assert.equal(safeRegex('a?b?c?d?'), null, 'four');
+  assert.ok(safeRegex('a?b?c?'), 'three');
+  assert.ok(safeRegex('a{3}b{2}c{4}d{5}e*'), 'fixed counts are not variable');
+  assert.equal(subjectLimit('\\w*\\w*\\w*!'), 80);
+  assert.equal(subjectLimit('\\w*\\w*!'), 250);
+  assert.equal(subjectLimit('\\w*!'), 500);
   const t0 = performance.now();
-  assert.equal(wholeMatch(chain)('a'.repeat(500)), false);
-  assert.ok(performance.now() - t0 < 100);
+  assert.equal(wholeMatch(chain(3))('a'.repeat(500)), false);
+  assert.ok(performance.now() - t0 < 50);
+});
+
+test('the worst allowed shapes finish in under 50 ms on the 500-character attack string', () => {
+  const attack = 'a'.repeat(500);
+  for (const p of ['\\w*\\w*\\w*!', '.*.*.*!', '[a-z]+[a-z]+[a-z]+!', '\\w*\\w*!', '.*.*!']) {
+    const s = chatFadeSettings(new Map([['chatfade.ignoredRegex', p], ['chatfade.filteredRegex', p]]));
+    assert.equal(s.ignoredRegex.length, 1, p);
+    const runs: [string, () => unknown][] = [
+      ['ignored', () => s.ignoredRegex[0].test(subject(attack, s.ignoredRegex[0]))],
+      ['watch', () => filterMatches(s.filter, attack, attack)],
+      ['censor', () => applyFilter(s.filter, null, attack)],
+      ['reminder', () => wholeMatch(p)(attack)],
+    ];
+    for (const [name, run] of runs) {
+      const t0 = performance.now();
+      run();
+      const ms = performance.now() - t0;
+      assert.ok(ms < 50, `${p} (${name}) took ${ms.toFixed(1)} ms`);
+    }
+  }
 });

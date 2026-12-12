@@ -9,7 +9,7 @@
  * recording player's animation, spot animations and overhead text, the levels and xp gains, the
  * inventory and equipment, the spellbook and the hitpoints orb.
  */
-import { regexShapeSafe, subject } from './safeRegex';
+import { subjectLimit } from './safeRegex';
 import type { Argb } from '../parse';
 import { drawPanel, measureWith, panelLayout } from './draw';
 import type { HubxPanel, HubxScene, TapeFrame } from './types';
@@ -82,11 +82,12 @@ export function wholeMatch(pattern: string): (s: string) => boolean {
   if (m) return m;
   m = () => false;
   // The streamer's pattern runs in every viewer's browser: refused when it could hang (safeRegex), and
-  // run on at most MAX_SUBJECT_LENGTH characters.
-  if (pattern && regexShapeSafe(pattern)) {
+  // run on at most as much text as its shape allows.
+  const limit = pattern ? subjectLimit(pattern) : 0;
+  if (limit > 0) {
     try {
       const re = new RegExp(`^(?:${pattern})$`, 's');
-      m = (s) => s !== '' && re.test(subject(s));
+      m = (s) => s !== '' && re.test(s.length > limit ? s.slice(0, limit) : s);
     } catch {
       // Not a pattern JavaScript reads: as one that didn't compile.
     }
