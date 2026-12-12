@@ -7,6 +7,8 @@
 //     the same orders a moments reply carries: save OBS's buffer at saveAt and upload under token (null:
 //     keep it in the OBS folder), and send the scene replay of the `back` ms up to saveAt
 //   {"t":"me"} the person's settings moved: read GET /api/reel/config again
+//   {"t":"liveChat","lines":[[name,text,at]]} a viewer's line in the streamer's live chat, for Reel to show
+//     in the game's chat box (on this computer only, never recorded); `at` epoch ms
 
 /** NOTIFY payloads cap at 8000 bytes; a push's orders are a few hundred. Past this they're dropped. */
 export const REEL_NOTICE_MAX = 7_500;
@@ -23,12 +25,23 @@ export function reelNotice(accountId: number, orders: Orders): string | null {
   return text.length <= REEL_NOTICE_MAX ? text : null;
 }
 
+/** A live chat line's body as sent to Reel: one line, no markup, at most this long. */
+export const REEL_CHAT_MAX = 80;
+
+/** The NOTIFY payload for a viewer's live chat line, to the streamer's Reel; null when there is nothing to say. */
+export function reelChatNotice(accountId: number, name: string, text: string, at: number): string | null {
+  const body = text.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, REEL_CHAT_MAX);
+  const who = name.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim().slice(0, 32);
+  if (!Number.isInteger(accountId) || !body || !who) return null;
+  return JSON.stringify({ k: 'reel', a: accountId, m: { t: 'liveChat', lines: [[who, body, at]] } });
+}
+
 /** {"k":"reel","a":accountId,"m":{...}} → who and what, or null. */
 export function parseReel(payload: string): { accountId: number; m: Record<string, unknown> } | null {
   if (!payload.startsWith('{"k":"reel"')) return null;
   try {
     const p = JSON.parse(payload);
-    if (p?.k !== 'reel' || !Number.isInteger(p.a) || !p.m || typeof p.m !== 'object' || p.m.t !== 'clips') return null;
+    if (p?.k !== 'reel' || !Number.isInteger(p.a) || !p.m || typeof p.m !== 'object' || (p.m.t !== 'clips' && p.m.t !== 'liveChat')) return null;
     return { accountId: p.a, m: p.m };
   } catch {
     return null;

@@ -14,7 +14,7 @@ import { claimSubject, judgeClaim, SAME_OCCURRENCE_MS, type ClaimRow } from '../
 import { clipOnlyMoments, eventAsMoment, fmtTime, readEvents, MAX_EVENTS } from '../src/lib/pluginEventRules.ts';
 import { reelConfig } from '../src/lib/reelConfig.ts';
 import { CLIP_DEFAULTS, planClips } from '../src/lib/clipRules.ts';
-import { parseReel, reelNotice } from '../src/lib/push/reelWire.ts';
+import { REEL_CHAT_MAX, parseReel, reelChatNotice, reelNotice } from '../src/lib/push/reelWire.ts';
 import { signTicket, ticketKey, verifyTicket } from '../src/lib/push/ticket.ts';
 import { ViewHub } from '../src/lib/push/hub.ts';
 
@@ -232,4 +232,33 @@ test('in the ingest, every credit path is the Anvil plugin\'s only', () => {
     const i = src.indexOf(call, src.indexOf('export async function ingestMoments'));
     assert.ok(i > reelReturn, `${call} is reached by a Reel event`);
   }
+});
+
+test('a viewer’s live chat line reaches only the streamer’s Reel, one plain line, capped', () => {
+  const n = reelChatNotice(42, '<col=ff0000>Zezima</col>', '<img=1>hello <b>there</b>\n' + 'x'.repeat(200), 1_000);
+  const parsed = parseReel(n!);
+  assert.ok(parsed);
+  assert.equal(parsed.m.t, 'liveChat');
+  const [[who, body, at]] = parsed.m.lines as [string, string, number][];
+  assert.equal(who, 'Zezima');
+  assert.ok(!/[<>]/.test(body) && !body.includes('\n'));
+  assert.ok(body.startsWith('hello there x'));
+  assert.equal(body.length, REEL_CHAT_MAX);
+  assert.equal(at, 1_000);
+  assert.equal(reelChatNotice(42, 'A', '<b></b>  ', 1), null, 'nothing left to say');
+  const hub = new ViewHub({ fetchView: async () => null, later: () => () => {} });
+  const got: string[] = [], other: string[] = [];
+  hub.add({ scope: { userId: 7, eventIds: [], teamId: null, reel: 42 }, send: (m: string) => got.push(m) } as never);
+  hub.add({ scope: { userId: 8, eventIds: [], teamId: null, reel: 43 }, send: (m: string) => other.push(m) } as never);
+  assert.equal(hub.deliverReel(parsed.accountId, parsed.m), 1);
+  assert.equal(JSON.parse(got[0]).t, 'liveChat');
+  assert.equal(other.length, 0);
+});
+
+test('a live chat line goes to Reel only once posted and kept, never the streamer’s own, never a banned account’s', () => {
+  const src = readFileSync('src/lib/streamChat.ts', 'utf8');
+  const send = src.slice(src.indexOf('export async function sendLine'), src.indexOf('async function modCheck'));
+  const push = send.indexOf('offerChatToReel(');
+  assert.ok(push > send.indexOf('blockOf(') && push > send.indexOf('checkBody(') && push > send.indexOf('insert(replayStreamChat)'));
+  assert.match(send, /if \(!owner && !u\?\.banned\) await offerChatToReel\(/);
 });
