@@ -11,6 +11,7 @@ import { motionTracks, othersTracks } from './gameView';
 import { INSTANCE_TILES, instanceOverlaps, instancesByTick, TOO_MANY_INSTANCES, type InstanceTemplate } from './instance';
 import { ByteBuffer } from './rs/io/ByteBuffer';
 import { recordedLocSeqs } from './locAnims';
+import { gpuSettingsOf } from './overlays/parse';
 
 /** A world area: a tile and how many tiles around it to draw. */
 export interface WorldArea {
@@ -38,7 +39,10 @@ export const MAP_SQUARE = 64;
  * The rectangle drawn for an area, with a small border so tiles at the edge still get their
  * neighbours' heights and blending (SceneBuilder blends 5 tiles out).
  */
-export function sceneBoundsFor(area: WorldArea, border = 6): SceneBounds {
+/** Tiles sceneBoundsFor adds round an area. */
+export const AREA_BORDER = 6;
+
+export function sceneBoundsFor(area: WorldArea, border = AREA_BORDER): SceneBounds {
   if (area.bounds) return { ...area.bounds };
   const r = Math.max(1, Math.ceil(area.radius)) + border;
   return { baseX: Math.floor(area.x) - r, baseY: Math.floor(area.y) - r, sizeX: r * 2 + 1, sizeY: r * 2 + 1 };
@@ -431,6 +435,31 @@ export function instanceArea(t: InstanceTemplate, area: Pick<WorldArea, 'plane'>
  */
 export const SCENE_AREAS_MAX = 64;
 
+/** Half the client's scene: it loads 104 x 104 tiles round the player. */
+export const CLIENT_SCENE_HALF = 52;
+/** The client's own draw distance (tiles), without the GPU plugin. */
+export const CLIENT_DRAW_TILES = 25;
+/** The furthest round the player an open-world map is built for a long draw distance (a 184-tile scene). */
+export const MAX_VIEW_REACH = CLIENT_SCENE_HALF + 5 * 8;
+
+/**
+ * Per tick, how far from the player the client showed ground (tiles): its own 25 without the GPU
+ * plugin; with it, the plugin's draw distance, as far as the scene it loaded reaches (104 tiles, plus
+ * the plugin's "Extended map loading" chunks on each side). From the recorded RuneLite settings (`rl`),
+ * held between the ticks that carry them. Pure.
+ */
+export function viewReachByTick(frames: readonly (readonly unknown[])[]): number[] {
+  let reach = CLIENT_DRAW_TILES;
+  return frames.map((f) => {
+    const ui = f[5];
+    if (ui && typeof ui === 'object' && !Array.isArray(ui) && 'rl' in ui) {
+      const gpu = gpuSettingsOf((ui as { rl?: unknown }).rl);
+      reach = gpu ? Math.min(MAX_VIEW_REACH, gpu.drawDistance, CLIENT_SCENE_HALF + gpu.expandedChunks * 8) : CLIENT_DRAW_TILES;
+    }
+    return reach;
+  });
+}
+
 /** One place a replay's map is built for: what to fetch for it, its rectangle and the instance per tick there. */
 export interface SceneArea {
   needs: SceneNeeds;
@@ -458,6 +487,7 @@ export function sceneAreas(
 ): { areas: SceneArea[]; byTick: number[]; capped: number } {
   const jump = (opts.maxRadius ?? 40) * 2;
   const standing = instancesByTick(frames);
+  const reach = viewReachByTick(frames);
   let capped = 0;
   // Runs of ticks without a jump or a new instance (ticks without the player join the run they are in).
   const runs: { from: number; to: number }[] = [];
@@ -495,6 +525,13 @@ export function sceneAreas(
     const t = standing[r.from];
     const own = t && instanceOverlaps(t, sceneBoundsFor(needs.area)) ? t : null;
     if (own) needs.area = instanceArea(own, needs.area);
+    else {
+      // In the open world, as far as the client drew round the player (a long GPU draw distance shows
+      // ground to the horizon): the built square reaches that far from its centre.
+      let far = 0;
+      for (let i = r.from; i < r.to; i++) far = Math.max(far, reach[i]);
+      needs.area.radius = Math.max(needs.area.radius, far - AREA_BORDER);
+    }
     const bounds = sceneBoundsFor(needs.area);
     const [cx, cy] = centre(bounds);
     let at = own

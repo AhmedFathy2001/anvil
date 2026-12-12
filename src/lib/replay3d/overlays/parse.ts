@@ -329,6 +329,11 @@ export interface GpuSettings {
   smoothBanding: boolean;
   brightTextures: boolean;
   colourBlind: string;
+  /**
+   * Chunks (8 tiles) the client loads past its usual 104-tile scene on each side ("Extended map loading"),
+   * so a long draw distance has ground to draw out to the horizon.
+   */
+  expandedChunks: number;
 }
 
 export const NO_PLUGINS: PluginSettings = {
@@ -369,7 +374,13 @@ function gpuSettings(m: Map<string, string>): GpuSettings | null {
     smoothBanding: bool(g('smoothBanding'), true),
     brightTextures: bool(g('brightTextures'), false),
     colourBlind: word(g('colorBlindMode'), 'NONE'),
+    expandedChunks: Math.trunc(num(g('expandedMapLoadingChunks'), 3, 0, 5)),
   };
+}
+
+/** The GPU plugin's settings from one `rl` value alone (null: the plugin off, or none recorded). */
+export function gpuSettingsOf(v: unknown): GpuSettings | null {
+  return gpuSettings(settingsMap(v));
 }
 
 /** Enough for every plugin's settings plus a few thousand item tags. */
