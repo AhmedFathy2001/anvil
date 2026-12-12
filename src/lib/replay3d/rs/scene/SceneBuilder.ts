@@ -48,8 +48,8 @@ export class SceneBuilder {
     centerLocHeightWithSize: boolean;
     /**
      * The instance being drawn, if any: where its scene starts (world tiles) and which of its 13 x 13
-     * chunks a plane leaves empty. The client fills each empty chunk as it fills a square with no file
-     * (loadEmptyTerrain), after the copied ones, so the floor at its edges meets its neighbours.
+     * chunks a plane leaves empty. The client fills each empty chunk (loadEmptyInstanceChunk), after the
+     * copied ones, so the floor at its edges meets its neighbours.
      */
     instanceChunks: { baseX: number; baseY: number; empty(level: number, cx: number, cy: number): boolean } | null = null;
     /**
@@ -170,7 +170,7 @@ export class SceneBuilder {
                         if (!inst.empty(level, cx, cy)) {
                             continue;
                         }
-                        this.loadEmptyTerrain(scene, level, inst.baseX + cx * 8 - baseX, inst.baseY + cy * 8 - baseY, 8, 8);
+                        this.loadEmptyInstanceChunk(scene, level, inst.baseX + cx * 8 - baseX, inst.baseY + cy * 8 - baseY);
                     }
                 }
             }
@@ -198,6 +198,24 @@ export class SceneBuilder {
         }
 
         return scene;
+    }
+
+    /**
+     * An instance chunk no template fills, as the client fills one: its heights 0 on its own plane (not a
+     * level above the plane below, as for a map square with no file), its first column and row taken from
+     * the chunk before so its edge meets the neighbour. A raid room copied onto plane 3 with nothing
+     * under it (Sotetseg's maze) sits on that 0, not three levels up from the ground.
+     */
+    loadEmptyInstanceChunk(scene: Scene, level: number, x: number, y: number): void {
+        const h = scene.tileHeights[level];
+        const inside = (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < scene.sizeX && ty < scene.sizeY;
+        for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (inside(x + i, y + j)) h[x + i][y + j] = 0;
+        if (x > 0) for (let j = 1; j < 8; j++) if (inside(x, y + j)) h[x][y + j] = h[x - 1][y + j];
+        if (y > 0) for (let i = 1; i < 8; i++) if (inside(x + i, y)) h[x + i][y] = h[x + i][y - 1];
+        if (!inside(x, y)) return;
+        if (x > 0 && h[x - 1][y] !== 0) h[x][y] = h[x - 1][y];
+        else if (y > 0 && h[x][y - 1] !== 0) h[x][y] = h[x][y - 1];
+        else if (x > 0 && y > 0 && h[x - 1][y - 1] !== 0) h[x][y] = h[x - 1][y - 1];
     }
 
     loadEmptyTerrain(

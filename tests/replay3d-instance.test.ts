@@ -177,8 +177,10 @@ test('instance: terrain tiles are copied from their template tile, overlays turn
     assert.equal(ops[2], 81 + sx + 1);
     // Copied whole (with the height byte) when the template tile isn't auto height.
     if (sy !== 9) assert.equal(out[o2[(11 * 64 + 18) * 2 + 1] - 1], sy + 2);
-    // Chunks are only filled on plane 0 here: plane 1 tiles are flat (opcode 0).
-    assert.deepEqual(rd(64 * 64 + 5), [0]);
+    // Chunks are only filled on plane 0 here: plane 1 tiles are empty chunks, height 0 as the client
+    // leaves them (opcode 1, then the height byte 0), not a level above plane 0.
+    assert.equal(rd(64 * 64 + 5)[0], 1);
+    assert.equal(out[o2[(64 * 64 + 5) * 2 + 1] - 1], 0);
   }
   // Auto height (template y 9 is within chunk y 1 of square chunk 1): instance (0..7, ...) taking template chunk y=1.
   const t = parseInstance(rawInstance(6400, 6400, 80, 160, () => 0, 1))!;
@@ -483,4 +485,21 @@ test('instance (real map): prefetch asks for the template squares, and the scene
   const open = cache.sceneBuilder.buildScene(b.baseX - BASE.x + GE.x, b.baseY - BASE.y + GE.y, b.sizeX, b.sizeY, true);
   assert.ok(drawn(scene) > 2000, `${drawn(scene)} ground tiles drawn`);
   assert.equal(drawn(scene), drawn(open));
+});
+
+test('instance: an empty chunk is height 0 on its own plane, its first column and row met to the chunk before', async () => {
+  const { SceneBuilder } = await import('../src/lib/replay3d/rs/scene/SceneBuilder.ts');
+  const size = 16;
+  const grid = () => Array.from({ length: size + 1 }, () => new Int32Array(size + 1));
+  const scene = { sizeX: size, sizeY: size, tileHeights: [grid(), grid(), grid(), grid()] } as unknown as import('../src/lib/replay3d/rs/scene/Scene.ts').Scene;
+  // Plane 3 already holds a copied chunk at x 0..7 (height -300); planes below are empty.
+  for (let x = 0; x < 8; x++) for (let y = 0; y < 16; y++) scene.tileHeights[3][x][y] = -300;
+  for (let y = 0; y < 16; y++) scene.tileHeights[2][8][y] = -480;
+  const fill = SceneBuilder.prototype.loadEmptyInstanceChunk;
+  fill.call(null as never, scene, 2, 8, 0);
+  assert.equal(scene.tileHeights[2][10][3], 0, 'plane 2 is 0, not a level above plane 1');
+  fill.call(null as never, scene, 3, 8, 0);
+  assert.equal(scene.tileHeights[3][8][3], -300, 'first column meets the copied chunk');
+  assert.equal(scene.tileHeights[3][8][0], -300, 'corner from the chunk before');
+  assert.equal(scene.tileHeights[3][12][3], 0);
 });
