@@ -60,17 +60,23 @@ function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: 
   );
 }
 
-function Die({ value, rolling }: { value: number | null; rolling: boolean }) {
-  const on = value && !rolling ? PIPS[value] ?? [] : [];
+function Die({ value, rolling, off }: { value: number | null; rolling: boolean; off?: boolean }) {
+  // No roll yet: the die still reads as a die, its five pips dark until the road opens.
+  const lit = !!value && !rolling;
+  const on = rolling ? [] : PIPS[value ?? 5] ?? [];
   return (
     <div
-      aria-label={value ? `The die shows ${value}` : 'The die'}
+      aria-label={off ? 'The die, not rolling yet' : value ? `The die shows ${value}` : 'The die'}
       role="img"
       className={`grid h-20 w-20 shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-[14px] border-2 border-[#3d3933] p-[11px] ${rolling ? 'snk-roll' : ''}`}
-      style={{ background: 'linear-gradient(145deg,#8d8577,#5f584d)', boxShadow: 'inset 0 -5px 0 rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.5)' }}
+      style={{ background: 'linear-gradient(145deg,#8d8577,#5f584d)', boxShadow: 'inset 0 -5px 0 rgba(0,0,0,.3),0 4px 10px rgba(0,0,0,.5)', opacity: off ? 0.6 : 1, filter: off ? 'saturate(.4)' : 'none' }}
     >
       {Array.from({ length: 9 }, (_, k) => (
-        <span key={k} className="h-[13px] w-[13px] self-center justify-self-center rounded-full" style={{ background: on.includes(k) ? '#7ef0ff' : 'transparent', boxShadow: on.includes(k) ? '0 0 8px #3fd8ff' : 'none' }} />
+        <span
+          key={k}
+          className="h-[13px] w-[13px] self-center justify-self-center rounded-full"
+          style={{ background: on.includes(k) ? (lit ? '#7ef0ff' : '#3d3933') : 'transparent', boxShadow: on.includes(k) ? (lit ? '0 0 8px #3fd8ff' : 'inset 0 2px 2px rgba(0,0,0,.5)') : 'none' }}
+        />
       ))}
     </div>
   );
@@ -310,12 +316,17 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
     return { t, pt, fan: n, hidden, ghost, knocked, fast: !!lp && lp.f.phase !== 'walk' };
   });
 
-  // Routes: a jump in reach of your next roll, one you point at, or the one a move is using.
+  // Callouts: a jump in reach of your next roll, one you point at, or the one a move is using shows
+  // its route and its sign; every other jump is just its diamond and a small pill.
+  const callout = (n: number) => {
+    const j = v.road[n - 1]?.jump;
+    return !!j && (using.has(n) || (j.state !== 'gone' && (inReach(n) || hover === n)));
+  };
   const routes = v.road
-    .filter((s) => s.jump && (using.has(s.step) || (s.jump.state !== 'gone' && (inReach(s.step) || hover === s.step))))
+    .filter((s) => callout(s.step))
     .map((s) => ({ step: s.step, up: s.jump!.up, d: jumpArc(at(s.step), at(s.jump!.to), s.jump!.up).d, dim: s.jump!.state === 'closed', hot: hover === s.step || using.has(s.step) || inReach(s.step) }));
 
-  // Landing marks: the tile a live jump drops you on carries its little picture.
+  // Where a live jump drops you, for the landing stone's title.
   const landsHere = new Map<number, SnakesJumpView>();
   for (const x of v.road) if (x.jump && x.jump.state === 'live') landsHere.set(x.jump.to, x.jump);
 
@@ -329,6 +340,29 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   let headline = v.ended ? 'The road is closed' : v.started ? `${v.steps} steps to the finish` : 'Before the start';
   let subline = status;
   let headTone = '#f0e7d6';
+  let kicker = myTeam ? `${myTeam.name}${me && me.step > 0 && !me.finished ? `, step ${me.step}` : ''}` : 'The road';
+  // The latest move on the road, for a viewer who is not on a team (staff, spectators).
+  const latest = [...v.teams].filter((t) => t.last?.roll != null).sort((a, b) => Date.parse(b.last!.at) - Date.parse(a.last!.at))[0] ?? null;
+  if (!v.started) {
+    subline = v.startMs ? `Rolls open ${when(v.startMs)}, when the event starts.` : 'Rolls open when the event starts.';
+  } else if (!me && !v.ended) {
+    kicker = 'Watching the road';
+    if (latest?.last) {
+      const l = latest.last;
+      headline = `${latest.name} rolled a ${l.roll}`;
+      const end = latest.place != null ? 'and crossed the finish' : null;
+      subline = l.jumpFrom != null && l.landed != null && latest.step !== l.landed
+        ? latest.step > l.landed
+          ? `Onto ${l.landed}, a shortcut up to ${latest.step}.`
+          : `Onto ${l.landed}, knocked back to ${latest.step}.`
+        : end ? `Step ${l.from ?? 0} to the finish.` : `Step ${l.from ?? 0} to ${l.landed ?? latest.step}.`;
+      subline += ` ${ago(l.at, v.nowMs) === 'now' ? 'Just now.' : `${ago(l.at, v.nowMs)} ago.`}`;
+    } else {
+      headline = 'No rolls yet';
+      subline = 'The first roll shows up here.';
+    }
+  }
+  const latestRoll = me ? lastRoll : latest?.last?.roll ?? null;
   if (me && v.started && !v.ended) {
     const roll = myTeam?.last?.roll;
     if (me.finished) {
@@ -353,7 +387,10 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
   const k = layout.k;
   const z = (n: number) => n * u * k;
   const stone = wide ? 36 : 44;
-  const pad = wide ? 46 : 50;
+  // A jump's diamond, corner to corner: it stays clear of the stones either side of it.
+  const pad = wide ? 52 : 60;
+  // Number labels stay readable however small the board draws.
+  const numSize = Math.max(10, z(10));
 
   const feedArt = (f: SnakesView['feed'][number]): { art: string; pixel: boolean } | null => {
     if ((f.kind === 'shortcut' || f.kind === 'knocked') && f.step != null) return stepOf(f.step)?.jump ?? null;
@@ -486,7 +523,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
           <path d={layout.d} stroke="#7d6139" strokeWidth={wide ? 14 : 15} strokeLinecap="round" strokeLinejoin="round" fill="none" />
           <path d={layout.d} stroke="#94764a" strokeWidth={2} strokeDasharray="3 9" strokeLinecap="round" fill="none" />
           {/* Each sign is tied to its square. */}
-          {v.road.filter((x) => x.jump && signs.has(x.step)).map((x) => {
+          {v.road.filter((x) => x.jump && signs.has(x.step) && callout(x.step)).map((x) => {
             const [x1, y1] = at(x.step);
             const [x2, y2] = signs.get(x.step)!;
             const gone = x.jump!.state === 'gone';
@@ -527,6 +564,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
           if (j && (j.state !== 'gone' || using.has(x.step))) {
             const edge = j.up ? GREEN : RED;
             const closed = j.state === 'closed';
+            const hot = reach || hover === x.step || using.has(x.step);
             const title = closed
               ? `Step ${x.step}: ${j.short}. It no longer works for your team, so it is just a step: ${x.label}.`
               : j.up
@@ -546,31 +584,30 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
                 className="absolute -translate-x-1/2 -translate-y-1/2"
                 style={{ left: s(px), top: s(py), width: z(pad), height: z(pad), opacity: closed ? 0.55 : 1, zIndex: 2 }}
               >
-                {!closed && <span className="snk-halo pointer-events-none absolute rounded-xl" style={{ inset: -z(6), boxShadow: `0 0 ${z(18)}px ${z(5)}px ${reach || mine ? (j.up ? 'rgba(123,224,138,.75)' : 'rgba(255,80,60,.75)') : j.up ? 'rgba(123,224,138,.3)' : 'rgba(255,80,60,.3)'}` }} />}
+                {!closed && (hot || mine) && <span className="snk-halo pointer-events-none absolute" style={{ inset: '15%', borderRadius: z(6), boxShadow: `0 0 ${z(16)}px ${z(4)}px ${j.up ? 'rgba(123,224,138,.7)' : 'rgba(255,80,60,.7)'}` }} />}
                 <span
-                  className={`absolute inset-0 rounded-[9px] ${mine ? 'snk-mine' : ''}`}
+                  className={`absolute rounded-[7px] ${mine ? 'snk-mine' : ''}`}
                   style={{
-                    transform: `rotate(45deg) scale(${reach ? 1.08 : 1})`,
-                    border: `${Math.max(2, z(3))}px solid ${closed ? '#8f8170' : edge}`,
+                    inset: '15%',
+                    transform: `rotate(45deg) scale(${hot ? 1.08 : 1})`,
+                    border: `${Math.max(2, z(2.5))}px solid ${closed ? '#8f8170' : edge}`,
                     background: j.up ? 'radial-gradient(circle at 50% 40%,#2f6a3a,#12301a)' : 'radial-gradient(circle at 50% 40%,#6a2418,#2a0d08)',
                     boxShadow: '0 3px 8px rgba(0,0,0,.6)',
                     transition: 'transform .18s ease',
                   }}
                 />
-                <Art jump={j} className="absolute inset-[4%] h-[92%] w-[92%] drop-shadow-[0_2px_2px_#000]" style={{ filter: closed ? 'grayscale(1)' : undefined }} />
-                <span
-                  className="absolute flex items-center justify-center rounded-full font-black text-[#141010]"
-                  style={{ right: -z(12), top: -z(12), width: z(20), height: z(20), background: closed ? '#8f8170' : edge, fontSize: Math.max(9, z(13)), border: '2px solid #141010', lineHeight: 1 }}
-                >
-                  {j.up ? '↑' : '↓'}
-                </span>
-                <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md border bg-[#141010] px-[5px] font-extrabold" style={{ top: z(pad - 10), borderColor: closed ? '#8f8170' : edge, color: closed ? '#8f8170' : edge, fontSize: Math.max(8, z(9)), lineHeight: 1.4 }}>
-                  {closed ? x.step : wide ? `${x.step}, ${j.up ? 'jump' : 'mob'}` : `${x.step}, ${j.up ? `up to ${j.to}` : `back to ${j.to}`}`}
+                <Art jump={j} className="absolute inset-[16%] h-[68%] w-[68%] drop-shadow-[0_2px_2px_#000]" style={{ filter: closed ? 'grayscale(1)' : undefined }} />
+                <span className="absolute left-1/2 flex -translate-x-1/2 items-center gap-[3px] whitespace-nowrap rounded-md border bg-[#141010] px-[5px] font-extrabold tabular-nums" style={{ top: z(pad - 12), borderColor: closed ? '#8f8170' : edge, fontSize: numSize, lineHeight: 1.35 }}>
+                  <span className="text-[#d8cbb4]">{x.step}</span>
+                  {!closed && <span style={{ color: edge }}>{j.up ? '↑' : '↓'}{j.to}</span>}
                 </span>
               </button>
             );
           }
           const dest = landsHere.get(x.step);
+          // On a phone the stone's button is at least a fingertip wide, the stone drawn in its middle.
+          const hit = wide ? z(stone) : Math.max(44, z(stone));
+          const off = (hit - z(stone)) / 2;
           return (
             <button
               key={x.step}
@@ -578,11 +615,12 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
               title={`Step ${x.step}: ${x.label}${j ? ` (${j.short} was here, used up by ${j.usedBy ?? 'a team'})` : ''}${x.ring ? '. Finish it for a Ring of life.' : ''}${dest ? `. ${dest.up ? `${dest.short} lands here` : `${dest.short} sends you back here`}.` : ''}`}
               onClick={() => openBoardTile(x.tileId)}
               className="absolute -translate-x-1/2 -translate-y-1/2"
-              style={{ left: s(px), top: s(py), width: z(stone), height: z(stone), zIndex: 1 }}
+              style={{ left: s(px), top: s(py), width: hit, height: hit, zIndex: 1 }}
             >
               <span
-                className={`absolute inset-0 flex items-center justify-center rounded-full ${mine ? 'snk-mine' : ''}`}
+                className={`absolute flex items-center justify-center rounded-full ${mine ? 'snk-mine' : ''}`}
                 style={{
+                  inset: off,
                   background: lightUp === 'g' ? '#2c6a3a' : lightUp === 'r' ? '#7a2418' : mine ? '#4a3a1c' : reach ? '#3a2f22' : '#211a15',
                   border: `${Math.max(1.5, z(2))}px solid ${lightUp === 'g' ? '#b8ffc2' : lightUp === 'r' ? '#ffb3a3' : mine ? GOLD : reach ? '#d8cbb4' : '#5a4526'}`,
                   boxShadow: lightUp === 'g' ? '0 0 16px rgba(123,224,138,.9)' : lightUp === 'r' ? '0 0 16px rgba(255,90,60,.9)' : reach ? '0 0 10px rgba(255,230,180,.35)' : '0 2px 4px rgba(0,0,0,.6)',
@@ -593,26 +631,21 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
               >
                 <ThingIcon src={x.icon} alt="" size={Math.max(12, Math.round(z(stone - 8)))} />
               </span>
-              <span className="absolute left-1/2 -translate-x-1/2 rounded-md px-1 font-extrabold tabular-nums" style={{ top: z(stone - 9), background: mine ? GOLD : '#141010', color: mine ? '#141010' : '#d8cbb4', fontSize: Math.max(8, z(9)), lineHeight: 1.45 }}>
+              <span className="absolute left-1/2 -translate-x-1/2 rounded-md px-1 font-extrabold tabular-nums" style={{ top: off + z(stone) - numSize * 0.8, background: mine ? GOLD : '#141010', color: mine ? '#141010' : j ? '#8f8170' : '#d8cbb4', fontSize: numSize, lineHeight: 1.35 }}>
                 {x.step}
               </span>
               {x.ring && (
-                <span className="absolute" style={{ left: -z(8), top: -z(8) }} title="Finish this tile for a Ring of life">
-                  <ThingIcon src={RING_ART} alt="Ring of life" size={Math.max(10, Math.round(z(18)))} />
+                <span className="absolute" style={{ left: off - z(6), top: off - z(6) }} title="Finish this tile for a Ring of life">
+                  <ThingIcon src={RING_ART} alt="Ring of life" size={Math.max(12, Math.round(z(16)))} />
                 </span>
               )}
-              {dest && (
-                <span className="absolute overflow-hidden rounded-full bg-[#141010]" style={{ right: -z(10), top: -z(10), width: z(20), height: z(20), border: `1.5px solid ${dest.up ? GREEN : RED}` }} aria-hidden>
-                  <Art jump={dest} className="h-full w-full" />
-                </span>
-              )}
-              {j && !dest && <span className="absolute rounded-full bg-[#141010] px-1 text-[#8f8170]" style={{ right: -z(14), top: -z(10), fontSize: Math.max(7, z(9)) }}>{j.up ? 'Closed' : 'Gone'}</span>}
             </button>
           );
         })}
 
-        {/* The signs: what each jump is and where it takes you, standing in open ground beside its square. */}
-        {v.road.filter((x) => x.jump && signs.has(x.step)).map((x) => {
+        {/* The signs: what a jump is and where it takes you, standing in open ground beside its square.
+            Only the jumps in reach, pointed at or in use stand one up; the rest say it on their pill. */}
+        {v.road.filter((x) => x.jump && signs.has(x.step) && callout(x.step)).map((x) => {
           const j = x.jump!;
           const [gx, gy] = signs.get(x.step)!;
           const used = j.state === 'gone';
@@ -634,7 +667,7 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
               onFocus={() => setHover(x.step)}
               onBlur={() => setHover(null)}
               onClick={() => setHover(hover === x.step ? null : x.step)}
-              className="snk-sign absolute flex flex-col items-center gap-0.5"
+              className="snk-sign snk-pop absolute flex flex-col items-center gap-0.5"
               style={{ left: s(gx), top: s(gy), width: z(92), marginLeft: -z(46), marginTop: -z(42), filter: used ? 'grayscale(1) brightness(.7)' : 'none', opacity: used ? 0.6 : 1, zIndex: 3 }}
             >
               <Art jump={j} style={{ width: z(58), height: z(58), filter: 'drop-shadow(0 3px 4px rgba(0,0,0,.8))' }} />
@@ -732,27 +765,25 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
             <span className="inline-block h-[11px] w-[11px] rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
             Diamonds are not tiles, they only move you:
             <span style={{ color: GREEN }} className="font-extrabold">shortcuts</span> jump you ahead,
-            <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back. Arrows show the ones your next roll can reach.
+            <span style={{ color: RED }} className="font-extrabold">skulls</span> knock you back, to the step on their pill. Point at one to see its route.
           </div>
         )}
       </div>
       {!wide && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
-          <span className="inline-block h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
-          Diamonds are not tiles, they only move you:
-          <span style={{ color: GREEN }} className="font-bold">shortcuts</span> jump you ahead,
-          <span style={{ color: RED }} className="font-bold">skulls</span> knock you back. Arrows show the ones your next roll can reach; tap any other to see where it goes.
+        <p className="text-xs leading-relaxed text-text-muted">
+          <span className="mr-2 inline-block h-2.5 w-2.5 rotate-45 rounded-[2px] border-2 border-[#d8cbb4]" aria-hidden />
+          Diamonds are not tiles, they only move you:{' '}
+          <span style={{ color: GREEN }} className="font-bold">shortcuts</span> jump you ahead,{' '}
+          <span style={{ color: RED }} className="font-bold">skulls</span> knock you back, to the step on their pill. Arrows show the ones your next roll can reach; tap any other to see where it goes.
         </p>
       )}
 
       <div className="flex flex-col gap-3.5 lg:flex-row">
         {/* Your turn: the die, where you stand, and what happens next. */}
         <div className="flex items-center gap-3.5 rounded-[14px] border border-[#5a4526] bg-[#2a2117] px-4 py-3.5 lg:w-[430px] lg:shrink-0">
-          <Die value={lastRoll} rolling={rolling} />
+          <Die value={v.started ? latestRoll : null} rolling={rolling} off={!v.started} />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <div className="text-xs text-[#b3a48c]">
-              {myTeam ? `${myTeam.name}${me && me.step > 0 && !me.finished ? `, step ${me.step}` : ''}` : 'The road'}
-            </div>
+            <div className="text-xs text-[#b3a48c]">{kicker}</div>
             <div key={headline} className="snk-pop text-xl font-bold" style={{ color: headTone, fontFamily: 'var(--font-display, Georgia), serif' }}>{headline}</div>
             <div className="text-[13px] text-[#d8cbb4]">{subline}</div>
             {me?.autoRollAtMs != null && me.tileDone && <p className="text-xs text-[#8f8170]">It rolls by itself at {when(me.autoRollAtMs)}.</p>}
@@ -769,6 +800,13 @@ export default function SnakesBoard({ eventId }: { eventId: number }) {
                     Swap this tile
                   </button>
                 )}
+              </div>
+            )}
+            {!v.started && (me || v.staff) && (
+              <div className="mt-1">
+                <button type="button" disabled className="min-h-[46px] cursor-not-allowed rounded-[11px] bg-[#6b5a3a] px-[22px] text-[15px] font-extrabold text-[#141010] opacity-70" title="Rolls open when the event starts">
+                  Roll
+                </button>
               </div>
             )}
             {note && <p className={`text-xs ${note.ok ? 'text-accent-green-light' : 'text-red-400'}`}>{note.text}</p>}

@@ -662,11 +662,13 @@ function SetupView({ data, busy, act }: { data: State; busy: boolean; act: (b: R
                   done={false}
                   teamColor={null}
                   teamName=""
+                  // Placing a fleet, a tap puts the picked ship there; otherwise it opens the square's tile,
+                  // as on the live board, so staff can check a tile before the start.
                   onClick={editable ? () => {
                     if (!placeAt(pick, sq.cell)) return;
                     const next = draft.findIndex((s, i) => i !== pick && s.cell == null);
                     if (next >= 0) setPick(next);
-                  } : undefined}
+                  } : () => openBoardTile(sq.tileId)}
                   tint={preview.includes(sq.cell) ? (ok ? 'rgba(224,170,30,.25)' : 'rgba(200,60,40,.3)') : undefined}
                   label={[sq.name, sq.label, effortWords(sq)].filter(Boolean).join(', ')}
                 />
