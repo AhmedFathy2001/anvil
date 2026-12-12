@@ -114,3 +114,14 @@ test('the same pet a minute apart is two pets', async () => {
   await claims.claimReports(who.accountId, 'anvil', [{ kind: 'pet', key: 'a', at: new Date(t).toISOString() }], t);
   assert.deepEqual(await claims.claimReports(who.accountId, 'reel', [{ kind: 'pet', key: 'b', at: new Date(t + 60_000).toISOString() }], t + 60_000), []);
 });
+
+test('Reel’s OBS status: one row per person, the latest wins, and the page reads its steps', async () => {
+  const store = await import('../src/lib/reelObsStore.ts');
+  const { userId } = await person();
+  await store.putObsStatus(userId, 'noBuffer', null);
+  await store.putObsStatus(userId, 'ready', 45);
+  const v = await store.getObsView(userId);
+  assert.equal(v.state, 'ready');
+  assert.equal(v.line, 'OBS ready, buffer 45 s');
+  assert.equal((await store.getObsView(userId, Date.now() + 10 * 60_000)).state, null, 'stale: Reel isn’t running');
+});

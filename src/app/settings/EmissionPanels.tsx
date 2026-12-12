@@ -859,8 +859,8 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           hint={
             <>
               Anvil Reel also saves a short video from OBS&rsquo;s replay buffer and posts it to Discord. Needs OBS running with its replay buffer and WebSocket server on.{' '}
-              <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
-                Set up OBS
+              <ClanLink href="/reel/obs" className="text-gold hover:text-gold-light">
+                Set up OBS step by step
               </ClanLink>
             </>
           }

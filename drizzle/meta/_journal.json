@@ -2066,6 +2066,13 @@
       "when": 1797014600000,
       "tag": "0366_recording_watch_edit",
       "breakpoints": true
+    },
+    {
+      "idx": 361,
+      "version": "7",
+      "when": 1797014700000,
+      "tag": "0367_reel_obs_status",
+      "breakpoints": true
     }
   ]
 }
