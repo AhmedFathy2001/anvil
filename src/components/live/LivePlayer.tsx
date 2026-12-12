@@ -1374,7 +1374,7 @@ function CameraBar({ camera, hasTheirs, onPick }: { camera: LiveCamera; hasTheir
   );
 }
 
-/** "Following Iron Tavi": the Who to follow menu (keys 1 to 9 with shift, Tab for the next). A custom menu, never a native select. */
+/** "Watching Iron Tavi": the Who to watch menu (keys 1 to 9 with shift, Tab for the next). A custom menu, never a native select. */
 function FollowMenu({
   open,
   setOpen,
@@ -1406,15 +1406,15 @@ function FollowMenu({
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         className="inline-flex h-8 max-w-full items-center gap-2 rounded-md border border-card-border px-2.5 text-xs text-white/60 hover:border-gold/50"
-        data-testid="live-follow"
+        data-testid="live-watch"
       >
-        {current ? 'Following' : 'Follow someone'}
+        {current ? 'Watching' : 'Watch someone'}
         {current && <span className="min-w-0 truncate font-semibold text-foreground">{current.name}</span>}
         <Icon name="chevronDown" size={13} />
       </button>
       {open && (
-        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-follow-menu">
-          <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to follow</p>
+        <div role="menu" className={`absolute left-0 z-20 w-60 rounded-lg border border-card-border bg-card-bg p-1.5 shadow-2xl ${up ? 'bottom-9' : 'top-9'}`} data-testid="live-watch-menu">
+          <p className="px-2 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-text-muted">Who to watch</p>
           {list.map((c, i) => (
             <button
               key={c.key}
