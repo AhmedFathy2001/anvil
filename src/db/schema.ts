@@ -6624,6 +6624,35 @@ export const platformNoticeReads = pgTable('platform_notice_reads', {
 }, (t) => [primaryKey({ columns: [t.noticeId, t.userId] }), index('platform_notice_reads_user_idx').on(t.userId)]);
 
 /**
+ * Discover tips in the plugin panel (lib/discover, lib/discoverRules, drizzle/0371). The tips and
+ * when each shows are code (DISCOVER_TIPS); a row here is staff's edit of one (/staff/discover): its
+ * words and whether it is on. No row = the tip as written in code.
+ */
+export const discoverTips = pgTable('discover_tips', {
+  key: text('key').primaryKey(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  /** The one how-to line under it ("Search Anvil Reel in the Plugin Hub."); '' = none. */
+  how: text('how').notNull().default(''),
+  enabled: boolean('enabled').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedByUserId: integer('updated_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+});
+
+/** One person's Discover state: tips off, the tips they hid, how far "Next tip" moved, the last nudge. */
+export const discoverPrefs = pgTable('discover_prefs', {
+  userId: integer('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+  off: boolean('off').notNull().default(false),
+  /** Tip keys they hid. */
+  hidden: jsonb('hidden').$type<string[]>().notNull().default([]),
+  /** Added to the day's pick by "Next tip". */
+  shift: integer('shift').notNull().default(0),
+  /** When a nudge after a moment was first shown (at most one a day, lib/discoverRules). */
+  lastNudgeAt: timestamp('last_nudge_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
  * OBS clips (lib/clipRules, lib/clipStore). The site picks which moments make a clip and hands the
  * plugin a single-use token; the plugin uploads the video with it and the site posts to Discord.
  *

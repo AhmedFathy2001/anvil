@@ -55,6 +55,8 @@ import { type SupporterInk, supporterForUser, supporterInksForRsns } from '@/lib
 import { displayCaseSlots } from '@/lib/profileMediaRules';
 import { inkForSurface } from '@/lib/supporterStyle';
 import { hidePanelNotice, panelNoticeFor } from '@/lib/notices';
+import { discoverTipFor, hideDiscoverTip, nextDiscoverTip, setDiscoverPrefs } from '@/lib/discover';
+import { discoverCard } from './discoverUi';
 import { momentsForClan } from '@/lib/momentsStore';
 import { NO_REACTIONS, isClanMember, momentInClan, reactionSummaries, toggleReaction } from '@/lib/momentReactions';
 import { emitReactionRows } from '@/lib/panelRows';
@@ -854,8 +856,8 @@ async function focusBoard<C extends HomeConfig>(request: Request, cfg: C, eventI
 async function homeView(request: Request, a: Args): Promise<View> {
   const res = await configRoute(request);
   // No dead end: the two ways to get a clan are one click each. Your own characters are on the You tab.
-  const noClan = () =>
-    message('You’re signed in, but not in a clan or an event yet. Find your clan, or open an invite link from your host. Your characters are on the You tab.', [
+  const noClan = async (): Promise<View> => {
+    const base = message('You’re signed in, but not in a clan or an event yet. Find your clan, or open an invite link from your host. Your characters are on the You tab.', [
       gap(6),
       button('Find a clan', { a: 'site', path: '/clans' }),
       gap(4),
@@ -863,6 +865,11 @@ async function homeView(request: Request, a: Args): Promise<View> {
       gap(4),
       button('Start a clan', { a: 'site', path: '/clans/new' }),
     ]);
+    // A Discover tip (lib/discover) under it: a player with no clan is who most needs to hear what else Anvil does.
+    const viewer = await verifyPluginTokenUser(request).catch(() => null);
+    const tip = viewer ? await discoverTipFor(viewer.userId) : null;
+    return tip ? { ui: col([base.ui, discoverCard(tip, {})], { gap: 10 }) } : base;
+  };
   if (!res.ok) {
     return res.status === 404 ? noClan() : message('Couldn’t reach Anvil — try again in a moment.');
   }
@@ -948,9 +955,14 @@ async function homeView(request: Request, a: Args): Promise<View> {
   ]);
   // Cheap and best effort: the support line is a nudge, never a reason the panel fails.
   const viewer = await verifyPluginTokenUser(request).catch(() => null);
-  const [supporterNow, notice] = viewer
-    ? await Promise.all([supporterForUser(viewer.userId).catch(() => null), open ? null : panelNoticeFor(viewer.userId).catch(() => null)])
-    : [null, null];
+  const [supporterNow, notice, discover] = viewer
+    ? await Promise.all([
+        supporterForUser(viewer.userId).catch(() => null),
+        open ? null : panelNoticeFor(viewer.userId).catch(() => null),
+        // A Discover tip (lib/discover) only on the home page, and only when no notice is up.
+        open ? null : discoverTipFor(viewer.userId, now),
+      ])
+    : [null, null, null];
   const supportCta = !supporterNow;
   const chatEventId = cfg.event?.id ?? null;
   const data: HomeData = {
@@ -984,6 +996,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
     myBoards,
     raceBoard: (open === 'board' || focus) && live && cfg.event?.race ? await raceBoardFor(request, a, cfg.event ? `${clanPath}/events/${cfg.event.id}` : null, focus ? { eventId: focus.eventId, tiles: cfg.panel?.tiles ?? [] } : null) : null,
     notice,
+    discover: notice ? null : discover,
   };
   const page = open ? eventUi(data, open) : null;
   if (page) return { ui: page };
@@ -991,6 +1004,7 @@ async function homeView(request: Request, a: Args): Promise<View> {
     // The page asked for is gone (its event just ended): the plain home, with what only it loads.
     data.ownClan = slug ? await ownClanCard(request, slug).catch(() => null) : null;
     data.notice = viewer ? await panelNoticeFor(viewer.userId).catch(() => null) : null;
+    data.discover = viewer && !data.notice ? await discoverTipFor(viewer.userId, now) : null;
   }
   return { ui: homeUi(data) };
 }
@@ -1277,6 +1291,19 @@ async function actFor(request: Request, act: string, args: Args, fields: Args): 
     const viewer = await verifyPluginTokenUser(request).catch(() => null);
     const id = Number(args.id);
     if (viewer && Number.isInteger(id) && id > 0) await hidePanelNotice(viewer.userId, id).catch(() => {});
+    return homeView(request, { clan: args.clan ?? '', ...(args.chosen === '1' ? { chosen: '1' } : {}) });
+  }
+  if (act === 'discover-hide' || act === 'discover-next' || act === 'discover-off') {
+    // The Discover card (lib/discover): hide this tip, show another, or no more tips. Then the home page again.
+    const viewer = await verifyPluginTokenUser(request).catch(() => null);
+    if (viewer) {
+      const rl = await rateLimit(request, `plugin-discover:${viewer.userId}`, { limit: 30, windowMs: 60_000 });
+      if (rl.ok) {
+        if (act === 'discover-hide') await hideDiscoverTip(viewer.userId, String(args.key ?? '')).catch(() => {});
+        else if (act === 'discover-next') await nextDiscoverTip(viewer.userId).catch(() => {});
+        else await setDiscoverPrefs(viewer.userId, { off: true }).catch(() => {});
+      }
+    }
     return homeView(request, { clan: args.clan ?? '', ...(args.chosen === '1' ? { chosen: '1' } : {}) });
   }
   const chat = await chatAct(request, act, args, fields);

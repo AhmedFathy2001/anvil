@@ -1,6 +1,7 @@
 import ClanLink from '@/components/ClanLink';
 
 import ChatFeedPanel from '../ChatFeedPanel';
+import { GetMoreGroups } from '../_parts/getMore';
 import { PluginGroups } from '../_parts/plugin';
 import { PartJumps, SettingsBlock, SettingsGroup, SettingsPart, SettingsTitle } from '../_ui';
 
@@ -21,6 +22,7 @@ export default function InGameSettingsPage() {
           { id: 'chat-feed', label: 'Chat feed & login brief' },
           { id: 'chat-colours', label: 'Chat colours' },
           { id: 'event-chat', label: 'Event chat' },
+          { id: 'get-more', label: 'Get more from Anvil' },
         ]}
       />
 
@@ -70,6 +72,14 @@ export default function InGameSettingsPage() {
             <ChatFeedPanel part="boards" />
           </SettingsBlock>
         </SettingsGroup>
+      </SettingsPart>
+
+      <SettingsPart
+        id="get-more"
+        title="Get more from Anvil"
+        intro="Anvil works for players, streamers and clans. Anvil Reel adds replays, live streams and clips, and the Anvil panel can point you at the parts you haven’t tried yet."
+      >
+        <GetMoreGroups />
       </SettingsPart>
     </>
   );

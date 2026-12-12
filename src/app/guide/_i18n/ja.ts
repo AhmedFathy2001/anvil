@@ -760,6 +760,7 @@ const ja: PartialGuideDict = {
       body: [
         'RuneLite で：**Configuration**（レンチのアイコン）→ **Plugin Hub** → **Anvil** を検索 → **Install**。公開者は `AhmedFathy2001` です。',
         '1 つのプラグインがすべてのクランに対応します —— 接続先は常に `anvilosrs.com` で、あなたとあなたのクランに結びつけるのはログイン（次の手順）です。クラン固有のダウンロードも、入力するアドレスもありません。導入すると RuneLite のサイドバーに **Anvil** ボタンが現れ、設定は **Configuration → Anvil** にあります。',
+        '**リプレイ、ライブ配信、クリップも使いたい？** それは Anvil の 2 つ目のプラグイン **Anvil Reel** の機能です。Plugin Hub で **Anvil Reel** を検索してインストールし、そのパネルで **Sign in with Discord** を押してください。同じ Anvil アカウントを使い、設定はサイトから読み込みます。できることと手順は [Settings → In game → Get more from Anvil](/settings/in-game#get-more) にあります。OBS クリップには[専用のガイド](/guide/clips)があります。',
       ],
     },
 
@@ -3914,6 +3915,10 @@ const ja: PartialGuideDict = {
         {
           term: 'クランのイベント',
           body: 'イベントに応じて **I’m going**、**Register**（ホストが質問を持っている場合は **Register on Anvil**）、または **Answer the survey** が表示されます。',
+        },
+        {
+          term: 'Discover',
+          body: 'タブの一番下に出る小さなヒントです。Anvil Reel や、まだ試していない Anvil の機能を 1 つずつ紹介します。**Hide** でそのヒントを消し、**Next tip** で別のヒントを表示し、右クリックでヒントをオフにできます。同じスイッチは [Settings → In game](/settings/in-game#get-more) にもあります。',
         },
       ],
     },

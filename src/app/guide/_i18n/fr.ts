@@ -765,6 +765,7 @@ const fr: PartialGuideDict = {
       body: [
         'Dans RuneLite : **Configuration** (la clé à molette) → **Plugin Hub** → cherchez **Anvil** → **Install**. L’éditeur est `AhmedFathy2001`.',
         'Un seul plugin sert tous les clans — il se connecte toujours à `anvilosrs.com`, et c’est la connexion (étape suivante) qui le relie à vous et à vos clans. Il n’y a rien de spécifique au clan à télécharger, ni d’adresse à saisir. Une fois installé, un bouton **Anvil** apparaît dans la barre latérale de RuneLite, et ses réglages se trouvent sous **Configuration → Anvil**.',
+        '**Vous voulez aussi des replays, des lives et des clips ?** Ils viennent d’**Anvil Reel**, le second plugin d’Anvil. Cherchez **Anvil Reel** dans le Plugin Hub, installez-le et appuyez sur **Sign in with Discord** dans son panneau. Il utilise le même compte Anvil et prend ses réglages sur le site. Ce qu’il fait, et les étapes, sont dans [Settings → In game → Get more from Anvil](/settings/in-game#get-more) ; les clips OBS ont [leur propre guide](/guide/clips).',
       ],
     },
 
@@ -3929,6 +3930,10 @@ const fr: PartialGuideDict = {
         {
           term: 'Un événement de clan',
           body: '**I’m going**, **Register** (ou **Register on Anvil** quand l’hôte a des questions) ou **Answer the survey**, selon l’événement.',
+        },
+        {
+          term: 'Discover',
+          body: 'un petit conseil en bas de l’onglet, sur Anvil Reel ou une partie d’Anvil que tu n’as pas encore essayée. **Hide** masque ce conseil, **Next tip** en montre un autre, et un clic droit coupe les conseils. Le même interrupteur est dans [Settings → In game](/settings/in-game#get-more).',
         },
       ],
     },
