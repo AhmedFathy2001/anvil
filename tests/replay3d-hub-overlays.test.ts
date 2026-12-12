@@ -168,3 +168,31 @@ test('party members never leave the server: recordings, live and old tapes keep 
   sanitizeLive(both, new Set(), false);
   assert.deepEqual((both[0] as unknown[])[5], { py: 0 }, "Reel's own flag kept, a stray pm still stripped");
 });
+
+test('a hidden bank: the item under the mouse and the menu never name what is in it', () => {
+  const hide = hiddenGroups(['bank']);
+  const hover = (wo?: number[]) => ({ ...(wo ? { wo } : {}), hi: 4151, ix: [[10, [0, 3, ['Withdraw-1', '<col=ff9040>Abyssal whip'], 0, 0, 1]]] });
+  const frames: unknown[] = [
+    [0, 0, [], [], [], hover([161, 12, 149])],
+    [600, 0, [], [], [], hover()],
+    [1200, 0, [], [], [], hover([161, 149])],
+  ];
+  const r = sanitizeLive(frames, hide, false, () => null, false);
+  const ui = (i: number) => (frames[i] as unknown[])[5] as Record<string, unknown>;
+  for (const i of [0, 1]) {
+    assert.equal(ui(i).hi, -1);
+    assert.ok(!JSON.stringify(ui(i)).includes('whip') && !JSON.stringify(ui(i)).includes('4151'), `tick ${i}`);
+    assert.deepEqual(ui(i).ix, [[10, [0, 0, [], 0, 0, 1]]], 'the menu as shut, the button kept');
+  }
+  assert.equal(ui(2).hi, 4151, 'the bank shut as the tick ends: the hover shows again');
+  assert.deepEqual(ui(2).ix, [[10, [0, 0, [], 0, 0, 1]]], 'its menu changes came while the bank was open');
+  assert.equal(r.hiddenOpen, false);
+  // Not known whether the bank was open before the batch (no wo yet): blank until it says.
+  const blind: unknown[] = [[0, 0, [], [], [], hover()]];
+  assert.equal(sanitizeLive(blind, hide, false).hiddenOpen, null);
+  assert.ok(!JSON.stringify(blind).includes('4151'));
+  // Nothing hidden: left alone.
+  const plain: unknown[] = [[0, 0, [], [], [], hover()]];
+  sanitizeLive(plain, new Set(), false);
+  assert.equal(((plain[0] as unknown[])[5] as Record<string, unknown>).hi, 4151);
+});
