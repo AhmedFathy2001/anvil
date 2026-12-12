@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { accounts, clanAuditLog, clanMemberships, clanRoster, eventParticipants, eventSignups, signupFees, weeklyParticipants } from '@/db/schema';
 import { findRosterSeat, loginOf } from '@/lib/roster';
 import { mergeEmptyPersonInto } from '@/lib/mergePeople';
+import { deleteTape, tapeKeysOfAccounts } from '@/lib/replayTape';
 import { isEventSeat } from '@/lib/seatKinds';
 
 export type MergeSeatsResult =
@@ -124,7 +125,10 @@ export async function mergeSeats(input: {
       .where(eq(clanMemberships.accountId, source.accountId))
       .limit(1);
     if (stillSeated.length === 0) {
+      // Its recorded sessions go with it (ON DELETE CASCADE); their tape in the private bucket too.
+      const tape = await tapeKeysOfAccounts(db, [source.accountId]);
       await db.delete(accounts).where(eq(accounts.id, source.accountId));
+      await deleteTape(tape);
       sourceAccountGone = true;
     }
   }

@@ -22,6 +22,7 @@ import { accounts, clanAuditLog, clanMemberships, eventParticipants } from '@/db
 import { normalizeRsn, sanitizeRsn } from '@/lib/auth';
 import { mergeSeats } from '@/lib/mergeSeats';
 import { carryAccountStats } from '@/lib/accountStatsMerge';
+import { deleteTape, tapeKeysOfAccounts } from '@/lib/replayTape';
 import { memberSeatElsewhere } from '@/lib/guestAdmission';
 import { clanSeat } from '@/lib/seatScope';
 import { isEventSeat } from '@/lib/seatKinds';
@@ -260,7 +261,10 @@ export async function renameCharacter(
       // Its hiscores, history, log, bests and progress are this character's too — often the newer
       // half, polled under the new name. Deleting it used to cascade all of that away.
       await carryAccountStats(holder.id, accountId);
+      // Its recorded sessions go with it (ON DELETE CASCADE); their tape in the private bucket too.
+      const tape = await tapeKeysOfAccounts(db, [holder.id]);
       await db.delete(accounts).where(eq(accounts.id, holder.id));
+      await deleteTape(tape);
     }
   }
 
