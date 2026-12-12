@@ -60,6 +60,7 @@ import { renderItemIcon } from './hud/itemIcon';
 import { Surface } from './hud/surface';
 import { clientSize, viewportIn, canvasesByTick } from './clientFrame';
 import { groundItemIds, recordedPrices } from './overlays/groundItems';
+import { runeLiteNpcHealth } from './overlays/health';
 import { drawInfoBoxes, HealthBars, infoBoxPanelSize, opponentAt, opponentPanelSize, overlayTypes, placeOverlays, pluginOverlays, PRIORITY_DEFAULT, PRIORITY_HIGH, RankIcons, type Opponent, type OverlayActor, type OverlayWorld } from './overlays';
 import { DEFAULT_LOOK, sceneLooks } from './sceneLook';
 import { noteProblem } from './problems';
@@ -353,6 +354,9 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
       .catch(() => undefined);
   };
   if (plugins) askPrices();
+  // RuneLite's NPC hitpoints for Opponent Information (the cache's stand in until they're read).
+  let rlHealth: ReadonlyMap<number, number> | null = null;
+  void runeLiteNpcHealth().then((m) => (rlHealth = m), () => undefined);
   let pluginTypes = plugins ? overlayTypes(cache, groundPrices) : null;
   // Ground Items' pile heights (the tallest loc each tile's items lie on), per map built.
   const piles = new Map<string, number>();
@@ -1169,9 +1173,12 @@ export function createPlayback(view: Replay3DView, replay: Replay3D, opts: Playb
     if (key && info) {
       const name = info.hpName ?? info.name.replace(/<[^>]*>/g, '');
       const hud = plugins.frame(tick).hud;
-      if (!(hud && (hud.name === '' || hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
+      // OpponentInfoOverlay.hasHpHud: hidden while the game's health hud (varp HPBAR_HUD_NPC) shows this
+      // NPC. Theatre of Blood's own bar (no name here) isn't that hud: the box shows there.
+      if (!(hud && hud.name !== '' && (hud.name === name || hud.name === info.name.replace(/<[^>]*>/g, '')))) {
         const bar = plugins.lastBar(key, tick);
-        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: info.hitpoints };
+        // NpcManager.getHealth: RuneLite's own list (none: the percentage alone), not the game's stats.
+        opponent = { name, ratio: bar?.[0] ?? -1, scale: bar?.[1] ?? -1, max: rlHealth ? (rlHealth.get(st?.npcId ?? -1) ?? null) : info.hitpoints };
       }
     }
     const boxes = pt.boxes;

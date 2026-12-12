@@ -220,6 +220,20 @@ export function opponentAt(hits: readonly { key: string; type: number; start: nu
   return best && ms - best.start <= OPPONENT_HOLD_MS ? best.key : null;
 }
 
+let npcHealth: Promise<ReadonlyMap<number, number>> | null = null;
+/**
+ * The hitpoints RuneLite's NpcManager knows (its npcs.min.json from static.runelite.net, as vendored in
+ * npcHealthData.json: NPC id -> hitpoints). Opponent Information shows "hp/max (pct)" only for these;
+ * NPCs it has none for (the raids' scaling bosses, Araxxor) show the percentage alone.
+ */
+export function runeLiteNpcHealth(): Promise<ReadonlyMap<number, number>> {
+  npcHealth ??= import('./npcHealthData.json').then((m) => {
+    const d = (m.default ?? m) as unknown as Record<string, number>;
+    return new Map(Object.entries(d).map(([k, v]) => [Number(k), v]));
+  });
+  return npcHealth;
+}
+
 /** OpponentInfoPlugin.WAIT: how long the last opponent stays after we stop interacting. */
 const OPPONENT_WAIT_MS = 5000;
 
@@ -302,7 +316,7 @@ export function opponentHealth(style: OpponentInfo['style'], ratio: number, scal
 /**
  * The game's boss health hud (interface 303) at each tick, from its recorded text: the NPC's name and
  * "hp / max", or null while closed (Theatre of Blood's bar: no name, hp and max -1). Opponent Information
- * hides itself for the NPC it shows; Monster HP takes a boss's exact health from it.
+ * hides itself for the NPC a named hud shows; Monster HP takes a boss's exact health from it.
  */
 export function hpHudTimeline(frames: readonly (readonly unknown[])[]): ({ name: string; hp: number; max: number } | null)[] {
   const out: ({ name: string; hp: number; max: number } | null)[] = [];
@@ -310,8 +324,8 @@ export function hpHudTimeline(frames: readonly (readonly unknown[])[]): ({ name:
   for (const f of frames) {
     const ui = f[5] as Record<string, unknown> | null | undefined;
     const w = ui && typeof ui === 'object' && !Array.isArray(ui) ? ui.w303 : undefined;
-    // Theatre of Blood's party hud (28) carries the boss's bar as the game's health hud, a percentage and no
-    // name: Opponent Information hides for it all the same (its NPC is the one fought; name left empty).
+    // Theatre of Blood's party hud (28) carries the boss's bar, a percentage and no name. It isn't the
+    // game's health hud (varp HPBAR_HUD_NPC stays unset), so Opponent Information still shows there.
     const tob = ui && typeof ui === 'object' && !Array.isArray(ui) ? ui.w28 : undefined;
     if (Array.isArray(tob) && !Array.isArray(w)) {
       const bar = tob.some((p) => Array.isArray(p) && p[0] === 1 && typeof p[10] === 'string' && /^\d{1,3}(\.\d)?%$/.test(p[10].replace(/<[^>]*>/g, '')));
