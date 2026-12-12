@@ -159,7 +159,11 @@ test('a ticked Reel kind clips; an unticked one does not', () => {
 
 test("Reel's settings come from the person's Clips settings, and nothing for a character that isn't theirs", () => {
   const prefs = { ...CLIP_DEFAULTS, obs: true, perWindow: true, session: true };
-  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
+  assert.deepEqual(reelConfig(prefs, true), { mine: true, replays: true, obs: true, perWindow: true, session: true, raids: false, liveWithRec: false, liveLowLatency: false, kinds: CLIP_DEFAULTS.kinds, livePublic: true });
+  // Low latency reaches Reel only at No delay: a delay always wins.
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 0 }, true).liveLowLatency, true);
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 60 }, true).liveLowLatency, false);
+  assert.equal(reelConfig({ ...prefs, liveLowLatency: true, liveDelay: 0 }, false).liveLowLatency, false);
   const other = reelConfig(prefs, false);
   assert.equal(other.replays || other.obs || other.session, false);
   assert.deepEqual(other.kinds, []);

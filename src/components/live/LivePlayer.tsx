@@ -16,9 +16,12 @@ import {
   LIVE_BEHIND_MS,
   LIVE_COUNT_EVERY,
   LIVE_POLL_MAX_BACKOFF_MS,
-  LIVE_POLL_MS,
+  bufferTarget,
+  jitterModeOf,
+  JITTER_SAMPLES,
   LIVE_STALL_NOTICE_MS,
   acceptFeed,
+  inLongHole,
   catchUpRate,
   frameDiff,
   jitterSettle,
@@ -48,6 +51,7 @@ import {
   liveKeyAction,
   liveMoments,
   momentAt,
+  momentsSeen,
   nextCamera,
   nextFollow,
   stepMoment,
@@ -109,7 +113,7 @@ function timeOf(s: ViewerScene, ms: number): number {
 }
 
 type Slot = { n: number; data: Replay3D };
-type Ui = { catching: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
+type Ui = { catching: boolean; reconnecting: boolean; behind: boolean; playing: boolean; done: boolean; waiting: boolean; behindS: number };
 
 /**
  * A live stream on its watch page (/live/<key>): the rebuilt game, a few seconds behind the
@@ -150,7 +154,10 @@ export default function LivePlayer({
   // Picture in picture streams the stage's canvas into a hidden video: browsers without the video
   // PiP API (Firefox) or canvas capture don't get the button.
   const pipOk = useSyncExternalStore(noSubscribe, pipSupported, () => false);
-  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number }>({ list: [], firstMs: 0, newestMs: 0 });
+  // `headMs`: the game time on screen (null before the picture starts): only moments it has played show.
+  const [moments, setMoments] = useState<{ list: LiveMoment[]; firstMs: number; newestMs: number; headMs: number | null }>({ list: [], firstMs: 0, newestMs: 0, headMs: null });
+  // What the rAF loop checks against: the moments held and how many of them were last shown.
+  const seenRef = useRef<{ list: LiveMoment[]; n: number }>({ list: [], n: 0 });
   const [toast, setToast] = useState<ClipToast | null>(null);
   const [clipCount, setClipCount] = useState(initialClips);
   const [chatOut, setChatOut] = useState(false);
@@ -164,7 +171,7 @@ export default function LivePlayer({
   const [over, setOver] = useState(initial.over);
   const [sessionId, setSessionId] = useState(initial.sessionId);
   const [ownerHeard, setOwnerHeard] = useState(false);
-  const [ui, setUi] = useState<Ui>({ catching: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
+  const [ui, setUi] = useState<Ui>({ catching: false, reconnecting: false, behind: false, playing: false, done: initial.over, waiting: true, behindS: 0 });
   const root = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const fill = useRef<HTMLDivElement>(null);
@@ -172,9 +179,14 @@ export default function LivePlayer({
   const st = useRef({
     held: null as LooseReplay | null,
     cursor: null as FeedCursor | null,
-    waitingKey: false,
     restartPending: false,
+    /** Holes in the feed the picture plays across ([last tick before, first after], epoch ms). */
+    holes: [] as [number, number][],
     jitter: jitterStart(0),
+    /** Low latency (the streamer's setting, at No delay only): a buffer of about a second, sized by measured lateness. */
+    mode: jitterModeOf(initial.lowLatency && initial.delayMs === 0),
+    /** Of each feed answer that brought ticks: how long after its newest tick it came (lib/liveBuffer liveJitterMs). */
+    lags: [] as number[],
     started: false,
     following: true,
     userPaused: false,
@@ -246,7 +258,7 @@ export default function LivePlayer({
   // The feed, about every 1.2 s while the tab shows.
   useEffect(() => {
     const s = st.current;
-    s.jitter = jitterStart(Date.now());
+    s.jitter = jitterStart(Date.now(), s.mode);
     const vid = viewerId();
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -267,7 +279,8 @@ export default function LivePlayer({
         if (!j.join) return;
         s.held = j.join;
         s.cursor = j.cursor;
-        s.waitingKey = false;
+        s.holes = [];
+        s.lags = [];
         s.restartPending = !!s.scenes[s.active];
         s.started = false;
         s.following = true;
@@ -278,16 +291,19 @@ export default function LivePlayer({
       if (j.cursor) s.cursor = j.cursor;
       const batches = (j.batches ?? []) as FeedBatchLike[];
       if (!batches.length) return;
-      const acc = acceptFeed(batches, s.waitingKey);
-      s.waitingKey = acc.waitingKey;
-      if (!acc.take.length) return;
-      const scene = s.scenes[s.active];
       const held = s.held;
       const newest = held?.frames.length ? (held.frames[held.frames.length - 1][0] as number) : 0;
       const first = held?.frames.length ? (held.frames[0][0] as number) : 0;
-      const cut = !acc.restart && scene ? trimFrom(first, newest, playheadOf(scene)) : null;
-      s.held = mergeFeed(held, acc.take, cut ?? -Infinity, acc.restart);
-      if (acc.restart) s.restartPending = true;
+      // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
+      const acc = acceptFeed(batches, held?.frames.length ? newest : null);
+      if (!acc.take.length) return;
+      // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
+      const lastBatch = acc.take[acc.take.length - 1];
+      if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
+      s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
+      const scene = s.scenes[s.active];
+      const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
+      s.held = mergeFeed(held, acc.take, cut ?? -Infinity);
       void pump();
     };
     const poll = async () => {
@@ -315,7 +331,7 @@ export default function LivePlayer({
       } else fails++;
       // Stopped and played out: nothing more will come.
       if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) return;
-      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, LIVE_POLL_MS * 2 ** fails) : LIVE_POLL_MS);
+      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, s.mode.pollMs * 2 ** fails) : s.mode.pollMs);
     };
     if (!initial.over) void poll();
     // Back to a tab hidden a while: straight to the live edge, not minutes of catching up.
@@ -400,15 +416,16 @@ export default function LivePlayer({
       const first = frames[0][0] as number;
       let head = playheadOf(scene);
       let playing = pb.playing();
-      s.jitter = jitterSettle(s.jitter, now);
-      if (!s.following && !s.userPaused && newest - head <= s.jitter.targetMs) s.following = true;
+      s.jitter = jitterSettle(s.jitter, now, s.mode);
+      const target = bufferTarget(s.jitter, s.lags, s.mode);
+      if (!s.following && !s.userPaused && newest - head <= target) s.following = true;
       if (s.following && !s.userPaused) {
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
           s.stalls++;
-          s.jitter = jitterStalled(s.jitter, now);
+          s.jitter = jitterStalled(s.jitter, now, s.mode);
         }
-        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: s.jitter.targetMs, started: s.started });
+        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
           pb.seek(timeOf(scene, m.atMs));
           if (!playing) pb.play();
@@ -433,13 +450,14 @@ export default function LivePlayer({
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, s.jitter.targetMs) : 1;
+      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
-      const behindS = Math.max(0, Math.round((newest - head - s.jitter.targetMs) / 1000));
+      const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
       const next: Ui = {
-        catching: !done && (s.waitingKey || s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
-        behind: !s.following && newest - head > s.jitter.targetMs + LIVE_BEHIND_MS,
+        catching: !done && (s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
+        reconnecting: !done && inLongHole(s.holes, head),
+        behind: !s.following && newest - head > target + LIVE_BEHIND_MS,
         playing,
         done,
         waiting: !s.started,
@@ -450,12 +468,19 @@ export default function LivePlayer({
         lastUi = k;
         setUi(next);
       }
+      // A held moment the picture just reached shows now, not at the next 1.5 s refresh.
+      const seen = seenRef.current;
+      if (s.started && seen.n < seen.list.length && seen.list[seen.n].ms <= head) {
+        const n = momentsSeen(seen.list, head).length;
+        seenRef.current = { list: seen.list, n };
+        setMoments((m) => (m.list === seen.list ? { ...m, headMs: head } : m));
+      }
       if (fill.current) fill.current.style.width = `${newest > first ? Math.min(100, ((head - first) / (newest - first)) * 100) : 100}%`;
       // For checks: how far behind the game the picture is, the buffer, the stalls so far.
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
         root.current.dataset.lag = String(Math.round(now - head));
-        root.current.dataset.target = String(s.jitter.targetMs);
+        root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
         root.current.dataset.fps = String(Math.round(pb.stats().fps));
@@ -473,7 +498,7 @@ export default function LivePlayer({
     s.following = true;
     s.userPaused = false;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - s.jitter.targetMs));
+    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - bufferTarget(s.jitter, s.lags, s.mode)));
     scene.playback.play();
     s.started = true;
   };
@@ -499,9 +524,9 @@ export default function LivePlayer({
     const newest = frames[frames.length - 1][0] as number;
     const r = bar.current.getBoundingClientRect();
     const at = first + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (newest - first);
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   };
 
@@ -521,6 +546,9 @@ export default function LivePlayer({
 
   // ── Moments and the follow list, from what is held (every 1.5 s, cheap: ~200 ticks) ─────────
   useEffect(() => {
+    // Names Player Indicators drew on screen (loaded apart: it brings the overlay settings parser).
+    let named: ((frames: readonly (readonly unknown[])[]) => Map<string, string>) | null = null;
+    void import('@/lib/replay3d/overlays/drawnNames').then((m) => (named = m.drawnNames)).catch(() => undefined);
     const t = setInterval(() => {
       const s = st.current;
       const held = s.held;
@@ -535,16 +563,28 @@ export default function LivePlayer({
         }
       };
       const events = replayEvents(frames, { npcName, countOpening: false });
-      setMoments({ list: liveMoments(frames, events), firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]) });
-      const deaths = replayDeaths(frames, { npcName, countOpening: false });
+      const list = liveMoments(frames, events);
+      const headMs = scene && s.started && scene.replay.frames.length ? playheadOf(scene) : null;
+      seenRef.current = { list, n: momentsSeen(list, headMs).length };
+      setMoments({ list, firstMs: Number(frames[0][0]), newestMs: Number(frames[frames.length - 1][0]), headMs });
+      // Who is on screen now (the picture plays behind what is held), named only as the screen has named
+      // them by then: Player Indicators' names (overlays/drawnNames) and death lines in the chat box.
+      let upTo = frames.length;
+      if (headMs != null) {
+        const after = frames.findIndex((f) => Number(f[0]) > headMs);
+        if (after > 0) upTo = after;
+      }
+      const shown = upTo < frames.length ? frames.slice(0, upTo) : frames;
+      const deaths = replayDeaths(shown, { npcName, countOpening: false });
       const names = new Map<string, string>();
       const dead = new Set<string>();
-      const recent = Number(frames[frames.length - 1][0]) - 20_000;
+      const recent = Number(shown[shown.length - 1][0]) - 20_000;
       for (const d of deaths) {
         if (d.key && d.name && d.npcId === -1) names.set(d.key, d.name);
-        if (d.key && Number(frames[d.tick]?.[0]) >= recent) dead.add(d.key);
+        if (d.key && Number(shown[d.tick]?.[0]) >= recent) dead.add(d.key);
       }
-      const next = followChoices(frames, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
+      if (named) for (const [k, v] of named(shown)) names.set(k, v);
+      const next = followChoices(shown, { key: scene?.me ?? 'me', name: initial.rsn }, names, dead);
       setFollows((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
     }, 1_500);
     return () => clearInterval(t);
@@ -559,9 +599,9 @@ export default function LivePlayer({
     const first = frames[0][0] as number;
     const newest = frames[frames.length - 1][0] as number;
     const at = Math.max(first, Math.min(newest, ms));
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   }, []);
   const here = () => {
@@ -573,6 +613,7 @@ export default function LivePlayer({
     if (at != null) seekMs(at + delta);
   };
   const toMoment = (m: LiveMoment) => seekMs(m.ms - 3_000);
+  const seenMoments = useMemo(() => momentsSeen(moments.list, moments.headMs), [moments.list, moments.headMs]);
 
   // ── Clip this ─────────────────────────────────────────────────────────────────────────────────
   const clipBusy = useRef(false);
@@ -646,7 +687,7 @@ export default function LivePlayer({
         return goLive();
       case 'moment': {
         const at = here();
-        const m = at != null ? stepMoment(moments.list, at, a.dir) : null;
+        const m = at != null ? stepMoment(seenMoments, at, a.dir) : null;
         return m ? toMoment(m) : undefined;
       }
       case 'clip':
@@ -823,6 +864,11 @@ export default function LivePlayer({
                 </div>
               </div>
             )}
+            {!ended && ui.reconnecting && !ui.catching && (
+              <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-reconnecting">
+                Reconnecting…
+              </div>
+            )}
             {!ended && (ui.catching || (ui.waiting && !slots[0] && !slots[1])) && (
               <div className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded bg-black/70 px-2 py-1 text-[11px] text-white/80" data-testid="live-buffering">
                 {ui.waiting && !slots[0] && !slots[1] ? `Starting soon: the stream shows with ${delay.toLowerCase()}.` : 'Catching up…'}
@@ -867,7 +913,7 @@ export default function LivePlayer({
                 onPointerMove={(e) => e.buttons === 1 && seekTo(e.clientX)}
               >
                 <div ref={fill} className="absolute inset-y-0 left-0 rounded-full bg-gold" />
-                {moments.list.map((m) => {
+                {seenMoments.map((m) => {
                   const at = momentAt(m.ms, moments.firstMs, moments.newestMs);
                   return at == null ? null : (
                     <button
@@ -919,7 +965,7 @@ export default function LivePlayer({
         </div>
         {showRail && (
           <div className="hidden w-[330px] shrink-0 lg:block">
-            <LiveRail streamKey={key} moments={moments.list} newestMs={moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
+            <LiveRail streamKey={key} moments={seenMoments} newestMs={moments.headMs ?? moments.newestMs} onMoment={toMoment} clipCount={clipCount} onPopOut={popOut} />
           </div>
         )}
       </div>

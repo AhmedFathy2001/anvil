@@ -15,7 +15,13 @@ import {
   LIVE_HOLD_MS,
   LIVE_SKIP_AHEAD_MS,
   LIVE_TRIM_TO_MS,
+  JITTER_LOW,
+  JITTER_NORMAL,
   acceptFeed,
+  bufferTarget,
+  jitterModeOf,
+  liveJitterMs,
+  inLongHole,
   catchUpRate,
   LIVE_CATCH_UP_MAX,
   frameDiff,
@@ -57,23 +63,32 @@ test('jitter: starts at the base, grows a step a stall up to the most, shrinks b
   assert.equal(k.targetMs, JITTER_BASE_MS, 'never under the base');
 });
 
-test('after a dropped batch: nothing added until the next key batch, which starts afresh', () => {
+test('after a dropped batch: the picture plays on across the hole instead of waiting for the next key batch', () => {
   const a = batch(1, NOW);
-  const b = batch(3, NOW + 2400, 2, { gap: true });
+  // Batch 2 never came: 3 starts 1.8 s after 1's last tick, and its first tick's between-ticks samples
+  // (and interface changes) point at ticks we don't have.
+  const b = { ...batch(3, NOW + 2400, 2, { gap: true }) };
+  b.frames = [frame(NOW + 2400, { af: [[100, [0, 1, 1, 0, 808, 0, -1]]], wf: [[50, { wo: [] }]], inv: [1, 1] }), frame(NOW + 3000, { af: [[1, [0, 2, 2, 0, 808, 0, -1]]] })];
   const c = batch(4, NOW + 3600);
-  const k = batch(5, NOW + 4800, 2, { key: true });
-  const d = batch(6, NOW + 6000);
-  let r = acceptFeed([a, b, c], false);
-  assert.deepEqual(r.take.map((x) => x.seq), [1]);
-  assert.equal(r.waitingKey, true);
-  r = acceptFeed([k, d], r.waitingKey);
-  assert.deepEqual(r.take.map((x) => x.seq), [5, 6]);
-  assert.equal(r.restart, true);
-  assert.equal(r.waitingKey, false);
-  // No gap: everything, in order.
-  assert.deepEqual(acceptFeed([a, c], false), { take: [a, c], restart: false, waitingKey: false });
-  // A key batch right after the gap: starts there.
-  assert.deepEqual(acceptFeed([a, { ...k, gap: true }], false).take.map((x) => x.seq), [5]);
+  const r = acceptFeed([a, b, c], NOW - 600);
+  assert.deepEqual(r.take.map((x) => x.seq), [1, 3, 4], 'nothing waits for a key batch');
+  assert.deepEqual(r.holes, [[NOW + 600, NOW + 2400]]);
+  assert.deepEqual(r.take[1].frames[0][5], { inv: [1, 1] }, 'what stands on its own stays');
+  assert.ok((r.take[1].frames[1][5] as { af?: unknown }).af, 'later ticks lean on ticks we have: kept');
+  assert.equal((b.frames[0][5] as { af?: unknown }).af !== undefined, true, 'the batch given is not changed');
+  // No gap: everything, in order, untouched.
+  assert.deepEqual(acceptFeed([a, c], null), { take: [a, c], holes: [] });
+  // Merged, the replay goes on past the hole.
+  const merged = mergeFeed({ v: 1, frames: a.frames, looks: {} }, r.take.slice(1), -Infinity)!;
+  assert.deepEqual(merged.frames.map((f) => (f[0] as number) - NOW), [0, 600, 2400, 3000, 3600, 4200]);
+});
+
+test('"Reconnecting…" only while the picture crosses a hole over 3 s', () => {
+  const holes: [number, number][] = [[NOW, NOW + 1800], [NOW + 10_000, NOW + 14_000]];
+  assert.equal(inLongHole(holes, NOW + 900), false, 'a short hole says nothing');
+  assert.equal(inLongHole(holes, NOW + 12_000), true);
+  assert.equal(inLongHole(holes, NOW + 14_000), false, 'past it');
+  assert.equal(inLongHole([], NOW), false);
 });
 
 test('merge: new ticks after the held ones, repeats once, the cut-back start carries the interface', () => {
@@ -134,4 +149,45 @@ test('catching up: real speed at the buffer, a little faster behind it, never pa
   assert.equal(catchUpRate(5500, 3000), LIVE_CATCH_UP_MAX);
   assert.equal(catchUpRate(4500, 3000), 1.1);
   assert.equal(catchUpRate(60_000, 3000), LIVE_CATCH_UP_MAX);
+});
+
+test('low latency: a buffer of about a second, sized up by measured lateness, never past its max', () => {
+  assert.equal(jitterModeOf(true), JITTER_LOW);
+  assert.equal(jitterModeOf(false), JITTER_NORMAL);
+  assert.ok(JITTER_LOW.baseMs >= 800 && JITTER_LOW.baseMs <= 1_200);
+  assert.ok(JITTER_LOW.pollMs <= 600, 'asked at least every tick');
+  // Too few arrivals: the base.
+  assert.equal(liveJitterMs([5_000, 5_100], JITTER_LOW), JITTER_LOW.baseMs);
+  // A steady link (the clocks' offset is the same in every one: only the spread counts).
+  const steady = Array.from({ length: 20 }, (_, i) => 40_000 + 100 + (i % 5) * 60);
+  assert.equal(liveJitterMs(steady, JITTER_LOW), JITTER_LOW.baseMs);
+  // Late batches now and then: the buffer grows to cover them.
+  const late = Array.from({ length: 20 }, (_, i) => 40_000 + (i % 4 === 0 ? 1_500 : 100));
+  const t = liveJitterMs(late, JITTER_LOW);
+  assert.ok(t >= 1_650 && t <= 1_700, String(t));
+  // A terrible link stops at the max.
+  assert.equal(liveJitterMs(Array.from({ length: 20 }, (_, i) => i * 1_000), JITTER_LOW), JITTER_LOW.maxMs);
+  // Stalls still raise it, by the mode's small step; the larger of the two wins.
+  let j = jitterStart(NOW, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs);
+  j = jitterStalled(j, NOW, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs + JITTER_LOW.growMs);
+  assert.equal(bufferTarget(j, steady, JITTER_LOW), JITTER_LOW.baseMs + JITTER_LOW.growMs);
+  assert.equal(bufferTarget(j, late, JITTER_LOW), t);
+  // And settle back down to the base, never under it.
+  for (let i = 1; i < 50; i++) j = jitterSettle(j, NOW + JITTER_CALM_MS * i, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs);
+});
+
+test('low latency catches up by playing a little faster (at most 1.05x), not by jumping', () => {
+  const target = JITTER_LOW.baseMs;
+  assert.equal(catchUpRate(target, target, JITTER_LOW.catchUpMax), 1);
+  assert.equal(catchUpRate(target + 150, target, JITTER_LOW.catchUpMax), 1, 'within a fifth of the buffer');
+  assert.ok(catchUpRate(target + 600, target, JITTER_LOW.catchUpMax) > 1);
+  assert.equal(catchUpRate(target + 4_000, target, JITTER_LOW.catchUpMax), 1.05);
+  // A lag that is still short of the skip-ahead plays on, faster: no jump.
+  assert.equal(liveMove({ playheadMs: NOW, newestMs: NOW + target + 4_000, playing: true, targetMs: target, started: true }).kind, 'none');
+  // The normal mode is as it was.
+  assert.equal(catchUpRate(3_000 + 400, 3_000), 1);
+  assert.equal(catchUpRate(3_000 + 20_000, 3_000), 1.15);
 });

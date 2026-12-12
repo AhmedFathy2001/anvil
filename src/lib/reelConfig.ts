@@ -4,7 +4,7 @@
 // is no webhook or switch to copy into the plugin. Not signed in, Reel posts OBS clips to one Discord
 // webhook the player pastes into its own config, and records or streams nothing.
 
-import type { ClipPrefs } from '@/lib/clipRules';
+import { liveLowLatencyOn, type ClipPrefs } from '@/lib/clipRules';
 
 export interface ReelConfig {
   /** The played character is this login's own: Reel records and uploads only for it. */
@@ -20,6 +20,8 @@ export interface ReelConfig {
   raids: boolean;
   /** Also go live when I record. */
   liveWithRec: boolean;
+  /** Low latency (at No delay only): live batches go every tick, not every two. */
+  liveLowLatency: boolean;
   /** The moment kinds the person clips (lib/clipRules CLIP_KINDS): Reel only reports, the site decides. */
   kinds: string[];
   /** Live is public: Reel leaves clan, friends chat and GIM lines out of it unless the player turns them on in Reel. */
@@ -36,6 +38,7 @@ export function reelConfig(clips: ClipPrefs, mine: boolean): ReelConfig {
     session: on && clips.session,
     raids: on && clips.raids,
     liveWithRec: on && clips.liveWithRec,
+    liveLowLatency: on && liveLowLatencyOn(clips),
     kinds: on ? [...clips.kinds] : [],
     livePublic: clips.liveVis === 'public',
   };

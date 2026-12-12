@@ -6,6 +6,7 @@ import { db } from '@/db';
 import { accounts, clanMemberships, eventParticipants, players, replaySessions, replayStreamBatches, replayStreams, replayStreamViewers, users } from '@/db/schema';
 import { parseReplay } from '@/lib/clipReplay';
 import { log } from '@/lib/logger';
+import { liveLowLatencyOn } from '@/lib/clipRules';
 import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import { hiddenGroups, sanitizeLive } from '@/lib/replay3d/privacy';
 import { noteTapeAssets, settingsHiders, settingsValues, type AssetNeed } from '@/lib/replayAssets';
@@ -233,6 +234,8 @@ export interface StreamState {
   viewers: number;
   /** The streamer's own recording of the same stretch (only ever told to the streamer). */
   sessionId: number | null;
+  /** Low latency (the streamer's setting, at No delay only): viewers keep a buffer of about a second. */
+  lowLatency: boolean;
   now: number;
 }
 
@@ -288,6 +291,7 @@ export async function streamState(s: StreamRow, opts: { viewer: string | null; o
     over: streamOver({ endedAt: ended, lastSeenAt: lastSeen, lastMs: s.lastMs, delayMs: s.delayMs }, now),
     viewers,
     sessionId,
+    lowLatency: s.delayMs === 0 && liveLowLatencyOn((await getNotifyPrefs(s.userId)).clips),
     now,
   };
 }
