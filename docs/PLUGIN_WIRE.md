@@ -605,6 +605,7 @@ read can confirm a drop. It is the colour around the numbers.
 **`GET /api/plugin/clips/missed?ms=5000`** (Reel tokens): back on its push socket, the orders Reel may have missed for the played character, still waiting for a file, from the last `ms` (at most 30 s), each with a new token. Reel skips one it already saved locally.
 **`GET /api/reel/config`** also says `livePublic`: Reel then leaves clan, friends chat and GIM lines out of live unless the player turns them on in Reel.
 **`POST /api/reel/status { obs, bufferSec? }`** (Reel tokens): where the person's OBS stands, one of `unreachable`, `badPassword`, `noBuffer`, `badFolder`, `ready` (lib/reelObs), on each change and once a minute. The /reel/obs setup page ticks its steps from it; a report over 2 minutes old means Reel isn't running.
+**Live viewer chat to the game** (push, Reel socket): `{"t":"liveChat","lines":[[name,text,at]]}` when a viewer posts in the streamer's live chat and the line is kept (not the streamer's own, not from a banned, timed-out or banned-from-chat person). Text is plain (tags and every lone `<`/`>` stripped, one line, at most 80 chars). Reel shows it in the game's chat box on that computer only and never records it.
 
 Anvil Reel is a separate RuneLite plugin for replays, live and OBS clips. It shares nothing with the
 Anvil plugin: it signs in on its own and sends its own headers (`X-Anvil-Reel-Version` and no
