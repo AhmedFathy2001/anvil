@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { withRequestScope } from '@/lib/requestScope';
 
 import { relayIdentity, relayOn } from '@/lib/chatRelay';
-import { pluginRsnHintOnly, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
+import { pluginRsnHintOnly, pluginTokenClient, resolvePluginClan, verifyPluginToken, verifyPluginTokenUser } from '@/lib/auth';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 import { requireSecret } from '@/lib/env';
 import { homeBoardForUser } from '@/lib/pluginHomeBoard';
 import { resolvePluginCharacter } from '@/lib/pluginAccount';
@@ -27,11 +28,22 @@ const MAX_EXTRA_BOARDS = 8;
 // Memo scope for this request (lib/requestScope): repeated identity/clan reads cost one query.
 export const GET = withRequestScope(async function GET(request: Request) {
   if (!pushEnabled()) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  // Both plugins ask here (the push server's direct sockets only ever ask this path).
+  acceptPluginClients(request, BOTH);
   const user = await verifyPluginTokenUser(request);
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   // A reconnect asks once; a client stuck in a loop gets told to slow down.
   const rl = await rateLimit(request, `plugin-push-ticket:${user.userId}`, { limit: 20, windowMs: 60_000 });
   if (!rl.ok) return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
+  // Anvil Reel: its character's clip orders and nothing else, whatever it asks for (lib/push/reelWire).
+  // Only a character this login owns outright; an Anvil token never gets a Reel scope.
+  if ((await pluginTokenClient(request)) === 'reel') {
+    const character = await resolvePluginCharacter(request).catch(() => null);
+    if (!character || character.userId !== user.userId) return new NextResponse(null, { status: 204 });
+    const { ticket, expiresAt } = signTicket({ userId: user.userId, eventIds: [], teamId: null, me: true, reel: character.accountId }, KEY, Date.now());
+    const url = process.env.PUSH_WS_URL || publicOrigin(request).replace(/^http/, 'ws') + SOCKET_PATH;
+    return NextResponse.json({ url, ticket, expiresAt }, { headers: { 'Cache-Control': 'no-store' } });
+  }
 
   // ?feed=1: the plugin's chat-feed switch is on, so it listens for feed lines (lib/chatFeed) even
   // with no board to watch.

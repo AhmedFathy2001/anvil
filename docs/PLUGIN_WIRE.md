@@ -599,6 +599,49 @@ Rarity is priced server-side from the shipped drop dataset and never read from t
 **Never scoring.** Nothing here completes a tile, awards a point or moves a standing: no hiscores
 read can confirm a drop. It is the colour around the numbers.
 
+### Anvil Reel (a second plugin)
+
+Anvil Reel is a separate RuneLite plugin for replays, live and OBS clips. It shares nothing with the
+Anvil plugin: it signs in on its own and sends its own headers (`X-Anvil-Reel-Version` and no
+`X-Anvil-Plugin-Version`), so it is not part of the capability handshake above.
+
+**Which plugin a token belongs to.** `POST /api/plugin/auth/start` takes an optional
+`{ "client": "reel" }`. The device code keeps it and the token minted on approval carries it
+(`plugin_links.client`, `'anvil'` by default; the old profile token is `'anvil'`). Every route says
+which clients it takes (`acceptPluginClients`, `src/lib/pluginClient.ts`). A route that says nothing
+takes Anvil tokens only, so a Reel token never reaches the bingo, roster, notify or facts routes.
+
+| Route | Anvil | Reel |
+| --- | --- | --- |
+| everything else under `/api/plugin/*` | yes | no |
+| `/api/plugin/event`, `/api/plugin/clip`, `/api/plugin/replay`, `/api/plugin/push/ticket` | yes | yes |
+| `/api/plugin/auth/signout` | yes | yes (it revokes the presented token, whatever it is) |
+| `/api/reel/config` | no | yes |
+
+**`GET /api/reel/config`**: Reel's settings for the played character, all taken from the person's
+Clips settings: `{ mine, replays, obs, perWindow, session, raids, liveWithRec, kinds, push, pushHost }`.
+`mine` is false for a character that isn't this login's own, and then everything is off.
+`POST { "session": true|false }` is Record or Stop pressed in Reel.
+
+**`POST /api/plugin/event`**: one raw event per occurrence, `{ "events": [...] }` with at most 25
+(`src/lib/pluginEventRules.ts` documents every field). Kinds the feed already knows (pet, drop, death,
+ca, level, clog, diary, quest, pk, ally, clip) go through the same pipeline as `moments`. Reel's own
+clip-only kinds (kill, pb, raid, wipe, chest) only make clips. The reply is the `moments` reply, plus
+`duplicates`: the keys of events the other plugin already reported (same character, kind and subject
+within 30 s, `src/lib/eventClaimRules.ts`). One moment is one feed item and one clip, whichever
+plugin reports it first. A retry of the same key is never a duplicate. Discord posts and tile credit
+from events are not wired yet.
+
+**Clip orders over the push socket.** Reel opens `/api/plugin/push/ws` with
+`X-Anvil-Ticket-Path: /api/plugin/push/ticket?reel=1`. Its ticket carries `rv` (the character's
+account) and nothing else, so it hears no rooms, flair, feed or notices, only
+`{ "t": "clips", "clips": [...], "replays": [...] }` (the clips the site ordered for a moment the Anvil
+plugin reported) and `{ "t": "me" }` (settings moved; read the config again). Each order has its own
+one-use token, so whichever upload comes first wins.
+
+**Not signed in**, Reel calls nothing on the site. Its OBS clips go to one Discord webhook the
+player pastes into its settings.
+
 ### `push-ws`
 
 A live channel that SENDS the data a plugin used to poll for: the team's progress and pinned-tile

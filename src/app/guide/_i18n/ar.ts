@@ -272,7 +272,7 @@ const ar: PartialGuideDict = {
       clips: {
         eyebrow: 'للاعبين',
         title: 'المقاطع مع OBS',
-        blurb: 'احفظ مقطعًا قصيرًا من حيواناتك الأليفة وغنائمك ولحظاتك الأخرى من OBS وانشره على Discord. يشمل إعداد OBS، واللعب على أكثر من عميل، وتثبيت Source Record.',
+        blurb: 'احفظ مقطعًا قصيرًا من حيواناتك الأليفة وغنائمك ولحظاتك الأخرى من OBS مع Anvil Reel وانشره على Discord. يشمل إعداد OBS، واللعب على أكثر من عميل، وتثبيت Source Record.',
         minutes: '~4 دقائق',
       },
     },
@@ -5119,8 +5119,12 @@ const ar: PartialGuideDict = {
     metaDescription: 'إعداد مقاطع Anvil: خادم WebSocket وذاكرة إعادة التشغيل في OBS، وإعدادات RuneLite، واللعب على أكثر من عميل باستخدام Source Record، وتثبيت Source Record على Windows وmacOS وLinux، ومعنى كل تحذير.',
     eyebrow: 'للاعبين',
     title: 'المقاطع مع OBS',
-    dek: 'عندما تحدث إحدى اللحظات التي اخترتها، يحفظ Anvil آخر بضع ثوانٍ من OBS وينشر الفيديو على Discord. تشرح هذه الصفحة الإعداد، على عميل واحد أو على عدة عملاء.',
+    dek: 'تأتي المقاطع من Anvil Reel، وهي إضافة RuneLite ثانية. عندما تحدث إحدى اللحظات التي اخترتها، تحفظ آخر بضع ثوانٍ من OBS وتنشر الفيديو على Discord. تشرح هذه الصفحة الإعداد، على عميل واحد أو على عدة عملاء.',
     facts: [
+      {
+        strong: 'Anvil Reel',
+        rest: 'من Plugin Hub، وتسجيل الدخول من لوحتها الجانبية',
+      },
       {
         strong: 'OBS 28 أو أحدث',
         rest: 'يحتوي على كل شيء مدمج',
@@ -5138,7 +5142,9 @@ const ar: PartialGuideDict = {
     what: {
       title: 'ما هو المقطع',
       body: [
-        'يمكن لـ OBS الاحتفاظ بآخر بضع ثوانٍ مما يسجله في **Replay Buffer**. عندما تحدث إحدى اللحظات التي اخترتها (حيوان أليف، أو غنيمة مهمة، أو مستوى، وهكذا)، أو تضغط مفتاح اختصار المقاطع، تطلب إضافة Anvil من OBS حفظ هذه الذاكرة. ثم ينشر Anvil الفيديو في قناة المقاطع في clan الخاص بك، أو في webhook الخاص بك.',
+        'يمكن لـ OBS الاحتفاظ بآخر بضع ثوانٍ مما يسجله في **Replay Buffer**. عندما تحدث إحدى اللحظات التي اخترتها (حيوان أليف، أو غنيمة مهمة، أو مستوى، وهكذا)، أو تضغط مفتاح اختصار المقاطع، تطلب Anvil Reel من OBS حفظ هذه الذاكرة. ثم ينشر Anvil الفيديو إلى قناة المقاطع في clan الخاص بك، أو إلى webhook الخاص بك.',
+        '**تثبيت Anvil Reel.** في RuneLite، افتح Plugin Hub وابحث عن **Anvil Reel** واضغط **Install**. اضغط **Sign in with Discord** في لوحتها الجانبية. عند تسجيل الدخول، تأخذ كل إعدادات المقاطع من إعدادات Anvil لديك، فلا يوجد ما تلصقه فيها. وتسجل أيضًا جلساتك وغاراتك وتبثها مباشرة على Anvil، وهي خفيفة على اتصالك ولا تحتاج إلى OBS أصلًا.',
+        '**بدون تسجيل الدخول**، تقوم Anvil Reel بمقاطع OBS فقط: الصق webhook واحدًا من Discord في إعدادات **Without signing in** فيها، وفعّل المواقف التي تريد قطعها. تحفظ المقطع وتنشره على ذلك الـ webhook بنفسها. المقطع الكبير على Discord يُنشر بدون الفيديو، مع ملاحظة بخفض معدل بت OBS. التسجيل والبث المباشر والصوت يتطلبون تسجيل الدخول.',
         'فعّله من [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) وحدد اللحظات التي تريدها. مع تفعيل **Share my clips with my clan**، تذهب المقاطع إلى قناة المقاطع في clan عندما تكون لديه قناة. وإلا تذهب إلى webhooks الخاصة بك التي تقبل المقاطع. وإذا لم يكن أيٌّ منهما موجودًا، تبقى المقاطع على جهازك.',
       ],
     },
@@ -5147,11 +5153,11 @@ const ar: PartialGuideDict = {
       intro: 'تحتاج إلى OBS Studio 28 أو أحدث، على الكمبيوتر نفسه الذي يعمل عليه RuneLite. خادم WebSocket الذي يتصل به Anvil مدمج.',
       steps: [
         'في OBS، افتح **Tools → WebSocket Server Settings**. فعّل **Enable WebSocket server**. اترك **Server Port** على **4455**، وفعّل **Enable Authentication** واضبط كلمة مرور. اضغط **OK**.',
-        'في RuneLite، افتح إعدادات إضافة Anvil وقسم **Clips (OBS)**. ضع المنفذ وكلمة المرور نفسيهما في **OBS port** و**OBS password**. قيمة **OBS host** هي `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه. لا يمكن استخدام OBS على كمبيوتر آخر، لأن الإضافة تحتاج إلى قراءة ملف المقطع المحفوظ.',
+        'في RuneLite، افتح إعدادات إضافة Anvil Reel وقسم **OBS**. ضع المنفذ وكلمة المرور نفسيهما في **OBS port** و**OBS password**. قيمة **OBS host** هي `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه. لا يمكن استخدام OBS على كمبيوتر آخر، لأن الإضافة تحتاج إلى قراءة ملف المقطع المحفوظ.',
         'عُد إلى OBS، وافتح **Settings → Output** وفعّل **Enable Replay Buffer** (في الوضع المتقدم يكون لها تبويب **Replay Buffer** خاص بها). 30 ثانية قيمة جيدة لـ **Maximum Replay Time**. اضغط **OK**.',
         'تأكد من أن مشهدك يعرض اللعبة، مثل **Window Capture** أو **Game Capture** لنافذة RuneLite.',
       ],
-      outro: 'هذا كل شيء. عندما يتصل Anvil بـ OBS يبدأ ذاكرة إعادة التشغيل لك تلقائيًا. تريد أن تقطع مقاطع يدويًا أيضًا؟ اضبط **Clip hotkey** في القسم نفسه **Clips (OBS)**. يقطع آخر بضع ثوانٍ كلما كانت Clips مفعّلة في إعداداتك.',
+      outro: 'هذا كل شيء. عندما يتصل Anvil بـ OBS يبدأ ذاكرة إعادة التشغيل لك تلقائيًا. تريد أن تقطع مقاطع يدويًا أيضًا؟ اضبط **Clip hotkey** في قسم **Hotkeys** في Anvil Reel. يقطع آخر بضع ثوانٍ كلما كانت Clips مفعّلة في إعداداتك.',
     },
     clients: {
       title: 'اللعب على أكثر من عميل',
@@ -5178,7 +5184,7 @@ const ar: PartialGuideDict = {
         },
         {
           term: 'مكان حفظ المقاطع',
-          body: 'تُحفظ مقاطع كل عميل في `.runelite/plugin-data/anvil/clips/<اسم الشخصية>/` داخل مجلد المستخدم لديك: `C:\\Users\\<أنت>\\.runelite\\…` على Windows، و`/Users/<أنت>/.runelite/…` على macOS، و`/home/<أنت>/.runelite/…` على Linux. يضبط Anvil هذا في مرشح **Anvil clips** في كل مرة يتصل فيها، لذا يكون صحيحًا على كل حاسوب. تُحذف المقاطع الأقدم من 7 أيام من هذا المكان تلقائيًا. مع عميل واحد، تذهب المقاطع إلى مجلد التسجيل الخاص بـ OBS.',
+          body: 'تُحفظ مقاطع كل عميل في `.runelite/plugin-data/anvil-reel/clips/<اسم الشخصية>/` داخل مجلد المستخدم لديك: `C:\\Users\\<أنت>\\.runelite\\…` على Windows، و`/Users/<أنت>/.runelite/…` على macOS، و`/home/<أنت>/.runelite/…` على Linux. يضبط Anvil هذا في مرشح **Anvil clips** في كل مرة يتصل فيها، لذا يكون صحيحًا على كل حاسوب. تُحذف المقاطع الأقدم من 7 أيام من هذا المكان تلقائيًا. مع عميل واحد، تذهب المقاطع إلى مجلد التسجيل الخاص بـ OBS.',
         },
         {
           term: 'بدون Source Record',
@@ -5218,12 +5224,12 @@ const ar: PartialGuideDict = {
       intro: 'عندما لا تستطيع المقاطع العمل، تعرض الإضافة سطرًا قصيرًا داخل اللعبة. هذا ما يعنيه كل سطر.',
       rows: [
         {
-          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
-          body: 'حقل **OBS host** فارغ في إعدادات **Clips (OBS)** لإضافة Anvil. ضع فيه `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه.',
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
+          body: '**OBS host** فارغ في إعدادات **OBS** في Anvil Reel. ضع فيه `localhost` أو عنوان الشبكة لهذا الكمبيوتر نفسه.',
         },
         {
           term: 'Anvil clips: OBS isn\'t reachable',
-          body: 'OBS غير مشغّل، أو خادم WebSocket الخاص به متوقف، أو المنفذ في **Clips (OBS)** لا يطابق. تحقق من **Tools → WebSocket Server Settings** في OBS.',
+          body: 'OBS غير مشغّل، أو خادم WebSocket الخاص به متوقف، أو المنفذ في إعدادات **OBS** في Anvil Reel لا يطابق. تحقق من **Tools → WebSocket Server Settings** في OBS.',
         },
         {
           term: 'Anvil clips: OBS replay buffer is off',
@@ -5238,7 +5244,7 @@ const ar: PartialGuideDict = {
           body: 'كلمة المرور في RuneLite ليست كلمة المرور التي يملكها OBS. **Show Connect Info** في إعدادات WebSocket في OBS تعرضها، فانسخها من هناك.',
         },
         {
-          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
           body: 'خادم WebSocket في OBS يحتاج إلى كلمة مرور، وحقل **OBS password** في RuneLite فارغ. في OBS افتح **Tools → WebSocket Server Settings**، واضغط **Show Connect Info**، ثم انسخ كلمة المرور إلى RuneLite.',
         },
         {

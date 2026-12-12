@@ -2038,6 +2038,13 @@
       "when": 1797014200000,
       "tag": "0362_replay_tape_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 357,
+      "version": "7",
+      "when": 1797014300000,
+      "tag": "0363_anvil_reel",
+      "breakpoints": true
     }
   ]
 }

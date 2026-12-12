@@ -1693,6 +1693,8 @@ export const pluginDeviceCodes = pgTable('plugin_device_codes', {
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   expiresAt: text('expires_at').notNull(),
   lastPolledAt: text('last_polled_at'),
+  // drizzle/0363. The plugin that started this sign-in ('anvil' | 'reel'); its token is minted for that plugin.
+  client: text('client').notNull().default('anvil'),
 }, (t) => [
   uniqueIndex('plugin_device_codes_hash_unique').on(t.deviceCodeHash),
   uniqueIndex('plugin_device_codes_user_code_unique').on(t.userCode),
@@ -2980,6 +2982,8 @@ export const pluginLinks = pgTable('plugin_links', {
   createdAt: text('created_at').default(sql`to_char(now() at time zone 'utc', 'YYYY-MM-DD HH24:MI:SS')`).notNull(),
   lastUsedAt: text('last_used_at'),
   revokedAt: text('revoked_at'),
+  // drizzle/0363. Which plugin this sign-in is for: 'anvil' or 'reel' (lib/pluginClient decides what each may call).
+  client: text('client').notNull().default('anvil'),
 }, (table) => [
   uniqueIndex('plugin_links_token_unique').on(table.token),
   uniqueIndex('plugin_links_token_hash_unique').on(table.tokenHash),
@@ -7313,3 +7317,22 @@ export const clanSplitShares = pgTable('clan_split_shares', {
   share: bigint('share', { mode: 'number' }).notNull(),
   confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
 }, (t) => [uniqueIndex('clan_split_shares_unique').on(t.splitId, t.seatId), index('clan_split_shares_seat_idx').on(t.seatId)]);
+
+// drizzle/0363. One row per occurrence a plugin reported (POST /api/plugin/event or /moments): how the
+// site sees that Anvil and Reel both reported the same pet, drop or death (lib/eventClaims). Kept a day.
+export const pluginEventClaims = pgTable('plugin_event_claims', {
+  id: serial('id').primaryKey(),
+  accountId: integer('account_id').notNull().references(() => accounts.id, { onDelete: 'cascade' }),
+  client: text('client').notNull(),
+  kind: text('kind').notNull(),
+  /** What it was about, normalised: an item id or name, a boss, a skill, a task (lib/eventClaimRules claimSubject). */
+  subject: text('subject').notNull(),
+  /** The reporting plugin's own key for it. */
+  clientKey: text('client_key').notNull(),
+  at: timestamp('at', { withTimezone: true }).notNull(),
+  /** The other plugin's later report of the same occurrence has been paired with this one. */
+  matched: boolean('matched').notNull().default(false),
+  /** This report repeats the other plugin's earlier one (that row's id): it is kept once, as that one. */
+  dupOf: integer('dup_of'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('plugin_event_claims_lookup_idx').on(t.accountId, t.kind, t.subject, t.at)]);

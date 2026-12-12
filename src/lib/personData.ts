@@ -241,7 +241,7 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('platform_notice_reads', 'user_id', 'which notices they read'),
   own('plugin_device_codes', 'user_id', 'plugin sign-in codes', ex('plugin_sign_ins_codes', 'status', 'created_at', 'expires_at')),
   own('plugin_link_codes', 'user_id', 'plugin link codes'),
-  own('plugin_links', 'user_id', 'every plugin sign-in and device link', ex('plugin_sign_ins', 'id', 'created_at', 'last_used_at', 'revoked_at')),
+  own('plugin_links', 'user_id', 'every plugin sign-in and device link', ex('plugin_sign_ins', 'id', 'client', 'created_at', 'last_used_at', 'revoked_at')),
   own('profile_media', 'user_id', 'profile picture and banner; the stored images are deleted after', ex('profile_media', 'avatar_url', 'banner_url', 'updated_at')),
   own('referrals', 'referred_user_id', 'who invited them'),
   own('referrals', 'referrer_user_id', 'who they invited', ex('referrals', 'kind', 'status', 'reward_months', 'created_at')),
@@ -264,6 +264,8 @@ export const PERSON_DATA: PersonDataEntry[] = [
   own('clips', 'user_id', 'their OBS clips: where Discord has each one, and the video kept in private storage', ex('clips', 'status', 'moments', 'save_at', 'dest_kind', 'posted_at', 'video_bytes', 'video_stored_at', 'video_expired_at')),
   own('clip_storage_state', 'user_id', 'how full their clip storage is and which warnings they got'),
   e('clips', 'account_id', 'account', 'delete', 'sql', 'the character each clip is of'),
+  // Anvil Reel (drizzle/0363): the day-long record of what each plugin reported, to keep one copy of each moment.
+  e('plugin_event_claims', 'account_id', 'account', 'delete', 'sql', 'what each plugin reported for the character in the last day, to keep one copy of each moment'),
   own('user_webhooks', 'user_id', 'their personal Discord webhooks', ex('webhooks', 'label', 'kinds', 'created_at')),
   own('user_youtube_links', 'user_id', 'linked YouTube channel', ex('linked_accounts', 'youtube_title', 'linked_at')),
   own('user_youtube_proofs', 'user_id', 'YouTube membership checks'),

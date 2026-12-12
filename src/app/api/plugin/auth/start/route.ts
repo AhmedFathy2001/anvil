@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { mintDeviceCode } from '@/lib/pluginDeviceAuth';
 import { publicOrigin } from '@/lib/request-origin';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
+import { readPluginClient } from '@/lib/pluginClient';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: rateLimitHeaders(rl) });
   }
 
-  const minted = await mintDeviceCode();
+  // Body `{ client: 'reel' }` from Anvil Reel: its token is minted for Reel only (lib/pluginClient). No
+  // body, or anything else, is the Anvil plugin, as every released Anvil plugin sends.
+  const body = (await request.json().catch(() => null)) as { client?: unknown } | null;
+  const minted = await mintDeviceCode(readPluginClient(body?.client));
   const origin = publicOrigin(request);
   const verificationUrl = `${origin}/link-device`;
   return NextResponse.json(

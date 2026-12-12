@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 
 import { resolvePluginMember, verifyPluginTokenUser } from '@/lib/auth';
 import { REPLAY_MAX_BYTES, storeReplay } from '@/lib/clipReplay';
@@ -27,6 +28,8 @@ import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/li
  * "l<start ms>.<seq>.<end>.<key>" (lib/liveStreamRules). 200 { live: <watch key>, dup, need? }, 409 ended or Clips off, 410 another character's.
  */
 export async function POST(request: Request) {
+  // Uploaded by Anvil Reel, which holds OBS and the recorder, or an Anvil plugin from before it (lib/pluginClient).
+  acceptPluginClients(request, BOTH);
   const auth = await verifyPluginTokenUser(request);
   if (!auth) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const foreign = await refuseForeignCharacter(request);

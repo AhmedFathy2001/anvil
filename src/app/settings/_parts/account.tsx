@@ -20,7 +20,7 @@ export async function LoginGroups() {
   const [user, links, clans] = await Promise.all([
     db.query.users.findFirst({ where: eq(users.id, session.userId) }),
     db
-      .select({ id: pluginLinks.id, createdAt: pluginLinks.createdAt, lastUsedAt: pluginLinks.lastUsedAt })
+      .select({ id: pluginLinks.id, createdAt: pluginLinks.createdAt, lastUsedAt: pluginLinks.lastUsedAt, client: pluginLinks.client })
       .from(pluginLinks)
       .where(and(eq(pluginLinks.userId, session.userId), isNull(pluginLinks.revokedAt)))
       .orderBy(desc(pluginLinks.createdAt)),
@@ -50,7 +50,7 @@ export async function LoginGroups() {
         {links.map((l, i) => (
           <SettingsRow
             key={l.id}
-            label={`RuneLite sign-in ${links.length - i}`}
+            label={l.client === 'reel' ? `Anvil Reel sign-in ${links.length - i}` : `RuneLite sign-in ${links.length - i}`}
             description={`Created ${day(l.createdAt)} · last used ${day(l.lastUsedAt)}`}
           >
             <ActionButton

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { acceptPluginClients, BOTH } from '@/lib/pluginClient';
 import { activePracticeBoard } from '@/lib/practice';
 import { requirePluginClan } from '@/lib/auth';
 import { verifyPluginTokenUser } from '@/lib/auth';
@@ -107,6 +108,8 @@ async function posterRsn(request: Request, userId: number): Promise<string | nul
 }
 
 export async function POST(request: Request) {
+  // Uploaded by Anvil Reel, which holds OBS and the recorder, or an Anvil plugin from before it (lib/pluginClient).
+  acceptPluginClients(request, BOTH);
   // Who's asking, before any budget is spent: a stranger can't hold the box's upload budget.
   const clan = await requirePluginClan(request);
   const auth = await verifyPluginTokenUser(request);

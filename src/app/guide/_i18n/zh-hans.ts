@@ -270,7 +270,7 @@ const zhHans: PartialGuideDict = {
       clips: {
         eyebrow: '给玩家',
         title: '用 OBS 录制片段',
-        blurb: '从 OBS 保存宠物、掉落和其他精彩时刻的短视频，并发布到 Discord。包括设置 OBS、在多个客户端上游玩，以及安装 Source Record。',
+        blurb: '使用 Anvil Reel 从 OBS 保存宠物、掉落和其他时刻的短视频并发布到 Discord。包括 OBS 设置、在多个客户端上游玩以及安装 Source Record。',
         minutes: '约 4 分钟',
       },
     },
@@ -5099,8 +5099,12 @@ const zhHans: PartialGuideDict = {
     metaDescription: '设置 Anvil 片段：OBS 的 WebSocket 服务器和回放缓冲、RuneLite 设置、使用 Source Record 在多个客户端上游玩、在 Windows、macOS 和 Linux 上安装 Source Record，以及每条警告的含义。',
     eyebrow: '给玩家',
     title: '用 OBS 录制片段',
-    dek: '当你选定的时刻发生时，Anvil 会从 OBS 保存最后几秒，并把视频发布到 Discord。本页说明如何设置，单个客户端或多个客户端都适用。',
+    dek: '剪辑来自第二个 RuneLite 插件 Anvil Reel。当你选定的时刻发生时，它会从 OBS 保存最近几秒并把视频发布到 Discord。本页介绍如何设置，无论是单客户端还是多客户端。',
     facts: [
+      {
+        strong: 'Anvil Reel',
+        rest: '来自 Plugin Hub，在其侧边栏登录',
+      },
       {
         strong: 'OBS 28 或更新版本',
         rest: '已内置所有功能',
@@ -5118,7 +5122,9 @@ const zhHans: PartialGuideDict = {
     what: {
       title: '什么是片段',
       body: [
-        'OBS 可以在它的 **Replay Buffer** 中保留所录内容的最后几秒。当你选定的时刻发生（如宠物、稀有掉落、等级等），或你按下片段快捷键时，Anvil 插件会让 OBS 保存这段缓冲。随后 Anvil 会把视频发布到你 clan 的片段频道，或你自己的 webhook。',
+        'OBS 可以在它的 **Replay Buffer** 中保留所录内容的最近几秒。当你选定的时刻发生（宠物、珍贵掉落、升级等）或按下剪辑快捷键时，Anvil Reel 会让 OBS 保存该缓冲区。然后 Anvil 把视频发布到你的公会剪辑频道，或你自己的 webhook。',
+        '**安装 Anvil Reel。** 在 RuneLite 中打开 Plugin Hub，搜索 **Anvil Reel** 并点击 **Install**。在其侧边栏点击 **Sign in with Discord**。登录后，它会从你的 Anvil 设置中获取所有剪辑设置，因此无需粘贴任何内容。它还会记录你的会话和团队副本，并在 Anvil 上直播，占用的网络很少，也完全不需要 OBS。',
+        '**不登录时**，Anvil Reel 只做 OBS 剪辑：在其 **Without signing in** 设置中粘贴一个 Discord webhook，并勾选要剪辑的时刻。它会自行保存剪辑并发布到该 webhook。超过 Discord 大小限制的剪辑会不带视频发布，并附上降低 OBS 码率的提示。录制、直播和语音需要登录。',
         '在 [Settings → Posts & alerts → Clips](/settings/posts#posts-clips) 中开启并勾选你想要的时刻。开启 **Share my clips with my clan** 后，如果 clan 设有片段频道，片段会发到那里；否则发到你自己接收片段的 webhook。两者都没有时，片段只保存在你的电脑上。',
       ],
     },
@@ -5127,11 +5133,11 @@ const zhHans: PartialGuideDict = {
       intro: '你需要 OBS Studio 28 或更新版本，并且与 RuneLite 在同一台电脑上。Anvil 连接的 WebSocket 服务器已内置。',
       steps: [
         '在 OBS 中打开 **Tools → WebSocket Server Settings**。勾选 **Enable WebSocket server**。保持 **Server Port** 为 **4455**，勾选 **Enable Authentication** 并设置密码。点击 **OK**。',
-        '在 RuneLite 中打开 Anvil 插件的设置，找到 **Clips (OBS)** 部分。在 **OBS port** 和 **OBS password** 中填写相同的端口和密码。**OBS host** 填 `localhost`，或者本机的网络地址。无法使用其他电脑上的 OBS，因为插件需要读取保存的剪辑文件。',
+        '在 RuneLite 中打开 Anvil Reel 插件的设置和 **OBS** 部分。在 **OBS port** 和 **OBS password** 中填入相同的端口和密码。**OBS host** 填 `localhost` 或本机自身的网络地址。无法使用其他电脑上的 OBS，因为插件需要读取保存的剪辑文件。',
         '回到 OBS，打开 **Settings → Output** 并勾选 **Enable Replay Buffer**（在高级模式下，它有自己的 **Replay Buffer** 标签页）。**Maximum Replay Time** 设为 30 秒较为合适。点击 **OK**。',
         '确保你的场景显示游戏画面，例如对 RuneLite 使用 **Window Capture** 或 **Game Capture**。',
       ],
-      outro: '设置完成。Anvil 连接到 OBS 时会自动为你启动回放缓冲。想手动录制？在同一个 **Clips (OBS)** 部分设置 **Clip hotkey**。只要你的设置中开启了 Clips，按下它就会保存最后几秒。',
+      outro: '就这样。Anvil 连接到 OBS 后会自动为你启动回放缓冲。如果还想手动剪辑，请在 Anvil Reel 的 **Hotkeys** 部分设置 **Clip hotkey**。只要你的设置中开启了 Clips，它就会剪辑最近几秒。',
     },
     clients: {
       title: '在多个客户端上游玩',
@@ -5158,7 +5164,7 @@ const zhHans: PartialGuideDict = {
         },
         {
           term: '剪辑保存位置',
-          body: '每个客户端的剪辑保存到用户文件夹中的 `.runelite/plugin-data/anvil/clips/<角色名>/`：Windows 上为 `C:\\Users\\<你>\\.runelite\\…`，macOS 上为 `/Users/<你>/.runelite/…`，Linux 上为 `/home/<你>/.runelite/…`。Anvil 每次连接时都会在 **Anvil clips** 过滤器中设置此路径，因此在每台电脑上都是正确的。超过 7 天的剪辑会自动从该位置删除。只有一个客户端时，剪辑保存到 OBS 自己的录制文件夹。',
+          body: '每个客户端的剪辑保存到用户文件夹中的 `.runelite/plugin-data/anvil-reel/clips/<角色名>/`：Windows 上为 `C:\\Users\\<你>\\.runelite\\…`，macOS 上为 `/Users/<你>/.runelite/…`，Linux 上为 `/home/<你>/.runelite/…`。Anvil 每次连接时都会在 **Anvil clips** 过滤器中设置此路径，因此在每台电脑上都是正确的。超过 7 天的剪辑会自动从该位置删除。只有一个客户端时，剪辑保存到 OBS 自己的录制文件夹。',
         },
         {
           term: '没有 Source Record 时',
@@ -5198,12 +5204,12 @@ const zhHans: PartialGuideDict = {
       intro: '当片段无法工作时，插件会在游戏中显示一行简短提示。以下是每条提示的含义。',
       rows: [
         {
-          term: 'Anvil clips: set the OBS host in RuneLite (Anvil, Clips (OBS))',
-          body: 'Anvil 插件的 **Clips (OBS)** 设置中，**OBS host** 是空的。在那里填入 `localhost`，或者本机的网络地址。',
+          term: 'Anvil clips: set the OBS host in RuneLite (Anvil Reel, OBS)',
+          body: 'Anvil Reel 的 **OBS** 设置中 **OBS host** 为空。在那里填入 `localhost` 或本机自身的网络地址。',
         },
         {
           term: 'Anvil clips: OBS isn\'t reachable',
-          body: 'OBS 没有运行、其 WebSocket 服务器已关闭，或 **Clips (OBS)** 中的端口不一致。请检查 OBS 中的 **Tools → WebSocket Server Settings**。',
+          body: 'OBS 没有运行、其 WebSocket 服务器已关闭，或 Anvil Reel 的 **OBS** 设置中的端口不一致。请检查 OBS 中的 **Tools → WebSocket Server Settings**。',
         },
         {
           term: 'Anvil clips: OBS replay buffer is off',
@@ -5218,7 +5224,7 @@ const zhHans: PartialGuideDict = {
           body: 'RuneLite 中的密码与 OBS 的不一致。OBS 的 WebSocket 设置中的 **Show Connect Info** 会显示密码，请从那里复制。',
         },
         {
-          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil, Clips (OBS))',
+          term: 'Anvil clips: OBS has a password, put it in RuneLite (Anvil Reel, OBS)',
           body: 'OBS 的 WebSocket 服务器需要密码，而 RuneLite 中的 **OBS password** 是空的。在 OBS 中打开 **Tools → WebSocket Server Settings**，点击 **Show Connect Info**，然后把密码复制到 RuneLite 中。',
         },
         {

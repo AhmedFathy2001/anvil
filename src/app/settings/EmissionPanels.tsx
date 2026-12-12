@@ -837,6 +837,20 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
       <AnnounceKindsEditor mode="personal" value={p.announce} inherited={view.clanKinds} busy={busy} onSave={(a) => save({ announce: a as PersonalKinds })} />
 
       <PrefGroup title="Clips" summary={!p.clips.on ? 'Off' : p.clips.obs ? 'On, with OBS video' : 'On'} id="posts-clips">
+        <PrefRow
+          title="Anvil Reel"
+          hint={
+            <>
+              Clips, recordings, live streams and OBS video come from Anvil Reel, a second RuneLite plugin on the Plugin Hub. Sign in from its side panel and it takes
+              everything in this section from here, so there is nothing to paste into it. Without signing in it only saves OBS clips to one Discord webhook of your own.{' '}
+              <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
+                Set up Anvil Reel
+              </ClanLink>
+            </>
+          }
+        >
+          {null}
+        </PrefRow>
         <PrefRow title="Clips" hint="When one of the moments below happens, the site redraws it from your game data as a replay you can watch. Nothing to set up.">
           <Switch checked={p.clips.on} onChange={(v) => saveClips({ on: v })} disabled={busy} label="Clips" />
         </PrefRow>
@@ -844,7 +858,7 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
           title="Record video with OBS"
           hint={
             <>
-              Your plugin also saves a short video from OBS&rsquo;s replay buffer and posts it to Discord. Needs OBS running with its replay buffer and WebSocket server on.{' '}
+              Anvil Reel also saves a short video from OBS&rsquo;s replay buffer and posts it to Discord. Needs OBS running with its replay buffer and WebSocket server on.{' '}
               <ClanLink href={CLIPS_GUIDE_HREF} className="text-gold hover:text-gold-light">
                 Set up OBS
               </ClanLink>

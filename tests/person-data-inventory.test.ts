@@ -138,7 +138,7 @@ test('no export list names a secret or a staff note', () => {
     assert.ok(!user.includes(c), `users.${c} must not be exported`);
   }
   const links = PERSON_DATA.find((p) => p.table === 'plugin_links')!.export!.columns;
-  assert.deepEqual(links, ['id', 'created_at', 'last_used_at', 'revoked_at']);
+  assert.deepEqual(links, ['id', 'client', 'created_at', 'last_used_at', 'revoked_at']);
 });
 
 test('the export is never driven by a pointer that only says they did something to somebody else’s record', () => {

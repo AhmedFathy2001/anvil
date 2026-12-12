@@ -15,7 +15,7 @@ import type { SupporterTierId } from '@/lib/supporterTiers';
 import { normalizeHide, type HideChoice } from '@/lib/replay3d/privacy';
 
 /** The moment kinds a member can clip, as POST /api/plugin/moments names them. */
-export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest'] as const;
+export const CLIP_KINDS = ['pet', 'drop', 'chest', 'pk', 'death', 'ally', 'ca', 'level', 'clog', 'diary', 'quest', 'kill', 'pb', 'raid'] as const;
 /** 'manual': the player's clip hotkey. Always clipped while Clips is on; never a tick box. */
 export type ClipKind = (typeof CLIP_KINDS)[number] | 'manual';
 export const isClipKind = (v: unknown): v is ClipKind => v === 'manual' || (typeof v === 'string' && (CLIP_KINDS as readonly string[]).includes(v));
@@ -32,6 +32,10 @@ export const CLIP_KIND_LABELS: Record<(typeof CLIP_KINDS)[number], string> = {
   clog: 'Collection log slots',
   diary: 'Diaries',
   quest: 'Quests',
+  // Anvil Reel only (lib/pluginEventRules): the Anvil plugin never reports these.
+  kill: 'Boss kills (Anvil Reel)',
+  pb: 'Personal bests (Anvil Reel)',
+  raid: 'Raid rooms, completions and wipes (Anvil Reel)',
 };
 
 /** How long after the moment the plugin saves the buffer, so the reaction is in the clip too. */
@@ -475,6 +479,9 @@ const CLIP_EMOJI: Record<ClipKind, string> = {
   clog: '📖',
   diary: '📜',
   quest: '🗺️',
+  kill: '⚔️',
+  pb: '⏱️',
+  raid: '🏰',
 };
 
 /** The clip's caption lines for clipEmbed: the anchor moment first (the headline), the rest after. */
