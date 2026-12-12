@@ -18,6 +18,7 @@ import {
   mayReadChat,
   modLogLine,
   modeLock,
+  agoShort,
   readChatSettings,
   readReport,
   readSlow,
@@ -104,6 +105,9 @@ test('the log in words, and time left on a timeout', () => {
   assert.equal(modLogLine('mode', 'Ana', null, 'clan'), 'Ana set chat to clan only');
   assert.equal(modLogLine('mod_add', 'Ana', 'Bob', null), 'Ana made Bob a mod');
   assert.equal(modLogLine('end', 'Ana', null, 'streamer'), 'Ana ended the stream');
+  assert.equal(agoShort(0, 30_000), 'now');
+  assert.equal(agoShort(0, 4 * 60_000), '4 min');
+  assert.equal(agoShort(0, 3 * 3_600_000), '3 h');
   assert.equal(timeLeftLabel(null, 0), 'Banned');
   assert.equal(timeLeftLabel(12 * 60_000 - 1, 0), '12 min left');
   assert.equal(timeLeftLabel(3 * 3_600_000, 0), '3 h left');

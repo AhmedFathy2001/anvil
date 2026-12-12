@@ -6,8 +6,7 @@ import ChipsInput from '@/components/ChipsInput';
 import Select from '@/components/Select';
 import { clanFetch } from '@/lib/clanFetch';
 import type { ModPanel } from '@/lib/liveMod';
-import { BLOCKED_WORDS_MAX, BLOCKED_WORD_MAX, CHAT_MODE_HINTS, SLOW_MODES, slowLabel, timeLeftLabel, type ChatMode } from '@/lib/liveModRules';
-import { agoLabel } from '@/lib/liveViewerRules';
+import { BLOCKED_WORDS_MAX, BLOCKED_WORD_MAX, CHAT_MODE_HINTS, SLOW_MODES, agoShort, slowLabel, timeLeftLabel, type ChatMode } from '@/lib/liveModRules';
 
 /**
  * The live rail's Moderation tab, for the streamer and their mods (GET/POST /api/live/:key/mod; every
@@ -183,8 +182,8 @@ export default function LiveModPanel({ streamKey, onChanged }: { streamKey: stri
         ) : (
           <ol className="space-y-1.5" data-testid="live-mod-log">
             {p.log.map((l) => (
-              <li key={l.id} className="grid grid-cols-[3.2rem_1fr] gap-2 text-[12px] leading-snug">
-                <span className="font-mono text-[11px] tabular-nums text-text-muted">{agoLabel(Date.parse(l.at), p.now)}</span>
+              <li key={l.id} className="grid grid-cols-[3rem_1fr] gap-2 text-[12px] leading-snug">
+                <span className="font-mono text-[11px] tabular-nums text-text-muted">{agoShort(Date.parse(l.at), p.now)}</span>
                 <span className="text-foreground/85">{l.text}</span>
               </li>
             ))}

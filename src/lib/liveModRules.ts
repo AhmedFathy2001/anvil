@@ -219,6 +219,15 @@ export function modLogLine(kind: string, actor: string, target: string | null, d
 
 export const MOD_LOG_PAGE = 60;
 
+/** How long ago a log row was, short: "now", "4 min", "2 h", "3 d". */
+export function agoShort(atMs: number, now: number): string {
+  const m = Math.floor(Math.max(0, now - atMs) / 60_000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d`;
+}
+
 /** "12 min left", "3 h left", "2 d left", "Banned" for a ban (until null). */
 export function timeLeftLabel(until: number | null, now: number): string {
   if (until == null) return 'Banned';
