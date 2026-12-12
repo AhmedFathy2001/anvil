@@ -182,6 +182,29 @@ test('road layout: every slot on the board, evenly spaced, rows fit', () => {
   assert.deepEqual(arc.points[12], [100, 0]);
 });
 
+test('wide road: 24 to 220 steps, no two pieces touch, signs stand clear', async () => {
+  const { wideLayout, signSpots } = await import('../src/lib/gameModes/snakesLayout.ts');
+  const { placeJumps } = await import('../src/lib/gameModes/snakes.ts');
+  for (const n of [24, 60, 100, 150, 200, 220]) {
+    const l = wideLayout(n);
+    assert.equal(l.pts.length, n + 2);
+    for (const [x, y] of l.pts) assert.ok(x >= 40 && x <= l.w - 40 && y >= 30 && y <= l.h - 30, `n=${n} (${x},${y}) off the board`);
+    // Neighbours: half a jump's diamond (26) plus half a stone (18), at the drawn size.
+    for (let i = 1; i < l.pts.length; i++) {
+      const d = Math.hypot(l.pts[i][0] - l.pts[i - 1][0], l.pts[i][1] - l.pts[i - 1][1]);
+      assert.ok(d >= 44 * l.k, `n=${n}: steps ${i - 1} and ${i} are ${d.toFixed(1)} apart at k=${l.k}`);
+    }
+    // Steps further along the road never come back near each other.
+    for (let i = 0; i < l.pts.length; i++) for (let j = i + 2; j < l.pts.length; j++) {
+      assert.ok(Math.hypot(l.pts[i][0] - l.pts[j][0], l.pts[i][1] - l.pts[j][1]) >= 70 * l.k, `n=${n}: steps ${i} and ${j} crowd`);
+    }
+    const signs = signSpots(l, placeJumps(n, 41).map((j) => j.from));
+    for (const [step, [sx, sy]] of signs) {
+      for (const [px, py] of l.pts) assert.ok(Math.hypot(sx - px, sy - py) >= 30 * l.k, `n=${n}: the sign for ${step} sits on a stone`);
+    }
+  }
+});
+
 test('road editor: place, move, clear and ring steps, with the reasons it refuses', async () => {
   const { DEFAULT_SNAKES } = await import('../src/lib/gameModes/rules.ts');
   const { ownRoad, placeJumpOn, clearJumpOn, toggleRingOn, landingFor } = await import('../src/lib/gameModes/snakes.ts');
