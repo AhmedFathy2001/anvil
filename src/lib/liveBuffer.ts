@@ -40,16 +40,54 @@ export interface Jitter {
   calmSince: number;
 }
 
-export const jitterStart = (now: number): Jitter => ({ targetMs: JITTER_BASE_MS, calmSince: now });
+/** How the buffer is sized: the normal one, or Low latency's (the streamer's setting, at No delay only). */
+export interface JitterMode {
+  baseMs: number;
+  maxMs: number;
+  growMs: number;
+  shrinkMs: number;
+  /** The poll's pace, and the fastest the picture plays to catch up. */
+  pollMs: number;
+  catchUpMax: number;
+}
+export const JITTER_NORMAL: JitterMode = { baseMs: JITTER_BASE_MS, maxMs: JITTER_MAX_MS, growMs: JITTER_GROW_MS, shrinkMs: JITTER_SHRINK_MS, pollMs: 1_200, catchUpMax: 1.15 };
+/**
+ * Low latency: Reel sends every tick, the page asks every 0.5 s and plays about a second behind,
+ * more only as the batches' measured lateness (liveJitterMs) or a stall asks for it.
+ */
+export const JITTER_LOW: JitterMode = { baseMs: 1_000, maxMs: 6_000, growMs: 300, shrinkMs: 100, pollMs: 500, catchUpMax: 1.05 };
+export const jitterModeOf = (lowLatency: boolean): JitterMode => (lowLatency ? JITTER_LOW : JITTER_NORMAL);
+
+export const jitterStart = (now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: mode.baseMs, calmSince: now });
 
 /** The picture caught up with the newest tick held: hold a little more from now on. */
-export const jitterStalled = (j: Jitter, now: number): Jitter => ({ targetMs: Math.min(JITTER_MAX_MS, j.targetMs + JITTER_GROW_MS), calmSince: now });
+export const jitterStalled = (j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter => ({ targetMs: Math.min(mode.maxMs, j.targetMs + mode.growMs), calmSince: now });
 
 /** A long calm: back a step towards the base. */
-export function jitterSettle(j: Jitter, now: number): Jitter {
-  if (j.targetMs <= JITTER_BASE_MS || now - j.calmSince < JITTER_CALM_MS) return j;
-  return { targetMs: Math.max(JITTER_BASE_MS, j.targetMs - JITTER_SHRINK_MS), calmSince: now };
+export function jitterSettle(j: Jitter, now: number, mode: JitterMode = JITTER_NORMAL): Jitter {
+  if (j.targetMs <= mode.baseMs || now - j.calmSince < JITTER_CALM_MS) return j;
+  return { targetMs: Math.max(mode.baseMs, j.targetMs - mode.shrinkMs), calmSince: now };
 }
+
+/** Arrivals kept to measure lateness by, and the margin kept over it. */
+export const JITTER_SAMPLES = 40;
+export const JITTER_MARGIN_MS = 250;
+
+/**
+ * The buffer the measured lateness asks for: of each feed answer, how long after its newest tick it
+ * reached the page (`lags`, ms: the viewer's clock less the streamer's, so their clocks' offset is in
+ * every one alike). What matters is how much later than the quickest a tick may come: the spread
+ * from the quickest to the 90th percentile, plus a margin. Never under the mode's base or over its max.
+ */
+export function liveJitterMs(lags: readonly number[], mode: JitterMode): number {
+  if (lags.length < 4) return mode.baseMs;
+  const xs = [...lags].sort((a, b) => a - b);
+  const p90 = xs[Math.min(xs.length - 1, Math.floor(xs.length * 0.9))];
+  return Math.min(mode.maxMs, Math.max(mode.baseMs, Math.round(p90 - xs[0] + JITTER_MARGIN_MS)));
+}
+
+/** The buffer the picture keeps to: the larger of what stalls grew it to and what lateness asks for. */
+export const bufferTarget = (j: Jitter, lags: readonly number[], mode: JitterMode): number => Math.max(j.targetMs, liveJitterMs(lags, mode));
 
 /** A batch of the live feed (lib/liveStream FeedBatch). */
 export interface FeedBatchLike {
@@ -173,10 +211,12 @@ export const LIVE_CATCH_UP_MAX = 1.15;
  * faster the further behind it is (up to LIVE_CATCH_UP_MAX), so a slow machine or a stall's wait
  * is made up smoothly rather than by a jump. Rounded, so the speed isn't set again every frame.
  */
-export function catchUpRate(leadMs: number, targetMs: number): number {
-  const over = leadMs - targetMs - 500;
+export function catchUpRate(leadMs: number, targetMs: number, max = LIVE_CATCH_UP_MAX): number {
+  // Low latency keeps a buffer of about a second: behind it by a fifth of that already plays faster.
+  const slack = Math.min(500, targetMs / 5);
+  const over = leadMs - targetMs - slack;
   if (over <= 0) return 1;
-  return Math.round(Math.min(LIVE_CATCH_UP_MAX, 1 + over / 10_000) * 100) / 100;
+  return Math.round(Math.min(max, 1 + over / 10_000) * 100) / 100;
 }
 
 /**

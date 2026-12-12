@@ -15,7 +15,12 @@ import {
   LIVE_HOLD_MS,
   LIVE_SKIP_AHEAD_MS,
   LIVE_TRIM_TO_MS,
+  JITTER_LOW,
+  JITTER_NORMAL,
   acceptFeed,
+  bufferTarget,
+  jitterModeOf,
+  liveJitterMs,
   inLongHole,
   catchUpRate,
   LIVE_CATCH_UP_MAX,
@@ -144,4 +149,45 @@ test('catching up: real speed at the buffer, a little faster behind it, never pa
   assert.equal(catchUpRate(5500, 3000), LIVE_CATCH_UP_MAX);
   assert.equal(catchUpRate(4500, 3000), 1.1);
   assert.equal(catchUpRate(60_000, 3000), LIVE_CATCH_UP_MAX);
+});
+
+test('low latency: a buffer of about a second, sized up by measured lateness, never past its max', () => {
+  assert.equal(jitterModeOf(true), JITTER_LOW);
+  assert.equal(jitterModeOf(false), JITTER_NORMAL);
+  assert.ok(JITTER_LOW.baseMs >= 800 && JITTER_LOW.baseMs <= 1_200);
+  assert.ok(JITTER_LOW.pollMs <= 600, 'asked at least every tick');
+  // Too few arrivals: the base.
+  assert.equal(liveJitterMs([5_000, 5_100], JITTER_LOW), JITTER_LOW.baseMs);
+  // A steady link (the clocks' offset is the same in every one: only the spread counts).
+  const steady = Array.from({ length: 20 }, (_, i) => 40_000 + 100 + (i % 5) * 60);
+  assert.equal(liveJitterMs(steady, JITTER_LOW), JITTER_LOW.baseMs);
+  // Late batches now and then: the buffer grows to cover them.
+  const late = Array.from({ length: 20 }, (_, i) => 40_000 + (i % 4 === 0 ? 1_500 : 100));
+  const t = liveJitterMs(late, JITTER_LOW);
+  assert.ok(t >= 1_650 && t <= 1_700, String(t));
+  // A terrible link stops at the max.
+  assert.equal(liveJitterMs(Array.from({ length: 20 }, (_, i) => i * 1_000), JITTER_LOW), JITTER_LOW.maxMs);
+  // Stalls still raise it, by the mode's small step; the larger of the two wins.
+  let j = jitterStart(NOW, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs);
+  j = jitterStalled(j, NOW, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs + JITTER_LOW.growMs);
+  assert.equal(bufferTarget(j, steady, JITTER_LOW), JITTER_LOW.baseMs + JITTER_LOW.growMs);
+  assert.equal(bufferTarget(j, late, JITTER_LOW), t);
+  // And settle back down to the base, never under it.
+  for (let i = 1; i < 50; i++) j = jitterSettle(j, NOW + JITTER_CALM_MS * i, JITTER_LOW);
+  assert.equal(j.targetMs, JITTER_LOW.baseMs);
+});
+
+test('low latency catches up by playing a little faster (at most 1.05x), not by jumping', () => {
+  const target = JITTER_LOW.baseMs;
+  assert.equal(catchUpRate(target, target, JITTER_LOW.catchUpMax), 1);
+  assert.equal(catchUpRate(target + 150, target, JITTER_LOW.catchUpMax), 1, 'within a fifth of the buffer');
+  assert.ok(catchUpRate(target + 600, target, JITTER_LOW.catchUpMax) > 1);
+  assert.equal(catchUpRate(target + 4_000, target, JITTER_LOW.catchUpMax), 1.05);
+  // A lag that is still short of the skip-ahead plays on, faster: no jump.
+  assert.equal(liveMove({ playheadMs: NOW, newestMs: NOW + target + 4_000, playing: true, targetMs: target, started: true }).kind, 'none');
+  // The normal mode is as it was.
+  assert.equal(catchUpRate(3_000 + 400, 3_000), 1);
+  assert.equal(catchUpRate(3_000 + 20_000, 3_000), 1.15);
 });

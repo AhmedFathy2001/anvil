@@ -9,7 +9,9 @@ import { refuseForeignCharacter } from '@/lib/pluginForeign';
 import { rateLimit, rateLimitHeaders } from '@/lib/rate-limit';
 import { CLAN_KIND_HEADER, CLAN_SLUG_HEADER } from '@/lib/requestHeaderProof';
 import { storeLiveBatch } from '@/lib/liveStream';
-import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
+import { liveLowLatencyOn } from '@/lib/clipRules';
+import { LIVE_BATCH_MAX_BYTES, LIVE_BATCHES_PER_MIN, LIVE_BATCHES_PER_MIN_LOW, isLiveToken, parseLiveToken } from '@/lib/liveStreamRules';
+import { getNotifyPrefs } from '@/lib/notifyPrefsStore';
 import type { AssetNeed } from '@/lib/replayAssets';
 import { storeSessionChunk } from '@/lib/replaySession';
 import { SESSION_CHUNK_MAX_BYTES, isSessionToken, parseSessionToken } from '@/lib/replaySessionRules';
@@ -94,9 +96,21 @@ async function liveCharacter(request: Request, userId: number) {
   return who;
 }
 
-/** A live batch: about 50 a minute from one client, capped per person; the same size caps as a session chunk. */
+/** Whether a person streams at Low latency, read at most every 30 s (every batch asks). */
+const lowWho = new Map<number, { at: number; low: boolean }>();
+async function lowLatency(userId: number): Promise<boolean> {
+  const hit = lowWho.get(userId);
+  if (hit && Date.now() - hit.at < 30_000) return hit.low;
+  const low = liveLowLatencyOn((await getNotifyPrefs(userId)).clips);
+  if (lowWho.size > 5_000) lowWho.clear();
+  lowWho.set(userId, { at: Date.now(), low });
+  return low;
+}
+
+/** A live batch: about 50 a minute from one client (100 at Low latency), capped per person; the same size caps as a session chunk. */
 async function liveBatch(request: Request, userId: number, token: string) {
-  const limit = await rateLimit(request, `plugin-live:${userId}`, { limit: LIVE_BATCHES_PER_MIN, windowMs: 60_000 });
+  const perMin = (await lowLatency(userId).catch(() => false)) ? LIVE_BATCHES_PER_MIN_LOW : LIVE_BATCHES_PER_MIN;
+  const limit = await rateLimit(request, `plugin-live:${userId}`, { limit: perMin, windowMs: 60_000 });
   if (!limit.ok) return NextResponse.json({ error: 'Too many batches' }, { status: 429, headers: rateLimitHeaders(limit) });
   const t = parseLiveToken(token, Date.now());
   if (!t) return NextResponse.json({ error: 'Bad live token' }, { status: 400 });

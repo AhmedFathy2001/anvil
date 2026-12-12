@@ -937,6 +937,17 @@ export function PluginPostsPanel({ initial }: { initial: EmissionSettingsView })
             className="w-48 shrink-0"
           />
         </PrefRow>
+        <PrefRow
+          title="Low latency"
+          hint="Viewers watch about a second behind your game instead of a few seconds: the plugin sends every game tick, and their buffer grows only if your connection needs it. Only with No delay: a stream delay always wins."
+        >
+          <Switch
+            checked={p.clips.liveLowLatency && p.clips.liveDelay === 0}
+            onChange={(v) => saveClips({ liveLowLatency: v })}
+            disabled={busy || !p.clips.on || p.clips.liveDelay !== 0}
+            label="Low latency"
+          />
+        </PrefRow>
         <PrefRow title="Also go live when I record" hint="Starting a recording starts a live stream too, and stopping it ends that stream. A stream you started on its own keeps going.">
           <Switch checked={p.clips.liveWithRec} onChange={(v) => saveClips({ liveWithRec: v })} disabled={busy || !p.clips.on} label="Also go live when I record" />
         </PrefRow>

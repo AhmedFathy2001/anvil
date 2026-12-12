@@ -16,7 +16,9 @@ import {
   LIVE_BEHIND_MS,
   LIVE_COUNT_EVERY,
   LIVE_POLL_MAX_BACKOFF_MS,
-  LIVE_POLL_MS,
+  bufferTarget,
+  jitterModeOf,
+  JITTER_SAMPLES,
   LIVE_STALL_NOTICE_MS,
   acceptFeed,
   inLongHole,
@@ -181,6 +183,10 @@ export default function LivePlayer({
     /** Holes in the feed the picture plays across ([last tick before, first after], epoch ms). */
     holes: [] as [number, number][],
     jitter: jitterStart(0),
+    /** Low latency (the streamer's setting, at No delay only): a buffer of about a second, sized by measured lateness. */
+    mode: jitterModeOf(initial.lowLatency && initial.delayMs === 0),
+    /** Of each feed answer that brought ticks: how long after its newest tick it came (lib/liveBuffer liveJitterMs). */
+    lags: [] as number[],
     started: false,
     following: true,
     userPaused: false,
@@ -252,7 +258,7 @@ export default function LivePlayer({
   // The feed, about every 1.2 s while the tab shows.
   useEffect(() => {
     const s = st.current;
-    s.jitter = jitterStart(Date.now());
+    s.jitter = jitterStart(Date.now(), s.mode);
     const vid = viewerId();
     let stop = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -274,6 +280,7 @@ export default function LivePlayer({
         s.held = j.join;
         s.cursor = j.cursor;
         s.holes = [];
+        s.lags = [];
         s.restartPending = !!s.scenes[s.active];
         s.started = false;
         s.following = true;
@@ -290,6 +297,9 @@ export default function LivePlayer({
       // A missing batch never stops the picture: it plays across the hole (lib/liveBuffer acceptFeed).
       const acc = acceptFeed(batches, held?.frames.length ? newest : null);
       if (!acc.take.length) return;
+      // How late the newest tick came (a hole's batches excepted: their wait isn't the link's).
+      const lastBatch = acc.take[acc.take.length - 1];
+      if (!acc.holes.length && lastBatch.frames.length) s.lags = [...s.lags, Date.now() - Number(lastBatch.frames[lastBatch.frames.length - 1][0])].slice(-JITTER_SAMPLES);
       s.holes = [...s.holes.filter(([, to]) => to >= first), ...acc.holes];
       const scene = s.scenes[s.active];
       const cut = scene ? trimFrom(first, newest, playheadOf(scene)) : null;
@@ -321,7 +331,7 @@ export default function LivePlayer({
       } else fails++;
       // Stopped and played out: nothing more will come.
       if (s.over && (!s.cursor || (j?.batches && !j.batches.length && j.join === undefined))) return;
-      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, LIVE_POLL_MS * 2 ** fails) : LIVE_POLL_MS);
+      timer = setTimeout(poll, fails ? Math.min(LIVE_POLL_MAX_BACKOFF_MS, s.mode.pollMs * 2 ** fails) : s.mode.pollMs);
     };
     if (!initial.over) void poll();
     // Back to a tab hidden a while: straight to the live edge, not minutes of catching up.
@@ -406,15 +416,16 @@ export default function LivePlayer({
       const first = frames[0][0] as number;
       let head = playheadOf(scene);
       let playing = pb.playing();
-      s.jitter = jitterSettle(s.jitter, now);
-      if (!s.following && !s.userPaused && newest - head <= s.jitter.targetMs) s.following = true;
+      s.jitter = jitterSettle(s.jitter, now, s.mode);
+      const target = bufferTarget(s.jitter, s.lags, s.mode);
+      if (!s.following && !s.userPaused && newest - head <= target) s.following = true;
       if (s.following && !s.userPaused) {
         if (s.started && !playing && !s.stallAt) {
           s.stallAt = now;
           s.stalls++;
-          s.jitter = jitterStalled(s.jitter, now);
+          s.jitter = jitterStalled(s.jitter, now, s.mode);
         }
-        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: s.jitter.targetMs, started: s.started });
+        const m = liveMove({ playheadMs: head, newestMs: newest, playing, targetMs: target, started: s.started });
         if (m.kind === 'play' || m.kind === 'skip') {
           pb.seek(timeOf(scene, m.atMs));
           if (!playing) pb.play();
@@ -439,14 +450,14 @@ export default function LivePlayer({
       s.prevNow = now;
       s.prevHead = head;
       // Behind the buffer: a little faster until caught up; the viewer's own scrubbing plays at real speed.
-      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, s.jitter.targetMs) : 1;
+      const rate = s.following && !s.userPaused && playing ? catchUpRate(newest - head, target, s.mode.catchUpMax) : 1;
       if (pb.speed() !== rate) pb.setSpeed(rate);
       const done = s.over && s.started && !playing && newest - head < 1_000 && !s.mounting;
-      const behindS = Math.max(0, Math.round((newest - head - s.jitter.targetMs) / 1000));
+      const behindS = Math.max(0, Math.round((newest - head - target) / 1000));
       const next: Ui = {
         catching: !done && (s.mounting || (!!s.stallAt && now - s.stallAt > LIVE_STALL_NOTICE_MS)),
         reconnecting: !done && inLongHole(s.holes, head),
-        behind: !s.following && newest - head > s.jitter.targetMs + LIVE_BEHIND_MS,
+        behind: !s.following && newest - head > target + LIVE_BEHIND_MS,
         playing,
         done,
         waiting: !s.started,
@@ -469,7 +480,7 @@ export default function LivePlayer({
       if (root.current && now - lastAttr > 250) {
         lastAttr = now;
         root.current.dataset.lag = String(Math.round(now - head));
-        root.current.dataset.target = String(s.jitter.targetMs);
+        root.current.dataset.target = String(target);
         root.current.dataset.edge = String(Math.round(now - newest));
         root.current.dataset.stalls = String(s.stalls);
         root.current.dataset.fps = String(Math.round(pb.stats().fps));
@@ -487,7 +498,7 @@ export default function LivePlayer({
     s.following = true;
     s.userPaused = false;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - s.jitter.targetMs));
+    scene.playback.seek(timeOf(scene, (frames[frames.length - 1][0] as number) - bufferTarget(s.jitter, s.lags, s.mode)));
     scene.playback.play();
     s.started = true;
   };
@@ -513,9 +524,9 @@ export default function LivePlayer({
     const newest = frames[frames.length - 1][0] as number;
     const r = bar.current.getBoundingClientRect();
     const at = first + Math.min(1, Math.max(0, (clientX - r.left) / r.width)) * (newest - first);
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   };
 
@@ -588,9 +599,9 @@ export default function LivePlayer({
     const first = frames[0][0] as number;
     const newest = frames[frames.length - 1][0] as number;
     const at = Math.max(first, Math.min(newest, ms));
-    s.following = newest - at <= s.jitter.targetMs + LIVE_BEHIND_MS;
+    s.following = newest - at <= bufferTarget(s.jitter, s.lags, s.mode) + LIVE_BEHIND_MS;
     s.stallAt = 0;
-    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? s.jitter.targetMs : 0))));
+    scene.playback.seek(timeOf(scene, Math.min(at, newest - (s.following ? bufferTarget(s.jitter, s.lags, s.mode) : 0))));
     if (!s.userPaused) scene.playback.play();
   }, []);
   const here = () => {
